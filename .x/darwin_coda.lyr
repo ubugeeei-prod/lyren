@@ -1,0 +1,42 @@
+// How the packer on Apple silicon makes a filter: C0 writes its image, and Coda
+// makes an object file of that. Coda comes first for this. The binder and the
+// process linker make its programs once, and these are slow, because `link` lowers
+// one instruction after the other. So they make themselves again.
+//
+// If Coda refuses a filter, the packer takes `bind` and `link` for it and says so.
+// With LYREN_BOOT_DIRECT=1 it takes them for everything, which shows in one step
+// whether Coda is the reason of a wrong result.
+let lowering := (
+  | by_coda
+  | by_link
+)
+
+// The programs that turn a unit into an object. The boot joins the texts of the
+// first three, so that they are a part of its key.
+let coda_unit_count := 4
+
+let coda_unit :=
+  | (work i : u32) : (bytes, u32) -> match i with
+    | 0 -> ("optimize", file (under work "optimize.lyr"))
+    | 1 -> ("program",  file (under work "program.lyr"))
+    | 2 -> ("lift",     file (under work "lift.lyr"))
+    | _ -> ("c0_wide", filter_text (c0_wide_paths 0))
+
+// Where Coda's own programs stand: first those of `bind` and `link`, then those
+// that the first ones made. The next boot takes the second ones over.
+let slow_dir :=
+  | (work : u32) : u32 -> under work "objects/coda"
+
+let coda_dir :=
+  | (work : u32) : u32 -> under work "coda"
+
+// The object of a filter, or which program of Coda refused it and why.
+let coda_object :=
+  | (dir : u32) (name : bytes) (unit : u32) : step ->
+    compile_unit (literal name) (under dir "c0_wide") unit |> object_through dir
+
+let refusal_line :=
+  | (name program : bytes) (why : u32) : u32 -> (
+    let who := cat (literal "Coda refuses ") (literal name) (literal ": ");
+    append (cat who (literal program) (literal " ")) (append why (lf 0)) |> log
+  )
