@@ -183,6 +183,14 @@ was not used for the longest time, a warm build evicts nothing, and the build af
 an eviction leaves the files of a cold one. A running task keeps all of them.
 Through a link to the `.work` of another workspace nothing goes.
 
+[writes.lyr](writes.lyr) builds copies of the same fixture four times: from nothing,
+again without a change, behind a new comment and behind a changed body. It does so
+with room for everything and with a budget of 0. It fixes which files each build may
+write. With room, a build without a change writes none, and an edit writes the
+product and its key. It prints the bytes of these files, how many of them were the same before, what
+the build let go again and the time. A new comment writes the product again with the
+same bytes.
+
 [installs.lyr](installs.lyr) runs the program that
 [removes old installs](../../bootstrap/b0/native/README.md#old-installs) after a
 boot. It makes installs of a few files for each rule and one with the whole
