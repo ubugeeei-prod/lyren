@@ -23,10 +23,11 @@
 //
 // Imports come before every declaration, so the first let of a file tells
 // whether it has any. A unit without imports has the older form.
+let env.deps.compiler.steps
 let env.package.interfaces.input.(at_names, emit, load, number, require, stop, store)
 let env.package.interfaces.scan
 let env.package.interfaces.scan.(common_prefix, equal, finish, hash, initial, part)
-let env.package.interfaces.scan.(block_at, nested, quoted, skip, starts)
+let env.package.interfaces.scan.(nested, quoted, skip, starts)
 let env.package.interfaces.scan.(after_scope, is_function, is_let, is_sum, is_word)
 let env.package.interfaces.scan.(import_at, import_end, last_name, names_at, next_name)
 let env.package.interfaces.scan.(path_end, hidden)
@@ -160,7 +161,7 @@ let enter_files :=
     | 0 -> 0
     | _ -> (
       let start := enter_imports b p (load b (p + 9));
-      let _     := enter_declarations b p start 0 0 0;
+      let _     := enter_declarations b p start 0 0 0 steps.expects_any;
       enter_files b (load b p)
     )
 
@@ -197,19 +198,20 @@ let enter_names :=
 // name behind a bar is a variant, and variants is 1 more than the scope of the
 // sum, else 0.
 let enter_declarations :=
-  | (b : bytes) (p start depth last variants : u32) : u32 -> (
+  | (b : bytes) (p start depth last variants : u32) (before : steps.state) : u32 -> (
     let i    := skip b start;
     let x    := get (b, i);
     let edge := match depth with
-      | 0 -> block_at b start i last
+      | 0 -> steps.outermost b i before last
       | _ -> last;
+    let state := steps.follow b i before;
     match x with
       | 0  -> 0
-      | 34 -> enter_declarations b p (quoted b (i + 1)) depth edge variants
+      | 34 -> enter_declarations b p (quoted b (i + 1)) depth edge variants state
       | 124 when 0 < variants -> (
         let name := skip b (i + 1);
         let _    := enter b p name 1 (variants - 1) 0;
-        enter_declarations b p (finish b name) depth edge variants
+        enter_declarations b p (finish b name) depth edge variants state
       )
       | _ when initial x -> (
         let end    := finish b i;
@@ -217,18 +219,22 @@ let enter_declarations :=
           | 0 -> is_let b i end
           | _ -> false;
         match header with
-          | false -> enter_declarations b p end depth edge variants
+          | false -> enter_declarations b p end depth edge variants state
           | true  -> (
             let scope := scope_at b p i;
             let name  := after_scope b (skip b end);
             let after := finish b name;
             let _     := enter b p name 1 scope 0;
-            match is_sum b (skip b after) with
-              | true  -> enter_declarations b p after 0 0 (scope + 1)
-              | false -> enter_declarations b p after 0 0 0
+            let sum   := match is_sum b (skip b after) with
+              | true  -> scope + 1
+              | false -> 0;
+            enter_declarations b p after 0 0 sum state
           )
       )
-      | _ -> enter_declarations b p (i + 1) (nested x depth) edge variants
+      | _ -> (
+        let next := steps.past_sign b i;
+        enter_declarations b p next (nested x depth) edge variants state
+      )
   )
 
 // The first of two rows for a name stays, since C0 reports the second one.
