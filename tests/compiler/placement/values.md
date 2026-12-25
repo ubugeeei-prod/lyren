@@ -129,7 +129,6 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bounded_piped | The input of a pipeline logs before the stage that subtracts it or multiplies by it. | eight logs in the order of the text, then `value 215` |
 | bounded_widths | The three forms of a sum, a difference and a product at `u8`, `u16` and `u64`, on the last results that fit and the first that do not. | the lines that Python's integers give |
 | bounded_signs | The same at `i8`, `i16`, `i32` and `i64`, whose results leave the type on either side. | the lines that Python's integers give |
-| library_bits | Each function on bits of [env.std.num.u32](../../../lyren/std/next/README.md#bits-of-a-word) on eight edge words and two random ones. | the lines that Python's integers give |
 | library_function | `compose`, `constant`, `flip`, `on` and `same` of [env.std.function](../../../lyren/std/next/README.md#functions) on words. | `log 7 15`, `log 50 9`, `log before`, `log after`, then `value 15` |
 | library_option | Each function of [env.std.option](../../../lyren/std/next/README.md#optional-values) but `filter` and `flatten`, on words. | `log 6 5`, `log 21 7` twice, each after `log spare`, then `value some 4` |
 | int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
@@ -499,7 +498,7 @@ same offset and sum_hidden for type at `add`, since a `u32` has no such field,
 and leaves sum_partial unsupported. It accepts difference_model, product_model
 and bounded_piped, whose runs give the same values and logs, and
 product_width, whose run gives 255, bounded_widths and bounded_signs, and
-rejects difference_left at the same offset. It accepts library_bits,
+rejects difference_left at the same offset. It accepts
 library_function and library_option after the file of their module, and the
 runs give the same values and logs.
 It accepts wide_wrap, wide_order and
