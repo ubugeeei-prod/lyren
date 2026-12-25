@@ -33,6 +33,14 @@ let most_steps := 2000000
 
 let heap_room  := 11599872
 
+// Whether the input has given its end, after which nobody may ask for more.
+// Then whether there was output, and which line the user got.
+let asked_for_end := 296
+
+let has_written   := 300
+
+let complaint     := 304
+
 let main :=
   | (_ : u32) -> (
     let b    := alloc places.extent;
@@ -70,27 +78,6 @@ let load_file :=
       load_file b (left - 1) (at + 1)
     )
 
-// What a program can ask for.
-let service := (
-  | calloc
-  | signal
-  | read_some
-  | write_some
-  | getprogname
-  | dprintf
-)
-
-let service_of :=
-  | (k : u32) : service -> match k with
-    | 0 -> calloc
-    | 1 -> signal
-    | 2 -> read_some
-    | 3 -> write_some
-    | 4 -> getprogname
-    | _ -> dprintf
-
-let service_names : bytes := "calloc signal read write getprogname dprintf "
-
 // A linker would put an address into each call. Here `brk` with the number of
 // the service takes the place of the call.
 let connect :=
@@ -106,6 +93,8 @@ let connect :=
       connect b (k + 1) count
     )
 
+let service_names : bytes := "calloc signal read write getprogname dprintf "
+
 let lookup :=
   | (b : bytes) (needed i k : u32) : u32 -> match i with
     | _ when i = size service_names -> text.stop "an unknown function"
@@ -113,16 +102,16 @@ let lookup :=
       | 0 -> lookup b needed (behind i) (k + 1)
       | _ -> k
 
-let behind :=
-  | (i : u32) : u32 -> match get (service_names, i) with
-    | 32 -> i + 1
-    | _  -> behind (i + 1)
-
 let spells :=
   | (b : bytes) (at i : u32) : u32 -> match get (service_names, i) with
     | 32 when get (b, at) = 0 -> 1
     | _ when get (service_names, i) = get (b, at) -> spells b (at + 1) (i + 1)
     | _                                           -> 0
+
+let behind :=
+  | (i : u32) : u32 -> match get (service_names, i) with
+    | 32 -> i + 1
+    | _  -> behind (i + 1)
 
 let copy_text :=
   | (b : bytes) (from : bytes) (to i : u32) : u32 -> match i with
@@ -131,14 +120,6 @@ let copy_text :=
       let _ := put (b, to + i, get (from, i));
       copy_text b from to (i + 1)
     )
-
-// Whether the input has given its end, after which nobody may ask for more.
-// Then whether there was output, and which line the user got.
-let asked_for_end := 296
-
-let has_written   := 300
-
-let complaint     := 304
 
 let serve :=
   | (b m : bytes) (stop : u32) (it : processor.end) : u32 -> match it with
@@ -167,11 +148,28 @@ let last_line :=
     | 2 when status = 2 -> text.show "inconclusive room\n"
     | _                 -> text.stop "unknown answer"
 
-// A failure is -1.
-let answer_in :=
-  | (m : bytes) (n : u32) : u32 -> match n with
-    | 4294967295 -> state.set m 0 n n
-    | _          -> state.set m 0 n 0
+// What a program can ask for.
+let service := (
+  | calloc
+  | signal
+  | read_some
+  | write_some
+  | getprogname
+  | dprintf
+)
+
+let service_of :=
+  | (k : u32) : service -> match k with
+    | 0 -> calloc
+    | 1 -> signal
+    | 2 -> read_some
+    | 3 -> write_some
+    | 4 -> getprogname
+    | _ -> dprintf
+
+// The name of the program, which the line for the user has in the place of
+// `%s`. It comes over the stack.
+let its_name := 777
 
 let perform :=
   | (b m : bytes) (it : service) : u32 -> (
@@ -193,28 +191,6 @@ let room_for_library :=
     | _ when pointer - state.heap - 16384 < heap_room  -> 0
     | _ -> text.stop "no room on the stack for the system"
 
-let argument :=
-  | (m : bytes) (n : u32) : u32 -> (
-    let (low, high) := state.value m 1 n;
-    match high with
-      | 0 -> low
-      | _ -> text.stop "an argument is too wide"
-  )
-
-let must_be :=
-  | (m : bytes) (n wanted : u32) (reason : bytes) : u32 -> match argument m n with
-    | _ when argument m n = wanted -> 0
-    | _                            -> text.stop reason
-
-let goes :=
-  | (b : bytes) (what : bytes) : bool -> begins b way what 0
-
-let begins :=
-  | (b : bytes) (at : u32) (what : bytes) (i : u32) : bool -> match i with
-    | _ when i = size what -> get (b, at + i) = 0
-    | _ when get (b, at + i) = get (what, i) -> begins b at what (i + 1)
-    | _                                      -> false
-
 let give_heap :=
   | (b m : bytes) : u32 -> (
     let _      := must_be m 0 1 "more than one piece";
@@ -232,6 +208,28 @@ let give_heap :=
       )
   )
 
+let must_be :=
+  | (m : bytes) (n wanted : u32) (reason : bytes) : u32 -> match argument m n with
+    | _ when argument m n = wanted -> 0
+    | _                            -> text.stop reason
+
+let argument :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let (low, high) := state.value m 1 n;
+    match high with
+      | 0 -> low
+      | _ -> text.stop "an argument is too wide"
+  )
+
+let goes :=
+  | (b : bytes) (what : bytes) : bool -> begins b way what 0
+
+let begins :=
+  | (b : bytes) (at : u32) (what : bytes) (i : u32) : bool -> match i with
+    | _ when i = size what -> get (b, at + i) = 0
+    | _ when get (b, at + i) = get (what, i) -> begins b at what (i + 1)
+    | _                                      -> false
+
 let ignore_signal :=
   | (b m : bytes) : u32 -> (
     let _ := must_be m 0 13 "another signal";
@@ -239,15 +237,6 @@ let ignore_signal :=
     match goes b "deaf" with
       | true  -> 4294967295
       | false -> 0
-  )
-
-// The part of the heap that a call names.
-let inside :=
-  | (m : bytes) (at count : u32) : u32 -> (
-    let length := cells.load4 m state.heap_size;
-    match at - state.heap with
-      | _ when at - state.heap + count < length + 1 -> 0
-      | _                                           -> text.stop "a wrong buffer"
   )
 
 let bring :=
@@ -264,6 +253,15 @@ let bring :=
       | false -> match cells.load4 m asked_for_end with
         | 0 -> smaller count 7 |> take m at 0
         | _ -> text.stop "the end was asked for again"
+  )
+
+// The part of the heap that a call names.
+let inside :=
+  | (m : bytes) (at count : u32) : u32 -> (
+    let length := cells.load4 m state.heap_size;
+    match at - state.heap with
+      | _ when at - state.heap + count < length + 1 -> 0
+      | _                                           -> text.stop "a wrong buffer"
   )
 
 let mark_place :=
@@ -317,10 +315,6 @@ let pass_on :=
       pass_on m at (k + 1) count
     )
 
-// The name of the program, which the line for the user has in the place of
-// `%s`. It comes over the stack.
-let its_name := 777
-
 let print_line :=
   | (b m : bytes) : u32 -> (
     let _       := must_be m 0 2 "not the place for errors";
@@ -337,3 +331,9 @@ let print_line :=
     let _ := cells.store4 m complaint said;
     0
   )
+
+// A failure is -1.
+let answer_in :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 4294967295 -> state.set m 0 n n
+    | _          -> state.set m 0 n 0
