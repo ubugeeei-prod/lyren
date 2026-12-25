@@ -458,6 +458,10 @@ C0 writes the first for a `match` on a `bool`, and the [lifter](../lift/README.m
 second for the last byte of a word. A comparison in front of a switch needs no
 register then, and `ranges` learns something about x.
 
+A literal right behind a comparison changes places with it. Else the zero of the first
+row would stay between the comparison and the switch wherever a later block uses it,
+and no processor could use the flags of the comparison.
+
 ### Size of a request
 
 A request has a price, and 72,000,000 is the most. To read, check and print the
@@ -629,7 +633,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [notes.lyr](notes.lyr) | What holds for the numbers of values in one block and those below it |
 | [interface.lyr](interface.lyr) | The inputs of all functions, and which of them go |
-| [shorter.lyr](shorter.lyr) | Tests that need fewer instructions |
+| [shorter.lyr](shorter.lyr) | Tests that need fewer instructions, and literals that stand in their way |
 | [pen.lyr](pen.lyr) | The space for new code |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [pure.lyr](pure.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr), [charges.lyr](charges.lyr) | The passes on one function |

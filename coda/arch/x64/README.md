@@ -165,7 +165,7 @@ the files of the unit.
 | [compute.lyr](compute.lyr) | Operations and comparisons |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
-| [streams.lyr](streams.lyr) | The buffers for input and output. A byte in a register goes to its buffer without a call, see [actions.lyr](actions.lyr) |
+| [streams.lyr](streams.lyr) | The buffers for input and output. As long as the buffer has a next byte or room for one, no call is needed, see [actions.lyr](actions.lyr) |
 | [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
 
 [Suite 69](../../../tests/compiler/coda/linux/README.md) starts such programs and
