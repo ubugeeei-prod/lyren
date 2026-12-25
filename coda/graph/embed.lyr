@@ -32,12 +32,133 @@ let most_code := 64
 // The work that the calls may still bring, in all three quarters of what the module had.
 let work_left := places.notes
 
-// Mark the functions.
+// The work that all calls of the functions of one weight bring, and the work of those of
+// these functions that nobody calls then.
+let brought_by :=
+  | (weight : u32) : u32 -> places.notes + 8 * weight
+
+let saved_by :=
+  | (weight : u32) : u32 -> brought_by weight + 4
+
+// The weight of each function by its name, and whether an export or a tail call needs it
+// in any case.
+let weights := places.notes + 8 * most + 8
+
+let needed  := weights + places.name_room
+
+// Mark the functions. The passes that come next take a module of so much work at most.
+// Where all calls would make it larger than that, only the lightest functions keep their
+// marks: all up to the greatest weight whose calls, with those of the lighter ones, still
+// leave the module small enough. So no choice depends on the order of the functions.
 let {public} choose :=
-  | (b : bytes) : u32 -> (
-    let _ := cells.store4 b work_left (starts.total b / 4 * 3);
-    mark_all b (starts.count b)
+  | (b : bytes) (room : u32) : u32 -> (
+    let had  := starts.total b;
+    let more := had / 4 * 3;
+    let _    := cells.store4 b work_left more;
+    let _    := mark_all b (starts.count b);
+    match room < had + more with
+      | false -> 0
+      | true  -> (
+        let _ := clear b 1;
+        let _ := measure b (starts.count b);
+        let _ := save    b (starts.count b);
+        match room < had with
+          | true  -> forget b 0 (starts.count b)
+          | false -> starts.count b |> forget b (heaviest b 0 (room - had))
+      )
   )
+
+let clear :=
+  | (b : bytes) (weight : u32) : u32 -> match weight with
+    | _ when most < weight -> 0
+    | _ -> (
+      let _ := cells.store4 b (brought_by weight) 0;
+      let _ := cells.store4 b (saved_by weight) 0;
+      clear b (weight + 1)
+    )
+
+// Add up what the calls in the functions bring.
+let measure :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let list := starts.at b (left - 1) |> code.blocks b;
+      let _    := measure_blocks b (list + 2) (cells.load b list);
+      measure b (left - 1)
+    )
+
+let measure_blocks :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let last := code.after_list b at |> measure_body b;
+      let _    := match code.finish b last with
+        | words.tail    -> put (b, needed + cells.load b (last + 2), 1)
+        | words.return  -> 0
+        | words.jump    -> 0
+        | words.switch  -> 0
+        | words.trap    -> 0
+        | words.endless -> 0;
+      measure_blocks b (code.after_ending b last) (left - 1)
+    )
+
+let measure_body :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let next := code.after b at;
+    match code.form b at with
+      | words.formless -> at
+      | words.literal  -> measure_body b next
+      | words.pair     -> measure_body b next
+      | words.single   -> measure_body b next
+      | words.acting   -> measure_body b next
+      | words.charging -> measure_body b next
+      | words.calling  -> (
+        let f     := cells.load b (at + 2);
+        let entry := get (b, weights + f) |> brought_by;
+        let _     := match names.mark b f with
+          | 0 -> 0
+          | _ -> cells.store4 b entry (cells.load4 b entry + names.values b f);
+        measure_body b next
+      )
+  )
+
+// Add up what the functions are that go once their calls do.
+let save :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let f     := starts.at b (left - 1) |> cells.load b;
+      let entry := get (b, weights + f) |> saved_by;
+      let _     := match true with
+        | _ when names.mark b f = 0       -> 0
+        | _ when names.is_exported b f    -> 0
+        | _ when get (b, needed + f) = 1  -> 0
+        | _ -> cells.store4 b entry (cells.load4 b entry + names.values b f);
+      save b (left - 1)
+    )
+
+let heaviest :=
+  | (b : bytes) (weight left : u32) : u32 -> match weight with
+    | _ when weight = most -> most
+    | _ -> (
+      let more := brought_by (weight + 1) |> cells.load4 b;
+      let free := left + (saved_by (weight + 1) |> cells.load4 b);
+      match free < more with
+        | true  -> weight
+        | false -> heaviest b (weight + 1) (free - more)
+    )
+
+// Take the marks of the functions that are heavier.
+let forget :=
+  | (b : bytes) (weight left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let f := starts.at b (left - 1) |> cells.load b;
+      let _ := match weight < get (b, weights + f) with
+        | true  -> names.set_mark b f 0
+        | false -> 0;
+      forget b weight (left - 1)
+    )
 
 // The mark of a function is the number of blocks that take the place of a call, or 0.
 // Its other number is their work.
@@ -50,35 +171,40 @@ let mark_all :=
       let count := cells.load b list;
       let f     := cells.load b at;
       let next  := starts.after b (left - 1);
-      let _     := match count with
+      let _     := put (b, needed + f, 0);
+      let own   := match count with
         | _ when most_blocks < count -> 0
-        | _ -> match weigh_blocks b f (list + 2) 0 count count 0 false with
-          | true  -> (
-            let _ := (next - at) / 2 + 16 * count |> names.set_values b f;
-            names.set_mark b f count
-          )
-          | false -> 0;
+        | _ -> weigh_blocks b f (list + 2) 0 count count 0 false;
+      let _ := match own with
+        | 0 -> 0
+        | _ -> (
+          let _ := (next - at) / 2 + 16 * count |> names.set_values b f;
+          let _ := put (b, weights + f, own);
+          names.set_mark b f count
+        );
       mark_all b (left - 1)
     )
 
-// Whether the blocks from number n on are light together with those before them, and
-// one of them returns.
+// The weight of a function whose blocks from number n on are light together with those
+// before them, if one of them returns, or 0.
 let weigh_blocks :=
-  | (b : bytes) (f at n count weight length : u32) (returns : bool) : bool ->
+  | (b : bytes) (f at n count weight length : u32) (returns : bool) : u32 ->
     match n with
-      | _ when n = count -> returns
+      | _ when n = count -> match returns with
+        | true  -> weight
+        | false -> 0
       | _ -> (
         let first := code.after_list b at;
         let (last, more, longer) := weigh b f first weight length;
         match more with
-          | _ when most < more        -> false
-          | _ when most_code < longer -> false
+          | _ when most < more        -> 0
+          | _ when most_code < longer -> 0
           | _ -> (
             let next := code.after_ending b last;
             match way_on b f last n with
               | nowhere -> weigh_blocks b f next (n + 1) count more longer returns
               | out     -> weigh_blocks b f next (n + 1) count more longer true
-              | back    -> false
+              | back    -> 0
           )
       )
 
