@@ -113,6 +113,13 @@ held to the results of Python too. The module `numbers` has the table, and
 The suite also builds a compiler that writes an addition for each subtraction,
 to show that the engine notices it.
 
+[wasi.txt](wasi.txt) tests [wasi_main.lyr](../../../../coda/graph/wasi_main.lyr)
+(`//coda:compile_wasi`) in the same engine: standalone WASI Preview 1 modules
+with `read`, `write`, `memory` (including out-of-bounds traps at the extra
+scratch page `M * 65536`), `room`, `spend`, loops and preserved exports, as
+well as refusals for missing or ill-typed `main` and `"memory"` export
+collisions.
+
 ## Passes
 
 Each line of [passes.txt](passes.txt) in [suite 52](passes.lyr) gives the

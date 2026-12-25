@@ -1,0 +1,518 @@
+// Compile a module of Wire v1 to a standalone WebAssembly WASI Preview 1
+// command module. Requires an exported `main : () -> ()`, exports `_start`
+// and `memory`, and lowers `read` and `write` through
+// `wasi_snapshot_preview1.fd_read` and `fd_write`.
+let env.memory := 4
+
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.reader
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.work
+
+let env.package.graph.check
+
+let env.package.graph.shape
+
+let env.package.graph.binary
+
+let env.package.graph.wasm
+
+// Four bytes for the length of each defined function's code (up to 4096
+// module functions plus at most two WASI I/O helpers and `_start`).
+let sizes     := wasm.room
+
+let most_work := 85000
+
+let main :=
+  | (_ : u32) -> (
+    let b         := alloc (sizes + 4 * 4100);
+    let _         := reader.module b;
+    let _         := work.within b most_work;
+    let _         := check.module b;
+    let shown     := cells.load b places.export_count;
+    let main_name := find_main b 0 shown;
+    let _         := check_main b main_name;
+    let _         := check_memory_export b 0 shown;
+    let _         := wasm.scan      b;
+    let reads     := wasm.has_read  b;
+    let writes    := wasm.has_write b;
+    let imported  := reads + writes;
+    let has_io    := nonzero imported;
+    let count     := number b places.code imported - imported;
+    let main_fn   := names.mark b main_name;
+    let pages     := cells.load b places.memory;
+    let limit     := user_limit pages has_io;
+    let _         := wasm.set_io b (imported + count) (imported + count + reads) limit;
+    let scratch   := pages * 65536;
+    let defined   := count + imported + 1;
+    let types     := places.other_code;
+    let imports   := binary.number b (count + imported + has_io) types
+      |> signatures b places.code
+      |> io_types b reads writes has_io;
+    let functions := import_section b reads writes (count + imported) imports;
+    let memories  := function_section b count reads writes (main_fn - imported)
+      functions;
+    let globals   := memory_section b pages has_io memories;
+    let exports   := global_section b globals;
+    let codes     := export_section b (count + 2 * imported) exports;
+    let after_mod := bodies b places.code 0 codes;
+    let after_io  := helper_bodies b count reads writes scratch after_mod;
+    let data      := start_body b (count + imported) main_fn after_io;
+    let data_end  := data_section b has_io scratch data;
+    let _         := write_all "\x00asm\x01\x00\x00\x00" 0;
+    let _         := section b 1 types imports;
+    let _         := optional_section b 2 imports functions;
+    let _         := section b 3 functions memories;
+    let _         := section b 5 memories  globals;
+    let _         := optional_section b 6 globals exports;
+    let _         := section b 7 exports codes;
+    let _         := write 10;
+    let _         := total b 0 defined (binary.width defined) |> write_number;
+    let _         := write_number defined;
+    let _         := write_bodies b 0 defined codes;
+    optional_section b 11 data data_end
+  )
+
+let find_main :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> wasm.unsupported "missing main"
+    | _ when names.is_called b (names.exported b k) "main" -> names.exported b k
+    | _                                                    -> find_main b (k + 1) count
+
+let check_main :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let fn      := names.code b n;
+    let inputs  := code.inputs  b fn |> cells.load b;
+    let results := code.results b fn |> cells.load b;
+    match inputs + results with
+      | 0 -> 0
+      | _ -> wasm.unsupported "main signature"
+  )
+
+let check_memory_export :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ when names.is_called b (names.exported b k) "memory" ->
+      wasm.unsupported "memory export"
+    | _ -> check_memory_export b (k + 1) count
+
+let nonzero :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> 1
+
+let user_limit :=
+  | (pages has_io : u32) : u32 -> match pages with
+    | 0 -> 0
+    | _ -> pages * 65536 * has_io
+
+// Number the module's functions in the order of the text, behind imports.
+let number :=
+  | (b : bytes) (at n : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> n
+    | _ -> (
+      let _ := names.set_mark b (cells.load b at) n;
+      number b (after_function b at) (n + 1)
+    )
+
+let after_function :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let list := code.blocks b at;
+    after_blocks b (list + 2) (cells.load b list)
+  )
+
+let after_blocks :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let next := code.after_list b at |> code.ending b |> code.after_ending b;
+      after_blocks b next (left - 1)
+    )
+
+let signatures :=
+  | (b : bytes) (at to : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> to
+    | _ ->
+      binary.byte b 96 (wasm.checked to)
+        |> types_of b (code.inputs  b at)
+        |> types_of b (code.results b at)
+        |> signatures b (after_function b at)
+
+let types_of :=
+  | (b : bytes) (list to : u32) : u32 ->
+    binary.number b (cells.load b list) to
+      |> types_from b (list + 2) (code.after_list b list)
+
+let types_from :=
+  | (b : bytes) (at stop to : u32) : u32 -> match at with
+    | _ when at = stop -> to
+    | _ -> binary.byte b (127 - cells.load b at) to |> types_from b (at + 2) stop
+
+let io_types :=
+  | (b : bytes) (reads writes has_io to : u32) : u32 ->
+    maybe_type b reads 0 1 to
+      |> maybe_type b writes 1 0
+      |> maybe_wasi_type b has_io
+
+let maybe_type :=
+  | (b : bytes) (present params results to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 96 (wasm.checked to)
+        |> single_i32 b params
+        |> single_i32 b results
+
+let single_i32 :=
+  | (b : bytes) (count to : u32) : u32 -> match count with
+    | 0 -> binary.byte b 0 to
+    | _ -> binary.byte b 1 to |> binary.byte b 127
+
+// Both fd_read and fd_write have signature (i32, i32, i32, i32) -> i32.
+let maybe_wasi_type :=
+  | (b : bytes) (present to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 96 (wasm.checked to)
+        |> binary.byte b 4
+        |> binary.byte b 127
+        |> binary.byte b 127
+        |> binary.byte b 127
+        |> binary.byte b 127
+        |> binary.byte b 1
+        |> binary.byte b 127
+
+let import_section :=
+  | (b : bytes) (reads writes wasi_type to : u32) : u32 -> (
+    let added := reads + writes;
+    match added with
+      | 0 -> to
+      | _ ->
+        binary.number b added (wasm.checked to)
+          |> maybe_import b reads  "fd_read"  wasi_type
+          |> maybe_import b writes "fd_write" wasi_type
+  )
+
+let maybe_import :=
+  | (b : bytes) (present : u32) (field : bytes) (type_index to : u32) : u32 ->
+    match present with
+      | 0 -> to
+      | _ ->
+        name_bytes b "wasi_snapshot_preview1" to
+          |> name_bytes b field
+          |> binary.byte   b 0
+          |> binary.number b type_index
+
+let function_section :=
+  | (b : bytes) (count reads writes start_type to : u32) : u32 ->
+    binary.number b (count + reads + writes + 1) (wasm.checked to)
+      |> indices b 0 count
+      |> maybe_index b reads  count
+      |> maybe_index b writes (count + reads)
+      |> binary.number b start_type
+
+let indices :=
+  | (b : bytes) (n count to : u32) : u32 -> match n with
+    | _ when n = count -> to
+    | _                -> binary.number b n (wasm.checked to) |> indices b (n + 1) count
+
+let maybe_index :=
+  | (b : bytes) (present value to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ -> binary.number b value (wasm.checked to)
+
+let memory_section :=
+  | (b : bytes) (pages has_io to : u32) : u32 -> (
+    let total_pages := match pages with
+      | 0 -> 1
+      | _ -> pages + has_io;
+    binary.byte b 1 (wasm.checked to)
+      |> binary.byte   b 1
+      |> binary.number b total_pages
+      |> binary.number b total_pages
+  )
+
+let global_section :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let has_room  := wasm.has_room  b;
+    let has_spend := wasm.has_spend b;
+    let added     := has_room + 2 * has_spend;
+    match added with
+      | 0 -> to
+      | _ ->
+        binary.number b added (wasm.checked to)
+          |> maybe_room_global  b has_room
+          |> maybe_spend_global b has_spend
+  )
+
+let maybe_room_global :=
+  | (b : bytes) (present to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 127 (wasm.checked to)
+        |> binary.byte   b 1
+        |> binary.byte   b 65
+        |> binary.signed b (cells.load4 b places.room) 0
+        |> binary.byte   b 11
+
+let maybe_spend_global :=
+  | (b : bytes) (present to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 126 (wasm.checked to)
+        |> binary.byte   b 1
+        |> binary.byte   b 66
+        |> binary.signed b 4294967295 0
+        |> binary.byte   b 11
+        |> binary.byte   b 127
+        |> binary.byte   b 1
+        |> binary.byte   b 65
+        |> binary.byte   b 0
+        |> binary.byte   b 11
+
+let export_section :=
+  | (b : bytes) (start_fn to : u32) : u32 -> (
+    let shown     := cells.load b places.export_count;
+    let has_spend := wasm.has_spend b;
+    let entries   := shown + 2 + has_spend;
+    binary.number b entries (wasm.checked to)
+      |> export_names b 0 shown
+      |> write_export b "_start" 0 start_fn
+      |> write_export b "memory" 2 0
+      |> maybe_export b has_spend "__coda_trap_code" 3 (wasm.has_room b + 1)
+  )
+
+let export_names :=
+  | (b : bytes) (k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let n    := names.exported b k;
+      let from := names.spelling b n;
+      let stop := text_end b from;
+      let name := binary.number b (stop - from) (wasm.checked to);
+      cells.copy b from stop name
+        |> binary.byte   b 0
+        |> binary.number b (names.mark b n)
+        |> export_names b (k + 1) count
+    )
+
+let text_end :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 0 -> at
+    | _ -> text_end b (at + 1)
+
+let write_export :=
+  | (b : bytes) (name : bytes) (kind index to : u32) : u32 ->
+    name_bytes b name to
+      |> binary.byte   b kind
+      |> binary.number b index
+
+let maybe_export :=
+  | (b : bytes) (present : u32) (name : bytes) (kind index to : u32) : u32 ->
+    match present with
+      | 0 -> to
+      | _ -> write_export b name kind index to
+
+let name_bytes :=
+  | (b text : bytes) (to : u32) : u32 ->
+    binary.number b (size text) (wasm.checked to) |> copy_text b text 0
+
+let copy_text :=
+  | (b text : bytes) (i to : u32) : u32 -> match size text - i with
+    | 0 -> to
+    | _ -> binary.byte b (get (text, i)) to |> copy_text b text (i + 1)
+
+let bodies :=
+  | (b : bytes) (at n to : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> to
+    | _ -> (
+      let next  := check.function b at;
+      let count := code.blocks b at |> cells.load b;
+      let _     := match flow.order b 0 |> shape.find b count with
+        | shape.nested  -> 0
+        | shape.tangled -> wasm.unsupported "loop with two entries";
+      let end := wasm.body b at to;
+      let _   := cells.store4 b (sizes + 4 * n) (end - to);
+      bodies b next (n + 1) end
+    )
+
+let helper_bodies :=
+  | (b : bytes) (count reads writes scratch to : u32) : u32 ->
+    maybe_read_body b count reads scratch to
+      |> maybe_write_body b (count + reads) writes reads scratch
+
+// 1-byte fd_read on fd 0 using the 16-byte scratch block at `scratch`.
+// Returns the byte (0..255), or -1 on EOF or error.
+let maybe_read_body :=
+  | (b : bytes) (slot present scratch to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ -> (
+      let end := binary.byte b 0 (wasm.checked to)
+        |> i32_const b 0
+        |> i32_const b scratch
+        |> i32_const b 1
+        |> i32_const b (scratch + 8)
+        |> binary.byte   b 16
+        |> binary.number b 0
+        |> binary.byte   b 4
+        |> binary.byte   b 64
+        |> binary.byte   b 65
+        |> binary.byte   b 127
+        |> binary.byte   b 15
+        |> binary.byte   b 11
+        |> i32_const b (scratch + 8)
+        |> binary.byte   b 40
+        |> binary.byte   b 0
+        |> binary.byte   b 0
+        |> i32_const b 1
+        |> binary.byte   b 70
+        |> binary.byte   b 4
+        |> binary.byte   b 64
+        |> i32_const b (scratch + 12)
+        |> binary.byte   b 45
+        |> binary.byte   b 0
+        |> binary.byte   b 0
+        |> binary.byte   b 15
+        |> binary.byte   b 11
+        |> binary.byte   b 65
+        |> binary.byte   b 127
+        |> binary.byte   b 11;
+      let _ := cells.store4 b (sizes + 4 * slot) (end - to);
+      end
+    )
+
+// 1-byte fd_write on fd 1 using the 16-byte scratch block at `scratch`.
+// Traps on nonzero errno or short write.
+let maybe_write_body :=
+  | (b : bytes) (slot present fd_write_fn scratch to : u32) : u32 ->
+    match present with
+      | 0 -> to
+      | _ -> (
+        let end := binary.byte b 0 (wasm.checked to)
+          |> i32_const b (scratch + 12)
+          |> binary.byte   b 32
+          |> binary.byte   b 0
+          |> binary.byte   b 58
+          |> binary.byte   b 0
+          |> binary.byte   b 0
+          |> i32_const b 1
+          |> i32_const b scratch
+          |> i32_const b 1
+          |> i32_const b (scratch + 8)
+          |> binary.byte   b 16
+          |> binary.number b fd_write_fn
+          |> binary.byte   b 4
+          |> binary.byte   b 64
+          |> binary.byte   b 0
+          |> binary.byte   b 11
+          |> i32_const b (scratch + 8)
+          |> binary.byte   b 40
+          |> binary.byte   b 0
+          |> binary.byte   b 0
+          |> i32_const b 1
+          |> binary.byte   b 71
+          |> binary.byte   b 4
+          |> binary.byte   b 64
+          |> binary.byte   b 0
+          |> binary.byte   b 11
+          |> binary.byte   b 11;
+        let _ := cells.store4 b (sizes + 4 * slot) (end - to);
+        end
+      )
+
+let i32_const :=
+  | (b : bytes) (n at : u32) : u32 ->
+    binary.byte b 65 at |> binary.signed b n 0
+
+let start_body :=
+  | (b : bytes) (slot main_fn to : u32) : u32 -> (
+    let end := binary.byte b 0 (wasm.checked to)
+      |> binary.byte   b 16
+      |> binary.number b main_fn
+      |> binary.byte   b 11;
+    let _ := cells.store4 b (sizes + 4 * slot) (end - to);
+    end
+  )
+
+// Active data segment initializing the single iovec { buf = scratch + 12, len = 1 }.
+let data_section :=
+  | (b : bytes) (has_io scratch to : u32) : u32 -> match has_io with
+    | 0 -> to
+    | _ ->
+      binary.byte b 1 (wasm.checked to)
+        |> binary.byte   b 0
+        |> binary.byte   b 65
+        |> binary.signed b scratch 0
+        |> binary.byte   b 11
+        |> binary.byte   b 8
+        |> word32 b (scratch + 12)
+        |> word32 b 1
+
+let word32 :=
+  | (b : bytes) (n at : u32) : u32 ->
+    binary.byte b (n % 256) at
+      |> binary.byte b (n / 256 % 256)
+      |> binary.byte b (n / 65536 % 256)
+      |> binary.byte b (n / 16777216 % 256)
+
+let write_all :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      write_all text (i + 1)
+    )
+
+let write_number :=
+  | (n : u32) : u32 -> match n with
+    | _ when n < 128 -> write n
+    | _ -> (
+      let _ := write (128 + n % 128);
+      write_number (n / 128)
+    )
+
+let optional_section :=
+  | (b : bytes) (id at stop : u32) : u32 -> match stop - at with
+    | 0 -> 0
+    | _ -> section b id at stop
+
+let section :=
+  | (b : bytes) (id at stop : u32) : u32 -> (
+    let _ := write id;
+    let _ := write_number (stop - at);
+    write_range b at stop
+  )
+
+let write_range :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      write_range b (at + 1) stop
+    )
+
+let total :=
+  | (b : bytes) (n count sum : u32) : u32 -> match n with
+    | _ when n = count -> sum
+    | _ -> (
+      let length := cells.load4 b (sizes + 4 * n);
+      total b (n + 1) count (sum + length + binary.width length)
+    )
+
+let write_bodies :=
+  | (b : bytes) (n count at : u32) : u32 -> match n with
+    | _ when n = count -> 0
+    | _ -> (
+      let length := cells.load4 b (sizes + 4 * n);
+      let _      := write_number length;
+      let _      := write_range b at (at + length);
+      write_bodies b (n + 1) count (at + length)
+    )
