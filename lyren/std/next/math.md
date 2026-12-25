@@ -3,7 +3,7 @@
 [Library modules of the next dialect](README.md)
 
 `env.std.math` holds the functions of an `f64`: whole numbers, roots, powers and
-logarithms. Each one answers for every number, and none can fail. Where IEEE 754
+logarithms. [Angles](#angles) have a module of their own. Each function answers for every number, and none can fail. Where IEEE 754
 has no number for an answer, as for `sqrt (-1)`, it is a NaN.
 
 ```text
@@ -43,6 +43,44 @@ The number that a pipeline carries comes last, so `x |> math.power 2` is the squ
 of `x`. Below zero a number has whole powers only. `float.to_i64` of
 `env.std.num.float` makes a whole number an integer.
 
+## Angles
+
+`env.std.math.angle` holds the sine, cosine and tangent of an angle in radians, their
+inverses, and the angle toward a point:
+
+```text
+$ cat bearing.lyr
+let env.std.math
+let env.std.math.angle
+
+let degrees : f64 -> f64 :=
+  | a -> a * 180 / math.pi
+
+// The degrees between north and the way to a point, from -180 to 180.
+let bearing : f64 -> f64 -> f64 :=
+  | east north ->
+    angle.toward north east
+      |> degrees
+      |> math.round
+
+let main :=
+  | () -> (bearing 1 1, bearing (-1) 0, angle.sin 1e22)
+$ lyren exec --next num/float.lyr num/wide.lyr math.lyr math/angle.lyr bearing.lyr
+value (45, -90, -0x1.b453ab76bf397p-1)
+```
+
+| Function | Answer |
+| --- | --- |
+| `sin x`, `cos x`, `tan x` | Of an angle of any size, and NaN for an infinite one |
+| `asin x`, `acos x` | The angle with that sine or cosine, and NaN beyond 1 |
+| `atan x` | The angle with that tangent, from `-pi / 2` to `pi / 2` |
+| `toward x y` | The angle from the way to `(1, 0)` to the way to `(x, y)`, from `-pi` to `pi` |
+| `quarters x` | The quarter turns in the size of an angle, modulo 4 or one more than that, and what is left of it as a [pair](#pairs) |
+
+C calls `toward x y` `atan2 (y, x)`. It takes the point as one writes it. The number
+`math.pi` is not quite half a turn, so `angle.sin math.pi` is `0x1.1a62633145c07p-53`
+and not 0.
+
 ## Accuracy
 
 Rounding alone costs up to half a unit in the last place. `round`, `floor`, `ceil`,
@@ -50,7 +88,9 @@ Rounding alone costs up to half a unit in the last place. `round`, `floor`, `cei
 others were compared with 200,000 answers of 60 digits or more each: numbers of every
 size, subnormal ones, and those next to 1 and to the ends of the range. The
 greatest error of each was 0.5000 units, so at most a few of its 200,000 answers were
-not the nearest number. That is a measurement and no proof. Allow for one unit.
+not the nearest number. It was 0.5031 units for the functions of angles, whose
+arguments go up to the greatest number and lie next to multiples of `pi / 2`, and
+some 20 in 200,000 answers were not the nearest. That is a measurement and no proof. Allow for one unit.
 
 The digits come from pairs of numbers, see below, and from published methods:
 
@@ -58,6 +98,11 @@ The digits come from pairs of numbers, see below, and from published methods:
   two numbers the root lies. `cbrt` takes steps of Halley and one with a pair.
 - `exp` takes out multiples of the logarithm of 2 in three parts, after Cody and
   Waite, and sums Taylor's series.
+- `sin`, `cos` and `tan` take quarter turns out after Payne and Hanek. That needs
+  1,152 bits of `2 / pi`, which a program computed with whole numbers for this
+  table. Then they sum Taylor's series.
+- `atan` takes the angle of the nearest eighth out and sums the series of the rest.
+  `asin`, `acos` and `toward` ask it for the angle of a quotient of pairs.
 - `log` sums the series of the inverse hyperbolic tangent. `power` and the
   hyperbolic functions are made of both with pairs in between.
 
@@ -112,5 +157,6 @@ NaN, infinite numbers and both ends of the range.
 [beside.lyr](../../../tests/next/math/beside.lyr) compare 13,900 answers with those of
 Python's `decimal` module, [pairs.lyr](../../../tests/next/math/pairs.lyr) 1,500 pairs
 with exact fractions, and [laws.lyr](../../../tests/next/math/laws.lyr) checks eight
-laws. The [transcript](../../../tests/next/math/transcript.txt) runs them as native
+laws. [angles.lyr](../../../tests/next/math/angles.lyr) compares 2,460 answers with
+sums of 300 bits. The [transcript](../../../tests/next/math/transcript.txt) runs them as native
 programs.
