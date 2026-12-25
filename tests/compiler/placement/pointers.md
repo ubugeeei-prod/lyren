@@ -26,6 +26,7 @@ say of them.
 | inner_borrowed | A `ref` input takes a row, whose copy ends after the call. | `value (34, 23412, 1)` |
 | inner_shown | Three levels as a result. | `value [[[1, 2]], [[3, 4]]]` |
 | inner_escape | A function gives back a slice of the row that it borrowed. | unsupported expression at `pick` |
+| whole_shown | A result with arrays in a record, a tuple and other arrays. The machine knows how many blocks it has. | `value (pair (left [1, 2, 9], right ([-5, 7], true), more [[8], [3]]), [some 1, none])` |
 | pointer_wide | A write to a `u64`. | unsupported expression at `x` |
 | pointer_held | A pointer in a tuple. | unsupported expression at `ptr.from_ref x` |
 | pointer_unnamed | A pointer to a value without a name. | unsupported expression at `(u32 3)` |

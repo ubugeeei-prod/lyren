@@ -149,6 +149,12 @@ The elements of an array may be arrays. They lie flat in the block of the outer 
 - **Loans.** A call that borrows `g[i]` gets a copy, which ends after it. The checker lets
   the result lead into `g`, so a result that may lead into the copy is unsupported.
 
+## Whole arrays
+
+`main` may give arrays in a tuple or a record, which
+[shown_arrays.lyr](shown_arrays.lyr) prints. In a test the program tells the machine how
+many blocks such a value has.
+
 ## Writes
 
 `xs[i] := e;` replaces an element in the block of the array, so every loan of it reads
@@ -396,6 +402,7 @@ limit 14.
   its result, see [the last call](#values). So a loop that lends its next turn a new
   array is as deep as it has turns.
 - An index in hex.
+- An array in an option, a result or a sum that `main` gives.
 - Arrays of owned elements, and `slice.at` and `slice.get` of an element that is an array.
 - A whole inner array for a `mut` input, and a call that borrows one and gives back what
   may lead into it, as a slice, see [inner arrays](#inner-arrays).
