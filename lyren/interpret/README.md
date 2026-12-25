@@ -499,16 +499,17 @@ outcome.
 
 `lyren exec --next` runs a unit with request `P`, so the observer prints
 what the program gave: each log entry on a line of its own and, after a
-completed run, `value` and main's value. Then it replaces the first byte
-of the same trace by `N`, for which the observer prints why the run
-stopped, or nothing. That row, as `N34@81 main failed with "too large"`,
-goes to the CLI diagnostics.
+completed run, `value` and main's value. After a NUL, which no such line
+holds, come rows for the user: why the run stopped, if it did, and that
+[something did not fit](texts.md#limits) into these lines. A row, as
+`N34@81 main failed with "too large"`, goes to the CLI diagnostics, and the
+first one decides the exit status.
 
 | Code | Severity | Run |
 | --- | --- | --- |
 | N34 | Error | a failure reached main's caller, at the `fail` that raised it |
 | N35 | Warning | unsupported, as in `Not evaluated yet: unsupported call` |
-| N36 | Warning | limit, as in `the evaluator's limit on steps was reached` |
+| N36 | Warning | limit, as in `the evaluator's limit on steps was reached`, or `on output` where a text or a value printed as `other` for want of room |
 | N37 | Error | invalid, as in `The checker accepted a run that used a moved value` |
 
 ## Limits and cost
