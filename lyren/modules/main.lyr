@@ -11,15 +11,22 @@ let main :=
     let root  := load_marked b e;
     let _     := link_names b e 0;
     let first := first_child b root;
+    let _     := find_modules b o first;
+    let own   := first_open b first;
+    let _     := check_passed_on b e (last_path b o module_first 0) (open_start b own);
     let _     := name_declarations b e o first;
-    let _ := say o "// Written from a module of the next dialect. Change that one.\n";
-    let _ := say_declarations b e o first;
-    let _ := say_helpers o;
-    let _ := match load_word o 0 with
+    let _     := say_declarations b e o own;
+    let _     := say_helpers o;
+    let body  := load_word o 0;
+    let _     := say_opening b o;
+    let _     := match load_word o 0 with
       | _ when load_word o 0 = text_limit -> exhausted e limit_steps 0
       | _                                 -> 0;
     match verdict e with
-      | 0 -> write_text o text_base (text_base + load_word o 0)
+      | 0 -> (
+        let _ := write_text o (text_base + body) (text_base + load_word o 0);
+        write_text o text_base (text_base + body)
+      )
       | _ -> (
         let _ := print_verdict e;
         write 256
@@ -37,6 +44,13 @@ let link_names :=
       link_names b e (i + 1)
     )
 
+// The first declaration of the module that is written.
+let first_open :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when module_of b node = 0 -> node
+    | _                           -> first_open b (next_sibling b node)
+
 // Name each declaration of the module and its constructors before the first use.
 let name_declarations :=
   | (b e o : bytes) (node : u32) : u32 -> match node with
@@ -47,7 +61,9 @@ let name_declarations :=
       let public := is_public b node;
       let index  := find_declaration b e name;
       let _      := match index with
-        | 0 -> unsupported e missing_expression (node_start b name)
+        | 0 when 0 < name_module b name -> 0
+        | 0 ->
+          unsupported e missing_expression (node_start b name)
         | _ -> (
           let _ := name_declared b e o name public;
           offer_declared b e o (index - 1) public
@@ -88,28 +104,42 @@ let is_public :=
   )
 
 let name_declared :=
-  | (b e o : bytes) (name : u32) (public : bool) : u32 -> match true with
-    | _ when 0 < name_module b name ->
-      unsupported e missing_import (node_start b name)
-    | _ when keeps_name b name -> set_name o name own_name
-    | _ when opposite public   -> set_name o name numbered_name
-    | _ when readable b name   -> set_name o name own_name
-    | _                        -> unsupported e missing_expression (node_start b name)
+  | (b e o : bytes) (name : u32) (public : bool) : u32 ->
+    match name_module b name with
+      | 0 -> name_own b e o name public
+      | _ -> match public with
+        | true  -> set_name o name imported_name
+        | false -> 0
+
+// Another module of the unit has its last name for itself, see imports.lyr.
+let name_own :=
+  | (b e o : bytes) (name : u32) (public : bool) : u32 -> (
+    let from  := node_start b name;
+    let taken := names_module b o from (node_end b name) module_first;
+    match true with
+      | _ when taken -> match public with
+        | true  -> unsupported e missing_import from
+        | false -> set_name o name numbered_name
+      | _ when keeps_name b name -> set_name o name own_name
+      | _ when opposite public   -> set_name o name numbered_name
+      | _ when readable b name   -> set_name o name own_name
+      | _                        -> unsupported e missing_expression from
+  )
 
 // A public function whose inputs need checks has a private twin, which gets a number.
 // S0 has to read the labels of a public record.
 let offer_declared :=
-  | (b e o : bytes) (index : u32) (public : bool) : u32 -> match public with
-    | false -> 0
-    | true  -> (
-      let name := declaration_name e index;
-      let ty   := resolve e (declaration_type e index);
-      match declaration_kind e index with
-        | 1 -> readable_labels b e (fields_of e ty)
-        | 2 when 0 < input_asks e ty (node_start b name) ->
-          set_name o name numbered_name
-        | _                                              -> 0
-    )
+  | (b e o : bytes) (index : u32) (public : bool) : u32 -> (
+    let name := declaration_name e index;
+    let ty   := resolve e (declaration_type e index);
+    match declaration_kind e index with
+      | _ when opposite public        -> 0
+      | _ when 0 < name_module b name -> 0
+      | 1 -> readable_labels b e (fields_of e ty)
+      | 2 when 0 < input_asks e ty (node_start b name) ->
+        set_name o name numbered_name
+      | _                                              -> 0
+  )
 
 let readable_labels :=
   | (b e : bytes) (field : u32) : u32 -> match field with
