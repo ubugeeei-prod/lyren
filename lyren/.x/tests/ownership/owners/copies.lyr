@@ -1,0 +1,251 @@
+// MEM.OWN - 21, Copying. A value of a type parameter copies where the type that a use
+// puts there does. So a function that uses one twice needs a type that copies, and each
+// use of the function has to keep to that. The checker infers it from the body.
+
+// Nobody writes that twice needs a type that copies. The checker infers it, and u32 is
+// one.
+let plain_twice := (
+  id := "MEM.OWN.117",
+  source := raw """
+    let twice : a -> (a, a) :=
+      | x -> (x, x)
+
+    let main : () -> (u32, u32) :=
+      | () -> twice 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 3)", native := pass),
+)
+
+// The function is the same, but a box moves. The use is wrong and not the function.
+let owner_twice := (
+  id := "MEM.OWN.118",
+  source := raw """
+    let twice : a -> (a, a) :=
+      | x -> (x, x)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let (p, q) := twice (box (u32 3));
+        let r := p;
+        let s := q;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 6, text := "(box (u32 3))"),
+    message := "twice uses its input twice, and a box u32 moves.",
+  ),
+)
+
+// Each function whose input goes to one that copies copies it, too. Nothing here is
+// declared before its use.
+let behind_functions := (
+  id := "MEM.OWN.119",
+  source := raw """
+    let outer : a -> (a, a) :=
+      | x -> middle x
+
+    let middle : a -> (a, a) :=
+      | x -> inner x
+
+    let inner : a -> (a, a) :=
+      | x -> (x, x)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let q := outer (box (u32 3));
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 12, text := "(box (u32 3))"),
+    message := "inner uses it twice, and a box u32 moves.",
+  ),
+)
+
+// A shared loan copies, and the text stays alive for both.
+let text_twice := (
+  id := "MEM.OWN.120",
+  source := raw """
+    let outer : a -> (a, a) :=
+      | x -> middle x
+
+    let middle : a -> (a, a) :=
+      | x -> inner x
+
+    let inner : a -> (a, a) :=
+      | x -> (x, x)
+
+    let main : () -> u32 :=
+      | () -> (
+        let (p, q) := outer (string.view "abc");
+        str.len p + str.len q
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// The two functions are checked together, so ping is used before pong has copied.
+let in_a_cycle := (
+  id := "MEM.OWN.121",
+  source := raw """
+    let ping : a -> u32 -> (a, a) :=
+      | x n -> pong x n
+
+    let pong : a -> u32 -> (a, a) :=
+      | x n -> match n with
+        | 0 -> (x, x)
+        | _ -> ping x (n - 1)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let q := ping (box (u32 3)) 2;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 11, text := "(box (u32 3))"),
+    message := "pong uses it twice, and a box u32 moves.",
+  ),
+)
+
+// A function that is an argument asks the same of its type.
+let function_that_copies := (
+  id := "MEM.OWN.122",
+  source := raw """
+    let twice : a -> (a, a) :=
+      | x -> (x, x)
+
+    let apply : (a -> b) -> a -> b :=
+      | f x -> f x
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let q := apply twice (box (u32 3));
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 9, text := "(box (u32 3))"),
+    message := "twice uses its input twice, and a box u32 moves.",
+  ),
+)
+
+// An option copies if its payload does.
+let payload_twice := (
+  id := "MEM.OWN.123",
+  source := raw """
+    let both : option a -> (option a, option a) :=
+      | o -> match o with
+        | none   -> (none, none)
+        | some x -> (some x, some x)
+
+    let main : () -> (option u32, option u32) :=
+      | () -> both (some 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(some 3, some 3)", native := pass),
+)
+
+// One arm that copies is enough, since the type does not tell which one runs.
+let copied_in_an_arm := (
+  id := "MEM.OWN.124",
+  source := raw """
+    let pick : a -> bool -> (a, option a) :=
+      | x c -> match c with
+        | true  -> (x, some x)
+        | false -> (x, none)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let q := pick (box (u32 3)) false;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 8, text := "(box (u32 3))"),
+    message := "The first arm of pick uses x twice, and a box u32 moves.",
+  ),
+)
+
+// Each arm uses the box once, so pick takes every type.
+let once_in_each_arm := (
+  id := "MEM.OWN.125",
+  source := raw """
+    let pick : a -> bool -> option a :=
+      | x c -> match c with
+        | true  -> some x
+        | false -> some x
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let q := pick (box (u32 3)) false;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1", native := pass),
+)
+
+// What the option may hold is known two bindings behind the call.
+let known_later := (
+  id := "MEM.OWN.126",
+  source := raw """
+    let twice : a -> (a, a) :=
+      | x -> (x, x)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let e := none;
+        let (first, _) := twice e;
+        let r : option (box u32) := first;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 8, text := "first"),
+    message := "twice has copied it, and an option of a box moves.",
+  ),
+)

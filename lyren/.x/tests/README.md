@@ -64,7 +64,7 @@ effects still have to do, and counts them.
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lyr), [Places](ownership/evidence/places.lyr), [Joins](ownership/evidence/joins.lyr), [Guards](ownership/evidence/guards.lyr) |
 | MEM.ALLOC | [Placement and costs](../spec/21-resources.md#placement-and-costs), [placement](../spec/25-placement.md) | [Storage](ownership/allocation/storage.lyr), [escapes](ownership/allocation/escapes.lyr), [owners](ownership/allocation/owners.lyr), [values](ownership/allocation/values.lyr), [vectors](ownership/allocation/vectors.lyr), [their bounds](ownership/allocation/vector_bounds.lyr), [their functions](ownership/allocation/vector_functions.lyr), [their last elements](ownership/allocation/vector_pops.lyr), [their regions](ownership/allocation/vector_regions.lyr), [their views](ownership/allocation/vector_views.lyr), legacy [regions](ownership/allocation/regions.lyr), [pins](ownership/allocation/pins.lyr), [futures](ownership/allocation/futures.lyr) |
 | MEM.CHECK | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [external boundaries](../spec/35-abi.md), [model checks](../spec/23-provenance.md) | Legacy [machine](ownership/validation/machine.lyr), [boundaries](ownership/validation/boundaries.lyr), [models](ownership/validation/models.lyr) |
-| MEM.OWN | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | [Uses](ownership/owners/uses.lyr), [calls](ownership/owners/calls.lyr), [repeats](ownership/owners/repeats.lyr), [drops](ownership/owners/drops.lyr), [duties](ownership/owners/duties.lyr), [exits](ownership/owners/exits.lyr), legacy [moves](ownership/owners/moves.lyr), [closures](ownership/owners/closures.lyr), [cleanup](ownership/owners/cleanup.lyr) |
+| MEM.OWN | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | [Uses](ownership/owners/uses.lyr), [calls](ownership/owners/calls.lyr), [repeats](ownership/owners/repeats.lyr), [copies](ownership/owners/copies.lyr), [drops](ownership/owners/drops.lyr), [duties](ownership/owners/duties.lyr), [exits](ownership/owners/exits.lyr), legacy [moves](ownership/owners/moves.lyr), [closures](ownership/owners/closures.lyr), [cleanup](ownership/owners/cleanup.lyr) |
 | MEM.BORROW | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime), [borrow checking](../spec/26-destruction.md#borrow-checking), [scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Names](ownership/borrows/locals.lyr), [values](ownership/borrows/values.lyr), [paths](ownership/borrows/paths.lyr), [results](ownership/borrows/results.lyr), [parts](ownership/borrows/parts.lyr), [elements](ownership/borrows/elements.lyr), [functions and futures](ownership/borrows/given.lyr), [what their bodies hold](ownership/borrows/held.lyr), [what a pattern lends](ownership/borrows/shown.lyr), [records that it opens](ownership/borrows/opened.lyr), [functions that change something](ownership/borrows/alone.lyr), [tasks](ownership/borrows/tasks.lyr), [dropped tasks](ownership/borrows/drops.lyr), [calls](ownership/borrows/passed.lyr), [stores](ownership/borrows/stores.lyr), [functions in cells](ownership/borrows/keepers.lyr), [bodies](ownership/borrows/bodies.lyr), [slices](ownership/borrows/slices.lyr), [calls, guards and arms with them](ownership/borrows/slice_calls.lyr), legacy [borrows](ownership/borrows/borrows.lyr) |
 | MEM.RAW | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory) | [Unsafe](ownership/raw/unsafe.lyr), legacy [pointers](ownership/raw/pointers.lyr), [representation](ownership/raw/representation.lyr) |
 | MEM.ATOMIC | [Operations](../spec/22-memory.md#operations), [authority and targets](../spec/22-memory.md#authority-and-targets) | [Cells](ownership/atomics/cells.lyr), [orders](ownership/atomics/orders.lyr), [updates](ownership/atomics/updates.lyr), [fences and comparisons](ownership/atomics/fences.lyr), [order pairs](ownership/atomics/pairs.lyr) |
@@ -387,29 +387,29 @@ fails shows its exit status, never a verdict.
   the write, so `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one
   through a shared loan is `type` there, so `shared_place` is type, as RUN.PROG.131
   observes. A read of a cell whose contents do not copy is `ownership` at the call, so
-  `missing_copy` is ownership, as RUN.PROG.113 observes. A cell that a task would share
-  is `ownership` at its name in the future, so `missing_sync` is ownership, as
-  EFF.TASK.025 observes. A box that leaves the scope of its arena and a task that leaves
-  its scope are `region` at that scope, as MEM.ALLOC.025 and EFF.TASK.011
-  observe. A field of an external binding that chapter 35 does not admit is `type` at
-  its value, so `abi_symbol`, `abi_direction`, `abi_target`, `abi_convention`,
-  `abi_failure`, `abi_subject` and `abi_signature` are type, and `abi_duplicate` is type
-  at the second symbol, as ABI.LINK.006 and 015 to 021 observe. A use that leaves more
-  than one candidate of an overload set is `ambiguous`, so `ambiguous_input` is
-  ambiguous, as TYP.TERM.007 observes. A match whose arms leave a value of its subject
-  uncovered is `coverage` at the match, so `missing_case` is coverage, as RUN.UNIT.009
-  observes. A clause that only names what an earlier one took is `coverage` at its bar,
-  so `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. A use at run time of `x
-  @ 0`, a second use of `x @ 1` and a path without one are `usage`, so `erased_use`,
-  `repeated_linear` and `missing_use` are usage, as TYP.ERASE.026 and TYP.USAGE.021 and
-  023 observe. An effect that a signature does not admit is `effect` at the signature,
-  as EFF.STATE.002 observes, and so is `unhandled_failure`, as EFF.FAIL.132 observes. A
-  guard that states an
-  equality with no decision procedure is `decision` at the equality, so
-  `undecidable_guard` is decision, as PRF.REL.028 observes. An operator that
-  the dialect does not have is `operator` at the operator, so
-  `unbound_operator` is operator, as PRF.REL.031 observes. An escape that an
-  ordinary string does not know, or that names no scalar, is `literal` at
+  `missing_copy` is ownership, as RUN.PROG.113 observes. An owner that a function would
+  copy is `copy` at the argument, so `copied_owner` is copy, as MEM.OWN.118 observes. A
+  cell that a task would share is `ownership` at its name in the future, so
+  `missing_sync` is ownership, as EFF.TASK.025 observes. A box that leaves the scope of
+  its arena and a task that leaves its scope are `region` at that scope, as
+  MEM.ALLOC.025 and EFF.TASK.011 observe. A field of an external binding that chapter 35
+  does not admit is `type` at its value, so `abi_symbol`, `abi_direction`, `abi_target`,
+  `abi_convention`, `abi_failure`, `abi_subject` and `abi_signature` are type, and
+  `abi_duplicate` is type at the second symbol, as ABI.LINK.006 and 015 to 021 observe.
+  A use that leaves more than one candidate of an overload set is `ambiguous`, so
+  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A match whose arms leave a
+  value of its subject uncovered is `coverage` at the match, so `missing_case` is
+  coverage, as RUN.UNIT.009 observes. A clause that only names what an earlier one took
+  is `coverage` at its bar, so `unreached_clause` is coverage, as TYP.CLAUSE.022
+  observes. A use at run time of `x @ 0`, a second use of `x @ 1` and a path without one
+  are `usage`, so `erased_use`, `repeated_linear` and `missing_use` are usage, as
+  TYP.ERASE.026 and TYP.USAGE.021 and 023 observe. An effect that a signature does not
+  admit is `effect` at the signature, as EFF.STATE.002 observes, and so is
+  `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an equality with no
+  decision procedure is `decision` at the equality, so `undecidable_guard` is decision,
+  as PRF.REL.028 observes. An operator that the dialect does not have is `operator` at
+  the operator, so `unbound_operator` is operator, as PRF.REL.031 observes. An escape
+  that an ordinary string does not know, or that names no scalar, is `literal` at
   its backslash, so `invalid_escape` is literal, as SYN.LIT.413 observes. A
   rule without a word stays `pending` there.
 - The group filter runs first, so its line must hold instead when it does not

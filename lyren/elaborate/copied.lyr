@@ -1,0 +1,137 @@
+// Which type parameters a function copies. By chapter 21 a value of a type parameter
+// copies where the type that a use puts there does. So a function that uses x : a a
+// second time asks that a copies, and whoever uses the function has to keep to it:
+//
+//   let twice : a -> (a, a) := | x -> (x, x)
+//
+// The record of the parameter gets a note, and each use of the name twice gives the
+// note to its unknown, also where no call follows, as in map twice. An unknown with a
+// note stands for no type that does not copy, see solves. If it stands for a parameter
+// of the function around the use, that one gets the note, and so on.
+//
+// A use may come before the note, since a function may use itself or be in a group with
+// others. While a declaration is open that such a use has reached, each use leaves a
+// link from the parameter to its unknown, and the note follows the links.
+
+// A value that moves and goes to a function that copies it.
+let rule_copy := 18
+
+// The notes of a parameter or an unknown stand in the third byte of its record. The
+// first one says of a parameter that an entry names it, see named_by_entry, and of an
+// unknown that it only hands a value on, see hands_on.
+let letter_byte := 2
+
+let note_own    := 1
+
+let note_copies := 2
+
+// A parameter that no declaration keeps, as one of a local function or of an input
+// {a : type} -> a -> a. No use of it would see a note.
+let note_hidden := 4
+
+let has_note :=
+  | (e : bytes) (t flag : u32) : bool -> mask_has (get (e, t + letter_byte)) flag
+
+let add_note :=
+  | (e : bytes) (t flag : u32) : u32 -> match has_note e t flag with
+    | true  -> 0
+    | false -> put (e, t + letter_byte, get (e, t + letter_byte) + flag)
+
+let drop_note :=
+  | (e : bytes) (t flag : u32) : u32 -> match has_note e t flag with
+    | true  -> put (e, t + letter_byte, get (e, t + letter_byte) - flag)
+    | false -> 0
+
+// How copyable treats a type parameter: as an owner, as its note says, or as one that
+// gets a note, in the body that needs the copy or for what a use puts there.
+let copy_walk    := 33944
+
+let walk_plainly := 0
+
+let walk_noted   := 1
+
+let walk_asking  := 2
+
+let walk_giving  := 3
+
+// The newest link, or zero: a record with a parameter, the link before it and what
+// has the note if the parameter does.
+let copy_links := 33948
+
+let walks_plainly :=
+  | (e : bytes) : bool -> load_word e copy_walk = walk_plainly
+
+let walks_as :=
+  | (e : bytes) (walk ty : u32) : bool -> (
+    let around := load_word e copy_walk;
+    let _      := store_word e copy_walk walk;
+    let copies := copyable e ty;
+    let _      := store_word e copy_walk around;
+    copies
+  )
+
+// Whether a value of this type copies where its function has the notes that it has.
+let copies_noted :=
+  | (e : bytes) (ty : u32) : bool -> match copyable e ty with
+    | true  -> true
+    | false -> walks_as e walk_noted ty
+
+// Whether one copies if its type parameters get notes. They do.
+let asks_copy :=
+  | (e : bytes) (ty : u32) : bool -> walks_as e walk_asking ty
+
+let gives_copy :=
+  | (e : bytes) (ty : u32) : bool -> walks_as e walk_giving ty
+
+// Whether a parameter or an unknown copies here.
+let letter_copies :=
+  | (e : bytes) (t : u32) : bool -> match load_word e copy_walk with
+    | 0 -> false
+    | 1 -> has_note e t note_copies
+    | _ -> note_copied e t
+
+// The other types that copy with a note. A function may change what it captured, so a
+// copy of one needs rules that look at the function. So does a loan in the body that
+// asks. What a use puts there may be a shared loan or a text, since the types of the
+// function tell each user what its result lends.
+let plain_copy :=
+  | (e : bytes) (kind : u32) : bool -> match kind with
+    | _ when kind = type_string  -> false
+    | _ when kind = type_ref     -> load_word e copy_walk = walk_giving
+    | _ when kind = type_slice   -> load_word e copy_walk = walk_giving
+    | _ when kind = type_str     -> load_word e copy_walk = walk_giving
+    | _ when kind < type_nominal -> true
+    | _ when kind - type_u64 < 8 -> true
+    | _ when kind - type_fin < 6 -> true
+    | _                          -> kind = type_numeral
+
+// Give a parameter or an unknown the note. False if nobody would see it.
+let note_copied :=
+  | (e : bytes) (t : u32) : bool -> match true with
+    | _ when has_note e t note_copies -> true
+    | _ when has_note e t note_hidden -> false
+    | _ -> (
+      let _ := add_note e t note_copies;
+      match type_kind e t = type_meta with
+        | true  -> true
+        | false -> follow_note e (load_word e copy_links) t
+    )
+
+let follow_note :=
+  | (e : bytes) (link parameter : u32) : bool -> match true with
+    | _ when link = 0 -> true
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ -> (
+      let kept := match type_first e link = parameter with
+        | true  -> gives_copy e (type_effects e link)
+        | false -> true;
+      match kept with
+        | true  -> follow_note e (type_second e link) parameter
+        | false -> false
+    )
+
+// Whether an unknown may stand for this type, which takes over a note.
+let keeps_copied :=
+  | (e : bytes) (unknown ty : u32) : bool -> match has_note e unknown note_copies with
+    | true  -> gives_copy e ty
+    | false -> true

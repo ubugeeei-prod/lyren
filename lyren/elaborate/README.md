@@ -50,7 +50,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 4. [types.lyr](types.lyr) builds and reads type records.
    [families.lyr](families.lyr) reads the types with parameters, and
    [record_families.lyr](record_families.lyr) the records among them.
-   [copies.lyr](copies.lyr) tells which values copy.
+   [copies.lyr](copies.lyr) tells which values copy, and [copied.lyr](copied.lyr)
+   which type parameters a function copies.
    [lengths.lyr](lengths.lyr) reads the index of an array or a `fin`: a number,
    or an input `n` of a declaration, and [carriers.lyr](carriers.lyr) the type that a
    refinement selects from.
