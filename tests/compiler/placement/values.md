@@ -12,7 +12,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | unit_word | A word is no unit: `five 3`. | rejected type at `3` |
 | word_unit | Unit is no word: `next ()`. | rejected type at `()` |
 | word_entry | `main` of a word input is no entry. | unsupported entry at `x` |
-| tree_value | A leaf has no report yet. | unsupported entry at `main` |
+| tree_value | A leaf has no report yet. | unsupported result at `main` |
 | option_some | `some x` binds the payload of `some 7`. | `value 7` |
 | option_pass | A call's option goes on to a call, and `none`'s arm comes first. | `value 42` |
 | option_wrap | main gives `some 3`. | `value some 3` |
@@ -266,7 +266,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cell_region_escape | Contents of a local arena for an older cell. | unsupported expression at `leaf` |
 | cell_order | A cell made for a call after an owned argument. | unsupported expression at `cell` |
 | cell_nested | A cell in a cell. | unsupported expression at `cell` |
-| cell_entry | A cell as the value of `main`. | unsupported entry at `main` |
+| cell_entry | A cell as the value of `main`. | unsupported result at `main` |
 | cell_tail | A call that lends a cell made for it is the whole body of an arm and of a function, and the cell goes after the callee's log. | `log word` before `r-1`, `log wide` before `r-6` and `r-8`, then `value 8589934598` |
 | cell_unmade | Functions that write and drop a cell, in a unit that makes none. | `value 4` |
 | cell_piped | A pipeline lends a local, lends a cell made for its stage and writes one. | `value 9` |

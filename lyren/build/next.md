@@ -32,7 +32,8 @@ Without one its own path does, as in a [package](packages.md): `steps.lyr` is
 `env.steps`, and both `text/lines.lyr` and `text/lines/lines.lyr` are
 `env.text.lines`. The last file is the root of the unit. It needs no name and
 holds `main`. A finding names the file that holds it. No command looks for a
-file that an import may mean.
+file that an import may mean, so an import is N31 until the command names the
+file of its module before the last one.
 
 ```text
 $ lyren exec --next scale.lyr uses.lyr
@@ -80,7 +81,8 @@ $ lyren build --next total.lyr --out total
 ```
 
 Without `--out` it is `.work/next/total` in the current directory, named after
-the last file. `--out` never replaces a source file of the unit.
+the last file. `--out` never replaces a source file, neither one whose name ends
+in `.lyr` nor one of the unit.
 `.work/next/.cache` keeps the program of each unit under the digest of its
 source, the tools and, on a Mac, the SDK and its linker. So a unit that has not
 changed is `Reused`, and builds of two units at the same time do not disturb
