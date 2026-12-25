@@ -199,37 +199,86 @@ let host_run :=
   )
 
 // The bit 1 of how passes the environment on, and the bit 2 takes what the program
-// writes to its output instead of showing it.
+// writes to its output instead of showing it. With the bit 4 the text starts with the
+// input of the program: its length in decimal, a zero octet and that many octets.
 let host_command_run :=
   | (m : bytes) (how count text : u32) : (u32, u32, u32) -> (
     let record := text_record m text;
     let start  := word_at m record;
     let stop   := start + word_at m (record + 4);
+    match how / 4 % 2 with
+      | 0 -> run_checked m how count (start, stop) 0
+      | _ -> (
+        let (from, length) := counted_input m start stop 0;
+        match length < stop - from with
+          | true  -> feed_words m how count (from, length) stop
+          | false -> (1, 22, 0)
+      )
+  )
+
+// Where the input starts and how long it is. Without a number and its zero in the text
+// it is as long as nothing can be.
+let counted_input :=
+  | (m : bytes) (at stop length : u32) : (u32, u32) -> match at < stop with
+    | false -> (stop, 4294967295)
+    | true  -> match get (m, at) with
+      | 0 -> (at + 1, length)
+      | _ when get (m, at) - 48 < 10 ->
+        counted_input m (at + 1) stop (length * 10 + get (m, at) - 48)
+      | _ -> (stop, 4294967295)
+
+// The input goes to a file without a name first. A pipe would hold only a part of it,
+// and this program could not wait for the output meanwhile.
+let feed_words :=
+  | (m : bytes) (how count : u32) (input : (u32, u32)) (stop : u32)
+    : (u32, u32, u32) -> (
+    let (from, length) := input;
+    let file := host_memfd "input\x00";
+    match host_failed file with
+      | true  -> (1, 0 - file, 0)
+      | false -> (
+        let (tag, cause) := give_rest m file from length;
+        let _      := host_seek (file, 0, 0);
+        let answer := match tag with
+          | 0 -> run_checked m how count (from + length, stop) file
+          | _ -> (1, cause, 0);
+        let _ := host_close file;
+        answer
+      )
+  )
+
+let run_checked :=
+  | (m : bytes) (how count : u32) (words : (u32, u32)) (input : u32)
+    : (u32, u32, u32) -> (
+    let (start, stop) := words;
     match true with
       | _ when count = 0 -> (1, 22, 0)
       | _ when count_zeros m start stop 0 = count -> match get (m, stop - 1) with
-        | 0 -> run_words m how (copy_behind m start (stop - start) (stop - start))
+        | 0 ->
+          run_words m how (copy_behind m start (stop - start) (stop - start)) input
         | _ -> (1, 22, 0)
       | _ -> (1, 22, 0)
   )
 
 let run_words :=
-  | (m : bytes) (how : u32) (words : bytes) : (u32, u32, u32) -> match how / 2 % 2 with
-    | 0 -> run_child m how words (0, 0)
+  | (m : bytes) (how : u32) (words : bytes) (input : u32)
+    : (u32, u32, u32) -> match how / 2 % 2 with
+    | 0 -> run_child m how words (input, 0, 0)
     | _ -> (
       let (reader, writer) := host_pipe 0;
       match host_failed reader with
         | true  -> (1, 0 - reader, 0)
-        | false -> run_child m how words (reader, writer)
+        | false -> run_child m how words (input, reader, writer)
     )
 
 // The pipe closes when the program starts, and has the error if it does not, so no
-// status of the program can be taken for an error. output is another pipe, or zeros
-// if the program writes where this one does.
+// status of the program can be taken for an error. The streams are
+// the file of the input and both ends of a pipe for the output, or zeros for those of
+// this program.
 let run_child :=
-  | (m : bytes) (how : u32) (arguments : bytes) (output : (u32, u32))
+  | (m : bytes) (how : u32) (arguments : bytes) (streams : (u32, u32, u32))
     : (u32, u32, u32) -> (
-    let (source, target) := output;
+    let (input, source, target) := streams;
     let (reader, writer) := host_pipe 0;
     match host_failed reader with
       | true  -> (
@@ -239,7 +288,7 @@ let run_child :=
       | false -> (
         let child := host_fork 0;
         match child with
-          | 0 -> (start_child writer how arguments target, 0, 0)
+          | 0 -> (start_child writer how arguments (input, target), 0, 0)
           | _ -> (
             let _      := host_close writer;
             let _      := close_pipe target 0;
@@ -286,16 +335,22 @@ let ended_child :=
 
 // The rest of a child, which comes back only from a program that does not start.
 let start_child :=
-  | (writer how : u32) (arguments : bytes) (target : u32) : u32 -> (
-    let moved := match target with
-      | 0 -> 0
-      | _ -> host_dup (target, 1);
+  | (writer how : u32) (arguments : bytes) (streams : (u32, u32)) : u32 -> (
+    let (input, target) := streams;
+    let fed   := move_stream input 0;
+    let moved := move_stream target 1;
     let cause := match true with
+      | _ when host_failed fed   -> fed
       | _ when host_failed moved -> moved
       | _ when how % 2 = 1       -> host_command arguments
       | _                        -> host_exec arguments;
     tell_failure writer (0 - cause)
   )
+
+let move_stream :=
+  | (file stream : u32) : u32 -> match file with
+    | 0 -> 0
+    | _ -> host_dup (file, stream)
 
 let tell_failure :=
   | (writer cause : u32) : u32 -> (

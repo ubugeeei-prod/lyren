@@ -87,7 +87,8 @@ the length of its path and 16 bytes from them, `take_facts` 144 more and `take_l
 
 A program is started as `host_run` does it: a child process gets the streams and
 calls `host_exec`, or `host_command` to pass the environment on. A pipe between the two closes when that succeeds and carries the
-error if not, so an error is no status. Random bytes come from `/dev/urandom`.
+error if not, so an error is no status. An input for the program lies in a
+`host_memfd` before the program starts. Random bytes come from `/dev/urandom`.
 
 ## Packaged tools
 
