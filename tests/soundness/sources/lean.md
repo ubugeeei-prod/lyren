@@ -15,7 +15,7 @@ hold once it comes.
 
 | Mechanism | There | Here |
 | --- | --- | --- |
-| A parameter that no constructor uses is dropped before its type is checked | #14576, #14577, #16736 | Refused (E37), since each argument is checked where it stands: `unused_parameter_ill_typed`. The constructors of a sum are out of scope in its own declaration (E32): `own_constructor_in_parameter` |
+| A parameter that no constructor uses is dropped before its type is checked | #14576, #14577, #16736 | Refused (E37), since each argument is checked where it stands: `unused_parameter_ill_typed`. The parameter cannot be a constructor of the sum that is declared either (E58): `own_constructor_in_parameter` |
 | The index of a constructor speaks of its own family | #2125 | Refused (E58), even if the index computes to a constant: `family_in_its_own_index` |
 | Helper types of nested sums that a program can name | #14616, #14846, #16490 | Absent: the kernel makes no helper types. A nested occurrence is looked at in place |
 | A recursor that nobody checks | #14808, #15705, #16647 | `elim` is a rule and not a constant. The kernel derives the type of each method from the constructor, for each use |
