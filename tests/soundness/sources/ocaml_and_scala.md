@@ -43,7 +43,7 @@ feature, and what has to hold once it comes.
 
 | Mechanism | There | Here |
 | --- | --- | --- |
-| Two types of one name count as one type | scala/bug#13205 | Refused: `module_types_of_one_name`, `module_constructors_swapped`, `module_records_of_one_name`, `module_private_type` |
+| Two types of one name count as one type | scala/bug#13205 | Refused: `module_types_of_one_name`, `module_constructors_swapped`, `module_records_of_one_name`, `module_type_of_caller` |
 | A letter stands for any type, though a cell already holds it | ocaml/ocaml#7414, ocaml/ocaml#8550 | Refused: `local_cell_letter`, `local_partial_letter`, `local_call_letter` |
 | A value is used as evidence before it exists | ocaml/ocaml#7215, scala/scala3#5854, scala/scala3#11572 | Refused: `value_in_circle`. No value carries an equality of types |
 | Evidence for a later stage or for erased code is used now | scala/scala3#9353, scala/scala3#4060 | Refused for erased inputs: `usage_erased_matched`, `usage_erased_kept`. If types become evidence, an erased one has to be proved, not assumed |
