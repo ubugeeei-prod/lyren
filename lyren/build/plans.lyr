@@ -1,0 +1,215 @@
+// Every request of one command plans against the same workspace directory,
+// graph and staging buffer. Stored plans are reusable only when the graph
+// came entirely from cached rows, so no tracked input changed. The ledger gets
+// a note for each product that a request names (budget.lyr).
+let planning := new (
+  dir      : u32,
+  graph    : u32,
+  pending  : bytes,
+  reusable : bool,
+  ledger   : ledger,
+)
+
+// Only a command that has succeeded publishes its staged entries and its notes.
+let commit :=
+  | (planned : planning) : u32 -> (
+    let planning (dir := dir, graph := graph, pending := pending, ..) := planned;
+    let planning (ledger := book, ..) := planned;
+    let _ := publish dir pending (load_word pending 0);
+    settle dir graph book
+  )
+
+// The line that asks the planner (plan.lyr) for a target under a profile.
+let plan_request :=
+  | (target profile : u32) : u32 -> (
+    let rich := append (literal "!") target;
+    cat rich (literal "\t") (name profile)
+  )
+
+// A test of a label always builds under dev.
+let label_request :=
+  | (target : u32) : u32 -> plan_request target (literal "dev")
+
+// What a plan is for.
+let plan_use := (
+  | to_build
+  | to_test
+)
+
+// The plan for a request, where `ahead` is what plans_ahead has for it.
+let target_plan :=
+  | (planned : planning) (use : plan_use) (request ahead : u32) : u32 -> (
+    let plan := match ahead with
+      | 0 -> plan_alone planned request
+      | _ -> ahead;
+    let planning (ledger := book, ..) := planned;
+    let suffix := output_mode (record_byte plan 0);
+    let target := slice request 1 (length request);
+    let _      := note_use book [cache_key request 0 0, target, suffix];
+    match use with
+      | to_build -> built_plan plan
+      | to_test  -> tested_plan plan
+  )
+
+// The first byte of a plan selects the backend:
+//
+//   T 84  test suite, a B0 image      E 69  Linux x86-64 ELF
+//   B 66  binary, a B0 image          M 77  Darwin arm64 Mach-O
+//   L 76  library                     W 87  core Wasm
+//   D 68  the profile's own linker    I 73  LLVM IR
+//   1 to 3 (49 to 51)  WASI preview 1 to 3, the last two as components
+//
+// N 78 asks for the host's native format. The host file selects E or M.
+let native_plan :=
+  | (plan : u32) : u32 -> append (native_selector 0) (slice plan 1 (length plan))
+
+// Resolve N before task execution or cache lookup. M requires the local
+// Apple toolchain. Explicit Linux ELF output remains cross-compilable.
+let built_plan :=
+  | (plan : u32) : u32 -> match record_byte plan 0 with
+    | 78 -> native_plan plan
+    | 77 -> darwin_plan plan
+    | _  -> plan
+
+// The bootstrap workspace explicitly selects B0 (B binaries, T suites).
+let tested_plan :=
+  | (plan : u32) : u32 -> match record_byte plan 0 with
+    | 66 -> plan
+    | 84 -> plan
+    | 78 -> native_plan plan
+    | _  -> fail (
+      "Label tests require a binary or suite with a native or B0 dev profile."
+    )
+
+// Plans are cached like the rows of a module, under the planner and the graph and
+// with one slot for each request. A new plan is staged beside those rows and
+// published only when the command succeeds.
+let plan_key :=
+  | (planning (graph := graph, ..) : planning) : (u32, u32) ->
+    hash_field graph (hash_start (tool "plan"))
+
+let plan_slot :=
+  | (request : u32) : u32 ->
+    append (literal ".work/.config/plan.") (cache_key request 0 0)
+
+let stored_plan :=
+  | (planning (dir := dir, reusable := reusable, ..) : planning) (key : (u32, u32))
+    (request : u32) : u32 -> match reusable with
+      | false -> 0
+      | true  ->
+        kept_rows key (relative_path dir (plan_slot request)) request 0 (alloc 0)
+
+let keep_plan :=
+  | (planning (pending := pending, ..) : planning) (key : (u32, u32))
+    (request plan : u32) : u32 -> (
+    let _ := stage pending (plan_slot request) (stamped key request 0 plan);
+    plan
+  )
+
+let plan_alone :=
+  | (planned : planning) (request : u32) : u32 -> (
+    let key  := plan_key planned;
+    let kept := stored_plan planned key request;
+    match kept with
+      | 0 -> (
+        let planning (graph := graph, ..) := planned;
+        let input := cat request (lf 0) graph;
+        keep_plan planned key request (invoke ("plan", input, request, input))
+      )
+      | _ -> kept
+  )
+
+// The plans of many requests, a word each. A request that is 0 keeps 0. Those
+// that no slot has share a run of the planner. If it fails, they keep 0 too, and
+// each is planned alone when its turn comes, so that the first bad one is
+// reported as if there were no others.
+let plans_ahead :=
+  | (planned : planning) (requests : bytes) : bytes -> (
+    let plans := alloc (size requests);
+    match size requests - next_missing requests plans 0 with
+      | 0 -> plans
+      | _ -> (
+        let key := plan_key planned;
+        let _   := stored_plans planned key requests plans 0;
+        plan_together planned key requests plans (next_missing requests plans 0)
+      )
+  )
+
+// The place of the first request from byte i on that has no plan yet.
+let next_missing :=
+  | (requests plans : bytes) (i : u32) : u32 -> match size requests - i with
+    | 0 -> i
+    | _ when load_word requests i = 0 -> next_missing requests plans (i + 4)
+    | _ when 0 < load_word plans i    -> next_missing requests plans (i + 4)
+    | _                               -> i
+
+let stored_plans :=
+  | (planned : planning) (key : (u32, u32)) (requests plans : bytes) (i : u32) : u32 ->
+    match size requests - i with
+      | 0 -> 0
+      | _ -> (
+        let request := load_word requests i;
+        let plan    := match request with
+          | 0 -> 0
+          | _ -> stored_plan planned key request;
+        let _ := store_word plans i plan;
+        stored_plans planned key requests plans (i + 4)
+      )
+
+// Plan the requests from byte i on, as many in one run as its input has room for.
+// Each plan has a zero byte before its rows, and one more ends it.
+let plan_together :=
+  | (planned : planning) (key : (u32, u32)) (requests plans : bytes) (i : u32)
+    : bytes -> match size requests - i with
+      | 0 -> plans
+      | _ -> (
+        let planning (graph := graph, ..) := planned;
+        let fd   := io_result (host_memfd "requests\x00");
+        let room := 65535 - length graph;
+        let (end, count) := add_requests fd requests plans i room 0;
+        let _     := emit_data fd graph;
+        let input := read_fd fd;
+        match count with
+          | _ when count < 2 -> plans
+          | _ -> (
+            let answer := run_image (tool "plan") input;
+            match complete answer (count * 2) with
+              | false -> plans
+              | true  -> (
+                let _ := take_plans planned key requests plans i answer 0;
+                plan_together planned key requests plans end
+              )
+          )
+      )
+
+// Return the place of the first request that the input has no room for, or the end,
+// and how many it has.
+let add_requests :=
+  | (fd : u32) (requests plans : bytes) (i room count : u32) : (u32, u32) ->
+    match size requests - i with
+      | 0 -> (i, count)
+      | _ -> (
+        let request := load_word requests i;
+        let n       := length request + 1;
+        match n < room with
+          | false -> (i, count)
+          | true  -> (
+            let _    := emit_data fd request;
+            let _    := write_all fd "\n" 0 1;
+            let next := next_missing requests plans (i + 4);
+            add_requests fd requests plans next (room - n) (count + 1)
+          )
+      )
+
+let take_plans :=
+  | (planned : planning) (key : (u32, u32)) (requests plans : bytes)
+    (i answer at : u32) : u32 -> match length answer - at with
+      | 0 -> 0
+      | _ -> (
+        let rows := zero_in answer at (length answer) + 1;
+        let end  := zero_in answer rows (length answer);
+        let plan := keep_plan planned key (load_word requests i) (slice answer at end);
+        let _    := store_word plans i plan;
+        let next := next_missing requests plans i;
+        take_plans planned key requests plans next answer (end + 1)
+      )

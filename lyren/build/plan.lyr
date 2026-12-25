@@ -23,17 +23,16 @@ let load :=
 
 let ingest :=
   | (b : bytes) (i : u32) : u32 -> (
-    let x    := read 0;
-    let room := check (i < 65536) 1;
-    match x = 4294967295 with
-      | true  -> check (get (b, i - 1) = 10) 1
-      | false -> (
-        let valid := match x with
-          | 9  -> true
-          | 10 -> true
-          | _  -> x - 32 < 95;
-        let printable := check valid 1;
-        let _         := put (b, i, x);
+    let x := read 0;
+    let _ := check (i < 65536) 1;
+    match x with
+      | 4294967295 -> check (get (b, i - 1) = 10) 1
+      | _ -> (
+        let _ := match x with
+          | 9  -> 0
+          | 10 -> 0
+          | _  -> check (x - 32 < 95) 1;
+        let _ := put (b, i, x);
         ingest b (i + 1)
       )
   )
@@ -63,18 +62,16 @@ let line :=
     | false -> line (b, i + 1)
 
 let identical :=
-  | (b : bytes) (i j : u32) : bool -> match get (b, i) < 32 with
-    | true  -> get (b, j) < 32
-    | false -> match get (b, i) = get (b, j) with
-      | true  -> identical b (i + 1) (j + 1)
-      | false -> false
+  | (b : bytes) (i j : u32) : bool -> match true with
+    | _ when get (b, i) < 32         -> get (b, j) < 32
+    | _ when get (b, i) = get (b, j) -> identical b (i + 1) (j + 1)
+    | _                              -> false
 
 let matches :=
-  | (b : bytes) (i : u32) (s : bytes) (j : u32) : bool -> match j = size s with
-    | true  -> get (b, i) < 32
-    | false -> match get (b, i) = get (s, j) with
-      | true  -> matches b (i + 1) s (j + 1)
-      | false -> false
+  | (b : bytes) (i : u32) (s : bytes) (j : u32) : bool -> match true with
+    | _ when j = size s              -> get (b, i) < 32
+    | _ when get (b, i) = get (s, j) -> matches b (i + 1) s (j + 1)
+    | _                              -> false
 
 let kind :=
   | (b : bytes, p : u32) : u32 -> get (b, 196608 + p)
@@ -168,46 +165,28 @@ let dots :=
       | _  -> dots b (i + 1) end n
 
 let path :=
-  | (b : bytes, i : u32, start : u32) : u32 -> (
-    let x        := get (b, i);
-    let boundary := match x = 47 with
-      | true  -> true
-      | false -> x < 32;
-    match boundary with
-      | false -> (
-        let slash := check (match x = 92 with
-          | true  -> false
-          | false -> true) 1;
-        path (b, i + 1, start)
-      )
-      | true  -> (
-        let segment := check (start < i) 1;
-        let code    := segment_code b start (i - start);
-        let product := check (code = 0) code;
-        match x = 47 with
-          | true  -> path (b, i + 1, i + 1)
-          | false -> 0
-      )
+  | (b : bytes) (i start : u32) : u32 -> match get (b, i) with
+    | 92 -> check false 1
+    | 47 -> (
+      let _ := segment b start i;
+      path b (i + 1) (i + 1)
+    )
+    | _ when get (b, i) < 32 -> segment b start i
+    | _                      -> path b (i + 1) start
+
+let segment :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let _    := check (start < end) 1;
+    let code := segment_code b start (end - start);
+    check (code = 0) code
   )
 
 // A standalone package is the one member of a root in its own directory.
 // Only a member path may be exactly ".", which names that directory.
 let member_path :=
-  | (b : bytes) (t p : u32) : u32 -> match t = 2 with
-    | false -> path (b, p, p)
-    | true  -> match matches b p "." 0 with
-      | true  -> 0
-      | false -> path (b, p, p)
-
-// The offset of the LF that ends a row. The options of a profile and the
-// arguments of a program run up to it, and any of them may be empty.
-let row_end :=
-  | (b : bytes) (p : u32) : u32 -> line (b, p) - 1
-
-// A generate row continues with a nonempty tool and version, then any
-// arguments.
-let pinned_end :=
-  | (b : bytes) (p : u32) : u32 -> row_end b (stop b (value b p))
+  | (b : bytes) (t p : u32) : u32 -> match t with
+    | 2 when matches b p "." 0 -> 0
+    | _                        -> path b p p
 
 // The rows of a workspace root start with the word workspace alone.
 let root_row :=
@@ -245,10 +224,13 @@ let index_rows :=
       let last := match t with
         | 4 -> name
         | _ -> value b i;
+
+      // The options of a profile and the arguments of a program run up to the LF
+      // and may be empty. A generate row has a tool and its version before them.
       let after     := stop b last;
       let delimiter := match t with
-        | 3 -> row_end b after
-        | 9 -> pinned_end b last
+        | 3 -> line (b, after) - 1
+        | 9 -> line (b, stop b (value b last)) - 1
         | _ -> after;
       let count  := check (get (b, delimiter) = 10) 1;
       let active := match t with
@@ -258,16 +240,14 @@ let index_rows :=
       let known := match t < 4 with
         | true  -> check (active = 0) 1
         | false -> check (0 < active) 2;
-      let named := match t with
-        | 2 -> true
-        | 9 -> true
-        | _ -> t - 5 < 2;
-      let unique := match named with
-        | true  -> (
-          let clean := member_path b t last;
+      let _ := match t with
+        | 3 -> add_profile b i
+        | 4 -> 0
+        | 7 -> 0
+        | _ -> (
+          let _ := member_path b t last;
           bind_name b active name i
-        )
-        | false -> 0;
+        );
       let _     := put (b, 196608 + i, t);
       let whole := match t with
         | 2 -> outermost b i name name
@@ -275,6 +255,14 @@ let index_rows :=
       let _ := store b (65536 + i * 2) whole;
       index_rows b (delimiter + 1) active
     )
+
+// The rows of the profiles hang in a chain below node 0, which needs no links.
+let add_profile :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let last := load b 720990;
+    let _    := store b (458754 + last * 4) i;
+    store b 720990 i
+  )
 
 // Cut //member:target at the colon so both halves end like names.
 let split :=
@@ -334,10 +322,7 @@ let library_edges :=
     | 0 -> 0
     | _ -> (
       let valid := match kind (b, i) with
-        | 7 -> (
-          let dest := load b (458756 + i * 4);
-          check (kind (b, dest) = 5) 5
-        )
+        | 7 -> check (kind (b, load b (458756 + i * 4)) = 5) 5
         | _ -> 0;
       library_edges b (line (b, i))
     )
@@ -390,58 +375,53 @@ let render :=
       render b (i + 1) n
     )
 
-// linux_x64 selects E (an ELF) without a linker and D with one.
-let native_mode :=
-  | (0 : u32) : u32 -> 69
-  | (_ : u32) : u32 -> 68
-
+// The place of the mode in the row of the profile with a name.
 let select_profile :=
-  | (b : bytes) (i name found : u32) : u32 ->
-    match get (b, i) = 0 with
-      | true  -> (
-        let known := check (0 < found) 6;
-        found
-      )
-      | false -> (
-        let hit := match kind (b, i) = 3 with
-          | true  -> identical b (field b i) name
-          | false -> false;
-        let next := match hit with
-          | false -> found
-          | true  -> (
-            let unique  := check (found = 0) 3;
-            let mode    := value b i;
-            let end     := stop b mode;
-            let options := match get (b, end) with
-              | 9 -> store b 720990 (end + 1)
-              | _ -> 0;
-            match true with
-              | _ when matches b mode "b0" 0           -> 66
-              | _ when matches b mode "native" 0       -> 78
-              | _ when matches b mode "darwin_arm64" 0 -> 77
-              | _ when matches b mode "wasm1" 0        -> 87
-              | _ when matches b mode "wasip1" 0       -> 49
-              | _ when matches b mode "wasip2" 0       -> 50
-              | _ when matches b mode "wasip3" 0       -> 51
-              | _ when matches b mode "llvm_ir" 0      -> 73
-              | _ when matches b mode "linux_x64" 0    -> native_mode options
-              | _                                      -> check false 6
-          );
-        select_profile b (line (b, i)) name next
-      )
+  | (b : bytes) (i name found : u32) : u32 -> match i with
+    | 0 -> (
+      let _ := check (0 < found) 6;
+      found
+    )
+    | _ when identical b (field b i) name -> (
+      let _    := check (found = 0) 3;
+      let mode := value b i;
+      let _    := mode_at b mode;
+      select_profile b (fields (b, i)) name mode
+    )
+    | _                                   -> select_profile b (fields (b, i)) name found
 
-let request :=
-  | (b : bytes, start : u32) : u32 -> (
-    let delimiter := stop b 1;
-    match get (b, delimiter) = 9 with
-      | false -> 0
-      | true  -> (
-        let name  := field b 1;
-        let end   := stop b name;
-        let valid := check (get (b, end) = 10) 1;
-        select_profile b start name 0
-      )
-  )
+// linux_x64 selects E (an ELF) without a linker and D with one.
+let mode_at :=
+  | (b : bytes) (mode : u32) : u32 -> match true with
+    | _ when matches b mode "b0" 0           -> 66
+    | _ when matches b mode "native" 0       -> 78
+    | _ when matches b mode "darwin_arm64" 0 -> 77
+    | _ when matches b mode "wasm1" 0        -> 87
+    | _ when matches b mode "wasip1" 0       -> 49
+    | _ when matches b mode "wasip2" 0       -> 50
+    | _ when matches b mode "wasip3" 0       -> 51
+    | _ when matches b mode "llvm_ir" 0      -> 73
+    | _ when matches b mode "linux_x64" 0 -> match get (b, stop b mode) with
+      | 9 -> 68
+      | _ -> 69
+    | _                                   -> check false 6
+
+// A request keeps the place of its mode where a row keeps a link, or 0 if it
+// names no profile.
+let read_profiles :=
+  | (b : bytes) (start i : u32) : u32 -> match start - i with
+    | 0 -> 0
+    | _ -> (
+      let mode := match get (b, stop b i) with
+        | 9 -> (
+          let name := field b i;
+          let _    := check (get (b, stop b name) = 10) 1;
+          select_profile b (fields (b, 0)) name 0
+        )
+        | _ -> 0;
+      let _ := store b (458756 + i * 4) mode;
+      read_profiles b start (line (b, i))
+    )
 
 // Package verification must cover disconnected targets and cycles too.
 // Only a whole plan lists generators. A lock hashes sources, and a
@@ -450,15 +430,10 @@ let visit_all :=
   | (b : bytes) (i n : u32) (generators : bool) : u32 -> match get (b, i) with
     | 0 -> n
     | _ -> (
-      let t    := kind (b, i);
-      let node := match t - 5 < 2 with
-        | true  -> true
-        | false -> match generators with
-          | true  -> t = 9
-          | false -> false;
-      let count := match node with
-        | true  -> visit b i n
-        | false -> n;
+      let count := match kind (b, i) with
+        | 9 when generators          -> visit b i n
+        | _ when kind (b, i) - 5 < 2 -> visit b i n
+        | _                          -> n;
       visit_all b (line (b, i)) count generators
     )
 
@@ -490,82 +465,127 @@ let plan_rows :=
       plan_rows b (i + 1) n
     )
 
+// The first line is a request. So are those after it that start with !, as no
+// row of the graph does. Of several requests each gets the plan of a run of its
+// own and a zero byte.
 let main :=
   | (_ : u32) : u32 -> (
     let b     := alloc 721000;
     let _     := ingest b 1;
-    let start := line (b, 1);
-    let end   := index_rows b start 0;
-    let mode  := request (b, start);
-    let graph := link (b, start);
-    let whole := matches b 1 "@plan" 0;
+    let start := graph_start b (line (b, 1));
+    let _     := index_rows b start 0;
+    let _     := read_profiles b start 1;
+    let _     := link (b, start);
     match true with
-      | _ when whole -> (
-        let plain := check (mode = 0) 1;
-        let all   := visit_all b start 0 true;
-        let kinds := library_edges b start;
-        plan_rows b 0 all
-      )
-      | _ when matches b 1 "@packages" 0 -> (
-        let plain := check (mode = 0) 1;
-        let all   := visit_all b start 0 false;
-        let kinds := library_edges b start;
-        render b 0 all
-      )
+      | _ when matches b 1 "@plan" 0     -> plan_rows b 0 (every_target b start true)
+      | _ when matches b 1 "@packages" 0 -> render b 0 (every_target b start false)
       | _ -> (
-        let rich     := get (b, 1) = 33;
-        let start_at := match rich with
-          | true  -> 2
-          | false -> 1;
-        let root := resolve b start_at;
-        // Building a generator's output is not supported yet (E8).
-        let compiled := check (kind (b, root) < 9) 8;
-        let count    := visit b root 0;
-        let kinds    := library_edges b start;
-        let header   := match mode = 0 with
-          | true  -> 0
-          | false -> emit_mode b mode root rich;
-        let marked := match rich with
-          | false -> 0
-          | true  -> api_marker b;
-        render b 0 count
+        let _ := find_targets b start 1;
+        answers b start 1
       )
   )
+
+let graph_start :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 33 -> graph_start b (line (b, i))
+    | _  -> i
+
+let every_target :=
+  | (b : bytes) (start : u32) (generators : bool) : u32 -> (
+    let _     := check (load b 458760 = 0) 1;
+    let _     := check (line (b, 1) = start) 1;
+    let count := visit_all b start 0 generators;
+    let _     := library_edges b start;
+    count
+  )
+
+// Plans take the place of the names. So every target is found before the first
+// plan, and a request keeps it where a row keeps its member. Building a
+// generator's output is not supported yet (E8).
+let find_targets :=
+  | (b : bytes) (start i : u32) : u32 -> match start - i with
+    | 0 -> 0
+    | _ -> (
+      let row := match get (b, i) with
+        | 33 -> resolve b (i + 1)
+        | _  -> resolve b i;
+      let _ := check (kind (b, row) < 9) 8;
+      let _ := store b (65536 + i * 2) row;
+      find_targets b start (line (b, i))
+    )
+
+let answers :=
+  | (b : bytes) (start i : u32) : u32 -> match start - i with
+    | 0 -> 0
+    | _ -> (
+      let rich  := get (b, i) = 33;
+      let mode  := load b (458756 + i * 4);
+      let root  := owner (b, i);
+      let count := visit b root 0;
+      let _     := match i with
+        | 1 -> library_edges b start
+        | _ -> 0;
+      let _ := match mode with
+        | 0 -> 0
+        | _ -> emit_mode b mode root rich;
+      let _ := match rich with
+        | true  -> api_marker b
+        | false -> 0;
+      let _ := render b 0 count;
+      let _ := forget b 0 count;
+      let _ := match line (b, 1) = start with
+        | true  -> 0
+        | false -> write 0;
+      answers b start (line (b, i))
+    )
+
+// The next plan starts without the states and places of this one.
+let forget :=
+  | (b : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
+      let node := load b (327680 + i * 2);
+      let _    := put (b, 262144 + node, 0);
+      let _    := store b (458756 + owner (b, owner (b, node)) * 4) 0;
+      forget b (i + 1) n
+    )
 
 // Rich native plans retain both the host selector and the suite marker.
 let suite_selector :=
   | (mode : u32) (rich : bool) : u32 -> match mode with
-    | 66 -> write 84
-    | 78 -> match rich with
-      | true  -> (let _ := write 78; write 84)
-      | false -> write 84
-    | _  -> check false 6
+    | 66           -> write 84
+    | 78 when rich -> (let _ := write 78; write 84)
+    | 78           -> write 84
+    | _            -> check false 6
 
 // Extended build requests start with !. The old bare-label protocol
 // still returns just paths.
 let emit_mode :=
-  | (b : bytes) (mode root : u32) (rich : bool) : u32 -> match kind (b, root) with
-    | 5 -> (
-      let enabled  := check rich 5;
-      let portable := check (mode = 66) 5;
-      let _        := write 76;
-      write 10
-    )
-    | _ -> (
-      // D carries the linker's program and arguments. Only the workspace CLI
-      // can run it.
-      let supported := match mode with
-        | 68 -> check rich 6
-        | _  -> 0;
-      let _ := match matches b root "suite" 0 with
-        | true  -> suite_selector mode rich
-        | false -> write mode;
-      let index := load b 720990;
-      let _     := match index with
-        | 0 -> 0
-        | _ -> rest (b, index);
-      write 10
-    )
+  | (b : bytes) (name root : u32) (rich : bool) : u32 -> (
+    let mode := mode_at b name;
+    match kind (b, root) with
+      | 5 -> (
+        let _ := check rich 5;
+        let _ := check (mode = 66) 5;
+        let _ := write 76;
+        write 10
+      )
+      | _ -> (
+        // D carries the linker's program and arguments. Only the workspace CLI
+        // can run it.
+        let _ := match mode with
+          | 68 -> check rich 6
+          | _  -> 0;
+        let _ := match matches b root "suite" 0 with
+          | true  -> suite_selector mode rich
+          | false -> write mode;
+        let end := stop b name;
+        let _   := match get (b, end) with
+          | 9 -> rest (b, end + 1)
+          | _ -> 0;
+        write 10
+      )
+  )
 
 let decimal :=
   | (n : u32) : u32 -> (

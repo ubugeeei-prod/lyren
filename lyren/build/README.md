@@ -254,7 +254,8 @@ published with the rows of the modules only when the command succeeds. A
 command reuses a stored plan without running the planner only when the rows
 of every module came from the cache. Any edit to a `.config.lyr` plans
 again, even one that keeps the rows, and the actions can still be reused.
-`lyren pkg` and `--frozen` lock checks always run the planner.
+All plans that a command has to make come from [one run](plan.md#plan-a-build)
+of the planner. `lyren pkg` and `--frozen` lock checks always run the planner.
 
 A successful lint task records one digest per input in `.work/lint.key`,
 behind one for the lint tool.

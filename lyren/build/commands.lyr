@@ -11,7 +11,7 @@ let tasks :=
     let b     := buffer plan;
     let list  := step_list (dir, source, inputs, plan, b);
     let rows  := step_rows b (alloc (step_count b 0 0 * 4)) 0 0;
-    let plans := plan_steps list rows (alloc (size rows)) 0;
+    let plans := plan_steps list rows;
     match true with
       | _ when matches flag "--explain" -> (
         let query := append (literal "?") request;
@@ -177,11 +177,13 @@ let open_root :=
 let build_all :=
   | (inputs : planning) (source profile : u32) (choice : lane_choice) : u32 -> (
     let planning (dir := dir, graph := graph, ..) := inputs;
-    let b       := buffer graph;
-    let count   := binaries b 0 0;
-    let targets := alloc (count * 4);
-    let plans   := alloc (count * 4);
-    let _       := plan_binaries inputs profile (b, targets, plans) 0 0 0;
+    let b        := buffer graph;
+    let count    := binaries b 0 0;
+    let targets  := alloc (count * 4);
+    let requests := alloc (count * 4);
+    let _        := request_binaries (b, targets, requests) profile 0 0 0;
+    let ahead    := plans_ahead inputs requests;
+    let plans    := binary_plans inputs requests ahead 0;
     match count with
       | 0 -> 0
       | _ -> (
@@ -205,25 +207,36 @@ let binaries :=
     | _ when column_is b i "binary" -> binaries b (line_end b i + 1) (n + 1)
     | _                             -> binaries b (line_end b i + 1) n
 
-// Store the label and the plan of each binary in graph order.
-let plan_binaries :=
-  | (inputs : planning) (profile : u32) ((b, targets, plans) : (bytes, bytes, bytes))
-    (i owner n : u32) : u32 -> (
-    let rest := (b, targets, plans);
+// Store the label and the request of each binary in graph order.
+let request_binaries :=
+  | ((b, targets, requests) : (bytes, bytes, bytes)) (profile i owner n : u32)
+    : u32 -> (
+    let rest := (b, targets, requests);
     let end  := line_end b i;
     match true with
       | _ when get (b, i) = 0 -> n
       | _ when column_is b i "package" ->
-        plan_binaries inputs profile rest (end + 1) (column b (stop b i + 1)) n
+        request_binaries rest profile (end + 1) (column b (stop b i + 1)) n
       | _ when column_is b i "binary"  -> (
         let id     := append (literal ":") (column b (stop b i + 1));
         let target := cat (literal "//") owner id;
         let _      := store_word targets (n * 4) target;
-        let _      := store_word plans (n * 4) (target_plan inputs target profile);
-        plan_binaries inputs profile rest (end + 1) owner (n + 1)
+        let _      := store_word requests (n * 4) (plan_request target profile);
+        request_binaries rest profile (end + 1) owner (n + 1)
       )
-      | _ -> plan_binaries inputs profile rest (end + 1) owner n
+      | _ -> request_binaries rest profile (end + 1) owner n
   )
+
+let binary_plans :=
+  | (inputs : planning) (requests plans : bytes) (i : u32) : bytes ->
+    match size requests - i with
+      | 0 -> plans
+      | _ -> (
+        let request := load_word requests i;
+        let plan    := target_plan inputs to_build request (load_word plans i);
+        let _       := store_word plans i plan;
+        binary_plans inputs requests plans (i + 4)
+      )
 
 // A failed build or step has written its reason. A trap says at most that the
 // fuel ran out, so name the target then. The code is that of ending_code.
@@ -309,7 +322,10 @@ let workspace :=
           | _ -> profile_arg flag (offset + 1);
         match target with
           | 0 -> build_all inputs source mode (lanes_option 2)
-          | _ -> build dir source (target_plan inputs target mode) target mode
+          | _ -> (
+            let plan := target_plan inputs to_build (plan_request target mode) 0;
+            build dir source plan target mode
+          )
       )
       | _ when matches cmd "plan"  -> (
         let _ := ensure (target = 0) "Expected lyren plan without arguments.\n";

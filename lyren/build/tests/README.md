@@ -124,12 +124,14 @@ for, and builds without a label. Then it checks that a failed target ends
 the build with one diagnostic, that a process without fuel says so and lyren
 names its target, and that a lint task sees what the task before it wrote. A
 task whose steps are these builds must end in the same way, and a build must
-wait for a lint task that it names.
+wait for a lint task that it names. A wrong label between two others must be
+reported as if it came alone, before a target is built.
 In a second workspace, [lanes](lanes/.config.lyr), this program is the linker
 too. It waits until as many targets are linked at once as `--jobs` allows and
-fails if there are more. Any number of jobs must give the same report, for
-`lyren build` and for `lyren run`. An `exec` step between two builds fails if a
-target is linked beside it.
+fails if there are more. One run of the planner must be enough for all of them.
+Any number of jobs must give the same report, for `lyren build` and for
+`lyren run`. An `exec` step between two builds fails if a target is linked
+beside it.
 
 [check.lyr](check.lyr) also builds a [native program](../next.md#native-programs)
 in a fresh directory, runs it and looks for the report of a unit that has not

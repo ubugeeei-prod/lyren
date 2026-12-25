@@ -55,23 +55,50 @@ let step_rows :=
 // Plan every step before the first one runs, so a bad target fails before any
 // step has an effect. Sources and products are read only when a step runs.
 let plan_steps :=
-  | (list : step_list) (rows plans : bytes) (at : u32) : bytes ->
+  | (list : step_list) (rows : bytes) : bytes -> (
+    let step_list (_, _, inputs, _, _) := list;
+    let requests := step_requests list rows (alloc (size rows)) 0;
+    step_plans list rows requests (plans_ahead inputs requests) 0
+  )
+
+let step_requests :=
+  | (list : step_list) (rows requests : bytes) (at : u32) : bytes ->
+    match size rows - at with
+      | 0 -> requests
+      | _ -> (
+        let step_list (_, _, _, text, b) := list;
+        let request := match action_at text b (load_word rows at) with
+          | building (target, profile) -> plan_request target profile
+          | testing target -> match target with
+            | _ when label target -> label_request target
+            | _                   -> 0
+          | linting _      -> 0
+          | executing _    -> 0
+          | grouping       -> 0
+          | unknown_action -> 0;
+        let _ := store_word requests at request;
+        step_requests list rows requests (at + 4)
+      )
+
+let step_plans :=
+  | (list : step_list) (rows requests plans : bytes) (at : u32) : bytes ->
     match size rows - at with
       | 0 -> plans
       | _ -> (
         let step_list (dir, _, inputs, text, b) := list;
-        let row  := load_word rows at;
-        let plan := match action_at text b row with
-          | building (target, profile) -> target_plan inputs target profile
-          | testing target -> match target with
-            | _ when label target -> test_plan inputs target
-            | _                   -> file_suite_plan inputs (join dir target)
+        let request := load_word requests at;
+        let ahead   := load_word plans    at;
+        let plan    := match action_at text b (load_word rows at) with
+          | building _     -> target_plan inputs to_build request ahead
+          | testing target -> match request with
+            | 0 -> file_suite_plan inputs (join dir target)
+            | _ -> target_plan inputs to_test request ahead
           | linting _      -> 0
           | executing _    -> 0
           | grouping       -> 0
           | unknown_action -> 0;
         let _ := store_word plans at plan;
-        plan_steps list rows plans (at + 4)
+        step_plans list rows requests plans (at + 4)
       )
 
 // Read the file, so that one that is missing fails here.
