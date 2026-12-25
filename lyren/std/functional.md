@@ -432,7 +432,7 @@ let bag :=
   | (a : type) -> (
     | empty
     | add  (a, bag a)
-    | swap (x : a, y : a, r : bag a) : add (x, add (y, r)) = add (y, add (x, r))
+    | swap (x : a,     y : a,     r : bag a) : add (x, add (y, r)) = add (y, add (x, r))
     | flat (x : bag a, y : bag a, p : x = y, q : x = y) : p = q
   )
 ```
