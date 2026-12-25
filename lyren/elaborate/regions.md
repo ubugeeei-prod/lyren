@@ -50,6 +50,8 @@ unsupported `region`, also in some correct programs:
   value, may store a box in a cell that it is lent or captured, and so may
   an `await`. A number, a truth value, a text and the types of these hold no
   box.
+- A callback whose effects a letter names, as `f : u32 -> box u32 / e`, may
+  request and write. So a call of it counts as both.
 - The provider around a [scope of tasks](rules.md) serves the tasks, so what
   one stores and what an `await` of one gives count as storage of that arena.
 - A call takes over a new arena, requests storage and gives a value of
