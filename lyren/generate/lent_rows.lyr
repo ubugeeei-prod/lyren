@@ -1,0 +1,95 @@
+// g[i] as the argument of a mut input that takes an array, where an element of g is one.
+// Such an input takes the number of a block, and a row lies inside the block of g. So the
+// call gets a block with a copy of the row. After the call, and also where it fails, the
+// row gets the bytes of that block, which then goes. The checker proves that nothing else
+// uses the row meanwhile, so nobody sees the difference. Another row of g may be lent at
+// the same time, since only the bytes of this one go back.
+//
+// The entry on the unwind stack has the copy as its operand. The three variables after it
+// are the block of g, the first byte of the row there and how many bytes it has.
+let unwind_row_lent := 113
+
+let unwind_row := 114
+
+let holds_row :=
+  | (action : u32) : bool -> action - unwind_row_lent < 2
+
+// Whether a call has a copy of a row, which its result must not lead into.
+let copies_row :=
+  | (action : u32) : bool -> match action = unwind_inner_lent with
+    | true  -> true
+    | false -> holds_row action
+
+let borrows_row :=
+  | (g b : bytes) (argument expected early : u32) : bool -> match true with
+    | _ when opposite (is_exclusive expected)          -> false
+    | _ when opposite (is_loan expected)               -> false
+    | _ when opposite (is_array (lent_inside expected)) -> false
+    | _ when inner_type g b argument = 0               -> false
+    | _ when 0 < next_sibling b argument               -> true
+    | _                                                -> early = 0
+
+let pass_row :=
+  | (g b : bytes) (row pattern argument expected at : u32) : u32 -> (
+    let place   := unwrapped b argument;
+    let held    := inner_type g b place;
+    let _       := asks_writable g b (first_child b place) at;
+    let (_, view) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> lend_inner g b place;
+    let given := exclusive_type (loan_of held);
+    let taken := match generation_failed g with
+      | true  -> 0
+      | false -> fit_argument g b row pattern argument given expected;
+    match taken with
+      | 0 -> 0
+      | _ -> push_words g taken (copy_row g b view held at) unwind_row_lent 0 at
+  )
+
+// view is the slice of the elements of the row.
+let copy_row :=
+  | (g b : bytes) (view held at : u32) : u32 -> (
+    let from   := fresh_variable g at;
+    let extent   := elements_size g held 1;
+    let single := elements_size g (array_element g held) 1;
+    let _      := note_effect g;
+    let _      := emit_binding g from;
+    let _      := emit_operand g b (view + 1);
+    let _      := emit_text g " * ";
+    let _      := emit_decimal g single;
+    let _      := emit_byte g 59;
+    let first  := begin_words g 4 at;
+    let _      := emit_text g "(block_part m ";
+    let _      := emit_row_bytes g view from extent;
+    let _      := emit_text g ", ";
+    let _      := emit_variable g view;
+    let _      := emit_text g ", ";
+    let _      := emit_variable g from;
+    let _      := emit_text g ", ";
+    let _      := emit_decimal g extent;
+    let _      := emit_text g ");";
+    first
+  )
+
+let emit_row_bytes :=
+  | (g : bytes) (block from extent : u32) : u32 -> (
+    let _ := emit_variable g block;
+    let _ := emit_byte g 32;
+    let _ := emit_variable g from;
+    let _ := emit_byte g 32;
+    emit_decimal g extent
+  )
+
+let emit_row_return :=
+  | (g : bytes) (copy : u32) : u32 -> (
+    let _ := emit_text g "block_fill m ";
+    let _ := emit_variable g (copy + 1);
+    let _ := emit_byte g 32;
+    let _ := emit_variable g (copy + 2);
+    let _ := emit_byte g 32;
+    let _ := emit_variable g copy;
+    let _ := emit_byte g 32;
+    let _ := emit_variable g (copy + 3);
+    let _ := emit_text g " + block_drop m ";
+    emit_variable g copy
+  )

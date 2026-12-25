@@ -155,6 +155,11 @@ The elements of an array may be arrays. They lie flat in the block of the outer 
   the inner elements.
 - **Loans.** A call that borrows `g[i]` gets a copy, which ends after it. The checker lets
   the result lead into `g`, so a result that may lead into the copy is unsupported.
+- **A row for a `mut` input.** `f g[i]` and `f p.g[i]` give the call a block with a copy
+  of the row, since such an input takes the number of a block. After the call, and also
+  where it fails, `block_fill` puts the bytes back into the row and the copy goes. So a
+  call costs two passes over the row. Other rows may be lent to the same call. See
+  [lent_rows.lyr](lent_rows.lyr).
 
 ## Whole arrays
 
@@ -175,7 +180,9 @@ elements into the block that the array already has, see
   length, and runs `e`. Then it reads the record, as `e` may have given the field or all
   of `p` another block. `p.g[i][j] := e;` does the same with the place of the inner array.
 - **Rows.** `mem.replace g[i] e` makes a block of the old row and copies `e` over it, and
-  `mem.swap` does so with both.
+  `mem.swap` does so with both. `p.g[i]` and an element `p.xs[i]` go the same way. The
+  block is the one that the field has before `e` runs, and the checker lets `e` give the
+  field no other one.
 - **Cost.** The first three and an exchange of a row are passes over the elements, as any
   copy of an array is.
 - **Results.** `main` may give arrays in a tuple or a record, which
@@ -433,11 +440,10 @@ limit 14.
 - An index in hex.
 - An array in an option, a result or a sum that `main` gives.
 - Arrays of owned elements.
-- An exchange of a row in a field, as `mem.replace p.g[i] e`, and an array in a record
-  that is an element, as `cs[i].xs`.
-- An array field of a `mut` input for another one, in a unit that writes no field.
-- A whole inner array for a `mut` input, and a call that borrows one and gives back what
-  may lead into it, as a slice, see [inner arrays](#inner-arrays).
+- An array in a record that is an element, as `cs[i].xs`.
+- A call that borrows an inner array and gives back what may lead into it, as a slice or
+  a `mut` loan, see [inner arrays](#inner-arrays). So is a function value that keeps a
+  row, as `let h := f g[i];`, a row before `|>`, and one for a call that may pause.
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
 - `mut xs[0]`, and a write through a slice that a clause captures or any in a future.
 - A range of an array that no local holds and that is no constant table, as the
