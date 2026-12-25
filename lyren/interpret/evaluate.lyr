@@ -294,6 +294,7 @@ let evaluate_name :=
 let evaluate_group :=
   | (b v : bytes) (node how : u32) : u32 -> (
     let inner := first_child b node;
+    let _     := hand_last v (last_node v node) inner;
     match true with
       | _ when inner = 0 -> shared_value shared_unit
       | _ when stage_mark b node = stage_value   -> stage_use b v node
@@ -419,35 +420,6 @@ let take_supplied :=
       | _                -> bind_value v 0 value state at
   )
 
-// Drop what each owner from the top down to base still holds, in reverse
-// order of acquisition, and pop those bindings. A lent temporary has its
-// call's frame as its owner.
-let release :=
-  | (v : bytes) (base at : u32) : u32 -> match run_binding_count v = base with
-    | true  -> 0
-    | false -> (
-      let index := run_binding_count v - 1;
-      let _     := match run_binding_state v index with
-        | 1 -> drop_value v (run_binding_value v index) at
-        | 4 -> drop_value v (run_binding_value v index) at
-        | _ -> 0;
-      let _ := end_arenas v (held_arenas v index) at;
-      let _ := store_word v 16 index;
-      release v base at
-    )
-
-// Run a body in a frame from base, which sees its own bindings, then the
-// captures, then the unit's declarations, and give its value to the
-// caller.
-let enter_frame :=
-  | (b v : bytes) (index base captures body : u32) : u32 -> (
-    let (floor, running, outer) := swap_frame v base (index + 1) captures;
-    let result := evaluate b v body take_consume;
-    let _      := release v base (node_start b body);
-    let _      := swap_frame v floor running outer;
-    result
-  )
-
 // A callee is a function, a clause value or a partial application of
 // either. A function's drops count for its declaration and a clause
 // value's for the declaration that calls it.
@@ -563,6 +535,7 @@ let call_clause :=
 // the arguments it gave.
 let call_chosen :=
   | (b v : bytes) (callee clause argument at : u32) : u32 -> (
+    let last   := starts_last v;
     let inputs := first_input b clause;
     let base   := run_binding_count v;
     let rest   := bind_supplied b v inputs (callee_supplied v callee) at;
@@ -592,9 +565,12 @@ let call_chosen :=
         let _ := lacking v lacking_call at;
         release v base at
       )
+      | _ when replaces_frame v last left base ->
+        leave_to_frame v index base captures passing
       | _ -> (
-        let body   := enter_frame b v index base captures (clause_body b passing);
-        let result := written_as b v (clause_result b passing) body;
+        let body   := clause_body   b passing;
+        let ty     := clause_result b passing;
+        let result := enter_frame b v index base captures body ty;
         match left with
           | 0 -> result
           | _ -> apply_rest b v result left at

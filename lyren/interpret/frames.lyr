@@ -1,0 +1,188 @@
+// The frame of a call, and calls in last position. The call of f in
+// match n with | 0 -> 7 | _ -> f (n - 1) gives its value to the body that it ends, so
+// nothing is left to do in the frame of that body. If the frame has nothing to
+// drop either, the called clause takes it over: the body ends, and the clause runs
+// from the same evaluation. A loop written as such a call then runs in constant
+// space, and only the steps bound it.
+//
+// A body ends with its last expression: the body itself, what stands last in its
+// parentheses or its sequence, the body of the arm that a match selects and the
+// right side of && and ||. Register run_last holds that node just before it is
+// evaluated, and in_last once the call that it is starts. Nothing else evaluates
+// the node while the register holds it, and the register is zero between bodies.
+let in_last  := 1
+
+let run_last := 84
+
+// The clause of a call in last position, until the frame runs it, or zero. Its
+// declaration plus one, its captures and its first binding follow.
+let run_next := 88
+
+// The node again when it stands in last position, or zero.
+let last_node :=
+  | (v : bytes) (node : u32) : u32 -> match load_word v run_last = node with
+    | true  -> node
+    | false -> 0
+
+// A node in last position ends with its part, which is evaluated next.
+let hand_last :=
+  | (v : bytes) (last part : u32) : u32 -> match last with
+    | 0 -> 0
+    | _ -> store_word v run_last part
+
+// Apply the callee of a call, which runs a clause for a function, a clause value
+// and a partial application, kinds 8, 11 and 17.
+let apply_node :=
+  | (b v : bytes) (last callee argument at : u32) : u32 -> (
+    let _ := match value_kind v callee with
+      | 8  -> hand_last v last in_last
+      | 11 -> hand_last v last in_last
+      | 17 -> hand_last v last in_last
+      | _  -> 0;
+    apply_value b v callee argument at
+  )
+
+// Whether the call that starts is in last position. Its arguments are not.
+let starts_last :=
+  | (v : bytes) : u32 -> (
+    let last := last_node v in_last;
+    let _    := hand_last v last 0;
+    last
+  )
+
+// Whether a call in last position, whose arguments are bound from base on, takes
+// over the running frame. Arguments left over apply to its value.
+let replaces_frame :=
+  | (v : bytes) (last left base : u32) : bool -> match last with
+    | 0 -> false
+    | _ -> match left with
+      | 0 -> drops_nothing v (load_word v 20) base
+      | _ -> false
+
+// Whether the bindings from i up to base may end before the call does. An owner
+// of a resource or a future, an arena, a place that a pointer may reach and a loan
+// that waits for its call last until the body ends.
+let drops_nothing :=
+  | (v : bytes) (i base : u32) : bool -> match i = base with
+    | true  -> true
+    | false -> (
+      let row   := run_binding_row i;
+      let value := run_binding_value v i;
+      match run_binding_state v i with
+        | _ when 0 < held_arenas v i  -> false
+        | _ when get (v, row + 9) = 1 -> false
+        | 2 -> drops_nothing v (i + 1) base
+        | 3 -> drops_nothing v (i + 1) base
+        | _ when run_binding_state v i = held_pending -> false
+        | _ when unshareable v held_owner value       -> false
+        | _                                           -> drops_nothing v (i + 1) base
+    )
+
+// Leave the clause to the frame that runs the body: run_body runs it once
+// the evaluations of the body have ended. They give no value, and until then
+// release drops nothing.
+let leave_to_frame :=
+  | (v : bytes) (index base captures clause : u32) : u32 -> (
+    let _ := store_word v run_next clause;
+    let _ := store_word v (run_next + 4) (index + 1);
+    let _ := store_word v (run_next + 8)  captures;
+    let _ := store_word v (run_next + 12) base;
+    0
+  )
+
+// Run a body in a frame from base, which sees its own bindings, then the
+// captures, then the unit's declarations, and give its value to the
+// caller, in the width that the clause writes for its result.
+let enter_frame :=
+  | (b v : bytes) (index base captures body written : u32) : u32 -> (
+    let (floor, running, outer) := swap_frame v base (index + 1) captures;
+    let (result, types) := run_body b v base body written 0;
+    let _ := swap_frame v floor running outer;
+    let _ := write_types b v types result;
+    written_as b v written result
+  )
+
+// The calls in last position run in this loop. Each clause may write the type of
+// the one result, so types holds those that the frame met, once each.
+let run_body :=
+  | (b v : bytes) (base body written types : u32) : (u32, u32) -> (
+    let _      := store_word v run_last body;
+    let result := evaluate b v body take_consume;
+    let _      := store_word v run_last 0;
+    let next   := load_word v run_next;
+    match next with
+      | 0 -> (
+        let _ := release v base (node_start b body);
+        (result, types)
+      )
+      | _ -> (
+        let from  := load_word v (run_next + 12);
+        let count := run_binding_count v;
+        let _     := store_word v 40 (load_word v (run_next + 4));
+        let _     := store_word v 64 (load_word v (run_next + 8));
+        let _     := store_word v run_next 0;
+        let _     := move_bindings v from count base;
+        let ty    := clause_result b next;
+        let after := clause_body   b next;
+        let known := match ty = written with
+          | true  -> types
+          | false -> add_type v ty types types (node_start b after);
+        run_body b v base after written known
+      )
+  )
+
+// A written type that a frame met holds its node and the next one.
+let value_written := 49
+
+let add_type :=
+  | (v : bytes) (ty at types place : u32) : u32 -> match at with
+    | _ when ty = 0 -> types
+    | 0             -> new_value v value_written ty types 0 place
+    | _ when value_first v at = ty -> types
+    | _                            -> add_type v ty (value_second v at) types place
+
+let write_types :=
+  | (b v : bytes) (types result : u32) : u32 -> match types with
+    | 0 -> 0
+    | _ -> (
+      let _ := written_as b v (value_first v types) result;
+      write_types b v (value_second v types) result
+    )
+
+// The arguments and the names of the clause are the only bindings that are left.
+let move_bindings :=
+  | (v : bytes) (from count to : u32) : u32 -> match from = count with
+    | true  -> store_word v 16 to
+    | false -> (
+      let source := run_binding_row from;
+      let target := run_binding_row to;
+      let _      := store_word v target (load_word v source);
+      let _      := store_word v (target + 4)  (load_word v (source + 4));
+      let _      := store_word v (target + 8)  (load_word v (source + 8));
+      let _      := store_word v (target + 12) (load_word v (source + 12));
+      move_bindings v (from + 1) count (to + 1)
+    )
+
+// The bindings from base on end with the scope at at, unless a call in last
+// position takes over their frame, see leave_to_frame.
+let release :=
+  | (v : bytes) (base at : u32) : u32 -> match load_word v run_next with
+    | 0 -> release_from v base at
+    | _ -> 0
+
+// Drop what each owner from the top down to base still holds, in reverse
+// order of acquisition, and pop those bindings. A lent temporary has its
+// call's frame as its owner.
+let release_from :=
+  | (v : bytes) (base at : u32) : u32 -> match run_binding_count v = base with
+    | true  -> 0
+    | false -> (
+      let index := run_binding_count v - 1;
+      let _     := match run_binding_state v index with
+        | 1 -> drop_value v (run_binding_value v index) at
+        | 4 -> drop_value v (run_binding_value v index) at
+        | _ -> 0;
+      let _ := end_arenas v (held_arenas v index) at;
+      let _ := store_word v 16 index;
+      release_from v base at
+    )
