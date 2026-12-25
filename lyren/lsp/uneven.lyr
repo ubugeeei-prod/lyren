@@ -1,0 +1,232 @@
+// A clause with another number of inputs than its function. | cons (h, t) d takes
+// three, since patterns beside each other are inputs and cons is a name there like any
+// other. The checker then finds something wrong in a later place, or nothing that it
+// can check. So a verdict inside of such clauses says this first and keeps its code.
+
+// Write the item of a verdict about clauses that do not fit together and return whether
+// there was one.
+let uneven_item :=
+  | (out b : bytes) (root code offset : u32) : bool -> (
+    let (clause, takes, before) := match code < 32 with
+      | true  -> uneven_around b root offset 0
+      | false -> (0, 0, 0);
+    match clause with
+      | 0 -> false
+      | _ -> (
+        let inputs := first_child b clause;
+        let count  := inputs_from b (first_child b inputs) 0;
+        let head   := match takes < count with
+          | false -> 0
+          | true  -> bare_head b (first_child b inputs);
+        let start := match head with
+          | 0 -> node_start b inputs
+          | _ -> node_start b head;
+        let end := match head with
+          | 0 -> node_end b inputs
+          | _ -> payload_end b (next_sibling b head) (node_end b inputs);
+        let _ := item_start out b code start end;
+        let _ := match code with
+          | 31 -> put_text out "Not checked yet: this clause takes " 0
+          | _  -> put_text out "This clause takes " 0;
+        let _ := put_inputs out count;
+        let _ := match before with
+          | 0 -> put_text out ", and the written type has " 0
+          | 1 -> put_text out ", and the clause before it takes " 0
+          | _ -> put_text out ", and the clause after it takes " 0;
+        let _ := put_decimal out takes;
+        let _ := match head with
+          | 0 -> put_text out ". Every clause takes the same number" 0
+          | _ -> put_grouping out b start end;
+        let _ := item_end out;
+        true
+      )
+  )
+
+// The node of a payload with labels may end behind the input after it.
+let payload_end :=
+  | (b : bytes) (payload last : u32) : u32 -> (
+    let next := next_sibling b payload;
+    let stop := match next with
+      | 0 -> last
+      | _ -> spaces_start b (node_start b next);
+    match stop < node_end b payload with
+      | true  -> stop
+      | false -> node_end b payload
+  )
+
+let put_inputs :=
+  | (out : bytes) (count : u32) : u32 -> (
+    let _ := put_decimal out count;
+    match count with
+      | 1 -> put_text out " input"  0
+      | _ -> put_text out " inputs" 0
+  )
+
+let put_grouping :=
+  | (out b : bytes) (start end : u32) : u32 -> (
+    let _ := put_text out ". A pattern with a payload stands in parentheses" 0;
+    match plain_source b start end 48 with
+      | false -> 0
+      | true  -> (
+        let _ := put_text out ": write (" 0;
+        let _ := put_source out b start end;
+        put_byte out 41
+      )
+  )
+
+// The clause to tell of around an offset, the number of inputs that it should have, and
+// what says so: 0 the written type, 1 the clause before it and 2 the one after it. The
+// outermost function with such a clause counts.
+let uneven_around :=
+  | (b : bytes) (node offset steps : u32) : (u32, u32, u32) -> (
+    let parts := inner_parts b node offset;
+    let (child, taken) := holding b parts offset (steps + 1);
+    // The arms of a match, which is of kind 17, take one value each.
+    let first := match node_kind b child with
+      | _ when child = 0             -> 0
+      | _ when node_kind b node = 17 -> 0
+      | 12               -> first_child b child
+      | _                -> 0;
+    let most := inputs_written b (type_before b parts);
+    let wide := match most with
+      | 0 -> 0
+      | _ -> wider_clause b first most;
+    let (clause, takes, before) := match wide with
+      | 0 -> beside_uneven b first
+      | _ -> (wide, most, 0);
+    match true with
+      | _ when child = 0  -> (0, 0, 0)
+      | _ when 0 < clause -> (clause, takes, before)
+      | _                 -> uneven_around b child offset taken
+  )
+
+// The type that a declaration or a let writes for its value, or zero.
+let type_before :=
+  | (b : bytes) (part : u32) : u32 -> match node_kind b part with
+    | _ when part = 0 -> 0
+    | 19              -> first_child b part
+    | 14 -> match node_kind b (first_child b part) with
+      | 11 -> next_sibling b (first_child b (first_child b part))
+      | _  -> 0
+    | 12 -> 0
+    | _  -> type_before b (next_sibling b part)
+
+let inputs_written :=
+  | (b : bytes) (ty : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ -> inputs_typed b ty 0
+
+let wider_clause :=
+  | (b : bytes) (clause most : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when fits_inputs b clause most ->
+      wider_clause b (next_sibling b clause) most
+    | _ when most < clause_inputs b clause -> clause
+    | _ -> wider_clause b (next_sibling b clause) most
+
+let clause_inputs :=
+  | (b : bytes) (clause : u32) : u32 ->
+    inputs_from b (first_child b (first_child b clause)) 0
+
+// Whether a clause may take so many inputs. In a function of one input a constructor
+// needs no parentheses, as in | cons (h, t) -> h.
+let fits_inputs :=
+  | (b : bytes) (clause count : u32) : bool -> (
+    let inputs := clause_inputs b clause;
+    match true with
+      | _ when inputs = count         -> true
+      | _ when opposite (count = 1)   -> false
+      | _ when opposite (inputs = 2)  -> false
+      | _ -> (
+        let input := first_child b (first_child b clause);
+        bare_head b input = input
+      )
+  )
+
+// Two clauses beside each other that differ. Those of an overload set may, and there
+// each first input tells its type. Of the two the message is about the one with too
+// many inputs if a constructor there explains it, and else about the second.
+let beside_uneven :=
+  | (b : bytes) (clause : u32) : (u32, u32, u32) -> (
+    let next  := next_sibling b clause;
+    let first := clause_inputs b clause;
+    let later := clause_inputs b next;
+    match true with
+      | _ when clause = 0        -> (0, 0, 0)
+      | _ when next = 0          -> (0, 0, 0)
+      | _ when tells_type b next -> (0, 0, 0)
+      | _ when fits_inputs b clause later -> beside_uneven b next
+      | _ when fits_inputs b next   first -> beside_uneven b next
+      | _ when first < later     -> (next, first, 1)
+      | _ -> match bare_head b (first_child b (first_child b clause)) with
+        | 0 -> (next, first, 1)
+        | _ -> (clause, later, 2)
+  )
+
+let tells_type :=
+  | (b : bytes) (clause : u32) : bool -> (
+    let input := first_child b (first_child b clause);
+    match node_with b input tree_group 40 with
+      | true  -> node_kind b (first_child b input) = 11
+      | false -> node_kind b input = 11
+  )
+
+// The first input from one on that is the name of a constructor or of a type of its own
+// and has an input behind it.
+let bare_head :=
+  | (b : bytes) (input : u32) : u32 -> (
+    let next := next_sibling b input;
+    let kind := node_kind b input;
+    match true with
+      | _ when input = 0 -> 0
+      | _ when next = 0  -> 0
+      | _ when kind = 26 -> input
+      | _ when opposite (kind = tree_name)            -> bare_head b next
+      | _ when opens_known b input                    -> input
+      | _ when declares_head b input syntax_node_base -> input
+      | _                                             -> bare_head b next
+  )
+
+let opens_known :=
+  | (b : bytes) (name : u32) : bool -> match true with
+    | _ when spelled_as b name "some" -> true
+    | _ when spelled_as b name "ok"   -> true
+    | _ when spelled_as b name "err"  -> true
+    | _                               -> spelled_as b name "box"
+
+let declares_head :=
+  | (b : bytes) (name node : u32) : bool -> match true with
+    | _ when opposite (tree_record b node) -> false
+    | _ when names_head b name node        -> true
+    | _                                    -> declares_head b name (node + 20)
+
+// Whether a node is a sum with such a constructor or the declaration of such a type. A
+// function has clauses, and its name may be that of an input.
+let names_head :=
+  | (b : bytes) (name node : u32) : bool -> match node_kind b node with
+    | 24 -> payload_among b name (first_child b node)
+    | 18 -> (
+      let named := declared_head b (first_child b node);
+      let value := declared_value b (next_sibling b named);
+      match same_text b name named with
+        | false -> false
+        | true  -> opposite (node_kind b value = 12)
+    )
+    | _  -> false
+
+// The name of a declaration, which its scope may precede.
+let declared_head :=
+  | (b : bytes) (part : u32) : u32 -> match node_kind b part = tree_group with
+    | true  -> next_sibling b part
+    | false -> part
+
+// The name of an alternative ends before its payload.
+let payload_among :=
+  | (b : bytes) (name alternative : u32) : bool -> match alternative with
+    | 0 -> false
+    | _ -> (
+      let made := first_child b (first_child b alternative);
+      match same_text b name made with
+        | false -> payload_among b name (next_sibling b alternative)
+        | true  -> node_end b made < node_end b alternative
+    )

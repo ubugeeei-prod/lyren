@@ -194,6 +194,12 @@ The message of N30 comes from one of three places, and the first that has words 
 3. The first file knows what a rule without a reason always means, as in
    `Nothing shows that the calls of count end` for the termination check.
 
+Before all three [uneven.lyr](uneven.lyr) looks for a clause around the verdict that has
+another number of inputs than the written type or the clause beside it, since what the
+checker finds after that seldom names the cause. In `| cons (h, t) d` it says `This clause
+takes 3 inputs, and the written type has 2. A pattern with a payload stands in parentheses:
+write (cons (h, t))`. This also holds for N31, and the code of the verdict stays.
+
 Only a message without any of them names the check, as in `Rejected by the type check`.
 A message says what is wrong in the words of the source and then, if there is one usual
 way out, the step to take. A step that suits few programs comes last and says when. It
