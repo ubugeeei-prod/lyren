@@ -1,0 +1,260 @@
+// Types with constructor clauses. The clauses in
+//
+//   let small := new u8 with
+//     | (n : u8) when n < 10 -> n
+//     | (n : u8)             -> 9
+//
+// are the only ways to a value of the type, see chapter 7. So they are a function to
+// the representation, small x calls it, and what it gives becomes a small. The function
+// is a declaration that is made at the first call. It has the name of the type, and its
+// value is a group of clauses whose detail says which clauses of the type it runs.
+//
+// Several clauses with one type for their input become the arms of a match, as those
+// under a signature do, see lyren/elaborate/arms.lyr. The first arm whose guard holds
+// is the first clause whose guard holds. A clause for () is a function of its own,
+// which a call with () takes. Any other set is unsupported, since the checker alone
+// knows which clause an argument meets.
+let seals_word := 1
+
+let seals_unit := 2
+
+// The checker takes at most this many clauses. Each one nests a call of the reader.
+let sealing_limit := 32
+
+// The first clause in new t with ..., or zero for new t.
+let sealing_clauses :=
+  | (b : bytes) (value : u32) : u32 -> child_of b (sealing_set b value)
+
+let sealing_set :=
+  | (b : bytes) (value : u32) : u32 -> next_sibling b (sealed_carrier b value)
+
+let sealed_carrier :=
+  | (b : bytes) (value : u32) : u32 -> next_sibling b (first_child b value)
+
+let call_sealed :=
+  | (g b : bytes) (node index argument : u32) : (u32, u32) -> (
+    let ty       := record_type g b index;
+    let seals    := seals_of b argument;
+    let function := sealing_function g b index seals 0;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let own := part_type g ty 0;
+        let (found, operand) := call_function g b 0 0 (function + 1) argument 0 node;
+        let _ := doubt_clause g b (declared_value g index) argument;
+        match generation_failed g with
+          | true  -> (0, 0)
+          | false -> match checked_type g b node found own with
+            | 0 -> (0, 0)
+            | _ -> (ty, operand)
+      )
+  )
+
+let seals_of :=
+  | (b : bytes) (input : u32) : u32 -> match unit_group b input with
+    | true  -> seals_unit
+    | false -> seals_word
+
+// An argument that is () only by its type meets the clause for (), and nothing here
+// knows that before the argument is lowered. So a wrong type is only what is not read
+// yet.
+let doubt_clause :=
+  | (g b : bytes) (value argument : u32) : u32 -> (
+    let units := clauses_that b (sealing_clauses b value) seals_unit 0;
+    match true with
+      | _ when units = 0 -> 0
+      | _ when generation_verdict g = generation_rejected -> (
+        let _ := clear_registers g 0 12;
+        lacking g lacking_input (node_start b argument)
+      )
+      | _                                                 -> 0
+  )
+
+let clauses_that :=
+  | (b : bytes) (clause seals count : u32) : u32 -> match clause with
+    | 0 -> count
+    | _ when seals_of b (clause_input b clause) = seals ->
+      clauses_that b (next_sibling b clause) seals (count + 1)
+    | _ -> clauses_that b (next_sibling b clause) seals count
+
+let clause_input :=
+  | (b : bytes) (clause : u32) : u32 -> first_child b (first_child b clause)
+
+// The function that runs these clauses of a type, among the declarations from place on.
+let sealing_function :=
+  | (g b : bytes) (index seals place : u32) : u32 -> match true with
+    | _ when generation_failed g                -> 0
+    | _ when place = declared_count g           -> declare_sealing g b index seals
+    | _ when runs_clauses g b index seals place -> place
+    | _ -> sealing_function g b index seals (place + 1)
+
+// No other declaration has the name of the type and a group of clauses as its value.
+let runs_clauses :=
+  | (g b : bytes) (index seals place : u32) : bool ->
+    match declared_name g place = declared_name g index with
+      | true  -> node_with b (declared_value g place) tree_clauses seals
+      | false -> false
+
+// Whether a function runs the clause of a type for (). The other function of the type
+// has its name.
+let seals_nothing :=
+  | (g b : bytes) (place : u32) : bool ->
+    node_with b (declared_value g place) tree_clauses seals_unit
+
+let declare_sealing :=
+  | (g b : bytes) (index seals : u32) : u32 -> (
+    let at     := node_start b (declared_name g index);
+    let place  := declared_count g;
+    let record := declaration_record place;
+    let value  := sealing_group g b (declared_value g index) seals;
+    match true with
+      | _ when generation_failed g                -> 0
+      | _ when place = generate_declaration_limit -> exceeded g exceeded_declarations at
+      | _ -> (
+        let _ := clear_registers g record (record + 28);
+        let _ := store_word g record (declared_name g index);
+        let _ := store_word g (record + 4) value;
+        let _ := declare_meaning g place kind_function 0;
+        let _ := store_word g 16 (place + 1);
+        place
+      )
+  )
+
+// The clauses that a function runs, as a group of one clause with the representation as
+// its result.
+let sealing_group :=
+  | (g b : bytes) (value seals : u32) : u32 -> (
+    let clauses := sealing_clauses b value;
+    let first   := first_that b clauses seals;
+    let whole   := sealing_set b value;
+    let count   := clauses_that b clauses seals 0;
+    let clause  := match true with
+      | _ when count = 0 -> lacking g lacking_input (node_start b whole)
+      | _ when arm_guard b first + count = 1 -> lone_sealing g b value first
+      | _ when seals = seals_unit    -> lacking g lacking_input (node_start b first)
+      | _ when sealing_limit < count -> lacking g lacking_input (node_start b first)
+      | _                            -> joined_sealing g b value clauses first;
+    node_like g b whole seals clause 0
+  )
+
+let first_that :=
+  | (b : bytes) (clause seals : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when seals_of b (clause_input b clause) = seals -> clause
+    | _ -> first_that b (next_sibling b clause) seals
+
+// One clause keeps its input and its body. A result that it writes stays as well.
+let lone_sealing :=
+  | (g b : bytes) (value clause : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let after    := next_sibling b patterns;
+    let rest     := match true with
+      | _ when node_kind b after = tree_result -> after
+      | _                                      -> carrier_result g b value after;
+    let kept := node_like g b patterns 0 (first_child b patterns) rest;
+    node_like g b clause 0 kept 0
+  )
+
+let carrier_result :=
+  | (g b : bytes) (value body : u32) : u32 -> (
+    let carrier := sealed_carrier b value;
+    let ty := node_like g b carrier (node_detail b carrier) (first_child b carrier) 0;
+    let start := node_start b carrier;
+    make_node g b tree_result 0 start (node_end b carrier) ty body
+  )
+
+// The clauses | (x : t) when c -> e | (y : t) -> f are the clause
+// | v : r -> match v with | x when c -> e | y -> f. The name v is the source from the
+// first input to the first body, as in arms.lyr. That text holds an arrow, so no unit
+// spells it and it hides nothing.
+let joined_sealing :=
+  | (g b : bytes) (value clauses first : u32) : u32 -> (
+    let whole := sealing_set b value;
+    let bar   := node_start b whole;
+    let end   := node_end   b whole;
+    let input := clause_input b first;
+    let ty    := input_type b input;
+    let start := node_start b input;
+    let stop  := node_start b (last_sibling b (first_child b first));
+    let arms  := sealing_arms g b ty clauses;
+    let inner := make_node g b tree_clauses 0  bar   end  arms  0;
+    let named := make_node g b tree_name    1  start stop 0     0;
+    let group := make_node g b tree_group   40 bar   bar  named inner;
+    let body  := make_node g b tree_match   1  bar   end  group 0;
+    let rest  := carrier_result g b value body;
+    let given := make_node g b tree_name     1 start stop ty    0;
+    let head  := make_node g b tree_patterns 0 bar   bar  given rest;
+    make_node g b tree_clause 0 bar end head 0
+  )
+
+// The clauses from this one on that take an input of the type ty, as arms whose pattern
+// is the input without its type.
+let sealing_arms :=
+  | (g b : bytes) (ty clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when generation_failed g -> 0
+    | _ when unit_group b (clause_input b clause) ->
+      sealing_arms g b ty (next_sibling b clause)
+    | _ -> (
+      let patterns := first_child b clause;
+      let pattern  := arm_pattern g b ty clause;
+      let rest     := sealing_arms g b ty (next_sibling b clause);
+      let head     := node_like g b patterns 0 pattern (next_sibling b patterns);
+      node_like g b clause 0 head rest
+    )
+
+// The x of (x : t), if the clause has this input alone, t is spelled as the type ty of
+// the first one, and no result follows.
+let arm_pattern :=
+  | (g b : bytes) (ty clause : u32) : u32 -> (
+    let input := clause_input b clause;
+    let after := next_sibling b (first_child b clause);
+    let place := unwrapped b input;
+    let inner := first_child b place;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when ty = 0              -> lacking g lacking_input (node_start b input)
+      | _ when 0 < next_sibling b input ->
+        lacking g lacking_input (node_start b input)
+      | _ when node_kind b after = tree_result ->
+        lacking g lacking_input (node_start b after)
+      | _ when opposite (node_kind b place = tree_ascription) ->
+        lacking g lacking_input (node_start b input)
+      | _ when opposite (same_spelling b (next_sibling b inner) ty) ->
+        lacking g lacking_input (node_start b input)
+      | _ -> node_like g b inner (node_detail b inner) (first_child b inner) 0
+  )
+
+// A node of a clause again, with another detail, first child and next sibling.
+let node_like :=
+  | (g b : bytes) (node detail first next : u32) : u32 -> (
+    let start := node_start b node;
+    let kind  := node_kind  b node;
+    let made  := make_node g b kind detail start (node_end b node) first next;
+    let _     := match made with
+      | 0 -> 0
+      | _ -> put (b, made + 3, get (b, node + 3));
+    made
+  )
+
+// Give the tree one more node. A tree that has no room for it is too large.
+let make_node :=
+  | (g b : bytes) (kind detail start end first next : u32) : u32 -> (
+    let node := load_word b 20;
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when last < node + 20    -> exceeded g exceeded_instances start
+      | _ -> (
+        let _ := store_word b 20 (node + 20);
+        let _ := put (b, node, kind);
+        let _ := put (b, node + 1, detail);
+        let _ := put (b, node + 2, 1);
+        let _ := put (b, node + 3, 0);
+        let _ := store_word b (node + 4)  start;
+        let _ := store_word b (node + 8)  end;
+        let _ := store_word b (node + 12) first;
+        let _ := store_word b (node + 16) next;
+        node
+      )
+  )
