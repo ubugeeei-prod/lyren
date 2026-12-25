@@ -48,7 +48,8 @@ The regions in a signature stand for any, and each call chooses them. With
 [region_calls.lyr](region_calls.lyr). All arguments of the region `s` have to be loans of
 one region of the caller, by the rule for callbacks below. Otherwise the result fits no
 named region: where they differ, where one lends a place of this computation, and where
-another input names `s` further inside its type, as a function or an option does.
+another input names `s` further inside its type, as an option does. An input that is a
+function tells its region, see below.
 
 A call may also give a function that takes further loans of `s`. With
 `pick : ref {s} t -> ref {s} t -> ref {s} t` the function `pick y` holds a loan of `s`,
@@ -57,10 +58,19 @@ arguments so far agree on, and `pick y x` and `let f := pick y; f x` mean the sa
 result has the region `r` if `x` and `y` are both loans of `r`, and otherwise it fits no
 named region. The row names the state of every region that an argument was a loan of.
 Where such a function meets a type that would forget this, the check stops as
-`unsupported region`: a field or a callback of type `ref {z} t -> ref {z} t`, and two
-functions in one `match` or for one type letter that hold loans of different regions.
+`unsupported region`: a field of type `ref {z} t -> ref {z} t`, since a use of the field
+may choose any `z`, and two functions in one `match` or for one type letter that hold
+loans of different regions.
 The same holds for a function that took its loan inside another value, as
 `inside (some y)` with `inside : option (ref {s} t) -> ref {s} t -> ref {s} t` did.
+
+Such a function may be a callback, since the call chooses `z` there. With
+`thru : (ref {z} t -> ref {z} t) -> ref {z} t -> ref {z} t` the callback `pick y` tells
+the call that `z` is the region of `y`, as a loan of `y` itself would. So `thru (pick y) x`
+has the region `r` if `x` and `y` are both loans of `r`, and otherwise it fits no named
+region. Each arm of a `match` tells its own. A callback that holds no loan, as `same`,
+tells nothing, and `x` alone decides. A callback with an effect that holds a loan is
+`unsupported region`.
 
 Generic calls share the parts of a type, so `grow (grow (pick y))` may name `s` more often
 than any program writes it. Each region is decided once for a call, and a shared part is

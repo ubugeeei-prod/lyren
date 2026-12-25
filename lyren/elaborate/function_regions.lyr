@@ -13,6 +13,9 @@ let functions_meet      := 1
 
 let regions_meet        := 2
 
+// The same while a function goes into the input of a call, which chooses its regions.
+let regions_chosen      := 3
+
 // Where a part of the two types stands: the loan that an input takes, what lies
 // deeper in an input, or anything that a call gives.
 let region_place := (
@@ -44,14 +47,92 @@ let unify_arrows :=
     | _ -> arrows_agree e left right
 
 // The rows of the stack from first on say what each region of the second function
-// means.
+// means. The input of a call leaves its own regions to the arguments. So a function that
+// holds a loan already may go in, and given_region hears of it.
 let keeps_regions :=
   | (e : bytes) (stated given : u32) : bool -> (
     let first := load_word e 60;
-    let kept  := same_regions e stated given given_result first;
-    let _     := store_word e 60 first;
+    let input := load_word e calls_domain = stated + 1;
+    let _     := match true with
+      | _ when opposite input                 -> 0
+      | _ when opposite (runs_nothing e given) -> 0
+      | _ -> store_word e elaborate_functions regions_chosen;
+    let kept := same_regions e stated given given_result first;
+    let _    := store_word e elaborate_functions 0;
+    let _    := match true with
+      | _ when opposite input -> 0
+      | _ when opposite kept  -> 0
+      | _                     -> tell_regions e stated first (load_word e 60);
+    let _ := store_word e 60 first;
     kept
   )
+
+// Whether no function in a type has an effect. One that writes could put the loan that
+// it takes behind the one that it holds. The rows that this stage knows refuse such a
+// function too, but they do not say which of several regions it means.
+let runs_nothing :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when 0 < latent_effects e t               -> false
+      | _ when opposite (holds_part (type_kind e t)) -> true
+      | _ when opposite (branch e 0)                -> false
+      | _ when opposite (ascended e (runs_nothing e (type_first e t))) -> false
+      | _ when holds_second (type_kind e t) -> runs_nothing e (type_second e t)
+      | _                                   -> true
+  )
+
+// Each row from here on says that a region of the function stands for one of the input.
+// What it tells of that one goes into the list of this call: the input, then the region
+// with what region_meant says.
+let tell_regions :=
+  | (e : bytes) (input row last : u32) : u32 -> match row = last with
+    | true  -> 0
+    | false -> (
+      let region := load_word e (row + 4);
+      let told   := new_type e 0 region (region_meant e (load_word e row)) 0 nowhere;
+      let made   := new_type e 0 input told (load_word e elaborate_told) nowhere;
+      let _      := store_word e elaborate_told made;
+      tell_regions e input (row + 8) last
+    )
+
+// The region of the caller that a function has fixed, as argument_region gives it. A
+// function that takes a loan of any region tells nothing.
+let region_meant :=
+  | (e : bytes) (given : u32) : u32 -> match true with
+    | _ when region_bound e given               -> given
+    | _ when region_bound e (kept_region given) -> kept_region given
+    | _ when given = region_untold              -> untold_argument
+    | _ when is_kept given                      -> 0
+    | _                                         -> no_argument
+
+// What the functions that went into this input tell of the region. Without a note the
+// call does not know.
+let told_region :=
+  | (e : bytes) (input region : u32) : u32 -> (
+    let note := note_about e input region (load_word e elaborate_told);
+    match note with
+      | 0 -> untold_argument
+      | _ -> told_from e input region note no_argument
+  )
+
+let told_from :=
+  | (e : bytes) (input region note found : u32) : u32 -> match note with
+    | 0 -> found
+    | _ -> (
+      let more := same_region found (type_second e (type_second e note));
+      let next := note_about e input region (type_effects e note);
+      told_from e input region next more
+    )
+
+// The first note from this one on about the region of this input, or zero.
+let note_about :=
+  | (e : bytes) (input region note : u32) : u32 -> match true with
+    | _ when note = 0 -> 0
+    | _ when opposite (type_first e note = input) ->
+      note_about e input region (type_effects e note)
+    | _ when type_first e (type_second e note) = region -> note
+    | _ -> note_about e input region (type_effects e note)
 
 let same_regions :=
   | (e : bytes) (stated given : u32) (place : region_place) (first : u32) : bool -> (
@@ -123,7 +204,17 @@ let keeps_kept :=
     | _ when opposite (is_kept given)   -> true
     | _ when given = stated             -> true
     | _ when kept_region given = stated -> true
+    | _ when chosen_here e stated       -> true
     | _                                 -> 0 < unsupported e missing_region nowhere
+
+// Whether the call that this function goes into may choose the region.
+let chosen_here :=
+  | (e : bytes) (region : u32) : bool ->
+    match load_word e elaborate_functions = regions_chosen with
+      | false -> false
+      | true  -> match region - first_region < region_untold - first_region with
+        | true  -> opposite (region_bound e region)
+        | false -> false
 
 let takes_region :=
   | (e : bytes) (given stated first : u32) : bool ->
