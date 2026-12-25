@@ -1,0 +1,214 @@
+// Natural numbers (spec 12), a part of the trusted base like kernel.lyr.
+//
+// A number is a sum of products in normal form, so two terms that differ only in the
+// order and the grouping of their parts are one number. A numeral (2) keeps the type
+// nat. A product (69) has a first factor and the rest. A sum (68) has a product, the
+// numeral that counts it and the rest of the sum. Any other term is a factor that is
+// not known yet. A sum lists each product once, and its numeral comes last.
+//
+// Each function here is true of the numbers that the records stand for, also if a sum
+// is not in normal form. So a damaged record can hide that two numbers are equal, but
+// it cannot make different ones equal. A numeral has no largest value. If the arena
+// has no room for one, that is an error (E39).
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, node, second, tag_of, third)
+let env.package.dependent.substitution.(convertible)
+let env.package.dependent.syntax.(add_nat, compare_nat, limb, split_nat)
+
+// x + y takes the products of y one by one.
+let {super} plus :=
+  | (b : bytes) (x y : u32) : u32 -> match y with
+    | 0 -> x
+    | _ -> (
+      let (product, count, rest) := parts b y;
+      plus b (joined b product count x) rest
+    )
+
+// The first product of a number, how often it counts and the rest. The numeral at
+// the end counts the empty product (0). Nothing is left (0) after it, nor after a
+// product that stands alone.
+let parts :=
+  | (b : bytes) (x : u32) : (u32, u32, u32) -> match tag_of b x with
+    | 0  -> (0, 0, 0)
+    | 2  -> (0, first b x, 0)
+    | 68 -> (first b x, second b x |> first b, third b x)
+    | _  -> (x, 1, 0)
+
+// A sum and count more times a product. An equal product in it counts more.
+let joined :=
+  | (b : bytes) (product count sum : u32) : u32 -> (
+    let _ := arena.enter b;
+    let (other, n, rest) := parts b sum;
+    let result := match product with
+      | _ when arena.failed b -> 0
+      | _ when count = 0      -> sum
+      | 0 when other = 0      -> numeral b (add_nat b count n 0 0)
+      | _ when other = 0      -> counted b product count sum
+      | _ when same_product b product other ->
+        counted b other (add_nat b count n 0 0) rest
+      | _ -> counted b other n (joined b product count rest);
+    arena.leave b result
+  )
+
+let {super} numeral :=
+  | (b : bytes) (n : u32) : u32 -> node b 2 0 n (node b 34 0 0 0 0) 0
+
+// A product that counts once and has nothing after it stands alone.
+let counted :=
+  | (b : bytes) (product count rest : u32) : u32 -> match tag_of b rest with
+    | 0 -> alone b product count
+    | 2 when first b rest = 0 -> alone b product count
+    | _                       -> node b 68 0 product (numeral b count) rest
+
+let alone :=
+  | (b : bytes) (product count : u32) : u32 -> match count with
+    | 1 -> product
+    | _ -> node b 68 0 product (numeral b count) (numeral b 0)
+
+// Two products are one if each factor of x has one of its own in y.
+let {super} same_product :=
+  | (b : bytes) (x y : u32) : bool -> match tag_of b x with
+    | 69 when tag_of b y = 69 -> (
+      let rest := without_factor b (first b x) y;
+      match rest with
+        | 0 -> false
+        | _ -> same_product b (second b x) rest
+    )
+    | 69 -> false
+    | _ when tag_of b y = 69 -> false
+    | _                      -> convertible b x y
+
+// A product of two factors or more without one that converts to x. Zero if it has
+// none.
+let without_factor :=
+  | (b : bytes) (x product : u32) : u32 -> (
+    let _      := arena.enter b;
+    let factor := first b product;
+    let rest   := second b product;
+    let result := match tag_of b rest with
+      | _ when arena.failed b         -> 0
+      | _ when convertible b x factor -> rest
+      | 69 -> (
+        let left := without_factor b x rest;
+        match left with
+          | 0 -> 0
+          | _ -> node b 69 0 factor left 0
+      )
+      | _ when convertible b x rest -> factor
+      | _                           -> 0;
+    arena.leave b result
+  )
+
+// x * y adds each product of x times each one of y.
+let {super} times :=
+  | (b : bytes) (x y : u32) : u32 -> spread b x y (numeral b 0)
+
+let spread :=
+  | (b : bytes) (x y sum : u32) : u32 -> match x with
+    | 0 -> sum
+    | _ -> (
+      let (product, count, rest) := parts b x;
+      spread b rest y (scaled b product count y sum)
+    )
+
+let scaled :=
+  | (b : bytes) (product count y sum : u32) : u32 -> match y with
+    | 0 -> sum
+    | _ -> (
+      let (other, n, rest) := parts b y;
+      let both := joined b (merged b product other) (times_nat b count n 0) sum;
+      scaled b product count rest both
+    )
+
+// The product of two products, of which each can be empty.
+let merged :=
+  | (b : bytes) (x y : u32) : u32 -> (
+    let _      := arena.enter b;
+    let result := match tag_of b x with
+      | _ when arena.failed b -> 0
+      | 0            -> y
+      | _ when y = 0 -> x
+      | 69           -> node b 69 0 (first b x) (merged b (second b x) y) 0
+      | _            -> node b 69 0 x y 0;
+    arena.leave b result
+  )
+
+// x * y + sum. Double x for each bit of y.
+let times_nat :=
+  | (b : bytes) (x y sum : u32) : u32 -> match y with
+    | 0 -> sum
+    | 1 -> add_nat b x sum 0 0
+    | _ -> (
+      let (low, _) := split_nat b y;
+      let next := match low % 2 with
+        | 0 -> sum
+        | _ -> add_nat b x sum 0 0;
+      times_nat b (add_nat b x x 0 0) (half b y) next
+    )
+
+let half :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := arena.enter b;
+    let (low, high) := split_nat b n;
+    let result := match high with
+      | _ when arena.failed b -> 0
+      | 0 -> low / 2
+      | _ -> (
+        let (digit, _) := split_nat b high;
+        limb b ((low + digit % 2 * 1000000000) / 2) (half b high)
+      );
+    arena.leave b result
+  )
+
+// Two numbers are one if each has all that the other has.
+let {super} same_number :=
+  | (b : bytes) (x y : u32) : bool -> match at_most b x y with
+    | true  -> at_most b y x
+    | false -> false
+
+// Whether each product of x counts at least as often in y, in a place there that no
+// other product of x takes. Then x <= y, whatever the factors are.
+let {super} at_most :=
+  | (b : bytes) (x y : u32) : bool -> match tag_of b x with
+    | _ when arena.failed b -> false
+    | 0 -> true
+    | 2 -> compare_nat b (first b x) (constant b y) 0 < 2
+    | _ -> (
+      let (product, count, rest) := parts b x;
+      let left := without b product count y;
+      match left with
+        | 0 -> false
+        | _ -> at_most b rest left
+    )
+
+// The numeral at the end of a sum.
+let constant :=
+  | (b : bytes) (x : u32) : u32 -> match tag_of b x with
+    | 2  -> first b x
+    | 68 -> constant b (third b x)
+    | _  -> 0
+
+// A sum without the place of a product that counts there at least as often as count
+// says. Zero if it has none.
+let without :=
+  | (b : bytes) (product count sum : u32) : u32 -> (
+    let _ := arena.enter b;
+    let (other, n, rest) := parts b sum;
+    let result := match other with
+      | _ when arena.failed b -> 0
+      | 0 -> 0
+      | _ when compare_nat b count n 0 = 2  -> passed b other n product count rest
+      | _ when same_product b product other -> match rest with
+        | 0 -> numeral b 0
+        | _ -> rest
+      | _                                   -> passed b other n product count rest;
+    arena.leave b result
+  )
+
+let passed :=
+  | (b : bytes) (other n product count rest : u32) : u32 -> (
+    let left := without b product count rest;
+    match left with
+      | 0 -> 0
+      | _ -> counted b other n left
+  )

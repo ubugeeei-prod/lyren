@@ -62,7 +62,7 @@ joins `dialect.lyr`, the checker and `overload_tests.lyr`. It locates the select
 function through the same checked occurrences used by hover. The [goal
 reporter](goals.md) joins `dialect.lyr`, the checker, `display.lyr`,
 `goals.lyr` and `goals_main.lyr`. No tool links the [systems](faces.md#systems)
-of the cubical core yet.
+of the cubical core or the [numbers](numbers.md) of the kernel yet.
 
 The packaged [CLI entry](executable.lyr) links `dialect.lyr`, the checker sources
 above, `display.lyr` and `specialize.lyr`. It reads a single request byte followed

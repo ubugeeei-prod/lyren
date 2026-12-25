@@ -46,6 +46,7 @@ adds `specialize.lyr`.
 | rejection | pass, `tests/rejection.lyr` |
 | cli | `dialect.lyr`, pass, `executable.lyr` |
 | render | editor prefix, core, `lyren/lsp/render.lyr` |
+| numbers | core, `arithmetic.lyr`, `tests/arithmetic.lyr` |
 
 The editor prefix joins `lyren/lsp/common.lyr` and `lyren/lsp/response.lyr`.
 
@@ -324,3 +325,32 @@ The other 21 rows stay pending.
 
 [A page of its own](mutations.md) lists the changes to closed evidence that the
 kernel must refuse.
+
+## Numbers of the kernel
+
+[arithmetic.lyr](../../../lyren/compiler/dependent/tests/arithmetic.lyr) draws trees of
+sums and products over three factors and small numerals. [The
+library](../../../lyren/compiler/dependent/numbers.md) builds the normal form of a tree,
+and the program computes the value of the tree itself. It reads one byte, checks that
+part and writes K.
+
+| Part | Cases |
+| --- | --- |
+| 0–21 | 30 pairs of trees each, as below |
+| 22 | 60 pairs of numerals with up to seven limbs: their sums and products modulo 65521 and 251, and each numeral against its successor |
+| 23 | A factor that stands alone, then the squares of a numeral until the arena is full. Each square before that is right, and the last one is E39 |
+
+- **Equal.** Two trees are one number if and only if they agree at three drawn points
+  modulo 65521.
+- **Below.** The two answers then hold at all 64 points that give each factor a number
+  up to 3. So equal numbers have equal values there, and where one number has all that
+  the other has, it is not less.
+- **Order.** A tree that is built in another order is the same number, and each normal
+  form has the value of its tree.
+- **Damage.** Records that are no normal form can come from damaged evidence alone. The
+  library may miss that two of these are one number, but it must not say so of different
+  ones.
+
+The parts were tried on 22 faults written by hand, such as a carry that is lost, a count
+that is dropped, a product that takes the place of another one or a factor that is used
+twice. Each is noticed.
