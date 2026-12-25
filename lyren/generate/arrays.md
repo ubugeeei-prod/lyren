@@ -235,7 +235,7 @@ this but in the memory that it needs.
 ## Constant tables
 
 An array that a value of the unit holds is a table if each element is a numeral, one
-after its type as in `u8 7`, a truth value, a text without holes, a function of the unit,
+after its type as in `u8 7` or `bits.f64 7`, a truth value, a text without holes, a function of the unit,
 a clause, or a tuple, a record, an option, a result or a sum of these:
 
 ```lyren

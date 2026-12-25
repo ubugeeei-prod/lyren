@@ -120,11 +120,13 @@ let all_constant :=
       | false -> false
 
 // Whether to lower an expression writes nothing: a numeral, one after the name of its
-// type, a truth value, a text without holes, a function of the unit, a clause, and a
-// tuple, a record, an option, a result or a sum of these. A clause here has no local around it, so it holds nothing.
+// type or bits.f64, a truth value, a text without holes, a function of the unit, a
+// clause, and a tuple, a record, an option, a result or a sum of these. A clause here has
+// no local around it, so it holds nothing.
 let constant_element :=
   | (g b : bytes) (node : u32) : bool -> match true with
     | _ when numeral_node b node           -> true
+    | _ when 0 < constant_bits g b node    -> true
     | _ when node_kind b node = tree_tuple -> all_constant g b (first_child b node)
     | _ when node_kind b node = tree_string -> match first_child b node with
       | 0 -> 0 < text_record g node
@@ -208,6 +210,8 @@ let found_element :=
       | _ when node_kind b (unwrapped b typed) = tree_tuple -> 0
       | _ when constant_case g b (unwrapped b typed) ->
         settled_sum g b (unwrapped b typed)
+      | _ when 0 < constant_bits g b (unwrapped b typed) ->
+        noted_type g (constant_bits g b (unwrapped b typed))
       | _ -> match whole_record g b (unwrapped b typed) with
         | 0 -> (
           let (ty, _) := lower g b typed;
@@ -291,8 +295,35 @@ let parts_agree :=
 // The type of an element and the operand of its first word. It writes nothing.
 let constant_words :=
   | (g b : bytes) (node element : u32) : (u32, u32) -> (
-    let _ := expect g b node element;
-    lower g b node
+    let inner := unwrapped b node;
+    let ty    := constant_bits g b inner;
+    match ty with
+      | 0 -> (
+        let _ := expect g b node element;
+        lower g b node
+      )
+      | _ -> (
+        let digits       := next_sibling b (first_child b inner);
+        let _            := expect g b digits (noted_type g (bits_source ty));
+        let (_, operand) := lower g b digits;
+        (noted_type g ty, operand)
+      )
+  )
+
+// The type of bits.f64 and the like before a numeral, or zero. A number is its bits
+// already, so the words of the numeral are those of the constant.
+let constant_bits :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let head   := first_child b node;
+    let digits := next_sibling b head;
+    match true with
+      | _ when opposite (node_kind b node = tree_apply)         -> 0
+      | _ when opposite (node_kind b head = tree_select)        -> 0
+      | _ when 0 < find_declared g b (first_child b head)       -> 0
+      | _ when digits = 0                                       -> 0
+      | _ when 0 < next_sibling b digits                        -> 0
+      | _ when opposite (numeral_node b (unwrapped b digits))   -> 0
+      | _                                                       -> bits_type b head true
   )
 
 // Two words before each table are the header that a block has in a test.
