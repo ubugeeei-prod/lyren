@@ -120,6 +120,16 @@ The first programs of a boot make a system call for each byte. They made C0, the
 lowerer, the binder and the linker before, and now only the lowerer with buffers. The
 packages of both revisions are the same, byte for byte.
 
+Since the revision after that a boot also takes over
+[what is in the install before it](../../lyren/bootstrap/b0/native/README.md#reuse).
+Each row is the median of three runs again.
+
+| State | Wall (s) | User + system (s) |
+| --- | ---: | ---: |
+| `LYREN_BOOT_REBUILD=1` | 6.8 | 12.3 + 2.5 |
+| One filter changed | 0.6 | 0.8 + 0.3 |
+| Nothing changed | 0.2 | 0.2 + 0.05 |
+
 ## Linux measurements · 2026-12-21
 
 Blacksmith Linux x86-64, four vCPUs. Each column links to a separate

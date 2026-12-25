@@ -143,18 +143,21 @@ mach() {
 # Only reuse a complete, local installation built with these exact tools. The
 # one before the current one is there for somebody who goes back one step.
 previous=
-darwin_cache() {
+find_previous() {
     local current name prior LC_ALL=C
     {
-        printf '%s\n' "$sdk" "$linker" "$way"
-        /usr/bin/xcrun --sdk macosx --show-sdk-version
+        printf '%s\n' "$way"
+        if [[ $host == Darwin-arm64 ]]; then
+            printf '%s\n' "$sdk" "$linker"
+            /usr/bin/xcrun --sdk macosx --show-sdk-version
+            "${sum[@]}" "$linker"
+        fi
         # The texts below have all of C0 but its entry.
-        /usr/bin/shasum -a 256 "$linker" "$seed" "$c"/{compiler.b0,b0_entry.lyr} \
-            .x/{boot,first_stage}.sh
-        (cd "$w" && /usr/bin/shasum -a 256 *.lyr)
+        "${sum[@]}" "$seed" "$c"/{compiler.b0,b0_entry.lyr} .x/{boot,first_stage,join}.sh
+        (cd "$w" && "${sum[@]}" *.lyr)
     } > "$w/toolchain"
     find .config.lyr lyren -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \) \
-        -exec /usr/bin/shasum -a 256 {} + | LC_ALL=C sort > "$w/sources"
+        -exec "${sum[@]}" {} + | LC_ALL=C sort > "$w/sources"
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 ]] || return 0
     current=$(current_install)
     name=${current##*/}
@@ -162,7 +165,7 @@ darwin_cache() {
         prior=$PWD/.work/$name
         [[ $name == boot.???????? && -x $prior/lyren ]] || continue
         cmp -s "$w/toolchain" "$prior/toolchain" || continue
-        (cd "$prior" && /usr/bin/shasum -a 256 -c outputs >/dev/null 2>&1) || continue
+        (cd "$prior" && "${sum[@]}" -c outputs >/dev/null 2>&1) || continue
         previous=${previous:-$prior}
         cmp -s "$w/sources" "$prior/sources" || continue
         echo 'Reusing workspace tools' >&2
@@ -171,6 +174,15 @@ darwin_cache() {
         finish "$prior"
         exit 0
     done
+}
+
+# Take the programs of the boot itself from the install that has them already.
+reuse_toolchain() {
+    step 'Reusing native toolchain'
+    cp "$previous"/{bind,link,pack,old_installs,task_display} "$w/"
+    if [[ -d $previous/coda ]]; then
+        mkdir "$w/coda" && ln "$previous"/coda/* "$w/coda/"
+    fi
 }
 
 darwin_make() {
@@ -215,13 +227,19 @@ darwin_lyre() {
     echo 'Linked lyre' >&2
 }
 
+# The packer takes the last four of these itself. They are a part of the key.
 linux_units() {
+    first_units "$w"
     binder layout | dense > "$w/bind.lyr"
     first_linker > "$w/link.lyr"
     join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr \
         > "$w/pack.lyr"
     join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr"
     display > "$w/task_display.lyr"
+    compiler layout_wide "$c/b0_entry.lyr" > "$w/c0_wide.lyr"
+    join coda/lift/lift_main.lyr > "$w/lift.lyr"
+    join coda/graph/optimize_main.lyr > "$w/optimize.lyr"
+    join coda/targets/x64_linux.files > "$w/x64_linux.lyr"
 }
 
 linux_make() {
@@ -250,47 +268,47 @@ if [[ $host == Darwin-arm64 ]]; then
     step 'Locating macOS SDK'
     sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
     seed=lyren/bootstrap/b0/native/darwin-arm64.o
+    sum=(/usr/bin/shasum -a 256)
     # LYREN_LD names another linker by absolute path.
     linker=${LYREN_LD:-$(/usr/bin/xcrun --find ld)}
     step='Joining the first units'
     darwin_units "$w"
-    darwin_cache
-    if [[ -n $previous ]]; then
-        step 'Reusing native toolchain'
-        cp "$previous"/{bind,link,pack,old_installs,task_display} "$w/"
-        if [[ -d $previous/coda ]]; then
-            mkdir "$w/coda" && ln "$previous"/coda/* "$w/coda/"
-        fi
-    else
-        darwin_tools
-    fi
+    find_previous
+    if [[ -n $previous ]]; then reuse_toolchain; else darwin_tools; fi
     if [[ -n ${LYREN_LYRE:-} ]]; then darwin_lyre & fi
 else
+    seed=$linux_seed
+    sum=(sha256sum)
     step='Joining the first units'
     linux_units
-    linux_tools
+    find_previous
+    if [[ -n $previous ]]; then
+        reuse_toolchain
+        ln "$previous"/{c0,lower} "$previous"/{bind,link}.id "$w/"
+    else
+        linux_tools
+    fi
 fi
 
 step 'Building workspace tools'
-if [[ -f $w/toolchain ]]; then
+if [[ $host == Darwin-arm64 ]]; then
     "$w/pack" "$w" "$sdk" "$linker" "$jobs" "$way" ${previous:+"$previous"}
     rm -r "$w/objects"
 else
-    "$w/pack" "$w" "$jobs" "$way"
-    rm -r "$w/start" "$w/filter"
+    "$w/pack" "$w" "$jobs" "$way" ${previous:+"$previous"}
+    rm -rf "$w/start" "$w/filter"
 fi
 # A driver locks this file while it runs, and so its install stays.
 : > "$w/workspace-tools/lock"
 step 'Checking lyren tasks'
 "$w/lyren" tasks >/dev/null
-if [[ -f $w/toolchain ]]; then
-    (
-        cd "$w"
-        made=(bind link pack old_installs task_display arm64.lyr lyren units/* workspace-tools/*)
-        if [[ $way == coda ]]; then made+=(coda/*); fi
-        /usr/bin/shasum -a 256 "${made[@]}" > outputs
-    )
-fi
+(
+    cd "$w"
+    made=(bind link pack old_installs task_display lyren units/* workspace-tools/*)
+    if [[ $host == Darwin-arm64 ]]; then made+=(arm64.lyr); else made+=(c0 lower); fi
+    if [[ $way == coda ]]; then made+=(coda/*); fi
+    "${sum[@]}" "${made[@]}" > outputs
+)
 trap - EXIT
 name_install "$w"
 finish "$w"

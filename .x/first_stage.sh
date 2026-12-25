@@ -24,6 +24,7 @@
 # refuses.
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
+linux_seed=lyren/bootstrap/b0/native/linux0.static
 join() { bash .x/join.sh "$@"; }
 
 # Write to $3 what the program $1 makes of the file $2. A program that writes byte
@@ -75,12 +76,15 @@ first_lower_image() {
     first_image "$1/lower" "$1/seeded"
 }
 
-# Make c0, lower and filter in DIR.
+# The texts of the two lowerers.
+first_units() {
+    join "$n"/{linux_x64,lower_entry}.lyr > "$1/lower.lyr"
+    join "$n"/{linux_{x64,code,records,segments},filter_entry}.lyr > "$1/filter.lyr"
+}
+
+# Make c0, lower and filter in DIR, which has the texts.
 first_tools() {
-    local w=$1 check known= saved=tests/bootstrap/lower.b0
-    local seed=lyren/bootstrap/b0/native/linux0.static
-    join "$n"/{linux_x64,lower_entry}.lyr > "$w/lower.lyr"
-    join "$n"/{linux_{x64,code,records,segments},filter_entry}.lyr > "$w/filter.lyr"
+    local w=$1 seed=$linux_seed check known= saved=tests/bootstrap/lower.b0
     first_lower_image "$w" "$seed" &
     check=$!
     if [[ -f $saved ]] && first_pair "$w" "$seed" "$saved"; then known=$saved; fi
@@ -95,12 +99,14 @@ first_tools() {
     rm "$w"/{lower,filter}.b0 "$w/seeded"
 }
 
-# The text of the binder $1 with these limits of C0 and these files behind it.
-binder() {
+# The text of C0 with the limits $1 and these files behind it.
+compiler() {
     join "$c/$1.lyr" \
         "$c"/{lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-        "$n/process_entry.lyr" "${@:2}"
+        "${@:2}"
 }
+
+binder() { compiler "$1" "$n/process_entry.lyr" "${@:2}"; }
 
 # C0 has just enough room for the source of the binder, so half of the space in front of
 # each line goes, and so do lines that hold nothing. A block of steps ends by its column.
@@ -119,6 +125,7 @@ first_linker() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     set -euo pipefail
     w=$1
+    first_units "$w"
     first_tools "$w"
     binder layout | dense > "$w/bind.lyr"
     first_linker > "$w/link.lyr"

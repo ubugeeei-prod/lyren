@@ -1,6 +1,6 @@
 // Build the package of a boot on Linux x86-64:
 //
-//     pack WORK JOBS coda|direct
+//     pack WORK JOBS coda|direct [PREVIOUS]
 //
 // WORK has the C0, the lowerer `filter`, the binder and the linker of the boot. They
 // make the first compiler with wide limits in WORK/start. It compiles Coda, which
@@ -8,10 +8,15 @@
 // them from a queue. The programs that call the system come last.
 //
 // If Coda refuses a filter, the first lowerer takes it, and the packer says so.
+//
+// PREVIOUS is an install with the same C0, lowerer and Coda, which boot.sh has
+// checked. Then WORK has its Coda too, and a filter whose text is the same comes from
+// there.
 let place := new (
-  work : u32,
-  dir  : u32,
-  way  : lowering,
+  work     : u32,
+  dir      : u32,
+  way      : lowering,
+  previous : u32,
 )
 
 // What a queue has jobs for, see workers.lyr.
@@ -27,11 +32,13 @@ let package_filter_count := listed_count + 7
 let main :=
   | (_ : u32) -> (
     let at := here 0;
-    let place (work := work, dir := dir, way := way) := at;
-    let jobs   := jobs_of (arg 2);
-    let _      := system_call "mkdir\t" (cat dir (literal "\t") (start_dir work));
-    let _      := first_compiler work (start_dir work);
-    let _      := build_coda at jobs;
+    let place (work := work, dir := dir, way := way, previous := previous) := at;
+    let jobs  := jobs_of (arg 2);
+    let units := under work "units\t";
+    let _     := system_call "mkdir\t" (cat units (under work "start\t") dir);
+    let _     := match length previous with
+      | 0 -> first_programs at jobs
+      | _ -> old_programs work previous;
     let _      := run_stage package_filters package_filter_count jobs;
     let _      := fixed_point dir;
     let _      := take_over work dir;
@@ -46,26 +53,28 @@ let here :=
   | (_ : u32) : place -> (
     let _    := initialize_driver 0;
     let work := arg 1;
-    place (work := work, dir := under work "workspace-tools", way := way_of (arg 3))
+    let last := match argc 0 with
+      | 5 -> arg 4
+      | _ -> 0;
+    place (
+      work     := work,
+      dir      := under work "workspace-tools",
+      way      := way_of (arg 3),
+      previous := last,
+    )
   )
-
-let start_dir :=
-  | (work : u32) : u32 -> under work "start"
 
 // The binder of the boot has the narrow limits. The wide compiler makes one that
 // takes every program of the package.
-let first_compiler :=
-  | (work dir : u32) : u32 -> (
-    let own    := append (under work "c0\t") (under work "filter\t");
-    let _      := system_call "/bin/ln\t" (append own dir);
-    let _      := assemble dir "c0_wide" (c0_wide_paths 0);
-    let binder := compile_filter dir "bind" (binder_unit 0);
-    install_image work "bind" binder (under dir "filter")
-  )
-
-let build_coda :=
+let first_programs :=
   | (at : place) (jobs : u32) : u32 -> (
     let place (work := work, way := way, ..) := at;
+    let start  := start_dir work;
+    let own    := append (under work "c0\t") (under work "filter\t");
+    let _      := system_call "/bin/ln\t" (append own start);
+    let _      := assemble start "c0_wide" (c0_wide_paths 0);
+    let binder := compile_filter start "bind" (binder_unit 0);
+    let _      := install_image work "bind" binder (under start "filter");
     match way with
       | by_link -> 0
       | by_coda -> (
@@ -73,6 +82,17 @@ let build_coda :=
         let _ := run_stage slow_coda 3 jobs;
         run_stage fast_coda 3 jobs
       )
+  )
+
+let start_dir :=
+  | (work : u32) : u32 -> under work "start"
+
+let old_programs :=
+  | (work previous : u32) : u32 -> (
+    let tools := under previous "workspace-tools/";
+    let wide  := append tools (literal "c0_wide\t");
+    let lower := append tools (literal "filter\t");
+    system_call "/bin/ln\t" (cat wide lower (start_dir work))
   )
 
 let coda_dir :=
@@ -115,13 +135,40 @@ let install_through :=
 
 let make_filter :=
   | (at : place) (i : u32) : u32 -> (
-    let place (work := work, dir := dir, way := way) := at;
-    let start := start_dir work;
+    let place (work := work, dir := dir, way := way, ..) := at;
     let (name, paths) := package_filter i;
-    let image := compile_filter start name paths;
-    match way with
-      | by_link -> install_image dir name image (under start "filter")
-      | by_coda -> install_through (coda_dir work) work dir name image
+    let unit := unit_text paths;
+    let _    := save (under (under work "units") name) unit;
+    match took_over at name with
+      | true  -> 0
+      | false -> (
+        let start := start_dir work;
+        let image := compile_unit (literal name) (under start "c0_wide") unit;
+        match way with
+          | by_link -> install_image dir name image (under start "filter")
+          | by_coda -> install_through (coda_dir work) work dir name image
+      )
+  )
+
+// Whether the previous install had a filter with this text, which is then in this one
+// too.
+let took_over :=
+  | (at : place) (name : bytes) : bool -> (
+    let place (work := work, dir := dir, previous := previous, ..) := at;
+    match length previous with
+      | 0 -> false
+      | _ -> (
+        let old      := under (under previous "units") name;
+        let new_text := append (literal "\t") (under (under work "units") name);
+        match capture_in (cat (literal "/usr/bin/cmp\t-s\t") old new_text) 0 0 with
+          | 0 -> (
+            let tool := under (under previous "workspace-tools") name;
+            let both := cat tool (literal "\t") (append tool (literal ".id\t"));
+            let _    := system_call "/bin/ln\t" (append both dir);
+            true
+          )
+          | _ -> false
+      )
   )
 
 // The largest filters come first, so that the workers end

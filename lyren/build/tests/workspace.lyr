@@ -197,7 +197,7 @@ let boot_messages :=
   | (work : u32) : u32 -> (
     let dir   := under work "broken-boot";
     let _     := system_call "mkdir\t" dir;
-    let _     := system_call "cp\t-R\t.config.lyr\t.x\tlyren\t" dir;
+    let _     := system_call "cp\t-R\t.config.lyr\t.x\tlyren\tcoda\t" dir;
     let entry := under dir "lyren/compiler/backends/native/process_entry.lyr";
     let _     := save entry (append (file entry) (literal "let broken := unknown\n"));
     let err   := failed_boot dir;
@@ -208,6 +208,38 @@ let boot_messages :=
     let gone := failed_boot dir;
     let _    := expect_text gone "process_entry.lyr";
     expect_text gone "in the step \"Joining the first units\".\n"
+  )
+
+// A second boot without a change names the same install again. After a change in one
+// tool it takes over the others, and all tools are those of a boot without an install.
+let boot_reuse :=
+  | (work : u32) : u32 -> (
+    let dir   := under work "second-boot";
+    let git   := literal "git\t-c\tadvice.detachedHead=false\tclone\t-q\t--shared\t.\t";
+    let _     := must_run (append git dir) 0 0;
+    let first := named_boot dir "" "Compiling c0\n";
+    let again := named_boot dir "" "Reusing workspace tools\n";
+    let _     := ensure (same first again) "The same boot made another install.\n";
+    let tool  := under dir "lyren/lint/lint.lyr";
+    let _     := save tool (append (file tool) (literal "\nlet spare := 1\n"));
+    let taken := named_boot dir "" "Reusing native toolchain\n";
+    let clean := named_boot dir "env\tLYREN_BOOT_REBUILD=1\t" "Compiling c0\n";
+    let tools := literal "/workspace-tools";
+    let pair  := cat (append taken tools) (literal "\t") (append clean tools);
+    let _     := system_call "diff\t-r\t" pair;
+    system_call "rm\t-r\t" dir
+  )
+
+// Boot with these settings and expect a line of the log. Return the install.
+let named_boot :=
+  | (dir : u32) (settings line : bytes) : u32 -> (
+    let command := append (literal settings) (literal "bash\t.x/boot.sh");
+    let status  := capture_in command 0 dir;
+    let _       := ensure (status = 0) "A boot failed.\n";
+    let _       := expect_text (stream 2) line;
+    let said    := stream 1;
+    // Built INSTALL/lyren
+    slice said 6 (length said - 7)
   )
 
 let failed_boot :=
@@ -353,6 +385,7 @@ let main :=
     let _ := checkout_check driver tools;
     let _ := assert_cli driver 0 "test\t//editor:overloads" 0 "\n";
     let _ := boot_messages work;
+    let _ := boot_reuse    work;
 
     let _   := program_suites work tools;
     let _   := profile_suite driver;

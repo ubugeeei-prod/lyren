@@ -141,17 +141,17 @@ holds only a comment is empty. On Apple silicon the packer builds several tools
 at once, and those that were under way still finish behind the message. The
 install from before stays the current one.
 
-## Reuse on Apple silicon
+## Reuse
 
 The install that `.work/boot-path` names and the one before it are eligible. The
-launcher compares the SDK, the linker, the seed and the joined text of each
-program that it builds itself, and verifies the previous tool hashes. A change
+launcher compares the seed, the joined text of each program that it builds itself and,
+on a Mac, the SDK and the linker. It also verifies the previous tool hashes. A change
 in another file or in the words of a comment keeps those programs. If one of the
 two installs has the same sources, the launcher checks that driver, names it and
-returns immediately. Otherwise the packer can reuse process executables whose
-complete input bytes still match, with their digests. Both are links to the
-previous files, which macOS has scanned before. It regenerates auxiliary files.
-A failed build leaves the previous marker in place. Use
+returns immediately. Otherwise the packer can reuse tools whose complete input bytes
+still match, with their digests. Both are links to the previous files, which macOS has
+scanned before. It regenerates auxiliary files, and on Linux all programs that call the
+system. A failed build leaves the previous marker in place. Use
 `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build. Keep the checkout and its
 private .work directory under trusted control.
 
