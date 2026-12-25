@@ -1,27 +1,159 @@
-// The region of what a call gives. Chapter 26 keeps the regions of a signature
+// The regions of what a call gives. Chapter 26 keeps the regions of a signature
 // universal, so each call of last : ref {s} t -> ref {s} t may choose what s is. Where
 // every argument of that region is a loan of one region r of the caller, the result has
-// r. Otherwise it keeps s, which fits no named region. The table of loans tells on its
-// own which places of the caller the result lends, see passing.lyr.
+// r. Otherwise it has region_ends, which fits no named region. The table of loans tells
+// on its own which places of the caller the result lends, see passing.lyr. A function
+// without a written type has the regions of its result from here, and each of its
+// callers relies on them.
+//
+// A call may also give a function that takes further loans of s, as pick y does for
+//
+//   let pick : ref {s} t -> ref {s} t -> ref {s} t
+//
+// No later call may choose s anew, since that function holds a loan of it already. So
+// its type has another region in place of s, see kept_for, which tells what the
+// arguments so far agree on.
 let given_region :=
-  | (b e : bytes) (callee argument result : u32) : u32 -> (
-    let t      := resolve e result;
-    let region := match type_kind e t with
-      | 8 -> named_region (type_second e t)
-      | 9 -> named_region (type_second e t)
-      | _ -> 0;
+  | (b e : bytes) (callee argument result : u32) : u32 -> match true with
+    | _ when elaborate_failed e                 -> result
+    | _ when callee = 0                         -> result
+    | _ when opposite (leaves_region e result)  -> result
+    | _ -> with_regions b e (callee, explicit_from b argument, result) result
+
+// The type ty, a part of what the call gives, with the regions that its arguments tell.
+// It stays the same record where they tell none. An unknown that waits for its
+// constructor has no place for another region.
+let with_regions :=
+  | (b e : bytes) (call : (u32, u32, u32)) (ty : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
     match true with
-      | _ when elaborate_failed e    -> result
-      | _ when callee = 0            -> result
-      | _ when region = 0            -> result
-      | _ when region_bound e region -> result
-      | _ -> (
-        let found := argument_region b e callee argument region;
-        match is_region found with
-          | false -> result
-          | true  -> new_type e (type_kind e t) (type_first e t) found 0 0
-      )
+      | _ when kind = type_meta           -> waiting_regions b e call t ty
+      | _ when opposite (holds_part kind) -> ty
+      | _ when opposite (branch e 0)      -> ty
+      | _                                 -> ascend e (parts_with_regions b e call t ty)
   )
+
+let waiting_regions :=
+  | (b e : bytes) (call : (u32, u32, u32)) (t ty : u32) : u32 -> match waits e t with
+    | false -> ty
+    | true  -> (
+      let applied := type_second e t;
+      match with_regions b e call applied = applied with
+        | true  -> ty
+        | false -> unsupported e missing_region nowhere
+    )
+
+let parts_with_regions :=
+  | (b e : bytes) (call : (u32, u32, u32)) (t ty : u32) : u32 -> (
+    let kind   := type_kind e t;
+    let first  := with_regions b e call (type_first e t);
+    let second := match kind with
+      | 8 -> region_after b e call (type_second e t)
+      | 9 -> region_after b e call (type_second e t)
+      | _ when holds_second kind -> with_regions b e call (type_second e t)
+      | _                        -> type_second e t;
+    let third := match kind with
+      | 28 -> region_after b e call (type_effects e t)
+      | 10 -> row_after b e call (type_effects e t)
+      | 14 -> row_after b e call (type_effects e t)
+      | _  -> type_effects e t;
+    match true with
+      | _ when opposite (first = type_first e t)   ->
+        new_type e (noted_word e t) first second third 0
+      | _ when opposite (second = type_second e t) ->
+        new_type e (noted_word e t) first second third 0
+      | _ when opposite (third = type_effects e t) ->
+        new_type e (noted_word e t) first second third 0
+      | _                                          -> ty
+  )
+
+// What stands in the result for a region of the callee. region_ends says of a loan that
+// it may be of anything that went in. An input of the result, as the second one of
+// pick y, takes a loan of any region, and what the arguments so far agree on stays with
+// the region.
+let region_after :=
+  | (b e : bytes) (call : (u32, u32, u32)) (region : u32) : u32 -> match true with
+    | _ when opposite (is_region region) -> region
+    | _ when region = region_ends        -> region
+    | _ when region_bound e region       -> region
+    | _                                  -> (
+      let (callee, argument, result) := call;
+      let told  := region_told b e callee argument region;
+      let later := later_names_region e result region;
+      match told with
+        | 0            -> region_ends
+        | 1 when later -> region
+        | 1            -> region_ends
+        | _ when later -> kept_for told
+        | _            -> told
+    )
+
+// The region that all arguments of this call give to one of the callee, together with
+// those that the callee had before. Where no signature here binds that one, it is of the
+// callee, too, and an argument of this call has to tell it as well.
+let region_told :=
+  | (b e : bytes) (callee argument region : u32) : u32 -> (
+    let own  := argument_region b e callee argument region;
+    let kept := kept_region region;
+    let had  := match true with
+      | _ when kept = 0            -> no_argument
+      | _ when region_bound e kept -> kept
+      | _                          -> argument_region b e callee argument kept;
+    match true with
+      | _ when kept = 0                 -> own
+      | _ when opposite (had = no_argument) -> same_region had own
+      | _ when own = no_argument        -> no_argument
+      | _                               -> 0
+  )
+
+let same_region :=
+  | (first second : u32) : u32 -> match true with
+    | _ when first = no_argument  -> second
+    | _ when second = no_argument -> first
+    | _ when first = second       -> first
+    | _                           -> 0
+
+// The row of a function that the call gives. The arguments have told the state behind a
+// region that they were loans of, and a later one may add to it.
+let row_after :=
+  | (b e : bytes) (call : (u32, u32, u32)) (word : u32) : u32 ->
+    match row_changes b e call (names_of word) with
+      | false -> word
+      | true  -> names_after b e call (names_of word) (untold_effects e word)
+
+let row_changes :=
+  | (b e : bytes) (call : (u32, u32, u32)) (names : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> (
+      let name := first_name e names;
+      match name_after b e call name = name with
+        | true  -> row_changes b e call (later_names e names)
+        | false -> true
+    )
+
+let name_after :=
+  | (b e : bytes) (call : (u32, u32, u32)) (name : u32) : u32 -> (
+    let ty := type_of_name e name;
+    match ty with
+      | 0 -> region_after b e call name
+      | _ -> retyped e name (with_regions b e call ty) 0
+  )
+
+let names_after :=
+  | (b e : bytes) (call : (u32, u32, u32)) (names made : u32) : u32 ->
+    match names with
+      | 0 -> made
+      | _ -> (
+        let name  := first_name e names;
+        let after := name_after b e call name;
+        let own   := name_effects after;
+        let told  := match true with
+          | _ when after = name              -> own
+          | _ when opposite (is_region name) -> own
+          | _                                -> merge_words e (call_name e name) own;
+        names_after b e call (later_names e names) (merge_words e made told)
+      )
 
 // The one region that the arguments give to that of the callee, or zero where they do
 // not agree. no_argument says that none has a loan of it.
@@ -48,11 +180,7 @@ let argument_region :=
         let found := match names with
           | true  -> lent_region b e input argument
           | false -> no_argument;
-        match true with
-          | _ when found = no_argument -> rest
-          | _ when rest = no_argument  -> found
-          | _ when rest = found        -> found
-          | _                          -> 0
+        same_region found rest
       )
   )
 
@@ -92,10 +220,41 @@ let mentions_region :=
     let kind := type_kind e t;
     match true with
       | _ when loan_region e t = region -> true
-      | _ when has_name e (names_of (latent_effects e t)) region -> true
+      | _ when row_mentions e (names_of (latent_effects e t)) region -> true
       | _ when opposite (holds_part kind) -> false
       | _ when opposite (branch e 0)      -> true
       | _ when ascended e (mentions_region e (type_first e t) region) -> true
       | _ when holds_second kind -> mentions_region e (type_second e t) region
+      | _                        -> false
+  )
+
+// Whether a name of a row is the region, or holds a type that names it.
+let row_mentions :=
+  | (e : bytes) (names region : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> (
+      let name := first_name e names;
+      let ty   := type_of_name e name;
+      match true with
+        | _ when name = region -> true
+        | _ when ty = 0        -> row_mentions e (later_names e names) region
+        | _ when mentions_region e ty region -> true
+        | _ -> row_mentions e (later_names e names) region
+    )
+
+// Whether an input of a function in this type names the region.
+let later_names_region :=
+  | (e : bytes) (ty region : u32) : bool -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let own  := match kind = type_arrow with
+      | true  -> mentions_region e (type_first e t) region
+      | false -> false;
+    match true with
+      | _ when own                        -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> true
+      | _ when ascended e (later_names_region e (type_first e t) region) -> true
+      | _ when holds_second kind -> later_names_region e (type_second e t) region
       | _                        -> false
   )
