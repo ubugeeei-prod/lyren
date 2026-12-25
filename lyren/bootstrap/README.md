@@ -61,7 +61,7 @@ finite models as native Lyren programs.
 Track the remaining host dependencies in #233. The compiler, driver,
 editor and test harnesses are Lyren programs. Shell scripts still start the
 boot and the tasks and draw their progress, and the workflows contain Bash.
-The [language report](../../.x/languages.md) counts the source files of each
+The [language report](../../.x/languages/README.md) counts the source files of each
 language. Three small comparison inputs stay in
 [tests/bench](../../tests/bench/). Keep their orchestration and result
 checking in Lyren. Retain workflow

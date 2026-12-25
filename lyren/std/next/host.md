@@ -9,6 +9,7 @@ caller.
 | --- | --- | --- |
 | `argument i` | `option string / io` | The argument `i` of the program, from zero |
 | `read_input ()` | `result (option bytes) io_error / io` | The next bytes of the standard input, or `none` at its end |
+| `gather_input data` | `result () io_error / io, state, alloc, fail oom, diverge` | Puts the rest of the standard input into a `mut (vector u8)`, behind what it holds |
 | `read_file path` | `result bytes io_error / fs.read` | All bytes of a file |
 | `write_file path data`, `write_text path text` | `result () io_error / fs.write` | The bytes or the text become the whole file |
 | `write_output data`, `write_error data` | `result () io_error / io` | Writes bytes to the output or to the error stream |
@@ -36,6 +37,9 @@ cat: absent.txt: there is no such file
 $ echo $?
 1
 ```
+
+[languages.lyr](../../../.x/languages/languages.lyr) reads all its input with
+`gather_input` before it looks at the first record.
 
 A `command` starts with the path of a program and takes its arguments one by one.
 The program has the streams of this one. Its environment is empty unless

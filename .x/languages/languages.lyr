@@ -1,0 +1,267 @@
+// Count the tracked sources of each language and write a table in Markdown:
+//
+//     git ls-tree -rlz HEAD | languages
+//
+// The names of the files decide, not what stands in them. A file that may be a new
+// script is refused: the program names it and leaves with 1 in place of the table.
+let env.std.fmt
+let env.std.fs.path
+let env.std.host.(exit, failure, gather_input, print, success)
+let env.std.parse
+let env.std.text
+
+let language := (
+  | lyren
+  | mlir
+  | rust
+  | javascript
+  | python
+  | shell
+  | powershell
+  | go
+  | zig
+)
+
+// What the table does with a file.
+let use := (
+  | skip
+  | count language
+  | refuse
+)
+
+// Why there is no table.
+let broken := (
+  | unread
+  | torn
+  | no_size
+  | too_large
+)
+
+// The sizes of one language, so that a share is still exact in u64.
+let most : u64 := 17592186044416
+
+let input := arena 67108864
+
+let main : () -> exit / io, state, alloc, fail oom, diverge :=
+  | () -> (
+    let data  : vector u8   := mut (vector.empty_in input ());
+    let files : array u32 9 := mut [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let sizes : array u64 9 := mut [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    match with (attempt broken) (
+      gather data;
+      walk true 0 (vector.view data) files sizes
+    ) with
+      | err _    -> failure 1
+      | ok false -> failure 1
+      | ok true  -> (
+        table files sizes;
+        success
+      )
+  )
+
+let gather : mut (vector u8) -> () / io, state, alloc, fail oom, fail broken, diverge :=
+  | data -> match gather_input data with
+    | ok _  -> ()
+    | err _ -> fail unread
+
+// Count the files behind a place. A tab ends what git says of a file, and a zero ends
+// its path. The answer is whether each file so far had a place in the table.
+let walk :
+  bool -> u32 -> bytes -> mut (array u32 9) -> mut (array u64 9) ->
+    bool / io, state, fail broken, diverge :=
+  | fine at data _ _ when at = slice.len data -> fine
+  | fine at data files sizes -> (
+    let tab  := next 9 at data;
+    let zero := next 0 (tab + 1) data;
+    let said := plain (between at tab data);
+    let path := plain (between (tab + 1) zero data);
+    let kept := judge (string.view said) (string.view path) files sizes;
+    walk (fine ∧ kept) (zero + 1) data files sizes
+  )
+
+let judge :
+  str -> str -> mut (array u32 9) -> mut (array u64 9) ->
+    bool / io, state, fail broken :=
+  | said path files sizes -> match use_of said path with
+    | skip       -> true
+    | count kind -> counted kind (size_in said) files sizes
+    | refuse -> (
+      let _ := print "Not on the list of .x/languages/languages.lyr: ${ending path}\n";
+      false
+    )
+
+// Where the next byte of this kind stands.
+let next : u8 -> u32 -> bytes -> u32 / fail broken :=
+  | wanted at data when at < slice.len data -> (
+    match data[at] with
+      | byte when byte = wanted -> at
+      | _                       -> next wanted (at + 1) data
+  )
+  | _ _ _ -> fail torn
+
+let between : u32 -> u32 -> bytes -> bytes :=
+  | from to data when (from ≤ to) ∧ (to ≤ slice.len data) -> data[from..to]
+  | _ _ _ -> bytes ""
+
+// The bytes as a line of plain text, with ? for each other byte. So no path can move
+// the cursor of a terminal.
+let plain : bytes -> string :=
+  | data -> match str.from_utf8 data with
+    | err _   -> patched 0 data ""
+    | ok text -> match only_plain 0 text with
+      | true  -> "${text}"
+      | false -> patched 0 data ""
+
+let only_plain : u32 -> str -> bool :=
+  | i text when i < str.len text -> (
+    match str.get i text with
+      | some byte when (32 ≤ byte) ∧ (byte < 127) -> only_plain (i + 1) text
+      | _                                         -> false
+  )
+  | _ _ -> true
+
+let patched : u32 -> bytes -> string -> string :=
+  | i data made when i < slice.len data ->
+    patched (i + 1) data "${made}${letter data[i] (str.from_utf8 data[i..i + 1])}"
+  | _ _ made -> made
+
+let letter : u8 -> result str u32 -> str :=
+  | byte (ok one) when (32 ≤ byte) ∧ (byte < 127) -> one
+  | _ _ -> "?"
+
+// The last 256 bytes of a long path.
+let ending : str -> str :=
+  | path when str.len path < 257 -> path
+  | path -> match str.slice (str.len path - 256) (str.len path) path with
+    | ok last -> last
+    | err _   -> path
+
+// A link adds no code. A program without a known ending can be a script.
+let use_of : str -> str -> use :=
+  | said path -> match (listed path, text.starts "100644 blob " said) with
+    | (some known, _) -> known
+    | (none, true)    -> by_ending skip path
+    | (none, false)   -> match text.starts "100755 blob " said with
+      | true  -> by_ending refuse path
+      | false -> skip
+
+// These files are settled, whatever their mode is: the command x is a link.
+//
+// The shell files stay until Lyren replaces them (#233). A new one fails the report
+// until somebody decides to add it here. The first boot joins its units with join.sh
+// before there is a tool in Lyren. The others are the comparison inputs and the
+// native seed.
+let listed : str -> option use :=
+  | "x"                 -> some (count shell)
+  | "x.sh"              -> some (count shell)
+  | ".x/boot.sh"        -> some (count shell)
+  | ".x/first_stage.sh" -> some (count shell)
+  | ".x/join.sh"        -> some (count shell)
+  | ".x/boot-ui.sh"     -> some (count shell)
+  | ".x/ui.sh"          -> some (count shell)
+  | ".x/strings.sh"     -> some (count shell)
+  | ".x/lyre.sh"        -> some (count shell)
+  | ".x/play.sh"        -> some (count shell)
+  | ".x/move_branch.sh" -> some (count shell)
+  | "x.ps1"             -> some (count powershell)
+  | "tests/bench/mix.rs"  -> some skip
+  | "tests/bench/mix.go"  -> some skip
+  | "tests/bench/mix.zig" -> some skip
+  | "lyren/bootstrap/b0/native/linux0.static" -> some skip
+  | _                                         -> none
+
+// What the ending asks for, or the other answer if nobody knows the ending.
+let by_ending : use -> str -> use :=
+  | other file -> match text.cut_last "." (path.name file) with
+    | some (_, "lyr")  -> count lyren
+    | some (_, "mlir") -> count mlir
+    | some (_, "rs")   -> count rust
+    | some (_, "mjs")  -> count javascript
+    | some (_, "js")   -> count javascript
+    | some (_, "py")   -> count python
+    | some (_, "go")   -> count go
+    | some (_, "zig")  -> count zig
+    | some (_, "sh")   -> refuse
+    | some (_, "ps1")  -> refuse
+    | _                -> other
+
+// git ends its line with the size, behind blanks.
+let size_in : str -> u64 / fail broken :=
+  | said -> match text.cut_last " " said with
+    | none -> fail no_size
+    | some (_, digits) -> match parse.natural most digits with
+      | ok size -> size
+      | err _   -> fail no_size
+
+let counted :
+  language -> u64 -> mut (array u32 9) -> mut (array u64 9) ->
+    bool / state, fail broken :=
+  | kind size files sizes -> (
+    let i   := place kind;
+    let sum := sizes[i] + size;
+    match sum ≤ most with
+      | false -> fail too_large
+      | true  -> (
+        files[i] := files[i] + 1;
+        sizes[i] := sum;
+        true
+      )
+  )
+
+let place : language -> fin 9 :=
+  | lyren      -> 0
+  | mlir       -> 1
+  | rust       -> 2
+  | javascript -> 3
+  | python     -> 4
+  | shell      -> 5
+  | powershell -> 6
+  | go         -> 7
+  | zig        -> 8
+
+let label : u32 -> str :=
+  | 0 -> "Lyren"
+  | 1 -> "MLIR"
+  | 2 -> "Rust"
+  | 3 -> "JavaScript"
+  | 4 -> "Python"
+  | 5 -> "Shell"
+  | 6 -> "PowerShell"
+  | 7 -> "Go"
+  | _ -> "Zig"
+
+let table : mut (array u32 9) -> mut (array u64 9) -> () / io, state :=
+  | files sizes -> (
+    row "| Language | Files | Bytes | Share |\n";
+    row "| --- | ---: | ---: | ---: |\n";
+    rows 0 (sum 0 sizes) files sizes
+  )
+
+let sum : u32 -> mut (array u64 9) -> u64 / state :=
+  | i sizes when i < 9 -> sizes[i] + sum (i + 1) sizes
+  | _ _                -> 0
+
+let rows : u32 -> u64 -> mut (array u32 9) -> mut (array u64 9) -> () / io, state :=
+  | i total files sizes when i < 9 -> (
+    let size := sizes[i];
+    match size with
+      | 0 -> ()
+      | _ -> row "| ${label i} | ${files[i]} | ${size} | ${share size total}% |\n";
+    rows (i + 1) total files sizes
+  )
+  | _ _ _ _ -> ()
+
+let row : string -> () / io :=
+  | text -> (
+    let _ := print text;
+    ()
+  )
+
+// The part of the whole in percent, rounded to two digits.
+let share : u64 -> u64 -> string :=
+  | part total when 0 < total * 2 -> (
+    let hundredths := div (part * 20000 + total) (total * 2);
+    let digits     := fmt.zeros 2 "${mod hundredths 100}";
+    "${div hundredths 100}.${digits}"
+  )
+  | _ _ -> "0.00"
