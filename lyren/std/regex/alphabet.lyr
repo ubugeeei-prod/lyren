@@ -1,0 +1,491 @@
+// The characters that an expression cannot tell apart. If two characters lie in
+// the same sets of an expression, it does the same with both, so a search needs
+// to know only the class of a character. A class is a letter here, a number from 0
+// on. An expression such as [a-z]+=\d has four letters: a small letter, =, a
+// digit, and all the others together.
+let env.package.cmp.(same, same_run)
+
+let env.package.collections.words
+
+let env.package.regex.tree.(
+  between, captured, choice, edge, line_end, line_start, no_word_edge, one, repeated,
+  sequence, text_end, text_start, tree, word_edge,
+)
+
+let env.package.text.ascii
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+// What the edges of an expression can see of a character next to them. A
+// neighbor is a number: 0 where the text ends, 1 for a line feed, 2 for a
+// character of a word and 3 for any other one. What no edge asks for is a 3
+// as well, so an expression without edges sees the same everywhere.
+let {super} sight := new (outside : u32, line_feed : u32, in_word : u32)
+
+// The characters in order fall into runs, and all of a run have one letter. The
+// region of the runs has where each one starts and then the letter of each. The
+// characters below 128 have their letters in a region of their own, a word for
+// each. This is all that a search needs to read characters.
+let {super} reader := new (
+  runs  : bytes,
+  low   : bytes,
+  sight : sight,
+  count : u32,
+)
+
+// The sets of an expression have a row each, with a byte for each letter and a 0 behind
+// them for the end of the text, which no set has. Each row has a hash.
+let {super} alphabet := new (letters : reader, rows : bytes, hashes : bytes)
+
+let {super} nobody   := 0
+
+let {super} breaks   := 1
+
+let {super} wordy    := 2
+
+let {super} plain    := 3
+
+let {super} neighbor_of :=
+  | (sight (line_feed := line_feed, in_word := in_word, ..) : sight) (code : u32)
+      : u32 ->
+    match code with
+      | 10 -> line_feed
+      | _ when ascii.name code -> in_word
+      | _                      -> plain
+
+let {super} alphabet_of :=
+  | (top : tree) : alphabet ->
+    let nothing := found (
+      sets   := [characters.any],
+      ranges := 0,
+      sight  := sight (outside := plain, line_feed := plain, in_word := plain),
+    )
+    let found (sets := sets, ranges := ranges, sight := seen) :=
+      gather [top] nothing
+    let cuts   := alloc (4 * (2 * ranges + 1))
+    let filled := put_cuts cuts sets 1
+    let length := words.sort cuts 0 filled |> drop_repeated filled 1 1
+    let runs   := alloc (8 * length)
+    let _      := copy_words cuts runs length 0
+    let count  := parted runs length sets
+    let rows   := rows_of runs count sets (alloc (count + 1)) []
+    let room   := row_number rows 0
+    let all    := reader (
+      runs  := runs,
+      low   := low_letters runs length (alloc 512) 0 0,
+      sight := seen,
+      count := count,
+    )
+    alphabet (
+      letters := all,
+      rows    := alloc ((room + 1) * (count + 1)) |> put_rows rows 0,
+      hashes  := alloc (4 * room) |> put_hashes rows 0,
+    )
+
+// The sets of an expression with the number of them and of their ranges. The
+// characters that an edge asks for are a set too.
+let found := new (
+  sets   : [characters.set],
+  ranges : u32,
+  sight  : sight,
+)
+
+let gather :=
+  | (trees : [tree]) (done : found) : found -> match trees with
+    | [] -> done
+    | [tree (shape := item, ..), ..rest] -> match item with
+      | one set        -> with_set  set   done |> gather rest
+      | between place  -> with_edge place done |> gather rest
+      | sequence items -> gather (in_front items rest) done
+      | choice items   -> gather (in_front items rest) done
+      | repeated (body := body, ..) -> gather [body, ..rest] done
+      | captured (body := body, ..) -> gather [body, ..rest] done
+
+let in_front :=
+  | (items rest : [tree]) : [tree] -> match items with
+    | []              -> rest
+    | [first, ..more] -> in_front more [first, ..rest]
+
+let with_set :=
+  | (set : characters.set)
+      (found (sets := sets, ranges := ranges, sight := seen) : found)
+      : found ->
+    found (
+      sets   := [set, ..sets],
+      ranges := ranges + number_of (ranges_of set) 0,
+      sight  := seen,
+    )
+
+let number_of :=
+  | (ranges : [characters.range]) (sum : u32) : u32 -> match ranges with
+    | []          -> sum
+    | [_, ..rest] -> number_of rest (sum + 1)
+
+let ranges_of :=
+  | (set : characters.set) : [characters.range] -> match set with
+    | characters.any           -> []
+    | characters.only   code   -> [characters.range (code, code)]
+    | characters.among  ranges -> ranges
+    | characters.except ranges -> ranges
+
+let with_edge :=
+  | (place : edge) (done : found) : found -> match place with
+    | text_start   -> at_ends  done
+    | text_end     -> at_ends  done
+    | line_start   -> at_lines done
+    | line_end     -> at_lines done
+    | word_edge    -> at_words done
+    | no_word_edge -> at_words done
+
+let at_ends :=
+  | (done : found) : found ->
+    let found (sight := seen, ..) := done
+    let sight (line_feed := line_feed, in_word := in_word, ..) := seen
+    sight (outside := nobody, line_feed := line_feed, in_word := in_word)
+      |> seeing done
+
+let seeing :=
+  | (found (sets := sets, ranges := ranges, ..) : found)
+      (seen : sight) : found ->
+    found (sets := sets, ranges := ranges, sight := seen)
+
+let at_lines :=
+  | (done : found) : found ->
+    let found (sight := sight (line_feed := line_feed, in_word := in_word, ..), ..) :=
+      done
+    let seen := sight (outside := nobody, line_feed := breaks, in_word := in_word)
+    match line_feed with
+      | 1 -> done
+      | _ -> seeing done seen |> with_set (characters.only 10)
+
+let at_words :=
+  | (done : found) : found ->
+    let found (sight := sight (line_feed := line_feed, in_word := in_word, ..), ..) :=
+      done
+    let seen := sight (outside := nobody, line_feed := line_feed, in_word := wordy)
+    match in_word with
+      | 2 -> done
+      | _ -> seeing done seen |> with_set (characters.among word_ranges)
+
+let word_ranges : [characters.range] := [
+  characters.range (48, 57), characters.range (65, 90), characters.range (95, 95),
+  characters.range (97, 122),
+]
+
+// A run ends where a range of any set starts or ends. The first one starts
+// at 0, which stands in the region from the beginning.
+let put_cuts :=
+  | (cuts : bytes) (sets : [characters.set]) (at : u32) : u32 -> match sets with
+    | [] -> at
+    | [first, ..rest] ->
+      put_range_cuts cuts (ranges_of first) at |> put_cuts cuts rest
+
+let put_range_cuts :=
+  | (cuts : bytes) (ranges : [characters.range]) (at : u32) : u32 -> match ranges with
+    | [] -> at
+    | [characters.range (low, high), ..rest] ->
+      words.store cuts low at |> words.store cuts (high + 1) |> put_range_cuts cuts rest
+
+// Keep one of equal words in order, and none past the last character. The answer
+// is the number of words that are left.
+let drop_repeated :=
+  | (count from to : u32) (cuts : bytes) : u32 -> match from with
+    | _ when from = count -> to
+    | _ ->
+      let cut  := words.load cuts from
+      let last := words.load cuts (to - 1)
+      match cut with
+        | _ when characters.highest < cut -> to
+        | _ when cut = last               -> drop_repeated count (from + 1) to cuts
+        | _ ->
+          let next := words.store cuts cut to
+          drop_repeated count (from + 1) next cuts
+
+let copy_words :=
+  | (from to : bytes) (count at : u32) : u32 -> match at with
+    | _ when at = count -> at
+    | _ -> words.store to (words.load from at) at |> copy_words from to count
+
+// Part the runs into letters, set by set. In front of the first set all runs have
+// the letter 0. If a set has some runs of a letter and not all of them, those runs
+// get a new one. The time for a set is the number of its runs, however many
+// there are in all. The answer is the number of letters.
+//
+// A run has a mark: twice the number of the set that has counted it last, and one
+// more once that set has moved it. A letter has four words: how many runs it has,
+// the last set that has some of them, how many it has, and the letter for them.
+let parted :=
+  | (runs : bytes) (length : u32) (sets : [characters.set]) : u32 ->
+    let marks := alloc (4  * length)
+    let about := alloc (16 * length)
+    let _     := words.store about length 0
+    part_by runs marks about length sets 1 1
+
+let part_by :=
+  | (runs marks about : bytes) (length : u32) (sets : [characters.set])
+      (turn count : u32) : u32 ->
+    match sets with
+      | [] -> count
+      | [first, ..rest] ->
+        let ranges := ranges_of first
+        let _      := count_runs runs marks about length turn ranges
+        move_runs runs marks about length turn ranges count
+          |> part_by runs marks about length rest (turn + 1)
+
+let count_runs :=
+  | (runs marks about : bytes) (length turn : u32) (ranges : [characters.range])
+      : u32 ->
+    match ranges with
+      | [] -> 0
+      | [characters.range (low, high), ..rest] ->
+        let at := words.bound runs 0 length low
+        let _  := count_range runs marks about length turn high at
+        count_runs runs marks about length turn rest
+
+let count_range :=
+  | (runs marks about : bytes) (length turn high at : u32) : u32 ->
+    match at with
+      | _ when at = length               -> at
+      | _ when high < words.load runs at -> at
+      | _ ->
+        let _ := match words.load marks at with
+          | _ when words.load marks at = 2 * turn -> 0
+          | _ ->
+            let _ := words.store marks (2 * turn) at
+            count_one about turn (words.load runs (length + at))
+        count_range runs marks about length turn high (at + 1)
+
+let count_one :=
+  | (about : bytes) (turn letter : u32) : u32 ->
+    let at   := 4 * letter
+    let last := words.load about (at + 1)
+    match last with
+      | _ when last = turn -> words.store about (words.load about (at + 2) + 1) (at + 2)
+      | _ ->
+        words.store about turn (at + 1)
+          |> words.store about 1
+          |> words.store about no_letter
+
+let no_letter := 4294967295
+
+let move_runs :=
+  | (runs marks about : bytes) (length turn : u32) (ranges : [characters.range])
+      (count : u32) : u32 ->
+    match ranges with
+      | [] -> count
+      | [characters.range (low, high), ..rest] ->
+        words.bound runs 0 length low
+          |> move_range runs marks about length turn high count
+          |> move_runs runs marks about length turn rest
+
+let move_range :=
+  | (runs marks about : bytes) (length turn high count at : u32) : u32 ->
+    match at with
+      | _ when at = length               -> count
+      | _ when high < words.load runs at -> count
+      | _ ->
+        let more := match words.load marks at with
+          | _ when words.load marks at = 2 * turn ->
+            let _ := words.store marks (2 * turn + 1) at
+            move_one runs about (length + at) count
+          | _                                     -> count
+        move_range runs marks about length turn high more (at + 1)
+
+// Give a run the letter for the runs that its letter shares with the set. That is
+// the old letter if the set has all of its runs.
+let move_one :=
+  | (runs about : bytes) (place count : u32) : u32 ->
+    let letter := words.load runs place
+    let all    := words.load about (4 * letter)
+    let shared := words.load about (4 * letter + 2)
+    let goal   := words.load about (4 * letter + 3)
+    match goal with
+      | _ when goal = letter    -> count
+      | _ when goal < no_letter ->
+        let _ := move_to runs about place letter goal
+        count
+      | _ when shared = all     ->
+        let _ := words.store about letter (4 * letter + 3)
+        count
+      | _ ->
+        let _ := words.store about count (4 * letter + 3)
+        let _ := move_to runs about place letter count
+        count + 1
+
+let move_to :=
+  | (runs about : bytes) (place letter goal : u32) : u32 ->
+    let _ := words.store runs goal place
+    let _ := words.store about (words.load about (4 * letter) - 1) (4 * letter)
+    words.store about (words.load about (4 * goal) + 1) (4 * goal)
+
+let low_letters :=
+  | (runs : bytes) (length : u32) (letters : bytes) (run code : u32) : bytes ->
+    match code with
+      | 128 -> letters
+      | _ when run + 1 = length ->
+        let _ := words.store letters (words.load runs (length + run)) code
+        low_letters runs length letters run (code + 1)
+      | _ when words.load runs (run + 1) = code ->
+        let _ := words.store letters (words.load runs (length + run + 1)) code
+        low_letters runs length letters (run + 1) (code + 1)
+      | _ ->
+        let _ := words.store letters (words.load runs (length + run)) code
+        low_letters runs length letters run (code + 1)
+
+// The rows of all sets that have several letters, each one once, the last first.
+// Equal sets can be spelled in many ways, but they have equal rows.
+let row := new (hash : u32, letters : bytes)
+
+let rows_of :=
+  | (runs : bytes) (count : u32) (sets : [characters.set]) (draft : bytes)
+      (done : [row]) : [row] ->
+    match sets with
+      | [] -> done
+      | [first, ..rest] ->
+        let members := fill_row runs count draft 0 first
+        let more    := match members with
+          | 0 -> done
+          | 1 -> done
+          | _ -> with_row draft (hash_row draft 0 count 0) done
+        rows_of runs count rest draft more
+
+let with_row :=
+  | (draft : bytes) (hash : u32) (done : [row]) : [row] ->
+    match has_row draft hash done with
+      | true  -> done
+      | false -> [row (hash := hash, letters := copy.drop 0 draft), ..done]
+
+let has_row :=
+  | (draft : bytes) (hash : u32) (rows : [row]) : bool -> match rows with
+    | [] -> false
+    | [row (hash := other, letters := letters), ..rest] -> match hash with
+      | _ when hash = other -> match same draft letters with
+        | true  -> true
+        | false -> has_row draft hash rest
+      | _                   -> has_row draft hash rest
+
+// Write into a row which letters a set has. The answer is how many they are.
+let fill_row :=
+  | (runs : bytes) (count : u32) (rows : bytes) (start : u32) (set : characters.set)
+      : u32 ->
+    match set with
+      | characters.any -> fill rows start (start + count) 1 count
+      | characters.only code     ->
+        let _ := fill rows start (start + count) 0 0
+        mark_ranges runs rows start [characters.range (code, code)] 0
+      | characters.among ranges  ->
+        let _ := fill rows start (start + count) 0 0
+        mark_ranges runs rows start ranges 0
+      | characters.except ranges ->
+        let _ := fill rows start (start + count) 0 0
+        count - mark_ranges runs rows start ranges 0
+          |> turn_row rows start (start + count)
+
+let fill :=
+  | (rows : bytes) (at stop sign answer : u32) : u32 -> match at with
+    | _ when at = stop -> answer
+    | _ ->
+      let _ := put (rows, at, sign)
+      fill rows (at + 1) stop sign answer
+
+let mark_ranges :=
+  | (runs rows : bytes) (start : u32) (ranges : [characters.range]) (sum : u32)
+      : u32 ->
+    match ranges with
+      | [] -> sum
+      | [characters.range (low, high), ..rest] ->
+        let length := size runs / 8
+        words.bound runs 0 length low
+          |> mark_range runs rows start length high sum
+          |> mark_ranges runs rows start rest
+
+let mark_range :=
+  | (runs rows : bytes) (start length high sum at : u32) : u32 -> match at with
+    | _ when at = length               -> sum
+    | _ when high < words.load runs at -> sum
+    | _ ->
+      let place := start + words.load runs (length + at)
+      match get (rows, place) with
+        | 1 -> mark_range runs rows start length high sum (at + 1)
+        | _ ->
+          let _ := put (rows, place, 1)
+          mark_range runs rows start length high (sum + 1) (at + 1)
+
+let turn_row :=
+  | (rows : bytes) (at stop answer : u32) : u32 -> match at with
+    | _ when at = stop -> answer
+    | _ ->
+      let _ := put (rows, at, 1 - get (rows, at))
+      turn_row rows (at + 1) stop answer
+
+let hash_row :=
+  | (rows : bytes) (at stop hash : u32) : u32 -> match at with
+    | _ when at = stop -> hash
+    | _                -> hash_row rows (at + 1) stop (hash * 31 + get (rows, at) + 7)
+
+let row_number :=
+  | (rows : [row]) (sum : u32) : u32 -> match rows with
+    | []          -> sum
+    | [_, ..rest] -> row_number rest (sum + 1)
+
+let put_rows :=
+  | (rows : [row]) (at : u32) (region : bytes) : bytes -> match rows with
+    | [] -> region
+    | [row (letters := letters, ..), ..rest] ->
+      let after := copy.into region letters at
+      put_rows rest after region
+
+let put_hashes :=
+  | (rows : [row]) (at : u32) (region : bytes) : bytes -> match rows with
+    | [] -> region
+    | [row (hash := hash, ..), ..rest] ->
+      let after := words.store region hash at
+      put_hashes rest after region
+
+// What a set is in an alphabet: nothing at all, one letter, or a row. Two sets
+// with the same characters have the same number: that of the letter, or the number of
+// letters and that of the row. The last row is free, and a set is written there first.
+let {super} member := (
+  | none
+  | some u32
+)
+
+let {super} member_of :=
+  | (all : alphabet) (set : characters.set) : member ->
+    let alphabet (letters := known, rows := rows, hashes := hashes) := all
+    let reader (runs := runs, count := count, ..) := known
+    let start := size hashes / 4 * (count + 1)
+    match fill_row runs count rows start set with
+      | 0 -> none
+      | 1 -> some (only_letter rows start - start)
+      | _ ->
+        let hash := hash_row rows start (start + count) 0
+        some (count + find_row rows hashes count hash 0)
+
+let only_letter :=
+  | (rows : bytes) (at : u32) : u32 -> match get (rows, at) with
+    | 1 -> at
+    | _ -> only_letter rows (at + 1)
+
+// Every set of the expression has a row, so the search for it ends.
+let find_row :=
+  | (rows hashes : bytes) (count hash at : u32) : u32 ->
+    let start := size hashes / 4 * (count + 1)
+    let other := words.load hashes at
+    let place := at * (count + 1)
+    match other with
+      | _ when other = hash -> match same_run count rows place rows start with
+        | true  -> at
+        | false -> find_row rows hashes count hash (at + 1)
+      | _                   -> find_row rows hashes count hash (at + 1)
+
+// The letter of a character.
+let {super} letter_of :=
+  | (reader (runs := runs, low := low, ..) : reader) (code : u32) : u32 ->
+    match code with
+      | _ when code < 128 -> words.load low code
+      | _ ->
+        let length := size runs / 8
+        words.load runs (length + words.bound runs 0 length (code + 1) - 1)

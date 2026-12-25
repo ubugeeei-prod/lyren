@@ -1,0 +1,175 @@
+// The derivative of an expression by a character. What is left of an expression is
+// a list of terms, the best one first, and each stands for one way that a search
+// has gone. A walk goes from each term to all sets that it can start with, without
+// a character. What follows a set that has the character comes into the next list.
+//
+// No walk comes to a term twice, since a second way there can only find what
+// the first one finds. So the time for a character is the number of the terms that
+// an expression has at most, however many ways lead through it. The next list
+// has no term twice for the same reason.
+let env.package.encoding.little
+
+let env.package.regex.alphabet.(breaks, nobody, wordy)
+
+let env.package.regex.terms.(
+  first_of, fork, kind_of, next_stamp, rest_of, right_of,
+)
+
+// More words at the start of the region of the terms. Every walk reads them.
+let {super} before   := 24
+
+let {super} behind   := 28
+
+let {super} rule     := 32
+
+let {super} accepted := 36
+
+let {super} draft    := 40
+
+let {super} best     := 44
+
+let {super} slots    := 48
+
+let {super} index    := 52
+
+let {super} most     := 60
+
+// What a walk does when a way comes to its end. In a search from left to right
+// the ways behind this one cannot win any more. Otherwise all ways count.
+let {super} first_wins := 1
+
+let {super} every_way  := 2
+
+// A list has a term and what this way carries with it, the same number of words
+// for each. Read one letter with all terms of a list. The answer is the length of
+// the next list, and the word `accepted` says whether some way has ended in front of
+// this letter, as the rule that ended the walk or 0.
+let {super} step :=
+  | (room : bytes) (load letter list count other : u32) : u32 ->
+    let turn := next_stamp room
+    let _    := little.store room 0 accepted
+    step_from room load letter list (list + count * (4 + 4 * load)) other turn 0
+
+let step_from :=
+  | (room : bytes) (load letter at stop other turn made : u32) : u32 -> match at with
+    | _ when at = stop -> made
+    | _ ->
+      let _    := copy_words room (at + 4) load (get4 (room, draft))
+      let more := visit room load letter other turn (get4 (room, at)) 0 made
+      match get4 (room, accepted) with
+        | 1 -> more
+        | _ -> step_from room load letter (at + 4 + 4 * load) stop other turn more
+
+let {super} copy_words :=
+  | (room : bytes) (from count to : u32) : u32 -> match count with
+    | 0 -> to
+    | _ ->
+      let _ := little.store room (get4 (room, from)) to
+      copy_words room (from + 4) (count - 1) (to + 4)
+
+// Go to a term. Where a way forks, the term goes on the pile, and its second way
+// waits there. The pile lies in the terms themselves, as each is on it once at most.
+let visit :=
+  | (room : bytes) (load letter other turn term pile made : u32) : u32 ->
+    let seen := get4 (room, term + 28)
+    match seen with
+      | _ when seen = turn -> take_back room load letter other turn pile made
+      | _ ->
+        let _ := little.store room turn (term + 28)
+        enter room load letter other turn term pile made
+
+let enter :=
+  | (room : bytes) (load letter other turn term pile made : u32) : u32 ->
+    match kind_of room term with
+      | 0 -> take_back room load letter other turn pile made
+      | 1 -> accept room load letter other turn pile made
+      | 2 ->
+        let wanted := first_of room term
+        match letter with
+          | _ when letter = wanted ->
+            put_in_list room load letter other turn (rest_of room term) pile made
+          | _                      -> take_back room load letter other turn pile made
+      | 3 -> match get (room, first_of room term + letter) with
+        | 0 -> take_back room load letter other turn pile made
+        | _ -> put_in_list room load letter other turn (rest_of room term) pile made
+      | 4 -> match is_met room (first_of room term) with
+        | true  -> visit room load letter other turn (rest_of room term) pile made
+        | false -> take_back room load letter other turn pile made
+      | 5 -> remember room load letter other turn term pile made
+      | _ ->
+        let left := fork room term
+        let _    := little.store room pile (term + 36)
+        visit room load letter other turn left term made
+
+// The second way of the last fork, or the end of this walk.
+let take_back :=
+  | (room : bytes) (load letter other turn pile made : u32) : u32 -> match pile with
+    | 0 -> made
+    | _ ->
+      let below := get4 (room, pile + 36)
+      match kind_of room pile with
+        | 5 ->
+          let place := get4 (room, draft) + 4 * first_of room pile
+          let _     := little.store room (get4 (room, pile + 20)) place
+          take_back room load letter other turn below made
+        | _ -> visit room load letter other turn (right_of room pile) below made
+
+let accept :=
+  | (room : bytes) (load letter other turn pile made : u32) : u32 ->
+    let now := get4 (room, rule)
+    let _   := match get4 (room, accepted) with
+      | 0 -> copy_words room (get4 (room, draft)) load (get4 (room, best))
+      | _ -> 0
+    let _ := little.store room now accepted
+    match now with
+      | 1 -> made
+      | _ -> take_back room load letter other turn pile made
+
+// Add a term with what this way carries to the next list.
+let put_in_list :=
+  | (room : bytes) (load letter other turn next pile made : u32) : u32 ->
+    let listed := get4 (room, next + 32)
+    match listed with
+      | _ when listed = turn -> take_back room load letter other turn pile made
+      | _ ->
+        let place := other + made * (4 + 4 * load)
+        let _     := little.store room turn (next + 32)
+        let _     := little.store room next place
+          |> copy_words room (get4 (room, draft)) load
+        take_back room load letter other turn pile (made + 1)
+
+// A mark writes the index of the text into a slot of what the way carries. The
+// other ways need what was there, so the mark goes on the pile with it. A walk
+// without slots passes over the marks.
+let remember :=
+  | (room : bytes) (load letter other turn term pile made : u32) : u32 ->
+    let slot := first_of room term
+    match slot with
+      | _ when slot < get4 (room, slots) ->
+        let place := get4 (room, draft) + 4 * slot
+        let _     := little.store room (get4 (room, place)) (term + 20)
+        let _     := little.store room pile (term + 36)
+        let _     := little.store room (get4 (room, index)) place
+        visit room load letter other turn (rest_of room term) term made
+      | _ -> visit room load letter other turn (rest_of room term) pile made
+
+// Whether the place in front of the letter is an edge of some kind.
+let is_met :=
+  | (room : bytes) (edge : u32) : bool ->
+    let left  := get4 (room, before)
+    let right := get4 (room, behind)
+    match edge with
+      | 0 -> left = nobody
+      | 1 -> right = nobody
+      | 2 -> left < breaks + 1
+      | 3 -> right < breaks + 1
+      | 4 -> match left with
+        | 2 -> match right with
+          | 2 -> false
+          | _ -> true
+        | _ -> right = wordy
+      | _ -> match left with
+        | 2 -> right = wordy
+        | _ -> match right with
+          | 2 -> false
+          | _ -> true

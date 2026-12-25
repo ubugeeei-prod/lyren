@@ -1,0 +1,120 @@
+// Expressions and texts that a die draws, for the suites that let several engines
+// search for the same thing. A seed always gives the same ones.
+let env.package.encoding.little
+
+let env.package.text.copy
+
+let {super} die_of :=
+  | (seed : u32) : bytes ->
+    let die := alloc 4
+    let _   := little.store die (seed * 2654435761 + 12345) 0
+    die
+
+// What the drawing aims at. The bodies of loops can be empty, which is where the
+// order of the ways is hardest to keep.
+let {super} aim := (
+  | ordinary
+  | loops
+)
+
+let {super} expression :=
+  | (die : bytes) (goal : aim) : bytes ->
+    let depth := 1 + roll die 3
+    match goal with
+      | ordinary -> choices die depth
+      | loops    -> loop die depth
+
+// A number below some other one. The high bits of the state are the better ones.
+let {super} roll :=
+  | (die : bytes) (sides : u32) : u32 ->
+    let next := little.load die 0 * 1664525 + 1013904223
+    let _    := little.store die next 0
+    next / 65536 % sides
+
+let choices :=
+  | (die : bytes) (depth : u32) : bytes ->
+    let first := items die depth (roll die 4)
+    match roll die 3 with
+      | 0 -> copy.concat [first, "|", items die depth (roll die 4)]
+      | _ -> first
+
+let items :=
+  | (die : bytes) (depth count : u32) : bytes -> match count with
+    | 0 -> ""
+    | _ ->
+      let first := item die depth
+      copy.append first (items die depth (count - 1))
+
+let item :=
+  | (die : bytes) (depth : u32) : bytes ->
+    let body := match depth with
+      | 0 -> pick die pieces
+      | _ -> match roll die 3 with
+        | 0 -> copy.concat [pick die openings, choices die (depth - 1), ")"]
+        | _ -> pick die pieces
+    match roll die 5 with
+      | 0 -> copy.concat ["(?:", body, ")", pick die repetitions]
+      | 1 -> copy.concat ["(?:", body, ")", pick die repetitions]
+      | _ -> body
+
+let pick :=
+  | (die : bytes) (words : [bytes]) : bytes -> roll die (length words 0) |> nth words
+
+let length :=
+  | (words : [bytes]) (sum : u32) : u32 -> match words with
+    | []          -> sum
+    | [_, ..rest] -> length rest (sum + 1)
+
+let nth :=
+  | (words : [bytes]) (place : u32) : bytes -> match words with
+    | [] -> ""
+    | [first, ..rest] -> match place with
+      | 0 -> first
+      | _ -> nth rest (place - 1)
+
+let pieces : [bytes] := [
+  "a", "b", "a", "b", "c", "ab", ".", "[ab]", "[^a]", "\\w", "\\W", "\\d", "^", "$",
+  "\\b", "\\B", "(?m:^)", "(?m:$)", "(?i:b)", "\xc3\xa9", "[\xc3\xa0-\xc3\xbc]", "",
+  "[^\\s\\S]",
+]
+
+let openings : [bytes] := ["(", "(?:", "(", "(?s:", "(?i:"]
+
+let repetitions : [bytes] := [
+  "*", "+", "?", "*?", "+?", "??", "*", "{2}", "{0,2}", "{1,3}", "{2,}", "{1,2}?",
+  "{0}", "{1}", "{2,}?",
+]
+
+let loop :=
+  | (die : bytes) (depth : u32) : bytes -> match depth with
+    | 0 -> pick die loop_pieces
+    | _ ->
+      let one   := loop die (depth - 1)
+      let other := loop die (depth - 1)
+      let sign  := pick die ["", "|", "|"]
+      copy.concat ["(?:", one, sign, other, ")", pick die repetitions]
+
+let loop_pieces : [bytes] := [
+  "a", "b", "", "a?", "a*", "b*?", "(|b)", "(a|)", "a??", "ab", ".*?", "b*?",
+]
+
+let {super} text :=
+  | (die : bytes) (goal : aim) : bytes ->
+    let count := roll die 10
+    match goal with
+      | ordinary -> letters die signs count ""
+      | loops    -> letters die plain count ""
+
+let letters :=
+  | (die : bytes) (some : [bytes]) (count : u32) (so_far : bytes) : bytes ->
+    match count with
+      | 0 -> so_far
+      | _ -> letters die some (count - 1) (copy.append so_far (pick die some))
+
+let plain : [bytes] := ["a", "b", "a", "b", "c"]
+
+// The bytes e6 and 80 are no characters of UTF-8 where they stand alone.
+let signs : [bytes] := [
+  "a", "b", "a", "b", "c", "B", " ", "\n", "1", "_", "\xc3\xa9", "\xe6\xbc\xa2",
+  "\xe6", "\x80",
+]

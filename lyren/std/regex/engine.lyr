@@ -1,0 +1,129 @@
+// All that a search with an expression needs: its letters, and a region with its
+// terms, the rows of its sets and two lists of terms. The region is as large as the
+// tree of the expression says, so no search ever asks for more.
+let env.package.encoding.little
+
+let env.package.regex.alphabet
+
+let env.package.regex.build
+
+let env.package.regex.terms
+
+let env.package.regex.tree
+
+let env.package.regex.walk
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+// The terms for a match that starts at a place, for one that starts there or
+// later and for one read backwards, and the places of the two lists.
+let {super} engine := new (
+  letters  : alphabet.reader,
+  room     : bytes,
+  onward   : u32,
+  anywhere : u32,
+  back     : u32,
+  now      : u32,
+  later    : u32,
+)
+
+// Make the engine of a tree. Each way of a search can carry some words with it.
+let {super} engine_of :=
+  | (load : u32) (tree.tree (shape := item, extent := measure) : tree.tree) : engine ->
+    let top   := tree.tree (shape := item, extent := measure)
+    let known := alphabet.alphabet_of top
+    let alphabet.alphabet (letters := letters, rows := rows, ..) := known
+    let many  := terms_in measure
+    let most  := list_terms measure
+    let width := most * (4 + 4 * load)
+    let lists := terms.bytes_for many
+    let sets  := lists + 2 * width + 8 * load
+    let room  := alloc (sets + size rows)
+      |> terms.ready_for many
+      |> with_places (lists + 2 * width) load most
+    let _      := copy.into room rows sets
+    let onward := build.term_of known sets room build.onward top
+    let back   := build.term_of known sets room build.back   top
+    engine (
+      letters  := letters,
+      room     := room,
+      onward   := onward,
+      anywhere := build.anywhere known sets room onward,
+      back     := back,
+      now      := lists,
+      later    := lists + width,
+    )
+
+// Both ways have terms of their own. Two are always there, and three look for a
+// match that starts later: any character, the loop over it, and the first one in front
+// of the second one.
+let {super} terms_in :=
+  | (tree.extent (row := row, fixed := fixed, spread := spread, ..) : tree.extent)
+      : u32 ->
+    5 + 2 * (row + fixed + spread)
+
+// A list can have a term behind each set, and those that it starts with.
+let list_terms :=
+  | (tree.extent (stops := stops, ..) : tree.extent) : u32 -> stops + 2
+
+let with_places :=
+  | (at load most : u32) (room : bytes) : bytes ->
+    let _ := little.store room most walk.most
+    let _ := little.store room at   walk.draft
+    let _ := little.store room (at + 4 * load) walk.best
+    room
+
+// The lists change their places after each character.
+let {super} turned :=
+  | (engine (letters := letters, room := room, onward := onward,
+      anywhere := anywhere, back := back, now := now, later := later) : engine)
+      : engine ->
+    engine (
+      letters  := letters,
+      room     := room,
+      onward   := onward,
+      anywhere := anywhere,
+      back     := back,
+      now      := later,
+      later    := now,
+    )
+
+// The neighbor of a place in front of it and behind it.
+let {super} left_at :=
+  | (sight : alphabet.sight) (text : bytes) (at : u32) : u32 -> match at with
+    | 0 -> outside sight
+    | _ -> alphabet.neighbor_of sight (get (text, at - 1))
+
+let {super} right_at :=
+  | (sight : alphabet.sight) (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> outside sight
+    | _                     -> alphabet.neighbor_of sight (get (text, at))
+
+let outside :=
+  | (alphabet.sight (outside := number, ..) : alphabet.sight) : u32 -> number
+
+// Let all ways of the first list read a letter between two neighbors. The answer is
+// the length of the later list. What a list has room for is all that an expression
+// can ask for, and a mistake about that stops the program here.
+let {super} advance :=
+  | (engine (room := room, now := now, later := later, ..) : engine)
+      (load left right letter count : u32) : u32 ->
+    let _    := little.store room left walk.before |> little.store room right
+    let made := walk.step room load letter now count later
+    match made with
+      | _ when get4 (room, walk.most) < made -> get (room, size room)
+      | _                                    -> made
+
+// The letter of the character at an index, and the index behind it. The end of the
+// text has a letter that no set has.
+let {super} letter_at :=
+  | (letters : alphabet.reader) (text : bytes) (at : u32) : (u32, u32) ->
+    match at with
+      | _ when at = size text ->
+        let alphabet.reader (count := count, ..) := letters
+        (count, at)
+      | _ ->
+        let (code, after) := characters.decode text at
+        (alphabet.letter_of letters code, after)

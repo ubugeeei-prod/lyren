@@ -103,3 +103,10 @@ expression each. Repetitions are written out, so `(\w{100}){10}` is a long one.
 | [syntax.lyr](syntax.lyr), [classes.lyr](classes.lyr) | From the text to the tree |
 | [code.lyr](code.lyr) | From the tree to the code |
 | [machine.lyr](machine.lyr) | The search |
+| [alphabet.lyr](alphabet.lyr) | Classes of characters that an expression cannot tell apart |
+| [terms.lyr](terms.lyr), [build.lyr](build.lyr) | What is left of an expression, as terms that exist once each |
+| [walk.lyr](walk.lyr), [engine.lyr](engine.lyr) | The step from these terms to those behind a character |
+
+The last three rows are the engine that comes next. No search uses it yet, and
+[drawn_spec.lyr](drawn_spec.lyr) compares it with the machine on expressions and texts
+that [drawn.lyr](drawn.lyr) draws.
