@@ -346,10 +346,9 @@ let saturated_arrow :=
       | _                 -> 0
   )
 
-// Termination of a recursive group is never certified here. Without a sum
-// in the unit no input shrinks structurally, so the group's written
-// signature must admit diverge. With one, the group filter, which runs
-// first, has certified the group or rejected it.
+// Termination of a recursive group is never certified here. The group filter,
+// which runs first, has certified each group whose signature does not admit
+// diverge.
 let admits_diverge :=
   | (b e : bytes) (index written : u32) : bool -> (
     let value := declaration_value e index;
@@ -365,27 +364,31 @@ let admits_diverge :=
 // A written signature is the type every use sees, so the declaration must
 // fit it: its effects within the written ones and its inputs accepting at
 // least what the signature passes. A verdict that the comparison gave gets
-// its place here, see nowhere.
+// its place here, see nowhere. The group filter counts a number that comes closer
+// to a bound, which holds only while nothing else writes to the number. So in
+// a group that asks to end an exclusive loan of one is unsupported. Every member
+// of a group ends its check while word 76 counts one that contains it or is
+// itself such a one.
 let check_signature :=
   | (b e : bytes) (index found written : u32) : u32 -> (
-    let at        := node_start b (declaration_signature b (declaration_name e index));
-    let recursive := declaration_state e index = 3;
-    let fits      := match written with
+    let at   := node_start b (declaration_signature b (declaration_name e index));
+    let fits := match written with
       | 0 -> true
       | _ -> (
         let _ := state_arenas b e index written found at;
         unify e written found
       );
-    let _     := close_signature e index written at;
-    let total := match true with
-      | _ when opposite recursive -> false
-      | _ when declares_sums e    -> false
+    let _      := close_signature e index written at;
+    let lent   := load_word e elaborate_lent_number;
+    let unsure := match true with
+      | _ when lent = 0           -> false
+      | _ when load_word e 76 = 0 -> false
       | _                         -> opposite (admits_diverge b e index written);
     match true with
       | _ when written = 0        -> found
       | _ when elaborate_failed e -> reject_rule e rule_type at
-      | _ when fits -> match total with
-        | true  -> reject_rule e rule_effect at
+      | _ when fits -> match unsure with
+        | true  -> unsupported e missing_recursion (lent - 1)
         | false -> written
       | _ when same_shape e written found -> signature_error e written found at
       | _                                 -> reject_rule e rule_type at
@@ -479,12 +482,15 @@ let check_declaration :=
       | _ -> (
         let depth    := load_word e 40;
         let captures := enter_capture e;
+        let lent     := load_word e elaborate_lent_number;
+        let _        := store_word e elaborate_lent_number 0;
         let _        := store_word e 40 (depth  + declaration_frames);
         let _        := store_word e 48 (nested + 1);
         let ty       := check_fresh b e index;
         let _        := store_word e 48 nested;
         let _        := store_word e 40 depth;
         let _        := store_word e 88 captures;
+        let _        := store_word e elaborate_lent_number lent;
         ty
       )
   )

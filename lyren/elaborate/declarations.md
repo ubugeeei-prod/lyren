@@ -64,11 +64,13 @@ overload sets. The [other rules](rules.md) hold inside them.
   one parameter for all of them. A group that holds anything but names, as
   `(some x : option u32)`, is one pattern with its type.
 - **Recursion.** A recursive use sees the written signature. The checker
-  certifies no termination itself. In a unit that declares no sum nothing
-  shrinks structurally, so the signature must admit `diverge` on the
-  arrow its clause saturates. In a unit that declares one, the
+  certifies no termination itself. The
   [group filter](README.md#recursive-groups), which runs first, has
-  already certified each group that asks to be total. A recursion without a signature is
+  already certified each group whose signature does not admit `diverge` on the
+  arrow that its clause saturates. It reads no types, so one thing is left to the
+  checker: a function of such a group that lends a number exclusively is
+  unsupported `recursion`, as a write through the loan could undo a step that
+  the filter counted. A recursion without a signature is
   unsupported, since it would need monomorphic inference of the group.
 - **Sums.** `let shape := | a -> ( | leaf a | empty )` declares a sum of
   at most one type parameter and its constructors, which are names of the

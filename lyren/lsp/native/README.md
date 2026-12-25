@@ -27,7 +27,7 @@ in the order of its README.
 | `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |
 | `lsp_check` | `syntax/arena.lyr`, `elaborate/tree.lyr`, then the files up to `main.lyr` in the [checker's order](../../elaborate/README.md) |
 | `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
-| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `phases`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
+| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `nodes`, `arena`, `scope`, `report`, `groups`, `references`, `facts`, `steps`, `phases`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
 | `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), for `lyren build --next` alone |
 | `fmt_next` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |

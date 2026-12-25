@@ -81,7 +81,6 @@ Each case changes one thing next to a scenario row.
 | [hidden_signature](cases/hidden_signature.lyr) | log | A written pure signature cannot hide the log of its body. |
 | [contravariant](cases/contravariant.lyr) | hidden | A caller that needs a pure test cannot stand for a caller of a logging one. |
 | [body_failure](cases/body_failure.lyr) | failure | A body may fail, and this run never reaches it. |
-| [total_recursion](cases/total_recursion.lyr) | partial | A recursion cannot claim a total signature, since nothing certifies its termination. |
 | [unannotated_recursion](cases/unannotated_recursion.lyr) | partial | A recursion without a written signature is unsupported, not rejected. |
 | [body_diverge](cases/body_diverge.lyr) | partial | A body may call a recursion that might not end, and this one ends. |
 | [unawaited](cases/unawaited.lyr) | suspend | Making a future does not run it, so a guard may make a logging one and drop it. |
@@ -112,8 +111,6 @@ Each of these changes made the replay fail when it was added.
   Case hidden_signature is then accepted.
 - Comparing arrow domains in the same direction as results. Case
   contravariant is then accepted.
-- Accepting a total signature on a recursion. Case total_recursion is
-  then accepted.
 - Leaving every recursion unsupported. Row partial is then unsupported.
 - Removing `fail` from the prelude. Row failure is then rejected for
   scope.

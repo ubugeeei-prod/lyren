@@ -8,9 +8,8 @@
 // unless a lazy field in the place its function returns guards it, and
 // any other use of a member is an escape. A corecursive group's uses
 // outside that place consume what it yields, see termination.lyr. In this
-// filter a binding's type word holds its size: zero when its value has no
-// known relation to an input of the function being read, else that input's
-// position plus one, doubled, plus one when the value is strictly smaller.
+// filter a binding's type word holds its size, how its value relates to an
+// input of the function being read, see steps.lyr.
 // The last two passes read the interface of a public binding, which
 // recursion.lyr checks before the groups.
 let pass_references := 0
@@ -23,11 +22,6 @@ let pass_sealed     := 3
 
 let size_of :=
   | (e : bytes) (index : u32) : u32 -> binding_type e index
-
-let strictly_smaller :=
-  | (sized : u32) : u32 -> match sized with
-    | 0 -> 0
-    | _ -> sized / 2 * 2 + 1
 
 // Record that the declaration being read refers to target, once per
 // declaration. A constructor stands for the sum that declares it.
@@ -179,18 +173,6 @@ let bind_payloads :=
       bind_payloads b e g (next_sibling b pattern) sized
     )
 
-// The size of an expression that names a local, possibly in parentheses.
-// Anything else, a rebuilt value or a call's result among them, has none.
-let size_at :=
-  | (b e : bytes) (node : u32) : u32 -> (
-    let inner := alone b node;
-    let found := find_local b e inner;
-    match true with
-      | _ when opposite (node_kind b inner = tree_name) -> 0
-      | _ when found = 0 -> 0
-      | _                -> size_of e (found - 1)
-  )
-
 // Walk an expression, a type or a declaration's value and record its
 // references. Every walk takes a step and a level of depth first.
 let walk :=
@@ -221,6 +203,7 @@ let walk_node :=
       | 1 -> refer b e g node
       | 6 when binds_names b node      -> walk_bound b e g node
       | 6 when node_detail b node = 10 -> walk_arrow b e g (first_child b node)
+      | 6 when connects b node         -> walk_connected b e g node
       | 7 when labels_field b e node -> walk b e g (next_sibling b (first_child b node))
       | 7 when 0 < laid_type b e node -> walk_children b e g (laid_type b e node)
       | 7  -> walk_apply b e g node returned
@@ -402,7 +385,7 @@ let bind_inputs :=
       let explicit := opposite (node_with b pattern tree_group 123);
       let sized    := match true with
         | _ when position = 0 -> 0
-        | _ when explicit     -> position * 2
+        | _ when explicit     -> sized_input (position - 1) size_equal
         | _                   -> 0;
       let next := match true with
         | _ when position = 0 -> 0
@@ -423,6 +406,7 @@ let walk_clauses :=
     | 0 -> 0
     | _ -> (
       let mark     := binding_count e;
+      let facts    := fact_count g;
       let patterns := first_child b clause;
       let first    := match list = load_word g 36 with
         | true  -> 1
@@ -430,64 +414,11 @@ let walk_clauses :=
       let _ := carry_place g (clause_body b clause) first;
       let _ := place_stage b e g list clause;
       let _ := bind_inputs b e g (first_child b patterns) first;
-      let _ := walk_children b e g (next_sibling b patterns);
+      let _ := walk_guarded b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;
+      let _ := keep_facts g facts;
       walk_clauses b e g list (next_sibling b clause)
     )
-
-// An arm's constructor refers to its sum, and its payload patterns bind
-// values smaller than the subject. A lone name binds the whole subject.
-// The parts of a product pattern bind those of a product subject, as
-// (succ p, q) does in match (m, n) with, so p is smaller than m, and as
-// (p, q) binds m and n in let (p, q) := (m, n).
-let bind_arm :=
-  | (b e g : bytes) (first subject : u32) : u32 -> (
-    let rest    := next_sibling b first;
-    let sized   := size_at b e subject;
-    let parts   := product_parts b first;
-    let against := product_parts b subject;
-    match true with
-      | _ when constructs b e g first rest -> (
-        let _ := refer b e g first;
-        bind_payloads b e g rest (payload_size b e g first sized)
-      )
-      | _ when parts = 0   -> bind_payloads b e g first sized
-      | _ when against = 0 -> bind_payloads b e g first sized
-      | _                  -> bind_parts    b e g parts against
-  )
-
-// Each part of a product pattern has the size of the subject's part in
-// the same position. A part that the subject lacks has none. Each part
-// takes a step, as arena.lyr asks of every loop.
-let bind_parts :=
-  | (b e g : bytes) (pattern part : u32) : u32 -> match true with
-    | _ when pattern = 0 -> 0
-    | _ when opposite (elaborate_step e (node_start b pattern)) -> 0
-    | _ -> (
-      let _ := bind_payload b e g pattern (size_at b e part);
-      bind_parts b e g (next_sibling b pattern) (next_sibling b part)
-    )
-
-let walk_arms :=
-  | (b e g : bytes) (arm subject returned : u32) : u32 -> match arm with
-    | 0 -> 0
-    | _ -> (
-      let mark     := binding_count e;
-      let patterns := first_child b arm;
-      let _        := carry_place g (last_sibling b patterns) returned;
-      let _        := bind_arm b e g (first_child b patterns) subject;
-      let _        := walk_children b e g (next_sibling b patterns);
-      let _        := pop_bindings e mark;
-      walk_arms b e g (next_sibling b arm) subject returned
-    )
-
-let walk_match :=
-  | (b e g : bytes) (node returned : u32) : u32 -> (
-    let subject := first_child b node;
-    let _       := walk b e g subject;
-    let arms    := first_child b (next_sibling b subject);
-    walk_arms b e g arms subject returned
-  )
 
 // A constructor's payload is a list of types after its name. A result it
 // states must be the family that declares it with its parameters kept, as
