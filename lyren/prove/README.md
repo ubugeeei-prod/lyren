@@ -69,6 +69,9 @@ end of the type, so it is not one more than `i` until a proof says that the sum 
 - A quotient and a remainder are the exact ones if the divisor is proved to be above zero
   and the dividend not to be below zero. Then all four functions of [chapter
   16](../.x/spec/16-division.md#arithmetic) agree.
+- Each of these holds for operands of the type alone. A conversion such as `u32 j` is `j`
+  itself, and in `(0 ≤ j) ∧ (u32 j & 1 < 1)` it runs only if `j` is not below zero. So
+  the facts at the question have to show that an operand of another type fits.
 - `x & y` is at most each operand, `x | y` is at least each one and at most their sum, and
   `x ^ y` is at most their sum, for unsigned numbers.
 
