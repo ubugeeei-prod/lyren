@@ -148,7 +148,10 @@ value of its own kind, `value_left`, which names the handler that takes it.
 `requests.lyr` keeps such pairs when it reads a signature. Whenever a call finds the
 effects that a letter stands for, none of them may be such an entry, and neither may a
 letter that could hide one, as in
-[EFF.HANDLE.030](../.x/tests/effects/handlers/promises.lyr).
+[EFF.HANDLE.030](../.x/tests/effects/handlers/promises.lyr). The same holds for each row
+within an input, so a function that takes a handler and a computation cannot hide from
+its caller that the one answers the other, as in
+[handler_input_hides_request](../../tests/soundness/effects/handler_input_hides_request.lyr).
 
 ## Entries with parameters
 
