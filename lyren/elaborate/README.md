@@ -10,9 +10,8 @@ rules.
 [lyren check --next](../build/next.md) runs
 the filters below on a file or on several that it joins.
 
-The checker does not parse. The parse filter writes a tree image, and
-the checker loads it, so its unit carries only the parser's arena, not
-its registers and token table. Build the parse filter from the nine
+The checker does not parse. The parse filter writes a tree image that the
+checker loads, so its unit carries only the parser's arena. Build the parse filter from the nine
 parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 `blocks.lyr`, `kinds.lyr`, `expressions.lyr`, `groups.lyr` and
 `clauses.lyr`, then
@@ -42,7 +41,7 @@ files. The second starts with the first six of them.
    code is its place in the table.
 3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator
    and the guard replay share it.
-4. [types.lyr](types.lyr) builds and reads type records.
+4. [types.lyr](types.lyr) and [families.lyr](families.lyr) build and read type records.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
@@ -269,7 +268,7 @@ used that way.
 | `let step := u32 -> u32` | A transparent alias of a function type, effects included. It names no type parameter and no region, which are unsupported `generic` and `region`, and as a value it is unsupported `type`. One such as `{a : type} -> a -> a` is the type of a [polymorphic input](declarations.md#polymorphic-inputs). |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
-| `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
+| `let shape := \| a -> ( \| leaf a \| empty )` | A sum with a type parameter. It may have none or several. Each constructor has no payload or one, which may be a product. |
 | `let size : option a -> u32 := \| none -> 0 \| some x -> 1` | [Clauses by pattern](declarations.md): one function that matches its input. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. A [binder](declarations.md) in braces, as in `{item : type} -> item -> item`, may give a longer name. |

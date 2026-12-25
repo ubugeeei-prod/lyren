@@ -278,7 +278,7 @@ describes for options.
 
 | Declaration | Meaning |
 | --- | --- |
-| `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with at most one type parameter. |
+| `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with any number of type parameters. |
 | `let f := \| -> body` | A nullary function. |
 | `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
@@ -374,10 +374,10 @@ name, as `item` in `{item : type} -> item -> item`, waits for a use too, since
 no instance is made of one yet.
 
 Every constructor has no payload, one field or a parenthesized pair of
-them, as in `( | nil | cons (a, list a) )`. A field is the type
+them, as in `( | nil | cons (a, list a) )`. A field is a type
 parameter, a declared sum, applied or not, or what a part of a tuple may
 be, as in `( | dot point | named string | bits (bool, u8) )`. A field of
-the parameter holds one word, so the parameter is instantiated at `u32`
+a parameter holds one word, so each parameter is instantiated at `u32`
 only, and a written type such as `tree bool` is unsupported.
 
 A sum whose constructors all have no payload, as `( | red | green )`, is an

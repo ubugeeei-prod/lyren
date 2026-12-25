@@ -73,16 +73,21 @@ overload sets. The [other rules](rules.md) hold inside them.
   unsupported `recursion`, as a write through the loan could undo a step that
   the filter counted. A recursion without a signature is
   unsupported, since it would need monomorphic inference of the group.
-- **Sums.** `let shape := | a -> ( | leaf a | empty )` declares a sum of
-  at most one type parameter and its constructors, which are names of the
-  unit like any other declaration, so a second `leaf` is a scope error. A
+- **Sums.** `let shape := | a -> ( | leaf a | empty )` declares a sum with a
+  type parameter and its constructors, which are names of the
+  unit like any other declaration, so a second `leaf` is a scope error. A sum
+  may have several parameters, as `| k v -> ( | leaf | node (k, v) )`. A type
+  gives one argument for each, in their order, as in `tree string u32`. With
+  fewer or more it is a type error, and one name for two parameters is a scope
+  error. Where a constructor of one argument is wanted, as for the `f` of
+  [higher kinds](#higher-kinds), such a type stands for that of its last one. A
   constructor has no payload or one, and a payload of several parts, as
-  `(a, shape a)`, is a [product](products.md). Of a second parameter, a
-  labeled part, a stated result, a `lazy` part and a payload that holds a
+  `(a, shape a)`, is a [product](products.md). Of a labeled part, a stated
+  result, a `lazy` part and a payload that holds a
   loan or a cell, none is read, and neither is a parameter spelled as a
   word of the prelude, as `option`, unless that word is `ieee` or `bits`,
   which name no type. Each use of a constructor instantiates
-  the parameter afresh, and its arguments, the expected type and a match
+  the parameters afresh, and its arguments, the expected type and a match
   subject unify with it, so `leaf true` is no `shape u32`. No chapter
   gives the variance of a parameter, so two instances must agree both
   ways: where only one direction holds, as with a pure and a logging
