@@ -2,8 +2,8 @@
 
 Each program realizes one row of [provenance.jsonl](../provenance.jsonl)
 with the [pointer library](../../../std/ptr/). Its first line repeats the
-row's id and scenario. It is compiled after the library files and
-[io.lyr](io.lyr) and run, except where C0 rejects it. The
+row's id and scenario. It imports the library and [io.lyr](io.lyr) by
+name, so `lyren exec` runs it, except where C0 rejects it. The
 [provenance replay](../../../../tests/compiler/provenance/) checks that
 a program's first line says `allowed` exactly when the row allows the
 access, and pins every line it prints.
@@ -17,7 +17,7 @@ touched, which stay zero for every refusal.
 | Row | Program | Observation |
 | --- | --- | --- |
 | origin | [origin.lyr](origin.lyr): tag the address, strip it, derive from the original pointer | `allowed 0x44332211` |
-| ffi | [ffi.lyr](ffi.lyr): a foreign function answers address + 4, `foreign_view` from the kept loan | `allowed 0x88776655` |
+| ffi | [ffi.lyr](ffi.lyr): a foreign function answers address + 4, `foreign.view` from the kept loan | `allowed 0x88776655` |
 | mmio | [mmio.lyr](mmio.lyr): `register_at` the timer's status, `volatile_load_u32` | `allowed 0x00000001` |
 | unaligned | [unaligned.lyr](unaligned.lyr): `load_unaligned_u32` at offset 1 | `allowed 0x55443322` |
 | end | [end.lyr](end.lyr): `with_address` offset 8 | `allowed pointer at offset 8`, no storage touched |

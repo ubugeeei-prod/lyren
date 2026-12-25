@@ -2,6 +2,16 @@
 // whose origin is checked here against its slot and its loans. A refused
 // request returns before any storage byte is read or written. The storage is
 // a C0 region, whose bounds the compiler checks again on every byte.
+let env.package.ptr.loan.(chain_live, conflict, lend, lent, capacity, record_at)
+let env.package.ptr.loan.(end_slot, sweep_orphans)
+let env.package.ptr.origin.(access, access_purpose, derivation, origin, permission)
+let env.package.ptr.origin.(pointer, refusal, address, placement_check, product_wraps)
+let env.package.ptr.origin.(denied, derive_refused, permitted)
+let env.package.ptr.origin.(exclusive, owned, shared, to_read, to_write)
+let env.package.ptr.origin.(dead_origin, not_owner, other_pool, outside_origin)
+let env.package.ptr.origin.(uninitialized, wrapping_range, not_loan)
+let env.package.ptr.slots.(differs, largest_word, opposite, trap, load_word, store_word)
+let env.package.ptr.slots.(end_record, free_record, live, record_live)
 
 // Storage, one initialization flag per storage byte, the slot table, the
 // loan table, the pool identity, the address of the first storage byte
@@ -13,27 +23,23 @@
 // of this pool, and a live loan of it, and stays within its bytes.
 let {public} pool := new (bytes, bytes, bytes, bytes, u32, u32, u32)
 
-let {public} reservation :=
-  (
+let {public} reservation := (
   | reserved pointer
   | oversized
   | exhausted
 )
 
-let {public} load :=
-  (
+let {public} load := (
   | loaded       u32
   | load_refused refusal
 )
 
-let {public} store :=
-  (
+let {public} store := (
   | stored
   | store_refused refusal
 )
 
-let {public} release_result :=
-  (
+let {public} release_result := (
   | released
   | release_refused refusal
 )
@@ -43,15 +49,15 @@ let {public} release_result :=
 // scalar, and the one-past marker of the last slot fits in 32 bits. The
 // table holds 1 to 4,096 slots and eight loans per slot. Any other shape
 // traps before any storage exists.
-let {public} create_pool :=
+let {public} create :=
   | (identity base count slot_size : u32) : pool -> (
     let room  := largest_word - base;
     let total := match slot_size with
-      | 0 -> pool_trap 0
-      | _ when opposite (count - 1 < 4096) -> pool_trap 0
-      | _ when differs (slot_size % 8) 0   -> pool_trap 0
-      | _ when differs (base % 8) 0        -> pool_trap 0
-      | _ when room / slot_size < count    -> pool_trap 0
+      | 0 -> trap 0
+      | _ when opposite (count - 1 < 4096) -> trap 0
+      | _ when differs (slot_size % 8) 0   -> trap 0
+      | _ when differs (base % 8) 0        -> trap 0
+      | _ when room / slot_size < count    -> trap 0
       | _                                  -> count * slot_size;
     let slots := alloc (4 + count * 12);
     let loans := alloc (count * 288);
@@ -73,11 +79,11 @@ let {public} reserve :=
       | _ when slot = total       -> exhausted
       | _ -> (
         let record     := slot_record slot;
-        let _          := pool_store_word slots (record + 4) slot_live;
-        let _          := pool_store_word slots (record + 8) length;
+        let _          := store_word slots (record + 4) live;
+        let _          := store_word slots (record + 8) length;
         let start      := base + slot * slot_size;
         let end_marker := start + length;
-        let generation := pool_word slots record;
+        let generation := load_word slots record;
         let owner      := origin (
           identity, slot, generation, start, end_marker, owned, 0, 0
         );
@@ -124,11 +130,11 @@ let {package} origin_check :=
       | _ -> (
         let record       := slot_record slot;
         let start        := base + slot * slot_size;
-        let reserved_end := start + pool_word slots (record + 8);
-        let chain        := loan_chain_live loans loan lent_at slot generation;
+        let reserved_end := start + load_word slots (record + 8);
+        let chain        := chain_live loans loan lent_at slot generation;
         match true with
           | _ when opposite (record_live slots record)         -> denied dead_origin
-          | _ when differs (pool_word slots record) generation -> denied dead_origin
+          | _ when differs (load_word slots record) generation -> denied dead_origin
           | _ when opposite chain      -> denied dead_origin
           | _ when low < start         -> denied outside_origin
           | _ when reserved_end < high -> denied outside_origin
@@ -142,7 +148,7 @@ let whole_owner :=
     (pointer (origin (_, slot, _, low, high, right, loan, _), location) : pointer)
     : bool -> (
     let start        := base + slot * slot_size;
-    let reserved_end := start + pool_word slots (slot_record slot + 8);
+    let reserved_end := start + load_word slots (slot_record slot + 8);
     match right with
       | shared    -> false
       | exclusive -> false
@@ -159,7 +165,7 @@ let whole_owner :=
 let end_reservation :=
   | (pool (_, shadow, slots, loans, _, _, slot_size) : pool) (slot : u32) : u32 -> (
     let _ := clear_from shadow (slot * slot_size) slot_size;
-    let _ := end_slot_loans loans slot 0;
+    let _ := end_slot loans slot 0;
     slot_record slot |> end_record slots
   )
 
@@ -226,7 +232,7 @@ let {package} lend_checked :=
   | (heap : pool) (from : origin) (low high location : u32) (right : permission)
     : derivation -> (
     let pool (_, _, _, loans, _, _, _) := heap;
-    match lending_purpose right |> loan_conflict loans from low high with
+    match lending_purpose right |> conflict loans from low high with
       | denied reason -> derive_refused reason
       | permitted     -> lend loans from low high location right
   )
@@ -263,8 +269,8 @@ let {public} end_loan :=
       | permitted     -> match loan with
         | 0 -> release_refused not_loan
         | _ -> (
-          let _ := loan_record (loan - 1) |> end_record loans;
-          let _ := sweep_orphans loans (loan_total loans);
+          let _ := record_at (loan - 1) |> end_record loans;
+          let _ := sweep_orphans loans (capacity loans);
           released
         )
   )
@@ -292,7 +298,7 @@ let access_check :=
       | denied reason -> denied reason
       | permitted     -> match placed with
         | denied reason -> denied reason
-        | permitted     -> loan_conflict loans from location (location + width) purpose
+        | permitted     -> conflict loans from location (location + width) purpose
   )
 
 // Every byte must be initialized before it is read.
@@ -317,7 +323,7 @@ let initialized_from :=
 
 let count_touched :=
   | (slots : bytes) (width : u32) : u32 ->
-    pool_store_word slots 0 (pool_word slots 0 + width)
+    store_word slots 0 (load_word slots 0 + width)
 
 let {package} gather_from :=
   | (storage : bytes) (pos width word scale : u32) : u32 -> match width with
@@ -367,4 +373,4 @@ let {public} unchecked_load_u32 :=
 
 // Storage bytes read or written so far. A refused request adds nothing.
 let {public} touched :=
-  | (pool (_, _, slots, _, _, _, _) : pool) : u32 -> pool_word slots 0
+  | (pool (_, _, slots, _, _, _, _) : pool) : u32 -> load_word slots 0

@@ -36,15 +36,18 @@ S0 has no generic callback entry here.
   Its creator names its identity and the address of its first byte.
 
 ```lyren
+let env.std.ptr.origin.(address, with_address, derived, derive_refused)
+let env.std.ptr.pool
+
 let main :=
   | (_ : u32) -> (
-    let heap := create_pool 1 4096 4 8;
-    match reserve heap 8 with
-      | reserved p -> match with_address p ((address p) + 8) with
+    let heap := pool.create 1 4096 4 8;
+    match pool.reserve heap 8 with
+      | pool.reserved p -> match with_address p (address p + 8) with
         | derived _        -> write 65
         | derive_refused _ -> write 66
-      | oversized -> write 67
-      | exhausted -> write 68
+      | pool.oversized  -> write 67
+      | pool.exhausted  -> write 68
   )
 ```
 
@@ -111,7 +114,7 @@ even an unchecked load inside the pool's storage.
 ## Foreign calls and callbacks
 
 In [foreign.lyr](foreign.lyr), foreign code sees only numbers. The caller
-keeps a loan for the call and passes `foreign_view` the number that comes
+keeps a loan for the call and passes `foreign.view` the number that comes
 back. It derives the number from that loan and forms a view of the expected
 elements there, so the answer must lie in the loan, be aligned and arrive
 while the loan is live. The number alone never chooses an origin.
@@ -129,7 +132,7 @@ through a current handle.
 
 | Operation | Checks, in order | Result |
 | --- | --- | --- |
-| `foreign_view heap loan n count width` | n lies in the loan, then those of `view` | `derived`, `derive_refused` |
+| `foreign.view heap loan n count width` | n lies in the loan, then those of `pool.view` | `derived`, `derive_refused` |
 | `register callbacks heap p` | live origin, a free slot, a free loan record | `enrolled`, `registry_full`, `enroll_refused` |
 | `callback_loan callbacks handle` | the registry, the slot, the generation | `derived`, `derive_refused` |
 | `unregister callbacks heap handle` | the same | `released`, `release_refused` |
@@ -137,7 +140,7 @@ through a current handle.
 ## Device registers
 
 Platform code maps a device from a `contract`, which declares each
-register's offset, width and direction. `map_device` accepts only a
+register's offset, width and direction. `device.map` accepts only a
 verified contract, whose registers are 1, 2 or 4 bytes wide, aligned to
 their width and disjoint, at an eight-byte aligned base whose mapping
 ends before the last 32-bit address. A `register_pointer` lives in the
@@ -151,13 +154,13 @@ same number.
 | `volatile_load_u8`, `volatile_load_u32` | the mapping, its generation, a declared register, its width, reads | `loaded`, `load_refused` |
 | `volatile_store_u32` | the same, writes | `stored`, `store_refused` |
 | `unmap device` | none | every register pointer dies |
-| `remap device` | mapped, or unmapped before its last generation ended | `device_mapped`, `device_retired` |
+| `remap device` | mapped, or unmapped before its last generation ended | `remapped`, `retired` |
 
 Volatile access grants no permission by itself. A refused access returns
-before the device sees it, and `device_accesses` counts the accesses it
+before the device sees it, and `device.accesses` counts the accesses it
 did see. `unmap` moves the mapping to its next generation, so a pointer
 derived before stays dead after `remap`, and a mapping at the largest
-generation retires. `device_answer` writes the register file directly,
+generation retires. `device.answer` writes the register file directly,
 standing in for the hardware. Refusals add `other_device`,
 `no_register`, `register_width` and `register_direction`.
 
