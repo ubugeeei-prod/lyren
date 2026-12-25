@@ -17,8 +17,7 @@ let assign_place :=
 
 // A clause value or a future that writes a place around it has an exclusive loan of
 // that, see capture_place, so each of its runs needs the place alone. A write through a
-// loan that a field holds is unsupported. So are contents that hold a loan or lie in
-// storage, and those that do not copy, whose old value would have to be dropped.
+// loan that a field holds is unsupported. What the contents may be, check_replaced says.
 let write_place :=
   | (b e : bytes) (node place : u32) : u32 -> (
     let root  := projected_place b e place;
@@ -46,7 +45,7 @@ let write_place :=
       | true  -> 0
       | false -> checked_as b e (next_sibling b (first_child b node)) ty;
     let _ := end_value e base held_by_value false;
-    let _ := check_written e ty at;
+    let _ := check_replaced b e root (owner - 1) ty at;
     match elaborate_failed e with
       | true  -> 0
       | false -> (
@@ -127,6 +126,7 @@ let passes_loan :=
           | _  -> passes_loan b e receiver root
     )
 
+// What a mut input may take a loan of inside a local.
 let check_written :=
   | (e : bytes) (ty at : u32) : u32 -> match true with
     | _ when elaborate_failed e        -> 0
@@ -135,3 +135,35 @@ let check_written :=
     | _ when is_open e ty              -> 0
     | _ when copyable e ty             -> 0
     | _                                -> unsupported e missing_expression at
+
+// The old value of an owner drops, and the new one may not lie in an arena that ends
+// before the place, as for mem.replace. A place that moved away holds nothing to drop,
+// and chapter 26 lets a write fill it again, which waits.
+let check_replaced :=
+  | (b e : bytes) (root index ty at : u32) : u32 -> (
+    let keeps := match elaborate_failed e with
+      | true  -> false
+      | false -> can_keep e ty;
+    let plain := match keeps with
+      | true  -> false
+      | false -> copyable e ty;
+    match true with
+      | _ when elaborate_failed e        -> 0
+      | _ when opposite (loan_free e ty) -> unsupported e missing_region at
+      | _ when is_open e ty              -> 0
+      | _ when plain              -> 0
+      | _ when left_empty e index -> unsupported e missing_expression at
+      | _ -> (
+        let _ := check_exchanged e ty at;
+        match true with
+          | _ when elaborate_failed e -> 0
+          | _ when keeps              -> check_move b e root
+          | _                         -> 0
+      )
+  )
+
+// A mut input that moved away is a loan, and nothing fills that again.
+let left_empty :=
+  | (e : bytes) (index : u32) : bool -> match is_mutable e (index + 1) with
+    | true  -> binding_moved e index
+    | false -> false

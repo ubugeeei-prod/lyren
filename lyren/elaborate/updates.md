@@ -35,9 +35,17 @@ error, and one of any other name an ownership error.
   lends exclusively. Two numerals that differ name two elements, and any other index may
   name each of them. An element behind a field or another index, a field of an element
   and an element of a vector are unsupported there.
-- Unsupported are a value that does not copy, whose old value would be dropped, one that
-  holds a loan or lies in an arena, a whole array, a write through a loan in a field, and
-  `(x, y) := e`.
+- The old value of an owner drops once, after `e` has run, so a failure of `e` leaves it
+  in place. The new one moves in. It may not lie in an arena that ends before the place,
+  also where a callee writes it, as for [`mem.replace`](#replacing-and-swapping).
+- A place whose value moved away may be filled again, by [chapter
+  26](../.x/spec/26-destruction.md#initialization-and-loans). That is unsupported yet, so
+  `b := grow b` waits, as does a write in an arm of a match that took the place. A `mut`
+  input that moved away is a loan, and a write through it an ownership error.
+- Unsupported are a value that holds a loan, a function, a linear value, a future, a
+  provider or an atomic, a value of a type parameter, a write through a loan in a field,
+  and `(x, y) := e`. A whole array and a vector pass here, yet neither the evaluator nor
+  the generator writes them.
 
 ## Writes in a function value
 
@@ -97,4 +105,5 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 
 [SYN.BIND](../.x/tests/syntax/bindings/writes.lyr) has the writes that run, those of a
 [field](../.x/tests/syntax/bindings/written_fields.lyr) and the
-[blocked](../.x/tests/syntax/bindings/blocked.lyr) ones.
+[blocked](../.x/tests/syntax/bindings/blocked.lyr) ones, and
+[MEM.OWN](../.x/tests/ownership/owners/assigned.lyr) those of an owner.
