@@ -621,8 +621,9 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and th
 - What a plain `let`, a declaration, an owned input or a name of a pattern binds is
   never lent exclusively, an ownership error at that place. It holds for values that
   copy too, since a copy made earlier or later could otherwise see the write.
-- What lies behind an exclusive loan may be lent on. A new value, such as the result
-  of a call, is a place of its own.
+- What lies behind an exclusive loan may be lent on. A new value, as what a call gives,
+  is a place of its own. A match or a block only reads the place that it ends with, so
+  `set (match b with | true -> x | false -> y) 7` is unsupported unless it is a loan.
 - The value may be a number, a truth value, a text, a product, a record, a sum, an
   option, a result, a cell, a box, an atomic cell, an owner of a nominal type, an
   array or a vector. It may hold no loan, for a write could store another one there,
