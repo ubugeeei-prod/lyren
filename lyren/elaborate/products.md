@@ -29,6 +29,14 @@ A record of a component in [types.lyr](types.lyr) holds the node that spelled
 its label first in the unit. So two labels are one when their words are, and a
 type compares and prints without a walk over the source.
 
+`p.x` selects the component `x` as [rules.md](rules.md) says of a field: one that
+copies is read by value, and a `ref` input borrows it, a part of `p`, for the call.
+The loans in the other components stay with `p`, see [parts.lyr](parts.lyr), whose
+`labeled_parts` gives the fields of a record and the components of a product alike.
+A label that the product lacks is a type error at the member, and no function in
+scope fills the gap, as [selections.lyr](../.x/tests/types/products/selections.lyr)
+shows.
+
 A pattern `(p, q)` has a pattern for each component, in an arm, under a
 constructor and as an input, as the
 [cases of patterns](../.x/tests/types/products/patterns.lyr) show. As an input
@@ -73,9 +81,9 @@ and labels in an input without a signature, as in
 `| ((x := n, y := m) : point) -> n`: a match takes a record apart, which such a
 clause is not.
 
-A product with labels is made, passed and given back, but not taken apart: a
-component by its label, as `p.x`, a pattern with labels and an update of one are
-unsupported. So are components of which only some have a label, a type whose
+A pattern with labels and an update of a component are unsupported. So are moving
+a component that does not copy out of `p`, a `mut` input of one, one lent from a
+product in a packed record, and components of which only some have a label, a type whose
 component names an earlier label, as `(n : nat, i : fin n)`, and a top-level
 `let p : (x : u8, y : u8) := (x := 1, y := 2)`, whose value the other filters
 read as the declaration of a record.

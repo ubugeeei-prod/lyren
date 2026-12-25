@@ -496,7 +496,7 @@ partial applications of a callee that owns its captures, captures of a
 view of a future, suspension itself, loans kept inside other values, a
 type letter whose loan only a signature, a function's result or a part of
 an argument shows, whose place then moves, the exclusivity of a `mut` loan
-taken as a value or by a type letter, projections and patterns of products
+taken as a value or by a type letter, patterns of products
 with labels that no record declares, moving a field that does not copy out by value, the
 leading-dot projection function `.name`, effects other than `log` and `fail`, handlers
 other than `attempt`, `alloc`, `scope` and `unsafe`, destructors with effects and

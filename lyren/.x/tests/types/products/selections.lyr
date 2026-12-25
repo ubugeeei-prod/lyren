@@ -1,0 +1,405 @@
+// TYP.PROD - 02, Projections and pipelines: p.x selects the component x of a product
+// with labels, by the rules of a field of a record, see INF.PROJ. One that copies is
+// read by value and leaves p in place. A ref input borrows it, a part of p, for the
+// call. Moving a component that does not copy and a mut input of one are not read yet.
+
+// The type of the component is that of the selection.
+let component_read := (
+  id := "TYP.PROD.098",
+  source := raw """
+    let target :=
+      | (p : (a : u8, b : u32)) -> p.b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "",
+    verdict := accept,
+    inferred := "(a : u8, b : u32) -> u32",
+  ),
+)
+
+// Each selection copies, so p stays whole, and a path goes on in an inner product.
+let component_path := (
+  id := "TYP.PROD.099",
+  source := raw """
+    let main :=
+      | () -> (
+        let p := (a := u8 7, b := (c := u32 5, d := true));
+        (p.b.c, p.a, p.b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(5, 7, (c := 5, d := true))",
+    native := pending,
+  ),
+)
+
+// The labels tell the components apart, not their place in the expression.
+let component_order := (
+  id := "TYP.PROD.100",
+  source := raw """
+    let main :=
+      | () -> (
+        let p := (b := u8 1, a := u8 2);
+        (p.a, p.b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(2, 1)", native := pending),
+)
+
+// A product that no name holds is a receiver too.
+let component_of_value := (
+  id := "TYP.PROD.101",
+  source := raw """
+    let main :=
+      | () -> (join (a := future (u8 1), b := future (u8 2))).await.b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2", native := pending),
+)
+
+// A record holds the product, and the product a record.
+let component_and_field := (
+  id := "TYP.PROD.102",
+  source := raw """
+    let size := (width : u8, height : u8)
+
+    let frame := (
+      inner : (size : size, depth : u8),
+      scale : u8,
+    )
+
+    let main :=
+      | () -> (
+        let f := frame (
+          inner := (size := size (width := 3, height := 4), depth := 5),
+          scale := 6,
+        );
+        (f.inner.size.height, f.inner.depth)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(4, 5)", native := pending),
+)
+
+// No component has the label.
+let absent_component := (
+  id := "TYP.PROD.103",
+  source := raw """
+    let target :=
+      | (p : (a : u8, b : u32)) -> p.c
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_field,
+    at := (line := 2, text := "c"),
+    message := "The product has no component c.",
+  ),
+)
+
+// Components without labels have no names.
+let unlabeled_component := (
+  id := "TYP.PROD.104",
+  source := raw """
+    let target :=
+      | (p : (u8, u32)) -> p.a
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_field,
+    at := (line := 2, text := "a"),
+    message := "The components have no labels.",
+  ),
+)
+
+// A function in scope fills no gap.
+let no_function := (
+  id := "TYP.PROD.105",
+  source := raw """
+    let score :=
+      | (p : (age : u8,)) -> p.age
+
+    let target :=
+      | (p : (age : u8,)) -> p.score
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_field,
+    at := (line := 5, text := "score"),
+    message := "Apply score to p instead.",
+  ),
+)
+
+// The component is the callee.
+let component_callee := (
+  id := "TYP.PROD.106",
+  source := raw """
+    let main :=
+      | () -> (
+        let p : (f : u8 -> u8,) := (f := (| x -> x),);
+        p.f 7
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pending),
+)
+
+// A shared loan of the product lets a component that copies be read.
+let lent_product := (
+  id := "TYP.PROD.107",
+  source := raw """
+    let last :=
+      | (p : ref (a : u32, b : u32)) -> p.b
+
+    let main :=
+      | () -> (
+        let p := (a := u32 7, b := u32 8);
+        last p + p.a
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "15", native := pending),
+)
+
+// A ref input borrows a component that does not copy, and p keeps it.
+let lent_component := (
+  id := "TYP.PROD.108",
+  source := raw """
+    let peek :=
+      | (r : ref (box u32)) : u32 -> 9
+
+    let target :=
+      | (p : (a : box u32, b : u32)) -> peek p.a + p.b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "",
+    verdict := accept,
+    inferred := "(a : box u32, b : u32) -> u32",
+  ),
+)
+
+// The component is a part of p, so both loans overlap.
+let component_conflict := (
+  id := "TYP.PROD.109",
+  source := raw """
+    let poke :=
+      | (m : mut (a : u32, b : u32)) (n : ref u32) : u32 -> 0
+
+    let target :=
+      | (p : (a : u32, b : u32)) -> poke p p.a
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "p.a"),
+    message := "poke lends p exclusively while n borrows its component.",
+  ),
+)
+
+// p moved with all of its components.
+let component_after_move := (
+  id := "TYP.PROD.110",
+  source := raw """
+    let drop :=
+      | (p : (a : u32, b : box u32)) : u32 -> 0
+
+    let target :=
+      | (p : (a : u32, b : box u32)) -> (
+        drop p;
+        p.a
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "p.a"),
+    message := "drop p moved p before the selection reads it.",
+  ),
+)
+
+// q holds the loan of the component b alone, so x is free.
+let component_loan := (
+  id := "TYP.PROD.111",
+  source := raw """
+    let view :=
+      | (r : ref (box u32)) : ref (box u32) -> r
+
+    let use :=
+      | (r : ref (box u32)) : u32 -> 1
+
+    let drop :=
+      | (b : box u32) : u32 -> 0
+
+    let target :=
+      | (x : box u32) (y : box u32) -> (
+        let p := (a := view x, b := view y);
+        let q := p.b;
+        drop x;
+        use q
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "",
+    verdict := accept,
+    inferred := "box u32 -> box u32 -> u32",
+  ),
+)
+
+// That loan is of y.
+let component_loan_held := (
+  id := "TYP.PROD.112",
+  source := raw """
+    let view :=
+      | (r : ref (box u32)) : ref (box u32) -> r
+
+    let use :=
+      | (r : ref (box u32)) : u32 -> 1
+
+    let drop :=
+      | (b : box u32) : u32 -> 0
+
+    let target :=
+      | (x : box u32) (y : box u32) -> (
+        let p := (a := view x, b := view y);
+        let q := p.b;
+        drop y;
+        use q
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "y"),
+    message := "q still borrows y.",
+  ),
+)
+
+// Chapter 26 moves the component out of p and drops the rest.
+let owned_component := (
+  id := "TYP.PROD.113",
+  source := raw """
+    let target :=
+      | (p : (a : box u32, b : u32)) -> p.a
+    """,
+  check := (
+    status := pending,
+    context := "",
+    verdict := accept,
+    inferred := "(a : box u32, b : u32) -> box u32",
+  ),
+)
+
+// A copy forms no reference, so a packed record may hold the product anywhere.
+let packed_component := (
+  id := "TYP.PROD.114",
+  source := raw """
+    let wide := (q : (a : u8, b : u32), n : u8)
+
+    let tight := layout packed wide
+
+    let target :=
+      | (t : tight) -> t.q.b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A reference to it could be misaligned, as one to a field of the record.
+let packed_component_lent := (
+  id := "TYP.PROD.115",
+  source := raw """
+    let wide := (q : (a : u8, b : u32), n : u8)
+
+    let tight := layout packed wide
+
+    let peek :=
+      | (r : ref u32) : u32 -> 0
+
+    let target :=
+      | (t : tight) -> peek t.q.b
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 9, text := "t.q.b"),
+    message := "A component in a packed record has no aligned address.",
+  ),
+)
+
+// view borrows the component b alone, so x is free while q lives.
+let lent_component_loan := (
+  id := "TYP.PROD.116",
+  source := raw """
+    let view :=
+      | (r : ref (box u32)) : ref (box u32) -> r
+
+    let use :=
+      | (r : ref (box u32)) : u32 -> 1
+
+    let drop :=
+      | (b : box u32) : u32 -> 0
+
+    let target :=
+      | (x : box u32) (y : box u32) -> (
+        let p := (a := view x, b := view y);
+        let q := view p.b;
+        drop x;
+        use q
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "",
+    verdict := accept,
+    inferred := "box u32 -> box u32 -> u32",
+  ),
+)

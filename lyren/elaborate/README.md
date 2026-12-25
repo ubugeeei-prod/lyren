@@ -527,7 +527,7 @@ future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers, the
 sequence form `let _ := with h;` of a provider or `scope`, randomness, usage
 annotations, linear values in parts, captures and awaits, destructors,
-projections, patterns and updates of [products with labels](products.md) that no
+patterns and updates of [products with labels](products.md) that no
 record declares, positional and spread record arguments, projections that move a
 field or lend it exclusively, the leading-dot projection function `.name`, labeled or
 `lazy` payloads, copying a sum, a record with parameters that holds one of its

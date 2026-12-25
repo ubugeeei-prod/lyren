@@ -158,6 +158,16 @@ let note_packed :=
       )
   )
 
+// Whether a component is lent from a product in a packed record. The settling
+// filter reads the alignment of a field from its written type and has no such rule
+// for a component.
+let packed_component :=
+  | (b e : bytes) (found held receiver how : u32) : bool -> match true with
+    | _ when opposite (how = use_shared)                -> false
+    | _ when opposite (type_kind e held = type_product) -> false
+    | _ when opposite (found = held) -> false
+    | _ -> load_word e elaborate_packed_place = unwrapped b receiver
+
 // Lend the place that an argument names to a call or a text hole. Chapter 23
 // forms no misaligned reference, so one in a packed record is lent only if its
 // type needs no alignment, which the settling filter decides.
@@ -171,20 +181,18 @@ let lend_place :=
     true
   )
 
-// A projection p.name gives the field name of the record that p holds, also
-// through a ref or mut loan of it. p is read through a shared loan and
-// stays where it is. Chapter 26 reads a copyable field by value. A shared
-// use reads the field in place instead, so it need not copy: a text hole,
-// see renders, the next projection of a path, a callee,
-// which is a function and copies, or a ref input, which lends p for the
-// call, see projected_place, so a mut loan of p in the same call
-// conflicts. Moving a field that does not copy would leave the rest of
-// the record live, and a mut input would hold an exclusive loan of the
-// field's own place: both need places inside a record, which this
-// fragment lacks. A receiver whose type is still unknown has no fields to
-// choose from, and full Lyren waits until it is known. Any other type
-// without the field, a scalar or a record that declares no such label, is
-// a type error at the member.
+// A projection p.name gives the field name of the record that p holds, or the component
+// of a product with that label, also through a ref or mut loan of it. p is read through
+// a shared loan and stays where it is. Chapter 26 reads a copyable field by value. A
+// shared use reads the field in place instead, so it need not copy: a text hole, see
+// renders, the next projection of a path, a callee, which is a function and copies, or
+// a ref input, which lends p for the call, see projected_place, so a mut loan of p in
+// the same call conflicts. Moving a field that does not copy would leave the rest of
+// the record live, and a mut input would hold an exclusive loan of the field's own
+// place: both need places inside a record, which this fragment lacks. A receiver whose
+// type is still unknown has no fields to choose from, and full Lyren waits until it is
+// known. Any other type without the field, a scalar or a record that declares no such
+// label, is a type error at the member.
 let project_field :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let receiver := first_child b node;
@@ -193,12 +201,12 @@ let project_field :=
     let base     := loan_count e;
     let found    := resolve e (synth b e receiver use_shared);
     let held     := lent_type e found;
-    let fields   := labeled_fields e held;
-    let field    := field_named b e fields member;
+    let fields   := labeled_parts e held;
+    let field    := part_named b e fields member;
     let _        := match field with
       | 0 -> 0
       | _ -> (
-        let part  := field_type e field;
+        let part  := part_type e field;
         let digit := field_digit e fields field 1;
         let _     := match how = use_shared with
           | true  -> take_place e base held digit part
@@ -213,19 +221,21 @@ let project_field :=
     match true with
       | _ when elaborate_failed e           -> 0
       | _ when type_kind e held = type_meta -> unsupported e missing_expression at
-      | _ when is_component b e held member -> unsupported e missing_expression at
+      | _ when positional b e held member   -> unsupported e missing_expression at
       | _ when field = 0           -> reject_rule e rule_type (node_start b member)
       | _ when how = use_exclusive -> unsupported e missing_expression at
+      | _ when packed_component b e found held receiver how ->
+        unsupported e missing_expression at
       | _ when how = use_shared -> (
         let _ := note_packed b e node found held field;
-        opened b e held (field_type e field) at
+        opened b e held (part_type e field) at
       )
-      | _ when copyable e (field_type e field) -> (
+      | _ when copyable e (part_type e field) -> (
         let _ := drop_temporaries e base place_unused;
         let _ := end_value e base held_by_value true;
-        opened b e held (field_type e field) at
+        opened b e held (part_type e field) at
       )
-      | _                                      -> unsupported e missing_expression at
+      | _                                     -> unsupported e missing_expression at
   )
 
 // A body that runs later reads a part of a name through a path of fields and
@@ -303,12 +313,12 @@ let selected_type :=
     | _ -> (
       let receiver := first_child b node;
       let held     := lent_type e (selected_type b e (lent_node b e receiver));
-      let fields   := labeled_fields e held;
+      let fields   := labeled_parts e held;
       let field    := match node_kind b node = tree_index with
         | true  -> 0
-        | false -> field_named b e fields (next_sibling b receiver);
+        | false -> part_named b e fields (next_sibling b receiver);
       match type_kind e held with
-        | _ when 0 < field            -> resolve e (field_type e field)
+        | _ when 0 < field            -> resolve e (part_type e field)
         | _ when selects_range b node -> held
         | 28 -> resolve e (type_first e held)
         | 30 -> resolve e (type_first e held)
@@ -316,11 +326,10 @@ let selected_type :=
         | _  -> 0
     )
 
-// Whether a projection takes a component of a product, by its position, as p.0
-// does, or by a label. The checker has no rule for one yet.
-let is_component :=
+// Whether a projection takes a component of a product by its position, as p.0
+// does. The checker has no rule for one yet.
+let positional :=
   | (b e : bytes) (held member : u32) : bool -> match type_kind e held with
-    | 44 when 0 < component_label e held -> true
     | 44 -> node_kind b member = tree_number
     | _  -> false
 
