@@ -1,0 +1,139 @@
+// The routines of file_process.lyr on macOS, appended after darwin_host.lyr. The
+// numbers of the calls are the places of their names in darwin_process.lyr, where
+// those of files follow the ones that LRP3 or LRP4 has.
+let file_name :=
+  | 0  -> "_mkdir\x00"
+  | 1  -> "_chmod\x00"
+  | 2  -> "_unlink\x00"
+  | 3  -> "_rmdir\x00"
+  | 4  -> "_rename\x00"
+  | 5  -> "_link\x00"
+  | 6  -> "_symlink\x00"
+  | 7  -> "_stat\x00"
+  | 8  -> "_lstat\x00"
+  | 9  -> "_readlink\x00"
+  | 10 -> "___getdirentries64\x00"
+  | 11 -> "_getcwd\x00"
+  | _  -> ""
+
+let path_call :=
+  | (b : bytes) (index : u32) -> (
+    let _ := terminated b 2;
+    // mov x0,x11
+    let _ := arm b "\xe0\x03\x0b\xaa";
+    let _ := library_call b index;
+    checked_result b 2 0
+  )
+
+let mode_call :=
+  | (b : bytes) (index : u32) -> (
+    let _ := terminated b 3;
+    // mov x0,x11 / ldur w1,[x20,#-12]
+    let _ := arm b "\xe0\x03\x0b\xaa\x81\x42\x5f\xb8";
+    let _ := library_call b index;
+    checked_result b 3 0
+  )
+
+// The first path ends before the place where the second one starts. Leave the two in
+// x0 and x1 and the length of what the second one can take in w12.
+let second_place :=
+  | (b : bytes) -> (
+    let _ := region (b, 3);
+    // ldur w9,[x20,#-12] / sub w9,w9,#1 / cmp w9,w12
+    let _ := arm b "\x89\x42\x5f\xb8\x29\x05\x00\x51\x3f\x01\x0c\x6b";
+    let _ := condition b at_least trap;
+    // ldrb w13,[x11,w9,uxtw] / cmp w13,#0
+    let _ := arm b "\x6d\x49\x69\x38\xbf\x01\x00\x71";
+    let _ := condition b unequal trap;
+    // add x1,x11,w9,uxtw / add x1,x1,#1 / mov x0,x11
+    let _ := arm b "\x61\x41\x29\x8b\x21\x04\x00\x91\xe0\x03\x0b\xaa";
+    // sub w12,w12,w9 / sub w12,w12,#1
+    arm b "\x8c\x01\x09\x4b\x8c\x05\x00\x51"
+  )
+
+// An empty second path underflows its last index, as in terminated.
+let paths_call :=
+  | (b : bytes) (index : u32) -> (
+    let _ := second_place b;
+    // sub w14,w12,#1 / cmp w14,#8,lsl #12
+    let _ := arm b "\x8e\x05\x00\x51\xdf\x21\x40\x71";
+    let _ := condition b at_least trap;
+    // ldrb w13,[x1,w14,uxtw] / cmp w13,#0
+    let _ := arm b "\x2d\x48\x6e\x38\xbf\x01\x00\x71";
+    let _ := condition b unequal trap;
+    let _ := library_call b index;
+    checked_result b 3 0
+  )
+
+// The structure of the system takes 144 bytes. Its first one is a part of the
+// device, which nobody reads, and tells that the mode is at 4.
+let stat_call :=
+  | (b : bytes) (index : u32) -> (
+    let _ := second_place b;
+    // cmp w12,#144
+    let _ := arm b "\x9f\x41\x02\x71";
+    let _ := condition b below trap;
+    // str x1,[sp,#128] / call / ldr x10,[sp,#128] / mov w9,#4 / strb w9,[x10]
+    let _ := arm b "\xe1\x43\x00\xf9";
+    let _ := library_call b index;
+    let _ := arm b "\xea\x43\x40\xf9\x89\x00\x80\x52\x49\x01\x00\x39";
+    checked_result b 3 0
+  )
+
+let link_text :=
+  | (b : bytes) (index : u32) -> (
+    let _ := second_place b;
+    // mov w2,w12
+    let _ := arm b "\xe2\x03\x0c\x2a";
+    let _ := library_call b index;
+    checked_result b 3 0
+  )
+
+// __getdirentries64 (fd, buffer, count, position). If there is a record, its first
+// byte tells that a name is at 21. That byte is a part of the number of the file,
+// which nobody reads.
+let folder_entries :=
+  | (b : bytes) (index : u32) -> (
+    let _ := slice_place b;
+    // sub sp,sp,#16 / str x1,[sp,#8] / mov x3,sp
+    let _ := arm b "\xff\x43\x00\xd1\xe1\x07\x00\xf9\xe3\x03\x00\x91";
+    let _ := library_call b index;
+    // ldr x10,[sp,#8] / add sp,sp,#16 / cmp w0,#1
+    let _     := arm b "\xea\x07\x40\xf9\xff\x43\x00\x91\x1f\x04\x00\x71";
+    let empty := pending b signed_below;
+    // mov w9,#21 / strb w9,[x10]
+    let _ := arm b "\xa9\x02\x80\x52\x49\x01\x00\x39";
+    let _ := resolve b empty;
+    checked_result b 5 0
+  )
+
+// getcwd gives no count, only NULL for an error.
+let working_folder :=
+  | (b : bytes) (index : u32) -> (
+    let _ := region (b, 2);
+    // mov x0,x11 / mov x1,x12
+    let _ := arm b "\xe0\x03\x0b\xaa\xe1\x03\x0c\xaa";
+    let _ := library_call b index;
+    // cmp x0,#0 / csetm w0,eq
+    let _ := arm b "\x1f\x00\x00\xf1\xe0\x13\x9f\x5a";
+    checked_result b 2 0
+  )
+
+let file_routine :=
+  | (b : bytes) (routine first : u32) -> (
+    let index := first + routine;
+    match routine with
+      | 0  -> mode_call b index
+      | 1  -> mode_call b index
+      | 2  -> path_call b index
+      | 3  -> path_call b index
+      | 4  -> paths_call b index
+      | 5  -> paths_call b index
+      | 6  -> paths_call b index
+      | 7  -> stat_call b index
+      | 8  -> stat_call b index
+      | 9  -> link_text b index
+      | 10 -> folder_entries b index
+      | 11 -> working_folder b index
+      | _  -> write 256
+  )

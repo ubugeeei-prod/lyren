@@ -262,6 +262,13 @@ let linux_open :=
 // length - offset before passing the slice to read or write.
 let linux_slice :=
   | (b : bytes) (op : u32) : u32 -> (
+    let call := linux_slice_call b op;
+    call + linux_result b 5
+  )
+
+// Without the way back. The place of the slice stays in rsi.
+let linux_slice_call :=
+  | (b : bytes) (op : u32) : u32 -> (
     let check  := elf_require 5;
     let buffer := linux_literal b;
     let offset := linux_access b 139 115 240;
@@ -272,7 +279,7 @@ let linux_slice :=
     let fd     := linux_access b 139 123 236;
     let call   := linux_syscall op;
     let args   := check + buffer + (offset + length);
-    args + (left + fits) + (start + fd + (call + linux_result b 5))
+    args + (left + fits) + (start + fd + call)
   )
 
 // Never retry close. The descriptor may already have been released.
@@ -474,7 +481,8 @@ let linux_leave :=
 // 0..4 implement process.lyr, 5 and 6 replace stream operations, slot 7 is the
 // I/O error path and the way back, 8..17 implement host_process.lyr, 18..23
 // report_process.lyr and 24..28 thread_process.lyr. Slot 29 prepares a program
-// with workers. The report of exhausted fuel takes the slot after the last
+// with workers. The routines of file_process.lyr are the last ones of a program
+// without workers, see linux_routine_number. The report of exhausted fuel takes the slot after the last
 // routine.
 let linux_routines :=
   | (b : bytes) (slot base end : u32) : u32 -> match slot with
@@ -492,8 +500,9 @@ let linux_routines :=
     | _ -> (
       let room    := linux_slot b;
       let failure := base + 7 * room;
-      let enter   := linux_enter b slot;
-      let code    := match slot with
+      let number  := linux_routine_number slot end;
+      let enter   := linux_enter b number;
+      let code    := match number with
         | 0              -> linux_argc   b
         | 1              -> linux_arg_is b
         | 2              -> linux_open_arg b (end = 8)
@@ -523,7 +532,8 @@ let linux_routines :=
         | 26             -> linux_finish   b
         | 27             -> linux_identity b
         | 28             -> linux_start    b
-        | _              -> linux_prepare (base + slot * room);
+        | 29             -> linux_prepare (base + slot * room)
+        | _              -> linux_file_routine b (number - 36);
       // Restore rsp before the way back.
       let leave   := elf_three 76 137 204;
       let used    := enter + code + leave + 5;

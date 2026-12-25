@@ -1,0 +1,16 @@
+# Calls for files and folders
+
+Suite 71 checks the [calls](../../../lyren/compiler/backends/native/file_process.lyr) that
+an LRP7 program has for files, folders and links.
+[calls.lyr](calls.lyr) asks for each of them in an empty directory, also where it has to
+fail, and writes a line for each answer. [replay.lyr](replay.lyr) compares the lines with
+[calls.txt](calls.txt). The program is the same on Linux and on macOS, where the
+[suites of the Mac](../darwin/README.md) run it.
+
+The two systems lay out the records of `host_stat` and `host_entries` in different ways.
+The first octet of each answer tells which one it is, and the program reads both by it.
+Only the number for a folder that is not empty differs, 39 or 66, and the program
+writes 39 for both.
+
+An LRP6 program has the same calls without those for reports. The
+[file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.

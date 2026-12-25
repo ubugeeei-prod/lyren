@@ -1,0 +1,112 @@
+// The routines of file_process.lyr on Linux. Each takes its path from the arena,
+// as linux_open does, and leaves the answer of the system in the last word.
+let linux_file_routine :=
+  | (b : bytes) (routine : u32) : u32 -> match routine with
+    | 0  -> linux_mode_call b 83
+    | 1  -> linux_mode_call b 90
+    | 2  -> linux_path_call b 87
+    | 3  -> linux_path_call b 84
+    | 4  -> linux_paths_call b 82
+    | 5  -> linux_paths_call b 86
+    | 6  -> linux_paths_call b 88
+    | 7  -> linux_stat b 4
+    | 8  -> linux_stat b 6
+    | 9  -> linux_readlink b
+    | 10 -> linux_entries  b
+    | 11 -> linux_folder   b
+    | _  -> write 256
+
+// The routines of LRP6 follow the 16 imports of LRP3 and those of LRP7 the 21 of
+// LRP4. Give them the numbers from 36 on in both, and any other its own.
+let linux_routine_number :=
+  | (slot end : u32) : u32 -> match end with
+    | 31 when 18 < slot -> slot + 17
+    | 36 when 23 < slot -> slot + 12
+    | _                 -> slot
+
+let linux_path_call :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let path := linux_string  b 2;
+    let call := linux_syscall op;
+    path + call + linux_result b 2
+  )
+
+let linux_mode_call :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let path := linux_string b 3;
+    let mode := linux_access b 139 115 244;
+    let call := linux_syscall op;
+    path + mode + call + linux_result b 3
+  )
+
+// Leave the last index of the first path in edx and the second place in rsi. The
+// index must lie below ecx, and the path end with a NUL.
+let linux_second :=
+  | (b : bytes) : u32 -> (
+    // mov edx, start / dec edx / cmp edx, ecx
+    let index  := linux_access b 139 83 244 + elf_two 255 202;
+    let inside := elf_two 57 202 + elf_guard 114;
+    // cmp byte [rdi + rdx], 0 / lea rsi, [rdi + rdx + 1]
+    let ended := elf_two 128 60 + elf_two 23 0 + elf_guard 116;
+    let place := elf_three 72 141 116 + elf_two 23 1;
+    index + inside + (ended + place)
+  )
+
+// Both paths end with a NUL. The check of the last one leaves its index in ecx, so
+// the first one has to end before it.
+let linux_paths_call :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let last  := linux_string  b 3;
+    let first := linux_second  b;
+    let call  := linux_syscall op;
+    last + first + call + linux_result b 3
+  )
+
+// A path and the room behind it, whose length ecx has then.
+let linux_path_room :=
+  | (b : bytes) : u32 -> (
+    let check  := elf_require 3;
+    let region := linux_literal b;
+    let first  := linux_second  b;
+    // not edx / add ecx, edx
+    let left := elf_two 247 210 + elf_two 1 209;
+    check + region + first + left
+  )
+
+// The structure of the system takes 144 bytes. Its first one is a part of the
+// device, which nobody reads, and tells that the mode is at 24.
+let linux_stat :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let room := linux_path_room b;
+    let fits := elf_stack_check 249 144 115;
+    let call := linux_syscall op;
+    let mark := elf_three 198 6 24;
+    room + fits + call + mark + linux_result b 3
+  )
+
+let linux_readlink :=
+  | (b : bytes) : u32 -> (
+    let room  := linux_path_room b;
+    let count := elf_two 137 202;
+    let call  := linux_syscall 89;
+    room + count + call + linux_result b 3
+  )
+
+// getdents64. If there is a record, its first byte tells that a name is at 19. That
+// byte is a part of the number of the file, which nobody reads.
+let linux_entries :=
+  | (b : bytes) : u32 -> (
+    let call  := linux_slice_call b 217;
+    let empty := elf_two 133 192 + elf_two 126 3;
+    let mark  := elf_three 198 6 19;
+    call + empty + mark + linux_result b 5
+  )
+
+let linux_folder :=
+  | (b : bytes) : u32 -> (
+    let check  := elf_require   2;
+    let region := linux_literal b;
+    let count  := elf_two 137 206;
+    let call   := linux_syscall 79;
+    check + region + count + call + linux_result b 2
+  )

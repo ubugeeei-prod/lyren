@@ -135,7 +135,7 @@ at the top, where C0 wants it. The seed refuses such a program, so use the
 
 ```
 n=lyren/compiler/backends/native
-bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr |
   sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
 ```
 
@@ -209,6 +209,13 @@ compares exit status and output with those of the lowered programs. It draws
 operand stacks near both ends, slots, helpers with one changed record, branches
 into groups, and fuel that ends inside a segment. Before you trust it with a new
 group, put a wrong check into the generator, to see that the suite finds it.
+
+## Files and folders on Linux x86-64
+
+[linux_files.lyr](linux_files.lyr) has the system calls of
+[file_process.lyr](file_process.lyr) for LRP6 and LRP7 programs, one slot of 128 bytes for
+each. The [guide for macOS](../../../build/native_darwin.md#files-and-folders) says what
+both systems have in common.
 
 ## Worker threads on Linux x86-64
 

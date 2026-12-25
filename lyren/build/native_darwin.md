@@ -13,7 +13,7 @@ needs no PATH, adjacent compiler, VM, Rust adapter or SDK at runtime.
 The **host** is macOS. The shared `lyren build` command is a **cross-build**.
 Run its output on Linux x86-64. The Mach-O emitter remains a separate
 native tool. The [process linker](#process-boundary) also supports
-LRP2 through LRP5 for trusted tools. For repository tasks, build the
+LRP2 through LRP7 for trusted tools. For repository tasks, build the
 [workspace package](#workspace-integration) below.
 
 ## Build lyren
@@ -51,7 +51,7 @@ cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
 code() { sed '/^[[:space:]]*\/\//d' "$@"; }
 code "$work/core.lyr" "$native/process_entry.lyr" > "$work/bind.lyr"
 code "$native/memory.lyr" "$work/arm64.lyr" \
-  "$native"/{process_table,darwin_threads,darwin_process}.lyr > "$work/link.lyr"
+  "$native"/{process_table,darwin_threads,darwin_files,darwin_process}.lyr > "$work/link.lyr"
 cat "$work/core.lyr" "$native"/{linux_x64,process}.lyr lyren/build/native.lyr \
   > "$work/driver.lyr"
 
@@ -249,6 +249,8 @@ separate from these process tests.
 | LRP3 | 16 | `host_monotonic` |
 | LRP4 | 21 | All of `report_process.lyr`, including the clock |
 | LRP5 | 25 | LRP4 and all of `thread_process.lyr` |
+| LRP6 | 28 | LRP3 and all of `file_process.lyr` |
+| LRP7 | 33 | LRP4 and all of `file_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -261,7 +263,7 @@ file and process permissions and no timeout. Bind only trusted sources.
   negative EINVAL for a bad index. Region and slice violations trap.
 - Host imports return negative **Darwin** errno encoded in u32.
   LRP1 `open_arg` still returns positive errno. `host_open` accepts 0, 1,
-  2, 193 (exclusive create) and 577 (create or truncate). Use 133120 to
+  2, 193 (exclusive create), 577 (create or truncate) and 1089 (append). Use 133120 to
   read or 133697 to create or truncate with nonblocking I/O and no final
   symlink. Other flags return negative EINVAL.
   Paths and packed argument vectors require a final NUL within 1–32768
@@ -285,10 +287,22 @@ file and process permissions and no timeout. Bind only trusted sources.
   get an error at once instead of waiting. The error is EWOULDBLOCK, 35 here
   and 11 on Linux. The lock belongs to the open file, so a forked child and a
   duplicate share it. It ends when the last of them closes the file.
-- In Darwin LRP4 and LRP5, `host_arg (4294967295, buffer)` with a 4096-byte
+- In Darwin LRP4, LRP5 and LRP7, `host_arg (4294967295, buffer)` with a 4096-byte
   buffer asks `proc_pidpath` for the current executable. Check for a
   positive byte count below 4096 and a leading slash before using it.
   Other buffer sizes at that index still return negative EINVAL.
+
+### Files and folders
+
+LRP6 and LRP7 add the calls of
+[file_process.lyr](../compiler/backends/native/file_process.lyr) for folders, links and
+what the system knows about a file. Their routines are in
+[darwin_files.lyr](../compiler/backends/native/darwin_files.lyr) here and in
+[linux_files.lyr](../compiler/backends/native/linux_files.lyr) on Linux. The records of
+`host_stat` and `host_entries` are those of the system, and the first octet of an answer
+tells which system that is. `host_open` also takes the flags 1089 of Linux, to write at
+the end of a file. A program with these calls cannot have workers, which the binder
+refuses. [Suite 71](../../tests/compiler/files/README.md) runs all of them.
 
 ### Worker threads
 

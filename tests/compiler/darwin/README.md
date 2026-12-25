@@ -35,6 +35,7 @@ must be new. The unit, the table and the object of each program stay there.
 | `tables` | [tables.lyr](tables.lyr) | The [calls of a process](#calls-of-a-process), [malformed images](#malformed-images-and-runtime-guards) and the [word reader](#word-reader-leaf) |
 | `loaded` | [loaded.lyr](loaded.lyr) | [Programs in memory](#programs-in-memory) |
 | `workers` | [replay.lyr](../workers/replay.lyr) | [Worker threads](../workers/) of LRP5 programs, as suite 60 does on Linux |
+| `files` | [replay.lyr](../files/replay.lyr) | The [calls for files and folders](../files/), as suite 71 does on Linux |
 | `cold`, `warm` | [hosts.lyr](../../../lyren/build/tests/hosts.lyr) | The launcher, the [language server](../../../lyren/lsp/native/README.md#launch-and-test) and the [tool helper](../tools/). `warm` compares a server that has followed edits with fresh ones, which takes as long as the rest |
 | `cli` | [cli_tests.lyr](../../../.x/cli_tests.lyr) | Diagnostics, editor responses and the [transcripts](../../../lyren/build/tests/README.md) |
 | `manifest`, `native`, `linker` | [wasi_tests.lyr](../../../.x/wasi_tests.lyr) | Its offline modes: wrong configurations, failed native tests, artifacts that stay and literal arguments, and a linker of the workspace |

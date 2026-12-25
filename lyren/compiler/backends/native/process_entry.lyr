@@ -88,16 +88,40 @@ let bind_threads :=
     bind_import b roots 25 "host_thread" 1 1
   )
 
+// Names of files extend the clock or the report bindings. The marker
+// host_make_folder selects all twelve signatures, the last ones of the table.
+let bind_files :=
+  | (b roots : bytes) (at : u32) : u32 -> (
+    let named := pair (b, 1, 2);
+    let slice := pair (b, 1, pair (b, 1, named));
+    let _     := bind_import b roots at "host_make_folder" named 1;
+    let _     := bind_import b roots (at + 1) "host_set_mode"      named 1;
+    let _     := bind_import b roots (at + 2) "host_remove_file"   2     1;
+    let _     := bind_import b roots (at + 3) "host_remove_folder" 2     1;
+    let _     := bind_import b roots (at + 4) "host_rename"        named 1;
+    let _     := bind_import b roots (at + 5) "host_link"          named 1;
+    let _     := bind_import b roots (at + 6) "host_symlink"       named 1;
+    let _     := bind_import b roots (at + 7) "host_stat"          named 1;
+    let _     := bind_import b roots (at + 8) "host_lstat"         named 1;
+    let _     := bind_import b roots (at + 9) "host_readlink"      named 1;
+    let _     := bind_import b roots (at + 10) "host_entries" slice 1;
+    bind_import b roots (at + 11) "host_folder" 2 1
+  )
+
 // Root table bytes once host_arg selects LRP2. Each later extension needs
 // the previous one. A marker without its prefix is rejected in main.
 let host_roots :=
-  | (timing report threads : bool) : u32 -> match timing with
+  | (timing report threads files : bool) : u32 -> match timing with
     | false -> 64
     | true  -> match report with
-      | false -> 68
+      | false -> 68 + file_roots files
       | true  -> match threads with
         | true  -> 104
-        | false -> 88
+        | false -> 88 + file_roots files
+
+let file_roots : bool -> u32 :=
+  | false -> 0
+  | true  -> 48
 
 // Prefix a normal executable image with the relocated import indices.
 // Root zero is main and already has a call in the C0 runtime.
@@ -113,8 +137,10 @@ let main : u32 -> u32 :=
     let report    := 0 < word b (report_id + 8);
     let worker_id := import_symbol b "host_spawn" 0 (token_rows + 256);
     let threads   := 0 < word b (worker_id + 8);
+    let folder_id := import_symbol b "host_make_folder" 0 (token_rows + 320);
+    let files     := 0 < word b (folder_id + 8);
     let roots     := match host with
-      | true  -> alloc (host_roots timing report threads)
+      | true  -> alloc (host_roots timing report threads files)
       | false -> alloc 24;
     let entry := save roots 0 (word b (entry_point b + 16));
     let args  := bind_import b roots 1 (bytes "argc") 1 1;
@@ -140,8 +166,16 @@ let main : u32 -> u32 :=
       | true  -> match size roots with
         | 104 -> bind_threads b roots
         | _   -> reject 26 22;
+    let _ := match files with
+      | false -> 0
+      | true  -> match size roots with
+        | 116 -> bind_files b roots 17
+        | 136 -> bind_files b roots 22
+        | _   -> reject 26 17;
     let n   := shake b count roots (size roots / 4);
     let tag := match size roots with
+      | 136 -> flush ("LRP7", 0, 4)
+      | 116 -> flush ("LRP6", 0, 4)
       | 104 -> flush ("LRP5", 0, 4)
       | 88  -> flush ("LRP4", 0, 4)
       | 68  -> flush ("LRP3", 0, 4)
