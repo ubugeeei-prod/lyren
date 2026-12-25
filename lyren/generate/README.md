@@ -458,6 +458,10 @@ let mirror :=
     | node (l, r) -> node (mirror r, mirror l)
 ```
 
+A box is read as a sum with one constructor, `box p`, by value and through a loan.
+Taking an owner out of a box returns the slot of the box right away and prints no event,
+as for a sum. No arm on a box may have a guard yet.
+
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the same
 way. A match on an option takes `some` with a pattern for the payload, `none`

@@ -80,3 +80,27 @@ of three levels
 15,000 times and end with `limit steps`
 ([arms_budget](../../tests/compiler/judgments/cases/arms_budget.lyr)). With a
 step for each, the settling filter ran out of fuel there without a verdict.
+
+## The pattern of a box
+
+`box p` opens a box and matches what it holds against `p`. Without a pattern after it
+`box` is a name, and a local or a declaration named `box` hides the word.
+
+```lyren
+let first : option (box (box u32)) -> box u32 / alloc, fail oom :=
+  | some (box b) -> b
+  | none         -> box 9
+```
+
+- A match or a `let` that takes the box owns it. What `p` names moves out, the rest
+  drops with the box, and the box is gone afterwards.
+- Behind a `ref` the box stays whole. A name below it is a loan of its part, or the part
+  itself where that copies, as [below any other pattern](README.md).
+- A box has one shape, so `box x` takes every value and `box 7` leaves the others out.
+- What it holds is smaller than the box for [recursion](recursion.md).
+- The input of a clause wants parentheses, as in `| (box x) n -> e`. Only a function of
+  one input may leave them out.
+
+A value that is no box is a type error at the pattern. One whose type nothing tells yet
+is unsupported, and so is `box p` through a `mut`.
+[RUN.UNIT](../.x/tests/evaluation/units/boxes.lyr) shows these rules.

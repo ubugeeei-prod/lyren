@@ -450,6 +450,7 @@ such as `(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
 `with h (e)` or a [layout query](layouts.md#layout-queries). An arm's pattern is a name
 for what it matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p` for the
 payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
+[`box p`](guards.md#the-pattern-of-a-box) for a box, `()` for unit,
 a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
 constructor of a declared sum with a pattern for its payload, a pattern
 `(p, q)` or `(p,)` for each component of a product, or a record pattern such as
