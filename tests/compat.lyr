@@ -33,9 +33,9 @@ let check :=
     let edit     := terms (doc, base, needed "old" doc row, needed "change" doc row);
     let verdict  := severity_of edit;
     let expected := needed "expected" doc row;
-    match json.is (label verdict) doc expected with
-      | true  -> write (48 + level verdict)
-      | false -> write 256
+    match expected with
+      | _ when json.is (label verdict) doc expected -> write (48 + level verdict)
+      | _                                           -> write 256
   )
 
 let needed :=
@@ -77,10 +77,14 @@ let label :=
 
 let severity_of :=
   | (edit : terms) : severity -> match true with
-    | _ when holds "sound" edit -> match holds "edition_supported" edit with
-      | true  -> severest edit
-      | false -> block
-    | _                         -> block
+    | _ when lacks "sound" edit             -> block
+    | _ when lacks "edition_supported" edit -> block
+    | _                                     -> severest edit
+
+let lacks :=
+  | (name : bytes) (edit : terms) : bool -> match true with
+    | _ when holds name edit -> false
+    | _                      -> true
 
 // Whether the contract says yes to a name after the change.
 let holds :=
@@ -126,9 +130,9 @@ let change_of :=
     let words := json.text_of doc name;
     let old   := before words edit;
     let next  := json.value_of name;
-    match json.is_same doc old next with
-      | true  -> compatible
-      | false -> rated (aspect_of words) doc old next edit
+    match next with
+      | _ when json.is_same doc old next -> compatible
+      | _                                -> rated (aspect_of words) doc old next edit
   )
 
 // What a part of a contract is for the packages that use it.
@@ -160,46 +164,46 @@ let aspect_of :=
 let is_in :=
   | (names : [bytes]) (name : bytes) : bool -> match names with
     | [] -> false
-    | [first, ..rest] -> match cmp.same first name with
-      | true  -> true
-      | false -> is_in rest name
+    | [first, ..rest] -> match true with
+      | _ when cmp.same first name -> true
+      | _                          -> is_in rest name
 
 let rated :=
   | (kind : aspect) (doc : json.document) (old next : u32) (edit : terms)
     : severity -> match kind with
     | silent  -> compatible
-    | binary  -> match holds "stable" edit with
-      | true  -> abi_break
-      | false -> rebuild
+    | binary  -> match true with
+      | _ when holds "stable" edit -> abi_break
+      | _                          -> rebuild
     | meaning -> review
-    | demand  -> has_all doc old  next |> unless
-    | promise -> has_all doc next old  |> unless
-    | constructors -> match holds "open_sum" edit with
-      | true  -> has_all doc next old |> unless
-      | false -> major
-    | budget  -> unless (natural doc next < natural doc old)
-    | pin     -> match json.is_true doc next with
-      | true  -> major
-      | false -> compatible
+    | demand  -> covering doc old  next
+    | promise -> covering doc next old
+    | constructors -> match true with
+      | _ when holds "open_sum" edit -> covering doc next old
+      | _                            -> major
+    | budget  -> (
+      let limit := natural doc next;
+      match limit with
+        | _ when limit < natural doc old -> compatible
+        | _                              -> major
+    )
+    | pin     -> match next with
+      | _ when json.is_true doc next -> major
+      | _                            -> compatible
     | unknown -> major
 
-let unless :=
-  | (kept : bool) : severity -> match kept with
-    | true  -> compatible
-    | false -> major
-
-// Whether a list has every item of another one.
-let has_all :=
-  | (doc : json.document) (list other : u32) : bool -> (
+// The change is compatible if a list has every item of another one.
+let covering :=
+  | (doc : json.document) (list other : u32) : severity -> (
     let (first, end) := json.inside doc other;
-    has_each doc list end first
+    covering_from doc list end first
   )
 
-let has_each :=
-  | (doc : json.document) (list end item : u32) : bool -> match item with
-    | _ when item = end        -> true
-    | _ when has doc list item -> json.after doc item |> has_each doc list end
-    | _                        -> false
+let covering_from :=
+  | (doc : json.document) (list end item : u32) : severity -> match item with
+    | _ when item = end        -> compatible
+    | _ when has doc list item -> json.after doc item |> covering_from doc list end
+    | _                        -> major
 
 let has :=
   | (doc : json.document) (list item : u32) : bool -> (
