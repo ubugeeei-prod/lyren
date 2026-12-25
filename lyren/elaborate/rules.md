@@ -89,6 +89,8 @@ have the rules for [guards and patterns](guards.md) and for
 - **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
   `x` from the next element to the end of the sequence, as chapter 02
   evaluates `e` once and shares it, and `let _ := e;` consumes the value.
+  So does `drop e`, see [chapter 21](../.x/spec/21-resources.md#usage-and-lifetime),
+  which gives unit. `drop` alone, as an argument or a value, is unsupported.
   `e` cannot see the new binding, so `let x := x;` names an unknown `x`
   unless an outer one exists. `let n : u8 := 3;` checks the value against
   the written type first, so `256` there is a type error at the numeral.
