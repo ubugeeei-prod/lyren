@@ -264,7 +264,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_spare | A guarded `none` after `none`. | unsupported expression at the second `none` |
 | equal_held | Inside `attempt`, a guard moves an owned local. | unsupported expression at `empty` |
 | equal_arm | So does one arm. | unsupported expression at `l` |
-| equal_deep | Three functions of four guards inside each other. | limit 5 at the operand `x` |
+| equal_deep | Three functions of four guards inside each other. | `value true` |
 | equal_bare | `3 = 3`, two numerals without a type. | unsupported expression at `3` |
 | equal_signs | `i64 1 = u64 1`. | rejected type at `u64` |
 | equal_guessed | `n = i64 3` after `let n := 3;`. | unsupported expression at `i64` |

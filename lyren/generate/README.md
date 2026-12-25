@@ -532,7 +532,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 2 | 128 locals in scope |
 | 3 | 256 unwind entries |
 | 4 | 800,000 steps |
-| 5 | depth 28: nested expressions and bindings |
+| 5 | depth 64: nested expressions and bindings, also of functions typed within one another |
 | 6 | 57 words of names per generated function, its inputs and wildcards included |
 | 7 | 43 levels per generated function: its bindings and open groups, with the places that a decision tests |
 | 8 | 262,144 bytes of output |
@@ -557,7 +557,7 @@ does not: `down (n - 1) + 1` from `2301` down to `0` under `main` returned,
 and one level more trapped silently with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
 restores it, and thirteen nested scopes around a leaf fit one function
-before limit 5 ends a fourteenth. A local provider takes two words and two
+before limit 7 ends a fourteenth. A local provider takes two words and two
 levels, its binding and the wildcard of its close, so all sixteen of limit
 11 fit. The arms of a match share their words and levels, since only one of
 them runs, so its widest arm counts. A step that can fail takes two words

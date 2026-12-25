@@ -148,7 +148,7 @@ sum, boxes, cells, arenas and `attempt`. It does not compile these yet, see the
 - options and fields of other types, and constructors with three fields
 - a `main` that gives anything but an integer, a bool, a text, `()`, an
   `exit` or an option of a `u32`
-- a function with more than about 25 steps in a row, which is N39
+- a function with more than about 43 steps in a row, which is N39
 
 [cli/program.lyr](../cli/program.lyr) joins the filters, and
 [its programs](../generate/program.md) have a page with the memory that they
