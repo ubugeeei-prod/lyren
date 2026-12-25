@@ -124,8 +124,8 @@ let main :=
 - **Order.** `i` runs, then `e`, and the write comes last, as one `let _ := block_put`
   for all words of the element. `i` needs the evidence that a read needs. Elements
   copy, so the old one needs no drop.
-- **Places.** `xs` is a local that `let xs := mut e;` bound to the array of a call or a
-  literal `e`, or an exclusive loan. The first is marked in its local's record. A write
+- **Places.** `xs` is a local that `let xs := mut e;` bound to an array, or an
+  exclusive loan. The first is marked in its local's record. A write
   to another array that a local owns is an ownership error, and one through a shared
   loan is a type error.
 - **Exclusive loans.** `mut (array t n)` and `mut (slice t n)` have type codes of their
@@ -226,8 +226,7 @@ limit 14.
 - An index in hex.
 - Arrays of arrays and of owned elements.
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
-- `mut xs` of a local, `mut e` of a call that gives no array, and a write through a
-  loan that a clause or a future captures.
+- `mut xs[0]`, and a write through a loan that a clause or a future captures.
 - A range of an array that no local holds, as of a value of the unit, whose array
   would have to last as long as the slice.
 - A slice in an option, a tuple, a record or a cell, and one for a type parameter `a`.

@@ -1,0 +1,110 @@
+// Places that may change, chapters 2 and 21. let x := mut e; makes one. What a plain
+// let, a declaration, an owned input or a name of a pattern binds never changes, so
+// no exclusive loan of it starts. A use that copies could see a write otherwise.
+//
+// Whoever takes such a loan of a local asks require_mutable: ask_mutable for what a
+// mut input takes, a range and xs[i] := e; for an array. For a declared value see
+// use_declared.
+
+// The bit of a local in the open table that says so. The bits below it tell what is
+// known of zero, see division.lyr.
+let place_mutable := 4
+
+let is_mutable :=
+  | (e : bytes) (found : u32) : bool ->
+    opposite (get (e, elaborate_open + found) < place_mutable)
+
+// The local found, counted from one, is lent alone or written at an offset.
+let require_mutable :=
+  | (e : bytes) (found at : u32) : u32 -> match is_mutable e found with
+    | true  -> 0
+    | false -> reject_rule e rule_ownership at
+
+// A mut input takes its argument, whose type is lent. A new value is a place of its
+// own, and what lies behind another loan is as mutable as that loan, which the types
+// decide.
+let ask_mutable :=
+  | (b e : bytes) (argument lent : u32) : u32 -> (
+    let at    := node_start b argument;
+    let whole := lent_node b e argument;
+    let place := projected_place b e whole;
+    let found := match node_kind b place with
+      | 1 -> find_local b e place
+      | _ -> 0;
+    match type_kind e (loan_behind b e whole lent) with
+      | 8                -> 0
+      | 9                -> 0
+      | 28               -> 0
+      | _ when found = 0 -> 0
+      | 11 when is_mutable e found -> 0
+      | 11 -> unsupported e missing_expression at
+      | _  -> require_mutable e found at
+  )
+
+// What let x := written; evaluates, and whether x may change: mut e gives the value
+// of e, so mut y takes y, a copy or the owner itself. Before a part of a place it
+// could also ask for a loan of that part, as it does before a range.
+let initial_value :=
+  | (b e : bytes) (written : u32) : (u32, u32) -> (
+    let head  := first_child b written;
+    let given := next_sibling b head;
+    let made  := unwrapped b given;
+    match true with
+      | _ when opposite (node_kind b written = tree_apply) -> (written, 0)
+      | _ when given = 0                -> (written, 0)
+      | _ when 0 < next_sibling b given -> (written, 0)
+      | _ when opposite (prelude_head b e head word_mut) -> (written, 0)
+      | _ when asks_for_part b made -> (written, 0)
+      | _                        -> (made, place_mutable)
+  )
+
+let asks_for_part :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 26 -> true
+    | 30 -> true
+    | _  -> false
+
+// Give a new local its bit. A write through an exclusive loan of x may store another
+// value of its type. Nothing follows the loans of that value yet, so x may hold none.
+// The elements of a vector never do, see vectors.lyr.
+let set_mutable :=
+  | (e : bytes) (index state at : u32) : u32 -> (
+    let ty   := resolve e (binding_type e index);
+    let kind := type_kind e ty;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when state = 0          -> 0
+      | _ when kind = type_vector -> put_mutable e index
+      | _ when opposite (may_change e ty) -> unsupported e missing_expression at
+      | _ when loan_free e ty             -> put_mutable e index
+      | _                                 -> unsupported e missing_region at
+  )
+
+let put_mutable :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let place := elaborate_open + index + 1;
+    put (e, place, get (e, place) % place_mutable + place_mutable)
+  )
+
+// The types whose values every stage keeps in a local that may change. A function, a
+// future, a task and a provider are none of them.
+let may_change :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | 1  -> true
+    | 3  -> true
+    | 6  -> true
+    | 7  -> true
+    | 15 -> true
+    | 16 -> true
+    | 18 -> true
+    | 29 -> true
+    | 33 -> true
+    | 36 -> true
+    | 43 -> true
+    | 44 -> true
+    | 46 -> true
+    | 50 -> true
+    | 52 -> true
+    | 66 -> true
+    | _ when integer_type e ty -> true
+    | _                        -> float_type e ty

@@ -341,7 +341,7 @@ of `let x := x;` is an unknown name at byte 130. In case local_numeral
 `let n := 3;` leaves the numeral's type to the octet that the clause returns. In
 case local_loan, `same k` would return a loan of `k`, which is dropped at the
 end of the sequence, an ownership error at byte 280. In case local_mut
-`let z := mut 4;` asks for a mutable place, which is unsupported. Linking the
+`let z := mut 4;` makes a mutable place, as for an array. Linking the
 elements of local_text into a ring binds the same two locals again on each turn,
 so the check ends at the limit of 512 bindings.
 

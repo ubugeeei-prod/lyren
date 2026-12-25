@@ -25,6 +25,13 @@ let lent_place := (
   | copyable
 )
 
+// How the program has h: it owns it, and binds it to a place that may change, or it
+// is an exclusive loan itself.
+let held_place := (
+  | owned_place
+  | exclusive_loan
+)
+
 let loan_matrix :=
   | (dir buffer : bytes) : bytes -> (
     let handles   := place_matrix dir buffer noncopyable;
@@ -67,7 +74,7 @@ let check_loans :=
         let pid := checked (host_fork 0) "loan fork";
         let _   := match pid with
           | 0 -> (
-            let _ := check_loan dir buffer lent index count (place_type lent);
+            let _ := check_loan dir buffer lent index count owned_place;
             process_exit 0
           )
           | _ -> expect_exit pid 0 "loan program";
@@ -82,7 +89,7 @@ let power :=
 // Check one program of count arguments in which h has the type held.
 let check_loan :=
   | (dir buffer : bytes) (lent : lent_place)
-    (index count : u32) (held : bytes) : u32 -> (
+    (index count : u32) (held : held_place) : u32 -> (
     let broken := first_break lent index count 0 0;
     let (text, place) := loan_program lent index count broken held;
     check_text dir buffer text (loan_expected broken place)
@@ -150,15 +157,21 @@ let copy_step :=
     | _ -> state
 
 // The program's text and the offset of the h that argument number broken
-// passes, or zero when broken is zero. held is the type of h.
+// passes, or zero when broken is zero.
 let loan_program :=
-  | (lent : lent_place) (index count broken : u32) (held : bytes) : (bytes, u32) -> (
-    let head    := loan_inputs lent index count 0 (loan_prelude lent);
-    let probe   := " : u32 -> 0\n\nlet probe :=\n  | (h : ";
-    let called  := append_bytes held ") : u32 -> call";
+  | (lent : lent_place) (index count broken : u32)
+    (held : held_place) : (bytes, u32) -> (
+    let head   := loan_inputs lent index count 0 (loan_prelude lent);
+    let probe  := " : u32 -> 0\n\nlet probe :=\n  | (h : ";
+    let called := match held with
+      | owned_place    -> append_bytes (place_type lent) (mutable_call ") : u32")
+      | exclusive_loan -> "mut handle) : u32 -> call";
     let opening := append_bytes head (append_bytes probe called);
-    let text    := loan_arguments lent index count 0 opening;
-    let place   := match broken with
+    let passed  := loan_arguments lent index count 0 opening;
+    let text    := match held with
+      | owned_place    -> append_bytes passed ")"
+      | exclusive_loan -> passed;
+    let place := match broken with
       | 0 -> 0
       | _ -> broken_place lent index count 0 broken (size opening);
     let made := match lent with
@@ -167,6 +180,11 @@ let loan_program :=
     let ending := append_bytes "\n\nlet main :=\n  | () -> probe " made;
     (append_bytes text (append_bytes ending "\n"), place)
   )
+
+// The body of probe after its inputs: h gets a place that may change, which a mut
+// input asks for, and then call follows.
+let mutable_call :=
+  | (inputs : bytes) : bytes -> append_bytes inputs " -> (let h := mut h; call"
 
 // The inputs of call, as in (a : ref handle) (b : u32).
 let loan_inputs :=
@@ -316,7 +334,7 @@ let check_reborrows :=
         let pid := checked (host_fork 0) "reborrow fork";
         let _   := match pid with
           | 0 -> (
-            let _ := check_loan dir buffer noncopyable index count "mut handle";
+            let _ := check_loan dir buffer noncopyable index count exclusive_loan;
             process_exit 0
           )
           | _ -> expect_exit pid 0 "reborrow program";
@@ -449,13 +467,14 @@ let arm_program :=
       | 1 -> ""
       | _ -> append_bytes " (b : " (append_bytes (arm_type second) ")");
     let inputs     := append_bytes (loan_prelude noncopyable) (append_bytes one two);
-    let calls      := "\n\nlet probe :=\n  | (h : handle) (flag : bool) : u32 -> call ";
+    let probe      := "\n\nlet probe :=\n  | (h : handle) (flag : bool) : u32";
+    let calls      := append_bytes (mutable_call probe) " ";
     let opening    := append_bytes inputs (append_bytes " : u32 -> 0" calls);
     let first_text := arm_argument first;
     let later      := match count with
       | 1 -> ""
       | _ -> append_bytes " " (arm_argument second);
-    let ending       := "\n\nlet main :=\n  | () -> probe (handle 1) true\n";
+    let ending       := ")\n\nlet main :=\n  | () -> probe (handle 1) true\n";
     let arguments    := append_bytes first_text (append_bytes later ending);
     let text         := append_bytes opening arguments;
     let second_start := size opening + size first_text + 1;
