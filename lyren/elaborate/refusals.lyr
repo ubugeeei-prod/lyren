@@ -1,0 +1,220 @@
+// How the checker says no: the first verdict of a unit, which arena.lyr keeps in its
+// first words, and what it is about.
+//
+// A verdict names a rule and a place. A reason tells more to whoever reads the message:
+// what the rule missed there and up to two types. No verdict depends on it. The
+// settling filter writes it for request W alone, see reasons.lyr.
+
+let verdict :=
+  | (e : bytes) : u32 -> load_word e 0
+
+let verdict_detail :=
+  | (e : bytes) : u32 -> load_word e 4
+
+// A comparison of types does not know where it stands. It reports nowhere,
+// and the caller that fails after it gives the position.
+let nowhere := 4294967295
+
+let verdict_offset :=
+  | (e : bytes) : u32 -> match load_word e 8 = nowhere with
+    | true  -> 0
+    | false -> load_word e 8
+
+let elaborate_failed :=
+  | (e : bytes) : bool -> 0 < verdict e
+
+// Keep the first verdict. Later code only unwinds, so a rejection is never
+// replaced by a consequence of the same error.
+let elaborate_fail :=
+  | (e : bytes) (kind detail at : u32) : u32 -> match elaborate_failed e with
+    | true  -> (
+      let _ := match load_word e 8 = nowhere with
+        | true  -> store_word e 8 at
+        | false -> 0;
+      0
+    )
+    | false -> (
+      let _ := tell_reason e kind detail;
+      let _ := store_word e 4 detail;
+      let _ := store_word e 8 at;
+      let _ := store_word e 0 kind;
+      0
+    )
+
+// A verdict that was reported nowhere belongs to what starts at the given offset.
+let place_verdict :=
+  | (e : bytes) (at : u32) : u32 -> match elaborate_failed e with
+    | true  -> elaborate_fail e (verdict e) (verdict_detail e) at
+    | false -> 0
+
+let reject_rule :=
+  | (e : bytes) (rule at : u32) : u32 -> elaborate_fail e verdict_rejected rule at
+
+let unsupported :=
+  | (e : bytes) (feature at : u32) : u32 ->
+    elaborate_fail e verdict_unsupported feature at
+
+// A walk over types has no position, so the caller that fails gives one, see nowhere.
+let exhausted :=
+  | (e : bytes) (limit at : u32) : u32 -> (
+    let place := match at with
+      | 0 -> nowhere
+      | _ -> at;
+    elaborate_fail e verdict_limit limit place
+  )
+
+// A reason has a word in reasons.lyr, in the order of these numbers. The first one, two
+// types that disagree, stands behind every comparison of types that failed. So the
+// others go right before the verdict that they are about.
+let reason_differs := 1
+
+// A place expects the first type and finds the second.
+let reason_expects := 2
+
+// A numeral that this type does not hold.
+let reason_beyond := 3
+
+// A part that a value of this type does not have.
+let reason_part := 4
+
+// A hole of a text with a value of this type, which has no text.
+let reason_shown := 5
+
+// Nothing proves what a place asks for: that an index is below the length, that a
+// divisor is not zero, that a count is below the width or that a number fits a type.
+let reason_index   := 6
+
+let reason_divisor := 7
+
+let reason_count   := 8
+
+let reason_fits    := 9
+
+// An effect that a written type does not name.
+let reason_row := 10
+
+// An effect in a guard and one of a value of the top level.
+let reason_guard := 11
+
+let reason_top   := 12
+
+// A value that has moved, a place that is lent and one that never changes. A value of
+// this type does not copy, has to be used or is a function that may run once.
+let reason_moved  := 13
+
+let reason_lent   := 14
+
+let reason_fixed  := 15
+
+let reason_owned  := 16
+
+let reason_unused := 17
+
+let reason_once   := 18
+
+// An arm that no value reaches, a guard behind which no arm follows, and a value of
+// this type that no arm takes.
+let reason_unreached := 19
+
+let reason_guarded   := 20
+
+let reason_left_out  := 21
+
+// A task that outlives its scope and storage that outlives its arena.
+let reason_task  := 22
+
+let reason_arena := 23
+
+// A name that nothing has, one that something else has already and a word that means
+// nothing alone.
+let reason_unknown := 24
+
+let reason_taken   := 25
+
+let reason_word    := 26
+
+// A value of this type is no function and one of this type has no elements.
+let reason_applied  := 27
+
+let reason_elements := 28
+
+// A record is made without the field of this name, and with one that it does not have
+// or that stands before the last one given.
+let reason_omitted   := 29
+
+let reason_misplaced := 30
+
+// A write or an exclusive loan through a loan that only reads.
+let reason_read_only := 31
+
+// No clause of an overloaded function takes this type, and an operator does not either.
+let reason_untaken := 32
+
+let reason_operand := 33
+
+// A range starts after its end, or ends past the elements.
+let reason_backwards := 34
+
+let reason_past      := 35
+
+// A pattern takes the constructor of another type than the value has.
+let reason_foreign := 36
+
+// A type has no default.
+let reason_undefaulted := 37
+
+// A record is made with a value that no field name stands before.
+let reason_unnamed := 38
+
+// A value does not meet the condition of its type.
+let reason_unmet := 39
+
+let reason_limit := 40
+
+// Note what the next verdict is about.
+let note_reason :=
+  | (e : bytes) (reason first second : u32) : u32 -> (
+    let _ := store_word e noted_reason reason;
+    let _ := store_word e noted_first  first;
+    store_word e noted_second second
+  )
+
+// Keep the note for this verdict. Types that disagree say nothing of another rule.
+let tell_reason :=
+  | (e : bytes) (kind detail : u32) : u32 -> (
+    let noted := load_word e noted_reason;
+    let typed := match kind = verdict_rejected with
+      | true  -> detail = rule_type
+      | false -> false;
+    let reason := match true with
+      | _ when typed                 -> noted
+      | _ when noted < reason_beyond -> 0
+      | _                            -> noted;
+    let _ := store_word e told_reason reason;
+    let _ := store_word e told_first (load_word e noted_first);
+    store_word e told_second (load_word e noted_second)
+  )
+
+// reject_rule with what the rule missed.
+let reject_because :=
+  | (e : bytes) (reason ty rule at : u32) : u32 -> (
+    let _ := note_reason e reason ty 0;
+    reject_rule e rule at
+  )
+
+// A value has another type than its place expects.
+let refuse_type :=
+  | (e : bytes) (expected found at : u32) : u32 -> (
+    let _ := note_reason e reason_expects expected found;
+    reject_rule e rule_type at
+  )
+
+// A word of the language that names nothing alone.
+let meaningless :=
+  | (e : bytes) (at : u32) : u32 -> reject_because e reason_word 0 rule_scope at
+
+// A row of the checks that the settling filter makes carries the reason to it. The word
+// that names the check holds the reason above its lowest byte.
+let reason_check := 22
+
+let reason_step  := 256

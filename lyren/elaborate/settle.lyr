@@ -5,12 +5,12 @@
 //
 // Read one request byte, the checked image that main.lyr wrote, then the
 // tree image that it checked, from standard input. C prints one line:
-// accepted, or the verdict with its detail and source offset. T prints the
-// same line and, after accepted, the type of the declaration target, see
-// spelling.lyr. E writes, for a unit that is accepted, what the reference
-// evaluator reads after the same tree image and the generator after its table,
-// see answers.lyr. Any other unit writes nothing and traps, and so does an image
-// that main.lyr did not write.
+// accepted, or the verdict with its detail and source offset. W prints the same line
+// and, after a verdict, why it came to that, see reasons.lyr. T prints the line of C
+// and, after accepted, the type of the declaration target, see spelling.lyr. E writes,
+// for a unit that is accepted, what the reference evaluator reads after the same tree
+// image and the generator after its table, see answers.lyr. Any other unit writes
+// nothing and traps, and so does an image that main.lyr did not write.
 //
 //   0   the bytes "LTC1", or "LTM1" where the marks of marks.lyr come last
 //   4   the checker's verdict, its detail and its source offset
@@ -46,11 +46,19 @@ let checker_verdict := 682376
 
 // The step before the first one that tells the length of a vector which may change, and
 // how often the name of one stood where it may, see sized.lyr.
-let sized_floor       := 682380
+let sized_floor  := 682380
 
-let sized_passed      := 682384
+let sized_passed := 682384
 
-let settle_arena_size := 682388
+// One where a type is spelled for a reader alone, see spelling.lyr.
+let spelled_loosely := 682388
+
+// How many bytes the pattern of a value has that no arm takes, and then the pattern.
+let missed_length     := 682392
+
+let missed_pattern    := 682396
+
+let settle_arena_size := 682460
 
 // A pattern's name that the checker found to name a constructor keeps it,
 // counted from one, in two bytes for each node. Any other name has zero.
@@ -229,13 +237,14 @@ let settle_arms :=
       | 0 -> 0
       | _ -> repeated_clause b e first 0;
     match true with
-      | _ when 0 < repeated -> reject_rule e rule_coverage (node_start b repeated)
+      | _ when 0 < repeated ->
+        reject_because e reason_unreached 0 rule_coverage (node_start b repeated)
       | _ when needs_walk b e made first subject -> cover_shapes b e first subject at
       | _ -> (
         let count := distinct_numerals b e first (binding_count e) false;
         match count with
           | _ when covered b e first 0 subject count -> 0
-          | _                                        -> reject_rule e rule_coverage at
+          | _ -> reject_because e reason_left_out 0 rule_coverage at
       )
   )
 
@@ -431,13 +440,17 @@ let settle_atomic :=
       | _ -> unsupported e missing_type_form (node_start b argument)
   )
 
+// The last row of a unit with a verdict may tell its reason, which main gives to the
+// verdict after the checks.
 let settle_check :=
   | (b e : bytes) (row : u32) (check : unsettled) (about : u32)
     : u32 -> match check with
+    | tells_reason first     ->
+      note_reason e (load_word b (unsettled_row row) / reason_step) first about
     | names_constructor name -> keep_name e name about
     | reads_numeral numeral  -> settle_numeral b e numeral
     | covers_subject node    -> settle_match b e node about
-    | reads_array node       -> settle_array b e row node about
+    | reads_array node -> settle_array b e row node about
     | declares_record index  ->
       check_external b e index (declaration_value e index) about
     | escapes_text start     -> (
@@ -449,18 +462,19 @@ let settle_check :=
       0
     )
     | measures_type argument -> settle_query  b e argument about
-    | lays_out modifier      -> settle_layout b e modifier about
-    | lends_packed argument  -> settle_loan   b e argument about
-    | fills_atomic argument  -> settle_atomic b e argument about
-    | converts_number _      -> 0
-    | types_numeral _        -> 0
-    | needs_proof place      -> settle_proof b e row place (node_start b about)
-    | proves_refinement node -> settle_slot b e node (node_start b node)
-    | bounds_range node      -> settle_range b e node
-    | constructs_type _      -> 0
-    | lends_part _           -> 0
-    | captures_failures _    -> 0
-    | owes_proofs head       -> settle_claims b e head
+    | lays_out modifier     -> settle_layout b e modifier about
+    | lends_packed argument -> settle_loan   b e argument about
+    | fills_atomic argument -> settle_atomic b e argument about
+    | converts_number _     -> 0
+    | types_numeral _       -> 0
+    | needs_proof place     -> settle_proof b e row place (node_start b about)
+    | proves_refinement node ->
+      settle_slot b e node (node_start b node) reason_unmet
+    | bounds_range node   -> settle_range b e node
+    | constructs_type _   -> 0
+    | lends_part _        -> 0
+    | captures_failures _ -> 0
+    | owes_proofs head    -> settle_claims b e head
     | settles_use start -> match open_use e about with
       | false -> 0
       | true  -> unsupported e missing_generic start
@@ -491,6 +505,7 @@ let unsettled_at :=
       | 19 -> owes_proofs start
       | 20 -> lends_part start
       | 21 -> captures_failures start
+      | 22 -> tells_reason start
       | _  -> reads_numeral (write 256)
   )
 
@@ -585,6 +600,7 @@ let main :=
       | _ -> elaborate_fail e (load_word header 4) detail at;
     match request with
       | 67 -> print_verdict e
+      | 87 -> print_reason b e
       | 84 -> match verdict e with
         | 0 -> print_target b e
         | _ -> print_verdict e

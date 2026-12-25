@@ -8,7 +8,14 @@
 // slice. An effect binder that no arrow uses is not in the type. A
 // target with type parameters of its own is not spelled, so each other one has
 // its binder in the type of an input.
+//
+// A message may say less than all, see reasons.lyr. There an unknown type is _, a
+// numeral without a type yet is a number, a name of another module stands for itself
+// and a loan goes without its region.
 let spelling_size := 512
+
+let loosely :=
+  | (e : bytes) : bool -> load_word e spelled_loosely = 1
 
 let spell_byte :=
   | (out : bytes) (i c : u32) : u32 -> match i with
@@ -82,8 +89,9 @@ let spell_name :=
   | (b e out : bytes) (i index : u32) : u32 -> (
     let name := declaration_name e index;
     match name_module b name with
-      | 0 -> spell_source b out i (node_start b name) (node_end b name)
-      | _ -> 0
+      | 0                -> spell_node b out i name
+      | _ when loosely e -> spell_node b out i name
+      | _                -> 0
   )
 
 let spell_type :=
@@ -114,6 +122,12 @@ let spell_type :=
         | 44 -> spell_product b e out i t
         | 28 when is_octets e t -> spell_text out i "bytes" 0
         | 33 when is_either e t -> spell_either b e out i t
+        | 11 when loosely e     -> spell_byte out i 95
+        | 50 when loosely e     -> spell_text out i "number" 0
+        | 37 when loosely e     -> spell_format b e out i "f16"  t
+        | 38 when loosely e     -> spell_format b e out i "f32"  t
+        | 39 when loosely e     -> spell_format b e out i "f64"  t
+        | 40 when loosely e     -> spell_format b e out i "f128" t
         | _                     -> spell_head b e out i t place)
     )
 
@@ -477,6 +491,13 @@ let spell_parts :=
       spell_parts b e out first (type_second e parts)
     )
 
+// A floating format, with fast before one of the fast types.
+let spell_format :=
+  | (b e out : bytes) (i : u32) (word : bytes) (t : u32) : u32 ->
+    match type_first e t with
+      | 0 -> spell_text out i word 0
+      | _ -> spell_text out (spell_text out i "fast " 0) word 0
+
 // A type whose head is a word. The second word of a loan holds its region
 // and the third of a future its effects, which have no spelling.
 let spell_head :=
@@ -486,11 +507,14 @@ let spell_head :=
     let second := match holds_second kind with
       | true  -> type_second e t
       | false -> 0;
+    let unsaid := match type_second e t - second with
+      | _ when loosely e -> false
+      | 0                -> 0 < type_effects e t
+      | _                -> true;
     match true with
-      | _ when size word = 0                -> 0
-      | _ when opposite (holds_part kind)   -> spell_text out i word 0
-      | _ when 0 < type_second e t - second -> 0
-      | _ when 0 < type_effects e t         -> 0
+      | _ when size word = 0              -> 0
+      | _ when opposite (holds_part kind) -> spell_text out i word 0
+      | _ when unsaid -> 0
       | _ -> (
         let nested := place = place_argument;
         let open   := spell_paren out i    40   nested;

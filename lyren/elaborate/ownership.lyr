@@ -66,8 +66,11 @@ let use_binding :=
       | _ when copies                -> use_elements e index part reading at
       | _ when keeps_outside e index -> unsupported e missing_region at
       | _ when read_only -> match how = use_exclusive with
-        | true  -> reject_rule e rule_ownership at
-        | false -> uncopied e (binding_type e index) at
+        | true  -> reject_because e (kept_by lent) 0 rule_ownership at
+        | false -> (
+          let _ := note_reason e (kept_by lent) (binding_type e index) 0;
+          uncopied e (binding_type e index) at
+        )
       | _ when how = use_exclusive -> (
         let _ := use_elements e index part reading at;
         let _ := note_lent_number e index at;
@@ -175,9 +178,10 @@ let lend_argument :=
       | _ when found = 0 -> lent
       | _ when loan = 0  -> lent
       | _ when ranged    -> lent
-      | _ when get (e, row) = exclusive -> reject_rule e rule_ownership at
-      | _ when 0 < owner                -> lent
-      | _ when spanned -> lent
+      | _ when get (e, row) = exclusive ->
+        reject_because e reason_lent 0 rule_ownership at
+      | _ when 0 < owner -> lent
+      | _ when spanned   -> lent
       | _ when 0 < get (e, row) -> (
         let _ := match field with
           | true  -> 0
@@ -444,9 +448,12 @@ let apply_argument :=
       | 12 -> apply_candidate b e f argument |> mark_chosen e head
       | 10 when pass_argument b e f argument ->
         pass_arrow e f (node_start b head)
-      | _ when node_start b argument < node_start b head ->
+      | 10 when node_start b argument < node_start b head ->
         reject_rule e rule_type (node_start b head)
-      | _ -> reject_rule e rule_type (node_start b argument)
+      | _ when node_start b argument < node_start b head  ->
+        reject_because e reason_applied f rule_type (node_start b head)
+      | 10 -> reject_rule e rule_type (node_start b argument)
+      | _  -> reject_because e reason_applied f rule_type (node_start b argument)
   )
 
 // Each arrow carries the effects of the call that saturates it.
@@ -487,7 +494,7 @@ let lend_input :=
       | _ -> solve e region (lent_state b e argument lent);
     let fits := fits_loan b e loan lent argument base;
     let _    := match how with
-      | _ when opposite fits       -> 0
+      | _ when opposite fits       -> note_lent e loan lent
       | _ when how = use_exclusive -> ask_mutable b e argument lent
       | _                          -> 0;
     let _ := lend_temporary b e argument lent;
@@ -647,14 +654,3 @@ let type_after :=
       | _ when opposite (type_kind e f = type_arrow) -> (0, number)
       | _ -> type_after b e (type_second e f) next stop (number + 1)
   )
-
-// A declared value is shared by every use. A noncopyable one can be
-// lent but never moved out. It never changes, so no exclusive loan of it
-// starts, chapter 21, also where its type copies: what the prover knows of a
-// declared number holds in the whole unit.
-let use_declared :=
-  | (e : bytes) (ty how at : u32) : u32 -> match true with
-    | _ when how = use_shared    -> 0
-    | _ when how = use_exclusive -> reject_rule e rule_ownership at
-    | _ when copyable e ty       -> 0
-    | _                          -> uncopied e ty at

@@ -73,10 +73,10 @@ let settle_index :=
     let numeral := unwrapped b index;
     let at      := node_start b index;
     match true with
-      | _ when kind < type_nominal     -> reject_rule e rule_type at
-      | _ when kind = type_str         -> reject_rule e rule_type at
-      | _ when 0 < integer_form e held -> reject_rule e rule_type at
-      | _ when float_type e held       -> reject_rule e rule_type at
+      | _ when kind < type_nominal     -> no_elements e held at
+      | _ when kind = type_str         -> no_elements e held at
+      | _ when 0 < integer_form e held -> no_elements e held at
+      | _ when float_type e held       -> no_elements e held at
       | _ when extent = 0 -> match kind with
         | 28 -> settle_hidden b e row node ty at
         | 30 -> settle_hidden b e row node ty at
@@ -86,7 +86,7 @@ let settle_index :=
         | _  -> 0
       | _ when numeral_node b numeral     -> match fin_fits b e numeral length with
         | true  -> 0
-        | false -> reject_rule e rule_type at
+        | false -> reject_because e reason_index 0 rule_type at
       | _ when type_kind e ty = type_fin  -> match length < index_of e ty with
         | true  -> settle_proof b e row node at
         | false -> 0
@@ -96,6 +96,10 @@ let settle_index :=
       | _                                    -> reject_rule e rule_type at
   )
 
+let no_elements :=
+  | (e : bytes) (held at : u32) : u32 ->
+    reject_because e reason_elements held rule_type at
+
 // An index of a slice whose length only a run tells, or of an array whose length has an
 // input in it.
 let settle_hidden :=
@@ -104,7 +108,7 @@ let settle_hidden :=
     match true with
       | _ when numeral_node b numeral     -> match fin_fits b e numeral most_word with
         | true  -> settle_proof b e row node at
-        | false -> reject_rule e rule_type at
+        | false -> reject_because e reason_index 0 rule_type at
       | _ when type_kind e ty = type_fin  -> settle_proof b e row node at
       | _ when type_kind e ty = type_meta -> unsupported e missing_expression at
       | _ when type_kind e ty = type_numeral -> unsupported e missing_expression at
@@ -118,10 +122,10 @@ let settle_hidden :=
 let settle_range :=
   | (b e : bytes) (node : u32) : u32 -> (
     let (from, to) := range_bounds b node;
-    let _ := settle_slot b e to (node_start b to);
+    let _ := settle_slot b e to (node_start b to) reason_past;
     match elaborate_failed e with
       | true  -> 0
-      | false -> settle_slot b e from (node_start b from)
+      | false -> settle_slot b e from (node_start b from) reason_backwards
   )
 
 // The index of xs[i].
@@ -146,18 +150,27 @@ let settle_proof :=
   | (b e : bytes) (row place at : u32)
     : u32 -> match proof_of b e (proof_slot b place) with
     | steps.proved  -> 0
-    | steps.refuted -> reject_rule e rule_type at
+    | steps.refuted -> reject_because e (place_reason b row) 0 rule_type at
     | steps.open    -> settle_open b e row place at
 
 let settle_slot :=
-  | (b e : bytes) (slot at : u32) : u32 -> match proof_of b e slot with
+  | (b e : bytes) (slot at reason : u32) : u32 -> match proof_of b e slot with
     | steps.proved  -> 0
-    | steps.refuted -> reject_rule e rule_type at
+    | steps.refuted -> reject_because e reason 0 rule_type at
     | steps.open    -> unsupported e missing_expression at
 
 let settle_open :=
   | (b e : bytes) (row place at : u32) : u32 -> match standing_at b row with
-    | forbidden -> reject_rule e rule_effect at
+    | forbidden -> reject_because e (place_reason b row) 0 rule_effect at
     | permitted -> set_standing b row gated
     | unruled   -> unsupported e missing_expression at
     | gated     -> 0
+
+// What nothing proves at the place that a row of the checks names, for the message.
+let place_reason :=
+  | (b : bytes) (row : u32) : u32 -> match failure_at b row with
+    | 2 -> reason_divisor
+    | 3 -> reason_index
+    | 4 -> reason_count
+    | 5 -> reason_fits
+    | _ -> 0
