@@ -514,13 +514,12 @@ value 4
 | `rotate_left by`, `rotate_right by` | The bits moved in a circle, by any count |
 | `reverse_bits`, `reverse_bytes` | The bits or the bytes in the other order |
 
-The operators `&`, `|`, `^`, `~`, `<<` and `>>` are the rest of the S0 module.
-Only a count that is no numeral has no operator yet.
+The operators `&`, `|`, `^`, `~`, `<<` and `>>` are the rest of the S0 module. The count
+of a shift has to be below the width, as `by & 31` is.
 
-[library_bits](../../../tests/compiler/placement/values/library_bits.lyr) calls
-each function on edge words. Suite 41 runs it as a native program, and the
-[transcript](../../../tests/next/transcript.txt) runs it in the reference
-evaluator.
+[u32.lyr](../../../tests/next/bits/u32.lyr) calls each function on edge words. Its
+[transcript](../../../tests/next/bits/transcript.txt) has what the reference evaluator
+and the native program print.
 
 `env.std.num.u8`, `u16` and `u64` have the same functions with 8, 16 or 64 in the place
 of 32. They work on the halves or the word around the number, so
