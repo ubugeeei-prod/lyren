@@ -197,8 +197,8 @@ have the rules for [guards and patterns](guards.md) and for
   this fragment lacks, so it is unsupported, as is one of a `fin` or a
   floating number. An operand whose type is open, as a match of numerals or
   a name for one, takes the type that the conversion names, or `u32` where a
-  guard or a mask proves that the value fits. By law R126 no conversion is
-  implicit. `widen x` of the
+  guard, a mask or the numeral of `mod x 7` proves that the value fits. By law
+  R126 no conversion is implicit. `widen x` of the
   [design example](../.x/spec/00-design.md) is no prelude name yet.
 - **Evidence after a loan.** A proof about one read authorizes no other
   read, and [a possible write ends it](../.x/spec/26-destruction.md#evidence-across-mutation).

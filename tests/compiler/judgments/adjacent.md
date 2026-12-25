@@ -147,6 +147,9 @@ The programs beside the scenarios of the [replay](README.md).
 | [operator_effects](cases/operator_effects.lyr) | operator_untyped | The call `(_ / _) u8 log` divides and is no type with effects, as `u8 / log` is. |
 | [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
 | [convert_sign](cases/convert_sign.lyr) | convert_dynamic | A wider unsigned type holds no negative number, so the conversion is undecided. |
+| [convert_modulus](cases/convert_modulus.lyr) | convert_dynamic | `mod x 256` leaves a number of a `u8`, and `mod x 257` may leave 256. |
+| [convert_remainder](cases/convert_remainder.lyr) | convert_modulus | `rem` has the sign of `x`, so a numeral that it divides by does not keep the result at 0 or more, as `mod` does. |
+| [convert_own_mod](cases/convert_own_mod.lyr) | convert_modulus | A `mod` of the unit proves nothing. |
 | [convert_shadow](cases/convert_shadow.lyr) | convert_dynamic | A guard proves nothing about a newer binding of the same name. |
 | [convert_either](cases/convert_either.lyr) | convert_dynamic | A disjunction bounds neither side. |
 | [convert_lent](cases/convert_lent.lyr) | convert_dynamic | A call that takes `n` as `mut` may change it, and [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) lets a proof about one read authorize no other. |
