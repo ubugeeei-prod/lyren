@@ -22,6 +22,7 @@ reported as a failure code. The library itself never allocates.
 | [replay.lyr](replay.lyr) | Independent certificate replay |
 | [certificates.lyr](certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
 | [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
+| [wrapping.lyr](wrapping.lyr) | Eight-bit words, whose sums and products wrap |
 | [differences.lyr](differences.lyr) | Chains of any number of natural facts |
 | [pivots.lyr](pivots.lyr) | The simplex method on rows of exact integers |
 | [simplex.lyr](simplex.lyr) | Bounds with division, contradictory facts and products |
@@ -52,8 +53,8 @@ names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
 bash .x/join.sh tono/{words,terms,forms,linear,numbers,bounds}.lyr \
-  tono/{replay_rules,replay,certificates,search,differences}.lyr \
-  tono/{pivots,simplex,cases,paths,logic,solve,session}.lyr \
+  tono/{replay_rules,replay,certificates,search,wrapping}.lyr \
+  tono/{differences,pivots,simplex,cases,paths,logic,solve,session}.lyr \
   tono/main.lyr > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o

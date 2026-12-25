@@ -1,0 +1,81 @@
+// The search for goals about words of eight bits, whose sums and products wrap. It tries
+// the corners first. Rule 3 then proves the goal, because a replay can try every value of
+// at most two variables.
+let env.package.certificates
+let env.package.certificates.(goal_finish, goal_start, permits, room_for)
+let env.package.linear
+let env.package.search
+let env.package.search.(emit_countermodel, refutes_goal)
+let env.package.words.(assumption_count, set_word)
+let env.std.num.bits
+
+let {package} solve :=
+  | (arena : bytes) (budget : u32) : (u32, u32, u32) -> (
+    let mask := search.key_mask arena;
+    match true with
+      | _ when 2 < bits.count mask            -> (3, 2, 0)
+      | _ when search.facts_of_sort arena 2 0 -> decide arena budget mask
+      | _                                     -> (3, 2, 0)
+  )
+
+let decide :=
+  | (arena : bytes) (budget mask : u32) : (u32, u32, u32) -> (
+    let (outcome, tried) := search.try_corners arena budget mask 255;
+    let cost := tried + assignments (bits.count mask);
+    match true with
+      | _ when outcome = 0   -> emit_countermodel arena mask tried
+      | _ when outcome = 1   -> (3, 1, tried)
+      | _ when budget < cost -> enumerate arena budget mask tried
+      | _                    -> prove arena budget mask tried cost
+  )
+
+let assignments :=
+  | (slots : u32) : u32 -> match slots with
+    | 0 -> 1
+    | _ -> 256 * assignments (slots - 1)
+
+// The replay of a proof by cases tries every assignment itself. So the proof
+// is written down first, and only its refusal starts a search for the reason.
+let prove :=
+  | (arena : bytes) (budget mask tried cost : u32) : (u32, u32, u32) -> (
+    let (outcome, length, spent) := emit_cases arena cost;
+    match outcome with
+      | 1 -> (outcome, length, spent)
+      | _ -> enumerate arena budget mask tried
+  )
+
+let emit_cases :=
+  | (arena : bytes) (cost : u32) : (u32, u32, u32) -> match permits arena 10 with
+    | false -> (3, 3, cost)
+    | true  -> (
+      let count := assumption_count arena;
+      let _     := certificates.open_proof arena;
+      let _     := certificates.cite_facts arena 0 count;
+      let at    := room_for arena (4 + count + goal_finish arena - goal_start);
+      let stop  := match at with
+        | 0 -> 0
+        | _ -> (
+          let _     := certificates.write_four arena at 3 count 0 0;
+          let after := certificates.count_up arena (at + 2) 0 count;
+          let _     := set_word arena after 0;
+          certificates.append_goal arena (after + 1)
+        );
+      let _ := certificates.finish_node arena 0 0 stop;
+      certificates.close_proof arena cost
+    )
+
+let enumerate :=
+  | (arena : bytes) (budget mask tried : u32) : (u32, u32, u32) -> (
+    let _ := linear.first_bytes arena;
+    enumerate_from arena (budget - tried) tried mask 0
+  )
+
+// Try the assignments in order. The present one is number k.
+let enumerate_from :=
+  | (arena : bytes) (budget spent mask k : u32) : (u32, u32, u32) ->
+    match true with
+      | _ when k = budget         -> (3, 1, spent + k)
+      | _ when refutes_goal arena -> emit_countermodel arena mask (spent + k + 1)
+      | _ when linear.next_bytes arena mask 0 ->
+        enumerate_from arena budget spent mask (k + 1)
+      | _                                     -> (3, 3, spent + k + 1)
