@@ -1,0 +1,135 @@
+// env.std.algebra: ways to make one value of two, which gather uses to make one value
+// of many. A monoid is such a way with a value to start from. combine has to be
+// associative and empty () has to change nothing on either side. Then it does not
+// matter how the items are grouped, and no items give empty (). The laws stand at the
+// end as functions that give both sides, since no type can ask for them yet.
+//
+// The caller names a monoid, as sum or product, and nothing looks one up by a type.
+// Nothing here allocates or fails. A monoid of texts is missing: joining two texts
+// allocates, and a record cannot say yet what its functions do.
+let env.std.cmp.(equal, larger, ordering, smaller, then)
+
+// empty is a function, so that it can make a value that does not copy.
+let {public} monoid :=
+  | a -> (empty : () -> a, combine : a -> a -> a,)
+
+// The sum of numbers, or none if it does not fit into a u32. A none stays one.
+let {public} sum : monoid (option u32) := monoid (
+  empty :=
+    | () -> some 0,
+  combine := add,
+)
+
+let add : option u32 -> option u32 -> option u32 :=
+  | (some x) (some y) -> checked.add x y
+  | _ _               -> none
+
+// The product of numbers, or none if it does not fit into a u32. A none stands for a
+// number that is too large, so 0 times none is 0. Without that the grouping would
+// matter: 0 times 65536 is 0, and 65536 times 65536 does not fit.
+let {public} product : monoid (option u32) := monoid (
+  empty :=
+    | () -> some 1,
+  combine := multiply,
+)
+
+let multiply : option u32 -> option u32 -> option u32 :=
+  | (some 0) _        -> some 0
+  | _ (some 0)        -> some 0
+  | (some x) (some y) -> checked.mul x y
+  | _ _               -> none
+
+// Whether all are true. It is true for no items.
+let {public} all : monoid bool := monoid (
+  empty :=
+    | () -> true,
+  combine :=
+    | x y -> x ∧ y,
+)
+
+// Whether any is true. It is false for no items.
+let {public} any : monoid bool := monoid (
+  empty :=
+    | () -> false,
+  combine :=
+    | x y -> x ∨ y,
+)
+
+// The value that comes first in the order, or none for no items. Of equal values it
+// is the first one.
+let {public} smallest : (ref a -> ref a -> ordering) -> monoid (option a) :=
+  | order -> monoid (empty := missing, combine := choose (smaller order))
+
+// The value that comes last in the order, or none for no items. Of equal values it is
+// the last one.
+let {public} largest : (ref a -> ref a -> ordering) -> monoid (option a) :=
+  | order -> monoid (empty := missing, combine := choose (larger order))
+
+let missing : () -> option a :=
+  | () -> none
+
+let choose : (a -> a -> a) -> option a -> option a -> option a :=
+  | pick (some x) (some y) -> some (pick x y)
+  | _ none y               -> y
+  | _ x none               -> x
+
+// The first order and then, for values that are equal there, the second. In the empty
+// one all values are equal.
+let {public} orders : () -> monoid (ref a -> ref a -> ordering) :=
+  | () -> monoid (
+    empty :=
+      | () -> tied,
+    combine :=
+      | first second -> then second first,
+  )
+
+let tied : ref a -> ref a -> ordering :=
+  | _ _ -> equal
+
+// The same monoid from the other end: combine takes its values in the other order.
+let {public} reversed : ref (monoid a) -> monoid a :=
+  | m -> monoid (empty := m.empty, combine := swapped m.combine)
+
+let swapped : (a -> a -> a) -> a -> a -> a :=
+  | join x y -> join y x
+
+// Both at once, for two answers of one pass.
+let {public} pairs : ref (monoid a) -> ref (monoid b) -> monoid (a, b) :=
+  | m n -> monoid (empty := both m.empty n.empty, combine := each m.combine n.combine,)
+
+let both : (() -> a) -> (() -> b) -> () -> (a, b) :=
+  | first second () -> (first (), second ())
+
+let each : (a -> a -> a) -> (b -> b -> b) -> (a, b) -> (a, b) -> (a, b) :=
+  | first second (x, y) (z, w) -> (first x z, second y w)
+
+// Turn each item into a value and combine all of them, in the order of the items. fold
+// is the one of the collection: fold step last items gives step x (step y last) for the
+// items x and y. The effects are those of f.
+let {public} gather :
+  ((a -> b -> b / e) -> b -> c -> b / e) -> ref (monoid b) -> (a -> b / e) -> c ->
+    b / e :=
+  | fold m f items ->
+    fold (| (x : a) (rest : b) -> m.combine (f x) rest) (m.empty ()) items
+
+// The two sides of a law for the values that the functions make. A program compares
+// them for values that it chooses, which finds a broken law and proves none.
+
+// combine (empty ()) x = x
+let {public} starts : ref (monoid a) -> (() -> a) -> (a, a) :=
+  | m x -> (m.combine (m.empty ()) (x ()), x ())
+
+// combine x (empty ()) = x
+let {public} ends : ref (monoid a) -> (() -> a) -> (a, a) :=
+  | m x -> (m.combine (x ()) (m.empty ()), x ())
+
+// combine (combine x y) z = combine x (combine y z)
+let {public} regroups :
+  ref (monoid a) -> (() -> a) -> (() -> a) -> (() -> a) -> (a, a) :=
+  | m x y z -> (
+    let left  := m.combine (x ()) (y ());
+    let right := m.combine (y ()) (z ());
+    (m.combine left (z ()), m.combine (x ()) right)
+  )
+
+let env.module := env.std.algebra
