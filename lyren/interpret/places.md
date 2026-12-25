@@ -47,7 +47,7 @@ the place, as in `mem.swap (row xs 0) n`, they write the record that its loan na
 may move an owner. The copy has the same resource, and the place has another one from
 then on, so each drops once. `x := e;` does the same where either value is an owner, and
 drops the copy after the write. A vector and a cell are such owners as a box is. A field
-may own something only before or only after the write. Unsupported are an owner in an
-element for the first two, a whole array behind such a call, and all three in a unit that
-names pointers. A `ref` input that takes the loan of an owner from a call only views it, and
-the owner stays with its place.
+may own something only before or only after the write. All this goes for `v[i]` and
+`v[i].y` in a vector, too. Unsupported are a whole array behind such a call for the
+first two, and all three in a unit that names pointers. A `ref` input that takes the loan
+of an owner from a call only views it, and the owner stays with its place.

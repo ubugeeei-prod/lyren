@@ -260,3 +260,139 @@ let elements_after_write := (
     native := pass,
   ),
 )
+
+// The owners in two elements change places, also through a loan of the vector. Nothing
+// drops until the vector does.
+let exchanged_owners := (
+  id := "MEM.OWN.288",
+  source := raw """
+    let spot := (n : u32, b : box u32)
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let turn : mut (vector spot) -> () / state, fail bounds :=
+      | v -> (mem.swap v[0].b v[1].b;)
+
+    let main :=
+      | () -> (
+        let r := arena 200;
+        let v := mut (vector.empty_in r ());
+        let _ := vector.push (spot (n := 1, b := box 2)) v;
+        let _ := vector.push (spot (n := 3, b := box 4)) v;
+        turn v;
+        let a := look v[0].b;
+        let s := mut (spot (n := 5, b := box 6));
+        mem.swap v[0].b s.b;
+        (a, v[0].n, look v[0].b, look v[1].b, look s.b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(4, 1, 6, 2, 4)",
+    drops := ("main", "main", "main", "main", "main", "main", "main"),
+    destroys := (
+      "spot",
+      "box",
+      "spot",
+      "box",
+      "spot",
+      "box",
+      "vector",
+    ),
+    native := pending,
+  ),
+)
+
+// The old owner goes to the caller. A field of an element may own something only before
+// or only after, and a record that owns nothing goes without a trace.
+let replaced_owners := (
+  id := "MEM.OWN.289",
+  source := raw """
+    let slot := (n : u32, o : option (box u32))
+
+    let size : ref (option (box u32)) -> u32 :=
+      | none         -> 0
+      | some (box k) -> k
+
+    let main :=
+      | () -> (
+        let r := arena 200;
+        let v := mut (vector.empty_in r ());
+        let _ := vector.push (slot (n := 1, o := some (box 2))) v;
+        let _ := vector.push (slot (n := 3, o := none)) v;
+        let old := mem.replace v[0].o none;
+        let begun := mem.replace v[1].o (some (box 8));
+        (size v[0].o, size v[1].o, size old, size begun)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(0, 8, 2, 0)",
+    drops := ("main", "main", "main", "main"),
+    destroys := (
+      "box",
+      "slot",
+      "box",
+      "vector",
+    ),
+    native := pending,
+  ),
+)
+
+// A whole element moves with what it owns.
+let exchanged_owning_elements := (
+  id := "MEM.OWN.290",
+  source := raw """
+    let spot := (n : u32, b : box u32)
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let r := arena 200;
+        let v := mut (vector.empty_in r ());
+        let _ := vector.push (spot (n := 1, b := box 2)) v;
+        let _ := vector.push (spot (n := 3, b := box 4)) v;
+        mem.swap v[0] v[1];
+        let old := mem.replace v[0] (spot (n := 7, b := box 9));
+        let s   := mut (spot (n := 5, b := box 6));
+        mem.swap v[1] s;
+        let a := (v[0].n, look v[0].b, v[1].n, look v[1].b);
+        (a, s.n, look s.b, old.n, look old.b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((7, 9, 5, 6), 1, 2, 3, 4)",
+    drops := ("main", "main", "main", "main", "main", "main", "main", "main", "main"),
+    destroys := (
+      "spot",
+      "box",
+      "spot",
+      "box",
+      "spot",
+      "box",
+      "spot",
+      "box",
+      "vector",
+    ),
+    native := pending,
+  ),
+)
