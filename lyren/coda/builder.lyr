@@ -28,6 +28,8 @@ let ir_fres_count_off  := 36
 
 let ir_scratch_top_off := 40
 
+let ir_uses_mem_off    := 44
+
 let ir_block_limit     := 1024
 
 let ir_atype_limit     := 8192
@@ -113,6 +115,12 @@ let op_write    := 24
 
 let op_rt_call  := 25
 
+let op_load32   := 26
+
+let op_store32  := 28
+
+let op_check    := 29
+
 // Block ending kinds.
 let end_open   := 0
 
@@ -138,6 +146,7 @@ let ir_reset :=
     let _ := store_word f ir_case_count_off  0;
     let _ := store_word f ir_fres_start_off  0;
     let _ := store_word f ir_fres_count_off  0;
+    let _ := store_word f ir_uses_mem_off    0;
     store_word f ir_scratch_top_off 0
   )
 
@@ -218,9 +227,6 @@ let emit_call :=
 
 let emit_write :=
   | (e f : bytes) (a at : u32) : u32 -> ir_emit e f op_write a 0 0 0 at
-
-let emit_rt_call :=
-  | (e f : bytes) (rt_id vid at : u32) : u32 -> ir_emit e f op_rt_call rt_id vid 0 0 at
 
 // Append an instruction to the current block, returning its first virtual vid.
 let ir_emit :=
@@ -372,6 +378,9 @@ let ir_end_trap :=
 // Pass 2: print the current function as Wire v1 JSON into output buffer o.
 let ir_print_func :=
   | (b e o f : bytes) (decl : u32) : u32 -> (
+    let _ := match load_word f ir_uses_mem_off with
+      | 0 -> 0
+      | _ -> store_word o out_mem_off heap_pages;
     let _ := ir_number_func f;
     let _ := out_say o "{\"name\":";
     let _ := out_quoted_fn b e o decl;
@@ -379,14 +388,6 @@ let ir_print_func :=
     let _ := ir_print_types o f (load_word f ir_fres_start_off)
       (load_word f ir_fres_count_off) 0;
     let _ := out_say o "],\"blocks\":[";
-    let _ := ir_print_blocks b e o f 0 (load_word f ir_emit_count_off);
-    out_say o "]}"
-  )
-
-let ir_print_main_func :=
-  | (b e o f : bytes) : u32 -> (
-    let _ := ir_number_func f;
-    let _ := out_say o ",{\"name\":\"main\",\"results\":[],\"blocks\":[";
     let _ := ir_print_blocks b e o f 0 (load_word f ir_emit_count_off);
     out_say o "]}"
   )
@@ -493,11 +494,6 @@ let ir_print_insts :=
           let _ := ir_print_vlist o f bv c;
           out_put o 93
         )
-        | 24 -> (
-          let _ := out_say o "[\"write\",";
-          let _ := out_decimal o (ir_final_val f a);
-          out_put o 93
-        )
         | 25 -> (
           let _ := out_say o "[\"call\",\"";
           let _ := out_say o (ir_rt_name a);
@@ -505,24 +501,28 @@ let ir_print_insts :=
           let _ := out_decimal o (ir_final_val f bv);
           out_put o 93
         )
-        | _ when 19 < op -> (
-          let _ := out_say o "[\"";
-          let _ := out_say o (ir_op_name op);
-          let _ := out_say o "\",";
-          let _ := out_decimal o (ir_final_val f a);
-          out_put o 93
-        )
+        | 28 -> ir_print_pair o f op a bv
+        | _ when op < 20 -> ir_print_pair o f op a bv
         | _ -> (
           let _ := out_say o "[\"";
           let _ := out_say o (ir_op_name op);
           let _ := out_say o "\",";
           let _ := out_decimal o (ir_final_val f a);
-          let _ := out_put o 44;
-          let _ := out_decimal o (ir_final_val f bv);
           out_put o 93
         );
       ir_print_insts b e o f next 1
     )
+
+let ir_print_pair :=
+  | (o f : bytes) (op a bv : u32) : u32 -> (
+    let _ := out_say o "[\"";
+    let _ := out_say o (ir_op_name op);
+    let _ := out_say o "\",";
+    let _ := out_decimal o (ir_final_val f a);
+    let _ := out_put o 44;
+    let _ := out_decimal o (ir_final_val f bv);
+    out_put o 93
+  )
 
 let ir_op_name :=
   | (op : u32) : bytes -> match op with
@@ -545,15 +545,11 @@ let ir_op_name :=
     | 19 -> "lt_s"
     | 20 -> "wrap"
     | 21 -> "extend_u"
-    | _  -> "extend_s"
-
-let ir_rt_name :=
-  | (id : u32) : bytes -> match id with
-    | 1 -> "rt_bool"
-    | 2 -> "rt_u32"
-    | 3 -> "rt_i32"
-    | 4 -> "rt_u64"
-    | _ -> "rt_i64"
+    | 22 -> "extend_s"
+    | 24 -> "write"
+    | 26 -> "load32"
+    | 28 -> "store32"
+    | _  -> "check"
 
 let ir_print_ending :=
   | (b e o f : bytes) (row : u32) : u32 -> match load_word f (row + 20) with

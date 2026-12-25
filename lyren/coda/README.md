@@ -44,6 +44,10 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | `option t` | `(i32 tag, <t words>)` (`0` = `none` with zeroed payload, `1` = `some`) |
 | `result t e` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`) |
 | Non-recursive copy sums (enums & tagged unions, monomorphic & parameterized) | `(i32 tag, <ctor_0 words>, <ctor_1 words>, ...)` |
+| Directly recursive sums (`sum_handle`, monomorphic & parameterized) | Single `i32` word: odd `tag * 2 + 1` for nullary constructors (zero alloc), 4-byte-aligned flat-memory address `[i32 tag, <payload words...>]` for payload constructors |
+| `cell t`, `ref t`, `mut (cell/box/recursive sum)` | `cell t` is a single `i32` flat-memory address holding flattened `t`; `cell.get`/`cell.set`/`cell.replace` lower to `load32`/`store32` (with `i64` split across two 32-bit words); `ref t` shares `t`'s representation |
+| `box t` (`box e`, `box.init e`) | Single `i32` flat-memory address holding flattened `t`; `box.init` reserves before evaluating `e` |
+| Flat memory (`"memory": 16`) | Emitted only when the module executes loads/stores (zero overhead for pure modules); bump cursor at address `0` with `lt_u` + `check` bounds guard |
 | `+`, `-`, `*`, `&`, `\|`, `^`, `~` | Wrapping Coda ops + width normalization |
 | `checked.{add,sub,mul}`, `overflowing.{add,sub,mul}`, `saturating.{add,sub,mul}` | Exact overflow detection across `u1..u64` and `i1..i64` returning `option t`, `bool`, or clamped `t` |
 | `div`, `mod`, `quot`, `rem` | Unsigned `div_u`/`rem_u`; signed `div_s`/`rem_s` with floor adjustment for `div`/`mod` and narrow `INT_MIN / -1` normalization |
@@ -55,7 +59,7 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion) |
 | Explicit integer conversions (`u8 x`, `i64 y`, ...) | `wrap`, `extend_u`, `extend_s` or identity |
 | Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{public}` and `main` |
-| Effects | Pure, `log`, `diverge`, `fail zero_divisor`, `fail invalid_shift` (a trap, so not for `main` in Program mode) |
+| Effects | Pure, `log`, `state` (including `state r`), `diverge`, `alloc`, `fail zero_divisor`, `fail invalid_shift`, `fail oom` (any `fail` is a trap, so refused for `main` in Program mode) |
 
 All `{public}` declarations (and `main` if declared) of the final module are exported.
 Exported names must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private
@@ -71,22 +75,24 @@ names outside that rule and declarations from imported modules are mangled to
 3. [types.lyr](types.lyr) checks and flattens supported types, sums, records and effects.
 4. [builder.lyr](builder.lyr) builds per-function SSA/CFG blocks, renumbers values
    and blocks in dominance-preserving emission order, and prints Wire v1 JSON.
-5. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
-6. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
+5. [heap.lyr](heap.lyr) implements the flat-memory bump allocator, multi-word
+   `load32`/`store32` helpers, `cell`/`box` operations, and recursive-sum nodes.
+6. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
+7. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
    comparison, logical and conversion operations.
-7. [bounded.lyr](bounded.lyr) lowers `checked`/`overflowing`/`saturating` arithmetic
+8. [bounded.lyr](bounded.lyr) lowers `checked`/`overflowing`/`saturating` arithmetic
    and `log "..."` string literals.
-8. [adts.lyr](adts.lyr) lowers zero fillers, `option`, `result`, non-recursive sums,
+9. [adts.lyr](adts.lyr) lowers zero fillers, `option`, `result`, sums,
    records (with default initializers), projections and pattern classification.
-9. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
-10. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
+10. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
+11. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
     bindings, tuples, calls and tail calls.
-11. [program_print.lyr](program_print.lyr) checks printable Program-mode types
+12. [program_print.lyr](program_print.lyr) checks printable Program-mode types
     and emits CFG/SSA value-printing IR for scalars, tuples, labeled products,
     `new t`, records, record families, `option`, `result`, and copy sums.
-12. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+13. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
     and Wire v1 runtime printing helpers and `main` wrapper emission.
-13. [main.lyr](main.lyr) is the filter entry point.
+14. [main.lyr](main.lyr) is the filter entry point.
 
 [Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
 with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them

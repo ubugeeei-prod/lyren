@@ -68,16 +68,13 @@ let lower_result_ctor :=
           )
       )
 
-// Lower a nullary constructor of a non-recursive copy sum.
+// Lower a nullary constructor of an inline or recursive sum.
 let lower_nullary_ctor :=
   | (b e f : bytes) (node index at : u32) : (u32, u32) -> (
     let ty := coda_node_type b e node;
-    match coda_is_inline_sum e ty with
-      | false -> (
-        let _ := unsupported e missing_type_form at;
-        (0, 0)
-      )
-      | true  -> (
+    match true with
+      | _ when coda_is_heap_sum e ty   -> lower_heap_nullary e f ty index at
+      | _ when coda_is_inline_sum e ty -> (
         let tag   := emit_const32 e f (coda_ctor_tag e ty index) at;
         let out_s := ir_vlist_start f;
         let _     := ir_vlist_push e f tag at;
@@ -85,11 +82,16 @@ let lower_nullary_ctor :=
         let pc    := coda_push_sum_payloads e f ty first most_word 0 0 at;
         (out_s, 1 + pc)
       )
+      | _ -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
   )
 
-// Lower a constructor with payload of a non-recursive copy sum.
+// Lower a constructor with payload of an inline or recursive sum.
 let lower_payload_ctor :=
   | (b e f : bytes) (index ty arg at : u32) : (u32, u32) -> match true with
+    | _ when coda_is_heap_sum e ty -> lower_heap_ctor b e f index ty arg at
     | _ when opposite (coda_is_inline_sum e ty) -> (
       let _ := unsupported e missing_type_form at;
       (0, 0)
@@ -244,7 +246,7 @@ let lower_select :=
     let base  := first_child b node;
     let label := next_sibling b base;
     let (bvs, _) := lower_expr b e f base false;
-    let bt     := coda_node_type b e base;
+    let bt     := coda_unloan e (coda_node_type b e base);
     let fields := fields_of e bt;
     match true with
       | _ when elaborate_failed e -> (0, 0)
@@ -301,15 +303,26 @@ let coda_push_zero_words :=
 
 let coda_push_zero_in :=
   | (e f : bytes) (t at : u32) : u32 -> match type_kind e t with
-    | 1  -> (
+    | 1 -> (
       let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
       1
     )
-    | 4  -> 0
-    | 6  -> coda_push_zero_nominal e f t at
-    | 7  -> (
+    | 4 -> 0
+    | 6 -> coda_push_zero_nominal e f t at
+    | 7 -> (
       let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
       1 + coda_push_zero_words e f (type_first e t) at
+    )
+    | 8 -> coda_push_zero_words e f (type_first e t) at
+    | 9 when coda_is_heap_mut_target e (type_first e t) ->
+      coda_push_zero_words e f (type_first e t) at
+    | 15 -> (
+      let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
+      1
+    )
+    | 29 -> (
+      let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
+      1
     )
     | 33 -> (
       let _  := ir_vlist_push e f (emit_const32 e f 0 at) at;
@@ -343,6 +356,10 @@ let coda_push_zero_sum :=
     let index := type_second e t;
     match true with
       | _ when family_record e index -> coda_push_zero_fields e f (fields_of e t) at
+      | _ when sum_shape e index = sum_handle -> (
+        let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
+        1
+      )
       | _ when 0 < sum_shape e index -> unsupported e missing_type_form at
       | _ -> (
         let _     := ir_vlist_push e f (emit_const32 e f 0 at) at;

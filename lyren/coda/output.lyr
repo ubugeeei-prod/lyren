@@ -6,12 +6,13 @@
 //   4      number of exported functions
 //   8      number of emitted functions
 //   12     next candidate suffix k for mangled private names "fn_<k>"
-//   16     4 bytes per declaration (1024 entries):
+//   16     page count for Wire v1 "memory" field (0 = pure, omitted)
+//   20     4 bytes per declaration (1024 entries):
 //            0     = skipped (type/row alias)
 //            1     = emitted with source spelling
 //            2 + k = emitted with collision-free mangled name "fn_<k>"
-//   4112   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
-//   5136   JSON text buffer (262144 bytes)
+//   4116   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
+//   5140   JSON text buffer (262144 bytes)
 
 let out_used_off   := 0
 
@@ -21,11 +22,13 @@ let out_func_off   := 8
 
 let out_mangle_off := 12
 
-let out_name_base  := 16
+let out_mem_off    := 16
 
-let out_exp_base   := 4112
+let out_name_base  := 20
 
-let out_text_base  := 5136
+let out_exp_base   := 4116
+
+let out_text_base  := 5140
 
 let out_text_limit := 262144
 
@@ -40,6 +43,27 @@ let out_decl_exported :=
 
 let out_set_exported :=
   | (o : bytes) (index : u32) : u32 -> put (o, out_exp_base + index, 1)
+
+let out_flush_module :=
+  | (o : bytes) : u32 -> (
+    let _ := out_write_lit "{\"version\":1," 0;
+    let _ := match load_word o out_mem_off with
+      | 0 -> 0
+      | _ -> (
+        let _ := out_write_lit "\"memory\":" 0;
+        let _ := print_decimal (load_word o out_mem_off);
+        write 44
+      );
+    out_flush o out_text_base (out_text_base + load_word o out_used_off)
+  )
+
+let out_write_lit :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      out_write_lit text (i + 1)
+    )
 
 let out_flush :=
   | (o : bytes) (i stop : u32) : u32 -> match i < stop with
