@@ -515,7 +515,7 @@ have the rules for [guards and patterns](guards.md) and for
   without a region gives a `mut` without one. Unsupported are a `mut` of a part of an own
   local, or for a named region of a loan without one, one of an element that is not directly in a local array or slice, a field
   of what a stored `mut` lends, a stored text or slice as a `ref`, a named region
-  that no loan on the path has, a field of a temporary and an element that owns its value in a vector. With
+  that no loan on the path has and a field of a temporary. With
   no type needed, as in `| (p : ref person) -> p.name`, a field that does not copy
   is still unsupported. See [demands.lyr](demands.lyr) and its
   [cases](../.x/tests/ownership/projections/results.lyr).

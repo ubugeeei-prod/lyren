@@ -292,7 +292,9 @@ nothing. So does a place whose value owns nothing, as a function value may have 
 that along. A `mut` input takes a loan that names the record. A field that
 goes to one gets a record of its own first, which `p` then has too. So does an element
 `xs[i]` of what a write may replace, a field in it and an element of a field. An element
-with an owner is unsupported. The result `mut {r} u32` of `| p -> p.y` or `| xs i ->
+or a field that owns something keeps its record, since no copy may have the same
+resource, and the loan names that. `xs[i].y := e;` gives the element a new record with
+the other field. The result `mut {r} u32` of `| p -> p.y` or `| xs i ->
 xs[i].y` is such a loan as well. The checker tells where, and without its answers such a
 result is unsupported, since a copy would lose the writes.
 
@@ -309,12 +311,12 @@ A whole array keeps its record and its rows, as slices share them. `a := e;`,
 array in a field has no name of its own, so `p.xs := e;` gives the field a copy of `e`.
 
 Of any other place `mem.replace` and `mem.swap` copy the record of the old contents and
-then write as above, also where an input lends an element or a field. They may move an owner. The copy
-has the same resource, and the place has another one from then on, so each drops once.
-`x := e;` does the same where either value is an owner, and drops the copy after the
-write. Unsupported are an owner in an element, a field that owns something only before or
-only after the write if a value around it has a resource of its own, and all three in a
-unit that names pointers.
+then write as above, also where an input lends an element or a field. They may move an
+owner. The copy has the same resource, and the place has another one from then on, so
+each drops once. `x := e;` does the same where either value is an owner, and drops the
+copy after the write. Unsupported are an owner in an element for the first two, a field
+that owns something only before or only after the write if a value around it has a
+resource of its own, and all three in a unit that names pointers.
 
 ## Captures
 

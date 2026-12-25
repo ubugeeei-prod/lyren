@@ -101,7 +101,8 @@ A box is a level of a value, and a value has at most 16, as
   drops nothing.
 - **Access.** `xs[i]` compares the index with the length and raises the failure
   `bounds` when it is past the end. `xs[i] := e;` runs the index and this check
-  first, then `e`, then stores, and drops the old element last.
+  first, then `e`, then stores, and drops the old element last. `xs[i].y := e;` does the
+  same with a field of an element.
 - **Loans.** An element, or a field of one, stays in the vector while a call
   borrows it, also as the input of a pipeline whose stage fails first. A `mut` input
   writes it there, and `mem.swap` and `mem.replace` do. The index is checked before.
