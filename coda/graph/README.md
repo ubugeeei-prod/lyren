@@ -237,8 +237,9 @@ In December 2026 its image had 249,693 records. The module took 532,000 cells an
 [C0](../../lyren/bootstrap/b0/README.md#length) writes has 458,752 records. With the same
 shares that is a module of 1,180,000 cells and 1,830,000 units, so the reader and the
 verifier take any program of C0 that looks like this one. The
-[optimizer](#size-of-a-request) and the
-[lowerers](../machine/README.md) take less, since they do more for each unit.
+[optimizer](#size-of-a-request) takes less, since it does more for each unit. A lowerer
+can take [several runs](../machine/README.md#several-runs), but each of them reads the whole
+module.
 
 ## Run a module
 

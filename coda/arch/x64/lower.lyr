@@ -15,8 +15,6 @@ let env.package.graph.code
 
 let env.package.graph.flow
 
-let env.package.graph.check
-
 let env.package.arch.bank
 
 let env.package.machine.registers
@@ -26,6 +24,10 @@ let env.package.machine.tables
 let env.package.machine.constants
 
 let env.package.arch.forms
+
+let env.package.machine.prices
+
+let env.package.machine.allowance
 
 let env.package.machine.needs
 
@@ -65,6 +67,7 @@ let env.package.arch.bursts
 let {public} begin :=
   | (b : bytes) (main : u32) : u32 -> (
     let _ := frame.must_fit b;
+    let _ := prices.module b prices.choosing |> allowance.pay b;
     let _ := debts.begin b;
     let _ := debts.choose b main;
     rooms.choose b
@@ -81,30 +84,25 @@ let {public} exits :=
       |> jumps.to_known b branches.jump tables.trap
   )
 
-// The check fills the tables of one function, so it runs again before each
-// is lowered.
-let {public} functions :=
-  | (b : bytes) (at to : u32) : u32 -> match at with
-    | _ when at = cells.load4 b places.code_end -> to
-    | _ -> (
-      let next := check.function b at;
-      function b at to |> functions b next
-    )
+// Find out what each block of the function needs, before anything is written.
+let {public} prepare :=
+  | (b : bytes) (at reached : u32) : needs.outcome -> (
+    let _ := zeros.function b reached;
+    needs.function b at reached
+  )
 
-// Write the function at this place and return the place after it.
-let function :=
-  | (b : bytes) (at to : u32) : u32 -> (
-    let list    := code.inputs b at;
-    let reached := flow.order b 0;
-    let _       := zeros.function b reached;
-    let _       := needs.function b at reached;
-    let _       := spots.function b at reached;
-    let _       := witness.function b at reached;
-    let count   := code.blocks b at |> cells.load b;
-    let room    := frame.plan b;
-    let _       := debts.plan b reached;
-    let _       := rooms.plan b reached;
-    let next    := jumps.start_function b (cells.load b at) count to
+// Write the function at this place, of which so many blocks are reached, and return the
+// place after its code.
+let {public} function :=
+  | (b : bytes) (at reached to : u32) : u32 -> (
+    let list  := code.inputs b at;
+    let _     := spots.function b at reached;
+    let _     := witness.function b at reached;
+    let count := code.blocks b at |> cells.load b;
+    let room  := frame.plan b;
+    let _     := debts.plan b reached;
+    let _     := rooms.plan b reached;
+    let next  := jumps.start_function b (cells.load b at) count to
       |> frame.enter b room
       |> arrive b 0 (cells.load b list);
     blocks b room reached 0 next |> debts.close b

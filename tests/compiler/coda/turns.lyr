@@ -1,0 +1,142 @@
+// What a lowerer does in several runs. A run whose module has a request behind it can
+// stop with work left, and the next one gets its answer, see coda/machine/rest.lyr. In
+// the end the program has to be the one that a single run writes.
+//
+// Every module of the suites with whole programs goes this way with one function in
+// each run. Those that are large on purpose do so with many of them.
+let must_come_in_turns :=
+  | (dir module code : bytes) : u32 -> (
+    let buf  := alloc 4096;
+    let turn := match size_of module buf < 131072 with
+      | true  -> "[1]"
+      | false -> "[9000000]";
+    let rest := append_bytes dir "rest";
+    let _    := save rest turn;
+    let tool := append_bytes dir "program";
+    let _    := one_turn dir module rest buf tool;
+    let _    := finish dir module rest buf tool;
+    identical code rest
+  )
+
+let size_of :=
+  | (path buf : bytes) : u32 -> (
+    let fd := checked (open_file path 0 0) path;
+    let n  := measure fd buf 0;
+    let _  := checked (host_close fd) path;
+    n
+  )
+
+// Make a program with a lowerer. A large module takes several runs also if nobody asks
+// for them.
+let make_whole :=
+  | (dir tool module exe : bytes) : u32 -> (
+    let _ := make_program dir tool module exe;
+    finish dir module exe (alloc 4096) tool
+  )
+
+// There can be hundreds of runs, and all of them share the buffer.
+let finish :=
+  | (dir module rest buf tool : bytes) : u32 -> match first_byte rest with
+    | 91 -> (
+      let _ := one_turn dir module rest buf tool;
+      finish dir module rest buf tool
+    )
+    | _  -> 0
+
+// A run that takes a rest and leaves its own answer in its place.
+let one_turn :=
+  | (dir module rest buf tool : bytes) : u32 -> (
+    let input := with_rest dir module rest buf;
+    make_program dir tool input rest
+  )
+
+let with_rest :=
+  | (dir module rest buf : bytes) : bytes -> (
+    let path := append_bytes dir "turn";
+    let fd   := checked (open_file path 577 384) path;
+    let _    := source_part fd buf module;
+    let _    := source_part fd buf rest;
+    let _    := checked (host_close fd) path;
+    path
+  )
+
+let first_byte :=
+  | (path : bytes) : u32 -> (
+    let fd := checked (open_file path 0 0) path;
+    let b  := alloc 1;
+    let n  := checked (host_read (fd, 0, 1, b)) path;
+    let _  := checked (host_close fd) path;
+    let _  := require (n = 1) path;
+    get (b, 0)
+  )
+
+// The lines of rests.txt have the parts `NAME | NUMBERS | BYTES | ANSWER`. The rest is
+// that of the module `effects` after its first function. A letter among the numbers
+// stands for the true one: the place, the code, the table or the module. The bytes are
+// `all` of them, one `less` or one `more`, or `none`. An `open` list has no bracket at
+// its end either.
+let rest_line :=
+  | (dir line : bytes) : u32 -> (
+    let module := run_as_program dir "effects" "1 ends";
+    let tool   := append_bytes dir "program";
+    let rest   := append_bytes dir "rest";
+    let buf    := alloc 4096;
+    let _      := save rest "[1]";
+    let _      := one_turn dir module rest buf tool;
+    let _      := one_turn dir module rest buf tool;
+    let whole  := load rest;
+    let data   := slice whole (find whole 93 0) (size whole);
+    let lead   := append_bytes "[" (true_numbers whole (part line 1) 0 "");
+    let _      := with_bytes data (part line 2) |> append_bytes lead |> save rest;
+    match same (part line 3) "the program" with
+      | true  -> (
+        let code := append_bytes dir "code";
+        let _    := run dir tool module code 0;
+        let _    := one_turn dir module rest buf tool;
+        let _    := finish dir module rest buf tool;
+        identical code rest
+      )
+      | false ->
+        append_bytes (part line 3) "\n"
+          |> observe_file dir tool (with_rest dir module rest buf) 1
+  )
+
+let with_bytes :=
+  | (data how : bytes) : bytes -> match get (how, 0) with
+    | 97  -> data
+    | 108 -> slice data 0 (size data - 1)
+    | 109 -> append_bytes data "+"
+    | 110 -> slice data 0 1
+    | _   -> ""
+
+// The numbers of a line with the true ones in the place of their letters.
+let true_numbers :=
+  | (whole text : bytes) (i : u32) (made : bytes) : bytes -> match size text - i with
+    | 0 -> made
+    | _ -> (
+      let own := slice text i (i + 1);
+      let one := match get (own, 0) with
+        | 80 -> number_of whole 1
+        | 67 -> number_of whole 2
+        | 84 -> number_of whole 3
+        | 77 -> number_of whole 4
+        | _  -> own;
+      append_bytes made one |> true_numbers whole text (i + 1)
+    )
+
+// A number between the bracket and the first one behind it.
+let number_of :=
+  | (whole : bytes) (k : u32) : bytes -> number_at_comma whole k 1
+
+let number_at_comma :=
+  | (whole : bytes) (k start : u32) : bytes -> (
+    let comma := find whole 44 start;
+    match k with
+      | 0 -> slice whole start (digits_end whole start)
+      | _ -> number_at_comma whole (k - 1) (comma + 1)
+  )
+
+let digits_end :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) - 48 < 10 with
+    | true  -> digits_end text (i + 1)
+    | false -> i

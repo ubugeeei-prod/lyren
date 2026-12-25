@@ -61,10 +61,13 @@ use the same names for the same work.
 | `linux`, `macos` | What this system has to know about the processor. A processor without such a file has no programs for the system |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 
-[whole.lyr](../machine/whole.lyr) puts a program together. It takes three names from
-`lower`: `begin` decides what holds for all functions, `exits` writes ways out that
-only this processor needs, and `functions` writes the functions. `streams` has
-`routines`, which stand between the ways out. They ask the system through
+[whole.lyr](../machine/whole.lyr) puts a program together. It takes four names from
+`lower`. `begin` decides what holds for all functions, and `exits` writes ways out that
+only this processor needs. `prepare` counts what one function needs, and `function` writes
+it. A program can take [several runs](../machine/README.md#several-runs), and only the
+first one calls `begin`. So what it decides has to be a part of the rest.
+
+`streams` has `routines`, which stand between the ways out. They ask the system through
 [calls](../system/README.md#what-a-system-provides) and fill the entries `flush`, `input`
 and `output` of [tables.lyr](../machine/tables.lyr).
 

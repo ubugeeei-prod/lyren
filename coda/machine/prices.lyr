@@ -1,0 +1,118 @@
+// What the work of a lowerer costs, in thousands of units. README.md says how these
+// numbers were found. No module of that measurement costs more on any processor.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+// To read a module and check it, to choose what holds for all of its functions, and to
+// lower them.
+let {public} work := (
+  | reading
+  | choosing
+  | lowering
+)
+
+// What a module has that takes work. Each cell of a call and of an ending counts as a
+// value that is passed, and so do the results of a call and the inputs of a block.
+let thing := (
+  | literal
+  | computing
+  | calling
+  | acting
+  | charging
+  | passed
+  | block
+  | edge
+)
+
+let price :=
+  | (to : work) (one : thing) : u32 -> match to with
+    | reading  -> match one with
+      | literal   -> 10
+      | computing -> 23
+      | calling   -> 5
+      | acting    -> 26
+      | charging  -> 10
+      | passed    -> 8
+      | block     -> 194
+      | edge      -> 26
+    | choosing -> match one with
+      | literal   -> 38
+      | computing -> 44
+      | calling   -> 29
+      | acting    -> 51
+      | charging  -> 32
+      | passed    -> 9
+      | block     -> 428
+      | edge      -> 70
+    | lowering -> match one with
+      | literal   -> 207
+      | computing -> 172
+      | calling   -> 198
+      | acting    -> 280
+      | charging  -> 113
+      | passed    -> 64
+      | block     -> 122
+      | edge      -> 0
+
+// A step of needs.lyr.
+let {public} step := 33
+
+// To read so many bytes of a module.
+let {public} text :=
+  | (length : u32) : u32 -> length / 4 * 13 + 13
+
+// To take so many bytes from an earlier run, and to hand them on.
+let {public} state :=
+  | (length : u32) : u32 -> length / 2 * 3 + 3
+
+let {public} module :=
+  | (b : bytes) (to : work) : u32 -> functions b to places.code 0
+
+let functions :=
+  | (b : bytes) (to : work) (at sum : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> sum
+    | _ -> (
+      let (next, more) := function b to at;
+      functions b to next (sum + more)
+    )
+
+// The place behind a function, and what the work for it costs.
+let {public} function :=
+  | (b : bytes) (to : work) (at : u32) : (u32, u32) -> (
+    let list := code.blocks b at;
+    blocks b to (list + 2) (cells.load b list) 0
+  )
+
+let blocks :=
+  | (b : bytes) (to : work) (at left sum : u32) : (u32, u32) -> match left with
+    | 0 -> (at, sum)
+    | _ -> (
+      let inputs := cells.load b at * price to passed;
+      let (last, more) := sum + price to block + inputs
+        |> body b to (code.after_list b at);
+      let next := code.after_ending b last;
+      let (_, edges) := code.first_edge b last;
+      let ending := (next - last) / 2 * price to passed + edges * price to edge;
+      more + ending |> blocks b to next (left - 1)
+    )
+
+let body :=
+  | (b : bytes) (to : work) (at sum : u32) : (u32, u32) -> (
+    let next := code.after b at;
+    match code.form b at with
+      | words.literal  -> sum + price to literal   |> body b to next
+      | words.pair     -> sum + price to computing |> body b to next
+      | words.single   -> sum + price to computing |> body b to next
+      | words.acting   -> sum + price to acting    |> body b to next
+      | words.charging -> sum + price to charging  |> body b to next
+      | words.calling  -> (
+        let values := (next - at) / 2 + code.defined b at;
+        sum + price to calling + values * price to passed |> body b to next
+      )
+      | words.formless -> (at, sum)
+  )

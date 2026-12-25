@@ -1,0 +1,178 @@
+// What one run of a lowerer hands to the next one. A module can be more work than one
+// run can do. Then the answer is not a program but the rest, and the next run gets the
+// module once more with this answer behind it. The answer has five numbers and then
+// bytes as they are:
+//
+//   [TURN,PLACE,CODE,TABLE,MODULE]
+//
+//   TURN    the most that a run spends on functions, see allowance.lyr
+//   PLACE   how many cells the functions have that are lowered
+//   CODE    how many bytes of code there are
+//   TABLE   how many bytes the table behind the code has, see arch/x64/debts.lyr
+//   MODULE  a number that another module hardly has
+//
+// A list with a turn alone asks for it in the first run. The bytes are the parts of the
+// store that `parts` names. Nobody can tell whether they are what a lowerer wrote, so
+// only the numbers are checked.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.graph.flow
+
+let env.package.machine.tables
+
+let env.package.machine.prices
+
+let env.package.machine.allowance
+
+// Read the numbers behind the module, if there are any.
+let {public} open :=
+  | (b : bytes) : u32 -> match text.peek b with
+    | 256 -> 0
+    | _   -> (
+      let _ := text.take b 91;
+      let _ := number b tables.asked;
+      match text.peek b with
+        | 93 -> 0
+        | _  -> (
+          let _ := after_comma b tables.lowered;
+          let _ := after_comma b tables.code_size;
+          let _ := after_comma b tables.table_size;
+          let _ := after_comma b tables.module_mark;
+          match text.peek b with
+            | 93 -> 0
+            | _  -> text.refuse b 1
+        )
+    )
+
+let number :=
+  | (b : bytes) (to : u32) : u32 -> text.amount b |> cells.store4 b to
+
+let after_comma :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _ := text.take b 44;
+    number b to
+  )
+
+// Take what an earlier run has left. Return the place of the next function and the one
+// after the code. The first run has nothing to take, and both are 0. Every other one
+// gets some code, since the ways out come first.
+//
+// A lowerer can change the cells of a function, so the number for the module is found
+// here, before the first one.
+let {public} take :=
+  | (b : bytes) : (u32, u32) -> match cells.load4 b tables.code_size with
+    | 0 -> (
+      let _ := must_end 0;
+      let _ := mark b |> cells.store4 b tables.module_mark;
+      (0, 0)
+    )
+    | _ -> (
+      let there := places.code + 2 * cells.load4 b tables.lowered;
+      let at    := function_at b there places.code;
+      let code  := cells.load4 b tables.code_size;
+      let table := cells.load4 b tables.table_size;
+      let space := places.other_stop - places.other_code;
+      let _     := must_be (mark b = cells.load4 b tables.module_mark);
+      let _     := must_be (code < space);
+      let _     := must_be (table < space - code);
+      let _     := prices.state (code + table) |> allowance.pay b;
+      let _     := cells.store4 b tables.table_start (places.other_stop - table);
+      let _     := parts b (places.other_code + code) taking;
+      let _     := must_end 0;
+      (at, places.other_code + code)
+    )
+
+let must_be :=
+  | (right : bool) : u32 -> match right with
+    | true  -> 0
+    | false -> text.stop "unsupported rest"
+
+let must_end :=
+  | (_ : u32) : u32 -> must_be (read 0 = 4294967295)
+
+// The place of a function, which has to be one.
+let function_at :=
+  | (b : bytes) (wanted at : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> must_be false
+    | _ when at = wanted -> at
+    | _                  -> flow.survey b at |> function_at b wanted
+
+// Write the rest, from the function at this place on. The code ends there.
+let {public} give :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let _ := write 91;
+    let _ := cells.load4 b tables.asked |> text.decimal;
+    let _ := write 44;
+    let _ := (at - places.code) / 2 |> text.decimal;
+    let _ := write 44;
+    let _ := to - places.other_code |> text.decimal;
+    let _ := write 44;
+    let _ := places.other_stop - cells.load4 b tables.table_start |> text.decimal;
+    let _ := write 44;
+    let _ := cells.load4 b tables.module_mark |> text.decimal;
+    let _ := write 93;
+    parts b to giving
+  )
+
+let way := (
+  | taking
+  | giving
+)
+
+// What has to go from one run to the next one: the code and the table behind it, where
+// the functions stand or who waits for them, the rows of the names, the places of the
+// ways out, and what the lowerer for x86-64 has chosen for all functions.
+let parts :=
+  | (b : bytes) (to : u32) (it : way) : u32 -> (
+    let count := cells.load4 b places.name_count;
+    let _     := part b it places.other_code to;
+    let _     := part b it (cells.load4 b tables.table_start) places.other_stop;
+    let _     := part b it places.hashes (places.hashes + 4  * count);
+    let _     := part b it places.rows   (places.rows   + 16 * count);
+    let _     := part b it tables.trap tables.trap_end;
+    part b it tables.debts tables.rooms_end
+  )
+
+let part :=
+  | (b : bytes) (it : way) (at stop : u32) : u32 -> match it with
+    | taking -> take_bytes b at stop
+    | giving -> give_bytes b at stop
+
+let take_bytes :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := put (b, at, read 0 |> a_byte);
+      take_bytes b (at + 1) stop
+    )
+
+// There is no byte at the end of the input.
+let a_byte :=
+  | (x : u32) : u32 -> (
+    let _ := must_be (x < 256);
+    x
+  )
+
+let give_bytes :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      give_bytes b (at + 1) stop
+    )
+
+// A number for the module, so that the rest of another one is not taken for its own.
+let mark :=
+  | (b : bytes) : u32 -> (
+    let first := cells.load b places.memory + cells.load4 b places.room;
+    mark_from b places.code first % 2147483648
+  )
+
+let mark_from :=
+  | (b : bytes) (at sum : u32) : u32 -> match at < cells.load4 b places.code_end with
+    | false -> sum
+    | true  -> sum * 37 + cells.load4 b at |> mark_from b (at + 4)
