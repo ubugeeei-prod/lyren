@@ -1,13 +1,14 @@
 // A plain unit has one LF before every source. Interface units put the
 // planner's metadata row and the decimal byte length before that same LF.
 let source_rows :=
-  | (b : bytes) (i dir fd : u32) (api : bool) (window : bytes) : u32 ->
-    match get (b, i) with
+  | (b : bytes) (i : u32) (planned : planning) (fd : u32) (api : bool) (window : bytes)
+    : u32 -> match get (b, i) with
       | 0 -> read_fd fd
       | _ -> (
+        let planning (dir := dir, ..) := planned;
         let end  := line_end b i + 1;
         let path := workspace_path dir (column b i) window;
-        let src  := io_result (host_open (0, 0, path_bytes path window));
+        let src  := planned_source planned path (found_at (path_bytes path window));
         let n    := extent src;
         let _    := match api with
           | false -> 0
@@ -19,12 +20,24 @@ let source_rows :=
         let _ := write_all fd "\n" 0 1;
         let _ := transfer src 0 fd 0 n;
         let _ := io_result (host_close src);
-        source_rows b end dir fd api window
+        source_rows b end planned fd api window
+      )
+
+// Return the open source. A plan holds no labels, so ask the graph whose source it is
+// that nobody can read.
+let planned_source :=
+  | (planning (dir := dir, graph := graph, ..) : planning) (path : u32)
+    (found : found_file) : u32 -> match found with
+      | readable fd  -> fd
+      | unopened why -> (
+        let rel := slice path (length dir + 1) (length path);
+        unread_source why (owned_source (buffer graph) 0 0 0 rel)
       )
 
 // Materialize the cache input only once, after the last file succeeds.
 let sources :=
-  | (b : bytes) (first dir selector : u32) -> (
+  | (b : bytes) (first : u32) (planned : planning) (selector : u32) -> (
+    let planning (dir := dir, ..) := planned;
     let fd    := io_result (host_memfd "sources\x00");
     let api   := get (b, first) = 0;
     let start := match api with
@@ -35,7 +48,7 @@ let sources :=
       );
     let capacity := length dir + size b;
     let window   := alloc (chunk (capacity, 4096));
-    source_rows b start dir fd api window
+    source_rows b start planned fd api window
   )
 
 let label_end :=
@@ -147,7 +160,8 @@ let suite_runtime :=
   | (_ : u32) -> file (sibling_path (literal "test_runtime"))
 
 let build :=
-  | (dir source plan target profile : u32) : u32 -> (
+  | (planned : planning) (source plan target profile : u32) : u32 -> (
+    let planning (dir := dir, ..) := planned;
     let b     := buffer plan;
     let mode  := get (b, 0);
     let path  := artifact (dir, target, profile, output_mode mode);
@@ -166,7 +180,7 @@ let build :=
     let linker := match get (b, first) with
       | 0 -> tool "interfaces"
       | _ -> 0;
-    let data  := sources b first dir selector;
+    let data  := sources b first planned selector;
     let stamp := append path (literal ".key");
     let old   := optional path;
     // A Darwin key also names the active SDK and the linker by path, which
@@ -343,9 +357,10 @@ let label :=
 
 // B and T images run in B0. Any other test target runs as a native file.
 let test :=
-  | (dir : u32, source : u32, plan : u32, target : u32) : u32 -> (
+  | (planned : planning) (source plan target : u32) : u32 -> (
+    let planning (dir := dir, ..) := planned;
     let dev   := literal "dev";
-    let image := build dir source plan target dev;
+    let image := build planned source plan target dev;
     match record_byte plan 0 with
       | 66 -> tested image
       | 84 -> tested image
