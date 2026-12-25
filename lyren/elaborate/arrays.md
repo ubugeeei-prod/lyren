@@ -11,8 +11,12 @@ knows, as `4`, `size` or `2 * size + 1`. A literal checked against the type must
 checked against `t`. Without one they share the type of the first, which an
 [open numeral](rules.md) takes from another element or from a use: `[3, u8 4]`
 holds octets, and so does `[3, 4]` where `xs[0]` is an octet. Elements must
-copy, or be records or tuples that only move since they hold a text: `all[0].name` reads
-such an element in place, and `let e := all[0]` is unsupported.
+copy, or be a box, a vector, a cell, a text, or an option, a result, a record, a tuple, a
+sum or an array of such parts. If they do not copy, the array moves. `all[0].name` reads
+such an element in place, and `let e := all[0]` is unsupported, since it would leave a
+hole. So is `match all[0] with` for a pattern that takes a part which only moves. Elements
+that hold a linear value, a future, a task, an atomic cell, a function that runs once, a
+recursive sum or a type parameter that may not copy are unsupported.
 
 An element may be an array, as in `let g := [[u8 1, 2], [3, 4]]` of type
 `array (array u8 2) 2`. `g[1][0]` checks each index against its own length, `g[1]` by
@@ -42,7 +46,8 @@ effects](effects.md#checks) lets it. Indexing a text is a type error, by
 [chapter 14](../.x/spec/14-data.md#text-representations). An array copies if its elements
 do ([chapter 21](../.x/spec/21-resources.md#copying)), and so do an option, a tuple, a
 result, a sum and a record that hold one. `let q := p;` and `let c := p.xs;` give copies
-that no write to `p` changes, see [held arrays](../.x/tests/types/arrays/held.lyr). A
+that no write to `p` changes, see [held arrays](../.x/tests/types/arrays/held.lyr). One
+with an array whose elements own something moves. A
 pattern below a loan still lends such a part instead of copying it. Native code
 copies all of them but a sum of the unit.
 [Chapter 10](../.x/spec/10-elaboration.md#application) lends the
@@ -66,7 +71,9 @@ a read, and `e` runs after it and has the type of the elements. The write comes
 last, as [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 reads the right side first, so `e` may read `xs`, write another element or use a
 slice that the write then ends. It is an exclusive use of that element, and a
-slice of others stays usable. A write through a loan of the caller has the
+slice of others stays usable. An element that owns something drops once the new one is in
+its place, as for a [place](updates.md), and one that lies in an arena which ends before
+the array is refused. A write through a loan of the caller has the
 effect `state`, by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers).
 
 A write through a shared loan is a type error. An array that a plain `let` or a
@@ -79,8 +86,8 @@ a place that no `mut` made, see [mutable places](rules.md#mutable-places).
 A clause value or a future may write an element of an array around it, see
 [writes in a function value](updates.md#writes-in-a-function-value).
 
-Writing to an owned input or a name of a pattern is unsupported, and so are an element that is a loan or keeps storage of
-an arena and `xs[a..b] := e`.
+Writing to an owned input or a name of a pattern is unsupported, and so are an element
+that is a loan and `xs[a..b] := e`.
 For `x := e` see [writes of a place](updates.md).
 [TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
 

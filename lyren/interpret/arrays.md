@@ -7,8 +7,9 @@ one after another, so `xs[i]` reaches one without passing the others. `xs`
 is selected before `i` runs, and an index that is not below the length raises
 `bounds`. The evaluator checks each index, also one that the checker proved. The elements
 share one type, so a numeral beside `f32 1.5` rounds to that format. A report
-spells an array as its literal, `value [7, 5, 12]`. An element that is an
-owner or holds a loan or a future is unsupported.
+spells an array as its literal, `value [7, 5, 12]`. An element that is a loan or holds
+a future is unsupported. For one that owns something see
+[below](#elements-that-own-something).
 
 ## Writes to an element
 
@@ -39,6 +40,23 @@ where it goes into a place that a write may change, see `own_arrays`.
 stays the loan that it is.
 Once a `mut` input took a loan, a copy has records of its own in the elements too, see
 `copied_element`.
+
+## Elements that own something
+
+An array owns what its elements own at the time, as a record does with its fields. Then
+a use by value moves it, and the record of the array goes along without a copy. When it
+drops, the last element drops first. While a literal runs, a hidden binding holds each
+element that owns something, so those before one that fails drop once.
+
+`xs[i] := e;` and a write of a part put the new value in its place, and the old one drops
+last. `xs := e;` exchanges the elements and then drops the old ones. An array of options
+that are all `none` owns nothing, and `xs[i] := some (box 1);` lets it begin to. The array
+may be part of another value then, or the write may go through a loan of the element. So
+only the run notes that some array may hold an owner. From there on
+`owns_elements` looks for one, which takes a step for each element that it passes.
+
+`mem.replace` and `mem.swap` take such an element, a part of one and a whole array. The
+old elements go along in an array of their own, and nothing drops at the exchange.
 
 ## Slices
 

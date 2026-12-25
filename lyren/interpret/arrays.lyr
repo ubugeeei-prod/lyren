@@ -35,8 +35,9 @@ let reserve_elements :=
     )
 
 // Run the elements from left to right into their records and give the
-// scalar that the first number with one shows, or zero. The checker keeps
-// owners out of an array, and an array keeps no loan, as no other value does.
+// scalar that the first number with one shows, or zero. An array keeps no loan, as
+// no other value does. One that owns something has a hidden owner, which drops it when
+// a later element halts, until the array takes all.
 let fill_elements :=
   | (b v : bytes) (array element row scalar : u32) : u32 -> match element with
     | 0 -> scalar
@@ -47,9 +48,13 @@ let fill_elements :=
       let _     := match value_kind v value with
         | _ when run_halted v -> 0
         | 19 -> lacking v lacking_loan       at
-        | _ when bears_resource v value -> lacking v lacking_expression at
         | _ when holds_future v value   -> lacking v lacking_expression at
-        | _                             -> store_element v array row value;
+        | _ when bears_resource v value -> (
+          let _ := bind_value v 0 value held_owner at;
+          let _ := mark_run v mark_began;
+          store_element v array row value
+        )
+        | _ -> store_element v array row value;
       let _     := raise_height v array (value_height v value);
       let shown := match scalar with
         | 0 -> shown_scalar v value
@@ -107,11 +112,15 @@ let evaluate_array :=
     let count  := reserve_elements b v first 0;
     let at     := node_start b node;
     let array  := new_value v value_array rows count 0 at;
+    let base   := run_binding_count v;
     let scalar := fill_elements b v array first rows 0;
     let _      := match true with
       | _ when run_halted v -> 0
       | _ when admits_height v (value_height v array) -> 0
       | _                                             -> exceeded v exceeded_depth at;
+    let _ := match run_halted v with
+      | true  -> release v base at
+      | false -> store_word v 16 base;
     match scalar with
       | _ when run_halted v -> 0
       | 0 -> array
@@ -298,9 +307,8 @@ let stays_put :=
 
 // xs[i] := e; selects the element, then runs e, and stores what it gave in the
 // record that every loan of the element reads. A number that shows no scalar
-// takes that of the element before it or of the storage. The checker keeps owners
-// out of an array, so nothing drops there. A vector may hold some, see
-// replace_element.
+// takes that of the element before it or of the storage. An old element that owns
+// something drops last. For a vector see replace_element.
 let assign_element :=
   | (b v : bytes) (node : u32) : u32 -> (
     let target := first_child b node;
@@ -354,12 +362,30 @@ let fill_row :=
       | _ when run_halted v -> 0
       | _ when opposite (shows_scalars v value) -> lacking v lacking_expression at
       | _ -> (
-        let _ := store_word v (row + 4) value;
+        let old := value_first v row;
+        let _   := begin_owning v value;
+        let _   := store_word v (row + 4) value;
+        let _   := match bears_resource v old with
+          | true  -> drop_value v old at
+          | false -> 0;
         match stored_array v array with
           | true  -> shared_value shared_unit
           | false -> check_height v (value_second v row) value at
       )
   )
+
+// Note that a value with an owner may go into an array. A write through a loan of an
+// element does not know whether it does. A box, a vector, a cell or a task never takes
+// the place of a value that owned nothing.
+let begin_owning :=
+  | (v : bytes) (value : u32) : u32 -> match value_kind v value with
+    | _ when run_marked v mark_began -> 0
+    | 13 -> 0
+    | 29 -> 0
+    | 35 -> 0
+    | 37 -> 0
+    | _ when bears_resource v value  -> mark_run v mark_began
+    | _                              -> 0
 
 // An array is as high as the highest value that its elements ever held.
 let check_height :=
@@ -395,6 +421,8 @@ let shows_scalars :=
     | 23 -> links_show v value
     | 24 -> 0 < value_second v value
     | 27 when shows_elements v value -> each_shows v value 0
+    | 29 -> shows_scalars v (value_first v value)
+    | 35 -> true
     | _  -> false
 
 // The fields of a record or the components of a product.

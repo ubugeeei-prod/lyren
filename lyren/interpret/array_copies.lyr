@@ -18,7 +18,10 @@ let name_local_array :=
     | _ when opposite (whole_array v value) -> name_local v name value at
     | _ when traced_value v value           -> name_local v name value at
     | _ -> (
-      let index := bind_value v name (copied_array v value at) held_owner at;
+      let own := match owning_array v value with
+        | true  -> value
+        | false -> copied_array v value at;
+      let index := bind_value v name own held_owner at;
       let _     := match run_halted v with
         | true  -> 0
         | false -> put (v, run_binding_row index + 9, 2);
@@ -64,8 +67,9 @@ let copied_array :=
     let count := value_second v array;
     let _     := take_steps v count;
     match true with
-      | _ when run_halted v -> 0
-      | _ when stored_array v array -> (
+      | _ when run_halted v          -> 0
+      | _ when owns_elements v array -> lacking v lacking_expression at
+      | _ when stored_array v array  -> (
         let made := copied_storage v (value_third v array) at;
         new_value v stored_kind (value_first v array) count made at
       )
@@ -141,13 +145,19 @@ let own_arrays :=
   | (v : bytes) (value at : u32) : u32 -> match true with
     | _ when run_halted v                   -> 0
     | _ when opposite (holds_array v value) -> value
-    | _ when bears_resource v value -> (
+    | _ when has_one_holder v value -> (
       let _ := own_parts v value at;
       match run_halted v with
         | true  -> 0
         | false -> value
     )
     | _ -> copied_whole v value at
+
+// The fields of a record come here only as those of an owner.
+let has_one_holder :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value = value_record with
+    | true  -> true
+    | false -> bears_resource v value
 
 // Whether a value has an array that it does not only lend. A copy of the value has its
 // own array, wherever the array stands in it.
@@ -207,6 +217,47 @@ let named_array :=
     | _ when opposite (whole_array v held)               -> 0
     | _                                                  -> held
 
+// An array with owners takes the new elements, and what it had drops last.
+let swap_rows :=
+  | (v : bytes) (array given i : u32) : u32 -> match i = value_second v array with
+    | true  -> 0
+    | false -> (
+      let _    := take_steps v 1;
+      let to   := element_row v array i;
+      let from := element_row v given i;
+      let old  := value_first v to;
+      let _    := store_word v (to + 4) (value_first v from);
+      let _    := store_word v (from + 4) old;
+      swap_rows v array given (i + 1)
+    )
+
+let refill_owning :=
+  | (v : bytes) (array given at : u32) : u32 -> (
+    let own := put_owning v array given at;
+    let _   := match run_halted v with
+      | true  -> 0
+      | false -> drop_value v own at;
+    match run_halted v with
+      | true  -> 0
+      | false -> shared_value shared_unit
+  )
+
+// Give the array that has the old elements then.
+let put_owning :=
+  | (v : bytes) (array given at : u32) : u32 -> (
+    let own := match owning_array v given with
+      | true  -> given
+      | false -> copied_array v given at;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _ := begin_owning v own;
+        let _ := swap_rows v array own 0;
+        let _ := check_height v (value_second v (value_first v array)) own at;
+        own
+      )
+  )
+
 // a := e; and the like for a whole array. Its record and its rows stay, so every loan of
 // it reads the new elements. They are copies, as a write to one array never shows in
 // another.
@@ -214,6 +265,8 @@ let fill_array :=
   | (v : bytes) (array given at : u32) : u32 -> match true with
     | _ when run_halted v                   -> 0
     | _ when opposite (whole_array v given) -> lacking v lacking_expression at
+    | _ when owns_elements v array          -> refill_owning v array given at
+    | _ when owns_elements v given          -> refill_owning v array given at
     | _ -> (
       let own  := copied_array v given at;
       let both := match run_halted v with
@@ -242,3 +295,68 @@ let fill_rows :=
         | false -> fill_row v array (element_place v array i at) value at;
       fill_rows v array own (i + 1) at
     )
+
+// A place whose value moved away has nothing to drop, chapter 26. The record of that
+// value may be part of another one now, so the place gets a new one.
+let fill_again :=
+  | (v : bytes) (index given at : u32) : u32 -> (
+    let array := changes_array v index;
+    let fits  := match array with
+      | true  -> whole_array v given
+      | false -> replaceable v given;
+    let own := match true with
+      | _ when run_halted v   -> 0
+      | _ when opposite fits  -> lacking v lacking_expression at
+      | _ when array          -> own_arrays v given at
+      | _                     -> fresh_copy v (own_arrays v given at) at;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _ := store_word v (run_binding_row index + 4) own;
+        let _ := set_held v index held_owner;
+        shared_value shared_unit
+      )
+  )
+
+// What an array holds when mem.replace or mem.swap takes it. The elements that own
+// something stand in two arrays until exchange_array fills the place.
+let exchanged_array :=
+  | (v : bytes) (array at : u32) : u32 -> match owns_elements v array with
+    | false -> copied_array v array at
+    | true  -> (
+      let count := value_second v array;
+      let rows  := load_word v 12;
+      let _     := take_steps v count;
+      let _     := copied_elements v (value_first v array) count at;
+      let taken := new_value v value_array rows count (value_third v array) at;
+      let _     := match run_halted v with
+        | true  -> 0
+        | false -> name_array v taken 0;
+      taken
+    )
+
+let name_array :=
+  | (v : bytes) (array i : u32) : u32 -> match i = value_second v array with
+    | true  -> 0
+    | false -> (
+      let _ := store_word v (element_row v array i + 8) array;
+      name_array v array (i + 1)
+    )
+
+// The old elements drop nowhere here, since what exchanged_array gave has them.
+let exchange_array :=
+  | (v : bytes) (array given at : u32) : u32 -> (
+    let owns := match run_halted v with
+      | true  -> false
+      | false -> match owns_elements v array with
+        | true  -> true
+        | false -> owns_elements v given;
+    match owns with
+      | false -> fill_array v array given at
+      | true  -> (
+        let _ := put_owning v array given at;
+        match run_halted v with
+          | true  -> 0
+          | false -> shared_value shared_unit
+      )
+  )

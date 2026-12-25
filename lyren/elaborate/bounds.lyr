@@ -23,21 +23,37 @@ let settle_array :=
         | true  -> 0
         | false -> unsupported e missing_expression (node_start b node)
 
-// Each element must copy, or be an array of such elements, or a record or a tuple that
-// only moves since it holds a text: how an array of owners gives one up and in which order it drops them is not
-// read here. A text needs no drop, and synth_index lets no such element leave.
+// Each element must copy, or be an array of such elements or an owner that the evaluator
+// drops: a box, a vector, a cell, or a record, a tuple, an option, a result or a sum in
+// line that holds such parts. So a linear value, a future, a task, an atomic cell, a
+// function that runs once and a type parameter are unsupported, and so is a recursive
+// sum. synth_index lets no element leave that only moves.
 let fits_element :=
   | (e : bytes) (t : u32) : bool -> (
     let r := resolve e t;
     match type_kind e r with
       | _ when copyable e r -> true
-      | 6 when branch e 0        -> ascended e (fields_fit e (fields_of e r))
-      | 44 when branch e 0       -> ascended e (parts_fit e r)
-      | 46 when branch e 0       -> ascended e (fits_element e (type_first e r))
-      | _                        -> false
+      | 3  -> true
+      | 6 when branch e 0  -> ascended e (nominal_fits e r)
+      | 7 when branch e 0  -> ascended e (fits_element e (type_first e r))
+      | 15 when branch e 0 -> ascended e (fits_element e (type_first e r))
+      | 29 when branch e 0 -> ascended e (fits_element e (type_first e r))
+      | 30 when branch e 0 -> ascended e (fits_element e (type_first e r))
+      | 33 when branch e 0 -> ascended e (parts_fit e r)
+      | 43 when branch e 0 -> ascended e (sum_fits e r)
+      | 44 when branch e 0 -> ascended e (parts_fit e r)
+      | 46 when branch e 0 -> ascended e (fits_element e (type_first e r))
+      | _                  -> false
   )
 
-// Neither a type of its own nor a record that is still being read has fields.
+// A type of its own has no fields, and what it wraps tells.
+let nominal_fits :=
+  | (e : bytes) (t : u32) : bool -> match fields_of e t with
+    | 0 -> match type_kind e (resolve e (type_second e t)) = type_record with
+      | true  -> false
+      | false -> fits_element e (type_second e t)
+    | _ -> fields_fit e (fields_of e t)
+
 let fields_fit :=
   | (e : bytes) (first : u32) : bool -> match first with
     | 0 -> false
@@ -54,6 +70,29 @@ let parts_fit :=
   | (e : bytes) (t : u32) : bool -> match fits_element e (type_first e t) with
     | true  -> fits_element e (type_second e t)
     | false -> false
+
+// A record with type parameters is such a sum, too.
+let sum_fits :=
+  | (e : bytes) (t : u32) : bool -> (
+    let index := type_second e t;
+    match sum_shape e index with
+      | 0 -> payloads_fit e t (first_constructor e index)
+      | 3 -> fields_fit e (fields_of e t)
+      | _ -> false
+  )
+
+let payloads_fit :=
+  | (e : bytes) (t constructor : u32) : bool -> (
+    let payload := payload_type e constructor t nowhere;
+    let fits    := match payload with
+      | 0 -> true
+      | _ -> fits_element e payload;
+    let next := later_constructor e (type_second e t) constructor;
+    match true with
+      | _ when opposite fits -> false
+      | _ when next = 0      -> true
+      | _                    -> payloads_fit e t next
+  )
 
 // Chapter 30 asks for an index below the length. One that is known, a
 // numeral or a fin, is proven or refuted here, and a refuted one is a type
