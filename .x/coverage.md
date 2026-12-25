@@ -89,9 +89,11 @@ A model and the literal adapter run no compiler. A rule that they alone show
 counts as run by models only. A model computes a value, so its case stands
 on the accepting side.
 
-The [document runner](../tests/compiler/document/shards.lyr) pins the line of
-numbers over the table. A change that adds evidence moves it, and so does one
-that loses evidence. Look for the reason before you write the new numbers.
+The [document runner](../tests/compiler/document/shards.lyr) prints the line of
+numbers over the table and holds two bounds for it: how many rules at least run
+on both sides, and how many at most have nothing. Changes that add evidence need
+no new number. When one fails there, a rule lost evidence, so look for the reason
+before you move a bound.
 Many rules state a value or an order and forbid nothing, so they keep an
 empty cell for good. [rules.txt](../tests/compiler/document/rules.txt) holds
 evidence of every kind for an index of its own, and

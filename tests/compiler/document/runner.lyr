@@ -138,18 +138,21 @@ let syntax_numerals_suite :=
     let exact     := append integers (next_syntax_path "numerals.lyr\t");
     let numerals  := append replayed exact;
     let bits      := program (tools, numerals, "tests/compiler/syntax/bits.lyr");
-    let read_bits := must_run bits (literal "lyren/.x/tests/bits.jsonl") 0;
-    let vectors := literal "bits: 11 literal vectors, 36 cases and 23 in other modes, ";
-    let widths  := literal "binary16 to binary128, 151 powers of one half, ";
-    let signed  := literal "1000 signed integers in drawn modes, in decimal or hex, ";
-    let flagged := append signed (literal "all with their flags\n");
-    let oracles := cat vectors widths flagged;
-    let _       := out read_bits;
-    let _       := ensure (same read_bits oracles) "Numeral bits changed.\n";
-    let valued  := append checked exact;
-    let agree   := program (tools, valued, "tests/compiler/syntax/agree.lyr");
-    let agreed  := must_run agree 0 0;
-    let drawn   := literal "agree: 2000 drawn sources, 308 number tokens with bits, ";
+    let rows      := literal "lyren/.x/tests/bits.jsonl";
+    let read_bits := must_run bits rows 0;
+    let given := append (literal "bits: ") (digits (lines_with (file rows) "{\"id\""));
+    let modes := literal " literal vectors, 36 cases and 23 in other modes, ";
+    let vectors  := append given modes;
+    let widths   := literal "binary16 to binary128, 151 powers of one half, ";
+    let signed   := literal "1000 signed integers in drawn modes, in decimal or hex, ";
+    let flagged  := append signed (literal "all with their flags\n");
+    let oracles  := cat vectors widths flagged;
+    let _        := out read_bits;
+    let _        := ensure (same read_bits oracles) "Numeral bits changed.\n";
+    let valued   := append checked exact;
+    let agree    := program (tools, valued, "tests/compiler/syntax/agree.lyr");
+    let agreed   := must_run agree 0 0;
+    let drawn    := literal "agree: 2000 drawn sources, 308 number tokens with bits, ";
     let suffixed := append drawn (literal "217 suffixed numerals without\n");
     let hex := literal "agree: 1000 drawn after 0x, 249 hex number tokens with bits, ";
     let refused  := append suffixed (append hex (literal "751 without\n"));
@@ -217,12 +220,36 @@ let syntax_tokens_suite :=
 // column of no block.
 let syntax_blocks_suite :=
   | (tools layouts : u32) -> (
-    let blocks := program (tools, layouts, "tests/compiler/syntax/blocks.lyr");
-    let seen   := must_run blocks (literal "tests/compiler/syntax/blocks.txt") 0;
-    let _      := out seen;
-    let want   := "blocks: 25 programs read as their signs, 24 recovered\n";
-    ensure (is seen want) "Syntax blocks changed.\n"
+    let blocks    := program (tools, layouts, "tests/compiler/syntax/blocks.lyr");
+    let path      := literal "tests/compiler/syntax/blocks.txt";
+    let seen      := must_run blocks path 0;
+    let _         := out seen;
+    let cases     := file path;
+    let twins     := lines_with cases "=== twin: ";
+    let laid      := lines_with cases "=== laid: ";
+    let recovered := digits (lines_with cases "=== broken: ");
+    let programs  := append (literal "blocks: ") (digits (twins + laid));
+    let signs     := literal " programs read as their signs, ";
+    let want      := cat programs signs (append recovered (literal " recovered\n"));
+    ensure (same seen want) "Syntax blocks changed.\n"
   )
+
+// How many lines of a text start with these words. A table that grows has no
+// total in this file: two changes that each add a case would both write the
+// same new one, and it would be wrong once both are in.
+let lines_with :=
+  | (text : u32) (words : bytes) : u32 -> lines_from (buffer text) words 0 0
+
+let lines_from :=
+  | (text words : bytes) (i count : u32) : u32 -> match get (text, i) with
+    | 0 -> count
+    | _ -> lines_from text words (line_end text i + 1) (count + begins text words i 0)
+
+let begins :=
+  | (text words : bytes) (i j : u32) : u32 -> match j with
+    | _ when j = size words -> 1
+    | _ when get (text, i + j) = get (words, j) -> begins text words i (j + 1)
+    | _                                         -> 0
 
 // Constructor results, then rows of effects, each in a process of its own.
 // The rows print trees without the layout, which aligned.lyr checks.
@@ -327,28 +354,44 @@ let syntax_bars_suite :=
   )
 
 // The replay requests of shards in one directory below lyren/.x/tests/, as
-// one input. Single spaces separate their names.
+// one input, and how many cases of the next dialect these shards begin. Single
+// spaces separate their names.
 let shard_requests :=
-  | (cases : u32) (dir names : bytes) : u32 -> (
+  | (cases : u32) (dir names : bytes) : (u32, u32) -> (
     let tests := append (literal "lyren/.x/tests/") (literal dir);
     shard_requests_from cases tests names (literal names) 0
   )
 
 let shard_requests_from :=
-  | (cases tests : u32) (names : bytes) (list i : u32) : u32 -> (
+  | (cases tests : u32) (names : bytes) (list i : u32) : (u32, u32) -> (
     let end      := source_name_end names i;
     let shard    := cat tests (slice list i end) (literal ".lyr");
     let requests := conformance_cases cases (literal "R") shard;
+    let own      := (requests, next_cases (file shard));
     match size names - end with
-      | 0 -> requests
-      | _ -> append requests (shard_requests_from cases tests names list (end + 1))
+      | 0 -> own
+      | _ -> both_corpora own (shard_requests_from cases tests names list (end + 1))
+  )
+
+let next_cases :=
+  | (shard : u32) : u32 ->
+    lines_with shard "  id := \"" - lines_with shard "  dialect := draft,"
+
+let both_corpora :=
+  | (left : (u32, u32)) (right : (u32, u32)) : (u32, u32) -> (
+    let (first,  n) := left;
+    let (second, m) := right;
+    (append first second, n + m)
   )
 
 let shard_corpus :=
-  | (settler requests : u32) (line : bytes) -> (
+  | (settler : u32) (corpus : (u32, u32)) -> (
+    let (requests, cases) := corpus;
     let seen := run_filter settler requests;
     let _    := out seen;
-    ensure (is seen line) "Shard corpus changed.\n"
+    let want := cat (literal "corpora: ") (digits cases) (literal " next rows, ");
+    let all  := same (slice seen 0 (length want)) want;
+    ensure all "A case of a shard did not reach the syntax tests.\n"
   )
 
 // Every next-dialect case of these shards settles or, where it is rejected at
@@ -361,29 +404,24 @@ let syntax_corpora_suite :=
     let corpora := "tests/compiler/syntax/corpora.lyr";
     let settler := wide_program tools (syntax_printless 0) corpora;
     let binders := shard_requests cases "types/usage/" "annotations rejections";
-    let mixed   := "corpora: 16 next rows settle, 3 rejected at parse\n";
-    let _       := shard_corpus settler binders mixed;
+    let _       := shard_corpus settler binders;
     let erasure := shard_requests cases "types/erasure/" "inputs evidence interfaces";
-    let erased  := "corpora: 24 next rows settle, 0 rejected at parse\n";
-    let _       := shard_corpus settler erasure erased;
+    let _       := shard_corpus settler erasure;
     let ranks   := shard_requests cases "inference/rank/" "domains conflicts";
     let indices := shard_requests cases "types/indices/"  "reads";
-    let settled := "corpora: 22 next rows settle, 0 rejected at parse\n";
-    let _       := shard_corpus settler (append ranks indices) settled;
+    let _       := shard_corpus settler (both_corpora ranks indices);
     let paths   := shard_requests cases "syntax/bindings/"    "paths fields updates";
     let laws    := shard_requests cases "evidence/relations/" "laws";
     let names   := shard_requests cases "inference/names/"    "shorthand";
     let terms   := shard_requests cases "types/terms/"        "steps";
-    let bound   := cat (append paths laws) names terms;
-    let joined  := "corpora: 54 next rows settle, 3 rejected at parse\n";
-    let _       := shard_corpus settler bound joined;
+    let bound   := both_corpora (both_corpora paths laws) (both_corpora names terms);
+    let _       := shard_corpus settler bound;
     let origins := shard_requests cases "types/identity/" "origins";
-    let alone   := "corpora: 6 next rows settle, 0 rejected at parse\n";
-    let _       := shard_corpus settler origins alone;
+    let _       := shard_corpus settler origins;
     let usage   := shard_requests cases "inference/usage/" "contracts calls";
-    let _       := shard_corpus settler usage settled;
+    let _       := shard_corpus settler usage;
     let views   := "builtins projections certificates";
-    shard_corpus settler (shard_requests cases "inference/views/" views) settled
+    shard_corpus settler (shard_requests cases "inference/views/" views)
   )
 
 // The parser, its output buffer and its observation without the layout,

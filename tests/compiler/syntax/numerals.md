@@ -81,7 +81,8 @@ binary exponent that takes it back, such as `0x1234.5678p+16`;
 the oracle rounds each to 24 significant bits in its mode and calls it
 inexact when a bit below them is set. All 1,221 conversions run in one
 set of `numeral_work` integers. A copy whose byte spans lost their two
-spare bytes failed `bits_half` with `1fff`. The runner checks
+spare bytes failed `bits_half` with `1fff`. The runner counts the vectors in
+their file and checks
 `bits: 11 literal vectors, 36 cases and 23 in other modes, binary16 to binary128, 151 powers of one half, 1000 signed integers in drawn modes, in decimal or hex, all with their flags`.
 
 ## Agreement
