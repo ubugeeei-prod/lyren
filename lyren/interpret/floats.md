@@ -15,12 +15,13 @@ would give 1. Subnormal numbers stay, a value past the greatest finite one
 gives an infinity, and `-0` and `-0.0` keep their sign. No conversion goes
 through a machine float.
 
-The evaluator learns a numeral's type where a type is written: from the
-constructor `f32` or `f64`, a signature, an input, a result, a field, a
-payload or the type of a local. Until then a numeral is a number without a
-scalar. If one leaves `main` like that in a unit that names a floating type,
-the run is unsupported 1, since the number may be a floating one that
-nothing rounded. A unit that names none runs as before.
+The checker tells the evaluator the [type of a numeral](operators.md) that
+its uses gave, as in `0.5 + 1 < x`. The evaluator learns that of any other one
+where a type is written: from the constructor `f32` or `f64`, a signature, an
+input, a result, a field, a payload or the type of a local. Until then a
+numeral is a number without a scalar. If one leaves `main` like that in a unit
+that names a floating type, the run is unsupported 1, since the number may be
+a floating one that nothing rounded. A unit that names none runs as before.
 
 An integer numeral is exact until then, in as many words as it needs, since
 a `u256` may stand beside an `f32`. [literals.lyr](literals.lyr) reads any

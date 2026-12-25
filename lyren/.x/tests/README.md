@@ -370,8 +370,8 @@ fails shows its exit status, never a verdict.
 ## The reference evaluator
 
 The [reference evaluator](../../interpret/README.md) runs `main` of a
-unit with request `D` on the same image, but only once the checker prints
-`accepted`. Nothing runs a unit that the checker refused, and its third
+unit with request `D` on the same image and on what the checker's request `E`
+solved for it, but only once the checker prints `accepted`. Nothing runs a unit that the checker refused, and its third
 line reads `unchecked`, which the pairing requires. After an acceptance
 the line shows the run, as in
 `RUN.UNIT.001 observed groups accepted, check accepted, check pass, run
@@ -402,8 +402,8 @@ breaks in its output would become spaces, so each run stays one line.
   backslash that RUN.UNIT.021 decodes. A text nested more than 16 deep
   prints `other`, so the run of RUN.UNIT.025 stays `pending` and only its
   native run passes.
-- No adapter observes events besides drops and logs, gives the evaluator
-  a unit's `default` resolutions or runs a `target`, so those stay `pending`.
+- No adapter observes events besides drops and logs or runs a `target`, so
+  those stay `pending`.
 
 ## Compiled code
 
@@ -565,9 +565,11 @@ while read -r leaf <&3; do
     "$t/lsp_settle" < "$work/settling" > "$work/verdict"
     cat "$work/verdict" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/verdict"; then
-      printf L | cat - "$work/image" | "$t/next_run" | "$t/next_observe" |
+      printf E | cat - "$work/checked" "$work/image" | "$t/lsp_settle" > "$work/solved"
+      printf L | cat - "$work/image" "$work/solved" |
+        "$t/next_run" | "$t/next_observe" |
         paste -s -d ' ' - >> "$work/observed"
-      printf K | cat - "$work/image" | "$t/next_run" > "$work/staged"
+      printf K | cat - "$work/image" "$work/solved" | "$t/next_run" > "$work/staged"
       if ! "$work/collect" < "$work/staged" > "$work/table"; then
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/staged" "$work/table" |

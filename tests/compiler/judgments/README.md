@@ -167,7 +167,7 @@ changes once the evaluator can run it.
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
 | [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` runs to `true`. |
 | [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run gives `false`. |
-| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` is true at every type that its operands may have. The run is unsupported, since the evaluator reads none. |
+| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` is true at every type that its operands may have. They take the default. |
 | [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
 | [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
 | [decided_cell](cases/decided_cell.lyr) | decided | So is one that writes a cell from outside, since the decision is a computation of its own. |
@@ -642,7 +642,8 @@ t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 printf I | cat - lyren/.x/tests/judgments/judgments_select.lyr | "$t/lsp_parse" > image
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
-printf L | cat - image | "$t/next_run" | "$t/next_observe"
+printf E | cat - checked image | "$t/lsp_settle" > solved
+printf L | cat - image solved | "$t/next_run" | "$t/next_observe"
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links

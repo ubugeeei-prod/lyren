@@ -90,11 +90,13 @@ Request `R` runs the unit in the image that follows it, and request `L`
 runs it the same way and also lists the text of each log entry, in
 order, after `logs`. Request `D` runs it and names the declaration of
 each value destroyed, in order, after `destroys`, so a test can see
-which owner went first, then lists the log entries as `L` does. When the
-unit calls `default`, the resolutions that the checker's request `E`
-wrote for the same image follow the image. Each must name an application
-in the image and a nominal declaration of the unit, the table must end
-the input and hold at most 256 records, or nothing runs.
+which owner went first, then lists the log entries as `L` does. What the
+checker's request `E` solved for the same image may follow it: the declaration
+that each `default` call runs, at most 256 of them, and the
+[types of the numerals](operators.md) that no written type gives. A row that
+does not fit the image, a missing end or a byte after it runs nothing. Without
+the table a `default` call and an operation on two such numerals are
+unsupported 1.
 
 The run filter writes the request, the tree it loaded and the trace:
 the arena's registers, declarations, events and value records, as
@@ -544,7 +546,9 @@ first one decides the exit status.
 | depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 104,532 bytes beside the syntax arena. A value is never
+The arena takes 202,836 bytes beside the syntax arena. The last 98,304 hold a
+word for each node of the tree, the type that the checker gave a numeral, and
+the observer goes without them. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a
@@ -583,11 +587,9 @@ type letter whose loan only a signature, a function's result or a part of
 an argument shows, whose place then moves, the exclusivity of a `mut` loan
 taken as a value or by a type letter, products with labels that no record
 declares, moving a field that does not copy out by value, the leading-dot
-projection function `.name`, a number in a field of a sum's
-parameter type, or under `some`, that no written type gives the width that
-arithmetic needs, as in `match leaf 3 with | leaf r -> r + 1`, effects other
-than `log` and `fail`, handlers other than `attempt`, `alloc` and `scope`,
-destructors with effects, constructor clauses and top-level values that hold
+projection function `.name`, effects other than `log` and `fail`, handlers
+other than `attempt`, `alloc` and `scope`, destructors with effects, constructor
+clauses and top-level values that hold
 resources are missing, and so is the checker's choice between heads that one
 value class does not tell apart, as `u8` and `u32` inputs, for a numeral that
 no written type reached. So are `float 128`, a comparison chain, an integer

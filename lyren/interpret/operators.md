@@ -195,12 +195,16 @@ at `shape u8` and gives 256 at `shape u32`
 ([TYP.MATCH.129 to 131](../.x/tests/types/matches/payloads.lyr)), and
 `r - 1` for the r of `some r` wraps -128 to 127 at `option i8`
 ([RUN.NUM.730 to 740](../.x/tests/evaluation/numbers/payloads.lyr)). A
-numeral carries no width of its own, as the checker types it by its
-context. When the left value is a numeral that no written type reached,
-as in `0 < n`, the right operand shows the width in the same ways, since
-the checker gave both one type. An operation where neither shows it stays
-unsupported 1 rather than guess the width. Its operands run before that
-is known.
+numeral that the checker held to a type, as the `3` of `u8 3` or of a call
+whose input is written, carries no type of its own until that one reaches it.
+Any other one, whose [type](../elaborate/rules.md) its uses gave or the
+default, has its type from the start, since the checker's request `E` tells
+it. So `| () : u8 -> 255 + 1` gives 0 and `0.1 + 0.2 < f64 0.3` false
+([INF.NUM.014, 015 and 028 to 031](../.x/tests/inference/numerals/open.lyr)).
+When the left value is a numeral without a type, as in `0 < n`, the right
+operand shows it in the same ways, since the checker gave both one type. An
+operation where neither shows it stays unsupported 1 rather than guess the
+width. Its operands run before that is known.
 
 ```lyren
 let bump :=

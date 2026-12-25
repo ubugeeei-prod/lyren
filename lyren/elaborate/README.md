@@ -149,10 +149,12 @@ in `accepted : u8 -> u8`. A type that holds an effect, a region, a type
 parameter or anything else without a faithful spelling, see
 [spelling.lyr](spelling.lyr), leaves `accepted` alone, so a line never
 shows part of a type. Its request `E` writes,
-for a unit that `C` accepts, the resolutions that the reference evaluator
-reads after the tree image: `LTR1`, the number of `default` calls, then
-each call's node and the name node of the nominal declaration whose unit
-entry it runs, as little-endian words. Any other unit makes `E` write
+for a unit that `C` accepts, what the reference evaluator reads after the
+tree image: `LTR2`, the number of `default` calls, then each call's node and
+the name node of the nominal declaration whose unit entry it runs, then the
+node and the type of each numeral that got one from its uses or by default,
+and a zero, all as little-endian words. The type is its width, with 65,536 more
+for a sign and 262,144 more for a floating one. Any other unit makes `E` write
 nothing and trap.
 
 ```text
@@ -176,7 +178,8 @@ printf I | cat - lyren/.x/tests/guards/fallback.lyr | "$t/lsp_parse" > image
 printf G | cat - image | "$t/next_groups"
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
-printf L | cat - image | "$t/next_run" | "$t/next_observe"
+printf E | cat - checked image | "$t/lsp_settle" > solved
+printf L | cat - image solved | "$t/next_run" | "$t/next_observe"
 ```
 
 To try a change without a boot, join the files of the changed filter with
