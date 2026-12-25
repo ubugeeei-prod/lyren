@@ -82,10 +82,15 @@ the same values.
 | holding_failed | A write past the end fails, and the vector keeps its element. | `r![2] heap-1 heap-2 r-[1]`, then `value (ok 3, err bounds, 1)` |
 | holding_cells | An element holds a cell and a box, and a pop takes the cell out. | `heap-2 heap-1 r-[2]`, then `value 2` |
 | holding_generic | A function with a type parameter pushes tuples. | `heap-2 heap-1 r-[2]`, then `value 3` |
-| holding_read | A loan of such an element. | unsupported expression at `xs` |
+| holding_read | A function takes a loan of an option in a vector. | `heap-1 r-[1]`, then `value 1` |
+| holding_lent | A field and a loan of a record in a vector are read. | `heap-1 r-[2]`, then `value (true, false, 3)` |
+| holding_walked | A loan of a tuple is taken apart, and a write follows the walk. | `heap 3`, then `value (430, 400)` |
+| holding_bounds | An index past the end gives no loan. | `heap-1 r-[1]`, then `value (err bounds, ok 1)` |
+| holding_kept | A name for a part of a lent element goes into a tuple. | unsupported expression at `b` |
 
-The checker accepts these. The evaluator gives the same values and drops as many values,
-and it runs holding_read, which is 1.
+The checker accepts these but holding_lent, holding_walked and holding_kept, whose field
+or pattern behind `xs[i]` is an unsupported `expression` there. The evaluator gives the
+same values and drops as many values.
 
 ## Contents of cells
 

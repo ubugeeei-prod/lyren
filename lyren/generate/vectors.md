@@ -49,6 +49,8 @@ value (2, 2, 7, 11)
 - **Reading.** `xs[i]` copies an element that copies and lends any other one where it
   stands. The program compares i with the length and fails with `bounds`, which
   `with attempt (xs[i])` gives as `err bounds`. An index may be of any integer type.
+  The loan of a tuple, a record, an option or a result with owners is a copy of the
+  words in its block, see [their loans](owners.md#loans).
 - **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
   option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
@@ -98,8 +100,7 @@ local provider is a fault while a vector that it serves lives, see
 - A view of elements that own something, since no slice reads them.
 - An element that is a vector, an array, a loan or a function, and a vector in a
   record, a sum, a box, a cell or an option.
-- `xs[i]` where the element is a tuple, a record, an option or a result with owners,
-  see RUN.STORE.034 to 036. A push, a pop and a write take one.
+- What a pattern names behind `xs[i]` cannot move, since the vector keeps the element.
 - `main` cannot give a vector.
 - A generic function takes no vector whose elements nothing told before the call, as
   `count (vector.empty_in r ())`.
