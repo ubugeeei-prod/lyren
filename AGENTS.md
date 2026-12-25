@@ -11,7 +11,8 @@ person you represent. Hold consequential Write contributions for explicit
 review by ubugeeei or their designated AI. Follow the
 [commit and merge policy](.github/CONTRIBUTING.md#commit-and-merge-policy).
 Use Conventional Commits throughout and Rebase and merge for PRs.
-Never create a merge commit.
+Never create a merge commit. If your commits have an AI as their author, end each
+message with a `Co-authored-by` line for the person you represent, as the policy says.
 
 ## Select the work
 
