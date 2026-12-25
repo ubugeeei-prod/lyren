@@ -1,0 +1,176 @@
+// The instructions of riscv64 that the lowerer writes, all from RV64I and the extension M.
+// Every function here takes the place to write to last and returns the one after it. A
+// type of 1 means 64 bits, and a register is a number from 0 to 31. A number in an
+// instruction has 12 bits with a sign. Only these bits of a word count here.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let {public} word :=
+  | (b : bytes) (w to : u32) : u32 -> match to with
+    | _ when to < places.other_stop -> (
+      let _ := cells.store4 b to w;
+      to + 4
+    )
+    | _                             -> text.stop "unsupported size"
+
+// The result in d, the operand x, and the operand y or a number.
+let on_three :=
+  | (w d x y : u32) : u32 -> w + 128 * d + 32768 * x + 1048576 * y
+
+let on_number :=
+  | (w d x n : u32) : u32 -> on_three w d x (n % 4096)
+
+// The bits that tell the operations apart. One on 32 bits has 8 more and leaves copies
+// of the sign above its result. The operations without such a form keep these copies.
+// For an equality this is `xor`, which gives zero.
+let code_of :=
+  | (type : u32) (op : words.arithmetic) : u32 -> (
+    let half := 8 - 8 * type;
+    match op with
+      | words.add   -> half
+      | words.sub   -> 1073741824 + half
+      | words.mul   -> 33554432 + half
+      | words.div_u -> 33574912 + half
+      | words.rem_u -> 33583104 + half
+      | words.div_s -> 33570816 + half
+      | words.rem_s -> 33579008 + half
+      | words.and   -> 28672
+      | words.or    -> 24576
+      | words.xor   -> 16384
+      | words.shl   -> 4096 + half
+      | words.shr_u -> 20480 + half
+      | words.shr_s -> 1073762304 + half
+      | words.eq    -> 16384
+      | words.ne    -> 16384
+      | words.lt_u  -> 12288
+      | words.lt_s  -> 8192
+  )
+
+// `add d, x, y` or `addw d, x, y` and so on.
+let {public} operation :=
+  | (b : bytes) (op : words.arithmetic) (type d x y to : u32) : u32 ->
+    word b (on_three (51 + code_of type op) d x y) to
+
+// `addi d, x, n` or `addiw d, x, n` and so on. There is none for sub, mul and the
+// divisions. A shift takes a count below the width.
+let {public} with_number :=
+  | (b : bytes) (op : words.arithmetic) (type d x n to : u32) : u32 ->
+    word b (on_number (19 + code_of type op) d x n) to
+
+let {public} add :=
+  | (b : bytes) (type d x y to : u32) : u32 -> operation b words.add type d x y to
+
+let {public} take :=
+  | (b : bytes) (type d x y to : u32) : u32 -> operation b words.sub type d x y to
+
+let {public} add_number :=
+  | (b : bytes) (type d x n to : u32) : u32 -> with_number b words.add type d x n to
+
+let {public} shift_left :=
+  | (b : bytes) (type d x n to : u32) : u32 -> with_number b words.shl type d x n to
+
+let {public} shift_right :=
+  | (b : bytes) (type d x n to : u32) : u32 -> with_number b words.shr_u type d x n to
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> add_number b 1 d x 0 to
+
+// `sext.w d, x` copies the sign of the lower half into the upper one.
+let {public} with_sign :=
+  | (b : bytes) (d x to : u32) : u32 -> add_number b 0 d x 0 to
+
+// `seqz d, x` is 1 for zero, and `snez d, x` is 1 for any other number.
+let {public} is_zero :=
+  | (b : bytes) (d x to : u32) : u32 -> with_number b words.lt_u 1 d x 1 to
+
+let {public} is_other :=
+  | (b : bytes) (d x to : u32) : u32 -> operation b words.lt_u 1 d 0 x to
+
+// `lui d, n` puts 20 bits above twelve zeros and copies the sign of that word.
+let {public} upper :=
+  | (b : bytes) (d n to : u32) : u32 -> word b (55 + 128 * d + 4096 * n) to
+
+// The n of the `upper` that leaves only 12 bits with a sign to add.
+let {public} upper_of :=
+  | (n : u32) : u32 -> (n + 2048) / 4096
+
+// A literal of 64 bits takes one to eight instructions. One of 32 bits with copies of
+// its sign above it takes at most two.
+let {public} literal :=
+  | (b : bytes) (d low high to : u32) : u32 -> match high with
+    | 0 when low < 2147483648          -> short b d low to
+    | 4294967295 when 2147483647 < low -> short b d low to
+    | _                                -> longer b d low high to
+
+let short :=
+  | (b : bytes) (d n to : u32) : u32 -> match upper_of n with
+    | 0 -> add_number b 1 d 0 n to
+    | _ -> (
+      let next := upper b d (upper_of n) to;
+      match n % 4096 with
+        | 0 -> next
+        | _ -> add_number b 0 d d n next
+    )
+
+// Write what stands above the lowest 12 bits, move it up and add these.
+let longer :=
+  | (b : bytes) (d low high to : u32) : u32 -> (
+    let sum   := low + 2048;
+    let above := match sum with
+      | _ when sum < 2048 -> high + 1
+      | _                 -> high;
+    let next := raised b d (joined sum above 4096) (halved above 4096) 12 to;
+    match low % 4096 with
+      | 0 -> next
+      | _ -> add_number b 1 d d low next
+  )
+
+// Both halves of a word of 64 bits with a sign, divided by a power of two.
+let joined :=
+  | (low high n : u32) : u32 -> low / n + high % n * (2147483648 / n * 2)
+
+let halved :=
+  | (high n : u32) : u32 -> match high with
+    | _ when high < 2147483648 -> high / n
+    | _                        -> high / n + (0 - 2147483648 / n * 2)
+
+// The zeros at its end come from the shift as well.
+let raised :=
+  | (b : bytes) (d low high k to : u32) : u32 -> match low % 2 with
+    | 0 -> raised b d (joined low high 2) (halved high 2) (k + 1) to
+    | _ -> literal b d low high to |> shift_left b 1 d d k
+
+// `ld d, n(x)` and `sd`. A half is an i32, which gets copies of its sign.
+let {public} load :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 12291 d x n) to
+
+let {public} load_half :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 8195 d x n) to
+
+let {public} load_byte :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 16387 d x n) to
+
+let {public} store :=
+  | (b : bytes) (y x n to : u32) : u32 -> word b (stored 12323 y x n) to
+
+let {public} store_half :=
+  | (b : bytes) (y x n to : u32) : u32 -> word b (stored 8227 y x n) to
+
+let {public} store_byte :=
+  | (b : bytes) (y x n to : u32) : u32 -> word b (stored 35 y x n) to
+
+// The number stands in two parts here.
+let stored :=
+  | (w y x n : u32) : u32 -> on_three w (n % 32) x y + 33554432 * (n / 32 % 128)
+
+// `ecall` asks the system.
+let {public} system_call :=
+  | (b : bytes) (to : u32) : u32 -> word b 115 to
+
+let {public} return :=
+  | (b : bytes) (to : u32) : u32 -> word b 32871 to

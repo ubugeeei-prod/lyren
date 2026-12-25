@@ -10,7 +10,7 @@ nor a compiler to be useful.
 | --- | --- |
 | [Wire v1](graph/README.md) | The format, its rules and the tools that read it |
 | [Machine code](machine/README.md) | The choice of registers with a witness, for every processor |
-| [Processors](arch/README.md) | The instructions of aarch64 and x86-64, and measurements |
+| [Processors](arch/README.md) | The instructions of aarch64, riscv64 and x86-64, and measurements |
 | [Systems](system/README.md) | How programs for macOS and Linux start, end and ask for something |
 | [Programs of C0](lift/README.md) | The lifter, which makes a module of a B0 image |
 | [Execution](.x/spec/semantics.md) | What a module does, and what a pass must preserve |

@@ -1,0 +1,199 @@
+// What one instruction of riscv64 can do. An operation with a literal may hold the number
+// in itself, and a switch right behind a comparison can compare by itself. Then the
+// literal or the result of the comparison needs no spot.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.machine.constants
+
+// How the number gets into the instruction. The operation holds it itself, a sum or a
+// comparison does, or a shift by so many bits stands for the operation. Only so many of
+// the lowest bits stay in `masked` and `lowest`, with one instruction and with two. The
+// register that is always zero stands in for the first operand.
+let {public} form := (
+  | absent
+  | same    u32
+  | plus    u32
+  | against u32
+  | left    u32
+  | right   u32
+  | masked  u32
+  | lowest  u32
+  | from_zero
+)
+
+// The form of an operation whose operand at a place is a literal.
+let {public} of :=
+  | (b : bytes) (at place : u32) : form -> (
+    let v := cells.load b place;
+    match place - at with
+      | 4 when constants.is_known b v -> of_second b at v
+      | 2 when constants.is_known b v -> of_first  b at v
+      | _                             -> absent
+  )
+
+let of_second :=
+  | (b : bytes) (at v : u32) : form ->
+    match code.operation b at |> words.arithmetic_of with
+      | words.add   -> small b v |> sum
+      | words.sub   -> opposite b v |> sum
+      | words.mul   -> constants.exponent b v |> times
+      | words.div_u -> constants.exponent b v |> divided
+      | words.rem_u -> constants.exponent b v |> kept
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> and_of b v
+      | words.or    -> small b v |> held_as
+      | words.xor   -> small b v |> held_as
+      | words.shl   -> same (constants.count b at v)
+      | words.shr_u -> same (constants.count b at v)
+      | words.shr_s -> same (constants.count b at v)
+      | words.eq    -> small b v |> compared
+      | words.ne    -> small b v |> compared
+      | words.lt_u  -> small b v |> compared
+      | words.lt_s  -> small b v |> compared
+
+let of_first :=
+  | (b : bytes) (at v : u32) : form ->
+    match code.operation b at |> words.arithmetic_of with
+      | words.add   -> small b v |> sum
+      | words.sub   -> zero b v
+      | words.mul   -> constants.exponent b v |> times
+      | words.div_u -> absent
+      | words.rem_u -> absent
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> and_of b v
+      | words.or    -> small b v |> held_as
+      | words.xor   -> small b v |> held_as
+      | words.shl   -> absent
+      | words.shr_u -> absent
+      | words.shr_s -> absent
+      | words.eq    -> small b v |> compared
+      | words.ne    -> small b v |> compared
+      | words.lt_u  -> zero b v
+      | words.lt_s  -> zero b v
+
+// The operand of an operation that its instruction can hold.
+let {public} operand := (
+  | neither
+  | first
+  | second
+)
+
+let {public} held :=
+  | (b : bytes) (at : u32) : operand -> match at with
+    | _ when of b at (at + 4) |> exists -> second
+    | _ when of b at (at + 2) |> exists -> first
+    | _                                 -> neither
+
+// Any other operand needs a register, also if it is a literal.
+let {public} writes_literals := false
+
+let exists :=
+  | (it : form) : bool -> match it with
+    | absent    -> false
+    | same _    -> true
+    | plus _    -> true
+    | against _ -> true
+    | left _    -> true
+    | right _   -> true
+    | masked _  -> true
+    | lowest _  -> true
+    | from_zero -> true
+
+// A number of 12 bits with a sign, as a word in two's complement.
+let range := (
+  | number u32
+  | far
+)
+
+let small :=
+  | (b : bytes) (v : u32) : range -> (
+    let low := constants.low b v;
+    match constants.high b v with
+      | 0 when low < 2048 -> number low
+      | 0 when 4294965247 < low -> match constants.type b v with
+        | 0 -> number low
+        | _ -> far
+      | 4294967295 when 4294965247 < low -> number low
+      | _                                -> far
+  )
+
+// The same for the number to add instead of taking v away.
+let opposite :=
+  | (b : bytes) (v : u32) : range -> match small b v with
+    | number n -> match n with
+      | 4294965248 -> far
+      | _          -> number (0 - n)
+    | far -> match constants.low b v with
+      | 2048 when constants.high b v = 0 -> number 4294965248
+      | _                                -> far
+
+let sum :=
+  | (it : range) : form -> match it with
+    | number n -> plus n
+    | far      -> absent
+
+let held_as :=
+  | (it : range) : form -> match it with
+    | number n -> same n
+    | far      -> absent
+
+let compared :=
+  | (it : range) : form -> match it with
+    | number n -> against n
+    | far      -> absent
+
+let and_of :=
+  | (b : bytes) (v : u32) : form -> match small b v with
+    | number n -> masked n
+    | far -> match constants.ones b v with
+      | constants.other     -> absent
+      | constants.exactly k -> lowest k
+
+let zero :=
+  | (b : bytes) (v : u32) : form -> match constants.is_nonzero b v with
+    | true  -> absent
+    | false -> from_zero
+
+let times :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> left k
+
+let divided :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> right k
+
+let kept :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> match k with
+      | _ when k < 12 -> masked (power k - 1)
+      | _             -> lowest k
+
+// Two to the power of k.
+let power :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 2 * power (k - 1)
+
+// What a switch looks at: the comparison right in front of it, which then is a part of
+// the branch, or the value of its operand.
+let {public} subject := (
+  | flags
+  | value
+)
+
+let {public} subject_of :=
+  | (b : bytes) (at : u32) : subject -> (
+    let from := cells.load b (at + 2) |> constants.definition b;
+    match at - from with
+      | 6 when code.operation b from - words.first_comparison < 4 -> flags
+      | _                                                         -> value
+  )

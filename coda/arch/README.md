@@ -7,10 +7,11 @@ together are a [target](../targets/README.md).
 | Directory | Processor | Systems | What it writes |
 | --- | --- | --- | --- |
 | [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
+| [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
 Files of the same name are [variants](../../lyren/build/packages.md#modules) of one
-module. `aarch64/bank.lyr` and `x64/bank.lyr` are both `env.package.arch.bank`, and a
+module. `aarch64/bank.lyr` and `x64/bank.lyr`, for example, are both `env.package.arch.bank`, and a
 program chooses between them with the first file of a directory that it lists. All
 files of a program come from one directory here and from one in `system`.
 
@@ -28,11 +29,12 @@ order the moves and close the branches. They ask a processor three questions.
 | | `keeper` | A spot for no value. Moves that form a circle keep one there |
 | `forms` | `operand`, `held` | Which operand an instruction holds as a literal, so that it needs no register for it |
 | | `writes_literals` | Whether each instruction can write a literal for itself |
-| | `subject`, `subject_of` | Whether a switch or a `check` looks at the flags of the comparison right in front of it. The comparison then has no result |
+| | `subject`, `subject_of` | Whether a switch or a `check` takes over the comparison right in front of it, by its flags or as a part of the branch. The comparison then has no result |
 | `branches` | `step` | How many bytes the places in the code are apart |
 | | `wait` | Write a branch to a target that has no place yet. Its last four bytes carry a number |
 | | `aim` | Give such a branch its target, and return the number |
 | | `back` | Write a branch to a place that is already there, however far that is |
+| | `short_reach`, `short_form` | How far a [short branch](../machine/README.md#branches) gets, and how to ask for one. 0 stands for a processor that needs none |
 
 A branch is a number that `branches` makes and reads, for example `jump` or
 `jump_if` with a condition. The witness asks `forms` as well, so it looks for an
@@ -64,7 +66,7 @@ and `output` of [tables.lyr](../machine/tables.lyr).
 
 ### With the shared lowerer
 
-A processor that computes in registers only, such as aarch64, takes the
+A processor that computes in registers only, such as aarch64 or riscv64, takes the
 [shared lowerer](../machine/README.md#registers-only). Its `lower` has one line for that,
 and these modules write the instructions.
 
@@ -82,19 +84,19 @@ and these modules write the instructions.
 | | `load`, `store`, `stored` | The access itself, and the register whose value a store takes |
 | `charges` | `spend`, `enter`, `leave` | Units and room |
 | `branches` | `jump`, `call`, `jump_if_zero`, `unless` | Branches as numbers, and the one for the opposite case |
-| `frame` | `plan`, `enter`, `leave`, `return` | Open and close the frame of a function |
+| `frame` | `enter`, `leave`, `return` | Open and close the frame of a function |
 
 ## What a module means
 
 Every processor keeps [what a module means](../.x/spec/semantics.md). Where the processors
 differ from it, the lowerer writes a test or another instruction.
 
-| Case | Meaning | aarch64 | x86-64 |
-| --- | --- | --- | --- |
-| Division by zero | A trap | A test in front, since the result would be zero | A test in front |
-| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | Not divided, since the processor would fault |
-| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that |
-| An access outside of the memory | A trap | A comparison in front | No page is there, and a handler makes the fault a trap |
+| Case | Meaning | aarch64 | riscv64 | x86-64 |
+| --- | --- | --- | --- | --- |
+| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be -1 | A test in front |
+| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | The instruction does that | Not divided, since the processor would fault |
+| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that | The instruction does that |
+| An access outside of the memory | A trap | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap |
 
 ## Add a processor
 

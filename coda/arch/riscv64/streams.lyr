@@ -1,0 +1,168 @@
+// The input and the output of a program go through buffers of 16 KiB below its memory.
+// The two routines for one byte take or give it in x7, and change no other register than
+// x7, x30 and x31. So no value has to move for them. The system changes only the register
+// with its answer.
+//
+// Each routine has its rare parts in front, so all branches go back. A name of a part here
+// is the place behind the code of the part before it.
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.frame
+
+let env.package.system.calls
+
+let {public} byte := 7
+
+let first         := 10
+
+let second        := 11
+
+let third         := 12
+
+// How far below the memory each buffer starts, as the n of an `upper`. The one for the
+// input stands right behind the one for the output.
+let input_start  := 1048568
+
+let output_start := 1048564
+
+// Two words for each stream, counted from the memory: the place of its next byte and the
+// end. Both are 0 once the input has ended.
+let input_next  := 0 - 32
+
+let input_end   := 0 - 24
+
+let output_next := 0 - 16
+
+let output_end  := 0 - 8
+
+// The start of a buffer in a register.
+let start_of :=
+  | (b : bytes) (d buffer to : u32) : u32 ->
+    encoder.upper b d buffer to |> encoder.add b 1 d d bank.memory
+
+let get_word :=
+  | (b : bytes) (d place to : u32) : u32 -> encoder.load b d bank.memory place to
+
+let put_word :=
+  | (b : bytes) (x place to : u32) : u32 -> encoder.store b x bank.memory place to
+
+// Both buffers are empty when a program starts. It changes x30.
+let {public} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    start_of b bank.spare input_start to
+      |> put_word b bank.spare input_next
+      |> put_word b bank.spare input_end
+      |> put_word b bank.spare output_end
+      |> start_of b bank.spare output_start
+      |> put_word b bank.spare output_next
+
+let {public} routines :=
+  | (b : bytes) (to : u32) : u32 -> flush b to |> input b |> output b
+
+// Write all bytes that wait. It may change x10 to x12, x17, x30 and x31. If the system
+// does not take them, the program ends at once.
+let flush :=
+  | (b : bytes) (done : u32) : u32 -> (
+    let start := start_of b bank.spare output_start done
+      |> put_word b bank.spare output_next
+      |> encoder.return b;
+    let _     := cells.store4 b tables.flush start;
+    let again := start_of b second output_start start;
+    get_word b third output_next again
+      |> encoder.take b 1 third third second
+      |> branches.back b (branches.jump_if_zero 1 third) done
+      |> calls.choose b calls.write_some
+      |> encoder.literal b first 1 0
+      |> calls.enter b calls.write_some
+      |> refused b first
+      |> encoder.add b 1 second second first
+      |> branches.back b branches.jump again
+  )
+
+// An answer of zero or less ends the program.
+let refused :=
+  | (b : bytes) (x to : u32) : u32 -> (
+    let w := branches.jump_if branches.less bank.zero x |> branches.unless;
+    jumps.to_known b w tables.broken to
+  )
+
+// Bring the next byte, or -1 once the input has ended. Whoever reads may have asked for
+// it, so the output goes out before the system is asked for more.
+let input :=
+  | (b : bytes) (ended : u32) : u32 -> (
+    let last := encoder.literal b byte 4294967295 4294967295 ended |> encoder.return b;
+    let more := put_word b bank.zero input_next last
+      |> put_word b bank.zero input_end
+      |> aside b frame.restoring
+      |> branches.back b branches.jump ended;
+    let start := branches.back b (branches.jump_if_zero 1 bank.other) ended more
+      |> aside b frame.saving
+      |> jumps.to_known b branches.call tables.flush
+      |> calls.choose b calls.read_some
+      |> encoder.literal b first 0 0
+      |> start_of b second input_start
+      |> encoder.literal b third room 0
+      |> calls.enter b calls.read_some
+      |> branches.back b (branches.jump_if_zero 1 first) last
+      |> refused b first
+      |> start_of b bank.spare input_start
+      |> put_word b bank.spare input_next
+      |> encoder.add b 1 bank.other bank.spare first
+      |> put_word b bank.other input_end
+      |> aside b frame.restoring;
+    let _ := cells.store4 b tables.input start;
+    let w := branches.jump_if branches.equal bank.spare bank.other;
+    get_word b bank.spare input_next start
+      |> get_word b bank.other input_end
+      |> branches.back b w more
+      |> encoder.load_byte b byte bank.spare 0
+      |> encoder.add_number b 1 bank.spare bank.spare 1
+      |> put_word b bank.spare input_next
+      |> encoder.return b
+  )
+
+let room := 16384
+
+let output :=
+  | (b : bytes) (full : u32) : u32 -> (
+    let start := aside b frame.saving full
+      |> jumps.to_known b branches.call tables.flush
+      |> aside b frame.restoring
+      |> encoder.return b;
+    let _ := cells.store4 b tables.output start;
+    let w := branches.jump_if branches.equal bank.spare bank.other;
+    get_word b bank.spare output_next start
+      |> get_word b bank.other output_end
+      |> encoder.store_byte b byte bank.spare 0
+      |> encoder.add_number b 1 bank.spare bank.spare 1
+      |> put_word b bank.spare output_next
+      |> branches.back b w full
+      |> encoder.return b
+  )
+
+// Put the registers that a call of the system takes and the return address on the stack,
+// or take them back.
+let aside :=
+  | (b : bytes) (way : frame.direction) (to : u32) : u32 -> match way with
+    | frame.saving    ->
+      encoder.add_number b 1 bank.stack bank.stack (0 - 48) to |> each b way
+    | frame.restoring ->
+      each b way to |> encoder.add_number b 1 bank.stack bank.stack 48
+
+let each :=
+  | (b : bytes) (way : frame.direction) (to : u32) : u32 ->
+    frame.one b way first 0 to
+      |> frame.one b way second 1
+      |> frame.one b way third 2
+      |> frame.one b way 17 3
+      |> frame.one b way bank.return 4

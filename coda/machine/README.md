@@ -101,6 +101,13 @@ them follow a block that leads to them and need no jump. A
 [branch forward](jumps.lyr) waits until its target has an address. Until then it
 carries the number of another branch that waits for the same target.
 
+Some processors have a short branch that does not get far. Forward it has to be chosen
+before its target has a place. For them the lowerer writes each function twice, see
+[nearby.lyr](nearby.lyr). The first time every branch forward is long, and the places of
+the blocks are kept. The second time a branch is short if its target was near enough.
+Nothing is longer then, so it still is. A processor without short branches writes each
+function once.
+
 ## Moves
 
 The operands of an edge, a call or a return move at once, but the processor
@@ -146,6 +153,7 @@ of the program. The last two also import its
 | [spots_main.lyr](spots_main.lyr) | The program that prints the spots |
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
+| [nearby.lyr](nearby.lyr) | Which branches forward can be short |
 | [order.lyr](order.lyr) | The order of moves that happen at once |
 | [moves.lyr](moves.lyr) | These moves as steps between registers and slots |
 | [bring.lyr](bring.lyr) | Where an instruction finds its operands and leaves its result |
