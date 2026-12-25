@@ -30,16 +30,30 @@ let writable :=
     | 23 -> opposite (bears_resource v value)
     | _  -> reached_kind v value
 
+// The same or an owner, for mem.replace and mem.swap, which drop nothing.
+let replaceable :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5  -> true
+    | 7  -> true
+    | 22 -> true
+    | 23 -> true
+    | 29 -> true
+    | _  -> writable v value
+
 // Bind what mut e gives. Byte 9 of the row marks a place with a record of its own.
 let name_changing :=
   | (v : bytes) (name value at : u32) : u32 -> (
     let marks := match run_marked v mark_updates with
-      | true  -> writable v value
+      | true  -> replaceable v value
       | false -> false;
+    let owns := bears_resource v value;
     match marks with
       | false -> name_local v name value at
       | true  -> (
-        let index := bind_value v name (fresh_copy v value at) held_owner at;
+        let own := match owns with
+          | true  -> value
+          | false -> fresh_copy v value at;
+        let index := bind_value v name own held_owner at;
         let _     := match run_halted v with
           | true  -> 0
           | false -> put (v, run_binding_row index + 9, 1);
@@ -47,10 +61,13 @@ let name_changing :=
       )
   )
 
+// An owner in such a place moves as one in any other.
 let may_change :=
   | (v : bytes) (index : u32) : bool -> match run_marked v mark_updates with
-    | true  -> get (v, run_binding_row index + 9) = 1
     | false -> false
+    | true  -> match get (v, run_binding_row index + 9) with
+      | 1 -> writable v (run_binding_value v index)
+      | _ -> false
 
 // A consuming use of a place that may change copies its record, as a later write would
 // show through it. A captured place may be one.
@@ -117,6 +134,7 @@ let write_place :=
     let value := match true with
       | _ when run_halted v -> 0
       | _ when old = 0      -> lacking v lacking_expression at
+      | _ when opposite (writable v old)           -> lacking v lacking_expression at
       | _ when opposite (unsettled_number v given) -> given
       | _ -> settled v given (shown_scalar v old) at;
     let whole := match run_halted v with
@@ -361,6 +379,7 @@ let with_link :=
 let names_updates :=
   | (b : bytes) (node : u32) : bool -> match true with
     | _ when node = load_word b 20            -> false
+    | _ when exchange_named b node            -> true
     | _ when opposite (node_kind b node = 25) -> names_updates b (node + 20)
     | _ when opposite (node_detail b node = role_update) -> names_updates b (node + 20)
     | _ -> match node_kind b (inside_parentheses b (first_child b node)) with

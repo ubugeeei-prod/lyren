@@ -155,7 +155,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 44. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold. [general.lyr](general.lyr) checks
     the [general `len`](slices.md#general-length) and [features.lyr](features.lyr) the
-    [features of the processor](features.md). [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`, and
+    [features of the processor](features.md). [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`,
+    [exchanges.lyr](exchanges.lyr) [`mem.replace` and `mem.swap`](updates.md#replacing-and-swapping), and
     [updates.lyr](updates.lyr) the [writes](updates.md) `x := e;` and
     `p.y := e;`. [spans.lyr](spans.lyr) tells the parts of a place apart, for these
     and for loans of a field.
@@ -408,7 +409,8 @@ supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`, with all their arguments
 `cell.get : ref (cell a) -> a / state`, for an `a` that copies, and
-`cell.replace : ref (cell a) -> a -> a / state`, `str.len`, `str.get`, `str.slice`,
+`cell.replace : ref (cell a) -> a -> a / state`,
+`mem.replace : mut a -> a -> a / state`, `mem.swap : mut a -> mut a -> () / state`, `str.len`, `str.get`, `str.slice`,
 `str.bytes`, `str.from_utf8` and `string.view` on [texts](../.x/spec/14-data.md#operations-of-the-prelude),
 `atomic.new`, `atomic.load` and
 the other operations on [atomic cells](atomics.md),

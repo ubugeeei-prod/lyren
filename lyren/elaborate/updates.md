@@ -39,6 +39,37 @@ error, and one of any other name an ownership error.
   holds a loan or lies in an arena, a whole array, a write in a function or a future
   that captured the place, one through a loan in a field, and `(x, y) := e`.
 
+## Replacing and swapping
+
+`mem.replace x e` puts `e` into the place `x` and gives what was there, and
+`mem.swap x y` lets two places change what they hold. The places stay filled, so
+nothing drops and the value need not copy. [exchanges.lyr](exchanges.lyr) gives them
+these types, by [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory):
+
+```text
+mem.replace : mut {r} a -> a -> a / state r
+mem.swap    : mut {r} a -> mut {s} a -> () / state r, state s
+```
+
+```lyren
+let take : mut (option (box u32)) -> option (box u32) / state :=
+  | slot -> mem.replace slot none
+```
+
+- A place is what a call may lend to a `mut` input, so the rules for loans of fields and
+  elements above hold. `mem.swap p.a p.b` is right and `mem.swap p.a p.a` an ownership
+  error.
+- `mem.swap xs[i] xs[j]` is unsupported unless both indices are numerals, since no
+  proof that they differ is read yet.
+- The new contents may not lie in an arena that ends before the place, also where a
+  callee puts them there. A swap of values from an arena is unsupported.
+- Contents that may hold a loan or a function, a linear value, a future, a provider and
+  an atomic are unsupported, and so is a type parameter that may stand for one.
+- Unsupported are an owner in a field, either name without both arguments, and
+  `mem.take`, whose signature has the effect of making the default.
+
+[MEM.OWN](../.x/tests/ownership/owners/exchanges.lyr) shows them.
+
 [SYN.BIND](../.x/tests/syntax/bindings/writes.lyr) has the writes that run, those of a
 [field](../.x/tests/syntax/bindings/written_fields.lyr) and the
 [blocked](../.x/tests/syntax/bindings/blocked.lyr) ones.

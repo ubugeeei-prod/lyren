@@ -51,7 +51,8 @@ join these files in this order.
 10. [records.lyr](records.lyr) constructs nominal values, through their
     constructor clauses or, for a record, field by field, reads fields and
     drops values. [cells.lyr](cells.lyr) reads and writes cells, and
-    [updates.lyr](updates.lyr) writes [places](#places-that-change).
+    [updates.lyr](updates.lyr) writes [places](#places-that-change), whose contents
+    [exchanges.lyr](exchanges.lyr) replaces and swaps.
 11. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
     runs `with attempt (e)`.
 12. [requests.lyr](requests.lyr) runs the [operations of a program and their
@@ -280,8 +281,14 @@ checker tells where, and without its answers such a result is unsupported, since
 would lose the writes.
 
 Such a run trusts the checker that no loan conflicts. A unit that names pointers checks
-each access instead, and there only a number or a truth value is written. An owner is
-never replaced.
+each access instead, and there only a number or a truth value is written.
+
+`mem.replace` and `mem.swap` copy the record of the old contents and then write as
+above. They may move an owner, which `x := e;` never replaces, as nobody would drop it.
+The copy has the same resource, and the place has another one from then on, so each
+drops once. Unsupported are an owner in an element, a field that owns something only
+before or only after the call if a value around it has a resource of its own, and both
+operations in a unit that names pointers.
 
 ## Captures
 
