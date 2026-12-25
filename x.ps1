@@ -13,15 +13,33 @@ if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
     exit 127
 }
 
+# Windows PowerShell, which is version 5.1, hands words on without escaping their
+# quotes or the backslashes before its own quotes, and leaves out empty ones.
+$words = $args
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    $words = @($args | ForEach-Object {
+        $word = "$_" -replace '(\\*)"', '$1$1\"'
+        if ($word -match '\s') { $word = $word -replace '(\\+)$', '$1$1' }
+        if ($word) { $word } else { '""' }
+    })
+}
+
 # WSL passes only the variables that WSLENV names. LYREN is a path inside WSL.
-$inherited = $env:WSLENV
-$env:WSLENV = (@($inherited, 'LYREN', 'LYREN_BOOT_REBUILD', 'NO_COLOR') |
-    Where-Object { $_ }) -join ':'
+# WSL_UTF8 is for the messages of wsl.exe, which are UTF-16 without it.
+$inherited = $env:WSLENV, $env:WSL_UTF8, [Console]::OutputEncoding
+$names = $env:WSLENV, 'LYREN', 'LYREN_BOOT_REBUILD', 'LYREN_MOTION', 'NO_COLOR'
+$env:WSLENV = ($names | Where-Object { $_ }) -join ':'
+$env:WSL_UTF8 = '1'
 try {
-    & wsl.exe --cd "$PSScriptRoot" --exec sh ./x.sh @args
+    # Decode captured output as UTF-8, whatever the code page of the console is.
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+    # Windows PowerShell takes a redirected line on stderr for an error, and it
+    # would stop here.
+    $ErrorActionPreference = 'Continue'
+    & wsl.exe --cd "$PSScriptRoot" --exec sh ./x.sh @words
     $status = $LASTEXITCODE
 }
 finally {
-    $env:WSLENV = $inherited
+    $env:WSLENV, $env:WSL_UTF8, [Console]::OutputEncoding = $inherited
 }
 exit $status
