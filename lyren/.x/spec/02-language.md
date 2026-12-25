@@ -2,7 +2,7 @@
 
 [01 · Development profiles](01-profile.md) · [Contents](README.md) · [03 · Source profile 1](03-syntax.md)
 
-[Specification](README.md) · Book chapters 0–5 and 15 · [Rules](index.json) R001–R012, R035–R060, R139–R188, R226–R269
+[Specification](README.md) · Book chapters 0–5 and 15 · [Rules](38-rules.md) R001–R012, R035–R060, R139–R188, R226–R269
 
 This chapter specifies the full language draft. [S0](s0/) has its own smaller grammar. Examples are independent fragments unless explicitly linked. The grammar below describes forms, not a parser generator input.
 

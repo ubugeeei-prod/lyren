@@ -20,7 +20,7 @@ other nonzero exit as a CI failure even if a report can be rendered.
 "$work/runner" "$work" --adapter "$work/literals" > adapter.log
 bash .x/join.sh .x/{laws,coverage}.lyr > "$work/coverage.lyr"
 {
-  cat lyren/.x/spec/index.json
+  xargs cat < lyren/.x/spec/rules.files
   echo
   tail -c +2 "$work/lists"
   for suite in defaults destruction execution guards inference judgments; do
@@ -64,7 +64,7 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 ## Rules and their evidence
 
 The table has a row for every rule of
-[index.json](../lyren/.x/spec/index.json): the case that the rule accepts,
+[rules.files](../lyren/.x/spec/rules.files): the case that the rule accepts,
 the case that it rejects, and the stages that ran each of the two. No row is
 written by hand. [laws.lyr](laws.lyr) makes them from what the cases say.
 

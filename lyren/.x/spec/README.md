@@ -91,7 +91,7 @@ For the bootstrap compiler, go directly to the [S0 revision 7 contract](s0/).
 
 1. Identify the dialect and edition. Stage specifications govern stage behavior. Never infer full-language semantics from a seed shortcut.
 2. Find the [78 design entries](37-decisions.md). D01–D53 record adopted directions and D71–D78 what the owner decided since. D54–D70 retain the recommendation status of the original ledger. Later specific observations can settle a narrower question.
-3. Look up the [269 rules](38-rules.md). Each R identifier links its [law](index.json), original page, input and expected observation. These are finite requirements. The remaining corpus adds boundary and scenario cases. A fixture is not proof that an adapter executes it.
+3. Look up the [269 rules](38-rules.md). Each R identifier links its [law](rules.files), original page, input and expected observation. These are finite requirements. The remaining corpus adds boundary and scenario cases. A fixture is not proof that an adapter executes it.
 4. Check the [decision queue](39-open.md). Within the full draft use specific revisions and recorded rules over earlier illustrative examples. Where requirements conflict, keep both examples, document the conflict and settle it explicitly before treating one as normative. A recommendation, performance target or open algorithm is not a stable promise.
 5. For a change, update the English chapter, affected rule and evidence together. Retain prior observations for supported editions. Run [the checks](../../../.x/checks.md). Record unsupported cases rather than inferring success from the absence of a diagnostic.
 

@@ -15,10 +15,11 @@ bash .x/join.sh lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/std/text/utf8.lyr 
 lyren/bootstrap/b0/native/linux0.static < "$work/rules.b0" > "$work/rules"
 chmod 700 "$work/rules"
 cp lyren/.x/book/language-design.html "$work/"
-"$work/rules" < lyren/.x/spec/index.json > "$work/rules.html"
+xargs cat < lyren/.x/spec/rules.files | "$work/rules" > "$work/rules.html"
 ```
 
-The generator checks the complete array before writing the first tag.
+[rules.files](../.x/spec/rules.files) lists a file for each group of rules.
+The generator reads their arrays as one and checks it before writing the first tag.
 It expects R001 through R269 in order and nonempty UTF-8 strings without
 C0 controls in each group, title and law. It shares the JSON reader's
 262,144-byte input and 20,000-record limits. Discard output on any
@@ -568,7 +569,7 @@ at a stale page. A topic must name an earlier page. Unknown IDs, a
 difference in case and labels that are not plain text stop the build.
 The same byte-for-byte comparison with the draft applies.
 
-For chapter 19, the test builds the rule index from `lyren/.x/spec/index.json`
+For chapter 19, the test builds the rule index from `lyren/.x/spec/rules.files`
 and compares all 269 destinations with the anchors and visible rule IDs
 in the generated reader, in order. It checks the Japanese chapter against
 the original byte for byte, allowing only the inserted LF between pages.
