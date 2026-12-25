@@ -368,8 +368,8 @@ fails shows its exit status, never a verdict.
   the future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an
   exclusive loan of the same call, so `overlapping_loans` is ownership, as
   INF.PROJ.025 observes. A linear value that a path leaves is `ownership` where
-  it is left, so `unused_linear` and `linear_exit` are ownership, as MEM.OWN.095
-  and EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame
+  it is left, so `linear_exit` is ownership, as MEM.OWN.095 and EFF.FAIL.063
+  observe. A failure payload that keeps a loan of the frame
   it leaves is `ownership` at the payload, so `escaping_loan` is
   ownership, as EFF.FAIL.073 observes. A write to a place that `mut` did not
   bind is `ownership` at the write, so `immutable_place` is ownership, as
