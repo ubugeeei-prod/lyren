@@ -34,9 +34,9 @@ value. Status 1 means it failed and already dropped what it held.
 - **Failure handlers.** `attempt` runs what it protects in a group of its
   own. A failure arm inside it ends that group instead of the function
   and undoes only what the protected part acquired, so the enclosing
-  provider and locals survive. The status and the value form a result,
-  which can only be discarded so far: a discarded result drops its owned
-  value only when the handled computation succeeded.
+  provider and locals survive. The status and the value form a
+  [result](results.md). One that a sequence discards drops its owned value
+  only when the handled computation succeeded.
   An owned local from outside may move into the protected part before its
   steps that can fail. One that would move after such a step is unsupported
   `expression`, since nothing would own it once the step failed.

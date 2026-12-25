@@ -45,10 +45,13 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
-| | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option. |
+| | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
+| | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). |
+| | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt and tracks what a function raises. |
 | | [applications.lyr](applications.lyr) lowers constructors, calls and integer types. |
-| | [handlers.lyr](handlers.lyr) lowers handler values, scopes, bindings with a handler and `alloc.in`, installs and restores providers and discards results. |
-| | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
+| | [handlers.lyr](handlers.lyr) lowers handler values, scopes, bindings with a handler and `alloc.in`, installs and restores providers and runs what `attempt` protects. |
+| | [functions.lyr](functions.lyr) loads the table, types and emits functions and provides `generate_unit`. |
+| | [entry.lyr](entry.lyr) finds `main`, writes the entry of the program and decides which value it prints. |
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. |
@@ -56,8 +59,8 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
-| | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option, a product or a sum, read in place or consumed, one group per arm. |
-| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a product or a sum and binds an arm's names. |
+| | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option, a result, a product or a sum, read in place or consumed, one group per arm. |
+| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a result, a product or a sum and binds an arm's names. |
 | | [decisions.lyr](decisions.lyr) decides between arms that look inside a payload. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
@@ -235,15 +238,16 @@ let main :=
   )
 ```
 
-The program prints `heap 0`, `success` and `value 5`. A value is reported as the
-evaluator prints it, an integer in decimal, a bool as `true` or `false`, unit as
-`()`, text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, an option
-as its constructor applies, `none`, `some 3` or `some (some 3)`, a tuple as its
-parts between parentheses, `(74, (true, ()))` or `(3,)`, a record with its name
-and labels, `point (x 3, y 4)`, and an array as its literal, but only after a
-success. A value of another type has no report yet, so `V` leaves such a
-`result` unsupported. Requests `G`, `H` and `A` print no value, and the programs
-they give are the same as before `V` existed.
+The program prints `heap 0`, `success` and `value 5`. A value is reported as
+the evaluator prints it, an integer in decimal, a bool as `true` or `false`,
+unit as `()`, text between quotes, as `value "hello Lyren"` for RUN.UNIT.002,
+an option as its constructor applies, `none`, `some 3` or `some (some 3)`, a
+result as `ok 7` or `err "zero"`, a tuple as its parts between parentheses,
+`(74, (true, ()))` or `(3,)`, a record with its name and labels,
+`point (x 3, y 4)`, and an array as its literal, but only after a success. A
+value of another type has no report yet, so `V` leaves such a `result`
+unsupported. Requests `G`, `H` and `A` print no value, and the programs they
+give are the same as before `V` existed.
 
 The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lyr)
 matches an option of a word, and its `payload none` reports `value 0`
@@ -298,11 +302,12 @@ checker reads it. A `u64`, an `i64` and an `f64` take two words, an option one
 more than what it holds, unit none and any other input one, and each input
 starts within the first 14 words of a function. The types `array t n` and
 `fin n`, the literal `[x, y]` and the index `xs[i]` have
-[a page of their own](arrays.md).
+[a page of their own](arrays.md), and so have [`result t e`, `ok x`, `err x`,
+`fail e` and `x?`](results.md).
 
 The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as
 `let point := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`,
-options, tuples and records of these, in at most 15 words. An option takes one
+options, results, tuples and records of these, in at most 15 words. An option takes one
 word for its tag beside those of what it holds, which may be the same types. An
 input may name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)`
 write their types, and `(x, y)` or `(x := a, y := b)` has those of the
@@ -332,17 +337,17 @@ one may hold and what is unsupported.
 runs its `e`, as in `let later := future (log "body"; k + 1); later.await`. See
 [futures](lowering.md).
 
-A signature is an arrow from each input's type, `()` for a unit input, to
-the result, as `string -> string` for `| (t : string) -> body`. An input
-that is a name alone and a clause that writes no result have the types of
-the signature, which the parse filter put into the image. The collect
-filter compares the signature with what the clause writes, and the
-generator checks the body against the result, so
-`let f : u32 -> string := | x -> x` is rejected for type at the body, where
-the checker rejects it too. The result may name the effects `log`, `state`,
-`state r`, `async`, `diverge`, `io` and `fs.read` and effect parameters, one or
-several, as in `ref {r} (cell u32) -> u32 / log, state r` or
-`(a -> b / e) -> a -> b / e`. The generator only reads them: the checker decides
+A signature is an arrow from each input's type, `()` for a unit input, to the
+result, as `string -> string` for `| (t : string) -> body`. An input that is a
+name alone and a clause that writes no result have the types of the signature,
+which the parse filter put into the image. The collect filter compares the
+signature with what the clause writes, and the generator checks the body
+against the result, so `let f : u32 -> string := | x -> x` is rejected for type
+at the body, where the checker rejects it too. The result may name the effects
+`log`, `state`, `state r`, `fail e`, `async`, `diverge`, `io` and `fs.read` and
+effect parameters, one or several, as in
+`ref {r} (cell u32) -> u32 / log, state r` or `(a -> b / e) -> a -> b / e`. The
+generator only takes the type of a failure from them: the checker decides
 whether the body stays within them. A signature that differs from its clause,
 one with another effect, one of several clauses without a pattern and one of
 anything but a function are unsupported. When such a signature names a type
@@ -415,12 +420,12 @@ let mirror :=
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the same
 way. A match on an option takes `some` with a pattern for the payload, `none`
-and a final `_` or name. A match on a bool takes `true`, `false` and a final `_`
-or name, and one on a tuple or a record a pattern for each part, as
-`(0, (_, some n))` or `(x := a, y := _)`, a name or `_`. Any arm of these may
-have a guard. A constructor of another type is a type error in any of them and
-in a match on a word. Arms are tried in order, so several may name one
-constructor:
+and a final `_` or name. A match on a bool takes `true`, `false` and a final
+`_` or name, one on a result `ok` and `err` with a pattern each, and one on a
+tuple or a record a pattern for each part, as `(0, (_, some n))` or
+`(x := a, y := _)`, a name or `_`. Any arm of these may have a guard. A
+constructor of another type is a type error in any of them and in a match on a
+word. Arms are tried in order, so several may name one constructor:
 
 ```lyren
 let last :=
@@ -503,9 +508,9 @@ where a program names it, since no call of foreign code is lowered yet.
 | 10 | 4 functions typed within one another, those of a cycle included |
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
-| 13 | 256 arms of a match on a bool, an option or a sum, whose patterns look at 128 places |
+| 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
 | 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
-| 15 | 96 types of options, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
+| 15 | 96 types of options, results, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
 
 A level of depth nests at most six calls and a nested typing about eight, so
 the depth and nesting limits keep the generator clear of a silent native
@@ -583,40 +588,41 @@ final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`, a written
 type of a local provider, as in `let p : provider := arena 3;`, inputs of
-handler type, a value of `layout t`, results kept or returned, several clauses
-without a pattern, what [function values](lowering.md) lack, a tuple or a record
-with a part that is owned, a provider or a function, one of more than 15 words
-and one in a box, a field whose type only its initializer
-tells, `join`, `race`, `fork` and the handler `scope`, which make and run
-futures beside others, a constructor or a prelude word as a function, other
-instantiations of a sum's type parameter, an instance chosen by the type around
-a call, as `greet (same "Lyren")` for a `str` input, a type parameter that
-stands for a loan, `cell a` before an argument gives `a` its type, guarded arms
-of a sum, `decide`, an equality of anything but integers and bools or as a
-value, an arm that moves an owned value from outside the match, reading a handle
-field through a loan without consuming the value, a division of integers other
-than `u32`, `==` and `!=`, since
+handler type, a value of `layout t`, several clauses without a pattern, what
+[function values](lowering.md) lack, a tuple or a record with a part that is
+owned, a provider or a function, one of more than 15 words and one in a box, a
+field whose type only its initializer tells, `join`, `race`, `fork` and the
+handler `scope`, which make and run futures beside others, a constructor or a
+prelude word as a function, other instantiations of a sum's type parameter, an
+instance chosen by the type around a call, as `greet (same "Lyren")` for a
+`str` input, a type parameter that stands for a loan, `cell a` before an
+argument gives `a` its type, guarded arms of a sum, `decide`, an equality of
+anything but integers and bools or as a value, an arm that moves an owned value
+from outside the match, reading a handle field through a loan without consuming
+the value, a division of integers other than `u32`, `==` and `!=`, since
 [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives
 this dialect no default `==`, a chain such as `a < b < c`, an order on anything
 but numbers and the other operators, `/` of integers, `float 16` and
-`float 128`, a floating number in a hole, `checked.add`
-and its siblings on another integer than a `u32`, reading a cell, for which no
-chapter names an operation yet, a function that gives a loan of a cell back, a
-cell in a cell or in a field, new contents of a cell that reach a provider which
-its first ones do not, a piped write `e |> cell.set c` to a `c` that is no name,
-a guard that calls a function with a cell of its own, a loan of a sum or a box,
-explicit region annotations, a direct initializer that names its destination,
-pinning, cancellation and what [arrays](arrays.md) lack are missing, and so are
-an option of an array, of a sum or of another value that is owned, a `none`
-whose type only a later arm or argument tells, a report of a value other than a
-number, a bool, unit, text or an option, a product or an array of these, the
-other prelude words that the checker reads, as `u128`, an integer in hex or with
-a point or an exponent, a box of anything but a `u32`, a sum or a box, a match or a sequence checked against `str`, a hole
-of another type than an integer or a text, as a bool, and freeing a built text.
-Recursion through a function without a written result type is unsupported, as is
-an effect other than `log`, `state`, `async`, `diverge`, `io`, `fs.read` and a
-parameter that a signature writes, and an implicit input `{e : effect}`. The
-checker asks for `diverge`, as in `u32 -> u32 / diverge`, of recursion that
-nothing certifies. Termination is not checked here, and the program of a test
-does not bound its call depth. See the
+`float 128`, a floating number in a hole, `checked.add` and its siblings on
+another integer than a `u32`, reading a cell, for which no chapter names an
+operation yet, a function that gives a loan of a cell back, a cell in a cell or
+in a field, new contents of a cell that reach a provider which its first ones
+do not, a piped write `e |> cell.set c` to a `c` that is no name, a guard that
+calls a function with a cell of its own, a loan of a sum or a box, explicit
+region annotations, a direct initializer that names its destination, pinning,
+cancellation and what [arrays](arrays.md) and
+[results](results.md#what-is-missing) lack are missing, and so are an option of
+an array, of a sum or of another value that is owned, a `none` whose type only
+a later arm or argument tells, a report of a value other than a number, a bool,
+unit, text or an option, a result, a product or an array of these, the other
+prelude words that the checker reads, as `u128`, an integer in hex or with a
+point or an exponent, a box
+of anything but a `u32`, a sum or a box, a match or a sequence checked against
+`str`, a hole of another type than an integer or a text, as a bool, and freeing
+a built text. Recursion through a function without a written result type is
+unsupported, as is an effect other than `log`, `state`, `fail e`, `async`,
+`diverge`, `io`, `fs.read` and a parameter that a signature writes, and an
+implicit input `{e : effect}`. The checker asks for `diverge`, as in
+`u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is not
+checked here, and the program of a test does not bound its call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

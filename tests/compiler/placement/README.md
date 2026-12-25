@@ -333,6 +333,12 @@ Each of these changes made the replay fail when it was tried.
   fault.
 - A dropped block joins no list: array_turns stops with `fault: array space
   full`.
+- A match on a result looks for what `err` carries and finds no payload:
+  result_order prints `value (1, 2, 3, 40)`.
+- A result of two words is the status and the value of the attempt, as one of a
+  `never` is: result_levels prints `value (ok 12, err "", err "")`.
+- The first of two failures names the type of both: result_mixed runs.
+- An attempt keeps the variables of its body: result_parts reaches limit 6.
 - `f32_key` or `f64_key` leaves negative numbers as they are: float_order logs
   ` yynn` for -1 and -2, or for minus infinity and the least number.
 - `jammed` gives its word as it is: float_arithmetic logs ` yyynyy` first.

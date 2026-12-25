@@ -20,6 +20,7 @@
 //   1044 one byte for each arm, 1 once a decision selects it
 //   1300 the facts, 12 bytes each: the place, 1 for a head and 2 for none
 //        of the heads named there, and the head
+//   1660 the type of the value at the place that a branch tests
 //
 // A place is a word of the subject, by its number in the table at
 // generate_place_base, which gives the place above it, or zero, and the number
@@ -129,9 +130,13 @@ let pattern_of_word :=
     match word with
       | _ when is_product ty -> part_of_word g b (pattern_tuple g b pattern) ty 0 word
       | 0 -> pattern
-      | _ when is_option ty ->
+      | _ when is_option ty  ->
         pattern_of_word g b payload (option_payload g ty) (word - 1)
-      | _                   -> payload
+      | _ when is_outcome ty -> (
+        let (_, tag) := pattern_head g b pattern;
+        pattern_of_word g b payload (part_type g ty tag) (word - 1)
+      )
+      | _                    -> payload
   )
 
 let part_of_word :=
@@ -202,8 +207,13 @@ let open_place :=
       | _ when is_product ty ->
         open_part g b (pattern_tuple g b pattern) ty 0 above word
       | _ when place = 0     -> 0
-      | _ when unsettled g place 0 -> place
-      | _ when own = type_option   ->
+      | _ when unsettled g place 0     -> (
+        let _ := set_decision g 1660 ty;
+        place
+      )
+      | _ when own = type_outcome_base ->
+        open_place g b payload (part_type g ty index) above (word + 1)
+      | _ when own = type_option ->
         open_place g b payload (option_payload g ty) above (word + 1)
       | _ when sum_kind own -> (
         let (left, right) := constructor_fields g b index pattern;
@@ -275,9 +285,10 @@ let emit_inner :=
 // whose numerals an arm never names all.
 let heads_of :=
   | (g : bytes) (ty : u32) : u32 -> match true with
-    | _ when ty = type_word -> 0
-    | _ when sum_kind ty    -> variants g (ty - type_sum_base) 0 0
-    | _                     -> 2
+    | _ when ty = type_word         -> 0
+    | _ when sum_kind ty            -> variants g (ty - type_sum_base) 0 0
+    | _ when ty = type_outcome_base -> result_cases g (decision_word g 1660)
+    | _                             -> 2
 
 // Every head that an open arm names at the place gets a case of its own, and
 // the values with none of them share the last one. When the cases name

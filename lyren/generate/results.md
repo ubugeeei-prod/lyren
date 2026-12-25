@@ -1,0 +1,68 @@
+# Results and failures
+
+A failure may carry a value. [Chapter 21](../.x/spec/21-resources.md) gives
+`fail e`, `attempt` and `x?`, and `result t e` is the type of what an attempt
+gives:
+
+```lyren
+let checked :=
+  | (n : u32) : result u32 string -> match n with
+    | 0 -> err "zero"
+    | _ -> ok (n * 2)
+
+let twice :=
+  | (n : u32) : u32 / fail string -> (checked n)? + 1
+
+let main :=
+  | () -> (with attempt (twice 4), with attempt (twice 0))
+```
+
+`main` gives `(ok 9, err "zero")`.
+
+## Results
+
+- `t` and `e` are of a type that copies and that a program prints: a number, a
+  `fin`, `bool`, `()`, `str`, `string` or an option, a result, a tuple or a record
+  of these. `e` may be `never`. A result that holds a sum, a box, an array, a cell
+  or a function is unsupported.
+- A result copies too, and it requests no slot. It takes one word for its tag, 0
+  for `ok` and 1 for `err`, and as many as the longer of its two sides takes, 15 in
+  all at most. The words that the shorter side leaves over are zero.
+- Its type has a record in the table of [products.lyr](products.lyr), so equal types
+  are equal words. A result goes wherever an option of that length goes.
+- `ok x` and `err x` take the type that is expected where they stand and tell `x`
+  its side of it. One without any is unsupported `expression`.
+- A match takes `ok` and `err` with a pattern for what they carry, and guards. The
+  arms must cover both, but for the side of a `never`.
+
+## Raising
+
+- `fail e` keeps the words of `e` in the machine and gives the status 1. All that
+  the function holds is dropped after that, newest first, and nothing on the way
+  out keeps other words. So a call that passes the failure on does nothing for it.
+- `x?` gives what `ok` carries and raises what `err` carries. An `x` of another type
+  is a type error.
+- Neither the row nor the signature has to name the failure. A row that does, as
+  `u32 / fail u8`, gives the type to the numerals of each `fail` in the body.
+- An expression that never gives a value, as `fail e`, may be an arm, the end of a
+  sequence and the body of a function or of an attempt. It is unsupported as an
+  operand, an argument, a field or a payload.
+- A `main` that fails prints `main failed with` and the value, or `fail` and the
+  value in a test.
+
+## Attempts
+
+- An attempt that a sequence discards drops what its body gave. The body may give
+  and raise anything there.
+- Any other attempt is a value of type `result t e`: `t` is the type of its body and
+  `e` that of the failures in it, or `never` without one.
+- `e` stands for the values only. A slot that a provider of the caller or the heap
+  refuses inside such an attempt fails what is around it as well. The checker asks
+  an attempt around an arena of its own for more than this, so that one is
+  unsupported `handler`, and so are failures of two types in one attempt.
+
+## What is missing
+
+Results that own a part, a kept attempt whose body gives an owned value or a loan,
+a bare `fail` in a row, an initializer of a field that raises, and a kept attempt
+around a call of the function that it is in where no row tells the type.

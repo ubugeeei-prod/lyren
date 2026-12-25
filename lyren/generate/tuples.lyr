@@ -14,44 +14,40 @@ let lower_tuple :=
 // no variables of its own then.
 let lower_onto :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let at    := node_start b node;
-    let part  := first_part b node;
-    let built := constructed_record g b node;
-    let form  := option_of g b node;
-    match form with
-      | makes_none   -> none_onto g b node
-      | makes_some e -> match generation_descend g at with
-        | false -> (0, 0)
-        | true  -> (
-          let (ty, words) := some_onto g b e;
-          (generation_ascend g ty, words)
-        )
-      | makes_other  -> value_onto g b node at part built
+    let at := node_start b node;
+    match generation_descend g at with
+      | false -> (0, 0)
+      | true  -> (
+        let (ty, words) := value_onto g b node at;
+        (generation_ascend g ty, words)
+      )
   )
 
 let value_onto :=
-  | (g b : bytes) (node at part built : u32) : (u32, u32) -> match true with
-    | _ when opposite (generation_descend g at) -> (0, 0)
-    | _ when 0 < built -> (
-      let argument := next_sibling b (first_child b (unwrapped b node));
-      let (ty, words) := record_onto g b (built - 1) argument;
-      let _ := generation_ascend g 0;
-      (ty, words)
-    )
-    | _ when part = 0  -> (
-      let _ := note_guess g b node;
-      let (ty, operand) := lower g b node;
-      let _     := generation_ascend g 0;
-      let words := match generation_failed g with
-        | true  -> 0
-        | false -> push_words g ty operand 0 0 at;
-      (ty, words)
-    )
-    | _ -> (
-      let (parts, words) := lower_parts g b part 0 0;
-      let _ := generation_ascend g 0;
-      (close_product g 0 parts lacking_expression at, words)
-    )
+  | (g b : bytes) (node at : u32) : (u32, u32) -> (
+    let part  := first_part b node;
+    let built := constructed_record g b node;
+    let (tag, carried) := carried_value g b node;
+    match option_of g b node with
+      | makes_none   -> none_onto g b node
+      | makes_some e -> some_onto g b e
+      | makes_other  -> match true with
+        | _ when 0 < carried -> result_onto g b node tag carried
+        | _ when 0 < built   ->
+          record_onto g b (built - 1) (sibling_of b (first_child b (unwrapped b node)))
+        | _ when 0 < part    -> (
+          let (parts, words) := lower_parts g b part 0 0;
+          (close_product g 0 parts lacking_expression at, words)
+        )
+        | _ -> (
+          let _ := note_guess g b node;
+          let (ty, operand) := lower g b node;
+          let words := match generation_failed g with
+            | true  -> 0
+            | false -> push_words g ty operand 0 0 at;
+          (ty, words)
+        )
+  )
 
 // Each type waits with the parts, see keep_part. Return how many parts and words
 // there are.
@@ -178,6 +174,7 @@ let lower_only_arm :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when checked = 0         -> (found, value)
+      | _ when found = type_never  -> (found, value)
       | _                          -> (checked_type g b body found checked, value)
   )
 
@@ -188,6 +185,7 @@ let emit_shown :=
     | _ when ty = type_option -> 0
     | _ when is_option ty     -> emit_product_report g b ty
     | _ when is_array ty      -> emit_array_report   g b ty
+    | _ when is_outcome ty    -> emit_product_report g b ty
     | _                       -> 0
 
 // What main gives as a product prints as the evaluator prints it, the parts between
@@ -216,8 +214,9 @@ let say_value :=
       emit_byte g 41
     )
     | _ when ty = type_option  -> say_plain g ty word
-    | _ when is_option ty -> say_tagged g b (option_payload g ty) word stands_alone
-    | _                   -> say_plain g ty word
+    | _ when is_option ty  -> say_tagged g b ty word stands_alone
+    | _ when is_outcome ty -> say_tagged g b ty word stands_alone
+    | _                    -> say_plain g ty word
 
 let say_plain :=
   | (g : bytes) (ty word : u32) : u32 -> (

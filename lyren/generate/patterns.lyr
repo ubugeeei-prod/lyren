@@ -85,13 +85,20 @@ let visible_word :=
 
 // The type of the values that a pattern matches, or zero for a binder and
 // _, which match every value, and the head that the value must have: a
-// number, a constructor as its declaration, or a prelude word's value.
+// number, a constructor as its declaration, or a prelude word's value. ok and err are
+// binders like any other name unless a payload follows. Their type here,
+// type_outcome_base, is that of every result.
 let pattern_head :=
   | (g b : bytes) (pattern : u32) : (u32, u32) -> match pattern with
     | 0 -> (0, 0)
     | _ -> (
-      let (head, _) := pattern_parts b pattern;
-      head_value g b head
+      let (head, payload) := pattern_parts b pattern;
+      let tag := prelude_code b head - word_ok;
+      match true with
+        | _ when payload = 0        -> head_value g b head
+        | _ when opposite (tag < 2) -> head_value g b head
+        | _ when 0 < pattern_constructor g b head -> head_value g b head
+        | _ -> visible_word g b head type_outcome_base tag
     )
 
 let head_value :=
@@ -203,12 +210,14 @@ let check_plain :=
       | false -> literal_fits;
     let unit  := ty = type_unit;
     let named := node_kind b head = tree_name;
-    let fits  := match own = type_option with
-      | true  -> is_option ty
-      | false -> own = ty;
-    let hidden := match own = type_option with
-      | true  -> 0 < find_local g b head
-      | false -> false;
+    let fits  := match own with
+      | _ when own = type_option       -> is_option  ty
+      | _ when own = type_outcome_base -> is_outcome ty
+      | _                              -> own = ty;
+    let hidden := match own with
+      | _ when own = type_option       -> 0 < find_local g b head
+      | _ when own = type_outcome_base -> 0 < find_local g b head
+      | _                              -> false;
     match true with
       | _ when generation_failed g      -> 0
       | _ when 0 < sibling_of b payload -> lacking g lacking_expression at
@@ -228,6 +237,7 @@ let check_plain :=
       | _ when hidden        -> lacking g lacking_expression at
       | _ when opposite fits -> refuse g violated_type at
       | _ when sum_kind own  -> check_fields g b index payload root at
+      | _ when is_outcome ty -> check_pattern g b (part_type g ty index) payload root
       | _ when index = option_some -> match payload with
         | 0 -> lacking g lacking_expression at
         | _ -> check_pattern g b (option_payload g ty) payload root
@@ -440,7 +450,7 @@ let bind_arm :=
 let bind_copies :=
   | (g b : bytes) (pattern ty operand : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (own, _) := pattern_head g b pattern;
+    let (own, tag) := pattern_head g b pattern;
     let part := match is_product ty with
       | true  -> pattern_tuple g b pattern
       | false -> 0;
@@ -450,6 +460,8 @@ let bind_copies :=
       | _ when own = type_option -> match payload with
         | 0 -> 0
         | _ -> bind_copies g b payload (option_payload g ty) (operand + 1)
+      | _ when own = type_outcome_base ->
+        bind_copies g b payload (part_type g ty tag) (operand + 1)
       | _ when 0 < own -> 0
       | _ when opposite (node_kind b head = tree_name) -> 0
       | _ when words_of ty = 0 -> bind_copy g b head ty 0
@@ -536,7 +548,7 @@ let bind_place :=
 let bind_field :=
   | (g b : bytes) (pattern ty handle above word : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (own, _) := pattern_head g b pattern;
+    let (own, tag) := pattern_head g b pattern;
     let part := match is_product ty with
       | true  -> pattern_tuple g b pattern
       | false -> 0;
@@ -547,6 +559,8 @@ let bind_field :=
       | _ when 0 < part    -> bind_field_parts g b part ty 0 handle above word
       | _ when own = type_option ->
         bind_field g b payload (option_payload g ty) handle above (word + 1)
+      | _ when own = type_outcome_base ->
+        bind_field g b payload (part_type g ty tag) handle above (word + 1)
       | _ when 0 < own              -> 0
       | _ when wildcard_name b head -> 0
       | _ when opposite (node_kind b head = tree_name) -> 0

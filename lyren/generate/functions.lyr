@@ -55,12 +55,14 @@ let settle :=
     let requests := declared_field g index 1;
     let served   := declared_field g index 2;
     let regions  := declared_field g index 3;
+    let failures := load_word g (failure_record index);
     let ty       := lower_function g b index;
     let at       := node_start b (declared_name g index);
     let same     := match true with
       | _ when opposite (found = ty) -> false
-      | _ when opposite (requests = declared_field g index 1) -> false
-      | _ when opposite (served = declared_field g index 2)   -> false
+      | _ when opposite (requests = declared_field g index 1)           -> false
+      | _ when opposite (served = declared_field g index 2)             -> false
+      | _ when opposite (failures = load_word g (failure_record index)) -> false
       | _ -> regions = declared_field g index 3;
     match true with
       | _ when generation_failed g -> 0
@@ -69,10 +71,22 @@ let settle :=
       | _                          -> settle g b index (passes + 1)
   )
 
+// What a function raises is its own, so the registers of failures.lyr start anew too.
+let lower_function :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let around := enter_attempt g 0;
+    let (noted, flags, outer, node) := enter_failures g 0;
+    let ty := lower_fresh g b index;
+    let _  := record_failures g index;
+    let _  := leave_failures g noted flags outer node;
+    let _  := enter_attempt g around;
+    ty
+  )
+
 // A function starts with fresh floors, no variables and no open groups.
 // The caller's registers come back afterwards, so a callee typed in the
 // middle of its caller leaves the caller where it stopped.
-let lower_function :=
+let lower_fresh :=
   | (g b : bytes) (index : u32) : u32 -> (
     let locals    := local_floor g;
     let unwinding := unwind_floor g;
@@ -88,7 +102,6 @@ let lower_function :=
     let marked    := load_word g 100;
     let checked   := load_word g 112;
     let effects   := get (g, 126);
-    let around    := enter_attempt g 0;
     let types     := enter_row g (instance_row g index);
     let _         := store_word g 24 (local_count  g);
     let _         := store_word g 32 (unwind_count g);
@@ -118,8 +131,7 @@ let lower_function :=
     let _         := store_word g 100 marked;
     let _         := store_word g 112 checked;
     let _         := put (g, 126, effects);
-    let _         := enter_attempt g around;
-    let _         := enter_row     g types;
+    let _         := enter_row g types;
     ty
   )
 
@@ -149,10 +161,12 @@ let function_body :=
           | 0 -> asked_result g b index
           | _ -> stated;
         let _     := store_word g 112 written;
+        let _     := ask_failure g (written_failure g b slot);
         let _     := expect g b body written;
         let ty    := emit_function g b index first body;
         let found := match true with
           | _ when generation_failed g -> 0
+          | _ when ty = type_never     -> never_result written
           | _ when 0 < written         -> checked_type g b body ty written
           | _ when is_function ty      -> known_function g b ty (node_start b body)
           | _                          -> guessed_result g b index ty;
@@ -379,178 +393,6 @@ let lower_functions :=
       lower_functions g b (index + 1)
     )
 
-let names_main :=
-  | (b : bytes) (name : u32) : bool -> match name_module b name with
-    | 0 -> spelled b name 4 (packed 109 97 105 110) 0
-    | _ -> false
-
-let find_main :=
-  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
-    | false -> 0
-    | true  -> match names_main b (declared_name g index) with
-      | true  -> index + 1
-      | false -> find_main g b (index + 1)
-
-let emit_providers :=
-  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
-    | false -> 0
-    | true  -> (
-      let _ := match declared_kind g index = kind_provider with
-        | false -> 0
-        | true  -> (
-          let _ := emit_text g "\n    let _ := provider_add m ";
-          let _ := emit_decimal g (declared_field g index 1);
-          let _ := emit_text g " \"";
-          let _ := emit_name g b (declared_name g index);
-          let _ := emit_text g "\" ";
-          let _ := emit_decimal g (declared_field g index 2);
-          emit_byte g 59
-        );
-      emit_providers g b (index + 1)
-    )
-
-// What a generated program does after main. That of a test lets its runtime
-// check the slots and print the outcome, and if reported prints main's value
-// then. The program of a user prints main's value, or why main failed, and
-// ends with the status that tells the two apart.
-let ending := (
-  | outcome_checked
-  | value_reported
-  | program_ended
-)
-
-// The entry creates the machine with the heap as provider zero, loads the texts,
-// adds the declared providers, runs main and ends as asked.
-let emit_main :=
-  | (g b : bytes) (index result_type : u32) (last : ending) : u32 -> (
-    let _ := match last with
-      | outcome_checked -> 0
-      | value_reported  -> emit_shown g b result_type
-      | program_ended   -> emit_shown g b result_type;
-    let _ := emit_texts g 0;
-    let _ := emit_text  g "\nlet main :=\n  | (_ : u32) -> (";
-    let _ := emit_text  g "\n    let m := machine_new 0;";
-    let _ := match load_word g 116 with
-      | 0 -> 0
-      | _ -> emit_text g "\n    let _ := load_texts_0 m;";
-    let _ := emit_providers g b 0;
-    let _ := emit_text g "\n    let (outcome, result) := ";
-    let _ := emit_callee g b index;
-    let _ := emit_padding g b index 0;
-    let _ := emit_byte g 59;
-    let _ := match last with
-      | outcome_checked -> (
-        let _ := emit_text g "\n    machine_finish m outcome result ";
-        emit_decimal g (claimed_kind result_type)
-      )
-      | value_reported  -> (
-        let _ := emit_text g "\n    let _ := machine_finish m outcome result ";
-        let _ := emit_decimal g (claimed_kind result_type);
-        let _ := emit_text g ";\n    ";
-        emit_report g result_type
-      )
-      | program_ended   -> (
-        let _ := emit_text   g "\n    let _ := ";
-        let _ := emit_report g result_type;
-        emit_text g ";\n    machine_end m outcome"
-      );
-    emit_text g "\n  )\n"
-  )
-
-// What the runtime of a test claims for main's value: nothing, a slot with what it
-// owns, or the block of an array.
-let claimed_kind :=
-  | (ty : u32) : u32 -> match true with
-    | _ when is_array ty -> 2
-    | _ when owned ty    -> 1
-    | _                  -> 0
-
-// After a success the program prints main's value as the reference
-// evaluator reports it: an integer in decimal, a bool as true or false, unit
-// as (), text between quotes, an option as its constructor applies and an array as
-// its literal.
-let emit_report :=
-  | (g : bytes) (result_type : u32) : u32 -> match true with
-    | _ when result_type = type_unit   -> emit_text g "report_unit m outcome"
-    | _ when result_type = type_bool   -> emit_text g "report_bool m outcome result"
-    | _ when result_type = type_option -> emit_text g "report_option m outcome result"
-    | _ when is_text result_type       -> emit_text g "report_text m outcome result"
-    | _ when result_type = type_u64    -> emit_text g "report_wide m outcome result"
-    | _ when result_type = type_i64     ->
-      emit_text g "report_wide_signed m outcome result"
-    | _ when result_type = type_f32     -> emit_text g "report_f32 m outcome result"
-    | _ when result_type = type_f64     -> emit_text g "report_f64 m outcome result"
-    | _ when signed_integer result_type -> emit_text g "report_signed m outcome result"
-    | _ when is_product result_type     -> emit_text g "report_product m outcome result"
-    | _ when is_option result_type -> emit_text g "report_product m outcome result"
-    | _ when is_array result_type  -> emit_text g "report_array m outcome result"
-    | _                            -> emit_text g "report_word m outcome result"
-
-// A program prints an array and a value that copies. One that a test only checks may
-// be any but a cell, which the runtime's last check does not look into, or a
-// function.
-let reportable :=
-  | (last : ending) (ty : u32) : bool -> match last with
-    | outcome_checked -> match is_cell ty with
-      | true  -> false
-      | false -> opposite (is_function ty)
-    | value_reported  -> shown_value ty
-    | program_ended   -> shown_value ty
-
-let shown_value :=
-  | (ty : u32) : bool -> match is_array ty with
-    | true  -> true
-    | false -> printable ty
-
-// The entry is a function main.
-let emit_entry :=
-  | (g b : bytes) (last : ending) : u32 -> (
-    let found := find_main g b 0;
-    let kind  := match found with
-      | 0 -> 0
-      | _ -> declared_kind g (found - 1);
-    let place := entry_place g b found;
-    match true with
-      | _ when generation_failed g             -> 0
-      | _ when opposite (kind = kind_function) -> lacking g lacking_entry place
-      | _                                      -> enter_main g b (found - 1) last
-  )
-
-// Where main stands, or the end of a unit without one, where it belongs.
-let entry_place :=
-  | (g b : bytes) (found : u32) : u32 -> match found with
-    | 0 -> written_end b (own_length b syntax_node_base)
-    | _ -> node_start b (declared_name g (found - 1))
-
-// main takes no input or the one unit input, and the build restriction
-// must admit what it reaches.
-let enter_main :=
-  | (g b : bytes) (index : u32) (last : ending) : u32 -> (
-    let inputs := first_input g b (index + 1);
-    let unit   := match inputs with
-      | 0 -> true
-      | _ -> match unit_group b inputs with
-        | true  -> next_sibling b inputs = 0
-        | false -> false;
-    let ty        := declared_meaning g index;
-    let forbidden := restricted g index;
-    match true with
-      | _ when opposite unit -> lacking g lacking_entry (node_start b inputs)
-      | _ when opposite (reportable last ty) ->
-        lacking g lacking_result (node_start b (declared_name g index))
-      | _ when 0 < forbidden -> refuse g violated_effect (forbidden - 1)
-      | _                    -> emit_main g b index ty last
-  )
-
-// The first request main reaches that the build restriction forbids, as
-// offset plus one, or zero. Under no_alloc that is any slot request, and
-// under no_heap one that no installed provider serves, so the heap would.
-let restricted :=
-  | (g : bytes) (index : u32) : u32 -> match load_word g 64 with
-    | 2 -> declared_field g index 1
-    | 1 -> declared_field g index 2
-    | _ -> 0
-
 // The table that the collect filter wrote after the image, see collect.lyr.
 // Its records, buckets, texts and product types load where the collect filter
 // kept them, so a type in a record means the same here.
@@ -627,6 +469,7 @@ let generate_unit :=
     let _     := enter_attempt g 0;
     let _     := store_word g generate_mark_base     0;
     let _     := store_word g generate_evidence_base 0;
+    let _     := clear_registers g generate_failure_base (failure_record 256);
     let _     := store_word g 64 restriction;
     let rooms := match last with
       | outcome_checked -> 0

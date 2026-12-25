@@ -82,6 +82,9 @@ let type_i32 := 21
 
 let type_i64 := 22
 
+// The type without a value, which a result may name for what it never carries.
+let type_never := 12
+
 // A condition that states a proposition, see lower_statement.
 let type_statement := 11
 
@@ -239,11 +242,11 @@ let sized_word :=
 let words_of :=
   | (ty : u32) : u32 -> match true with
     | _ when is_function ty   -> ty % 16
-    | _ when is_product ty    -> ty % 16
+    | _ when in_line ty       -> ty % 16
     | _ when is_arrow ty      -> 0
     | _ when ty = type_unit   -> 0
+    | _ when ty = type_never  -> 0
     | _ when ty = type_option -> 2
-    | _ when is_option ty     -> ty % 16
     | _ when wide_type ty     -> 2
     | _                       -> 1
 
@@ -343,6 +346,8 @@ let value_type :=
           let payload := element_type g b argument feature;
           option_type g payload feature at
         )
+      | _ when 0 < result_arguments g b node ->
+        written_result_type g b (result_arguments g b node) feature at
       | _ when 0 < lent   -> lent_type g b lent feature at
       | _ when makes_cell -> written_cell g b argument feature
       | _ when prelude_code b head = word_array ->
@@ -353,6 +358,26 @@ let value_type :=
       | _ when log_word b head                 -> refuse g violated_scope at
       | _ when prelude_code b head = word_unit -> lacking g feature at
       | _                                      -> out_of_scope g b head
+  )
+
+// result t e, where each of both types may be never.
+let written_result_type :=
+  | (g b : bytes) (value feature at : u32) : u32 -> (
+    let first  := alternative_type g b value feature;
+    let second := alternative_type g b (next_sibling b value) feature;
+    match generation_failed g with
+      | true  -> 0
+      | false -> outcome_type g first second feature at
+  )
+
+let alternative_type :=
+  | (g b : bytes) (node feature : u32) : u32 -> (
+    let written := unwrapped b node;
+    match true with
+      | _ when opposite (prelude_code b written = word_never) ->
+        written_type g b written feature
+      | _ when 0 < find_declared g b written -> written_type g b written feature
+      | _                                    -> type_never
   )
 
 // The type that a declaration of the unit names. Only a sum takes an argument.
@@ -401,6 +426,7 @@ let known_effects :=
       let next := next_sibling b effect;
       match true with
         | _ when spelled b name 5 (packed 115 116 97 116) 101 -> known_effects g b next
+        | _ when prelude_code b name = word_fail              -> known_effects g b next
         | _ when opposite (name = effect) -> false
         | _ when log_word b name          -> known_effects g b next
         | _ when diverge_word b name      -> known_effects g b next

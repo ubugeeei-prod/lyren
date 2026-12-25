@@ -258,6 +258,7 @@ let lower_node :=
       | _ when kind = tree_tuple   -> lower_tuple  g b node
       | _ when kind = tree_array   -> lower_array  g b node
       | _ when kind = tree_index   -> lower_index  g b node
+      | _ when kind = tree_try     -> propagate g b node
       | _                          -> not_lowered g (node_start b node)
   )
 
@@ -381,6 +382,11 @@ let lower_group :=
     let sequence := match inner with
       | 0 -> false
       | _ -> node_kind b inner = tree_sequence;
+    let _ := match true with
+      | _ when inner = 0 -> 0
+      | _ when opposite (discarded_node g = node) -> 0
+      | _ when sequence -> discard_next g (last_sibling b (first_child b inner))
+      | _               -> discard_next g inner;
     match true with
       | _ when opposite (node_detail b node = 40) ->
         not_lowered g at
@@ -421,10 +427,14 @@ let checked_type :=
     let options := match is_option ty with
       | true  -> is_option expected
       | false -> false;
+    let results := match is_outcome ty with
+      | true  -> is_outcome expected
+      | false -> false;
     match true with
       | _ when ty = expected         -> ty
       | _ when whole                 -> checked_product g b node ty expected
       | _ when options               -> checked_option  g b node ty expected
+      | _ when results               -> lacking g lacking_expression at
       | _ when given                 -> function_at g b node ty expected
       | _ when chosen_call g b inner -> lacking g lacking_instance at
       | _ when opposite lent         -> mismatched g b node ty expected
@@ -449,10 +459,18 @@ let lower_sequence :=
         | false -> lower g b element
       | _ when binding  -> nested_binding g b element rest
       | _ -> (
-        let (ty, operand) := lower g b element;
+        let (ty, operand) := lower_unused g b element;
         let _ := discard g ty operand (node_start b element);
         lower_sequence g b rest
       )
+  )
+
+let lower_unused :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let outer := discard_next g node;
+    let (ty, operand) := lower g b node;
+    let _ := discard_next g outer;
+    (ty, operand)
   )
 
 // A binding scopes over the rest of its sequence, so the rest nests one
@@ -481,7 +499,7 @@ let lower_binding :=
     match true with
       | _ when handled -> match typed with
         | true  -> not_lowered g at
-        | false -> handled_rest g b pattern after rest at
+        | false -> handled_rest g b binding pattern after rest at
       | _ when 0 < next_sibling b pattern -> not_lowered g at
       | _ when opposite (node_kind b pattern = tree_name) ->
         not_lowered g at
@@ -497,7 +515,9 @@ let bind_value :=
       | true  -> open_local g b pattern value rest
       | false -> (
         let _ := note_guess g b value;
-        let (ty, operand) := lower g b value;
+        let (ty, operand) := match wildcard_name b pattern with
+          | true  -> lower_unused g b value
+          | false -> lower g b value;
         bind_lowered g b pattern ty operand rest
       )
 
