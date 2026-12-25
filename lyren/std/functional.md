@@ -471,7 +471,7 @@ more:
 | Module | Holds | Needs | Step | Today |
 | --- | --- | --- | --- | --- |
 | `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Library](proof/README.md#proofs-about-paths) for the dependent checker |
-| `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](algebra/README.md#operations-with-laws) for the dependent checker, without `group` |
+| `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](algebra/README.md#operations-with-laws) for the dependent checker, without `group`, and [monoids](next/algebra.md) without proofs in the next dialect |
 | `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | [Orders](next/README.md#orders) as functions without proofs, in the next dialect |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
 | `focus` | `focus`, `lens` | `effects`, `closures` | 6 | None |

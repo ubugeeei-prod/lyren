@@ -2,11 +2,6 @@
 // `write` or `report` and then the passes in their order. The output is the
 // new module, or a line for each function that a pass changed.
 //
-// All passes can be too much work for a large module. `some` in the place of
-// `write` runs as many as fit. If passes are left, the output is the request
-// for them, with the module as it is by then. So a module in the output means
-// that nothing is left to do.
-//
 // A pass writes every function that it changes again, and the verifier
 // checks the new code. What it refuses is dropped, and the function stays
 // as it was. So a wrong pass can give wrong numbers, which the interpreter
@@ -56,7 +51,6 @@ let room := places.code_stop - places.code
 // What the output is.
 let output := (
   | new_module
-  | next_request
   | changes
 )
 
@@ -68,28 +62,17 @@ let main :=
     let _     := name_passes b first last;
     let kind  := match line with
       | _ when text.is_word b line "write"  -> new_module
-      | _ when text.is_word b line "some"   -> next_request
       | _ when text.is_word b line "report" -> changes
       | _                                   -> no_output 0;
     let _    := reader.module b;
     let stop := cells.load4 b places.code_end;
     let had  := (stop - places.code) / 2;
-    let base := passes.base_cost * work.of b places.code stop;
-    let left := match base with
-      | _ when most_work < base -> too_much 0
-      | _                       -> most_work - base;
-    let _ := check.module b;
-    let (at, end, word) := each b kind first last places.code stop left;
-    let _ := match word with
-      | _ when word = last -> 0
-      | _ -> match kind with
-        | new_module   -> too_much 0
-        | next_request -> request b first word last
-        | changes      -> too_much 0;
+    let left := spend most_work (40 * work.of b places.code stop);
+    let _    := check.module b;
+    let (at, end) := each b kind first last places.code stop left;
     match kind with
-      | new_module   -> print.module b at end
-      | next_request -> print.module b at end
-      | changes -> (
+      | new_module -> print.module b at end
+      | changes    -> (
         let _ := text.show    "cells ";
         let _ := text.decimal had;
         let _ := write 32;
@@ -97,27 +80,6 @@ let main :=
         write 10
       )
   )
-
-let too_much :=
-  | (_ : u32) : u32 -> text.stop "unsupported size"
-
-// Write the line that asks for the passes from one word on. The same request
-// again would never end.
-let request :=
-  | (b : bytes) (first word last : u32) : u32 -> match word with
-    | _ when word = first -> too_much 0
-    | _ -> (
-      let _ := text.show "some ";
-      letters b word (last - 1)
-    )
-
-let letters :=
-  | (b : bytes) (at stop : u32) : u32 -> match stop - at with
-    | 0 -> write 10
-    | _ -> (
-      let _ := write (get (b, at));
-      letters b (at + 1) stop
-    )
 
 let no_output :=
   | (_ : u32) : output -> (
@@ -158,27 +120,27 @@ let name_passes :=
     )
     | _                  -> 0
 
-// Run the pass of each word over the functions from one place to another, as
-// long as there is enough left for it. Return where the functions stand in the
-// end, and the word that comes next.
+let spend :=
+  | (left cost : u32) : u32 -> match left with
+    | _ when left < cost -> text.stop "unsupported size"
+    | _                  -> left - cost
+
+// Run the pass of each word over the functions from one place to another.
+// Return where they stand in the end.
 let each :=
-  | (b : bytes) (kind : output) (word last at stop left : u32) : (u32, u32, u32) ->
+  | (b : bytes) (kind : output) (word last at stop left : u32) : (u32, u32) ->
     match word with
-      | _ when word = last -> (at, stop, word)
-      | _ -> (
+      | _ when word < last -> (
+        let to   := other at;
+        let _    := cells.store4 b rewrite.stop (to + room);
         let it   := passes.named b word;
-        let cost := passes.cost it * work.of b at stop;
-        match left with
-          | _ when left < cost -> (at, stop, word)
-          | _ -> (
-            let to  := other at;
-            let _   := cells.store4 b rewrite.stop (to + room);
-            let _   := passes.prepare b it at stop;
-            let end := functions b it kind word at stop to;
-            let _   := place_names b to end;
-            each b kind (after b word) last to end (left - cost)
-          )
+        let rest := spend left (passes.cost it * work.of b at stop);
+        let _    := passes.prepare b it at stop;
+        let end  := functions b it kind word at stop to;
+        let _    := place_names b to end;
+        each b kind (after b word) last to end rest
       )
+      | _                  -> (at, stop)
 
 let other :=
   | (at : u32) : u32 -> match at with
@@ -206,9 +168,8 @@ let functions :=
           | _ when passes.stays b it f -> function b it at next to
           | _                          -> (changed, 1, to);
         let _ := match kind with
-          | new_module   -> 0
-          | next_request -> 0
-          | changes      -> report b word f how count;
+          | new_module -> 0
+          | changes    -> report b word f how count;
         functions b it kind word next stop end
       )
 

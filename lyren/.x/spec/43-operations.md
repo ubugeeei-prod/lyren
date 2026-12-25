@@ -637,6 +637,19 @@ a hole. A raw producer needs separately checked initialization evidence.
 and source contracts. The [model protocol](../tests/models.md#storage-models)
 defines the observations independently of diagnostic wording.
 
+## Orders and monoids
+
+An order `o` answers `less`, `equal` or `greater`, and a monoid has `combine` and a value
+`empty ()`. The [modules](../../std/next/README.md#orders) run these laws:
+
+```text
+reversed (reversed o) = o
+then r (then p o) = then (then r p) o
+combine (empty ()) x = x
+combine x (empty ()) = x
+combine (combine x y) z = combine x (combine y z)
+```
+
 ## Publishing an operation
 
 For every [inventory member](20-std-crosswalk.md), expand the canonical

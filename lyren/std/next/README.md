@@ -16,10 +16,10 @@ header of its module, and a program imports it by that path.
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
 | [text.lyr](text.lyr) and [text/ascii.lyr](text/ascii.lyr) | `env.std.text` and `env.std.text.ascii`, see [texts](text.md) |
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
+| [algebra.lyr](algebra.lyr) | `env.std.algebra`, see [monoids](algebra.md) |
 | [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
-| [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
-| [num/wide.lyr](num/wide.lyr) | `env.std.num.wide`, see [pairs](math.md#pairs) |
+| [math.lyr](math.lyr) and [num/wide.lyr](num/wide.lyr) | `env.std.math` and `env.std.num.wide`, see [mathematics](math.md) |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 | [time/calendar.lyr](time/calendar.lyr) | `env.std.time.calendar`, see [dates and times](time.md) |
 | [random.lyr](random.lyr) | `env.std.random`, see [random numbers](random.md) |

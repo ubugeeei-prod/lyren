@@ -174,6 +174,4 @@ NAME | OLD => NEW | MODULE | REQUEST | ANSWER
 
 The first form is that of programs.txt, where the request starts with the way.
 [wrong_programs.txt](wrong_programs.txt) has the second form and puts a mistake
-into the lowerer, as [above](#wrong-lowerers). [reach.txt](reach.txt) has that form
-too, but its change is no mistake: branches with a condition reach only 512 bytes,
-so those to a trap take the long form that a module needs with 1 MiB of code.
+into the lowerer, as [above](#wrong-lowerers).

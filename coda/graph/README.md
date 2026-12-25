@@ -195,7 +195,7 @@ the text play no part, so passes can check their own output.
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function with other results |
 | G7 | A load or a store in a module without memory, or `enter`, `leave` or `room` in one without room |
-| G9 | More than 16,384 values, or a block with more than 65,535 instructions |
+| G9 | More than 16,384 values |
 
 Within a function the targets of all edges come first (G4). After that the
 blocks are checked in order and their instructions in order. For each one
@@ -210,11 +210,10 @@ and then as an edge.
 | Functions, and names in all | 4,096 |
 | Bytes of all names, each with one more | 65,536 |
 | Blocks of a function | 4,096 |
-| Instructions of a block | 65,535 |
 | Values of a function | 16,384 |
 | Cases of a switch | 1,024 |
 | Cells of a function | 240,000 |
-| Cells of a module | 800,000 |
+| Cells of a module | 320,000 |
 | Pages of memory | 255 |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
@@ -225,18 +224,11 @@ A native tool has a
 five billion units for each MiB that it asks for, and ends with status 1 and no
 answer when it has spent them. So each tool first counts the work for a module,
 which is its cells, sixteen more for each block and one for each result of a
-call. The verifier asks for 7 MiB. For more than 1,250,000 it prints
-`unsupported size` and ends with status 1. Checking takes at most 28,000 units
+call. The verifier asks for 4 MiB. For more than 500,000 it prints
+`unsupported size` and ends with status 1. Checking takes at most 40,000 units
 for each one of these. Only a text with much white space, or with very long
 names in most calls, can still spend the budget. None of this is a verdict
 about a module.
-
-The largest tool of this repository is the checker of the language server. In
-December 2026 it took 398,000 cells and 638,000 units of work, and 595,000 units
-after the passes. So it can grow to 1.9 times that size. A tool takes 3.9 to 4.5
-bytes of cells and 3.1 to 3.6 units of work for each record of its image.
-The longest image that [C0](../../lyren/bootstrap/b0/README.md#length) writes would
-need more than these limits have.
 
 ## Run a module
 
@@ -265,7 +257,7 @@ line such as `spent 40` if the module has spent any units.
 | `trap` | 0 | The run ended in a trap |
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
 | `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
-| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 216 pages of memory |
+| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 211 pages of memory |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
 | `unknown export` | 1 | The module does not export the name |
@@ -331,8 +323,7 @@ depth.
 
 [optimize_main.lyr](optimize_main.lyr) verifies a module, runs passes over it
 and prints the result as a module. The first line has the word `write` and
-then the passes in their order. With `report` it prints what they did. With
-`some` it runs as many of them as [fit](#size-of-a-request).
+then the passes in their order. With `report` it prints what they did.
 
 ```sh
 { echo 'write fold dead'; cat coda/examples/sum.json; } | "$P/optimize"
@@ -388,30 +379,12 @@ switches it changed. The last line has the cells before and after.
 | --- | --- | --- |
 | The module or the report | 0 | |
 | `P...`, `G...` | 1 | The [refusal](#refusals) of the module |
-| `malformed request` | 1 | The line does not start with `write`, `some` or `report` |
+| `malformed request` | 1 | The line does not start with `write` or `report` |
 | `unknown pass` | 1 | A word names no pass |
-| `unsupported size` | 1 | The request is [too much](#size-of-a-request). A report can have lines before it |
+| `unsupported size` | 1 | The [work](#refusals) for the request is more than 72,000,000. That is 40 times the one for the module, then for each pass 20 to 40 times the one for the module at that moment, as `cost` in [passes.lyr](passes.lyr) says. A report can have lines before it. All passes in the order above take a module with up to 179,000 |
 
 This tool asks for 15 MiB of memory. It needs only a part of them, but the
 budget of a program grows with its memory.
-
-### Size of a request
-
-A request has a price, and 72,000,000 is the most. To read, check and print the
-module costs 31 times its [work](#refusals). Each pass costs 13 to 32 times the
-work of the module at that moment, as `cost` in [passes.lyr](passes.lyr) says. So
-any single pass fits for 1,000,000 units of work, and all passes in the order above
-fit for 187,000.
-
-For a larger module write `some` in the place of `write`. The answer is the module if
-all passes fit. Else it is the request for the passes that are left, with the
-module behind it, and goes into the tool once more:
-
-```text
-some line inline ranges share inputs line uncalled dead
-{"version":1,"exports":["main"],"functions":[
-...
-```
 
 ### Bounds of numbers
 
