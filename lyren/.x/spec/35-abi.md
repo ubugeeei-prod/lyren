@@ -101,10 +101,11 @@ literals.
    before code generation. Anywhere else it is an error, since the linker resolves a
    declaration and no value that a program computes.
 2. The inputs and the result need a place in the C signature of the target, and the
-   effects need to meet the failure policy. An effect of the host is none of them: it
-   stands for requests, which a [handler](28-computation.md#handlers-by-clauses) may
-   answer, and a foreign function asks nobody. One that reads or writes by itself
-   names `unsafe`.
+   effects need to meet the failure policy. The row names no effect of the host and no
+   operation of a program, which is an effect error at the row otherwise: they stand for
+   requests, which a [handler](28-computation.md#handlers-by-clauses) or the host
+   answers, and a foreign function asks nobody. One that reads or writes by itself
+   names `unsafe`. The same holds for the subject of an import.
 3. Nobody checks the symbol against the signature. The word `foreign` is the explicit
    unsafe declaration: its author vouches that the symbol keeps the signature and the
    rules of memory. So all that a program trusts outside of itself stands behind one
@@ -117,6 +118,31 @@ literals.
    declaration that nobody calls is none.
 6. `comptime` and the reference evaluator run no foreign code. A call there is
    refused, never replaced.
+7. `with unsafe (e)` takes an obligation. It does not say that `e` does nothing, so an
+   empty row is no proof of that. Each call of foreign code runs as often as the source
+   says and in that order. No implementation drops one, joins it with an equal one,
+   moves it over another one or runs it while it builds, also in a guard and in a
+   top-level value.
+
+A row is an upper bound. So a wrapper tells its callers that it reaches the outside if
+its own signature names the effect, although its body asks nobody:
+
+```lyren
+let ly_put : u32 -> u32 / unsafe := foreign (
+  symbol     := "ly_put",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let put : u32 -> u32 / io :=
+  | n -> with unsafe (ly_put n)
+```
+
+A caller of `put` has `io` in its row, too. But a handler of `io` around that caller
+does not see the call of `ly_put`. It answers requests, and this is none, so the C
+function runs under the handler as it does without one. A wrapper whose work a test
+should replace asks for an operation of its own, and a handler runs the foreign call.
 
 A `let` that ends after its type declares an
 [operation](28-computation.md#operations), which a handler or the host answers, and
