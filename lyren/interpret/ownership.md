@@ -106,9 +106,12 @@ frame ends, in reverse order of acquisition, and a view never does.
   `cell.set` lends the cell, replaces the contents in place, so every
   loan sees the write, and drops the old contents in the running call. A
   cell made for the write alone is dropped after it.
-- Once a `mut` input took a loan, a use of an array by value copies it. A name that passes
-  an exclusive loan on shows the array itself: another name for the loan, an arm that
-  gives it, and the inputs that the guards of a group of clauses read.
+- A loan of an array is a record that is marked as one and shares the rows of
+  the array, see [array_loans.lyr](array_loans.lyr). No use copies it, so a write shows
+  in the array wherever the loan has been: under another name, in an arm, a tuple or an
+  option, behind a letter or in the result of a call. A write through any other array
+  that is no place of its own is `unsupported`, as after `put (some ys)` for a place
+  `ys`: nothing tells the evaluator that the option lends it.
 - An atomic cell moves in the same way. The evaluator runs one thread, so each
   operation of [chapter 22](../.x/spec/22-memory.md) acts at once and the next one
   sees it, whatever their orders. A run shows sequential results only.

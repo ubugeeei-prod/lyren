@@ -1,0 +1,88 @@
+// Loans of arrays. Such a loan is a record of its own that says so in the last byte of
+// its kind and has the rows of the array that it lends. So a write through it shows in
+// that array, wherever the loan has been: under another name, in an option, a tuple or a
+// record, behind a letter or in the result of a call. The checker reads no array out of
+// a loan as a value, so no use of one copies. A letter does not show whether it stands
+// for a mut or a ref, so the loan for a ref input is marked, too.
+let loan_mark := 16777216
+
+let array_loan :=
+  | (v : bytes) (value : u32) : bool -> match whole_array v value with
+    | true  -> get (v, value + 3) = 1
+    | false -> false
+
+let lent_array :=
+  | (v : bytes) (value at : u32) : u32 -> match array_loan v value with
+    | true  -> value
+    | false -> (
+      let lent := fresh_copy v value at;
+      let _    := match run_halted v with
+        | true  -> 0
+        | false -> store_word v lent (load_word v value + loan_mark);
+      lent
+    )
+
+// What an argument that names an array lends. One that a write may not go to stays
+// without a mark, so that no input behind a letter writes through it either.
+let lend_array :=
+  | (b v : bytes) (permission argument value at : u32) : u32 -> match true with
+    | _ when array_loan v value         -> value
+    | _ when changing_root b v argument -> lent_array v value at
+    | _ when permission = reads_writes  -> lacking v lacking_loan at
+    | _                                 -> value
+
+// A mut input may take an array that no place holds. It is a place of its own then.
+let new_array_loan :=
+  | (v : bytes) (value at : u32) : u32 -> (
+    let own := copied_array v value at;
+    match run_halted v with
+      | true  -> 0
+      | false -> lent_array v own at
+  )
+
+// A write and a loan for a mut input need a place that let xs := mut e; made, a loan or
+// what one of them holds.
+// Any other name may share its array with one that has to stay, as what a pattern bound
+// where nobody told the evaluator that a loan was meant.
+let check_written_array :=
+  | (b v : bytes) (operand held at : u32) : u32 -> match true with
+    | _ when run_halted v                  -> 0
+    | _ when opposite (whole_array v held) -> 0
+    | _ when array_loan v held             -> 0
+    | _ when changing_root b v operand     -> 0
+    | _                                    -> lacking v lacking_loan at
+
+let changing_root :=
+  | (b v : bytes) (operand : u32) : bool -> (
+    let place := read_place b v operand;
+    match node_kind b place with
+      | 26 -> changing_root b v (first_child b place)
+      | 30 -> changing_root b v (first_child b place)
+      | 1  -> changing_name b v place
+      | _  -> false
+  )
+
+let changing_name :=
+  | (b v : bytes) (name : u32) : bool -> (
+    let held    := evaluate b v name take_loan;
+    let found   := local_use b v name;
+    let capture := match found with
+      | 0 -> lookup_capture b v name (load_word v 64)
+      | _ -> 0;
+    match true with
+      | _ when run_halted v           -> false
+      | _ when loan_node v held       -> true
+      | _ when array_loan v held      -> true
+      | _ when bears_resource v held  -> true
+      | _ when part_of_array v held   -> true
+      | _ when 0 < found   -> 0 < get (v, run_binding_row (found - 1) + 9)
+      | _ when capture = 0 -> false
+      | _ when whole_array v held -> captures_array v capture
+      | _                         -> true
+  )
+
+// A slice shares the rows of its array, and a use of one makes no copy.
+let part_of_array :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value = value_array with
+    | true  -> opposite (whole_array v value)
+    | false -> false
