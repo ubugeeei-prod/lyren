@@ -527,8 +527,8 @@ the editor or specializer reads the result. Invalid evidence reports E38
 at the definition name, or at offset zero if a record itself is wrong.
 Exhausting the arena or depth budget reports E39.
 Either failure suppresses all occurrences and generated code. See the
-[mutation tests](../../../tests/compiler/evidence/#rechecking-closed-evidence)
-for the limits of this check.
+[mutation tests](../../../tests/compiler/evidence/mutations.md) for the limits of
+this check and the [trusted base](trusted.md) for the code that it rests on.
 
 | Code | Meaning |
 | --- | --- |

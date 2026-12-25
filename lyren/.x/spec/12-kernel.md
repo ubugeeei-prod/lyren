@@ -337,5 +337,6 @@ Keep a theorem ledger keyed by statement, semantic revision, dependencies,
 checker build and admitted axioms. A missing proof, placeholder, circular
 self-justification or unreviewed assumption blocks certification. Use
 independent replay from a pinned checker outside the candidate compiler.
-Publish the trusted base, including checker execution and hardware.
+Publish the trusted base, including checker execution and hardware. The one of
+the dependent checker is [written down](../../compiler/dependent/trusted.md).
 A self-host fixed point or finite test pass certifies none of these claims.
