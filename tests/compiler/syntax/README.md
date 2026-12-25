@@ -277,7 +277,7 @@ comparison of a group, and `a < b <` keeps a missing operand in its last
 link. Three read `**`: `a ** b ** c` from [R232](../../../lyren/.x/tests/syntax/operators/precedence.lyr#L56)
 nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
 `a * * b` stays two multiplications with a missing operand. The runner
-checks `operators: 13 cases at a fixed point`.
+checks `operators: 14 cases at a fixed point`.
 
 [aligned.lyr](aligned.lyr) pins seven layouts of these forms in its own
 process: `visit [7,8] f` keeps the space before its

@@ -111,6 +111,25 @@ let element_after :=
       | _                        -> parse_element b
   )
 
+// Whether a let at the cursor starts its line right below an earlier step, which starts
+// its own line at the same column. Declarations start at the first column. So this let
+// is the next step of a sequence, and the semicolon before it is missing.
+let step_below :=
+  | (b : bytes) (start : u32) : bool -> match cursor_kind b with
+    | 5 -> (
+      let column := block_line b (cursor_start b) (cursor_start b) 0;
+      match 1 < column with
+        | true  -> block_line b start start 0 = column
+        | false -> false
+    )
+    | _ -> false
+
+let lacks_semicolon :=
+  | (b : bytes) (separator last : u32) : bool -> match last with
+    | _ when opposite (separator = 59) -> false
+    | 0 -> false
+    | _ -> step_below b (node_start b last)
+
 // Return the last element and the detail of the list, 1 after a trailing
 // separator and 0 without one. Junk stays inside the group. Any closing
 // delimiter or declaration ends the list. The loop is a direct tail call,
@@ -119,6 +138,16 @@ let parse_elements :=
   | (b : bytes) (separator last : u32) : (u32, u32) -> (
     let kind := cursor_kind b;
     match kind with
+      | _ when lacks_semicolon b separator last -> (
+        let absent := parse_missing b missing_semicolon;
+        let next   := parse_element b;
+        match next with
+          | 0 -> (last, 0)
+          | _ -> (
+            let after := link_after b last absent;
+            parse_elements b separator (link_after b after next)
+          )
+      )
       | _ when closer kind -> (last, 0)
       | _ when step b (cursor_start b) -> (
         let next := match kind with
@@ -178,7 +207,8 @@ let parse_items :=
     match cursor_kind b with
       | 44 -> parse_product b start first form
       | 59 -> parse_sequence b start first
-      | _  -> parse_single   b first form
+      | _ when lacks_semicolon b 59 first -> parse_sequence b start first
+      | _                                 -> parse_single   b first form
   )
 
 // xs[a..b] selects a range, whose dots join its two bounds. They are looser

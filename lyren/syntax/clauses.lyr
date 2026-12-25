@@ -315,8 +315,9 @@ let ends_declaration :=
 // let x := with f a; body. parse_bound tells which. Before the end of
 // input or another let this let was never local: the cursor returns to it,
 // the group ends there and the let starts the next declaration. A let is
-// read this way at most once, so the work stays linear. Before any other
-// token the binding keeps a missing body.
+// read this way at most once, so the work stays linear. A let right below it is the
+// next step, and the sequence keeps the semicolon that is missing between them. Before
+// any other token the binding keeps a missing body.
 let parse_binding :=
   | (b : bytes) : u32 -> (
     let saved    := cursor b;
@@ -332,19 +333,24 @@ let parse_binding :=
       )
       | _                      -> parse_missing b missing_name;
     let signature := parse_signature b;
-    let absent    := expect_kind b token_define missing_define;
+    let absent    := expect_define b;
     let (value, detail) := parse_bound b;
-    let next := cursor_kind b;
+    let next  := cursor_kind b;
+    let below := step_below b start;
+    let local := match below with
+      | true  -> true
+      | false -> opposite (ends_declaration next);
     match next with
-      | _ when ends_declaration next -> (
+      | _ when opposite local -> (
         let _ := store_word b 16 saved;
         0
       )
       | _ -> (
         let last := attach b (attach b (attach b patterns signature) absent) value;
         let _    := match next with
-          | 59 -> 0
-          | _  -> link_after b last (parse_missing b missing_body);
+          | 59           -> 0
+          | _ when below -> 0
+          | _            -> link_after b last (parse_missing b missing_body);
         let node := new_node b tree_binding detail start (cursor_after b);
         adopt b node patterns
       )
@@ -380,7 +386,7 @@ let parse_definition :=
 
 let parse_value :=
   | (b : bytes) (last : u32) : u32 -> (
-    let absent := expect_kind b token_define missing_define;
+    let absent := expect_define b;
     let value  := match closes_clauses b with
       | true  -> parse_opaque b
       | false -> parse_expression b mode_arrows missing_value;

@@ -185,7 +185,7 @@ URI over 4,096 bytes have none.
 
 | Code | Error |
 | --- | --- |
-| N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon. The body of a [handler scope](../syntax/README.md#grammar) is the one in parentheses after its handler |
+| N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon. A `=` in place of `:=` is N9 at the `=`. The body of a [handler scope](../syntax/README.md#grammar) is the one in parentheses after its handler |
 | N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2` |
 | N15 | An invalid token: an unsupported character, or a string that the [lexer](../syntax/README.md) cannot finish, which spans from its quote or `raw` prefix. Such a string is unterminated, a run of three quotes without a line break, a multiline string with a line indented less than its closing quotes, or one without a closing line, which runs to the end of the input. A printable ASCII character names itself, as in `Unsupported character $`, and any other its code point, as in `Unsupported character U+00A0` for a no-break space. A character that reorders the text around it is invalid in a comment, a string and a name, and the message gives the escape, as `U+202E reorders the text around it. Write \u{202E} in a string` |
 | N16 | A missing handler after `with`, as in `with 3 (x)` |
@@ -286,9 +286,9 @@ InvalidParams. A parse limit or a configuration gives `null`.
 For each missing node inside the requested range whose token has one
 spelling, a fix inserts it at the node's position: `->` after a header,
 the `)`, `]` or `}` of a group, `:=` after a name, the comma of a one-field
-product and the semicolon after an update. A missing header, body,
+product and the semicolon after a step. A missing header, body,
 operand or value needs its author, and so does `with`, since the match
-subject before it may have taken a bar.
+subject before it may have taken a bar. A `=` that stands for `:=` is replaced.
 
 An invalid token that is a character the eye may not see also gets a
 fix over its UTF-16 range. A space replaces one that spaces text: the
