@@ -21,8 +21,14 @@
 //   8    the size of the output when they were made
 //   12   1 while a call writes its arguments and may write them
 //   16   where in the source a limit is told
-//   20   how many names there were when the numbers were made. A pass without output
+//   20   what stood before the last names for such words: the size of the output, the
+//        names and those of them that take no level
+//   32   the size of the output behind them, and the first cell, or zero for kept words
+//   40   1 while the numbers go to the next part, which begins with their names
+//   44   how many names there were when the numbers were made. A pass without output
 //        sees by them that something ran
+let generate_late_base := 655404
+
 let late_word :=
   | (g : bytes) (register : u32) : u32 -> load_word g (generate_late_base + register)
 
@@ -32,6 +38,9 @@ let set_late :=
 
 // The word of a cell. Its literal is the variable of the cell.
 let alias_read := 4294967036
+
+// A word that the last call kept in the machine, whose number is the literal.
+let alias_kept := 4294967035
 
 // Whether names for so many words on so many levels would end this run.
 let comes_late :=
@@ -54,7 +63,7 @@ let note_late :=
       | _ when joined    -> set_late g 4 (held + count)
       | _ -> (
         let _ := set_late g 0 first;
-        let _ := set_late g 20 (load_word g 36);
+        let _ := set_late g 44 (load_word g 36);
         let _ := set_late g 4 count;
         set_late g 8 (output_size g)
       )
@@ -80,18 +89,50 @@ let read_late :=
     )
 
 let is_late :=
-  | (word : u32) : bool -> word = alias_read
+  | (word : u32) : bool -> alias_read - word < 2
+
+// The words behind the first one of a result that owns nothing.
+let kept_late :=
+  | (g : bytes) (ty : u32) : bool -> match holds_owner ty with
+    | true  -> false
+    | false -> comes_late g (further_words ty) 1
+
+let late_result :=
+  | (g : bytes) (value count at : u32) : u32 -> (
+    let first := make_aliases g (count + 1) at;
+    let _     := match first with
+      | 0 -> 0
+      | _ -> (
+        let _ := set_alias g first value 0 (region_of g value);
+        keep_late g (first + 1) 0 count
+      );
+    let _ := match first with
+      | 0 -> 0
+      | _ -> note_late g (first + 1) count at;
+    first
+  )
+
+let keep_late :=
+  | (g : bytes) (first index count : u32) : u32 -> match index = count with
+    | true  -> 0
+    | false -> (
+      let _ := set_alias g (first + index) alias_kept index 0;
+      keep_late g first (index + 1) count
+    )
 
 // Whether late words can still be read here: nothing was written since they were made.
 let still_late :=
   | (g : bytes) : bool -> match late_word g 4 with
     | 0 -> false
-    | _ -> match late_word g 20 = load_word g 36 with
+    | _ -> match late_word g 44 = load_word g 36 with
       | true  -> late_word g 8 = output_size g
       | false -> false
 
+let in_late :=
+  | (g : bytes) (operand : u32) : bool -> operand - late_word g 0 < late_word g 4
+
 // Whether the call whose arguments are the entries from entry to last may read late
-// words: nothing was written since they were made, and it has none from before.
+// words. It may not have any from before.
 let reads_late :=
   | (g : bytes) (entry last : u32) : bool -> match still_late g with
     | false -> false
@@ -104,15 +145,148 @@ let all_late :=
       let operand := unwind_operand g (entry + 1);
       match true with
         | _ when opposite (is_late (named_word g operand)) -> all_late g (entry + 1) last
-        | _ when operand - late_word g 0 < late_word g 4   -> all_late g (entry + 1) last
+        | _ when in_late g operand                         -> all_late g (entry + 1) last
         | _                                                -> false
     )
 
+// Whether the row of count words from operand on is late. Making their cells changes
+// neither other cells nor what the last call kept.
+let row_late :=
+  | (g : bytes) (operand count : u32) : bool -> match still_late g with
+    | false -> false
+    | true  -> match in_late g (operand + count - 1) with
+      | false -> false
+      | true  -> match in_late g operand with
+        | true  -> true
+        | false -> opposite (is_late (named_word g operand))
+
+let open_late :=
+  | (g : bytes) (reads : bool) : u32 -> match reads with
+    | true  -> set_late g 12 1
+    | false -> 0
+
+let close_late :=
+  | (g : bytes) : u32 -> set_late g 12 0
+
 let emit_late :=
-  | (g : bytes) (literal : u32) : u32 -> match late_word g 12 with
+  | (g : bytes) (word literal : u32) : u32 -> match late_word g 12 with
     | 0 -> exceeded g exceeded_variables (late_word g 16)
     | _ -> (
-      let _ := emit_text    g "(cell_read m v";
+      let _ := match word = alias_read with
+        | true  -> emit_text g "(cell_read m v"
+        | false -> emit_text g "(kept m ";
       let _ := emit_decimal g literal;
       emit_byte g 41
+    )
+
+// Before and after the names for the words of a value are written. cell is the first
+// one that they come from, or zero if the last call kept them. Return the first name.
+let before_names :=
+  | (g : bytes) : u32 -> (
+    let _ := set_late g 20 (output_size g);
+    let _ := set_late g 24 (load_word g 36);
+    set_late g 28 (load_word g generate_flat_words)
+  )
+
+let after_names :=
+  | (g : bytes) (cell : u32) : u32 -> (
+    let _ := set_late g 32 (output_size g);
+    let _ := set_late g 36 cell;
+    late_word g 24 + 1
+  )
+
+// The words of a value that goes into cells need no names if those are the last thing
+// that was written. Where the cells would not fit beside them, take them back. Return
+// the operand of the same words.
+let without_names :=
+  | (g : bytes) (operand count at : u32) : u32 -> (
+    let names := load_word g 36 - late_word g 24;
+    let last  := operand + count - 1;
+    match true with
+      | _ when opposite (comes_late g count count)          -> operand
+      | _ when opposite (late_word g 32 = output_size g)    -> operand
+      | _ when is_late (named_word g last)                  -> operand
+      | _ when opposite (named_word g last = load_word g 36) -> operand
+      | _ when late_word g 36 = 0 -> match names + 1 = count with
+        | false -> operand
+        | true  -> (
+          let value := named_word g operand;
+          let _     := undo_names g;
+          late_result g value names at
+        )
+      | _ when names = count -> (
+        let _ := undo_names g;
+        late_reads g (late_word g 36) count at
+      )
+      | _ -> operand
+  )
+
+let undo_names :=
+  | (g : bytes) : u32 -> (
+    let _ := cut_output g (late_word g 20) (late_word g 32);
+    let _ := store_word g 36 (late_word g 24);
+    store_word g generate_flat_words (late_word g 28)
+  )
+
+// Where a part begins right after the call that kept the words, or before a local that
+// was read from cells is used, the part reads them. A cell that does not go there ends
+// the run as soon as the local is used.
+let carry_late :=
+  | (g : bytes) (number literal : u32) : u32 -> (
+    let record := alias_record number;
+    let left   := match true with
+      | _ when late_word g 40 = 0                  -> true
+      | _ when opposite (in_late g number)         -> true
+      | _ when load_word g record = alias_kept     -> false
+      | _                                          -> new_number g literal = 0;
+    match true with
+      | _ when left                            -> store_word g record operand_left
+      | _ when load_word g record = alias_read ->
+        store_word g (record + 4) (new_number g literal)
+      | _                                      -> 0
+  )
+
+// The names of the words that came along, at the start of a part.
+let name_late :=
+  | (g : bytes) : u32 -> (
+    let first := late_word g 0;
+    let count := late_word g 4;
+    let at    := late_word g 16;
+    let _     := set_late g 4 0;
+    match late_word g 40 with
+      | 0 -> 0
+      | _ -> (
+        let _ := set_late g 40 0;
+        match named_word g first = alias_kept with
+          | false -> name_reads g first count at
+          | true  -> (
+            let names := begin_words g count at;
+            let _     := emit_landed g count 0;
+            stand_for g first names count
+          )
+      )
+  )
+
+let stand_for :=
+  | (g : bytes) (number name count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_alias g number name 0 0;
+      stand_for g (number + 1) (name + 1) (count - 1)
+    )
+
+let name_reads :=
+  | (g : bytes) (number count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let (word, cell) := variable_word g number;
+      let _ := match word = alias_read with
+        | false -> 0
+        | true  -> (
+          let name := load_word g 36 + 1;
+          let _    := read_records g cell 1 at;
+          let _    := set_region g name (region_of g number);
+          set_alias g number name 0 (region_of g number)
+        );
+      name_reads g (number + 1) (count - 1) at
     )

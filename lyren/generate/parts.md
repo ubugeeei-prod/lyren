@@ -41,7 +41,9 @@ let part_1 :=
   behind it, and always before the arena ends. If the third does not fit either, the
   message is that of the second.
 - **Words without names.** In such a second run a copy that only the next call reads takes
-  no names if they would not fit: the call has `(cell_read m v1)` as an argument. Nothing
+  no names if they would not fit: the call has `(cell_read m v1)` as an argument. So has
+  one that takes a result, with `(kept m 0)`, and the cells made of a result. A part that
+  begins right behind a call fetches the words of the result itself. Nothing
   may run between the two, so `f b (g b)` needs the names if `g` may write `b`. Each
   argument that waits for a read makes the frame larger, by up to 16 bytes. See
   [late.lyr](late.lyr).
