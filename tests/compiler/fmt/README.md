@@ -398,7 +398,11 @@ scan runs in a child of the runner and forks a child of its own for each
 source, which judges it and exits with its verdict. When both scans kept
 every source in the runner itself, the corpus of 1,124 laid-out sources
 stopped the runner without a word in the second scan, and with one child
-per scan two variants scans in one process stopped the same way.
+per scan two variants scans in one process stopped the same way. At 2,230 sources
+the list of the paths and what a scan keeps for each child filled the one MiB of the
+runner again, and the last sources of the second scan failed without a word: a new
+process had no room for its arguments. So each runner of the workspace suite now has
+the four MiB of [memory.lyr](../memory.lyr).
 
 Each scan keeps up to four of those children running at once. Child n
 saves its layouts through the scratch files of lane n mod 4, and the scan
