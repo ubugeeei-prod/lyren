@@ -315,6 +315,12 @@ let main : () -> u32 :=
     computation calls. So `io` goes only with a clause for each operation of `io`, and
     else it stays. What no clause names goes on to the next handler and in the end to
     the host.
+11. A loan in a request belongs to the computation, which may end its owner once it goes
+    on. So a clause uses what a request lends before it calls `k`, and nothing of it is
+    in the work after `k`. An operation that never comes back leaves the scopes of the
+    computation before its clause runs, so what it takes lends none of their locals. An
+    answer lends nothing that may end before the final value of the handler, unless a
+    type says so: the type parameter `a` shows no loan.
 
 A test gives a program its input by rule 10. This handler answers the time, which is
 the only operation of `clock`, so nothing is left for the host:
