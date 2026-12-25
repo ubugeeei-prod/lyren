@@ -1,6 +1,6 @@
 # Suites of Coda
 
-Seven suites hold [Coda](../../../coda/README.md) to its rules. Each reads tables
+These suites hold [Coda](../../../coda/README.md) to its rules. Each reads tables
 with one case in a line, so most new cases need no code.
 
 | Suite | Program | What it compares |
@@ -11,8 +11,9 @@ with one case in a line, so most new cases need no code.
 | 55 | [machine/replay.lyr](machine/replay.lyr) | The registers, instructions, object files and runs of the lowerer for aarch64 |
 | 62 | [lift/replay.lyr](lift/replay.lyr) | Programs of C0 as images and as the modules that the lifter makes of them |
 | 64 | [machine/programs.lyr](machine/programs.lyr) | Whole programs on a model of aarch64 and macOS, and the same modules in the interpreter |
-| 69, 74 | [linux/programs.lyr](linux/programs.lyr) | Whole programs for Linux, on x86-64 and on aarch64, and the same modules in the interpreter |
+| 69, 74, 76 to 79 | [linux/programs.lyr](linux/programs.lyr) | Whole programs for Linux on each processor, and the same modules in the interpreter |
 | 75 | [next/replay.lyr](next/replay.lyr) | Next-dialect modules lowered directly to Wire v1 by `next_coda`, compared with the evaluator, optimizer, Wasm and Linux x86-64 |
+| 80 | [graph/halves.lyr](graph/halves.lyr) | Modules before and after they lose their words of 64 bits |
 
 The pages of the [graph](graph/README.md), the [machine](machine/README.md), the
 [lifter](lift/README.md) and [programs for Linux](linux/README.md) describe their tables. A name in a table is unique,

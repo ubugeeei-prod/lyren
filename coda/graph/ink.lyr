@@ -1,0 +1,152 @@
+// Write the cells of new functions, value after value. Nothing is printed before the
+// whole module stands, so a module without room can still be refused here.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+// Behind the places of the functions: the place of the next cell, and the number that
+// the next value of the function gets.
+let place         := places.notes
+
+let next          := places.notes + 4
+
+let {public} stop := places.notes + 8
+
+let {public} begin :=
+  | (b : bytes) : u32 -> cells.store4 b place places.other_code
+
+// The place behind all that was written.
+let {public} end :=
+  | (b : bytes) : u32 -> cells.load4 b place
+
+let {public} cell :=
+  | (b : bytes) (x : u32) : u32 -> (
+    let at := cells.load4 b place;
+    match at with
+      | _ when at < places.other_stop - 4 -> (
+        let _ := cells.store4 b at x;
+        cells.store4 b place (at + 2)
+      )
+      | _                                 -> full 0
+  )
+
+let full :=
+  | (_ : u32) : u32 -> text.stop "unsupported size"
+
+let {public} word :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := cell b (n % 65536);
+    cell b (n / 65536)
+  )
+
+// The number of a value that was just defined.
+let {public} define :=
+  | (b : bytes) : u32 -> (
+    let n := cells.load4 b next;
+    match n with
+      | _ when n < places.value_room -> (
+        let _ := cells.store4 b next (n + 1);
+        n
+      )
+      | _                            -> full 0
+  )
+
+// A list begins with the number of its items, which `close` writes. The reader takes
+// at most 128 of them.
+let {public} open :=
+  | (b : bytes) : u32 -> (
+    let start := end b;
+    let _     := cell b 0;
+    start
+  )
+
+let {public} close :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let count := (end b - start) / 2 - 1;
+    match 128 < count with
+      | true  -> full 0
+      | false -> cells.store b start count
+  )
+
+// A new function starts with its name, and its values count from 0.
+let {public} name :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := cells.store4 b next 0;
+    cell b n
+  )
+
+// What stands before the blocks of a function with so many results of 32 bits.
+let {public} function :=
+  | (b : bytes) (n results blocks : u32) : u32 -> (
+    let _     := name b n;
+    let start := open b;
+    let _     := words_of b results;
+    let _     := close b start;
+    cell b blocks
+  )
+
+let words_of :=
+  | (b : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := cell b 0;
+      words_of b (count - 1)
+    )
+
+// The inputs of a block, all with 32 bits. Return the number of the first one.
+let {public} inputs :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let first := cells.load4 b next;
+    let start := open b;
+    let _     := words_of b count;
+    let _     := close b start;
+    let _     := define_each b count;
+    first
+  )
+
+let {public} define_each :=
+  | (b : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := define b;
+      define_each b (count - 1)
+    )
+
+let {public} literal :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := cell b 0;
+    let _ := word b n;
+    define b
+  )
+
+let {public} two :=
+  | (b : bytes) (op : words.arithmetic) (x y : u32) : u32 -> (
+    let _ := number_of op |> cell b;
+    let _ := cell b x;
+    let _ := cell b y;
+    define b
+  )
+
+let number_of :=
+  | (op : words.arithmetic) : u32 -> match op with
+    | words.add   -> 1
+    | words.sub   -> 2
+    | words.mul   -> 3
+    | words.div_u -> 4
+    | words.rem_u -> 5
+    | words.div_s -> 6
+    | words.rem_s -> 7
+    | words.and   -> 8
+    | words.or    -> 9
+    | words.xor   -> 10
+    | words.shl   -> 11
+    | words.shr_u -> 12
+    | words.shr_s -> 13
+    | words.eq    -> 14
+    | words.ne    -> 15
+    | words.lt_u  -> 16
+    | words.lt_s  -> 17

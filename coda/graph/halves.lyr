@@ -1,0 +1,282 @@
+// Write a module again without any i64. Each of them becomes two i32, the low half and
+// then the high half, wherever it stands: among inputs, results, operands and on edges.
+// A processor with registers of 32 bits needs no other rule for wide words.
+//
+// Everything else stays as it is and in its order: the blocks, the actions and what they
+// charge. So a run writes the same, spends the same units and ends in the same way.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.ink
+
+let env.package.graph.wide
+
+let env.package.graph.helpers
+
+// Four bytes for each value of the function at hand: its new number, and that of its
+// high half.
+let map           := helpers.stop
+
+let count         := map + 4 * places.value_room
+
+let {public} stop := count + 4
+
+// In the place of a high half: the value has 32 bits.
+let none := 65535
+
+// The new module stands where a pass writes it. The functions keep their order, and
+// those that they need come behind them. The old module has to be checked, since its
+// operations get their types there.
+let {public} module :=
+  | (b : bytes) : u32 -> (
+    let _ := ink.begin b;
+    let _ := helpers.begin b;
+    let _ := functions b (cells.load4 b places.code_end) places.code;
+    let _ := helpers.write_all b;
+    ink.end b
+  )
+
+let functions :=
+  | (b : bytes) (last at : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let list   := code.blocks b at;
+      let blocks := cells.load b list;
+      let _      := cells.store4 b count 0;
+      let _      := cells.load b at |> ink.name b;
+      let _      := code.results b at |> types b;
+      let _      := ink.cell b blocks;
+      blocks_from b (list + 2) blocks |> functions b last
+    )
+
+let blocks_from :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _   := types b at;
+      let _   := define_types b at;
+      let end := code.after_list b at |> body b;
+      let _   := ending b end;
+      blocks_from b (code.after_ending b end) (left - 1)
+    )
+
+// A list of types, with a cell for each half.
+let types :=
+  | (b : bytes) (list : u32) : u32 -> (
+    let start := ink.open b;
+    let _     := types_from b (list + 2) (code.after_list b list);
+    ink.close b start
+  )
+
+let types_from :=
+  | (b : bytes) (at last : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let _ := ink.cell b 0;
+      let _ := match cells.load b at with
+        | 0 -> 0
+        | _ -> ink.cell b 0;
+      types_from b (at + 2) last
+    )
+
+let define_types :=
+  | (b : bytes) (list : u32) : u32 ->
+    define_from b (list + 2) (code.after_list b list)
+
+let define_from :=
+  | (b : bytes) (at last : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let low := ink.define b;
+      let _   := match cells.load b at with
+        | 0 -> set b low none
+        | _ -> ink.define b |> set b low;
+      define_from b (at + 2) last
+    )
+
+// The next value of the old function is these two of the new one.
+let set :=
+  | (b : bytes) (low high : u32) : u32 -> (
+    let n := cells.load4 b count;
+    let _ := cells.store4 b (map + 4 * n) (low + 65536 * high);
+    cells.store4 b count (n + 1)
+  )
+
+// The halves of the value whose number stands in a cell.
+let low_of :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (map + 4 * cells.load b at)
+
+let high_of :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (map + 4 * cells.load b at + 2)
+
+// Return the place of the ending.
+let body :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let next := code.after b at;
+    match next with
+      | _ when next = at -> at
+      | _ -> (
+        let _ := instruction b at;
+        body b next
+      )
+  )
+
+let instruction :=
+  | (b : bytes) (at : u32) : u32 -> match code.form b at with
+    | words.literal  -> literal b at
+    | words.pair     -> match code.type b at with
+      | 0 -> (
+        let op := code.operation b at |> words.arithmetic_of;
+        let n  := ink.two b op (low_of b (at + 2)) (low_of b (at + 4));
+        set b n none
+      )
+      | _ -> wide_pair b at
+    | words.single   -> single b at
+    | words.calling  -> (
+      let _      := called b at;
+      let callee := cells.load b (at + 2) |> names.code b;
+      code.results b callee |> define_types b
+    )
+    | words.acting   -> action b at
+    | words.charging -> (
+      let _     := code.operation b at |> ink.cell b;
+      let units := cells.load4 b (at + 2);
+      ink.word b units
+    )
+    | words.formless -> 0
+
+let literal :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let bottom := cells.load4 b (at + 2) |> ink.literal b;
+    match code.type b at with
+      | 0 -> set b bottom none
+      | _ -> cells.load4 b (at + 6) |> ink.literal b |> set b bottom
+  )
+
+// The low half of a word is there already, so `wrap` needs no instruction.
+let single :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let x := low_of b (at + 2);
+    match code.operation b at |> words.conversion_of with
+      | words.wrap     -> set b x none
+      | words.extend_u -> ink.literal b 0 |> set b x
+      | words.extend_s -> wide.sign_of b x |> set b x
+  )
+
+let wide_pair :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    let xl := low_of b (at + 2);
+    let xh := high_of b (at + 2);
+    let yl := low_of b (at + 4);
+    let yh := high_of b (at + 4);
+    let (bottom, up) := result b op xl xh yl yh;
+    set b bottom up
+  )
+
+let result :=
+  | (b : bytes) (op : words.arithmetic) (xl xh yl yh : u32) : (u32, u32) ->
+    match op with
+      | words.add   -> wide.sum b xl xh yl yh
+      | words.sub   -> wide.difference b xl xh yl yh
+      | words.and   -> wide.on_each b op xl xh yl yh
+      | words.or    -> wide.on_each b op xl xh yl yh
+      | words.xor   -> wide.on_each b op xl xh yl yh
+      | words.shl   -> wide.left         b xl xh yl
+      | words.shr_u -> wide.right        b xl xh yl
+      | words.shr_s -> wide.right_signed b xl xh yl
+      | words.eq    -> (wide.same b op xl xh yl yh, none)
+      | words.ne    -> (wide.same b op xl xh yl yh, none)
+      | words.lt_u  -> (wide.less b op xl xh yl yh, none)
+      | words.lt_s  -> (wide.less b op xl xh yl yh, none)
+      | words.mul   -> helpers.call b helpers.product         xl xh yl yh |> from 0
+      | words.div_u -> helpers.call b helpers.quotient        xl xh yl yh |> from 0
+      | words.rem_u -> helpers.call b helpers.quotient        xl xh yl yh |> from 2
+      | words.div_s -> helpers.call b helpers.signed_quotient xl xh yl yh |> from 0
+      | words.rem_s -> helpers.call b helpers.signed_quotient xl xh yl yh |> from 2
+
+// A wide word among the results of a helper.
+let from :=
+  | (k first : u32) : (u32, u32) -> (first + k, first + k + 1)
+
+// The inputs of an action and its result have 32 bits.
+let action :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let op := code.operation b at;
+    let _  := ink.cell b op;
+    let _  := words_from b (at + 2) (code.after b at);
+    match words.given op with
+      | 0 -> 0
+      | _ -> (
+        let n := ink.define b;
+        set b n none
+      )
+  )
+
+// A call or a tail call.
+let called :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := code.operation b at |> ink.cell b;
+    let _ := cells.load b (at + 2) |> ink.cell b;
+    operands b (at + 4)
+  )
+
+let operands :=
+  | (b : bytes) (list : u32) : u32 -> (
+    let start := ink.open b;
+    let _     := words_from b (list + 2) (code.after_list b list);
+    ink.close b start
+  )
+
+let words_from :=
+  | (b : bytes) (at last : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let _ := low_of b at |> ink.cell b;
+      let _ := match high_of b at with
+        | _ when high_of b at = none -> 0
+        | _                          -> high_of b at |> ink.cell b;
+      words_from b (at + 2) last
+    )
+
+let ending :=
+  | (b : bytes) (at : u32) : u32 -> match code.finish b at with
+    | words.return  -> (
+      let _ := code.operation b at |> ink.cell b;
+      operands b (at + 2)
+    )
+    | words.jump    -> (
+      let _ := code.operation b at |> ink.cell b;
+      edge b (at + 2)
+    )
+    | words.switch  -> (
+      let _ := code.operation b at |> ink.cell b;
+      let _ := low_of b (at + 2) |> ink.cell b;
+      let _ := cells.load b (at + 4) |> ink.cell b;
+      cells.load b (at + 4) |> cases b (at + 6)
+    )
+    | words.tail    -> called b at
+    | words.trap    -> code.operation b at |> ink.cell b
+    | words.endless -> 0
+
+let edge :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := cells.load b at |> ink.cell b;
+    operands b (at + 2)
+  )
+
+let cases :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> edge b at
+    | _ -> (
+      let _ := cells.load4 b at |> ink.word b;
+      let _ := edge b (at + 4);
+      cases b (code.after_edge b (at + 4)) (left - 1)
+    )

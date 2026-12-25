@@ -85,7 +85,7 @@ the module spent units:
 pay_exact | effects | 100/40 pay 3 > ABC | return 3; spent 40
 ```
 
-[numbers.json](numbers.json) has 469 results of the operations. They come
+[numbers.json](numbers.json) has 532 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
 largest numbers, shifts by the width and halves with a carry.
 [numbers.lyr](numbers.lyr) computes each row with the code that the
@@ -162,7 +162,7 @@ These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
 - Each run of runs.txt and actions.txt that ends has to give the same output
-  again, and to spend the same units. So `fold` has to agree with all 469
+  again, and to spend the same units. So `fold` has to agree with all 532
   results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
   operation on a literal, which a rule can change, with the operation on an
@@ -200,6 +200,26 @@ has to stay as it is, because a loop would cost steps there. The line
 `loop_unused` shows what the [guess of
 `loop`](../../../../coda/graph/README.md#passes-on-calls) can cost: five steps for
 a function that never turns.
+
+## Modules without words of 64 bits
+
+[Suite 80](halves.lyr) holds the [program that writes such
+modules](../../../../coda/graph/halves.md) to the module that it reads. A line of
+[halves.txt](halves.txt) has the form `NAME | MODULE | EDIT | ANSWER`, where the answer is
+`= MODULE` for its text, `! LINE` for a refusal or `valid`.
+
+- [split](modules/split.json) has an `i64` in every place where one can stand, and
+  [split_halves](modules/split_halves.json) is what has to become of it, checked by hand.
+- Each run of runs.txt and actions.txt that ends has to give the same output and to spend
+  the same units with the new module. So all 532 results of numbers.json count here too.
+- 40 modules of each kind of the next section run in the interpreter, and once more after
+  the passes. The tame and the wild ones also run in the engine. A crowded one is more than
+  the engine takes, with or without an `i64`.
+- [halves.wrong.txt](halves.wrong.txt) puts mistakes into the program, such as a carry that
+  is lost or low halves with a sign. A stated run has to give another answer for each. Its
+  form is `NAME | OLD => NEW | MODULE | REQUEST`.
+
+[taken](modules/taken.json) has two names already that the program wants for itself.
 
 ## Generated modules
 
