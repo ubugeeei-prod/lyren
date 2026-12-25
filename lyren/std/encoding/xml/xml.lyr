@@ -1,0 +1,661 @@
+// XML 1.0 as a tree of elements and texts, in UTF-8. The reader takes every document
+// that is well-formed and has no declarations of its own, and refuses the others with
+// the place and the reason. It never opens a file that a document names and never
+// puts in an entity that a document declares, so a small text cannot become a large
+// one. Comments and instructions for other programs are left out. A name keeps its
+// prefix, as in svg:path.
+let env.package.cmp.(same)
+
+let env.package.encoding.html
+let env.package.encoding.xml.characters
+
+let env.package.num.digits
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.scan
+
+// Two texts never stand side by side in what parse gives, and none is empty.
+let {public} node := (
+  | element (name : bytes, attributes : [(bytes, bytes)], children : [node])
+  | data    bytes
+)
+
+let {public} flaw := (
+  | no_end
+  | bad_character
+  | bad_declaration
+  | other_encoding
+  | has_declarations
+  | bad_name
+  | bad_markup
+  | bad_value
+  | repeated
+  | bad_reference
+  | unknown_entity
+  | bad_text
+  | wrong_end
+  | outside
+)
+
+let {public} explain :=
+  | (what : flaw) : bytes -> match what with
+    | no_end           -> "the document is not complete"
+    | bad_character    -> "no character of UTF-8 that XML allows"
+    | bad_declaration  -> "the first line is no declaration of XML 1.0"
+    | other_encoding   -> "the document says that it is not in UTF-8"
+    | has_declarations -> "the document declares entities or elements of its own"
+    | bad_name         -> "a name is missing or has a wrong character"
+    | bad_markup       -> "something in a tag, a comment or an instruction does not fit"
+    | bad_value        -> "a value needs quotes around it and has no <"
+    | repeated         -> "an element has this attribute twice"
+    | bad_reference    -> "an & without the name or number of a character behind it"
+    | unknown_entity   -> "an entity that XML does not know by itself"
+    | bad_text         -> "a text has ]]> in it"
+    | wrong_end        -> "the end of another element than the one that is open"
+    | outside          -> "something stands outside of the one element"
+
+let {public} reading := (
+  | parsed node
+  | wrong  (at : u32, flaw : flaw)
+)
+
+// The one element of a document, or the first place that does not fit.
+let {public} parse :=
+  | (text : bytes) : reading ->
+    let start := match find.is_at "\xef\xbb\xbf" text 0 with
+      | true  -> 3
+      | false -> 0
+    let legal := characters.past_legal text start
+    match legal < size text with
+      | true  -> match characters.is_cut text legal with
+        | true  -> wrong (at := size text, flaw := no_end)
+        | false -> wrong (at := legal,     flaw := bad_character)
+      | false -> match past_declaration text start with
+        | stands (at, why) -> wrong (at := at, flaw := why)
+        | passes at        -> read_prolog text at may_come
+
+// Where a part of the document ends, or what is wrong in it.
+let past := (
+  | passes u32
+  | stands (u32, flaw)
+)
+
+// The line with the version stands at the very start, or not at all.
+let past_declaration :=
+  | (text : bytes) (at : u32) : past -> match find.is_at "<?xml" text at with
+    | false -> passes at
+    | true  -> match byte_at text (at + 5) |> ascii.layout with
+      | false -> passes at
+      | true  -> match attributes_from text (at + 5) [] with
+        | faulty (place, _) -> placed text place bad_declaration |> stands
+        | taken (own, next) -> declared_to text own at next
+
+// No value in this line can have a reference.
+let declared_to :=
+  | (text : bytes) (own : [(bytes, bytes)]) (at next : u32) : past -> match true with
+    | _ when is_cut "?>" text next     -> stands (size text, no_end)
+    | _ when find.is_at "?>" text next -> match find.next "&" text at with
+      | find.missing     -> declared text own at (next + 2)
+      | find.found place -> match place < next with
+        | true  -> stands (at, bad_declaration)
+        | false -> declared text own at (next + 2)
+    | _                                -> placed text next bad_declaration |> stands
+
+// At the end of the document any flaw is that more has to come.
+let placed :=
+  | (text : bytes) (at : u32) (what : flaw) : (u32, flaw) -> match at < size text with
+    | true  -> (at, what)
+    | false -> (size text, no_end)
+
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | true  -> get (text, at)
+    | false -> 256
+
+// The version, then perhaps the encoding, then perhaps whether it stands alone.
+let declared :=
+  | (text : bytes) (own : [(bytes, bytes)]) (at next : u32) : past -> match own with
+    | [] -> stands (at, bad_declaration)
+    | [(name, said), ..rest] -> match same name "version" with
+      | false -> stands (at, bad_declaration)
+      | true  -> match characters.is_version said with
+        | false -> stands (at, bad_declaration)
+        | true  -> declared_encoding text rest at next
+
+let declared_encoding :=
+  | (text : bytes) (own : [(bytes, bytes)]) (at next : u32) : past -> match own with
+    | [] -> passes next
+    | [(name, said), ..rest] -> match same name "encoding" with
+      | false -> declared_alone own at next
+      | true  -> match true with
+        | _ when characters.is_word "utf-8" said    -> declared_alone rest at next
+        | _ when characters.is_word "us-ascii" said -> declared_plain text rest at next
+        | _                                         -> stands (at, other_encoding)
+
+let declared_plain :=
+  | (text : bytes) (own : [(bytes, bytes)]) (at next : u32) : past ->
+    let plain := characters.past_plain text next
+    match plain < size text with
+      | true  -> stands (plain, bad_character)
+      | false -> declared_alone own at next
+
+let declared_alone :=
+  | (own : [(bytes, bytes)]) (at next : u32) : past -> match own with
+    | [] -> passes next
+    | [(name, said), ..rest] -> match says_alone name said with
+      | false -> stands (at, bad_declaration)
+      | true  -> match rest with
+        | []       -> passes next
+        | [_, .._] -> stands (at, bad_declaration)
+
+let says_alone :=
+  | (name said : bytes) : bool -> match same name "standalone" with
+    | false -> false
+    | true  -> match same said "yes" with
+      | true  -> true
+      | false -> same said "no"
+
+// Whether the kind of the document, which stands at most once, can still come.
+let kind := (
+  | may_come
+  | has_come
+)
+
+let read_prolog :=
+  | (text : bytes) (at : u32) (before : kind) : reading ->
+    let next := scan.past_layout text at
+    match past_front text next before with
+      | stands (place, why) -> wrong (at := place, flaw := why)
+      | passes after -> match after = next with
+        | false -> kind_after text next before |> read_prolog text after
+        | true  -> read_root text next
+
+let past_front :=
+  | (text : bytes) (at : u32) (before : kind) : past -> match true with
+    | _ when find.is_at "<!DOCTYPE" text at -> past_kind text at before
+    | _ when is_cut "<!DOCTYPE" text at     -> stands (size text, no_end)
+    | _                                     -> past_aside text at
+
+let kind_after :=
+  | (text : bytes) (at : u32) (before : kind) : kind ->
+    match find.is_at "<!DOCTYPE" text at with
+      | true  -> has_come
+      | false -> before
+
+// A comment or an instruction for a program, if one stands here.
+let past_aside :=
+  | (text : bytes) (at : u32) : past -> match true with
+    | _ when find.is_at "<!--" text at -> past_comment     text (at + 4)
+    | _ when find.is_at "<?" text at   -> past_instruction text (at + 2)
+    | _ when is_cut "<!--" text at     -> stands (size text, no_end)
+    | _                                -> passes at
+
+// Whether the document ends in the middle of something that starts here.
+let is_cut :=
+  | (part text : bytes) (at : u32) : bool -> match size text - at with
+    | 0 -> false
+    | _ -> match size text - at < size part with
+      | true  -> find.is_at (copy.drop at text) part 0
+      | false -> false
+
+// No comment has two hyphens inside.
+let past_comment :=
+  | (text : bytes) (at : u32) : past -> match find.next "--" text at with
+    | find.missing     -> stands (size text, no_end)
+    | find.found place -> match byte_at text (place + 2) with
+      | 62 -> passes (place + 3)
+      | _  -> placed text (place + 2) bad_markup |> stands
+
+let past_instruction :=
+  | (text : bytes) (at : u32) : past ->
+    let stop := characters.past_name text at
+    match copy.slice at stop text |> characters.is_word "xml" with
+      | true  -> match stop < size text with
+        | true  -> stands (at,   bad_name)
+        | false -> stands (stop, no_end)
+      | false -> match stop with
+        | _ when stop = at                 -> placed text at bad_name |> stands
+        | _ when find.is_at "?>" text stop -> passes (stop + 2)
+        | _ when scan.past_layout text stop = stop ->
+          placed text stop bad_markup |> stands
+        | _ -> match find.next "?>" text stop with
+          | find.missing     -> stands (size text, no_end)
+          | find.found place -> passes (place + 2)
+
+// The name of the element and perhaps a file with declarations, which is not read.
+let past_kind :=
+  | (text : bytes) (at : u32) (before : kind) : past ->
+    let start := scan.past_layout text (at + 9)
+    let stop  := characters.past_name text start
+    match before with
+      | has_come -> stands (at, bad_markup)
+      | may_come -> match true with
+        | _ when start = at + 9 -> placed text start bad_markup |> stands
+        | _ when stop = start   -> placed text start bad_name   |> stands
+        | _ -> match past_file text stop with
+          | stands (place, why) -> stands (place, why)
+          | passes after        -> past_kind_end text (scan.past_layout text after)
+
+let past_kind_end :=
+  | (text : bytes) (at : u32) : past -> match byte_at text at with
+    | 62 -> passes (at + 1)
+    | 91 -> stands (at, has_declarations)
+    | _  -> placed text at bad_markup |> stands
+
+// What the public name of such a file can have.
+let public_characters := copy.concat [
+  " \r\nabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  "0123456789-'()+,./:=?;!*#@$_%",
+]
+
+let past_file :=
+  | (text : bytes) (at : u32) : past ->
+    let next := scan.past_layout text at
+    match true with
+      | _ when next = at -> passes at
+      | _ when find.is_at "SYSTEM" text next -> past_quoted text (next + 6)
+      | _ when find.is_at "PUBLIC" text next -> match past_quoted text (next + 6) with
+        | stands (place, why) -> stands (place, why)
+        | passes after ->
+          let first := scan.past_layout text (next + 6) + 1
+          let bad   := scan.past_in public_characters text first
+          match bad < after - 1 with
+            | true  -> stands (bad, bad_markup)
+            | false -> past_quoted text after
+      | _ when is_cut "SYSTEM" text next     -> stands (size text, no_end)
+      | _ when is_cut "PUBLIC" text next     -> stands (size text, no_end)
+      | _                                    -> passes next
+
+// Blanks and a text in quotes.
+let past_quoted :=
+  | (text : bytes) (at : u32) : past ->
+    let start := scan.past_layout text at
+    match byte_at text start with
+      | _ when start = at -> placed text at bad_markup |> stands
+      | 34                -> past_quote 34 text (start + 1)
+      | 39                -> past_quote 39 text (start + 1)
+      | _                 -> placed text start bad_markup |> stands
+
+let past_quote :=
+  | (quote : u32) (text : bytes) (at : u32) : past ->
+    let stop := scan.until quote text at
+    match stop < size text with
+      | true  -> passes (stop + 1)
+      | false -> stands (size text, no_end)
+
+let read_root :=
+  | (text : bytes) (at : u32) : reading -> match step_at text at with
+    | misfit (place, why) -> wrong (at := place, flaw := why)
+    | piece _             -> outside_at text at
+    | skips _             -> outside_at text at
+    | closes _            -> outside_at text at
+    | opens (name, own, after) -> read_from text after [] [] [waiting (name, own, [])]
+    | is_empty (name, own, after) ->
+      let it := element (name := name, attributes := own, children := [])
+      read_epilog text after it
+
+let outside_at :=
+  | (text : bytes) (at : u32) : reading ->
+    let (place, why) := placed text at outside
+    wrong (at := place, flaw := why)
+
+let read_epilog :=
+  | (text : bytes) (at : u32) (top : node) : reading ->
+    let next := scan.past_layout text at
+    match past_aside text next with
+      | stands (place, why) -> wrong (at := place, flaw := why)
+      | passes after -> match true with
+        | _ when next < after     -> read_epilog text after top
+        | _ when next < size text -> wrong (at := next, flaw := outside)
+        | _                       -> parsed top
+
+// What comes next inside of an element, with the index behind it.
+let step := (
+  | piece    (bytes, u32)
+  | skips    u32
+  | opens    (bytes, [(bytes, bytes)], u32)
+  | is_empty (bytes, [(bytes, bytes)], u32)
+  | closes   (bytes, u32)
+  | misfit   (u32, flaw)
+)
+
+// An open element with the nodes that stand in front of it.
+let waiting := new (bytes, [(bytes, bytes)], [node])
+
+// The pieces of a text, the nodes and the open elements come last one first.
+let read_from :=
+  | (text : bytes) (at : u32) (pieces : [bytes]) (done : [node])
+      (open : [waiting]) : reading ->
+    match step_at text at with
+      | misfit (place, why)  -> wrong (at := place, flaw := why)
+      | skips after          -> read_from text after pieces done open
+      | piece (words, after) -> read_from text after [words, ..pieces] done open
+      | opens (name, own, after)    ->
+        let one := waiting (name, own, with_words pieces done)
+        read_from text after [] [] [one, ..open]
+      | is_empty (name, own, after) ->
+        let it := element (name := name, attributes := own, children := [])
+        read_from text after [] [it, ..with_words pieces done] open
+      | closes (name, after) ->
+        let all := with_words pieces done
+        match close_element name all open with
+          | no_match why          -> wrong (at := at, flaw := why)
+          | root it               -> read_epilog text after it
+          | goes_on (nodes, rest) -> read_from text after [] nodes rest
+
+// What the end of an element leaves: the whole document, or the nodes and the open
+// elements around it.
+let closing := (
+  | no_match flaw
+  | root     node
+  | goes_on  ([node], [waiting])
+)
+
+let close_element :=
+  | (name : bytes) (done : [node]) (open : [waiting]) : closing -> match open with
+    | [] -> no_match outside
+    | [last, ..others] ->
+      let waiting (expected, own, before) := last
+      let all := turned [] done
+      let it  := element (name := name, attributes := own, children := all)
+      match same name expected with
+        | false -> no_match wrong_end
+        | true  -> match others with
+          | []       -> root it
+          | [_, .._] -> goes_on ([it, ..before], others)
+
+let with_words :=
+  | (pieces : [bytes]) (done : [node]) : [node] ->
+    let words := characters.joined pieces
+    match size words with
+      | 0 -> done
+      | _ -> [data words, ..done]
+
+let turned :=
+  | (later done : [node]) : [node] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let step_at :=
+  | (text : bytes) (at : u32) : step -> match byte_at text at with
+    | 38  -> match reference_at text at with
+      | means (words, after) -> piece (words, after)
+      | odd (place, why)     -> misfit (place, why)
+    | 60  -> match byte_at text (at + 1) with
+      | 33 -> special_at text at
+      | 47 -> close_at text (at + 2)
+      | 63 -> aside_at text at
+      | _  -> open_at text (at + 1)
+    | 256 -> misfit (at, no_end)
+    | _   -> words_at text at
+
+let special_at :=
+  | (text : bytes) (at : u32) : step -> match find.is_at "<![CDATA[" text at with
+    | true  -> match find.next "]]>" text (at + 9) with
+      | find.missing     -> misfit (size text, no_end)
+      | find.found place ->
+        let words := copy.slice (at + 9) place text |> characters.with_line_feeds
+        piece (words, place + 3)
+    | false -> match find.is_at "<!--" text at with
+      | true  -> aside_at text at
+      | false -> match is_cut "<![CDATA[" text at with
+        | true  -> misfit (size text, no_end)
+        | false -> misfit (at, bad_markup)
+
+let aside_at :=
+  | (text : bytes) (at : u32) : step -> match past_aside text at with
+    | passes after        -> skips after
+    | stands (place, why) -> misfit (place, why)
+
+let words_at :=
+  | (text : bytes) (at : u32) : step ->
+    let stop  := scan.until_either 38 60 text at
+    let words := copy.slice at stop text
+    match find.first "]]>" words with
+      | find.found place -> misfit (at + place, bad_text)
+      | find.missing     -> piece (characters.with_line_feeds words, stop)
+
+let close_at :=
+  | (text : bytes) (at : u32) : step ->
+    let stop := characters.past_name text at
+    let last := scan.past_layout text stop
+    match byte_at text last with
+      | _ when stop = at -> placed text at bad_name |> misfit
+      | 62               -> closes (copy.slice at stop text, last + 1)
+      | _                -> placed text last bad_markup |> misfit
+
+let open_at :=
+  | (text : bytes) (at : u32) : step ->
+    let stop := characters.past_name text at
+    match stop = at with
+      | true  -> placed text at bad_name |> misfit
+      | false -> match attributes_from text stop [] with
+        | faulty (place, why) -> misfit (place, why)
+        | taken (own, next)   -> match byte_at text next with
+          | 62 -> opens (copy.slice at stop text, own, next + 1)
+          | 47 when byte_at text (next + 1) = 62 ->
+            is_empty (copy.slice at stop text, own, next + 2)
+          | 47 -> placed text (next + 1) bad_markup |> misfit
+          | _  -> placed text next bad_markup |> misfit
+
+// The attributes up to the first place where no other one follows, without the
+// blanks there.
+let attributes := (
+  | taken  ([(bytes, bytes)], u32)
+  | faulty (u32, flaw)
+)
+
+let attributes_from :=
+  | (text : bytes) (at : u32) (done : [(bytes, bytes)]) : attributes ->
+    let start := scan.past_layout text at
+    let stop  := characters.past_name text start
+    match stop = start with
+      | true  -> taken (pairs_turned [] done, start)
+      | false -> match value_at text at start stop with
+        | broken (place, why) -> faulty (place, why)
+        | holds (words, next) ->
+          let name := copy.slice start stop text
+          match value_of name done with
+            | found _ -> faulty (start, repeated)
+            | missing -> attributes_from text next [(name, words), ..done]
+
+let pairs_turned :=
+  | (later done : [(bytes, bytes)]) : [(bytes, bytes)] -> match done with
+    | []              -> later
+    | [first, ..rest] -> pairs_turned [first, ..later] rest
+
+let value := (
+  | holds  (bytes, u32)
+  | broken (u32, flaw)
+)
+
+let value_at :=
+  | (text : bytes) (at start stop : u32) : value ->
+    let equals := scan.past_layout text stop
+    let quote  := scan.past_layout text (equals + 1)
+    match byte_at text equals with
+      | _ when start = at -> placed text start bad_markup |> broken
+      | 61 -> match byte_at text quote with
+        | 34 -> value_from 34 text (quote + 1) []
+        | 39 -> value_from 39 text (quote + 1) []
+        | _  -> placed text quote bad_value |> broken
+      | _  -> placed text equals bad_value |> broken
+
+let value_from :=
+  | (quote : u32) (text : bytes) (at : u32) (pieces : [bytes]) : value ->
+    let stop := scan.until_either 38 quote text at
+    let part := copy.slice at stop text
+    let less := scan.until 60 part 0
+    match byte_at text stop with
+      | _ when less < size part -> broken (at + less, bad_value)
+      | 38  -> match reference_at text stop with
+        | odd (place, why)     -> broken (place, why)
+        | means (words, after) ->
+          value_from quote text after [words, characters.with_blanks part, ..pieces]
+      | 256 -> broken (stop, no_end)
+      | _   ->
+        let last := characters.with_blanks part
+        holds (characters.joined [last, ..pieces], stop + 1)
+
+let reference := (
+  | means (bytes, u32)
+  | odd   (u32, flaw)
+)
+
+let reference_at :=
+  | (text : bytes) (at : u32) : reference -> match byte_at text (at + 1) with
+    | 35 -> match byte_at text (at + 2) with
+      | 120 -> digits.read_hexadecimal text (at + 3) |> character_at text at
+      | _   -> digits.read_decimal     text (at + 2) |> character_at text at
+    | _  ->
+      let stop := characters.past_name text (at + 1)
+      match byte_at text stop with
+        | _ when stop = at + 1 -> odd_at text at stop
+        | 59 -> match copy.slice (at + 1) stop text |> characters.entity_of with
+          | characters.known words -> means (words, stop + 1)
+          | characters.unknown     -> odd (at, unknown_entity)
+        | _  -> odd_at text at stop
+
+// An & that is wrong, unless the document ends where the reference would go on.
+let odd_at :=
+  | (text : bytes) (at stop : u32) : reference -> match stop < size text with
+    | true  -> odd (at, bad_reference)
+    | false -> odd (size text, no_end)
+
+let character_at :=
+  | (text : bytes) (at : u32) (number : digits.numeral) : reference ->
+    match number with
+      | digits.no_digit  place -> odd_at text at place
+      | digits.too_large _     -> odd (at, bad_reference)
+      | digits.spells (word := code, stop := stop) -> match byte_at text stop with
+        | 59 -> match characters.is_legal code with
+          | true  -> means (characters.text_of code, stop + 1)
+          | false -> odd (at, bad_reference)
+        | _  -> odd_at text at stop
+
+// The value of an attribute, or missing for a text and an element without it.
+let {public} finding := (
+  | found bytes
+  | missing
+)
+
+let {public} attribute :=
+  | (name : bytes) (it : node) : finding -> match it with
+    | data _ -> missing
+    | element (attributes := own, ..) -> value_of name own
+
+let value_of :=
+  | (name : bytes) (own : [(bytes, bytes)]) : finding -> match own with
+    | [] -> missing
+    | [(other, words), ..rest] -> match same name other with
+      | true  -> found words
+      | false -> value_of name rest
+
+// The elements with this name right inside of an element, in their order.
+let {public} inside :=
+  | (name : bytes) (it : node) : [node] -> match it with
+    | data _ -> []
+    | element (children := all, ..) -> named_from name all []
+
+let named_from :=
+  | (name : bytes) (all done : [node]) : [node] -> match all with
+    | [] -> turned [] done
+    | [first, ..rest] -> match first with
+      | data _ -> named_from name rest done
+      | element (name := other, ..) -> match same name other with
+        | true  -> named_from name rest [first, ..done]
+        | false -> named_from name rest done
+
+// All the text of a node, at any depth.
+let {public} text_of :=
+  | (it : node) : bytes -> texts_from [it] []
+
+let texts_from :=
+  | (all : [node]) (done : [bytes]) : bytes -> match all with
+    | [] -> characters.joined done
+    | [first, ..rest] -> match first with
+      | data words -> texts_from rest [words, ..done]
+      | element (children := inner, ..) ->
+        texts_from (in_front (turned [] inner) rest) done
+
+let in_front :=
+  | (later_ones all : [node]) : [node] -> match later_ones with
+    | []             -> all
+    | [last, ..more] -> in_front more [last, ..all]
+
+// What parse reads as this node again, or why nothing does. Texts side by side become
+// one, and an empty one is not there. The text has no declaration in front, which
+// UTF-8 does not need.
+let {public} writing := (
+  | written bytes
+  | unfit   flaw
+)
+
+let {public} encode :=
+  | (it : node) : writing -> write_from [whole it] []
+
+let work := (
+  | whole  node
+  | end_of bytes
+)
+
+let write_from :=
+  | (todo : [work]) (done : [bytes]) : writing -> match todo with
+    | [] -> written (characters.joined done)
+    | [first, ..rest] -> match first with
+      | end_of name -> write_from rest [copy.concat ["</", name, ">"], ..done]
+      | whole it    -> match start_of it with
+        | unfit why     -> unfit why
+        | written start -> write_from (work_behind it rest) [start, ..done]
+
+// The text of a node up to its first child.
+let start_of :=
+  | (it : node) : writing -> match it with
+    | data words -> match characters.is_text words with
+      | true  -> written (html.encode_in "&<>\r" words)
+      | false -> unfit bad_character
+    | element (name := name, attributes := own, children := inner) ->
+      let end := match inner with
+        | []       -> "/>"
+        | [_, .._] -> ">"
+      match characters.is_name name with
+        | true  -> start_from own [] [name, "<"] end
+        | false -> unfit bad_name
+
+let work_behind :=
+  | (it : node) (rest : [work]) : [work] -> match it with
+    | data _ -> rest
+    | element (name := name, children := inner, ..) -> match inner with
+      | []       -> rest
+      | [_, .._] -> all_work [end_of name, ..rest] (turned [] inner)
+
+let all_work :=
+  | (rest : [work]) (later_ones : [node]) : [work] -> match later_ones with
+    | []             -> rest
+    | [last, ..more] -> all_work [whole last, ..rest] more
+
+let start_from :=
+  | (own before : [(bytes, bytes)]) (done : [bytes]) (end : bytes) : writing ->
+    match own with
+      | [] -> written (characters.joined [end, ..done])
+      | [(name, words), ..rest] -> match pair_text before name words with
+        | unfit why    -> unfit why
+        | written part -> start_from rest [(name, words), ..before] [part, ..done] end
+
+let pair_text :=
+  | (before : [(bytes, bytes)]) (name words : bytes) : writing -> match true with
+    | _ when has name before -> unfit repeated
+    | _ -> match characters.is_name name with
+      | false -> unfit bad_name
+      | true  -> match characters.is_text words with
+        | false -> unfit bad_character
+        | true  ->
+          let safe := html.encode_in "&<>\"\t\n\r" words
+          written (copy.concat [" ", name, "=\"", safe, "\""])
+
+let has :=
+  | (name : bytes) (own : [(bytes, bytes)]) : bool -> match value_of name own with
+    | found _ -> true
+    | missing -> false
