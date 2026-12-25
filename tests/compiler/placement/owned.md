@@ -116,6 +116,7 @@ crate_moved for ownership and crate_escape for region, and crate_kept is unsuppo
 | Program | Shows | Observed |
 | --- | --- | --- |
 | crated_boxes | Boxes of a tuple, of options and of three numbers. | Ten requests, each dropped once, then `value 7` |
+| crated_owners | Boxes of two and of three owners, alone and in a vector, a cell and a sum. | Each of `heap-1` to `heap-13` once, `heap 19`, then `value 15` |
 | crated_refused | An arena of two slots has no room for the box around two boxes. | `r!N r-2 r-1`, then `value 0` |
 | crated_vector | A vector of boxes of tuples goes into a box. | `heap-1` before `r-[1]`, then `value 8` |
 | crated_fields | A field of a tree, and a function with a type parameter. | `heap 8`, then `value 9` |
