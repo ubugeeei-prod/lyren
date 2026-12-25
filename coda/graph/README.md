@@ -365,7 +365,8 @@ that.
 - A repeated division can share the earlier result. It only comes after the
   earlier one if that did not trap.
 - A call stays also when nobody reads its results. It may trap or never come
-  back, and no pass knows yet which functions do neither.
+  back, and no pass knows yet which functions do neither. `halt` only knows some that
+  never come back.
 - An [action](#actions) stays, and so does the order of the actions. Only a check that
   never fails goes. A load that nobody reads may trap. Two equal loads can have a store
   between them.
@@ -385,8 +386,8 @@ The [passes on calls](#passes-on-calls) come before all of these, as
 A program of C0 needs fewer of them. The line `all` stands for `some` with these:
 
 ```text
-ranges share inputs line inline given fold ranges share inputs line embed ranges line
-uncalled dead
+ranges halt share inputs line inline given fold ranges share inputs line embed ranges
+line uncalled dead
 ```
 
 `./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
@@ -480,6 +481,7 @@ These passes change how functions call each other.
 | `given` | Drops an input of a function if every call gives it the same number. The function gets a literal instead | [I3](../optimizations/program.md) |
 | `embed` | Writes a function with up to eight blocks in the place of each call to it, if it weighs at most 20. That is one for each block and for each instruction other than a literal or a charge. It may call others, but not itself, and no edge may lead back | [I1](../optimizations/program.md) |
 | `loop` | Makes a tail call of a function to itself a jump, if that pays. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
+| `halt` | Ends a block with a `trap` behind a check of the literal 0 and behind a call to a function that never comes back | [C2](../optimizations/values.md), [I6](../optimizations/program.md) |
 | `uncalled` | Leaves out the functions that no export reaches through calls | [I7](../optimizations/program.md) |
 
 `inline` takes the bodies as they were before the pass, so another round is
@@ -511,6 +513,16 @@ first. If `main` is the only export, each of the two runs once, and nothing come
 between the store and the load, then the loaded number is known. This makes the
 address of the arena a literal in the whole program.
 
+`halt` finds the functions in which no path leads to a `return`, or to a tail call of a
+function that may come back. Such a path ends in a trap, turns in a loop for ever or
+calls another function of this kind. The pass looks through the module at most four
+times for those. A function that only calls itself for ever is not one of them, since
+its tail call counts as one that may come back. Most of these functions write an error
+and stop. What a caller has behind the call then needs no register and no way back into
+the rest of its code, and `ranges` knows more behind the test in front of it. The
+literal 0 has to stand in the block of the check. So `ranges` comes first, since it
+writes one there for a test that always fails.
+
 `loop` counts steps of the compiled WebAssembly before it changes a
 function. A tail call takes one step for each input and one for the call. A
 jump takes two for each input, since it also stores the value, and one for
@@ -528,7 +540,8 @@ loses at most 2 * m + 1 steps. The engine confirms these counts in
 [steps.txt](../../tests/compiler/coda/graph/steps.txt). A native target has
 other costs and will need a rule of its own.
 
-In the report `inline`, `embed` and `loop` count calls. `given` counts the inputs that a
+In the report `inline`, `embed` and `loop` count calls, and `halt` counts the blocks
+that end earlier. `given` counts the inputs that a
 function loses, its calls that give less and the load. `uncalled` has a line with the
 number 1 for each function that goes. `too large` stands for a function that would
 have more than 131,072 bytes of cells or 4,096 blocks, or for which the module has no
@@ -575,7 +588,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [pen.lyr](pen.lyr) | The space for new code |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
-| [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
+| [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [halt.lyr](halt.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |
 

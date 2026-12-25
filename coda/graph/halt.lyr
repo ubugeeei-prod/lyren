@@ -1,0 +1,132 @@
+// End a block with a trap where nothing goes on: behind a check that always fails and
+// behind a call to a function that never comes back. So what stands behind an error is
+// not kept for it.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+// How often to look for functions that only end in such a call themselves.
+let most_rounds := 4
+
+// Find the functions from one place to another that never come back. The other number
+// of such a function is 1.
+let {public} choose :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let _ := clear b (names.count b);
+    rounds b at stop most_rounds
+  )
+
+let clear :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := names.set_values b (left - 1) 0;
+      clear b (left - 1)
+    )
+
+let rounds :=
+  | (b : bytes) (at stop left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> match round b at stop 0 with
+      | 0 -> 0
+      | _ -> rounds b at stop (left - 1)
+
+let round :=
+  | (b : bytes) (at stop found : u32) : u32 -> match at with
+    | _ when at = stop -> found
+    | _ -> (
+      let f     := cells.load b at;
+      let count := code.blocks b at |> cells.load b;
+      let next  := flow.survey b at;
+      let more  := match names.values b f with
+        | 0 -> note b f (is_lost b 0 count 0)
+        | _ -> 0;
+      round b next stop (found + more)
+    )
+
+let note :=
+  | (b : bytes) (f : u32) (lost : bool) : u32 -> match lost with
+    | false -> 0
+    | true  -> (
+      let _ := names.set_values b f 1;
+      1
+    )
+
+// Whether none of the blocks from number n on returns. One that turns for ever does not
+// either. The values of a block have numbers from v on.
+let is_lost :=
+  | (b : bytes) (n count v : u32) : bool -> match n with
+    | _ when n = count -> true
+    | _ -> (
+      let list := flow.start  b n;
+      let last := flow.ending b n;
+      let (place, next) :=
+        find b (code.after_list b list) last (v + cells.load b list) no_value last;
+      match place with
+        | _ when place < last   -> is_lost b (n + 1) count next
+        | _ when returns b last -> false
+        | _                     -> is_lost b (n + 1) count next
+    )
+
+let returns :=
+  | (b : bytes) (at : u32) : bool -> match code.finish b at with
+    | words.return  -> true
+    | words.jump    -> false
+    | words.switch  -> false
+    | words.tail    -> names.values b (cells.load b (at + 2)) = 0
+    | words.trap    -> false
+    | words.endless -> true
+
+let no_value := 65535
+
+// Return the place of the first instruction behind which nothing goes on, or the ending
+// of the block, and the number of the value behind the block. zero is the last literal
+// 0 before a place.
+let find :=
+  | (b : bytes) (at last v zero place : u32) : (u32, u32) -> match at with
+    | _ when at = last -> (place, v)
+    | _ -> (
+      let known := match code.operation b at with
+        | 0 when cells.load4 b (at + 2) = 0 -> v
+        | _                                 -> zero;
+      let here := match code.operation b at with
+        | _ when place < last -> place
+        | 31 when cells.load b (at + 2) = known              -> at
+        | 21 when names.values b (cells.load b (at + 2)) = 1 -> at
+        | _                                                  -> place;
+      find b (code.after b at) last (v + code.defined b at) known here
+    )
+
+// Return how many blocks end earlier.
+let {public} function :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start  b n;
+      let last := flow.ending b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let (place, _) := find b (code.after_list b list) last v no_value last;
+      let more := match code.after b place with
+        | _ when place = last -> 0
+        | _ when is_trap b last (code.after b place) -> 0
+        | _ -> (
+          let _ := stand.cut b n place;
+          1
+        );
+      function b reached (k + 1) (found + more)
+    )
+
+// Whether the block already ends in a trap right there.
+let is_trap :=
+  | (b : bytes) (last at : u32) : bool -> match at with
+    | _ when at = last -> code.operation b at = 26
+    | _                -> false
