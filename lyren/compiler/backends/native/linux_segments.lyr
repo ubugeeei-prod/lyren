@@ -499,10 +499,14 @@ let code_stop :=
 
 // Every trap ends here with status 1. Only a failed charge leaves r8
 // negative. Then write one line in one call: the last part of argv[0] and
-// the message. rsp is the machine stack of the process, where argc is.
+// the message with the limit. rsp is the machine stack of the process, where
+// argc is. The limit has up to four digits.
 let code_report :=
   | (b : bytes) (at : u32) : u32 -> (
-    let message := ": Out of fuel\n";
+    let reason := ": Out of fuel after ";
+    let unit   := " billion steps\n";
+    let limit  := 5 * get (b, 3);
+    let total  := size reason + code_width limit + size unit;
     // test r8,r8 / jns exit / mov rsi,[rsp+8] / test rsi,rsi / jz exit
     let fuel := elf_three 77 133 192 + elf_two 121 65;
     let name := elf_three 72 139 180 + elf_one 36 + elf_word 8;
@@ -513,16 +517,26 @@ let code_report :=
     let slash  := code_text "\x48\x0f\x44\xf1\x84\xc0\x75\xf1";
     let length := code_text "\x48\x29\xf1\xff\xc9";
     // Push both parts as iovec records, the last field first. writev (2).
-    let last  := elf_two 106 (size message) + elf_immediate 104 (at + 96);
+    let last  := elf_two 106 total + elf_immediate 104 (at + 88);
     let first := elf_two 81 86 + elf_three 72 137 230;
     let fd    := elf_immediate 191 2 + elf_immediate 186 2;
     let call  := elf_immediate 184 20 + elf_two 15 5;
     let exit  := elf_immediate 191 1 + code_stop b;
     let part  := fuel + name + none + (scan + slash + length);
     let line  := last + first + (fd + call);
-    let _     := elf_pad (part + line + exit) 96;
-    96 + code_text message
+    let _     := elf_pad (part + line + exit) 88;
+    88 + code_text reason + code_decimal limit + code_text unit
   )
+
+let code_width :=
+  | (n : u32) : u32 -> match n / 10 with
+    | 0 -> 1
+    | _ -> code_width (n / 10) + 1
+
+let code_decimal :=
+  | (n : u32) : u32 -> match n / 10 with
+    | 0 -> elf_one (48 + n)
+    | _ -> code_decimal (n / 10) + elf_one (48 + n % 10)
 
 let code_text :=
   | (s : bytes) : u32 -> code_text_from s 0

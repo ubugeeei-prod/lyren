@@ -231,8 +231,8 @@ it. LRP1 uses the 128-byte SysV red zone below the initial stack pointer
 for input. Each successful open resets the cursor. Descriptor zero keeps
 single-byte reads. LRP2 uses the machine stack for process operations and
 keeps its original stream routines. A process without fuel writes a line
-such as `lyren: Out of fuel` to stderr and exits 1. Programs built by lyren
-retain normal stdin/stdout and receive no process imports.
+such as `lyren: Out of fuel after 20 billion steps` to stderr and exits 1.
+Programs built by lyren retain normal stdin/stdout and receive no process imports.
 
 For configurations, package resolution, caching and tasks, build the
 [native workspace CLI](../../.x/checks.md). Its driver uses
