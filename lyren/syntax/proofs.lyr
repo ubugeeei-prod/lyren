@@ -1,0 +1,193 @@
+// Inputs that are proofs, as in {h @ 0 : i < n}, on the tree alone. An input in braces
+// is one if its type is a proposition about numbers: a comparison, or and, or and not
+// between such ones. A program has no value for it, so the evaluator and the generator
+// take it out of the tree before they read it, with what a call gives to it.
+let claim_form := (
+  | relation_claim
+  | joined_claim
+  | denied_claim
+  | no_claim
+)
+
+// A proposition without the parentheses around it. A made image may link a node back to
+// one before it, so every walk here goes on in the order of the source alone.
+let claim_node :=
+  | (b : bytes) (written : u32) : u32 -> (
+    let inner := input_place b written;
+    match starts_later b written inner with
+      | true  -> claim_node b inner
+      | false -> written
+  )
+
+let starts_later :=
+  | (b : bytes) (node other : u32) : bool -> match other with
+    | 0 -> false
+    | _ -> node_start b node < node_start b other
+
+// The next sibling, or zero if there is none or it starts before this one, as the value
+// of x |> f a does, which follows a. No such one is a proof.
+let later_sibling :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let next := next_sibling b node;
+    match starts_later b node next with
+      | true  -> next
+      | false -> 0
+  )
+
+let claim_form_of :=
+  | (b : bytes) (written : u32) : claim_form -> (
+    let node := claim_node b written;
+    match node_kind b node with
+      | 6 -> match node_detail b node with
+        | 60 -> relation_claim
+        | 62 -> relation_claim
+        | 15 -> relation_claim
+        | 16 -> relation_claim
+        | 61 -> relation_claim
+        | 11 -> joined_claim
+        | 17 -> joined_claim
+        | _  -> no_claim
+      | 27 when node_detail b node = 33 -> denied_claim
+      | _                               -> no_claim
+  )
+
+// Whether a pattern, a part of a function type or an argument stands in braces.
+let in_braces :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 8 -> node_detail b node = 123
+    | _ -> false
+
+// The proposition that {h @ 0 : p} asks to be proved, or zero for any other input.
+let proof_claim :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let inner := match in_braces b pattern with
+      | true  -> first_child b pattern
+      | false -> 0;
+    match node_kind b inner with
+      | _ when inner = 0 -> 0
+      | 11 -> (
+        let written := next_sibling b (first_child b inner);
+        match claim_form_of b written with
+          | no_claim       -> 0
+          | relation_claim -> written
+          | joined_claim   -> written
+          | denied_claim   -> written
+      )
+      | _  -> 0
+  )
+
+// The name before the proposition, h or the h of h @ 0.
+let proof_name :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let named := first_child b (first_child b pattern);
+    match node_kind b named with
+      | 21 -> first_child b named
+      | _  -> named
+  )
+
+// The first of these siblings that asks for a proof, or zero.
+let next_proof :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> match proof_claim b pattern with
+      | 0 -> next_proof b (later_sibling b pattern)
+      | _ -> pattern
+
+// The first explicit argument from this one on, or zero. A call gives proofs behind it
+// alone, and what stands before it names types and indexes.
+let plain_argument :=
+  | (b : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ -> match in_braces b argument with
+      | true  -> plain_argument b (later_sibling b argument)
+      | false -> argument
+
+// Whether an argument is {h := e}, which gives an input in braces by its name.
+let gives_proof :=
+  | (b : bytes) (argument : u32) : bool -> match in_braces b argument with
+    | true  -> node_kind b (first_child b argument) = tree_assignment
+    | false -> false
+
+// The first such argument from this one on, or zero.
+let next_evidence :=
+  | (b : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ -> match gives_proof b argument with
+      | true  -> argument
+      | false -> next_evidence b (later_sibling b argument)
+
+// The first proof that a call gives, or zero.
+let given_evidence :=
+  | (b : bytes) (call : u32) : u32 ->
+    next_evidence b (plain_argument b (next_sibling b (first_child b call)))
+
+let set_sibling :=
+  | (b : bytes) (node next : u32) : u32 -> store_word b (node + 16) next
+
+// Take every proof out of the tree, from this node on.
+let erase_proofs :=
+  | (b : bytes) (node : u32) : u32 -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 14 -> (
+          let first := behind_proofs b (first_child b node);
+          let _     := store_word b (node + 12) first;
+          drop_proofs b first
+        )
+        | 7  -> drop_evidence b (plain_argument b (next_sibling b (first_child b node)))
+        | 6 when node_detail b node = 10 -> drop_domain b node (first_child b node)
+        | _                              -> 0;
+      erase_proofs b (node + 20)
+    )
+
+let behind_proofs :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> match proof_claim b pattern with
+      | 0 -> pattern
+      | _ -> match later_sibling b pattern with
+        | 0 -> next_sibling b pattern
+        | _ -> behind_proofs b (later_sibling b pattern)
+
+let drop_proofs :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let next := behind_proofs b (next_sibling b pattern);
+      let _    := set_sibling b pattern next;
+      drop_proofs b (later_sibling b pattern)
+    )
+
+// A tree also holds nodes that no other one has as its child, as the names i j of
+// (i j : u32), which look like a call. Their braces are no evidence.
+let drop_evidence :=
+  | (b : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ -> (
+      let next := behind_evidence b (next_sibling b argument);
+      let _    := set_sibling b argument next;
+      drop_evidence b (later_sibling b argument)
+    )
+
+let behind_evidence :=
+  | (b : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ -> match gives_proof b argument with
+      | false -> argument
+      | true  -> match later_sibling b argument with
+        | 0 -> next_sibling b argument
+        | _ -> behind_evidence b (later_sibling b argument)
+
+// {h @ 0 : p} -> t is t where the program runs. The parser made t before the arrow, so
+// t has no proof in it any more.
+let drop_domain :=
+  | (b : bytes) (arrow domain : u32) : u32 -> match proof_claim b domain with
+    | 0 -> 0
+    | _ -> (
+      let result := next_sibling b domain;
+      let _      := store_word b arrow (load_word b result);
+      let _      := store_word b (arrow + 4) (node_start b result);
+      let _      := store_word b (arrow + 8) (node_end   b result);
+      store_word b (arrow + 12) (first_child b result)
+    )

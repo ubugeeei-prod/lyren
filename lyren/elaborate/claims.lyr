@@ -1,0 +1,352 @@
+// Proofs as inputs, chapters 09 and 10. {h @ 0 : i < n} asks whoever calls the function
+// for a proof of i < n, and the body may rely on it. The checker reads what a
+// proposition speaks of and which calls owe a proof. The prover finds the proof with
+// what holds at the call, see evidence.lyr. No value of a proof exists when the program
+// runs, see proofs.lyr.
+//
+// A function that asks for a proof stands at the head of its calls alone, so every
+// call is a place where the proof is checked. No type says what a function asks for,
+// and any other use of its name is unsupported.
+
+// The type of a name for a proof holds the proposition, a node of the tree.
+let type_claim := 70
+
+// The first input of a declared function that asks for a proof, or zero for any other
+// declaration.
+let proving_inputs :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let value := declaration_value e index;
+    match node_kind b value = tree_clauses with
+      | false -> 0
+      | true  -> (
+        let first := first_child b (first_child b (first_child b value));
+        match next_proof b first with
+          | 0 -> 0
+          | _ -> first
+      )
+  )
+
+// The clause of a function gives names to proofs if it stands alone, and a clause value
+// in it does not. Return what the function around this one said.
+let open_proofs :=
+  | (b e : bytes) (index written : u32) : u32 -> (
+    let around := load_word e proof_clause;
+    let clause := first_child b (declaration_value e index);
+    let sole   := match written + next_sibling b clause with
+      | 0 -> clause
+      | _ -> 0;
+    let _ := store_word e proof_clause sole;
+    around
+  )
+
+let close_proofs :=
+  | (e : bytes) (around : u32) : u32 -> store_word e proof_clause around
+
+let clause_has :=
+  | (b : bytes) (pattern wanted : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ when pattern = wanted -> true
+    | _                       -> clause_has b (later_sibling b pattern) wanted
+
+let bind_proof :=
+  | (b e : bytes) (pattern claim : u32) : u32 -> (
+    let clause := load_word e proof_clause;
+    let name   := proof_name b pattern;
+    let at     := node_start b pattern;
+    let noted  := match node_kind b (first_child b (first_child b pattern)) with
+      | 21 -> quantity_of b (next_sibling b name)
+      | _  -> used_never;
+    match true with
+      | _ when clause = 0 -> unsupported e missing_binder_type at
+      | _ when opposite (clause_has b (first_child b (first_child b clause)) pattern) ->
+        unsupported e missing_binder_type at
+      | _ when opposite (node_kind b name = tree_name) ->
+        unsupported e missing_binder_type at
+      | _ when opposite (noted = used_never) ->
+        unsupported e missing_binder_type at
+      | _ -> (
+        let _ := check_proposition b e claim;
+        match true with
+          | _ when elaborate_failed e -> 0
+          | _ when wildcard b name    -> 0
+          | _ -> (
+            let index := binding_count e;
+            let ty    := new_type e type_claim claim 0 0 at |> mark_type e name;
+            let _     := push_binding b e name ty;
+            erase_names e index (binding_count e)
+          )
+      )
+  )
+
+// The numbers of a proposition are exact, so i + 1 is one more than i for each i, also
+// for the greatest u32. A difference could lie below zero, which no index does.
+let check_proposition :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := claim_node b written;
+    match descend e (node_start b node) with
+      | false -> 0
+      | true  -> ascend e (check_parts b e node (first_child b node))
+  )
+
+let check_parts :=
+  | (b e : bytes) (node first : u32) : u32 -> match claim_form_of b node with
+    | relation_claim -> (
+      let _ := check_term b e first;
+      check_term b e (next_sibling b first)
+    )
+    | joined_claim   -> (
+      let _ := check_proposition b e first;
+      check_proposition b e (next_sibling b first)
+    )
+    | denied_claim   -> check_proposition b e first
+    | no_claim -> unsupported e missing_binder_type (node_start b node)
+
+let check_term :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    let at   := node_start b node;
+    let adds := match node_detail b node with
+      | 43 -> true
+      | 42 -> true
+      | _  -> false;
+    match node_kind b node with
+      | _ when elaborate_failed e -> 0
+      | 1 -> check_term_name b e node at
+      | 2 when plain_word b node -> 0
+      | 6 when adds -> match descend e at with
+        | false -> 0
+        | true  -> (
+          let first := first_child b node;
+          let _     := check_term b e first;
+          ascend e (check_term b e (next_sibling b first))
+        )
+      | _           -> unsupported e missing_binder_type at
+  )
+
+// An input of an integer type, an index or a declared number.
+let check_term_name :=
+  | (b e : bytes) (name at : u32) : u32 -> (
+    let found    := find_local b e name;
+    let declared := find_declaration b e name;
+    match true with
+      | _ when 0 < found    -> (
+        let ty := resolve e (binding_type e (found - 1));
+        match true with
+          | _ when 0 < index_input b e name -> mark_local e name (found - 1)
+          | _ when opposite (names_whole b e (binding_name e (found - 1))) ->
+            unsupported e missing_binder_type at
+          | _ when counts_whole e ty -> (
+            let _ := mark_type e name ty;
+            mark_local e name (found - 1)
+          )
+          | _                        -> unsupported e missing_binder_type at
+      )
+      | _ when 0 < declared -> (
+        let ty := resolve e (check_declaration b e (declared - 1));
+        match declaration_kind e (declared - 1) with
+          | _ when elaborate_failed e -> 0
+          | 3 when integer_type e ty  -> (
+            let _ := mark_type e name ty;
+            mark_name e name 0 declared
+          )
+          | _                         -> unsupported e missing_binder_type at
+      )
+      | _                   -> unknown_name b e name at
+  )
+
+// Whether this is the name of a whole input of the clause. A call gives such a name its
+// argument, and the parts of a product have none.
+let names_whole :=
+  | (b e : bytes) (name : u32) : bool ->
+    among_inputs b (first_child b (first_child b (load_word e proof_clause))) name
+
+let among_inputs :=
+  | (b : bytes) (pattern name : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ when written_name b pattern = name -> true
+    | _ -> among_inputs b (later_sibling b pattern) name
+
+let counts_whole :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | 36 -> true
+    | _  -> integer_type e ty
+
+// The use of a declared name whose function asks for proofs. index_known noted no
+// unknown of an earlier use. The row for the settling filter holds the index that this
+// use gives to each {n : nat}: the unknown, the parameter and the next record.
+let owe_proofs :=
+  | (b e : bytes) (name index at : u32) : u32 -> match proving_inputs b e index with
+    | 0 -> 0
+    | _ -> match load_word e proof_head = name with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let _     := store_word e proof_head 0;
+        let known := used_indices e (parameters_of e index) at;
+        let _     := store_word e elaborate_unproved 1;
+        defer b e (owes_proofs name) known
+      )
+
+let used_indices :=
+  | (e : bytes) (parameter at : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ when opposite (parameter_sort e parameter = sort_index) ->
+      used_indices e (type_second e parameter) at
+    | _ -> (
+      let others  := used_indices e (type_second e parameter) at;
+      let unknown := match type_effects e parameter with
+        | 0 -> parameter
+        | _ -> type_effects e parameter;
+      new_type e 0 unknown parameter others at
+    )
+
+// Before a use of a declaration none of its indexes has an unknown, so one that is there
+// afterwards belongs to this use. A function that calls itself with its own index gets
+// none.
+let forget_indices :=
+  | (e : bytes) (parameter : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ -> (
+      let _ := match parameter_sort e parameter = sort_index with
+        | true  -> store_word e (parameter + 12) 0
+        | false -> 0;
+      forget_indices e (type_second e parameter)
+    )
+
+// The type of a use of a declared name, with the proofs that it owes.
+let proven_use :=
+  | (b e : bytes) (name index given at : u32) : u32 -> (
+    let asks := proving_inputs b e index;
+    let _    := match asks with
+      | 0 -> 0
+      | _ -> (
+        let _ := check_declaration b e index;
+        forget_indices e (parameters_of e index)
+      );
+    let ty := declaration_value_type b e index given at;
+    let _  := match asks with
+      | 0 -> 0
+      | _ -> owe_proofs b e name index at;
+    ty
+  )
+
+// A call lists what it gives in braces behind an explicit argument apart from the
+// arguments, so the rules for these need not know of it. The chain starts at the
+// meaning of the call, where names have theirs. The f a of x |> f a has the arguments of
+// the whole call and comes before it, so the walk starts at the last node.
+let part_evidence :=
+  | (b e : bytes) (node : u32) : u32 -> match node < syntax_node_base with
+    | true  -> 0
+    | false -> (
+      let given := match node_kind b node with
+        | 7 -> given_evidence b node
+        | _ -> 0;
+      let _ := match given with
+        | 0 -> 0
+        | _ -> (
+          let _     := mark_meaning e node ((given - syntax_node_base) / 20 + 1);
+          let first := next_sibling b (first_child b node);
+          let _     := drop_evidence b (plain_argument b first);
+          chain_evidence b given
+        );
+      part_evidence b e (node - 20)
+    )
+
+// drop_evidence leaves the braces with the siblings that they had.
+let chain_evidence :=
+  | (b : bytes) (given : u32) : u32 -> match given with
+    | 0 -> 0
+    | _ -> (
+      let next := next_evidence b (later_sibling b given);
+      let _    := set_sibling b given next;
+      chain_evidence b next
+    )
+
+let evidence_of :=
+  | (e : bytes) (call : u32) : u32 -> (
+    let place := load_half e (mark_row call + 2);
+    match place with
+      | 0 -> 0
+      | _ -> syntax_node_base + (place - 1) * 20
+  )
+
+// The end of a call: each proof that it gives has the name of one that the function
+// asks for, and every input that a proposition may speak of has its argument.
+let check_evidence :=
+  | (b e : bytes) (call head : u32) : u32 -> (
+    let given := evidence_of e call;
+    let found := match node_kind b head = tree_name with
+      | false -> 0
+      | true  -> match find_local b e head with
+        | 0 -> find_declaration b e head
+        | _ -> 0;
+    let inputs := match found with
+      | 0 -> 0
+      | _ -> proving_inputs b e (found - 1);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when inputs + given = 0 -> 0
+      | _ when inputs = 0 ->
+        unsupported e missing_expression (node_start b given)
+      | _ when opposite (reaches_proofs b inputs (next_sibling b head)) ->
+        unsupported e missing_expression (node_start b call)
+      | _ -> match_evidence b e inputs given
+  )
+
+// Whether the arguments reach the last input that asks for a proof.
+let reaches_proofs :=
+  | (b : bytes) (pattern argument : u32) : bool -> match true with
+    | _ when next_proof b pattern = 0 -> true
+    | _ when in_braces b pattern ->
+      reaches_proofs b (next_sibling b pattern) argument
+    | _ when argument = 0 -> false
+    | _ when in_braces b argument ->
+      reaches_proofs b pattern (next_sibling b argument)
+    | _ -> reaches_proofs b (next_sibling b pattern) (next_sibling b argument)
+
+let match_evidence :=
+  | (b e : bytes) (inputs given : u32) : u32 -> match given with
+    | 0 -> 0
+    | _ -> (
+      let label := first_child b (first_child b given);
+      let at    := node_start b given;
+      let _     := match true with
+        | _ when opposite (named_argument b given) ->
+          unsupported e missing_expression at
+        | _ when proof_named b (next_proof b inputs) label = 0 ->
+          reject_rule e rule_type (node_start b label)
+        | _ -> check_proof b e (next_sibling b label);
+      match elaborate_failed e with
+        | true  -> 0
+        | false -> match_evidence b e inputs (next_sibling b given)
+    )
+
+// The input among these that asks for a proof under this name, or zero.
+let proof_named :=
+  | (b : bytes) (pattern label : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when same_name b (proof_name b pattern) label -> pattern
+    | _ -> proof_named b (next_proof b (later_sibling b pattern)) label
+
+// What stands for a proof: refl, which shows what both sides count to, or the name of a
+// proof that the function has itself.
+let check_proof :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node  := unwrapped b written;
+    let at    := node_start b node;
+    let named := node_kind b node = tree_name;
+    let found := match named with
+      | true  -> find_local b e node
+      | false -> 0;
+    match true with
+      | _ when opposite named -> unsupported e missing_expression at
+      | _ when 0 < found ->
+        match type_kind e (binding_type e (found - 1)) = type_claim with
+          | true  -> (
+            let _ := mark_type e node (binding_type e (found - 1));
+            mark_local e node (found - 1)
+          )
+          | false -> reject_rule e rule_type at
+      | _ when 0 < find_declaration b e node -> unsupported e missing_expression at
+      | _ when spells_refl b node            -> 0
+      | _                                    -> unknown_name b e node at
+  )

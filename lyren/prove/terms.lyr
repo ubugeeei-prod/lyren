@@ -28,6 +28,7 @@ let env.package.steps.(
 //   44  the number of the session, from 1 on
 //   48  the steps that it wrote
 //   52  nonzero if something is known that it does not say
+//   72  nonzero if it has a number that the program may know better, see as_result
 //
 // The last table has the session that wrote each fact.
 let term_base            := facts.fact_end
@@ -77,6 +78,13 @@ let spoil :=
 let {package} precise :=
   | (p : bytes) : bool -> get4 (p, 52) = 0
 
+// Whether that is so of every number too, so that values which satisfy the session and
+// not a statement show that it does not hold.
+let {package} telling :=
+  | (p : bytes) : bool -> match precise p with
+    | true  -> get4 (p, 72) = 0
+    | false -> false
+
 let vague :=
   | (p : bytes) : u32 -> put4 (p, 52, 1)
 
@@ -91,6 +99,7 @@ let {package} begin :=
     let _ := put4 (p, 44, get4 (p, 44) + 1);
     let _ := put4 (p, 48, 0);
     let _ := put4 (p, 52, 0);
+    let _ := put4 (p, 72, 0);
     let _ := word p c 1;
     let _ := word p c 1;
     word p c 9
@@ -242,13 +251,24 @@ let new_value :=
       | unread   -> unknown_number p c
       | pair     -> unknown_number p c
       | number   -> (constant p c (steps.first p step), 0)
-      | free     -> any_number p c form
-      | below    -> bounded p c (constant p c (steps.first p step))
+      | free     -> (
+        let _ := note_result p step;
+        any_number p c form
+      )
+      | below    -> (
+        let _ := note_result p step;
+        bounded p c (constant p c (steps.first p step))
+      )
       | computed -> match facts.standing_of p step with
         | exact     -> exact_value p c step
         | in_doubt  -> vague_result p c step
         | not_asked -> vague_result p c step
   )
+
+let note_result :=
+  | (p : bytes) (step : u32) : u32 -> match steps.second p step with
+    | 0 -> 0
+    | _ -> put4 (p, 72, 1)
 
 // A result that is not known to be exact. Bits say something of their operands even
 // so.
@@ -422,7 +442,7 @@ let {package} state_facts :=
 
 let state_more :=
   | (p c : bytes) (which : choice) (i added left : u32) : bool -> match i with
-    | 0 -> match added with
+    | _ when i = facts.first_usable p -> match added with
       | 0 -> 0 < left
       | _ -> state_more p c which (facts.count p) 0 0
     | _ -> (
@@ -490,7 +510,7 @@ let state :=
 // A statement or its opposite as a proposition, counted from one, or zero for one
 // that Tono has no words for: the solver takes comparisons and their disjunctions.
 // know in facts.lyr took every conjunction apart that is no part of a disjunction.
-let claim :=
+let {package} claim :=
   | (p c : bytes) (step : u32) (way : side) : u32 -> (
     let left  := steps.first  p step;
     let right := steps.second p step;

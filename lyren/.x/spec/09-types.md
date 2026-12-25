@@ -92,6 +92,8 @@ A Boolean decision supplies proof evidence only through a checked reflection lem
 
 A refinement combines a representation with a predicate. Require evidence at construction. Nominality alone does not exclude zero. Track pre-state and post-state separately for mutable contracts, e.g. a sort preserves length. A public precondition constrains callers. A postcondition constrains implementations. A theorem about a definition may also be proved separately without attaching additional obligations to every call.
 
+In a proposition a machine number stands for the integer that it holds, as in an index. `i + 1` is one more than `i` also for the greatest `u32`, and it does not wrap. In `at xs i` for a function with an input `{h @ 0 : i < n}`, the search for the omitted proof may use all that holds at the call. A written one, as in `at xs i {h := e}`, has to show the proposition by itself.
+
 Use ordinary proof terms, scoped rule sets, automatic proof search and interactive holes. A hole reports the local context, target and unresolved constraints. A tactic receives the expected proposition and produces evidence for independent checking. A simplifier rule is not a new definitional equality. Search limits are measured in deterministic steps. Timeout, exhaustion and unknown never count as success. No proof from unchecked foreign behavior or unverified automation may enter the kernel.
 
 ## Cubical boundary

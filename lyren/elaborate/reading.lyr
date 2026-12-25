@@ -8,6 +8,7 @@
 // decides nothing here. Whatever this file does not read is a value about which
 // nothing is known, and a place that it does not reach stays open.
 let env.deps.prover.goals
+let env.deps.prover.search
 let env.deps.prover.steps
 
 // What the note of a place says, see settle.lyr. The note of a binder is a step, whose
@@ -54,6 +55,11 @@ let prelude_meaning  := 49152
 
 let lent_meaning     := 65535
 
+// A declaration is counted from one, and the prelude has one word of its own.
+let names_declaration :=
+  | (meaning : u32) : bool ->
+    meaning - declared_meaning - 1 < prelude_meaning - declared_meaning - 1
+
 // The form of a type whose values are integers that this file reads: any but fin n,
 // whose bound stands in its steps, and zero for every other type.
 let number_form_of :=
@@ -75,7 +81,7 @@ let gives_integer :=
   )
 
 // A value of which only the type is known.
-let some_value :=
+let input_value :=
   | (b e p : bytes) (written : u32) : u32 -> (
     let ty   := marked_type b e written;
     let step := match ty with
@@ -86,6 +92,12 @@ let some_value :=
       | _                                -> steps.add_unread p;
     know_refined b e p written step
   )
+
+// What an operation gives that says no more here. The program may know that value, as
+// that of two () for a function two.
+let some_value :=
+  | (b e p : bytes) (written : u32) : u32 ->
+    steps.as_result p (input_value b e p written)
 
 // A value of a fin n is below n. An n that a call gives says no more than that it is
 // a natural.
@@ -161,7 +173,7 @@ let read_name :=
         | false -> some_value b e p node
         | true  -> match note_of e binder with
           | 0 -> (
-            let step := some_value b e p binder;
+            let step := input_value b e p binder;
             let _    := note e binder step;
             step
           )
@@ -206,9 +218,9 @@ let read_constant :=
         | true  -> match gives_integer b e node with
           | true  -> steps.add_number p (digits_of b whole) (number_form_of b e node)
           | false -> steps.add_unread p
-      | 1 when meaning - declared_meaning - 1 < prelude_meaning - declared_meaning ->
+      | 1 when names_declaration meaning ->
         read_constant b e p node (declared_value e meaning) (left - 1)
-      | _ -> some_value b e p node
+      | _                                -> some_value b e p node
   )
 
 // A minus right before a number makes a numeral, which is 0 less that number. The mark
@@ -323,6 +335,11 @@ let ask_count :=
 // chapter 16, and the name of an integer type, which keeps the number as it is where
 // that fits the type.
 let read_call :=
+  | (b e p : bytes) (node : u32) : u32 -> match owed_by b e (first_child b node) with
+    | 0 -> read_plain_call  b e p node
+    | _ -> read_proved_call b e p node
+
+let read_plain_call :=
   | (b e p : bytes) (node : u32) : u32 -> (
     let head     := first_child b node;
     let argument := next_sibling b head;
@@ -440,7 +457,11 @@ let read_functions :=
     | _ -> (
       let _ := steps.open_block p;
       let _ := match node_kind b clause with
-        | 13 -> know_inputs b e p (first_child b (first_child b clause))
+        | 13 -> (
+          let inputs := first_child b (first_child b clause);
+          let _      := know_inputs b e p inputs;
+          hold_claims b e p inputs
+        )
         | _  -> 0;
       let guard := clause_guard b clause;
       let _     := match guard with
@@ -562,6 +583,7 @@ let want_proofs :=
         | 15 -> note e (proof_slot b (load_word b (row + 4))) note_wanted
         | 16 -> want_range b e (load_word b (row + 4))
         | 17 -> note e (load_word b (row + 4)) (note_refined + i)
+        | 19 -> want_claims e (load_word b (row + 4)) (load_word b (row + 8))
         | _  -> 0;
       want_proofs b e (i + 1) count
     )
@@ -581,11 +603,11 @@ let want_range :=
 
 // Read each declaration from i on and note what the prover says of its places.
 let prove_unit :=
-  | (b e : bytes) (tools : goals.prover) (i : u32)
+  | (b e : bytes) (tools : search.prover) (i : u32)
     : u32 -> match declaration_count e - i with
     | 0 -> 0
     | _ -> (
-      let p := goals.steps_of tools;
+      let p := search.steps_of tools;
       let _ := goals.restart  tools;
       let _ := match declaration_value e i with
         | 0 -> 0
@@ -601,8 +623,10 @@ let note_answers :=
   | (e p : bytes) (step : u32) : u32 -> match step with
     | 0 -> 0
     | _ -> (
-      let place := steps.place_of p step;
-      let _     := match place with
+      let place := match steps.searched p step with
+        | true  -> steps.place_of p step
+        | false -> 0;
+      let _ := match place with
         | 0 -> 0
         | _ -> match steps.answer_of p step with
           | steps.proved  -> note e place note_proved
@@ -620,7 +644,7 @@ let proof_of :=
       | 0 -> (
         let _ := store_word e prover_ran 1;
         let _ := want_proofs b e 0 (load_word e checks_left);
-        prove_unit b e (goals.new_prover 0) 0
+        prove_unit b e (search.new_prover 0) 0
       )
       | _ -> 0;
     match note_of e node with

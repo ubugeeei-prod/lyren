@@ -1,0 +1,151 @@
+// Whether a statement holds by what is known, or some values satisfy all of that and not
+// the statement. goals.lyr asks this for the proof that a call owes.
+let env.package.facts
+let env.package.facts.(affirmed, no_scope, refused, scope_opened, side)
+let env.package.search
+let env.package.search.(
+  absurd, affirms, denies, finding, follows, from_value, goal, has_model,
+  nothing_found, nowhere, prover, solver_calls, subject, value_at,
+)
+let env.package.steps
+let env.package.steps.(
+  answer, atmost, both, denied, either, equal, less, open, proved, refuted, related,
+  truth, unstated,
+)
+let env.package.terms
+let env.package.terms.(every, linked)
+
+// The calls that a level of a statement takes here.
+let claim_calls := 8
+
+// A statement is refuted by values that satisfy every fact and not the statement. With
+// evidence the only fact is what that shows.
+let {package} answer_claim :=
+  | (tools : prover) (question : u32) : answer -> (
+    let prover (p, _, _, _) := tools;
+    let claim    := steps.first  p question;
+    let evidence := steps.second p question;
+    let said     := match evidence with
+      | 0 -> holds_so tools claim affirmed
+      | _ -> (
+        let before := facts.narrow p;
+        let _      := facts.know p evidence affirmed;
+        let shown  := holds_so tools claim affirmed;
+        let _      := facts.widen p before;
+        shown
+      );
+    match said with
+      | follows       -> proved
+      | has_model     -> refuted
+      | nothing_found -> open
+  )
+
+// Whether a statement holds, or does not. A goal of Tono is one comparison, so both
+// sides of a conjunction are goals, and what a disjunction leaves is one under the
+// opposite of its first side.
+let holds_so :=
+  | (tools : prover) (claim : u32) (way : side) : finding -> (
+    let prover (p, _, _, _) := tools;
+    let left  := steps.first  p claim;
+    let right := steps.second p claim;
+    match slack () < solver_calls + claim_calls with
+      | true  -> nothing_found
+      | false -> match steps.statement_kind p claim with
+        | unstated -> nothing_found
+        | truth    -> truth_holds tools left way
+        | related  -> relation_holds tools claim way
+        | denied   -> holds_so tools left (facts.turned way)
+        | both     -> match way with
+          | affirmed -> both_hold tools left right way
+          | refused  -> holds_under tools left affirmed right way
+        | either   -> match way with
+          | affirmed -> holds_under tools left refused right way
+          | refused  -> both_hold tools left right way
+  )
+
+// Whether a statement holds where another one does. Zero stands for a contradiction.
+let holds_under :=
+  | (tools : prover) (known : u32) (side_known : side) (claim : u32) (way : side)
+    : finding -> (
+    let prover (p, _, _, _) := tools;
+    match facts.open_scope p with
+      | no_scope     -> nothing_found
+      | scope_opened -> (
+        let _    := facts.know p known side_known;
+        let said := match claim with
+          | 0 -> decides tools nowhere absurd
+          | _ -> holds_so tools claim way;
+        let _ := facts.close_scope p;
+        said
+      )
+  )
+
+let truth_holds :=
+  | (tools : prover) (always : u32) (way : side) : finding -> (
+    let holds_always := match way with
+      | affirmed -> always = 1
+      | refused  -> always = 0;
+    match holds_always with
+      | true  -> follows
+      | false -> decides tools nowhere absurd
+  )
+
+let both_hold :=
+  | (tools : prover) (left right : u32) (way : side) : finding ->
+    match holds_so tools left way with
+      | follows       -> holds_so tools right way
+      | has_model     -> has_model
+      | nothing_found -> nothing_found
+
+let relation_holds :=
+  | (tools : prover) (claim : u32) (way : side) : finding -> (
+    let prover (p, _, _, _) := tools;
+    let order := match way with
+      | affirmed -> affirms claim
+      | refused  -> denies claim;
+    match steps.relation_of p claim with
+      | less   -> decides tools nowhere order
+      | atmost -> decides tools nowhere order
+      | equal  -> match way with
+        | refused  -> holds_under tools claim affirmed 0 refused
+        | affirmed -> equal_values tools (steps.first p claim) (steps.second p claim)
+  )
+
+let equal_values :=
+  | (tools : prover) (left right : u32) : finding ->
+    match decides tools (value_at left) (from_value right) with
+      | follows       -> decides tools (value_at right) (from_value left)
+      | has_model     -> has_model
+      | nothing_found -> nothing_found
+
+// Like proves, but a model counts only if it satisfies every fact and the session says
+// all that is known of its numbers.
+let decides :=
+  | (tools : prover) (about : subject) (g : goal) : finding -> (
+    let prover (p, _, _, _) := tools;
+    let (said, more) := search.search tools linked about g;
+    match said with
+      | follows   -> follows
+      | has_model -> match more with
+        | true  -> decides_with_all tools about g
+        | false -> known_model p
+      | nothing_found -> match more with
+        | true  -> decides_with_all tools about g
+        | false -> nothing_found
+  )
+
+let decides_with_all :=
+  | (tools : prover) (about : subject) (g : goal) : finding -> (
+    let prover (p, _, _, _) := tools;
+    let (said, _) := search.search tools every about g;
+    match said with
+      | follows       -> follows
+      | has_model     -> known_model p
+      | nothing_found -> nothing_found
+  )
+
+let known_model :=
+  | (p : bytes) : finding -> match true with
+    | _ when facts.fact_limit = facts.count p -> nothing_found
+    | _ when terms.telling p -> has_model
+    | _                      -> nothing_found
