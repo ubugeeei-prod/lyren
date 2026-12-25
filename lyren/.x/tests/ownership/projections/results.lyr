@@ -211,10 +211,9 @@ let exclusive_field := (
       | p -> p.age
     """,
   check := (
-    status := pending,
-    context := "mut person -> mut u8",
+    status := pass,
+    checker := next,
     verdict := accept,
-    inferred := "mut person -> mut u8",
   ),
 )
 
@@ -503,5 +502,98 @@ let lent_component := (
     status := pass,
     value := "3",
     native := pending,
+  ),
+)
+
+// The caller writes through the loan, and x is free again after its last use.
+let written_results := (
+  id := "MEM.PROJ.056",
+  source := raw """
+    let size := (width : u32, height : u32)
+
+    let side : mut size -> bool -> mut u32 :=
+      | s wide -> match wide with
+        | true  -> s.width
+        | false -> s.height
+
+    let main :=
+      | () -> (
+        let s := mut (size (width := 1, height := 2));
+        let k := side s true;
+        k := 50;
+        let j := side s false;
+        j := j + 5;
+        (s.width, s.height)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(50, 7)",
+    native := pending,
+  ),
+)
+
+// The type of side does not say which field a call lends, so both results hold s.
+let swapped_results := (
+  id := "MEM.PROJ.057",
+  source := raw """
+    let size := (width : u32, height : u32)
+
+    let side : mut size -> bool -> mut u32 :=
+      | s wide -> match wide with
+        | true  -> s.width
+        | false -> s.height
+
+    let main :=
+      | () -> (
+        let s := mut (size (width := 1, height := 2));
+        mem.swap (side s true) (side s false);
+        s.width
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "s false"),
+    message := "The first argument still holds s.",
+  ),
+)
+
+// What holds the loan holds s.
+let result_in_option := (
+  id := "MEM.PROJ.058",
+  source := raw """
+    let size := (width : u32, height : u32)
+
+    let side : mut size -> mut u32 :=
+      | s -> s.width
+
+    let widen : option (mut u32) -> () / state :=
+      | (some k) -> (k := 50;)
+      | none     -> ()
+
+    let main :=
+      | () -> (
+        let s := mut (size (width := 1, height := 2));
+        let o := some (side s);
+        s.height := 9;
+        widen o;
+        s.width
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "s.height"),
+    message := "o still holds a loan of s.",
   ),
 )

@@ -511,9 +511,9 @@ have the rules for [guards and patterns](guards.md) and for
   the region of the last loan on the path. Where a `mut t` is needed, a field
   behind a `ref` is a type error, and `p.name` of a local `p : mut {r} t` lends that
   field alone from there on, so any other loan of it ends. The same holds for `xs[i]`,
-  since indexing selects a [place](../.x/spec/30-execution.md#indexing) too. Unsupported
-  are a `mut` of a part of an own local or of a loan without a named region, one of an
-  element that is not directly in a local array or slice, a field
+  since indexing selects a [place](../.x/spec/30-execution.md#indexing) too. A `mut r`
+  without a region gives a `mut` without one. Unsupported are a `mut` of a part of an own
+  local, or for a named region of a loan without one, one of an element that is not directly in a local array or slice, a field
   of what a stored `mut` lends, a stored text or slice as a `ref`, a named region
   that no loan on the path has, a field of a temporary and an element that owns its value in a vector. With
   no type needed, as in `| (p : ref person) -> p.name`, a field that does not copy
