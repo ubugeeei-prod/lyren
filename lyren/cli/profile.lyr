@@ -73,24 +73,35 @@ let profiled_suite :=
 
 // A file suite has to be the only file of its input here, since the order of
 // the files that it imports is known to the linker alone.
-let profile_file :=
-  | (path : u32) : u32 -> (
+let inspect_file :=
+  | (runs : run_choice) (choice : dialect_choice) (path : u32) : u32 -> (
+    let _ := match dialect_of choice path with
+      | in_s0   -> 0
+      | in_full -> fail "lyr test --profile and --coverage read suites in S0 only.";
     let single (_, rows, _) := single_unit path (source_file path);
-    let hint  := "A suite that imports needs its label for lyr test --profile.";
+    let hint  := "A suite that imports needs its label for --profile and --coverage.";
     let _     := ensure (rows = 0) hint;
-    let files := alloc 8;
+    let files := alloc file_entry;
     let _     := store_word files 0 path;
-    let _     := store_word files 4 4294967295;
-    profiled_suite path (file_suite_input path) files 0 1
+    let _     := store_word files 4 16777216;
+    let _     := store_word files 8 1;
+    inspect_suite runs path (file_suite_input path) files 0 1
   )
+
+let inspect_suite :=
+  | (runs : run_choice) (path input : u32) (files : bytes) (first module : u32) : u32 ->
+    match runs with
+      | plain_runs           -> 0
+      | profiled_runs        -> profiled_suite path input files first module
+      | covered_runs records -> covered_suite path input files first module records
 
 // The input of a label suite holds its libraries and then its own file,
 // each after an LF. The profile runs B0 whatever the dev profile builds.
-let profile_label :=
-  | (planned : planning) (plan target : u32) : u32 -> (
+let inspect_label :=
+  | (runs : run_choice) (planned : planning) (plan target : u32) : u32 -> (
     let planning (dir := dir, ..) := planned;
-    let b     := buffer plan;
-    let _     := ensure (plans_suite b) "Expected a suite after --profile.";
+    let b := buffer plan;
+    let _ := ensure (plans_suite b) "Expected a suite after --profile or --coverage.";
     let first := line_end b 0 + 1;
     let data  := sources b first planned (literal "T");
     let (input, rows, module) := match get (b, first) with
@@ -109,9 +120,10 @@ let profile_label :=
     let added := match module with
       | 1 -> 1
       | _ -> 2;
-    let files := alloc (8 * line_feeds rows 0 (size rows) 0);
+    let files := alloc (file_entry * line_feeds rows 0 (size rows) 0);
     let _     := list_files dir rows 0 files 0 added;
-    profiled_suite target input files 1 module
+    let _     := mark_counted rows files target;
+    inspect_suite runs target input files 1 module
   )
 
 // Write the rows of the plan from row on to fd, in the order in which the linker
@@ -149,9 +161,11 @@ let plans_suite :=
     | 77 -> get (b, 1) = 84
     | _  -> false
 
-// Entry k of files is a path from the workspace root and how many lines the
-// file takes in the input, from rows in the same order. These are its LFs and
-// those that the linker added.
+// Entry k of files is a path from the workspace root, how many lines the file takes
+// in the input and whether it counts for the coverage, from rows in the same order.
+// The lines are its LFs and those that the linker added.
+let file_entry := 12
+
 let list_files :=
   | (dir : u32) (b : bytes) (row : u32) (files : bytes) (at added : u32) : u32 ->
     match get (b, row) with
@@ -162,7 +176,7 @@ let list_files :=
         let _    := store_word files at path;
         let own  := line_feeds text 0 (size text) 0;
         let _    := store_word files (at + 4) (own + added);
-        list_files dir b (line_end b row + 1) files (at + 8) added
+        list_files dir b (line_end b row + 1) files (at + file_entry) added
       )
 
 // The LFs of text from i up to end, added to n.
@@ -256,5 +270,5 @@ let file_line :=
     let lines := load_word files (at + 4);
     match line with
       | _ when line < lines -> (load_word files at, line)
-      | _                   -> file_line files (at + 8) (line - lines)
+      | _                   -> file_line files (at + file_entry) (line - lines)
   )

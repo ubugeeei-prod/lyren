@@ -162,6 +162,13 @@ the first target. After a label `--profile NAME` chooses a build profile in
 target is refused, and [`lyr profile FILE`](../compiler/inspect/README.md#session)
 counts the entries of a program.
 
+## Branch coverage
+
+`lyr test --coverage TARGET...` reports the branches of the code under test that no suite
+took, one report for all targets, and `--lcov FILE` writes the same for other tools. See
+[branch coverage](coverage.md). The [transcript](../../tests/coverage/transcript.txt) shows
+its reports.
+
 ## Expansion
 
 Compile what `bash .x/join.sh lyren/test/suite.lyr` prints and feed the

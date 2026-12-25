@@ -1,0 +1,570 @@
+// Find the arms of an S0 unit, so that a test run can tell which of them it took. An
+// arm is a clause of a function or a case of a match. Standard input holds a request
+// byte and the unit. Request s writes the unit with a probe in front of each arm's
+// body, a call of suite_arm with the number of the arm. Request t writes a table of the
+// arms.
+//
+// The unit follows the lexer of C0, which draws the parentheses and semicolons of
+// blocks. So each token stands in its explicit place here, and the bars alone tell
+// where an arm ends. The output has these signs too and never breaks a line behind ->
+// or :=, so no column means anything in it.
+//
+// The table has a line for each function with arms and one for each arm, in the order
+// of the source. Arms count from zero, and so do lists of arms:
+//
+//   f LINE COLUMN NAME           the place of the name
+//   a LINE COLUMN LIST PARENT    the place of the bar, the list that the arm is in and
+//                                one more than the arm around it, or 0
+//
+// Lines count from 0 and columns from 1.
+//
+// main and the names that start with suite_ belong to the runner of a suite and have no
+// probes. cover.lyr makes suite_arm remember the arms and reads what the run wrote.
+
+// suite_arm multiplies by it, so cover.lyr finds the place where to go on.
+let arm_mark  := 3052874387
+
+let arm_limit := 16384
+
+// The state of the walk, a word each: the request, the end of the source that is
+// written, what the next token needs in front of it, how many arms and lists there are,
+// the entries of the stack, the bar whose arrow is still to come with its depth and
+// list, and the name of the declaration. The last ones are the line of the place that
+// was written last. Then the stack: lists and arms that are open, 16 bytes each: the
+// depth, the list, one more than the arm or 0 for a list, and whether the probe opened
+// a parenthesis.
+let walk_request    := 0
+
+let walk_end        := 4
+
+let walk_joins      := 8
+
+let walk_arms       := 12
+
+let walk_lists      := 16
+
+let walk_open       := 20
+
+let walk_bar        := 24
+
+let walk_depth      := 28
+
+let walk_list       := 32
+
+let walk_name       := 36
+
+let walk_probe      := 40
+
+let walk_seen       := 44
+
+let walk_line       := 48
+
+let walk_line_start := 52
+
+let walk_stack      := 64
+
+let stack_limit     := 1024
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let _       := match request with
+      | 115 -> 0
+      | 116 -> 0
+      | _   -> reject 1 0;
+    let b      := alloc instruction_rows;
+    let _      := ingest b 0;
+    let source := kept_unit b;
+    let start  := unit_start b;
+    let _      := lex b start token_rows 0 expects_any;
+    let _      := mark_modules b token_rows 0 (get (b, at_headers));
+    let _      := link_modules b;
+    let _      := count_sums b token_rows 0;
+    let w      := alloc (walk_stack + stack_limit * 16);
+    let _      := save w walk_request request;
+    let _      := save w walk_end     start;
+    let _      := prelude b w source start;
+    let _      := walk_tokens b w source token_rows 0;
+    0
+  )
+
+// The lexer needs no place behind the first word of the image. It writes the bytes of a
+// string over its spelling, so keep the unit.
+let kept_unit :=
+  | (b : bytes) : bytes -> (
+    let source := alloc (source_limit + 16);
+    copy_words b source 0
+  )
+
+let copy_words :=
+  | (b source : bytes) (i : u32) : bytes -> match i < source_limit with
+    | false -> source
+    | true  -> (
+      let _ := put4 (source, i, get4 (b, i));
+      copy_words b source (i + 4)
+    )
+
+// The header that asks for memory has to stay in front. A unit without any other header
+// has one scope for all of its names.
+let prelude :=
+  | (b w source : bytes) (start : u32) : u32 -> (
+    let _ := say_part w source 0 start;
+    let _ := say w "\nlet {public} suite_arm :=\n  | (suite_index : u32) : u32 -> ";
+    let _ := say w "suite_index * ";
+    let _ := say_number w arm_mark;
+    let _ := say w "\n\n";
+    match word b at_headers with
+      | 0 -> 0
+      | _ -> say w "let env.module := env.deps.test.arms\n\n"
+  )
+
+let say :=
+  | (w text : bytes) : u32 -> say_part w text 0 (size text)
+
+let say_part :=
+  | (w text : bytes) (from to : u32) : u32 -> match word w walk_request with
+    | 115 -> flush (text, from, to)
+    | _   -> 0
+
+let say_number :=
+  | (w : bytes) (n : u32) : u32 -> match word w walk_request with
+    | 115 -> print_num n
+    | _   -> 0
+
+// depth counts the parentheses and brackets that are open in front of the token.
+let walk_tokens :=
+  | (b w source : bytes) (p depth : u32) : u32 -> (
+    let kind := word b p;
+    let next := match kind with
+      | 40 -> depth + 1
+      | 91 -> depth + 1
+      | 41 -> depth - 1
+      | 93 -> depth - 1
+      | _  -> depth;
+    let _ := match kind with
+      | 0 -> leave_arms w 0
+      | 128 when 0 < depth -> 0
+      | 128 -> (
+        let _ := leave_arms w 0;
+        declaration b w source p
+      )
+      | 41  -> leave_arms w depth
+      | 93  -> leave_arms w depth
+      | 44  -> leave_arms w depth
+      | 59  -> leave_arms w depth
+      | 124 -> open_bar b w p depth
+      | _   -> 0;
+    let _ := copy_token b w source p;
+    match kind with
+      | 0 -> say w "\n"
+      | _ -> (
+        let _ := match kind with
+          | 1   -> refuse_mark b p
+          | 130 -> open_list b w p depth
+          | 137 -> open_arm b w source p depth
+          | _   -> 0;
+        walk_tokens b w source (p + 12) next
+      )
+  )
+
+let refuse_mark :=
+  | (b : bytes) (p : u32) : u32 -> match word b (p + 4) = arm_mark with
+    | true  -> reject 2 (word b (p + 8))
+    | false -> 0
+
+// The first declaration of each module, if there are modules, has a word that says so.
+// The pass that links them takes their headers away and leaves the word. Imports stand
+// before all declarations, so one more fits there.
+let mark_modules :=
+  | (b : bytes) (p depth starts : u32) : u32 -> match word b p with
+    | 0  -> 0
+    | 40 -> mark_modules b (p + 12) (depth + 1) starts
+    | 41 -> mark_modules b (p + 12) (depth - 1) starts
+    | 128 when depth = 0 -> match word b (p + 24) with
+      | 46 -> match word b (path_end b (p + 24)) with
+        | 139 -> mark_modules b (path_end b (p + 24)) 0 1
+        | _   -> mark_modules b (p + 12) 0 starts
+      | _  -> (
+        let _ := save b (p + 4) starts;
+        mark_modules b (p + 12) 0 0
+      )
+    | _                  -> mark_modules b (p + 12) depth starts
+
+// Give the constructors of each sum type the number of them, which tells where a match
+// ends. The rows of the names are free behind the links.
+let count_sums :=
+  | (b : bytes) (p depth : u32) : u32 -> match word b p with
+    | 0  -> 0
+    | 40 -> count_sums b (p + 12) (depth + 1)
+    | 41 -> count_sums b (p + 12) (depth - 1)
+    | 128 when depth = 0 -> (
+      let _ := save b at_cursor p;
+      let _ := match is_sum_decl b with
+        | true  -> mark_sum b (p + 48) 0 (sum_size b (p + 48) 0 0)
+        | false -> 0;
+      count_sums b (p + 12) 0
+    )
+    | _                  -> count_sums b (p + 12) depth
+
+let sum_size :=
+  | (b : bytes) (p depth n : u32) : u32 -> match word b p with
+    | 40                 -> sum_size b (p + 12) (depth + 1) n
+    | 41 when depth = 0  -> n
+    | 41                 -> sum_size b (p + 12) (depth - 1) n
+    | 124 when depth = 0 -> sum_size b (p + 12) 0 (n + 1)
+    | _                  -> sum_size b (p + 12) depth n
+
+let mark_sum :=
+  | (b : bytes) (p depth n : u32) : u32 -> match word b p with
+    | 40                -> mark_sum b (p + 12) (depth + 1) n
+    | 41 when depth = 0 -> 0
+    | 41                -> mark_sum b (p + 12) (depth - 1) n
+    | 124 when depth = 0 -> (
+      let _ := save b (word b (p + 12) + 12) n;
+      mark_sum b (p + 12) 0 n
+    )
+    | _                  -> mark_sum b (p + 12) depth n
+
+// The headers of its module stand in front of the first declaration.
+let declaration :=
+  | (b w source : bytes) (p : u32) : u32 -> (
+    let _ := save w walk_bar 0;
+    let _ := match word b (p + 4) with
+      | 0 -> 0
+      | _ -> (
+        let at := word b (p + 8);
+        let _  := say_part w source (word w walk_end) at;
+        let _  := save w walk_end at;
+        say w "let env.deps.test.arms.(suite_arm)\n\n"
+      );
+    save w walk_name (named_by b p)
+  )
+
+// The row of the name behind the let at p, or zero if its arms get no probes.
+let named_by :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let at := word b (p + 20);
+    match true with
+      | _ when same_text b at "main"       -> 0
+      | _ when starts_text b at "suite_" 0 -> 0
+      | _                                  -> p + 12
+  )
+
+let same_text :=
+  | (b : bytes) (at : u32) (text : bytes) : bool -> match starts_text b at text 0 with
+    | true  -> 36 < letter (get (b, at + size text))
+    | false -> false
+
+let starts_text :=
+  | (b : bytes) (at : u32) (text : bytes) (i : u32) : bool -> match i with
+    | _ when i = size text -> true
+    | _ when get (b, at + i) = get (text, i) -> starts_text b at text (i + 1)
+    | _                                      -> false
+
+// Write what the source has up to the end of the token at p. The lexer draws a sign
+// where the source has another byte or where the next token stands.
+let copy_token :=
+  | (b w source : bytes) (p : u32) : u32 -> (
+    let kind := word b p;
+    let at   := word b (p + 8);
+    let _    := match kind with
+      | 0 -> 0
+      | _ when is_drawn b source p kind at -> say_sign w kind
+      | _ -> (
+        let end := text_end source at kind;
+        let _   := match word w walk_joins with
+          | 0 -> say_part w source (word w walk_end) at
+          | _ -> say_behind w source at;
+        let _ := say_part w source at end;
+        save w walk_end end
+      );
+    let _ := match word w walk_probe with
+      | 0 -> 0
+      | _ when kind = 40 -> (
+        let _ := say_probe w (word w walk_probe - 1);
+        save w walk_probe 0
+      )
+      | _                -> 0;
+    save w walk_joins (joins kind (word w walk_joins))
+  )
+
+let is_drawn :=
+  | (b source : bytes) (p kind at : u32) : bool -> match kind with
+    | 40 -> is_sign b source p kind at
+    | 41 -> is_sign b source p kind at
+    | 59 -> is_sign b source p kind at
+    | _  -> false
+
+let is_sign :=
+  | (b source : bytes) (p kind at : u32) : bool -> match get (source, at) = kind with
+    | true  -> word b (p + 20) = at
+    | false -> true
+
+// Behind an arrow, leave out the comments but not a module in front of its name.
+let say_behind :=
+  | (w source : bytes) (at : u32) : u32 -> (
+    let _ := say_sign w 32;
+    say_part w source (skip source (word w walk_end)) at
+  )
+
+// A literal takes memory every time, and a unit can have many drawn signs.
+let say_sign :=
+  | (w : bytes) (kind : u32) : u32 -> match word w walk_request with
+    | 115 -> (
+      let _ := match kind with
+        | 40 -> write 32
+        | _  -> 0;
+      write kind
+    )
+    | _   -> 0
+
+// The token behind -> or := goes on in its line, and so does the one behind a
+// parenthesis that a block has there.
+let joins :=
+  | (kind before : u32) : u32 -> match kind with
+    | 137 -> 1
+    | 139 -> 1
+    | 40  -> before
+    | _   -> 0
+
+// Where a token ends. C0 leaves names, keywords and numbers in place.
+let text_end :=
+  | (source : bytes) (at kind : u32) : u32 -> match kind with
+    | 146 -> string_end source (at + 1)
+    | _ when letter (get (source, at)) < 37 -> letters_end source at
+    | _                                     -> at + 1 + kind / 128
+
+let letters_end :=
+  | (source : bytes) (i : u32) : u32 -> match letter (get (source, i)) < 37 with
+    | true  -> letters_end source (i + 1)
+    | false -> i
+
+let string_end :=
+  | (source : bytes) (i : u32) : u32 -> match get (source, i) with
+    | 34 -> i + 1
+    | 92 -> string_end source (i + 2)
+    | _  -> string_end source (i + 1)
+
+// The arms and lists of the depth and of all deeper ones end here.
+let leave_arms :=
+  | (w : bytes) (depth : u32) : u32 -> match word w walk_open with
+    | 0 -> 0
+    | _ -> (
+      let n   := word w walk_open;
+      let top := walk_stack + n * 16 - 16;
+      match word w top < depth with
+        | true  -> 0
+        | false -> (
+          let _ := close_entry w top n;
+          leave_arms w depth
+        )
+    )
+
+let close_entry :=
+  | (w : bytes) (top n : u32) : u32 -> (
+    let _ := match word w (top + 8) * word w (top + 12) with
+      | 0 -> 0
+      | _ -> say_sign w 41;
+    save w walk_open (n - 1)
+  )
+
+// How many arms a list still gets. Those of a function end with it, and those of a
+// match on numbers or conditions with the first _ that has no condition.
+let endless    := 4294967295
+
+let until_rest := 4294967294
+
+// The cases of a match begin behind its with. Its first pattern tells how many there
+// are.
+let open_list :=
+  | (b w : bytes) (p depth : u32) : u32 -> match word b (p + 12) with
+    | 124 -> new_list w depth (arms_ahead b (word b (p + 24)))
+    | _   -> 0
+
+let new_list :=
+  | (w : bytes) (depth left : u32) : u32 -> (
+    let list := word w walk_lists;
+    let _    := save w walk_lists (list + 1);
+    push_entry w depth list 0 left
+  )
+
+let push_entry :=
+  | (w : bytes) (depth list arm wraps : u32) : u32 -> (
+    let n   := word w walk_open;
+    let top := walk_stack + n * 16;
+    let _   := match n < stack_limit with
+      | true  -> 0
+      | false -> reject 3 0;
+    let _ := save w top depth;
+    let _ := save w (top + 4)  list;
+    let _ := save w (top + 8)  arm;
+    let _ := save w (top + 12) wraps;
+    save w walk_open (n + 1)
+  )
+
+let arms_ahead :=
+  | (b : bytes) (pattern_token : u32) : u32 -> match pattern_token with
+    | 134 -> 2
+    | 135 -> 2
+    | 91  -> 2
+    | _ when last_mark < pattern_token -> word b (pattern_token + 12)
+    | _                                -> until_rest
+
+// A bar goes to the innermost list of its depth that is not complete and ends the arm
+// before it. The clauses of a function have no with, so their first bar opens the list.
+// The bars of a sum type do the same, and no arrow follows them.
+let open_bar :=
+  | (b w : bytes) (p depth : u32) : u32 -> (
+    let _ := leave_complete w depth;
+    let _ := match has_list w depth with
+      | true  -> 0
+      | false -> new_list w depth endless;
+    let top  := walk_stack + word w walk_open * 16 - 16;
+    let left := arms_left b p (word w (top + 12));
+    let _    := save w (top + 12) left;
+    let _    := save w walk_list (word w (top + 4));
+    let _    := save w walk_depth depth;
+    save w walk_bar (word b (p + 8) + 1)
+  )
+
+let leave_complete :=
+  | (w : bytes) (depth : u32) : u32 -> (
+    let _ := leave_arm w depth;
+    match has_list w depth with
+      | false -> 0
+      | true  -> (
+        let n   := word w walk_open;
+        let top := walk_stack + n * 16 - 16;
+        match word w (top + 12) with
+          | 0 -> (
+            let _ := save w walk_open (n - 1);
+            leave_complete w depth
+          )
+          | _ -> 0
+      )
+  )
+
+let arms_left :=
+  | (b : bytes) (p left : u32) : u32 -> match left with
+    | _ when left = endless    -> endless
+    | _ when left = until_rest -> match word b (p + 12) with
+      | 136 when word b (p + 24) = 137 -> 0
+      | _                              -> until_rest
+    | _                        -> left - 1
+
+let has_list :=
+  | (w : bytes) (depth : u32) : bool -> match word w walk_open with
+    | 0 -> false
+    | _ -> word w (walk_stack + word w walk_open * 16 - 16) = depth
+
+let leave_arm :=
+  | (w : bytes) (depth : u32) : u32 -> match word w walk_open with
+    | 0 -> 0
+    | _ -> (
+      let n   := word w walk_open;
+      let top := walk_stack + n * 16 - 16;
+      match word w (top + 8) with
+        | 0 -> 0
+        | _ when word w top = depth -> close_entry w top n
+        | _                         -> 0
+    )
+
+// The arrow of the bar, and no arrow of a type.
+let open_arm :=
+  | (b w source : bytes) (p depth : u32) : u32 -> match word w walk_bar with
+    | 0 -> 0
+    | _ when word w walk_name = 0 -> 0
+    | _ when word w walk_depth = depth -> (
+      let _ := row_of_arm b w source;
+      let n := word w walk_arms;
+      let _ := match n < arm_limit with
+        | true  -> 0
+        | false -> reject 4 (word b (p + 8));
+      let _    := save w walk_arms (n + 1);
+      let _    := save w walk_bar 0;
+      let list := word w walk_list;
+      match holds_steps b p with
+        | true  -> (
+          let _ := save w walk_probe (n + 1);
+          push_entry w depth list (n + 1) 0
+        )
+        | false -> (
+          let _ := say w " (";
+          let _ := say_probe w n;
+          push_entry w depth list (n + 1) 1
+        )
+    )
+    | _                                -> 0
+
+// Whether the body starts with a parenthesis and a let, so that the probe can be one
+// more step there.
+let holds_steps :=
+  | (b : bytes) (p : u32) : bool -> match word b (p + 12) with
+    | 40 -> word b (p + 24) = 128
+    | _  -> false
+
+let say_probe :=
+  | (w : bytes) (n : u32) : u32 -> (
+    let _ := say w "let _ := suite_arm ";
+    let _ := say_number w n;
+    say w "; "
+  )
+
+let row_of_arm :=
+  | (b w source : bytes) : u32 -> match word w walk_request with
+    | 115 -> 0
+    | _   -> (
+      let _ := row_of_function b w source (word w walk_name);
+      let _ := write 97;
+      let _ := place_behind w source (word w walk_bar - 1);
+      let _ := number_behind (word w walk_list);
+      let _ := number_behind (arm_around w (word w walk_open));
+      write 10
+    )
+
+// The line and the column of a place. Each place is behind the one before it.
+let place_behind :=
+  | (w source : bytes) (at : u32) : u32 -> (
+    let _ := pass_lines w source (word w walk_seen) at;
+    let _ := save w walk_seen at;
+    let _ := number_behind (word w walk_line);
+    number_behind (at - word w walk_line_start + 1)
+  )
+
+let pass_lines :=
+  | (w source : bytes) (i to : u32) : u32 -> match i with
+    | _ when i = to -> 0
+    | _ when get (source, i) = 10 -> (
+      let _ := save w walk_line (word w walk_line + 1);
+      let _ := save w walk_line_start (i + 1);
+      pass_lines w source (i + 1) to
+    )
+    | _                           -> pass_lines w source (i + 1) to
+
+let number_behind :=
+  | (n : u32) : u32 -> (
+    let _ := write 32;
+    print_num n
+  )
+
+let arm_around :=
+  | (w : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> match word w (walk_stack + n * 16 - 8) with
+      | 0 -> arm_around w (n - 1)
+      | _ -> word w (walk_stack + n * 16 - 8)
+
+// The first arm of a declaration has the row of the function in front of it. The low
+// bit of a row of tokens is free to say that it is written.
+let row_of_function :=
+  | (b w source : bytes) (row : u32) : u32 -> match row % 2 with
+    | 1 -> 0
+    | _ -> (
+      let at := word b (row + 8);
+      let _  := write 102;
+      let _  := place_behind w source at;
+      let _  := write 32;
+      let _  := flush (b, at, letters_end b at);
+      let _  := write 10;
+      save w walk_name (row + 1)
+    )

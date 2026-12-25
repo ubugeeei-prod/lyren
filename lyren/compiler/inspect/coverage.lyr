@@ -1,0 +1,172 @@
+// Report which branches the suites of a test run took. Standard input holds a request
+// byte, then a record for each suite, whose lines are:
+//
+//   map START IMPORT ADDED    where the files start in the expanded suite, and from
+//                             which line on how many lines come from the runner
+//   file LINES COUNTED PATH   the files in their order. COUNTED is 1 for one that the
+//                             report shows and 0 for any other
+//   f and a                   the functions and arms of the unit, from arms.lyr
+//   h N                       an arm that the run took, from cover.lyr
+//
+// Request r writes the report and request l the same facts for the readers of lcov.
+//
+// Several suites can link one file. Its places are the same in all of them, so an arm
+// is known by its file, line and column, and one suite that takes it is enough. An arm
+// is a branch if its list has another one. The clause of a function that has no other
+// and the only case of a match decide nothing.
+let env.memory := 12
+
+let env.package.inspect.words
+
+let env.package.inspect.say
+
+let env.package.inspect.hits
+
+let env.package.inspect.lcov
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let _       := match request with
+      | 108 -> 0
+      | 114 -> 0
+      | _   -> say.refuse_at "malformed request@" 0;
+    let b := alloc hits.table_bytes;
+    let _ := hits.read_records b;
+    let _ := hits.sort_files b 1;
+    match request with
+      | 108 -> lcov.write_info b 0
+      | _   -> write_report b
+  )
+
+// The files in order: first what each of them misses, then how much each has.
+let write_report :=
+  | (b : bytes) : u32 -> (
+    let _ := write_missed b 0;
+    let (called, functions_all) := count_functions b 0 0 0;
+    let (taken, branches_all) := write_files b 0 0 0;
+    let _ := write_part "functions " called functions_all;
+    let _ := write_share called functions_all;
+    let _ := write_part "branches " taken branches_all;
+    write_share taken branches_all
+  )
+
+let write_part :=
+  | (name : bytes) (n all : u32) : u32 -> (
+    let _ := say.text   name;
+    let _ := say.number n;
+    let _ := say.text   " of ";
+    say.number all
+  )
+
+let write_share :=
+  | (n all : u32) : u32 -> (
+    let _ := match all with
+      | 0 -> 0
+      | _ -> (
+        let _ := say.text " (";
+        let _ := say.number (n * 100 / all);
+        say.text "%)"
+      );
+    write 10
+  )
+
+let write_missed :=
+  | (b : bytes) (k : u32) : u32 -> match k < words.load b hits.at_files with
+    | false -> 0
+    | true  -> (
+      let file := hits.file_field b k hits.file_order;
+      let _    := match hits.file_field b file hits.file_shown with
+        | 0 -> 0
+        | _ -> missed_arms b file 0;
+      write_missed b (k + 1)
+    )
+
+// Inside of an arm that no run took, no other one is worth a line. A function that no
+// run called has one line of its own.
+let missed_arms :=
+  | (b : bytes) (file i : u32) : u32 -> match i < words.load b hits.at_arms with
+    | false -> 0
+    | true  -> (
+      let _ := match hits.arm_field b i hits.arm_file = file with
+        | false -> 0
+        | true  -> match hits.arm_field b i hits.arm_taken with
+          | 0 -> missed_arm b i
+          | _ -> 0;
+      missed_arms b file (i + 1)
+    )
+
+let missed_arm :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let function := hits.arm_field b i hits.arm_function;
+    let around   := hits.arm_field b i hits.arm_around;
+    match hits.function_field b function hits.function_called with
+      | 0 -> match around with
+        | 0 when i = hits.arm_field b i hits.arm_first -> (
+          let line   := hits.function_field b function hits.function_line;
+          let column := hits.function_field b function hits.function_column;
+          write_missing b i "missed function " line column
+        )
+        | _                                            -> 0
+      | _ when is_open b around -> (
+        let line   := hits.arm_field b i hits.arm_line;
+        let column := hits.arm_field b i hits.arm_column;
+        write_missing b i "missed branch " line column
+      )
+      | _                       -> 0
+  )
+
+let write_missing :=
+  | (b : bytes) (i : u32) (what : bytes) (line column : u32) : u32 -> (
+    let _ := say.text what;
+    let _ := write_name b (hits.arm_field b i hits.arm_function);
+    let _ := hits.write_path b (hits.arm_field b i hits.arm_file);
+    let _ := write 58;
+    let _ := say.number line;
+    let _ := write 58;
+    let _ := say.number column;
+    write 10
+  )
+
+let is_open :=
+  | (b : bytes) (around : u32) : bool -> match around with
+    | 0 -> true
+    | _ -> 0 < hits.arm_field b (around - 1) hits.arm_taken
+
+let write_name :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let at := hits.texts + hits.function_field b i hits.function_text;
+    let _  := say.span b at (at + hits.function_field b i hits.function_size);
+    write 32
+  )
+
+// How many functions were called of how many in the files that count.
+let count_functions :=
+  | (b : bytes) (i n all : u32) : (u32, u32) ->
+    match i < words.load b hits.at_functions with
+      | false -> (n, all)
+      | true  -> (
+        let file   := hits.function_field b i hits.function_file;
+        let called := hits.function_field b i hits.function_called;
+        match hits.file_field b file hits.file_shown with
+          | 0 -> count_functions b (i + 1) n all
+          | _ -> count_functions b (i + 1) (n + called) (all + 1)
+      )
+
+let write_files :=
+  | (b : bytes) (k n all : u32) : (u32, u32) ->
+   match k < words.load b hits.at_files with
+    | false -> (n, all)
+    | true  -> (
+      let file := hits.file_field b k hits.file_order;
+      match hits.file_field b file hits.file_shown with
+        | 0 -> write_files b (k + 1) n all
+        | _ -> (
+          let (taken, branches) := hits.count_branches b file 0 0 0;
+          let _ := write_part "file " taken branches;
+          let _ := write 32;
+          let _ := hits.write_path b file;
+          let _ := write 10;
+          write_files b (k + 1) (n + taken) (all + branches)
+        )
+    )

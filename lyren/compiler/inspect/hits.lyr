@@ -1,0 +1,466 @@
+// What the suites of a test run took, as coverage.lyr and lcov.lyr read it. All facts
+// are in one table, and this module fills it from the records of the suites.
+let env.package.inspect.words
+
+let env.package.inspect.say
+
+let end_of_input := 4294967295
+
+// First come words about the whole run.
+let {public} at_files     := 0
+
+let {public} at_functions := 4
+
+let {public} at_arms      := 8
+
+let at_text               := 12
+
+// Then come words about the suite that is read: how many files and arms it has, which
+// file the last place was in, its last function and what its map line says.
+let at_own_files := 16
+
+let at_own_arms  := 20
+
+let at_own_file  := 24
+
+let at_start     := 28
+
+let at_import    := 32
+
+let at_added     := 36
+
+// Whether its last function has no arm yet.
+let at_named := 44
+
+// The byte behind the last number.
+let at_behind := 40
+
+// The files of the suite: the number of each and the first line behind it.
+let own_files := 64
+
+// The arms of the suite: the number of each, and for each list its first arm.
+let own_arms  := 32832
+
+let own_lists := 98368
+
+let own_limit := 16384
+
+// A file: its path in the text and the length of that, whether it counts, and its place
+// in the order of the paths.
+let files               := 163904
+
+let file_limit          := 4096
+
+let file_text           := 0
+
+let file_size           := 4
+
+let {public} file_shown := 8
+
+let {public} file_order := 12
+
+let file_bytes          := 16
+
+// A function: its name in the text and the length of that, its place, and whether it
+// was called.
+let functions                := 229440
+
+let function_limit           := 32768
+
+let {public} function_text   := 0
+
+let {public} function_size   := 4
+
+let {public} function_file   := 8
+
+let {public} function_line   := 12
+
+let {public} function_column := 16
+
+let {public} function_called := 20
+
+let function_bytes           := 24
+
+// An arm: its place, whether it was taken, one more than the arm around it, its
+// function, the first arm of its list and, in that one alone, how many arms the list
+// has.
+let arms                := 1015872
+
+let arm_limit           := 131072
+
+let {public} arm_file   := 0
+
+let {public} arm_line   := 4
+
+let {public} arm_column := 8
+
+let {public} arm_taken  := 12
+
+let {public} arm_around := 16
+
+let {public} arm_function := 20
+
+let {public} arm_first    := 24
+
+let arm_count             := 28
+
+let arm_bytes             := 32
+
+// The slots find an arm by its place. Each has one more than its number.
+let slots      := 5210176
+
+let slot_count := 262144
+
+// Paths and names.
+let {public} texts       := 6258752
+
+let text_limit           := 1048576
+
+let {public} table_bytes := 7307328
+
+let {public} file_field :=
+  | (b : bytes) (i part : u32) : u32 -> field b files i file_bytes part
+
+let field :=
+  | (b : bytes) (table i width part : u32) : u32 ->
+    words.load b (table + i * width + part)
+
+let {public} function_field :=
+  | (b : bytes) (i part : u32) : u32 -> field b functions i function_bytes part
+
+let {public} arm_field :=
+  | (b : bytes) (i part : u32) : u32 -> field b arms i arm_bytes part
+
+// A line starts with the first byte of its word.
+let {public} read_records :=
+  | (b : bytes) : u32 -> (
+    let x := read 0;
+    let _ := match x with
+      | 97  -> read_arm b
+      | 104 -> read_hit b
+      | 102 -> match read 0 with
+        | 32 -> read_function b
+        | _  -> read_file     b
+      | 109 -> read_map b
+      | _ when x = end_of_input -> 0
+      | _                       -> malformed 0;
+    match x = end_of_input with
+      | true  -> 0
+      | false -> read_records b
+  )
+
+let malformed :=
+  | (_ : u32) : u32 -> say.refuse "malformed coverage"
+
+// A suite starts here.
+let read_map :=
+  | (b : bytes) : u32 -> (
+    let _ := skip_word 0;
+    let _ := words.store b at_start  (read_number b 0);
+    let _ := words.store b at_import (read_number b 0);
+    let _ := words.store b at_added  (read_number b 0);
+    let _ := words.store b at_own_files 0;
+    let _ := words.store b at_own_arms  0;
+    let _ := words.store b at_own_file  0;
+    let _ := words.store b at_named     0;
+    clear_lists b 0
+  )
+
+let read_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let x := read 0;
+    match x - 48 < 10 with
+      | true  -> read_number b (n * 10 + x - 48)
+      | false -> (
+        let _ := words.store b at_behind x;
+        n
+      )
+  )
+
+// The bytes up to the next space, which stands in front of the first number of a line.
+let skip_word :=
+  | (_ : u32) : u32 -> match read 0 with
+    | 32 -> 0
+    | 10 -> malformed 0
+    | _  -> skip_word 0
+
+let clear_lists :=
+  | (b : bytes) (list : u32) : u32 -> match list < own_limit with
+    | false -> 0
+    | true  -> (
+      let _ := words.store b (own_lists + list * 4) 0;
+      clear_lists b (list + 1)
+    )
+
+let read_file :=
+  | (b : bytes) : u32 -> (
+    let _      := skip_word 0;
+    let lines  := read_number b 0;
+    let shown  := read_number b 0;
+    let length := read_text   b 0;
+    let file   := find_file b length 0;
+    let own    := counted b at_own_files file_limit;
+    let first  := match own with
+      | 0 -> 0
+      | _ -> words.load b (own_files + own * 8 - 4);
+    let _ := words.store b (own_files + own * 8) file;
+    let _ := words.store b (own_files + own * 8 + 4) (first + lines);
+    match shown with
+      | 0 -> 0
+      | _ -> set_field b files file file_bytes file_shown 1
+  )
+
+// The rest of the line goes to the text. The result is its length.
+let read_text :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 10             -> n
+      | _ when 255 < x -> malformed 0
+      | _ -> (
+        let end := words.load b at_text + n;
+        let _   := match end < text_limit with
+          | true  -> put (b, texts + end, x)
+          | false -> say.refuse "coverage limit";
+        read_text b (n + 1)
+      )
+  )
+
+// Count one more under the word at, up to the limit, and return its number.
+let counted :=
+  | (b : bytes) (at limit : u32) : u32 -> (
+    let n := words.load b at;
+    let _ := match n < limit with
+      | true  -> 0
+      | false -> say.refuse "coverage limit";
+    let _ := words.store b at (n + 1);
+    n
+  )
+
+let set_field :=
+  | (b : bytes) (table i width part value : u32) : u32 ->
+    words.store b (table + i * width + part) value
+
+// The file with the path that starts at the end of the text.
+let find_file :=
+  | (b : bytes) (length i : u32) : u32 -> match i < words.load b at_files with
+    | true  -> match compare_path b (words.load b at_text) length i with
+      | same_text -> i
+      | less_text -> find_file b length (i + 1)
+      | more_text -> find_file b length (i + 1)
+    | false -> (
+      let at   := words.load b at_text;
+      let file := counted b at_files file_limit;
+      let _    := set_field b files file file_bytes file_text  at;
+      let _    := set_field b files file file_bytes file_size  length;
+      let _    := set_field b files file file_bytes file_order file;
+      let _    := words.store b at_text (at + length);
+      file
+    )
+
+let text_order := (
+  | less_text
+  | same_text
+  | more_text
+)
+
+// Compare the text of n bytes at at with the path of a file.
+let compare_path :=
+  | (b : bytes) (at n file : u32) : text_order ->
+    compare_text b at n (file_field b file file_text) (file_field b file file_size) 0
+
+let compare_text :=
+  | (b : bytes) (at n other m i : u32) : text_order -> match i with
+    | _ when i = n -> match n = m with
+      | true  -> same_text
+      | false -> less_text
+    | _ when i = m -> more_text
+    | _ -> (
+      let x := get (b, texts + at    + i);
+      let y := get (b, texts + other + i);
+      match x with
+        | _ when x = y -> compare_text b at n other m (i + 1)
+        | _ when x < y -> less_text
+        | _            -> more_text
+    )
+
+// Several suites have the same functions. So a function counts with its first new arm,
+// and until then the next one takes its place.
+let read_function :=
+  | (b : bytes) : u32 -> (
+    let (file, line, column) := read_place b;
+    let i := words.load b at_functions;
+    let _ := match i < function_limit with
+      | true  -> 0
+      | false -> say.refuse "coverage limit";
+    let _ := set_function b i function_text (words.load b at_text);
+    let _ := set_function b i function_size (read_text b 0);
+    let _ := set_function b i function_file   file;
+    let _ := set_function b i function_line   line;
+    let _ := set_function b i function_column column;
+    words.store b at_named 1
+  )
+
+// Read a line and a column. Places come in the order of the suite, so its files do too.
+let read_place :=
+  | (b : bytes) : (u32, u32, u32) -> (
+    let line   := own_line b (read_number b 0);
+    let column := read_number b 0;
+    let own    := file_of b line (words.load b at_own_file);
+    let _      := words.store b at_own_file own;
+    let first  := match own with
+      | 0 -> 0
+      | _ -> words.load b (own_files + own * 8 - 4);
+    (words.load b (own_files + own * 8), line - first + 1, column)
+  )
+
+let file_of :=
+  | (b : bytes) (line own : u32) : u32 -> match own < words.load b at_own_files with
+    | false -> malformed 0
+    | true  -> match line < words.load b (own_files + own * 8 + 4) with
+      | true  -> own
+      | false -> file_of b line (own + 1)
+
+// The line that an expanded suite has at line, counted from the first file on.
+let own_line :=
+  | (b : bytes) (line : u32) : u32 -> (
+    let start := words.load b at_start;
+    match line < words.load b at_import with
+      | true  -> line - start
+      | false -> line - words.load b at_added - start
+  )
+
+let set_function :=
+  | (b : bytes) (i part value : u32) : u32 ->
+    set_field b functions i function_bytes part value
+
+let read_arm :=
+  | (b : bytes) : u32 -> (
+    let _ := skip_word 0;
+    let (file, line, column) := read_place b;
+    let list   := read_number b 0;
+    let around := read_number b 0;
+    let own    := counted b at_own_arms own_limit;
+    let slot   := slot_of b file line column (slot_hash file line column);
+    let known  := words.load b slot;
+    let i      := match known with
+      | 0 -> new_arm b slot file line column list around
+      | _ -> known - 1;
+    words.store b (own_arms + own * 4) i
+  )
+
+let new_arm :=
+  | (b : bytes) (slot file line column list around : u32) : u32 -> (
+    let i     := counted b at_arms arm_limit;
+    let _     := words.store b slot (i + 1);
+    let _     := set_arm b i arm_file   file;
+    let _     := set_arm b i arm_line   line;
+    let _     := set_arm b i arm_column column;
+    let _     := set_arm b i arm_function (last_function b);
+    let outer := match around with
+      | 0 -> 0
+      | _ -> words.load b (own_arms + around * 4 - 4) + 1;
+    let _     := set_arm b i arm_around outer;
+    let place := own_lists + list * 4;
+    let _     := match words.load b place with
+      | 0 -> words.store b place (i + 1)
+      | _ -> 0;
+    let first := words.load b place - 1;
+    let _     := set_arm b i arm_first first;
+    let _     := set_arm b first arm_count (arm_field b first arm_count + 1);
+    i
+  )
+
+let last_function :=
+  | (b : bytes) : u32 -> match words.load b at_named with
+    | 0 -> words.load b at_functions - 1
+    | _ -> (
+      let i   := counted b at_functions function_limit;
+      let end := function_field b i function_text + function_field b i function_size;
+      let _   := words.store b at_text  end;
+      let _   := words.store b at_named 0;
+      i
+    )
+
+let set_arm :=
+  | (b : bytes) (i part value : u32) : u32 -> set_field b arms i arm_bytes part value
+
+let slot_hash :=
+  | (file line column : u32) : u32 ->
+    (file * 40503 + line * 251 + column) % slot_count
+
+// The slot of the arm there, or the free one that it can take.
+let slot_of :=
+  | (b : bytes) (file line column n : u32) : u32 -> (
+    let slot := slots + n * 4;
+    match words.load b slot with
+      | 0 -> slot
+      | _ -> match is_at b (words.load b slot - 1) file line column with
+        | true  -> slot
+        | false -> slot_of b file line column ((n + 1) % slot_count)
+  )
+
+let is_at :=
+  | (b : bytes) (i file line column : u32) : bool ->
+    match arm_field b i arm_line = line with
+      | false -> false
+      | true  -> match arm_field b i arm_column = column with
+        | false -> false
+        | true  -> arm_field b i arm_file = file
+
+// A function is called when the run takes an arm that has no other around it.
+let read_hit :=
+  | (b : bytes) : u32 -> (
+    let _   := skip_word 0;
+    let own := read_number b 0;
+    let _   := match own < words.load b at_own_arms with
+      | true  -> 0
+      | false -> malformed 0;
+    let i := words.load b (own_arms + own * 4);
+    let _ := set_arm b i arm_taken 1;
+    match arm_field b i arm_around with
+      | 0 -> set_function b (arm_field b i arm_function) function_called 1
+      | _ -> 0
+  )
+
+// Put the files from place k on into the order of their paths.
+let {public} sort_files :=
+  | (b : bytes) (k : u32) : u32 -> match k < words.load b at_files with
+    | false -> 0
+    | true  -> (
+      let _ := sink_file b k k;
+      sort_files b (k + 1)
+    )
+
+let sink_file :=
+  | (b : bytes) (file k : u32) : u32 -> match k with
+    | 0 -> set_field b files 0 file_bytes file_order file
+    | _ -> (
+      let above := file_field b (k - 1) file_order;
+      let at    := file_field b file file_text;
+      match compare_path b at (file_field b file file_size) above with
+        | less_text -> (
+          let _ := set_field b files k file_bytes file_order above;
+          sink_file b file (k - 1)
+        )
+        | same_text -> set_field b files k file_bytes file_order file
+        | more_text -> set_field b files k file_bytes file_order file
+    )
+
+let {public} count_branches :=
+  | (b : bytes) (file i n all : u32) : (u32, u32) -> match i < words.load b at_arms with
+    | false -> (n, all)
+    | true  -> match is_branch b file i with
+      | false -> count_branches b file (i + 1) n all
+      | true  -> count_branches b file (i + 1) (n + arm_field b i arm_taken) (all + 1)
+
+let {public} is_branch :=
+  | (b : bytes) (file i : u32) : bool -> match arm_field b i arm_file = file with
+    | false -> false
+    | true  -> 1 < arm_field b (arm_field b i arm_first) arm_count
+
+let {public} write_path :=
+  | (b : bytes) (file : u32) : u32 -> (
+    let at := texts + file_field b file file_text;
+    say.span b at (at + file_field b file file_size)
+  )

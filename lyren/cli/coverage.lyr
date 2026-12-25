@@ -1,0 +1,173 @@
+// lyr test --coverage shows which branches of the code under test no suite took. The
+// filters are those of lyren/compiler/inspect: arms puts a probe into each arm of the
+// expanded suite and lists the arms, cover gives the image a memory for them and splits
+// what the run wrote, and coverage reads the records of all suites and writes the
+// report.
+//
+// The files that count lie in the package of the suite or in one below it. The file of
+// the suite counts only when it stands alone, since nobody tests a test. If the package
+// has no other file in the unit, those count that the suite imports itself.
+
+// Where the record of a run goes: to a file that all suites of the command share, or 0
+// for a suite that is alone and shows its report at once.
+let covered_suite :=
+  | (path input : u32) (files : bytes) (first module records : u32) : u32 -> (
+    let unit     := suite_unit path input;
+    let expanded := literal "<expanded suite>";
+
+    // An error is shown in the unit without probes.
+    let _      := c0_unit expanded unit;
+    let image  := c0_unit expanded (inspection "arms" "s" unit);
+    let answer := run_image (inspection "cover" "i" image) (chosen_cases 0);
+    let run    := answer % 2147483648;
+    let _      := out (whole_lines (inspection "cover" "o" run));
+    let lines  := map_row (suite_lines (buffer unit) first module);
+    let head   := append lines (covered_rows files 0 (literal ""));
+    let record := cat head (inspection "arms" "t" unit) (inspection "cover" "h" run);
+    let _      := match records with
+      | 0 -> show_coverage record
+      | _ -> write_all records (buffer record) 0 (length record);
+    match end_of answer with
+      | finished _ -> 0
+      | stopped _  -> fail "Test failed."
+  )
+
+let show_coverage :=
+  | (records : u32) : u32 -> (
+    let place := lcov_place 2;
+    let _     := match place with
+      | 0 -> 0
+      | _ -> write_file place (inspection "coverage" "l" records);
+    out (inspection "coverage" "r" records)
+  )
+
+// The file behind --lcov, from argument i on, or 0. It gets the facts of the report in
+// the format of lcov.
+let lcov_place :=
+  | (i : u32) : u32 -> match option i with
+    | 0 -> 0
+    | _ when matches (option i) "--lcov" -> (
+      let place := option (i + 1);
+      let _     := ensure (0 < place) test_usage;
+      place
+    )
+    | _                                  -> lcov_place (i + 1)
+
+let lcov_fits :=
+  | (runs : run_choice) : bool -> match lcov_place 2 with
+    | 0 -> true
+    | _ -> match runs with
+      | plain_runs     -> false
+      | profiled_runs  -> false
+      | covered_runs _ -> true
+
+let map_row :=
+  | (line_map (start, import, added) : line_map) : u32 -> (
+    let head := cat (literal "map ") (digits start) (literal " ");
+    cat head (digits import) (cat (literal " ") (digits added) (lf 0))
+  )
+
+// A line for each entry of files: how many lines the file takes, whether it counts, and
+// its path.
+let covered_rows :=
+  | (files : bytes) (at rows : u32) : u32 -> match size files - at with
+    | 0 -> rows
+    | _ -> (
+      let lines := digits (load_word files (at + 4));
+      let shown := cat (literal " ") (digits (load_word files (at + 8))) (literal " ");
+      let row   := cat (literal "file ") lines shown;
+      let path  := append (load_word files at) (lf 0);
+      covered_rows files (at + file_entry) (cat rows row path)
+    )
+
+// Say for each file of the suite whether it counts. b has the rows of the plan in the
+// order of the files, see plan.md, and the suite is the last one.
+let mark_counted :=
+  | (b files : bytes) (target : u32) : u32 -> (
+    let own    := last_row b 0;
+    let inside := package_place b own target;
+    match mark_files b files 0 0 own inside with
+      | 0 -> match mark_imports b files 0 0 own with
+        | 0 -> store_word files (size files - file_entry + 8) 1
+        | _ -> 0
+      | _ -> 0
+  )
+
+// How the last fields of the files in the package begin: the outermost package as in
+// the row of the suite, and the path to the one of the label below it.
+let package_place :=
+  | (b : bytes) (own target : u32) : u32 -> (
+    let place  := place_field b own;
+    let head   := slice (literal b) place (byte_from b place 58 + 1);
+    let t      := buffer target;
+    let colon  := byte_from t 0 58;
+    let nested := byte_from t 2 47 + 1;
+    match nested < colon with
+      | true  -> cat head (slice target nested colon) (literal "/")
+      | false -> head
+  )
+
+let byte_from :=
+  | (b : bytes) (i x : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ when get (b, i) = x -> i
+    | _                     -> byte_from b (i + 1) x
+
+let starts_with :=
+  | (b : bytes) (i text : u32) : bool -> equal_chunk b i (buffer text) 0 (length text)
+
+let place_field :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 37 -> i
+    | _  -> place_field b (after_field b i)
+
+let last_row :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let next := line_end b row + 1;
+    match get (b, next) with
+      | 0 -> row
+      | _ -> last_row b next
+  )
+
+let mark_files :=
+  | (b files : bytes) (row at own inside : u32) : u32 -> match row with
+    | _ when row = own -> 0
+    | _ -> (
+      let shown := match starts_with b (place_field b row) inside with
+        | true  -> 1
+        | false -> 0;
+      let _ := store_word files (at + 8) shown;
+      shown + mark_files b files (line_end b row + 1) (at + file_entry) own inside
+    )
+
+// The files that the suite imports. It names them by their places, as in @1.
+let mark_imports :=
+  | (b files : bytes) (row at own : u32) : u32 -> match row with
+    | _ when row = own -> 0
+    | _ -> (
+      let place := after_field b row;
+      let shown := match imports_place b own place with
+        | true  -> 1
+        | false -> 0;
+      let _ := store_word files (at + 8) shown;
+      shown + mark_imports b files (line_end b row + 1) (at + file_entry) own
+    )
+
+// Whether a field of the row from i on is @ and the place there.
+let imports_place :=
+  | (b : bytes) (i place : u32) : bool -> match get (b, i) with
+    | 64 when same_field b (i + 1) place -> true
+    | _ -> (
+      let end := stop b i;
+      match get (b, end) with
+        | 9 -> imports_place b (end + 1) place
+        | _ -> false
+    )
+
+let after_field :=
+  | (b : bytes) (i : u32) : u32 -> stop b i + 1
+
+let same_field :=
+  | (b : bytes) (i k : u32) : bool -> match stop b i - i with
+    | _ when stop b i - i = stop b k - k -> equal_chunk b i b k (stop b i - i)
+    | _                                  -> false

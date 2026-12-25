@@ -14,6 +14,9 @@ for the images C0 emits, one declared function at a time.
 | [sizes.lyr](sizes.lyr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lyr](profile.lyr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
 | [report.lyr](report.lyr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
+| [arms.lyr](arms.lyr) | a request and an S0 unit | the unit with a probe in each case of a match and each clause, or the table of these arms |
+| [cover.lyr](cover.lyr) | a request, then an image with probes or a run's output | the image that writes each arm it takes, those arms, or the program's own output |
+| [coverage.lyr](coverage.lyr) | a request and a record for each run | the report of [`lyr test --coverage`](../../test/coverage.md) or its facts in the format of lcov |
 | [session.lyr](session.lyr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
 
 The image itself comes from C0 or the pass, and the sidecar never
@@ -470,6 +473,48 @@ the plain C0's image byte for byte. A session of the
 16,088 entries, 9,255 of them in `name_part`, and wrote the same empty
 OUTPUT as the plain filter.
 
+## Arms that a run takes
+
+An arm is a case of a `match` or a clause of a function. `arms` answers request `s` with
+the unit and a call of `suite_arm N` in front of the body of arm N, and request `t` with a
+table that has a line for each function and each arm. Take this unit:
+
+~~~lyren
+let clamp :=
+  | (n : u32) : u32 -> match n < 9 with
+    | true  -> n
+    | false -> 9
+
+let main := | (_ : u32) -> write (clamp 74)
+~~~
+
+```text
+f 0 5 clamp
+a 1 3 0 0
+a 2 5 1 1
+a 3 5 1 1
+```
+
+Function `clamp` has its name in line 0 and column 5. Arm 0 is its clause, alone in list
+0 and not within an arm. The arms 1 and 2 are in list 1 within arm 0, since the last
+number is one more than that of the arm around. Line and column are those of the bar.
+`main` belongs to the runner of a suite and has no row. The table follows the rules by
+which C0 ends a match, not the indentation.
+
+`suite_arm` returns its argument after a multiplication by 3052874387, which no other
+code of a suite has. `cover` answers request `i` with an image in which each of these
+multiplications calls a routine behind the program. The routine has a byte for each arm
+and writes an arm once, as an escape among the output of the program. The escapes are
+those of the [entry traces](#entry-traces). Requests `h` and `o` split the output into the
+lines `h N` and the program's own bytes. No other record of the image moves, and its
+memory grows by a MiB. An image that has 15 MiB keeps them, and its allocations end 16 KiB
+earlier.
+
+`coverage` reads for each suite a line `map`, a line for each file, the table and the
+`h` lines, as the head of [coverage.lyr](coverage.lyr) lists them, and joins the suites by
+file, line and column. [tests/coverage](../../../tests/coverage/) replays all three through
+`lyr test`.
+
 ## Bounded traces
 
 [trace.lyr](trace.lyr) records events into storage the caller provides,
@@ -535,6 +580,9 @@ files after the modules go behind `--`.
 | `size` | the reader, `functions` | `sizes.lyr` |
 | `profile` | the reader, `functions emit codes` | `profile.lyr` |
 | `report` | the reader, `memory functions codes` | `report.lyr` |
+| `arms` | | `arms.lyr`, the C0 core |
+| `cover` | `words say codes` | `cover.lyr` |
+| `coverage` | `words say hits lcov` | `coverage.lyr` |
 | `session` | | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr`, bound and linked |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and

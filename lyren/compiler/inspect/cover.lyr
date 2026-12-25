@@ -1,0 +1,208 @@
+// Make a suite remember which arms it takes, and split what its run wrote. Standard
+// input holds a request byte, then an image or the output of a run:
+//
+//   i  the image of a unit from arms.lyr: write it with a memory for its arms
+//   h  the output of its run: write a line h N for each arm N that the run took
+//   o  the output of its run: write the program's own bytes
+//
+// C0 compiles suite_arm n to n and the two records Const arm_mark and Mul, in a
+// function of its own or wherever it copies that. They become a Call of the routine
+// below and a Jump to the next record, so no other record moves. The routine and the
+// escape routine of codes.lyr stand behind the program. The image asks for more memory
+// than before, and the routine keeps a byte for each arm above what the program knows.
+// A program that has 15 MiB already gets 16 KiB less instead. The routine writes an arm
+// once, when the run takes it for the first time. So the output of a suite that stops
+// with a trap still has all arms up to there.
+let env.memory := 4
+
+let env.package.inspect.words
+
+let env.package.inspect.say
+
+let env.package.inspect.codes
+
+// The factor of suite_arm in arms.lyr.
+let arm_mark     := 3052874387
+
+let image_limit  := 2293764
+
+let end_of_input := 4294967295
+
+// The records of the runtime of C0, and the bytes for the arms that codes.lyr can name.
+let runtime_records := 246
+
+let arm_limit       := 16384
+
+// What a run writes: the arms and the program's own bytes.
+let part := (
+  | own_bytes
+  | arm_rows
+)
+
+let main :=
+  | (_ : u32) -> match read 0 with
+    | 105 -> (
+      let image   := alloc image_limit;
+      let records := records_of image (read_image image 0);
+      let _       := write_bytes 76 66 48;
+      let _       := write (more_memory (get (image, 3)));
+      let _       := write_program image records 0;
+      let _       := write_escape records 0;
+      write_visit (records + codes.escape_records) (table_of image) 0
+    )
+    | 104 -> split_run arm_rows
+    | 111 -> split_run own_bytes
+    | _   -> say.refuse_at "malformed request@" 0
+
+let read_image :=
+  | (image : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | _ when x = end_of_input -> i
+      | _ when i = image_limit  -> say.refuse "image limit"
+      | _ -> (
+        let _ := put (image, i, x);
+        read_image image (i + 1)
+      )
+  )
+
+// How many records the image has. Those of the runtime of C0 stand first: a Jump, then
+// the trap, which loads from the first address behind the memory.
+let records_of :=
+  | (image : bytes) (n : u32) : u32 -> match n % 5 with
+    | 4 when runtime_records * 5 < n -> (
+      let trap := opcode_of image 1 * 256 + opcode_of image 2;
+      match operand_of image 1 = get (image, 3) * 1048576 with
+        | false -> say.refuse "malformed image"
+        | true  -> match trap with
+          | 272 -> n / 5
+          | _   -> say.refuse "malformed image"
+    )
+    | _                              -> say.refuse "malformed image"
+
+let opcode_of :=
+  | (image : bytes) (i : u32) : u32 -> get (image, 4 + i * 5)
+
+let operand_of :=
+  | (image : bytes) (i : u32) : u32 -> words.load image (5 + i * 5)
+
+// One MiB more, as long as the lowerers take that many.
+let more_memory :=
+  | (n : u32) : u32 -> match n with
+    | 15 -> 15
+    | _  -> n + 1
+
+// Where the bytes of the arms start. A program that has all of the memory already gets
+// less of it: the allocator ends in front of them.
+let table_of :=
+  | (image : bytes) : u32 -> match get (image, 3) with
+    | 15 -> operand_of image 1 - arm_limit
+    | _  -> operand_of image 1
+
+let write_bytes :=
+  | (x y z : u32) : u32 -> (
+    let _ := write x;
+    let _ := write y;
+    write z
+  )
+
+// The records from i on. The routines follow the last one.
+let write_program :=
+  | (image : bytes) (records i : u32) : u32 -> match i with
+    | _ when i = records -> 0
+    | _ when is_visit image records i -> (
+      let _ := write_record 14 (records + codes.escape_records);
+      let _ := write_record 12 (i + 2);
+      write_program image records (i + 2)
+    )
+    | _ -> (
+      let op := opcode_of image i;
+      let _  := match op with
+        | 19 -> write_record 14 records
+        | 1  -> write_record 1  (constant_of image i)
+        | _  -> write_record op (operand_of  image i);
+      write_program image records (i + 1)
+    )
+
+let write_record :=
+  | (op operand : u32) : u32 -> (
+    let _ := write_bytes op (operand % 256) (operand / 256 % 256);
+    let _ := write (operand / 65536 % 256);
+    write (operand / 16777216)
+  )
+
+// The trap loads from the first address behind the memory, and the allocator compares
+// with the next one.
+let constant_of :=
+  | (image : bytes) (i : u32) : u32 -> (
+    let end := operand_of image 1;
+    let x   := operand_of image i;
+    match i with
+      | 1 -> more_memory (get (image, 3)) * 1048576
+      | _ when runtime_records < i -> x
+      | _ when x = end + 1         -> table_of image + 1
+      | _                          -> x
+  )
+
+let is_visit :=
+  | (image : bytes) (records i : u32) : bool -> match i + 1 < records with
+    | false -> false
+    | true  -> match operand_of image i = arm_mark with
+      | true  -> opcode_of image i * 256 + opcode_of image (i + 1) = 263
+      | false -> false
+
+let write_escape :=
+  | (base i : u32) : u32 -> match i < codes.escape_records with
+    | false -> 0
+    | true  -> (
+      let (op, operand) := codes.escape_record base i;
+      let _ := write_record op operand;
+      write_escape base (i + 1)
+    )
+
+// The routine at base takes the number of an arm and leaves it there. table is where
+// its bytes start.
+let write_visit :=
+  | (base table i : u32) : u32 -> match i < codes.visit_records with
+    | false -> 0
+    | true  -> (
+      let (op, operand) := codes.visit_record base table i;
+      let _ := write_record op operand;
+      write_visit base table (i + 1)
+    )
+
+// Every byte of a run belongs to exactly one code, see codes.lyr.
+let split_run :=
+  | (wanted : part) : u32 -> (
+    let x := read 0;
+    match x with
+      | _ when x < 128 -> (
+        let _ := write_own wanted x;
+        split_run wanted
+      )
+      | _ when x = codes.escape_code -> (
+        let y := read 0;
+        let _ := match y with
+          | _ when y < 128 -> write_own wanted (128 + y)
+          | _ when y < 256 -> write_arm wanted ((y - 128) * 128 + read 0)
+          | _              -> say.refuse "malformed run";
+        split_run wanted
+      )
+      | _ when x = end_of_input -> 0
+      | _                       -> say.refuse "malformed run"
+  )
+
+let write_own :=
+  | (wanted : part) (x : u32) : u32 -> match wanted with
+    | own_bytes -> write x
+    | arm_rows  -> 0
+
+let write_arm :=
+  | (wanted : part) (n : u32) : u32 -> match wanted with
+    | own_bytes -> 0
+    | arm_rows  -> (
+      let _ := write 104;
+      let _ := write 32;
+      let _ := say.number n;
+      write 10
+    )
