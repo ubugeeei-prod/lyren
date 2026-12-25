@@ -634,7 +634,7 @@ certificates in the checker, `cell.get` and `cell.replace` of contents that may
 hold a loan or a function, the obligation `sync`, written future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers,
 `let _ := with defer e;`, randomness, usage annotations, linear values in parts, captures and awaits, [destructors](declarations.md#destructors),
-patterns and updates of [products with labels](products.md) that no
+updates of [products with labels](products.md) that no
 record declares, positional and spread record arguments, projections that move a
 field or lend it exclusively, the leading-dot projection function `.name`, labeled or
 `lazy` payloads, copying an array, a record with parameters that holds one of its
