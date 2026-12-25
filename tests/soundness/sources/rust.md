@@ -46,6 +46,9 @@ once it comes.
 | A loan lives in a static of the thread | #17954, #45704, #49682, #165290 | Absent. Such a loan must not outlive its thread, nor cross a suspension |
 | Two ways to borrow part of a pattern, by `ref pin` and explicit projections | #157011, #157615, #157634 | Absent. Pinning would need its own rule for each projection |
 
+| A call keeps a loan in what another argument lends | `add_reborrow_constraint` and the variance of `&mut` in [the borrow checker](https://github.com/rust-lang/rust/tree/main/compiler/rustc_borrowck) | The type shows it for a loan. For a function it does not, and that was a hole: `function_stored_in_lent_cell`, `_by_writer`, `_by_option`, `_by_runner`, `_later`, `_by_future`, `loan_stored_by_writer`. Nothing reads a function out of a cell yet. Before `cell.replace` does, a function that an attempt scope made and stored needs a rule, too |
+| Which accesses meet which loans | `check_access_for_conflict` and `place_components_conflict` | 504 programs with each loan of a record against each use, 396 with futures and tasks, 449 with ranges of an array. No loan was missed. A slice of a slice keeps the loan of the first one, which refuses more than it has to |
+
 ## Moves, failure and drops
 
 | Mechanism | There | Here |
@@ -145,4 +148,5 @@ once it comes.
 | Tasks share a cell through an option, a pair, an array, a future or a callback | [2923](https://github.com/ubugeeei-prod/lyren/issues/2923) |
 | Tasks share a cell for which an unknown constructor stands | [2964](https://github.com/ubugeeei-prod/lyren/issues/2964) |
 | A declared divisor changes after its test | [2932](https://github.com/ubugeeei-prod/lyren/issues/2932) |
+| A function that lends a value stays in a cell after that value is gone | [2976](https://github.com/ubugeeei-prod/lyren/issues/2976) |
 | A function lends another argument than its type says | [2934](https://github.com/ubugeeei-prod/lyren/issues/2934) |
