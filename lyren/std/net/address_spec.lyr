@@ -1,0 +1,228 @@
+let env.package.cmp.(same)
+let env.package.net.address
+let env.package.net.block
+let env.package.num.digits
+let env.package.text.copy
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// The canonical text of an address, or the index and the reason that is wrong.
+let again :=
+  | (text : bytes) : bytes -> match address.parse text with
+    | address.parsed it -> address.text_of it
+    | address.wrong (at := at, flaw := flaw) -> show_flaw at flaw
+
+let show_flaw :=
+  | (at : u32) (flaw : address.flaw) : bytes ->
+    let name := match flaw with
+      | address.no_digit        -> " digit"
+      | address.wrong_character -> " character"
+      | address.leading_zero    -> " zero"
+      | address.too_large       -> " large"
+      | address.wrong_count     -> " count"
+      | address.second_gap      -> " gap"
+    copy.append (digits.decimal at) name
+
+let kind :=
+  | (text : bytes) : bytes -> match address.parse text with
+    | address.wrong  _  -> "wrong"
+    | address.parsed it -> match address.kind_of it with
+      | address.unspecified -> "unspecified"
+      | address.loopback    -> "loopback"
+      | address.private     -> "private"
+      | address.link_local  -> "link"
+      | address.multicast   -> "multicast"
+      | address.other       -> "other"
+
+let unmapped :=
+  | (text : bytes) : bytes -> match address.parse text with
+    | address.wrong  _  -> "wrong"
+    | address.parsed it -> address.unmapped it |> address.text_of
+
+let equals :=
+  | (one two : bytes) : u32 -> match address.parse one with
+    | address.wrong  _     -> 9
+    | address.parsed first -> match address.parse two with
+      | address.wrong  _ -> 9
+      | address.parsed second -> match address.same first second with
+        | true  -> 1
+        | false -> 0
+
+// A block with its first and its last address.
+let ends :=
+  | (text : bytes) : bytes -> match block.parse text with
+    | block.parsed it ->
+      let first := block.first it |> address.text_of
+      let last  := block.last  it |> address.text_of
+      copy.join " " [block.text_of it, first, last]
+    | block.wrong (at := at, flaw := flaw) -> match flaw with
+      | block.wrong_address it -> show_flaw at it
+      | block.no_length        -> copy.append (digits.decimal at) " none"
+      | block.wrong_length     -> copy.append (digits.decimal at) " length"
+
+let holds :=
+  | (whole text : bytes) : u32 -> match block.parse whole with
+    | block.wrong  _  -> 9
+    | block.parsed it -> match address.parse text with
+      | address.wrong  _    -> 9
+      | address.parsed host -> match block.holds it host with
+        | true  -> 1
+        | false -> 0
+
+let unicast  := "2001:db8::8:800:200c:417a"
+
+let mapped   := "::ffff:129.144.52.38"
+
+let one_zero := "2001:db8:0:1:1:1:1:1"
+
+let third    := "2001:db8::1/45 2001:db8:: 2001:db8:7:ffff:ffff:ffff:ffff:ffff"
+
+let half     := "1:2:3:4:5:6:7:8/65 1:2:3:4:: 1:2:3:4:7fff:ffff:ffff:ffff"
+
+let most     := "1:2:3:4:5:6:7:8/97 1:2:3:4:5:6:: 1:2:3:4:5:6:7fff:ffff"
+
+let wide     := block.block (address := address.v4 3232235777, bits := 4000)
+
+env.test (
+  let env.test.(expect, to_be);
+
+  // Section 2.2 of RFC 4291 has these forms of the same addresses.
+  | it "reads the forms of the standard"
+    | expect (again "2001:DB8:0:0:8:800:200C:417A" |> is unicast)     to_be 1
+    | expect (again "2001:DB8::8:800:200C:417A"    |> is unicast)     to_be 1
+    | expect (again "FF01:0:0:0:0:0:0:101"         |> is "ff01::101") to_be 1
+    | expect (again "0:0:0:0:0:0:0:1"       |> is "::1")        to_be 1
+    | expect (again "0:0:0:0:0:0:0:0"       |> is "::")         to_be 1
+    | expect (again "0:0:0:0:0:0:13.1.68.3" |> is "::d01:4403") to_be 1
+    | expect (again "0:0:0:0:0:FFFF:129.144.52.38" |> is mapped) to_be 1
+
+  // Section 4 of RFC 5952.
+  | it "writes the one recommended form"
+    | expect (again "2001:0db8::0001"      |> is "2001:db8::1")   to_be 1
+    | expect (again "2001:db8:0:0:0:0:2:1" |> is "2001:db8::2:1") to_be 1
+    | expect (again "2001:db8::1:1:1:1:1"  |> is one_zero)        to_be 1
+    | expect (again "2001:0:0:1:0:0:0:1"   |> is "2001:0:0:1::1") to_be 1
+    | expect (again "2001:db8:0:0:1:0:0:1" |> is "2001:db8::1:0:0:1") to_be 1
+    | expect (again "2001:DB8:AAAA::"      |> is "2001:db8:aaaa::")   to_be 1
+    | expect (again "1:2:3:4:5:6:7::"      |> is "1:2:3:4:5:6:7:0")   to_be 1
+    | expect (again "255.255.255.255"      |> is "255.255.255.255")   to_be 1
+    | expect (again "0.0.0.0" |> is "0.0.0.0") to_be 1
+
+  // Most of these and the next texts are from the tests of net/netip of Go.
+  | it "says where an address of IPv4 is wrong"
+    | expect (again ""       |> is "0 digit") to_be 1
+    | expect (again "bad"    |> is "0 digit") to_be 1
+    | expect (again "1234"   |> is "0 large") to_be 1
+    | expect (again "1.2.3." |> is "6 digit") to_be 1
+    | expect (again "1..2.3" |> is "2 digit") to_be 1
+    | expect (again "1.2.3.4.5"     |> is "7 count") to_be 1
+    | expect (again "127.0.1"       |> is "7 count") to_be 1
+    | expect (again "192.168.300.1" |> is "8 large") to_be 1
+    | expect (again "1.2.3.256"     |> is "6 large") to_be 1
+    | expect (again "192.99999999999.1.1" |> is "4 large") to_be 1
+    | expect (again "1.2.03.4" |> is "4 zero") to_be 1
+    | expect (again "0xc0.0xa8.0x8c.0xff" |> is "1 character") to_be 1
+    | expect (again "1.2.3.4 " |> is "7 character") to_be 1
+
+  | it "says where an address of IPv6 is wrong"
+    | expect (again "1:2:3:4:5:6:7"     |> is "13 count") to_be 1
+    | expect (again "1:2:3:4:5:6:7:8:9" |> is "16 count") to_be 1
+    | expect (again "1:2:3:4::5:6:7:8"  |> is "16 count") to_be 1
+    | expect (again "fe801::1" |> is "0 large") to_be 1
+    | expect (again "fe80:tail:scal:e::" |> is "5 digit") to_be 1
+    | expect (again "fe80::1%"   |> is "7 character") to_be 1
+    | expect (again "fe80::1::1" |> is "7 gap")       to_be 1
+    | expect (again "fe80:::1"   |> is "6 digit")     to_be 1
+    | expect (again "fe80:"      |> is "5 digit")     to_be 1
+    | expect (again ":1:2:3:4:5:6:7" |> is "0 digit") to_be 1
+    | expect (again "::1:" |> is "4 digit") to_be 1
+    | expect (again "::ffff:1.2.03.4"       |> is "11 zero")  to_be 1
+    | expect (again "1:2:3:4:5:6:7:1.2.3.4" |> is "14 count") to_be 1
+    | expect (again "1:2:3:4:5:6:7:8::"     |> is "17 count") to_be 1
+    | expect (again "1:2:3:4:5:1.2.3.4"     |> is "17 count") to_be 1
+
+  | it "tells what an address is for"
+    | expect (kind "0.0.0.0" |> is "unspecified") to_be 1
+    | expect (kind "::" |> is "unspecified") to_be 1
+    | expect (kind "127.255.0.1" |> is "loopback") to_be 1
+    | expect (kind "::1"         |> is "loopback") to_be 1
+    | expect (kind "10.0.0.1"    |> is "private")  to_be 1
+    | expect (kind "172.16.0.0"  |> is "private")  to_be 1
+    | expect (kind "172.31.255.255" |> is "private") to_be 1
+    | expect (kind "192.168.0.1"    |> is "private") to_be 1
+    | expect (kind "fdff::"         |> is "private") to_be 1
+    | expect (kind "169.254.0.1"    |> is "link")    to_be 1
+    | expect (kind "febf::1"        |> is "link")    to_be 1
+    | expect (kind "239.255.255.255" |> is "multicast") to_be 1
+    | expect (kind "ff02::1"         |> is "multicast") to_be 1
+    | expect (kind "::ffff:10.0.0.1" |> is "private")   to_be 1
+
+  | it "takes the neighbours of those ranges for other ones"
+    | expect (kind "0.0.0.1"        |> is "other") to_be 1
+    | expect (kind "9.255.255.255"  |> is "other") to_be 1
+    | expect (kind "11.0.0.0"       |> is "other") to_be 1
+    | expect (kind "172.15.255.255" |> is "other") to_be 1
+    | expect (kind "172.32.0.0"     |> is "other") to_be 1
+    | expect (kind "192.169.0.0"    |> is "other") to_be 1
+    | expect (kind "240.0.0.0"      |> is "other") to_be 1
+    | expect (kind "::2" |> is "other") to_be 1
+    | expect (kind "0:0:0:1::" |> is "other") to_be 1
+    | expect (kind "0:0:0:0:1::1" |> is "other") to_be 1
+    | expect (kind "fbff::"       |> is "other") to_be 1
+    | expect (kind "fec0::"       |> is "other") to_be 1
+
+  | it "compares addresses and unwraps those of IPv4"
+    | expect (equals "::1"      "0:0::1")  to_be 1
+    | expect (equals "1::1"     "2::1")    to_be 0
+    | expect (equals "1:0:1::1" "1::1")    to_be 0
+    | expect (equals "1::1:0:1" "1::1")    to_be 0
+    | expect (equals "1::2"     "1::1")    to_be 0
+    | expect (equals "0.0.0.1"  "0.0.0.1") to_be 1
+    | expect (equals "0.0.0.1"  "0.0.0.2") to_be 0
+    | expect (equals "0.0.0.1"  "::1")     to_be 0
+    | expect (equals "::ffff:1.2.3.4" "1.2.3.4") to_be 0
+    | expect (unmapped "::ffff:1.2.3.4" |> is "1.2.3.4")        to_be 1
+    | expect (unmapped "::fffe:1.2.3.4" |> is "::fffe:102:304") to_be 1
+    | expect (unmapped "1::ffff:0:0"    |> is "1::ffff:0:0")    to_be 1
+
+  | it "reads blocks and gives their first and last address"
+    | expect (ends "10.2.3.4/12" |> is "10.2.3.4/12 10.0.0.0 10.15.255.255") to_be 1
+    | expect (ends "1.2.3.4/32"  |> is "1.2.3.4/32 1.2.3.4 1.2.3.4")         to_be 1
+    | expect (ends "1.2.3.4/0"   |> is "1.2.3.4/0 0.0.0.0 255.255.255.255")  to_be 1
+    | expect (ends "2001:db8::1/45"     |> is third) to_be 1
+    | expect (ends "1:2:3:4:5:6:7:8/65" |> is half)  to_be 1
+    | expect (ends "1:2:3:4:5:6:7:8/97" |> is most)  to_be 1
+
+  | it "says where a block is wrong"
+    | expect (ends "10.0.0.0"    |> is "8 none")       to_be 1
+    | expect (ends "10.0.0/8"    |> is "6 count")      to_be 1
+    | expect (ends "10.0.0.0/33" |> is "9 length")     to_be 1
+    | expect (ends "10.0.0.0/08" |> is "9 length")     to_be 1
+    | expect (ends "10.0.0.0/"   |> is "9 length")     to_be 1
+    | expect (ends "10.0.0.0/8 " |> is "9 length")     to_be 1
+    | expect (ends "::/129"      |> is "3 length")     to_be 1
+    | expect (ends "::/128"      |> is "::/128 :: ::") to_be 1
+
+  | it "finds out whether a block holds an address"
+    | expect (holds "10.0.0.0/8" "10.255.0.1") to_be 1
+    | expect (holds "10.0.0.0/8" "11.0.0.0")   to_be 0
+    | expect (holds "0.0.0.0/0"  "255.1.2.3")  to_be 1
+    | expect (holds "0.0.0.0/0"  "::1")        to_be 0
+    | expect (holds "::/0"       "1.2.3.4")    to_be 0
+    | expect (holds "1.2.3.4/31" "1.2.3.5")    to_be 1
+    | expect (holds "1.2.3.4/32" "1.2.3.5")    to_be 0
+    | expect (holds "2001:db8::/33" "2001:db8:7fff::") to_be 1
+    | expect (holds "2001:db8::/33" "2001:db8:8000::") to_be 0
+    | expect (holds "1:2:3:4::/80"  "1:2:3:4:0:1::")   to_be 1
+    | expect (holds "1:2:3:4::/80"  "1:2:3:4:1::")     to_be 0
+    | expect (holds "::2/127" "::3") to_be 1
+    | expect (holds "::2/127" "::4") to_be 0
+
+  | it "takes too many bits for all of them"
+    | expect (block.text_of wide |> is "192.168.1.1/32") to_be 1
+    | expect (block.first wide |> address.text_of |> is "192.168.1.1") to_be 1
+    | expect (block.last  wide |> address.text_of |> is "192.168.1.1") to_be 1
+)
