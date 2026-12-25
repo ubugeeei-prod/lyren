@@ -98,7 +98,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `text` | `string.h`, `strings.h`, Go `strings` | Library: [checked views and slices](text/README.md#borrowed-text), [copies, places and parts](text/README.md#modules) | `views`, `storage` | none | medium |
+| `text` | `string.h`, `strings.h`, Go `strings` | Next dialect: [finding, cutting and changing](next/text.md). Library: [checked views and slices](text/README.md#borrowed-text), [copies, places and parts](text/README.md#modules) | `views`, `storage` | none | medium |
 | `text.builder` | `open_memstream` of `stdio.h`, `strcat` of `string.h`, Go `strings.Builder` | None | `storage`, `destructors`, `failure` | alloc | medium |
 | `bytes` | `memchr`, `memcmp` and `memmem` of `string.h`, Go `bytes` | Library: [the text modules](text/README.md#modules), which take any bytes | `storage`, `views` | none | small |
 | `text.ascii` | `ctype.h` | Library: [classes](text/README.md#modules) | `integers` | none | small |
