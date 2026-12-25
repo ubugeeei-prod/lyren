@@ -11,6 +11,7 @@ let assign_place :=
     let place := unwrapped b (first_child b node);
     match node_kind b place with
       | 1  -> write_place b e node place
+      | 26 when in_vector b e place -> write_in_element b e node place
       | 26 -> write_place b e node place
       | _  -> assign_element b e node
   )
@@ -66,6 +67,67 @@ let write_place :=
       )
   )
 
+// Whether a path of fields leads into an element of a vector that a local holds or lends.
+let in_vector :=
+  | (b e : bytes) (place : u32) : bool -> match names_own_part b e place with
+    | false -> false
+    | true  -> (
+      let owner := find_local b e (projected_place b e place);
+      type_kind e (lent_type e (binding_type e (owner - 1))) = type_vector
+    )
+
+// v[i].y := e; is a call that lends this field alone and stores into it, as v[i] := e; is
+// one that lends v, see store_element. So e may read v and may not push to it or take an
+// element out, which could move the place.
+let write_in_element :=
+  | (b e : bytes) (node place : u32) : u32 -> (
+    let at     := node_start b node;
+    let root   := projected_place b e place;
+    let base   := loan_count e;
+    let around := open_call e;
+    let _      := match node_detail b node = role_update with
+      | true  -> 0
+      | false -> unsupported e missing_expression at;
+    let (lent, ty) := lend_in_element b e place base at;
+    let _          := match elaborate_failed e with
+      | true  -> 0
+      | false -> checked_as b e (next_sibling b (first_child b node)) ty;
+    let _ := check_replaced b e root ty at;
+    let _ := close_call e around;
+    let _ := end_loans e lent (prim type_unit);
+    let _ := end_value e base held_by_value false;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let index := find_local b e root - 1;
+        let found := binding_type e index |> resolve e;
+        let (part, use) := written_part b e place root;
+        let _ := use_local b e index part use_exclusive at;
+        let _ := mark_type e place ty;
+        let _ := use_elements e index part use at;
+        let _ := end_value e base held_by_value false;
+        let _ := add_effect_word e (lent_state b e root found);
+        prim type_unit
+      )
+  )
+
+// The loan of the place, and what a write may put there. For a refinement that is the
+// refinement, see contents_of_field.
+let lend_in_element :=
+  | (b e : bytes) (place base at : u32) : (u32, u32) -> (
+    let inside := fresh_meta e at;
+    let domain := new_type e type_mut inside 0 0 at;
+    let callee := new_type e type_arrow domain (prim type_unit) 0 at;
+    let _      := match lend_input b e domain place use_exclusive with
+      | true  -> 0
+      | false -> reject_rule e rule_type at;
+    let lent := end_argument b e callee place 0 1 base;
+    match true with
+      | _ when elaborate_failed e            -> (lent, 0)
+      | _ when marked_refinement e place = 0 -> (lent, resolve e inside)
+      | _                                    -> (lent, marked_refinement e place)
+  )
+
 // What a field holds. A read of a refinement gives a value of its carrier, but a write
 // has to prove the predicate, so here the type is the refinement.
 let contents_of_field :=
@@ -83,9 +145,9 @@ let contents_of_field :=
 let written_part :=
   | (b e : bytes) (place root : u32) : (elements, place_use) -> match place = root with
     | true  -> (whole_place, claiming)
-    | false -> match tells_fields (span_of b e place) with
-      | true  -> (span_of b e place, claiming)
-      | false -> (whole_place, perhaps_taking)
+    | false -> match crowded b e place with
+      | false -> (span_of b e place, claiming)
+      | true  -> (whole_place, perhaps_taking)
 
 let written_access :=
   | (b e : bytes) (place root owner found : u32) : place_access -> match owner with
@@ -119,6 +181,8 @@ let passes_loan :=
       let receiver := lent_node b e (first_child b place);
       match true with
         | _ when receiver = root -> false
+        | _ when node_kind b receiver = tree_index ->
+          opposite (names_own_part b e place)
         | _ when opposite (node_kind b receiver = tree_select) -> true
         | _ when opposite (elaborate_step e 0)                 -> true
         | _ -> match type_kind e (selected_type b e receiver) with
@@ -135,10 +199,11 @@ let check_written :=
   | (e : bytes) (ty at : u32) : u32 -> match true with
     | _ when elaborate_failed e        -> 0
     | _ when opposite (loan_free e ty) -> unsupported e missing_region at
-    | _ when can_keep e ty             -> unsupported e missing_region at
-    | _ when is_open e ty              -> 0
+    | _ when is_open e ty -> match can_keep e ty with
+      | true  -> unsupported e missing_region at
+      | false -> 0
     | _ when copies_shared e ty        -> 0
-    | _                                -> unsupported e missing_expression at
+    | _                                -> check_exchanged e ty at
 
 // The old value of an owner drops, and the new one may not lie in an arena that ends
 // before the place, as for mem.replace.

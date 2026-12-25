@@ -14,10 +14,61 @@ let assign_place :=
     let place  := inside_parentheses b target;
     let at     := node_start b node;
     match node_kind b place with
-      | 1  -> write_place b v place (next_sibling b target) at
+      | 1 -> write_place b v place (next_sibling b target) at
+      | 26 when names_element b v place ->
+        write_in_element b v place (next_sibling b target) at
       | 26 -> write_place b v place (next_sibling b target) at
       | _  -> assign_element b v node
   )
+
+// xs[i].y := e; selects the element, then runs e, and gives the element a record with
+// the new field, as assign_element does for the whole. The old value of a field that
+// owns something drops after that.
+let write_in_element :=
+  | (b v : bytes) (place written at : u32) : u32 -> (
+    let (row, _) := selected_row b v (written_root b place);
+    let given    := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v written take_consume;
+    let element := match run_halted v with
+      | true  -> 0
+      | false -> value_first v row;
+    let old := match run_halted v with
+      | true  -> 0
+      | false -> place_part b v place element;
+    let arrays := match true with
+      | _ when run_halted v      -> false
+      | _ when old = 0           -> false
+      | _ when whole_array v old -> whole_array v given
+      | _                        -> false;
+    let value := match true with
+      | _ when run_halted v -> 0
+      | _ when old = 0      -> lacking v lacking_expression at
+      | _ when arrays       -> copied_array v given at
+      | _ when opposite (replaceable v old)        -> lacking v lacking_expression at
+      | _ when opposite (unsettled_number v given) -> given
+      | _ -> settled v given (shown_scalar v old) at;
+    let whole := match true with
+      | _ when run_halted v -> 0
+      | _ when same_owning v old value -> with_part b v place element value at
+      | _                              -> lacking v lacking_expression at;
+    match true with
+      | _ when run_halted v -> 0
+      | _ -> (
+        let _ := store_word v (row + 4) whole;
+        let _ := match bears_resource v old with
+          | true  -> drop_value v old at
+          | false -> 0;
+        shared_value shared_unit
+      )
+  )
+
+// A record has a resource of its own from its start or never has one, so a field in it
+// may not begin or cease to own something.
+let same_owning :=
+  | (v : bytes) (old value : u32) : bool -> match bears_resource v old with
+    | true  -> bears_resource v value
+    | false -> opposite (bears_resource v value)
 
 // The values that a write may replace: a number, a truth value, unit, a nominal value
 // or a record, an option, a sum and a product, as long as nothing in it is owned.
@@ -307,21 +358,29 @@ let replace_storage :=
     store_word v (storage + 12) (value_third v whole)
   )
 
-// A field has no storage of its own until a mut input takes a loan of it. Then the
-// root gets a copy of the value there, which nothing else has, so what is written
-// through the loan is in the root, and a write of another field keeps this copy.
+// A field that owns something is alone in its record already, and a copy would have its
+// resource a second time. Any other field has no storage of its own until a mut input
+// takes a loan of it. Then the root gets a copy of the value there, which nothing else
+// has, so what is written through the loan is in the root, and a write of another field
+// keeps this copy.
 let lend_part :=
   | (b v : bytes) (place permission value : u32) : u32 -> (
     let at    := node_start b place;
-    let apart := match true with
+    let field := match true with
       | _ when opposite (permission = reads_writes) -> false
       | _ when opposite (node_kind b place = 26)    -> false
-      | _ when loan_node v value -> false
-      | _ when opposite (local_place b v (written_root b place)) -> false
-      | _                                                        -> writable v value;
-    match apart with
-      | false -> lend_changing v permission value at
-      | true  -> (
+      | _ when loan_node v value                    -> false
+      | _ -> local_place b v (written_root b place);
+    let owner := match field with
+      | true  -> bears_resource v value
+      | false -> false;
+    let apart := match field with
+      | true  -> writable v value
+      | false -> false;
+    match true with
+      | _ when owner          -> exclusive_node v value at
+      | _ when opposite apart -> lend_changing v permission value at
+      | _ -> (
         let held    := evaluate b v (written_root b place) take_loan;
         let storage := match true with
           | _ when run_halted v         -> 0
@@ -371,8 +430,8 @@ let starts_local :=
       | _  -> local_place b v inner
   )
 
-// The element gets a value of its own at the place, and the loan names that one. The
-// indices run once.
+// The element gets a value of its own at the place, and the loan names that one. An
+// owner is one already, see lend_part. The indices run once.
 let pass_element :=
   | (b v : bytes) (place : u32) : u32 -> (
     let at   := node_start b place;
@@ -386,8 +445,9 @@ let pass_element :=
       | true  -> 0
       | false -> place_part b v place element;
     match true with
-      | _ when run_halted v -> 0
-      | _ when value = 0    -> lacking v lacking_loan at
+      | _ when run_halted v                -> 0
+      | _ when value = 0                   -> lacking v lacking_loan at
+      | _ when bears_resource v value      -> exclusive_node v value at
       | _ when opposite (writable v value) -> lacking v lacking_loan at
       | _ -> (
         let own   := fresh_copy v value at;

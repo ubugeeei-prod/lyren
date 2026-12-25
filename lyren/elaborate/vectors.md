@@ -54,8 +54,10 @@ let main :=
   errors of `ownership`, since [growth may move the
   slots](../.x/spec/26-destruction.md#storage-obligations). A loan that a function gives
   back lives until its last use. `f xs[0] xs[1]` takes two elements, `f xs[i] xs[j]`
-  does not. The effects are those of `xs[i] := e;`. An element that owns something is
-  unsupported, and behind a `ref (vector t)` it is a type error.
+  does not. The effects are those of `xs[i] := e;`. The element may own something, and
+  what the callee puts there may not lie in an arena that ends before `xs`. Behind a
+  `ref (vector t)` it is a type error. `xs[i].x := e;` is such a call, too, see
+  [writes](updates.md), but behind a `ref` it is unsupported.
 - **Views.** `vector.view xs` borrows `xs` and gives all its elements as a `slice t`,
   see [slices](slices.md). While something uses the slice, `xs` cannot change, move
   or end. A view of a vector that no name holds is unsupported.
@@ -133,3 +135,5 @@ an arena. Those of [functions](../.x/tests/ownership/allocation/vector_functions
 show which one may be an element. Those of [bounds](../.x/tests/ownership/allocation/vector_bounds.lyr)
 show which index is refuted, and those of
 [loans](../.x/tests/ownership/allocation/vector_lent.lyr) which element may be lent.
+Those of [fields](../.x/tests/ownership/allocation/vector_fields.lyr) show a write in an
+element and a loan of one that owns something.

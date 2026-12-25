@@ -1,0 +1,442 @@
+// MEM.ALLOC - 26, Storage obligations, and 43, Collection storage: a write of a field
+// of an element, and a mut input that takes an element or a field which owns something.
+// Each has the place alone until it is done.
+
+// A write of a field leaves the rest of the element.
+let written_field := (
+  id := "MEM.ALLOC.209",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        v[1].n := v[0].n + v[1].n;
+        (v[0].n, v[1].n, look v[1].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 4, 4)",
+    native := pending,
+  ),
+)
+
+// The old box drops with the write, and the others with the vector.
+let written_owner := (
+  id := "MEM.ALLOC.210",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        v[0].b := box (look v[0].b + 5);
+        (look v[0].b, look v[1].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(7, 4)",
+    destroys := ("box", "spot", "box", "spot", "box", "vector",),
+    native := pending,
+  ),
+)
+
+// The index runs before the new value, as in v[i] := e.
+let index_first := (
+  id := "MEM.ALLOC.211",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        let i := mut (u32 0);
+        v[i].n := (i := 1; 9);
+        (v[0].n, v[1].n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 3)",
+    native := pending,
+  ),
+)
+
+// A mut input takes a field that owns something, and may replace it.
+let lent_owner := (
+  id := "MEM.ALLOC.212",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let fill : mut (box u32) -> u32 -> () / alloc, state, fail oom :=
+      | b n -> (b := box n;)
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        fill v[0].b 5;
+        fill v[0].b 6;
+        (look v[0].b, look v[1].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(6, 4)",
+    native := pending,
+  ),
+)
+
+// So it does with a whole element.
+let lent_element := (
+  id := "MEM.ALLOC.213",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let bump : mut spot -> () / alloc, state, fail oom :=
+      | p -> (
+        p.n := p.n + 1;
+        p.b := box p.n;
+      )
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        bump v[1];
+        bump v[1];
+        (v[0].n, v[1].n, look v[1].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 5, 5)",
+    native := pending,
+  ),
+)
+
+// Two numerals name two elements.
+let two_owners := (
+  id := "MEM.ALLOC.214",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let both : mut (box u32) -> mut (box u32) -> () / state :=
+      | p q -> mem.swap p q
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        both v[0].b v[1].b;
+        (look v[0].b, look v[1].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(4, 2)",
+    native := pending,
+  ),
+)
+
+// A push may move the slots before the write.
+let push_inside := (
+  id := "MEM.ALLOC.215",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        v[0].n := (vector.push (spot (n := 5, b := box 6)) v; 7);
+        v[0].n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "vector.push (spot (n := 5, b := box 6)) v"),
+    message := "The field is lent until it is written.",
+  ),
+)
+
+// A pop may take the element away.
+let pop_inside := (
+  id := "MEM.ALLOC.216",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        v[0].n := (match vector.pop v with | some p -> p.n | none -> 0);
+        v[0].n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "vector.pop v"),
+    message := "The field is lent until it is written.",
+  ),
+)
+
+// Nothing tells that i and j differ.
+let unknown_inside := (
+  id := "MEM.ALLOC.217",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let set : mut (vector spot) -> u64 -> u64 -> () / state, fail bounds :=
+      | v i j -> (v[i].n := (v[j].n := 5; 6);)
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        set v 0 1;
+        v[0].n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "v[j].n := 5"),
+    message := "i and j may name one element.",
+  ),
+)
+
+// A loan of the element is still in use.
+let read_later := (
+  id := "MEM.ALLOC.218",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let view : ref {r} spot -> ref {r} spot :=
+      | p -> p
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        let p := view v[0];
+        v[0].n := 5;
+        p.n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 20, text := "v[0].n := 5"),
+    message := "p reads the element afterwards.",
+  ),
+)
+
+// A loan of another element is not touched.
+let read_beside := (
+  id := "MEM.ALLOC.219",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let view : ref {r} spot -> ref {r} spot :=
+      | p -> p
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        let p := view v[1];
+        v[0].n := 5;
+        p.n + v[0].n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "8",
+    native := pending,
+  ),
+)
+
+// Nothing may put a box of an arena there that ends before the vector.
+let short_arena := (
+  id := "MEM.ALLOC.220",
+  source := raw """
+    let slots := arena 99
+
+    let spot := (
+      n : u32,
+      b : box u32,
+    )
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let v : vector spot := mut (vector.empty_in slots ());
+        vector.push (spot (n := 1, b := box 2)) v;
+        vector.push (spot (n := 3, b := box 4)) v;
+        (
+          let s := arena 9;
+          v[0].b := with (alloc s) (box 5);
+        );
+        look v[0].b
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 18, text := "v[0].b := with (alloc s) (box 5)"),
+    message := "The vector outlives s.",
+  ),
+)
