@@ -1,0 +1,288 @@
+// Sums. S0 keeps one word beside the tag of a sum. A longer payload takes new memory
+// for each value until the program ends. So a private sum with such a payload is a
+// product: the number of the constructor and a place for the payload of each. A public
+// one stays a sum, as its importers take it apart, and so does one of more than
+// widest_sum words or one that holds itself.
+//
+//   let shape := new (u32, (u32, u32))
+//
+//   let dot : shape := shape (0, (0, 0))
+//
+//   let box :=
+//     | (given_at9 : (u32, u32)) : shape -> shape (1, given_at9)
+//
+//   let tag_at4 :=
+//     | (shape (number_at4, _) : shape) : u32 -> number_at4
+//
+// Its constructors keep their names, so only a pattern has to know the difference. It
+// asks tag_at and the number of the type for the constructor and payload_at and the
+// number of the constructor for what that holds.
+let widest_sum := 16
+
+// The words of a type that holds itself, or one nested too deep to see that it does
+// not. Any sum with it as a part is no smaller.
+let endless := 65536
+
+let is_wide :=
+  | (e o : bytes) (t : u32) : bool -> (
+    let index := type_second e t;
+    match type_kind e t with
+      | 43 when type_first e t = 0 -> match is_private o index with
+        | true  -> fits_wide (payload_words e o t (first_constructor e index) 8)
+        | false -> false
+      | _                          -> false
+  )
+
+// Whether a declaration belongs to the written module and no other module sees it.
+let is_private :=
+  | (o : bytes) (index : u32) : bool -> get (o, private_row index) = 1
+
+let private_row :=
+  | (index : u32) : u32 -> private_base + index
+
+// Whether a sum with these payloads becomes a product, given their words in all and,
+// endless times, how many of them have two or more.
+let fits_wide :=
+  | ((total, longest) : (u32, u32)) : bool -> match total < widest_sum with
+    | true  -> 1 < longest
+    | false -> false
+
+// The words of all payloads from a constructor on, and of the longest one.
+let payload_words :=
+  | (e o : bytes) (t constructor depth : u32) : (u32, u32) -> (
+    let payload := payload_type e constructor t 0;
+    let own     := match payload with
+      | 0 -> 0
+      | _ -> words_of e o payload depth;
+    let later := later_constructor e (type_second e t) constructor;
+    match later with
+      | 0 -> (own, own)
+      | _ when endless < own + 1 -> (own, own)
+      | _ -> (
+        let (rest, longest) := payload_words e o t later depth;
+        let most := match longest < own with
+          | true  -> own
+          | false -> longest;
+        (own + rest, most)
+      )
+  )
+
+// How many words of a frame S0 takes for a value.
+let words_of :=
+  | (e o : bytes) (ty depth : u32) : u32 -> (
+    let t := below_loans e ty;
+    match type_kind e t with
+      | _ when depth = 0 -> endless
+      | 4                -> 0
+      | 6 when has_fields e t -> field_words e o (fields_of e t) (depth - 1)
+      | 6  -> words_of e o (type_second e t) (depth - 1)
+      | 7  -> 1 + words_of e o (type_first e t) (depth - 1)
+      | 33 -> (
+        let second := words_of e o (type_second e t) (depth - 1);
+        words_of e o (type_first e t) (depth - 1) + second + 1
+      )
+      | 43 -> sum_words e o t (depth - 1)
+      | 44 -> part_words e o t (depth - 1)
+      | _ when of_octets e t -> 2
+      | _                    -> 1
+  )
+
+let field_words :=
+  | (e o : bytes) (field depth : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let rest := field_words e o (next_field e field) depth;
+      words_of e o (field_type e field) depth + rest
+    )
+
+let sum_words :=
+  | (e o : bytes) (t depth : u32) : u32 -> (
+    let first := first_constructor e (type_second e t);
+    let (total, longest) := payload_words e o t first depth;
+    match total with
+      | 0 -> 1
+      | _ when endless < total + 1 -> endless
+      | _ when opposite (is_private o (type_second e t)) -> 2
+      | _ when fits_wide (total, longest)                -> total + 1
+      | _                                                -> 2
+  )
+
+let part_words :=
+  | (e o : bytes) (t depth : u32) : u32 -> match t with
+    | 0 -> 0
+    | _ -> (
+      let rest := part_words e o (type_second e t) depth;
+      words_of e o (type_first e t) depth + rest
+    )
+
+let say_wide :=
+  | (b e o : bytes) (t at : u32) : u32 -> (
+    let name  := declaration_name e (type_second e t);
+    let first := first_constructor e (type_second e t);
+    let _     := say o " := new (u32";
+    let _     := say_payload_types b e o t first at;
+    let _     := say o ")\n";
+    let _     := say_makers b e o t first 0 at;
+    let _     := say o "\nlet ";
+    let _     := say_made o "tag" name;
+    let _     := say o " :=\n  | (";
+    let _     := say_named b e o name at;
+    let _     := say o " (";
+    let _     := say_made o "number" name;
+    let _     := say_places_of b e o t first 0 for_payload at;
+    let _     := say o ") : ";
+    let _     := say_named b e o name at;
+    let _     := say o ") : u32 -> ";
+    let _     := say_made o "number" name;
+    put_byte o 10
+  )
+
+let say_payload_types :=
+  | (b e o : bytes) (t constructor at : u32) : u32 -> match constructor with
+    | 0 -> 0
+    | _ -> (
+      let payload := payload_type e constructor t at;
+      let _       := match payload with
+        | 0 -> 0
+        | _ -> (
+          let _ := say o ", ";
+          say_type b e o payload at
+        );
+      let later := later_constructor e (type_second e t) constructor;
+      say_payload_types b e o t later at
+    )
+
+// What the other payloads of the product are, where one of them is given.
+let making := (
+  | for_value
+  | for_payload
+)
+
+// The constructors as functions and values, and what takes each payload out.
+let say_makers :=
+  | (b e o : bytes) (t constructor number at : u32) : u32 -> match constructor with
+    | 0 -> 0
+    | _ -> (
+      let first   := first_constructor e (type_second e t);
+      let whole   := declaration_name e (type_second e t);
+      let name    := declaration_name e constructor;
+      let payload := payload_type e constructor t at;
+      let _       := say o "\nlet ";
+      let _       := say_named b e o name at;
+      let _       := match payload with
+        | 0 -> say o " : "
+        | _ -> (
+          let _ := say o " :=\n  | (";
+          let _ := say_made o "given" name;
+          let _ := say o " : ";
+          let _ := say_type b e o payload at;
+          say o ") : "
+        );
+      let _ := say_named b e o whole at;
+      let _ := match payload with
+        | 0 -> say o " := "
+        | _ -> say o " -> ";
+      let _ := say_named b e o whole at;
+      let _ := say o " (";
+      let _ := say_number o number;
+      let _ := say_places_of b e o t first constructor for_value at;
+      let _ := say o ")\n";
+      let _ := match payload with
+        | 0 -> 0
+        | _ -> (
+          let _ := say o "\nlet ";
+          let _ := say_made o "payload" name;
+          let _ := say o " :=\n  | (";
+          let _ := say_named b e o whole at;
+          let _ := say o " (_";
+          let _ := say_places_of b e o t first constructor for_payload at;
+          let _ := say o ") : ";
+          let _ := say_named b e o whole at;
+          let _ := say o ") : ";
+          let _ := say_type b e o payload at;
+          let _ := say o " -> ";
+          let _ := say_made o "given" name;
+          put_byte o 10
+        );
+      let later := later_constructor e (type_second e t) constructor;
+      say_makers b e o t later (number + 1) at
+    )
+
+// The places behind the number: a name for the payload of one constructor.
+let say_places_of :=
+  | (b e o : bytes) (t constructor chosen : u32) (mode : making) (at : u32) : u32 ->
+    match constructor with
+      | 0 -> 0
+      | _ -> (
+        let payload := payload_type e constructor t at;
+        let _       := match payload with
+          | 0 -> 0
+          | _ -> say o ", ";
+        let _ := match payload with
+          | 0 -> 0
+          | _ when constructor = chosen ->
+            say_made o "given" (declaration_name e constructor)
+          | _                           -> say_other b e o payload mode at;
+        let later := later_constructor e (type_second e t) constructor;
+        say_places_of b e o t later chosen mode at
+      )
+
+let say_other :=
+  | (b e o : bytes) (payload : u32) (mode : making) (at : u32) : u32 ->
+    match mode with
+      | for_value   -> say_filler b e o payload 16 at
+      | for_payload -> put_byte o 95
+
+let say_tag :=
+  | (e o : bytes) (t : u32) : u32 -> (
+    let _ := say_made o "tag" (declaration_name e (type_second e t));
+    put_byte o 32
+  )
+
+// The arms of a match on the number. value is the subject, which has a name.
+let say_numbered_arms :=
+  | (b e o : bytes) (node value t constructor number arms at : u32) : u32 -> (
+    let arm   := arm_for b e constructor arms;
+    let later := later_constructor e (type_second e t) constructor;
+    let count := binding_count e;
+    let (head, inner) := pattern_parts b (first_child b arm);
+    let _ := match arm with
+      | 0 -> unsupported e missing_pattern at
+      | _ -> 0;
+    let _ := line o "| ";
+    let _ := match later with
+      | 0 -> put_byte o 95
+      | _ -> say_number o number;
+    let _ := say o " -> (";
+    let _ := indent o;
+    let _ := match inner with
+      | 0 -> name_whole b e o head node
+      | _ -> (
+        let _ := say o "let ";
+        let _ := say_pattern b e o inner at;
+        let _ := say o " := ";
+        let _ := say_payload_getter e o constructor;
+        let _ := say_subject b e o node value at;
+        say o "; "
+      );
+    let _ := say_expression b e o (clause_body b arm);
+    let _ := outdent o;
+    let _ := put_byte o 41;
+    let _ := pop_bindings e count;
+    match later with
+      | 0 -> 0
+      | _ -> say_numbered_arms b e o node value t later (number + 1) arms at
+  )
+
+let say_payload_getter :=
+  | (e o : bytes) (constructor : u32) : u32 -> (
+    let _ := say_made o "payload" (declaration_name e constructor);
+    put_byte o 32
+  )
+
+// The number of a constructor among those of its sum.
+let place_of :=
+  | (e : bytes) (t constructor chosen : u32) : u32 -> match constructor with
+    | _ when constructor = chosen -> 0
+    | 0 -> 0
+    | _ -> 1 + place_of e t (later_constructor e (type_second e t) constructor) chosen

@@ -53,3 +53,8 @@ Each of these changes to the writer made the suite fail:
 | Pass over every import with a scope | `names_passed_on` |
 | Take what another module passes on for a loss | `module_without_declarations` |
 | Look for a header without passing a comment | `modules_named_alike` |
+| Keep every private sum a sum | `sum_in_a_loop` |
+| Take a sum that holds itself for a small one | `sum_that_holds_itself` |
+| Give each constructor of a product the number 0 | `sums_in_sums` |
+| Take the payload of the first constructor for each | `sums_in_sums` |
+| Allow one word or one level more, or one word less | `inputs_too_wide`, `locals_in_a_row`, `inputs_of_62_words` |

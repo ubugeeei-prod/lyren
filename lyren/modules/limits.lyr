@@ -1,0 +1,86 @@
+// The limits of C0. It reads an expression at most widest_depth levels deep and gives
+// a function a frame of at most widest_frame words. What passes them for sure ends the
+// writer here, at the name of the declaration. C0 has the last word on the rest: what
+// the arguments of calls add to the depth and the locals of a function to its frame.
+let widest_depth := 47
+
+let widest_frame := 62
+
+let check_inputs :=
+  | (e o : bytes) (ty at : u32) : u32 -> (
+    let words := input_words e o ty;
+    match words with
+      | _ when words < widest_frame + 1 -> 0
+      // The type of an input holds itself.
+      | _ when endless < words + 1      -> 0
+      | _                               -> exhausted e limit_bindings at
+  )
+
+let input_words :=
+  | (e o : bytes) (ty : u32) : u32 -> (
+    let arrow := resolve e ty;
+    match type_kind e arrow with
+      | 10 -> (
+        let rest := input_words e o (type_second e arrow);
+        words_of e o (type_first e arrow) 8 + rest
+      )
+      | _  -> 0
+  )
+
+// Check the text of a declaration, which begins at from.
+let check_depth :=
+  | (e o : bytes) (from at : u32) : u32 -> (
+    let stop := text_base + load_word o 0;
+    let (_, deep) := read_levels o (text_base + from) stop 0;
+    match deep with
+      | false -> 0
+      | true  -> exhausted e limit_nesting at
+  )
+
+// Read up to the end of a group. Parentheses, a match and what follows a local stand
+// one level deeper. The bool is whether that is too deep.
+let read_levels :=
+  | (o : bytes) (i stop depth : u32) : (u32, bool) -> match i < stop with
+    | false -> (i, false)
+    | true  -> match get (o, i) with
+      | _ when widest_depth < depth -> (i, true)
+      | 41  -> (i + 1, false)
+      | 40  -> (
+        let (after, deep) := read_levels o (i + 1) stop (depth + 1);
+        match deep with
+          | true  -> (after, true)
+          | false -> read_levels o after stop depth
+      )
+      | 59  -> read_levels o (i + 1) stop (depth + 1)
+      | 124 -> read_levels o (pattern_end o (i + 1) 0) stop depth
+      | 108 when starts_word o i "let "   -> match get (o, i - 1) with
+        | 10 -> read_levels o (pattern_end o i 0) stop 0
+        | _  -> read_levels o (pattern_end o i 0) stop depth
+      | 109 when starts_word o i "match " -> read_levels o (i + 6) stop (depth + 1)
+      | _                                 -> read_levels o (i + 1) stop depth
+
+// The end of a pattern, which is :=, -> or when outside of its parentheses, or that of
+// the line of a constructor.
+let pattern_end :=
+  | (o : bytes) (i level : u32) : u32 -> match get (o, i) with
+    | 40               -> pattern_end o (i + 1) (level + 1)
+    | 41               -> pattern_end o (i + 1) (level - 1)
+    | _ when 0 < level -> pattern_end o (i + 1) level
+    | 10               -> i
+    | 58 when get (o, i + 1) = 61      -> i + 2
+    | 45 when get (o, i + 1) = 62      -> i + 2
+    | 119 when starts_word o i "when " -> i + 5
+    | _                                -> pattern_end o (i + 1) level
+
+let starts_word :=
+  | (o : bytes) (i : u32) (word : bytes) : bool -> match get (o, i - 1) with
+    | 32 -> spelled_from o i word 0
+    | 10 -> spelled_from o i word 0
+    | 40 -> spelled_from o i word 0
+    | _  -> false
+
+let spelled_from :=
+  | (o : bytes) (i : u32) (word : bytes) (k : u32) : bool -> match size word - k with
+    | 0 -> true
+    | _ when get (o, i + k) = get (word, k) -> spelled_from o i word (k + 1)
+    | _                                     -> false
