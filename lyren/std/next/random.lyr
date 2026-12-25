@@ -1,0 +1,195 @@
+// env.std.random: numbers that look as if chance had drawn them. A program names one of
+// three published generators and gives it a seed: SplitMix64, PCG32 or xoshiro256**. The
+// same seed gives the same numbers on every machine, so a test or a game can run again.
+//
+// A source is the whole state of a generator and has one owner. A draw takes it and
+// gives the next one back, so no program draws the same number twice by mistake.
+// Nothing here allocates. No source reads the time or the system, and anybody who sees
+// a few numbers can work out the rest, so none of them may guard a secret.
+let env.std.hash
+let env.std.num.bits.(rotate_right)
+let env.std.num.bits64.(count)
+
+// The words of a generator. Only the functions below make one, as each generator reads
+// the words in its own way.
+let {public} source := (
+  generator : u32,
+  first     : u64,
+  second    : u64,
+  third     : u64,
+  fourth    : u64,
+)
+
+// The step of SplitMix64, 2^64 divided by the golden ratio.
+let golden : u64 := 0x9e3779b97f4a7c15
+
+// SplitMix64 by Steele, Lea and Flood, with one word of state and 2^64 numbers before
+// they come again. It is the quickest one and the best one to split.
+let {public} split_mix : u64 -> source :=
+  | seed -> stepping seed golden
+
+// SplitMix64 whose counter goes up by an odd step.
+let stepping : u64 -> u64 -> source :=
+  | state step ->
+    source (generator := 0, first := state, second := step, third := 0, fourth := 0)
+
+// PCG32 by O'Neill, the variant XSH RR, as its library seeds it with a state and a
+// stream. Sources with one seed and other streams give other numbers. The highest bit
+// of the stream does not count.
+let {public} pcg : u64 -> u64 -> source :=
+  | seed stream -> (
+    let odd := stream * 2 + 1;
+    streaming (pcg_step odd (odd + seed)) odd
+  )
+
+let streaming : u64 -> u64 -> source :=
+  | state odd ->
+    source (generator := 1, first := state, second := odd, third := 0, fourth := 0)
+
+let pcg_step : u64 -> u64 -> u64 :=
+  | odd state -> state * 6364136223846793005 + odd
+
+// xoshiro256** by Blackman and Vigna, whose four words SplitMix64 fills from the seed,
+// as they advise. It suits long runs, since 2^256 - 1 numbers pass before they come
+// again.
+let {public} xoshiro : u64 -> source :=
+  | seed ->
+    source (
+      generator := 2,
+      first     := hash.mix (seed + golden),
+      second    := hash.mix (seed + golden * 2),
+      third     := hash.mix (seed + golden * 3),
+      fourth    := hash.mix (seed + golden * 4),
+    )
+
+// The next 64 bits. PCG32 draws twice for them, the low half first.
+let {public} next : source -> (u64, source) :=
+  | s -> match s.generator with
+    | 0 -> next_mixed    s.first s.second
+    | 1 -> next_permuted s.first s.second
+    | _ -> next_scrambled s.first s.second s.third s.fourth
+
+let next_mixed : u64 -> u64 -> (u64, source) :=
+  | state step -> (hash.mix (state + step), stepping (state + step) step)
+
+let next_permuted : u64 -> u64 -> (u64, source) :=
+  | low odd -> (
+    let high := pcg_step odd low;
+    (permuted high * 4294967296 + permuted low, streaming (pcg_step odd high) odd)
+  )
+
+// The 32 bits that PCG32 makes of its state: the highest five turn the ones below them.
+let permuted : u64 -> u64 :=
+  | state -> (
+    let word := u32 ((state ^ (state >> 18)) >> 27 & 0xffffffff);
+    u64 (rotate_right (u32 (state >> 59)) word)
+  )
+
+let next_scrambled : u64 -> u64 -> u64 -> u64 -> (u64, source) :=
+  | a b c d -> (
+    let third  := c ^ a;
+    let fourth := d ^ b;
+    let state  := source (
+      generator := 2,
+      first     := a ^ fourth,
+      second    := b ^ third,
+      third     := third ^ (b << 17),
+      fourth    := fourth << 45 | fourth >> 19,
+    );
+    let turned := b * 5 << 7 | b * 5 >> 57;
+    (turned * 9, state)
+  )
+
+// The source for the task with this number, for work that runs at the same time. It
+// has the same generator, and its numbers look unrelated to those of any other task and
+// of the source itself, which goes on as if nothing had happened. The same number and
+// the same state give the same source again.
+let {public} task : u64 -> ref source -> source :=
+  | index s -> match s.generator with
+    | 0 -> parted (hash.join index s.first)
+    | 1 -> pcg (hash.join index s.first) (hash.join index s.second)
+    | _ -> xoshiro (hash.join index (folded s))
+
+// What the split of the authors of SplitMix64 gives to the new half.
+let parted : u64 -> source :=
+  | state -> stepping (hash.mix (state + golden)) (odd_step (state + golden * 2))
+
+let folded : ref source -> u64 :=
+  | s ->
+    s.first
+      |> hash.join s.second
+      |> hash.join s.third
+      |> hash.join s.fourth
+
+// An odd step with enough changes between its bits.
+let odd_step : u64 -> u64 :=
+  | n -> (
+    let first  := (n     ^ (n     >> 33)) * 0xff51afd7ed558ccd;
+    let second := (first ^ (first >> 33)) * 0xc4ceb9fe1a85ec53;
+    let odd    := second ^ (second >> 33) | 1;
+    match count (odd ^ (odd >> 1)) with
+      | n when n < 24 -> odd ^ 0xaaaaaaaaaaaaaaaa
+      | _             -> odd
+  )
+
+// A number from 0 to most, both included, and each one as likely as any other. It
+// draws again where a number would favour some, less than twice on average, and no
+// number of draws is certain to be enough, which the effect says.
+let {public} up_to : u64 -> source -> (u64, source) / diverge :=
+  | most s -> accepted most (ones_below most) (next s)
+
+let accepted : u64 -> u64 -> (u64, source) -> (u64, source) / diverge :=
+  | most mask (word, s) -> match word & mask with
+    | n when n ≤ most -> (n, s)
+    | _               -> accepted most mask (next s)
+
+// Ones from the highest bit of a number down.
+let ones_below : u64 -> u64 :=
+  | n -> (
+    let two     := n | n >> 1;
+    let four    := two | two >> 2;
+    let eight   := four | four >> 4;
+    let sixteen := eight | eight >> 8;
+    let half    := sixteen | sixteen >> 16;
+    half | half >> 32
+  )
+
+// A number from one end to the other, both included, in whatever order they come.
+let {public} between : i64 -> i64 -> source -> (i64, source) / diverge :=
+  | one other s -> match one ≤ other with
+    | true  -> above one   (up_to (word other - word one)   s)
+    | false -> above other (up_to (word one   - word other) s)
+
+let above : i64 -> (u64, source) -> (i64, source) :=
+  | least (n, s) -> (number (word least + n), s)
+
+// The bits of a signed number as a word, and back.
+let word : i64 -> u64 :=
+  | n -> match n < 0 with
+    | true  -> u64 (n & 0x7fffffffffffffff) + 0x8000000000000000
+    | false -> u64 (n & 0x7fffffffffffffff)
+
+let number : u64 -> i64 :=
+  | n -> match n >> 63 with
+    | 0 -> i64 (n & 0x7fffffffffffffff)
+    | _ -> i64 (n & 0x7fffffffffffffff) + (-9223372036854775808)
+
+// A number from 0 up to 1, without the 1: one of the 2^53 multiples of 2^-53.
+let {public} unit : source -> (f64, source) :=
+  | s -> match next s with
+    | (n, rest) -> (fraction n, rest)
+
+let fraction : u64 -> f64 :=
+  | n -> (
+    let above_one := bits.f64 (0x3ff0000000000000 + (n >> 12));
+    let last      := bits.f64 (0x3ca0000000000000 * (n >> 11 & 1));
+    above_one - 1.0 + last
+  )
+
+// Whether something happens that has this probability: never at 0 or below, always at 1
+// or above, and never for a NaN.
+let {public} chance : f64 -> source -> (bool, source) :=
+  | probability s -> match unit s with
+    | (x, rest) -> (x < probability, rest)
+
+let env.module := env.std.random
