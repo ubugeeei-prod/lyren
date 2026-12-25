@@ -1,21 +1,22 @@
-// Sums and the types that their parameters stand for. A sum with type parameters is a
-// template, which no value has: either u32 bool and either bool u32 are two sums, each
-// with constructors and a layout of its own. Such an instance is a declaration without
-// a name that anything finds: after its record come those of its constructors, in the
-// order of the template's. Its next declaration is the template plus one, and the
-// fourth field of a sum holds the row of its arguments, see instances.lyr, or zero for
-// a sum that the unit declares.
+// Sums and records and the types that their parameters stand for. One with type
+// parameters is a template, which no value has: either u32 bool and either bool u32 are
+// two sums, each with constructors and a layout of its own, and pair u8 and pair u64 two
+// records. Such an instance is a declaration without a name that anything finds: after
+// its record come those of the constructors of a sum, in the order of the template's.
+// Its next declaration is the template plus one, and the fourth field holds the row of
+// its arguments, see instances.lyr, or zero for a type that the unit declares.
 //
 // The first use of a sum settles it: one whose payloads all copy lies in line, see
 // products.lyr. While that is found out the sum counts as one in a slot, and so does
 // what holds it. So a sum that holds itself, through whatever types, stays in its slot.
-let sum_row :=
-  | (g : bytes) (sum : u32) : u32 -> declared_field g sum 3
+let applied_row :=
+  | (g : bytes) (index : u32) : u32 -> declared_field g index 3
 
 let is_template :=
-  | (g : bytes) (sum : u32) : bool -> match declared_kind g sum = kind_sum with
-    | true  -> 0 < declared_meaning g sum
-    | false -> false
+  | (g : bytes) (index : u32) : bool -> match true with
+    | _ when declared_kind g index = kind_sum    -> 0 < declared_meaning g index
+    | _ when declared_kind g index = kind_record -> 0 < declared_meaning g index
+    | _                                          -> false
 
 // The declaration of a sum's type.
 let sum_index :=
@@ -24,21 +25,29 @@ let sum_index :=
     | _ when enum_kind ty -> ty - type_enum_base
     | _                   -> variant_sum g ty
 
-// Whether ty is an instance of the template sum.
+// The declaration of a sum or a record plus one, or zero for any other type.
+let type_owner :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when has_constructors ty -> sum_index g ty + 1
+    | _ when is_product ty       -> record_owner g ty
+    | _                          -> 0
+
+// The template of an instance as its declaration plus one, or zero for any other type.
+let template_of :=
+  | (g : bytes) (ty : u32) : u32 -> match type_owner g ty with
+    | 0 -> 0
+    | _ -> match applied_row g (type_owner g ty - 1) with
+      | 0 -> 0
+      | _ -> declared_next g (type_owner g ty - 1)
+
 let instance_of :=
-  | (g : bytes) (ty sum : u32) : bool -> match has_constructors ty with
-    | false -> false
-    | true  -> match sum_row g (sum_index g ty) with
-      | 0 -> false
-      | _ -> declared_next g (sum_index g ty) = sum + 1
+  | (g : bytes) (ty template : u32) : bool -> template_of g ty = template + 1
 
 // Whether two types are instances of one template.
 let same_template :=
-  | (g : bytes) (ty other : u32) : bool -> match has_constructors other with
-    | false -> false
-    | true  -> match sum_row g (sum_index g ty) with
-      | 0 -> false
-      | _ -> instance_of g other (declared_next g (sum_index g ty) - 1)
+  | (g : bytes) (ty other : u32) : bool -> match template_of g ty with
+    | 0 -> false
+    | _ -> template_of g ty = template_of g other
 
 // The constructor of the instance ty that a constructor of its template stands for, as
 // its declaration plus one, or zero where ty is no instance of the template.
@@ -51,12 +60,12 @@ let constructor_in :=
   )
 
 // What the parameter of its template stands for in the instance ty.
-let sum_argument :=
+let applied_argument :=
   | (g b : bytes) (ty parameter : u32) : u32 ->
-    bound_type g b (row_record (sum_row g (sum_index g ty))) parameter 0
+    bound_type g b (row_record (applied_row g (type_owner g ty - 1))) parameter 0
 
 // The first argument of a template that a written type applies, or zero.
-let sum_arguments :=
+let applied_arguments :=
   | (g b : bytes) (node : u32) : u32 -> match applied_template g b node with
     | 0 -> 0
     | _ -> next_sibling b (first_child b node)
@@ -74,19 +83,20 @@ let applied_template :=
         | false -> 0
   )
 
-// The type of a sum that a written type names, with its arguments from argument on.
+// The type of a sum or of a template that a written type names, with its arguments from
+// argument on.
 let applied_type :=
-  | (g b : bytes) (sum argument feature at : u32) : u32 -> match true with
-    | _ when is_template g sum -> (
+  | (g b : bytes) (index argument feature at : u32) : u32 -> match true with
+    | _ when is_template g index -> (
       let row := take_row g at;
       let _   := match generation_failed g with
         | true  -> 0
         | false ->
-          fill_arguments g b row (declared_meaning g sum) argument feature at;
-      sum_at g b sum row at
+          fill_arguments g b row (declared_meaning g index) argument feature at;
+      applied_at g b index row at
     )
     | _ when 0 < argument -> lacking g feature at
-    | _                   -> settled_type g b sum at
+    | _                   -> settled_type g b index at
 
 let fill_arguments :=
   | (g b : bytes) (row parameter argument feature at : u32) : u32 -> match true with
@@ -109,41 +119,43 @@ let open_letter :=
 
 // The instance of a template for the arguments of a row, which the caller filled. Two
 // uses with the same arguments have one.
-let sum_at :=
-  | (g b : bytes) (sum row at : u32) : u32 -> (
+let applied_at :=
+  | (g b : bytes) (template row at : u32) : u32 -> (
     let _     := drop_row g row;
     let found := match generation_failed g with
       | true  -> 0
-      | false -> find_sum g b sum row (sum + 1);
+      | false -> find_applied g b template row (template + 1);
     match true with
       | _ when generation_failed g      -> 0
-      | _ when found < declared_count g -> sum_type g found
-      | _                               -> make_sum g b sum row at
+      | _ when found = declared_count g -> make_applied g b template row at
+      | _ when declared_kind g found = kind_record -> record_type g b found
+      | _                                          -> sum_type g found
   )
 
-let find_sum :=
-  | (g b : bytes) (sum row index : u32) : u32 -> (
+let find_applied :=
+  | (g b : bytes) (template row index : u32) : u32 -> (
+    let kind := declared_kind g template;
     let ours := match true with
-      | _ when index = declared_count g -> false
-      | _ when opposite (declared_kind g index = kind_sum) -> false
-      | _ when sum_row g index = 0 -> false
-      | _                          -> declared_next g index = sum + 1;
+      | _ when index = declared_count g                -> false
+      | _ when opposite (declared_kind g index = kind) -> false
+      | _ when applied_row g index = 0                 -> false
+      | _ -> declared_next g index = template + 1;
     let same := match ours with
-      | true  -> same_row g b row (sum_row g index) 0
+      | true  -> same_row g b row (applied_row g index) 0
       | false -> false;
     match true with
       | _ when index = declared_count g -> index
       | _ when same -> index
-      | _           -> find_sum g b sum row (index + 1)
+      | _           -> find_applied g b template row (index + 1)
   )
 
-let make_sum :=
-  | (g b : bytes) (sum row at : u32) : u32 -> (
+let make_applied :=
+  | (g b : bytes) (template row at : u32) : u32 -> (
     let index  := declared_count g;
     let number := instance_count g + 1;
     let record := declaration_record index;
-    let (list, _) := sum_parts b (declared_value g sum);
-    let first := first_child b list;
+    let (list, _) := sum_parts b (declared_value g template);
+    let first := child_of b list;
     let count := index + 1 + alternatives_from b first 0;
     match true with
       | _ when generate_declaration_limit < count ->
@@ -154,16 +166,18 @@ let make_sum :=
         let _ := copy_words g (row_record row) (row_record number) 0 64;
         let _ := store_word g (generate_instance_base + 4) number;
         let _ := clear_registers g record (declaration_record count);
-        let _ := store_word g record (declared_name g sum);
-        let _ := store_word g (record + 4) (declared_value g sum);
-        let _ := declare_meaning g index kind_sum 0;
-        let _ := put (g, record + 14, (sum + 1) % 256);
-        let _ := put (g, record + 15, (sum + 1) / 256);
-        let _ := declare_fields g index 0 (declared_field g sum 2);
+        let _ := store_word g record (declared_name g template);
+        let _ := store_word g (record + 4) (declared_value g template);
+        let _ := declare_meaning g index (declared_kind g template) 0;
+        let _ := put (g, record + 14, (template + 1) % 256);
+        let _ := put (g, record + 15, (template + 1) / 256);
+        let _ := declare_fields g index 0 (declared_field g template 2);
         let _ := store_word g (record + 24) number;
         let _ := name_constructors g b index 0 first;
         let _ := store_word g 16 count;
-        settle_instance g b index first at
+        match list with
+          | 0 -> record_type g b index
+          | _ -> settle_instance g b index first at
       )
   )
 
@@ -190,7 +204,7 @@ let settle_instance :=
     | false -> 0
     | true  -> (
       let ty    := settled_type g b sum at;
-      let outer := enter_row g (sum_row g sum);
+      let outer := enter_row g (applied_row g sum);
       let _     := fill_constructors g b (sum + 1) first;
       let _     := enter_row g outer;
       let _     := generation_ascend g 0;
@@ -230,7 +244,7 @@ let settled_type :=
       let _ := declare_state g sum 1;
       let (list, _) := sum_parts b (declared_value g sum);
       let first := first_child b list;
-      let outer := enter_row g (sum_row g sum);
+      let outer := enter_row g (applied_row g sum);
       let words := copied_words g b first 0;
       let ty    := match words < 15 with
         | false -> 0

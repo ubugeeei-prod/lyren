@@ -32,6 +32,11 @@ let lower_nominal :=
 // Construct a record whose words wait on the unwind stack, as lower_onto does with
 // those of a tuple. Return its type and how many words there are.
 let record_onto :=
+  | (g b : bytes) (index argument : u32) : (u32, u32) -> match is_template g index with
+    | true  -> infer_record g b index argument
+    | false -> settled_record g b index argument
+
+let settled_record :=
   | (g b : bytes) (index argument : u32) : (u32, u32) -> (
     let given := first_part b argument;
     let empty := unit_group b argument;
@@ -48,6 +53,76 @@ let record_onto :=
       | _                                           -> filled_fields g b ty given;
     (ty, words)
   )
+
+// What surrounds a record with type parameters tells its instance, or else the values of
+// its fields do, in the order that they stand in, as the payload of a constructor does,
+// see constructors.lyr.
+let infer_record :=
+  | (g b : bytes) (index argument : u32) : (u32, u32) -> (
+    let at    := node_start b argument;
+    let row   := take_row g at;
+    let first := first_part b (fields_written b (declared_value g index));
+    let given := first_part b argument;
+    let whole := siblings b given 0 = siblings b first 0;
+    let entry := unwind_count g + 1;
+    let count := match whole with
+      | true  -> infer_fields g b row first given waits_as_words 0
+      | false -> infer_fields g b row first given waits_at_once  0;
+    let _  := guess_rest g b row (declared_meaning g index) at;
+    let ty := applied_at g b index row at;
+    match true with
+      | _ when whole               -> (ty, count)
+      | _ when generation_failed g -> (ty, 0)
+      | _                          -> (ty, finish_fields g b ty given entry count)
+  )
+
+// How the value of a field waits until all are there: each word in an entry of its own,
+// as lower_onto leaves it, or the value in one, as run_given does.
+let field_wait := (
+  | waits_as_words
+  | waits_at_once
+)
+
+// Return how many entries there are.
+let infer_fields :=
+  | (g b : bytes) (row field given : u32) (wait : field_wait) (count : u32) : u32 ->
+    match given with
+      | 0                -> count
+      | _ when field = 0 -> lacking g lacking_expression (node_start b given)
+      | _ when generation_failed g -> count
+      | _ when sets_field b field given -> (
+        let value   := explicit_value b given;
+        let written := next_sibling b (first_child b (written_field b field));
+        let known   := known_type g b row written;
+        let _       := match known with
+          | 0 -> expect_written g b row written value
+          | _ -> expect g b value known;
+        let (found, more) := lower_given g b value wait;
+        let at := node_start b value;
+        let _  := match true with
+          | _ when generation_failed g -> 0
+          | _ when 0 < known           -> checked_type g b value found known
+          | _ when match_type g b row written value found known at -> found
+          | _ -> lacking g lacking_instance at;
+        let next  := next_sibling b field;
+        let after := next_sibling b given;
+        infer_fields g b row next after wait (count + more)
+      )
+      | _ -> match wait with
+        | waits_as_words -> lacking g lacking_expression (node_start b given)
+        | waits_at_once  ->
+          infer_fields g b row (next_sibling b field) given wait count
+
+let lower_given :=
+  | (g b : bytes) (value : u32) (wait : field_wait) : (u32, u32) -> match wait with
+    | waits_as_words -> lower_onto g b value
+    | waits_at_once  -> (
+      let (found, operand) := lower g b value;
+      let _ := match generation_failed g with
+        | true  -> 0
+        | false -> push_unwind g (held_action found) operand (node_start b value);
+      (found, 1)
+    )
 
 // The declaration of the record that an expression constructs, as its index plus
 // one, or zero. A product does so where a record is expected.
@@ -67,7 +142,19 @@ let applied_record :=
       | _ when declared = 0 -> 0
       | _ when opposite (declared_kind g (declared - 1) = kind_record) -> 0
       | _ when 0 < find_local g b head -> 0
-      | _                              -> declared
+      | _                              -> record_member g b inner (declared - 1) + 1
+  )
+
+// The instance of a template that a construction was marked with, or the record itself.
+let record_member :=
+  | (g b : bytes) (node index : u32) : u32 -> (
+    let ty := match is_template g index with
+      | true  -> marked_type g b node
+      | false -> 0;
+    match true with
+      | _ when ty = 0                 -> index
+      | _ when instance_of g ty index -> record_owner g ty - 1
+      | _                             -> index
   )
 
 let siblings :=
@@ -108,11 +195,19 @@ let filled_fields :=
   | (g b : bytes) (ty given : u32) : u32 -> (
     let first := first_field g b ty;
     let entry := unwind_count g + 1;
-    let count := run_given g b ty 0 first given 0;
+    finish_fields g b ty given entry (run_given g b ty 0 first given 0)
+  )
+
+// The count explicit values wait from entry on.
+let finish_fields :=
+  | (g b : bytes) (ty given entry count : u32) : u32 -> (
+    let first := first_field g b ty;
     let mark  := local_count g;
     let floor := local_floor g;
     let _     := store_word g 24 mark;
+    let row   := enter_row g (applied_row g (record_owner g ty - 1));
     let _     := name_fields g b ty 0 first given entry;
+    let _     := enter_row g row;
     let _     := pop_unwind g count;
     let words := push_locals g b mark (local_count g) 0;
     let _     := store_word g 20 mark;
@@ -193,15 +288,20 @@ let project_field :=
     let atom  := first_child b node;
     let label := next_sibling b atom;
     let at    := node_start b node;
-    let named := match node_kind b atom = tree_name with
+    let plain := node_kind b atom = tree_name;
+    let named := match plain with
       | true  -> find_local g b atom
-      | false -> 1;
-    match named with
-      | 0 -> not_lowered g at
-      | _ -> (
-        let kept := match node_kind b atom = tree_name with
-          | true  -> stays_whole g (named - 1)
-          | false -> false;
+      | false -> 0;
+    let reads := match true with
+      | _ when opposite plain -> true
+      | _ when 0 < named      -> true
+      | _                     -> names_unit_value g b atom;
+    match reads with
+      | false -> not_lowered g at
+      | true  -> (
+        let kept := match named with
+          | 0 -> false
+          | _ -> stays_whole g (named - 1);
         let (ty, operand) := match kept with
           | true  -> read_owner g (named - 1) at
           | false -> lower g b atom;
@@ -221,6 +321,11 @@ let project_field :=
           )
       )
   )
+
+let names_unit_value :=
+  | (g b : bytes) (name : u32) : bool -> match find_declared g b name with
+    | 0 -> false
+    | _ -> declared_kind g (find_declared g b name - 1) = kind_value
 
 // A product that owns something stays with its local while a field is read, and so does
 // one that a clause holds a loan of.
