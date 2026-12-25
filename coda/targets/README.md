@@ -18,9 +18,17 @@ build tool. Here is what each one can do.
 *Supported* means that Lyren builds its own tools there, and that these build them again
 with the same bytes. A target that only runs programs so far has the state
 *programs only*, and a profile cannot name it. On each of them the compiler, the lifter,
-the passes and the lowerer make themselves again with the same bytes. The other tools ask the system for more than input and output, and
+the passes and the lowerer make themselves again with the same bytes. The other tools ask
+the system for more than input and output, and
 [what lowers those](../../lyren/compiler/backends/native/README.md) does not know these
 targets.
+
+Not every tool of Lyren fits yet. In December 2026 these are an `unsupported size`:
+
+- On ppc64le and s390x, `next_generate`. A lowerer has 1,600,000 bytes for the code that it
+  writes, and this tool needs more there.
+- On riscv64, `next_generate` and `lsp_check`. A jump reaches
+  [1 MiB](../arch/riscv64/README.md) on that processor.
 
 A list has one file of the processor, one of the system and the main file. The
 others follow [by import](../../lyren/build/packages.md#modules). `//coda:NAME` is the
