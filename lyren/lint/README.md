@@ -129,7 +129,7 @@ parentheses, takes most of it.
 | --- | --- |
 | L1 | Fourth nested parenthesis in an expression |
 | L2 | Fourth nested match at increasing indentation |
-| L3 | Inline match arm or sum constructor. A clause alone in its parentheses, such as `(| x -> x + 1)`, is a function as a value and may stay on its line, and so may the operator of `high << 8 \| low`. A line that begins with a bar has no other bar for an operator |
+| L3 | Inline match arm or sum constructor. A clause alone in its parentheses, such as `(| x -> x + 1)`, is a function as a value and may stay on its line |
 | L4 | Missing blank line between top-level declarations, except between two imports, with or without a scope |
 | L5 | Source larger than 65535 bytes |
 | L6 | Code past byte column 88 (opt in per file) |
