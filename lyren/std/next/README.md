@@ -479,10 +479,10 @@ as native programs, and the first two in the reference evaluator.
 - **Functions that run once.** `constant file` gives the file away in its first
   call. The checker does not count the calls yet, so a second one ends the run
   with `N37`.
-- **Numbers behind a loan.** The test of `filter` and the look of `tap` get a
-  loan. No operator and no text hole reads a number or a text through one yet,
-  so a test of a `ref u32` cannot say `n < 10`. A field of a record reads as
-  usual, as in `grown` above.
+- **Texts and truth values behind a loan.** The test of `filter` and the look of `tap`
+  get a loan. An operator and a hole of a text read a number through it, as in
+  `option.filter (| (n : ref u32) -> n < 10)`. They do not read a `ref string` or a
+  `ref bool` yet. A field of a record reads as usual, as in `grown` above.
 - **A container as a value.** The [design](../functional_focus.md) puts `map` and
   the proofs of its laws into one record over `f`. The checker reads no record
   with a parameter of the kind `type -> type`, and no field whose type has

@@ -163,6 +163,30 @@ let sum : ref list -> u32 :=
 
 The cases stand with [everyday programs](../tests/evaluation/programs/loans.lyr).
 
+### Numbers behind a loan
+
+An operator on numbers only reads its operands. So an operand may be a shared loan
+of a number, and the operator takes the number that it shows:
+
+```lyren
+let compare : ref u32 -> ref u32 -> bool :=
+  | x y -> x < y
+```
+
+1. This holds for the operators of [arithmetic](14-data.md#arithmetic), order and bits, an
+   equality of two numbers in a guard, `div`, `mod`, `quot` and `rem`, the checked,
+   overflowing and saturating forms, and a hole of a text.
+2. The two operands still have one type. A `ref u32` and a `u64` are a type error, as
+   a `u32` and a `u64` are.
+3. The name of a type reads the number too, so `u32 n` copies it out of `n : ref u32`.
+   A guard proves that it fits another type, since such a number does not change
+   while the loan lives.
+4. No other use reads through the loan. An input or a result of type `u32` takes no
+   `ref u32`, since no conversion is implicit.
+5. The read ends with the operation, and the result keeps no loan.
+
+The [cases](../tests/inference/operators/loans.lyr) use each of these.
+
 ## Initialization and loans
 
 For each owned projection distinguish definitely live, definitely absent
