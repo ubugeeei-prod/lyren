@@ -1,0 +1,114 @@
+// A let that takes a value apart, chapter 02: let (a, b) := e; rest is the match
+//
+//   match e with | (a, b) -> (rest)
+//
+// so its pattern has to cover the type of e, and its names end with the sequence. The
+// parse filter puts that match in place of the let and what follows it. No reader knows
+// such a let, and its moves, loans and findings are those of the match.
+//
+// The node of the let becomes the match. Its span begins at the pattern, where a
+// finding about the match belongs. A type that the source writes behind the pattern
+// checks e first, as it does behind a name:
+//
+//   let x : t := e; match x with | (a, b) -> (rest)
+//
+// The span of x is the source from the pattern to e. It holds the sign :=, so no unit
+// spells that name.
+//
+// let x := e; let (x : t) := e; and let _ := with h; stay as they are.
+
+// The nodes that one let needs: the arms and their clause, parentheses with a sequence
+// around the rest, and two names, their pattern and a match for a written type.
+let let_nodes := 8
+
+// The walk reaches the sequences that it makes, since new nodes stand behind the others.
+// A recovered tree stays as it is.
+let open_lets :=
+  | (b : bytes) (node : u32) : u32 -> match true with
+    | _ when 0 < repairs b         -> 0
+    | _ when node < load_word b 20 -> (
+      let _ := match node_kind b node with
+        | 10 -> open_sequence b node (node + 12)
+        | _  -> 0;
+      open_lets b (node + 20)
+    )
+    | _                            -> 0
+
+// slot is the word that leads to the next element.
+let open_sequence :=
+  | (b : bytes) (sequence slot : u32) : u32 -> (
+    let element := load_word b slot;
+    match true with
+      | _ when element = 0                      -> 0
+      | _ when opposite (takes_apart b element) -> open_sequence b sequence (element + 16)
+      | _ when tight b let_nodes                -> 0
+      | _                                       -> match_rest b sequence element
+  )
+
+// Whether an element is a let whose one pattern is more than a name. The detail says
+// that the value is a handler.
+let takes_apart :=
+  | (b : bytes) (element : u32) : bool -> (
+    let first := first_child b (first_child b element);
+    match node_kind b element with
+      | 22 when node_detail b element = token_with -> false
+      | 22 when 0 < next_sibling b first           -> false
+      | 22 -> match node_kind b first with
+        | 1  -> false
+        | 21 -> false
+        | _  -> true
+      | _  -> false
+  )
+
+let match_rest :=
+  | (b : bytes) (sequence binding : u32) : u32 -> (
+    let patterns := first_child  b binding;
+    let next     := next_sibling b patterns;
+    let rest     := next_sibling b binding;
+    let start    := node_start b patterns;
+    let end      := node_end   b sequence;
+    let clause   := new_node b tree_clause  0 start end;
+    let arms     := new_node b tree_clauses 0 start end;
+    let body     := rest_body b sequence rest end;
+    let _        := put (b, sequence + 1, 0);
+    let _        := store_word b (binding + 16) 0;
+    let (chosen, subject) := match node_kind b next = tree_signature with
+      | false -> (binding, next)
+      | true  -> name_value b binding patterns (next_sibling b next);
+    let _ := store_word b (patterns + 16) body;
+    let _ := hold b clause patterns;
+    let _ := hold b arms clause;
+    let _ := store_word b (subject + 16) arms;
+    let _ := put (b, chosen, tree_match);
+    let _ := put (b, chosen + 1, 0);
+    let _ := store_word b (chosen + 4) start;
+    let _ := store_word b (chosen + 8) end;
+    hold b chosen subject
+  )
+
+// What follows the let, in parentheses, or () behind the last one.
+let rest_body :=
+  | (b : bytes) (sequence rest end : u32) : u32 -> match rest with
+    | 0 -> new_node b tree_group 40 end end
+    | _ -> (
+      let start := node_start b rest;
+      let group := new_node b tree_group 40 start end;
+      let inner := new_node b tree_sequence (node_detail b sequence) start end;
+      hold b group (hold b inner rest)
+    )
+
+// The let keeps its type and its value under a name of its own. Give the match behind
+// it and that name there.
+let name_value :=
+  | (b : bytes) (binding patterns value : u32) : (u32, u32) -> (
+    let start  := node_start b patterns;
+    let from   := node_start b value;
+    let name   := new_node b tree_name     1 start from;
+    let named  := new_node b tree_name     1 start from;
+    let bound  := new_node b tree_patterns 0 start from;
+    let chosen := new_node b tree_match    0 start start;
+    let _      := store_word b (bound   + 16) (next_sibling b patterns);
+    let _      := store_word b (binding + 16) chosen;
+    let _      := hold b binding (hold b bound name);
+    (chosen, named)
+  )
