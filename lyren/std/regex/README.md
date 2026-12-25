@@ -75,12 +75,14 @@ each group. Nothing is copied before a program asks for the text.
 | `(x)`, `(?<name>x)`, `(?:x)` | A group with a number, one with a name too, one without both |
 | `^`, `$`, `\A`, `\z` | The start and the end of the text |
 | `\b`, `\B` | The edge of a word, any other place |
-| `(?i)`, `(?m)`, `(?s)` | From here on letters match in both cases, `^` and `$` match at each line, `.` matches a line feed. `(?-i)` ends it, and `(?i:x)` holds for the group. |
+| `(?i)`, `(?m)`, `(?s)` | From here on letters below 128 match in both cases, `^` and `$` match at each line, `.` matches a line feed. `(?-i)` ends it, and `(?i:x)` holds for the group. |
 | `\n`, `\t`, `\x41`, `\x{1f600}`, `\.` | One character |
 
-This is what the package `regexp` of Go reads, without the numbers of base 8 and
-the classes `\p{Greek}`. The answers are the same too, also for the groups. A
-character is a Unicode scalar, and so is a byte that is no UTF-8.
+These are forms of the package `regexp` of Go, and the answers are the same too, also
+for the groups. A character is a Unicode scalar, and so is a byte that is no UTF-8. Go
+reads some more, which `parse` refuses here: numbers of base 8, `\p{Greek}`,
+`[[:^alpha:]]`, `[[:word:]]`, `(?U)` and `\Q` to `\E`, for which there is `escape`. The
+`(?i)` of Go also knows the two cases of `é`, and this one does not.
 
 ## Time and room
 
