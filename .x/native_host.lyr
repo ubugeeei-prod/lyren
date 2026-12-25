@@ -16,21 +16,29 @@ let capture_in :=
 // Transfer ownership of the input descriptor. A linker child can consume
 // stdin directly, including a pipe, without seeking or copying its image.
 let capture_fd :=
-  | (argv src dir : u32) : u32 -> (
+  | (argv src dir : u32) : u32 -> end_child (begin_child argv src dir)
+
+// Start a program and go on. Its streams stay apart from those of the others
+// until end_child waits for it.
+let begin_child :=
+  | (argv src dir : u32) : (u32, u32, u32) -> (
     let dst := io_result (host_memfd "out\x00");
     let err := io_result (host_memfd "err\x00");
-    let _   := replace_fd 4 dst;
-    let _   := replace_fd 8 err;
-    let pid := io_result (host_fork 0);
-    match pid with
+    let pid := io_result (host_fork  0);
+    let _   := match pid with
       | 0 -> spawn src dst err (arguments argv dir)
-      | _ -> (
-        let _      := io_result (host_close src);
-        let status := io_result (host_wait  pid);
-        match status % 128 with
-          | 0 -> status / 256
-          | _ -> 255
-      )
+      | _ -> io_result (host_close src);
+    (pid, dst, err)
+  )
+
+let end_child :=
+  | (pid : u32, dst : u32, err : u32) : u32 -> (
+    let _      := replace_fd 4 dst;
+    let _      := replace_fd 8 err;
+    let status := io_result (host_wait pid);
+    match status % 128 with
+      | 0 -> status / 256
+      | _ -> 255
   )
 
 let replace_fd :=

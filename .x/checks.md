@@ -27,4 +27,4 @@ chmod 700 "$work/probes"
 "$work/probes" replay
 ```
 
-The replay command repeats the checks in a different working directory with a different time zone. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
+The replay command runs the checks twice at the same time, the second time in another directory and time zone. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
