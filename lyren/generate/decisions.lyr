@@ -23,11 +23,11 @@
 //   1660 the type of the value at the place that a branch tests
 //
 // A place is a word of the subject, by its number in the table at
-// generate_place_base, which gives the place above it, or zero, and the number
-// of the word. A place with none above is one of the subject's own words: a
-// bool or the handle of a sum is word 0, and the payload of an option is word 1
-// behind its tag. Any other place lies in the slot that the handle above
-// it names, a field of the constructor there.
+// generate_place_base, which gives the place above it, or zero, the number
+// of the word and the type of the value there. A place with none above is one
+// of the subject's own words: a bool or the handle of a sum is word 0, and the
+// payload of an option is word 1 behind its tag. Any other place lies in the
+// slot that the handle above it names, a field of the constructor there.
 
 // Write the number of the arm that the facts select, or a match on the next
 // place that tells the open arms apart. The facts exclude every arm before
@@ -95,14 +95,15 @@ let pattern_at :=
       | _ -> pattern_at g b clause above;
     match true with
       | _ when upper = 0 -> 0
-      | _ when above = 0 -> pattern_of_word g b upper (decision_word g 4) word
-      | _                -> pattern_of_payload g b upper word
+      | _ when above = 0 -> pattern_of_word    g b upper (decision_word g 4)     word
+      | _                -> pattern_of_payload g b upper (place_type    g above) word
   )
 
-// The pattern for a payload word of the constructor that a pattern names, or zero.
+// The pattern for a payload word of the constructor that a pattern for a value of type
+// ty names, or zero.
 let pattern_of_payload :=
-  | (g b : bytes) (pattern word : u32) : u32 -> (
-    let (own, index) := pattern_head g b pattern;
+  | (g b : bytes) (pattern ty word : u32) : u32 -> (
+    let (own, index) := typed_head g b ty pattern;
     let first := declared_field g index 1;
     let inner := word - payload_start g index 1;
     let outer := word - payload_start g index 2;
@@ -185,13 +186,16 @@ let add_place :=
   )
 
 let place_record :=
-  | (place : u32) : u32 -> generate_place_base + place * 8 - 4
+  | (place : u32) : u32 -> generate_place_base + place * 12 - 8
 
 let place_above :=
   | (g : bytes) (place : u32) : u32 -> load_word g (place_record place)
 
 let place_word :=
   | (g : bytes) (place : u32) : u32 -> load_word g (place_record place + 4)
+
+let place_type :=
+  | (g : bytes) (place : u32) : u32 -> load_word g (place_record place + 8)
 
 // The number of slots from the subject down to a place, plus one.
 let place_depth :=
@@ -203,7 +207,7 @@ let place_depth :=
 // head the pattern names and no fact settles, or zero when the arm matches.
 let open_place :=
   | (g b : bytes) (pattern ty above word : u32) : u32 -> (
-    let (own, index) := pattern_head g b pattern;
+    let (own, index) := typed_head g b ty pattern;
     let (_, payload) := pattern_parts b pattern;
     let place := match own with
       | 0 -> 0
@@ -214,6 +218,7 @@ let open_place :=
       | _ when place = 0     -> 0
       | _ when unsettled g place 0     -> (
         let _ := set_decision g 1660 ty;
+        let _ := store_word g (place_record place + 8) ty;
         place
       )
       | _ when own = type_outcome_base ->
@@ -270,7 +275,7 @@ let branch :=
     let (ty, _) := pattern_head g b (pattern_at g b clause place);
     let _ := emit_inner g 40;
     let _ := emit_text  g "match ";
-    let _ := match sum_kind ty with
+    let _ := match sum_kind (place_type g place) with
       | true  -> (
         let _ := emit_text g "slot_tag m ";
         emit_handle g b base place

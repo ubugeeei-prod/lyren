@@ -1,0 +1,118 @@
+// The rows of generate_instance_base, see instances.lyr. A call or a written type fills
+// a row, and an instance of a function or of a sum keeps one.
+// Instances of generic functions. A function whose inputs or result name a
+// type parameter, as a in | (x : a) : a -> x, is a template: the collect
+// filter gives it a kind of its own and nothing types or writes it. A call
+// lowers its arguments, reads from their types what each parameter stands
+// for and calls the instance of the template at those types, which is a
+// declaration of its own after the unit's, under the same name and value.
+// So it is typed, settled, lowered and written as any function is, and two
+// calls at the same types share one. S0 sees no parameter. A function that
+// takes a function is a template too, and so is a clause that is a value, see
+// closures.lyr: which function an input takes chooses the instance.
+//
+// Which type a name stands for is a row of eight pairs, a key and its type.
+// The key of a type parameter is the node of its name, see letter_type, and
+// that of an input that takes a function the node of the input plus one. An input
+// whose type is written nowhere has the key of its node plus two. A
+// clause's row starts with the clause and the type of its value. An instance's
+// row lies at its number. A call whose arguments are still being lowered fills
+// a row of its own, taken from the far end, since an argument may call a
+// generic function too. The registers and the rows start at
+// generate_instance_base:
+//
+//   0    the row that gives type parameters their types now
+//   4    how many instances there are
+//   8    how many calls fill a row
+//   12   how many declarations the unit and its constructors have
+//   16   the rows, which count from one
+let instance_count :=
+  | (g : bytes) : u32 -> load_word g (generate_instance_base + 4)
+
+let pending_count :=
+  | (g : bytes) : u32 -> load_word g (generate_instance_base + 8)
+
+// A free row for a call or a type that fills it, or zero after a verdict. drop_row
+// gives the last one back.
+let take_row :=
+  | (g : bytes) (at : u32) : u32 -> (
+    let pending := pending_count g + 1;
+    let row     := generate_instance_limit + 1 - pending;
+    match row = instance_count g with
+      | true  -> exceeded g exceeded_instances at
+      | false -> (
+        let _ := clear_registers g (row_record row) (row_record (row + 1));
+        let _ := store_word g (generate_instance_base + 8) pending;
+        row
+      )
+  )
+
+let drop_row :=
+  | (g : bytes) (row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> store_word g (generate_instance_base + 8) (pending_count g - 1)
+
+// Whether a call still fills this row.
+let filling :=
+  | (g : bytes) (row : u32) : bool -> generate_instance_limit - pending_count g < row
+
+// Give a key of a row its type, which takes the place of an earlier one.
+let fill_row :=
+  | (g : bytes) (record key ty at i : u32) : bool -> (
+    let place := record + i * 8;
+    let found := match i = generate_row_limit with
+      | true  -> 0
+      | false -> load_word g place;
+    let taken := match found with
+      | 0 -> false
+      | _ -> opposite (found = key);
+    match true with
+      | _ when i = generate_row_limit -> 0 < exceeded g exceeded_instances at
+      | _ when taken -> fill_row g record key ty at (i + 1)
+      | _ -> (
+        let _ := store_word g place key;
+        let _ := store_word g (place + 4) ty;
+        true
+      )
+  )
+
+// The type that a row gives a key, or zero.
+let kept_type :=
+  | (g b : bytes) (row key : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> match key % 4 with
+      | 0 -> bound_type g b (row_record row) key 0
+      | _ -> function_input g (row_record row) key 0
+
+let function_input :=
+  | (g : bytes) (record key i : u32) : u32 -> match true with
+    | _ when i = generate_row_limit             -> 0
+    | _ when load_word g (record + i * 8) = key -> load_word g (record + i * 8 + 4)
+    | _                                         -> function_input g record key (i + 1)
+
+// Two rows of one function are the same when both give the same keys the same
+// types. An argument may tell a parameter before another one or after it, so
+// the keys stand in any order.
+let same_row :=
+  | (g b : bytes) (first second i : u32) : bool -> (
+    let place := match i = generate_row_limit with
+      | true  -> 0
+      | false -> row_record first + i * 8;
+    let key := match place with
+      | 0 -> 0
+      | _ -> load_word g place;
+    match true with
+      | _ when place = 0 -> true
+      | _ when key = 0   -> load_word g (row_record second + i * 8) = 0
+      | _ when kept_type g b second key = load_word g (place + 4) ->
+        same_row g b first second (i + 1)
+      | _                                                         -> false
+  )
+
+let copy_words :=
+  | (g : bytes) (from to i stop : u32) : u32 -> match i = stop with
+    | true  -> 0
+    | false -> (
+      let _ := store_word g (to + i) (load_word g (from + i));
+      copy_words g from to (i + 4) stop
+    )

@@ -111,7 +111,7 @@ gap passes as one of these rejections.
 | twice | children | A moved local cannot move again. |
 | unknown | direct | An undeclared provider is out of scope. |
 | payload | call | A word cannot fill a tree field. |
-| instance | direct | A tree in a field of the parameter is unsupported, not rejected. |
+| instance | direct | A tree in a field of the parameter is a tree of trees, whose outer leaf owns the inner one: `r+1 r+N`. |
 | block_nested | block | A scope of `s` inside the block form, then `r` again. |
 | block_failure | block | A failed block restores the heap before `leaf 9`. |
 | attempt_ok | restore | A discarded successful result drops its value. |
@@ -242,8 +242,8 @@ gap passes as one of these rejections.
 
 ## Value programs
 
-Each line of [values.txt](values.txt) and [vectors.txt](vectors.txt) starts with the
-name of a whole unit in [values](values/), whose `main` takes unit as the checker's and the
+Each line of [values.txt](values.txt), [vectors.txt](vectors.txt) and
+[applied.txt](applied.txt) starts with the name of a whole unit in [values](values/), whose `main` takes unit as the checker's and the
 reference evaluator's programs do. The rest of the line is the outcome, which
 the replay has to observe again. The replay generates it for request
 `V`, so its program prints main's value after the outcome, and the
@@ -311,17 +311,18 @@ Each of these changes made the replay fail when it was tried.
   `fault: text table full`.
 - A local's written type goes unchecked: typed_mismatch prints
   `value 4`.
-- A sum's argument goes unread: typed_instance prints `value 3`.
+- A sum has one instance, whatever its arguments: applied_either, held and three are
+  rejected for type, and applied_lists is unsupported `instance`.
+- A parameter of a sum that nothing tells is a `u32` without a note of it:
+  applied_guessed is rejected for type, where the evaluator runs it.
+- A row keeps the type that a sum had before it was found to lie in line:
+  applied_mark is rejected for type.
 - A signed result is cut like an unsigned one: int_wrap logs 200 for -56.
 - Signed numbers compare as they are: int_order prints `value false`.
 - Two integer types that differ are always rejected: int_guessed is
   rejected for type.
 - A numeral that a word does not hold is always rejected: int_outside and
   int_below are rejected for type.
-- A sum's argument of another width counts as a word: int_parameter prints
-  `value false`.
-- A sum's argument counts as a word whatever prelude word it is: name_held
-  prints `value 16777217`.
 - `wide_sum` drops its carry: wide_wrap logs `0` first.
 - The high halves of an `i64` compare as they are: wide_order prints
   `value false`.
@@ -494,8 +495,7 @@ Each of these changes made the replay fail when it was tried.
 - A function that is no template reads its inputs there too: generic_plain is
   unsupported `instance` at the `tree a` of `count`.
 - A parameter takes the type `u32` from a numeral without a note of it:
-  generic_guessed is rejected for type at `unwrap`, where the checker accepts
-  it.
+  generic_literal is rejected for type at `n`, where the checker accepts it.
 - A numeral at the start of a pipeline takes its type before the arguments
   do: generic_piped is unsupported `instance` at `3 |> pick (u8 1)`.
 - The contents of a cell stand for a word, as those of an option do:
@@ -513,8 +513,8 @@ Each of these changes made the replay fail when it was tried.
   `expression` at `4294967296`.
 - A function meets its arrow once, or keeps nothing that it learned there:
   closure_later is unsupported `instance` or `input` at `apply`.
-- A text gives a parameter its type without a note of it: closure_guessed is
-  rejected for type at `n`, where the checker accepts it.
+- A text gives a parameter its type without a note of it: closure_literal is
+  rejected for type at `n`.
 - A function value of two words leaves a function: C0 refuses closure_wide.
 - A function's name keeps no module: C0 refuses closure_module, which has two
   `lr_square`.

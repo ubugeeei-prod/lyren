@@ -23,11 +23,32 @@ under `no_alloc`.
 ## Fields
 
 A field is a type parameter, a declared sum, applied or not, or what a part of a
-tuple may be, as in `( | dot point | named string | bits (bool, u8) )`. A field of
-a parameter holds one word, so each parameter is instantiated at `u32` only, and a
-written type such as `tree bool` is unsupported. The checker accepts `just true` for
-`( | nothing | just a )`, so the generator leaves it unsupported `instance` and never
-rejects it.
+tuple may be, as in `( | dot point | named string | bits (bool, u8) )`.
+
+## Type parameters
+
+```lyren
+let either := | a b -> (| left a | right b)
+let assoc  := | k v -> (| empty | entry ((k, v), assoc k v))
+```
+
+- A sum may have several type parameters. Each may stand for a number, a bool, a
+  text, a value in line of any width, a box or another sum: `either (box u32) bool`,
+  `assoc u8 u64`, `list (list string)`.
+- `either u32 bool` and `either bool u32` are two sums, an instance each, with
+  constructors and a layout of their own. So one lies in line where another owns a
+  slot. An instance is made where the unit first names it, by
+  [applied.lyr](applied.lyr), and takes a record of limit 1 for itself and one for each
+  of its constructors.
+- A constructor takes the instance that surrounds it: a written type, an input, a
+  result, a field, the arm of a match. Where nothing does, what it carries tells, as
+  `left 3` tells `a`. A parameter that neither tells is taken for a `u32`, so in
+  `let v := left true; let w : either bool string := v;` the second binding is
+  unsupported `expression`. The checker refuses that one too.
+- What only a later argument tells is unsupported `instance`:
+  `or_else (left true) (u16 5)` for `or_else : either a b -> b -> b`.
+- A type parameter that no field names takes no room, but two instances that differ in
+  it are two types.
 
 ## Sums that copy
 

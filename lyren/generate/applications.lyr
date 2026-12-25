@@ -220,8 +220,8 @@ let field_nodes :=
       | _                                -> (first, second)
   )
 
-// A field of the type parameter takes a word, and any other one a value that is
-// checked against the type that the field writes, so a literal is lent to a str. An
+// A field takes a value that is checked against its type, so a literal is lent to a
+// str. An
 // owned field is pushed on the unwind stack, since the construction holds it until
 // its slot does.
 let lower_field :=
@@ -231,10 +231,7 @@ let lower_field :=
     let at   := node_start b node;
     let held := match true with
       | _ when generation_failed g -> 0
-      | _ when opposite (expected = type_parameter) ->
-        checked_type g b node ty expected
-      | _ when ty = type_word -> ty
-      | _                     -> lacking g lacking_instance at;
+      | _                          -> checked_type g b node ty expected;
     match true with
       | _ when generation_failed g -> 0
       | _ when owned held -> (
@@ -283,7 +280,19 @@ let construct :=
     let second_operand := match second with
       | 0 -> 0
       | _ -> lower_field g b second second_type;
-    let meaning := declared_meaning g index;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> place_fields g b index first_operand second_operand waiting at
+  )
+
+// Move the fields of a constructor into a slot. Those above the entry waiting leave the
+// unwind stack once it has them.
+let place_fields :=
+  | (g b : bytes) (index first_operand second_operand waiting at : u32)
+    : (u32, u32) -> (
+    let first_type  := declared_field g index 1;
+    let second_type := declared_field g index 2;
+    let meaning     := declared_meaning g index;
     match generation_failed g with
       | true  -> (0, 0)
       | false -> (
@@ -292,6 +301,9 @@ let construct :=
         let right := stage_field g b second_operand second_type fits at;
         let used  := match fits with
           | true  -> payload_words first_type
+          | false -> 1;
+        let more := match fits with
+          | true  -> payload_words second_type
           | false -> 1;
         let held := unwind_count g - waiting;
         let _    := note_request g at;
@@ -304,8 +316,9 @@ let construct :=
         let _      := emit_decimal g (constructor_layout meaning);
         let _      := emit_byte g 32;
         let _      := emit_decimal g (constructor_tag meaning);
-        let _      := emit_payload g b left 0 used;
-        let _      := emit_payload g b right 0 (payload_limit - used);
+        let _      := emit_payload g b left  0 used;
+        let _      := emit_payload g b right 0 more;
+        let _      := emit_payload g b 0 0 (payload_limit - used - more);
         let _      := end_step g status at;
         let _      := pop_unwind g held;
         let fields := union_of (region_of g first_operand) (region_of g second_operand);
@@ -361,10 +374,16 @@ let lower_arguments :=
         lower_arguments g b row types next after count at early
       )
       | _ -> (
-        let expected := expected_input g b types pattern;
-        let _        := match expected with
+        let known    := expected_input g b types pattern;
+        let expected := match known with
+          | 0 -> lent_sum g b (input_written b pattern)
+          | _ -> known;
+        let _ := match known with
           | 0 when open_input b pattern -> 0
-          | 0 -> expect_written g b types (input_written b pattern) argument
+          | 0 -> (
+            let _ := expect g b argument 0;
+            expect_written g b types (input_written b pattern) argument
+          )
           | _ -> expect g b argument expected;
         let words := match spreads b argument early with
           | true  -> pass_parts g b row pattern argument expected
@@ -373,6 +392,20 @@ let lower_arguments :=
         let after := next_sibling b argument;
         lower_arguments g b row types next after (count + words) at early
       )
+
+// Some loan where an input that waits for its type is ref t for a sum t of the unit, so
+// that the argument is lent.
+let lent_sum :=
+  | (g b : bytes) (written : u32) : u32 -> (
+    let plain := match written with
+      | 0 -> 0
+      | _ -> without_loan g b written;
+    match true with
+      | _ when plain = 0 -> 0
+      | _ when plain = unwrapped b written    -> 0
+      | _ when applied_template g b plain = 0 -> 0
+      | _                                     -> type_loan_base
+  )
 
 // Whether an argument stands as a product, whose words then wait without a variable
 // of their own.
@@ -496,6 +529,9 @@ let call_function :=
     let first   := first_input g b code;
     let pattern := input_after b first (supplied_count g ty);
     let (missing, rest) := left_over g b first pattern argument at;
+    let _ := match missing + rest with
+      | 0 when 0 < row -> tell_result g b row code node
+      | _              -> 0;
     let known := match true with
       | _ when generation_failed g -> 0
       | _ when 0 < row + missing   -> 0
