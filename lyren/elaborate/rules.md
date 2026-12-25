@@ -86,7 +86,7 @@ have the rules for [guards and patterns](guards.md) and for
   an ownership error. A sequence that binds a local gives a truth value, a
   number, a text, unit or a product of these, and any other value, such as
   a loan or a function, is unsupported, as are several names or a pattern,
-  `let x := mut e;` and `let _ := with h;`.
+  `let x := mut e;` and `let _ := with h;` for any handler but `unsafe`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
@@ -374,7 +374,8 @@ have the rules for [guards and patterns](guards.md) and for
   `ptr` yet. The boundary `with unsafe (e)` discharges `unsafe` from `e`
   and adds its other effects to the enclosing computation. Every other
   handler leaves `unsafe` in place. The sequence form
-  `let _ := with unsafe;` is unsupported. A pointer keeps no loan of its
+  `let _ := with unsafe;` does the same for the rest of its sequence, and
+  what ran before it keeps its effects. A pointer keeps no loan of its
   origin, unlike a `ref` result, see [kept loans](loans.md).
 - **Projections.** `p.name` gives the field `name` of the record that `p`
   holds, also through a `ref` or `mut` loan of it, as

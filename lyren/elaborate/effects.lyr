@@ -463,10 +463,17 @@ let arena_mark :=
 // boundary keeps the body's own type.
 let scope_within :=
   | (b e : bytes) (body how expected at effect : u32) : u32 -> (
-    let marker  := arena_mark e;
-    let saved   := body_effects e;
-    let _       := restore_effects e marker;
-    let ty      := scope_body b e body how expected;
+    let marker := arena_mark e;
+    let saved  := body_effects e;
+    let _      := restore_effects e marker;
+    let ty     := scope_body b e body how expected;
+    handled_scope e marker saved ty at effect
+  )
+
+// The type that a scope gives, whose body has the type ty and left its effects
+// in the word of the computation after marker, once those of saved are back.
+let handled_scope :=
+  | (e : bytes) (marker saved ty at effect : u32) : u32 -> (
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
     let handled := match effect with
@@ -518,6 +525,37 @@ let caught_type :=
 let unsafe_within :=
   | (b e : bytes) (body how expected at : u32) : u32 ->
     scope_within b e body how expected at effect_unsafe
+
+// let _ := with unsafe; which protects the rest of its sequence as with unsafe
+// (rest) does, chapter 28. What ran before it keeps its effects. Each boundary
+// takes levels of depth, as a nested scope does.
+let opens_unsafe :=
+  | (b e : bytes) (element : u32) : bool -> (
+    let patterns := first_child b element;
+    let name     := first_child b patterns;
+    let value    := next_sibling b patterns;
+    match true with
+      | _ when opposite (node_kind b element = tree_binding) -> false
+      | _ when opposite (node_detail b element = 7)          -> false
+      | _ when opposite (wildcard b name) -> false
+      | _ when 0 < next_sibling b name    -> false
+      | _ -> prelude_handler b e (unwrapped b value) = word_unsafe
+  )
+
+let unsafe_rest :=
+  | (b e : bytes) (element trailing expected : u32) : u32 -> (
+    let marker := arena_mark e;
+    let saved  := body_effects e;
+    let _      := restore_effects e marker;
+    let at     := node_start b element;
+    let rest   := next_sibling b element;
+    let ty     := match rest with
+      | 0 -> prim type_unit
+      | _ -> match descend_by e 6 at with
+        | true  -> ascend_by e 6 (synth_sequence b e rest trailing expected)
+        | false -> 0;
+    handled_scope e marker saved ty at effect_unsafe
+  )
 
 // attempt handles every failure of what it protects, so the effects of its
 // body join the enclosing ones without fail, and a pure signature admits a

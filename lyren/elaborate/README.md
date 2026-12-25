@@ -582,8 +582,9 @@ other than functions, copy and drop obligations on a parameter, the group filter
 certificates in the checker, reading a cell, `sync`, written future types,
 a kept `attempt` of several failure types, handler values outside a scope, a
 task in any value but a product, the regions of providers, the sequence form
-`let _ := with h;`, randomness, usage annotations, linear values, one-shot
-clause values, destructors, products with labels that no record declares,
+`let _ := with h;` of any handler but `unsafe`, randomness, usage
+annotations, linear values, one-shot clause values, destructors, products
+with labels that no record declares,
 positional and spread record arguments, projections that move a field or lend it
 exclusively, the leading-dot
 projection function `.name`, sums of several parameters, labeled or
