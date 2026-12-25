@@ -1,7 +1,7 @@
-// What coda_tools.lyr does on a Mac beside making the objects. It links them, and
-// makes each tool a second time with the binder and the process linker, which lower
-// one instruction after the other. Then it compares the two. It also draws units of
-// S0 and compares both ways to a program for them.
+// How coda_tools.lyr compares programs. It makes each tool a second time without
+// Coda: on a Mac with the binder and the process linker and on Linux with `filter`,
+// which lower one instruction after the other. It also draws units of S0 and
+// compares both ways to a program for them.
 //
 // Two programs do the same if they write the same bytes, tell the user the same
 // and end alike.
@@ -53,9 +53,25 @@ let build_draw :=
     let place (tools := tools, ..) := at;
     let output := literal "tests/compiler/coda/graph/output.lyr\t";
     let paths  := append output (fixture "draw.lyr");
-    let image  := compile_filter tools "draw" paths;
-    let object := run_filter (under (direct_dir at) "darwin_arm64") image;
-    link_object at (direct_dir at) (literal "draw") object
+    direct_program at (literal "draw") (compile_filter tools "draw" paths)
+  )
+
+// Lower an image without Coda.
+let direct_program :=
+  | (at : place) (name image : u32) : u32 -> (
+    let dir := direct_dir at;
+    let place (tools := tools, kind := kind, ..) := at;
+    match kind with
+      | linux -> run_filter (under tools "filter") image |> keep_program dir name
+      | mac (_, _) ->
+        run_filter (under dir "darwin_arm64") image |> link_object at dir name
+  )
+
+let keep_program :=
+  | (dir name elf : u32) : u32 -> (
+    let path := join dir name;
+    let _    := save_mode path elf 448;
+    path
   )
 
 // Link the object of a tool or of a drawn unit. A program names itself in what it
@@ -99,14 +115,18 @@ let compare_drawn :=
 
 let compare_programs :=
   | (at : place) (seed image : u32) : u32 -> (
-    let place (coda := coda, ..) := at;
+    let place (coda := coda, kind := kind, ..) := at;
     let name   := append (literal "unit") (digits seed);
-    let plain  := run_filter (under (direct_dir at) "darwin_arm64") image;
-    let direct := link_object at (direct_dir at) name plain;
-    match object_through coda image with
+    let direct := direct_program at name image;
+    let dir    := native_dir at;
+    let made   := match kind with
+      | linux      -> program_through coda image
+      | mac (_, _) -> object_through coda image;
+    match made with
       | refused (program, why) -> must_be (cat name (literal " ") why) false program
-      | given object ->
-        each_run direct (link_object at (native_dir at) name object) seed 0
+      | given code -> match kind with
+        | linux      -> each_run direct (keep_program dir name code) seed 0
+        | mac (_, _) -> each_run direct (link_object at dir name code) seed 0
   )
 
 let each_run :=

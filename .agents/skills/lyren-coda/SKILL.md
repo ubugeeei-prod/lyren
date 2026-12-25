@@ -54,7 +54,9 @@ with the driver, `"$lyren" build //coda:program --profile dev`.
 CI also sends each filter of the compiler through Coda with
 [coda_tools.lyr](../../../lyren/build/tests/coda_tools.lyr). After a change of the
 lifter, the passes or the lowerer, look at that step first. It names each filter
-that Coda refuses, and each run that differs from the installed filter.
+that Coda refuses, and each run of a filter or of a drawn program that differs from
+what the plain lowerer makes. The tools of the package are made by Coda, too. So
+after a wrong result boot with `LYREN_BOOT_DIRECT=1` and run the tool again.
 
 No pull request that changes Coda runs on a Mac by itself. There the job
 [mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci) links the filters that Coda

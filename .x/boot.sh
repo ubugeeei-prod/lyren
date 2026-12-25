@@ -60,7 +60,8 @@ darwin_units() {
     # The first line of the packer asks for memory, as in the driver. One worker
     # can build every tool.
     join lyren/cli/memory.lyr "${api[@]}" \
-        .x/{build_steps,workspace,darwin_sources,darwin_units,coda_tools,darwin_coda,darwin_pack}.lyr |
+        .x/{build_steps,workspace,darwin_sources,darwin_units}.lyr \
+        .x/{coda_tools,darwin_coda,darwin_pack,workers}.lyr |
         code > "$1/pack.lyr"
     # The packer makes its filters with these three.
     join "$n/process.lyr" coda/lift/lift_main.lyr | code > "$1/lift.lyr"
@@ -237,7 +238,7 @@ linux_units() {
     join "$n"/{linux_x64,lower_entry}.lyr > "$w/lower.lyr"
     join "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
         code > "$w/link.lyr"
-    join "${api[@]}" .x/{build_steps,workspace,tool_sizes,pack}.lyr |
+    join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr |
         code > "$w/pack.lyr"
     join "${api[@]}" .x/old_installs.lyr | code > "$w/old_installs.lyr"
 }
@@ -277,15 +278,15 @@ linux_tools() {
     linux_make old_installs "$w/bind" "$w/link"
 }
 
+# With LYREN_BOOT_DIRECT=1 no tool goes through Coda.
+way=coda
+if [[ ${LYREN_BOOT_DIRECT:-0} == 1 ]]; then way=direct; fi
 if [[ $host == Darwin-arm64 ]]; then
     step 'Locating macOS SDK'
     sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
     seed=lyren/bootstrap/b0/native/darwin-arm64.o
     # LYREN_LD names another linker by absolute path.
     linker=${LYREN_LD:-$(/usr/bin/xcrun --find ld)}
-    # With LYREN_BOOT_DIRECT=1 no tool goes through Coda.
-    way=coda
-    if [[ ${LYREN_BOOT_DIRECT:-0} == 1 ]]; then way=direct; fi
     step='Joining the first units'
     darwin_units "$w"
     darwin_cache
@@ -311,7 +312,8 @@ if [[ -f $w/toolchain ]]; then
     "$w/pack" "$w" "$sdk" "$linker" "$jobs" "$way" ${previous:+"$previous"}
     rm -r "$w/objects"
 else
-    "$w/pack" "$w"
+    "$w/pack" "$w" "$jobs" "$way"
+    rm -r "$w/start"
 fi
 # A driver locks this file while it runs, and so its install stays.
 : > "$w/workspace-tools/lock"

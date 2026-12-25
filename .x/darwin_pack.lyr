@@ -7,8 +7,7 @@
 // that up to JOBS workers take the other tools from a queue. Only the final symlink
 // exposes a complete package.
 
-// Where the parts are and what links them. A fork inherits the record file
-// and its seek position, so each worker opens its own and reads this again.
+// Where the parts are and what links them.
 let place := new (
   work   : u32,
   dir    : u32,
@@ -17,8 +16,7 @@ let place := new (
   way    : lowering,
 )
 
-// What a queue has jobs for. None of its jobs reads what another one writes. A
-// worker joins the text of its unit itself, because it has its own record file.
+// What a queue has jobs for, see workers.lyr.
 let stage := (
   | slow_coda
   | fast_coda
@@ -31,8 +29,7 @@ let main :=
   | (_ : u32) -> (
     let at := here 0;
     let place (work := work, dir := dir, ..) := at;
-    let jobs   := number (buffer (arg 4)) 0 0;
-    let _      := ensure (0 < jobs) "Expected the number of jobs.\n";
+    let jobs   := jobs_of (arg 4);
     let units  := append (under work "units\t") (under work "objects\t");
     let _      := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
     let _      := build_coda at jobs;
@@ -61,15 +58,6 @@ let here :=
     )
   )
 
-let way_of :=
-  | (word : u32) : lowering -> match word with
-    | _ when is word "coda"   -> by_coda
-    | _ when is word "direct" -> by_link
-    | _ -> (
-      let _ := fail "Expected coda or direct.\n";
-      by_link
-    )
-
 let absolute_directory :=
   | (path : u32) : u32 -> (
     let b := buffer path;
@@ -87,14 +75,6 @@ let check_directory :=
     | 0 -> i
     | _ when get (b, i) < 32 -> fail "Control byte in directory.\n"
     | _                      -> check_directory b (i + 1)
-
-let number :=
-  | (b : bytes) (i n : u32) : u32 -> (
-    let digit := get (b, i) - 48;
-    match digit with
-      | _ when digit < 10 -> number b (i + 1) (n * 10 + digit)
-      | _                 -> n
-  )
 
 // A directory of programs from an earlier boot is still right, because its key has
 // the texts of C0 and Coda.
@@ -228,65 +208,12 @@ let identify :=
     path
   )
 
-// Do so many jobs of a stage with up to as many workers, and wait for all of them.
-let run_stage :=
-  | (all : stage) (count jobs : u32) : u32 -> (
-    let queue   := job_queue count;
-    let started := start_workers all queue (chunk (jobs, count));
-    let _       := ensure (0 < started) "Cannot start a worker.\n";
-    let failed  := await_workers queue started;
-    ensure (failed = 0) "Workspace build failed.\n"
-  )
-
-// The queue is a pipe with one byte for each job. It is full and closed
-// before the first worker starts, so a worker takes the next job as soon as
-// it is free and stops at the end of the pipe.
-let job_queue :=
-  | (count : u32) : u32 -> (
-    let (queue, entry) := host_pipe 0;
-    let _    := io_result queue;
-    let jobs := alloc count;
-    let _    := number_jobs jobs 0;
-    let _    := write_all entry jobs 0 count;
-    let _    := io_result (host_close entry);
-    queue
-  )
-
-let number_jobs :=
-  | (jobs : bytes) (i : u32) : u32 -> match size jobs - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (jobs, i, i);
-      number_jobs jobs (i + 1)
-    )
-
-// Return how many workers have started. Fewer than asked for do all jobs, too.
-let start_workers :=
-  | (all : stage) (queue count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let pid := host_fork 0;
-      match pid with
-        | 0 -> (
-          let _ := work_off (here 0) all queue (alloc 1);
-          process_exit 0
-        )
-        | _ when 2147483647 < pid -> 0
-        | _                       -> 1 + start_workers all queue (count - 1)
-    )
-
-let work_off :=
-  | (at : place) (all : stage) (queue : u32) (next : bytes) : u32 ->
-    match io_result (host_read (queue, 0, 1, next)) with
-      | 0 -> 0
-      | _ -> (
-        let i := get (next, 0);
-        let _ := match all with
-          | slow_coda       -> make_slowly at i
-          | fast_coda       -> make_again  at i
-          | workspace_tools -> build_job at i;
-        work_off at all queue next
-      )
+// A worker joins the text of its unit itself, because it has its own record file.
+let do_job :=
+  | (at : place) (all : stage) (i : u32) : u32 -> match all with
+    | slow_coda       -> make_slowly at i
+    | fast_coda       -> make_again  at i
+    | workspace_tools -> build_job at i
 
 let make_slowly :=
   | (at : place) (i : u32) : u32 -> (
@@ -340,19 +267,6 @@ let apple_loaders :=
     let _         := identify (link_object at dir "lyren-run" runner);
     link_object at dir "lyren-sys" (run_filter generator 0)
   )
-
-// Return how many workers have failed. Empty the queue after a failure, so
-// that no worker takes another job. Wait for every worker even then. The
-// launcher can remove the private directory as soon as this process ends.
-let await_workers :=
-  | (queue count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> match host_wait 4294967295 with
-      | 0 -> await_workers queue (count - 1)
-      | _ -> (
-        let _ := host_read (queue, 0, job_count, alloc job_count);
-        1 + await_workers queue (count - 1)
-      )
 
 // lyren build --next binds and links with the tools of the launcher. They have
 // no digest yet.

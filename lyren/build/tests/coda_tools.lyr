@@ -1,12 +1,13 @@
-// Send the filters of a Mac through Coda, as .x/darwin_units.lyr lists them:
+// Send the filters of a boot through Coda, as .x/darwin_units.lyr lists them:
 //
-//     coda_tools TOOLS WORK JOBS [SDK LINKER [FIRST LAST]]
+//     coda_tools TOOLS WORK JOBS [SDK LINKER] [FIRST LAST]
 //
-// Each one has to become an object file, but for those that refused.txt names with
-// the reason. That file is empty as long as Coda takes all of them. Then the tools
-// have to do what others do that Coda has not made. Without a Mac those are the
-// installed ones, and some run in Coda's interpreter, after all passes. A Mac runs
-// all of them, see coda_native.lyr, and units drawn from the seeds FIRST to LAST.
+// Each one has to become an object file for arm64 and on Linux a program too, but
+// for those that refused.txt names with the reason. That file is empty as long as
+// Coda takes all of them. Then the programs have to do what others do that Coda has
+// not made, see coda_native.lyr, and so do units drawn from the seeds FIRST to
+// LAST. A Mac needs its SDK and the linker. On Linux some tools also run in Coda's
+// interpreter, after all passes.
 //
 // TOOLS has the tools of a boot, and WORK is an empty directory. The list and the
 // table of runs stand in lyren/build/tests/coda_tools.
@@ -17,6 +18,7 @@ let place := new (
   work  : u32,
   coda  : u32,
   kind  : machine,
+  seeds : u32,
 )
 
 let machine := (
@@ -46,33 +48,28 @@ let main :=
     let _      := save (under work "image") image;
     let rows   := buffer (file (fixture "runs.txt"));
     let count  := digits (count_lines rows 0 0);
-    let place (kind := kind, ..) := at;
-    match kind with
-      | linux -> (
-        let _ := share_out trials;
-        out (append count (literal " runs of tools did the same in the interpreter.\n"))
-      )
-      | mac (_, _) -> (
-        let _ := share_out trials;
-        let _ := share_out builds;
-        let _ := build_draw at;
-        let _ := share_out drawings;
-        out (literal "The tools that Coda made did the same as the others.\n")
-      )
+    let _      := share_out trials;
+    let _      := share_out builds;
+    let _      := build_draw at;
+    let _      := share_out drawings;
+    out (append count (literal " runs and more of the tools of Coda did the same.\n"))
   )
 
 let here :=
   | (_ : u32) : place -> (
     let _    := initialize_driver 0;
     let work := arg 2;
-    let kind := match argc 0 with
-      | 4 -> linux
-      | _ -> mac (arg 4, arg 5);
+    let (kind, seeds) := match argc 0 with
+      | 4 -> (linux, 4)
+      | _ -> match get (buffer (arg 4), 0) with
+        | 47 -> (mac (arg 4, arg 5), 6)
+        | _  -> (linux, 4);
     place (
       tools := arg 1,
       work  := work,
       coda  := under work "coda",
       kind  := kind,
+      seeds := seeds,
     )
   )
 
@@ -86,13 +83,23 @@ let build_coda :=
       let (name, path) := coda_program i;
       let place (tools := tools, coda := coda, kind := kind, ..) := at;
       let _ := match kind with
-        | linux -> assemble_coda tools coda name path
-        | mac (_, _) -> (
-          let unit := run_filter (under tools "trim") (filter_text path);
-          bind_program at coda name unit
-        );
+        | linux      -> assemble_coda tools coda name path
+        | mac (_, _) -> bind_coda at i;
       build_coda at (i + 1)
     )
+
+// A Mac does not need the lowerer for Linux.
+let bind_coda :=
+  | (at : place) (i : u32) : u32 -> (
+    let (name, path) := coda_program i;
+    let place (tools := tools, coda := coda, ..) := at;
+    match is (literal name) "program_x64" with
+      | true  -> 0
+      | false -> (
+        let unit := run_filter (under tools "trim") (filter_text path);
+        bind_program at coda name unit
+      )
+  )
 
 let assemble_coda :=
   | (tools coda : u32) (name : bytes) (path : u32) : u32 -> (
@@ -140,11 +147,14 @@ let start_workers :=
     | _ -> match io_result (host_fork 0) with
       | 0 -> (
         let at := here 0;
-        let _  := match all with
+        let place (seeds := seeds, ..) := at;
+        let first := option seeds 1;
+        let last  := option (seeds + 1) 6;
+        let _     := match all with
           | objects  -> make_objects at i jobs
           | trials   -> compare_runs at (file (fixture "runs.txt")) i jobs 0 0
           | builds   -> compare_units at i jobs
-          | drawings -> compare_drawn at (option 6 1 + i) (option 7 6) jobs;
+          | drawings -> compare_drawn at (first + i) last jobs;
         process_exit 0
       )
       | _ -> start_workers all (i + 1) jobs
@@ -186,7 +196,7 @@ let make_objects :=
 
 let make_object :=
   | (at : place) (name : bytes) (unit : u32) : u32 -> (
-    let place (tools := tools, work := work, coda := coda, kind := kind) := at;
+    let place (tools := tools, work := work, coda := coda, kind := kind, ..) := at;
     let image := compile_unit (literal name) (under tools "c0_wide") unit;
     let _     := save (kept work name ".b0") image;
     match module_of coda image with
@@ -199,12 +209,23 @@ let make_object :=
             let start := slice object 0 4;
             let _     := ensure (is start "\xcf\xfa\xed\xfe") "No object file.\n";
             match kind with
-              | linux -> save (kept work name ".o") object
+              | linux -> make_program at name image module
               | mac (_, _) -> (
                 let _ := link_object at (native_dir at) (literal name) object;
                 bind_program at (direct_dir at) name unit
               )
           )
+      )
+  )
+
+let make_program :=
+  | (at : place) (name : bytes) (image module : u32) : u32 -> (
+    let place (work := work, coda := coda, ..) := at;
+    match program_of coda module with
+      | refused why -> refuse work name why
+      | given elf   -> (
+        let _ := keep_program (native_dir at) (literal name) elf;
+        direct_program at (literal name) image
       )
   )
 
@@ -254,7 +275,7 @@ let compare_runs :=
 
 let compare_run :=
   | (at : place) (row : u32) : u32 -> (
-    let place (tools := tools, work := work, ..) := at;
+    let place (work := work, ..) := at;
     let b      := buffer row;
     let mode   := after_word b 0;
     let source := after_word b mode;
@@ -263,14 +284,13 @@ let compare_run :=
     let letter := optional_word (slice row mode (source - 1));
     let text   := slice row source (end - 1) |> input_of work;
     let input  := append letter text;
+    let direct := join (direct_dir at) tool;
+    let _      := agree direct (join (native_dir at) tool) input row;
     let place (kind := kind, ..) := at;
     match kind with
-      | mac (_, _) -> (
-        let direct := join (direct_dir at) tool;
-        agree direct (join (native_dir at) tool) input row
-      )
+      | mac (_, _) -> 0
       | linux -> (
-        let status := filter_status (join tools tool) input;
+        let status := filter_status direct input;
         let wanted := expected (stream 1) status;
         let _      := must_be row (status = number b end 0) "It ended otherwise.\n";
         interpret at tool input wanted row

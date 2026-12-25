@@ -2,7 +2,8 @@
 
 This directory lowers a [module](../../graph/README.md) with a `main` to a static
 program for Linux. The choice of registers and the witness are those of
-[the machine path](../../machine/README.md). No build makes a tool this way yet.
+[the machine path](../../machine/README.md).
+[Each boot](#the-tools-of-a-boot) makes the filters of `lyren` this way.
 
 ```sh
 for tool in lift optimize program_x64; do
@@ -22,6 +23,26 @@ exits with 0 after a return, with 1 after a trap, with 1 and a line if the
 [units](../../.x/spec/semantics.md#charges) are used up, and with 2 and a line if the
 stack is full. The lifter refuses an image that uses calls of the system, so only
 filters can go this way.
+
+## The tools of a boot
+
+On Linux `./x boot` makes the compiler, the checkers, the formatters and all other
+filters of the package with Coda, see [pack.lyr](../../../.x/pack.lyr). A first
+compiler makes the three tools of Coda, and these make themselves again, because
+Coda's code is several times as fast. They stay in the directory `coda` of the
+install. If Coda refuses a filter, the boot takes the lowerer `filter` for it and says
+so. Programs that call the system, such as `lyren` itself, have their own linker.
+
+If a tool does something wrong, find out first whether Coda is the reason. This makes
+all of them with `filter`:
+
+```sh
+LYREN_BOOT_DIRECT=1 ./x boot
+```
+
+Run the tool again. If it is right now, the fault is in the lifter, in a pass or in
+this lowerer. The [comparison of both ways](../../../lyren/build/tests/README.md) can
+narrow it down to an input.
 
 | Answer of the lowerer | Meaning |
 | --- | --- |

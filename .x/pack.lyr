@@ -1,24 +1,152 @@
 // Build the package of a boot on Linux x86-64:
 //
-//     pack WORK
+//     pack WORK JOBS coda|direct
 //
+// WORK has the C0, the lowerer, the binder and the linker of the boot. They make a
+// first compiler with buffers in WORK/start. It compiles Coda, which then makes
+// itself again and all filters of the package. Up to JOBS workers take them from a
+// queue. The programs that call the system come last.
+//
+// If Coda refuses a filter, the first lowerer takes it, and the packer says so.
+let place := new (
+  work : u32,
+  dir  : u32,
+  way  : lowering,
+)
+
+// What a queue has jobs for, see workers.lyr.
+let stage := (
+  | slow_coda
+  | fast_coda
+  | package_filters
+)
+
+let package_filter_count := listed_count + 8
+
 // Expose only the driver on PATH. Its filters stay in a private directory.
 let main :=
   | (_ : u32) -> (
-    let _    := initialize_driver 0;
-    let work := arg 1;
-    let (dir, driver) := build_tools work muted;
-    let _    := install_inspectors dir 0;
-    let link := cat driver (literal "\t") (under work "lyren");
-    let _    := system_call "ln\t-s\t" link;
-    tool_sizes dir
+    let at := here 0;
+    let place (work := work, dir := dir, way := way) := at;
+    let jobs   := jobs_of (arg 2);
+    let _      := system_call "mkdir\t" (cat dir (literal "\t") (start_dir work));
+    let _      := bootstrap_filters work (start_dir work);
+    let _      := build_coda at jobs;
+    let _      := run_stage package_filters package_filter_count jobs;
+    let _      := fixed_point dir;
+    let _      := take_over work dir;
+    let _      := install_texts dir;
+    let driver := install_processes work dir muted;
+    let link   := cat driver (literal "\t") (under work "lyren");
+    let _      := system_call "/bin/ln\t-s\t" link;
+    tool_sizes dir way
   )
 
-let install_inspectors :=
-  | (dir i : u32) : u32 -> match inspector_count - i with
-    | 0 -> 0
-    | _ -> (
-      let (name, paths) := inspector i;
-      let _ := assemble dir name paths;
-      install_inspectors dir (i + 1)
-    )
+let here :=
+  | (_ : u32) : place -> (
+    let _    := initialize_driver 0;
+    let work := arg 1;
+    place (work := work, dir := under work "workspace-tools", way := way_of (arg 3))
+  )
+
+let start_dir :=
+  | (work : u32) : u32 -> under work "start"
+
+let build_coda :=
+  | (at : place) (jobs : u32) : u32 -> (
+    let place (work := work, way := way, ..) := at;
+    match way with
+      | by_link -> 0
+      | by_coda -> (
+        let _ := system_call "mkdir\t" (coda_dir work);
+        let _ := run_stage slow_coda 3 jobs;
+        run_stage fast_coda 3 jobs
+      )
+  )
+
+let coda_dir :=
+  | (work : u32) : u32 -> under work "coda"
+
+let do_job :=
+  | (at : place) (all : stage) (i : u32) : u32 -> (
+    let place (work := work, ..) := at;
+    match all with
+      | slow_coda       -> make_slowly work i
+      | fast_coda       -> make_again  work i
+      | package_filters -> make_filter at   i
+  )
+
+let make_slowly :=
+  | (work i : u32) : u32 -> (
+    let start := start_dir work;
+    let (name, paths) := coda_program i;
+    assemble_wide start name paths
+  )
+
+let make_again :=
+  | (work i : u32) : u32 -> (
+    let start := start_dir work;
+    let (name, paths) := coda_program i;
+    let image := compile_filter start name paths;
+    install_through start work (coda_dir work) name image
+  )
+
+// Install what Coda makes of an image. The programs of Coda stand in the directory
+// coda.
+let install_through :=
+  | (coda work dir : u32) (name : bytes) (image : u32) : u32 ->
+    match program_through coda image with
+      | given elf -> install_program dir name elf
+      | refused (program, why) -> (
+        let _ := refusal_line name program why;
+        install_image dir name image (under (start_dir work) "filter")
+      )
+
+let make_filter :=
+  | (at : place) (i : u32) : u32 -> (
+    let place (work := work, dir := dir, way := way) := at;
+    let start := start_dir work;
+    let (name, paths) := package_filter i;
+    let image := compile_filter start name paths;
+    match way with
+      | by_link -> install_image dir name image (under start "filter")
+      | by_coda -> install_through (coda_dir work) work dir name image
+  )
+
+// The largest filters come first, so that the workers end
+// at about the same time.
+let package_filter :=
+  | (i : u32) : (bytes, u32) -> match i with
+    | _ when i < listed_count -> listed_unit (listed_count - 1 - i)
+    | _                       -> own_filter (i - listed_count)
+
+let own_filter :=
+  | (i : u32) : (bytes, u32) -> match i with
+    | 0 -> ("c0",      compiler_paths 0)
+    | 1 -> ("c0_wide", c0_wide_paths  0)
+    | 2 -> ("trim",    trim_source    0)
+    | 3 -> ("filter", lowerer_unit "filter_entry.lyr")
+    // Generated user programs retain ordinary, unbuffered stream semantics.
+    | 4 -> ("lower", lowerer_unit "program_entry.lyr")
+    | 5 -> ("bind",     binder_unit    0)
+    | 6 -> ("link",     linker_unit    0)
+    | _ -> ("fmt_next", next_formatter 0)
+
+// The compiler of the package has to write the image in the tree for its own
+// sources, as the one that compiled it did.
+let fixed_point :=
+  | (dir : u32) : u32 -> (
+    let source   := run_filter (under dir "trim") (unit_text (compiler_paths 0));
+    let actual   := run_filter (under dir "c0") source;
+    let expected := file (core_file "compiler.b0");
+    ensure (same actual expected) "Compiler fixed point failed.\n"
+  )
+
+// The boot, lyren build --next and the tests take the binder and the linker of the
+// package from WORK.
+let take_over :=
+  | (work dir : u32) : u32 -> (
+    let files := append (under dir "bind\t") (under dir "bind.id\t");
+    let more  := append (under dir "link\t") (under dir "link.id\t");
+    system_call "/bin/ln\t-f\t" (cat files more work)
+  )

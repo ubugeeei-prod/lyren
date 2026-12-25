@@ -1,17 +1,35 @@
 // The way of a tool through Coda: lift reads the image of C0 as a module,
-// optimize runs the passes on it, and program writes an object file for aarch64.
-// coda/README.md has each of them.
+// optimize runs the passes on it, and program writes an object file for aarch64 or
+// program_x64 a program for Linux. coda/README.md has each of them.
 
-// The programs of Coda that a build needs, in the order of their use. The last one
-// is the interpreter, which only a test starts.
-let coda_program_count := 4
+// The programs of Coda. A build for Linux needs the first three, and one for a Mac
+// takes program in place of program_x64. The last one is the interpreter, which
+// only a test starts.
+let coda_program_count := 5
 
 let coda_program :=
   | (i : u32) : (bytes, u32) -> match i with
-    | 0 -> ("lift",     literal "coda/lift/lift_main.lyr")
-    | 1 -> ("optimize", literal "coda/graph/optimize_main.lyr")
-    | 2 -> ("program",  literal "coda/arch/aarch64/program.files")
-    | _ -> ("evaluate", literal "coda/graph/run_main.lyr")
+    | 0 -> ("lift",        literal "coda/lift/lift_main.lyr")
+    | 1 -> ("optimize",    literal "coda/graph/optimize_main.lyr")
+    | 2 -> ("program_x64", literal "coda/arch/x64/program.files")
+    | 3 -> ("program",     literal "coda/arch/aarch64/program.files")
+    | _ -> ("evaluate",    literal "coda/graph/run_main.lyr")
+
+// With LYREN_BOOT_DIRECT=1 a boot takes the ways without Coda for everything, which
+// shows in one step whether Coda is the reason of a wrong result.
+let lowering := (
+  | by_coda
+  | by_link
+)
+
+let way_of :=
+  | (word : u32) : lowering -> match word with
+    | _ when is word "coda"   -> by_coda
+    | _ when is word "direct" -> by_link
+    | _ -> (
+      let _ := fail "Expected coda or direct.\n";
+      by_link
+    )
 
 // What a step gives: a record, or which program refused its input and why.
 let step := (
@@ -22,11 +40,17 @@ let step := (
 let all_passes :=
   "some ranges share inputs line inline ranges share inputs line uncalled dead\n"
 
-// The object of an image.
+// The object of an image for aarch64.
 let object_through :=
   | (coda image : u32) : step -> match module_of coda image with
     | refused why  -> refused why
     | given module -> object_of coda module
+
+// The program of an image for Linux.
+let program_through :=
+  | (coda image : u32) : step -> match module_of coda image with
+    | refused why  -> refused why
+    | given module -> program_of coda module
 
 // The module of an image, after the passes.
 let module_of :=
@@ -45,6 +69,9 @@ let improved :=
 
 let object_of :=
   | (coda module : u32) : step -> coda_step coda "program" module
+
+let program_of :=
+  | (coda module : u32) : step -> coda_step coda "program_x64" module
 
 // A refusal is a line such as P9@679973 or `unsupported size`. Without its offset
 // it stays the same when a tool changes.
@@ -66,3 +93,10 @@ let reason_end :=
     | 10 -> i
     | 64 -> i
     | _  -> reason_end b (i + 1)
+
+// Say which program of Coda refused a tool and why, before it goes the other way.
+let refusal_line :=
+  | (name program : bytes) (why : u32) : u32 -> (
+    let who := cat (literal "Coda refuses ") (literal name) (literal ": ");
+    append (cat who (literal program) (literal " ")) (append why (lf 0)) |> log
+  )

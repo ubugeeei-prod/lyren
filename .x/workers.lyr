@@ -1,0 +1,98 @@
+// Workers for a packer. It calls run_stage and has these:
+//
+//     place                what a worker has to know
+//     here                 the place from the arguments of the program
+//     stage                what a queue has jobs for
+//     do_job at all i      one job
+//
+// A fork inherits the record file and its seek position, so each worker opens its
+// own and reads the arguments again. None of the jobs of a stage reads what
+// another one writes.
+
+// The number of a job is one byte.
+let most_jobs := 256
+
+// How many workers the user asks for.
+let jobs_of :=
+  | (word : u32) : u32 -> (
+    let jobs := number (buffer word) 0 0;
+    let _    := ensure (0 < jobs) "Expected the number of jobs.\n";
+    jobs
+  )
+
+let number :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit with
+      | _ when digit < 10 -> number b (i + 1) (n * 10 + digit)
+      | _                 -> n
+  )
+
+// Do so many jobs of a stage with up to as many workers, and wait for all of them.
+let run_stage :=
+  | (all : stage) (count jobs : u32) : u32 -> (
+    let queue   := job_queue count;
+    let started := start_workers all queue (chunk (jobs, count));
+    let _       := ensure (0 < started) "Cannot start a worker.\n";
+    let failed  := await_workers queue started;
+    ensure (failed = 0) "Workspace build failed.\n"
+  )
+
+// The queue is a pipe with one byte for each job. It is full and closed
+// before the first worker starts, so a worker takes the next job as soon as
+// it is free and stops at the end of the pipe.
+let job_queue :=
+  | (count : u32) : u32 -> (
+    let (queue, entry) := host_pipe 0;
+    let _    := io_result queue;
+    let jobs := alloc count;
+    let _    := number_jobs jobs 0;
+    let _    := write_all entry jobs 0 count;
+    let _    := io_result (host_close entry);
+    queue
+  )
+
+let number_jobs :=
+  | (jobs : bytes) (i : u32) : u32 -> match size jobs - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (jobs, i, i);
+      number_jobs jobs (i + 1)
+    )
+
+// Return how many workers have started. Fewer than asked for do all jobs, too.
+let start_workers :=
+  | (all : stage) (queue count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let pid := host_fork 0;
+      match pid with
+        | 0 -> (
+          let _ := work_off (here 0) all queue (alloc 1);
+          process_exit 0
+        )
+        | _ when 2147483647 < pid -> 0
+        | _                       -> 1 + start_workers all queue (count - 1)
+    )
+
+let work_off :=
+  | (at : place) (all : stage) (queue : u32) (next : bytes) : u32 ->
+    match io_result (host_read (queue, 0, 1, next)) with
+      | 0 -> 0
+      | _ -> (
+        let _ := do_job at all (get (next, 0));
+        work_off at all queue next
+      )
+
+// Return how many workers have failed. Empty the queue after a failure, so
+// that no worker takes another job. Wait for every worker even then. The
+// launcher can remove the private directory as soon as this process ends.
+let await_workers :=
+  | (queue count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> match host_wait 4294967295 with
+      | 0 -> await_workers queue (count - 1)
+      | _ -> (
+        let _ := host_read (queue, 0, most_jobs, alloc most_jobs);
+        1 + await_workers queue (count - 1)
+      )

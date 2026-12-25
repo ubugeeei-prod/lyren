@@ -312,7 +312,7 @@ code "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,em
 bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
   .x/{native_host,build_steps,workspace}.lyr \
   .x/{darwin_sources,darwin_units,coda_tools}.lyr \
-  .x/{darwin_coda,darwin_pack}.lyr \
+  .x/{darwin_coda,darwin_pack,workers}.lyr \
   > "$package/pack.lyr"
 "$work/bind" < "$package/bind.lyr" > "$package/bind.lrp"
 "$package/link" < "$package/bind.lrp" > "$package/bind.o"
@@ -346,9 +346,10 @@ A filter only reads and writes bytes, so the boot makes it with
 image, [lift](../../coda/lift/README.md) reads that as a module, the
 [passes](../../coda/graph/README.md#optimize-a-module) improve it, and
 [program](../../coda/arch/aarch64/README.md#programs) writes the object file.
-[darwin_coda.lyr](../../.x/darwin_coda.lyr) has these steps and
-[coda_tools.lyr](../../.x/coda_tools.lyr) the list of the passes. The driver, the
-editor and the language server call the host. They still take `bind` and `link`.
+[coda_tools.lyr](../../.x/coda_tools.lyr) has these steps and the list of the
+passes, also for [Linux](../../coda/arch/x64/README.md#the-tools-of-a-boot). The
+driver, the editor and the language server call the host. They still take `bind` and
+`link`.
 
 Before the first filter, `bind` and `link` make Coda's three programs and
 `c0_wide`. Then these make themselves again, because Coda's code is several times

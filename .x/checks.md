@@ -11,7 +11,8 @@ On Linux x86-64, a [boot](../lyren/bootstrap/b0/native/README.md) in a trusted
 checkout needs Bash, procfs and GNU coreutils. It leaves the driver, its private
 `workspace-tools` and the binder and linker in one directory under `.work`. The
 `check` job of each pull request runs these commands. They need no Rust. The
-driver supports repository tasks, local builds,
+[packer](pack.lyr) sends all filters
+[through Coda](../coda/arch/x64/README.md#the-tools-of-a-boot). The driver supports repository tasks, local builds,
 [pinned tools](../lyren/build/native/tools/) and [editor sessions](../lyren/lsp/native/).
 
 ```bash

@@ -117,23 +117,22 @@ that a unit misses or declares twice, and a line that asks for memory behind
 another one.
 
 [coda_tools.lyr](coda_tools.lyr) sends the filters of that list through
-[Coda](../../../coda/README.md) and compares the filters that
-[runs.txt](coda_tools/runs.txt) names in its interpreter with the installed ones.
-CI starts it after `./x build`. If Coda refuses a filter, it stops with the name
-and the reason. Put that line into [refused.txt](coda_tools/refused.txt) if the
-filter is right and only too large.
+[Coda](../../../coda/README.md). CI starts it after `./x build`. If Coda refuses a
+filter, it stops with the name and the reason. Put that line into
+[refused.txt](coda_tools/refused.txt) if the filter is right and only too large.
 
-On a Mac the same program goes further, see [coda_native.lyr](coda_native.lyr).
-It links what Coda made and compares each of these programs with one that the
-binder and the process linker make of the same unit: the output, the lines for
-the user and the status. First the filters take
-the inputs of the table, then three of them work on the units of all filters.
+Then [coda_native.lyr](coda_native.lyr) compares each program of Coda with one that
+is made without it: on a Mac by the binder and the process linker, and on Linux by
+`filter`. The output, the lines for the user and the status have to be the same.
+First the filters take the inputs of [runs.txt](coda_tools/runs.txt), and on Linux
+Coda's interpreter does as well. Then three filters work on the units of all filters.
 After that [draw.lyr](coda_tools/draw.lyr) writes units of S0, each from a seed. A
 unit has 24 programs, and each of them runs with seven inputs. They divide by
 zero, leave a region, call themselves until the stack is full or spend the whole
-budget. A difference names the unit, the program and the input. The
-[Mac job](../../../.github/CONTRIBUTING.md#a-mac-in-ci) takes the seeds 1 to 6.
-Give others behind the linker:
+budget. A difference names the unit, the program and the input. CI takes the seeds
+1 to 6 on Linux and [on a Mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci). Give
+others at the end. Linux needs no SDK and no linker, so there they stand behind the
+number of jobs. On a Mac:
 
 ```sh
 work=$(dirname "$(cat .work/boot-path)") sdk=$(xcrun --sdk macosx --show-sdk-path)
