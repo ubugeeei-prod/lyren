@@ -1,14 +1,15 @@
 # Kept loans
 
-Six files implement the part of
+Seven files implement the part of
 [borrow checking](../.x/spec/26-destruction.md#borrow-checking) that
 follows a loan past the call that took it. [loans.lyr](loans.lyr) keeps the
 table of loans, [uses.lyr](uses.lyr) tells which of them a use of a place
 ends, [loan_types.lyr](loan_types.lyr) reads from the type of a callee which
 its result holds, [parts.lyr](parts.lyr) tells which part of a value a loan
 belongs to, [passing.lyr](passing.lyr) moves the loans of the arguments into
-the parts of a result, and [flow.lyr](flow.lyr) joins the states of names
-where paths meet. [rules.md](rules.md) states the loans of one call.
+the parts of a result, [stores.lyr](stores.lyr) tells which of them a call may
+put into a cell, and [flow.lyr](flow.lyr) joins the states of names where paths
+meet. [rules.md](rules.md) states the loans of one call.
 
 ## What keeps a loan
 
@@ -123,6 +124,30 @@ A use of a name is a use of every part. After `let p := (view x, view y);`
 and `shut y`, matching on `p` is an error at `shut y`, and so is `p.left`
 for a record, whichever part the code goes on with.
 
+## What a call stores
+
+A call with the effect `state` may put a loan into storage that another
+argument lends: a cell behind any loan, or what a `mut` input lends. The
+declared type of the callee tells which, as it does for a result. What came in
+as the same type parameter or with the same named region may go there. So
+`put c (view x)` may store the loan of `x` in `c` for
+`put : ref {r} (cell a) -> a -> () / state r`. A function that a name declares
+with clauses stores nothing else, since the check of its body refuses that: a
+loan type without a region has one of its own in each input. So in the body of
+`| (c : ref (cell (ref t))) (x : ref t) -> cell.set c x` the store is
+unsupported, and with `ref {q} t` in both inputs it is accepted. Any other
+callee, as `cell.set`, an input or the value of a local, may store every loan
+that comes in with it.
+
+- What borrows a place of this computation may not go behind a loan input:
+  `| (c : ref (cell (ref t))) (h : t) -> cell.set c (view h)` is an ownership
+  error, since the cell outlives `h`.
+- In a cell that this computation owns it would have to keep `h` in place, and
+  no name takes on a loan after it was bound yet. So there it is unsupported.
+- A loan that a caller gave may go into a cell that this computation owns.
+- A function that waits for the rest of its inputs has no type that tells of
+  such a store. So `cell.set c` is unsupported for a cell with room for a loan.
+
 ## When a loan ends
 
 Moving the owner or lending it exclusively ends a shared loan of it, and
@@ -180,13 +205,10 @@ These uses are `unsupported region`, and never accepted.
   `with_handle : handle -> (ref handle -> b) -> b`. The spec refuses it.
 - How long a temporary that owns something lives once the call that borrowed
   it has ended, as in `size (view (handle 1))`.
+- A call that may [store](#what-a-call-stores) a loan of a place of this
+  computation in a cell of it, or one that no type tells about.
 - Which part of the payload of a declared sum a loan belongs to, and which
   part of a value from the fifth level or the 31st part on.
-- A loan that a call may put into a cell which it is only lent, as
-  `cell.set c (ref x)`, since the cell may outlive `x`. A call of
-  `put : a -> ref {r} (cell a) -> () / state r` is one too if `a` holds a loan.
-  A function that changes no `state` puts nothing there, and the name of a
-  declaration or a text literal, as in `cell.set c "a"`, holds no such loan.
 - Giving away a name whose type is not known yet, as `n` in
   `let n := none; let r := view n; let p := n;`, once `r` is used after it.
   That use copies `n` or moves it, as its type will tell.
@@ -214,4 +236,6 @@ nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call
 [passes on](../.x/tests/ownership/borrows/passed.lyr), what may leave their
 [bodies](../.x/tests/ownership/borrows/bodies.lyr), and the loans of
 [slices](../.x/tests/ownership/borrows/slices.lyr) and of the elements that a
-[call](../.x/tests/ownership/borrows/slice_calls.lyr) takes.
+[call](../.x/tests/ownership/borrows/slice_calls.lyr) takes. The
+[stores](../.x/tests/ownership/borrows/stores.lyr) are those of a call that may
+put a loan into a cell.

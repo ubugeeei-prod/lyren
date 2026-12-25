@@ -325,14 +325,17 @@ let reaching :=
 let loan_free :=
   | (e : bytes) (ty : u32) : bool -> free_of e ty any_loan
 
-// What a walk over a type looks for: a loan of any sort, only a function or a
-// pending future, each of which may retain some, or a cell that may keep one,
-// also behind a loan. A task, kind 51, is a future that its scope runs.
+// What a walk over a type looks for: a loan of any sort, or only a function or
+// a pending future, each of which may retain some. A task, kind 51, is a future
+// that its scope runs. The other two are for what a call may store, see
+// stores.lyr: a place that takes a loan in what somebody else lends, and a loan
+// that leads to one.
 let sought := (
   | any_loan
   | a_function
   | a_future
-  | a_keeping_cell
+  | a_store
+  | a_link
 )
 
 // A walk over a type looks at so many types at most, so deep in fields,
@@ -357,9 +360,7 @@ let loan_unknown :=
     | _                                 -> opposite (holds_kind e ty type_future)
 
 // What is left of the budget after a type without a loan, or zero. inside is
-// the sum whose payloads are being read, counted from one, or in_cell. A type
-// parameter holds nothing in either: the argument of the sum is read apart, and
-// a call of a function tells what the parameter in the type of a cell stands for.
+// the sum whose payloads are being read, counted from one.
 let free_within :=
   | (e : bytes) (ty : u32) (what : sought) (inside depth budget : u32) : u32 -> (
     let t    := resolve e ty;
@@ -375,13 +376,14 @@ let free_within :=
       | _ when kind - type_ptr < 8 -> left
       | _ when kind = type_never   -> left
       | 42 when 0 < inside         -> left
+      | _ when stores_nothing e t what -> left
       | 6  -> free_within e (type_second e t) what inside depth left
       | 7  -> free_within e (type_first  e t) what inside depth left
-      | 15 -> free_cell   e (type_first  e t) what inside depth left
-      | 27 -> free_within e (type_first  e t) what inside depth left
-      | 29 -> free_within e (type_first  e t) what inside depth left
-      | 30 -> free_within e (type_first  e t) what inside depth left
-      | 46 -> free_within e (type_first  e t) what inside depth left
+      | 15 -> free_cell e t what inside depth left
+      | 27 -> free_within e (type_first e t) what inside depth left
+      | 29 -> free_within e (type_first e t) what inside depth left
+      | 30 -> free_within e (type_first e t) what inside depth left
+      | 46 -> free_within e (type_first e t) what inside depth left
       | 50 -> left
       | 16 -> free_fields e (type_first e t) what inside depth left
       | 8  -> free_holder e t what inside depth left
@@ -397,43 +399,51 @@ let free_within :=
         free_within e (type_second e t) what inside depth rest
       )
       | 43 -> free_sum e t what inside depth left
-      | _  -> match seeks_cell what with
-        | true  -> left
-        | false -> 0
+      | _  -> 0
   )
 
-let seeks_cell :=
-  | (what : sought) : bool -> match what with
-    | any_loan       -> false
-    | a_function     -> false
-    | a_future       -> false
-    | a_keeping_cell -> true
-
-// The contents of a cell, which may be a loan that it keeps.
-let in_cell := 4294967295
-
-let free_cell :=
-  | (e : bytes) (contents : u32) (what : sought) (inside depth left : u32) : u32 ->
-    match seeks_cell what with
-      | true  -> free_within e contents any_loan in_cell depth left
-      | false -> free_within e contents what     inside  depth left
-
-// A sum hides its payloads, so one that may hold a loan may hold a cell that
-// keeps one.
 let free_sum :=
   | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
     let index    := type_second e t;
     let argument := type_first  e t;
-    match seeks_cell what with
-      | true  -> free_sum e t any_loan in_cell depth left
-      | false -> (
-        let rest := match argument with
-          | 0 -> left
-          | _ -> free_within e argument what inside (depth - 1) left;
-        match index + 1 = inside with
-          | true  -> rest
-          | false -> free_payloads e index (first_constructor e index) what depth rest
-      )
+    let rest     := match argument with
+      | 0 -> left
+      | _ -> free_within e argument what inside (depth - 1) left;
+    match index + 1 = inside with
+      | true  -> rest
+      | false -> free_payloads e index (first_constructor e index) what depth rest
+  )
+
+// A cell takes a loan if its contents have room for one, and so does what an
+// exclusive loan lends. A parameter of the sum being read may have it.
+let free_cell :=
+  | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
+    let held := type_first e t;
+    match what with
+      | a_store    -> free_within e held any_loan 0      depth left
+      | a_link     -> free_within e held what     inside depth left
+      | any_loan   -> free_within e held what     inside depth left
+      | a_function -> free_within e held what     inside depth left
+      | a_future   -> free_within e held what     inside depth left
+  )
+
+// Whether a type leads to no such place: a function cannot look into a value of
+// a type parameter, nor anyone into one of an unknown type, and what a provider
+// or its handler serves is a new place.
+let stores_nothing :=
+  | (e : bytes) (t : u32) (what : sought) : bool -> (
+    let closed := match type_kind e t with
+      | 11 -> true
+      | 31 -> true
+      | 32 -> true
+      | 42 -> true
+      | _  -> false;
+    match what with
+      | a_store    -> closed
+      | a_link     -> closed
+      | any_loan   -> false
+      | a_function -> false
+      | a_future   -> false
   )
 
 let free_fields :=
@@ -455,6 +465,8 @@ let free_holder :=
     let kind := type_kind e t;
     match what with
       | any_loan   -> 0
+      | a_store    -> free_loan e t depth left
+      | a_link     -> free_loan e t depth left
       | a_future   -> match kind with
         | 14 -> 0
         | 51 -> 0
@@ -464,11 +476,17 @@ let free_holder :=
         | 18 -> left
         | 55 -> left
         | _  -> free_within e (type_first e t) what inside depth left
-      | a_keeping_cell -> match kind with
-        | 10 -> left
-        | 18 -> left
-        | _  -> free_within e (type_first e t) what inside depth left
   )
+
+// What a loan leads to: an exclusive one lets its holder replace all of it, and
+// a shared one the contents of a cell. A slice lends its elements. A function
+// or a future gives nobody the places that it retains.
+let free_loan :=
+  | (e : bytes) (t depth left : u32) : u32 -> match type_kind e t with
+    | 8  -> free_within e (type_first e t) a_store  0 depth left
+    | 28 -> free_within e (type_first e t) a_store  0 depth left
+    | 9  -> free_within e (type_first e t) any_loan 0 depth left
+    | _  -> left
 
 // The payloads as declared: a parameter stands for the argument, which is
 // read apart.

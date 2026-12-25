@@ -1,0 +1,477 @@
+// MEM.BORROW - chapter 26, Borrow checking. A call may put a loan into a cell
+// that it is lent, or into what a mut input lends, and the loan lasts as long
+// as that place. The declared type of the callee tells which loans go there.
+// Each source is a whole unit.
+
+// c holds the loan of h that same gave, so h must stay in place while c is
+// used. The checker says unsupported at the store, since no name takes on a
+// loan after it was bound yet.
+let cell_keeps_loan := (
+  id := "MEM.BORROW.160",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        cell.set c (same h);
+        let n := close h;
+        look c + n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "h;"),
+    message := "h moves while c, which look reads, still holds its loan.",
+  ),
+)
+
+// The last use of c comes before h moves.
+let cell_used_in_time := (
+  id := "MEM.BORROW.161",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        cell.set c (same h);
+        let n := look c;
+        close h + n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// The cell belongs to a caller, which may read it after store has dropped h.
+let cell_of_caller := (
+  id := "MEM.BORROW.162",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let store :=
+      | (c : ref (cell (ref handle))) (h : handle) : () -> cell.set c (same h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(same h)"),
+    message := "The cell outlives h, whose loan it would hold.",
+  ),
+)
+
+// A number holds no loan, so h is free again after size h.
+let cell_of_numbers := (
+  id := "MEM.BORROW.163",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let use :=
+      | (h : handle) : u32 -> (
+        let c := cell (u32 1);
+        cell.set c (size h);
+        let n := close h;
+        cell.set c n;
+        n
+      )
+
+    let main :=
+      | () -> use (handle 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4"),
+)
+
+// Both loans come from a caller and outlive c.
+let cell_of_input_loans := (
+  id := "MEM.BORROW.164",
+  source := raw """
+    let handle := new u32
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let put :=
+      | (c : ref (cell a)) (x : a) : () -> cell.set c x
+
+    let use :=
+      | (r : ref handle) (s : ref handle) : u32 -> (
+        let c := cell r;
+        put c s;
+        look c
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// What comes in as an a goes where put has room for an a.
+let parameter_tells := (
+  id := "MEM.BORROW.165",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let put :=
+      | (c : ref (cell a)) (x : a) : () -> cell.set c x
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        put c (same h);
+        let n := close h;
+        look c + n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "h;"),
+    message := "h moves while c still holds the loan that put stored.",
+  ),
+)
+
+// first_of stores an a, and c holds a b. So c takes no loan of h, and look c
+// runs after h moved.
+let other_parameter := (
+  id := "MEM.BORROW.166",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let first_of :=
+      | (c : ref (cell a)) (d : ref (cell b)) (x : a) : () -> cell.set c x
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        let d := cell (u32 1);
+        first_of d c 5;
+        let n := close h;
+        look c + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The two loan types of turn have regions of their own. So turn cannot store
+// the second in the first, and v is free of h.
+let unnamed_exclusive := (
+  id := "MEM.BORROW.167",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let turn :=
+      | (v : mut view) (h : ref handle) : u32 -> 3
+
+    let see :=
+      | (v : ref view) : u32 -> 3
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let v := view (whole := r, count := 1,);
+        let k := turn v h;
+        let n := close h;
+        see v + k + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Nothing says that x lasts as long as the loans in c do. A region that both
+// name says so.
+let unnamed_store := (
+  id := "MEM.BORROW.168",
+  source := raw """
+    let handle := new u32
+
+    let store :=
+      | (c : ref (cell (ref handle))) (x : ref handle) : u32 -> (
+        cell.set c x;
+        3
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "x;"),
+    message := "The loans in c may outlast that of x.",
+  ),
+)
+
+// x comes in with the region of the loans that c holds.
+let named_store := (
+  id := "MEM.BORROW.169",
+  source := raw """
+    let handle := new u32
+
+    let store :=
+      | (c : ref (cell (ref {r} handle))) (x : ref {r} handle) : () -> cell.set c x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The named region tells the caller that c takes the loan of h.
+let region_tells := (
+  id := "MEM.BORROW.170",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let store :=
+      | (c : ref (cell (ref {r} handle))) (x : ref {r} handle) : () -> cell.set c x
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        store c (same h);
+        let n := close h;
+        look c + n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "h;"),
+    message := "h moves while c still holds the loan that store put there.",
+  ),
+)
+
+// p stores what it is given in c, which its type does not tell. Nothing else
+// uses h, so the program is fine.
+let waiting_store := (
+  id := "MEM.BORROW.171",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        let p := cell.set c;
+        p (same h);
+        look c
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// p puts the loan of h into any cell that it is given.
+let waiting_value := (
+  id := "MEM.BORROW.172",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let into :=
+      | (x : a) (c : ref (cell a)) : () -> cell.set c x
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let c := cell r;
+        let p := into (same h);
+        p c;
+        let n := close h;
+        look c + n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 20, text := "h;"),
+    message := "h moves while c still holds the loan that p stored.",
+  ),
+)
+
+// The type of g has no effect, so g stores nothing in c.
+let callback_store := (
+  id := "MEM.BORROW.173",
+  source := raw """
+    let handle := new u32
+
+    let run :=
+      | (g : ref (cell (ref handle)) -> ref handle -> ()) (c : ref (cell (ref handle)))
+        (x : ref handle) : u32 -> (
+          g c x;
+          3
+        )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// k may run with a loan that ends before c does.
+let captured_cell := (
+  id := "MEM.BORROW.174",
+  source := raw """
+    let handle := new u32
+
+    let look :=
+      | (c : ref (cell (ref handle))) : u32 -> 5
+
+    let use :=
+      | (r : ref handle) : u32 -> (
+        let c := cell r;
+        let k :=
+          | (x : ref handle) : () -> cell.set c x;
+        look c
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "x;"),
+    message := "The loan of x may end before c does.",
+  ),
+)
+
+// The function value lends h, and c keeps it. Nothing moves h.
+let stored_function := (
+  id := "MEM.BORROW.175",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let use :=
+      | (h : handle) : u32 -> (
+        let c := cell (| () : u32 -> 1);
+        cell.set c (| () : u32 -> size h);
+        3
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// The type of g names no region that both of its inputs share, so g stores no
+// loan of x in c, although it may write there.
+let callback_state := (
+  id := "MEM.BORROW.176",
+  source := raw """
+    let handle := new u32
+
+    let run :=
+      | (g : ref {q} (cell (ref handle)) -> ref handle -> () / state q)
+        (c : ref {q} (cell (ref handle))) (x : ref handle) : u32 / state q -> (
+          g c x;
+          3
+        )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)

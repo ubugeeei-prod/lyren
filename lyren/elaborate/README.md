@@ -63,7 +63,8 @@ files. The second starts with the first six of them.
     body that runs later captures.
 16. [parts.lyr](parts.lyr) tells which part of a value holds a loan.
 17. [passing.lyr](passing.lyr) moves the loans of the arguments into the parts
-    of a call's result.
+    of a call's result. [stores.lyr](stores.lyr) tells which of them the call
+    may store.
 18. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.
@@ -141,7 +142,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-336,900 bytes and 85,600 tokens, the settling filter 105,500 bytes
+342,000 bytes and 86,800 tokens, the settling filter 105,500 bytes
 and 28,300 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.

@@ -548,9 +548,10 @@ have the rules for [guards and patterns](guards.md) and for
   They follow loans forward through one clause, by place and not by field:
   lending a field lends the place that owns it. The loans that a value keeps
   are known by [its parts](loans.md#parts).
-  General region inference is missing: a loan written into a cell or a
-  field, and what a function's type leaves open, need it. A loop is a
-  recursive call, whose loans its signature bounds. See
+  General region inference is missing: a cell of this computation that
+  [takes on a loan](loans.md#what-a-call-stores), and what a function's type
+  leaves open, need it. A loop is a recursive call, whose loans its signature
+  bounds. See
   [Suite 48](../../tests/compiler/destruction/).
 - **Loans.** A local lent to a call, perhaps in parentheses, stays lent
   until the call returns, after its later arguments. While it is lent it
