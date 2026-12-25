@@ -46,9 +46,11 @@ requests goes to the host, so the row `e` may name only what a host can answer:
 | `io`, `fs.read` and the effects of its other [operations](28-computation.md#operations) | It performs the operation and answers with a value. An error is an answer too. |
 | `log` | It writes each entry on a line of the output. |
 | `fail`, `fail t` | It names the failure on the error stream and leaves with status 1. |
-| `alloc`, `state`, `async`, `diverge` | Nothing to answer: the program has its heap, its cells and its tasks for itself, and it may run without an end. |
+| `alloc`, `state`, `async`, `sync`, `diverge` | Nothing to answer: the program has its heap, its cells and its tasks for itself, and it may run without an end. |
 
-Any other request has nobody behind it, so it is an error at `main`.
+Any other request has nobody behind it, so it is an error at `main`. That holds for
+`unsafe` too: the host cannot say why an unchecked access is right, so the program
+has to, with a [boundary](21-resources.md#effects-and-handlers) around it.
 
 A program ends with a status, which is a number from 0 to 255. If the result of
 `main` is this type, it says the status:

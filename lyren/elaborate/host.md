@@ -29,6 +29,11 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 - Any other name without a value is `unsupported effects`. An operation of the unit
   needs a handler, and no form of a handler is checked yet.
 
+`main` may request all of them, since the host stands behind it, as
+[chapter 30](../.x/spec/30-execution.md#program-entry) says. `check_entry` of
+[host.lyr](host.lyr) refuses a `main` whose row has `unsafe`, see
+[EFF.HOST.011](../.x/tests/effects/host/operations.lyr).
+
 ## Where they run
 
 A [native program](../generate/program.md) asks the system. The
