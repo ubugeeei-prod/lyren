@@ -71,7 +71,9 @@ results.
 - CI runs every suite on each push of a pull request in about seven minutes.
   Run the formatter and the suite that covers your change, then push. Only the
   [browser suite](../tests/compiler/browser/README.md#run) waits for the merge.
-  If you change a page of the book, start it by hand.
+  If you change a page of the book, start it by hand. A branch without a pull
+  request gets no run, and neither does
+  [a pull request with a conflict](CONTRIBUTING.md#what-ci-runs).
 - Rebase on main right before the merge. A new shard stands at its alphabetical
   place in [shards.txt](../lyren/.x/runner/shards.txt), and no total of cases is
   written down, so two pull requests with new cases seldom meet in a conflict.
