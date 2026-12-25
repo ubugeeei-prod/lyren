@@ -176,9 +176,87 @@ let lower_vector_push_eval :=
         let stride := heap_type_bytes e f elem at;
         match stride with
           | 0 -> lower_vector_push_zst e f vptr at
-          | _ -> lower_vector_push_grow e f vptr elem evs ec stride at
+          | _ -> match coda_count_values e elem at < 2 with
+            | true  -> (unsupported e missing_type_form at, 0)
+            | false -> lower_vector_push_grow e f vptr elem evs ec stride at
       )
   )
+
+// How many values a type has: none, one, or 2 for more. A type with one value takes no
+// storage (chapter 43), so a vector of it asks its provider for nothing. Here such a
+// value may still have words, as fin 1 does, and lower_vector_push_eval refuses it
+// instead of taking a slot. An unknown form counts as one value.
+let coda_count_values :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match true with
+      | _ when t = 0 -> 1
+      | _ when opposite (descend_by e 4 at) -> 1
+      | _ -> ascend_by e 4 (coda_count_values_in e t at)
+  )
+
+let coda_count_values_in :=
+  | (e : bytes) (t at : u32) : u32 -> match type_kind e t with
+    | 1  -> 2
+    | 3  -> 2
+    | 6  -> match fields_of e t with
+      | 0 -> coda_count_values e (type_second e t) at
+      | _ -> coda_count_field_values e (fields_of e t) 1 at
+    | 7  -> coda_most_two (1 + coda_count_values e (type_first e t) at)
+    | 8  -> coda_count_values e (type_first e t) at
+    | 15 -> 2
+    | 18 -> 2
+    | 28 -> 2
+    | 29 -> 2
+    | 30 -> 2
+    | 31 -> 2
+    | 33 -> coda_most_two (coda_count_values e (type_first e t) at +
+      coda_count_values e (type_second e t) at)
+    | 36 -> match closed_index (index_of e t) with
+      | true  -> coda_most_two (index_of e t)
+      | false -> 1
+    | 43 -> coda_count_sum_values e t at
+    | 44 -> match type_second e t with
+      | 0 -> coda_count_values e (type_first e t) at
+      | _ -> coda_most_two (coda_count_values e (type_first e t) at *
+        coda_count_values e (type_second e t) at)
+    | 45 -> 0
+    | 46 when index_of e t = 0 -> 1
+    | 46 -> coda_count_values e (type_first e t) at
+    | _ when coda_is_int e t -> 2
+    | _                      -> 1
+
+let coda_count_sum_values :=
+  | (e : bytes) (t at : u32) : u32 -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_count_field_values e (fields_of e t) 1 at
+      | _ when sum_shape e index = sum_handle -> 2
+      | _ -> coda_count_ctor_values e t (first_constructor e index) 0 at
+  )
+
+let coda_count_field_values :=
+  | (e : bytes) (field count at : u32) : u32 -> match field with
+    | 0 -> count
+    | _ -> coda_count_field_values e (next_field e field)
+      (coda_most_two (count * coda_count_values e (field_type e field) at)) at
+
+let coda_count_ctor_values :=
+  | (e : bytes) (t ctor count at : u32) : u32 -> match ctor with
+    | 0 -> count
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let own     := match payload with
+        | 0 -> 1
+        | _ -> coda_count_values e payload at;
+      coda_count_ctor_values e t (later_constructor e (type_second e t) ctor)
+        (coda_most_two (count + own)) at
+    )
+
+let coda_most_two :=
+  | (count : u32) : u32 -> match count < 2 with
+    | true  -> count
+    | false -> 2
 
 // Zero-sized elements take no provider slots (matching chapter 43).
 let lower_vector_push_zst :=
