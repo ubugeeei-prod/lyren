@@ -1,0 +1,232 @@
+// Raw pointers, chapters 18 and 23. A write to a place ends every shared pointer to
+// it, so a ptr t that a program may still read has the value that its place had when
+// ptr.from_ref made it, and it holds that value here. No address leaves a program.
+// An access that the reference evaluator ends as invalid is not checked: with unsafe
+// takes that obligation, as chapter 23 says.
+//
+// A ptr_mut t names a place, which is a record in the table of the cells. Only a
+// local that the rest of its scope hands to a call can be written, and only in a
+// unit that names from_mut, so any other one stays a variable of S0. A use of such a
+// local reads its record, and a mut t takes the number of the record.
+let lower_pointer :=
+  | (g b : bytes) (node member : u32) : (u32, u32) -> (
+    let argument := next_sibling b (first_child b node);
+    let more     := sibling_of b argument;
+    let at       := node_start b node;
+    match member with
+      | 52 when 0 < more -> write_pointer g b node argument more
+      | _ when 0 < more  -> not_lowered g at
+      | 51               -> read_pointer g b argument
+      | 53               -> refer_shared g b argument
+      | 54               -> refer_place  g b argument
+      | _                -> not_lowered g at
+  )
+
+// The member of ptr that the head of an application names, or zero.
+let pointer_member :=
+  | (g b : bytes) (head : u32) : u32 -> (
+    let qualifier := first_child b head;
+    match true with
+      | _ when opposite (node_kind b head = tree_select) -> 0
+      | _ when stands_for g b qualifier word_ptr ->
+        prelude_code b (next_sibling b qualifier)
+      | _                                        -> 0
+  )
+
+let read_pointer :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when is_pointer ty       -> (ty - type_pointer_base, operand)
+      | _                          -> mistyped g b argument
+  )
+
+// ptr.from_ref x of a local that holds a number or a bool. A pointer to a value
+// without a name would be one to a place that has ended.
+let refer_shared :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (found, _) := named_place g b argument;
+    let held := match is_place found with
+      | true  -> found - type_place_base
+      | false -> found;
+    match pointed held with
+      | false -> not_lowered g (node_start b argument)
+      | true  -> (
+        let (ty, operand) := lower g b argument;
+        (type_pointer_base + ty, operand)
+      )
+  )
+
+let refer_place :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (ty, operand) := named_place g b argument;
+    match is_place ty with
+      | true  -> (ty - type_place_base + type_writer_base, operand)
+      | false -> not_lowered g (node_start b argument)
+  )
+
+// A mut t borrows the place that its argument names.
+let lend_place :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (ty, operand) := named_place g b argument;
+    match is_place ty with
+      | true  -> (ty, operand)
+      | false -> not_lowered g (node_start b argument)
+  )
+
+// The type and the operand of the local that an argument names, or zeros.
+let named_place :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let place := unwrapped b argument;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    match local with
+      | 0 -> (0, 0)
+      | _ -> (local_type g (local - 1), local_operand g (local - 1))
+  )
+
+// ptr.write p e runs p, then e. In e |> ptr.write p the input runs first, which only
+// a pointer with an effect of its own shows.
+let write_pointer :=
+  | (g b : bytes) (node target contents : u32) : (u32, u32) -> (
+    let place := unwrapped b target;
+    let plain := match node_kind b place = tree_name with
+      | true  -> true
+      | false -> 0 < pointer_member g b (first_child b place);
+    let turns := match piped_input b node with
+      | 0 -> false
+      | _ -> opposite plain;
+    let (ty, record) := match true with
+      | _ when 0 < next_sibling b contents -> not_lowered g (node_start b node)
+      | _ when turns -> not_lowered g (node_start b target)
+      | _            -> lower g b target;
+    match true with
+      | _ when generation_failed g     -> (0, 0)
+      | _ when opposite (is_writer ty) -> mistyped g b target
+      | _ -> (
+        let held := ty - type_writer_base;
+        let _    := expect g b contents held;
+        let (found, operand) := lower g b contents;
+        match true with
+          | _ when generation_failed g -> (0, 0)
+          | _ when checked_type g b contents found held = 0 -> (0, 0)
+          | _ -> (
+            let _ := note_effect g;
+            let _ := note_cells  g;
+            let _ := reserve_wildcard g (node_start b node);
+            let _ := emit_on_line g 0 "let _ := cell_set m ";
+            let _ := emit_variable g record;
+            let _ := emit_byte     g 32;
+            let _ := emit_operand g b operand;
+            let _ := emit_byte g 59;
+            (type_unit, 0)
+          )
+      )
+  )
+
+// The type of the value that a use of a local gives.
+let used_type :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let ty := local_type g index;
+    match is_place ty with
+      | true  -> ty - type_place_base
+      | false -> ty
+  )
+
+let read_place :=
+  | (g : bytes) (ty record at : u32) : (u32, u32) -> (
+    let value := fresh_variable g at;
+    let _     := emit_binding  g value;
+    let _     := emit_text     g "cell_read m ";
+    let _     := emit_variable g record;
+    let _     := emit_byte     g 59;
+    (ty - type_place_base, value)
+  )
+
+// The type and the operand that a local of this name keeps in the steps from first
+// on: a record of its own if they may write it.
+let kept_local :=
+  | (g b : bytes) (name ty operand first : u32) : (u32, u32) ->
+    match may_write g b name ty first with
+      | false -> (ty, operand)
+      | true  -> (
+        let at     := node_start b name;
+        let record := fresh_variable g at;
+        let _      := note_cells g;
+        let _      := emit_binding g record;
+        let _      := emit_text    g "cell_new m 0 ";
+        let _      := emit_operand g b operand;
+        let _      := emit_byte g 59;
+        let _      := set_region g record 0;
+        (type_place_base + ty, record)
+      )
+
+// The inputs of a function from the local index on, each of which is a place of the
+// function's own.
+let keep_inputs :=
+  | (g b : bytes) (index body : u32) : u32 -> match index < local_count g with
+    | false -> 0
+    | true  -> (
+      let name   := local_name g index;
+      let record := local_record index;
+      let at     := node_start b name;
+      let (ty, operand) :=
+        kept_local g b name (local_type g index) (local_operand g index) body;
+      let _ := match opposite (local_type g index = ty) with
+        | false -> 0
+        | true  -> (
+          let _ := store_word g (record + 4) ty;
+          let _ := store_word g (record + 8) operand;
+          store_word g (record + 12) (push_unwind g (drop_action ty) operand at)
+        );
+      keep_inputs g b (index + 1) body
+    )
+
+let may_write :=
+  | (g b : bytes) (name ty first : u32) : bool -> match true with
+    | _ when opposite (pointed ty) -> false
+    | _ when 1 < words_of ty       -> false
+    | _ when first = 0             -> false
+    | _ when opposite (names_writers g b) -> false
+    | _ -> (
+      let last := last_sibling b first;
+      handed_on b name (node_start b first) (node_end b last) syntax_node_base
+    )
+
+// Whether the unit names from_mut anywhere. The answer is kept, see arena.lyr.
+let names_writers :=
+  | (g b : bytes) : bool -> match load_word g generate_writers with
+    | 1 -> false
+    | 2 -> true
+    | _ -> (
+      let found := finds_word b word_from_mut syntax_node_base;
+      let _     := match found with
+        | true  -> store_word g generate_writers 2
+        | false -> store_word g generate_writers 1;
+      found
+    )
+
+let finds_word :=
+  | (b : bytes) (word node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when prelude_code b node = word       -> true
+    | _                                       -> finds_word b word (node + 20)
+
+// Whether a call between the offsets start and stop has the name as an argument.
+let handed_on :=
+  | (b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (node_kind b node = tree_apply) ->
+      handed_on b name start stop (node + 20)
+    | _ when node_start b node < start -> handed_on b name start stop (node + 20)
+    | _ when stop < node_end b node    -> handed_on b name start stop (node + 20)
+    | _ when named_among b name (next_sibling b (first_child b node)) -> true
+    | _ -> handed_on b name start stop (node + 20)
+
+let named_among :=
+  | (b : bytes) (name argument : u32) : bool -> match true with
+    | _ when argument = 0 -> false
+    | _ when same_spelling b (unwrapped b argument) name -> true
+    | _ -> named_among b name (next_sibling b argument)
