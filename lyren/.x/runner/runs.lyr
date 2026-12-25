@@ -133,28 +133,46 @@ let native_shows :=
     ", native pass"
   )
 
-// Whether the native line from s to e begins with the log entries of a
-// trace, then heap, and reports success, as in log start log note heap 0
-// success value 5. Any other event before heap breaks the order.
+// Whether the native line from s to e carries the log entries of a trace
+// in order, with only heap slot events beside them, then heap and success,
+// as in log start log note heap 0 success value 5 or heap+N log a heap 1
+// success value (). Any other event before heap breaks the order.
 let native_logged :=
-  | (b events : bytes) (s e : u32) : bool -> (
-    let line      := slice_text b s e;
-    let listing   := check_join (native_events events "" 0) "heap ";
-    let ordered   := occurs_at line listing 0 0;
-    let succeeded := find_text line " success" (size listing) < size line;
-    both ordered succeeded
+  | (b events : bytes) (s e : u32) : bool ->
+    native_logs_match (slice_text b s e) events 0 0
+
+let native_logs_match :=
+  | (line events : bytes) (i j : u32) : bool -> (
+    let at := skip_heap_events line j;
+    match i < size events with
+      | true -> (
+        let comma := find_text events "," i;
+        let entry := check_join (check_join "log " (slice_text events i comma)) " ";
+        match occurs_at line entry at 0 with
+          | true  -> native_logs_match line events (comma + 1) (at + size entry)
+          | false -> false
+      )
+      | false -> match occurs_at line "heap " at 0 with
+        | true  -> find_text line " success" (at + 5) < size line
+        | false -> false
   )
 
-// The events of a trace from i as the generated program prints log
-// entries, one event a line, joined: start,note as log start log note.
-let native_events :=
-  | (events listing : bytes) (i : u32) : bytes -> match i with
-    | _ when i < size events -> (
-      let comma := find_text events "," i;
-      let entry := check_join (check_join "log " (slice_text events i comma)) " ";
-      native_events events (check_join listing entry) (comma + 1)
-    )
-    | _                      -> listing
+let skip_heap_events :=
+  | (line : bytes) (j : u32) : u32 -> match is_heap_event line j with
+    | true  -> skip_heap_events line (after_space line j)
+    | false -> j
+
+let is_heap_event :=
+  | (line : bytes) (j : u32) : bool -> match occurs_at line "heap+" j 0 with
+    | true  -> true
+    | false -> occurs_at line "heap-" j 0
+
+let after_space :=
+  | (line : bytes) (j : u32) : u32 -> match j < size line with
+    | false -> j
+    | true  -> match get (line, j) with
+      | 32 -> j + 1
+      | _  -> after_space line (j + 1)
 
 // The runner runs the evaluator and the generated program on a unit only
 // once the checker accepts it, and writes unchecked for any other unit,

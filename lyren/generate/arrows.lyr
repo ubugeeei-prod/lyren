@@ -30,40 +30,48 @@ let meet_arrow :=
 let meet_open :=
   | (g b : bytes) (row arrow ty at : u32) : u32 -> (
     let code  := shape_code g ty;
-    let own   := filled_row g code ty at;
-    let head  := first_input g b code;
-    let first := input_after b head (supplied_count g ty);
-    let (target, next) := meet_inputs g b row arrow own first at;
-    let _     := meet_again g b own head at;
-    let asked := match true with
-      | _ when target = 0 -> 0
-      | _ when next = 0   -> ask_result g b row target own ty at
-      | _                 -> ty;
-    let found := match asked with
-      | 0 -> drop_row g own
-      | _ -> settle_function g b asked own at;
-    match true with
-      | _ when generation_failed g -> 0
-      | _ when asked = 0           -> 0
-      | _ when chosen g found      -> meet_chosen g b row arrow found at
-      | _                          -> found
+    match multi_clause g b code with
+      | true  -> meet_overload g b row arrow ty at
+      | false -> (
+        let own   := filled_row g code ty at;
+        let head  := first_input g b code;
+        let first := input_after b head (supplied_count g ty);
+        let (target, next) := meet_inputs g b row arrow own first at;
+        let _     := meet_again g b own head at;
+        let asked := match true with
+          | _ when target = 0 -> 0
+          | _ when next = 0   -> ask_result g b row target own ty at
+          | _                 -> ty;
+        let found := match asked with
+          | 0 -> drop_row g own
+          | _ -> settle_function g b asked own at;
+        match true with
+          | _ when generation_failed g -> 0
+          | _ when asked = 0           -> 0
+          | _ when chosen g found      -> meet_chosen g b row arrow found at
+          | _                          -> found
+      )
   )
 
 let meet_chosen :=
   | (g b : bytes) (row arrow ty at : u32) : u32 -> (
     let code  := shape_code g ty;
-    let own   := instance_row g (code - 1);
-    let first := input_after b (first_input g b code) (supplied_count g ty);
-    let (target, next) := meet_inputs g b row arrow own first at;
-    let given := match true with
-      | _ when generation_failed g -> 0
-      | _ when target = 0          -> 0
-      | _ when next = 0            -> typed_result g b (code - 1) at
-      | _                          -> held_until g b ty own first next at;
-    match true with
-      | _ when given = 0 -> 0
-      | _ when meet_target g b row target given at -> ty
-      | _                                          -> 0
+    match is_builtin_log g code with
+      | true  -> meet_builtin_log g b row arrow ty at
+      | false -> (
+        let own   := instance_row g (code - 1);
+        let first := input_after b (first_input g b code) (supplied_count g ty);
+        let (target, next) := meet_inputs g b row arrow own first at;
+        let given := match true with
+          | _ when generation_failed g -> 0
+          | _ when target = 0          -> 0
+          | _ when next = 0            -> typed_result g b (code - 1) at
+          | _                          -> held_until g b ty own first next at;
+        match true with
+          | _ when given = 0 -> 0
+          | _ when meet_target g b row target given at -> ty
+          | _                                          -> 0
+      )
   )
 
 // What an arrow with fewer inputs than the function gives: the function that
@@ -126,14 +134,18 @@ let meet_sides :=
   | (g b : bytes) (row left own right at : u32) : bool -> (
     let arrow := arrow_of b left;
     let other := arrow_of b right;
+    let left_arrow  := arrow_of_side g b row left;
+    let right_arrow := arrow_of_side g b own right;
     match true with
       | _ when right = 0 -> 0 < lacking g lacking_input at
       | _ when both_products b left right ->
         meet_parts g b row (first_part b left) own (first_part b right) at
-      | _ when arrow = 0 -> match other with
-        | 0 -> meet_plain g b row left own right at
-        | _ -> true
-      | _ when other = 0 -> true
+      | _ when arrow = 0 -> match right_arrow with
+        | 0 -> match left_arrow with
+          | 0 -> meet_plain g b row left own right at
+          | _ -> bind_arrow_letter g b own right row left left_arrow at
+        | _ -> bind_arrow_letter g b row left own right right_arrow at
+      | _ when other = 0 -> bind_arrow_letter g b own right row left left_arrow at
       | _ -> (
         let inputs := (first_child b arrow, first_child b other);
         let (one, two) := inputs;
@@ -382,10 +394,7 @@ let resolved :=
     | _ when is_stored ty              -> true
     | _ when opposite (is_function ty) -> false
     | _ when chosen g ty               -> true
-    | _ -> (
-      let row := load_word g (shape_of ty + 4);
-      opposite (names_letter g b row (code_value g (shape_code g ty)))
-    )
+    | _ -> opposite (shape_names_letter g b ty (code_value g (shape_code g ty)))
 
 // Whether a clause names a type parameter that has no type in row in what it
 // writes for its inputs and its result.
@@ -408,7 +417,8 @@ let input_letter :=
 // The effect that follows a result is no type.
 let letter_inside :=
   | (g b : bytes) (row node : u32) : bool -> match true with
-    | _ when node = 0             -> false
+    | _ when node = 0                        -> false
+    | _ when node_with b node tree_group 123 -> false
     | _ when free_letter g b node -> found_type g b row node = 0
     | _ when node_with b node tree_infix 47 ->
       letter_inside g b row (first_child b node)

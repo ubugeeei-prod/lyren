@@ -67,7 +67,12 @@ let unbound :=
     match part with
       | 0 -> match generic_part g b node with
         | 0 -> false
-        | _ -> found_type g b row (generic_part g b node) = 0
+        | _ -> (
+          let found := found_type g b row (generic_part g b node);
+          match found = 0 with
+            | true  -> true
+            | false -> is_arrow found
+        )
       | _ -> unbound_among g b row part
   )
 
@@ -291,6 +296,14 @@ let bind_letter :=
       | false -> ty;
     match true with
       | _ when given = 0 -> false
+      | _ when is_arrow bound -> match is_arrow given with
+        | true  -> bound = given
+        | false -> (
+          let taken := meet_arrow g b row (bound - type_arrow_base) given at;
+          match taken with
+            | 0 -> false
+            | _ -> replace_letter g b (row_record row) name taken at 0
+        )
       | _ when 0 < bound -> bound = given
       | _ when opposite (stands_for_letter given) -> false
       | _ when opposite (filling g row)           -> false
@@ -335,7 +348,10 @@ let find_instance :=
       | _ when index = declared_count g -> make_instance g value row at
       | _ when same          -> index
       | _ when opposite ours -> find_instance g b value row (index + 1) at
-      | _ when being_lowered g index -> lacking g lacking_recursion at
+      | _ when being_lowered g index ->
+        match closed_callback_swap g b row (declared_next g index) 0 with
+          | true  -> find_instance g b value row (index + 1) at
+          | false -> lacking g lacking_recursion at
       | _                            -> find_instance g b value row (index + 1) at
   )
 
@@ -366,26 +382,72 @@ let make_instance :=
 // that no pass found yet. The later passes ask for another one, so nothing
 // calls this one, and it is no function of the program.
 let forget_stale :=
-  | (g : bytes) (index : u32) : u32 -> match index < declared_count g with
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
     | false -> 0
     | true  -> (
       let row   := declared_next g index;
       let stale := match true with
         | _ when row = 0 -> false
         | _ when declared_kind g index = kind_function ->
-          waits_for g (row_record row) 0
+          waits_for g b index (row_record row) 0
         | _                                            -> false;
       let _ := match stale with
         | true  -> declare_meaning g index 0 0
         | false -> 0;
-      forget_stale g (index + 1)
+      forget_stale g b (index + 1)
     )
 
 let waits_for :=
-  | (g : bytes) (record i : u32) : bool -> match true with
-    | _ when i = generate_row_limit -> false
-    | _ when is_arrow (load_word g (record + i * 8 + 4)) -> true
-    | _                                                  -> waits_for g record (i + 1)
+  | (g b : bytes) (index record i : u32) : bool -> (
+    let key := match i = generate_row_limit with
+      | true  -> 0
+      | false -> load_word g (record + i * 8);
+    let val := match key with
+      | 0 -> 0
+      | _ -> load_word g (record + i * 8 + 4);
+    match true with
+      | _ when key = 0                 -> false
+      | _ when opposite (is_arrow val) -> waits_for g b index record (i + 1)
+      | _ when 0 < key % 4             -> true
+      | _ when takes_letter g b (first_input g b (index + 1)) key -> true
+      | _                              -> waits_for g b index record (i + 1)
+  )
+
+// Whether any non-arrow input of an instance names the type parameter key.
+// An arrow-standing letter that appears only inside arrow inputs (such as b
+// in compose : (b -> c) -> (a -> b) -> a -> c) does not leave the instance
+// waiting for a concrete type.
+let takes_letter :=
+  | (g b : bytes) (pattern key : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ -> (
+      let written := input_written b pattern;
+      let named   := match true with
+        | _ when written = 0             -> false
+        | _ when 0 < arrow_of b written  -> false
+        | _                              -> mentions_letter g b written key;
+      match named with
+        | true  -> true
+        | false -> takes_letter g b (next_sibling b pattern) key
+    )
+
+let mentions_letter :=
+  | (g b : bytes) (node key : u32) : bool -> match true with
+    | _ when node = 0                        -> false
+    | _ when node_with b node tree_group 123 -> false
+    | _ when free_letter g b node            -> same_spelling b node key
+    | _ when node_with b node tree_infix 47  ->
+      mentions_letter g b (first_child b node) key
+    | _ when 0 < first_part b node ->
+      mentions_among g b (first_part b node) key
+    | _ -> mentions_among g b (first_child b node) key
+
+let mentions_among :=
+  | (g b : bytes) (node key : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match mentions_letter g b (part_written b node) key with
+      | true  -> true
+      | false -> mentions_among g b (next_sibling b node) key
 
 // An instance has its template's name, and that of a clause the name of the
 // function that is being lowered.
@@ -411,6 +473,11 @@ let emit_function_name :=
       | 0 -> 0
       | _ -> emit_decimal g row;
     match true with
+      | _ when is_builtin_log g (index + 1) -> emit_text g "b_log"
+      | _ when is_overload_clause g b index -> (
+        let _ := emit_text g "o";
+        emit_decimal g index
+      )
       | _ when 0 < dispatched g index    -> (
         let _ := emit_text g "s";
         emit_decimal g index

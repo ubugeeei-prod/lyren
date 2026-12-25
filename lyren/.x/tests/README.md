@@ -475,12 +475,12 @@ so the remaining units still run. A program that fails shows its exit status.
 
 - A native run says `pass` under the same conditions as a run. For a
   value its line must end in `success`, then ` value ` and the claimed
-  value. For a trace it must begin with one `log` and the text of each
-  event, in order, then `heap`, and report `success`, as in `native log
-  start log note heap 0 success value 5` for RUN.UNIT.012. A refusal, a
-  rejected compile, a failed or a trapped program, `fail oom`, another
-  value, other entries or any other event before `heap` never earn a
-  pass.
+  value. For a trace its `log` entries before `heap` must match the claimed
+  events in order (heap slot events `heap+...`/`heap-...` may appear beside
+  them) and report `success`, as in `native log start log note heap 0
+  success value 5` for RUN.UNIT.012. A refusal, a rejected compile, a failed
+  or a trapped program, `fail oom`, another value, other log entries or any
+  other event before `heap` never earn a pass.
 - The generator reports a number in decimal, unit as `()`, an option and a
   result as their constructor applies, text between quotes, and a tuple and an
   array of these as they are written, and refuses any other value. It runs a text
