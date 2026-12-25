@@ -102,9 +102,10 @@ react() {
 # process. Bash 3.2 takes whole seconds only, so there it asks a zsh that
 # can wait for less, and starts sleep if there is none.
 clock_start() {
-    local pipe=.work/idle.$$
+    local pipe
     idle() { (trap '' TSTP && exec sleep .06); }
-    mkfifo "$pipe" || return
+    # A Windows drive in WSL holds no pipes, so this one is not in .work.
+    pipe=$(mktemp -u) && mkfifo -m 600 "$pipe" || return
     exec 4<> "$pipe"
     if ((BASH_VERSINFO[0] > 3)); then
         idle() {
