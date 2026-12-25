@@ -203,7 +203,9 @@ a rejection.
 | [public_record](cases/public_record.lyr) | public_record_type | A public function may build a record through a private helper. The filter once took its body for a type, as it applies the name of one, and rejected the helper. |
 | [public_record_type](cases/public_record_type.lyr) | public_record | The written type names a private record: a scope error. |
 | [sealed_nominal](cases/sealed_nominal.lyr) | inference_export | A public nominal type over a private one may seal it, which nothing reads yet: unsupported, never a rejection. |
-| [inferred_result](cases/inferred_result.lyr) | inference_export | A public clause without a result annotation has an inferred interface: unsupported. |
+| [inferred_result](cases/inferred_result.lyr) | inference_export | A public clause without a result annotation has an inferred interface, which the checker reads: accepted. |
+| [private_inferred](cases/private_inferred.lyr) | inferred_result | An inferred result that is the private meters is a scope error at the name of the binding. |
+| [unread_type](cases/unread_type.lyr) | inferred_result | An inferred type that names a private refinement: unsupported, since no chapter says what such a type shows. |
 | [package_scope](cases/package_scope.lyr) | inference_export | `{package}` names an audience beyond one module: unsupported at the scope. |
 | [self_scope](cases/self_scope.lyr) | inference_export | `{self}` is the scope of a binding without one. |
 | [scope_word](cases/scope_word.lyr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |

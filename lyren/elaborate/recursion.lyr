@@ -70,8 +70,6 @@ let print_groups :=
 // or package, names an audience beyond this unit and is not in this
 // fragment. A scope or an interface this filter does not read is the
 // missing feature visibility.
-let missing_visibility := 12
-
 // Flag each public binding of the unit. A scope word is read by its
 // spelling, since scope words are contextual, so a local named public
 // changes nothing. {public} before an import or any other pattern stops
@@ -87,25 +85,21 @@ let mark_scopes :=
         let name   := next_sibling b scope;
         let at     := node_start b scope;
         let length := node_end b word - node_start b word;
-        let first  := spelled_word b word 0;
         let found  := match node_kind b name = tree_name with
           | true  -> find_declaration b e name
           | false -> 0;
-        let public_scope := match true with
-          | _ when opposite (length = 6) -> false
-          | _ when opposite (first = packed 112 117 98 108) -> false
-          | _ -> spelled_word b word 4 % 65536 = packed 105 99 0 0;
         let self_scope := match length = 4 with
-          | true  -> first = packed 115 101 108 102
+          | true  -> spelled_word b word 0 = packed 115 101 108 102
           | false -> false;
         let _ := match true with
           | _ when opposite (braced b scope) -> 0
           | _ when opposite (node_kind b word = tree_name) ->
             unsupported e missing_visibility at
-          | _ when self_scope            -> 0
-          | _ when opposite public_scope -> unsupported e missing_visibility at
-          | _ when found = 0             -> unsupported e missing_visibility at
-          | _                            -> set_flag g (found - 1) flag_public true;
+          | _ when self_scope -> 0
+          | _ when opposite (names_public b scope) ->
+            unsupported e missing_visibility at
+          | _ when found = 0 -> unsupported e missing_visibility at
+          | _                -> set_flag g (found - 1) flag_public true;
         mark_scopes b e g (next_sibling b node)
       )
 
@@ -126,23 +120,9 @@ let refer_outside :=
       | _              -> unsupported e missing_visibility at
   )
 
-// Each input is typed, as (w : word) or {e : effect}, or unit.
-let typed_inputs :=
-  | (b : bytes) (pattern : u32) : bool -> match pattern with
-    | 0 -> true
-    | _ -> (
-      let inner := first_child b pattern;
-      let typed := match true with
-        | _ when opposite (node_kind b pattern = tree_group) -> false
-        | _ when inner = 0 -> true
-        | _                -> node_kind b inner = tree_ascription;
-      match typed with
-        | true  -> typed_inputs b (next_sibling b pattern)
-        | false -> false
-    )
-
-// A function's interface is written once every clause types each input
-// and its result. Inputs scope over the types after them.
+// What the clauses of a function write of its interface: the types of inputs and of
+// results. Inputs scope over the types after them. The checker infers the rest and
+// reads it, see exposed.lyr.
 let interface_clauses :=
   | (b e g : bytes) (clause : u32) : u32 -> match clause with
     | 0 -> 0
@@ -150,23 +130,41 @@ let interface_clauses :=
       let mark     := binding_count e;
       let patterns := first_child b clause;
       let slot     := next_sibling b patterns;
-      let written  := match node_kind b slot = tree_result with
-        | true  -> typed_inputs b (first_child b patterns)
-        | false -> false;
-      let _ := match written with
-        | true  -> (
-          let _ := bind_inputs b e g (first_child b patterns) 0;
-          walk b e g slot
-        )
-        | false -> unsupported e missing_visibility (node_start b clause);
+      let _        := bind_inputs b e g (first_child b patterns) 0;
+      let _        := match node_kind b slot = tree_result with
+        | true  -> walk b e g slot
+        | false -> 0;
       let _ := pop_bindings e mark;
       interface_clauses b e g (next_sibling b clause)
     )
 
+// Whether a value is an explicit layout or a refinement of another type, as layout
+// packed header and refine u32 p are, or a name of one. Names that lead back to
+// themselves are an error, which the checker tells, so a long way is unsupported here.
+let derives_type :=
+  | (b e : bytes) (value names : u32) : bool -> (
+    let node  := alone b value;
+    let head  := first_child b node;
+    let named := match node_kind b node = tree_name with
+      | true  -> find_declaration b e node
+      | false -> 0;
+    let behind := match named with
+      | 0 -> 0
+      | _ -> declaration_value e (named - 1);
+    match true with
+      | _ when 0 < behind -> match names with
+        | 0 -> 0 < unsupported e missing_visibility (node_start b node)
+        | _ -> derives_type b e behind (names - 1)
+      | _ when opposite (node_kind b node = tree_apply) -> false
+      | _ when refine_word b head -> find_declaration b e head = 0
+      | _                         -> prelude_head b e head word_layout
+  )
+
 // A public binding's interface is its written type, all of an alias, or
-// else the typed clauses of a function. A value's inferred type is not
-// read. A sum, a record or a nominal type, forms 2, 5 and 6, may seal what
-// it holds, so pass_sealed leaves a private name in one unsupported.
+// else what the clauses of a function write. A value without a written type
+// leaves all of it to the checker. A sum, a record or a nominal type, forms 2, 5
+// and 6, and a type that derives from another may seal what it holds, so pass_sealed
+// leaves a private name in one unsupported.
 let read_interface :=
   | (b e g : bytes) (index : u32) : u32 -> (
     let value     := declaration_value e index;
@@ -177,17 +175,21 @@ let read_interface :=
       | 2 -> pass_sealed
       | 5 -> pass_sealed
       | 6 -> pass_sealed
-      | _ -> pass_interface;
+      | 0 when derives_type b e value 8 -> match node_kind b (alone b value) with
+        | 1 -> pass_interface
+        | _ -> pass_sealed
+      | _                               -> pass_interface;
     let _ := store_word g 28 pass;
     let _ := match signature with
       | 0 -> 0
       | _ -> walk_result b e g (bind_binders b e g (first_child b signature));
     let _ := match true with
-      | _ when form = form_record   -> walk_record b e g value
-      | _ when type_form form       -> walk b e g value
-      | _ when 0 < signature        -> 0
-      | _ when form = form_function -> interface_clauses b e g (first_child b value)
-      | _ -> unsupported e missing_visibility (node_start b value);
+      | _ when form = form_record       -> walk_record b e g value
+      | _ when type_form form           -> walk b e g value
+      | _ when derives_type b e value 8 -> walk b e g value
+      | _ when 0 < signature            -> 0
+      | _ when form = form_function     -> interface_clauses b e g (first_child b value)
+      | _                               -> 0;
     let _ := pop_bindings e mark;
     store_word g 28 pass_references
   )

@@ -43,7 +43,7 @@ effects still have to do, and counts them.
 | RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
 | INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lyr), [Policies](operations/traversal/policies.lyr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/), [awaited](effects/batch/awaited.lyr) |
-| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr), [postfix](effects/failure/postfix.lyr), [payloads](effects/failure/payloads.lyr), [payloads of callees](effects/failure/raised.lyr), [captures](effects/failure/captures.lyr), [several](effects/failure/several.lyr), [names](effects/failure/named.lyr), [results that own](effects/failure/owned.lyr), [letters](effects/failure/letters.lyr), [sums](effects/failure/sums.lyr) |
+| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr), [postfix](effects/failure/postfix.lyr), [payloads](effects/failure/payloads.lyr), [payloads of callees](effects/failure/raised.lyr), [captures](effects/failure/captures.lyr), [several](effects/failure/several.lyr), [names](effects/failure/named.lyr), [results that own](effects/failure/owned.lyr), [letters](effects/failure/letters.lyr), [sums](effects/failure/sums.lyr), [public bindings](effects/failure/exposed.lyr) |
 | SYN.PIPE | [Stage boundaries](../spec/02-language.md#stage-boundaries-and-partial-application) | [Trees and recovery](inference/pipelines/stages.lyr) |
 | INF.PIPE | [Pipeline evaluation](../spec/02-language.md#checking-and-evaluation) | [Inputs](inference/pipelines/inputs.lyr), [Effects](inference/pipelines/effects.lyr), [Order](inference/pipelines/order.lyr) |
 | SYN.PROJ | [Projection syntax](../spec/02-language.md#projections-and-pipelines) | [Trees](syntax/inputs/projections.lyr) |
@@ -119,7 +119,7 @@ effects still have to do, and counts them.
 | PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr), [numbers in other terms](evidence/numbers/terms.lyr) and [proofs of orders](evidence/numbers/orders.lyr) |
 | PRF.OPAQUE | [Opaque definitions](../spec/12-kernel.md#opaque-definitions) | [Bodies](evidence/units/opaque.lyr) |
 | LIB.LEN | [One operation, one name](../spec/18-interfaces.md#one-operation-one-name), [storage operations](../spec/43-operations.md#storage-text-and-services) | [General `len`](library/len.lyr) |
-| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [order](library/modules/order.lyr), [patterns](library/modules/patterns.lyr), [renames](library/modules/renames.lyr) |
+| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [order](library/modules/order.lyr), [patterns](library/modules/patterns.lyr), [renames](library/modules/renames.lyr), [inferred interfaces](library/modules/interfaces.lyr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -325,21 +325,20 @@ fails shows its exit status, never a verdict.
   shows no erased input, so such a check claims no `zero` list.
 - A rejection must print the word of its rule at an offset within the text
   of its `at`, as in `rejected scope@13`. The checker's
-  [report.lyr](../../elaborate/report.lyr) names the words. A name that
-  neither the unit nor the prelude gives a meaning is `scope`, so
-  `unbound_name` is scope, as INF.NAME.004 observes, and so are
-  `unbound_index`, as INF.NAME.008 observes,
-  `private_name`, `duplicate_name` and `misplaced_import`, as LIB.MOD.004,
-  007 and 006 observe. A value where a type or an effect belongs is
-  `type` at that name, so `kind_mismatch` is type, as INF.NAME.006 and
-  EFF.ROW.061 observe. A letter that stands for both in one signature is
-  `type` at the second one, so `conflicting_roles` is type, as EFF.ROW.059
-  and 060 observe. A value of one type where another belongs is
-  `type` at that value, so `type_mismatch` is type, as RUN.UNIT.017
-  observes, and so are `result_mismatch` and `input_mismatch`, as
-  INF.NAME.018 and 019 observe. An input that does not fit the written
-  signature is `type` at that input, as INF.NAME.031 and INF.PAT.028
-  observe, and `missing_awaitable` is type at the `.await` of a value that
+  [report.lyr](../../elaborate/report.lyr) names the words. A name that neither the
+  unit nor the prelude gives a meaning is `scope`, so `unbound_name` is scope, as
+  INF.NAME.004 observes, and so are `unbound_index`, as INF.NAME.008 observes, and
+  `private_name`, `duplicate_name` and `misplaced_import`, as LIB.MOD.004, 007 and 006
+  observe. What a public name shows without writing it is `scope` at that name, so
+  `private_failure` is scope, as EFF.FAIL.057 observes. A value where a type or an
+  effect belongs is `type` at that name, so `kind_mismatch` is type, as INF.NAME.006 and
+  EFF.ROW.061 observe. A letter that stands for both in one signature is `type` at the
+  second one, so `conflicting_roles` is type, as EFF.ROW.059 and 060 observe. A value of
+  one type where another belongs is `type` at that value, so `type_mismatch` is type, as
+  RUN.UNIT.017 observes, and so are `result_mismatch` and `input_mismatch`, as
+  INF.NAME.018 and 019 observe. An input that does not fit the written signature is
+  `type` at that input, as INF.NAME.031 and INF.PAT.028 observe, and `missing_awaitable`
+  is type at the `.await` of a value that
   is no future, as INF.PROJ.011 observes. A race without a child is `type` at
   the call and one whose children give different types at the child that
   differs, so `empty_race` and `race_domain` are type, as EFF.BATCH.252 and 256
