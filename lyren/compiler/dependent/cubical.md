@@ -98,6 +98,17 @@ changing index, is refused (E47) like an induction that stays today. Higher sums
 exist only while the checker computes, as all declared sums do. The fragment has
 no owned values, so chapter 27's rules for them are not touched.
 
+An erased input can decide a path. A function `∀ (k @ 0 : a) -> p (z k)` can move along
+a path between two functions, `| i k -> h k i`, and then its body holds `h k`. The same
+[written by hand](../../../tests/soundness/kernel/proof_uses_an_erased_input.lyr) is
+rejected (E49). It does no harm while paths leave no data, and two things keep it so:
+
+- No rule takes an erased input for irrelevant. `f 1 = f 2` has no proof by `refl`,
+  also for `f : ∀ (k @ 0 : nat) -> nat`.
+- A path moves no number to another one. With Glue it does. So step 5 has to refuse a
+  line of functions with an erased input whose result depends on that input and on the
+  place, unless the result takes the input as an erased one.
+
 ## Quotients
 
 [Sums with paths](sums.md#sums-with-paths) are in, for the circle, suspensions, pushouts

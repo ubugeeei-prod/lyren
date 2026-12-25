@@ -9,8 +9,11 @@ What made Agda accept a false claim, by mechanism, and what each means for the
 - The closed ones with the labels `termination` and `bug`, those with `positivity` and
   those with `erasure`, 245 more: all titles, and the beginning of 20 texts.
 
-Not read: the regression tests, the code of the checker, and the closed issues about
-coverage, modules and rewriting that do not have one of these labels.
+- Of the 1,961 files in `test/Fail`: the names, and the beginning of 80 that name no
+  issue and are about paths, erasure, positivity, levels or matching.
+
+Not read: the other regression tests, the code of the checker, and the closed issues
+about coverage, modules and rewriting that do not have one of these labels.
 
 The names are files of [kernel](../kernel) and [types](../types). A name with `_twin`
 or another ending stands for its neighbors, too. "Absent" says that Lyren lacks the
@@ -49,9 +52,11 @@ induction, never calls itself, and has no univalence.
 | Mechanism | There | Here |
 | --- | --- | --- |
 | An erased input is used through a name, a projection, an instance or a solved hole | #543, #551, #2170, #2301, #2595, #2640, #2819, #4390, #7193, #8557, #8686, #8834, #4986, #5341 | The usage is part of a function type and takes part in conversion: `erased_input_by_alias`, `erased_input_as_argument` |
-| An erased path moves a value | #4784, #5448 | Refused: `erased_path_moves` |
+| An erased path moves a value | #4784, #5448 | Refused: `erased_path_moves`, `proof_uses_an_erased_input` |
 | A sum has erased parts | #4638, #5079, #5920, #6413 | A constructor can take them in braces, and each method takes them erased: `erased_part_of_a_sum`, `path_end_of_an_erased_part`, `path_end_of_a_constructor` |
 | An erased value is an end of a path | own | It was accepted here, since `refl` uses no end and nobody counted the reader of one. Now the reader uses it: `path_end_*`, `erased_proof_in_an_implicit_input` |
+| A function with an erased input is moved to one that reads it | `TranspErasedPi`, `Erasure-subtyping` | Another type: `moved_function_reads_erased`, `reader_as_erased_function`. An erased input can still [choose a path](../../../lyren/compiler/dependent/cubical.md#the-erased-program), but no number: `erased_input_chooses_a_path` |
+| Two values that differ in an erased part are one | own | They stay apart: `erased_input_is_irrelevant`, `erased_part_is_irrelevant` |
 
 ## Ends of functions
 
