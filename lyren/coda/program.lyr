@@ -171,24 +171,69 @@ let coda_entry_result_type :=
         unsupported e missing_effect_set at
       | _ -> coda_check_effects e ty at
 
-// Emit only the runtime printing helpers required by `res_ty`, followed by the
-// exported Wire v1 `main : () -> ()` wrapper function built in `f`.
+// Emit the exported Wire v1 `main : () -> ()` wrapper function built in `f`,
+// followed by all runtime helpers required by user functions and `main`.
 let coda_emit_program_tail :=
   | (b e o f : bytes) (main_idx res_ty res_count : u32) : u32 -> (
-    let at   := node_start b (declaration_name e main_idx);
-    let mask := coda_result_helpers e res_ty 0 at;
-    let _    := coda_emit_helpers o mask;
-    let _    := ir_reset f;
-    let blk  := ir_new_block e f 0 0 at;
-    let _    := ir_enter_block f blk;
-    let v0   := emit_call e f main_idx 0 0 res_count at;
-    let _    := coda_print_write_text e f "value " 0 at;
-    let _    := coda_emit_print_val b e f res_ty v0 false at;
-    let _    := coda_write_byte e f 10 at;
-    let _    := ir_end_return f 0 0;
+    let at  := node_start b (declaration_name e main_idx);
+    let _   := ir_reset f;
+    let blk := ir_new_block e f 0 0 at;
+    let _   := ir_enter_block f blk;
+    let v0  := emit_call e f main_idx 0 0 res_count at;
+    let _   := coda_print_write_text e f "value " 0 at;
+    let _   := coda_emit_print_val b e f res_ty v0 false at;
+    let _   := coda_write_byte e f 10 at;
+    let _   := ir_end_return f 0 0;
     match elaborate_failed e with
       | true  -> 0
-      | false -> ir_print_main_func b e o f
+      | false -> (
+        let _ := ir_print_main_func b e o f;
+        coda_emit_all_helpers b e o f
+      )
+  )
+
+// Emit all Wire v1 runtime helpers recorded in `o`'s `out_rt_off` bitmask
+// (including transitive dependencies) for both Library and Program modes.
+let coda_emit_all_helpers :=
+  | (b e o f : bytes) : u32 -> (
+    let mask := coda_expand_rt_mask (load_word o out_rt_off);
+    match mask with
+      | 0 -> 0
+      | _ -> (
+        let _ := coda_emit_helpers o mask;
+        coda_emit_str_helpers b e o f mask
+      )
+  )
+
+let coda_expand_rt_mask :=
+  | (m0 : u32) : u32 -> (
+    let m1 := match coda_has_bit m0 4 with
+      | true  -> coda_add_bit m0 2
+      | false -> m0;
+    let m2 := match coda_has_bit m1 16 with
+      | true  -> coda_add_bit m1 8
+      | false -> m1;
+    let m3 := match coda_has_bit m2 64 with
+      | true  -> coda_add_bit m2 32
+      | false -> m2;
+    let m4 := match coda_has_bit m3 128 with
+      | true  -> coda_add_bit m3 32
+      | false -> m3;
+    let m5 := match coda_has_bit m4 4096 with
+      | true  -> coda_add_bit (coda_add_bit m4 2048) 512
+      | false -> m4;
+    let m6 := match coda_has_bit m5 16384 with
+      | true  -> coda_add_bit (coda_add_bit m5 8192) 512
+      | false -> m5;
+    let m7 := match coda_has_bit m6 2048 with
+      | true  -> coda_add_bit m6 512
+      | false -> m6;
+    let m8 := match coda_has_bit m7 8192 with
+      | true  -> coda_add_bit m7 512
+      | false -> m7;
+    match coda_has_bit m8 32768 with
+      | true  -> coda_add_bit m8 512
+      | false -> m8
   )
 
 let coda_emit_helpers :=

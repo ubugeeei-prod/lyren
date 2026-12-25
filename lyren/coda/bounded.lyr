@@ -238,109 +238,38 @@ let coda_emit_max :=
         | _             -> emit_const64 e f 4294967295 2147483647 at
   )
 
-// Lower `log "..."` on a plain quoted string literal with no interpolation holes.
+// Lower `log e`. Plain string literals (single-line, multiline, or raw without
+// holes) emit direct `write` actions without touching flat memory; interpolated
+// strings and dynamic `string` values delegate to `rt_str_log`.
 let lower_log :=
-  | (b e f : bytes) (arg at : u32) : (u32, u32) -> (
-    let inner := unwrapped b arg;
-    let start := node_start b inner;
-    let stop  := node_end   b inner;
-    let plain := match true with
-      | _ when 0 < next_sibling b arg           -> false
-      | _ when opposite (node_kind b inner = 3) -> false
-      | _ when 0 < first_child b inner          -> false
-      | _ when stop - start < 2                 -> false
-      | _ when opposite (source_byte b start = 34)      -> false
-      | _ when opposite (source_byte b (stop - 1) = 34) -> false
-      | _ when 5 < stop - start -> match source_byte b (start + 1) = 34 with
-        | true  -> opposite (source_byte b (start + 2) = 34)
-        | false -> true
-      | _                       -> true;
-    match plain with
-      | false -> (
-        let _ := unsupported e missing_expression at;
-        (0, 0)
-      )
-      | true  -> (
-        let _ := coda_log_chars b e f (start + 1) (stop - 1) at;
-        let _ := coda_write_byte e f 10 at;
-        (0, 0)
-      )
-  )
-
-let coda_log_chars :=
-  | (b e f : bytes) (i stop at : u32) : u32 -> match true with
-    | _ when elaborate_failed e  -> 0
-    | _ when opposite (i < stop) -> 0
+  | (b e f : bytes) (arg at : u32) : (u32, u32) -> match true with
+    | _ when arg = 0                -> (unsupported e missing_expression at, 0)
+    | _ when 0 < next_sibling b arg -> (unsupported e missing_expression at, 0)
     | _ -> (
-      let c := source_byte b i;
-      match c with
-        | 92 -> coda_log_escape b e f i stop at
-        | _  -> (
-          let _ := coda_write_spelled e f c at;
-          coda_log_chars b e f (i + 1) stop at
+      let inner := unwrapped b arg;
+      let plain := match node_kind b inner = tree_text with
+        | true  -> first_child b inner = 0
+        | false -> false;
+      match plain with
+        | false -> lower_log_dynamic b e f arg at
+        | true  -> (
+          let start := node_start b inner;
+          let stop  := node_end   b inner;
+          let out   := alloc (stop - start + 16);
+          let len   := coda_decode_frag b e out start stop start stop at;
+          let _     := coda_log_bytes e f out 0 len at;
+          let _     := coda_write_byte e f 10 at;
+          (0, 0)
         )
     )
 
-let coda_log_escape :=
-  | (b e f : bytes) (i stop at : u32) : u32 -> (
-    let esc := source_byte b (i + 1);
-    match esc with
-      | 117 -> coda_log_unicode b e f (i + 3) stop 0 at
-      | _   -> (
-        let byte := match esc with
-          | 92  -> 92
-          | 34  -> 34
-          | 39  -> 39
-          | 36  -> 36
-          | 110 -> 10
-          | 114 -> 13
-          | 116 -> 9
-          | 48  -> 0
-          | _   -> 256;
-        match byte < 256 with
-          | false -> unsupported e missing_expression at
-          | true  -> (
-            let _ := coda_write_spelled e f byte at;
-            coda_log_chars b e f (i + 2) stop at
-          )
-      )
-  )
-
-let coda_log_unicode :=
-  | (b e f : bytes) (i stop val at : u32) : u32 -> match i < stop with
-    | false -> unsupported e missing_expression at
-    | true  -> (
-      let c := source_byte b i;
-      match c with
-        | 125 -> (
-          let _ := coda_write_scalar e f val at;
-          coda_log_chars b e f (i + 1) stop at
-        )
-        | _   -> (
-          let d := hex_value c;
-          match d < 16 with
-            | false -> unsupported e missing_expression at
-            | true  -> coda_log_unicode b e f (i + 1) stop (val * 16 + d) at
-        )
-    )
-
-let coda_write_scalar :=
-  | (e f : bytes) (x at : u32) : u32 -> match true with
-    | _ when x < 128   -> coda_write_spelled e f x at
-    | _ when x < 2048  -> (
-      let _ := coda_write_byte e f (192 + x / 64) at;
-      coda_write_byte e f (128 + x % 64) at
-    )
-    | _ when x < 65536 -> (
-      let _ := coda_write_byte e f (224 + x / 4096) at;
-      let _ := coda_write_byte e f (128 + x / 64 % 64) at;
-      coda_write_byte e f (128 + x % 64) at
-    )
+let coda_log_bytes :=
+  | (e f out : bytes) (i len at : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when opposite (i < len) -> 0
     | _ -> (
-      let _ := coda_write_byte e f (240 + x / 262144) at;
-      let _ := coda_write_byte e f (128 + x / 4096 % 64) at;
-      let _ := coda_write_byte e f (128 + x / 64   % 64) at;
-      coda_write_byte e f (128 + x % 64) at
+      let _ := coda_write_spelled e f (get (out, 8 + i)) at;
+      coda_log_bytes e f out (i + 1) len at
     )
 
 let coda_write_spelled :=

@@ -1,0 +1,572 @@
+// Wire v1 runtime helpers for flat-memory strings in next_coda.
+//
+// Emits only the `rt_str_*` helpers actually referenced by a module's bitmask
+// (bits 5..15 of `out_rt_off`):
+//   32    rt_str_spelled(s: i32) -> ()
+//   64    rt_str_print(s: i32) -> ()
+//   128   rt_str_log(s: i32) -> ()
+//   256   rt_str_cmp(a: i32, b: i32) -> i32
+//   512   rt_str_alloc(len: i32) -> i32
+//   1024  rt_str_copy(dst: i32, src: i32) -> i32
+//   2048  rt_str_u32(n: i32) -> i32
+//   4096  rt_str_i32(n: i32) -> i32
+//   8192  rt_str_u64(n: i64) -> i32
+//   16384 rt_str_i64(n: i64) -> i32
+//   32768 rt_str_bool(b: i32) -> i32
+
+// Emit all required Wire v1 string runtime helpers (bits 5..15 of `mask`).
+let coda_emit_str_helpers :=
+  | (b e o f : bytes) (mask : u32) : u32 -> (
+    let _ := match coda_has_bit mask 32 with
+      | true  -> coda_emit_rt_str_spelled b e o f
+      | false -> 0;
+    let _ := match coda_has_bit mask 64 with
+      | true  -> coda_emit_rt_str_print b e o f
+      | false -> 0;
+    let _ := match coda_has_bit mask 128 with
+      | true  -> coda_emit_rt_str_log b e o f
+      | false -> 0;
+    let _ := match coda_has_bit mask 256 with
+      | true  -> coda_emit_rt_str_cmp b e o f
+      | false -> 0;
+    let _ := match coda_has_bit mask 512 with
+      | true  -> coda_emit_rt_str_alloc b e o f
+      | false -> 0;
+    let _ := match coda_has_bit mask 1024 with
+      | true  -> coda_emit_rt_str_copy b e o f
+      | false -> 0;
+    let _ := match coda_has_bit mask 2048 with
+      | true  -> coda_emit_rt_str_dec32 b e o f "rt_str_u32" false
+      | false -> 0;
+    let _ := match coda_has_bit mask 4096 with
+      | true  -> coda_emit_rt_str_dec32 b e o f "rt_str_i32" true
+      | false -> 0;
+    let _ := match coda_has_bit mask 8192 with
+      | true  -> coda_emit_rt_str_dec64 b e o f "rt_str_u64" false
+      | false -> 0;
+    let _ := match coda_has_bit mask 16384 with
+      | true  -> coda_emit_rt_str_dec64 b e o f "rt_str_i64" true
+      | false -> 0;
+    match coda_has_bit mask 32768 with
+      | true  -> coda_emit_rt_str_bool b e o f
+      | false -> 0
+  )
+
+// rt_str_spelled(s: i32) -> (): write spelled bytes matching next_observe.
+let coda_emit_rt_str_spelled :=
+  | (b e o f : bytes) : u32 -> (
+    let s        := ir_begin_rt e f 1 coda_i32 0 0;
+    let len      := emit_load32 e f s 0;
+    let loop_blk := ir_new_i32_block e f 1;
+    let body_blk := ir_new_block e f 0 0 0;
+    let chk_blk  := ir_new_block e f 0 0 0;
+    let raw_blk  := ir_new_block e f 0 0 0;
+    let esc_blk  := ir_new_i32_block e f 1;
+    let ctrl_blk := ir_new_block e f 0 0 0;
+    let next_blk := ir_new_block e f 0 0 0;
+    let exit_blk := ir_new_block e f 0 0 0;
+    let _        := ir_end_jump f loop_blk (ir_vlist_push e f (emit_const32 e f 0 0) 0)
+      1;
+    let _   := ir_enter_block     f loop_blk;
+    let i   := ir_blk_args_vstart f loop_blk;
+    let cs0 := ir_case_start f;
+    let _   := ir_push_case e f 0 exit_blk 0 0 0;
+    let _   := ir_end_switch f (emit_binary e f op_lt_u i len 0) cs0 1
+      body_blk 0 0;
+    let _  := ir_enter_block f body_blk;
+    let ch := emit_load8 e f (emit_binary e f op_add s
+      (emit_binary e f op_add i (emit_const32 e f 4 0) 0) 0) 0;
+    let _   := coda_emit_spell_switch e f ch esc_blk ctrl_blk chk_blk;
+    let _   := ir_enter_block f chk_blk;
+    let cs2 := ir_case_start f;
+    let _   := ir_push_case e f 0 raw_blk 0 0 0;
+    let _   := ir_end_switch f (emit_binary e f op_lt_u ch
+      (emit_const32 e f 32 0) 0) cs2 1 ctrl_blk 0 0;
+    let _ := ir_enter_block f raw_blk;
+    let _ := emit_write e f ch 0;
+    let _ := ir_end_jump f next_blk 0 0;
+    let _ := ir_enter_block f esc_blk;
+    let _ := coda_write_byte e f 92 0;
+    let _ := emit_write e f (ir_blk_args_vstart f esc_blk) 0;
+    let _ := ir_end_jump f next_blk 0 0;
+    let _ := coda_emit_spell_ctrl e f ch ctrl_blk next_blk;
+    let _ := ir_enter_block f next_blk;
+    let _ := ir_end_jump f loop_blk (ir_vlist_push e f
+      (emit_binary e f op_add i (emit_const32 e f 1 0) 0) 0) 1;
+    let _ := ir_enter_block f exit_blk;
+    let _ := ir_end_return f 0 0;
+    ir_print_rt_func b e o f "rt_str_spelled"
+  )
+
+let coda_emit_spell_switch :=
+  | (e f : bytes) (ch esc_blk ctrl_blk chk_blk : u32) : u32 -> (
+    let cs := ir_case_start f;
+    let _  := coda_push_esc_case e f 0  esc_blk 48  0;
+    let _  := coda_push_esc_case e f 9  esc_blk 116 0;
+    let _  := coda_push_esc_case e f 10 esc_blk 110 0;
+    let _  := coda_push_esc_case e f 13 esc_blk 114 0;
+    let _  := coda_push_esc_case e f 34 esc_blk 34  0;
+    let _  := coda_push_esc_case e f 36 esc_blk 36  0;
+    let _  := coda_push_esc_case e f 92 esc_blk 92  0;
+    let _  := ir_push_case e f 127 ctrl_blk 0 0 0;
+    ir_end_switch f ch cs 8 chk_blk 0 0
+  )
+
+let coda_push_esc_case :=
+  | (e f : bytes) (val target code at : u32) : u32 -> (
+    let cv := emit_const32 e f code at;
+    let vl := ir_vlist_push e f cv at;
+    ir_push_case e f val target vl 1 at
+  )
+
+let coda_emit_spell_ctrl :=
+  | (e f : bytes) (ch ctrl_blk next_blk : u32) : u32 -> (
+    let hi_blk  := ir_new_block e f 0 0 0;
+    let low_blk := ir_new_block e f 0 0 0;
+    let dec_blk := ir_new_block e f 0 0 0;
+    let hex_blk := ir_new_block e f 0 0 0;
+    let cls_blk := ir_new_block e f 0 0 0;
+    let _       := ir_enter_block f ctrl_blk;
+    let _       := coda_write_byte e f 92  0;
+    let _       := coda_write_byte e f 117 0;
+    let _       := coda_write_byte e f 123 0;
+    let hi      := emit_binary e f op_shr_u ch (emit_const32 e f 4 0) 0;
+    let cs3     := ir_case_start f;
+    let _       := ir_push_case e f 0 low_blk 0 0 0;
+    let _       := ir_end_switch f hi cs3 1 hi_blk 0 0;
+    let _       := ir_enter_block f hi_blk;
+    let _       := emit_write e f (emit_binary e f op_add hi
+      (emit_const32 e f 48 0) 0) 0;
+    let _   := ir_end_jump f low_blk 0 0;
+    let _   := ir_enter_block f low_blk;
+    let lo  := emit_binary e f op_and ch (emit_const32 e f 15 0) 0;
+    let cs4 := ir_case_start f;
+    let _   := ir_push_case e f 0 hex_blk 0 0 0;
+    let _   := ir_end_switch f (emit_binary e f op_lt_u lo
+      (emit_const32 e f 10 0) 0) cs4 1 dec_blk 0 0;
+    let _ := ir_enter_block f dec_blk;
+    let _ := emit_write e f (emit_binary e f op_add lo
+      (emit_const32 e f 48 0) 0) 0;
+    let _ := ir_end_jump f cls_blk 0 0;
+    let _ := ir_enter_block f hex_blk;
+    let _ := emit_write e f (emit_binary e f op_add lo
+      (emit_const32 e f 87 0) 0) 0;
+    let _ := ir_end_jump f cls_blk 0 0;
+    let _ := ir_enter_block f cls_blk;
+    let _ := coda_write_byte e f 125 0;
+    ir_end_jump f next_blk 0 0
+  )
+
+// rt_str_print(s: i32) -> (): write `"<spelled>"`.
+let coda_emit_rt_str_print :=
+  | (b e o f : bytes) : u32 -> (
+    let s  := ir_begin_rt e f 1 coda_i32 0 0;
+    let _  := coda_write_byte e f 34 0;
+    let vl := ir_vlist_push e f s 0;
+    let _  := emit_rt_call_n e f 6 vl 1 0 0;
+    let _  := coda_write_byte e f 34 0;
+    let _  := ir_end_return f 0 0;
+    ir_print_rt_func b e o f "rt_str_print"
+  )
+
+// rt_str_log(s: i32) -> (): write `<spelled>\n`.
+let coda_emit_rt_str_log :=
+  | (b e o f : bytes) : u32 -> (
+    let s  := ir_begin_rt e f 1 coda_i32 0 0;
+    let vl := ir_vlist_push e f s 0;
+    let _  := emit_rt_call_n e f 6 vl 1 0 0;
+    let _  := coda_write_byte e f 10 0;
+    let _  := ir_end_return f 0 0;
+    ir_print_rt_func b e o f "rt_str_log"
+  )
+
+// rt_str_cmp(a: i32, b: i32) -> i32: 0 (<), 1 (=), 2 (>).
+let coda_emit_rt_str_cmp :=
+  | (b e o f : bytes) : u32 -> (
+    let a        := ir_begin_rt e f 2 coda_i32 coda_i32 1;
+    let bv       := a + 1;
+    let la       := emit_load32 e f a  0;
+    let lb       := emit_load32 e f bv 0;
+    let a_lt     := emit_binary e f op_lt_u la lb 0;
+    let use_la   := ir_new_block e f 0 0 0;
+    let use_lb   := ir_new_block e f 0 0 0;
+    let min_blk  := ir_new_i32_block e f 1;
+    let loop_blk := ir_new_i32_block e f 1;
+    let body_blk := ir_new_block e f 0 0 0;
+    let step_blk := ir_new_block e f 0 0 0;
+    let diff_blk := ir_new_block e f 0 0 0;
+    let lcmp_blk := ir_new_block e f 0 0 0;
+    let cs0      := ir_case_start f;
+    let _        := ir_push_case e f 0 use_lb 0 0 0;
+    let _        := ir_end_switch f a_lt cs0 1 use_la 0 0;
+    let _        := ir_enter_block f use_la;
+    let _        := ir_end_jump f min_blk (ir_vlist_push e f la 0) 1;
+    let _        := ir_enter_block f use_lb;
+    let _        := ir_end_jump f min_blk (ir_vlist_push e f lb 0) 1;
+    let _        := ir_enter_block f min_blk;
+    let _        := ir_end_jump f loop_blk (ir_vlist_push e f (emit_const32 e f 0 0) 0)
+      1;
+    let _   := ir_enter_block     f loop_blk;
+    let i   := ir_blk_args_vstart f loop_blk;
+    let cs1 := ir_case_start f;
+    let _   := ir_push_case e f 0 lcmp_blk 0 0 0;
+    let _   := ir_end_switch f (emit_binary e f op_lt_u i
+      (ir_blk_args_vstart f min_blk) 0) cs1 1 body_blk 0 0;
+    let _   := ir_enter_block f body_blk;
+    let off := emit_binary e f op_add i (emit_const32 e f 4 0) 0;
+    let ca  := emit_load8 e f (emit_binary e f op_add a  off 0) 0;
+    let cb  := emit_load8 e f (emit_binary e f op_add bv off 0) 0;
+    let cs2 := ir_case_start f;
+    let _   := ir_push_case e f 0 diff_blk 0 0 0;
+    let _   := ir_end_switch f (emit_binary e f op_eq ca cb 0) cs2 1 step_blk 0 0;
+    let _   := ir_enter_block f step_blk;
+    let _   := ir_end_jump f loop_blk (ir_vlist_push e f
+      (emit_binary e f op_add i (emit_const32 e f 1 0) 0) 0) 1;
+    let _ := coda_emit_str_cmp_end e f ca cb la lb a_lt diff_blk lcmp_blk;
+    ir_print_rt_func b e o f "rt_str_cmp"
+  )
+
+let coda_emit_str_cmp_end :=
+  | (e f : bytes) (ca cb la lb a_lt diff_blk lcmp_blk : u32) : u32 -> (
+    let ldif_blk := ir_new_block e f 0 0 0;
+    let ret_lt   := ir_new_block e f 0 0 0;
+    let ret_eq   := ir_new_block e f 0 0 0;
+    let ret_gt   := ir_new_block e f 0 0 0;
+    let _        := ir_enter_block f diff_blk;
+    let cs3      := ir_case_start f;
+    let _        := ir_push_case e f 0 ret_gt 0 0 0;
+    let _        := ir_end_switch f (emit_binary e f op_lt_u ca cb 0) cs3 1 ret_lt 0 0;
+    let _        := ir_enter_block f lcmp_blk;
+    let cs4      := ir_case_start f;
+    let _        := ir_push_case e f 0 ldif_blk 0 0 0;
+    let _        := ir_end_switch f (emit_binary e f op_eq la lb 0) cs4 1 ret_eq 0 0;
+    let _        := ir_enter_block f ldif_blk;
+    let cs5      := ir_case_start f;
+    let _        := ir_push_case e f 0 ret_gt 0 0 0;
+    let _        := ir_end_switch f a_lt cs5 1 ret_lt 0 0;
+    let _        := ir_enter_block f ret_lt;
+    let _        := ir_end_return f (ir_vlist_push e f (emit_const32 e f 0 0) 0) 1;
+    let _        := ir_enter_block f ret_eq;
+    let _        := ir_end_return f (ir_vlist_push e f (emit_const32 e f 1 0) 0) 1;
+    let _        := ir_enter_block f ret_gt;
+    ir_end_return f (ir_vlist_push e f (emit_const32 e f 2 0) 0) 1
+  )
+
+// rt_str_alloc(len: i32) -> i32: allocate `[len, padded bytes...]` 4-byte aligned.
+let coda_emit_rt_str_alloc :=
+  | (b e o f : bytes) : u32 -> (
+    let len    := ir_begin_rt e f 1 coda_i32 0 1;
+    let c0     := emit_const32 e f 0  0;
+    let cur    := emit_load32  e f c0 0;
+    let len_ok := emit_binary e f op_lt_u len
+      (emit_const32 e f (heap_bytes - heap_base - 3) 0) 0;
+    let _       := emit_check e f len_ok 0;
+    let plus3   := emit_binary e f op_add len (emit_const32 e f 3 0) 0;
+    let aligned := emit_binary e f op_and plus3 (emit_const32 e f (0 - 4) 0) 0;
+    let total   := emit_binary e f op_add aligned (emit_const32 e f 4 0) 0;
+    let next    := emit_binary e f op_add cur total 0;
+    let mem_ok  := emit_binary e f op_lt_u next
+      (emit_const32 e f (heap_bytes - heap_base + 1) 0) 0;
+    let _    := emit_check e f mem_ok 0;
+    let _    := emit_store32 e f c0 next 0;
+    let addr := emit_binary e f op_add cur (emit_const32 e f heap_base 0) 0;
+    let _    := emit_store32 e f addr len 0;
+    let _    := ir_end_return f (ir_vlist_push e f addr 0) 1;
+    ir_print_rt_func b e o f "rt_str_alloc"
+  )
+
+// rt_str_copy(dst: i32, src: i32) -> i32: copy src bytes into dst, return dst + len.
+let coda_emit_rt_str_copy :=
+  | (b e o f : bytes) : u32 -> (
+    let dst      := ir_begin_rt e f 2 coda_i32 coda_i32 1;
+    let src      := dst + 1;
+    let len      := emit_load32 e f src 0;
+    let s0       := emit_binary e f op_add src (emit_const32 e f 4 0) 0;
+    let loop_blk := ir_new_i32_block e f 3;
+    let body_blk := ir_new_block e f 0 0 0;
+    let exit_blk := ir_new_block e f 0 0 0;
+    let ivl      := ir_vlist_start f;
+    let _        := ir_vlist_push e f (emit_const32 e f 0 0) 0;
+    let _        := ir_vlist_push e f dst 0;
+    let _        := ir_vlist_push e f s0  0;
+    let _        := ir_end_jump f loop_blk ivl 3;
+    let _        := ir_enter_block     f loop_blk;
+    let i        := ir_blk_args_vstart f loop_blk;
+    let d        := i + 1;
+    let sp       := i + 2;
+    let cs       := ir_case_start f;
+    let _        := ir_push_case e f 0 exit_blk 0 0 0;
+    let _        := ir_end_switch f (emit_binary e f op_lt_u i len 0) cs 1
+      body_blk 0 0;
+    let _   := ir_enter_block f body_blk;
+    let _   := emit_store8 e f d (emit_load8 e f sp 0) 0;
+    let one := emit_const32 e f 1 0;
+    let nvl := ir_vlist_start f;
+    let _   := ir_vlist_push e f (emit_binary e f op_add i  one 0) 0;
+    let _   := ir_vlist_push e f (emit_binary e f op_add d  one 0) 0;
+    let _   := ir_vlist_push e f (emit_binary e f op_add sp one 0) 0;
+    let _   := ir_end_jump f loop_blk nvl 3;
+    let _   := ir_enter_block f exit_blk;
+    let _   := ir_end_return f (ir_vlist_push e f d 0) 1;
+    ir_print_rt_func b e o f "rt_str_copy"
+  )
+
+// rt_str_u32 / rt_str_i32: format 32-bit unsigned or signed int as decimal string.
+let coda_emit_rt_str_dec32 :=
+  | (b e o f name : bytes) (signed : bool) : u32 -> (
+    let n   := ir_begin_rt e f 1 coda_i32 0 1;
+    let c0  := emit_const32 e f 0  0;
+    let c10 := emit_const32 e f 10 0;
+    let mag := match signed with
+      | false -> n
+      | true  -> (
+        let pos_blk := ir_new_block e f 0 0 0;
+        let neg_blk := ir_new_block e f 0 0 0;
+        let cs      := ir_case_start f;
+        let _       := ir_push_case e f 0 pos_blk 0 0 0;
+        let _       := ir_end_switch f (emit_binary e f op_lt_s n c0 0) cs 1
+          neg_blk 0 0;
+        let _  := ir_enter_block f pos_blk;
+        let pr := emit_rt_call_n e f 12 (ir_vlist_push e f n 0) 1 1 0;
+        let _  := ir_end_return f (ir_vlist_push e f pr 0) 1;
+        let _  := ir_enter_block f neg_blk;
+        emit_binary e f op_sub c0 n 0
+      );
+    let init_len := match signed with
+      | true  -> emit_const32 e f 2 0
+      | false -> emit_const32 e f 1 0;
+    let cnt_blk   := ir_new_i32_block e f 2;
+    let cstep_blk := ir_new_block e f 0 0 0;
+    let alloc_blk := ir_new_block e f 0 0 0;
+    let cvl       := ir_vlist_start f;
+    let _         := ir_vlist_push e f mag 0;
+    let _         := ir_vlist_push e f init_len 0;
+    let _         := ir_end_jump f cnt_blk cvl 2;
+    let _         := ir_enter_block     f cnt_blk;
+    let x         := ir_blk_args_vstart f cnt_blk;
+    let len       := x + 1;
+    let cs1       := ir_case_start f;
+    let _         := ir_push_case e f 0 cstep_blk 0 0 0;
+    let _         := ir_end_switch f (emit_binary e f op_lt_u x c10 0) cs1 1
+      alloc_blk 0 0;
+    let _    := ir_enter_block f cstep_blk;
+    let cvl2 := ir_vlist_start f;
+    let _    := ir_vlist_push e f (emit_binary e f op_div_u x c10 0) 0;
+    let _    := ir_vlist_push e f (emit_binary e f op_add len
+      (emit_const32 e f 1 0) 0) 0;
+    let _ := ir_end_jump f cnt_blk cvl2 2;
+    let _ := coda_emit_dec32_fill e f mag len c10 alloc_blk signed;
+    ir_print_rt_func b e o f name
+  )
+
+let coda_emit_dec32_fill :=
+  | (e f : bytes) (mag len c10 alloc_blk : u32) (signed : bool) : u32 -> (
+    let fill_blk  := ir_new_i32_block e f 2;
+    let fstep_blk := ir_new_block e f 0 0 0;
+    let done_blk  := ir_new_block e f 0 0 0;
+    let _         := ir_enter_block f alloc_blk;
+    let addr      := emit_rt_call_n e f 10 (ir_vlist_push e f len 0) 1 1 0;
+    let base      := emit_binary e f op_add addr (emit_const32 e f 4 0) 0;
+    let _         := match signed with
+      | true  -> emit_store8 e f base (emit_const32 e f 45 0) 0
+      | false -> 0;
+    let fvl := ir_vlist_start f;
+    let _   := ir_vlist_push e f mag 0;
+    let _   := ir_vlist_push e f (emit_binary e f op_add base len 0) 0;
+    let _   := ir_end_jump f fill_blk fvl 2;
+    let _   := ir_enter_block     f fill_blk;
+    let y   := ir_blk_args_vstart f fill_blk;
+    let p1  := emit_binary e f op_sub (y + 1) (emit_const32 e f 1 0) 0;
+    let d   := emit_binary e f op_rem_u y c10 0;
+    let _   := emit_store8 e f p1 (emit_binary e f op_add d
+      (emit_const32 e f 48 0) 0) 0;
+    let q    := emit_binary e f op_div_u y c10 0;
+    let cs2  := ir_case_start f;
+    let _    := ir_push_case e f 0 done_blk 0 0 0;
+    let _    := ir_end_switch f q cs2 1 fstep_blk 0 0;
+    let _    := ir_enter_block f fstep_blk;
+    let fvl2 := ir_vlist_start f;
+    let _    := ir_vlist_push e f q  0;
+    let _    := ir_vlist_push e f p1 0;
+    let _    := ir_end_jump f fill_blk fvl2 2;
+    let _    := ir_enter_block f done_blk;
+    ir_end_return f (ir_vlist_push e f addr 0) 1
+  )
+
+// rt_str_u64 / rt_str_i64: format 64-bit unsigned or signed int as decimal string.
+let coda_emit_rt_str_dec64 :=
+  | (b e o f name : bytes) (signed : bool) : u32 -> (
+    let n   := ir_begin_rt e f 1 coda_i64 0 1;
+    let c0  := emit_const64 e f 0  0 0;
+    let c10 := emit_const64 e f 10 0 0;
+    let mag := match signed with
+      | false -> n
+      | true  -> (
+        let pos_blk := ir_new_block e f 0 0 0;
+        let neg_blk := ir_new_block e f 0 0 0;
+        let cs      := ir_case_start f;
+        let _       := ir_push_case e f 0 pos_blk 0 0 0;
+        let _       := ir_end_switch f (emit_binary e f op_lt_s n c0 0) cs 1
+          neg_blk 0 0;
+        let _  := ir_enter_block f pos_blk;
+        let pr := emit_rt_call_n e f 14 (ir_vlist_push e f n 0) 1 1 0;
+        let _  := ir_end_return f (ir_vlist_push e f pr 0) 1;
+        let _  := ir_enter_block f neg_blk;
+        emit_binary e f op_sub c0 n 0
+      );
+    let init_len := match signed with
+      | true  -> emit_const32 e f 2 0
+      | false -> emit_const32 e f 1 0;
+    let cnt_blk   := ir_new_i64_i32_block e f;
+    let cstep_blk := ir_new_block e f 0 0 0;
+    let alloc_blk := ir_new_block e f 0 0 0;
+    let cvl       := ir_vlist_start f;
+    let _         := ir_vlist_push e f mag 0;
+    let _         := ir_vlist_push e f init_len 0;
+    let _         := ir_end_jump f cnt_blk cvl 2;
+    let _         := ir_enter_block     f cnt_blk;
+    let x         := ir_blk_args_vstart f cnt_blk;
+    let len       := x + 1;
+    let cs1       := ir_case_start f;
+    let _         := ir_push_case e f 0 cstep_blk 0 0 0;
+    let _         := ir_end_switch f (emit_binary e f op_lt_u x c10 0) cs1 1
+      alloc_blk 0 0;
+    let _    := ir_enter_block f cstep_blk;
+    let cvl2 := ir_vlist_start f;
+    let _    := ir_vlist_push e f (emit_binary e f op_div_u x c10 0) 0;
+    let _    := ir_vlist_push e f (emit_binary e f op_add len
+      (emit_const32 e f 1 0) 0) 0;
+    let _ := ir_end_jump f cnt_blk cvl2 2;
+    let _ := coda_emit_dec64_fill e f mag len c0 c10 alloc_blk signed;
+    ir_print_rt_func b e o f name
+  )
+
+let coda_emit_dec64_fill :=
+  | (e f : bytes) (mag len c0 c10 alloc_blk : u32) (signed : bool) : u32 -> (
+    let fill_blk  := ir_new_i64_i32_block e f;
+    let fstep_blk := ir_new_block e f 0 0 0;
+    let done_blk  := ir_new_block e f 0 0 0;
+    let _         := ir_enter_block f alloc_blk;
+    let addr      := emit_rt_call_n e f 10 (ir_vlist_push e f len 0) 1 1 0;
+    let base      := emit_binary e f op_add addr (emit_const32 e f 4 0) 0;
+    let _         := match signed with
+      | true  -> emit_store8 e f base (emit_const32 e f 45 0) 0
+      | false -> 0;
+    let fvl := ir_vlist_start f;
+    let _   := ir_vlist_push e f mag 0;
+    let _   := ir_vlist_push e f (emit_binary e f op_add base len 0) 0;
+    let _   := ir_end_jump f fill_blk fvl 2;
+    let _   := ir_enter_block     f fill_blk;
+    let y   := ir_blk_args_vstart f fill_blk;
+    let p1  := emit_binary e f op_sub (y + 1) (emit_const32 e f 1 0) 0;
+    let d32 := emit_unary e f op_wrap (emit_binary e f op_rem_u y c10 0) 0;
+    let _   := emit_store8 e f p1 (emit_binary e f op_add d32
+      (emit_const32 e f 48 0) 0) 0;
+    let q    := emit_binary e f op_div_u y c10 0;
+    let cs2  := ir_case_start f;
+    let _    := ir_push_case e f 0 fstep_blk 0 0 0;
+    let _    := ir_end_switch f (emit_binary e f op_eq q c0 0) cs2 1 done_blk 0 0;
+    let _    := ir_enter_block f fstep_blk;
+    let fvl2 := ir_vlist_start f;
+    let _    := ir_vlist_push e f q  0;
+    let _    := ir_vlist_push e f p1 0;
+    let _    := ir_end_jump f fill_blk fvl2 2;
+    let _    := ir_enter_block f done_blk;
+    ir_end_return f (ir_vlist_push e f addr 0) 1
+  )
+
+// rt_str_bool(b: i32) -> i32: "true" or "false".
+let coda_emit_rt_str_bool :=
+  | (b e o f : bytes) : u32 -> (
+    let bv    := ir_begin_rt e f 1 coda_i32 0 1;
+    let f_blk := ir_new_block e f 0 0 0;
+    let t_blk := ir_new_block e f 0 0 0;
+    let cs    := ir_case_start f;
+    let _     := ir_push_case  e f  0  f_blk 0     0 0;
+    let _     := ir_end_switch f bv cs 1     t_blk 0 0;
+    let _     := ir_enter_block f f_blk;
+    let fa    := emit_rt_call_n e f 10 (ir_vlist_push e f (emit_const32 e f 5 0) 0)
+      1 1 0;
+    let _ := emit_store32 e f (emit_binary e f op_add fa (emit_const32 e f 4 0) 0)
+      (emit_const32 e f (packed 102 97 108 115) 0) 0;
+    let _ := emit_store8 e f (emit_binary e f op_add fa (emit_const32 e f 8 0) 0)
+      (emit_const32 e f 101 0) 0;
+    let _  := ir_end_return f (ir_vlist_push e f fa 0) 1;
+    let _  := ir_enter_block f t_blk;
+    let ta := emit_rt_call_n e f 10 (ir_vlist_push e f (emit_const32 e f 4 0) 0)
+      1 1 0;
+    let _ := emit_store32 e f (emit_binary e f op_add ta (emit_const32 e f 4 0) 0)
+      (emit_const32 e f (packed 116 114 117 101) 0) 0;
+    let _ := ir_end_return f (ir_vlist_push e f ta 0) 1;
+    ir_print_rt_func b e o f "rt_str_bool"
+  )
+
+let ir_new_i32_block :=
+  | (e f : bytes) (count : u32) : u32 -> (
+    let start := load_word f ir_atype_count_off;
+    let _     := ir_push_i32_n e f count;
+    ir_new_block e f start count 0
+  )
+
+let ir_push_i32_n :=
+  | (e f : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := ir_push_atype e f coda_i32 0;
+      ir_push_i32_n e f (count - 1)
+    )
+
+let ir_new_i64_i32_block :=
+  | (e f : bytes) : u32 -> (
+    let start := load_word f ir_atype_count_off;
+    let _     := ir_push_atype e f coda_i64 0;
+    let _     := ir_push_atype e f coda_i32 0;
+    ir_new_block e f start 2 0
+  )
+
+// Initialize `f` for a runtime helper with `nargs` args (1 or 2) and `res_c` results.
+let ir_begin_rt :=
+  | (e f : bytes) (nargs t0 t1 res_c : u32) : u32 -> (
+    let _  := ir_reset f;
+    let a0 := load_word f ir_atype_count_off;
+    let _  := ir_push_atype e f t0 0;
+    let _  := match nargs with
+      | 2 -> ir_push_atype e f t1 0
+      | _ -> 0;
+    let r0 := load_word f ir_atype_count_off;
+    let _  := match res_c with
+      | 1 -> ir_push_atype e f coda_i32 0
+      | _ -> 0;
+    let _   := store_word f ir_fres_start_off r0;
+    let _   := store_word f ir_fres_count_off res_c;
+    let blk := ir_new_block e f a0 nargs 0;
+    let _   := ir_enter_block f blk;
+    ir_blk_args_vstart f blk
+  )
+
+let ir_print_rt_func :=
+  | (b e o f name : bytes) : u32 -> (
+    let _ := ir_number_func f;
+    let _ := out_say o ",{\"name\":\"";
+    let _ := out_say o name;
+    let _ := out_say o "\",\"results\":[";
+    let _ := ir_print_types o f (load_word f ir_fres_start_off)
+      (load_word f ir_fres_count_off) 0;
+    let _ := out_say o "],\"blocks\":[";
+    let _ := ir_print_blocks b e o f 0 (load_word f ir_emit_count_off);
+    out_say o "]}"
+  )
+
+let coda_has_bit :=
+  | (mask bit : u32) : bool -> mask / bit % 2 = 1
+
+let emit_rt_call_n :=
+  | (e f : bytes) (rt_id args_s args_c res_c at : u32) : u32 -> (
+    let bit := coda_pow2 (rt_id - 1);
+    let cur := load_word f ir_rt_mask_off;
+    let _   := store_word f ir_rt_mask_off (coda_add_bit cur bit);
+    let _   := match 5 < rt_id with
+      | true  -> ir_use_memory f at
+      | false -> 0;
+    ir_emit e f op_rt_call rt_id args_s args_c res_c at
+  )

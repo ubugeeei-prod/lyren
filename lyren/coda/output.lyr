@@ -7,12 +7,13 @@
 //   8      number of emitted functions
 //   12     next candidate suffix k for mangled private names "fn_<k>"
 //   16     1 + source offset of the first load or store (0 = pure, no "memory" field)
-//   20     4 bytes per declaration (1024 entries):
+//   20     bitmask of required Wire v1 runtime helpers (`rt_*`)
+//   24     4 bytes per declaration (1024 entries):
 //            0     = skipped (type/row alias)
 //            1     = emitted with source spelling
 //            2 + k = emitted with collision-free mangled name "fn_<k>"
-//   4116   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
-//   5140   JSON text buffer (262144 bytes)
+//   4120   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
+//   5144   JSON text buffer (262144 bytes)
 
 let out_used_off   := 0
 
@@ -24,11 +25,13 @@ let out_mangle_off := 12
 
 let out_mem_off    := 16
 
-let out_name_base  := 20
+let out_rt_off     := 20
 
-let out_exp_base   := 4116
+let out_name_base  := 24
 
-let out_text_base  := 5140
+let out_exp_base   := 4120
+
+let out_text_base  := 5144
 
 let out_text_limit := 262144
 
@@ -43,6 +46,26 @@ let out_decl_exported :=
 
 let out_set_exported :=
   | (o : bytes) (index : u32) : u32 -> put (o, out_exp_base + index, 1)
+
+// Merge a lowered function's memory offset and runtime helper bitmask into `o`.
+let out_note_func :=
+  | (o f : bytes) : u32 -> (
+    let _ := match load_word o out_mem_off with
+      | 0 -> store_word o out_mem_off (load_word f ir_uses_mem_off)
+      | _ -> 0;
+    let rt := load_word f ir_rt_mask_off;
+    store_word o out_rt_off (coda_mask_or (load_word o out_rt_off) rt 1 0)
+  )
+
+let coda_mask_or :=
+  | (a b bit acc : u32) : u32 -> match a + b with
+    | 0 -> acc
+    | _ -> (
+      let take := match a % 2 + b % 2 with
+        | 0 -> 0
+        | _ -> bit;
+      coda_mask_or (a / 2) (b / 2) (bit * 2) (acc + take)
+    )
 
 let out_flush_module :=
   | (o : bytes) : u32 -> (

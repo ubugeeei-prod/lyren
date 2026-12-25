@@ -1,0 +1,302 @@
+// Flat-memory string and str lowering for next_coda, plus Wire v1 runtime
+// string helpers.
+//
+// Representation (1 i32 word, 4-byte-aligned flat-memory pointer `addr >= 4`):
+//   [addr + 0 .. addr + 4)         i32 byte length `len`
+//   [addr + 4 .. addr + 4 + len)   UTF-8 bytes (padded up to 4-byte alignment)
+//
+// Plain `log "..."` stays memory-free in bounded.lyr; only programs that create
+// string values, interpolate, compare strings, or dynamically log strings emit
+// `"memory": 16` and the exact `rt_str_*` helpers they call.
+
+// Lower a string literal (plain or interpolated) to a flat-memory string pointer.
+let lower_text_lit :=
+  | (b e f : bytes) (node at : u32) : (u32, u32) -> match first_child b node with
+    | 0 -> lower_plain_text  b e f node at
+    | _ -> lower_interp_text b e f node at
+
+let lower_plain_text :=
+  | (b e f : bytes) (node at : u32) : (u32, u32) -> (
+    let start := node_start b node;
+    let stop  := node_end   b node;
+    let out   := alloc (stop - start + 16);
+    let len   := coda_decode_frag b e out start stop start stop at;
+    match elaborate_failed e with
+      | true  -> (0, 0)
+      | false -> (
+        let vl   := ir_vlist_push e f (emit_const32 e f len at) at;
+        let addr := emit_rt_call_n e f 10 vl 1 1 at;
+        let base := emit_binary e f op_add addr (emit_const32 e f 4 at) at;
+        let _    := coda_store_lit_bytes e f out base 0 len at;
+        ir_vlist_one e f addr at
+      )
+  )
+
+let lower_interp_text :=
+  | (b e f : bytes) (node at : u32) : (u32, u32) -> (
+    let start := node_start b node;
+    let stop  := node_end   b node;
+    let first := first_child b node;
+    let (hs, hc) := lower_interp_holes b e f first 0 0 at;
+    match elaborate_failed e with
+      | true  -> (0, 0)
+      | false -> (
+        let out  := alloc (stop - start + 16);
+        let slen := coda_interp_static_len b e out start stop start first 0 at;
+        match elaborate_failed e with
+          | true  -> (0, 0)
+          | false -> (
+            let tlen := coda_interp_total_len e f hs 0 hc
+              (emit_const32 e f slen at) at;
+            let vl   := ir_vlist_push e f tlen at;
+            let addr := emit_rt_call_n e f 10 vl 1 1 at;
+            let cur  := emit_binary e f op_add addr (emit_const32 e f 4 at) at;
+            let _    := coda_interp_fill b e f out start stop start first hs 0 cur at;
+            ir_vlist_one e f addr at
+          )
+      )
+  )
+
+// Evaluate all interpolation holes left-to-right, converting each to a string ptr.
+let lower_interp_holes :=
+  | (b e f : bytes) (hole acc_s acc_c at : u32) : (u32, u32) -> match true with
+    | _ when hole = 0           -> (acc_s, acc_c)
+    | _ when elaborate_failed e -> (0, 0)
+    | _ -> (
+      let hv := lower_one_hole b e f hole at;
+      let ms := ir_vlist_start f;
+      let _  := ir_vlist_push_range e f acc_s acc_c at;
+      let _  := ir_vlist_push e f hv at;
+      lower_interp_holes b e f (next_sibling b hole) ms (acc_c + 1) at
+    )
+
+let lower_one_hole :=
+  | (b e f : bytes) (hole at : u32) : u32 -> (
+    let expr := first_child b hole;
+    let hat  := node_start b expr;
+    let ty   := coda_unloan e (coda_node_type b e expr);
+    let unw  := unwrapped b expr;
+    match true with
+      | _ when is_text e ty -> lower_scalar b e f expr hat
+      | _ when type_kind e ty = type_bool -> (
+        let v  := lower_scalar b e f expr hat;
+        let vl := ir_vlist_push e f v hat;
+        emit_rt_call_n e f 16 vl 1 1 hat
+      )
+      | _ when coda_is_int e ty -> (
+        let v  := lower_scalar b e f expr hat;
+        let vl := ir_vlist_push e f v hat;
+        let id := match coda_is_wide e ty with
+          | false -> match coda_int_signed e ty with
+            | false -> 12
+            | true  -> 13
+          | true  -> match coda_int_signed e ty with
+            | false -> 14
+            | true  -> 15;
+        emit_rt_call_n e f id vl 1 1 hat
+      )
+      | _ when exact_type e ty  -> match numeral_node b unw with
+        | false -> unsupported e missing_expression hat
+        | true  -> (
+          let (ok, lo, hi) := coda_parse_numeral b unw;
+          match ok with
+            | false -> unsupported e missing_expression hat
+            | true  -> (
+              let v  := emit_const64 e f lo hi hat;
+              let vl := ir_vlist_push e f v hat;
+              emit_rt_call_n e f 15 vl 1 1 hat
+            )
+        )
+      | _                       -> unsupported e missing_expression at
+  )
+
+let coda_interp_static_len :=
+  | (b e out : bytes) (start stop from hole acc at : u32) : u32 -> (
+    let until := match hole with
+      | 0 -> stop
+      | _ -> node_start b hole;
+    let flen := coda_decode_frag b e out start stop from until at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when hole = 0           -> acc + flen
+      | _ -> coda_interp_static_len b e out start stop (node_end b hole)
+        (next_sibling b hole) (acc + flen) at
+  )
+
+let coda_interp_total_len :=
+  | (e f : bytes) (hs i hc acc at : u32) : u32 -> match i < hc with
+    | false -> acc
+    | true  -> (
+      let len := emit_load32 e f (ir_vlist_at f (hs + i)) at;
+      let sum := emit_binary e f op_add acc len at;
+      coda_interp_total_len e f hs (i + 1) hc sum at
+    )
+
+let coda_interp_fill :=
+  | (b e f out : bytes) (start stop from hole hs i cur at : u32) : u32 -> (
+    let until := match hole with
+      | 0 -> stop
+      | _ -> node_start b hole;
+    let flen := coda_decode_frag b e out start stop from until at;
+    let c1   := match flen with
+      | 0 -> cur
+      | _ -> (
+        let _ := coda_store_lit_bytes e f out cur 0 flen at;
+        emit_binary e f op_add cur (emit_const32 e f flen at) at
+      );
+    match hole with
+      | 0 -> c1
+      | _ -> (
+        let vl := ir_vlist_start f;
+        let _  := ir_vlist_push e f c1 at;
+        let _  := ir_vlist_push e f (ir_vlist_at f (hs + i)) at;
+        let c2 := emit_rt_call_n e f 11 vl 2 1 at;
+        coda_interp_fill b e f out start stop (node_end b hole)
+          (next_sibling b hole) hs (i + 1) c2 at
+      )
+  )
+
+// Decode fragment [from, until) of literal [start, stop) into `out` (bytes at 8..).
+let coda_decode_frag :=
+  | (b e out : bytes) (start stop from until at : u32) : u32 -> (
+    let _ := store_word out 0 8;
+    let _ := store_word out 4 0;
+    let (reason, _) := syntax_fragment b out start stop from until;
+    match reason with
+      | 0 -> load_word out 0 - 8
+      | _ -> unsupported e missing_expression at
+  )
+
+// Store `len` bytes from `out[8..8+len)` into flat memory starting at `base`.
+// Packs 4 bytes per store32 and emits store8 for the remaining 0..3 bytes.
+let coda_store_lit_bytes :=
+  | (e f out : bytes) (base i len at : u32) : u32 -> match i < len with
+    | false -> 0
+    | true  -> match i + 3 < len with
+      | true  -> (
+        let w := coda_pack_u32 out (8 + i);
+        let p := heap_addr_at e f base i at;
+        let _ := emit_store32 e f p (emit_const32 e f w at) at;
+        coda_store_lit_bytes e f out base (i + 4) len at
+      )
+      | false -> (
+        let p := heap_addr_at e f base i at;
+        let _ := emit_store8 e f p (emit_const32 e f (get (out, 8 + i)) at) at;
+        coda_store_lit_bytes e f out base (i + 1) len at
+      )
+
+let coda_pack_u32 :=
+  | (out : bytes) (at : u32) : u32 ->
+    get (out, at) + get (out, at + 1) * 256 + get (out, at + 2) * 65536 +
+      get (out, at + 3) * 16777216
+
+// Dynamic `log s` where `arg` is not a plain literal.
+let lower_log_dynamic :=
+  | (b e f : bytes) (arg at : u32) : (u32, u32) -> (
+    let s := lower_scalar b e f arg at;
+    match elaborate_failed e with
+      | true  -> (0, 0)
+      | false -> (
+        let vl := ir_vlist_push e f s at;
+        let _  := emit_rt_call_n e f 8 vl 1 0 at;
+        (0, 0)
+      )
+  )
+
+// String equality `a = b` (and `decide_bool (a = b)`).
+let lower_str_equal :=
+  | (b e f : bytes) (left right at : u32) : (u32, u32) -> (
+    let cmp := emit_str_cmp b e f left right at;
+    ir_vlist_one e f (emit_binary e f op_eq cmp (emit_const32 e f 1 at) at) at
+  )
+
+// String ordering: mode 0 (<), 1 (>), 2 (<=), 3 (>=).
+let lower_str_order :=
+  | (b e f : bytes) (left right mode at : u32) : (u32, u32) -> (
+    let cmp := emit_str_cmp b e f left right at;
+    let res := match mode with
+      | 0 -> emit_binary e f op_eq cmp (emit_const32 e f 0 at) at
+      | 1 -> emit_binary e f op_eq cmp (emit_const32 e f 2 at) at
+      | 2 -> emit_binary e f op_ne cmp (emit_const32 e f 2 at) at
+      | _ -> emit_binary e f op_ne cmp (emit_const32 e f 0 at) at;
+    ir_vlist_one e f res at
+  )
+
+let emit_str_cmp :=
+  | (b e f : bytes) (left right at : u32) : u32 -> (
+    let vl  := lower_scalar b e f left  at;
+    let vr  := lower_scalar b e f right at;
+    let as_ := ir_vlist_start f;
+    let _   := ir_vlist_push e f vl at;
+    let _   := ir_vlist_push e f vr at;
+    emit_rt_call_n e f 9 as_ 2 1 at
+  )
+
+// Prelude text operations: `string.view`, `str.len`, and `str.get`.
+let lower_text_op :=
+  | (b e f : bytes) (node head arg at : u32) : (u32, u32) ->
+    match text_member_of b (first_child b head) with
+      | lends_text    -> match true with
+        | _ when arg = 0                -> (unsupported e missing_expression at, 0)
+        | _ when 0 < next_sibling b arg -> (unsupported e missing_expression at, 0)
+        | _                             -> lower_expr b e f arg false
+      | counts_bytes  -> match true with
+        | _ when arg = 0                -> (unsupported e missing_expression at, 0)
+        | _ when 0 < next_sibling b arg -> (unsupported e missing_expression at, 0)
+        | _ -> (
+          let s := lower_scalar b e f arg at;
+          ir_vlist_one e f (emit_load32 e f s at) at
+        )
+      | reads_byte    -> lower_str_get b e f node arg at
+      | cuts_part     -> (unsupported e missing_expression at, 0)
+      | gives_octets  -> (unsupported e missing_expression at, 0)
+      | checks_octets -> (unsupported e missing_expression at, 0)
+      | no_operation  -> (unsupported e missing_expression at, 0)
+
+let lower_str_get :=
+  | (b e f : bytes) (node arg at : u32) : (u32, u32) -> (
+    let second := match arg with
+      | 0 -> 0
+      | _ -> next_sibling b arg;
+    match true with
+      | _ when second = 0                -> (unsupported e missing_expression at, 0)
+      | _ when 0 < next_sibling b second -> (unsupported e missing_expression at, 0)
+      | _ -> (
+        let (idx, s) := match node_detail b node = call_piped with
+          | true  -> (
+            let sv := lower_scalar b e f second at;
+            let iv := lower_scalar b e f arg    at;
+            (iv, sv)
+          )
+          | false -> (
+            let iv := lower_scalar b e f arg    at;
+            let sv := lower_scalar b e f second at;
+            (iv, sv)
+          );
+        let len      := emit_load32 e f s at;
+        let ok       := emit_binary e f op_lt_u idx len at;
+        let j_atype  := load_word f ir_atype_count_off;
+        let _        := ir_push_atype e f coda_i32 at;
+        let _        := ir_push_atype e f coda_i32 at;
+        let join_blk := ir_new_block e f j_atype 2 at;
+        let hit_blk  := ir_new_block e f 0 0 at;
+        let none_vl  := ir_vlist_start f;
+        let _        := ir_vlist_push e f (emit_const32 e f 0 at) at;
+        let _        := ir_vlist_push e f (emit_const32 e f 0 at) at;
+        let cstart   := ir_case_start f;
+        let _        := ir_push_case e f 0 join_blk none_vl 2 at;
+        let _        := ir_end_switch f ok cstart 1 hit_blk 0 0;
+        let _        := ir_enter_block f hit_blk;
+        let p        := emit_binary e f op_add (emit_binary e f op_add s
+          (emit_const32 e f 4 at) at) idx at;
+        let ch      := emit_load8 e f p at;
+        let some_vl := ir_vlist_start f;
+        let _       := ir_vlist_push e f (emit_const32 e f 1 at) at;
+        let _       := ir_vlist_push e f ch at;
+        let _       := ir_end_jump f join_blk some_vl 2;
+        let _       := ir_enter_block f join_blk;
+        let out_s   := ir_vlist_start f;
+        let _       := ir_vlist_push_seq e f (ir_blk_args_vstart f join_blk) 2 at;
+        (out_s, 2)
+      )
+  )

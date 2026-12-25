@@ -1,0 +1,205 @@
+=== str_basics
+// Plain string literals, escapes, raw & multiline strings, UTF-8, equality,
+// ordering, string.view, str.len, and str.get.
+let {public} check_eq : () -> bool :=
+  | () -> (
+    decide_bool ("" = "") &&
+    decide_bool ("hello" = "hello") &&
+    !decide_bool ("hello" = "world") &&
+    !decide_bool ("ab" = "abc") &&
+    decide_bool (raw "a\nb" = "a\\nb") &&
+    decide_bool ("日本語" = "日本語") &&
+    !decide_bool ("日本語" = "日本")
+  )
+
+let {public} check_order : () -> bool :=
+  | () -> (
+    ("" < "a") &&
+    ("ab" < "abc") &&
+    ("abc" > "ab") &&
+    ("abc" < "abd") &&
+    ("abc" <= "abc") &&
+    ("abc" >= "abc") &&
+    !("abd" <= "abc") &&
+    !("ab" >= "abc") &&
+    ("a" < "é")
+  )
+
+let {public} check_view_len : string -> u32 :=
+  | s -> (
+    let v := string.view s;
+    let n := str.len v;
+    let b0 := match str.get 0 v with
+      | some c -> u32 c
+      | none   -> 0;
+    let b9 := match str.get 99 v with
+      | some c -> u32 c
+      | none   -> 7;
+    n * 1000 + b0 + b9
+  )
+
+let {public} check_multi : () -> bool :=
+  | () -> (
+    let m := """
+      line1
+        line2
+      """;
+    decide_bool (m = "line1\n  line2")
+  )
+
+let {public} check_escapes : () -> u32 :=
+  | () -> (
+    let s := "a\"\\$\n\r\t\0\u{1b}\u{7f}\u{3b1}";
+    str.len (string.view s)
+  )
+
+let {public} main : () -> i32 :=
+  | () -> (
+    let a := match check_eq () with
+      | true  -> i32 10
+      | false -> 0;
+    let b := match check_order () with
+      | true  -> i32 20
+      | false -> 0;
+    let c := match check_multi () with
+      | true  -> i32 30
+      | false -> 0;
+    let d := match check_view_len "Az" with
+      | 2072 -> i32 40
+      | _    -> 0;
+    let e := match check_escapes () with
+      | 12 -> i32 50
+      | _  -> 0;
+    a + b + c + d + e
+  )
+
+=== str_interp
+// String interpolation with strings, str, u8..u64, i8..i64, untyped numerals,
+// nested interpolation, multiline interpolation, recursion, and hole order.
+let {public} title : str -> u32 -> string :=
+  | rule line -> """
+    rule ${rule}
+      at line ${line}
+    """
+
+let {public} wrap : string -> string :=
+  | t -> "(${t})"
+
+let {public} w4 : string -> string :=
+  | t -> wrap (wrap (wrap (wrap t)))
+
+let {public} w16 : string -> string :=
+  | t -> w4 (w4 (w4 (w4 t)))
+
+let {public} bump : ref {r} (cell u32) -> u32 -> u32 / state r :=
+  | c d -> (
+    let next := cell.get c + d;
+    cell.set c next;
+    next
+  )
+
+let {public} hole_order : () -> string / state :=
+  | () -> (
+    let c := cell (u32 0);
+    "${bump c 1}-${bump c 10}-${bump c 100}"
+  )
+
+let {public} nums_str : () -> string :=
+  | () -> (
+    let a : u8  := 255;
+    let b : i8  := -128;
+    let c : u32 := 4294967295;
+    let d : i32 := -2147483648;
+    let e : u64 := 18446744073709551615;
+    let f : i64 := -9223372036854775808;
+    "${a},${b},${c},${d},${e},${f},${42}"
+  )
+
+let {public} main : () -> i32 / state :=
+  | () -> (
+    let t := title "width" 88;
+    let ho := hole_order ();
+    let ok1 := decide_bool (t = "rule width\n  at line 88");
+    let ok2 := decide_bool (ho = "1-11-111");
+    let ok3 := decide_bool (
+      nums_str () =
+      "255,-128,4294967295,-2147483648,18446744073709551615,-9223372036854775808,42"
+    );
+    let ok4 := decide_bool (w16 "x" = "((((((((((((((((x))))))))))))))))");
+    let n : u8 := 1;
+    let nest := "a${"b${n}"} ${"ok"}";
+    let ok5 := decide_bool (nest = "ab1 ok");
+    let r1 := match ok1 && ok2 with
+      | true  -> i32 100
+      | false -> 0;
+    let r2 := match ok3 && ok4 && ok5 with
+      | true  -> i32 23
+      | false -> 0;
+    r1 + r2
+  )
+
+=== str_containers
+// Strings inside tuples, records, newtypes, options, results, cells, boxes,
+// and recursive lists.
+let {public} label := new string
+
+let {public} entry := (
+  key : label,
+  val : string,
+)
+
+let {public} slist := (
+  | snil
+  | scons (string, slist)
+)
+
+let {public} join_list : slist -> string / diverge :=
+  | snil           -> ""
+  | scons (x, snil) -> x
+  | scons (x, xs)  -> "${x},${join_list xs}"
+
+let {public} opt_or : option string -> string -> string :=
+  | (some s) _ -> s
+  | none     d -> d
+
+let {public} main : () -> i32 / alloc, fail oom, state, diverge :=
+  | () -> (
+    let e := entry (key := label "k1", val := "v1");
+    let entry (key := kl, val := ev) := e;
+    let label k := kl;
+    let o1 := opt_or (some "hit") "miss";
+    let o2 := opt_or none "miss";
+    let r : result string u32 := ok "good";
+    let rv := match r with
+      | ok s  -> s
+      | err _ -> "bad";
+    let c := cell "first";
+    let old := cell.replace c "second";
+    let cur := cell.replace c "third";
+    cell.set c "done";
+    let _ := box "boxed";
+    let xs := scons ("a", scons ("b", scons ("c", snil)));
+    let joined := join_list xs;
+    let all := "${k}:${ev}|${o1}/${o2}|${rv}|${old}->${cur}|${joined}";
+    match decide_bool (all = "k1:v1|hit/miss|good|first->second|a,b,c") with
+      | true  -> 77
+      | false -> 0
+  )
+
+=== str_log
+// Dynamic `log s` with interpolation, escapes, control bytes, UTF-8, and
+// mixed plain literal `log "..."` / `log raw "..."`.
+let {public} greet : str -> u32 -> string :=
+  | who n -> "hi ${who} #${n}"
+
+let {public} main : () -> i32 / log :=
+  | () -> (
+    let msg := greet "lyren" 7;
+    log "plain";
+    log raw "a\nb";
+    log msg;
+    log "esc:\"\\$\t\n\r\0\u{1}\u{1b}\u{7f} 日本語";
+    let x : i32 := -42;
+    log "val=${x}";
+    9
+  )
