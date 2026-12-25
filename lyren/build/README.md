@@ -268,13 +268,13 @@ rows, and the actions can still be reused. All plans that a command has to make
 come from [one run](plan.md#plan-a-build) of the planner. `lyren pkg` and
 `--frozen` lock checks always run the planner.
 
-A successful lint task records one digest per input in `.work/lint.key`,
-behind one for the lint tool.
-Each digest covers the lint tool, path and file contents. The next run
-reads every file and checks changed entries again. Missing or unwritable
-cache files are harmless. Standalone `lyren lint` always runs the linter.
+A successful lint task records the path and the text of each input in
+`.work/lint.key`, behind the digests of lyren and of the lint tool. The next run
+reads every file, compares it with its entry and checks the changed ones again.
+Missing or unwritable cache files are harmless. Standalone `lyren lint` always
+runs the linter.
 
-A task with a rule keeps [its own digests](../lint/README.md#cache), which cover
+A task with a rule keeps [its own stamp](../lint/README.md#cache), which has
 the rule program and the objects of the files in Git. Every lint task divides the
 files that it has to check into [groups](../lint/README.md#trust-and-limits), each
 in a process of its own. These processes and the steps beside them share the N of
@@ -301,7 +301,7 @@ can go:
 
 - a product with its key, once no target of the workspace has its name;
 - the rows of a package that the workspace no longer lists;
-- the digests of a lint rule, and the programs of file suites and of `--linked`.
+- the stamp of a lint rule, and the programs of file suites and of `--linked`.
 
 Products of present targets, rows of present modules and files that lyren did not
 make always stay, even over the budget. A budget of 0 lets the rows and the plans

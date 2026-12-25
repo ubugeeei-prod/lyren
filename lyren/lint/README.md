@@ -79,21 +79,23 @@ and names the file too. Up to 200 findings per file are shown.
 
 ## Cache
 
-A clean task records one digest in `.work/lint.HASH.key` for each file that Git
-takes for unchanged. HASH names the rule path. Each digest covers the program
-and what starts it, and the path, the mode and the object of the file. So an
-edited rule checks every file again, and a warm task does not open an unchanged
-file. A file that differs from its object is checked each time, and so is every
-file outside a checkout. A failed task publishes nothing. The built-in linter
-keeps its digests in `.work/lint.key`. They cover the path and the contents of
-each input.
+A clean task writes a stamp, `.work/lint.HASH.key`, with an entry for each file
+that Git takes for unchanged: the mode, the object and the path. HASH names the
+rule path. The stamp starts with the identity of lyren, the program and what starts
+it. So an edited rule checks every file again, and a warm task does not open an
+unchanged file. A file that differs from its object is checked each time, and so is
+every file outside a checkout. A failed task publishes nothing. The built-in linter
+keeps its stamp in `.work/lint.key`. An entry there is the path and the whole text
+of an input, 3.7 MB in this repository.
 
-The first digest of a stamp names the linter alone. After a change of the
-linter a task looks for no other digest in it. The rest follow the order of the
-files. If a digest is not where the last one ended, the task looks behind the
-ones that have not been found, and then through more and more of the next
-2,048. It can check an unchanged file again after others are removed, but the
-search stays cheap however much of the tree has changed.
+A task compares all of an entry. A digest of ours would not do, since anybody can write
+[two sources with one](../../tests/next/twins/README.md), and then a finding in the
+second one would stay hidden. The name of an object is a digest of Git, which
+refuses the known collisions. After a change of the linter a task looks for no entry
+in its stamp. The entries follow the order of the files. If one is not where the last
+one ended, the task looks behind the ones that have not been found, and then through
+more and more of the next 2,048. It can check an unchanged file again after others
+are removed, but the search stays cheap however much of the tree has changed.
 
 The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
 package fixture. They cover findings in human and JSON form, a dry run,
