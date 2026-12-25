@@ -24,6 +24,11 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
     })
 }
 
+# Git for Windows has written the index, whose inode and owner of each file differ
+# from those that Git sees in WSL. It would read every file again to find changes.
+$git = 'GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=core.checkStat',
+    'GIT_CONFIG_VALUE_0=minimal'
+
 # WSL passes only the variables that WSLENV names. LYREN is a path inside WSL.
 # WSL_UTF8 is for the messages of wsl.exe, which are UTF-16 without it.
 $inherited = $env:WSLENV, $env:WSL_UTF8, [Console]::OutputEncoding
@@ -36,7 +41,7 @@ try {
     # Windows PowerShell takes a redirected line on stderr for an error, and it
     # would stop here.
     $ErrorActionPreference = 'Continue'
-    & wsl.exe --cd "$PSScriptRoot" --exec sh ./x.sh @words
+    & wsl.exe --cd "$PSScriptRoot" --exec env @git sh ./x.sh @words
     $status = $LASTEXITCODE
 }
 finally {
