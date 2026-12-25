@@ -30,9 +30,9 @@ let connects :=
 // Two integers of one type compare as numbers. S0's < orders unsigned words,
 // and emit_ordered shifts a signed number into that order. S0 has no other,
 // so a > b is b < a, a <= b is no b < a and a >= b is no a < b. The
-// operands still run left to right. An order on another type, as on two
-// bools or texts, is not read yet, and neither is one of numerals alone that
-// computes, as 1 < 2 - 3: see computed_numerals.
+// operands still run left to right. Two texts have an order too, see texts.lyr. An
+// order on another type, as on two bools, is not read yet, and neither is one of
+// numerals alone that computes, as 1 < 2 - 3: see computed_numerals.
 let lower_comparison :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let left     := first_child b node;
@@ -49,11 +49,13 @@ let lower_comparison :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when exact               -> not_lowered g at
-      | _ when number_type left_type  -> match right_type = left_type with
+      | _ when number_type left_type -> match right_type = left_type with
         | false -> failed_pair (mismatched g b right right_type left_type)
         | true  -> match float_type left_type with
           | true  -> float_compared g b left_type operator first second at
           | false -> (type_bool, compared g b left_type operator first second at)
+      | _ when is_text left_type     ->
+        text_compared g b left operator (left_type, first) (right_type, second)
       | _ when number_type right_type -> mistyped g b left
       | _                             -> not_lowered g at
   )
@@ -86,8 +88,8 @@ let compared :=
     result
   )
 
-// The decision of the equality at node, of two integers of one type or two
-// bools, whose operands run left to right. An equality of another type is not
+// The decision of the equality at node, of two integers of one type, two bools or
+// two texts, whose operands run left to right. An equality of another type is not
 // read yet, and neither is one of two numerals, which are integers of any
 // size in full Lyren and have no type in the checker.
 let lower_equality :=
@@ -100,10 +102,15 @@ let lower_equality :=
     let known := match left_type = type_bool with
       | true  -> true
       | false -> integer_type left_type;
+    let texts := match is_text left_type with
+      | true  -> paired_texts g b left left_type right_type
+      | false -> false;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when alone               -> not_lowered g (node_start b left)
-      | _ when opposite known      -> not_lowered g at
+      | _ when texts ->
+        (type_statement, equated g b type_str first second at)
+      | _ when opposite known -> not_lowered g at
       | _ when right_type = left_type ->
         (type_statement, equated g b left_type first second at)
       | _ -> failed_pair (mismatched g b right right_type left_type)
@@ -119,16 +126,22 @@ let equated :=
     result
   )
 
-// Whether two integers of type ty or two bools are the same, as a bool of
+// Whether two integers of type ty, two bools or two texts are the same, as a bool of
 // S0, which compares words.
 let emit_same :=
-  | (g b : bytes) (ty first second : u32) : u32 -> match wide_type ty with
-    | true  -> (
+  | (g b : bytes) (ty first second : u32) : u32 -> match true with
+    | _ when is_text ty   -> (
+      let _ := emit_text g "text_same m ";
+      let _ := emit_operand g b first;
+      let _ := emit_byte g 32;
+      emit_operand g b second
+    )
+    | _ when wide_type ty -> (
       let _ := emit_text g "wide_same";
       let _ := emit_halves g b first;
       emit_halves g b second
     )
-    | false -> (
+    | _ -> (
       let _ := emit_operand g b first;
       let _ := emit_text g " = ";
       emit_operand g b second

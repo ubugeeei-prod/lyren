@@ -122,9 +122,44 @@ let typed_operands :=
       | _ when is_open e first -> met_operands b e first later use at
       | _ when first = default_word () ->
         met_operands b e first later use (inner_start b later)
+      | _ when literal_beside b earlier use -> beside_text b e given later use
       | _ -> match operand_type e use first at with
         | 0 -> 0
         | _ -> checked_as b e (unwrapped b later) given
+  )
+
+// Whether a node is a text literal without a hole, which is a str or a string as its
+// place asks.
+let plain_text :=
+  | (b : bytes) (node : u32) : bool -> (
+    let inner := unwrapped b node;
+    match node_kind b inner = tree_text with
+      | true  -> first_child b inner = 0
+      | false -> false
+  )
+
+// A text literal before the other operand of an order or an equality.
+let literal_beside :=
+  | (b : bytes) (earlier : u32) (use : operand_use) : bool -> match use with
+    | computed _ -> false
+    | counted    -> false
+    | divided _  -> false
+    | ordered    -> plain_text b earlier
+    | compared   -> false
+    | combined   -> false
+    | equated    -> plain_text b earlier
+
+// The operand after a text literal gives the type of both, as one after a numeral
+// does.
+let beside_text :=
+  | (b e : bytes) (literal later : u32) (use : operand_use) : u32 -> (
+    let given := synth b e later (operand_mode use);
+    let ty    := resolve e given;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when is_text e ty       -> operand_type e use ty (inner_start b later)
+      | _ when unify e literal ty -> given
+      | _                         -> reject_rule e rule_type (inner_start b later)
   )
 
 let operand_mode :=
@@ -258,7 +293,8 @@ let truth_after :=
 
 // The type ty of the operand at an offset, or zero after a finding. Every
 // use but a quotient and a comparison by ieee.equal or bits.equal takes an
-// integer, and floating numbers are computed with and ordered too. No
+// integer, and floating numbers are computed with and ordered too. Two texts of one
+// type have an order and are equal or not, by their bytes. No
 // arithmetic takes a truth value, so true + 2 is a type error, while one is
 // equal to another or not. By chapter 10 nothing decides whether two
 // functions or two values of a type parameter are equal. The rest is
@@ -274,11 +310,14 @@ let operand_type :=
       | counted    -> match type_kind e ty with
         | 1 -> reject_rule e rule_type at
         | _ -> unsupported e missing_expression at
-      | ordered    -> floating_operand e ty at
+      | ordered    -> match is_text e ty with
+        | true  -> ty
+        | false -> floating_operand e ty at
       | compared   -> floating_operand e ty at
       | combined   -> unsupported e missing_expression at
       | equated    -> match type_kind e ty with
-        | 1  -> ty
+        | 1 -> ty
+        | _ when is_text e ty -> ty
         | 10 -> reject_rule e rule_decision at
         | 42 -> reject_rule e rule_decision at
         | _  -> unsupported e missing_expression at
