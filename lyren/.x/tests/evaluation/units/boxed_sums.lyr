@@ -1,0 +1,216 @@
+// RUN.UNIT - 25, Placement, finite representation: a box breaks the cycle of a sum that
+// names itself, so the sum lies in line and only box asks for storage. A sum that also
+// holds itself outside a box is a handle, see TYP.REC.287.
+
+// Each cons holds the rest in a box, and total takes the list apart.
+let list_in_boxes := (
+  id := "RUN.UNIT.273",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let total : list -> u32 :=
+      | nil                -> 0
+      | cons (n, box rest) -> n + total rest
+
+    let main :=
+      | () -> total (cons (1, box (cons (2, box (cons (3, box nil))))))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// Two boxes in one payload, as the node of a tree has them.
+let tree_in_boxes := (
+  id := "RUN.UNIT.274",
+  source := raw """
+    let tree := (
+      | leaf
+      | node (box tree, u32, box tree)
+    )
+
+    let total : tree -> u32 :=
+      | leaf                    -> 0
+      | node (box l, n, box r) -> total l * 10 + n + total r
+
+    let main :=
+      | () -> total (node (box (node (box leaf, 2, box leaf)), 4, box leaf))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "24", native := pass),
+)
+
+// The sum has a type parameter, and the option stands in line around the box.
+let list_of_letters := (
+  id := "RUN.UNIT.275",
+  source := raw """
+    let chain := | a -> (
+      | link (a, option (box (chain a)))
+    )
+
+    let length : {a : type} -> chain a -> u32 :=
+      | link (_, none)          -> 1
+      | link (_, some (box c)) -> 1 + length c
+
+    let main :=
+      | () -> length (link (true, some (box (link (false, none)))))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "2", native := pass),
+)
+
+// put states no effect: its cons asks for no slot, since the box is there already.
+let cons_without_storage := (
+  id := "RUN.UNIT.276",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let total : list -> u32 :=
+      | nil                -> 0
+      | cons (n, box rest) -> n + total rest
+
+    let put : box list -> list :=
+      | rest -> cons (7, rest)
+
+    let main :=
+      | () -> total (put (box nil))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// The box is one of the heap, and the cons around it takes nothing from the arena. So
+// it outlives the arena.
+let cons_leaves_arena := (
+  id := "RUN.UNIT.277",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let total : list -> u32 :=
+      | nil                -> 0
+      | cons (n, box rest) -> n + total rest
+
+    let main :=
+      | () -> (
+        let rest := box nil;
+        let list := (
+          let r := arena 8;
+          with (alloc r) (cons (5, rest))
+        );
+        total list
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// The same holds for a sum that does not name itself.
+let held_leaves_arena := (
+  id := "RUN.UNIT.278",
+  source := raw """
+    let held := (
+      | nothing
+      | one (u32, box u32)
+    )
+
+    let first : held -> u32 :=
+      | nothing    -> 0
+      | one (n, _) -> n
+
+    let main :=
+      | () -> (
+        let inner := box 1;
+        let value := (
+          let r := arena 8;
+          with (alloc r) (one (6, inner))
+        );
+        first value
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// A loan reads the list, which stays whole.
+let list_lent := (
+  id := "RUN.UNIT.279",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let second : ref list -> u32 :=
+      | cons (_, box (cons (n, _))) -> n
+      | _                           -> 0
+
+    let main :=
+      | () -> (
+        let xs := cons (1, box (cons (4, box nil)));
+        second xs * 10 + second xs
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "44", native := pass),
+)
+
+// The box asks for storage, which the signature does not say.
+let box_storage := (
+  id := "RUN.UNIT.280",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let one : u32 -> list :=
+      | n ->
+        cons (n, box nil)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := ": u32 -> list"),
+    message := "box nil asks for storage, and one states no effect.",
+  ),
+)
+
+// A list in line owns its boxes, so it moves and does not copy.
+let list_moved := (
+  id := "RUN.UNIT.281",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let total : list -> u32 :=
+      | nil                -> 0
+      | cons (n, box rest) -> n + total rest
+
+    let main :=
+      | () -> (
+        let xs := cons (1, box nil);
+        let n  := total xs;
+        n + total xs
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 14, text := "xs"),
+    message := "xs moved into the first call.",
+  ),
+)

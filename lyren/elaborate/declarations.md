@@ -108,10 +108,13 @@ overload sets. The [other rules](rules.md) hold inside them.
   declaration, and the editor says what to write. A missing `log` beside them is an
   effect error at the signature as always, and so is a call of a function that says
   `/ alloc, fail oom`. In a guard the request is an effect error too. A value of the
-  top level has no row to write, so it is unsupported `effects`. Mutually recursive sums
-  and a sum that recurs only behind a function or another type may be
-  declared and matched. Which member holds the handle is open, so
-  constructing a payload of one is unsupported `recursion`.
+  top level has no row to write, so it is unsupported `effects`.
+
+  A box or a vector already breaks the cycle. So a sum that names itself only in one of
+  them, as `cons (u32, box list)` does, stays in line: `cons` requests nothing, and
+  `box` does. Mutually recursive sums, also those that a box joins, and a sum that
+  recurs only behind a function or another type may be declared and matched.
+  Constructing a payload of one is unsupported `recursion`.
 
   A sum that is recursive or may hold an owner moves when it is used, so a
   second use is an ownership error, and so is one of a sum in a mutual group. Any

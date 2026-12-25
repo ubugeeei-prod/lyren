@@ -74,6 +74,9 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{public}` and `main` |
 | Effects | Pure, `log`, `state` (including `state r`), `diverge`, `alloc`, `fail zero_divisor`, `fail invalid_shift`, `fail bounds`, `fail oom` (any `fail` is a trap, so refused for `main` in Program mode) |
 
+A sum that names itself only in a box or a vector, as `cons (u32, box list)`, is not
+lowered yet. It refuses with `limit depth@<offset>`.
+
 All `{public}` declarations (and `main` if declared) of the final module are exported.
 Exported names must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private
 names outside that rule and declarations from imported modules are mangled to

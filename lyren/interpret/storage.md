@@ -51,7 +51,8 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
   [generator](../generate/lowering.md) counts the same way.
 - **Recursive sums.** A constructor with a payload of a directly recursive
   sum requests one slot after its payload ran, so `node (leaf 1, leaf 2)`
-  takes three. Any other sum holds its payload in line. A node is no
+  takes three. Any other sum holds its payload in line, and so does one that names
+  itself only in a box or a vector, as `cons (u32, box list)`. A node is no
   resource, so its slot shows only when an arena runs out.
 - **Regions.** An arena ends with the first place that holds the value it
   was made for: a local, an input of a function or of a constructor clause,

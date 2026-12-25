@@ -14,13 +14,14 @@ let list  := (| nil | cons (shape, list))
 | `hue`, whose constructors all have no payload | One word, the number of the constructor. | yes |
 | `shape`, whose payloads all copy | A tag and the words of the payload. | yes |
 | `list`, which names itself | The handle of a slot, which the provider gives. | no |
+| `chain`, as `( \| last \| link (u32, box chain) )`, which names itself in a box or a vector only | The handle of a slot that nobody asks for. | no |
 | `held`, as `( \| none_yet \| one (box u32) )`, and any other sum that holds an owner | The handle of a slot that nobody asks for. | no |
 
 [Chapter 25](../.x/spec/25-placement.md) asks for a handle only where a sum names
-itself, and the checker counts `alloc` and `fail` for the constructors of such a sum
-alone. So `cons (dot, nil)` requests a slot, and `circle 3` requests nothing, also
-under `no_alloc`. A sum like `held` has no recursive child, so its constructor asks for
-nothing either: only the box in `one (box 1)` does. The program still keeps the value in
+itself outside a box and a vector, and the checker counts `alloc` and `fail` for the
+constructors of such a sum alone. So `cons (dot, nil)` requests a slot, and `circle 3`
+requests nothing, also under `no_alloc`. In a sum like `held` or `chain` the box is the
+only request of `one (box 1)`, and the constructor asks for nothing. The program still keeps the value in
 a slot, which no provider counts and no test prints. A program without a free slot ends
 with a limit there and not with `oom`.
 
