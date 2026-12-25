@@ -30,13 +30,27 @@ let {public} body :=
 let {public} inputs :=
   | (b : bytes) (n : u32) : u32 -> get (b, room.shapes + 2 * n)
 
-let {public} results :=
+// What stands on the stack behind a call, if the program gets there at all.
+let {public} end := (
+  | returns u32
+  | never
+)
+
+let {public} end_of :=
+  | (b : bytes) (n : u32) : end -> match results b n = lost with
+    | true  -> never
+    | false -> results b n |> returns
+
+let results :=
   | (b : bytes) (n : u32) : u32 -> get (b, room.shapes + 2 * n + 1)
 
 let set_results :=
   | (b : bytes) (n words : u32) : u32 -> put (b, room.shapes + 2 * n + 1, words)
 
+// These are no numbers of words: nothing is known yet, and the function never returns.
 let unknown := 255
+
+let lost    := 254
 
 // Find the functions in an image of so many records, and how many words
 // each one takes and returns.
@@ -108,17 +122,23 @@ let stored :=
 let slot :=
   | (b : bytes) (i : u32) : u32 -> (image.operand b i - runtime.first_slot) / 4
 
-// A function returns what stands on the stack at its end. That is known
-// once the calls on some way to the end are. No way leads out of some
-// functions, and nobody uses a result of these. So a number that fits their
-// callers will do, and one word is what fits most of them.
+// A function returns what stands on the stack at its end. That is known once the calls
+// on some way to the end are. If a sweep finds nothing more, then every way to the end
+// of a function that is left calls one of these first. So none of them ever returns.
 let settle :=
   | (b : bytes) (n : u32) : u32 -> match sweep b n settled with
     | settled -> 0
     | moving  -> settle b n
-    | stuck   -> (
-      let _ := last_unknown b n |> set_one b;
-      settle b n
+    | stuck   -> lose b n
+
+let lose :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := match results b (n - 1) with
+        | _ when results b (n - 1) = unknown -> set_results b (n - 1) lost
+        | _                                  -> 0;
+      lose b (n - 1)
     )
 
 // What a sweep over all functions has left: none without a result, some and
@@ -149,14 +169,6 @@ let still :=
     | settled -> stuck
     | moving  -> moving
     | stuck   -> stuck
-
-let last_unknown :=
-  | (b : bytes) (n : u32) : u32 -> match results b (n - 1) with
-    | _ when results b (n - 1) = unknown -> n - 1
-    | _                                  -> last_unknown b (n - 1)
-
-let set_one :=
-  | (b : bytes) (n : u32) : u32 -> set_results b n 1
 
 // Follow the records from i to stop. before is the height of the stack plus
 // one, or 0 if no known way leads there. Return what it is at stop.

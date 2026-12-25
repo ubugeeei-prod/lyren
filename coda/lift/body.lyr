@@ -36,7 +36,7 @@ let walk :=
     let _     := cells.store  b room.opened   0;
     let _     := values.reset b;
     let _     := out.name b first;
-    let _     := functions.results b n |> out.types b;
+    let _     := given b n |> out.types b;
     let _     := out.say b ",\"blocks\":[";
     let _     := enter b n;
     let _     := match calls_itself b first stop with
@@ -48,6 +48,12 @@ let walk :=
       | _ -> refusal.record b first;
     out.say b "]}"
   )
+
+// One that never returns has no results.
+let given :=
+  | (b : bytes) (n : u32) : u32 -> match functions.end_of b n with
+    | functions.returns words -> words
+    | functions.never         -> 0
 
 // The records that take the frame begin the first segment.
 let enter :=
@@ -422,12 +428,15 @@ let jump :=
   | (b : bytes) (to : u32) : u32 -> (
     let n := cells.load b room.function;
     match to with
-      | _ when runtime.is_trap to -> (
-        let _ := out.ending b "trap";
-        leave b "]}"
-      )
+      | _ when runtime.is_trap to      -> trap b
       | _ when to = functions.body b n -> functions.inputs b n |> repeat b
       | _                              -> go_to b to
+  )
+
+let trap :=
+  | (b : bytes) : u32 -> (
+    let _ := out.ending b "trap";
+    leave b "]}"
   )
 
 // The code goes on in a new block, or at the target if the word is 0.
@@ -451,24 +460,37 @@ let branch :=
       )
   )
 
-// The function n takes the place of this one, which has nothing else left.
+// The function n takes the place of this one, which has nothing else left. In a module
+// both need the same results then. One that never returns has none, so a function that
+// can return calls it and waits in vain.
 let hand_over :=
   | (b : bytes) (n : u32) : u32 -> (
+    let _ := match values.height b with
+      | _ when values.height b = functions.inputs b n -> 0
+      | _                                             -> refuse b;
+    match functions.end_of b n with
+      | functions.returns _ -> tail b n
+      | functions.never     ->
+        match cells.load b room.function |> functions.end_of b with
+          | functions.returns _ -> enter_call b n
+          | functions.never     -> tail b n
+  )
+
+let tail :=
+  | (b : bytes) (n : u32) : u32 -> (
     let taken := functions.inputs b n;
-    let _     := match values.height b with
-      | _ when values.height b = taken -> ready b taken
-      | _                              -> refuse b;
-    let _ := out.ending b "tail";
-    let _ := out.say    b ",\"f";
-    let _ := functions.head b n |> out.decimal b;
-    let _ := out.say b "\"";
-    let _ := operands b taken;
+    let _     := ready b taken;
+    let _     := out.ending b "tail";
+    let _     := out.say    b ",\"f";
+    let _     := functions.head b n |> out.decimal b;
+    let _     := out.say b "\"";
+    let _     := operands b taken;
     leave b "]}"
   )
 
 let back :=
   | (b : bytes) : u32 -> (
-    let n := cells.load b room.function |> functions.results b;
+    let n := cells.load b room.function |> given b;
     let _ := match n with
       | _ when n = values.height b -> ready b n
       | _                          -> refuse b;
@@ -535,6 +557,10 @@ let enter_call :=
     let _     := operands b taken;
     let _     := out.say b "]";
     let _     := values.drop b taken;
-    let _     := functions.results b n |> fill b;
-    segment b
+    match functions.end_of b n with
+      | functions.returns words -> (
+        let _ := fill b words;
+        segment b
+      )
+      | functions.never -> trap b
   )
