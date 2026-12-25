@@ -94,7 +94,7 @@ output and a verdict. These files follow.
 | | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md), which [host_words.lyr](../elaborate/host_words.lyr) lists, and finds the `exit` of a `main`. [requests.lyr](requests.lyr) does so for [those of the program](../elaborate/handlers.md#in-native-code) and finds their handlers, [leaving.lyr](leaving.lyr) for one that never comes back, and [settled.lyr](settled.lyr) for what a clause does after the rest. |
 | | [elements.lyr](elements.lyr) says how many bytes an element takes in a block and writes its [load and its store](arrays.md#loads-and-stores), also behind the check of an index of a vector. |
 | | [places.lyr](places.lyr) has the types of places, and [pointers.lyr](pointers.lyr) lowers the members of `ptr` and keeps the locals that they or `x := e;` write. |
-| | [exchanges.lyr](exchanges.lyr) lowers `mem.replace x e` and `mem.swap x y` of locals, fields and elements that hold words, and of locals and inputs that hold an [option or a result with owners](holders.md#places). Other places with an owner are unsupported. |
+| | [exchanges.lyr](exchanges.lyr) lowers `mem.replace x e` and `mem.swap x y` of elements that hold words, and of locals, inputs and fields that may also [own something](owners.md#places). |
 | | [lent_elements.lyr](lent_elements.lyr) lends `xs[i]` and `xs[i].y` to a `mut` input. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`, [octets.lyr](octets.lyr) `bytes`, `slice.len` and `slice.get`, [general.lyr](general.lyr) the general `len` and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |

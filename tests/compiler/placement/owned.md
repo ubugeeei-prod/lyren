@@ -160,7 +160,21 @@ rejects for ownership, and crated_escape, which is unsupported `region` there.
 | exchanged_rounds | 5,000 places in turn, where the table has room for 1,024 records. | `value 5000` |
 | exchanged_letters | Functions with a type parameter for the contents exchange options of boxes, elements and fields of elements. | `heap-1 heap-2`, then `value (7, 7, 0, 4563, 142)` |
 | exchanged_elements | The same for an element of a vector and one of an array in a record. | `slots+[1] slots-[1]`, then `value (4, 9, 2, 8, 3)` |
-| exchanged_field | The option is a field of a record. | unsupported expression |
+| exchanged_field | The option is a field of a record. | `heap-1` once, then `value 2` |
 
 The checker accepts all but exchanged_field, unsupported `region` there. The evaluator
 gives the same values and the same failure, and 2 for exchanged_field.
+
+## Writes of places
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| assigned_box | `b := box e` and an option that is filled twice. | `heap-1` behind `heap+2`, each box once, then `value (2, 9)` |
+| assigned_refused | An arena refuses the fourth box, and its place keeps the old one. | `r!4 r-2 r-3`, then `fail oom` |
+| assigned_field | A field gets another box, and the one beside it stays. | `heap-1` behind `heap+9`, then `value (9, 2, 4)` |
+| assigned_whole | A record is written, and then a field of the new one. | `heap-2 heap-1`, then `heap-6`, then `value (5, 8, 7)` |
+| assigned_input | A callee writes the field of its caller. | `heap-1` in the callee, then `value (4, 9)` |
+| assigned_rounds | A loop writes the field three times. | Each round drops one box, then `value 1` |
+| assigned_sum | A list in a slot is replaced twice. | Three times `heap-N`, then `value 2` |
+
+The checker and the evaluator give the same values and the same failure.

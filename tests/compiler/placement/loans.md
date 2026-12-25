@@ -45,11 +45,10 @@ A `mut` loan of a record with owners may change its numbers. The boxes stay.
 | changed_fields | Fields of three types change between two boxes. | `value (7, true, 8, 0)` |
 | changed_moved | The record moves after a write. | `heap+1 heap-1`, then `value 5` |
 | changed_taken | It moves so in one arm, into a clause that writes it, into a pattern, and before and after a step that fails. | Six boxes, each once, then `value ((106, 7), (307, 46))` |
-| changed_owner | A new box takes the place of an old one. | unsupported expression at the write |
+| changed_owner | A new box takes the place of an old one. | `heap+1 heap+9 heap-1 heap-9`, then `value 4` |
 
-The checker accepts these. The evaluator gives 4 for changed_owner and gives the
-same value for changed_passed and changed_moved. For changed_taken it does so
-without the clause, which it does not run. The other values are worked out by hand.
+The checker accepts these, and the evaluator gives the same values. For changed_taken it
+does so without the clause, which it does not run.
 
 ## Held by functions and futures
 

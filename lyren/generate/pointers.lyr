@@ -66,15 +66,11 @@ let refer_place :=
       | false -> not_lowered g (node_start b argument)
   )
 
-// A mut t borrows the place that its argument names. An owner in a field stays there, so
-// nobody may write its place.
+// A mut t borrows the place that its argument names.
 let lend_place :=
   | (g b : bytes) (argument : u32) : (u32, u32) -> (
     let (ty, operand) := named_place g b argument;
-    let whole := match keeps_holder ty with
-      | true  -> node_kind b (unwrapped b argument) = tree_name
-      | false -> is_storage ty;
-    match whole with
+    match is_storage ty with
       | true  -> (ty, operand)
       | false -> not_lowered g (node_start b argument)
   )
@@ -129,7 +125,7 @@ let part_place :=
     let atom := first_child b node;
     let (ty, first) := named_place g b atom;
     let held := match is_spread ty with
-      | true  -> held_in ty
+      | true  -> owned_in ty
       | false -> 0;
     match is_product held with
       | false -> (0, 0)
@@ -139,7 +135,8 @@ let part_place :=
         let (own, record) := field_words g b held 0 fields label first;
         match true with
           | _ when generation_failed g -> (0, 0)
-          | _ when shows_product own   -> (place_of_type own, record)
+          | _ when holds_owner own     -> (place_of_type own, record)
+          | _ when slot_in_place own   -> (place_of_type own, record)
           | _ when holds_words g own   -> (place_of_type own, record)
           | _                          -> (0, 0)
       )
@@ -250,9 +247,15 @@ let new_records :=
 
 // The end of a place with an owner drops what its records name then, and gives them back.
 let emit_place_end :=
-  | (g : bytes) (ty record : u32) : u32 -> match places_owner ty with
-    | false -> emit_place_drop g record (words_of ty)
-    | true  -> (
+  | (g : bytes) (ty record : u32) : u32 -> match true with
+    | _ when opposite (places_owner ty) -> emit_place_drop g record (words_of ty)
+    | _ when is_loan (held_in ty)       -> (
+      let _ := emit_text     g "slot_drop m (cell_read m ";
+      let _ := emit_variable g record;
+      let _ := emit_text     g ") + ";
+      emit_place_drop g record 1
+    )
+    | _ -> (
       let _ := call_helper g helper_clear (dropped_form (owned_in ty));
       let _ := emit_text g " m";
       emit_whole g record (words_of ty)
@@ -266,23 +269,40 @@ let emit_clearer :=
     let _     := emit_text g "m : bytes) (";
     let _     := emit_letters g " " 118 count 0;
     let _     := emit_text g " : u32) : u32 -> (";
-    let _     := emit_contents  g count 0;
+    let _     := emit_contents  g ty    0;
     let _     := emit_part_drop g ty    count;
     let _     := emit_text g "\n    ";
     let _     := emit_place_drop g 0 count;
     emit_text g "\n  )\n"
   )
 
+// A function has few names, so numbers beside the owners of a product stay unread.
 let emit_contents :=
-  | (g : bytes) (count i : u32) : u32 -> match i = count with
+  | (g : bytes) (ty i : u32) : u32 -> match i = words_of ty with
     | true  -> 0
     | false -> (
-      let _ := emit_text g "\n    let ";
-      let _ := emit_variable g (count + i);
-      let _ := emit_text     g " := cell_read m ";
-      let _ := emit_variable g i;
-      let _ := emit_byte     g 59;
-      emit_contents g count (i + 1)
+      let _ := match reaches_owner g ty 0 i with
+        | false -> 0
+        | true  -> (
+          let _ := emit_text g "\n    let ";
+          let _ := emit_variable g (words_of ty + i);
+          let _ := emit_text     g " := cell_read m ";
+          let _ := emit_variable g i;
+          emit_byte g 59
+        );
+      emit_contents g ty (i + 1)
+    )
+
+// Whether the drop of a value reads its word, counted from the part index on.
+let reaches_owner :=
+  | (g : bytes) (ty index word : u32) : bool -> match is_product ty with
+    | false -> owned ty
+    | true  -> (
+      let part  := part_type g ty index;
+      let width := words_of part;
+      match word < width with
+        | true  -> reaches_owner g part 0 word
+        | false -> reaches_owner g ty (index + 1) (word - width)
     )
 
 // The records alone go back when what they hold moves away. The caller has it as
@@ -421,19 +441,22 @@ let may_write :=
     | _ -> (
       let start := node_start b first;
       let stop  := node_end b (last_sibling b first);
-      match assigned b name start stop syntax_node_base with
+      let taken := match slot_in_place ty with
+        | true  -> false
+        | false -> handed_on b name start stop syntax_node_base;
+      match taken with
         | true  -> true
-        | false -> handed_on b name start stop syntax_node_base
+        | false -> assigned b name start stop syntax_node_base
     )
 
 // Whether the words of a local may have records: all of them are words alone, or it is a
-// product, whose owners stay as they are, or an option or a result with owners.
+// product, an option or a result with owners, or an owner in a slot.
 let keeps_place :=
   | (g : bytes) (ty : u32) : bool -> match true with
-    | _ when is_holder ty             -> true
-    | _ when opposite (is_product ty) -> holds_words g ty
-    | _ when holds_owner ty           -> true
-    | _                               -> holds_words g ty
+    | _ when is_function ty   -> false
+    | _ when holds_owner ty   -> true
+    | _ when slot_in_place ty -> true
+    | _                       -> holds_words g ty
 
 let has_address :=
   | (ty marks : u32) : bool -> match is_place (place_of_type ty) with
