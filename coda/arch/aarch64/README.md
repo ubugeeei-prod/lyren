@@ -268,7 +268,7 @@ the first and the third did so as well.
 [lower.files](lower.files) and [spots.files](spots.files) list the units of two programs
 for tools that join the files. The third one is
 [aarch64_macos.files](../../targets/aarch64_macos.files). The programs
-that end in `_main` ask for 4 MiB, and the one for whole programs for 15, since the
+that end in `_main` ask for 7 MiB, and the one for whole programs for 15, since the
 instructions of a native tool
 [grow with its memory](../../../lyren/.x/spec/s0/README.md).
 

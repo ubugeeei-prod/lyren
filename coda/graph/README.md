@@ -214,7 +214,7 @@ and then as an edge.
 | Values of a function | 16,384 |
 | Cases of a switch | 1,024 |
 | Cells of a function | 240,000 |
-| Cells of a module | 800,000 |
+| Cells of a module | 1,200,000 |
 | Pages of memory | 255 |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
@@ -225,18 +225,20 @@ A native tool has a
 five billion units for each MiB that it asks for, and ends with status 1 and no
 answer when it has spent them. So each tool first counts the work for a module,
 which is its cells, sixteen more for each block and one for each result of a
-call. The verifier asks for 7 MiB. For more than 1,250,000 it prints
+call. The verifier asks for 11 MiB. For more than 1,900,000 it prints
 `unsupported size` and ends with status 1. Checking takes at most 28,000 units
 for each one of these. Only a text with much white space, or with very long
 names in most calls, can still spend the budget. None of this is a verdict
 about a module.
 
-The largest tool of this repository is the checker of the language server. In
-December 2026 it took 398,000 cells and 638,000 units of work, and 595,000 units
-after the passes. So it can grow to 1.9 times that size. A tool takes 3.9 to 4.5
-bytes of cells and 3.1 to 3.6 units of work for each record of its image.
-The longest image that [C0](../../lyren/bootstrap/b0/README.md#length) writes would
-need more than these limits have.
+The largest tool of this repository is the [generator](../../lyren/generate/README.md).
+In December 2026 its image had 249,693 records. The module took 532,000 cells and
+808,000 units of work, and 642,000 and 992,000 after the passes. The longest image that
+[C0](../../lyren/bootstrap/b0/README.md#length) writes has 458,752 records. With the same
+shares that is a module of 1,180,000 cells and 1,830,000 units, so the reader and the
+verifier take any program of C0 that looks like this one. The
+[optimizer](#size-of-a-request) and the
+[lowerers](../machine/README.md) take less, since they do more for each unit.
 
 ## Run a module
 
