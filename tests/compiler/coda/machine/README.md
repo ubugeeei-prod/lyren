@@ -94,11 +94,12 @@ is that of the interpreter, but without fuel.
 
 - All [runs of suite 51](../graph/runs.txt) that end with a result or a
   trap have to end the same way. One of them computes 469 rows of numbers.
-- [runs.txt](runs.txt) has runs that show other limits: the machine code may
-  use 256 KiB of stack, and a call can pass 15 values.
+- [runs.txt](runs.txt) has runs that show other limits, such as the 256 KiB of
+  stack that the machine code may use. It also has calls with more than 16
+  inputs, which the engine of suite 51 does not take.
 - Modules of [grow.lyr](../graph/README.md#generated-modules) run in the
-  interpreter and on the model, 40 of each kind. The crowded ones have up to 75
-  values in slots at once.
+  interpreter and on the model, 40 of each kind. The crowded ones have more than
+  100 values in slots at once.
 
 ## Object files
 

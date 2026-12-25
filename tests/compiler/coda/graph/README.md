@@ -30,6 +30,8 @@ hold.
 | [moves](modules/moves.json) | An edge that swaps two values, recursion, and division |
 | [basics](modules/basics.json) | One operation in each function, and a call |
 | [late](modules/late.json) | A function with 17 inputs behind the one that calls it |
+| [passing](modules/passing.json) | More inputs and results than arm64 has registers for, in calls, tail calls and an export |
+| [spread](modules/spread.json) | One input and 17 results |
 | [costly](modules/costly.json) | Endless loops of transitions that take long |
 | [names](modules/names.json) | Two names with the same place in the table of names |
 | [literals](modules/literals.json) | The numbers on both sides of each length that WebAssembly has for a literal |
@@ -192,7 +194,7 @@ may not add a step to any of them.
 | --- | --- |
 | `tame` | Each has one entry, so the compiler has to support the module |
 | `wild` | An edge may lead to any segment, so some modules are unsupported |
-| `crowded` | As in a tame one, but many more values live at once, also across calls, and a function has up to 15 inputs. [Suite 55](../machine/README.md) uses it |
+| `crowded` | As in a tame one, but many more values live at once, also across calls. A function has up to 30 inputs and 20 results. [Suite 55](../machine/README.md) uses it |
 
 To look for faults with more seeds, build `grow`, `run`, `compile`, `optimize`
 and `engine` as the suite does and repeat its steps. A seed that shows a fault

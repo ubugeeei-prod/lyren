@@ -6,13 +6,15 @@
 // It returns 0 after a return, 1 after a trap and 2 if a call found no room.
 // An i32 is the lower half of its word, and a result has zeros above it.
 //
-// The entry keeps x29 on a frame of 14 words: x29 and x30, x19 to x28, the
-// place for the results, and the lowest place that the stack may reach.
+// The entry keeps x29 on its frame, see frame.lyr. Word 12 has the place for the
+// results.
 let env.package.graph.cells
 
 let env.package.graph.names
 
 let env.package.graph.code
+
+let env.package.machine.registers
 
 let env.package.machine.tables
 
@@ -22,18 +24,13 @@ let env.package.machine.jumps
 
 let env.package.machine.frame
 
-let size_of_frame := 14
-
-let place         := 12
+let place := 12
 
 // The ways out that all functions share.
 let {public} exits :=
   | (b : bytes) (to : u32) : u32 -> (
     let _    := cells.store4 b tables.leave to;
-    let trap := arm64.add_number b 1 arm64.stack 29 0 to
-      |> frame.callers b frame.restoring
-      |> arm64.pop_two b 29 30 size_of_frame
-      |> arm64.return b;
+    let trap := frame.close b to;
     let _    := cells.store4 b tables.trap trap;
     let room := answer b 1 trap;
     let _    := cells.store4 b tables.crowded room;
@@ -49,9 +46,7 @@ let {public} function :=
   | (b : bytes) (f to : u32) : u32 -> (
     let list    := names.code b f |> code.inputs  b;
     let results := names.code b f |> code.results b;
-    arm64.push_two b 29 30 size_of_frame to
-      |> frame.callers b frame.saving
-      |> arm64.add_number b 1 29 arm64.stack 0
+    frame.open b to
       |> arm64.store b 1 29 place
       |> arm64.sub_pages b 16 arm64.stack 64
       |> arm64.store b 16 29 frame.limit
@@ -67,14 +62,25 @@ let take :=
   | (b : bytes) (at count to : u32) : u32 -> match count with
     | 0 -> to
     | _ -> (
-      let x    := count - 1;
-      let next := match cells.load b (at + 2 * x) with
-        | 0 -> arm64.load_half b x 0 (2 * x) to
-        | _ -> arm64.load b x 0 x to;
-      take b at x next
+      let k    := count - 1;
+      let type := cells.load b (at + 2 * k);
+      let next := match k with
+        | _ when k < registers.passing -> fetch b k k type to
+        | _ -> fetch b 16 k type to |> frame.hand_over b k 16;
+      take b at k next
     )
 
+let fetch :=
+  | (b : bytes) (d k type to : u32) : u32 -> match type with
+    | 0 -> arm64.load_half b d 0 (2 * k) to
+    | _ -> arm64.load b d 0 k to
+
 let give :=
-  | (b : bytes) (x count to : u32) : u32 -> match x with
-    | _ when x = count -> to
-    | _                -> arm64.store b x 16 x to |> give b (x + 1) count
+  | (b : bytes) (k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let next := match k with
+        | _ when k < registers.passing -> arm64.store b k 16 k to
+        | _ -> frame.take_over b k 17 to |> arm64.store b 17 16 k;
+      give b (k + 1) count next
+    )

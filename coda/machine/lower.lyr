@@ -3,13 +3,11 @@
 // the blocks are written in the order of flow.lyr, so most of them follow a
 // block that leads to them.
 //
-// Inputs, results and operands of calls stand in x0 to x14, and x29 keeps
-// the frame of the entry.
+// The first inputs, results and operands of calls stand in x0 to x14, and x29
+// keeps the frame of the entry, which has the others.
 let env.package.graph.cells
 
 let env.package.graph.words
-
-let env.package.graph.text
 
 let env.package.graph.code
 
@@ -43,8 +41,6 @@ let env.package.machine.actions
 let {public} function :=
   | (b : bytes) (at to : u32) : u32 -> (
     let list    := code.inputs b at;
-    let _       := passable b list;
-    let _       := code.results b at |> passable b;
     let reached := flow.order b 0;
     let _       := needs.function b at reached;
     let _       := spots.function b at reached;
@@ -57,47 +53,63 @@ let {public} function :=
     blocks b room reached 0 next
   )
 
-let passable :=
-  | (b : bytes) (list : u32) : u32 -> (
-    let count := cells.load b list;
-    match count with
-      | _ when count < registers.last_free + 1 -> 0
-      | _ -> text.stop "unsupported number of inputs"
-  )
-
-// Take values from x0, x1 and so on.
+// Take values that a call or a return passes. Those without a register come
+// last, since their spots can be registers that others leave first.
 let arrive :=
   | (b : bytes) (v count to : u32) : u32 -> (
-    let _ := moves.begin b;
-    let _ := arrive_from b v 1 (count + 1);
-    moves.settle b to
+    let _    := moves.begin b;
+    let k    := arrive_from b v 0 count;
+    let next := moves.settle b to;
+    take_over b (v + k) k count next
   )
 
+// Return how many values have come in registers.
 let arrive_from :=
-  | (b : bytes) (v spot stop : u32) : u32 -> match spot with
-    | _ when spot = stop -> 0
+  | (b : bytes) (v k count : u32) : u32 -> match k with
+    | _ when k = count             -> k
+    | _ when k = registers.passing -> k
     | _ -> (
-      let _ := tables.spot b v |> moves.add b spot v;
-      arrive_from b (v + 1) (spot + 1) stop
+      let _ := tables.spot b v |> moves.add b (k + 1) v;
+      arrive_from b (v + 1) (k + 1) count
     )
 
-// Bring the values of a list to x0, x1 and so on. The function that takes them
-// may come later in the module, so there can be too many.
+let take_over :=
+  | (b : bytes) (v k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let next := match tables.spot b v with
+        | 0 -> to
+        | _ -> (
+          let d := compute.target b v;
+          frame.take_over b k d to |> compute.keep b v d
+        );
+      take_over b (v + 1) (k + 1) count next
+    )
+
+// Pass the values of a list. Those without a register go first, while all
+// values are still in their spots.
 let pass :=
   | (b : bytes) (list to : u32) : u32 -> (
-    let _ := passable b list;
-    let _ := moves.begin b;
-    let _ := pass_from b (list + 2) (code.after_list b list) 1;
-    moves.settle b to
+    let _    := moves.begin b;
+    let next := pass_from b (list + 2) (code.after_list b list) 0 to;
+    moves.settle b next
   )
 
 let pass_from :=
-  | (b : bytes) (at stop spot : u32) : u32 -> match at with
-    | _ when at = stop -> 0
+  | (b : bytes) (at stop k to : u32) : u32 -> match at with
+    | _ when at = stop -> to
     | _ -> (
-      let v := cells.load b at;
-      let _ := moves.add b (tables.spot b v) v spot;
-      pass_from b (at + 2) stop (spot + 1)
+      let v    := cells.load b at;
+      let next := match k with
+        | _ when k < registers.passing -> (
+          let _ := moves.add b (tables.spot b v) v (k + 1);
+          to
+        )
+        | _ -> (
+          let (x, there) := compute.bring b v compute.spare to;
+          frame.hand_over b k x there
+        );
+      pass_from b (at + 2) stop (k + 1) next
     )
 
 let blocks :=
