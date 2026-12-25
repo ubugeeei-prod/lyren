@@ -493,6 +493,10 @@ some fold ranges share embed uncalled ranges line loads hoist charges dead
 ...
 ```
 
+If the first of these passes is too much alone, the answer is `unsupported size`. The
+boot then [leaves it out](../../lyren/build/native_darwin.md#a-pass-that-is-too-much) and
+sends the others.
+
 ### Bounds of numbers
 
 The pass `ranges` keeps the least and the greatest number of each value of 32

@@ -55,30 +55,61 @@ let step := (
 
 // The object of an image for aarch64.
 let object_through :=
-  | (coda image : u32) : step -> match module_of coda image with
-    | refused why  -> refused why
-    | given module -> object_of coda module
+  | (coda : u32) (name : bytes) (image : u32) : step ->
+    match module_of coda name image with
+      | refused why  -> refused why
+      | given module -> object_of coda module
 
 // The program of an image for Linux.
 let program_through :=
-  | (coda image : u32) : step -> match module_of coda image with
-    | refused why  -> refused why
-    | given module -> program_of coda module
+  | (coda : u32) (name : bytes) (image : u32) : step ->
+    match module_of coda name image with
+      | refused why  -> refused why
+      | given module -> program_of coda module
 
-// The module of an image, after the passes.
+// The module of an image, after the passes. A line of the log may need the name of the
+// tool.
 let module_of :=
-  | (coda image : u32) : step -> match coda_step coda "lift" image with
-    | refused why  -> refused why
-    | given module -> append (literal "all\n") module |> improved coda
+  | (coda : u32) (name : bytes) (image : u32) : step ->
+    match coda_step coda "lift" image with
+      | refused why  -> refused why
+      | given module -> append (literal "all\n") module |> improved coda name
 
 // All passes in one run are too much work for a large module. Then the answer is
 // the request for the rest of them. A module starts with a brace.
+//
+// The first pass of such a request can still be too much. No pass needs another one, so
+// it is left out then.
 let improved :=
-  | (coda request : u32) : step -> match coda_step coda "optimize" request with
-    | refused why  -> refused why
-    | given answer -> match is (slice answer 0 1) "{" with
-      | true  -> given answer
-      | false -> improved coda answer
+  | (coda : u32) (name : bytes) (request : u32) : step ->
+    match coda_step coda "optimize" request with
+      | given answer -> match is (slice answer 0 1) "{" with
+        | true  -> given answer
+        | false -> improved coda name answer
+      | refused (program, why) -> match is why "unsupported size" with
+        | false -> refused (program, why)
+        | true  -> match is (slice request 0 5) "some " with
+          | false -> refused (program, why)
+          | true  -> without_first coda name request
+
+// Go on without the first pass of a request, or give its module if no other is left.
+// The line of a request has at most 400 bytes. The module is too long for the arena.
+let without_first :=
+  | (coda : u32) (name : bytes) (request : u32) : step -> (
+    let b   := slice request 0 400 |> buffer;
+    let end := word_end b 5;
+    let _   := left_out_line name (slice request 5 end);
+    let on  := slice request (end + 1) (length request);
+    match get (b, end) with
+      | 32 -> append (literal "some ") on |> improved coda name
+      | _  -> given on
+  )
+
+let word_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 10 -> i
+    | 32 -> i
+    | _  -> word_end b (i + 1)
 
 let object_of :=
   | (coda module : u32) : step -> code_of coda (target_name aarch64_macos) module
@@ -141,4 +172,11 @@ let refusal_line :=
   | (name program : bytes) (why : u32) : u32 -> (
     let who := cat (literal "Coda refuses ") (literal name) (literal ": ");
     append (cat who (literal program) (literal " ")) (append why (lf 0)) |> log
+  )
+
+// Say which pass a tool goes without, because the module is too large for it.
+let left_out_line :=
+  | (name : bytes) (pass : u32) : u32 -> (
+    let who := cat (literal "Coda leaves ") pass (literal " out of ");
+    append (cat who (literal name) (literal ": unsupported size")) (lf 0) |> log
   )

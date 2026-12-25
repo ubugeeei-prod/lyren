@@ -422,6 +422,21 @@ If Coda refuses a filter, the boot makes it with `bind` and `link` and says so:
 Coda refuses lsp_check: program unsupported size
 ```
 
+#### A pass that is too much
+
+For a large filter one pass alone can be more than `optimize` takes in one
+[request](../../coda/graph/README.md#size-of-a-request). No pass needs another one to
+be right, so the boot, on Linux too, goes on without this one and says so each time it
+makes the filter:
+
+```text
+Coda leaves ranges out of next_generate: unsupported size
+```
+
+The filter does the same and is a little larger and slower. Any other refusal still
+stops Coda for this filter, and so does one of the whole list `all`, before its first
+pass. [tool_sizes.lyr](../../.x/tool_sizes.lyr) still limits the size.
+
 If a tool does something wrong, find out first whether Coda is the reason. This
 builds everything with `bind` and `link` and leaves the other install beside it:
 

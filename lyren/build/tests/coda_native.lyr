@@ -121,8 +121,8 @@ let compare_programs :=
     let direct := direct_program at name image;
     let dir    := native_dir at;
     let made   := match kind with
-      | linux      -> program_through coda image
-      | mac (_, _) -> object_through coda image;
+      | linux      -> program_through coda "unit" image
+      | mac (_, _) -> object_through coda "unit" image;
     match made with
       | refused (program, why) -> must_be (cat name (literal " ") why) false program
       | given code -> match kind with
@@ -188,7 +188,7 @@ let check_next_coda :=
     let w1     := literal "value ((), true, false, 4294967295, -2147483648, ";
     let w2     := literal "18446744073709551615, -9223372036854775808)\n";
     let want   := append w1 w2;
-    match improved coda (append (literal "all\n") module) with
+    match improved coda "next_coda" (append (literal "all\n") module) with
       | refused (program, why) -> fail_next_coda program why
       | given ready -> match object_of coda ready with
         | refused (program, why) -> fail_next_coda program why
@@ -245,3 +245,41 @@ let fail_next_coda :=
     let _ := refusal_line "next_coda" program why;
     fail "Coda refused next_coda program.\n"
   )
+
+// A module for which `inputs` alone is too much and `dead` is not. The boot goes on
+// without a pass only for that reason, and only in a request that starts with `some`.
+let check_left_out :=
+  | (at : place) : u32 -> (
+    let place (tools := tools, coda := coda, ..) := at;
+    let output := literal "tests/compiler/coda/graph/output.lyr\t";
+    let paths  := append output (literal "tests/compiler/coda/graph/limits.lyr");
+    let writer := compile_filter tools "limits" paths;
+    let path   := direct_program at (literal "limits") writer;
+    let module := run_filter path (literal "r70");
+    let dead   := append (literal "write dead\n") module;
+    let less   := run_filter (under coda "optimize") dead;
+    let _      := gives coda "some inputs\n"             module module;
+    let _      := gives coda "some inputs inputs\n"      module module;
+    let _      := gives coda "some inputs inputs dead\n" module less;
+    let _      := stops coda "write inputs\n"            module "unsupported size";
+    let _      := stops coda "some inputs nothing\n"     module "unknown pass";
+    stops coda "some inputs\n" (append module module) "P"
+  )
+
+let gives :=
+  | (coda : u32) (request : bytes) (module wanted : u32) : u32 ->
+    match improved coda "limits" (append (literal request) module) with
+      | given answer -> ensure (same answer wanted) "Wrong module without a pass.\n"
+      | refused (program, why) -> (
+        let _ := refusal_line "limits" program why;
+        fail "Coda has to go on without a pass that does not fit.\n"
+      )
+
+let stops :=
+  | (coda : u32) (request : bytes) (module : u32) (reason : bytes) : u32 ->
+    match improved coda "limits" (append (literal request) module) with
+      | given _          -> fail "Coda has to refuse this request.\n"
+      | refused (_, why) -> (
+        let start := slice why 0 (size reason);
+        ensure (is start reason) "Coda refuses this for another reason.\n"
+      )
