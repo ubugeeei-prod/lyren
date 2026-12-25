@@ -15,9 +15,9 @@ program. Request `K` writes the tree image again with each value as a
 literal in the place of its expression, for the [generator](../generate/),
 which knows nothing of `comptime`. It writes the literals once every
 expression has its value, since an outer expression reads the scalar of an
-inner one. It writes a `u32`, `true` and `false`. A number of another
-scalar, or of none that a type shows, and any other value are unsupported
-there. A value that owns a resource, a loan or a future is unsupported for
+inner one. It writes a `u32`, `true`, `false` and an array of these, as
+`[1, 4, 9]`. A number of another scalar, or of none that a type shows, as in
+`comptime [1, 2]`, and any other value are unsupported there. A value that owns a resource, a loan or a future is unsupported for
 every request, since the program may use it many times. A function value can
 still keep a view of a resource that the build dropped. Resources get their
 numbers once for the build and `main`, so a call of it is `invalid 5`, as it
