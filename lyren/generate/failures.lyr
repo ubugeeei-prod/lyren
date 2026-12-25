@@ -8,7 +8,7 @@
 //
 //   0    the types of the values, see raised.lyr
 //   4    what may fail it without a value, each a bit: reason_refused, reason_own,
-//        reason_oom, reason_zero and reason_bounds
+//        reason_oom, reason_zero, reason_bounds, reason_shift and reason_range
 //   8    the types that a written row or the type of the result asks of a value, or
 //        asked_unknown
 //   12   the node whose value a sequence discards
@@ -18,8 +18,9 @@
 let asked_unknown := 4294967295
 
 // The type of the program tells of storage that box and the constructors of a
-// recursive sum ask for, of a division by zero and of an index that is not below the
-// length: fail oom, fail zero_divisor and fail bounds. It says nothing of the slots
+// recursive sum ask for, of a division by zero, of an index that is not below the
+// length, of a shift by the width or more and of a conversion to a type that does not
+// hold the number, in the order of fixed_failure. It says nothing of the slots
 // that other values take here. The provider of the caller refuses one of those, or one
 // that the function installed itself.
 let reason_refused := 1
@@ -31,6 +32,24 @@ let reason_oom     := 4
 let reason_zero    := 8
 
 let reason_bounds  := 16
+
+let reason_shift   := 32
+
+let reason_range   := 64
+
+// The bit of one of the five failures of the language.
+let fixed_reason :=
+  | (ty : u32) : u32 -> two_to (ty - type_fixed_base) * reason_oom
+
+// The step that fails with one of them. The code of the last two is that of
+// failure_code.
+let emit_failed :=
+  | (g : bytes) (reason : u32) : u32 -> match reason with
+    | 4  -> emit_text g "refused_failed m"
+    | 8  -> emit_text g "zero_failed m"
+    | 16 -> emit_text g "bounds_failed m"
+    | 32 -> emit_text g "failed_with m 772"
+    | _  -> emit_text g "failed_with m 773"
 
 let failure_record :=
   | (index : u32) : u32 -> generate_failure_base + 20 + index * 4
@@ -79,18 +98,7 @@ let note_callee :=
     let _ := match reasons % 2 with
       | 0 -> 0
       | _ -> note_refusal g;
-    let _ := match reasons / reason_own % 2 with
-      | 0 -> 0
-      | _ -> note_reason g reason_own;
-    let _ := match reasons / reason_oom % 2 with
-      | 0 -> 0
-      | _ -> note_reason g reason_oom;
-    let _ := match reasons / reason_zero % 2 with
-      | 0 -> 0
-      | _ -> note_reason g reason_zero;
-    match reasons / reason_bounds with
-      | 0 -> 0
-      | _ -> note_reason g reason_bounds
+    note_reasons g (reasons / reason_own * reason_own) 1
   )
 
 let recorded_failures :=
@@ -207,17 +215,22 @@ let noted_reasons :=
   | (g : bytes) : u32 -> load_word g (generate_failure_base + 4)
 
 // The checker proved each divisor in a body whose row is written without
-// fail zero_divisor and each index without fail bounds, and refused the function otherwise. Which ones it proved is
-// nothing that the generator knows, so it noted them all.
+// fail zero_divisor, each index without fail bounds and so on, and refused the function
+// otherwise. The generator noted those that it does not know to be proved.
 let trust_row :=
   | (g b : bytes) (slot named : u32) : u32 -> (
     let noted := noted_reasons g;
-    let kept  := still_named (still_named noted named reason_zero) named reason_bounds;
+    let kept  := trusted noted named reason_zero;
     match true with
       | _ when kept = noted -> 0
       | _ when opposite (states_row g b slot) -> 0
       | _ -> store_word g (generate_failure_base + 4) kept
   )
+
+let trusted :=
+  | (noted named reason : u32) : u32 -> match reason_range < reason with
+    | true  -> noted
+    | false -> trusted (still_named noted named reason) named (reason * 2)
 
 // The reasons noted without one that no row names.
 let still_named :=
@@ -271,11 +284,8 @@ let note_row :=
 // A failure with a value of this type, or one of the language.
 let note_failing :=
   | (g : bytes) (ty : u32) : u32 -> match ty with
-    | _ when ty = type_oom          -> note_reason g reason_oom
-    | _ when ty = type_zero_divisor -> note_reason g reason_zero
-    | _ when ty = type_bounds       -> note_reason g reason_bounds
-    | _ when fixed_failure ty       -> 0
-    | _                             -> note_raised g ty
+    | _ when fixed_failure ty -> note_reason g (fixed_reason ty)
+    | _                       -> note_raised g ty
 
 // What the value of a fail e has to be: the one type that is asked. Among several a
 // numeral takes the only number and a tuple the only one of as many parts. Zero is
@@ -392,11 +402,8 @@ let raise_error :=
     let _ := emit_operand g b operand;
     let _ := emit_text g " with | 0 -> (0, 0) | _ -> ";
     let _ := match cause with
-      | _ when cause = type_oom          -> emit_text g "refused_failed m"
-      | _ when cause = type_zero_divisor -> emit_text g "zero_failed m"
-      | _ when cause = type_bounds       -> emit_text g "bounds_failed m"
-      | _ when fixed_failure cause       -> lacking g lacking_expression at
-      | _                                -> open_failure g cause;
+      | _ when fixed_failure cause -> emit_failed g (fixed_reason cause)
+      | _                          -> open_failure g cause;
     let _ := push_words g cause (operand + 1) 0 0 at;
     let _ := leave_words g b (unwind_count g - words + 1) 0 words;
     let _ := match fixed_failure cause with
@@ -458,6 +465,8 @@ let caught_type :=
     | 1                 -> type_oom
     | 2                 -> type_zero_divisor
     | 4                 -> type_bounds
+    | 8                 -> type_invalid_shift
+    | 16                -> type_out_of_range
     | _                 -> failure_mixed
 
 // The result of an attempt that nothing discards. It stands in variables of its own:

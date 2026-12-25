@@ -72,7 +72,8 @@ let main :=
   `fail zero_divisor`, so an attempt around a call of it has no such failure. A row with
   a letter, as `u32 / e`, passes on what the divisions in it and in its calls do.
 - An index that the checker did not prove fails with `bounds`, and `with attempt (at 9)`
-  is `err bounds` then.
+  is `err bounds` then. So the count of a shift fails with `invalid_shift` and a
+  conversion with `out_of_range`.
 - Any other sum in a slot asks for one that the type does not tell of. If the
   provider of the caller or the heap refuses it inside an attempt whose `e` is not
   `oom`, what is around the attempt fails as well. Around an arena of the function

@@ -2,9 +2,10 @@
 // u64 n or u8 (n & 255). Chapter 30 lets one run without a check when evidence
 // shows that the destination holds the value. The checker finds the evidence, see
 // lyren/elaborate/conversions.lyr, and its request E names each conversion that it
-// proved and the type of the argument there. This filter looks for none itself. A
-// conversion that the table does not name, or whose argument has another type here,
-// is unsupported. So no conversion ever changes a number, only its words.
+// accepted, the type of the argument there and which of them the program has to check.
+// This filter looks for no evidence itself. A conversion that the table does not name,
+// or whose argument has another type here, is unsupported. So no conversion ever
+// changes a number, only its words.
 
 // What request E of the settling filter writes may follow the declarations: the
 // bytes "LTR6", at most 256 default calls, which this filter passes over, the types
@@ -127,8 +128,9 @@ let mark_conversions :=
 
 // The brackets of an element xs[i] have a height of 128 if the checker proved that i
 // is below the length, and so have the name of a division whose divisor it proved to be
-// no zero and the count of a shift that it proved to be below the width. The element or
-// the shift itself may be the argument of a conversion.
+// no zero and the count of a shift that it proved to be below the width. The name at
+// the head of a conversion has it if the program has to check the number. The element
+// or the shift itself may be the argument of a conversion.
 let mark_places :=
   | (b : bytes) : bool -> (
     let node := read_image_word 0;
@@ -163,17 +165,96 @@ let source_type :=
 // the checker found for it. Another type than that one is a number that nothing
 // proved, or a u32 that a numeral became without a written type.
 let lower_integer :=
-  | (g b : bytes) (argument named : u32) : (u32, u32) -> (
+  | (g b : bytes) (node argument named : u32) : (u32, u32) -> (
     let source := source_type g b argument named;
     let _      := expect g b argument (noted_type g source);
     let (ty, operand) := lower g b argument;
     let at := node_start b argument;
     match true with
       | _ when generation_failed g -> (0, 0)
-      | _ when ty = source         -> converted g b source named operand at
-      | _ when number_type ty      -> not_lowered g at
-      | _                          -> failed_pair (mismatched g b argument ty named)
+      | _ when ty = source    -> (
+        let _ := match node_height b (first_child b node) < 128 with
+          | true  -> 0
+          | false -> check_range g b source named operand (node_start b node);
+        converted g b source named operand at
+      )
+      | _ when number_type ty -> not_lowered g at
+      | _                     -> failed_pair (mismatched g b argument ty named)
   )
+
+// Fail with out_of_range if the type named does not hold a number of the type source.
+// The words above those of the named type have to be zero or, where both have a sign,
+// copies of it. The last word that both have must not pass its share of the bits.
+let check_range :=
+  | (g b : bytes) (source named operand at : u32) : u32 -> (
+    let _    := note_effect g;
+    let _    := note_reason g reason_range;
+    let kept := words_of source;
+    let room := words_of named;
+    let more := match room < kept with
+      | true  -> kept - room
+      | false -> 0;
+    let last  := operand + kept - more - 1;
+    let above := operand + room;
+    let (status, _) := begin_step g at;
+    let _ := match true with
+      | _ when opposite (signed_integer source) ->
+        emit_share g b named last above more
+      | _ when signed_integer named -> (
+        let _ := emit_copies g b last above more;
+        emit_signed g b last (type_span named)
+      )
+      | _ when kept < room -> emit_past g b last 2147483647 reason_range
+      | _ when kept = room -> match type_span named with
+        | 0 -> emit_past g b last 2147483647 reason_range
+        | _ -> emit_past g b last (type_span named - 1) reason_range
+      | _                  -> emit_share g b named last above more;
+    let _ := emit_text g "(0, 0)";
+    end_step g status at
+  )
+
+// A number that is not negative, with these many words above the last one that counts.
+// Any last word is one of an unsigned type whose width is some whole words.
+let emit_share :=
+  | (g b : bytes) (named last above more : u32) : u32 -> (
+    let _    := emit_upper g b above more reason_range;
+    let span := type_span named;
+    match signed_integer named with
+      | true  -> match span with
+        | 0 -> emit_past g b last 2147483647 reason_range
+        | _ -> emit_past g b last (span / 2 - 1) reason_range
+      | false -> match span with
+        | 0 -> 0
+        | _ -> emit_past g b last (span - 1) reason_range
+  )
+
+// These words have to be copies of the sign of the word at last.
+let emit_copies :=
+  | (g b : bytes) (last operand count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g "match ";
+      let _ := emit_operand g b operand;
+      let _ := emit_text g " = 0 - ";
+      let _ := emit_operand g b last;
+      let _ := emit_text g " / 2147483648 with | false -> failed_with m 773 | true -> ";
+      emit_copies g b last (operand + 1) (count - 1)
+    )
+
+// A word with copies of its sign has to lie from -span / 2 to below span / 2. A whole
+// word always does.
+let emit_signed :=
+  | (g b : bytes) (operand span : u32) : u32 -> match span with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g "match ";
+      let _ := emit_operand g b operand;
+      let _ := emit_text g " + ";
+      let _ := emit_decimal g (span / 2);
+      let _ := emit_text    g " < ";
+      let _ := emit_decimal g span;
+      emit_text g " with | false -> failed_with m 773 | true -> "
+    )
 
 // A number that both types hold has the same words in each, a signed one with copies
 // of its sign, and the lowest come first. So only a type of more words takes a step,

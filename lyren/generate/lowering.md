@@ -220,14 +220,14 @@ value. Status 1 means it failed and already dropped what it held.
   in `n << 40`.
 - **Conversions.** `u32 n` for a `u8`, or `u8 n` below a guard, is a number of
   another integer type. The checker alone finds the
-  [evidence](../elaborate/conversions.lyr) that the number fits and names the
-  conversion and the type of `n` in its answer to request `E`. The numerals that
-  give `n` its value take that type. Without a row, and where `n` has another
-  type here, as a `u32` that a numeral became, the conversion is unsupported. So
-  none ever changes a number, and a number that two types hold has the same word
-  in both, a signed one with copies of its sign. Only a number that takes more
-  words takes a step, for the ones above its own:
-  `let (v5, v6) := (v4, 0);`, or `0 - v4 / 2147483648` for a signed one.
+  [evidence](../elaborate/conversions.lyr) that the number fits. Its answer to request
+  `E` has the type of `n` and the conversions to check. The numerals that give `n` its
+  value take that type. Without a row, and where `n` has another type here, as a `u32`
+  that a numeral became, the conversion is unsupported. So none ever changes a number,
+  and a number that two types hold has the same word in both, a signed one with copies
+  of its sign. Only more words take a step, for the ones above its own:
+  `let (v5, v6) := (v4, 0);`, or `0 - v4 / 2147483648` for a signed one. A check of
+  `u8 n` comes first: `match 255 < v1 with | true -> failed_with m 773 | false -> (0, 0)`.
 - **Bits.** S0 has no operator on bits, so they become its arithmetic.
   `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
   mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
@@ -242,11 +242,11 @@ value. Status 1 means it failed and already dropped what it held.
   `u64` is `(0, word_and v2 2146435072)`, and its shift takes bits from the word
   beside: `a >> 7` is `(v1 / 128 + v2 * 33554432, v2 / 128)`. A count of the width
   or more is a type error, as in the checker. `>>` of a signed number is
-  unsupported there and here. A count that is no numeral needs a proof of the checker,
-  see `mark_places` in [conversions.lyr](conversions.lyr), and is unsupported without
-  one. Then `a << n` is `a * power_u1 n`, and `a >> n` is `a / power_u1 n`. The program
-  writes that function once: a factor for each bit of `n`. A `u64` or a longer number
-  calls `up_u64` or `down_u64`, which move whole words as long as `n` is 32 or more.
+  unsupported there and here. Any other count without a proof is checked and fails with
+  `invalid_shift`, see `mark_places` in [conversions.lyr](conversions.lyr). Then
+  `a << n` is `a * power_u1 n`, and `a >> n` is `a / power_u1 n`. The program writes
+  that function once: a factor for each bit of `n`. A longer number calls `up_u64` or
+  `down_u64`, which move whole words as long as `n` is 32 or more.
 - **Equality and guards.** `decide_bool (a = b)` of two integers of one type
   or two bools compares them as an order does, both halves of a 64-bit
   integer, and `&&`, `||` and `!` join such equalities. A guard is such a

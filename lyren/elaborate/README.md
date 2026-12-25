@@ -229,14 +229,15 @@ against a type or got one from its uses or by default, and a zero, then each pro
 that makes a value of the type [expected](products.md#expected-records) and the name
 node of the declaration of that type, and a zero, then the
 argument of each conversion of an integer and the type that it has there, and a
-zero, all as little-endian words. Every value of that type that reaches the
-argument fits the type that the conversion names. The type is its width, with
+zero, all as little-endian words. The type is its width, with
 65,536 more for a sign and 262,144 more for a floating one. A numeral of a `fin`
 or of a fast type has no row. Then come the elements `xs[i]` with an index that is no
 numeral, the names of the divisions whose divisor needed a proof and the shifts whose
 count is no numeral, and a zero. Each index is below the length, each divisor is no zero
 and each count is below the width. A place that the program has to check is not among
-them. Last comes what each use of a
+them. For a conversion it is the other way round: the name at its head is among them if
+the program has to check that the number fits, and any other number fits. Last comes
+what each use of a
 declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
 the use starts and the name node of `n`, then the name node of an input of the
 declaration around the use and how often it is taken. One row for each such input comes

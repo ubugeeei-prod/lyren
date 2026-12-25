@@ -20,7 +20,7 @@ numerals without a width never wraps. The
 | [exact_widened](cases/exact_widened.lyr) | exact_difference | A `nat` holds every octet, so `nat x` converts it: 255 + 1 is 256. |
 | [exact_half](cases/exact_half.lyr) | convert_dynamic | `n < 256` lets every number below zero through, and `u8 n` of an `int` needs both ends. Before: it ran, and -5 became an octet. |
 | [exact_guarded](cases/exact_guarded.lyr) | exact_half | `(0 ≤ n) ∧ (n < 256)` proves both ends: -1 and 256 give 7, and 200 is an octet. |
-| [exact_alias](cases/exact_alias.lyr) | exact_half | `count n` for `let count := nat` is that conversion too. An `int` may be below zero. |
+| [exact_alias](cases/exact_alias.lyr) | exact_half | `count n` for `let count := nat` is that conversion too. An `int` may be below zero, so the row of `counted` has `fail out_of_range`, and -5 fails. |
 | [exact_applied](cases/exact_applied.lyr) | applied_parameter | An integer is no function, so `n 1` is a type error at the argument. Before: the checker ended without a verdict. |
 | [exact_callee](cases/exact_callee.lyr) | parameter_piped | `a \|> b` for two `nat` is unsupported, as every stage whose type is no function. Before: no verdict either. |
 | [default_sum](cases/default_sum.lyr) | plus_numerals | `greatest () + 1` for a function that gives the numeral 4294967295 is an exact sum, which this fragment lacks. Before: it ran and wrapped to 0. |

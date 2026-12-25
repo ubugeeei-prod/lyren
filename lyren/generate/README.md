@@ -106,7 +106,7 @@ one without declarations gives an empty table, so the generator reports it. The
 generator reads a request byte, the image and the table, and prints the program. What
 request `E` of the [settling filter](../elaborate/settle.lyr) wrote for the same unit
 may follow the table. It names the types that the checker found for numerals, the
-records that products make, the conversions whose numbers fit and the lengths of calls.
+records that products make, the conversions, those to check and the lengths of calls.
 Without it a numeral that no written type meets is a `u32` and only a conversion of a
 number to its own type runs, and a unit whose `main` needs a refinement is an
 `unsupported declaration`. Either filter prints one verdict line instead and traps, so
