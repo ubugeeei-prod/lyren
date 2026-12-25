@@ -253,27 +253,48 @@ let check_crossing :=
 // around for a type.
 let ask_crossing :=
   | (e : bytes) (ty used at : u32) : u32 -> (
-    let latent := waiting_effects e used;
-    let _      := match true with
-      | _ when ty = used  -> 0
-      | _ when latent = 0 -> 0
-      | _ -> (
-        let _ := ask_letters e (names_of latent) at;
-        add_question e ty used at
-      );
+    let _ := next_walk e;
+    let _ := match true with
+      | _ when ty = used -> 0
+      | _ when holds_wait e used at false -> add_question e ty used at
+      | _                                 -> 0;
     used
   )
 
-// The effects of a function that waits once it has all its inputs or some of them,
-// or zero.
-let waiting_effects :=
-  | (e : bytes) (ty : u32) : u32 -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 57 -> waiting_effects e (type_first e t)
-      | 10 when row_has (type_effects e t) effect_async -> type_effects e t
-      | 10 when elaborate_step e 0 -> waiting_effects e (type_second e t)
-      | _                          -> 0
+// Whether a type has a function or a future that waits, in any of its parts, or one
+// was found before: start may give an option of a function that forks. The letters of
+// each such row are asked about on the way. A part that this walk met has told.
+let holds_wait :=
+  | (e : bytes) (ty at : u32) (before : bool) : bool -> (
+    let t     := resolve e ty;
+    let kind  := type_kind e t;
+    let found := match kind with
+      | 10 when row_waits e t at -> true
+      | 14 when row_waits e t at -> true
+      | _                        -> before;
+    match true with
+      | _ when opposite (holds_part kind) -> found
+      | _ when walked e ty                -> before
+      | _ when opposite (branch e at)     -> true
+      | _ -> (
+        let first := holds_wait e (type_first e t) at found;
+        let _     := ascend e (keep_walked e ty 0);
+        match true with
+          | _ when opposite (holds_second kind)   -> first
+          | _ when opposite (elaborate_step e at) -> true
+          | _ -> holds_wait e (type_second e t) at first
+      )
+  )
+
+let row_waits :=
+  | (e : bytes) (t at : u32) : bool -> (
+    let word := type_effects e t;
+    match row_has word effect_async with
+      | false -> false
+      | true  -> (
+        let _ := ask_letters e (names_of word) at;
+        true
+      )
   )
 
 let ask_letters :=

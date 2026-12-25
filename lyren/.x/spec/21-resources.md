@@ -307,7 +307,8 @@ A function and a future retain what their bodies name, and their types show only
 the effects. One without `state` in its row crosses, since nobody looks into a
 cell without that effect. One with it crosses only where the places behind the
 effect are known to cross. A function with `async` in its row may hand to a task
-what its letters and type parameters stand for, so that has to cross too. The
+what its letters and type parameters stand for, so that has to cross too. So may one
+that gives such a function, alone or in an option, or hands it to a callback. The
 [cases](../tests/effects/tasks/sharing.lyr) show both sides.
 
 `join` combines pending work. Capturing each child's failure with `attempt` before joining preserves ordered outcomes. Letting failure escape can cancel siblings. `race` cancels the losers and completes required cleanup before exposing the winner. Preserve sequential versus parallel failure structure, including failed rollback. Do not retry parent cancellation.
