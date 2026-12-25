@@ -141,6 +141,13 @@ and the place, as in `base/base.lyr:5:28  error[E19] Unknown identifier`. Hover,
 definition and the other requests know the names that the buffer itself declares.
 For an imported name they answer `null`.
 
+A document in the full dialect is checked as [one unit](../build/next.md#units) with
+the files that its imports lead to, by the same rules. The message then keeps the code
+of the finding, as in
+`app/greeting.lyr:3:17  error[N30] Expected string, found u32`. A module that no
+file has is N31 at its import. The server runs nothing of the program, so a comptime
+expression without a value is found by `lyr check` alone.
+
 ## Sources in the full dialect
 
 The [syntax library](../syntax/) parses each snapshot. Every missing
@@ -158,7 +165,8 @@ there that the dialect does not have, `==` or `!=`. So for
 `let f := | (x : u32) : u32 -> x` and `let n : bool := f 1` two lines
 below, N30 covers `: bool` at line 2, characters 6 to 12. An accepted
 unit adds nothing. A recovered tree keeps its syntax errors alone, since
-the checker never rejects one.
+the checker never rejects one. If the document
+[imports](#imports), the checker reads the other files too.
 
 | Code | Severity | Verdict |
 | --- | --- | --- |

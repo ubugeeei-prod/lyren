@@ -1,0 +1,85 @@
+// Request T publishes the findings of lyr for a document with the files that it imports,
+// see ../cli/editor.lyr. A word with their size follows the request byte, then the
+// rows, one N<code>@<offset>, a space and the message per line, and then the image of
+// the document alone. So a row covers the node of the document at its offset, as the
+// verdict of the checker does in verdicts.lyr. A TAB in a message stands before the step
+// that a terminal shows on a line of its own.
+let told_items :=
+  | (out b : bytes) : u32 -> (
+    let n := read 0 + read 0 * 256 + read 0 * 65536 + read 0 * 16777216;
+    let _ := match n with
+      | _ when n < told_limit -> 0
+      | _                     -> write 256;
+    let rows  := alloc (n + 1);
+    let count := read_into rows 0 n;
+    let _     := put (rows, count, 0);
+    let root  := load_tree b;
+    let _     := image_items out b root;
+    match load_word out 8 with
+      | 0 -> told_from out b rows root 0
+      | _ -> 0
+  )
+
+let told_limit := 131072
+
+// The rows from i on, up to the first one that is none.
+let told_from :=
+  | (out b rows : bytes) (root i : u32) : u32 -> (
+    let last   := size rows - 1;
+    let at     := failure_digits rows (i  + 1) last;
+    let text   := failure_digits rows (at + 1) last;
+    let offset := failure_number rows (at + 1) text 0;
+    match true with
+      | _ when i = last                 -> 0
+      | _ when opposite (item_room out) -> 0
+      | _ when opposite (row_shaped rows i at text) -> unchecked out b
+      | _ when source_length b < offset             -> unchecked out b
+      | _ -> (
+        let end  := told_end b (starting_at b root offset 0) offset;
+        let code := failure_number rows (i + 1) at 0;
+        let _    := item_start out b code offset end;
+        let next := put_message out rows (text + 1);
+        let _    := item_end out;
+        told_from out b rows root next
+      )
+  )
+
+let row_shaped :=
+  | (rows : bytes) (i at text : u32) : bool -> match true with
+    | _ when opposite (get (rows, i) = 78)    -> false
+    | _ when opposite (get (rows, at) = 64)   -> false
+    | _ when opposite (get (rows, text) = 32) -> false
+    | _ when 1 < at - i - 2 -> false
+    | _                     -> text - at - 2 < 6
+
+// An operator that the dialect does not have is no node.
+let told_end :=
+  | (b : bytes) (node offset : u32) : u32 -> match node with
+    | 0 -> match offset < source_length b with
+      | false -> offset
+      | true  -> match source_byte b offset with
+        | 33 -> offset + 2
+        | 37 -> offset + 1
+        | 47 -> offset + 1
+        | 61 -> offset + 2
+        | _  -> offset
+    | _ -> shown_end b node
+
+// Write the message from i on as the content of a JSON string and return where the next
+// row starts.
+let put_message :=
+  | (out rows : bytes) (i : u32) : u32 -> (
+    let c := get (rows, i);
+    match c with
+      | 0  -> i
+      | 10 -> i + 1
+      | _  -> (
+        let _ := match c with
+          | 9             -> put_text out ". "   0
+          | 34            -> put_text out "\\\"" 0
+          | 92            -> put_text out "\\\\" 0
+          | _ when c < 32 -> put_byte out 32
+          | _             -> put_byte out c;
+        put_message out rows (i + 1)
+      )
+  )

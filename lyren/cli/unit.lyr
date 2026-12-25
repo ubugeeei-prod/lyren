@@ -12,7 +12,7 @@ let unit_files :=
   | (files : u32) : bytes -> (
     let count := count_files files 0;
     let _     := ensure (0 < count) "Expected a source file.";
-    unit_from (named_paths files (alloc (4 * count)) 0)
+    unit_from (named_paths files (alloc (4 * count)) 0) 0
   )
 
 let count_files :=
@@ -28,14 +28,16 @@ let named_paths :=
       named_paths files paths (i + 1)
     )
 
-// The unit of the files at these paths, a word each.
+// The unit of the files at these paths, a word each. The text that an editor shows for
+// the last one stands for what that file has, unless it is 0.
 let unit_from :=
-  | (paths : bytes) : bytes -> (
+  | (paths : bytes) (shown : u32) : bytes -> (
     let count := size paths / 4;
     let root  := load_word paths (4 * count - 4);
     let named := alloc (12 * (count + 2));
     let none  := literal "";
-    let (wanted, known) := name_files named paths root 0 none none;
+    let place := unit_root (root, shown);
+    let (wanted, known) := name_files named paths place 0 none none;
     let lines := unmet (buffer wanted) 0 (buffer known);
     match length lines with
       | 0 -> named
@@ -46,16 +48,23 @@ let unit_from :=
       )
   )
 
+// The path of the root and its text, or 0 for that of the file.
+let unit_root := new (u32, u32)
+
 // Enter the files that the command names behind row i. Return the paths of the modules
 // that all of them import and of those that they close, each on a line without env.
 let name_files :=
-  | (named paths : bytes) (root i wanted known : u32)
+  | (named paths : bytes) (place : unit_root) (i wanted known : u32)
     : (u32, u32) -> match size paths / 4 - i with
     | 0 -> (wanted, known)
     | _ -> (
+      let unit_root (root, shown) := place;
       let path   := load_word paths (4 * i);
-      let source := source_file path;
-      let text   := buffer source;
+      let source := match shown * (i + 1) with
+        | 0 -> source_file path
+        | _ when i + 1 = size paths / 4 -> shown
+        | _                             -> source_file path;
+      let text := buffer source;
       let (links, own) := links_of text 0 (literal "") (literal "");
       let whose := match asks_package (buffer links) 0 with
         | true  -> file_package path
@@ -76,7 +85,7 @@ let name_files :=
       let _     := store_word named (12 * row + 12) 0;
       let asked := append wanted more;
       let given := append known  also;
-      name_files named paths root (i + 1) asked given
+      name_files named paths place (i + 1) asked given
     )
 
 // The root has no header that would name its package, so a line in front of it does. It

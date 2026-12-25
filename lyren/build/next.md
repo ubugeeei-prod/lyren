@@ -29,7 +29,8 @@ that names a dialect:
    nothing has S0 sources.
 
 The [language server](../lsp/README.md) takes the same steps for each document that an
-editor opens.
+editor opens, and it [finds the modules](../lsp/README.md#imports) that the document
+imports.
 
 A directory needs no place in the plan of the workspace for this: only its
 `.config.lyr` counts. That file itself is always S0. Several files on the command line
