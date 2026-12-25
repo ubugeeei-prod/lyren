@@ -48,9 +48,12 @@ A step has a number and names earlier steps alone.
 - **Questions.** Whether a number is below another one, fits a type or is not zero, and
   whether a statement holds: by what is known there, or by another statement alone.
 
-A value that the reader does not understand is some number of its type. A step that is
-missing would let two values pass for one, so a table without room for all steps answers
-no question.
+A value that the reader does not understand is some number of its type. Of a component of
+a product it may know nothing at all, not even a step. That is `unknown`, a case of its
+own, and each look at such a component makes a new step. Were it a number like 0, a
+pattern `(3, 4)` would say of one value that it is 3 and 4, and everything would follow.
+A step that is missing would let two values pass for one, too. So a table without room
+for all steps answers no question, and neither does one in which a step names step 0.
 
 ## Machine numbers and exact ones
 

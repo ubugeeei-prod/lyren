@@ -158,8 +158,8 @@ let read_proved_call :=
     let known := match place with
       | 0 -> 0
       | _ -> elaborate_type_base + (place - 1) * 16;
-    let given  := read_arguments b e p (next_sibling   b head);
-    let _      := read_proofs    b e p (given_evidence b node);
+    let given  := read_arguments b e p (next_sibling b head) |> as_part;
+    let _      := read_proofs b e p (given_evidence b node);
     let value  := declared_value e (marked_meaning e head);
     let inputs := first_child b (first_child b (first_child b value));
     let owed   := state_claims b e p inputs given known node;
@@ -177,6 +177,11 @@ let read_arguments :=
       let first := read_value b e p argument;
       steps.add_pair p first (read_arguments b e p (next_sibling b argument))
     )
+
+let as_part :=
+  | (step : u32) : steps.part -> match step with
+    | 0 -> steps.unknown
+    | _ -> steps.known step
 
 // The braces of each proof that a call writes get a note with what it shows.
 let read_proofs :=
@@ -202,7 +207,7 @@ let read_proof :=
 // show by the facts alone. A written proof is asked about by itself. Then each input has
 // its own value again.
 let state_claims :=
-  | (b e p : bytes) (pattern given known node : u32) : u32 -> (
+  | (b e p : bytes) (pattern : u32) (given : steps.part) (record node : u32) : u32 -> (
     let next  := next_sibling b pattern;
     let claim := proof_claim b pattern;
     match pattern with
@@ -211,7 +216,7 @@ let state_claims :=
       | _ when 0 < claim -> (
         let stated := read_claim b e p claim;
         let proof  := evidence_for b (given_evidence b node) (proof_name b pattern);
-        let others := state_claims b e p next given known node;
+        let others := state_claims b e p next given record node;
         match proof with
           | 0 -> steps.add_both p stated others
           | _ -> (
@@ -224,13 +229,13 @@ let state_claims :=
         let first := match node_kind b names with
           | 7 -> first_child b names
           | _ -> proof_name b pattern;
-        state_indices b e p first pattern given known node
+        state_indices b e p first pattern given record node
       )
       | _ -> (
         let (value, others) := steps.components p given;
         let name   := written_name b pattern;
-        let before := swap_note e name (known_step p value);
-        let owed   := state_claims b e p next others known node;
+        let before := swap_note e name (steps.step_of p value);
+        let owed   := state_claims b e p next others record node;
         let _      := swap_note e name before;
         owed
       )
@@ -247,22 +252,18 @@ let swap_note :=
       before
     )
 
-let known_step :=
-  | (p : bytes) (step : u32) : u32 -> match step with
-    | 0 -> steps.add_unread p
-    | _ -> step
-
 let state_indices :=
-  | (b e p : bytes) (name pattern given known node : u32) : u32 -> match name with
-    | 0 -> state_claims b e p (next_sibling b pattern) given known node
+  | (b e p : bytes) (name pattern : u32) (given : steps.part) (record node : u32)
+    : u32 -> match name with
+    | 0 -> state_claims b e p (next_sibling b pattern) given record node
     | _ when slack () < reading_calls -> steps.add_unread p
     | _ -> (
       let grouped := node_kind b (first_child b (first_child b pattern)) = tree_apply;
       let next    := match grouped with
         | true  -> next_sibling b name
         | false -> 0;
-      let before := swap_note e name (index_step e p (index_for e known name));
-      let owed   := state_indices b e p next pattern given known node;
+      let before := swap_note e name (index_step e p (index_for e record name));
+      let owed   := state_indices b e p next pattern given record node;
       let _      := swap_note e name before;
       owed
     )
