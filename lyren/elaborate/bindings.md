@@ -11,12 +11,14 @@ states the types of these fields.
 The checker reads each word from a quoted literal. A raw or multiline
 literal, an escape, a hole and a name may spell the same word, so they are
 unsupported. Any other value is a type error, as is a word that the field
-does not admit: a direction other than `export` or `import`, a symbol that
+does not admit: a direction other than `export`, a symbol that
 is no nonempty ASCII C identifier, a target other than `x86_64-linux-none`
 or `thumbv7m-none-eabi`, a convention other than the one of its target,
 `sysv64` or `aapcs32-base`, and a failure policy other than `infallible`,
-since the chapter spells no fallible one. A second binding of the same
-target, direction and symbol is a type error at that symbol.
+since the chapter spells no fallible one. A function that comes from outside is
+declared with [foreign](#foreign-functions) and has no binding, so the direction
+`import` is refused, and the editor names `foreign` there. A second binding of the same
+target and symbol is a type error at that symbol.
 
 The subject must name a function that the unit declares. A value that is no
 function is a type error, and a constructor or a clause value is
@@ -40,7 +42,7 @@ board, which
 subject that may fail or suspend is an effect error, since neither crosses
 an infallible boundary.
 
-An import and an export of one symbol for one target must lower to the same
+A foreign function and an export of one symbol for one target must lower to the same
 signature, a type error at the later symbol otherwise. Names do not count,
 so two records agree when their fields do in order. The number of inputs
 counts, and so do the width and the sign of an integer. A slice agrees with a
@@ -61,17 +63,15 @@ The checker checks no layout or requested offset.
 `let ly_add : u32 -> u32 -> u32 := foreign (symbol := "ly_add", ...)` declares a
 [function of another language](../.x/spec/35-abi.md#foreign-functions). It takes the
 fields `symbol`, `target`, `convention` and `failure` in that order, by the rules
-above, and binds its symbol as an import does. So a second one of the same symbol and
-target is a type error, and an export of that symbol must lower to the same
-signature.
+above. A second one of the same symbol and target is a type error, and an export of
+that symbol must lower to the same signature.
 
 The signature is all that is known of the function. Without one the body is a type
 error, and so is a signature of no function. The inputs and the result need a place
 in a C signature. A signature with a raw pointer among its inputs, also in a field of
 a `layout c` record, must name `unsafe`, an effect error at the signature otherwise.
 A row that names `log`, another effect of the host or an operation of the program is an
-effect error at the row, since no handler can answer for such a function. The subject of
-an import has the same rule. Where nothing writes its row, the error is at the subject.
+effect error at the row, since no handler can answer for such a function.
 Anywhere but as the whole body of a declaration `foreign` names nothing, a scope
 error, unless the unit declares that name itself.
 
@@ -81,16 +81,13 @@ would match.
 
 ## Calls
 
-The subject of an import has a body here, which says nothing about the foreign
-symbol. A call of the subject would run the symbol, as one of a `foreign` body does. The [evaluator](../interpret/README.md#outcomes)
-and the [generator](../generate/README.md) run no foreign code, so each stops
-with `unsupported` where a program names the subject, also behind an alias or
-in an argument, and never runs the body instead. An export changes nothing,
-and neither does an import that a program only declares. `import_subject` and
-`foreign_argument` of [tree.lyr](tree.lyr) find both forms for the two.
+The [evaluator](../interpret/README.md#outcomes) and the
+[generator](../generate/README.md) run no foreign code. Each stops with `unsupported`
+where a program names a foreign function, also behind an alias or in an argument. A
+program that only declares one runs, and an export changes nothing.
+`foreign_argument` of [tree.lyr](tree.lyr) finds the body for both.
 
-A subject whose signature names `unsafe` leaves the assumptions about the
-foreign code to its caller, as `ptr.read` does. The caller names the effect
-or takes the obligation with `with unsafe (e)`, however the function reaches
-the call, see [ABI.CALL](../.x/tests/abi/calls/unsafe.lyr). Nothing asks a
-subject to name it yet.
+A signature that names `unsafe` leaves the assumptions about the foreign code to the
+caller, as `ptr.read` does. The caller names the effect or takes the obligation with
+`with unsafe (e)`, however the function reaches the call, see
+[ABI.CALL](../.x/tests/abi/calls/unsafe.lyr).

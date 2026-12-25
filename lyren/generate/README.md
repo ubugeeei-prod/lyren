@@ -522,12 +522,11 @@ A type parameter that no argument gives a type, as `a` in
 [entry names it](../elaborate/handlers.md#entries-with-parameters), and so
 is an argument that does not fit what earlier ones gave, as `true` in
 `unwrap none true`: the checker may know the type from what surrounds the
-call, so the generator does not reject it. A function that an
-[import](../elaborate/bindings.md#calls) binds, or whose body is `foreign`, is
-unsupported `expression` where a program names it, since no call of foreign code
-is lowered yet. Whoever lowers one keeps
-[rule 7](../.x/spec/35-abi.md#foreign-functions): it leaves the mark of `note_effect`,
-and a top-level value that reaches one is not computed at each use.
+call, so the generator does not reject it. A function whose body is
+[foreign](../elaborate/bindings.md#foreign-functions) is unsupported `expression`
+where a program names it, since no call of foreign code is lowered yet. Whoever
+lowers one keeps [rule 7](../.x/spec/35-abi.md#foreign-functions): it leaves the mark
+of `note_effect`, and a top-level value that reaches one is not computed at each use.
 
 | Verdict | Detail |
 | --- | --- |

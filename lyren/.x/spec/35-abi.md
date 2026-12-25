@@ -105,7 +105,7 @@ literals.
    operation of a program, which is an effect error at the row otherwise: they stand for
    requests, which a [handler](28-computation.md#handlers-by-clauses) or the host
    answers, and a foreign function asks nobody. One that reads or writes by itself
-   names `unsafe`. The same holds for the subject of an import.
+   names `unsafe`.
 3. Nobody checks the symbol against the signature. The word `foreign` is the explicit
    unsafe declaration: its author vouches that the symbol keeps the signature and the
    rules of memory. So all that a program trusts outside of itself stands behind one
