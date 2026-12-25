@@ -287,8 +287,9 @@ their types, and `(x, y)` has those of the signature.
 A letter that no declaration names, as `a` in `(x : a)`, is a type
 parameter in the inputs, the result and the signature of a function with
 one clause. It stands for an integer type, `bool`, `str`, `string`, unit,
-`provider`, an option of a word, a sum, a box or a cell, as the argument
-tells, and `option a` takes `u32` alone, as every option does. `cell a` needs
+`provider`, an option of a word, a tuple, a sum, a box or a cell, as the
+argument tells, and `option a` takes `u32` alone, as every option does. The
+parts of a tuple may name several, as in `(a, b) -> (b, a)`. `cell a` needs
 an `a` that an earlier argument gave its type, as in
 `(x : a) (c : ref {r} (cell a))`. See [instances](lowering.md) for how a call
 chooses. Each instance is typed at its own types, and a generic function that
@@ -616,8 +617,8 @@ inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
 returned, several clauses without a pattern, what [function values](lowering.md)
 lack, a tuple with a part that is owned, a provider or a function, one of more
-than 15 words, one in an option, a field or a box and a generic function over
-one, `join`, `race`, `fork` and the handler `scope`, which make and run futures
+than 15 words and one in an option, a field or a box, `join`, `race`, `fork` and
+the handler `scope`, which make and run futures
 beside others, a constructor or a prelude word as a function, other instantiations of
 a sum's type parameter, an instance chosen by the type around a call, as
 `greet (same "Lyren")` for a `str` input, a type parameter that stands for a

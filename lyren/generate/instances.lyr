@@ -91,12 +91,17 @@ let known_type :=
 // Whether a written type names a parameter that the row gives no type. The
 // argument of a declared sum is a word whatever the row says.
 let unbound :=
-  | (g b : bytes) (row node : u32) : bool -> (
-    let part := generic_part g b node;
-    match part with
+  | (g b : bytes) (row node : u32) : bool -> match first_part b node with
+    | 0 -> match generic_part g b node with
       | 0 -> false
-      | _ -> found_type g b row part = 0
-  )
+      | _ -> found_type g b row (generic_part g b node) = 0
+    | _ -> unbound_among g b row (first_part b node)
+
+let unbound_among :=
+  | (g b : bytes) (row part : u32) : bool -> match true with
+    | _ when part = 0 -> false
+    | _ when unbound g b row (part_written b part) -> true
+    | _ -> unbound_among g b row (next_sibling b part)
 
 // Check an argument of type ty against its input, whose type is expected
 // unless that is zero, and fill the row. Return the type that the input takes,
@@ -120,7 +125,7 @@ let fit_argument :=
       | _ when generation_failed g    -> 0
       | _ when 0 < arrow_of b written -> take_function g b row pattern ty at
       | _ when opposite named         -> checked_type g b argument ty expected
-      | _ when match_type g b row written ty expected at -> ty
+      | _ when match_type g b row written argument ty expected at -> ty
       | _ when generation_failed g -> 0
       | _ when lent                -> checked_type g b argument ty expected
       | _                          -> lacking g lacking_instance at
@@ -144,34 +149,73 @@ let chosen_call :=
       | _                   -> declared_kind g (declared - 1) = kind_template
   )
 
-// Whether a written type names a parameter, also as a sum's argument.
+// Whether a written type names a parameter, also as a sum's argument or in a part
+// of a tuple.
 let names_parameter :=
   | (g b : bytes) (node : u32) : bool -> (
     let argument := match node_kind b node = tree_apply with
       | true  -> next_sibling b (first_child b node)
       | false -> node;
-    match argument with
-      | 0 -> false
-      | _ -> free_letter g b argument
+    match true with
+      | _ when argument = 0             -> false
+      | _ when free_letter g b argument -> true
+      | _                               -> parameter_among g b (first_part b node)
   )
+
+let parameter_among :=
+  | (g b : bytes) (part : u32) : bool -> match true with
+    | _ when part = 0 -> false
+    | _ when names_parameter g b (part_written b part) -> true
+    | _ -> parameter_among g b (next_sibling b part)
 
 // Read a type against a written one that names a parameter. The parameter
 // of an option or of a declared sum stands for a word, the only type that
-// either holds here. That of a cell has its type from an earlier argument.
+// either holds here. That of a cell has its type from an earlier argument. A tuple
+// is read part by part. given is the argument that has the type, or zero.
 let match_type :=
-  | (g b : bytes) (row written ty expected at : u32) : bool -> (
+  | (g b : bytes) (row written given ty expected at : u32) : bool -> (
     let argument := sibling_of b (first_child b written);
     let applied  := node_kind b written = tree_apply;
     let part     := generic_part g b written;
+    let first    := first_part b written;
     let whole    := match true with
+      | _ when 0 < first        -> is_product ty
       | _ when opposite applied -> true
       | _ when 0 < part         -> ty = type_option
       | _                       -> ty = expected;
     match true with
-      | _ when opposite whole   -> false
+      | _ when opposite whole -> false
+      | _ when 0 < first ->
+        match_parts g b row first (first_part b given) ty 0 at
       | _ when opposite applied -> bind_letter g b row written ty at
       | _ when is_cell ty       -> true
       | _                       -> bind_letter g b row argument type_word at
+  )
+
+let match_parts :=
+  | (g b : bytes) (row part given ty index at : u32) : bool -> (
+    let ended := index = part_count g ty;
+    match part with
+      | 0            -> ended
+      | _ when ended -> false
+      | _ -> (
+        let own     := part_type g ty index;
+        let written := part_written b part;
+        let known   := known_type g b row written;
+        let fits    := match true with
+          | _ when names_parameter g b written ->
+            match_type g b row written given own known at
+          | _ when own = known -> true
+          | _ when given = 0   -> false
+          | _                  -> 0 < checked_type g b given own known;
+        let next := match given with
+          | 0 -> 0
+          | _ -> next_sibling b given;
+        match fits with
+          | true  ->
+            match_parts g b row (next_sibling b part) next ty (index + 1) at
+          | false -> false
+      )
   )
 
 // Give a parameter its type, or compare it with the one that it has. The
