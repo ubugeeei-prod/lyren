@@ -8,6 +8,17 @@
 // line contributes one ID to the bounded uniqueness check.
 let list_limit := 262144
 
+let unique_ids :=
+  | (_ : u32) : u32 -> (
+    let b     := alloc list_limit;
+    let n     := read_lists b 0;
+    let slots := alloc 131072;
+    let _     := clear_words slots 0;
+    let tally := new_tally 0;
+    let count := check_lists slots tally b 0 n 0;
+    put_summary tally count
+  )
+
 let read_lists :=
   | (b : bytes) (i : u32) : u32 -> (
     let c := read 0;
@@ -20,75 +31,10 @@ let read_lists :=
       )
   )
 
-// The end of the first word of the line at i, at its first space or LF.
-let word_end :=
-  | (b : bytes) (i n : u32) : u32 -> match i with
-    | _ when i = n -> i
-    | _ -> match get (b, i) with
-      | 32 -> i
-      | 10 -> i
-      | _  -> word_end b (i + 1) n
-
-let next_line :=
-  | (b : bytes) (i n : u32) : u32 -> match i with
-    | _ when i = n           -> i
-    | _ when get (b, i) = 10 -> i + 1
-    | _                      -> next_line b (i + 1) n
-
-let same_word :=
-  | (b : bytes) (i j length : u32) : bool -> match length with
-    | 0 -> true
-    | _ when get (b, i) = get (b, j) -> same_word b (i + 1) (j + 1) (length - 1)
-    | _                              -> false
-
-// At least eight ID bytes and one separator per line, except the last.
-// Even a full list contains fewer than 32768 distinct well-formed IDs.
-// Store start + 1 so zero marks a free slot. Always compare the full ID.
-let id_step :=
-  | (h x : u32) : u32 -> (h * 131 + x) % 32768
-
-let id_slot :=
-  | (b : bytes) (i end h : u32) : u32 -> match i with
-    | _ when i = end -> h * 4
-    | _              -> id_slot b (i + 1) end (id_step h (get (b, i)))
-
 let id_use := (
   | first_use
   | repeated
 )
-
-let same_id :=
-  | (b : bytes) (i s length : u32) : bool -> (
-    let found := word_end b i s - i;
-    match found with
-      | _ when found = length -> same_word b i s length
-      | _                     -> false
-  )
-
-// Give the ID at s the first free slot, unless an earlier line has it.
-let enter_id :=
-  | (slots b : bytes) (slot s length : u32) : id_use -> match load_word slots slot with
-    | 0 -> (let _ := store_word slots slot (s + 1); first_use)
-    | _ when same_id b (load_word slots slot - 1) s length -> repeated
-    | _ -> enter_id slots b ((slot + 4) % size slots) s length
-
-// The words before the status of each phase on the line of a listed case, as
-// request T spells them.
-let listed_words :=
-  | 0 -> " syntax "
-  | 1 -> " check "
-  | 2 -> "; execute "
-  | 3 -> " native "
-  | 4 -> "; editor "
-  | _ -> " model "
-
-let count_phases :=
-  | (tally b : bytes) (s e phase : u32) : u32 -> match phase with
-    | _ when phase = phase_count -> 0
-    | _ -> (
-      let _ := add_claim tally phase (claim_behind b (listed_words phase) s e);
-      count_phases tally b s e (phase + 1)
-    )
 
 let check_lists :=
   | (slots tally b : bytes) (s n count : u32) : u32 -> match s with
@@ -105,13 +51,67 @@ let check_lists :=
       check_lists slots tally b next n (count + 1)
     )
 
-let unique_ids :=
-  | (_ : u32) : u32 -> (
-    let b     := alloc list_limit;
-    let n     := read_lists b 0;
-    let slots := alloc 131072;
-    let _     := clear_words slots 0;
-    let tally := new_tally 0;
-    let count := check_lists slots tally b 0 n 0;
-    put_summary tally count
+// The end of the first word of the line at i, at its first space or LF.
+let word_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n -> i
+    | _ -> match get (b, i) with
+      | 32 -> i
+      | 10 -> i
+      | _  -> word_end b (i + 1) n
+
+// Give the ID at s the first free slot, unless an earlier line has it.
+let enter_id :=
+  | (slots b : bytes) (slot s length : u32) : id_use -> match load_word slots slot with
+    | 0 -> (let _ := store_word slots slot (s + 1); first_use)
+    | _ when same_id b (load_word slots slot - 1) s length -> repeated
+    | _ -> enter_id slots b ((slot + 4) % size slots) s length
+
+let same_id :=
+  | (b : bytes) (i s length : u32) : bool -> (
+    let found := word_end b i s - i;
+    match found with
+      | _ when found = length -> same_word b i s length
+      | _                     -> false
   )
+
+let same_word :=
+  | (b : bytes) (i j length : u32) : bool -> match length with
+    | 0 -> true
+    | _ when get (b, i) = get (b, j) -> same_word b (i + 1) (j + 1) (length - 1)
+    | _                              -> false
+
+let id_slot :=
+  | (b : bytes) (i end h : u32) : u32 -> match i with
+    | _ when i = end -> h * 4
+    | _              -> id_slot b (i + 1) end (id_step h (get (b, i)))
+
+// At least eight ID bytes and one separator per line, except the last.
+// Even a full list contains fewer than 32768 distinct well-formed IDs.
+// Store start + 1 so zero marks a free slot. Always compare the full ID.
+let id_step :=
+  | (h x : u32) : u32 -> (h * 131 + x) % 32768
+
+let next_line :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n           -> i
+    | _ when get (b, i) = 10 -> i + 1
+    | _                      -> next_line b (i + 1) n
+
+let count_phases :=
+  | (tally b : bytes) (s e phase : u32) : u32 -> match phase with
+    | _ when phase = phase_count -> 0
+    | _ -> (
+      let _ := add_claim tally phase (claim_behind b (listed_words phase) s e);
+      count_phases tally b s e (phase + 1)
+    )
+
+// The words before the status of each phase on the line of a listed case, as
+// request T spells them.
+let listed_words : u32 -> bytes :=
+  | 0 -> " syntax "
+  | 1 -> " check "
+  | 2 -> "; execute "
+  | 3 -> " native "
+  | 4 -> "; editor "
+  | _ -> " model "

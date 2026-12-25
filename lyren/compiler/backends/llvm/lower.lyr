@@ -1,14 +1,35 @@
+// B0 to standalone text IR. Validate the complete image before emitting.
+// Instruction numbers are block names. Every block consumes one fuel unit.
+
 // An image of 65,536 instructions takes more than the five billion that one MiB
 // gives this program.
 let env.memory := 2
 
-// B0 to standalone text IR. Validate the complete image before emitting.
-// Instruction numbers are block names. Every block consumes one fuel unit.
-let word :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let low  := get (b, i) + 256 * get (b, i + 1);
-    let high := get (b, i + 2) + 256 * get (b, i + 3);
-    low + 65536 * high
+let main : u32 -> u32 :=
+  | _ -> (
+    let b       := alloc 327684;
+    let n       := load_image b;
+    let prefix  := runtime (get (b, 3) * 1048576);
+    let s       := alloc 4096;
+    let length  := templates s;
+    let offsets := alloc 46;
+    let indexed := index_ops s offsets 0 0;
+    let code    := blocks b s offsets 0 n;
+    let end     := render (bytes
+      "b#:\n  ret i32 1\nresume:\n  %r = call i32 @pop(ptr @calls, ptr @rp)\n  switch i32 %r, label %b# [\n"
+    ) 0 n 0;
+    returns b (bytes "    i32 ~, label %b~\n") 0 n
+  )
+
+// An image starts with LB0 and the memory of its program in MiB, 1 to 15.
+let load_image : bytes -> u32 :=
+  | b -> (
+    let n := ingest b 0;
+    match word b 0 % 16777216 with
+      | 3162700 when get (b, 3) - 1 < 15 -> match (n - 4) % 5 with
+        | 0 when 8 < n -> validate b 0 ((n - 4) / 5)
+        | _            -> write 256
+      | _                                -> write 256
   )
 
 let ingest :=
@@ -30,44 +51,8 @@ let refuse_long :=
     write 256
   )
 
-// A Const takes any operand, a branch or Call one of the n records, and
-// every other opcode zero.
-let valid_record :=
-  | (b : bytes) (i n : u32) : bool -> (
-    let p   := 4 + i * 5;
-    let op  := get (b, p);
-    let arg := word b (p + 1);
-    match op with
-      | 1 -> true
-      | _ when op - 12 < 3 -> arg < n
-      | _ when op < 20     -> arg = 0
-      | _                  -> false
-  )
-
-let validate :=
-  | (b : bytes) (i n : u32) : u32 -> match n - i with
-    | 0 -> n
-    | _ when valid_record b i n -> validate b (i + 1) n
-    | _                         -> write 256
-
-// An image starts with LB0 and the memory of its program in MiB, 1 to 15.
-let load_image : bytes -> u32 :=
-  | b -> (
-    let n := ingest b 0;
-    match word b 0 % 16777216 with
-      | 3162700 when get (b, 3) - 1 < 15 -> match (n - 4) % 5 with
-        | 0 when 8 < n -> validate b 0 ((n - 4) / 5)
-        | _            -> write 256
-      | _                                -> write 256
-  )
-
-let decimal : u32 -> u32 :=
-  | n -> (
-    let high := match n / 10 with
-      | 0 -> 0
-      | _ -> decimal (n / 10);
-    write (48 + n % 10)
-  )
+let text : bytes -> u32 :=
+  | s -> render s 0 0 0
 
 // Placeholders #, $ and ~ stand for the current PC, operand and next PC.
 // A vertical bar terminates a template. Cache offsets once per invocation.
@@ -88,8 +73,57 @@ let render :=
         )
     )
 
-let text : bytes -> u32 :=
-  | s -> render s 0 0 0
+let decimal : u32 -> u32 :=
+  | n -> (
+    let high := match n / 10 with
+      | 0 -> 0
+      | _ -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+let word :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let low  := get (b, i) + 256 * get (b, i + 1);
+    let high := get (b, i + 2) + 256 * get (b, i + 3);
+    low + 65536 * high
+  )
+
+let validate :=
+  | (b : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> n
+    | _ when valid_record b i n -> validate b (i + 1) n
+    | _                         -> write 256
+
+// A Const takes any operand, a branch or Call one of the n records, and
+// every other opcode zero.
+let valid_record :=
+  | (b : bytes) (i n : u32) : bool -> (
+    let p   := 4 + i * 5;
+    let op  := get (b, p);
+    let arg := word b (p + 1);
+    match op with
+      | 1 -> true
+      | _ when op - 12 < 3 -> arg < n
+      | _ when op < 20     -> arg = 0
+      | _                  -> false
+  )
+
+let runtime : u32 -> u32 :=
+  | memory -> (
+    let globals_ir := ir_globals memory;
+    let check_ir   := ir_check 0;
+    let tick_ir    := ir_tick  0;
+    let push_ir    := ir_push  0;
+    let pop_ir     := ir_pop   0;
+    let put_ir     := ir_put   0;
+    let take_ir    := ir_take  0;
+    let address_ir := ir_address memory;
+    let byte_ir    := ir_byte   0;
+    let input_ir   := ir_input  0;
+    let output_ir  := ir_output 0;
+    let entry_ir   := ir_entry  0;
+    0
+  )
 
 let ir_globals : u32 -> u32 :=
   | memory -> (
@@ -246,36 +280,6 @@ let ir_entry : u32 -> u32 :=
     0
   )
 
-let runtime : u32 -> u32 :=
-  | memory -> (
-    let globals_ir := ir_globals memory;
-    let check_ir   := ir_check 0;
-    let tick_ir    := ir_tick  0;
-    let push_ir    := ir_push  0;
-    let pop_ir     := ir_pop   0;
-    let put_ir     := ir_put   0;
-    let take_ir    := ir_take  0;
-    let address_ir := ir_address memory;
-    let byte_ir    := ir_byte   0;
-    let input_ir   := ir_input  0;
-    let output_ir  := ir_output 0;
-    let entry_ir   := ir_entry  0;
-    0
-  )
-
-let append :=
-  | (dest : bytes) (start : u32) (src : bytes) (i : u32) : u32 ->
-    match size src - i with
-    | 0 -> (
-      let end       := start + i;
-      let separator := put (dest, end, 124);
-      end + 1
-    )
-    | _ -> (
-      let x := put (dest, start + i, get (src, i));
-      append dest start src (i + 1)
-    )
-
 let templates : bytes -> u32 :=
   | s -> (
     let prefix := append s 0 (bytes "b#:\n  call void @tick()\n") 0;
@@ -328,6 +332,19 @@ let templates : bytes -> u32 :=
     end
   )
 
+let append :=
+  | (dest : bytes) (start : u32) (src : bytes) (i : u32) : u32 ->
+    match size src - i with
+    | 0 -> (
+      let end       := start + i;
+      let separator := put (dest, end, 124);
+      end + 1
+    )
+    | _ -> (
+      let x := put (dest, start + i, get (src, i));
+      append dest start src (i + 1)
+    )
+
 let index_ops :=
   | (s offsets : bytes) (p op : u32) : u32 -> match size s - p with
     | 0 -> op
@@ -363,19 +380,3 @@ let returns :=
         | _  -> 0;
       returns b row (i + 1) n
     )
-
-let main : u32 -> u32 :=
-  | _ -> (
-    let b       := alloc 327684;
-    let n       := load_image b;
-    let prefix  := runtime (get (b, 3) * 1048576);
-    let s       := alloc 4096;
-    let length  := templates s;
-    let offsets := alloc 46;
-    let indexed := index_ops s offsets 0 0;
-    let code    := blocks b s offsets 0 n;
-    let end     := render (bytes
-      "b#:\n  ret i32 1\nresume:\n  %r = call i32 @pop(ptr @calls, ptr @rp)\n  switch i32 %r, label %b# [\n"
-    ) 0 n 0;
-    returns b (bytes "    i32 ~, label %b~\n") 0 n
-  )
