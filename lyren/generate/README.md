@@ -104,15 +104,17 @@ parameters of sums stand for, as they lie in the generator's arena. A recovered 
 one without declarations gives an empty table, so the generator reports it. The
 generator reads a request byte, the image and the table, and prints the program. What
 request `E` of the [settling filter](../elaborate/settle.lyr) wrote for the same unit
-may follow the table. It names the types that the checker found for numerals, the records
-that products make, the conversions whose numbers fit and the lengths of calls. Without it a
-numeral that no written type meets is a `u32` and only a conversion of a number to its
-own type runs. Either filter prints one verdict line instead and traps, so no partial
-table or program escapes, and a verdict of the collect filter is the generator's: the
-first verdict wins, as in one filter. The request names the build restriction: `G` none,
-`H` `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints main's value
-after the outcome, see [Values](#values). These four write the program of a test. Join
-[runtime.lyr](runtime.lyr), [runtime_integers.lyr](runtime_integers.lyr),
+may follow the table. It names the types that the checker found for numerals, the
+records that products make, the conversions whose numbers fit and the lengths of calls.
+Without it a numeral that no written type meets is a `u32` and only a conversion of a
+number to its own type runs, and a unit whose `main` needs a refinement is an
+`unsupported declaration`. Either filter prints one verdict line instead and traps, so
+no partial table or program escapes, and a verdict of the collect filter is the
+generator's: the first verdict wins, as in one filter. The request names the build
+restriction: `G` none, `H` `no_heap`, `A` `no_alloc`. `V` has none, and its program also
+prints main's value after the outcome, see [Values](#values). These four write the
+program of a test. Join [runtime.lyr](runtime.lyr),
+[runtime_integers.lyr](runtime_integers.lyr),
 [runtime_quotients.lyr](runtime_quotients.lyr), [runtime_utf8.lyr](runtime_utf8.lyr),
 [runtime_vectors.lyr](runtime_vectors.lyr), [runtime_events.lyr](runtime_events.lyr)
 and the program with one LF between them and compile the result with C0. If the first
@@ -304,6 +306,7 @@ describes for options.
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let header := (magic : u32, flags : u8 := 0)` | A record, whose fields hold what a part of a tuple may. |
 | `let word := u32`, `let start := next` | Another name for a type, a function or a value. |
+| `let positive := refine u32 (\| x -> x > 0)` | A [refinement](../elaborate/refinements.md), another name for its carrier. The predicate leaves no code. |
 | `let limit : u32 := next 5` | A value without effects, which a use computes where it stands. |
 | `let port := new u16` | A type of its own around what a part of a tuple may be. |
 | `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
@@ -312,27 +315,26 @@ describes for options.
 Any of these may have a [module](../elaborate/modules.md) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
-An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`,
-`i128`, `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option
-t`, `provider`, a cell `cell t`, a box `box t` of a number, an enumeration or an
-owner, or a declared sum, applied or not, or the input is `()`, which matches
-unit. A loan is `ref t` or `ref {r} t`, or `mut t` of anything but a cell. The
-prelude's other types take no argument, so `str u32` is unsupported, as the
-checker reads it. A `u64`, an `i64` and an `f64` take two words, a `u128`
-and an `i128` four, an option one more than what it holds, unit none and any
-other input one, and each input starts within the first 14 words of a function.
-The types `array t n`, `slice t` and `fin n`, the literal `[x, y]`, the index
-`xs[i]` and the range `xs[a..b]` have [a page of their own](arrays.md), and so
-have [`result t e`, `ok x`, `err x`, `fail e` and `x?`](results.md) and [`vector t`](vectors.md).
+An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`, `i128`,
+`f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option t`, `provider`, a
+cell `cell t`, a box `box t` of a number, an enumeration or an owner, or a declared sum,
+applied or not, or the input is `()`, which matches unit. A loan is `ref t` or `ref {r}
+t`, or `mut t` of anything but a cell. The prelude's other types take no argument, so
+`str u32` is unsupported, as the checker reads it. A `u64`, an `i64` and an `f64` take
+two words, a `u128` and an `i128` four, an option one more than what it holds, unit none
+and any other input one, and each input starts within the first 14 words of a function.
+The types `array t n`, `slice t` and `fin n`, the literal `[x, y]`, the index `xs[i]`
+and the range `xs[a..b]` have [a page of their own](arrays.md), and so have [`result t
+e`, `ok x`, `err x`, `fail e` and `x?`](results.md) and [`vector t`](vectors.md).
 
-The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as
-`let point := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`,
-options, results, tuples and records of these, in at most 15 words. An option takes one
-word for its tag beside those of what it holds, which may be the same types. An
-input may name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)`
-write their types, and `(x, y)` or `(x := a, y := b)` has those of the
-signature. A loan `ref t` of a type that copies, as a word or a record is, takes
-a copy, and so does `mut t` unless `t` is a number or a bool.
+The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as `let point
+:= (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`, options, results,
+tuples and records of these, in at most 15 words. An option takes one word for its tag
+beside those of what it holds, which may be the same types. An input may name the parts:
+`((x, y) : (u32, bool))` and `(x : u32, y : bool)` write their types, and `(x, y)` or
+`(x := a, y := b)` has those of the signature. A loan `ref t` of a type that copies, as
+a word or a record is, takes a copy, and so does `mut t` unless `t` is a number or a
+bool.
 
 A letter that no declaration names, as `a` in `(x : a)`, is a type parameter in
 the inputs, the result and the signature of a function with one clause. It
@@ -400,13 +402,11 @@ it. The page on [sums](sums.md) says what a field may be and how a value lies.
 
 An expression is an integer literal, a text literal, ordinary, multiline or
 raw, whose holes hold an integer or a text, a `string`, `()`, a local, a
-declared provider,
-`c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
+declared provider, `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
 `e`, a tuple `(e, e)` or `(e,)`, `log t` of a string `t`, whose value is unit,
 `f ()` or `f a b` with every argument and no more,
 as `f () 3` for a nullary `f` would apply a word, a pipeline `b |> f a`,
-which runs `b` before `a`,
-`u32 e` of a `u32` `e` and so on for each number type, `a + b`, `a - b`
+which runs `b` before `a`, `u32 e` of a `u32` `e` and so on for each number type, `a + b`, `a - b`
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two

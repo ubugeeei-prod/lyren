@@ -63,8 +63,13 @@ than zero. A body like this ends, has no effects and can be read by the prover. 
 arithmetic operation in it wraps as anywhere else.
 
 The [evaluator](../interpret/) needs no rule: it runs the value of the carrier, and the
-checker has read the types. The [generator](../generate/) does not know the word
-`refine` yet and reports such a unit as unsupported.
+checker has read the types.
+
+The predicate leaves no code. For the [generator](../generate/) a refinement is another
+name of its carrier, so a value costs what one of the carrier does, and the division in
+`share` above becomes `v1 / v2` with no test for zero. The generator does not prove
+anything itself. It refuses a unit with a refinement as an `unsupported declaration`
+unless the settling filter says that the checker accepted it.
 
 ## Open in the specification
 

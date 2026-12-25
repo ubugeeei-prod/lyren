@@ -123,6 +123,32 @@ let gives_type :=
     | false -> false
     | true  -> prelude_code b (first_child b value) = word
 
+// Whether a declaration's value is refine t p. A declaration may hide the word.
+let makes_refinement :=
+  | (g b : bytes) (value : u32) : bool -> match node_kind b value = tree_apply with
+    | false -> false
+    | true  -> match refine_word b (first_child b value) with
+      | true  -> find_declared g b (first_child b value) = 0
+      | false -> false
+
+// A refinement is another name for its carrier. The checker has shown the predicate
+// wherever a value enters the type, so the predicate leaves no code. The meaning 1
+// tells the generator to ask for that check, see proofs_missing.
+let declare_refinement :=
+  | (g b : bytes) (index value : u32) : u32 -> (
+    let carrier   := next_sibling b (first_child b value);
+    let predicate := sibling_of b carrier;
+    let at        := node_start b value;
+    match true with
+      | _ when predicate = 0                -> lacking g lacking_declaration at
+      | _ when 0 < next_sibling b predicate -> lacking g lacking_declaration at
+      | _ when node_kind b (unwrapped b carrier) = tree_name -> (
+        let _ := store_word g (declaration_record index + 4) carrier;
+        declare_meaning g index kind_alias 1
+      )
+      | _ -> lacking g lacking_declaration at
+  )
+
 // Whether a declaration's value is a record, whose first field has a label.
 let gives_record :=
   | (b : bytes) (value : u32) : bool -> match first_part b value with
@@ -147,6 +173,21 @@ let all_assigned :=
     | _ when opposite (node_kind b (first_child b element) = tree_name) -> false
     | _ when next_sibling b element = 0 -> true
     | _                                 -> all_assigned b (next_sibling b element)
+
+// The other names of types and values come first, since a signature may use one that
+// stands behind it.
+let name_aliases :=
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let value := unwrapped b (declared_value g index);
+      let _     := match true with
+        | _ when 0 < declared_kind g index     -> 0
+        | _ when node_kind b value = tree_name -> declare_meaning g index kind_alias 0
+        | _ when makes_refinement g b value    -> declare_refinement g b index value
+        | _                                    -> 0;
+      name_aliases g b (index + 1)
+    )
 
 // A sum declares its constructors, which join the table after the unit's
 // own names. A clause list that is no sum is a function. What nothing else fits is a
@@ -176,9 +217,7 @@ let classify :=
         | _ when gives_type b value 42 -> declare_meaning  g index kind_layout  0
         | _ when labeled_value b value signed -> declare_meaning g index kind_value  0
         | _ when gives_record b value         -> declare_meaning g index kind_record 0
-        | _ when node_kind b (unwrapped b value) = tree_name ->
-          declare_meaning g index kind_alias 0
-        | _ -> declare_meaning g index kind_value 0;
+        | _                                   -> declare_meaning g index kind_value  0;
       classify g b (index + 1)
     )
 
@@ -418,6 +457,7 @@ let collect_unit :=
       let _   := mark_recursive g b 0;
       let _   := mark_imports   g b 0;
       let _   := settle_sums g b 0 (declared_count g);
+      let _   := name_aliases g b 0;
       let _   := classify g b 0;
       let out := alloc (generate_text_capacity + 8);
       let _   := mark_byte_literals b syntax_node_base;
