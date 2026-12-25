@@ -3,7 +3,7 @@
 // in one line, as observe.lyr reports it: R as the evaluator observed it,
 // L with the text of each log entry and D with the declaration of each
 // value destroyed, then the log entries as L lists them. For lyren, P prints
-// what the program gave and N why it stopped. Without a tree the run
+// what the program gave and why it stopped. Without a tree the run
 // filter found no unit to run, and this filter prints unsupported tree.
 // Any other request, and a trace that ends early, goes on or names more
 // records than its tables hold, prints nothing, since only the run filter
@@ -47,6 +47,115 @@ let read_trace :=
         | _ when opposite (trace_bounded v)          -> false
         | _                                          -> read_trace v (k + 1)
     )
+
+// How a run ended: with main's value, with a failure and the offset of
+// the fail that raised it, or early with an outcome.
+let run_end := (
+  | with_value u32
+  | with_failure (u32, u32)
+  | with_outcome u32
+)
+
+let end_of :=
+  | (v : bytes) : run_end -> match outcome v with
+    | 0 -> match raised v with
+      | 0 -> with_value (load_word v 48)
+      | _ -> with_failure (raised v, raised_offset v)
+    | _ -> with_outcome (outcome v)
+
+// Request P prints what a program gave: each log entry on a line of its
+// own, as L spells it, and main's value in the last line if the run
+// completed. After a NUL, which no such line holds, come the rows that lyren
+// shows at their places in the source: N<code>@<offset> and a message, with a
+// number for each reason. The first one is why the run did not complete.
+//
+//   N34  a failure reached main's caller
+//   N35  the evaluator does not support something yet
+//   N36  a limit of the evaluator stopped the run, or what it prints
+//   N37  the run broke a rule that the checker enforces
+let print_program :=
+  | (b v out : bytes) : u32 -> (
+    let _ := print_logs b v out 0;
+    let _ := match end_of v with
+      | with_value value -> (
+        let _ := print_text "value " 0;
+        let _ := print_last b v out value;
+        write 10
+      )
+      | with_failure _   -> 0
+      | with_outcome _   -> 0;
+    let _ := write 0;
+    let _ := print_stop b v out;
+    print_unfitting v
+  )
+
+let print_logs :=
+  | (b v out : bytes) (i : u32) : u32 -> match event_count v - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := match event_kind v i - event_log with
+        | 0 -> (
+          let _ := print_entry b v out (event_node v i);
+          write 10
+        )
+        | _ -> 0;
+      print_logs b v out (i + 1)
+    )
+
+let print_stop :=
+  | (b v out : bytes) : u32 -> match end_of v with
+    | with_value _ -> 0
+    | with_failure (value, offset) -> (
+      let _ := print_row 34 offset "main failed with ";
+      let _ := print_last b v out value;
+      write 10
+    )
+    | with_outcome kind -> match kind with
+      | 1 -> print_reason 37 (outcome_offset v) "The checker accepted a run that "
+        (broken_text (outcome_detail v)) ""
+      | 2 -> print_reason 35 (outcome_offset v) "Not evaluated yet: unsupported "
+        (lacking_text (outcome_detail v)) ""
+      | _ -> print_exceeded (outcome_offset v) "Not completed"
+        (exceeded_text (outcome_detail v))
+
+// A run may go on where its report cannot, so other alone would pass for what
+// the program gave.
+let print_unfitting :=
+  | (v : bytes) : u32 -> (
+    let place := load_word v 28;
+    match place with
+      | 0 -> 0
+      | _ -> print_exceeded (place - 1) "Not printed in full" "output"
+  )
+
+// What to do about a limit stands behind a TAB.
+let print_exceeded :=
+  | (offset : u32) (lead limit : bytes) : u32 -> (
+    let _ := print_row 36 offset lead;
+    let _ := print_text ": the evaluator's limit on " 0;
+    let _ := print_text limit 0;
+    let _ := print_text " was reached\tA native program of "    0;
+    let _ := print_text "lyren build --next has larger limits." 0;
+    write 10
+  )
+
+let print_row :=
+  | (code offset : u32) (lead : bytes) : u32 -> (
+    let _ := write 78;
+    let _ := print_decimal code;
+    let _ := write 64;
+    let _ := print_decimal offset;
+    let _ := write 32;
+    print_text lead 0
+  )
+
+let print_reason :=
+  | (code offset : u32) (lead reason trail : bytes) : u32 -> (
+    let _ := print_row code offset lead;
+    let _ := print_text reason 0;
+    let _ := print_text trail  0;
+    write 10
+  )
 
 // What print_stop tells of a run that did not complete: the rule that it
 // broke, what the evaluator lacks and the limit that it reached.

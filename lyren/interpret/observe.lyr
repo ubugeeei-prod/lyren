@@ -45,8 +45,24 @@ let print_node :=
     let stop  := node_end   b node;
     match room_for v ((stop - start) * 2) with
       | room_left  -> print_source b start stop
-      | room_spent -> print_text "other" 0
+      | room_spent -> print_unfit v (main_place b v)
   )
+
+// What passes a limit of the observer prints as other. The register of the
+// nesting depth, which counts no more, keeps the place of the first one plus
+// one for print_unfitting.
+let print_unfit :=
+  | (v : bytes) (at : u32) : u32 -> (
+    let _ := match load_word v 28 with
+      | 0 -> store_word v 28 (at + 1)
+      | _ -> 0;
+    print_text "other" 0
+  )
+
+// The place of a value without a literal, in a unit that ran.
+let main_place :=
+  | (b v : bytes) : u32 ->
+    node_start b (run_declaration_name v (find_main b v 0 - 1))
 
 // A drop after main returned prints end, and a body without a name ?. A name
 // selected from a module prints as that module declares it.
@@ -212,12 +228,15 @@ let text_renders :=
 
 let print_entry :=
   | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
-    | false -> print_text "other" 0
+    | false -> print_unfit v (text_place b v text)
     | true  -> render_text b v out text 0 0 shown
+
+let text_place :=
+  | (b v : bytes) (text : u32) : u32 -> node_start b (value_first v text)
 
 let print_quoted :=
   | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
-    | false -> print_text "other" 0
+    | false -> print_unfit v (text_place b v text)
     | true  -> (
       let _ := write 34;
       let _ := render_text b v out text 0 0 shown;
@@ -269,7 +288,7 @@ let print_result :=
       | _ -> print_text "false" 0
     | 2  -> match number_room v value with
       | room_left  -> print_number v out value
-      | room_spent -> print_text "other" 0
+      | room_spent -> print_unfit v (main_place b v)
     | 3  -> print_quoted b v out value
     | 4  -> print_text "()" 0
     | 5  -> (
@@ -308,10 +327,11 @@ let print_result :=
       let _ := print_elements b v out value 0;
       write 93
     )
+    | 0  -> print_unfit v (main_place b v)
     | _  -> print_text "other" 0
 
-// The kind of a value, or none that prints without room for the 50 thousand
-// B0 instructions that a value takes. A product may hold one many times over.
+// The kind of a value, or 0 without room for the 50 thousand B0 instructions
+// that a value takes. A product may hold one many times over.
 let shown_kind :=
   | (v : bytes) (value : u32) : u32 -> match room_for v 50 with
     | room_left  -> value_kind v value
@@ -533,100 +553,15 @@ let outcome_word :=
     | 2 -> "unsupported"
     | _ -> "limit"
 
-// How a run ended: with main's value, with a failure and the offset of
-// the fail that raised it, or early with an outcome.
-let run_end := (
-  | with_value u32
-  | with_failure (u32, u32)
-  | with_outcome u32
-)
-
-let end_of :=
-  | (v : bytes) : run_end -> match outcome v with
-    | 0 -> match raised v with
-      | 0 -> with_value (load_word v 48)
-      | _ -> with_failure (raised v, raised_offset v)
-    | _ -> with_outcome (outcome v)
-
-// Request P prints what a program gave: each log entry on a line of its
-// own, as L spells it, and main's value in the last line if the run
-// completed.
-let print_program :=
-  | (b v out : bytes) : u32 -> (
-    let _ := print_logs b v out 0;
-    match end_of v with
-      | with_value value -> (
-        let _ := print_text "value " 0;
-        let _ := print_last b v out value;
-        write 10
-      )
-      | with_failure _   -> 0
-      | with_outcome _   -> 0
-  )
-
-let print_logs :=
-  | (b v out : bytes) (i : u32) : u32 -> match event_count v - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := match event_kind v i - event_log with
-        | 0 -> (
-          let _ := print_entry b v out (event_node v i);
-          write 10
-        )
-        | _ -> 0;
-      print_logs b v out (i + 1)
-    )
-
-// Request N prints why a run did not complete, as the row that lyren shows
-// at its place in the source: N<code>@<offset> and a message, with a
-// number for each outcome. A completed run prints nothing.
-//
-//   N34  a failure reached main's caller
-//   N35  the evaluator does not support something yet
-//   N36  a limit of the evaluator stopped it
-//   N37  the run broke a rule that the checker enforces
-let print_stop :=
-  | (b v out : bytes) : u32 -> match end_of v with
-    | with_value _ -> 0
-    | with_failure (value, offset) -> (
-      let _ := print_row 34 offset "main failed with ";
-      let _ := print_last b v out value;
-      write 10
-    )
-    | with_outcome kind -> match kind with
-      | 1 -> print_reason v 37 "The checker accepted a run that "
-        (broken_text (outcome_detail v)) ""
-      | 2 -> print_reason v 35 "Not evaluated yet: unsupported "
-        (lacking_text (outcome_detail v)) ""
-      | _ -> print_reason v 36 "Not completed: the evaluator's limit on "
-        (exceeded_text (outcome_detail v)) " was reached"
-
-let print_row :=
-  | (code offset : u32) (lead : bytes) : u32 -> (
-    let _ := write 78;
-    let _ := print_decimal code;
-    let _ := write 64;
-    let _ := print_decimal offset;
-    let _ := write 32;
-    print_text lead 0
-  )
-
-let print_reason :=
-  | (v : bytes) (code : u32) (lead reason trail : bytes) : u32 -> (
-    let _ := print_row code (outcome_offset v) lead;
-    let _ := print_text reason 0;
-    let _ := print_text trail  0;
-    write 10
-  )
-
 // The steps that the run took count no more, and their register counts the
-// work of the observer, see room_for.
+// work of the observer, see room_for. That of the nesting depth is for
+// print_unfit.
 let print_observed :=
   | (b v out : bytes) (request : u32) : u32 -> (
     let _ := store_word v 24 print_reserve;
+    let _ := store_word v 28 0;
     match request with
       | 80 -> print_program b v out
-      | 78 -> print_stop    b v out
       | _  -> print_outcome b v out request
   )
 
