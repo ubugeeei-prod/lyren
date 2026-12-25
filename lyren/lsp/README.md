@@ -175,7 +175,10 @@ The message of N30 comes from one of three places, and the first that has words 
    it rounds. Write div n 2 to round down, or quot n 2 to round toward zero`.
 2. [reasons.lyr](reasons.lyr) words the [reason](../elaborate/README.md#reasons) that
    the checker noted, with the types or the names that belong to it, as in
-   `Nothing here has the name heigth. A similar name is height`. Of a proof that a place
+   `Nothing here has the name heigth. A similar name is height`. Of a type that lacks a
+   field [names.lyr](names.lyr) names the similar one or all that the type has, as in
+   `The type box has no field height. Its fields are width and depth. Use one of them or
+   add height to the type`. Of a proof that a place
    lacks [operands.lyr](operands.lyr) says what it is about, as in
    `Nothing shows that the index n is below 4, the length of codes`.
 3. The first file knows what a rule without a reason always means, as in

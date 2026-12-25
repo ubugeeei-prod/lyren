@@ -1,0 +1,179 @@
+// What a message says of a name that nothing has: a similar one, or the fields that a
+// type has instead. reasons.lyr starts these messages.
+
+// A type lacks the field at the place. The last text has the names of its fields, with
+// a space between them and perhaps the number of the others, as in width depth 3.
+let field_text :=
+  | (out b text : bytes) (place ty fields : (u32, u32)) : u32 -> (
+    let (offset, stop) := place;
+    let _ := match has_part ty with
+      | true  -> (
+        let _ := put_text out "The type " 0;
+        put_part out text ty
+      )
+      | false -> put_text out "This value" 0;
+    let _ := put_text out " has no field " 0;
+    let _ := put_source out b offset stop;
+    match names_fields text fields with
+      | false -> put_similar out b offset stop
+      | true  -> (
+        let node := similar_field b text syntax_node_base place fields;
+        match node with
+          | 0 -> known_fields out b text place fields
+          | _ -> put_alike out b node
+      )
+  )
+
+// Whether the text starts with a name, and not with a number.
+let names_fields :=
+  | (text : bytes) (fields : (u32, u32)) : bool -> (
+    let (from, end) := fields;
+    match has_part fields with
+      | false -> false
+      | true  -> opposite (get (text, from) - 48 < 10)
+  )
+
+// A field with a similar name, as a node of the tree, or zero. A list that leaves some
+// out cannot tell whether a name is one of them, so there any similar name will do.
+let similar_field :=
+  | (b text : bytes) (node : u32) (place fields : (u32, u32)) : u32 -> (
+    let (offset, stop) := place;
+    let found := match stop - offset < 3 with
+      | true  -> 0
+      | false -> similar_name b node offset stop;
+    match found with
+      | 0 -> 0
+      | _ when names_field b text found fields -> found
+      | _ -> similar_field b text (found + 20) place fields
+  )
+
+let names_field :=
+  | (b text : bytes) (node : u32) (fields : (u32, u32)) : bool -> (
+    let (from, end) := fields;
+    let stop  := word_end text from end;
+    let start := node_start b node;
+    let long  := node_end b node - start;
+    match true with
+      | _ when stop - from = long -> match same_word b text start from stop with
+        | true  -> true
+        | false -> later_field b text node stop end
+      | _                         -> later_field b text node stop end
+  )
+
+let later_field :=
+  | (b text : bytes) (node stop end : u32) : bool -> match stop with
+    | _ when stop = end -> false
+    | _ when get (text, stop + 1) - 48 < 10 -> true
+    | _                                     -> names_field b text node (stop + 1, end)
+
+let same_word :=
+  | (b text : bytes) (i from stop : u32) : bool -> match from with
+    | _ when from = stop -> true
+    | _ when source_byte b i = get (text, from) ->
+      same_word b text (i + 1) (from + 1) stop
+    | _                                         -> false
+
+let word_end :=
+  | (text : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end            -> end
+    | _ when get (text, i) = 32 -> i
+    | _                         -> word_end text (i + 1) end
+
+let known_fields :=
+  | (out b text : bytes) (place fields : (u32, u32)) : u32 -> (
+    let (offset, stop) := place;
+    let (from, end)    := fields;
+    let first := word_end text from end;
+    let _     := match first = end with
+      | true  -> put_text out ". Its only field is " 0
+      | false -> put_text out ". Its fields are "    0;
+    let _ := put_range out text from first;
+    let _ := more_fields out text first end;
+    let _ := match first = end with
+      | true  -> put_text out ". Use it or add " 0
+      | false -> put_text out ". Use one of them or add " 0;
+    let _ := put_source out b offset stop;
+    put_text out " to the type" 0
+  )
+
+let more_fields :=
+  | (out text : bytes) (from end : u32) : u32 -> match from with
+    | _ when from = end -> 0
+    | _ -> (
+      let start := from + 1;
+      let stop  := word_end text start end;
+      let _     := match stop = end with
+        | true  -> put_text out " and " 0
+        | false -> put_text out ", "    0;
+      let _ := put_range out text start stop;
+      let _ := match get (text, start) - 48 with
+        | 1 when stop = start + 1            -> put_text out " other"  0
+        | _ when get (text, start) - 48 < 10 -> put_text out " others" 0
+        | _                                  -> 0;
+      more_fields out text stop end
+    )
+
+// A name of the unit that one letter more, less, other or two that changed their places
+// turn into this one. A shorter name than one of three letters is like too many.
+let put_similar :=
+  | (out b : bytes) (offset stop : u32) : u32 -> match stop - offset < 3 with
+    | true  -> 0
+    | false -> (
+      let node := similar_name b syntax_node_base offset stop;
+      match node with
+        | 0 -> 0
+        | _ -> put_alike out b node
+    )
+
+let put_alike :=
+  | (out b : bytes) (node : u32) : u32 -> (
+    let _ := put_text out ". A similar name is " 0;
+    put_source out b (node_start b node) (node_end b node)
+  )
+
+let similar_name :=
+  | (b : bytes) (node offset stop : u32) : u32 -> match tree_record b node with
+    | false -> 0
+    | true  -> match node_kind b node with
+      | 1 when resembles b node offset stop -> node
+      | _                                   -> similar_name b (node + 20) offset stop
+
+let resembles :=
+  | (b : bytes) (node offset stop : u32) : bool -> (
+    let from   := node_start b node;
+    let end    := node_end   b node;
+    let long   := end - from;
+    let wanted := stop - offset;
+    let same   := shared b from end offset stop;
+    let left   := from + same;
+    let right  := offset + same;
+    match true with
+      | _ when opposite (name_stop b from = end) -> false
+      | _ when long < 3 -> false
+      | _ when long = wanted     -> match same with
+        | _ when same = long -> false
+        | _ when rest_alike b (left + 1) end (right + 1) stop              -> true
+        | _ when opposite (source_byte b left = source_byte b (right + 1)) -> false
+        | _ when opposite (source_byte b (left + 1) = source_byte b right) -> false
+        | _ -> rest_alike b (left + 2) end (right + 2) stop
+      | _ when long = wanted + 1 -> rest_alike b (left + 1) end right stop
+      | _ when wanted = long + 1 -> rest_alike b left end (right + 1) stop
+      | _                        -> false
+  )
+
+// How many bytes two names start with together.
+let shared :=
+  | (b : bytes) (i end j stop : u32) : u32 -> match true with
+    | _ when i = end  -> 0
+    | _ when j = stop -> 0
+    | _ when source_byte b i = source_byte b j -> 1 + shared b (i + 1) end (j + 1) stop
+    | _                                        -> 0
+
+let rest_alike :=
+  | (b : bytes) (i end j stop : u32) : bool -> match true with
+    | _ when end < i  -> false
+    | _ when stop < j -> false
+    | _ when opposite (end - i = stop - j) -> false
+    | _ when i = end -> true
+    | _ when source_byte b i = source_byte b j -> rest_alike b (i + 1) end (j + 1) stop
+    | _                                        -> false
