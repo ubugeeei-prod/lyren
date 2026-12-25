@@ -7,27 +7,33 @@
 // a declaration or a local of the same name hides.
 let lower_box :=
   | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let waiting := unwind_count g;
     let (ty, operand) := lower g b argument;
-    let held := owned_count ty;
     match true with
       | _ when generation_failed g        -> (0, 0)
       | _ when opposite (box_contents ty) -> not_lowered g at
       | _ -> (
-        let _ := match held with
-          | 0 -> 0
-          | _ -> push_unwind g unwind_drop operand at;
+        let _ := match owned ty with
+          | true  -> push_unwind g (drop_action ty) operand at
+          | false -> 0;
+        let fits := fields_fit ty 0;
+        let word := stage_field g b operand ty fits at;
+        let used := match fits with
+          | true  -> words_of ty
+          | false -> 1;
         let _ := note_request g at;
         let _ := note_reason  g reason_oom;
         let (status, handle) := begin_step g at;
-        let _ := emit_text g "slot_place m ";
-        let _ := emit_decimal g (field_bits ty);
-        let _ := emit_text g " 0";
-        let _ := emit_payload g b operand 0 (words_of ty);
-        let _ := emit_payload g b 0 (words_of ty) payload_limit;
-        let _ := end_step g status at;
-        let _ := pop_unwind g held;
-        let _ := set_region g handle (union_of (load_word g 84) (region_of g operand));
-        (box_type ty, handle)
+        let _     := emit_text g "slot_place m ";
+        let _     := emit_decimal g (layout_of ty 0);
+        let _     := emit_text g " 0";
+        let _     := emit_payload g b word 0    used;
+        let _     := emit_payload g b 0    used payload_limit;
+        let _     := end_step g status at;
+        let _     := pop_unwind g (unwind_count g - waiting);
+        let reach := value_region g ty operand;
+        let _     := set_region g handle (union_of (load_word g 84) reach);
+        (box_type g ty at, handle)
       )
   )
 
@@ -59,7 +65,7 @@ let lower_box_init :=
           let _ := emit_byte g 59;
           let _ := pop_unwind g 1;
           let _ := set_region g handle (union_of selected (region_of g operand));
-          (box_type ty, handle)
+          (box_type g ty at, handle)
         )
     )
 
@@ -69,9 +75,9 @@ let stage_field :=
   | (g b : bytes) (operand ty : u32) (fits : bool) (at : u32) : u32 -> (
     let words := payload_words ty;
     match true with
-      | _ when fits      -> operand
+      | _ when fits         -> operand
       | _ when own_block ty -> stage_owner g b operand ty at
-      | _ when words < 2 -> operand
+      | _ when words < 2    -> operand
       | _ -> (
         let block := new_block g type_word words at;
         let _     := put_field g b block operand 0 words;

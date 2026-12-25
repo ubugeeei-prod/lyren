@@ -33,6 +33,10 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 - **Cells.** `cell e` keeps such a value, or a tuple or a record with owners, in a block
   as a vector keeps its elements. The block is storage of the machine and no request to
   a provider. `cell.set` drops the old value there, and `cell.replace` gives it back.
+- **Boxes.** `box e` keeps such a value, a tuple, a record or a vector as a field of a
+  [sum](sums.md) does: more than two words, or a value that is no slot and owns
+  something, lie in a block that the slot names. The box is one request, as chapter 25
+  asks, and its drop drops what the block holds.
 - **Function values and handlers.** A clause that names such a local takes it, and the
   inputs of a handler may be such values. What they own goes with the function value or
   with the handler, as the owners in a tuple do.
@@ -46,7 +50,7 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.
 - `main` that gives one: unsupported `result`.
-- `xs[i]` of a vector with elements of such a type, an element of an array, a value in a
-  box, `cell.get` of one, and one that holds a function with owners.
+- `xs[i]` of a vector with elements of such a type, an element of an array,
+  `cell.get` of one, and one that holds a function with owners.
 
 The [programs](../../tests/compiler/placement/owned.md) show most of these.

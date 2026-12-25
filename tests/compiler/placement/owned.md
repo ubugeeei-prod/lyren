@@ -105,3 +105,20 @@ and it runs holding_read, which is 1.
 The checker accepts the first six and crate_param, which the evaluator runs. It rejects
 crate_moved for ownership and crate_escape for region, and crate_kept is unsupported
 `region` there.
+
+## Contents of boxes
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| crated_boxes | Boxes of a tuple, of options and of three numbers. | Ten requests, each dropped once, then `value 7` |
+| crated_refused | An arena of two slots has no room for the box around two boxes. | `r!N r-2 r-1`, then `value 0` |
+| crated_vector | A vector of boxes of tuples goes into a box. | `heap-1` before `r-[1]`, then `value 8` |
+| crated_fields | A field of a tree, and a function with a type parameter. | `heap 8`, then `value 9` |
+| crated_contents | A cell of such a box, and `box.init` around one. | `heap 7`, then `value 3` |
+| crated_moved | A tuple is read after it moved into a box. | rejected ownership at `x` |
+| crated_escape | A box of an option leaves the scope of the arena that serves the option. | rejected region at `a` |
+| crated_array | An array in a box. | unsupported expression at `box` |
+
+The checker accepts all of these but crated_moved, which it rejects for ownership, and
+crated_escape, which is unsupported `region` there. The evaluator runs crated_array and
+gives 4.
