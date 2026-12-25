@@ -25,14 +25,59 @@ let head_type :=
         | _ when opposite (node_kind b head = tree_name) -> 0
         | _ when 0 < find_local b e head                 -> 0
         | _                                              -> find_declaration b e head;
-      let _ := match declared with
-        | 0 -> synth b e head use_shared
+      let used := match declared with
+        | 0 -> synth b e head (use_of_head b e head)
         | _ -> 0;
       match declared with
-        | 0 -> unsupported e missing_expression (node_start b argument)
+        | 0 -> (
+          let _ := fill_opened b e (opened_parameters b e head) argument;
+          used
+        )
         | _ ->
           declaration_value_type b e (declared - 1) argument (node_start b head)
           |> mark_type e head
+    )
+
+// The parameters of a local that has a polymorphic type, whose third words hold the
+// unknowns of its latest use, or zero.
+let opened_parameters :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let local := match node_kind b head = tree_name with
+      | true  -> find_local b e head
+      | false -> 0;
+    let ty := match local with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (local - 1));
+    match ty with
+      | 0 -> 0
+      | _ when type_kind e ty = type_polymorphic -> type_second e ty
+      | _                                        -> 0
+  )
+
+// What braces from argument on give a local with a polymorphic type. They give indexes
+// alone so far.
+let fill_opened :=
+  | (b e : bytes) (parameters argument : u32) : u32 -> match true with
+    | _ when argument = 0                 -> 0
+    | _ when opposite (braced b argument) -> 0
+    | _ when opposite (named_argument b argument) ->
+      unsupported e missing_expression (node_start b argument)
+    | _ -> (
+      let label     := first_child b (first_child b argument);
+      let parameter := find_parameter b e label parameters;
+      let index     := match parameter with
+        | 0 -> false
+        | _ -> parameter_sort e parameter = sort_index;
+      match index with
+        | false -> unsupported e missing_expression (node_start b argument)
+        | true  -> (
+          let written := next_sibling b label;
+          let value   := index_value b e written;
+          let unknown := index_at e (type_effects e parameter);
+          match unify_index e unknown value with
+            | true  -> fill_opened b e parameters (next_sibling b argument)
+            | false -> reject_rule e rule_type (node_start b written)
+        )
     )
 
 // The type of a use of a generic function, with the arguments in braces

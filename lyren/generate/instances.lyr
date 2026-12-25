@@ -474,8 +474,8 @@ let emit_module :=
     )
 
 // Read the indexes that uses gave, after the elements with a proof: where the name of
-// the use starts, the name of the parameter and the name of an input around the use, or
-// a zero and then the number.
+// the use starts, the name of the parameter and one term of the index, the name of an
+// input around the use and how often it is taken. A zero and a number end the index.
 let use_row :=
   | (i : u32) : u32 -> generate_use_base + 4 + i * 16
 
@@ -536,19 +536,42 @@ let give_types :=
 let fill_indices :=
   | (g b : bytes) (record from i at : u32) : u32 -> (
     let row   := use_row i;
-    let given := match i < load_word g generate_use_base with
+    let count := load_word g generate_use_base;
+    let given := match i < count with
       | true  -> load_word g row = from
       | false -> false;
-    let number := match true with
-      | _ when opposite given            -> 0
-      | _ when load_word g (row + 8) = 0 -> load_word g (row + 12)
-      | _ -> input_number g b (load_word g (row + 8)) lacking_instance;
+    let (number, last) := match given with
+      | true  -> given_number g b i 0
+      | false -> (0, i);
     let _ := match given with
       | true  -> fill_row g record (load_word g (row + 4)) (fin_type g number at) at 0
       | false -> true;
     match true with
       | _ when generation_failed g -> 0
-      | _ when i < load_word g generate_use_base ->
-        fill_indices g b record from (i + 1) at
-      | _                                        -> 0
+      | _ when i < count           -> fill_indices g b record from (last + 1) at
+      | _                          -> 0
+  )
+
+// The value of the index whose terms start in row i, and its last row.
+let given_number :=
+  | (g b : bytes) (i sum : u32) : (u32, u32) -> (
+    let row   := use_row i;
+    let name  := load_word g (row + 8);
+    let taken := load_word g (row + 12);
+    let part  := match name with
+      | 0 -> taken
+      | _ -> (
+        let input := input_number g b name lacking_instance;
+        match 4294967295 / taken < input with
+          | true  -> lacking g lacking_instance (load_word g row)
+          | false -> input * taken
+      );
+    let _ := match 4294967295 - sum < part with
+      | true  -> lacking g lacking_instance (load_word g row)
+      | false -> 0;
+    match name with
+      | 0 -> (sum + part, i)
+      | _ when i + 1 < load_word g generate_use_base ->
+        given_number g b (i + 1) (sum + part)
+      | _                                            -> (sum, i)
   )

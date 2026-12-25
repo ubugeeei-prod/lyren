@@ -99,7 +99,7 @@ effects still have to do, and counts them.
 | TYP.CLAUSE | [One lexical overload set](../spec/04-typed-clauses.md#one-lexical-overload-set) | [Matches](types/clauses/matches.lyr), [coverage](types/clauses/coverage.lyr), [guards](types/clauses/guarded.lyr), [types](types/clauses/types.lyr), [numbers](types/clauses/numbers.lyr), [several inputs](types/clauses/inputs.lyr), [owners](types/clauses/owners.lyr), [values](types/clauses/values.lyr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lyr), [rejections](types/usage/rejections.lyr), [counted](types/usage/counted.lyr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lyr), [calls](types/erasure/calls.lyr), [evidence](types/erasure/evidence.lyr), [interfaces](types/erasure/interfaces.lyr) |
-| TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices), [closed indices](../spec/42-inference.md#closed-indices) | [Reads](types/indices/reads.lyr), [closed](types/indices/closed.lyr) |
+| TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices), [closed indices](../spec/42-inference.md#closed-indices) | [Reads](types/indices/reads.lyr), [closed](types/indices/closed.lyr), [inputs](types/indices/inputs.lyr), [sums](types/indices/sums.lyr) |
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lyr) |
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Openings](types/identity/openings.lyr), [origins](types/identity/origins.lyr), [unit](types/identity/unit.lyr) |
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lyr), [calls](inference/usage/calls.lyr) |
@@ -263,7 +263,8 @@ adapter observes them. Neither a pending nor a missing phase earns a pass.
 [cases.lyr](../runner/cases.lyr) is the only reader of case data,
 [lists.lyr](../runner/lists.lyr) adds request `U`, whose counts
 [summary.lyr](../runner/summary.lyr) prints,
-[runs.lyr](../runner/runs.lyr) the claims of a run, and
+[runs.lyr](../runner/runs.lyr) the claims of a run,
+[aliases.lyr](../runner/aliases.lyr) writes out a type that a claim names, and
 [pairs.lyr](../runner/pairs.lyr) completes it with the requests that pair
 cases with observations. It reads
 each shard with the lexer alone and checks every case before any replay:
