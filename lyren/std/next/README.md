@@ -282,9 +282,11 @@ evaluator.
   of them write `some`.
 - **Finding the file.** `--next` does not look for the file of an import, so
   the command line names it.
-- **Functions without a type.** As an argument, `(| x -> x + 1)`, the operator
-  `(_ - _)` and the projection `.age` are unsupported. Write the type of the
-  input, or give the function a name, as in
+- **Functions without a type.** As an argument, the operator `(_ - _)` and the
+  projection `.age` are unsupported. So is `(| x -> x + 1)` in a call such as
+  `option.map (| x -> x + 1)`, where the type of the input is not known yet,
+  although it is fine where a function takes a `u32 -> u32`. Write the type of
+  the input, or give the function a name, as in
   `let minus : u32 -> u32 -> u32 := (_ - _)`.
 - **A loan in an option.** With an `age` that takes a `ref user`, the checker
   lends `ada` in `some ada |> option.map age`. The evaluator still moves it into

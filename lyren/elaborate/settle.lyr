@@ -390,6 +390,7 @@ let settle_check :=
     | lends_packed argument -> settle_loan   b e argument about
     | fills_atomic argument -> settle_atomic b e argument about
     | converts_number _     -> 0
+    | types_numeral _       -> 0
 
 // The check of a row, as unsettled_words split it.
 let unsettled_at :=
@@ -408,6 +409,7 @@ let unsettled_at :=
       | 10 -> fills_atomic start
       | 11 -> escapes_octets start
       | 12 -> converts_number start
+      | 13 -> types_numeral start
       | _  -> reads_numeral (write 256)
   )
 
@@ -473,34 +475,59 @@ let write_resolutions :=
       write_resolutions table (i + 1)
     )
 
-// The type that the checker solved for each numeral that no type was expected
-// of, see numerals.lyr: its node and the type's number_form, from the record t
-// on, and a zero after the last one. A numeral of a type without a form has no
-// row.
+// The type of each numeral that was checked against one, from check i on, and
+// then of each that got one from its uses, see write_solved.
 let write_numerals :=
+  | (b e : bytes) (i count : u32) : u32 -> match count - i with
+    | 0 -> write_solved e elaborate_type_base
+    | _ -> (
+      let row := unsettled_base + i * 12;
+      let _   := match load_word b row with
+        | 13 -> write_typed e (load_word b (row + 4)) (load_word b (row + 8))
+        | _  -> 0;
+      write_numerals b e (i + 1) count
+    )
+
+// The type that the checker solved for each numeral that no type was expected
+// of, see numerals.lyr, from the record t on, and a zero after the last one.
+let write_solved :=
   | (e : bytes) (t : u32) : u32 -> match t < load_word e 12 with
     | false -> write_word 0
     | true  -> (
-      let form := match type_kind e t with
-        | 50 -> number_form e (resolve e t)
+      let _ := match type_kind e t with
+        | 50 -> write_typed e (type_effects e t) t
         | _  -> 0;
-      let _ := match form with
-        | 0 -> 0
-        | _ -> (
-          let _ := write_word (type_effects e t);
-          write_word form
-        );
-      write_numerals e (t + 16)
+      write_solved e (t + 16)
     )
 
+// A row: the node of a numeral and the number_form of its type. A numeral of a
+// type without a form has none.
+let write_typed :=
+  | (e : bytes) (node ty : u32) : u32 -> (
+    let form := number_form e (resolve e ty);
+    match form with
+      | 0 -> 0
+      | _ -> (
+        let _ := write_word node;
+        write_word form
+      )
+  )
+
 // The integer_form of an integer type and floating_form more than the bits of a
-// floating one that the evaluator runs, or zero for any other type.
+// floating one that the evaluator runs, or zero for any other type. A fast type
+// has no form, so its numeral waits for a written type.
 let number_form :=
   | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | _ when fast_number e t -> 0
     | 37 -> floating_form + 16
     | 38 -> floating_form + 32
     | 39 -> floating_form + 64
     | _  -> integer_form e t
+
+let fast_number :=
+  | (e : bytes) (t : u32) : bool -> match float_type e t with
+    | true  -> type_first e t = floating_fast
+    | false -> false
 
 let floating_form := 262144
 
@@ -555,7 +582,7 @@ let main :=
         let _ := print_text "LTR3" 0;
         let _ := write_word calls;
         let _ := write_resolutions table 0;
-        let _ := write_numerals e elaborate_type_base;
+        let _ := write_numerals b e 0 checks;
         write_conversions b e 0 checks
       )
       | _                     -> write 256

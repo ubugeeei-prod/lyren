@@ -592,10 +592,9 @@ The checker accepts every closure program but six. It leaves closure_tail and
 closure_growth unsupported, whose recursion nothing certifies, closure_failure
 and closure_attempt for their handlers and closure_word at the same offset, and
 it rejects closure_input for type at its `3`. The evaluator gives the same value
-and logs for the others that pass but closure_widths, where it leaves an
-addition beside a type parameter unsupported. It also gives values for
-closure_owner, choice, constructor, prelude, unread, provider, inner,
-swapped, instance and guessed, whose verdicts are the generator's own.
+and logs for the others that pass. It also gives values for closure_owner,
+choice, constructor, prelude, unread, provider, inner, swapped, instance and
+guessed, whose verdicts are the generator's own.
 
 The checker accepts every future program but future_failure, whose handler it
 leaves unsupported. The evaluator gives the same values and logs. It gives 6, 1
