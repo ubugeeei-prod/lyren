@@ -48,6 +48,25 @@ in `map : (a -> b / e) -> option a -> option b / e`. So `shown` above is pure,
 and with a `name` that writes to the log its type would have to say
 `string / log`.
 
+A small function can stand where it is needed. It writes the type of its input
+and may use the names around it, as `n` here:
+
+```text
+$ cat add.lyr
+let env.std.option
+
+let add : u32 -> option u32 -> u32 :=
+  | n found ->
+    found
+      |> option.map (| (x : u32) -> x + n)
+      |> option.or_value n
+
+let main :=
+  | () -> some 3 |> add 4
+$ lyren exec --next lyren/std/next/option.lyr add.lyr
+value 7
+```
+
 ## Functions
 
 A stage of a pipeline is a function. These eight make one from the functions
@@ -135,6 +154,15 @@ before the call, so `or_value (spare ())` runs `spare` in any case. `or_else`
 takes the function itself and runs it only without a value. In
 [option_effects.lyr](../../../tests/next/option_effects.lyr) the log shows which
 functions ran.
+
+No function joins two options, since a match reads both:
+
+```lyren
+let sum : option u32 -> option u32 -> option u32 :=
+  | x y -> match (x, y) with
+    | (some a, some b) -> some (a + b)
+    | _                -> none
+```
 
 `map` with a function that may find nothing gives an option in an option. The
 type check rejects it where one option is expected, and `and_then` is what the
@@ -254,6 +282,10 @@ evaluator.
   of them write `some`.
 - **Finding the file.** `--next` does not look for the file of an import, so
   the command line names it.
+- **Functions without a type.** As an argument, `(| x -> x + 1)`, the operator
+  `(_ - _)` and the projection `.age` are unsupported. Write the type of the
+  input, or give the function a name, as in
+  `let minus : u32 -> u32 -> u32 := (_ - _)`.
 - **A loan in an option.** With an `age` that takes a `ref user`, the checker
   lends `ada` in `some ada |> option.map age`. The evaluator still moves it into
   the option. A run that uses `ada` again ends with `N37`, which says that
