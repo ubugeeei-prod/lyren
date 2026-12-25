@@ -122,8 +122,8 @@ owner reaches more, so a cell that reaches the whole set takes any of them, as i
 ## Not yet
 
 A write after a move of a value that has an array, a cell, a vector or a function in it,
-one through a `mut` of a slot that a field of a sum or another input lends, a function
-that gives a loan of it back, `ref a` for one, one made for a loan behind an owned
+one through a `mut` of a slot that a field of a sum or another input lends, `ref a` for
+one made for the call, one made for a loan behind an owned
 argument, a function with owners in one of these, in a sum, a tuple, an option or a
 result, one that `main` gives, and a value of more than 40 words are unsupported. An
 attempt that a sequence discards may give one.

@@ -544,11 +544,11 @@ value. Status 1 means it failed and already dropped what it held.
   local keeps it and drops it. Nothing writes an owner through a loan, since a
   pointer to one is unsupported, so the two kinds differ only in their type codes, and
   an exclusive loan passes for a shared one. The caller keeps a value made for the call
-  and drops it afterwards, as it does with a cell. A function may give such a loan
-  back, but not one of a value made for the call, which would be gone. The checker
-  proves the rest: that no loan outlives its owner, and that an exclusive one is alone.
-  A match on such a loan reads the slot where it is, whatever its arms name, and a sum
-  that they name is the handle in the slot, a loan again.
+  and drops it afterwards, as it does with a cell. A function may give a loan of any
+  owner but a cell back, but none of a value made for the call, which would be gone.
+  The checker proves the rest: that no loan outlives its owner, and that an exclusive
+  one is alone. A match on such a loan reads the slot where it is, whatever its arms
+  name, and a sum that they name is the handle in the slot, a loan again.
 - **Regions of a cell.** A cell reaches what its first contents reach, and
   a write whose contents reach another local provider, input or caller's
   provider is unsupported, since they might outlive it in the cell. A

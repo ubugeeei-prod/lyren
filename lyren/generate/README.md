@@ -592,8 +592,8 @@ hole, `cell.get` of contents that take a slot, a function that
 gives a loan of a cell back, a cell in a cell or in a field, new contents of a cell
 that reach a provider which its first ones do not, a piped write `e |> cell.set c` to
 a `c` that is no name, a guard that calls a function with a cell of its own, a letter
-that a loan of an owner would give its type, a pointer to an owner, explicit region
-annotations, a direct initializer that names its destination, pinning, cancellation
+that a loan of an owner made for the call would give its type, a pointer to an owner,
+explicit region annotations, a direct initializer that names its destination, pinning, cancellation
 and what [arrays](arrays.md), [vectors](vectors.md#not-yet), [results](results.md#what-is-missing) and
 [owners in them](holders.md#not-yet) lack are missing, and so are a [long block](parts.md) as a value that moves an owner from outside,
 a `none` whose type only a later arm or argument tells, a report of a value other than a

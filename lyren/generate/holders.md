@@ -71,7 +71,6 @@ the same way.
 
 - `mem.replace` and `mem.swap` of a local that is a box, a sum, a cell, an array or a
   vector itself, and of an element that owns something: unsupported `expression`.
-- A function that gives a loan of such a value back.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.
