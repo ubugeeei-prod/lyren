@@ -37,9 +37,10 @@ lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
 | [arenas](next/arenas.lyr) | Storage from a named arena | [A box that would outlive its arena](next/reject/arenas.lyr) |
 
 `lyren build --next FILE` makes a native program. It takes
-[steps](next/steps.lyr), [functions](next/functions.lyr) and
-[owners](next/owners.lyr) today and says for the others what it does not compile
-yet. The [transcript](next/transcript.txt) holds each command with its exact
+[steps](next/steps.lyr), [functions](next/functions.lyr),
+[failures](next/failures.lyr), [owners](next/owners.lyr),
+[arrays](next/arrays.lyr) and [tasks](next/tasks.lyr) today and says for the
+others what it does not compile yet. The [transcript](next/transcript.txt) holds each command with its exact
 output. [Everyday programs](../../.x/tests/evaluation/programs/) show what the
 dialect still lacks.
 

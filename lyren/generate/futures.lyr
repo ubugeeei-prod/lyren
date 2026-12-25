@@ -7,6 +7,10 @@ let word_future := 20
 
 let word_await  := 21
 
+let word_scope  := 79
+
+let word_fork   := 80
+
 // A name after a dot. The rest of them stands at the head of an application.
 let lower_select :=
   | (g b : bytes) (node : u32) : (u32, u32) -> match awaits b node with
@@ -26,19 +30,189 @@ let run_future :=
     let at    := node_start b node;
     let whole := load_word g 100;
     let (ty, operand) := lower g b atom;
-    let _     := store_word g 100 whole;
-    let known := match true with
-      | _ when generation_failed g -> 0
-      | _ when is_function ty      -> known_function g b ty at
-      | _                          -> lacking g lacking_expression at;
+    let _ := store_word g 100 whole;
+    match is_task ty with
+      | true  -> await_task g b (ty - type_task_base) at
+      | false ->
+        run_code g b (known_future g b ty at) operand (next_sibling b atom) at
+  )
+
+let known_future :=
+  | (g b : bytes) (ty at : u32) : u32 -> match true with
+    | _ when generation_failed g -> 0
+    | _ when is_function ty      -> known_function g b ty at
+    | _                          -> lacking g lacking_expression at
+
+let run_code :=
+  | (g b : bytes) (ty operand argument at : u32) : (u32, u32) ->
     match generation_failed g with
       | true  -> (0, 0)
       | false -> (
-        let index := shape_code g known - 1;
+        let index := shape_code g ty - 1;
         let given := function_type g b index at;
-        let count := push_words g known operand 0 0 at;
+        let count := push_words g ty operand 0 0 at;
         match generation_failed g with
           | true  -> (0, 0)
-          | false -> step_into g b index given 0 (next_sibling b atom) count 0 at
+          | false -> step_into g b index given 0 argument count 0 at
+      )
+
+// Scopes of tasks, chapter 29. with scope (e) runs e, and fork f in e gives the
+// scope the future f to run. As in the reference evaluator, the tasks that wait run
+// one after the other in the order of their forks, once e awaits one of them, and
+// those that are left run once e has given its value. A failure of e or of a task
+// ends the scope, so those that wait never start.
+//
+// Which tasks wait is known where each step is written. A task's type is its number,
+// and its value holds no word: its record tells the future and, once it ran, the
+// result. What an arm, an attempt or a handler inside the scope runs may not run at
+// all, fail apart from the scope or have another provider. So no task is forked
+// there and none that waits runs there.
+//
+// The registers and the records start at generate_task_base:
+//
+//   0    how many scopes were opened
+//   4    the scope that fork gives its task to, or zero
+//   8    the last scope that was open where the arm, the attempt or the handler
+//        around the step starts
+//   12   how many tasks there are
+//   16   the records: the scope, whether it waits, a type and an operand, those of
+//        the future or of the result, and the node of the future
+let task_waits := 0
+
+let task_ran   := 1
+
+let task_register :=
+  | (g : bytes) (register : u32) : u32 -> load_word g (generate_task_base + register)
+
+let set_task_register :=
+  | (g : bytes) (register value : u32) : u32 ->
+    store_word g (generate_task_base + register) value
+
+let task_record :=
+  | (task : u32) : u32 -> generate_task_base + 16 + task * 20
+
+// The handler of a scope of tasks is a word that a local and a declaration hide.
+let names_scope :=
+  | (g b : bytes) (node : u32) : bool -> match true with
+    | _ when opposite (prelude_code b node = word_scope) -> false
+    | _ when 0 < find_local g b node -> false
+    | _                              -> find_declared g b node = 0
+
+// The value of e waits on the unwind stack while the tasks that are left run.
+let tasks_within :=
+  | (g b : bytes) (body : u32) (rest : bool) (at : u32) : (u32, u32) -> (
+    let around := task_register g 4;
+    let scope  := task_register g 0 + 1;
+    let _      := set_task_register g 0 scope;
+    let _      := set_task_register g 4 scope;
+    let (ty, operand) := lower_protected g b body rest;
+    let held := owned_count ty;
+    let _    := match held with
+      | 0 -> 0
+      | _ -> push_unwind g (drop_action ty) operand at;
+    let _       := run_tasks g b scope 0 at;
+    let _       := pop_unwind g held;
+    let _       := set_task_register g 4 around;
+    let escapes := match is_task ty with
+      | true  -> load_word g (task_record (ty - type_task_base)) = scope
+      | false -> false;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when escapes             -> failed_pair (refuse g violated_region at)
+      | _                          -> (ty, operand)
+  )
+
+let fork_future :=
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    let known  := known_future g b ty at;
+    let scope  := task_register g 4;
+    let task   := task_register g 12;
+    let record := task_record task;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when scope = 0           -> failed_pair (lacking g lacking_handler at)
+      | _ when opposite (reaches_scope g scope) ->
+        failed_pair (lacking g lacking_expression at)
+      | _ when task = generate_task_limit -> failed_pair (exceeded g exceeded_locals at)
+      | _ -> (
+        let _ := store_word g record scope;
+        let _ := store_word g (record + 4)  task_waits;
+        let _ := store_word g (record + 8)  known;
+        let _ := store_word g (record + 12) operand;
+        let _ := store_word g (record + 16) argument;
+        let _ := set_task_register g 12 (task + 1);
+        (type_task_base + task, 0)
       )
   )
+
+// Whether a step runs whenever the scope does and fails with it.
+let reaches_scope :=
+  | (g : bytes) (scope : u32) : bool -> task_register g 8 < scope
+
+let await_task :=
+  | (g b : bytes) (task at : u32) : (u32, u32) -> (
+    let record := task_record task;
+    let scope  := load_word g record;
+    let _      := match load_word g (record + 4) with
+      | 1 -> 0
+      | _ when reaches_scope g scope -> run_tasks g b scope 0 at
+      | _                            -> lacking g lacking_expression at;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (load_word g (record + 8), load_word g (record + 12))
+  )
+
+// Run the tasks of a scope that wait, from task on.
+let run_tasks :=
+  | (g b : bytes) (scope task at : u32) : u32 -> (
+    let record := task_record task;
+    match true with
+      | _ when generation_failed g       -> 0
+      | _ when task = task_register g 12 -> 0
+      | _ when waits_in g record scope -> (
+        let _ := run_task g b record at;
+        run_tasks g b scope (task + 1) at
+      )
+      | _                              -> run_tasks g b scope (task + 1) at
+  )
+
+let waits_in :=
+  | (g : bytes) (record scope : u32) : bool -> match load_word g (record + 4) with
+    | 0 -> load_word g record = scope
+    | _ -> false
+
+// A result that owns something would need a drop wherever nothing awaits it.
+let run_task :=
+  | (g b : bytes) (record at : u32) : u32 -> (
+    let whole  := load_word g 100;
+    let future := load_word g (record + 16);
+    let _      := store_word g 100 0;
+    let (ty, operand) :=
+      run_code g b (load_word g (record + 8)) (load_word g (record + 12)) future at;
+    let _      := store_word g 100 whole;
+    let copied := match ty = type_never with
+      | true  -> true
+      | false -> printable ty;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when opposite copied     ->
+        lacking g lacking_expression (node_start b future)
+      | _ -> (
+        let _ := store_word g (record + 4) task_ran;
+        let _ := store_word g (record + 8) ty;
+        store_word g (record + 12) operand
+      )
+  )
+
+// No step from here on reaches a scope that is open now. Return what
+// reach_tasks takes back.
+let part_tasks :=
+  | (g : bytes) : u32 -> (
+    let before := task_register g 8;
+    let _      := set_task_register g 8 (task_register g 0);
+    before
+  )
+
+let reach_tasks :=
+  | (g : bytes) (before : u32) : u32 -> set_task_register g 8 before

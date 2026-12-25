@@ -344,6 +344,11 @@ one may hold and what is unsupported.
 runs its `e`, as in `let later := future (log "body"; k + 1); later.await`. See
 [futures](lowering.md).
 
+`with scope (e)` runs `e`, and `fork f` in `e` gives the scope the future `f` to
+run, as in `with scope (let a := fork (future (f 1)); a.await)`. The awaits of tasks
+and the end of their scope run them, one after the other. See
+[tasks](lowering.md) for which ones are unsupported.
+
 A signature is an arrow from each input's type, `()` for a unit input, to the
 result, as `string -> string` for `| (t : string) -> body`. An input that is a
 name alone and a clause that writes no result have the types of the signature,
