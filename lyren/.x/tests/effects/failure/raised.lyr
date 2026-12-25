@@ -1,0 +1,499 @@
+// EFF.FAIL - chapter 26, Loans of results, callbacks and failures. The payload
+// of a callee that fails holds what a result of its type would hold, and what
+// the failure drops on its way to the handler may not be lent to it. Each
+// source is a whole unit.
+
+// stop raises the loan of h, which use drops as the failure leaves it.
+let raised_by_callee := (
+  id := "EFF.FAIL.200",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | (h : handle) : u32 -> stop h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "stop h"),
+    message := "The failure of stop carries a loan of h, which use drops.",
+  ),
+)
+
+// The place of h belongs to a caller.
+let raised_input := (
+  id := "EFF.FAIL.201",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | (h : ref handle) : u32 -> stop h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The scope handles the failure, and h stays in place around it.
+let raised_in_scope := (
+  id := "EFF.FAIL.202",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | (h : handle) : u32 -> (
+        with attempt (stop h);
+        size h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The scope drops its own h before the handler runs.
+let raised_out_of_scope := (
+  id := "EFF.FAIL.203",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | () : u32 -> (
+        with attempt (
+          let h := handle 1;
+          stop h
+        );
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "stop h"),
+    message := "The scope drops h, which the payload of stop borrows.",
+  ),
+)
+
+// A record that holds the loan carries it out too.
+let raised_record := (
+  id := "EFF.FAIL.204",
+  source := raw """
+    let handle := new u32
+
+    let view   := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let halt :=
+      | (h : ref handle) : u32 -> fail (view (whole := h, count := 1,))
+
+    let use :=
+      | (h : handle) : u32 -> halt h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "halt h"),
+    message := "The view that halt raises holds a loan of h.",
+  ),
+)
+
+// The payload of first holds loans of the region r alone, and h came in with
+// another one.
+let raised_region := (
+  id := "EFF.FAIL.205",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let first :=
+      | (g : ref {r} handle) (h : ref handle) : u32 / fail (ref {r} handle) -> (
+        size h;
+        fail g
+      )
+
+    let use :=
+      | (h : handle) (g : ref handle) : u32 -> first g (same h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Here h came in with the region r.
+let raised_region_of_owner := (
+  id := "EFF.FAIL.206",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let first :=
+      | (g : ref {r} handle) (h : ref handle) : u32 / fail (ref {r} handle) -> (
+        size h;
+        fail g
+      )
+
+    let use :=
+      | (h : handle) (g : ref handle) : u32 -> first (same h) g
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 16, text := "first (same h) g"),
+    message := "The payload of first has the region of its first input, a loan of h.",
+  ),
+)
+
+// The payload is an a, and the loan of h came in as a b.
+let raised_parameter := (
+  id := "EFF.FAIL.207",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let raise :=
+      | (x : a) (y : b) : u32 -> fail x
+
+    let use :=
+      | (h : handle) : u32 -> raise 3 (same h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The payload is an a, which stands for the loan of h.
+let raised_parameter_of_owner := (
+  id := "EFF.FAIL.208",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let raise :=
+      | (x : a) (y : b) : u32 -> fail x
+
+    let use :=
+      | (h : handle) : u32 -> raise (same h) 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "raise (same h) 3"),
+    message := "raise fails with its x, a loan of h.",
+  ),
+)
+
+// n + 1 is a temporary of use, which the failure drops.
+let raised_number := (
+  id := "EFF.FAIL.209",
+  source := raw """
+    let raise :=
+      | (n : ref u32) : u32 -> fail n
+
+    let use :=
+      | (n : u32) : u32 -> raise (n + 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "raise (n"),
+    message := "raise fails with a loan of the temporary n + 1.",
+  ),
+)
+
+// Nobody but the call owns handle 1.
+let raised_temporary := (
+  id := "EFF.FAIL.210",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | () : u32 -> stop (handle 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "stop (handle 1)"),
+    message := "The payload borrows handle 1, which ends with the call.",
+  ),
+)
+
+// g raises what stop does, and use drops h.
+let raised_later_clause := (
+  id := "EFF.FAIL.211",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | (h : handle) : u32 -> (
+        let g :=
+          | () : u32 -> stop h;
+        g ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "g ()"),
+    message := "A call of g raises a loan of h.",
+  ),
+)
+
+// g borrows h as well, but its body raises the loan of r alone.
+let raised_beside_capture := (
+  id := "EFF.FAIL.212",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let g :=
+          | () : u32 -> (
+            size h;
+            stop r
+          );
+        g ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// g retains the loan of h and raises it. The checker says unsupported at g,
+// whose type does not tell which loan it raises.
+let raised_by_partial := (
+  id := "EFF.FAIL.213",
+  source := raw """
+    let handle := new u32
+
+    let late :=
+      | (h : ref handle) (n : u32) : u32 -> fail h
+
+    let use :=
+      | (h : handle) : u32 -> (
+        let g := late h;
+        g 1
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "g 1"),
+    message := "g raises the loan of h that it retains.",
+  ),
+)
+
+// The type of make tells that g raises a loan of h, but not whether g retains
+// others.
+let raised_by_given := (
+  id := "EFF.FAIL.214",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (h : ref {r} handle) : (u32 -> u32 / fail (ref {r} handle)) -> (
+        | (n : u32) : u32 -> fail h
+      )
+
+    let use :=
+      | (h : handle) : u32 -> (
+        let g := make h;
+        g 1
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "g 1"),
+    message := "g raises the loan of h that make gave it.",
+  ),
+)
+
+// e stands for the failure of stop, whose loan has a region that ends with
+// each call of g.
+let raised_by_callback := (
+  id := "EFF.FAIL.215",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let apply :=
+      | (g : ref handle -> u32 / e) (h : ref handle) : u32 / e -> g h
+
+    let use :=
+      | (h : handle) : u32 -> apply stop h
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "apply stop h"),
+    message := "No region that g names may outlive its call in e.",
+  ),
+)
+
+// The await raises what stop does. The type of a future does not tell which
+// loans it retains.
+let raised_by_future := (
+  id := "EFF.FAIL.216",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let start :=
+      | (h : ref handle) -> future (stop h)
+
+    let use :=
+      | (h : handle) : u32 -> (start h).await
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "(start h).await"),
+    message := "The payload borrows h, which use drops.",
+  ),
+)
+
+// A failure that leaves a task ends the scope of tasks, so the attempt in it
+// handles nothing.
+let raised_by_task := (
+  id := "EFF.FAIL.217",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let use :=
+      | (h : handle) : u32 -> with scope (
+        with attempt (
+          let t := fork (future (stop h));
+          1
+        );
+        2
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "stop h"),
+    message := "The payload borrows h, which use drops as the scope fails.",
+  ),
+)
+
+// fail names no payload, and halt raises a loan of h.
+let raised_unnamed := (
+  id := "EFF.FAIL.218",
+  source := raw """
+    let handle := new u32
+
+    let halt :=
+      | (h : ref handle) : u32 / fail -> fail h
+
+    let use :=
+      | (h : handle) : u32 / fail -> halt h
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "halt h"),
+    message := "The payload borrows h, which use drops.",
+  ),
+)
+
+// No failure of this unit carries a loan.
+let raised_unnamed_number := (
+  id := "EFF.FAIL.219",
+  source := raw """
+    let handle := new u32
+
+    let halt :=
+      | (h : ref handle) : u32 / fail -> fail 3
+
+    let use :=
+      | (h : handle) : u32 / fail -> halt h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)

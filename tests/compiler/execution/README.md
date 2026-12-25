@@ -329,6 +329,7 @@ Each case changes one thing next to a row or another case.
 | [stored_loan](cases/stored_loan.lyr) | bound_loan | `cell.set c (same h)` puts a loan of `h` into a local cell. No name takes on a loan after it was bound yet, so it is unsupported. |
 | [bound_opaque](cases/bound_opaque.lyr) | bound_dangling | `counter h` gives a `u32 -> u32`, whose type does not say whether it keeps `h`, so using it after `h` moved is unsupported. Run anyway, it completes. |
 | [failed_opaque](cases/failed_opaque.lyr) | bound_opaque | The payload `counter h` does not say whether it keeps `h`, which the failure drops, so it is unsupported. Run anyway, it completes. |
+| [raised_partial](cases/raised_partial.lyr) | failed_opaque | `let g := late h;` retains the loan of `h`, and the type of `g` does not say whether its failure carries it out of `main`, so `g 3` is unsupported. Run anyway, it completes. |
 | [bound_unread](cases/bound_unread.lyr) | bound_dangling | Without that use the run completes. |
 | [bound_capture](cases/bound_capture.lyr) | capture | A clause value keeps the `n` it was made with, not a later `n`: 4 + 9. |
 | [bound_inside](cases/bound_inside.lyr) | capture_lend | The lending walk goes past a local inside the clause value, so it still lends `h`. |

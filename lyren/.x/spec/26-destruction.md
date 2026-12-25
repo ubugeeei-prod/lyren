@@ -347,7 +347,12 @@ from an edge of the control flow, never from the body of a callee.
 - **Raised values.** What `fail` or `x?` raises keeps its loans whatever its
   type is, also as a text, a function, a future or a record. The edge drops
   every owner and every temporary on its way, so the raised value holds no
-  loan of one.
+  loan of one. What a call or an await raises holds the loans that a result of
+  the type of the payload would hold. So for `stop : ref t -> u32 / fail (ref t)`
+  a function that owns x may write `with attempt (stop x)`, and `stop x` alone
+  is rejected there. A failure that leaves a task ends its
+  [scope](29-concurrency.md#scope-arbitration), whatever attempt inside it
+  stands around.
 
 [Paths](../tests/ownership/borrows/paths.lyr),
 [results](../tests/ownership/borrows/results.lyr),
@@ -358,7 +363,8 @@ from an edge of the control flow, never from the body of a callee.
 [parts of results](../tests/ownership/borrows/passed.lyr),
 [stores](../tests/ownership/borrows/stores.lyr),
 [bodies](../tests/ownership/borrows/bodies.lyr),
-[raised values](../tests/effects/failure/payloads.lyr) and
+[raised values](../tests/effects/failure/payloads.lyr),
+[those of a callee](../tests/effects/failure/raised.lyr) and
 [captures](../tests/effects/failure/captures.lyr) show each case.
 
 ### Evidence across mutation
