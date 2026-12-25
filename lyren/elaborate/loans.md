@@ -212,6 +212,9 @@ These uses are `unsupported region`, and never accepted.
   computation in a cell of it, or one that no type tells about.
 - Which part of the payload of a declared sum a loan belongs to, and which
   part of a value from the fifth level or the 31st part on.
+- Which part of a value of type `f a` a loan belongs to, once `f` stands for
+  `result t`: the result of `keep r` for `keep : f a -> f a` holds the loans
+  of both parts of `r` as one.
 - Giving away a name whose type is not known yet, as `n` in
   `let n := none; let r := view n; let p := n;`, once `r` is used after it.
   That use copies `n` or moves it, as its type will tell.
@@ -219,6 +222,13 @@ These uses are `unsupported region`, and never accepted.
 A name of a type that is not known yet may lose a loan before a use fixes
 that type. The type then tells: `counts o` with `o : option u32` uses no
 loan, and `reads o` with `o : option (ref t)` is `unsupported region`.
+
+A value of type `f a`, where `f` stands for a
+[constructor](declarations.md#higher-kinds), holds what came in as `f` or as
+`a`. So `lift map view (some (view x))` keeps the loan of `x` for
+`lift : ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> f b`, and
+`lift map size (some (view x))` of type `option u32` keeps none. Type
+arguments in braces lend nothing.
 
 A name keeps the declared type of the function that it holds, also after
 some arguments. So with `let q := second (view x);`, `q (view y)` keeps the
