@@ -1,0 +1,145 @@
+// Regular expressions with a search that tries one way after the other. An expression
+// can look around, as in (?=x), (?!x), (?<=x) and (?<!x), and can want again what a
+// group has found, as in (a|b)\1 or \k<name>. All other forms and their answers are
+// those of env.std.regex.
+//
+// No bound for the time comes from the text here: (a|a)*b takes twice the time for each
+// a more. So each search has a number of steps that the program chooses. If no step is
+// left, the answer is no_steps_left, which says nothing about a match. The room that a
+// search takes grows with the steps too.
+let env.package.regex
+
+let env.package.regex.code
+
+let env.package.regex.syntax
+
+let env.package.regex.tree
+
+let env.package.regex.tries
+
+let env.package.text.characters
+
+let env.package.text.maybe
+
+// An expression that is ready. Only parse makes one. It owns the room for its searches,
+// so two threads cannot share one.
+let {public} expression := new (
+  engine : tries.engine,
+  groups : u32,
+  names  : [(bytes, u32)],
+)
+
+let {public} reading := (
+  | parsed expression
+  | wrong  (at : u32, flaw : tree.flaw)
+)
+
+let {public} parse :=
+  | (text : bytes) : reading -> match syntax.parse tree.every_form text with
+    | tree.wrong  problem -> wrong problem
+    | tree.parsed pattern -> compiled pattern
+
+let compiled :=
+  | (tree.pattern (tree := top, groups := groups, names := names, ..) : tree.pattern)
+      : reading ->
+    match code.code_of top with
+      | code.too_long     -> wrong (at := 0, flaw := tree.too_large)
+      | code.written made ->
+        let engine := tries.engine_of top groups made
+        parsed (expression (engine := engine, groups := groups, names := names))
+
+let {public} outcome := (
+  | found regex.hit
+  | missing
+  | no_steps_left
+)
+
+// The first match in a text, with so many steps at most.
+let {public} first :=
+  | (steps : u32) (this : expression) (text : bytes) : outcome -> next steps this text 0
+
+// The first one that starts at an index or behind it.
+let {public} next :=
+  | (steps : u32) (this : expression) (text : bytes) (at : u32) : outcome ->
+    let expression (engine := engine, ..) := this
+    let _ := tries.with_steps steps engine
+    search_from this text at
+
+let search_from :=
+  | (this : expression) (text : bytes) (at : u32) : outcome ->
+    let expression (engine := engine, groups := groups, ..) := this
+    let tries.ending (outcome := made, ..) := tries.search tries.anywhere engine text at
+    answer engine groups made
+
+let answer :=
+  | (engine : tries.engine) (groups : u32) (made : tries.outcome) : outcome ->
+    match made with
+      | tries.missing       -> missing
+      | tries.no_steps_left -> no_steps_left
+      | tries.found         -> hit_of engine groups |> found
+
+let hit_of :=
+  | (engine : tries.engine) (groups : u32) : regex.hit ->
+    let start := tries.place_of engine 0
+    let stop  := tries.place_of engine 1
+    regex.hit (start := start, stop := stop, groups := parts_of engine groups [])
+
+let parts_of :=
+  | (engine : tries.engine) (number : u32) (later : [regex.part]) : [regex.part] ->
+    match number with
+      | 0 -> later
+      | _ ->
+        let start := tries.place_of engine (2 * number)
+        let stop  := tries.place_of engine (2 * number + 1)
+        let mine  := match start with
+          | 4294967295 -> regex.absent
+          | _          -> regex.taken (start := start, stop := stop)
+        parts_of engine (number - 1) [mine, ..later]
+
+// The match that is the whole text, also if a shorter one would come first.
+let {public} whole :=
+  | (steps : u32) (this : expression) (text : bytes) : outcome ->
+    let expression (engine := engine, groups := groups, ..) := this
+    let _ := tries.with_steps steps engine
+    let tries.ending (outcome := made, ..) :=
+      tries.search tries.at_the_end engine text 0
+    answer engine groups made
+
+let {public} matches := (
+  | hits [regex.hit]
+  | too_few_steps
+)
+
+// All matches that do not overlap, with so many steps for all of them together. An
+// empty one at the end of the one before it does not count.
+let {public} all :=
+  | (steps : u32) (this : expression) (text : bytes) : matches ->
+    let expression (engine := engine, groups := groups, ..) := this
+    let _ := tries.with_steps steps engine
+    all_from engine groups text 0 tries.no_place []
+
+let all_from :=
+  | (engine : tries.engine) (groups : u32) (text : bytes) (at last : u32)
+      (done : [regex.hit]) : matches ->
+    let tries.ending (outcome := made, pile := pile) :=
+      tries.search tries.anywhere engine text at
+    match made with
+      | tries.no_steps_left -> too_few_steps
+      | tries.missing       -> regex.hits_ahead done [] |> hits
+      | tries.found ->
+        let one := hit_of engine groups
+        let regex.hit (start := start, stop := stop, ..) := one
+        let more := match stop - start with
+          | 0 when start = last -> done
+          | _                   -> [one, ..done]
+        let after := regex.behind text start stop
+        let ready := tries.with_pile pile engine
+        all_from ready groups text after stop more
+
+// What the group (?<name>...) has found in a text.
+let {public} named :=
+  | (name : bytes) (expression (names := names, ..) : expression) (this : regex.hit)
+      (text : bytes) : maybe.maybe ->
+    match syntax.number_of name names with
+      | syntax.no_group     -> maybe.missing
+      | syntax.group number -> regex.group number this text
