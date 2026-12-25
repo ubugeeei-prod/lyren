@@ -20,13 +20,14 @@ let read_twice := (
         sum xs + sum xs
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := accept,
   ),
   execute := (
-    status := pending,
+    status := pass,
     value := "6",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -45,13 +46,14 @@ let read_name := (
         number t + number t
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := accept,
   ),
   execute := (
-    status := pending,
+    status := pass,
     value := "14",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -77,5 +79,504 @@ let counted := (
     status := pending,
     value := "2",
     native := pending,
+  ),
+)
+
+// Two loans at once, each with a pattern of its own.
+let two_loans := (
+  id := "RUN.PROG.319",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let dot : ref list -> ref list -> u32 :=
+      | (cons (x, xs)) (cons (y, ys)) -> x * y + dot xs ys
+      | _ _                           -> 0
+
+    let main :=
+      | () ->
+        let xs := cons (2, cons (3, nil))
+        let ys := cons (5, cons (7, nil))
+        dot xs ys
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "31",
+    native := pending,
+  ),
+)
+
+// The payload of a parameter may copy or not, so a type says that it is lent.
+let fold_loan := (
+  id := "RUN.PROG.320",
+  source := raw """
+    let list := | a -> (
+      | nil
+      | cons (a, list a)
+    )
+
+    let fold : (b -> ref a -> b) -> b -> ref (list a) -> b :=
+      | f start nil                      -> start
+      | f start (cons ((x : ref a), xs)) -> fold f (f start x) xs
+
+    let main :=
+      | () ->
+        let xs := cons (u32 4, cons (5, nil))
+        fold (| (n : u32) (x : ref u32) -> n * 10 + x) 0 xs
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "45",
+    native := pass,
+  ),
+)
+
+// What a list owns stays in it, and its owner drops each entry once.
+let oldest := (
+  id := "RUN.PROG.321",
+  source := raw """
+    let entry := (name : string, age : u32)
+
+    let list := (
+      | nil
+      | cons (entry, list)
+    )
+
+    let oldest : ref list -> u32 :=
+      | nil          -> 0
+      | cons (e, es) ->
+        let rest := oldest es
+        match e.age < rest with
+          | true  -> rest
+          | false -> e.age
+
+    let main :=
+      | () ->
+        let ann  := entry (name := "Ann",  age := 41)
+        let finn := entry (name := "Finn", age := 7)
+        let both := cons (finn, cons (ann, nil))
+        oldest both + oldest both
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "82",
+    native := pass,
+  ),
+)
+
+// A name alone is the loan itself, also beside a constructor.
+let whole_loan := (
+  id := "RUN.PROG.322",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let size : ref list -> u32 :=
+      | nil          -> 0
+      | cons (_, xs) -> 1 + size xs
+
+    let twice : ref list -> u32 :=
+      | nil -> 0
+      | l   -> size l * 2
+
+    let main :=
+      | () ->
+        let xs := cons (1, cons (2, cons (3, nil)))
+        twice xs
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    native := pass,
+  ),
+)
+
+// Numerals below a constructor tell the arms apart.
+let zeros := (
+  id := "RUN.PROG.323",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let zeros : ref list -> u32 :=
+      | nil          -> 0
+      | cons (0, xs) -> 1 + zeros xs
+      | cons (_, xs) -> zeros xs
+
+    let main :=
+      | () ->
+        let xs := cons (0, cons (2, cons (0, nil)))
+        zeros xs
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    native := pass,
+  ),
+)
+
+// A name below the pattern keeps the owner lent.
+let moved_beside_part := (
+  id := "RUN.PROG.324",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let first : list -> u32 :=
+      | nil         -> 0
+      | cons (x, _) -> x
+
+    let size : ref list -> u32 :=
+      | nil          -> 0
+      | cons (_, xs) -> 1 + size xs
+
+    let tail : ref list -> ref list :=
+      | l -> match l with
+        | nil          -> l
+        | cons (_, xs) -> xs
+
+    let main :=
+      | () ->
+        let xs   := cons (2, cons (3, nil))
+        let rest := tail xs
+        let head := first xs
+        head + size rest
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 23, text := "xs"),
+    message := "The list moves while rest is a loan of its second part.",
+  ),
+)
+
+// No part of a list moves out through a loan, not even into a new list.
+let part_of_loan := (
+  id := "RUN.PROG.325",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let same : ref list -> list :=
+      | nil          -> nil
+      | cons (x, xs) ->
+        let rest := xs
+        cons (x, rest)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 10, text := "rest"),
+    message := "rest is a ref list, and the payload of cons takes a list.",
+  ),
+)
+
+// The type after a name is the type of the name.
+let owner_written := (
+  id := "RUN.PROG.326",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let size : ref list -> u32 :=
+      | nil                   -> 0
+      | cons (_, (xs : list)) -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 8, text := "xs"),
+    message := "The name stands for a ref list here.",
+  ),
+)
+
+// The patterns cover what the loan lends.
+let uncovered_loan := (
+  id := "RUN.PROG.327",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let size : ref list -> u32 :=
+      | cons (_, xs) -> 1 + size xs
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 7, text := "|"),
+    message := "No arm takes nil.",
+  ),
+)
+
+// The name of a part lends the whole list inside the arm too.
+let moved_in_arm := (
+  id := "RUN.PROG.328",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let first : list -> u32 :=
+      | nil         -> 0
+      | cons (x, _) -> x
+
+    let size : ref list -> u32 :=
+      | nil          -> 0
+      | cons (_, xs) -> 1 + size xs
+
+    let lend : ref list -> ref list :=
+      | l -> l
+
+    let main :=
+      | () ->
+        let xs := cons (2, cons (3, nil))
+        match lend xs with
+          | nil            -> 0
+          | cons (_, rest) ->
+            let head := first xs
+            head + size rest
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 23, text := "xs"),
+    message := "The list moves while rest is a loan of its second part.",
+  ),
+)
+
+// A number is copied out, and a loan ends with its last use, so the list may move.
+let moved_after_part := (
+  id := "RUN.PROG.329",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let first : list -> u32 :=
+      | nil         -> 0
+      | cons (x, _) -> x
+
+    let size : ref list -> u32 :=
+      | nil          -> 0
+      | cons (_, xs) -> 1 + size xs
+
+    let lend : ref list -> ref list :=
+      | l -> l
+
+    let main :=
+      | () ->
+        let xs := cons (2, cons (3, nil))
+        match lend xs with
+          | nil            -> 0
+          | cons (x, rest) ->
+            let count := size rest
+            let head  := first xs
+            head * 100 + count * 10 + x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "212",
+    native := pass,
+  ),
+)
+
+// A written loan of a number is a loan, which the function gives back.
+let lent_number := (
+  id := "RUN.PROG.330",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let first : ref list -> option (ref u32) :=
+      | nil                     -> none
+      | cons ((x : ref u32), _) -> some x
+
+    let main :=
+      | () ->
+        let xs := cons (4, cons (5, nil))
+        match first xs with
+          | some x -> x + 1
+          | none   -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    native := pass,
+  ),
+)
+
+// The patterns below some look through the loan that it holds.
+let loan_in_option := (
+  id := "RUN.PROG.331",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let first : option (ref list) -> u32 :=
+      | some (cons (x, _)) -> x
+      | some nil           -> 1
+      | none               -> 0
+
+    let main :=
+      | () ->
+        let xs := cons (4, nil)
+        first (some xs)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    native := pending,
+  ),
+)
+
+// A tuple comes apart through a loan, and its parts tell the arms apart.
+let pair_loan := (
+  id := "RUN.PROG.332",
+  source := raw """
+    let read : ref (u32, bool) -> u32 :=
+      | p -> match p with
+        | (n, true)  -> n
+        | (_, false) -> 0
+
+    let main :=
+      | () ->
+        let on  := (u32 4, true)
+        let off := (u32 5, false)
+        read on * 10 + read off
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "40",
+    native := pass,
+  ),
+)
+
+// The name of the second list keeps the tuple lent.
+let moved_pair := (
+  id := "RUN.PROG.333",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let size : ref list -> u32 :=
+      | nil          -> 0
+      | cons (_, xs) -> 1 + size xs
+
+    let take : (list, list) -> u32 :=
+      | _ -> 1
+
+    let lend : ref (list, list) -> ref (list, list) :=
+      | p -> p
+
+    let main :=
+      | () ->
+        let both := (cons (2, nil), cons (3, nil))
+        match lend both with
+          | (_, second) ->
+            let taken := take both
+            taken + size second
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 21, text := "both"),
+    message := "The tuple moves while second is a loan of its part.",
+  ),
+)
+
+// A match on the loan of a tuple covers the tuple.
+let uncovered_pair := (
+  id := "RUN.PROG.334",
+  source := raw """
+    let read : ref (u32, bool) -> u32 :=
+      | p -> match p with
+        | (n, true) -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "No arm takes a tuple whose second part is false.",
   ),
 )

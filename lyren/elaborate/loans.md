@@ -38,6 +38,45 @@ loan only passes that loan on. Where an input is a loan of a loan, as in
 `ref (mut t)`, a name of type `mut t` lends its own place and not what it
 lends itself.
 
+## Patterns
+
+A match or a clause may look through a shared loan, by
+[chapter 26](../.x/spec/26-destruction.md#patterns-through-a-loan). Its patterns are
+those of what the loan lends, and they have to cover that type. They move nothing:
+
+```lyren
+let list := (
+  | nil
+  | cons (u32, list)
+)
+
+let sum : ref list -> u32 :=
+  | nil          -> 0
+  | cons (x, xs) -> x + sum xs
+```
+
+| Name | What it stands for |
+| --- | --- |
+| Alone, as `l` | The loan itself |
+| Of a component that copies, as `x` | Its value |
+| Of any other component, as `xs` | A loan of it, `ref list` here |
+| With a loan written, as `(x : ref u32)` | A loan of the component, whether it copies or not |
+
+Each such name keeps every loan of the subject, not only those of its part. So the
+owner stays lent while one of them is used. `(xs : list)` is a type error, since nothing
+moves out.
+
+These are unsupported `pattern`:
+
+- A subject of type `mut t`.
+- A loan inside what the pattern already looks through.
+- A name for a component of a type parameter, which may copy or not. Write
+  `(x : ref a)`.
+- A name for a component that copies and may keep a loan, as a function does. Read it
+  as a field instead, as in `s.run x`.
+
+[loan_patterns.lyr](loan_patterns.lyr) has the rules.
+
 ## Functions and futures
 
 A partial application retains the loans it was given, a clause value those

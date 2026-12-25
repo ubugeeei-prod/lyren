@@ -12,7 +12,7 @@ surrounds it, so the 7 is an octet under `: result u8 string`, and a value
 whose `e` nothing gives is unsupported `generic` as `none` is.
 
 A match takes `ok p` and `err p` with any pattern for the payload. On any
-other subject they are type errors, through a loan, or while a local or a
+other subject they are type errors, or while a local or a
 declaration that is no constructor has the name, unsupported `pattern`. A
 lone `ok` or `err` binds the value like any other name. A sum of the unit
 may declare constructors `ok` and `err`, which hide the prelude's.
@@ -35,7 +35,8 @@ with the prelude's words, whatever the unit declares. It consumes `x`, has
 the type that `ok` carries and requests `fail e`, or nothing when `e` is
 `never`. It takes the whole application before it, and each mark of `x??`
 removes one layer. A value that is no result, as an option, is a type
-error at it, and a loan is unsupported `pattern`, as in that match. The value
+error at it, and a loan is unsupported `pattern`, since the error would only be
+lent. The value
 keeps the loans of `x`, and an error that keeps a loan of what the failure
 drops is an ownership error, as in `fail x`. An `e` that is not `never` but
 holds one, as `option never`, is unsupported `effects`, since whether it has

@@ -196,15 +196,15 @@ The programs beside the scenarios of the [replay](README.md).
 | [pattern_payload_rest](cases/pattern_payload_rest.lyr) | judgments_guard | `some 3` leaves out every other payload. |
 | [pattern_repeated](cases/pattern_repeated.lyr) | judgments_guard | 16 and `1.6e1` are one value, so the second arm never runs. No chapter says whether that is an error. |
 | [pattern_after](cases/pattern_after.lyr) | judgments_guard | The name takes every value, so the arm of 0 after it never runs: open in the same way. |
-| [pattern_loan](cases/pattern_loan.lyr) | judgments_guard | No chapter says how a numeral matches through a `ref` loan. |
+| [pattern_loan](cases/pattern_loan.lyr) | judgments_guard | A numeral looks at the number that a `ref` loan lends. |
 | [pattern_floating](cases/pattern_floating.lyr) | judgments_guard | No chapter says what a numeral matches at a floating type, to which it rounds. |
 | [pattern_fin](cases/pattern_fin.lyr) | judgments_guard | No chapter speaks of patterns of a `fin`. |
 | [left](cases/left.lyr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
 | [untaken](cases/untaken.lyr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
 | [taken](cases/taken.lyr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
 | [sum_unreached](cases/sum_unreached.lyr) | judgments_sort | An arm on a sum that earlier arms cover is unsupported: no chapter says whether it is an error. |
-| [sum_loan](cases/sum_loan.lyr) | judgments_sort | A constructor pattern against a loan of a sum is unsupported, as for an option. |
-| [result_loan](cases/result_loan.lyr) | judgments_sort | The mark `r?` on a loan of a result is unsupported, as the match that it stands for. |
+| [sum_loan](cases/sum_loan.lyr) | judgments_sort | A constructor pattern looks at the sum that a loan lends, and its name for a number has the number. |
+| [result_loan](cases/result_loan.lyr) | judgments_sort | The mark `r?` on a loan of a result is unsupported, since the error would only be lent. |
 | [sum_pair_name](cases/sum_pair_name.lyr) | judgments_select | One name binds a whole pair payload, and a second match takes the pair apart. |
 | [sum_name_twice](cases/sum_name_twice.lyr) | judgments_sort | One name bound twice in a pattern is unsupported. |
 | [result_unreached](cases/result_unreached.lyr) | judgments_sort | `err _` is the first arm on a `result u32 never`, and no value reaches it: unsupported, as it is after `ok v`. |
@@ -238,6 +238,10 @@ The programs beside the scenarios of the [replay](README.md).
 | [record_constructors](cases/record_constructors.lyr) | judgments_sort | Two arms that give the constructors of two records differ in type, however alike their fields are. |
 | [effect_clause](cases/effect_clause.lyr) | applied_parameter | A constructor clause with `{e : effect}` alone is unsupported, since a set splits at an explicit input. |
 | [region_mark](cases/region_mark.lyr) | result_loan | The mark `x?` on a loan that names its region `r` is unsupported, as on any loan. |
+| [letter_loan](cases/letter_loan.lyr) | sum_loan | The name for a component of a type parameter needs a written type, since the parameter may copy or not. |
+| [exclusive_loan](cases/exclusive_loan.lyr) | sum_loan | A constructor pattern against a `mut` loan is unsupported. |
+| [nested_loan](cases/nested_loan.lyr) | sum_loan | A pattern looks through one loan. A second one below it is unsupported. |
+| [function_loan](cases/function_loan.lyr) | sum_loan | The name for a function that a loan lends is unsupported, since the function may keep a loan of its own. |
 | [array_slice](cases/array_slice.lyr) | argument | An array at a `ref (slice u8)` input is unsupported at the argument: chapter 10 lends its elements by a view that this fragment lacks. |
 | [array_slice_loan](cases/array_slice_loan.lyr) | array_slice | So is an exclusive loan of an array at a `mut (slice u8)` input. |
 | [array_slice_set](cases/array_slice_set.lyr) | array_slice | A loan selects the candidate that takes a loan first, and the view is missing after that. |

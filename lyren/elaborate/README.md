@@ -406,10 +406,9 @@ constructor of a declared sum with a pattern for its payload, a pattern
 follow a pattern, as in `(n : u32, _)`, and has to be the type there. Any arm
 may have a guard, whose condition may also state an equality `x = y` or join
 such statements with `∧`, `∨` and `¬`. The ASCII spellings `<=`, `>=`, `&&`,
-`||` and `!` mean the same. A subject that is a `ref` or `mut` loan matches a
-name, which binds the loan. No chapter says yet how a constructor matches
-through a loan, as chapter 26 says how a projection reads through one, so
-`some n` against a `ref (option u8)` is unsupported, not a type error.
+`||` and `!` mean the same. A name matches a `ref` or `mut` loan and binds it.
+Any other pattern looks at what a `ref` lends, see
+[patterns through a loan](loans.md#patterns).
 
 [layouts.md](layouts.md) has the rules for explicit layouts and layout queries.
 

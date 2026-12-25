@@ -1,0 +1,89 @@
+// Patterns through a shared loan, by chapter 26: a match on a ref t takes the patterns of
+// t and moves nothing. A name for the whole subject is the loan itself. One below another
+// pattern is a component, read by value where it copies and else a loan of it. Each name
+// keeps every loan of the subject, see enter_part.
+
+// Check a pattern against what a loan lends. No walk follows a loan that is stored there,
+// nor an exclusive one, whose names would each need a loan of their own.
+let look_through :=
+  | (b e : bytes) (node loan at : u32) : u32 -> (
+    let around := load_word e elaborate_seen;
+    let shared := type_kind e loan = type_ref;
+    match true with
+      | _ when 0 < around      -> unsupported e missing_pattern at
+      | _ when opposite shared -> unsupported e missing_pattern at
+      | _ -> (
+        let _ := store_word e elaborate_seen loan;
+        let _ := check_pattern b e node (type_first e loan);
+        store_word e elaborate_seen 0
+      )
+  )
+
+// Whether a pattern binds the whole subject, a loan too: a name or _.
+let binds_whole :=
+  | (b e : bytes) (head argument : u32) : bool -> match true with
+    | _ when opposite (node_kind b head = tree_name) -> false
+    | _ when 0 < constructor_named b e head          -> false
+    | _ -> pattern_word b head argument + argument = 0
+
+// The type of a name for a component of this type. Whether one copies has to be known,
+// which it is not for a type parameter. One that copies and may keep a loan, as a
+// function does, is unsupported too.
+let seen_part :=
+  | (b e : bytes) (ty at : u32) : u32 -> (
+    let loan := load_word e elaborate_seen;
+    match true with
+      | _ when loan = 0           -> ty
+      | _ when elaborate_failed e -> ty
+      | _ when copyable e ty -> match loan_free e ty with
+        | true  -> ty
+        | false -> unsupported e missing_pattern at
+      | _ when perhaps_copies b e ty -> unsupported e missing_pattern at
+      | _ -> rebuilt e loan (noted_word e loan) ty (type_second e loan) at
+  )
+
+let perhaps_copies :=
+  | (b e : bytes) (ty : u32) : bool -> match type_kind e (resolve e ty) with
+    | 6  -> false
+    | 43 -> may_copy b e ty
+    | _ when holds_kind e ty type_parameter -> true
+    | _ when holds_kind e ty type_applied   -> true
+    | _                                     -> may_copy b e ty
+
+// (x : ref t) names a component that is a t, whether that copies or not.
+let writes_loan :=
+  | (e : bytes) (ty subject : u32) : bool -> match true with
+    | _ when load_word e elaborate_seen = 0 -> false
+    | _ when opposite (type_kind e (resolve e ty) = type_ref) -> false
+    | _ -> opposite (type_kind e (resolve e subject) - type_ref < 2)
+
+// (xs : t) says that xs is a t, which a component that does not copy is not.
+let wants_owner :=
+  | (b e : bytes) (pattern subject : u32) : bool -> (
+    let (head, argument) := pattern_parts b pattern;
+    match true with
+      | _ when load_word e elaborate_seen = 0           -> false
+      | _ when opposite (binds_whole b e head argument) -> false
+      | _ when wildcard b head -> false
+      | _ -> (
+        let part := seen_part b e subject (node_start b head);
+        opposite (resolve e part = resolve e subject)
+      )
+  )
+
+let written_loan :=
+  | (b e : bytes) (pattern ty subject at : u32) : u32 -> (
+    let loan := load_word e elaborate_seen;
+    let t    := resolve e ty;
+    let (head, argument) := pattern_parts b pattern;
+    let whole := binds_whole b e head argument;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite whole     -> unsupported e missing_pattern at
+      | _ when opposite (unify e (type_first e t) subject) -> reject_rule e rule_type at
+      | _ when wildcard b head -> 0
+      | _ -> (
+        let part := rebuilt e loan (noted_word e loan) subject (type_second e loan) at;
+        hold_matched e (push_binding b e head part) at
+      )
+  )

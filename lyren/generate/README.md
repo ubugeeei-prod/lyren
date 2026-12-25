@@ -433,7 +433,9 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 integer subject and arms, guarded or not: numerals of its type that no
 earlier arm without a guard names, then a final `_` or name, which binds
 the value for its arm, as in `match k with | 0 -> leaf 7 | n -> leaf n`. A text, a
-loan and a function take names alone. A match on a local of a declared sum reads it through a shared loan, as in
+function and a loan of anything but a sum take names alone. Through a `ref list` the
+arms are those of `list`, and the name of a handle field is a loan of it. A match on a
+local of a declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
 final `_` or name. The pattern of a field is what its type takes, to any
@@ -638,7 +640,7 @@ type around a call, as `greet (same "Lyren")` for a `str` input, a type paramete
 stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
 sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
 value, an arm that moves an owned value from outside the match where another arm keeps
-it for what follows, reading a handle field through a loan without consuming the
+it for what follows, reading a handle field of an owned sum without consuming the
 value, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no
 default `==`, a chain such as `a < b < c`, an order on anything but numbers and the

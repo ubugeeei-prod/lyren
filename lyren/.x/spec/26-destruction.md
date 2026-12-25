@@ -151,7 +151,9 @@ let sum : ref list -> u32 :=
    result demand reads a field. A copyable component is read by value, and any
    other becomes a shared reborrow. So `x` is a `u32` and `xs` a
    `ref {r} list` here. Under an exclusive loan a written type, as in
-   `cons (x, (xs : mut list))`, asks for an exclusive reborrow.
+   `cons (x, (xs : mut list))`, asks for an exclusive reborrow. Whether a component
+   of a type parameter `a` copies is not known, so its name needs a written type:
+   `(x : ref a)` is a loan of it, whatever `a` is.
 3. The names of one pattern stand for disjoint places, so several exclusive
    reborrows may live at once. While one lives, the loan that it came from
    and the owner are out of use, and so nobody replaces the alternative.
