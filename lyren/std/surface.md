@@ -204,7 +204,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `net` | `sys/socket.h`, `sys/un.h`, `netinet/in.h`, `netinet/tcp.h`, `net/if.h`, Go `net` | None | `services`, `destructors`, `tasks`, `io` module | net | large |
-| `net.address` | `arpa/inet.h`, `netinet/in.h`, Go `net/netip` | None | `integers`, `views` | none | small |
+| `net.address` | `arpa/inet.h`, `netinet/in.h`, Go `net/netip` | Library: [addresses and blocks](net/README.md#addresses), without zones | `integers`, `views` | none | small |
 | `net.resolve` | `netdb.h`, Go `net` | None | `services` | net | medium |
 | `net.url` | Go `net/url` | Library: [percent signs](encoding/README.md#texts-inside-of-other-texts), without the parts of a URL | `views`, `text.builder` module | none | small |
 | `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | None | `net`, `task` modules, `net.tls` for HTTPS | net | large |

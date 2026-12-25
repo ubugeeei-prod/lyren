@@ -1,0 +1,123 @@
+// Blocks of addresses that start with the same bits, such as 10.0.0.0/8, as routers
+// and lists of allowed clients use them. The number is how many bits all of them
+// share. A block is a value and owns nothing.
+let env.package.cmp.(larger, smaller)
+
+let env.package.net.address
+
+let env.package.num.bits.(and, shift_right)
+let env.package.num.digits
+
+let env.package.text.copy
+let env.package.text.find
+
+// Bits above the 32 or 128 of an address count as all of them.
+let {public} block := new (address : address.address, bits : u32)
+
+let {public} flaw  := (
+  | wrong_address address.flaw
+  | no_length
+  | wrong_length
+)
+
+let {public} explain :=
+  | (what : flaw) : bytes -> match what with
+    | wrong_address it -> address.explain it
+    | no_length        -> "no / with a number of bits behind the address"
+    | wrong_length     -> "a number of bits that the address does not have"
+
+let {public} reading := (
+  | parsed block
+  | wrong  (at : u32, flaw : flaw)
+)
+
+// Read 10.0.0.0/8 or 2001:db8::/32. The address can be any one in the block, as
+// in 192.168.1.7/24, and first gives the one that the block starts with.
+let {public} parse :=
+  | (text : bytes) : reading -> match find.first "/" text with
+    | find.missing     -> wrong (at := size text, flaw := no_length)
+    | find.found slash -> match copy.take slash text |> address.parse with
+      | address.wrong (at := at, flaw := it) ->
+        wrong (at := at, flaw := wrong_address it)
+      | address.parsed it -> match bits_from text (slash + 1) (width_of it) with
+        | no_bits     -> wrong (at := slash + 1, flaw := wrong_length)
+        | count_of up -> parsed (block (address := it, bits := up))
+
+let count := (
+  | count_of u32
+  | no_bits
+)
+
+let bits_from :=
+  | (text : bytes) (at most : u32) : count -> match digits.read_decimal text at with
+    | digits.no_digit  _ -> no_bits
+    | digits.too_large _ -> no_bits
+    | digits.spells (word := number, stop := stop) -> match true with
+      | _ when stop < size text -> no_bits
+      | _ when most < number    -> no_bits
+      | _ when size (digits.decimal number) < stop - at -> no_bits
+      | _                                               -> count_of number
+
+let width_of :=
+  | (it : address.address) : u32 -> match it with
+    | address.v4 _ -> 32
+    | address.v6 _ -> 128
+
+let {public} text_of :=
+  | (block (address := it, bits := bits) : block) : bytes ->
+    copy.concat [
+      address.text_of it, "/", smaller bits (width_of it) |> digits.decimal,
+    ]
+
+// Whether an address lies in a block. IPv4 and IPv6 have no address in common, so
+// a client that comes as ::ffff:192.0.2.1 has to go through address.unmapped.
+let {public} holds :=
+  | (block (address := start, bits := bits) : block) (it : address.address) : bool ->
+    match start with
+      | address.v4 word  -> match it with
+        | address.v4 number -> starts_alike word number bits
+        | address.v6 _      -> false
+      | address.v6 words -> match it with
+        | address.v4 _       -> false
+        | address.v6 numbers -> all_start_alike words numbers bits
+
+// Whether two words have the same first bits. With a count of 0 they always do.
+let starts_alike :=
+  | (one two bits : u32) : bool ->
+    let rest := 32 - smaller bits 32
+    shift_right rest one = shift_right rest two
+
+let all_start_alike :=
+  | ((a, b, c, d) : (u32, u32, u32, u32)) ((e, f, g, h) : (u32, u32, u32, u32))
+      (bits : u32) : bool ->
+    match starts_alike a e bits with
+      | false -> false
+      | true  -> match starts_alike b f (above 32 bits) with
+        | false -> false
+        | true  -> match starts_alike c g (above 64 bits) with
+          | false -> false
+          | true  -> starts_alike d h (above 96 bits)
+
+let above :=
+  | (start bits : u32) : u32 -> larger start bits - start
+
+// The first and the last address of a block.
+let {public} first := ends_with 0
+
+let {public} last  := ends_with 4294967295
+
+let ends_with :=
+  | (filler : u32) (block (address := it, bits := bits) : block) : address.address ->
+    match it with
+      | address.v4 word -> address.v4 (filled filler bits word)
+      | address.v6 (a, b, c, d) ->
+        let second := filled filler (above 32 bits) b
+        let third  := filled filler (above 64 bits) c
+        let fourth := filled filler (above 96 bits) d
+        address.v6 (filled filler bits a, second, third, fourth)
+
+// A word that keeps its first bits and has the others from a filler.
+let filled :=
+  | (filler bits word : u32) : u32 ->
+    let rest := shift_right (smaller bits 32) 4294967295
+    word - and word rest + and filler rest
