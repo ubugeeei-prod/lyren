@@ -206,7 +206,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_grouped | `(2)`, `(n)` and `both (_)`: parentheses change nothing. | `heap+1 heap-1`, then `value 47` |
 | pattern_named | A function named `none` hides no constructor in a pattern. | `value 4` |
 | pattern_missed | So `none` alone leaves `some 4` over. | rejected coverage at `match` |
-| pattern_below | `some (-1)`. | rejected type at the numeral |
+| pattern_below | `some (-1)` against the guessed `some 3`. | unsupported expression at the numeral |
 | pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
 | pattern_deeper | Fourteen successors inside one another. | limit 7 at `match` |
 | pattern_steps | Fourteen arms that each test other places of a tree of three levels. | limit 4 at an arm |
@@ -427,6 +427,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_arms | Arms that look into the payload: a numeral, a guard, a bool and parts. | `value ((1, 2, 3), (2, 0, 1), (1, 5, 106))` |
 | option_letters | A type parameter that stands for a payload or for an option. | `value (some (some 2), (true, 3, 3), (some true, some 3))` |
 | option_guessed | A first arm `none` whose type only the second arm tells. | unsupported expression at `true` |
+| option_unread | `match none with` and a pattern `some true`. | unsupported expression at `true` |
 | option_array | `some [1, 2]`. | unsupported instance at the `[` |
 | option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
 | marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |
@@ -550,8 +551,8 @@ pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,
 whose runs give the same values, and
 pattern_failure, whose run fails with `oom` as the program does. The events
 come from the rules, worked out by hand. It rejects pattern_cover,
-pattern_foreign, pattern_wide, pattern_missed and pattern_below at the same
-offsets, and leaves pattern_binders, pattern_payload, pattern_spare and the
+pattern_foreign, pattern_wide and pattern_missed at the same offsets, and leaves
+pattern_below, pattern_binders, pattern_payload, pattern_spare and the
 recursion of pattern_deep unsupported. It accepts pattern_deeper and
 pattern_steps, whose runs give 0 and 9999, since the limits are the
 generator's own.
