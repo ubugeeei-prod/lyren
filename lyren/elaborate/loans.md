@@ -60,7 +60,8 @@ only the loans of the body's value. For
 `let f := | () -> after (size x) y;` the name `f` retains the loans of `x`
 and `y`, and `v` in `let v := f ();` keeps that of `y` alone. The same holds
 if `f` is a future and `v` is `f.await`, which is a new value and no part of
-`f`.
+`f`. If `v` is a function whose calls give a future, in a pair or alone, the
+type does not tell which loans that future owes, so `v` keeps those of `f`.
 
 `join (f, g)` retains the loans of both futures and gives each result with
 its own loans in its own component. `race (f, g)` retains the loans of both
