@@ -54,7 +54,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.NUM | [Literal elaboration](../spec/14-data.md#literal-elaboration), [solving order](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Open types](inference/numerals/open.lyr) |
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr), [functions](inference/constructors/functions.lyr), [loans](inference/constructors/loans.lyr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lyr), [squares](inference/indices/squares.lyr), [systems](inference/indices/systems.lyr), [symbolic](inference/indices/symbolic.lyr), [retention](inference/indices/retention.lyr) |
-| INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr), [inputs](inference/rank/inputs.lyr) |
+| INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr), [inputs](inference/rank/inputs.lyr), [uses](inference/rank/uses.lyr) |
 | INF.DOMAIN | [Check a known domain](../spec/10-elaboration.md#check-a-known-domain) | [Names](inference/domains/names.lyr), [clause values](inference/domains/values.lyr) |
 | INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lyr), [clauses](inference/names/clauses.lyr), [signatures](inference/names/signatures.lyr) |
 | MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lyr), [Places](ownership/projections/places.lyr), [Defaults](ownership/projections/defaults.lyr) |
@@ -343,7 +343,9 @@ fails shows its exit status, never a verdict.
   021 observe. An operand of another type than its operator takes is `type` at
   that operand, so `operand_type` is type, as INF.OP.018 observes, and
   `operator_domain` is type at an operator that takes no such input, as
-  INF.OP.019 observes. An input whose type would contain itself is `type`
+  INF.OP.019 observes. An input that two functions take as different
+  polymorphic types is `type` at its name, so `conflicting_domains` is type, as
+  INF.RANK.010 observes. An input whose type would contain itself is `type`
   at that input, so `occurs_check` is type, as TYP.TERM.014 observes. A
   universe where braces take a type of level zero is `type` at it, so
   `level_mismatch` is type, as INF.KIND.008 observes, and an argument whose
