@@ -11,7 +11,8 @@ let {super} single :=
     let _ := form_checks ctx results;
     let _ := law_checks ctx results;
     let _ := value_checks ctx results;
-    carrier_checks ctx results
+    let _ := carrier_checks ctx results;
+    late_checks ctx results
   )
 
 let header_checks :=
@@ -67,22 +68,28 @@ let stated :=
     |> followed_by header
     |> followed_by (stating_node 0)
 
-// The same node several times and then a last one, if there is more. The length
-// needs more than one byte.
+// The same node several times and then a last one, if there is more.
 let many_nodes :=
   | (count : u32) (more : bytes) : bytes -> (
-    let nodes := match size more with
-      | 0 -> count
-      | _ -> count + 1;
+    let others := match size more with
+      | 0 -> 0
+      | _ -> 1;
     three_below_eight 0
       |> followed_by "\x0c\x02"
-      |> wire.widened
+      |> padded "\x08" count others more
+  )
+
+// Replay the last term of a problem by a certificate with the same node several times
+// and then others. The length needs more than one byte.
+let padded :=
+  | (version : bytes) (count others : u32) (more problem : bytes) : bytes ->
+    wire.widened problem
       |> followed_by (wire.word_bytes (4 + 11 * count + size more / 4))
-      |> followed_by (wire.widened "\x01\x01\x08")
-      |> followed_by (wire.word_bytes nodes)
+      |> followed_by (wire.widened "\x01\x01")
+      |> followed_by (wire.widened version)
+      |> followed_by (wire.word_bytes (count + others))
       |> followed_by (wire.widened (wire.repeated (stating_node 0) count))
       |> followed_by more
-  )
 
 let form_checks :=
   | (ctx results : bytes) : u32 -> (
@@ -94,6 +101,22 @@ let form_checks :=
       |> followed_by "\x03\x00\x01\x00\x07\x07\x02\x02\x05\x02\x02\x05"
       |> wire.case ctx results "a proof by all bytes takes no parameter"
         "\x05\x0c\x05\x0e\x04";
+    let _ := "\x01\x01\x01\x02\x02\x03\x02\xc8\x07\x00\x01\x0c\x02\x0f\x01\x01"
+      |> followed_by "\x01\x01\x03\x00\x00\x07\x07\x01\x02\x00\x02\x02\xc8\x03\x02\x64"
+      |> followed_by "\x07\x03\x00\x0c\x04\x0f\x01\x01\x01\x01\x03\x00\x00\x07\x07\x02"
+      |> followed_by "\x02\x64\x01\x02\x00"
+      |> wire.case ctx results "a proof by all bytes starts at zero after a refuted one"
+        "\x07\x0c\x05\x0c\x05\x0e\x08";
+    // The premise `0 < 256` is about naturals. The low bytes of both sides are zero.
+    let rest := "\x03\x01\x00\x00\x0c\x06\x01\x02\x00\x03\x02\x01\x02\x00\x02\x02"
+      |> followed_by "\x01";
+    let _ := "\x01\x01\x08\x02\x02\x03\x02\x01\x04\x02\x00\x01\x06\x00\x02\x0c"
+      |> followed_by "\x03\x20\x01\x01\x08\x02\x02\x00\x00\x07\x06\x02\x01\x00\x02\x01"
+      |> wire.widened
+      |> followed_by (wire.word_bytes 256)
+      |> followed_by (wire.widened rest)
+      |> wire.word_case ctx results "a proof by all bytes has premises about bytes"
+        "\x05\x0c\x05\x0e\x06";
     let _ := from_fact "\x0e" "\x05\x01\x00\x00"
       |> wire.case ctx results "a path has two directions"
         "\x05\x0c\x00\x0e\x08";
@@ -124,6 +147,13 @@ let law_checks :=
       |> followed_by "\x00\x01\x10\x01\x08\x01\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x01"
       |> wire.case ctx results "an instance cites a law"
         "\x05\x0c\x05\x0e\x07";
+    // The law `a = b` lists a variable that it does not use.
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x02\x10\x02\x11\x02\x11\x0d"
+      |> followed_by "\x0e\x01\x02\x11\x00\x03\x08\x01\x04\x0c\x03\x20\x01\x01\x05\x02"
+      |> followed_by "\x01\x00\x01\x01\x0b\x08\x01\x10\x00\x0e\x01\x11\x01\x01\x11\x02"
+      |> followed_by "\x08\x01\x00\x00\x07\x0e\x01\x11\x01\x01\x11\x02"
+      |> wire.case ctx results "an instance names an element"
+        "\x05\x0c\x05\x0e\x0a";
     let _ := only_element "\x10"
       |> wire.case ctx results "a law holds for all elements of its sort"
         "\x05\x0c\x00\x0e\x0d";
@@ -197,6 +227,15 @@ let carrier_checks :=
       |> followed_by "\x01"
       |> wire.case ctx results "a carrier without constructors has no induction"
         "\x05\x0c\x05\x0e\x06";
+    // The second constructor belongs to another carrier, and the third has no case.
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x10\x10\x11\x02\x10\x02\x11"
+      |> followed_by "\x02\x10\x02\x12\x02\x11\x02\x10\x12\x00\x12\x01\x12\x02\x0f\x03"
+      |> followed_by "\x00\x0d\x0e\x06\x04\x08\x01\x07\x0f\x03\x05\x0d\x0e\x08\x04\x0c"
+      |> followed_by "\x09\x27\x01\x01\x05\x02\x01\x00\x01\x01\x0c\x0e\x05\x11\x01\x12"
+      |> followed_by "\x03\x01\x10\x00\x01\x11\x04\x0a\x01\x00\x01\x05\x0c\x0e\x05\x11"
+      |> followed_by "\x01\x12\x03\x01\x10\x05\x01\x11\x04"
+      |> wire.case ctx results "each constructor has its case"
+        "\x05\x0c\x05\x0e\x13";
     let _ := wire.inducted "\x0a\x02\x00\x06\x03\x03\x10\x10"
       |> wire.case ctx results "induction takes no other parameter"
         "\x05\x0c\x05\x0e\x17";
@@ -206,6 +245,21 @@ let carrier_checks :=
     let _ := only_successors "\x10" "\x11" ""
       |> wire.case ctx results "induction needs an element of its carrier"
         "\x05\x0c\x08\x0e\x0b";
+    let _ := only_successors "\x03" "\x20" ""
+      |> wire.case ctx results "a certificate has no variable behind slot 31"
+        "\x05\x0c\x05\x0e\x0b";
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x10\x10\x11\x02\x10\x02\x10"
+      |> followed_by "\x02\x12\x02\x11\x12\x02\x0d\x0e\x00\x01\x0c\x04\x1d\x01\x01\x05"
+      |> followed_by "\x02\x09\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x01\x0a\x01\x00\x02"
+      |> followed_by "\x03\x10\x07\x0e\x01\x10\x00\x01\x10\x01"
+      |> wire.case ctx results "an induction assumes nothing about an input of another carrier"
+        "\x05\x0c\x08\x0e\x0b";
+    let _ := "\x01\x01\x08\x10\x00\x00\x10\x10\x10\x02\x01\x02\x01\x02\x11\x02"
+      |> followed_by "\x10\x12\x02\x06\x00\x01\x0c\x04\x1d\x01\x01\x08\x02\x09\x00\x00"
+      |> followed_by "\x07\x06\x01\x01\x00\x01\x01\x01\x0a\x01\x00\x02\x03\x10\x07\x06"
+      |> followed_by "\x01\x01\x00\x01\x01\x01"
+      |> wire.case ctx results "an induction concludes a path"
+        "\x05\x0c\x05\x0e\x0a";
     let _ := "\x0a\x01\x05\x01\x05\x07\x0e\x01\x11\x01\x01\x11\x02"
       |> wire.carrierless "\x01\x10\x10" "\x05"
         "\x10\x00\x00\x02\x13\x12\x0b\x02\x13" "\x07"
@@ -237,3 +291,58 @@ let only_successors :=
       |> followed_by slot
       |> followed_by input
       |> followed_by "\x07\x0e\x01\x12\x01\x01\x12\x02"
+
+// A replay keeps the hypotheses that a node leaves open in two words. The second one
+// is for the nodes from 32 on.
+let late_checks :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x00\x01\x01\x0f\x0c\x06\x01\x01\x00\x01\x01\x01\x06\x01\x01"
+      |> followed_by "\x00\x01\x01\x01\x0c\x03\x24\x23\x23\x00\x07\x06\x01\x01\x00\x01"
+      |> followed_by "\x01\x02"
+      |> late_cases 7
+      |> wire.word_case ctx results "a proof by cases closes node 32"
+        "\x05\x0c\x00\x0e\x0c";
+    let _ := "\x0c\x03\x1f\x23\x23\x00\x07\x06\x01\x01\x00\x01\x01\x02"
+      |> late_cases 6
+      |> wire.word_case ctx results "node 32 stays open behind two proofs by cases"
+        "\x05\x0c\x08\x0e\x0c";
+    late_induction 0
+      |> wire.word_case ctx results "node 32 stays open behind an induction"
+        "\x05\x0c\x08\x0e\x17"
+  )
+
+// Version 8: facts `i < j or i < j` and `j < n or j < n` and the goal `i < n`. Nodes
+// 32 and 33 assume `i < j` and `j < n`. Node 35 proves the goal and closes the second
+// one.
+let late_cases :=
+  | (others : u32) (last : bytes) : bytes -> (
+    let steps := "\x01\x00\x01\x02\x0f\x0c\x06\x01\x01\x01\x01\x01\x02\x06\x01\x01"
+      |> followed_by "\x01\x01\x01\x02\x09\x00\x00\x07\x06\x01\x01\x00\x01\x01\x01\x09"
+      |> followed_by "\x00\x00\x07\x06\x01\x01\x01\x01\x01\x02\x02\x02\x20\x21\x02\x01"
+      |> followed_by "\x01\x07\x06\x01\x01\x00\x01\x01\x02\x0c\x03\x1f\x22\x22\x00\x07"
+      |> followed_by "\x06\x01\x01\x00\x01\x01\x02";
+    "\x01\x01\x08\x02\x01\x02\x01\x02\x01\x06\x00\x01\x0d\x0c\x03\x03"
+      |> followed_by "\x08\x01\x04\x06\x01\x02\x0d\x0c\x05\x05\x08\x02\x06\x06\x00\x02"
+      |> followed_by "\x0c\x07"
+      |> padded "\x08" 31 others (steps |> followed_by last |> wire.widened)
+  )
+
+// Version 5: the constructors zero and suc, `f zero = a`, the law `f (suc m) = b` for
+// every m and the goal `f n = a`. The last node proves it by induction, and node 32
+// assumes `b = a`.
+let late_induction :=
+  | (_ : u32) : bytes -> (
+    let steps := "\x01\x00\x01\x01\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10"
+      |> followed_by "\x05\x01\x00\x01\x02\x15\x08\x01\x10\x03\x0e\x05\x10\x01\x11\x02"
+      |> followed_by "\x05\x10\x01\x11\x01\x01\x10\x03\x01\x10\x06\x08\x01\x1e\x00\x11"
+      |> followed_by "\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x10\x01\x10"
+      |> followed_by "\x06\x09\x00\x00\x07\x0e\x01\x10\x06\x01\x10\x05\x06\x02\x1f\x20"
+      |> followed_by "\x00\x11\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x10"
+      |> followed_by "\x01\x10\x05\x0a\x02\x1d\x21\x02\x04\x10\x0c\x0e\x05\x10\x01\x11"
+      |> followed_by "\x02\x01\x10\x04\x01\x10\x05";
+    "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x02\x10\x02\x11\x02\x11\x02"
+      |> followed_by "\x10\x02\x10\x02\x10\x02\x10\x12\x00\x12\x01\x0f\x02\x00\x0d\x0e"
+      |> followed_by "\x07\x05\x08\x01\x08\x0f\x01\x03\x0f\x02\x09\x0d\x0e\x0a\x06\x11"
+      |> followed_by "\x03\x0b\x08\x02\x0c\x0f\x02\x04\x0d\x0e\x0d\x05\x0c\x0e"
+      |> padded "\x05" 29 6 (wire.widened steps)
+  )
