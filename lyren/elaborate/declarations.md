@@ -303,7 +303,9 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   such an argument is a type error: the checker never invents a constant
   function. It says unsupported `generic` where the chapter leaves the answer
   open: for a `ref`, a `mut`, a `slice`, a future and an explicit layout, and
-  for `g b` where `g` is a parameter of the function around the use.
+  for `g b` where `g` is a parameter of the function around the use. Write
+  `{f := g}` there. Only a [polymorphic input](#polymorphic-inputs) that is
+  handed on tells `f` by such a type.
 - **Written arguments.** Braces right after the name of a function write its
   type parameters, as in `keep {f := option} {a := u8} none`, or `{u := 0}` for
   a level. They come in the order of the binders, and the call tells those
@@ -412,6 +414,11 @@ let main :=
 - **Clause values** write no type for such an input, since no name stands for
   it. `| x -> x` takes its argument. An input of a type such as `ref a`, which
   lends, needs a declared function that says so.
+- **Handed on.** An input that is the argument itself keeps its binders. So with
+  a `t` of type `{a : type} -> f a -> g a` the call `use t` tells the
+  constructors that `use` leaves open: `?f a` and `f a` agree for every `a`, and
+  `f` alone does that. The same holds for a parameter such as
+  `{f : type -> type}` in the type of the input.
 - **No loan for a parameter.** The stages after this one learn from the written
   type of an input whether it lends, and a clause value writes none here. So a
   use at a loan or a slice is unsupported `region`. An `option` of a loan is
