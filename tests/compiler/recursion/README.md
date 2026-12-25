@@ -183,7 +183,7 @@ printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
 The trimmed [group filter](../../../lyren/elaborate/recursion.md) must stay
-within the 655,359 input bytes and 163,838 tokens of the wide compiler. After
+within the 1,310,719 input bytes and 327,678 tokens of the wide compiler. After
 a change to any of its files, the shared ones included, that exceeds them, the
 suite stops at `recursion tools exit 1`.
 
