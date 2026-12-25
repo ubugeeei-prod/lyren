@@ -1,0 +1,97 @@
+// What a message says of a name that nothing in its file has, but a module of the unit
+// gives: the import to write. names.lyr looks for a similar name where no module does.
+
+// Write the import for the name between two offsets and return whether a module gives
+// it. A second module gives a second import.
+let put_import :=
+  | (out b : bytes) (offset stop : u32) : bool ->
+    0 < import_from out b (offset, stop) syntax_node_base false 0
+
+// The declarations of a module stand before its header, which names it. link.lyr takes
+// the header out of the tree, but its record stays where it was, so this reads the
+// records. found tells whether a declaration since the last header has the name. The
+// file at the end has no header.
+let import_from :=
+  | (out b : bytes) (place : (u32, u32)) (node : u32) (found : bool) (count : u32)
+    : u32 -> match true with
+    | _ when count = 2 -> count
+    | _ when opposite (tree_record b node)    -> count
+    | _ when opposite (node_kind b node = 18) ->
+      import_from out b place (node + 20) found count
+    | _ -> (
+      let path  := module_named b node;
+      let given := match true with
+        | _ when path = 0       -> 0
+        | _ when opposite found -> 0
+        | _                     -> put_one out b place path count;
+      let known := match true with
+        | _ when 0 < path -> false
+        | _ when found    -> true
+        | _               -> offers b node place;
+      import_from out b place (node + 20) known (count + given)
+    )
+
+// Write one import and return one.
+let put_one :=
+  | (out b : bytes) (place : (u32, u32)) (path count : u32) : u32 -> (
+    let (offset, stop) := place;
+    let _ := match count with
+      | 0 -> put_text out ". Import it with let " 0
+      | _ -> put_text out " or let " 0;
+    let _ := put_source out b (node_start b path) (node_end b path);
+    let _ := put_text out ".(" 0;
+    let _ := put_source out b offset stop;
+    let _ := put_text out ")" 0;
+    1
+  )
+
+// The path in the header let env.module := path, or zero for any other declaration.
+let module_named :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let name := first_child b declaration;
+    match spelled_as b name "env.module" with
+      | true  -> next_sibling b name
+      | false -> 0
+  )
+
+// Whether a {public} declaration has the name or a constructor with it.
+let offers :=
+  | (b : bytes) (declaration : u32) (place : (u32, u32)) : bool -> (
+    let scope := first_child b declaration;
+    let name  := next_sibling b scope;
+    match true with
+      | _ when opposite (spelled_as b scope "{public}") -> false
+      | _ when names b name place -> true
+      | _ -> (
+        let value := declared_value b (next_sibling b name);
+        constructs b (first_constructor b value) place
+      )
+  )
+
+let names :=
+  | (b : bytes) (node : u32) (place : (u32, u32)) : bool -> (
+    let (offset, stop) := place;
+    let start := node_start b node;
+    match node_end b node - start = stop - offset with
+      | true  -> rest_alike b start (node_end b node) offset stop
+      | false -> false
+  )
+
+// The first alternative of a sum, whose parameters may stand before it, or zero.
+let first_constructor :=
+  | (b : bytes) (value : u32) : u32 -> (
+    let group := match node_kind b value with
+      | 12 -> next_sibling b (first_child b (first_child b value))
+      | _  -> value;
+    let sum := first_child b group;
+    match node_kind b sum with
+      | 24 -> first_child b sum
+      | _  -> 0
+  )
+
+let constructs :=
+  | (b : bytes) (alternative : u32) (place : (u32, u32)) : bool ->
+    match alternative with
+      | 0 -> false
+      | _ when names b (first_child b (first_child b alternative)) place -> true
+      | _ -> constructs b (next_sibling b alternative) place

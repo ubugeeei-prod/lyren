@@ -150,7 +150,7 @@ let bind_payload :=
           let inner := payload_size b e g head sized;
           bind_payloads b e g (next_sibling b head) inner
         )
-        | false -> bind_payloads b e g head sized
+        | false -> bind_held b e g head sized
       | 9 when 0 < staged_from b head -> staged_part b e head
       | 11 -> bind_written b e g head sized
       | 21 -> bind_written b e g head sized
@@ -158,12 +158,31 @@ let bind_payload :=
       | _  -> bind_payloads b e g head sized
   )
 
+// The parts of a pattern whose head is no constructor: a type of its own, as in
+// meters n, a numeral with its type, or a mistake.
+let bind_held :=
+  | (b e g : bytes) (head sized : u32) : u32 -> (
+    let _ := check_head b e head;
+    bind_payloads b e g head sized
+  )
+
 // A name with a written type or a usage is bound even when a constructor
 // is spelled the same, as cons is in (cons : (u32, lazy stream) -> stream).
 let bind_written :=
   | (b e g : bytes) (left sized : u32) : u32 -> match node_kind b left with
     | 1 -> bind_name b e left sized
+    | 7 -> bind_listed b e g left sized
     | _ -> bind_payload b e g left sized
+
+// Several names may share a type, as f and g in {f g : type -> type}, unless the first
+// one is a constructor.
+let bind_listed :=
+  | (b e g : bytes) (listed sized : u32) : u32 -> (
+    let head := first_child b listed;
+    match constructs b e g head (next_sibling b head) with
+      | true  -> bind_payload  b e g listed sized
+      | false -> bind_payloads b e g head sized
+  )
 
 let bind_payloads :=
   | (b e g : bytes) (pattern sized : u32) : u32 -> match pattern with
@@ -210,7 +229,7 @@ let walk_node :=
       | 8  -> walk_group b e g node returned
       | 10 -> walk_sequence b e g (first_child b node) (binding_count e) returned
       | 11 -> walk_ascription b e g node
-      | 12 -> walk_clauses b e g node (first_child b node)
+      | 12 -> walk_set b e g node
       | 15 -> walk_result b e g (first_child b node)
       | 17 -> walk_match b e g node returned
       | 24 -> walk_alternatives b e g (first_child b node)
@@ -401,6 +420,13 @@ let bind_inputs :=
       let _    := mark_input b e pattern from;
       bind_inputs b e g (next_sibling b pattern) next
     )
+
+let walk_set :=
+  | (b e g : bytes) (list : u32) : u32 -> (
+    let clause := first_child b list;
+    let _      := check_heads b e clause (fewest_inputs b clause 64);
+    walk_clauses b e g list clause
+  )
 
 // Each clause binds its inputs for its result type, guard and body. Only
 // the clauses of the function whose calls are read give their inputs a

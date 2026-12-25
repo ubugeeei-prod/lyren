@@ -37,7 +37,9 @@ so this unit does not carry them. Joined, it takes 189,600 bytes and
    the slash divides. The
    region `r` of `ref {r} t` and `state r` is no reference. The walk
    detaches such a name from the unit, so no later pass finds a
-   declaration under it. The same walk reads the interface of each public
+   declaration under it. [misnamed.lyr](misnamed.lyr) rejects the head of a pattern that
+   nothing gives, as `cons` in `cons (x, later)` without its import, which would
+   else be one more input. The same walk reads the interface of each public
    binding, whose [binding scopes](README.md#binding-scopes) recursion.lyr
    checks before any group.
 3. [components.lyr](components.lyr) finds the strongly connected
@@ -63,7 +65,8 @@ violation is `rejected stage`.
 Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
 productive ones`, and ` comptime` at the end for a unit with a `comptime`
-expression or input, or the verdict with its detail and source offset. With
+expression or input, or the verdict with its detail and source offset. Request `W`,
+which `lyr` sends, writes ` unknown` behind the offset of a name that nothing has. With
 the source of TYP.REC.003 in
 [fields.lyr](../.x/tests/types/recursion/fields.lyr) saved as negative.lyr:
 
