@@ -10,7 +10,7 @@
 // or at w. Atom slots hold the set of worlds where they hold, as a mask
 // among the slot values, and every such set is closed upward.
 let env.package.certificates.(facts_start, goal_start, next_fact)
-let env.package.linear.(assign_slots, slot_value)
+let env.package.linear.(first_values, next_values, slot_value)
 let env.package.search.(key_mask, model_slots)
 let env.package.words.(assumption_count, certificate_base, set_word, word_at)
 
@@ -184,13 +184,14 @@ let emit_kripke :=
   )
 
 // Assignments that are not closed upward are skipped without a charge.
-// Every candidate model costs one step, in frame order, then by index.
+// Every candidate model costs one step, in frame order, then by index. The slots have
+// the assignment to try, unless the last one of the frame is behind them.
 let models :=
-  | (arena : bytes) (budget spent frame mask k : u32) : (u32, u32, u32) -> (
-    let past      := assign_slots arena mask k 0 (frame_radix frame) 0;
-    let candidate := match past with
-      | 0 -> upward_slots arena frame mask 0
-      | _ -> false;
+  | (arena : bytes) (budget spent frame mask : u32) (is_left : bool)
+    : (u32, u32, u32) -> (
+    let candidate := match is_left with
+      | true  -> upward_slots arena frame mask 0
+      | false -> false;
     let refuted := match candidate with
       | true  -> match forced_facts arena 0 (facts_start arena) frame with
         | true  -> (
@@ -202,15 +203,20 @@ let models :=
         | false -> false
       | false -> false;
     match true with
-      | _ when 0 < past  -> match frame = 3 with
-        | true  -> (3, 6, spent)
-        | false -> models arena budget spent (frame + 1) mask 0
-      | _ when candidate -> match true with
-        | _ when spent = budget -> (3, 1, spent)
-        | _ when refuted        -> emit_kripke arena frame mask (spent + 1)
-        | _                     -> models arena budget (spent + 1) frame mask (k + 1)
-      | _                -> models arena budget spent frame mask (k + 1)
+      | _ when is_left   -> match candidate with
+        | false -> models arena budget spent frame mask (move_on arena frame mask)
+        | true  -> match true with
+          | _ when spent = budget -> (3, 1, spent)
+          | _ when refuted        -> emit_kripke arena frame mask (spent + 1)
+          | _ ->
+            models arena budget (spent + 1) frame mask (move_on arena frame mask)
+      | _ when frame = 3 -> (3, 6, spent)
+      | _                -> models arena budget spent (frame + 1) mask true
   )
+
+let move_on :=
+  | (arena : bytes) (frame mask : u32) : bool ->
+    next_values arena mask 0 (frame_radix frame) 0
 
 // A conversion goal is refused.
 let {package} solve :=
@@ -221,6 +227,10 @@ let {package} solve :=
       | _  -> match plain with
         | false -> (3, 2, 0)
         | true  -> match logical_facts arena 0 (facts_start arena) with
-          | true  -> models arena budget 0 0 (key_mask arena) 0
+          | true  -> (
+            let mask := key_mask arena;
+            let _    := first_values arena mask 0 0;
+            models arena budget 0 0 mask true
+          )
           | false -> (3, 2, 0)
   )
