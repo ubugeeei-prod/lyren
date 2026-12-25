@@ -33,10 +33,10 @@ a module gives its name, here `path`, and one with a list gives the names in it.
 ## Checked once
 
 `lyren check` proves the modules one after the other, each behind those that it stands
-on. For each one that the kernel accepts it writes the whole unit into `.work/proofs`.
-The next check takes the module as accepted if a file there has the same bytes, up to
-the last module, and was written by the same checker. The name of that file is only a
-hash, so it counts for nothing.
+on. For each one that the kernel accepts it writes the whole unit into `.work/proofs`,
+behind the SHA-256 of `lyren` and of the checker. The next check takes the module as
+accepted if a file there has the same bytes, up to the last module, and names the
+same two programs. The name of that file is only a hash, so it counts for nothing.
 
 The checker reads an accepted module again, but not the proofs in it. Of a
 [theorem](README.md#opaque-definitions) it reads the statement up to the next
