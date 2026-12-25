@@ -290,14 +290,18 @@ let push_locals :=
 
 // p.x is the words of the field x in those of the record p, which stays where it is.
 // A loan of a record is a copy of its words, see value_type, so p may be one. A field of
-// a place that may change is read from its own records.
+// a place that may change is read from its own records. A field with an array copies.
 let project_field :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let (ty, record) := match names_place b node with
       | true  -> named_place g b node
       | false -> (0, 0);
     match is_storage ty with
-      | true  -> read_place g ty record (node_start b node)
+      | true  -> (
+        let at           := node_start b node;
+        let (own, first) := read_place g ty record at;
+        field_value g b node own first true at
+      )
       | false -> project_value g b node
   )
 
@@ -322,37 +326,61 @@ let project_value :=
           | _ -> stays_whole g (named - 1);
         let (ty, operand) := match kept with
           | true  -> read_owner g b (named - 1) at
-          | false -> lower_number g b atom;
+          | false -> lower_holder g b atom;
         match true with
           | _ when generation_failed g      -> (0, 0)
           | _ when opposite (is_product ty) -> not_lowered g at
           | _ -> (
             let (own, first) :=
               field_words g b ty 0 (first_field g b ty) label operand;
+            let around := unwind_count g;
             let _ := match true with
               | _ when kept     -> 0
-              | _ when owned ty -> discard g ty operand at
+              | _ when owned ty -> push_words g ty operand (held_action ty) 0 at
               | _               -> 0;
-            let word := match owned own with
-              | true  -> first
-              | false -> named_field g b first (words_of own) at;
-            match true with
-              | _ when owned own                              -> not_lowered g at
-              | _ when opposite (reads_lent g b own node)     -> (own, word)
-              | _ when outlives_local g b node -> not_lowered g at
-              | _ -> copy_array g (unlent own) word at
+            let word := named_field g b first (words_of own) at;
+            let stays := match owned ty with
+              | true  -> kept
+              | false -> true;
+            let (found, value) := field_value g b node own word stays at;
+            let _ := drop_above g around at;
+            (found, value)
           )
       )
   )
 
-// Whether a field of a lent record is an array that is read by value, which copies. The
-// mark of the field tells where a loan is expected, see expect_lent.
-let reads_lent :=
-  | (g b : bytes) (ty node : u32) : bool -> match is_loan ty with
-    | false -> false
-    | true  -> match is_array (lent_inside ty) with
-      | true  -> opposite (is_loan (noted_mark g b node))
-      | false -> false
+// The value of a field whose words are here. Where a value is asked, one with an array
+// copies. Where a loan is expected, or a field of it, it stays with the record, and stays
+// says that this has a name or is lent. The mark of the field tells which, see expect_lent.
+let field_value :=
+  | (g b : bytes) (node ty operand : u32) (stays : bool) (at : u32) : (u32, u32) -> (
+    let lent := match is_shown (noted_mark g b node) with
+      | true  -> stays
+      | false -> false;
+    let whole := match is_shown ty with
+      | true  -> arrays_own g b (owner_of ty) 0 0 32
+      | false -> owned ty;
+    match true with
+      | _ when opposite whole          -> (ty, operand)
+      | _ when lent                    -> (loan_of ty, operand)
+      | _ when outlives_local g b node -> not_lowered g at
+      | _ -> copy_part g b (owner_of ty) operand at
+  )
+
+// The record of a field, which a field in turn lends.
+let lower_holder :=
+  | (g b : bytes) (atom : u32) : (u32, u32) -> (
+    let place := unwrapped b atom;
+    let _     := match node_kind b place = tree_select with
+      | true  -> expect_lent g b place (loan_type 0)
+      | false -> 0;
+    lower_number g b atom
+  )
+
+let is_shown :=
+  | (ty : u32) : bool -> match is_loan ty with
+    | true  -> true
+    | false -> shows_product ty
 
 // Whether a path reads a local that a clause borrowed and does not write. The checker
 // takes the part as a copy that the clause holds, so the clause may outlive the local.
