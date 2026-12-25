@@ -3,8 +3,8 @@
 [Contents](README.md) · [Overview](overview.md) · [Instructions](instructions.md) ·
 [Decisions](decisions.md) · [Verification](verification.md)
 
-Status: proposed. This page keeps what was decided about 25 features that Lyren does not
-need in Coda now, and about sessions, caches and artifacts. It replaces chapters 24, 25
+Status: proposed. This page keeps what was decided about 23 features that need no form
+in Coda now, and about sessions, caches and artifacts. It replaces chapters 24, 25
 and 30 to 33 and the sections on these features in all other chapters. The
 [old text][old] has the full designs.
 
@@ -32,7 +32,8 @@ chapters contradicted each other, the entry under *Settle first* says so.
 
 ## 2. Written by the lowering
 
-The front end writes these 17 features with the needed forms. The
+Most of these 16 features belong to Lyren, and a program may use them today or later. The
+front end writes them with the needed forms. The
 [overview](overview.md#4-how-lyren-reaches-words-calls-and-branches) says how. A form of
 its own can only make them faster or easier to check.
 
@@ -53,7 +54,7 @@ its own can only make them faster or easier to check.
 | `arena` | Objects that end together | The library takes one large object and hands out parts. Reset needs the grants of all parts. A reservation inside counts as an allocation, also without a general heap | How the parts come back to one state if their number is not constant |
 | `collections` | Slices, spans, owned spans, vectors and tuples as types | A view has five properties: address, length, owner, whether it is writable, and the release function ([ADR-062](decisions.md#adr-062)). Read-only is the default. The rules at a boundary stand in [machine code](machine.md) | A loop in which separate values for address and length hide a fact |
 | `mutable_views` | Writable views as other types | A writable view can become a read-only one. The way back does not exist | Nothing. The mode of a grant says it |
-| `niche` | Sums without a tag | Exactly one alternative has a payload, and the others use its unused codes. [Types](types.md) has the present rule for the producer. No unused code comes from a pointer. A code that no alternative uses has no meaning, and a match sends it to its last edge | A pass that needs to know that a word is such a code |
+| `niche` | Sums without a tag | Exactly one alternative has a payload, and the others use its unused codes. [Types](types.md) has the present rule for the producer. A nonnull reference has the unused code 0 where Lyren [promises it](types.md#43-sums). A code that no alternative uses has no meaning, and a match sends it to its last edge | A pass that needs to know that a word is such a code |
 
 ### 2.3 Threads
 
@@ -146,48 +147,9 @@ found no room. The old text dropped it.
   on to the caller.
 - A failure that nobody handles ends the program. This is another outcome than a trap.
 
-### 2.5 Choosing code by processor
-
-`feature_dispatch` adds a test for a feature of the processor and tables of variants.
-
-- A feature is present or absent for a whole run.
-- The variants of a function have one signature and one meaning. They differ in speed.
-- The first variant in the order of priority whose features are all present is taken.
-  The old text had a trap if none fits. A variant for the base of the target avoids it.
-- Code that needs a feature is reached only behind its test. Inlining and linking keep
-  the test. The linker refuses a call around it.
-- On x86-64 the answer comes from `cpuid` and `xgetbv`, since the system has to save the
-  registers too. On AArch64 it comes from the `ID_AA64` registers. In Wasm it is an
-  immutable import.
-
-Settle first: which programs gain more from a choice at run time than from a build for
-one processor. Without variants in one module a foreign call and a `switch` are enough.
-
 ## 3. Later
 
-### 3.1 Vectors (`simd`)
-
-| Subject | Decided |
-| --- | --- |
-| Types | `vector<T,N>` with a word or a float as T, and `mask<N>`. N is 1 to 65,535, and a vector has at most 65,536 bits |
-| Meaning | Each lane has the result of the scalar operation |
-| Memory | Lanes without padding, lane 0 first. Bit i of a mask is bit i mod 8 of byte i / 8, and unused bits are 0 |
-| Access | The whole range is checked before any lane is read or written. No access goes past the last element, not even one whose result is dropped. The tail uses a mask or scalar code |
-| Reductions | The instruction fixes the order, and each step rounds once. Another order gives other floats |
-| Shuffles | The indices are literals. A lane number that is a value has to be proved to be below N |
-
-Settle first:
-
-- One width of 128 bits, which every target has, or widths of the target. Registers
-  whose size is known only at run time have no answer here.
-- Whether a conversion or an insertion may trap. The old text had both.
-- The order of a reduction: from lane 0 up, or a fixed tree. The old chapters had both.
-- Which loops of the pinned workloads gain. The [optimization plan](optimization.md) has
-  the passes that would write such code.
-- Results of NaN lanes follow [ADR-076](decisions.md#adr-076), not the old rule that
-  kept the payload.
-
-### 3.2 Relaxed floats (`fastmath`)
+### 3.1 Relaxed floats (`fastmath`)
 
 `fmuladd` is the only relaxed form now. It covers what the `fast` profile of
 [Lyren][l15] permits: joining a multiplication with the one addition that uses it.
@@ -205,7 +167,7 @@ A relaxation is a finite set of results for each input. It never adds or removes
 and never changes the order of memory actions. Settle first: which set, and a program of
 Lyren that is allowed to use it.
 
-### 3.3 Debug data (`debug`)
+### 3.2 Debug data (`debug`)
 
 | Subject | Decided |
 | --- | --- |
@@ -220,7 +182,7 @@ Settle first: whether the records stand in the module or beside it, since old de
 chose both. Then how a pass carries the name of a value along, and what a debugger shows
 for a value that a pass has removed.
 
-### 3.4 Dynamic linking (`dynamic`)
+### 3.3 Dynamic linking (`dynamic`)
 
 | Subject | Decided |
 | --- | --- |
@@ -240,7 +202,7 @@ Settle first:
   copied, and a later access was a trap.
 - Whether a static program loses anything. Lyren's ordinary programs have no loader.
 
-### 3.5 Component Model (`component`)
+### 3.4 Component Model (`component`)
 
 The rules of [Lyren][l35] come first: version-locked worlds, the Canonical ABI, no
 silent use of Preview 1. These decisions add to them.
@@ -263,7 +225,7 @@ The limits were 64 levels of types, 16,777,216 bytes in one string or list, and 
 handles. Settle first: the [Core profile](wasm.md) with memory works, and a host for the
 tests is pinned.
 
-### 3.6 Boards (`board`)
+### 3.5 Boards (`board`)
 
 The [board contract of Lyren][l36] decides reset, vectors, memory and faults for a
 Cortex-M3. These decisions add to it.
@@ -286,11 +248,11 @@ Settle first:
 - A header `CODAFLSH` of 64 bytes in raw flash was our own invention. No loader reads
   it, so it needs a user first.
 
-### 3.7 Targets without an operating system
+### 3.6 Targets without an operating system
 
 These are `x86_64-unknown-none` and `aarch64-unknown-none`, with ELF64, static linking
 and the C convention and first feature of the [Linux target](machine.md#12-targets).
-A [board](#36-boards-board) follows the same rules.
+A [board](#35-boards-board) follows the same rules.
 
 | Subject | Decided |
 | --- | --- |

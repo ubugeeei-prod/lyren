@@ -16,12 +16,13 @@ Start with the [overview](overview.md). Then read what your work needs.
 | [Types](types.md) | What can a module contain? How is data laid out? Which limits hold? |
 | [Memory](memory.md) | Who may access which bytes? What do threads, devices and the stack need? |
 | [Host](host.md) | How does a program get start data, files, C functions and threads? |
+| [Vectors](vectors.md) | How do vectors and tests for processor features work? |
 | [Verification](verification.md) | What is a run? What do the verifier and a pass have to show? |
 | [Machine code](machine.md), [ABI and object files](machine-2.md) | How does a module become a native program? |
 | [Wasm](wasm.md) | How does it become a Wasm module? |
 | [Optimization](optimization.md) | What does the proposal add to the plan of main? |
 | [Decisions](decisions.md) | Why is it so? |
-| [Later](later.md) | What about vectors, components, boards, caches and the rest? |
+| [Later](later.md) | What about components, boards, caches and the rest? |
 | [Execution](semantics.md) | The execution rules of the revision that this branch starts from |
 
 Each fact has one place. A table row is the rule, and text beside it explains only what

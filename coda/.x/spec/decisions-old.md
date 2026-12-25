@@ -18,7 +18,7 @@ class. The [later features](later.md) have what is left of their designs.
 | <a id="adr-024"></a>ADR-024 | A function declares its effects, divided into state effects and control effects | Superseded by ADR-069 and ADR-075. A module has no effect list. See ADR-025 |
 | <a id="adr-029"></a>ADR-029 | There are no exceptions, and a trap is final | Superseded by ADR-064. Both parts hold again: `exceptions` is not used, and ADR-011 has the rule for traps |
 | <a id="adr-030"></a>ADR-030 | There are no `async` instructions, and the front end builds state machines | Superseded by ADR-064. Holds again by ADR-075: `async` is lowered |
-| <a id="adr-031"></a>ADR-031 | Vectors wait for a later version | Superseded by ADR-064. Holds again by ADR-075: `simd` is later, and vector code of the source becomes scalar code |
+| <a id="adr-031"></a>ADR-031 | Vectors wait for a later version | Superseded by ADR-064. Now [ADR-083](decisions.md#adr-083) |
 | <a id="adr-033"></a>ADR-033 | A global has a constant initializer and its own origin | No form yet. Constants and globals live in flat memory, see [open points](instructions.md#12-open-points) |
 | <a id="adr-036"></a>ADR-036 | The format has a text and a binary form and no JSON | Superseded by ADR-069 |
 | <a id="adr-037"></a>ADR-037 | The binary form is canonical, and its bytes are the identity of a module | On hold by ADR-069 until an artifact needs it |

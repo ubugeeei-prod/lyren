@@ -4,7 +4,8 @@
 [Memory](memory.md) · [Decisions](decisions.md)
 
 Status: proposed. This page has every instruction that Coda needs for Lyren.
-It replaces chapters 05 to 08, 10 and 36.
+It replaces chapters 05 to 08, 10 and 36. The forms of step F5 are in
+[vectors](vectors.md).
 
 The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
 whose text decides. F0 to F3 and P2 are steps of the
@@ -293,8 +294,8 @@ Instructions 102 to 229 of the old registry belong to
 | `handler_*`, `perform`, `resume`, `abort` | Direct calls, references, state machines |
 | `fail`, `try` | A tag in the results and a `switch`, or an outcome |
 | `region_*` | `split` and `merge` |
-| `feature_test` | A foreign call and a `switch` |
-| `v_*`, `mask_*` | Later: vectors |
+| `feature_test` | [`feature`](vectors.md#4-processor-features) and a `switch` |
+| `v_*`, `mask_*` | [Vectors](vectors.md) |
 | `dynamic_*` | Later: dynamic linking |
 | `gc_*`; `throw`, `try_exc`, `landingpad`, `exception_tag` `exception_payload`, `resume_unwind` | Not used |
 

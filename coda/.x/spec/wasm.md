@@ -60,6 +60,7 @@ refused, if the compiler adds the same name.
 | Coda | Wasm |
 | --- | --- |
 | `i32`, `i64`, `f32`, `f64` | The same type |
+| `v128` | The same type |
 | `ptr` | `i32`, an offset in the memory |
 | `["fn",...]` | `i32`, an index in the table |
 | `state`, `own` | Nothing: no local, input or result |

@@ -51,14 +51,14 @@ the format.
 
 ## 3. Features
 
-The first design had 30 features. Lyren needs five of them
+The first design had 30 features. Seven need forms of their own
 ([ADR-075](decisions.md#adr-075)).
 
 | Class | Features | Meaning |
 | --- | --- | --- |
-| Needed | `core`, `memory`, `sync`, `atomics`, `fnptr` | The [instructions](instructions.md). `f32`, `f64` and volatile access are among them |
-| Lowered before Coda | `cert`, `wideint`, `f128`, `fin`, `threads`, `tls`, `channels`, `async`, `handlers`, `effect_rows`, `fail`, `state_regions`, `arena`, `collections`, `niche`, `mutable_views`, `feature_dispatch` | The front end writes them with the needed forms |
-| Later | `simd`, `fastmath`, `debug`, `board`, `component`, `dynamic` | Speed, tools and further targets. Programs are correct without them |
+| Forms of Coda | `core`, `memory`, `sync`, `atomics`, `fnptr`, `simd`, `feature_dispatch` | The [instructions](instructions.md) and [vectors](vectors.md). `f32`, `f64` and volatile access are among them |
+| Written by the lowering | `cert`, `wideint`, `f128`, `fin`, `threads`, `tls`, `channels`, `async`, `handlers`, `effect_rows`, `fail`, `state_regions`, `arena`, `collections`, `niche`, `mutable_views` | What Lyren has of them is as much a condition as the first row. The front end writes it with those forms |
+| Later | `fastmath`, `debug`, `board`, `component`, `dynamic` | Tools and further targets. `fmuladd` is there for `fast` already |
 | Not used | `gc`, `exceptions` | Lyren has neither a mandatory tracing collector nor an unwinding runtime |
 
 [Later features](later.md) keeps what was decided about the last three classes.
@@ -72,6 +72,9 @@ The first design had 30 features. Lyren needs five of them
 | `fin n` and ranges | A word. The checks of its conversions are comparisons |
 | binary16 and binary128 | Library code over words |
 | Products and tuples | One value for each field. In memory a layout with fixed offsets |
+| Vectors and masks | [`v128`](vectors.md), as many as the lanes fill |
+| `refine t p` | The words of t. The predicate is tested where Lyren has no proof, and it leaves nothing behind |
+| Choice by processor | [`feature`](vectors.md#4-processor-features) and a function with `needs` |
 | Sums, `option`, `result` | A tag and the words of the largest alternative, or the compact code of the [layout](types.md). A match is a `switch` |
 | `unit`, `never` | No value. A block that no path leaves by a return |
 | `fail e` and `with attempt` | A result list that starts with a tag. The caller branches on it. Several failure types are cases of one tag. If a result owns an object, each case is an [outcome](instructions.md#outcomes) |
@@ -160,7 +163,8 @@ track.
 | | F2. `slot`, `alloc`, accesses, `split`, `merge`, lending to calls, outcomes | Each claim of the verifier has a module that is refused without it. The interpreter tracks objects and never contradicts the verifier |
 | | F3. Atomics and threads on flat memory, which need F0 only. Then those on owned memory, `share` and volatile, which need F2 | The scenarios of Lyren's [memory model][l22] |
 | | F4. Shapes for pointers in memory, if the experiment succeeds | A tree and a reversed list verify |
-| **After these** | Passes that use tokens, certificates, vectors, further targets | The [optimization plan](optimization.md) and its measurements |
+| | F5. [Vectors and processor features](vectors.md), which need F0 and F1 | The byte count of the design book gives the same for lengths 0, 1, 15, 16, 17, 31, 32 and 33 with and without vectors |
+| **After these** | Passes that use tokens, certificates, loops as vectors, further targets | The [optimization plan](optimization.md) and its measurements |
 
 A step of the machine track also needs the step of the format track with the same forms:
 M1 and M4 need F0, M3 needs F1 and F3, P2 needs references in the reader, P3 needs F2.
@@ -173,6 +177,8 @@ and it needs no new form at all. F0 is next, since nearly every program opens a 
 Today C0 compiles S0 to B0, and a native lowerer turns that into a program. B0 and Coda
 stay two contracts with two verifiers. They are compared by output, exit status and
 failure.
+
+Vectors are no reason to wait, since B0 has none. All of Lyren needs F5 too.
 
 Coda replaces B0 for ordinary programs when P1, P2, M1, M2 and F0 are done, F1 and M3
 cover the operations of the released language, and all of this holds:
@@ -225,9 +231,10 @@ own objects, lend them to calls and return them. These things are left.
 | 4 | An index into owned memory that Lyren has proved and the [rules for bounds](memory.md#how-a-bound-is-shown) do not show, without a comparison. Lyren [demands that][l30p] | A module carries no proof | Certificates (decision C). A length that is needed for the proof is kept |
 | 5 | A thread that gets a `state`, and two threads with a grant for the same bytes | `thread` passes a word | A thread that takes a list of grants as a call does, and gives them back at its join |
 | 6 | An owned object in a tree, a list or a sum that stays a value | A `state` is never stored | [Shapes](memory.md#9-pointers-in-memory), step F4 |
-| 7 | In owned memory: an empty vector without a request, two providers of storage, a leak that Lyren permits. An alignment above 16 on arm64 | No form | One small form or rule for each |
+| 7 | `option (ref a)` in one word, which [Lyren promises][l24] on native targets | `ptr` has no null, and an address in flat memory has 4 bytes | A pointer that may be absent, with an ending that asks. It comes with F4 |
+| 8 | In owned memory: an empty vector without a request, two providers of storage, a leak that Lyren permits. An alignment above 16 on arm64 | No form | One small form or rule for each |
 
-Flat memory is a way around 4 to 7, except for the alignment.
+Flat memory is a way around 4 to 6 and 8, except for the alignment.
 
 `["mul_high_u",a,b]` for 64 bits is no gap in what can be written, but wide integers and
 `checked.mul` cost a dozen words without it. The other direction: Lyren never needs
@@ -248,6 +255,7 @@ reader and verifier.
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
 [lift]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/lift/README.md
 [spec]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/README.md
+[l24]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/24-layout.md
 [l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
 [l26]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/26-destruction.md#exit-paths
 [l30p]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/30-execution.md#operation-preconditions

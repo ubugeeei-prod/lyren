@@ -2,7 +2,7 @@
 
 [Contents](README.md) · [Overview](overview.md) · [Instructions](instructions.md)
 
-Status: proposed. This page says what each decision means now, after ADR-069 to ADR-082.
+Status: proposed. This page says what each decision means now, after ADR-069 to ADR-083.
 It replaces chapter 35 and the index in chapter 36.
 
 An accepted decision binds this proposal only. It takes effect in the project after
@@ -88,9 +88,9 @@ Rejected: a second format with a converter. Every rule would exist twice.
 
 **Only the features that Lyren needs are a condition.** Proposed.
 
-Each of the 30 features is needed, lowered before Coda, later or not used. The needed
-ones are `core`, `memory`, `sync`, `atomics` and `fnptr`. A form belongs in Coda only if
-words, calls and branches lose something that the machine or the optimizer could use.
+What a Lyren program can contain is a condition, either as a form or written by the
+lowering. Boards and components are targets and come later. A form belongs in Coda only if words, calls and branches lose something that
+the machine or the optimizer could use. [Overview](overview.md#3-features) has the list.
 The other designs stay available, and a measurement or a counterexample can move a
 feature.
 Rejected: all features as a condition. Coda would wait for a collector and for
@@ -376,6 +376,13 @@ cannot lend `r` from `rw`, and the second repeats the checker of Lyren.
 `return_as` picks one and `invoke` has an edge for each. So no edge brings an object that
 does not exist. Rejected: an `own` that may be absent. Each use would need a proof that
 it is there, which the edge gives for nothing.
+
+### ADR-083
+
+**Vectors have 128 bits, and a function names the features it needs.** Proposed.
+
+Every target has registers of this size. A test guards code that needs more. Rejected:
+scalar code only, and a foreign call as the test, which the verifier could not check.
 
 ## Atomic and device access
 

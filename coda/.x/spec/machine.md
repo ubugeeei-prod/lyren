@@ -57,15 +57,15 @@ empty every register that [section 4](#4-instructions) names as fixed or changed
 | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` | COFF | `win64` | 64, 16 | `sse2`, `neon` | [Later step](machine-2.md) |
 
 All are little-endian with pointers of 64 bits and a stack aligned to 16 bytes. Wasm has
-[its own page](wasm.md). [Boards](later.md#36-boards-board) and
-[targets without an operating system](later.md#37-targets-without-an-operating-system)
+[its own page](wasm.md). [Boards](later.md#35-boards-board) and
+[targets without an operating system](later.md#36-targets-without-an-operating-system)
 come later. Any other name is refused.
 
 ### 1.3 Features of the processor
 
 The lowerer uses an instruction only if the target names its feature. A feature that is
-not on the list is refused. A choice at run time is a
-[foreign call and a `switch`](instructions.md#features).
+not on the list is refused. A choice at run time
+is the form [`feature`](vectors.md#4-processor-features), with names such as `x86_64.avx2`.
 
 | x86-64 | What it permits |
 | --- | --- |
@@ -75,7 +75,7 @@ not on the list is refused. A choice at run time is a
 | `bmi2` | Shifts without `cl` |
 | `popcnt`, `lzcnt`, `bmi1` | Counting bits, once a [form](instructions.md#12-open-points) exists |
 | `cx16` | Nothing now. No access has 16 bytes |
-| `sse3`, `ssse3`, `sse4.2`, `avx`, `avx2`, `avx512f`, `avx512bw`, `avx512dq`, `avx512vl` | Nothing now, except `avx` for `fma`. For [vectors](later.md) |
+| `sse3`, `ssse3`, `sse4.2`, `avx`, `avx2`, `avx512f`, `avx512bw`, `avx512dq`, `avx512vl` | [Vectors](vectors.md#5-lowering). `avx` also for `fma` |
 
 ## 2. Registers and calls inside of Coda
 

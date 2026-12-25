@@ -233,7 +233,7 @@ the module would be refused.
 | L13 | `copy_at`, `fill_at` | The same bytes, and no trap or action in the loop. `copy_at` acts as through a buffer, so a loop over overlapping ranges is no copy |
 | L14 | Two loops behind a comparison of the ranges | The fast loop gets the split state |
 | M18 | – | No instruction for it |
-| V1 to V6 | Grants instead of an overlap test | [Vector forms](later.md). No access past the last element. Floats keep their order. Padding between fields is not written. V5 needs the exact result of the scalar function |
+| V1 to V6 | Grants instead of an overlap test | [Vector forms](vectors.md). No access past the last element. Floats keep their order. Padding between fields is not written. V5 needs the exact result of the scalar function |
 
 ### 5.4 Whole program
 
@@ -284,7 +284,7 @@ in this proposal. Steps P, M and F are those of the [order of work](overview.md)
 | 11. Better machine code | Step 6 |
 | 12. Profiles | Decision D |
 | 13. Whole program | The build layer for summaries |
-| 14. Vectors | Vector forms, steps 8 and 9 |
+| 14. Vectors | Step F5, steps 8 and 9 |
 | 15. Large single items | A design for each |
 
 The programs of step P1 have failures as tags and all data in flat memory. For them this

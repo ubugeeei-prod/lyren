@@ -36,6 +36,7 @@ The column **In** is that of the [instructions](instructions.md): `main` is
 | `functions` | Functions with `name`, `results` and `blocks` | main |
 | `args`, `body`, `end` of a block | Types of its inputs, instructions, ending | main |
 | `data`, `imports`, the C signature of an export | [Host](host.md) | F0 |
+| `needs` of a function | [Features of the processor](vectors.md#4-processor-features) | F5 |
 | Device mappings | [Section 2.2](#22-device-mappings) | F3 |
 
 The [form in main][form] fixes the order of the fields and the rule for names. The
@@ -86,6 +87,7 @@ These declarations of the old chapters have no field.
 | --- | --- | --- | --- | --- |
 | `"i32"`, `"i64"` | All words of 32 or 64 bits, without a sign | No | The word | main |
 | `"f32"`, `"f64"` | All bit patterns of binary32 and binary64, every NaN included | No | The float | F1 |
+| `"v128"` | 128 bits, read as [lanes](vectors.md) | No | A vector register | F5 |
 | `["fn",[in...],[out...]]` | References to functions with these inputs and results. Never null | No | A code address | P2 |
 | `"ptr"`, `["ptr",align]` | An address and the object that it came from. The address is a multiple of `align`, which is 1 if it is not written | No | The address, 64 bits on a 64-bit target | F2 |
 | `"own"`, `["own",p,size,by]` | The duty to end one object | Yes | Nothing | F2 |
@@ -163,7 +165,8 @@ What a grant permits and how it changes is written in [memory](memory.md).
 | `multi` | The list `results`. It was never a type |
 | `cert`, `region` | The forms `split` and `merge` |
 | `fn` with convention and effects | `fn` with inputs and results only |
-| `vector`, `mask`, `gc`, `exception`, `module_handle`, `future`, `task`, `thread`, `waker`, `channel`, `cont`, `handler`, `handler_scope` | [Later](later.md) |
+| `vector`, `mask` | [`v128`](vectors.md) |
+| `gc`, `exception`, `module_handle`, `future`, `task`, `thread`, `waker`, `channel`, `cont`, `handler`, `handler_scope` | [Later](later.md) |
 
 ## 4. Layout
 
@@ -226,10 +229,13 @@ build. A length counts elements and has no sign. In a string it counts bytes.
 | Alignment | The larger one of tag and area |
 | Size of the sum | End of the area, rounded up to the alignment |
 
+Step 3 is a promise of Lyren and no optimization. It holds for every build.
+
 An unused code is a value that the type of the scalar never has, such as 2 in a Boolean
 or 254 in a `fin 254`. Unused bits of an integer, padding and the bytes of an inactive
 alternative are none. Chapter 24 says which scalars of a record qualify and how nested
-sums share the codes.
+sums share the codes. A nonnull reference of a native target has the code 0. An offset in
+flat memory has none, so `option (ref a)` keeps a tag there. That is a [gap][g7].
 
 | Type | Size | Alignment | Places |
 | --- | ---: | ---: | --- |
@@ -383,6 +389,7 @@ then has to
 | A pointer that may be absent, as one word | No null exists. Until then a tag stands beside the pointer. For a result two [outcomes](instructions.md#outcomes) do it |
 | Where resource bounds are written | Beside the module. Its form belongs to the artifact |
 
+[g7]: overview.md#10-what-is-missing-for-all-of-lyren
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
 [form]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#form
 [values]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#values

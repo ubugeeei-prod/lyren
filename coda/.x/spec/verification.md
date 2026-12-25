@@ -438,6 +438,8 @@ codes from upstream.
 | V615 | `free` without the whole object, with another pointer, or for an object of an import |
 | V618 | Volatile access outside of a mapping, or of another width |
 | V317, V619 to V621 | An order, type or operation that atomics do not have |
+| V643, V725, V732 | A function that [needs a feature](vectors.md#4-processor-features) is named without its test, or exported |
+| V645 | A lane or a byte number of a [vector](vectors.md) is too large |
 
 ### 9.3 Decided by the lowering
 
@@ -486,9 +488,7 @@ it brings its own reasons.
 | V640, V723, V728 | `gc` |
 | V641 | `state_regions` |
 | V642, V721, V722, V733, V739 | `dynamic` |
-| V643, V725, V732 | `feature_dispatch` |
 | V644, V731, V736 | `debug` |
-| V645 | `simd` |
 | V646 | `wideint` |
 | V647 | `f128` |
 | V648 | `fin` |
