@@ -28,8 +28,8 @@ let witness :=
 - **Projection.** `p.0` and `p.1` bind more tightly than application, so
   `f p.0` passes the first component. Any other number is a syntax error
   (E31) and a receiver that is no pair a type error (E37).
-- **Computation.** `(l, r).0` is `l`. An assumed `p` does not convert to
-  `(p.0, p.1)`.
+- **Computation.** `(l, r).0` is `l`. An assumed `p` converts to `(p.0, p.1)`, so
+  `refl` proves a law such as `map a a (| x -> x) = (| p -> p)`.
 - **Labels.** `(x : a, b)`, `(y : a, b)` and `(a, b)` are three types. A pair
   `(l, r)` fits any of them, and a projection never reads the label.
 - **Implicit inputs.** An argument of type `(x : a, b)` fixes the implicit

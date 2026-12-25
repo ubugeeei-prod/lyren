@@ -163,8 +163,7 @@ let carry :=
   component by component, and a constructor of a sum with parameters input by input.
 - **What stays.** `carry` is accepted, but its proof stays, because an equality has no
   rule yet. So does a value of an assumed type, an element of a family with an index and
-  a pair or an element of a sum with parameters that is not given by its parts. Such a
-  term prints as `(transport {| i -> a} x)`, which no program can write.
+  an element of a sum with parameters that is no constructor. Such a term prints as `(transport {| i -> a} x)`, which no program can write.
 - **Constant lines.** A line that is one assumed type at every point still keeps the
   transport. Only `refl` is known to be constant. So `| i -> x` and `refl` are two paths
   for conversion. [A program](../examples/dependent/constant.lyr) proves that they are

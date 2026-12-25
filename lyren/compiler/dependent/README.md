@@ -645,6 +645,6 @@ declarations and calls, since it numbers them for its cache. The
 This fragment requires written universe levels, apart from the one-letter
 level names that a signature or a declaration's clause inputs leave
 unbound. It omits bare `type` inference, usage inference beyond zero, eta
-for pairs and paths, local lets, patterns, tactics, recursive functions,
+for paths, local lets, patterns, tactics, recursive functions,
 arithmetic on values and code for more than
 [scalar programs](specialize.md).
