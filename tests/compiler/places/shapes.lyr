@@ -1,0 +1,350 @@
+// What stands where in a declaration: the arguments of a call, the parameters and the
+// result of a function, and the numbers that constants stand for. A range of tokens
+// goes from its first one to the one behind its last, and (0, 0) is none.
+let env.package.compiler.places.units.(arrow, assign, before_it, code_at, end_of)
+let env.package.compiler.places.units.(file_of, first_name, first_token, is_open)
+let env.package.compiler.places.units.(is_shut, known_as, last_row, name_token, number)
+let env.package.compiler.places.units.(partner, pipe, quoted, row_before, row_count)
+let env.package.compiler.places.units.(row_of, settle, value_at, value_of, word_in)
+let env.package.compiler.places.units.(word_let, word_match, word_with)
+
+// Argument p of the call of the name at `call`, counted from zero. What stands in front
+// of a |> is the last argument of the call behind it.
+let {super} argument :=
+  | (m : bytes) (call p : u32) : (u32, u32) ->
+    argument_from m call (end_of m (row_of m call)) (call + 1) p
+
+let argument_from :=
+  | (m : bytes) (call end i p : u32) : (u32, u32) -> match starts_argument m i end with
+    | true  -> match p with
+      | 0 -> (i, skip m i)
+      | _ -> argument_from m call end (skip m i) (p - 1)
+    | false -> match code_at m (call - 1) with
+      | _ when 0 < p -> (0, 0)
+      | _ when code_at m (call - 1) = pipe ->
+        (piped_from m (first_token m (row_of m call)) (call - 1), call - 1)
+      | _                                  -> (0, 0)
+
+// Behind the token, or behind the partner of an open bracket.
+let {super} skip :=
+  | (m : bytes) (token : u32) : u32 -> match is_open (code_at m token) with
+    | false -> token + 1
+    | true  -> match partner m token with
+      | 0 -> token + 1
+      | _ -> partner m token + 1
+
+let starts_argument :=
+  | (m : bytes) (i end : u32) : bool -> (
+    let code := code_at m i;
+    match code with
+      | _ when end < i + 1 -> false
+      | 40                 -> true
+      | 91                 -> true
+      | _ when code = number      -> true
+      | _ when code = quoted      -> true
+      | _ when code < word_in + 1 -> false
+      | _                         -> first_name < code
+  )
+
+// Where the expression in front of token i starts.
+let piped_from :=
+  | (m : bytes) (first i : u32) : u32 -> (
+    let code := code_at m (i - 1);
+    match code with
+      | _ when i < first + 2    -> i
+      | _ when is_shut code     -> piped_from m first (partner m (i - 1))
+      | _ when is_open code     -> i
+      | _ when ends_part code   -> i
+      | _ when code = word_with -> i
+      | _ when code = word_in   -> i
+      | _                       -> piped_from m first (i - 1)
+  )
+
+// Whether a code can stand only between two expressions.
+let ends_part :=
+  | (code : u32) : bool -> match code with
+    | 44 -> true
+    | 59 -> true
+    | _ when code = assign -> true
+    | _ when code = arrow  -> true
+    | _                    -> code = pipe
+
+// The parameter of this name in a function, counted from one, or zero.
+let {super} parameter :=
+  | (m : bytes) (row code : u32) : u32 -> (
+    let clause := behind_assign m row;
+    match clause with
+      | 0 -> 0
+      | _ when code_at m clause = 124 ->
+        parameter_from m (end_of m row) code (clause + 1) 1
+      | _                             -> 0
+  )
+
+let behind_assign :=
+  | (m : bytes) (row : u32) : u32 -> assign_from m (end_of m row) (name_token m row)
+
+let assign_from :=
+  | (m : bytes) (end i : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> match code_at m i = assign with
+      | true  -> i + 1
+      | false -> assign_from m end (skip m i)
+
+// A product or a tuple is one parameter, and its parts have no place in a call.
+let parameter_from :=
+  | (m : bytes) (end code i p : u32) : u32 -> (
+    let here := code_at m i;
+    match here with
+      | _ when end < i + 1  -> 0
+      | _ when here = arrow -> 0
+      | 58 -> 0
+      | 40 -> match is_whole m (i + 1) (partner m i) with
+        | true  -> parameter_from m end code (skip m i) (p + 1)
+        | false -> (
+          let (found, next) := grouped m (partner m i) code (i + 1) p;
+          match found with
+            | 0 -> parameter_from m end code (skip m i) next
+            | _ -> found
+        )
+      | _ when here = code -> p
+      | _                  -> parameter_from m end code (skip m i) (p + 1)
+  )
+
+let is_whole :=
+  | (m : bytes) (i end : u32) : bool -> match code_at m i with
+    | _ when i = end -> false
+    | 44             -> true
+    | 40             -> true
+    | 58             -> has_comma m i end
+    | _              -> is_whole m (skip m i) end
+
+let has_comma :=
+  | (m : bytes) (i end : u32) : bool -> match i < end with
+    | false -> false
+    | true  -> match code_at m i with
+      | 44 -> true
+      | _  -> has_comma m (skip m i) end
+
+// The parameter of this name among those of one type, and the number of the next one.
+let grouped :=
+  | (m : bytes) (end code i p : u32) : (u32, u32) -> match code_at m i with
+    | _ when i = end -> (0, p)
+    | 58             -> (0, p)
+    | _ when code_at m i = code -> (p, p)
+    | _                         -> grouped m end code (i + 1) (p + 1)
+
+// What a function gives if that is one expression, perhaps behind some lets.
+let {super} result :=
+  | (m : bytes) (row : u32) : (u32, u32) -> (
+    let end    := end_of m row;
+    let clause := behind_assign m row;
+    let start  := match clause with
+      | 0 -> 0
+      | _ when code_at m clause = 124 -> behind_arrow m end (clause + 1)
+      | _                             -> clause;
+    match start with
+      | 0 -> (0, 0)
+      | _ when branches m start end -> (0, 0)
+      | _ when is_block m start end -> last_part m (start + 1) (end - 1) start end
+      | _                           -> (start, end)
+  )
+
+let is_block :=
+  | (m : bytes) (start end : u32) : bool -> match code_at m start with
+    | 40 -> partner m start + 1 = end
+    | _  -> false
+
+let behind_arrow :=
+  | (m : bytes) (end i : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> match code_at m i = arrow with
+      | true  -> i + 1
+      | false -> behind_arrow m end (skip m i)
+
+let branches :=
+  | (m : bytes) (i end : u32) : bool -> match i < end with
+    | false -> false
+    | true  -> match code_at m i with
+      | 124 -> true
+      | _ when code_at m i = word_match -> true
+      | _                               -> branches m (i + 1) end
+
+// Behind the last semicolon from i on, or all from `start` to `stop`.
+let last_part :=
+  | (m : bytes) (i end start stop : u32) : (u32, u32) -> match i < end with
+    | false -> (start, stop)
+    | true  -> match code_at m i with
+      | 59 -> last_part m (i + 1) end (i + 1) end
+      | _  -> last_part m (skip m i) end start stop
+
+// The expression of the local that the name at `token` means, or none.
+let {super} local :=
+  | (m : bytes) (token : u32) : (u32, u32) ->
+    local_from m (row_of m token) (before_it m token)
+
+let local_from :=
+  | (m : bytes) (row i : u32) : (u32, u32) -> match first_token m row < i with
+    | false -> (0, 0)
+    | true  -> match code_at m (i - 1) = word_let with
+      | false -> local_from m row (before_it m i)
+      | true  -> match name_token m row with
+        | _ when name_token m row = i -> (0, 0)
+        | _ when code_at m (i + 1) = assign ->
+          (i + 2, semicolon m (end_of m row) (i + 2))
+        | _                                 -> local_from m row (before_it m i)
+
+let semicolon :=
+  | (m : bytes) (end i : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match code_at m i with
+      | 59 -> i
+      | _  -> semicolon m end (skip m i)
+
+// Whether the name `code` in a file means this declaration. One in the same file goes
+// before those of other files.
+let {super} means :=
+  | (m : bytes) (code file row : u32) : bool -> match file_of m row with
+    | _ when file_of m row = file -> true
+    | _ -> match in_file m file (last_row m code) with
+      | 0 -> true
+      | _ -> false
+
+// The declaration of a chain that is in this file, counted from one, or zero.
+let {super} in_file :=
+  | (m : bytes) (file row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when file_of m (row - 1) = file -> row
+    | _                                 -> in_file m file (row_before m (row - 1))
+
+// What is known of a declaration: nothing yet, that it is a constant or that it is not.
+let {super} constant := 1
+
+let {super} variable := 2
+
+// Find the number of every constant, also of one that others make up.
+let {super} settle_all :=
+  | (m : bytes) (row : u32) : u32 -> match row_count m - row with
+    | 0 -> 0
+    | _ -> (
+      let _ := settled m row 32;
+      settle_all m (row + 1)
+    )
+
+// Whether the declaration is a constant. The depth ends a constant that needs itself.
+let settled :=
+  | (m : bytes) (row depth : u32) : bool -> match known_as m row with
+    | 1 -> true
+    | 2 -> false
+    | _ -> (
+      let start := name_token m row + 2;
+      let (good, value) := match true with
+        | _ when depth = 0                -> (false, 0)
+        | _ when end_of m row < start + 1 -> (false, 0)
+        | _ when code_at m (start - 1) = assign ->
+          total m (file_of m row) start (end_of m row) depth
+        | _                                     -> (false, 0);
+      let _ := match good with
+        | true  -> settle m row constant value
+        | false -> settle m row variable 0;
+      good
+    )
+
+// A sum of products of numbers and constants.
+let total :=
+  | (m : bytes) (file start end depth : u32) : (bool, u32) -> (
+    let stop := sum_end m start end;
+    let (good, value) := multiplied m file start stop depth;
+    match good with
+      | false -> (false, 0)
+      | true  -> more_sum m file stop end depth value
+  )
+
+let more_sum :=
+  | (m : bytes) (file i end depth so_far : u32) : (bool, u32) -> match i < end with
+    | false -> (true, so_far)
+    | true  -> (
+      let stop := sum_end m (i + 1) end;
+      let (good, value) := multiplied m file (i + 1) stop depth;
+      match code_at m i with
+        | _ when is_false good -> (false, 0)
+        | 43 -> more_sum m file stop end depth (so_far + value)
+        | _  -> more_sum m file stop end depth (so_far - value)
+    )
+
+let is_false :=
+  | (answer : bool) : bool -> match answer with
+    | true  -> false
+    | false -> true
+
+// The first + or - from i on, or the end.
+let {super} sum_end :=
+  | (m : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match code_at m i with
+      | 43 -> i
+      | 45 -> i
+      | _  -> sum_end m (skip m i) end
+
+let multiplied :=
+  | (m : bytes) (file start end depth : u32) : (bool, u32) -> (
+    let next := skip m start;
+    let (good, value) := atom m file start end depth;
+    match good with
+      | false -> (false, 0)
+      | true  -> match end - next with
+        | 0 -> (true, value)
+        | _ when code_at m next = 42 -> (
+          let (also, by) := multiplied m file (next + 1) end depth;
+          (also, value * by)
+        )
+        | _ when code_at m next = 47 -> divided m file (next + 1) end depth value
+        | _                          -> (false, 0)
+  )
+
+// Only a last divisor, since a division goes from the left to the right.
+let divided :=
+  | (m : bytes) (file i end depth value : u32) : (bool, u32) -> (
+    let (good, by) := atom m file i end depth;
+    match true with
+      | _ when is_false good  -> (false, 0)
+      | _ when by = 0         -> (false, 0)
+      | _ when skip m i = end -> (true, value / by)
+      | _                     -> (false, 0)
+  )
+
+let atom :=
+  | (m : bytes) (file i end depth : u32) : (bool, u32) -> (
+    let code := code_at m i;
+    match code with
+      | _ when end < i + 1      -> (false, 0)
+      | _ when code = number    -> (true, value_at m i)
+      | 40 when 0 < partner m i -> total m file (i + 1) (partner m i) depth
+      | _ when first_name < code -> (
+        let row := declared m file code;
+        match row with
+          | 0 -> (false, 0)
+          | _ when settled m (row - 1) (depth - 1) -> (true, value_of m (row - 1))
+          | _                                      -> (false, 0)
+      )
+      | _                        -> (false, 0)
+  )
+
+// The declaration of a name for this file, counted from one, or zero.
+let declared :=
+  | (m : bytes) (file code : u32) : u32 -> (
+    let last := last_row m code;
+    let here := in_file m file last;
+    match here with
+      | 0 -> last
+      | _ -> here
+  )
+
+// The constant that a name means in this file, counted from one, or zero.
+let {super} constant_named :=
+  | (m : bytes) (file code : u32) : u32 -> (
+    let row := declared m file code;
+    match row with
+      | 0 -> 0
+      | _ when known_as m (row - 1) = constant -> row
+      | _                                      -> 0
+  )

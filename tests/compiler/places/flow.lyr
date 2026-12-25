@@ -1,0 +1,483 @@
+// Which constants are places of a state. The search starts at each access to memory and
+// follows the address back: through locals, through the results of functions and
+// through parameters into every call. The first part of a sum is its base, and a
+// constant behind it is only a distance.
+let env.package.compiler.native.checks.(require)
+let env.package.compiler.places.desk.(cleared, find_row, finds_base, finds_used)
+let env.package.compiler.places.desk.(item_row, items_base, items_used, met_base)
+let env.package.compiler.places.desk.(met_most, most_finds, most_items, room)
+let env.package.compiler.places.shapes.(argument, constant_named, local, means)
+let env.package.compiler.places.shapes.(parameter, result, skip, sum_end)
+let env.package.compiler.places.units.(accessors, after_known, apart, arrow, assign)
+let env.package.compiler.places.units.(before_it, code_at, file_of, first_name)
+let env.package.compiler.places.units.(last_row, last_token, name_token, number)
+let env.package.compiler.places.units.(pair_access, partner, pipe, row_before, row_of)
+let env.package.compiler.places.units.(value_at, value_of, word_match, word_size)
+
+// An address is the variable of the state, its function, the first token of the range
+// and the one behind its last, how many bytes the access takes if it is this very
+// address, the call that led here or zero, one if a later parameter led here, and by
+// how much the address is multiplied.
+let address := new (u32, u32, u32, u32, u32, u32, u32, u32)
+
+let {super} searched :=
+  | (m : bytes) : u32 -> (
+    let _ := cleared m met_base (met_base + met_most * 4);
+    let _ := put4 (m, items_used, 0);
+    let _ := put4 (m, finds_used, 0);
+    let _ := from_words m accessors;
+    follow_all m 0
+  )
+
+let from_words :=
+  | (m : bytes) (word : u32) : u32 -> match after_known - word with
+    | 0 -> 0
+    | _ -> (
+      let _ := from_calls m word (last_token m word);
+      from_words m (word + 1)
+    )
+
+let from_calls :=
+  | (m : bytes) (word call : u32) : u32 -> match call with
+    | 0 -> 0
+    | _ -> (
+      let _ := match word < pair_access with
+        | true  -> named_access m word call
+        | false -> pair_accessed m word call;
+      from_calls m word (before_it m call)
+    )
+
+// load_word STATE ADDRESS and its like.
+let named_access :=
+  | (m : bytes) (word call : u32) : u32 -> (
+    let (state, stop) := argument m call 0;
+    let (start, end)  := argument m call 1;
+    match end with
+      | 0 -> 0
+      | _ when call = name_token m (row_of m call) -> 0
+      | _ when stop - state = 1 -> first_step m (code_at m state) start end word
+      | _                       -> 0
+  )
+
+// get (STATE, ADDRESS) and its like.
+let pair_accessed :=
+  | (m : bytes) (word call : u32) : u32 -> match code_at m (call + 1) with
+    | 40 when code_at m (call + 3) = 44 -> (
+      let end := comma m (partner m (call + 1)) (call + 4);
+      first_step m (code_at m (call + 2)) (call + 4) end word
+    )
+    | _                                 -> 0
+
+let comma :=
+  | (m : bytes) (end i : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match code_at m i with
+      | 44 -> i
+      | _  -> comma m end (skip m i)
+
+let first_step :=
+  | (m : bytes) (state start end word : u32) : u32 ->
+    match first_name < state with
+      | false -> 0
+      | true  -> (
+        let home := row_of m start;
+        push m (address (state, home, start, end, width word, 0, 0, 1))
+      )
+
+// The words of units.lyr stand in pairs that take four, two, four and one byte.
+let width :=
+  | (word : u32) : u32 -> match (word - accessors) / 2 with
+    | 1 -> 2
+    | 3 -> 1
+    | _ -> 4
+
+// Add an address unless the search has met it.
+let push :=
+  | (m : bytes) (a : address) : u32 -> (
+    let address (state, home, start, end, reach, call, far, times) := a;
+    let first  := (start * 31 + end) * 31 + (state * 31 + home) * 7;
+    let second := reach * 131 + call * 17 + far * 5 + times;
+    let bucket := met_base + (first + second * 961) % met_most * 4;
+    match has_item m a (get4 (m, bucket)) with
+      | true  -> 0
+      | false -> add_item m a bucket
+  )
+
+let has_item :=
+  | (m : bytes) (a : address) (item : u32) : bool -> match item with
+    | 0 -> false
+    | _ when same_address a (item_at m (item - 1)) -> true
+    | _ -> (
+      has_item m a (get4 (m, items_base + (item - 1) * item_row + 32))
+    )
+
+let same_address :=
+  | (a b : address) : bool -> (
+    let address (state, home, start, end, reach, call, far, times) := a;
+    let address (state_b, home_b, start_b, end_b, reach_b, call_b, far_b, times_b) := b;
+    match true with
+      | _ when apart start start_b -> false
+      | _ when apart end end_b     -> false
+      | _ when apart state state_b -> false
+      | _ when apart home home_b   -> false
+      | _ when apart reach reach_b -> false
+      | _ when apart call call_b   -> false
+      | _ when apart far far_b     -> false
+      | _                          -> times = times_b
+  )
+
+let item_at :=
+  | (m : bytes) (item : u32) : address -> (
+    let f := item_word m (item * item_row);
+    address (f 0, f 1, f 2, f 3, f 4, f 5, f 6, f 7)
+  )
+
+let item_word :=
+  | (m : bytes) (at i : u32) : u32 ->
+    get4 (m, items_base + at + i * 4)
+
+let add_item :=
+  | (m : bytes) (a : address) (bucket : u32) : u32 -> (
+    let address (state, home, start, end, reach, call, far, times) := a;
+    let item := get4 (m, items_used);
+    let at   := items_base + item * item_row;
+    let _    := room item most_items;
+    let _    := put4 (m, at, state);
+    let _    := put4 (m, at + 4,  home);
+    let _    := put4 (m, at + 8,  start);
+    let _    := put4 (m, at + 12, end);
+    let _    := put4 (m, at + 16, reach);
+    let _    := put4 (m, at + 20, call);
+    let _    := put4 (m, at + 24, far);
+    let _    := put4 (m, at + 28, times);
+    let _    := put4 (m, at + 32, get4 (m, bucket));
+    let _    := put4 (m, bucket, item + 1);
+    put4 (m, items_used, item + 1)
+  )
+
+let follow_all :=
+  | (m : bytes) (item : u32) : u32 -> (
+    match item < get4 (m, items_used) with
+      | false -> 0
+      | true  -> (
+        let _ := follow m (item_at m item);
+        follow_all m (item + 1)
+      )
+  )
+
+let follow :=
+  | (m : bytes) (a : address) : u32 -> (
+    let address (_, _, start, end, _, _, _, _) := a;
+    let whole := partner m start + 1;
+    match end - start with
+      | 0 -> 0
+      | _ when is_wrapped m start end -> push m (a |> over (start + 1) (whole - 1))
+      | 4 when is_from_end m start    -> found_from_end m a
+      | _ when is_sum m start end     -> followed_sum m a
+      | _                             -> 0
+  )
+
+let over :=
+  | (start end : u32) (a : address) : address -> (
+    let address (state, home, _, _, reach, call, far, times) := a;
+    address (state, home, start, end, reach, call, far, times)
+  )
+
+let is_wrapped :=
+  | (m : bytes) (start end : u32) : bool -> match code_at m start with
+    | 40 -> partner m start + 1 = end
+    | _  -> false
+
+// size b - NUMBER, a register that a function names. It stands at the end of a state.
+let is_from_end :=
+  | (m : bytes) (start : u32) : bool -> match code_at m start = word_size with
+    | false -> false
+    | true  -> match code_at m (start + 2) with
+      | 45 -> code_at m (start + 3) = number
+      | _  -> false
+
+let found_from_end :=
+  | (m : bytes) (a : address) : u32 -> (
+    let address (_, _, start, _, _, _, _, _) := a;
+    add_find m a (row_of m start) (0 - value_at m (start + 3))
+  )
+
+let is_sum :=
+  | (m : bytes) (i end : u32) : bool -> (
+    let code := code_at m i;
+    match i < end with
+      | false -> true
+      | true  -> match code with
+        | 44  -> false
+        | 59  -> false
+        | 124 -> false
+        | _ when code = assign     -> false
+        | _ when code = arrow      -> false
+        | _ when code = pipe       -> false
+        | _ when code = word_match -> false
+        | _                        -> is_sum m (skip m i) end
+  )
+
+let followed_sum :=
+  | (m : bytes) (a : address) : u32 -> (
+    let address (_, _, start, end, _, _, _, times) := a;
+    let (row, by) := base m start end;
+    let stop := sum_end m start end;
+    match row with
+      | 0 when stop = end -> followed_part m a
+      | 0                 -> followed_parts m (a |> without_reach) start end
+      | _ -> (
+        let value := value_of m (row - 1) * by * times;
+        match stop with
+          | _ when stop = end -> add_find m a (row - 1) value
+          | _                 -> add_find m (a |> without_reach) (row - 1) value
+      )
+  )
+
+let without_reach :=
+  | (a : address) : address -> (
+    let address (state, home, start, end, _, call, far, times) := a;
+    address (state, home, start, end, 0, call, far, times)
+  )
+
+// The constant that an address starts with, counted from one, and its factor. A step
+// through a table can stand before the place of the table, as in i * 4 + rows.
+let base :=
+  | (m : bytes) (i end : u32) : (u32, u32) -> (
+    let start := behind_steps m i end;
+    let stop  := sum_end m start end;
+    let (from, to, by) := factor m start stop;
+    match start with
+      | _ when is_wrapped m start stop -> base m (start + 1) (stop - 1)
+      | _ when 0 < by -> (
+        let (row, inner) := base m from to;
+        (row, inner * by)
+      )
+      | _ when stop - start = 1 -> (named_at m start, 1)
+      | _                       -> (0, 1)
+  )
+
+let behind_steps :=
+  | (m : bytes) (i end : u32) : u32 -> (
+    let stop := sum_end m i end;
+    match stop with
+      | _ when stop = end       -> i
+      | _ when is_step m i stop -> behind_steps m (stop + 1) end
+      | _                       -> i
+  )
+
+// A product of which no side is a constant.
+let is_step :=
+  | (m : bytes) (i end : u32) : bool -> match is_product m i end with
+    | false -> false
+    | true  -> (
+      let (from, to, by) := factor m i end;
+      match by with
+        | 0 -> true
+        | _ when to - from = 1 -> named_at m from = 0
+        | _                    -> false
+    )
+
+// The constant that one token names, counted from one, or zero.
+let named_at :=
+  | (m : bytes) (token : u32) : u32 -> match first_name < code_at m token with
+    | true  -> constant_named m (file_of m (row_of m token)) (code_at m token)
+    | false -> 0
+
+// What a number multiplies in X * NUMBER or NUMBER * X, and that number, or zero.
+let factor :=
+  | (m : bytes) (start end : u32) : (u32, u32, u32) -> (
+    let next := skip m start;
+    match code_at m next with
+      | _ when end < next + 2 -> (0, 0, 0)
+      | 42 when skip m (next + 1) = end -> match number with
+        | _ when code_at m start = number      -> (next + 1, end, value_at m start)
+        | _ when code_at m (next + 1) = number -> (start, next, value_at m (next + 1))
+        | _                                    -> (0, 0, 0)
+      | _                               -> (0, 0, 0)
+  )
+
+let followed_parts :=
+  | (m : bytes) (a : address) (i end : u32) : u32 -> (
+    let stop := sum_end m i end;
+    let (row, _) := base m i stop;
+    let _ := match row with
+      | 0 when is_product m i stop -> 0
+      | 0 -> followed_part m (a |> over i stop)
+      | _ -> 0;
+    match code_at m stop with
+      | _ when stop = end -> 0
+      | 43                -> followed_parts m a (stop + 1) end
+      | _                 -> 0
+  )
+
+let is_product :=
+  | (m : bytes) (i end : u32) : bool -> match i < end with
+    | false -> false
+    | true  -> match code_at m i with
+      | 37 -> true
+      | 42 -> true
+      | 47 -> true
+      | 60 -> true
+      | 61 -> true
+      | _  -> is_product m (skip m i) end
+
+// One part of a sum, which starts with no constant.
+let followed_part :=
+  | (m : bytes) (a : address) : u32 -> (
+    let address (_, _, start, end, _, _, _, _) := a;
+    let (from, to, by) := factor m start end;
+    let code := code_at m start;
+    match end - start with
+      | _ when 0 < by                 -> push m (a |> over from to |> times_more by)
+      | _ when is_product m start end -> 0
+      | _ when is_wrapped m start end -> push m a
+      | _ when code < first_name + 1  -> 0
+      | 1 -> followed_name m a code
+      | _ -> followed_call m a code
+  )
+
+let times_more :=
+  | (by : u32) (a : address) : address -> (
+    let address (state, home, start, end, reach, call, far, times) := a;
+    address (state, home, start, end, reach, call, far, times * by)
+  )
+
+let followed_name :=
+  | (m : bytes) (a : address) (code : u32) : u32 -> (
+    let address (_, _, start, _, _, _, _, _) := a;
+    let (from, to) := local m start;
+    let row := row_of m start;
+    let p   := parameter m row code;
+    match to with
+      | 0 when 0 < p -> followed_parameter m a row p
+      | 0            -> followed_call m a code
+      | _            -> push m (a |> over from to)
+  )
+
+// The results of all functions that the name means in this file.
+let followed_call :=
+  | (m : bytes) (a : address) (code : u32) : u32 -> (
+    let address (_, _, start, _, _, _, _, _) := a;
+    results m (a |> called_at start) code (file_of m (row_of m start)) (last_row m code)
+  )
+
+let called_at :=
+  | (call : u32) (a : address) : address -> (
+    let address (state, home, start, end, reach, _, far, times) := a;
+    address (state, home, start, end, reach, call, far, times)
+  )
+
+let results :=
+  | (m : bytes) (a : address) (code file row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let (start, end) := result m (row - 1);
+      let _ := match end with
+        | 0 -> 0
+        | _ when means m code file (row - 1) -> push m (a |> over start end)
+        | _                                  -> 0;
+      results m a code file (row_before m (row - 1))
+    )
+
+// The search came into a function by a call, so it leaves through the same one. An
+// access in the function itself takes its address from every call.
+let followed_parameter :=
+  | (m : bytes) (a : address) (row p : u32) : u32 -> (
+    let address (state, home, _, _, _, call, _, _) := a;
+    let code := code_at m (name_token m row);
+    match call with
+      | 0 -> (
+        let held := match home = row with
+          | true  -> parameter m row state
+          | false -> 0;
+        from_callers m a row code p held (last_token m code)
+      )
+      | _ -> (
+        let (start, end) := argument m call (p - 1);
+        match end with
+          | 0 -> 0
+          | _ -> push m (a |> over start end |> called_at 0)
+      )
+  )
+
+// `held` is the parameter with the state, or zero. The one behind it is the address by
+// custom. A later one can be anything, so what comes from there counts for less.
+let from_callers :=
+  | (m : bytes) (a : address) (row code p held call : u32) : u32 ->
+    match call with
+      | 0 -> 0
+      | _ -> (
+        let caller := row_of m call;
+        let (start, end) := argument m call (p - 1);
+        let next := a |> over start end |> far_unless (p = held + 1) held;
+        let _    := match end with
+          | 0 -> 0
+          | _ when call = name_token m caller -> 0
+          | _ when means m code (file_of m caller) row -> match held with
+            | 0 -> push m next
+            | _ -> (
+              let (from, to) := argument m call (held - 1);
+              match to - from with
+                | 1 when first_name < code_at m from ->
+                  push m (next |> in_state (code_at m from) caller)
+                | _                                  -> 0
+            )
+          | _                                          -> 0;
+        from_callers m a row code p held (before_it m call)
+      )
+
+let far_unless :=
+  | (near : bool) (held : u32) (a : address) : address -> (
+    let address (state, home, start, end, reach, call, far, times) := a;
+    match held with
+      | 0           -> address (state, home, start, end, reach, call, 1,   times)
+      | _ when near -> address (state, home, start, end, reach, call, far, times)
+      | _           -> address (state, home, start, end, reach, call, 1,   times)
+  )
+
+let in_state :=
+  | (state home : u32) (a : address) : address -> (
+    let address (_, _, start, end, reach, call, far, times) := a;
+    address (state, home, start, end, reach, call, far, times)
+  )
+
+// A find has the declaration of the place, its value, its bytes, and the state.
+let add_find :=
+  | (m : bytes) (a : address) (row value : u32) : u32 -> (
+    let address (state, home, _, _, reach, _, far, _) := a;
+    let find := get4 (m, finds_used);
+    let at   := finds_base + find * find_row;
+    let _    := room find most_finds;
+    let _    := put4 (m, at, row);
+    let _    := put4 (m, at + 4,  value);
+    let _    := put4 (m, at + 8,  reach);
+    let _    := put4 (m, at + 12, state);
+    let _    := put4 (m, at + 16, home);
+    let _    := put4 (m, at + 20, far);
+    match same_find m at finds_base with
+      | true  -> 0
+      | false -> put4 (m, finds_used, find + 1)
+  )
+
+// Whether one of the finds before the one at `at` says the same.
+let same_find :=
+  | (m : bytes) (at i : u32) : bool -> match i with
+    | _ when i = at              -> false
+    | _ when equal_find m i at 0 -> true
+    | _                          -> same_find m at (i + find_row)
+
+let equal_find :=
+  | (m : bytes) (i j k : u32) : bool -> match k with
+    | _ when k = find_row -> true
+    | _ when get4 (m, i + k) = get4 (m, j + k) -> equal_find m i j (k + 4)
+    | _                                        -> false
+
+let {super} find_count :=
+  | (m : bytes) : u32 ->
+    get4 (m, finds_used)
+
+// Field i of a find, in the order of add_find.
+let {super} find_word :=
+  | (m : bytes) (find i : u32) : u32 ->
+    get4 (m, finds_base + find * find_row + i * 4)

@@ -1,0 +1,237 @@
+// The places of a program by state, and the pairs of them that share a byte.
+let env.package.compiler.native.checks.(require)
+let env.package.compiler.places.desk.(most_pairs, most_places, pair_row, pairs_base)
+let env.package.compiler.places.desk.(pairs_used, place_row, places_base, places_used)
+let env.package.compiler.places.desk.(room)
+let env.package.compiler.places.flow.(find_count, find_word)
+let env.package.compiler.places.roots.(forget_nodes, is_root, node_word, walk_count)
+let env.package.compiler.places.roots.(walk_node, walked)
+let env.package.compiler.places.shapes.(constant)
+let env.package.compiler.places.units.(apart, before_it, code_at, code_of, concat)
+let env.package.compiler.places.units.(end_of, known_as, last_row, last_token)
+let env.package.compiler.places.units.(name_token, spelled, value_of)
+
+// How many constants and registers are places. One can be a place of many states.
+let {super} name_count :=
+  | (m : bytes) (place n : u32) : u32 -> match place_count m - place with
+    | 0 -> n
+    | _ when has_row m place 0 -> name_count m (place + 1) n
+    | _                        -> name_count m (place + 1) (n + 1)
+
+let {super} place_count :=
+  | (m : bytes) : u32 ->
+    get4 (m, places_used)
+
+let has_row :=
+  | (m : bytes) (place other : u32) : bool -> match place - other with
+    | 0 -> false
+    | _ when place_word m other 0 = place_word m place 0 -> true
+    | _                                                  -> has_row m place (other + 1)
+
+let {super} pair_count :=
+  | (m : bytes) : u32 ->
+    get4 (m, pairs_used)
+
+let {super} place_word :=
+  | (m : bytes) (place i : u32) : u32 ->
+    get4 (m, places_base + place * place_row + i * 4)
+
+let {super} compared :=
+  | (m : bytes) : u32 -> (
+    let _ := put4 (m, places_used, 0);
+    let _ := put4 (m, pairs_used,  0);
+    let _ := forget_nodes m;
+    let _ := take_finds m 0;
+    pairs_from m 0 1
+  )
+
+let take_finds :=
+  | (m : bytes) (find : u32) : u32 -> match find_count m - find with
+    | 0 -> 0
+    | _ -> (
+      let _ := match is_guess m find with
+        | true  -> 0
+        | false -> (
+          let _ := walked m find;
+          take_roots m find 0
+        );
+      take_finds m (find + 1)
+    )
+
+// A constant that came through a later parameter can be a size or a kind. It counts as
+// a place if it is no small number and the program never calculates with it.
+let is_guess :=
+  | (m : bytes) (find : u32) : bool -> match find_word m find 5 with
+    | 0 -> false
+    | _ when find_word m find 1 < 128 -> true
+    | _ -> (
+      let code := code_at m (name_token m (find_word m find 0));
+      calculates m (last_token m code)
+    )
+
+let calculates :=
+  | (m : bytes) (token : u32) : bool -> match token with
+    | 0 -> false
+    | _ when is_operator (code_at m (token - 1)) -> true
+    | _ when is_operator (code_at m (token + 1)) -> true
+    | _                                          -> calculates m (before_it m token)
+
+let is_operator :=
+  | (code : u32) : bool -> match code with
+    | 37 -> true
+    | 42 -> true
+    | 45 -> true
+    | 47 -> true
+    | 60 -> true
+    | _  -> code = 61
+
+let take_roots :=
+  | (m : bytes) (find i : u32) : u32 -> match walk_count m - i with
+    | 0 -> 0
+    | _ -> (
+      let node := walk_node m i;
+      let _    := match is_root m node with
+        | true  -> add_place m find (node_word m node 0) (node_word m node 1)
+        | false -> 0;
+      take_roots m find (i + 1)
+    )
+
+let add_place :=
+  | (m : bytes) (find state home : u32) : u32 -> (
+    let place := get4 (m, places_used);
+    let at    := places_base + place * place_row;
+    let row   := find_word m find 0;
+    let start := find_word m find 1;
+    let _     := room place most_places;
+    let _     := put4 (m, at, row);
+    let _     := put4 (m, at + 4, start);
+    let _     := put4 (m, at + 8, bytes_of m row start (find_word m find 2));
+    let _     := put4 (m, at + 12, state);
+    let _     := put4 (m, at + 16, home);
+    match has_place m place 0 with
+      | true  -> 0
+      | false -> put4 (m, places_used, place + 1)
+  )
+
+let has_place :=
+  | (m : bytes) (place other : u32) : bool -> match other with
+    | _ when other = place              -> false
+    | _ when same_place m place other 0 -> true
+    | _                                 -> has_place m place (other + 1)
+
+let same_place :=
+  | (m : bytes) (a b i : u32) : bool -> match i with
+    | 5 -> true
+    | _ when place_word m a i = place_word m b i -> same_place m a b (i + 1)
+    | _                                          -> false
+
+// NAME_end says where the table NAME ends. Without it only its first byte counts.
+let bytes_of :=
+  | (m : bytes) (row start reach : u32) : u32 -> (
+    let name := spelled m (code_at m (name_token m row));
+    let end  := last_row m (code_of m (concat [name, "_end"]));
+    match end with
+      | 0 -> at_least_one reach
+      | _ when known_as m (end - 1) = constant ->
+        table_bytes (value_of m row) (value_of m (end - 1)) start
+      | _                                      -> at_least_one reach
+  )
+
+// Both constants can count in words, and then the place is four times the first one.
+let table_bytes :=
+  | (first end start : u32) : u32 -> match first with
+    | 0 -> end
+    | _ -> (end - first) * (start / first)
+
+let at_least_one :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | _ -> n
+
+let pairs_from :=
+  | (m : bytes) (a b : u32) : u32 -> match a + 1 < place_count m with
+    | false -> 0
+    | true  -> match b with
+      | _ when b = place_count m -> pairs_from m (a + 1) (a + 2)
+      | _ -> (
+        let _ := match shares m a b with
+          | true  -> add_pair m a b
+          | false -> 0;
+        pairs_from m a (b + 1)
+      )
+
+let shares :=
+  | (m : bytes) (a b : u32) : bool -> (
+    let row   := place_word m a 0;
+    let other := place_word m b 0;
+    match true with
+      | _ when row = other -> false
+      | _ when apart (place_word m a 3) (place_word m b 3) -> false
+      | _ when apart (place_word m a 4) (place_word m b 4) -> false
+      | _ when is_free m a b        -> false
+      | _ when mentions m row other -> false
+      | _ when mentions m other row -> false
+      | _ when is_end m row other   -> false
+      | _ when is_end m other row   -> false
+      | _                           -> true
+  )
+
+// Whether neither place starts within the other one. The last word of a state ends at
+// zero, so the distances count and not the ends.
+let is_free :=
+  | (m : bytes) (a b : u32) : bool -> (
+    let distance := place_word m a 1 - place_word m b 1;
+    match distance < place_word m b 2 with
+      | true  -> false
+      | false -> match 0 - distance < place_word m a 2 with
+        | true  -> false
+        | false -> true
+  )
+
+// Whether a constant is made of the other one.
+let mentions :=
+  | (m : bytes) (row other : u32) : bool -> (
+    let start := name_token m row + 1;
+    has_code m (code_at m (name_token m other)) start (end_of m row)
+  )
+
+let has_code :=
+  | (m : bytes) (code i end : u32) : bool -> match i with
+    | _ when i = end            -> false
+    | _ when code_at m i = code -> true
+    | _                         -> has_code m code (i + 1) end
+
+let is_end :=
+  | (m : bytes) (row other : u32) : bool -> (
+    let name := spelled m (code_at m (name_token m row));
+    code_of m (concat [name, "_end"]) = code_at m (name_token m other)
+  )
+
+// One pair for two constants, though they can meet in several states.
+let add_pair :=
+  | (m : bytes) (a b : u32) : u32 -> (
+    let pair := get4 (m, pairs_used);
+    let _    := room pair most_pairs;
+    let _    := put4 (m, pairs_base + pair * pair_row, a);
+    let _    := put4 (m, pairs_base + pair * pair_row + 4, b);
+    match has_pair m pair 0 with
+      | true  -> 0
+      | false -> put4 (m, pairs_used, pair + 1)
+  )
+
+let has_pair :=
+  | (m : bytes) (pair other : u32) : bool -> match other with
+    | _ when other = pair -> false
+    | _ when apart (pair_row_of m pair 0) (pair_row_of m other 0) ->
+      has_pair m pair (other + 1)
+    | _ when apart (pair_row_of m pair 1) (pair_row_of m other 1) ->
+      has_pair m pair (other + 1)
+    | _                                                           -> true
+
+// The declaration of one of the two places.
+let {super} pair_row_of :=
+  | (m : bytes) (pair i : u32) : u32 -> place_word m (pair_word m pair i) 0
+
+let {super} pair_word :=
+  | (m : bytes) (pair i : u32) : u32 ->
+    get4 (m, pairs_base + pair * pair_row + i * 4)
