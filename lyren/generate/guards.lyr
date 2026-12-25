@@ -1,0 +1,209 @@
+// The guards of arms, see guards.md. A guard is total and pure, so running one whose
+// arm is not reached shows no difference. It sees what its pattern binds of the subject,
+// and it runs in a group of its own that gives one word, so a long row of guarded arms
+// nests nothing and shares its variables.
+//
+// The guard slot of an arm, or zero, and the arm's body after it.
+let arm_guard :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let slot := sibling_of b (child_of b clause);
+    match node_kind b slot = tree_guard with
+      | true  -> slot
+      | false -> 0
+  )
+
+let arm_body :=
+  | (b : bytes) (clause : u32) : u32 -> match arm_guard b clause with
+    | 0 -> sibling_of b (child_of  b clause)
+    | _ -> sibling_of b (arm_guard b clause)
+
+// Whether an arm from clause on has a guard.
+let some_guard :=
+  | (b : bytes) (clause : u32) : bool -> match true with
+    | _ when clause = 0             -> false
+    | _ when 0 < arm_guard b clause -> true
+    | _                             -> some_guard b (sibling_of b clause)
+
+// S0 selects an arm by one word. The words of a wide integer and the guards beside a
+// number, a text or another value that only names match are tried here in the order of
+// the arms, and the number of the first arm that matches is that word. A guard runs
+// only if no arm before it matched. The last arm matches what is left.
+let number_arms :=
+  | (g b : bytes) (ty operand first : u32) : u32 -> (
+    let _ := emit_text g "match true with";
+    number_arm g b ty operand first 0
+  )
+
+let number_arm :=
+  | (g b : bytes) (ty operand clause number : u32) : u32 -> (
+    let next := sibling_of b clause;
+    let _    := match next with
+      | 0 -> emit_on_line g 2 "| _"
+      | _ -> (
+        let _ := emit_on_line g 2 "| _ when ";
+        try_arm g b ty operand clause
+      );
+    let _ := emit_text    g " -> ";
+    let _ := emit_decimal g number;
+    match next with
+      | 0 -> 0
+      | _ when generation_failed g -> 0
+      | _                          -> number_arm g b ty operand next (number + 1)
+  )
+
+let try_arm :=
+  | (g b : bytes) (ty operand clause : u32) : u32 -> match arm_guard b clause with
+    | 0 -> (
+      let (head, _) := pattern_parts b (child_of b clause);
+      emit_same g b ty operand head
+    )
+    | _ -> (
+      let _ := lower_guard g b ty operand clause;
+      emit_text g " = 1"
+    )
+
+// A decision between patterns may ask for a guard in several of its cases, so these
+// guards run before it, in the order of their arms. The result of the guard at offset N
+// is the word gN.
+let lower_guards :=
+  | (g b : bytes) (ty operand clause : u32) : u32 -> match true with
+    | _ when clause = 0          -> 0
+    | _ when generation_failed g -> 0
+    | _ -> (
+      let _ := match arm_guard b clause with
+        | 0 -> 0
+        | _ -> name_guard g b ty operand clause;
+      lower_guards g b ty operand (sibling_of b clause)
+    )
+
+let name_guard :=
+  | (g b : bytes) (ty operand clause : u32) : u32 -> (
+    let _ := emit_on_line g 0 "let ";
+    let _ := emit_guard   g b clause;
+    let _ := emit_text g " := ";
+    let _ := lower_guard g b ty operand clause;
+    let _ := emit_byte g 59;
+    reserve_wildcard g (node_start b (arm_guard b clause))
+  )
+
+// The word of a guard: one if the value has the shape of the pattern and the guard
+// holds. It ends as any other group, with a status, which says nothing about a guard.
+// C0 reads the inside of the group two levels deeper, one for the parenthesis around it
+// and one for its own, which are those of the binding and the group here.
+let lower_guard :=
+  | (g b : bytes) (ty operand clause : u32) : u32 -> (
+    let at        := node_start b (first_child b (arm_guard b clause));
+    let floor     := unwind_floor g;
+    let groups    := load_word g 40;
+    let variables := load_word g 36;
+    let flat      := load_word g generate_flat_words;
+    let _         := store_word g 32 (unwind_count g);
+    let _         := emit_byte g 40;
+    let (_, value) := begin_step g at;
+    let _ := open_shape g b ty operand clause at;
+    let _ := store_word g 40 (groups + 1);
+    let (kind, holds) := lower_named g b ty operand clause;
+    let _ := finish_group g b kind holds (groups + 1);
+    let _ := emit_on_line g 0 ");";
+    let _ := emit_line     g 0;
+    let _ := emit_variable g value;
+    let _ := emit_byte     g 41;
+    let _ := store_word g 40 groups;
+    let _ := store_word g 32 floor;
+    let _ := store_word g 36 variables;
+    store_word g generate_flat_words flat
+  )
+
+// The group of a guard, which runs only for a value of the shape of its pattern: the
+// number itself beside a numeral, and the constructors that the pattern names, since no
+// other value has what the names stand for.
+let open_shape :=
+  | (g b : bytes) (ty operand clause at : u32) : u32 -> (
+    let (head, _) := pattern_parts b (child_of b clause);
+    match true with
+      | _ when numeral_node b head -> (
+        let _ := emit_text g "match ";
+        let _ := emit_same g b ty operand head;
+        let _ := emit_text g " with";
+        let _ := emit_on_line g 2 "| false -> (0, 0)";
+        emit_on_line g 2 "| true -> ("
+      )
+      | _ when number_type ty -> emit_byte g 40
+      | _ when needs_shape g b ty operand clause at -> (
+        let _ := emit_text g "match (";
+        let _ := emit_shape g b clause;
+        let _ := set_decision g 0 0;
+        let _ := emit_text g ") with";
+        let _ := emit_on_line g 2 "| 0 -> (0, 0)";
+        emit_on_line g 2 "| _ -> ("
+      )
+      | _                                           -> emit_byte g 40
+  )
+
+// The guard with the names of its arm, as its type and its word.
+let lower_named :=
+  | (g b : bytes) (ty operand clause : u32) : (u32, u32) -> (
+    let mark      := local_count g;
+    let _         := bind_names g b clause ty operand false;
+    let condition := first_child b (arm_guard b clause);
+    let (kind, holds) := lower_condition g b condition;
+    let _ := store_word g 20 mark;
+    let _ := match true with
+      | _ when generation_failed g -> 0
+      | _ when joinable kind       -> 0
+      | _                          -> refuse g violated_type (node_start b condition);
+    (kind, holds)
+  )
+
+let emit_guard :=
+  | (g b : bytes) (clause : u32) : u32 -> (
+    let _ := emit_byte g 103;
+    emit_decimal g (node_start b (arm_guard b clause))
+  )
+
+let emit_held :=
+  | (g b : bytes) (clause : u32) : u32 -> (
+    let _ := emit_guard g b clause;
+    emit_text g " = 1"
+  )
+
+// A decision found an arm whose pattern matches and whose guard is open, see
+// decide. The guards of the arms from there on that match alike are tried
+// in one match of S0, and what they leave over is decided in its last case,
+// which is one group deeper.
+let decide_guards :=
+  | (g b : bytes) (clause number : u32) : u32 -> (
+    let groups := load_word g 40;
+    let at     := decision_word g 12;
+    match true with
+      | _ when too_deep g (place_at g 0 0) -> exceeded g exceeded_groups at
+      | _ when generation_descend g at     -> (
+        let _ := store_word g 40 (groups + 1);
+        let _ := emit_inner g 40;
+        let _ := emit_text  g "match true with";
+        let _ := try_guards g b clause number;
+        let _ := emit_inner g 41;
+        let _ := store_word g 40 groups;
+        generation_ascend g 0
+      )
+      | _                                  -> 0
+  )
+
+let try_guards :=
+  | (g b : bytes) (clause number : u32) : u32 -> (
+    let _ := put (g, arm_mark number, 1);
+    let _ := emit_text g " | _ when ";
+    let _ := emit_held g b clause;
+    let _ := emit_text    g " -> ";
+    let _ := emit_decimal g number;
+    let (open, after) := open_arm g b (sibling_of b clause) (number + 1);
+    let alike := match open_place g b (child_of b open) (decision_word g 4) 0 0 with
+      | 0 -> 0 < arm_guard b open
+      | _ -> false;
+    match alike with
+      | true  -> try_guards g b open after
+      | false -> (
+        let _ := emit_text g " | _ -> ";
+        decide g b open after
+      )
+  )

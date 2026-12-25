@@ -219,9 +219,6 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_words | `decide_bool` of words and of bools, true and false, with a wrapped sum, a call and a comparison as operands. | `value true` |
 | equal_guards | Guards on a `u32` match: an equality, a guarded numeral before the same unguarded one, and a call. | `value 1345` |
 | equal_options | A guard on the payload of `some`, and guards on a bool. | `value 1432` |
-| guard_heads | Guards below two constructors, on texts, wide numbers and names of two depths. | `value ((11, 1, 2, 3, 11), (4, 5, 7, 8, 9, 10))` |
-| guard_options | A guard that reads two options of a tuple, and guards on a result in an option in a sum. | `value ((1, 2, 3, 4, 5), (5, 1, 2, 5, 3, 4))` |
-| guard_lent | Guards on a text and an index, behind a loan of a sum whose number is neither. | `value (5, 1, 2, 3, 4, 5)` |
 | equal_loop | 100,000 tail calls out of a match with a guard. | `value 100000` |
 | equal_mixed | `true = u32 1`. | rejected type at `u32` |
 | equal_number | A word as a guard. | rejected type at `n` |
@@ -661,6 +658,7 @@ The programs of [functions that call each other](cycles.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md), of [sums with type parameters](applied.md), of
-[functions in places](stored.md), of [wide values](wide.md), of [long runs of bindings](runs.md), of [polymorphic inputs](polymorphic.md), of
+[functions in places](stored.md), of [wide values](wide.md), of [long runs of
+bindings](runs.md), of [polymorphic inputs](polymorphic.md), of [guards](guards.md), of
 [options and results with owners](owned.md), of [lent owners](loans.md) and of
 [products with labels](labels.md) stand on pages of their own.
