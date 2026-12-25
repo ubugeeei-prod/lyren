@@ -54,7 +54,8 @@ test. The heap serves as long as a slot is left and fails with `oom` then.
 
 The machine takes 15 MiB, the most that a program may ask for, and touches
 only what it uses. It holds 262,144 slots, 262,144 built texts with 6 MiB of
-bytes, 2 MiB of [arrays](arrays.md) and of fields that do not fit in a slot, 65,536
+bytes, 2 MiB of [arrays](arrays.md), of [handlers](../elaborate/handlers.md#in-native-code) and of
+fields that do not fit in a slot, 65,536
 cells and 256 providers. A full table is a limit, but a heap without slots is `oom`,
 which an `attempt` handles.
 
