@@ -1,0 +1,197 @@
+// The characters that a document of XML can have, which of them make a name and which
+// ones a reader changes. The letters of a name are those of the fifth edition of XML
+// 1.0, which has no list of single languages.
+let env.package.cmp.(same)
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.list
+let env.package.text.scalar
+let env.package.text.scan
+
+// The index of the first byte that starts no character of XML.
+let {public} past_legal :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> match get (text, at) - 32 < 96 with
+      | true  -> past_legal text (at + 1)
+      | false ->
+        let next := past_scalar text at
+        match next = at with
+          | true  -> at
+          | false -> past_legal text next
+
+// The index behind the character here, or the same index if XML has none like it.
+let past_scalar :=
+  | (text : bytes) (at : u32) : u32 ->
+    let (code, next) := scalar.decode text at
+    match is_legal code with
+      | false -> at
+      | true  -> match next - at = scalar.width code with
+        | true  -> next
+        | false -> at
+
+// Whether the text ends in the middle of the character that starts here. The rest of
+// it cannot be known, but some rest would do.
+let {public} is_cut :=
+  | (text : bytes) (at : u32) : bool ->
+    let start := copy.drop at text
+    match grows start "\x80\x80\x80" with
+      | true  -> true
+      | false -> grows start "\xbf\xbf\xbf"
+
+let grows :=
+  | (start rest : bytes) : bool ->
+    let (_, next) := scalar.decode (copy.append start rest) 0
+    size start < next
+
+// Whether XML has a character with this number.
+let {public} is_legal :=
+  | (code : u32) : bool -> match code with
+    | _ when code < 32    -> ascii.layout code
+    | _ when code < 55296 -> true
+    | _ when code < 65536 -> code - 57344 < 8190
+    | _                   -> code < 1114112
+
+// The index behind a name, or the same index if none starts here.
+let {public} past_name :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  ->
+      let (code, next) := scalar.decode text at
+      match starts_name code with
+        | true  -> past_name_rest text next
+        | false -> at
+
+let past_name_rest :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  ->
+      let (code, next) := scalar.decode text at
+      match continues_name code with
+        | true  -> past_name_rest text next
+        | false -> at
+
+let starts_name :=
+  | (code : u32) : bool -> match code with
+    | _ when code < 128      -> starts_plain_name code
+    | _ when code - 192 < 23 -> true
+    | _ when code - 216 < 31 -> true
+    | _ when code < 248      -> false
+    | _ when code < 768      -> true
+    | _ when code < 880      -> false
+    | 894                -> false
+    | _ when code < 8192 -> true
+    | _                  -> starts_later_name code
+
+let starts_plain_name :=
+  | (code : u32) : bool -> match code with
+    | 58 -> true
+    | 95 -> true
+    | _  -> ascii.letter code
+
+let starts_later_name :=
+  | (code : u32) : bool -> match true with
+    | _ when code - 8204 < 2      -> true
+    | _ when code - 8304 < 288    -> true
+    | _ when code - 11264 < 1008  -> true
+    | _ when code - 12289 < 43007 -> true
+    | _ when code - 63744 < 1232  -> true
+    | _ when code - 65008 < 526   -> true
+    | _                           -> code - 65536 < 917504
+
+let continues_name :=
+  | (code : u32) : bool -> match code with
+    | 45  -> true
+    | 46  -> true
+    | 183 -> true
+    | _ when code - 48 < 10   -> true
+    | _ when code - 768 < 112 -> true
+    | _ when code - 8255 < 2  -> true
+    | _                       -> starts_name code
+
+// The index of the first byte that is not ASCII.
+let {public} past_plain :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> match get (text, at) < 128 with
+      | true  -> past_plain text (at + 1)
+      | false -> at
+
+// A line break of two bytes is one line feed, and so is a CR alone.
+let {public} with_line_feeds :=
+  | (words : bytes) : bytes -> match scan.until 13 words 0 = size words with
+    | true  -> words
+    | false ->
+      copy.replace "\r\n" "\n" words |> copy.replace "\r" "\n"
+
+// In a value a line break or a tab of the document counts as a blank.
+let {public} with_blanks :=
+  | (words : bytes) : bytes -> match scan.until_in "\t\n\r" words 0 = size words with
+    | true  -> words
+    | false ->
+      with_line_feeds words |> copy.replace "\n" " " |> copy.replace "\t" " "
+
+// The character with a number that XML has.
+let {public} text_of :=
+  | (code : u32) : bytes ->
+    let result := alloc (scalar.width code)
+    let _      := scalar.into result code 0
+    result
+
+// The five names that every document knows.
+let {public} entity := (
+  | known bytes
+  | unknown
+)
+
+let {public} entity_of :=
+  | (name : bytes) : entity -> match true with
+    | _ when same name "lt"   -> known "<"
+    | _ when same name "gt"   -> known ">"
+    | _ when same name "amp"  -> known "&"
+    | _ when same name "quot" -> known "\""
+    | _ when same name "apos" -> known "'"
+    | _                       -> unknown
+
+// The pieces of a text as one, where the last piece is the first in the list. A
+// single piece needs no copy.
+let {public} joined :=
+  | (pieces : [bytes]) : bytes -> match pieces with
+    | [] -> ""
+    | [last, ..before] -> match before with
+      | []       -> last
+      | [_, .._] -> list.reversed pieces |> copy.concat
+
+// Whether a text is a word, whatever the case of its letters. The word itself is in
+// lower case.
+let {public} is_word :=
+  | (word text : bytes) : bool -> match size text = size word with
+    | true  -> same_letters word text 0
+    | false -> false
+
+let same_letters :=
+  | (word text : bytes) (at : u32) : bool -> match at with
+    | _ when at = size word -> true
+    | _ when ascii.to_lower (get (text, at)) = get (word, at) ->
+      same_letters word text (at + 1)
+    | _                                                       -> false
+
+// Whether a whole text is a name.
+let {public} is_name :=
+  | (name : bytes) : bool -> match size name with
+    | 0 -> false
+    | _ -> past_name name 0 = size name
+
+// Whether XML has all characters of a text.
+let {public} is_text :=
+  | (words : bytes) : bool -> past_legal words 0 = size words
+
+// Whether this is a version that a reader of XML 1.0 takes, such as 1.1.
+let {public} is_version :=
+  | (said : bytes) : bool -> match find.is_at "1." said 0 with
+    | true  -> match size said with
+      | 2 -> false
+      | _ -> scan.past_digits said 2 = size said
+    | false -> false

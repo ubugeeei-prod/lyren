@@ -1,0 +1,281 @@
+// The numbers in the titles are the sections of XML 1.0, fifth edition. The texts come
+// from its grammar and from the examples of its sections 2.4, 2.5, 2.7 and 3.3.3.
+let env.memory := 8
+
+let env.package.cmp.(same)
+
+let env.package.encoding.xml
+
+let env.package.num.digits
+
+let env.package.text.copy
+
+let is :=
+  | (wanted seen : bytes) : u32 -> match same wanted seen with
+    | true  -> 1
+    | false -> 0
+
+// What the document says, written again, or the place and the reason.
+let again :=
+  | (text : bytes) : bytes -> match xml.parse text with
+    | xml.wrong (at := place, flaw := why) ->
+      copy.concat [digits.decimal place, " ", xml.explain why]
+    | xml.parsed it -> encoded it
+
+let encoded :=
+  | (it : xml.node) : bytes -> match xml.encode it with
+    | xml.written text -> text
+    | xml.unfit   why  -> xml.explain why
+
+// The same for what stands inside of one element.
+let in_a :=
+  | (inner : bytes) : bytes -> again (copy.concat ["<a>", inner, "</a>"])
+
+// Only the text of a document.
+let words :=
+  | (text : bytes) : bytes -> match xml.parse text with
+    | xml.wrong  _  -> "wrong"
+    | xml.parsed it -> xml.text_of it
+
+let value :=
+  | (text : bytes) : bytes -> match xml.parse text with
+    | xml.wrong  _  -> "wrong"
+    | xml.parsed it -> match xml.attribute "b" it with
+      | xml.found seen -> seen
+      | xml.missing    -> "missing"
+
+let refused :=
+  | (at reason text : bytes) : u32 ->
+    is (copy.concat [at, " ", reason]) (again text)
+
+let no_end := "the document is not complete"
+
+// How many starts of a document say something else than that it is not complete.
+let hasty_starts :=
+  | (text : bytes) (stop sum : u32) : u32 -> match stop with
+    | 1 -> sum
+    | _ -> match xml.parse (copy.take (stop - 1) text) with
+      | xml.parsed _ -> hasty_starts text (stop - 1) (sum + 1)
+      | xml.wrong (flaw := why, ..) ->
+        hasty_starts text (stop - 1) (sum + 1 - is no_end (xml.explain why))
+
+let character   := "no character of UTF-8 that XML allows"
+
+let declaration := "the first line is no declaration of XML 1.0"
+
+let encoding    := "the document says that it is not in UTF-8"
+
+let declares    := "the document declares entities or elements of its own"
+
+let name        := "a name is missing or has a wrong character"
+
+let markup      := "something in a tag, a comment or an instruction does not fit"
+
+let quotes      := "a value needs quotes around it and has no <"
+
+let twice       := "an element has this attribute twice"
+
+let reference   := "an & without the name or number of a character behind it"
+
+let entity      := "an entity that XML does not know by itself"
+
+let brackets    := "a text has ]]> in it"
+
+let other_end   := "the end of another element than the one that is open"
+
+let outside     := "something stands outside of the one element"
+
+let whole := copy.concat [
+  "\xef\xbb\xbf<?xml version=\"1.0\" encoding='UTF-8' standalone=\"yes\"?>\n",
+  "<!-- a --><!DOCTYPE a SYSTEM \"a.dtd\">\n",
+  "<a b='&lt;&#65;'><?p q?>x<![CDATA[<&]]><c/>&#x3b1;\xe0\xa4\x85</a>",
+]
+
+let whole_again := "<a b=\"&lt;A\">x&lt;&amp;<c/>\xce\xb1\xe0\xa4\x85</a>"
+
+let greeting    := "<greeting>Hello, world!</greeting>"
+
+let cdata       := "<a><![CDATA[<greeting>Hello, world!</greeting>]]></a>"
+
+let press       := "<a>Press <![CDATA[<less-than>]]> (&#x3C;)&#13;</a>"
+
+let escaped     := "<a b=\"&quot;&#9;&#10;&#13;'&gt;\">\"&gt;'\t\n&#13;</a>"
+
+let bomb        := "<!DOCTYPE a [<!ENTITY b \"bb\"><!ENTITY c \"&b;&b;\">]><a>&c;</a>"
+
+let tea := xml.element (name := "tea", attributes := [("b", "3")], children := [])
+
+let broken :=
+  | (label : bytes) (own : [(bytes, bytes)]) (seen : bytes) : bytes ->
+    let inner := [xml.data seen]
+    encoded (xml.element (name := label, attributes := own, children := inner))
+
+let nested := "<a><b>1<b>2</b></b><c/>x<b>3</b></a>"
+
+// The texts of the elements b right inside of the root.
+let near :=
+  | (text : bytes) : bytes -> match xml.parse text with
+    | xml.wrong  _  -> "wrong"
+    | xml.parsed it -> xml.inside "b" it |> joined ""
+
+let joined :=
+  | (done : bytes) (all : [xml.node]) : bytes -> match all with
+    | [] -> done
+    | [first, ..rest] ->
+      joined (copy.concat [done, "[", xml.text_of first, "]"]) rest
+
+let deep      := copy.concat [copy.repeat 5000 "<a>x", copy.repeat 5000 "</a>"]
+
+let many      := copy.concat ["<a>", copy.repeat 4000 "<b c=\"d\">&amp;</b>", "</a>"]
+
+let not_plain := "<?xml version='1.0' encoding='us-ascii'?><a\xc3\xa9/>"
+
+let in_latin  := "<?xml version='1.0' encoding='latin1'?><a/>"
+
+let odd_end   := "<?xml version='1.0' standalone='no' b='1'?><a/>"
+
+let odd_alone := "<?xml version='1.0' standalone='1'?><a/>"
+
+let signs     := "\xc2\xa9\xc2\xa9\xf0\x9f\x98\x80"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "reads a whole document and writes what it says"
+    | expect (again whole    |> is whole_again)     to_be 1
+    | expect (again greeting |> is greeting)        to_be 1
+    | expect (words greeting |> is "Hello, world!") to_be 1
+    | expect (again "\xef\xbb\xbf<a/>" |> is "<a/>") to_be 1
+
+  | it "says for each start of a document that it is not complete"
+    | expect (hasty_starts whole (size whole) 0) to_be 0
+    | expect (refused "0" no_end    "")        to_be 1
+    | expect (refused "4" no_end    "<a>\xf4") to_be 1
+    | expect (refused "3" character "<a>\xc0") to_be 1
+
+  | it "takes characters by name and by number, 4.1 and 4.6"
+    | expect (words "<a>&lt;&gt;&amp;&quot;&apos;</a>" |> is "<>&\"'") to_be 1
+    | expect (words "<a>&#169;&#xA9;&#x1F600;</a>"     |> is signs)    to_be 1
+    | expect (refused "3" entity    "<a>&nbsp;</a>")     to_be 1
+    | expect (refused "4" reference "<a> & b</a>")       to_be 1
+    | expect (refused "3" reference "<a>&lt b</a>")      to_be 1
+    | expect (refused "3" reference "<a>&#x;</a>")       to_be 1
+    | expect (refused "3" reference "<a>&#65 </a>")      to_be 1
+    | expect (refused "3" reference "<a>&#0;</a>")       to_be 1
+    | expect (refused "3" reference "<a>&#xD800;</a>")   to_be 1
+    | expect (refused "3" reference "<a>&#x110000;</a>") to_be 1
+    | expect (refused "3" reference "<a>&#99999999999;</a>") to_be 1
+
+  | it "allows the characters of 2.2 only"
+    | expect (words "<a>\t\n\x7f\xee\x80\x80</a>" |> size) to_be 6
+    | expect (refused "3" character "<a>\x01</a>")         to_be 1
+    | expect (refused "3" character "<a>\x0b</a>")         to_be 1
+    | expect (refused "4" character "<a> \xff</a>")        to_be 1
+    | expect (refused "3" character "<a>\xef\xbf\xbe</a>") to_be 1
+    | expect (refused "3" character "<a>\xed\xa0\x80</a>") to_be 1
+    | expect (words "<a>\xef\xbf\xbd</a>" |> is "\xef\xbf\xbd") to_be 1
+
+  | it "makes one line feed of each line break, 2.11"
+    | expect (words "<a>1\r\n2\r3\n4&#13;</a>" |> is "1\n2\n3\n4\r") to_be 1
+    | expect (words "<a><![CDATA[1\r\n2]]></a>" |> is "1\n2") to_be 1
+
+  | it "makes blanks of layout in values, 3.3.3"
+    | expect (value "<a b=\" 1\t2\r\n3\n4\r5&#10;\"/>" |> is " 1 2 3 4 5\n") to_be 1
+    | expect (value "<a b = '\"&#34;'/>" |> is "\"\"")    to_be 1
+    | expect (value "<a b='&lt;\t'/>"    |> is "< ")      to_be 1
+    | expect (value "<a c='b'/>"         |> is "missing") to_be 1
+
+  | it "takes marked sections as text, 2.4 and 2.7"
+    | expect (words cdata |> is greeting) to_be 1
+    | expect (words press |> is "Press <less-than> (<)\r") to_be 1
+    | expect (words "<a><![CDATA[]]]]></a>" |> is "]]") to_be 1
+    | expect (refused "4" brackets "<a>x]]></a>") to_be 1
+    | expect (words "<a>]]&gt;</a>" |> is "]]>") to_be 1
+
+  | it "leaves comments and instructions out, 2.5 and 2.6"
+    | expect (in_a "1<!-- <head> & <body> -->2<?p >?>3" |> is "<a>123</a>") to_be 1
+    | expect (in_a "<!---->" |> is "<a/>") to_be 1
+    | expect (in_a "<!-- B+, B, or B--->" |> is (copy.append "21 " markup)) to_be 1
+    | expect (in_a "<!-- a -- b -->" |> is (copy.append "12 " markup)) to_be 1
+    | expect (in_a "<?xMl a?>" |> is (copy.append "5 " name))   to_be 1
+    | expect (in_a "<? a?>"    |> is (copy.append "5 " name))   to_be 1
+    | expect (in_a "<?a+?>"    |> is (copy.append "6 " markup)) to_be 1
+
+  | it "refuses tags that do not fit, 3.1"
+    | expect (refused "4" other_end "<a>x</b>") to_be 1
+    | expect (refused "2" markup    "<a+/>")    to_be 1
+    | expect (refused "8" markup "<a b='1'c='2'/>")  to_be 1
+    | expect (refused "9" twice  "<a b='1' b='2'/>") to_be 1
+    | expect (refused "5" quotes "<a b=1/>")         to_be 1
+    | expect (refused "4" quotes "<a b/>")      to_be 1
+    | expect (refused "7" quotes "<a b='1<'/>") to_be 1
+    | expect (refused "3" markup "<a/ >")       to_be 1
+    | expect (refused "7" markup "<a></a b>")   to_be 1
+    | expect (refused "5" name   "<a></>")      to_be 1
+    | expect (refused "3" markup "<a><!b></a>") to_be 1
+    | expect (again "<a\n b='1'\t></a >" |> is "<a b=\"1\"/>") to_be 1
+
+  | it "knows the letters of names, 2.3"
+    | expect (again "<a:_b-1.\xc2\xb7/>" |> is "<a:_b-1.\xc2\xb7/>") to_be 1
+    | expect (again "<\xe6\x97\xa5/>"    |> is "<\xe6\x97\xa5/>")    to_be 1
+    | expect (refused "1" name "<1a/>")       to_be 1
+    | expect (refused "1" name "<-a/>")       to_be 1
+    | expect (refused "1" name "<\xc2\xb7/>") to_be 1
+    | expect (refused "1" name "<\xc3\x97/>") to_be 1
+    | expect (refused "1" name "<\xcd\xbe/>") to_be 1
+    | expect (refused "1" name "<\xf3\xb0\x80\x80/>") to_be 1
+    | expect (again "<\xe2\x80\x8c\xcc\x81/>" |> is "<\xe2\x80\x8c\xcc\x81/>") to_be 1
+
+  | it "has one element, 2.1"
+    | expect (refused "4" outside "<a/><b/>")  to_be 1
+    | expect (refused "5" outside "<a/>\nx")   to_be 1
+    | expect (refused "0" outside "x<a/>")     to_be 1
+    | expect (refused "0" outside "&#32;<a/>") to_be 1
+    | expect (refused "0" outside "</a>")      to_be 1
+    | expect (again " <a/>\n<!-- x --> <?p?>\n" |> is "<a/>") to_be 1
+
+  | it "reads the first line, 2.8 and 4.3.3"
+    | expect (again "<?xml version = '1.1' ?><a/>" |> is "<a/>") to_be 1
+    | expect (refused "0" declaration "<?xml version='2.0'?><a/>")  to_be 1
+    | expect (refused "0" declaration "<?xml version='1.'?><a/>")   to_be 1
+    | expect (refused "0" declaration "<?xml version='1.0x'?><a/>") to_be 1
+    | expect (refused "0" declaration odd_end) to_be 1
+    | expect (refused "0" declaration "<?xml encoding='UTF-8'?><a/>") to_be 1
+    | expect (refused "0" declaration odd_alone) to_be 1
+    | expect (refused "0"  declaration "<?xml version='1.&#48;'?><a/>") to_be 1
+    | expect (refused "20" declaration "<?xml version='1.0' ><a/>")     to_be 1
+    | expect (refused "0"  encoding  in_latin)  to_be 1
+    | expect (refused "43" character not_plain) to_be 1
+    | expect (refused "3" name " <?xml version='1.0'?><a/>") to_be 1
+
+  | it "opens no file and puts in no entity of the document, 2.8"
+    | expect (again "<!DOCTYPE a PUBLIC '-//b' \"c\" ><a/>" |> is "<a/>") to_be 1
+    | expect (again "<!DOCTYPE a><a/>" |> is "<a/>") to_be 1
+    | expect (refused "12" declares bomb) to_be 1
+    | expect (refused "20" markup "<!DOCTYPE a PUBLIC '\"' 'c'><a/>") to_be 1
+    | expect (refused "22" markup "<!DOCTYPE a PUBLIC 'b'><a/>")      to_be 1
+    | expect (refused "12" markup "<!DOCTYPE a><!DOCTYPE a><a/>")     to_be 1
+
+  | it "finds attributes, elements and texts"
+    | expect (near  nested     |> is "[12][3]") to_be 1
+    | expect (words nested     |> is "12x3")    to_be 1
+    | expect (near  "<a>b</a>" |> is "")        to_be 1
+
+  | it "writes what parse reads as the same"
+    | expect (again escaped |> is escaped) to_be 1
+    | expect (encoded tea |> is "<tea b=\"3\"/>") to_be 1
+    | expect (encoded (xml.data "a<b") |> is "a&lt;b") to_be 1
+    | expect (broken "a" [] "" |> is "<a></a>") to_be 1
+
+  | it "writes no document that parse refuses"
+    | expect (broken "a b" [] "" |> is name) to_be 1
+    | expect (broken ""    [] "" |> is name) to_be 1
+    | expect (broken "a" [("b c", "")] "" |> is name) to_be 1
+    | expect (broken "a" [("b", "1"), ("b", "2")] "" |> is twice) to_be 1
+    | expect (broken "a" [("b", "\x00")] "" |> is character) to_be 1
+    | expect (broken "a" [] "\xff" |> is character) to_be 1
+
+  | it "goes through deep and long documents"
+    | expect (again deep |> is deep) to_be 1
+    | expect (again many |> is many) to_be 1
+)

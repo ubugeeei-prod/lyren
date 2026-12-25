@@ -122,6 +122,67 @@ to their cell. A line without anything in it is no row, so a row of one empty
 cell has quotes. A cell that starts with `=` is a formula to a spreadsheet,
 and `encode` writes it as it is.
 
+## XML
+
+[xml.lyr](xml/xml.lyr) reads a document of XML 1.0 into a tree of elements and texts,
+and writes such a tree:
+
+```lyren
+let env.std.encoding.xml
+
+let env.std.io.print
+
+let menu := "<menu><tea price='3'>Assam &amp; milk</tea><tea>Sencha</tea></menu>"
+
+let show_teas :=
+  | (teas : [xml.node]) : u32 -> match teas with
+    | [] -> 0
+    | [first, ..rest] ->
+      let price := match xml.attribute "price" first with
+        | xml.found some -> some
+        | xml.missing    -> "?"
+      let _ := xml.text_of first |> print.text
+      let _ := print.text " costs "
+      let _ := print.line price
+      show_teas rest
+
+let main :=
+  | (_ : u32) -> match xml.parse menu with
+    | xml.wrong (at := at, flaw := why) ->
+      let _ := print.decimal at
+      let _ := print.text    ": "
+      xml.explain why |> print.line
+    | xml.parsed root -> xml.inside "tea" root |> show_teas
+```
+
+```text
+Assam & milk costs 3
+Sencha costs ?
+```
+
+| Function | Answer |
+| --- | --- |
+| `parse text` | `parsed root`, or `wrong (at, flaw)` with the first index that does not fit |
+| `inside name it` | The elements with a name right inside of an element |
+| `attribute name it` | `found text` or `missing` |
+| `text_of it` | All the text of a node at any depth |
+| `encode it` | `written text`, which `parse` reads as the same tree, or `unfit flaw` |
+| `explain flaw` | A sentence for a flaw |
+
+A node is `element (name, attributes, children)` or `data text`. Line breaks and entities
+are already the characters that they stand for. Marked sections are text like any other,
+and two texts never stand side by side. Comments and instructions are left out.
+
+While a document is not complete, its flaw is `no_end`. The reader takes UTF-8 only. It
+refuses a document that declares entities of its own, so ten lines cannot become a
+gigabyte, and it never opens the file that a `DOCTYPE` names. A name keeps its prefix, as
+in `svg:path`, and nothing looks up what the prefix stands for.
+
+A tree takes about 25 times as much memory as a text with many small elements. One MiB
+holds the tree of 40 KB of such a text, and 15 MiB that of 670 KB.
+
+[characters.lyr](xml/characters.lyr) has the rules for single characters and names.
+
 ## JSON
 
 [json.lyr](json/json.lyr) reads a text as RFC 8259 defines it. It goes over
