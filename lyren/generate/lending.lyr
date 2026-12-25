@@ -1,0 +1,163 @@
+// What a clause that hands a place to a call holds of it. A callee with an input of
+// type mut t writes the place, so the clause shares the records. Any other reads or
+// takes the value, so the clause holds a copy: x := e after the clause may fill the
+// place again and does not change what the clause has, chapter 26. For some callees
+// nothing here tells. Then the clause shares the records, as long as nothing writes the
+// place after it.
+let call_use := (
+  | reads_place
+  | shares_place
+  | unclear_use
+)
+
+// Whether a clause writes a local with records of its own or hands it to a call that
+// may. Then the clause holds the records, as an input of type mut t does, and else a
+// copy of what they hold. The checker has seen that nobody else uses the place
+// meanwhile.
+let writes_place :=
+  | (g b : bytes) (clause name local : u32) : bool ->
+    match is_storage (local_type g local) with
+      | false -> false
+      | true  -> (
+        let start := node_start b clause + 1;
+        let stop  := node_end b clause;
+        match assigned b name start stop syntax_node_base with
+          | true  -> true
+          | false -> match place_use g b name start stop syntax_node_base with
+            | reads_place  -> false
+            | shares_place -> true
+            | unclear_use  -> stays_unwritten g b clause name
+      )
+
+let stays_unwritten :=
+  | (g b : bytes) (clause name : u32) : bool ->
+    match assigned b name (node_end b clause) (size b) syntax_node_base with
+      | false -> true
+      | true  -> 0 < lacking g lacking_expression (node_start b clause)
+
+// What the calls between the offsets start and stop do with the name, from node on.
+let place_use :=
+  | (g b : bytes) (name start stop node : u32) : call_use -> match true with
+    | _ when opposite (node < load_word b 20) -> reads_place
+    | _ -> (
+      let argument := next_sibling b (first_child b node);
+      let within   := match node_kind b node = tree_apply with
+        | false -> false
+        | true  -> match node_start b node < start with
+          | true  -> false
+          | false -> opposite (stop < node_end b node);
+      let own := match within with
+        | false -> reads_place
+        | true  -> use_among g b name start stop node argument 0;
+      match own with
+        | shares_place -> shares_place
+        | reads_place  -> place_use g b name start stop (node + 20)
+        | unclear_use  -> match place_use g b name start stop (node + 20) with
+          | shares_place -> shares_place
+          | reads_place  -> unclear_use
+          | unclear_use  -> unclear_use
+    )
+
+// The same for the arguments of one call, of which the first is number i.
+let use_among :=
+  | (g b : bytes) (name start stop call argument i : u32) : call_use ->
+    match argument with
+    | 0 -> reads_place
+    | _ -> (
+      let own := match same_spelling b (rooted b argument) name with
+        | true  -> callee_use g b (first_child b call) start stop i
+        | false -> reads_place;
+      match own with
+        | shares_place -> shares_place
+        | reads_place  ->
+          use_among g b name start stop call (next_sibling b argument) (i + 1)
+        | unclear_use  -> unclear_use
+    )
+
+// A declaration of kind 2 is a constructor and one of kind 3 a function.
+let callee_use :=
+  | (g b : bytes) (head start stop i : u32) : call_use -> (
+    let local    := find_local    g b head;
+    let declared := find_declared g b head;
+    match true with
+      | _ when node_kind b head = tree_select -> member_use b (first_child b head)
+      | _ when opposite (node_kind b head = tree_name)       -> unclear_use
+      | _ when bound_near b head start stop syntax_node_base -> unclear_use
+      | _ when 0 < local    -> held_use g b (local_type g (local - 1)) i
+      | _ when 0 < declared -> match declared_kind g (declared - 1) with
+        | 2 -> reads_place
+        | 3 -> input_use g b declared i
+        | _ -> unclear_use
+      | _                   -> word_use (prelude_code b head)
+  )
+
+// Whether some node between the offsets has the spelling of a head without being one,
+// as the name of a let does. Then the head may mean that.
+let bound_near :=
+  | (b : bytes) (head start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when node = head -> bound_near b head start stop (node + 20)
+    | _ when opposite (node_kind b node = tree_name) ->
+      bound_near b head start stop (node + 20)
+    | _ when node_start b node < start -> bound_near b head start stop (node + 20)
+    | _ when stop < node_end b node    -> bound_near b head start stop (node + 20)
+    | _ when same_spelling b node head -> true
+    | _                                -> bound_near b head start stop (node + 20)
+
+let held_use :=
+  | (g b : bytes) (ty i : u32) : call_use -> match is_function ty with
+    | false -> unclear_use
+    | true  -> input_use g b (shape_code g ty) (supplied_count g ty + i)
+
+let input_use :=
+  | (g b : bytes) (code i : u32) : call_use -> (
+    let pattern := input_after b (first_input g b code) i;
+    let written := match pattern with
+      | 0 -> 0
+      | _ -> input_written b pattern;
+    let place := match written with
+      | 0 -> 0
+      | _ -> unwrapped b written;
+    match true with
+      | _ when place = 0       -> unclear_use
+      | _ when place = pattern -> reads_place
+      | _ when node_kind b place = tree_apply ->
+        match prelude_code b (first_child b place) = word_mut with
+          | true  -> shares_place
+          | false -> reads_place
+      | _ when opposite (node_kind b place = tree_name) -> reads_place
+      | _ -> match find_declared g b place with
+        | 0 -> reads_place
+        | _ -> match declared_kind g (find_declared g b place - 1) = kind_alias with
+          | true  -> unclear_use
+          | false -> reads_place
+  )
+
+// Those of mem write the place, and checked.add and the like read numbers.
+let member_use :=
+  | (b : bytes) (whole : u32) : call_use -> match prelude_code b whole with
+    | 60 -> reads_place
+    | 61 -> reads_place
+    | 62 -> reads_place
+    | 97 -> shares_place
+    | _  -> unclear_use
+
+// mut, from_mut and ptr_mut lend the place. The constructors of options, results and
+// sums take the value, and the name of a number type converts it.
+let word_use :=
+  | (code : u32) : call_use -> match code with
+    | 10 -> shares_place
+    | 54 -> shares_place
+    | 55 -> shares_place
+    | 1  -> reads_place
+    | 6  -> reads_place
+    | 18 -> reads_place
+    | 28 -> reads_place
+    | 69 -> reads_place
+    | 70 -> reads_place
+    | 98 -> reads_place
+    | 99 -> reads_place
+    | _ when 32 < code -> match code < 40 with
+      | true  -> reads_place
+      | false -> unclear_use
+    | _                -> unclear_use

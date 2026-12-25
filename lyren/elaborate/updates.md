@@ -40,10 +40,14 @@ error, and one of any other name an ownership error.
 - The old value of an owner drops once, after `e` has run, so a failure of `e` leaves it
   in place. The new one moves in. It may not lie in an arena that ends before the place,
   also where a callee writes it, as for [`mem.replace`](#replacing-and-swapping).
-- A place whose value moved away may be filled again, by [chapter
-  26](../.x/spec/26-destruction.md#initialization-and-loans). That is unsupported yet, so
-  `b := grow b` waits, as does a write in an arm of a match that took the place. A `mut`
-  input that moved away is a loan, and a write through it an ownership error.
+- `x := e;` fills a place again whose value moved away, by [chapter
+  26](../.x/spec/26-destruction.md#initialization-and-loans), and then drops nothing. So
+  `b := grow b` may stand twice. `e` runs while the place is empty, and a failure of `e`
+  leaves it empty. After a match the place is full if each arm that goes on left it so,
+  and after an attempt if it was full at each failure and at the end. A write of a field
+  of an empty place is an ownership error, and so is any write through a `mut` input that
+  moved away, which is a loan. In the body of a function value or a future, the write of
+  a place whose value that body took along is unsupported.
 - Unsupported are a value that holds a loan, a function, a linear value, a future, a
   provider or an atomic, a value of a type parameter, a write through a loan in a field,
   and `(x, y) := e`. A whole array and a vector pass here, yet neither the evaluator nor
@@ -108,4 +112,5 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 [SYN.BIND](../.x/tests/syntax/bindings/writes.lyr) has the writes that run, those of a
 [field](../.x/tests/syntax/bindings/written_fields.lyr) and the
 [blocked](../.x/tests/syntax/bindings/blocked.lyr) ones, and
-[MEM.OWN](../.x/tests/ownership/owners/assigned.lyr) those of an owner.
+[MEM.OWN](../.x/tests/ownership/owners/assigned.lyr) those of an owner, also of a place
+that is [empty](../.x/tests/ownership/owners/refilled.lyr).

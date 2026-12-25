@@ -119,23 +119,23 @@ let exclusive_node :=
 let taken_apart :=
   | (b v : bytes) (node how value : u32) : u32 -> match true with
     | _ when run_halted v -> 0
-    | _ when opposite (how = take_consume)      -> value
-    | _ when opposite (run_marked v mark_lent)  -> value
-    | _ when bears_resource v value             -> value
+    | _ when opposite (how = take_consume)     -> value
+    | _ when opposite (run_marked v mark_lent) -> value
+    | _ when bears_resource v value            -> value
     | _ -> copied_whole v value (node_start b node)
 
 let copied_whole :=
   | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
-    | _ when run_halted v          -> 0
-    | _ when reached_kind v value  -> fresh_copy v value at
+    | _ when run_halted v         -> 0
+    | _ when reached_kind v value -> fresh_copy v value at
     | 5  -> with_word v value 8 (copied_whole v (value_second v value) at) at
-    | 7  -> with_word v value 4 (copied_whole v (value_first v value) at) at
-    | 14 -> with_word v value 4 (copied_links v (value_first v value) at) at
+    | 7  -> with_word v value 4 (copied_whole v (value_first  v value) at) at
+    | 14 -> with_word v value 4 (copied_links v (value_first  v value) at) at
     | 22 when 0 < value_second v value ->
       with_word v value 8 (copied_whole v (value_second v value) at) at
     | 23 -> copied_links v value at
     | _ when whole_array v value -> copied_array v value at
-    | _  -> value
+    | _                          -> value
 
 // The fields of a record or the components of a product.
 let copied_links :=
@@ -159,9 +159,48 @@ let copied_links :=
 // unsupported.
 let write_place :=
   | (b v : bytes) (place written at : u32) : u32 -> (
-    let root  := written_root b place;
     let given := evaluate b v written take_consume;
-    let held  := match true with
+    let empty := match run_halted v with
+      | true  -> 0
+      | false -> emptied_place b v place;
+    match empty with
+      | 0 -> write_held b v place given at
+      | _ -> fill_again v (empty - 1) given at
+  )
+
+// The local in a place of its own, plus one, whose value has moved away.
+let emptied_place :=
+  | (b v : bytes) (place : u32) : u32 -> match node_kind b place = tree_name with
+    | false -> 0
+    | true  -> (
+      let found := lookup_binding b v place (run_binding_count v);
+      match found with
+        | 0 -> 0
+        | _ when opposite (run_binding_state v (found - 1) = held_moved) -> 0
+        | _ when opposite (get (v, run_binding_row (found - 1) + 9) = 1) -> 0
+        | _                                                              -> found
+    )
+
+// Such a place has nothing to drop, chapter 26. The record of the value that moved may
+// be part of another value now, so the place gets a new one.
+let fill_again :=
+  | (v : bytes) (index given at : u32) : u32 -> match replaceable v given with
+    | false -> lacking v lacking_expression at
+    | true  -> (
+      let own := fresh_copy v given at;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := store_word v (run_binding_row index + 4) own;
+          let _ := set_held v index held_owner;
+          shared_value shared_unit
+        )
+    )
+
+let write_held :=
+  | (b v : bytes) (place given at : u32) : u32 -> (
+    let root := written_root b place;
+    let held := match true with
       | _ when run_halted v -> 0
       | _ when opposite (local_place b v root) -> lacking v lacking_expression at
       | _                                      -> evaluate b v root take_loan;
@@ -315,7 +354,7 @@ let pass_element :=
     match true with
       | _ when run_halted v -> 0
       | _ when value = 0    -> lacking v lacking_loan at
-      | _ when opposite (writable v value)        -> lacking v lacking_loan at
+      | _ when opposite (writable v value) -> lacking v lacking_loan at
       | _ -> (
         let own   := fresh_copy v value at;
         let whole := match run_halted v with

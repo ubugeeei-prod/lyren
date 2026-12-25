@@ -84,12 +84,15 @@ let joined_state :=
 // byte for each name in scope: the states before the alternatives and
 // their union over every path so far that goes on after them. copy_states
 // saves the state of each name in [i, end) to a row, restores it from the
-// row or adds it to the row.
+// row or adds it to the row. The union says nothing about a move before the
+// first path adds to it, since each path may have filled the place again.
 let states_save    := 0
 
 let states_restore := 1
 
 let states_merge   := 2
+
+let states_unknown := 3
 
 let copy_states :=
   | (e : bytes) (row from i end how : u32) : u32 -> match i < end with
@@ -102,6 +105,7 @@ let copy_states :=
       let _     := match how with
         | 0 -> put (e, saved, here)
         | 1 -> put (e, state, joined_state there)
+        | 3 -> put (e, saved, without_flag (without_flag here state_moved) state_kept)
         | _ -> put (e, saved, unite there (path_state here) 1);
       copy_states e row from (i + 1) end how
     )
@@ -119,11 +123,24 @@ let open_snapshot :=
     match elaborate_snapshot_limit < after with
       | true  -> exhausted e limit_snapshots at
       | false -> (
-        let _ := store_word e 44 after;
-        let _ := copy_states e start from from end states_save;
-        let _ := copy_states e (start + width) from from end states_save;
+        let union := start + width;
+        let taken := fillable_from e end;
+        let _     := store_word e 44 after;
+        let _     := copy_states e start from from  end   states_save;
+        let _     := copy_states e union from from  taken states_save;
+        let _     := copy_states e union from taken end   states_unknown;
         start
       )
+  )
+
+// The first name up to end that a write may fill again. What a clause value or a
+// future captured comes before it.
+let fillable_from :=
+  | (e : bytes) (end : u32) : u32 -> (
+    let first := newer (scope_floor e) (capture_floor e);
+    match first < end with
+      | true  -> first
+      | false -> end
   )
 
 let close_snapshot :=
@@ -170,16 +187,23 @@ let end_path :=
 
 // The names up to end go on with the union of the paths, and before is the
 // flow that the alternatives started from. If no path goes on, nothing after
-// them is reached either.
+// them is reached either, and the names stay as they were.
 let join_paths :=
   | (e : bytes) (snapshot end before paths : u32) : u32 -> (
     let from  := scope_floor e;
     let union := snapshot + end - from;
-    let _     := copy_states e union from from end states_restore;
+    let taken := fillable_from e end;
+    let _     := copy_states e union from from taken states_restore;
     let _     := close_snapshot e snapshot;
     match paths with
-      | 0 -> store_word e elaborate_flow (before / 2 * 2 + 1)
-      | _ -> store_word e elaborate_flow before
+      | 0 -> (
+        let _ := copy_states e snapshot from taken end states_restore;
+        store_word e elaborate_flow (before / 2 * 2 + 1)
+      )
+      | _ -> (
+        let _ := copy_states e union from taken end states_restore;
+        store_word e elaborate_flow before
+      )
   )
 
 // A failure may leave the attempt scope here, so what follows the scope
