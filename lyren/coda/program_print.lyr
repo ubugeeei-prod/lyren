@@ -1,0 +1,429 @@
+// Program mode ("P") value printing: checks printable result types, computes
+// required decimal/bool runtime helpers, and lowers value-formatting IR into
+// the CFG/SSA builder `f` for scalars, tuples, labeled products, `new t`,
+// records, record families, `option`, `result`, and non-recursive copy sums.
+// Formatting matches `lyren/interpret/observe.lyr` byte-for-byte.
+
+// Whether Program mode can format values of type `ty`.
+let coda_can_print :=
+  | (e : bytes) (ty at : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when t = 0 -> false
+      | _ when opposite (descend_by e 4 at) -> false
+      | _ -> (
+        let ok := coda_can_print_in e t at;
+        let _  := ascend_by e 4 0;
+        ok
+      )
+  )
+
+let coda_can_print_in :=
+  | (e : bytes) (t at : u32) : bool -> match type_kind e t with
+    | 1  -> true
+    | 4  -> true
+    | 6  -> coda_can_print_nominal e t at
+    | 7  -> coda_can_print e (type_first e t) at
+    | 33 -> match coda_can_print e (type_first e t) at with
+      | true  -> coda_can_print e (type_second e t) at
+      | false -> false
+    | 43 -> coda_can_print_sum   e t at
+    | 44 -> coda_can_print_tuple e t at
+    | _  -> coda_is_int e t
+
+let coda_can_print_nominal :=
+  | (e : bytes) (t at : u32) : bool -> (
+    let fields := fields_of e t;
+    match true with
+      | _ when 0 < constructors_of e t -> false
+      | _ when 0 < fields              -> coda_can_print_fields e fields at
+      | _                              -> coda_can_print e (type_second e t) at
+  )
+
+let coda_can_print_sum :=
+  | (e : bytes) (t at : u32) : bool -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_can_print_fields e (fields_of e t) at
+      | _ when 0 < sum_shape e index -> false
+      | _ -> coda_can_print_ctors e t (first_constructor e index) at
+  )
+
+let coda_can_print_fields :=
+  | (e : bytes) (field at : u32) : bool -> match field with
+    | 0 -> true
+    | _ -> match coda_can_print e (field_type e field) at with
+      | true  -> coda_can_print_fields e (next_field e field) at
+      | false -> false
+
+let coda_can_print_ctors :=
+  | (e : bytes) (t ctor at : u32) : bool -> match ctor with
+    | 0 -> true
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let ok      := match payload with
+        | 0 -> true
+        | _ -> coda_can_print e payload at;
+      match ok with
+        | false -> false
+        | true  -> coda_can_print_ctors e t
+          (later_constructor e (type_second e t) ctor) at
+    )
+
+let coda_can_print_tuple :=
+  | (e : bytes) (t at : u32) : bool -> match true with
+    | _ when opposite (coda_can_print e (type_first e t) at) -> false
+    | _ when type_second e t = 0 -> true
+    | _                          -> coda_can_print e (type_second e t) at
+
+// Bitmask of printing helpers needed for `ty`:
+//   1 = rt_bool, 2 = rt_u32, 4 = rt_i32, 8 = rt_u64, 16 = rt_i64.
+let coda_result_helpers :=
+  | (e : bytes) (ty mask at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 1  -> coda_add_bit mask 1
+      | 4  -> mask
+      | 6  -> coda_nominal_helpers e t mask at
+      | 7  -> coda_result_helpers e (type_first e t) mask at
+      | 33 -> (
+        let m1 := coda_result_helpers e (type_first e t) mask at;
+        coda_result_helpers e (type_second e t) m1 at
+      )
+      | 43 -> coda_sum_helpers e t mask at
+      | 44 -> (
+        let m1 := coda_result_helpers e (type_first e t) mask at;
+        match type_second e t with
+          | 0 -> m1
+          | _ -> coda_result_helpers e (type_second e t) m1 at
+      )
+      | _  -> coda_int_helper_bits e t mask
+  )
+
+let coda_nominal_helpers :=
+  | (e : bytes) (t mask at : u32) : u32 -> (
+    let fields := fields_of e t;
+    match fields with
+      | 0 -> coda_result_helpers e (type_second e t) mask at
+      | _ -> coda_fields_helpers e fields mask at
+  )
+
+let coda_sum_helpers :=
+  | (e : bytes) (t mask at : u32) : u32 -> (
+    let index := type_second e t;
+    match family_record e index with
+      | true  -> coda_fields_helpers e (fields_of e t) mask at
+      | false -> coda_ctors_helpers e t (first_constructor e index) mask at
+  )
+
+let coda_fields_helpers :=
+  | (e : bytes) (field mask at : u32) : u32 -> match field with
+    | 0 -> mask
+    | _ -> (
+      let m1 := coda_result_helpers e (field_type e field) mask at;
+      coda_fields_helpers e (next_field e field) m1 at
+    )
+
+let coda_ctors_helpers :=
+  | (e : bytes) (t ctor mask at : u32) : u32 -> match ctor with
+    | 0 -> mask
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let m1      := match payload with
+        | 0 -> mask
+        | _ -> coda_result_helpers e payload mask at;
+      coda_ctors_helpers e t (later_constructor e (type_second e t) ctor) m1 at
+    )
+
+let coda_int_helper_bits :=
+  | (e : bytes) (t mask : u32) : u32 -> match coda_is_wide e t with
+    | false -> match coda_int_signed e t with
+      | false -> coda_add_bit mask 2
+      | true  -> coda_add_bit (coda_add_bit mask 2) 4
+    | true  -> match coda_int_signed e t with
+      | false -> coda_add_bit mask 8
+      | true  -> coda_add_bit (coda_add_bit mask 8) 16
+
+let coda_add_bit :=
+  | (mask bit : u32) : u32 -> match mask / bit % 2 with
+    | 0 -> mask + bit
+    | _ -> mask
+
+// Emit IR in the current block of `f` to print a value of type `ty` whose
+// flattened SSA words start at `word`. When `parens` is true (payload position
+// of `some`, `ok`, `err`, or a payload sum constructor), applied forms (`some`,
+// `ok`, `err`, payload sum constructors, `new t`, records) are wrapped in `(...)`
+// matching `print_payload` in `lyren/interpret/observe.lyr`. Returns next word.
+let coda_emit_print_val :=
+  | (b e f : bytes) (ty word : u32) (parens : bool) (at : u32) : u32 -> (
+    let t := resolve e ty;
+    match elaborate_failed e with
+      | true  -> word
+      | false -> match type_kind e t with
+        | 1  -> (
+          let _ := emit_rt_call e f 1 word at;
+          word + 1
+        )
+        | 4  -> (
+          let _ := coda_print_write_text e f "()" 0 at;
+          word
+        )
+        | 6  -> coda_emit_print_nominal b e f t word parens at
+        | 7  -> coda_emit_print_option  b e f t word parens at
+        | 33 -> coda_emit_print_result  b e f t word parens at
+        | 43 -> coda_emit_print_sum     b e f t word parens at
+        | 44 -> (
+          let _  := coda_write_byte e f 40 at;
+          let w1 := coda_emit_print_parts b e f t word true at;
+          let _  := coda_write_byte e f 41 at;
+          w1
+        )
+        | _  -> (
+          let _ := emit_rt_call e f (coda_int_rt_id e t) word at;
+          word + 1
+        )
+  )
+
+let coda_emit_print_parts :=
+  | (b e f : bytes) (t word : u32) (first : bool) (at : u32) : u32 -> (
+    let label := component_label e t;
+    let _     := match label with
+      | 0 -> 0
+      | _ -> (
+        let _ := coda_print_write_node b e f label at;
+        coda_print_write_text e f " := " 0 at
+      );
+    let w1   := coda_emit_print_val b e f (type_first e t) word false at;
+    let rest := type_second e t;
+    match rest with
+      | 0 -> match first with
+        | true  -> (
+          let _ := coda_write_byte e f 44 at;
+          w1
+        )
+        | false -> w1
+      | _ -> (
+        let _ := coda_print_write_text e f ", " 0 at;
+        coda_emit_print_parts b e f rest w1 false at
+      )
+  )
+
+let coda_emit_print_nominal :=
+  | (b e f : bytes) (t word : u32) (parens : bool) (at : u32) : u32 -> (
+    let _      := coda_print_open_paren e f parens at;
+    let _      := coda_print_write_node b e f (declaration_name e (type_first e t)) at;
+    let _      := coda_write_byte e f 32 at;
+    let fields := fields_of e t;
+    let w1     := match fields with
+      | 0 -> coda_emit_print_val b e f (type_second e t) word false at
+      | _ -> coda_emit_print_record b e f fields word at;
+    let _ := coda_print_close_paren e f parens at;
+    w1
+  )
+
+let coda_emit_print_option :=
+  | (b e f : bytes) (t word : u32) (parens : bool) (at : u32) : u32 -> (
+    let none_blk := ir_new_block e f 0 0 at;
+    let some_blk := ir_new_block e f 0 0 at;
+    let join_blk := ir_new_block e f 0 0 at;
+    let cstart   := ir_case_start f;
+    let _        := ir_push_case e f 0 none_blk 0 0 at;
+    let _        := ir_end_switch f word cstart 1 some_blk 0 0;
+    let _        := ir_enter_block f none_blk;
+    let _        := coda_print_write_text e f "none" 0 at;
+    let _        := ir_end_jump f join_blk 0 0;
+    let _        := ir_enter_block f some_blk;
+    let _        := coda_print_open_paren e f parens at;
+    let _        := coda_print_write_text e f "some " 0 at;
+    let w1       := coda_emit_print_val b e f (type_first e t) (word + 1) true at;
+    let _        := coda_print_close_paren e f parens at;
+    let _        := ir_end_jump f join_blk 0 0;
+    let _        := ir_enter_block f join_blk;
+    w1
+  )
+
+let coda_emit_print_result :=
+  | (b e f : bytes) (t word : u32) (parens : bool) (at : u32) : u32 -> (
+    let _        := coda_print_open_paren e f parens at;
+    let ok_ty    := type_first  e t;
+    let err_ty   := type_second e t;
+    let err_blk  := ir_new_block e f 0 0 at;
+    let ok_blk   := ir_new_block e f 0 0 at;
+    let join_blk := ir_new_block e f 0 0 at;
+    let cstart   := ir_case_start f;
+    let _        := ir_push_case e f 0 err_blk 0 0 at;
+    let _        := ir_end_switch f word cstart 1 ok_blk 0 0;
+    let _        := ir_enter_block f ok_blk;
+    let _        := coda_print_write_text e f "ok " 0 at;
+    let err_w    := coda_emit_print_val b e f ok_ty (word + 1) true at;
+    let _        := ir_end_jump f join_blk 0 0;
+    let _        := ir_enter_block f err_blk;
+    let _        := coda_print_write_text e f "err " 0 at;
+    let end_w    := coda_emit_print_val b e f err_ty err_w true at;
+    let _        := ir_end_jump f join_blk 0 0;
+    let _        := ir_enter_block f join_blk;
+    let _        := coda_print_close_paren e f parens at;
+    end_w
+  )
+
+let coda_emit_print_sum :=
+  | (b e f : bytes) (t word : u32) (parens : bool) (at : u32) : u32 -> (
+    let index := type_second e t;
+    match family_record e index with
+      | true  -> (
+        let _  := coda_print_open_paren e f parens at;
+        let _  := coda_print_write_node b e f (declaration_name e index) at;
+        let _  := coda_write_byte e f 32 at;
+        let w1 := coda_emit_print_record b e f (fields_of e t) word at;
+        let _  := coda_print_close_paren e f parens at;
+        w1
+      )
+      | false -> coda_emit_print_inline_sum b e f t index word parens at
+  )
+
+let coda_emit_print_inline_sum :=
+  | (b e f : bytes) (t index word : u32) (parens : bool) (at : u32) : u32 -> (
+    let first := first_constructor e index;
+    match first with
+      | 0 -> (
+        let _ := ir_end_trap f;
+        word + 1
+      )
+      | _ -> match later_constructor e index first with
+        | 0 -> coda_emit_print_ctor b e f t first (word + 1) parens at
+        | _ -> coda_emit_print_sum_switch b e f t index first word parens at
+  )
+
+let coda_emit_print_sum_switch :=
+  | (b e f : bytes) (t index first word : u32) (parens : bool) (at : u32) : u32 -> (
+    let base     := load_word f ir_scratch_top_off;
+    let join_blk := ir_new_block e f 0 0 at;
+    let count    := coda_sum_alloc_blocks e f index first base 0 at;
+    match elaborate_failed e with
+      | true  -> word + 1
+      | false -> (
+        let _      := store_word f ir_scratch_top_off (base + count);
+        let cstart := ir_case_start f;
+        let _      := coda_sum_push_cases e f base 0 (count - 1) at;
+        let def    := load_word f (ir_scratch_base + (base + count - 1) * 4);
+        let _      := ir_end_switch f word cstart (count - 1) def 0 0;
+        let end_w  := coda_sum_emit_arms b e f t index first base 0 (word + 1)
+          join_blk parens at;
+        let _ := store_word f ir_scratch_top_off base;
+        let _ := ir_enter_block f join_blk;
+        end_w
+      )
+  )
+
+let coda_sum_alloc_blocks :=
+  | (e f : bytes) (index ctor base i at : u32) : u32 -> match ctor with
+    | 0 -> i
+    | _ when elaborate_failed e         -> i
+    | _ when opposite (base + i < 4096) -> exhausted e limit_steps at
+    | _ -> (
+      let blk := ir_new_block e f 0 0 at;
+      let _   := store_word f (ir_scratch_base + (base + i) * 4) blk;
+      coda_sum_alloc_blocks e f index (later_constructor e index ctor) base (i + 1) at
+    )
+
+let coda_sum_push_cases :=
+  | (e f : bytes) (base i stop at : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let blk := load_word f (ir_scratch_base + (base + i) * 4);
+      let _   := ir_push_case e f i blk 0 0 at;
+      coda_sum_push_cases e f base (i + 1) stop at
+    )
+
+let coda_sum_emit_arms :=
+  | (b e f : bytes) (t index ctor base i cur join : u32) (parens : bool)
+    (at : u32) : u32 -> match ctor with
+    | 0 -> cur
+    | _ when elaborate_failed e -> cur
+    | _ -> (
+      let blk  := load_word f (ir_scratch_base + (base + i) * 4);
+      let _    := ir_enter_block f blk;
+      let next := coda_emit_print_ctor b e f t ctor cur parens at;
+      let _    := ir_end_jump f join 0 0;
+      coda_sum_emit_arms b e f t index (later_constructor e index ctor)
+        base (i + 1) next join parens at
+    )
+
+let coda_emit_print_ctor :=
+  | (b e f : bytes) (t ctor word : u32) (parens : bool) (at : u32) : u32 -> (
+    let payload := coda_ctor_payload e ctor t at;
+    match payload with
+      | 0 -> (
+        let _ := coda_print_write_node b e f (declaration_name e ctor) at;
+        word
+      )
+      | _ -> (
+        let _  := coda_print_open_paren e f parens at;
+        let _  := coda_print_write_node b e f (declaration_name e ctor) at;
+        let _  := coda_write_byte e f 32 at;
+        let w1 := coda_emit_print_val b e f payload word true at;
+        let _  := coda_print_close_paren e f parens at;
+        w1
+      )
+  )
+
+let coda_emit_print_record :=
+  | (b e f : bytes) (fields word at : u32) : u32 -> (
+    let _  := coda_write_byte e f 40 at;
+    let w1 := coda_emit_print_fields b e f fields word at;
+    let _  := coda_write_byte e f 41 at;
+    w1
+  )
+
+let coda_emit_print_fields :=
+  | (b e f : bytes) (field word at : u32) : u32 -> match field with
+    | 0 -> word
+    | _ -> (
+      let _    := coda_print_write_node b e f (field_name b (field_element e field)) at;
+      let _    := coda_write_byte e f 32 at;
+      let w1   := coda_emit_print_val b e f (field_type e field) word false at;
+      let next := next_field e field;
+      let _    := match next with
+        | 0 -> 0
+        | _ -> coda_print_write_text e f ", " 0 at;
+      coda_emit_print_fields b e f next w1 at
+    )
+
+let coda_print_open_paren :=
+  | (e f : bytes) (parens : bool) (at : u32) : u32 -> match parens with
+    | true  -> coda_write_byte e f 40 at
+    | false -> 0
+
+let coda_print_close_paren :=
+  | (e f : bytes) (parens : bool) (at : u32) : u32 -> match parens with
+    | true  -> coda_write_byte e f 41 at
+    | false -> 0
+
+let coda_print_write_node :=
+  | (b e f : bytes) (node at : u32) : u32 ->
+    coda_print_write_source b e f (node_start b node) (node_end b node) at
+
+let coda_print_write_source :=
+  | (b e f : bytes) (i stop at : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := coda_write_byte e f (source_byte b i) at;
+      coda_print_write_source b e f (i + 1) stop at
+    )
+
+let coda_print_write_text :=
+  | (e f text : bytes) (i at : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := coda_write_byte e f (get (text, i)) at;
+      coda_print_write_text e f text (i + 1) at
+    )
+
+let coda_int_rt_id :=
+  | (e : bytes) (t : u32) : u32 -> match coda_is_wide e t with
+    | false -> match coda_int_signed e t with
+      | false -> 2
+      | true  -> 3
+    | true  -> match coda_int_signed e t with
+      | false -> 4
+      | true  -> 5

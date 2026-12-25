@@ -81,9 +81,12 @@ names outside that rule and declarations from imported modules are mangled to
 9. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
 10. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
     bindings, tuples, calls and tail calls.
-11. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
-    and Wire v1 value-printing wrappers/helpers.
-12. [main.lyr](main.lyr) is the filter entry point.
+11. [program_print.lyr](program_print.lyr) checks printable Program-mode types
+    and emits CFG/SSA value-printing IR for scalars, tuples, labeled products,
+    `new t`, records, record families, `option`, `result`, and copy sums.
+12. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+    and Wire v1 runtime printing helpers and `main` wrapper emission.
+13. [main.lyr](main.lyr) is the filter entry point.
 
 [Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
 with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them

@@ -130,7 +130,7 @@ let coda_check_entry_clause :=
     let res_ty := coda_entry_result_type b e ty pats at;
     match true with
       | _ when elaborate_failed e -> (0, 0, 0)
-      | _ when opposite (coda_can_print e res_ty) -> (
+      | _ when opposite (coda_can_print e res_ty at) -> (
         let _ := unsupported e missing_entry at;
         (0, 0, 0)
       )
@@ -165,69 +165,25 @@ let coda_entry_result_type :=
         unsupported e missing_effect_set at
       | _ -> coda_check_effects e ty at
 
-let coda_can_print :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 1  -> true
-      | 4  -> true
-      | 44 -> coda_can_print_tuple e t
-      | _  -> coda_is_int e t
-  )
-
-let coda_can_print_tuple :=
-  | (e : bytes) (t : u32) : bool -> match true with
-    | _ when 0 < component_label e t -> false
-    | _ when opposite (coda_can_print e (type_first e t)) -> false
-    | _ when type_second e t = 0 -> true
-    | _                          -> coda_can_print e (type_second e t)
-
 // Emit only the runtime printing helpers required by `res_ty`, followed by the
-// exported Wire v1 `main : () -> ()` wrapper function.
+// exported Wire v1 `main : () -> ()` wrapper function built in `f`.
 let coda_emit_program_tail :=
-  | (b e o : bytes) (main_idx res_ty res_count : u32) : u32 -> (
-    let mask := coda_result_helpers e res_ty 0;
+  | (b e o f : bytes) (main_idx res_ty res_count : u32) : u32 -> (
+    let at   := node_start b (declaration_name e main_idx);
+    let mask := coda_result_helpers e res_ty 0 at;
     let _    := coda_emit_helpers o mask;
-    let _    := out_say o ",{\"name\":\"main\",\"results\":[],\"blocks\":[";
-    let _    := out_say o "{\"args\":[],\"body\":[[\"call\",";
-    let _    := out_quoted_fn b e o main_idx;
-    let _    := out_put o 93;
-    let nv1  := coda_emit_writes o "value " 0 res_count;
-    let (_, nv2) := coda_emit_print_val e o res_ty 0 nv1;
-    let _ := coda_emit_write_byte o 10 nv2;
-    out_say o "],\"end\":[\"return\"]}]}"
+    let _    := ir_reset f;
+    let blk  := ir_new_block e f 0 0 at;
+    let _    := ir_enter_block f blk;
+    let v0   := emit_call e f main_idx 0 0 res_count at;
+    let _    := coda_print_write_text e f "value " 0 at;
+    let _    := coda_emit_print_val b e f res_ty v0 false at;
+    let _    := coda_write_byte e f 10 at;
+    let _    := ir_end_return f 0 0;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> ir_print_main_func b e o f
   )
-
-// Bitmask of printing helpers needed for `ty`:
-//   1 = rt_bool, 2 = rt_u32, 4 = rt_i32, 8 = rt_u64, 16 = rt_i64.
-let coda_result_helpers :=
-  | (e : bytes) (ty mask : u32) : u32 -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 1  -> coda_add_bit mask 1
-      | 4  -> mask
-      | 44 -> (
-        let m1 := coda_result_helpers e (type_first e t) mask;
-        match type_second e t with
-          | 0 -> m1
-          | _ -> coda_result_helpers e (type_second e t) m1
-      )
-      | _  -> coda_int_helper_bits e t mask
-  )
-
-let coda_int_helper_bits :=
-  | (e : bytes) (t mask : u32) : u32 -> match coda_is_wide e t with
-    | false -> match coda_int_signed e t with
-      | false -> coda_add_bit mask 2
-      | true  -> coda_add_bit (coda_add_bit mask 2) 4
-    | true  -> match coda_int_signed e t with
-      | false -> coda_add_bit mask 8
-      | true  -> coda_add_bit (coda_add_bit mask 8) 16
-
-let coda_add_bit :=
-  | (mask bit : u32) : u32 -> match mask / bit % 2 with
-    | 0 -> mask + bit
-    | _ -> mask
 
 let coda_emit_helpers :=
   | (o : bytes) (mask : u32) : u32 -> (
@@ -304,76 +260,4 @@ let coda_emit_rt_i64 :=
     let _ := out_say o "{\"args\":[],\"body\":[],\"end\":[\"tail\",\"rt_u64\",0]},";
     let _ := out_say o "{\"args\":[],\"body\":[[\"const\",\"i32\",45],[\"write\",3],";
     out_say o "[\"sub\",1,0]],\"end\":[\"tail\",\"rt_u64\",4]}]}"
-  )
-
-// Emit instructions in `main` to format a value of type `ty` starting at result
-// word `word` and next value ID `nv`. Returns (next_word, next_nv).
-let coda_emit_print_val :=
-  | (e o : bytes) (ty word nv : u32) : (u32, u32) -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 1  -> (
-        let _ := coda_emit_rt_call o "rt_bool" word;
-        (word + 1, nv)
-      )
-      | 4  -> (word, coda_emit_writes o "()" 0 nv)
-      | 44 -> (
-        let nv1 := coda_emit_write_byte o 40 nv;
-        let (w2, nv2) := coda_emit_print_parts e o t word nv1 true;
-        (w2, coda_emit_write_byte o 41 nv2)
-      )
-      | _  -> (
-        let _ := coda_emit_rt_call o (coda_int_helper e t) word;
-        (word + 1, nv)
-      )
-  )
-
-let coda_emit_print_parts :=
-  | (e o : bytes) (t word nv : u32) (first : bool) : (u32, u32) -> (
-    let (w1, nv1) := coda_emit_print_val e o (type_first e t) word nv;
-    let rest := type_second e t;
-    match rest with
-      | 0 -> match first with
-        | true  -> (w1, coda_emit_write_byte o 44 nv1)
-        | false -> (w1, nv1)
-      | _ -> (
-        let nv2 := coda_emit_writes o ", " 0 nv1;
-        coda_emit_print_parts e o rest w1 nv2 false
-      )
-  )
-
-let coda_int_helper :=
-  | (e : bytes) (t : u32) : bytes -> match coda_is_wide e t with
-    | false -> match coda_int_signed e t with
-      | false -> "rt_u32"
-      | true  -> "rt_i32"
-    | true  -> match coda_int_signed e t with
-      | false -> "rt_u64"
-      | true  -> "rt_i64"
-
-let coda_emit_rt_call :=
-  | (o name : bytes) (word : u32) : u32 -> (
-    let _ := out_say     o ",[\"call\",\"";
-    let _ := out_say     o name;
-    let _ := out_say     o "\",";
-    let _ := out_decimal o word;
-    out_put o 93
-  )
-
-let coda_emit_writes :=
-  | (o text : bytes) (i nv : u32) : u32 -> match size text - i with
-    | 0 -> nv
-    | _ -> (
-      let nv1 := coda_emit_write_byte o (get (text, i)) nv;
-      coda_emit_writes o text (i + 1) nv1
-    )
-
-let coda_emit_write_byte :=
-  | (o : bytes) (byte nv : u32) : u32 -> (
-    let _ := out_say     o ",[\"const\",\"i32\",";
-    let _ := out_decimal o byte;
-    let _ := out_say     o "],[\"write\",";
-    let _ := out_decimal o nv;
-    let _ := out_put     o 93;
-    nv + 1
   )
