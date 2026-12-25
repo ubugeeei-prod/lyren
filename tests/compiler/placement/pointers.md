@@ -20,6 +20,12 @@ say of them.
 | array_ends | 20,000 turns each: an array with a lent element, around a match, passed on and copied. | `value (200030000, 3, 180001, 12)` |
 | array_ends_views | A last call takes a loan, a slice, a text, a function or an element of an array, which ends after it. | `value (1326, 1326, 218, 892, 100)` |
 | array_ends_owner | A box beside the array goes after the last call, so its turns keep their frames. | `heap+3 heap+2 heap+1 heap+0 heap-0 heap-1 heap-2 heap-3`, then `value 12` |
+| inner_packed | Rows of three octets that are written, copied and read. | `value (30, 40, 60, 7, 9, 3, 50)` |
+| inner_fails | A literal whose second or third row fails, which drops the rows before it. | `value (ok 12, err "three", err "three", 70)` |
+| inner_lent | A `mut` input takes an element of a row, and an index past either end. | `value (ok (), err bounds, err bounds, 1, 2, 3, 5)` |
+| inner_borrowed | A `ref` input takes a row, whose copy ends after the call. | `value (34, 23412, 1)` |
+| inner_shown | Three levels as a result. | `value [[[1, 2]], [[3, 4]]]` |
+| inner_escape | A function gives back a slice of the row that it borrowed. | unsupported expression at `pick` |
 | pointer_wide | A write to a `u64`. | unsupported expression at `x` |
 | pointer_held | A pointer in a tuple. | unsupported expression at `ptr.from_ref x` |
 | pointer_unnamed | A pointer to a value without a name. | unsupported expression at `(u32 3)` |
@@ -34,4 +40,5 @@ and place_moved reach its limits, so the values of these four are worked out by 
 
 The checker accepts the three about arrays that end. The evaluator gives the same values
 for array_ends_views and array_ends_owner and reaches its limits in array_ends, so the
-values there are worked out by hand.
+values there are worked out by hand. It accepts the six about inner arrays, and the
+evaluator gives the same values, and `value (3, 90)` for inner_escape.

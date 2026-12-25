@@ -427,7 +427,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_twice | A second use of an array that a call took. | `value 2` |
 | array_copies | A write to one of two copies does not show in the other: octets, two words, records, a table and a sliced array. | `value ((4, 50, 40, 5), (1, 0, 5000000000), 134, 2299, 11724)` |
 | array_lent | One call takes an array and a loan of it. | `value 2` |
-| array_nested | An array of arrays. | unsupported expression at `array` |
+| array_nested | An array of arrays. [More of them](pointers.md). | `value 3` |
 | array_outside | `xs[2]` of two elements. | rejected type at `2` |
 | array_length | Two elements for `array u32 3`. | rejected type at `[` |
 | array_element | `[1, true]`. | rejected type at `true` |

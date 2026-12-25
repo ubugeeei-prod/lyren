@@ -38,7 +38,7 @@ let infer_elements :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when told = 0            -> guess_elements g b first count at
-      | _ when printable told      -> fill_array g b first told count at
+      | _ when holds_items g told  -> fill_array g b first told count at
       | _                          -> guess_elements g b first count at
   )
 
@@ -56,8 +56,8 @@ let guess_elements :=
         let (found, value) := lower g b typed;
         let (ty, operand)  := kept_value g b typed found value;
         match true with
-          | _ when generation_failed g     -> (0, 0)
-          | _ when opposite (printable ty) -> not_lowered g (node_start b typed)
+          | _ when generation_failed g         -> (0, 0)
+          | _ when opposite (holds_items g ty) -> not_lowered g (node_start b typed)
           | _ -> (
             let _ := match ty = type_string with
               | true  -> guess_type g ty
@@ -100,6 +100,12 @@ let fill_array :=
 // The same where an element ran already. early is that one and operand its value, or
 // zero. The names of the literal begin with before.
 let fill_behind :=
+  | (g b before : bytes) (first element early operand count at : u32) : (u32, u32) ->
+    match is_array element with
+      | true  -> fill_inner g b first element early operand count at
+      | false -> fill_flat g b before first element early operand count at
+
+let fill_flat :=
   | (g b before : bytes) (first element early operand count at : u32) : (u32, u32) -> (
     let words := lower_elements g b first element early operand 0;
     match generation_failed g with
@@ -269,7 +275,7 @@ let lower_index :=
       | _                -> numeral_node b (unwrapped b index);
     let (found, place) := match copied with
       | true  -> not_lowered g (node_start b operand)
-      | false -> lend_constant g b operand;
+      | false -> lend_holder g b operand;
     let (ty, _, _, _) := viewed g found place;
     match true with
       | _ when generation_failed g      -> (0, 0)
@@ -481,6 +487,7 @@ let bounded_numeral :=
 // Read the words of an element into variables in a row, see emit_place.
 let read_element :=
   | (g b : bytes) (block start place ty at : u32) : u32 -> match words_of ty with
+    | _ when is_array ty -> read_inner g b block start place ty at
     | 0 -> 0
     | _ -> read_part g b (block, start, place) ty 0 (words_of ty) at
 
@@ -560,26 +567,10 @@ let keep_packed :=
 // element as say_value of tuples.lyr says it.
 let emit_array_report :=
   | (g b : bytes) (ty : u32) : u32 -> (
-    let element := array_element g ty;
-    let words   := words_of element;
-    let _ := emit_text g "\nlet say_items :=\n  | (m : bytes) (array i : u32) : u32";
-    let _ := emit_text g " -> match i < ";
-    let _ := emit_decimal g (array_length g ty);
-    let _ := emit_text    g " with\n    | false -> 0\n    | true  -> (";
-    let _ := emit_text    g "\n      let _ := match i with\n        | 0 -> 0";
-    let _ := emit_text    g "\n        | _ -> say m \", \";";
-    let _ := emit_text    g "\n      let at := i * ";
-    let _ := emit_decimal g words;
-    let _    := emit_byte g 59;
-    let word := match packed_bytes g element with
-      | 0 -> element_word
-      | _ -> keep_packed g element;
-    let _ := emit_text g "\n      let _ := say m \"";
-    let _ := say_value g b element word;
-    let _ := emit_text g "\";\n      say_items m array (i + 1)\n    )\n";
+    let _ := emit_level g b ty 0;
     let _ := emit_text g "\nlet report_array :=\n  | (m : bytes) (outcome result";
     let _ := emit_text g " : u32) : u32 -> match outcome with\n    | 0 -> (";
     let _ := emit_text g "\n      let _ := say m \"value [\";";
-    let _ := emit_text g "\n      let _ := say_items m result 0;";
+    let _ := emit_text g "\n      let _ := say_items_0 m result 0 0;";
     emit_text g "\n      say m \"]\\n\"\n    )\n    | _ -> 0\n"
   )

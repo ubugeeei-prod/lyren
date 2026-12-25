@@ -1,0 +1,252 @@
+// Arrays of arrays. The elements of an inner array lie flat in the block of the array
+// around it, one inner array after another, so a copy of the outer block is a copy of all
+// and one drop gives all of it back. An inner array has no block of its own then:
+//
+// - g[i] by value makes a block with a copy of its part.
+// - g[i][j] reads the element where it is. The path to it, g[i], is lowered as a slice of
+//   the inner elements, which has a block, a first place and a length.
+// - A literal and g[i] := e; copy the block of the new inner array into the outer one and
+//   give it back.
+// - f g[i] lends f a copy, which nobody can tell from the element while f reads it. It
+//   ends after the call, so a result that may lead into it is unsupported.
+
+// The words of an element, or how many small elements of one word an inner array has.
+let element_items :=
+  | (g : bytes) (ty : u32) : u32 -> match is_array ty with
+    | false -> words_of ty
+    | true  -> array_length g ty * element_items g (array_element g ty)
+
+// Whether a node is xs[i] for a single index.
+let selects_element :=
+  | (b : bytes) (node : u32) : bool -> (
+    let place := unwrapped b node;
+    let index := match node_kind b place = tree_index with
+      | true  -> child_of b (sibling_of b (first_child b place))
+      | false -> 0;
+    match true with
+      | _ when index = 0              -> false
+      | _ when selects_range b place  -> false
+      | _                             -> next_sibling b index = 0
+  )
+
+// The type of the inner array that a path of indices names in a local or in what it
+// lends, or zero. It asks nothing of the generator that would run an index.
+let inner_type :=
+  | (g b : bytes) (node : u32) : u32 -> match selects_element b node with
+    | false -> 0
+    | true  -> (
+      let outer := unwrapped b (first_child b (unwrapped b node));
+      let local  := match node_kind b outer = tree_name with
+        | true  -> find_local g b outer
+        | false -> 0;
+      let held := match local with
+        | 0 -> inner_type g b outer
+        | _ when local_borrowed g (local - 1) -> 0
+        | _ -> local_type g (local - 1);
+      let element := match is_loan held with
+        | true  -> contents_type g (lent_inside held)
+        | false -> contents_type g held;
+      match is_array element with
+        | true  -> element
+        | false -> 0
+    )
+
+// The local that a path of indices starts with, or the node itself.
+let outer_holder :=
+  | (g b : bytes) (node : u32) : u32 -> match inner_type g b node with
+    | 0 -> node
+    | _ -> outer_holder g b (first_child b (unwrapped b node))
+
+let contents_type :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when is_array ty -> array_element g ty
+    | _ when is_slice ty -> slice_element g ty
+    | _                  -> 0
+
+// What xs lends in xs[i]: a slice of the inner elements where xs is itself an element of
+// a local, and otherwise what lend_constant gives.
+let lend_holder :=
+  | (g b : bytes) (operand : u32) : (u32, u32) -> match inner_type g b operand with
+    | 0 -> lend_constant g b operand
+    | _ -> lend_inner g b (unwrapped b operand)
+
+let lend_inner :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let operand := first_child b node;
+    let index   := child_of b (sibling_of b operand);
+    let at      := node_start b node;
+    let (found, block) := lend_holder g b operand;
+    let (_, inner, extent, start) := viewed g found block;
+    let place := match generation_failed g with
+      | true  -> 0
+      | false -> lower_proved g b node index (length_from extent block);
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let count := array_length g inner;
+        let value := begin_words g 3 at;
+        let _     := emit_byte g 40;
+        let _     := emit_operand g b block;
+        let _     := emit_text g ", ";
+        let _     := emit_first_word g b start place count;
+        let _     := emit_text g ", ";
+        let _     := emit_decimal g count;
+        let _     := emit_text g ");";
+        (slice_type g (array_element g inner) (count + 1) at, value)
+      )
+  )
+
+// The place of an inner array in bytes, from the first one of the block.
+let emit_inner_place :=
+  | (g b : bytes) (start place ty : u32) : u32 -> (
+    let _ := emit_byte g 40;
+    let _ := emit_first_word g b start place (elements_size g ty 1);
+    emit_byte g 41
+  )
+
+// xs[i] by value for an element that is an array, as a block of its own.
+let read_inner :=
+  | (g b : bytes) (block start place ty at : u32) : u32 -> (
+    let made := fresh_variable g at;
+    let _    := emit_binding g made;
+    let _    := emit_text    g "block_part m ";
+    let _    := emit_operand g b block;
+    let _    := emit_byte    g 32;
+    let _    := emit_inner_place g b start place ty;
+    let _    := emit_byte    g 32;
+    let _    := emit_decimal g (elements_size g ty 1);
+    let _    := emit_byte    g 59;
+    made
+  )
+
+// Copy the block of an inner array into its place and give it back.
+let store_inner :=
+  | (g b : bytes) (block start place ty value at : u32) : u32 -> (
+    let _ := note_effect g;
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := block_fill m ";
+    let _ := emit_operand g b block;
+    let _ := emit_byte    g 32;
+    let _ := emit_inner_place g b start place ty;
+    let _ := emit_byte    g 32;
+    let _ := emit_operand g b value;
+    let _ := emit_byte    g 32;
+    let _ := emit_decimal g (elements_size g ty 1);
+    let _ := emit_text    g " + block_drop m ";
+    let _ := emit_operand g b value;
+    emit_byte g 59
+  )
+
+// A literal whose elements are arrays. Each waits on the unwind stack as an owner, so one
+// that fails drops those before it. Then the outer block takes them.
+let fill_inner :=
+  | (g b : bytes) (first element early operand count at : u32) : (u32, u32) -> (
+    let made := lower_inner g b first element early operand 0;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let entry := unwind_count g - made + 1;
+        let _     := note_effect g;
+        let block := fresh_variable g at;
+        let _     := emit_binding g block;
+        let _     := emit_block   g element (made * element_items g element);
+        let _     := emit_byte    g 59;
+        let _     := place_inner  g element block entry 0 made at;
+        let _     := pop_unwind   g made;
+        (array_type g element count at, block)
+      )
+  )
+
+let lower_inner :=
+  | (g b : bytes) (node element early operand count : u32) : u32 -> match true with
+    | _ when node = 0            -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let at := node_start b node;
+      let (found, value) := match node = early with
+        | true  -> (element, operand)
+        | false -> (
+          let _ := expect g b node element;
+          lower g b node
+        );
+      let taken := match generation_failed g with
+        | true  -> 0
+        | false -> checked_type g b node found element;
+      let _ := match taken with
+        | 0 -> 0
+        | _ -> push_unwind g unwind_block value at;
+      lower_inner g b (next_sibling b node) element early operand (count + 1)
+    )
+
+let place_inner :=
+  | (g : bytes) (element block entry index count at : u32) : u32 ->
+    match index = count with
+      | true  -> 0
+      | false -> (
+        let extent := elements_size g element 1;
+        let value  := unwind_operand g entry;
+        let _      := reserve_wildcard g at;
+        let _      := emit_on_line  g 0 "let _ := block_fill m ";
+        let _      := emit_variable g block;
+        let _      := emit_byte     g 32;
+        let _      := emit_decimal  g (index * extent);
+        let _      := emit_byte     g 32;
+        let _      := emit_variable g value;
+        let _      := emit_byte     g 32;
+        let _      := emit_decimal  g extent;
+        let _      := emit_text     g " + block_drop m ";
+        let _      := emit_variable g value;
+        let _      := emit_byte     g 59;
+        place_inner g element block (entry + 1) (index + 1) count at
+      )
+
+// An array that waits for a call which borrows it, where the argument is xs[i]. The call
+// has a copy of the element, see drop_lent.
+let unwind_inner_lent := 112
+
+let inner_action :=
+  | (b : bytes) (argument action : u32) : u32 -> match true with
+    | _ when opposite (action = unwind_block_lent)    -> action
+    | _ when selects_element b argument               -> unwind_inner_lent
+    | _                                               -> action
+
+// The lines that print the elements of an inner array, one function for each level. from
+// is the place of its first word or small element.
+let emit_level :=
+  | (g b : bytes) (ty level : u32) : u32 -> (
+    let element := array_element g ty;
+    let words   := element_items g element;
+    let _ := emit_text    g "\nlet say_items_";
+    let _ := emit_decimal g level;
+    let _ := emit_text    g " :=\n  | (m : bytes) (array from i : u32) : u32";
+    let _ := emit_text    g " -> match i < ";
+    let _ := emit_decimal g (array_length g ty);
+    let _ := emit_text    g " with\n    | false -> 0\n    | true  -> (";
+    let _ := emit_text    g "\n      let _ := match i with\n        | 0 -> 0";
+    let _ := emit_text    g "\n        | _ -> say m \", \";";
+    let _ := emit_text    g "\n      let at := from + i * ";
+    let _ := emit_decimal g words;
+    let _ := emit_byte    g 59;
+    let _ := match is_array element with
+      | true  -> (
+        let _ := emit_text    g "\n      let _ := say m \"[\";";
+        let _ := emit_text    g "\n      let _ := say_items_";
+        let _ := emit_decimal g (level + 1);
+        let _ := emit_text    g " m array at 0;";
+        emit_text g "\n      let _ := say m \"]\";"
+      )
+      | false -> (
+        let word := match packed_bytes g element with
+          | 0 -> element_word
+          | _ -> keep_packed g element;
+        let _ := emit_text g "\n      let _ := say m \"";
+        let _ := say_value g b element word;
+        emit_text g "\";"
+      );
+    let _ := emit_text    g "\n      say_items_";
+    let _ := emit_decimal g level;
+    let _ := emit_text    g " m array from (i + 1)\n    )\n";
+    match is_array element with
+      | true  -> emit_level g b element (level + 1)
+      | false -> 0
+  )

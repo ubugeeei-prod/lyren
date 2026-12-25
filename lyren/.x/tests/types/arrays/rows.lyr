@@ -1,0 +1,301 @@
+// TYP.ARRAY - 21, Placement and costs, and 30, Operation preconditions: what a program
+// does with the rows of an array of arrays, which native code keeps in one block.
+
+// A row of three octets lies beside the next one, and a write reaches no other row.
+let packed := (
+  id := "TYP.ARRAY.166",
+  source := raw """
+    let main :=
+      | () -> (
+        let g := mut [[u8 1, 2, 3], [4, 5, 6], [7, 8, 9]];
+        g[1] := [40, 50, 60];
+        let k := g;
+        g[0] := [u8 10, 20, 30];
+        (g[0][2], g[1][0], g[1][2], g[2][0], g[2][2], k[0][2], k[1][1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(30, 40, 60, 7, 9, 3, 50)",
+    native := pass,
+  ),
+)
+
+// Rows of i16 keep their signs.
+let signed := (
+  id := "TYP.ARRAY.167",
+  source := raw """
+    let main :=
+      | () -> (
+        let g := mut [[i16 1, -2, 3], [4, 5, -6]];
+        let r := g[1];
+        g[0] := r;
+        g[1] := [7, 8, -9];
+        (g[0][2], g[1][2], g[1][0], r[2], g[0][0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(-6, -9, 7, -6, 4)",
+    native := pass,
+  ),
+)
+
+// A row that fails ends those before it.
+let failing := (
+  id := "TYP.ARRAY.168",
+  source := raw """
+    let part : u32 -> array u32 2 / fail string :=
+      | n -> match n with
+        | 3 -> fail "three"
+        | _ -> [n, n + 1]
+
+    let make : u32 -> u32 / fail string :=
+      | n -> (
+        let g : array (array u32 2) 3 := [part n, part (n + 1), part 9];
+        g[1][1] + g[2][0]
+      )
+
+    let main :=
+      | () -> (
+        let x := with (attempt string) (make 1);
+        let y := with (attempt string) (make 2);
+        let z := with (attempt string) (make 3);
+        let q : array u32 2 := [70, 71];
+        (x, y, z, q[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 12, err \"three\", err \"three\", 70)",
+    native := pass,
+  ),
+)
+
+// Each index runs once, the outer one first, also of a lent element.
+let ordered := (
+  id := "TYP.ARRAY.169",
+  source := raw """
+    let next : mut u32 -> u32 / state := | p -> (p := p + 1; p + 0)
+
+    let bump : mut u32 -> u32 -> () / state := | p n -> (p := p + n;)
+
+    let main : () -> (u32, u32, u32, u32) / fail bounds, state :=
+      | () -> (
+        let g := mut [[u32 1, 2, 3], [4, 5, 6]];
+        let n := mut (u32 0);
+        let x := g[next n][next n];
+        bump g[next n - 3][next n - 4] 100;
+        (x, n + 0, g[0][0], g[1][2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(6, 4, 101, 6)",
+    native := pass,
+  ),
+)
+
+// Both indices of a lent element are checked.
+let lent_past := (
+  id := "TYP.ARRAY.170",
+  source := raw """
+    let bump : mut u32 -> () / state := | p -> (p := p + 1;)
+
+    let go : mut (array (array u32 2) 2) -> u32 -> u32 -> () / fail bounds, state :=
+      | g i j -> bump g[i][j]
+
+    let main :=
+      | () -> (
+        let g := mut [[u32 1, 2], [3, 4]];
+        let x := with (attempt bounds) (go g 1 1);
+        let y := with (attempt bounds) (go g 0 2);
+        let z := with (attempt bounds) (go g 2 0);
+        (x, y, z, g[0][0], g[0][1], g[1][0], g[1][1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok (), err bounds, err bounds, 1, 2, 3, 5)",
+    native := pass,
+  ),
+)
+
+// A function borrows whole rows.
+let borrowed := (
+  id := "TYP.ARRAY.171",
+  source := raw """
+    let sum : ref (array u32 2) -> u32 := | r -> r[0] * 10 + r[1]
+
+    let both : ref (array u32 2) -> ref (array u32 2) -> array u32 2 -> u32 :=
+      | a b c -> sum a + sum b * 100 + c[1] * 10000
+
+    let main :=
+      | () -> (
+        let g : array (array u32 2) 2 := [[1, 2], [3, 4]];
+        (sum g[1], both g[0] g[1] g[0], g[0][0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(34, 23412, 1)",
+    native := pass,
+  ),
+)
+
+// A function value reads elements and rows.
+let captured := (
+  id := "TYP.ARRAY.172",
+  source := raw """
+    let main :=
+      | () -> (
+        let g : array (array u32 2) 2 := [[1, 2], [3, 4]];
+        let f : fin 2 -> fin 2 -> u32 := (| i j -> g[i][j]);
+        let h : fin 2 -> array u32 2 := (| i -> g[i]);
+        let r := mut (h 1);
+        r[0] := 50;
+        (f 1 0, f 0 1, r[0], g[1][0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 2, 50, 3)",
+    native := pass,
+  ),
+)
+
+// A field of a record holds an array of arrays.
+let field := (
+  id := "TYP.ARRAY.173",
+  source := raw """
+    let board := (cells : array (array u32 2) 2, id : u32)
+
+    let main :=
+      | () -> (
+        let b : board := (cells := [[1, 2], [3, 4]], id := 7);
+        let r := b.cells[1];
+        (b.cells[0][1], r[0], b.id)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 3, 7)",
+    native := pass,
+  ),
+)
+
+// A slice of rows hides how many there are.
+let hidden_rows := (
+  id := "TYP.ARRAY.174",
+  source := raw """
+    let at : slice (array u32 2) -> u32 -> u32 -> u32 / fail bounds :=
+      | s i j -> s[i][j]
+
+    let put : mut (slice (array u32 2)) -> u32 -> () / fail bounds, state :=
+      | s i -> (s[i] := [8, 9];)
+
+    let main :=
+      | () -> (
+        let g := mut [[u32 1, 2], [3, 4], [5, 6]];
+        let x := with (attempt bounds) (at g[1..3] 1 0);
+        let y := with (attempt bounds) (at g[1..3] 2 0);
+        let z := with (attempt bounds) (put (mut g[1..3]) 0);
+        let w := with (attempt bounds) (put (mut g[1..3]) 2);
+        (x, y, z, w, g[0][1], g[1][0], g[1][1], g[2][0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 5, err bounds, ok (), err bounds, 2, 8, 9, 5)",
+    native := pass,
+  ),
+)
+
+// A result is spelled as its literal.
+let shown := (
+  id := "TYP.ARRAY.175",
+  source := raw """
+    let main : () -> array (array (array u8 2) 1) 2 := | () -> [[[1, 2]], [[3, 4]]]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "[[[1, 2]], [[3, 4]]]",
+    native := pass,
+  ),
+)
+
+// A slice of a row that a function borrowed. Native code would give the function a copy.
+let lent_on := (
+  id := "TYP.ARRAY.176",
+  source := raw """
+    let pick : ref (array u32 2) -> slice u32 2 := | r -> r[0..2]
+
+    let main :=
+      | () -> (
+        let g : array (array u32 2) 2 := [[1, 2], [3, 4]];
+        let s := pick g[1];
+        let z : array u32 2 := [90, 91];
+        (s[0], z[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 90)",
+    native := pending,
+  ),
+)

@@ -18,7 +18,7 @@ An element may be an array, as in `let g := [[u8 1, 2], [3, 4]]` of type
 `array (array u8 2) 2`. `g[1][0]` checks each index against its own length, `g[1]` by
 value is a copy of that row, and `f g[1][0]` lends one element of it to a `mut` input.
 Unsupported are a write `g[1][0] := e;`, a loan of a whole row for a `mut` input, a
-slice of a row and `mem.replace` of one. Native code does not have arrays of arrays yet.
+slice of a row and `mem.replace` of one.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
 lends `xs` while the index runs. An element that is a loan itself is no loan
