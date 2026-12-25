@@ -453,8 +453,10 @@ let shared :=
   of its key records that. A call through this binder supplies the
   argument at multiplier zero, so a zero also flows through a chain of
   unannotated functions. A function parameter or a declared signature
-  publishes its own binders, which stay unrestricted. A common input of
-  two clauses keeps an inferred zero only if both clauses infer it.
+  publishes its own binders, which stay unrestricted. So do the binders of a type
+  that fills an implicit input or is the carrier of `x = y`, since other functions
+  have that type too. A common input of two clauses keeps an inferred zero only if
+  both clauses infer it.
   Conversion and the kernel ignore the bit, so a function with an
   inferred zero still fits an unannotated function type.
 - Request X prints the same facts as T and adds `@ 0` after the name of
