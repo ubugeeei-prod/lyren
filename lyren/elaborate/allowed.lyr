@@ -1,0 +1,105 @@
+// What a computation may fail with, as far as a written row tells it before the body is
+// checked. A place that needs a proof reads it, see standings in arena.lyr: chapter 30
+// puts a check there if nothing proves the place, and a check asks for its failure.
+//
+// The word is the row of effects of the innermost clause, or no_row. A signature and a
+// clause such as | (i : u32) : u8 / fail bounds -> tell it, and a result without a row
+// is pure. No other computation tells it, as that of a clause without a result, of a
+// future or of an attempt. The row that such a clause gets from its body would depend
+// on what the prover finds later, so a place there that is not proved is unsupported.
+let no_row := 4294967295
+
+// Start a computation whose row is the given one. Return that of the computation around
+// it, which tell_row puts back.
+let tell_row :=
+  | (e : bytes) (row : u32) : u32 -> (
+    let around := load_word e allowed_row;
+    let _      := store_word e allowed_row row;
+    around
+  )
+
+// The row that the body of a clause has to keep to: the one that the clause writes, or
+// that of its goal. A result without a row states that there are no effects.
+let body_row :=
+  | (given bound row : u32) (annotated : bool) : u32 -> match true with
+    | _ when 0 < bound                 -> row
+    | _ when opposite (given = no_row) -> given
+    | _ when annotated                 -> 0
+    | _                                -> no_row
+
+// The row that a goal gives the body of a clause with these inputs.
+let goal_row :=
+  | (b e : bytes) (first : u32) (goal : clause_goal) : u32 -> match goal with
+    | goal_function written -> (
+      let arrow := saturated_arrow b e first written;
+      match arrow with
+        | 0 -> no_row
+        | _ -> type_effects e arrow
+    )
+    | goal_result _ -> no_row
+    | goal_choice _ -> no_row
+    | goal_open     -> no_row
+
+// Whether a proof may still follow for a place. None can where the operand is a name
+// that may hold any value of its type, as far as the scope says, see zero_state.
+let prospect := (
+  | proof_open
+  | proof_barred
+)
+
+// Whether a place that may fail this way can have a check. Without a row that tells,
+// as with a letter that a use of the function solves, a place gets one if no proof can
+// follow, and the row that the body gets names its failure.
+let standing_of :=
+  | (e : bytes) (failure : u32) (ahead : prospect) : standing -> (
+    let row  := load_word e allowed_row;
+    let told := match row = no_row with
+      | true  -> false
+      | false -> next_open e (names_of row) = 0;
+    match told with
+      | true  -> ruled_by e row failure
+      | false -> match ahead with
+        | proof_open   -> unruled
+        | proof_barred -> permitted
+  )
+
+// A failure that would lose a value which something has to use has to be ruled out by a
+// proof as well.
+let ruled_by :=
+  | (e : bytes) (row failure : u32) : standing -> match true with
+    | _ when opposite (covers e row (names_of (raised_failure failure))) -> forbidden
+    | _ when leaves_behind e -> unruled
+    | _                      -> permitted
+
+let leaves_behind :=
+  | (e : bytes) : bool -> (
+    let from  := scope_floor e;
+    let newly := newer from (capture_floor e);
+    match true with
+      | _ when duty_waits e newly           -> true
+      | _ when keeps_counted e from         -> true
+      | _ when 0 < load_word e region_scope -> true
+      | _                                   -> false
+  )
+
+// Note what stands for a place that the last row of the checks names. A check may leave
+// the computation there.
+let note_standing :=
+  | (b e : bytes) (failure : u32) (ahead : prospect) : u32 -> (
+    let how := standing_of e failure ahead;
+    let _   := set_standing b (load_word e elaborate_checks - 1) how;
+    match how with
+      | permitted -> add_effect_word e (raised_failure failure)
+      | forbidden -> 0
+      | unruled   -> 0
+      | gated     -> 0
+  )
+
+// The checker leaves a place that it cannot decide itself to the prover, with the
+// operand at which a verdict stands and what a check there would fail with.
+let want_proof :=
+  | (b e : bytes) (place operand failure : u32) : u32 -> (
+    let _ := store_word e elaborate_unproved 1;
+    let _ := defer b e (needs_proof place) operand;
+    note_standing b e failure proof_open
+  )

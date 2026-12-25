@@ -124,8 +124,8 @@ The programs beside the scenarios of the [replay](README.md).
 | [applied_parameter](cases/applied_parameter.lyr) | argument | A value of a type parameter is no function, so `x 1` is a type error at the argument. Before: the checker ended without a verdict. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
-| [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that nothing bounds needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
-| [shift_near](cases/shift_near.lyr) | shift_dynamic | Below `n ≤ 32` the count can be 32, so it stays unsupported. |
+| [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that nothing bounds needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), and the pure signature does not name its failure: an effect error at the count. |
+| [shift_near](cases/shift_near.lyr) | shift_dynamic | Below `n ≤ 32` the count can be 32, so it needs the check. |
 | [shift_never](cases/shift_never.lyr) | shift_near | The guard lets no count below the width through: a type error at the count. |
 | [shift_signed](cases/shift_signed.lyr) | difference | No chapter says whether `>>` copies the sign bit of a signed number. |
 | [shift_signed_width](cases/shift_signed_width.lyr) | shift_signed | A count of the whole width is a type error on a signed number too. |
@@ -147,7 +147,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [operator_connective](cases/operator_connective.lyr) | both | `(_ ∧ _)` keeps its second input delayed, by [chapter 02](../../../lyren/.x/spec/02-language.md#operators-as-functions), which `bool -> bool -> bool` does not say: unsupported. |
 | [operator_braces](cases/operator_braces.lyr) | plus_numeral | Only parentheses name an operator, so `{_ + _}` is a group in braces and unsupported. |
 | [operator_effects](cases/operator_effects.lyr) | operator_untyped | The call `(_ / _) u8 log` divides and is no type with effects, as `u8 / log` is. |
-| [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), and the pure signature does not name its failure: an effect error at the number. |
 | [convert_sign](cases/convert_sign.lyr) | convert_dynamic | A wider unsigned type holds no negative number, so the conversion is undecided. |
 | [convert_modulus](cases/convert_modulus.lyr) | convert_dynamic | `mod x 256` leaves a number of a `u8`, and `mod x 257` may leave 256. |
 | [convert_remainder](cases/convert_remainder.lyr) | convert_modulus | `rem` has the sign of `x`, so a numeral that it divides by does not keep the result at 0 or more, as `mod` does. |
@@ -244,31 +244,31 @@ The programs beside the scenarios of the [replay](README.md).
 | [array_slice](cases/array_slice.lyr) | argument | An array at a `ref (slice u8)` input is unsupported at the argument: chapter 10 lends its elements by a view that this fragment lacks. |
 | [array_slice_loan](cases/array_slice_loan.lyr) | array_slice | So is an exclusive loan of an array at a `mut (slice u8)` input. |
 | [array_slice_set](cases/array_slice_set.lyr) | array_slice | A loan selects the candidate that takes a loan first, and the view is missing after that. |
-| [array_word](cases/array_word.lyr) | array_slice | Nothing proves that a `u32` index lies below the length, and no check at run time exists, so `xs[i]` is unsupported. |
+| [array_word](cases/array_word.lyr) | array_slice | Nothing proves that a `u32` index lies below the length, and the pure result does not name the failure of a check: an effect error at the index. |
 | [array_sum](cases/array_sum.lyr) | array_word | No type fixes the sum `1 + 1`, which full Lyren computes exactly, so this index is unsupported and no type error. |
-| [array_fin](cases/array_fin.lyr) | array_word | A `fin 5` may be 4, which is no index of four elements: unsupported. |
+| [array_fin](cases/array_fin.lyr) | array_word | A `fin 5` may be 4, which is no index of four elements: an effect error too. |
 | [array_write](cases/array_write.lyr) | array_slice_loan | An exclusive loan of an element is unsupported. |
 | [array_owner](cases/array_owner.lyr) | sum_copy | An array of handles is unsupported: how it gives one up and in which order it drops them is open. |
 | [array_twice](cases/array_twice.lyr) | sum_copy | A second use of an array by value is unsupported: neither the evaluator nor native code makes the copy yet. |
 | [array_packed](cases/array_packed.lyr) | array_word | An element of an array in a packed record is lent only when its alignment is known, and that of an array is not: unsupported, also where the index reads another field of the record. |
 | [array_in_c](cases/array_in_c.lyr) | layout_forms | Whether a record under `layout c` may hold an array is open: unsupported at the type. |
-| [index_lent](cases/index_lent.lyr) | array_word | As in `convert_lent`, a call that takes `n` as `mut` may change it after the guard, so `xs[n]` is unsupported. |
+| [index_lent](cases/index_lent.lyr) | array_word | As in `convert_lent`, a call that takes `n` as `mut` may change it after the guard, so `xs[n]` needs a check. |
 | [index_lent_before](cases/index_lent_before.lyr) | index_lent | So is `xs[n]` after a guard that follows the loan: a pointer that `set` kept may still write. |
 | [index_rerun](cases/index_rerun.lyr) | index_lent | A clause value may run again, and its first run lends `n` after `xs[n]`. What the guard around it proves has to hold for every run, so that loan is unsupported. |
 | [index_captured](cases/index_captured.lyr) | index_rerun | Without the loan the guard holds for both runs: 3 + 3. |
 | [index_past](cases/index_past.lyr) | array_word | `n < 4` lets 3 through, which is no index of three elements. A type needs two bits for 2 and for 3, so the proof compares values. |
 | [index_mask_past](cases/index_mask_past.lyr) | index_past | So does the mask of `n & 3`. |
 | [index_negative](cases/index_negative.lyr) | index_past | An `i32` below 4 may be below zero. |
-| [index_next](cases/index_next.lyr) | index_past | Below `n < 4` the index `n + 1` can be 4, so the [prover](../../../lyren/prove/README.md) leaves it open: unsupported at the index. |
+| [index_next](cases/index_next.lyr) | index_past | Below `n < 4` the index `n + 1` can be 4, so the [prover](../../../lyren/prove/README.md) leaves it open: an effect error at the index. |
 | [index_wrapped](cases/index_wrapped.lyr) | index_next | A sum of two `u32` can wrap, so `n + k < 4` says nothing about `n`. |
 | [index_renamed](cases/index_renamed.lyr) | index_next | A guard on one `n` says nothing about another local of that name. |
 | [index_beyond](cases/index_beyond.lyr) | index_next | The arm runs only for an index from 4 on, which the prover refutes: a type error at the index. |
-| [index_in_doubt](cases/index_in_doubt.lyr) | index_beyond | The product in the guard can wrap, so no values show that the arm ever runs. It stays unsupported and is no type error. |
-| [division_near](cases/division_near.lyr) | division_guard | Below `y < 9` the divisor can be 0, so it stays unsupported. |
+| [index_in_doubt](cases/index_in_doubt.lyr) | index_beyond | The product in the guard can wrap, so no values show that the arm ever runs. It needs a check and is no type error. |
+| [division_near](cases/division_near.lyr) | division_guard | Below `y < 9` the divisor can be 0, so it needs a check. |
 | [convert_past](cases/convert_past.lyr) | convert_dynamic | Below `x < 250` the sum `x + 7` can be 256, which no `u8` holds. |
 | [convert_never](cases/convert_never.lyr) | convert_past | The guard lets only numbers through that no `u8` holds: a type error at the number. |
 | [octet_hole](cases/octet_hole.lyr) | array_twice | No chapter says what a hole in a `bytes` literal holds: unsupported at the hole. |
-| [octet_plain](cases/octet_plain.lyr) | octet_hole | Nothing compares `i` with the length, so the read is unsupported and never runs past the end. |
+| [octet_plain](cases/octet_plain.lyr) | octet_hole | Nothing compares `i` with the length, and the pure result does not name the failure of a check: an effect error at the index. |
 | [octet_first](cases/octet_first.lyr) | octet_plain | Even the first octet needs a guard, since `bytes` may be empty. |
 | [octet_end](cases/octet_end.lyr) | octet_plain | `i ≤ slice.len b` lets the length itself through. |
 | [octet_wrapped](cases/octet_wrapped.lyr) | octet_end | `i + 1` wraps to 0 for the largest `i`, so the guard says nothing about `i`. |

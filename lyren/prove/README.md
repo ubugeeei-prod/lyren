@@ -17,7 +17,8 @@ let after : u32 -> u8 :=
 ```
 
 With `i < 4` in the guard the index can be 4, and `lyren check --next` names
-the place.
+the place. It also accepts such a place where the row of effects lets it
+[fail](../elaborate/effects.md#checks), and the program checks it when it runs.
 
 The library knows no syntax and no types. The [settling
 filter](../elaborate/README.md) links it, writes the steps of a declaration and reads

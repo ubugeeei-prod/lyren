@@ -61,9 +61,10 @@ let main :=
   [chapter 30](../.x/spec/30-execution.md#indexing). An index that a proof
   settles must not request it. So where the scope may tell the length, after a guard,
   in an arm, and in a `let` that was not lent exclusively before, the
-  [prover](../prove/README.md) has to show `i < vector.len xs`, and an access that it
-  leaves open is unsupported. See [proofs](#proofs-about-a-length). An index that is no
-  integer, or a negative one, is a type error, and so is `vector.len xs` or
+  [prover](../prove/README.md) has to show `i < vector.len xs`. An access that it
+  leaves open keeps its check where the row [lets it fail](effects.md#checks), and is
+  unsupported or an effect error anywhere else. See [proofs](#proofs-about-a-length). An
+  index that is no integer, or a negative one, is a type error, and so is `vector.len xs` or
   `vector.capacity xs` as an index of the same `xs`, since no element stands
   there. A numeral above the greatest `u32` is unsupported.
 - **Elements.** An element stays in the vector past the call that put it there.

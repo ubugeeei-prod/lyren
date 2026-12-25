@@ -223,23 +223,75 @@ let unindexed :=
     | _                       -> not_lowered g at
 
 // The word of the index of an element. The checker names each one that it proved, see
-// conversions.lyr, and this filter looks for no other proof. Any integer that is below
-// a length fits a word, the low one of a number of 64 bits, which comes first.
+// conversions.lyr, and any other one is checked before the element is formed, as
+// chapter 30 has it. Any integer that is below a length fits a word, the low one of a
+// number of 64 bits, which comes first.
 let lower_proved :=
   | (g b : bytes) (node index length : u32) : u32 -> match index_proved b node with
-    | false -> lower_place g b index length
     | true  -> (
-      let (ty, operand) := lower g b index;
-      match true with
-        | _ when generation_failed g -> 0
-        | _ when is_fin ty           -> operand
-        | _ when integer_type ty     -> operand
-        | _                          -> refuse g violated_type (node_start b index)
+      let (_, operand) := lower_bound g b index;
+      operand
+    )
+    | false -> match numeral_node b (unwrapped b index) with
+      | true  -> bounded_numeral g b (unwrapped b index) length (node_start b index)
+      | false -> (
+        let (ty, operand) := lower_bound g b index;
+        match true with
+          | _ when generation_failed g             -> 0
+          | _ when known_below g b index ty length -> operand
+          | _ -> check_bound g b ty operand length (node_start b index)
+      )
+
+// The type of a bound and its operand.
+let lower_bound :=
+  | (g b : bytes) (index : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b index;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when is_fin ty           -> (ty, operand)
+      | _ when integer_type ty     -> (ty, operand)
+      | _ -> failed_pair (refuse g violated_type (node_start b index))
+  )
+
+// Whether the type fin n of a bound shows that it is below the length, or the guards
+// and the mask that evidence.lyr reads.
+let known_below :=
+  | (g b : bytes) (index ty length : u32) : bool -> match is_fin ty with
+    | true  -> opposite (length < fin_bound g ty)
+    | false -> bound_proved g b (unwrapped b index) ty length
+
+// An index that is not below the length fails with bounds.
+let check_bound :=
+  | (g b : bytes) (ty operand length at : u32) : u32 -> (
+    let _ := note_effect g;
+    let _ := note_reason g reason_bounds;
+    let (status, value) := begin_step g at;
+    let _ := emit_upper g b (operand + 1) (words_of ty - 1);
+    let _ := emit_text g "match ";
+    let _ := emit_operand g b operand;
+    let _ := emit_text    g " < ";
+    let _ := emit_decimal g length;
+    let _ := emit_text    g " with | false -> bounds_failed m | true -> (0, ";
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 41;
+    let _ := end_step g status at;
+    value
+  )
+
+// The words above the first one have to be zero.
+let emit_upper :=
+  | (g b : bytes) (operand count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g "match 0 < ";
+      let _ := emit_operand g b operand;
+      let _ := emit_text g " with | true -> bounds_failed m | false -> ";
+      emit_upper g b (operand + 1) (count - 1)
     )
 
-// The word of a bound that is below the length, by its numeral, its type fin n or
-// the guards and the mask that evidence.lyr reads. A numeral that is not, is a type
-// error, and a bound that nothing proves is unsupported.
+// The word of a bound of a range that is below the length, by its numeral, its type or
+// the guards. A numeral that is not, is a type error, and a bound that nothing proves
+// is unsupported.
 let lower_place :=
   | (g b : bytes) (index length : u32) : u32 -> (
     let whole := unwrapped b index;
@@ -247,18 +299,11 @@ let lower_place :=
     match numeral_node b whole with
       | true  -> bounded_numeral g b whole length at
       | false -> (
-        let (ty, operand) := lower g b index;
-        let known := match is_fin ty with
-          | true  -> opposite (length < fin_bound g ty)
-          | false -> bound_proved g b whole ty length;
-        let fits := match is_fin ty with
-          | true  -> true
-          | false -> integer_type ty;
+        let (ty, operand) := lower_bound g b index;
         match true with
-          | _ when generation_failed g -> 0
-          | _ when opposite fits       -> refuse g violated_type at
-          | _ when opposite known      -> lacking g lacking_expression at
-          | _                          -> operand
+          | _ when generation_failed g             -> 0
+          | _ when known_below g b index ty length -> operand
+          | _                                      -> lacking g lacking_expression at
       )
   )
 

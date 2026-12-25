@@ -90,7 +90,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.
 19. [effects.lyr](effects.lyr) solves effect variables per call and checks
-    handler scopes.
+    handler scopes. [allowed.lyr](allowed.lyr) tells whether the row around a place
+    lets it [fail](effects.md#checks).
 20. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
@@ -177,7 +178,8 @@ masks.lyr come these.
    record, and [pairs.lyr](pairs.lyr) the import against the export of a
    symbol.
 7. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
-   below the length, by its type or by a proof.
+   below the length, by its type or by a proof. It decides what becomes of a place
+   without a proof.
 8. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
 9. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
@@ -231,7 +233,8 @@ argument fits the type that the conversion names. The type is its width, with
 or of a fast type has no row. Then come the elements `xs[i]` with an index that is no
 numeral, the names of the divisions whose divisor needed a proof and the shifts whose
 count is no numeral, and a zero. Each index is below the length, each divisor is no zero
-and each count is below the width. Last comes what each use of a
+and each count is below the width. A place that the program has to check is not among
+them. Last comes what each use of a
 declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
 the use starts and the name node of `n`, then the name node of an input of the
 declaration around the use and how often it is taken. One row for each such input comes

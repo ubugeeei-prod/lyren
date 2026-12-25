@@ -1,0 +1,233 @@
+// RUN.PROG - 30, Operation preconditions: an index or a divisor that nothing proves is
+// checked when the program runs, if the row of effects allows the failure.
+
+// Without a result annotation the row comes from the body.
+let inferred := (
+  id := "RUN.PROG.240",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let at :=
+      | (i : u32) -> xs[i]
+
+    let main :=
+      | () -> (with attempt (at 3), with attempt (at 4))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 4, err bounds)",
+    native := pass,
+  ),
+)
+
+let hidden_failure := (
+  id := "RUN.PROG.241",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let at :=
+      | (i : u32) -> xs[i]
+
+    let twice : u32 -> u32 :=
+      | i -> at i * 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := "twice : u32 -> u32"),
+    message := "The row of at names bounds, and that of twice names nothing.",
+  ),
+)
+
+let caught_at_once := (
+  id := "RUN.PROG.242",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let or_ten : u32 -> u32 :=
+      | i -> match with attempt (xs[i]) with
+        | ok n  -> n
+        | err _ -> 10
+
+    let main :=
+      | () -> or_ten 3 + or_ten 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "14",
+    native := pass,
+  ),
+)
+
+// No row stands around an index in a guard, so only a proof lets it stand there.
+let in_a_guard := (
+  id := "RUN.PROG.243",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let holds : u32 -> u32 / fail bounds :=
+      | i when xs[i] = 3 -> 1
+      | _                -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "xs[i]"),
+    message := "A guard has no effects.",
+  ),
+)
+
+// The write that fails leaves the array as it was, and the one before it stands.
+let failed_write := (
+  id := "RUN.PROG.244",
+  source := raw """
+    let put :=
+      | (xs : mut (array u32 3)) (i : u32) (n : u32) : () / state, fail bounds -> (
+        xs[0] := n;
+        xs[i] := n + 1;
+      )
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [1, 2, 3];
+        let _ := with attempt (put xs 1 7);
+        let _ := with attempt (put xs 3 9);
+        (xs[0], xs[1], xs[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 8, 3)",
+    native := pass,
+  ),
+)
+
+let write_without_row := (
+  id := "RUN.PROG.245",
+  source := raw """
+    let put :=
+      | (xs : mut (array u32 3)) (i : u32) (n : u32) : () / state -> (
+        xs[i] := n;
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := "xs[i]"),
+    message := "The row names no failure of a write past the end.",
+  ),
+)
+
+// Each of the two checks asks for its own failure.
+let two_failures := (
+  id := "RUN.PROG.246",
+  source := raw """
+    let xs : array u32 4 := [8, 6, 4, 2]
+
+    let share : u32 -> u32 -> u32 / fail bounds, fail zero_divisor :=
+      | i n -> div xs[i + 1] (n - 1)
+
+    let main : () -> u32 / fail bounds, fail zero_divisor :=
+      | () -> share 0 3 + share 1 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pass,
+  ),
+)
+
+let missing_failure := (
+  id := "RUN.PROG.247",
+  source := raw """
+    let xs : array u32 4 := [8, 6, 4, 2]
+
+    let share : u32 -> u32 -> u32 / fail bounds :=
+      | i n -> div xs[i + 1] (n - 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "(n - 1)"),
+    message := "Nothing shows that n is not 1, and the row names bounds alone.",
+  ),
+)
+
+// A proof reaches an index of every sign and width, and so does the check.
+let signs_and_widths := (
+  id := "RUN.PROG.248",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let wide :=
+      | (i : u64) -> xs[i]
+
+    let signed :=
+      | (i : i32) -> xs[i]
+
+    let main :=
+      | () -> (
+        with attempt (wide 2),
+        with attempt (wide 4294967298),
+        with attempt (signed 2),
+        with attempt (signed (-2)),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 3, err bounds, ok 3, err bounds)",
+    native := pass,
+  ),
+)
+
+let refuted_under_row := (
+  id := "RUN.PROG.249",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let past : u32 -> u32 / fail bounds :=
+      | i when 3 < i -> xs[i]
+      | _            -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "xs[i]"),
+    message := "No index that comes there is in the array, and a row hides no error.",
+  ),
+)

@@ -160,3 +160,33 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   [callees](../.x/tests/effects/failure/raised.lyr) and
   [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
   these cases.
+
+## Checks
+
+An index, a divisor, the count of a shift and a conversion to a narrower type are safe
+if a proof shows it. Without a proof either way
+[chapter 30](../.x/spec/30-execution.md#operation-preconditions) checks the place when
+the program runs, if the row around it names the failure. The row is the one that the
+clause or its signature writes:
+
+```lyren
+let xs : array u32 4 := [1, 2, 3, 4]
+
+let at : u32 -> u32 / fail bounds :=
+  | i -> xs[i]
+```
+
+Without `/ fail bounds` that `xs[i]` is an effect error at the index, also where a clause
+writes the result alone, as in `| (i : u32) : u32 -> xs[i]`. So is a place without a proof
+in a guard or in the value of a declaration, which have no effects, and in the function
+with which a [handler](handlers.md) answers a request, which may not fail.
+
+The prover answers only when all types are known, so a row that the body gives cannot
+wait for it. Where no row is written, an index gets a check if it is an input or a name
+of an arm and nothing in scope speaks of its value: `| (i : u32) -> xs[i]` has `fail
+bounds` in its row, and `with attempt (xs[i])` catches it. Any other place there without
+a proof is unsupported, and so is one beside a value that has to be used.
+
+The evaluator and the generator check an index and a divisor. A count and a conversion
+that the row lets fail are unsupported until they do. RUN.PROG shows the
+[checks](../.x/tests/evaluation/programs/checks.lyr).

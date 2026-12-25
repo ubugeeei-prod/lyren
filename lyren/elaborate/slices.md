@@ -85,8 +85,9 @@ call, since no caller observes that array. The coarse `state` stays
 
 Each of these is unsupported.
 
-- An index or a range that nothing proves. Chapter 30 lets `xs[i]` request
-  `fail bounds` and names no failure for a range, so a range waits for a rule.
+- An index that nothing proves where no row lets it [fail](effects.md#checks), and a
+  range that nothing proves. Chapter 30 names no failure for a range, so it waits for a
+  rule.
 - An array where a slice is expected, since
   [chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
   until user views exist, and a slice where a result states a `ref` of one.
