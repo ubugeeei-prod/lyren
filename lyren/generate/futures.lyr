@@ -7,6 +7,10 @@ let word_future := 20
 
 let word_await  := 21
 
+let word_join   := 75
+
+let word_race   := 76
+
 let word_scope  := 79
 
 let word_fork   := 80
@@ -75,11 +79,18 @@ let run_code :=
 //   8    the last scope that was open where the arm, the attempt or the handler
 //        around the step starts
 //   12   how many tasks there are
-//   16   the records: the scope, whether it waits, a type and an operand, those of
-//        the future or of the result, and the node of the future
+//   16   the records: the scope, the state, a type and an operand, those of the
+//        future or of the result, and the node of the future
+//
+// join (f, g) and race (f, g) make one future of several, which has a record too, in
+// the state that names its word and with the number of its children in place of a
+// type. Their records follow it, each in the state of a child. Like a task such a
+// future stays in the arm or the function that made it.
 let task_waits := 0
 
 let task_ran   := 1
+
+let child_held := 2
 
 let task_register :=
   | (g : bytes) (register : u32) : u32 -> load_word g (generate_task_base + register)
@@ -134,17 +145,85 @@ let fork_future :=
       | _ when scope = 0           -> failed_pair (lacking g lacking_handler at)
       | _ when opposite (reaches_scope g scope) ->
         failed_pair (lacking g lacking_expression at)
-      | _ when task = generate_task_limit -> failed_pair (exceeded g exceeded_locals at)
       | _ -> (
         let _ := store_word g record scope;
-        let _ := store_word g (record + 4)  task_waits;
-        let _ := store_word g (record + 8)  known;
-        let _ := store_word g (record + 12) operand;
-        let _ := store_word g (record + 16) argument;
+        let _ := keep_record g task task_waits known operand argument at;
         let _ := set_task_register g 12 (task + 1);
         (type_task_base + task, 0)
       )
   )
+
+let keep_record :=
+  | (g : bytes) (task state ty operand node at : u32) : u32 -> (
+    let record := task_record task;
+    match task < generate_task_limit with
+      | false -> exceeded g exceeded_locals at
+      | true  -> (
+        let _ := store_word g (record + 4)  state;
+        let _ := store_word g (record + 8)  ty;
+        let _ := store_word g (record + 12) operand;
+        store_word g (record + 16) node
+      )
+  )
+
+// The futures of the product run nothing yet, and their words stay where they are.
+let gather_futures :=
+  | (g b : bytes) (word argument at : u32) : (u32, u32) -> (
+    let first   := first_part b argument;
+    let written := match first with
+      | 0 -> unit_group b argument
+      | _ -> true;
+    let count := match written with
+      | true  -> hold_children g b first 0
+      | false -> lacking g lacking_expression at;
+    let whole := task_register g 12;
+    let _     := match generation_failed g with
+      | true  -> 0
+      | false -> keep_record g whole word count 0 argument at;
+    let inner := innermost_scope g (whole + 1) (whole + 1 + count) 0;
+    let _     := store_word g (task_record whole) inner;
+    let _     := set_task_register g 12 (whole + 1 + count);
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (type_task_base + whole, 0)
+  )
+
+// What join and race make of tasks ends with the innermost of their scopes.
+let innermost_scope :=
+  | (g : bytes) (child stop scope : u32) : u32 -> match true with
+    | _ when generation_failed g -> 0
+    | _ when child = stop        -> scope
+    | _ -> (
+      let ty  := load_word g (task_record child + 8);
+      let own := match is_task ty with
+        | true  -> load_word g (task_record (ty - type_task_base))
+        | false -> 0;
+      let inner := match scope < own with
+        | true  -> own
+        | false -> scope;
+      innermost_scope g (child + 1) stop inner
+    )
+
+// A child may make tasks of its own, so the records are written once all children
+// have their values. Return how many there are.
+let hold_children :=
+  | (g b : bytes) (part index : u32) : u32 -> match true with
+    | _ when part = 0            -> index
+    | _ when generation_failed g -> index
+    | _ -> (
+      let (ty, operand) := lower g b part;
+      let known := match is_task ty with
+        | true  -> ty
+        | false -> known_future g b ty (node_start b part);
+      let count := hold_children g b (next_sibling b part) (index + 1);
+      let _     := match generation_failed g with
+        | true  -> 0
+        | false -> (
+          let task := task_register g 12 + 1 + index;
+          keep_record g task child_held known operand part (node_start b part)
+        );
+      count
+    )
 
 // Whether a step runs whenever the scope does and fails with it.
 let reaches_scope :=
@@ -154,14 +233,94 @@ let await_task :=
   | (g b : bytes) (task at : u32) : (u32, u32) -> (
     let record := task_record task;
     let scope  := load_word g record;
-    let _      := match load_word g (record + 4) with
-      | 1 -> 0
-      | _ when reaches_scope g scope -> run_tasks g b scope 0 at
-      | _                            -> lacking g lacking_expression at;
-    match generation_failed g with
-      | true  -> (0, 0)
-      | false -> (load_word g (record + 8), load_word g (record + 12))
+    match load_word g (record + 4) with
+      | 75 -> join_children g b task at
+      | 76 -> race_children g b task at
+      | 1  -> task_result g record
+      | _ when reaches_scope g scope -> (
+        let _ := run_tasks g b scope 0 at;
+        task_result g record
+      )
+      | _                            -> failed_pair (lacking g lacking_expression at)
   )
+
+let task_result :=
+  | (g : bytes) (record : u32) : (u32, u32) -> match generation_failed g with
+    | true  -> (0, 0)
+    | false -> (load_word g (record + 8), load_word g (record + 12))
+
+// join runs its children in their order and gives the product of the results.
+let join_children :=
+  | (g b : bytes) (task at : u32) : (u32, u32) -> (
+    let count := load_word g (task_record task + 8);
+    let words := child_results g b (task + 1) (task + 1 + count) 0 at;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when count = 0           -> (type_unit, 0)
+      | _ -> (
+        let ty := close_product g 0 count lacking_expression at;
+        (ty, gather_words g b words at)
+      )
+  )
+
+// The words of the results wait on the unwind stack. Return how many there are.
+let child_results :=
+  | (g b : bytes) (child stop words at : u32) : u32 -> match true with
+    | _ when child = stop        -> words
+    | _ when generation_failed g -> words
+    | _ -> (
+      let (ty, operand) := await_child g b child at;
+      let more := match generation_failed g with
+        | true  -> 0
+        | false -> push_words g ty operand 0 0 at;
+      let _ := keep_part g ty lacking_expression at;
+      child_results g b (child + 1) stop (words + more) at
+    )
+
+let await_child :=
+  | (g b : bytes) (child at : u32) : (u32, u32) -> (
+    let record := task_record child;
+    let ty     := load_word g (record + 8);
+    match is_task ty with
+      | true  -> await_task g b (ty - type_task_base) at
+      | false -> run_alone g b record at
+  )
+
+// The first child of a race reports before the others start. All of them have one type,
+// which a numeral of the first one may have from another one, so any that differs is
+// unsupported.
+let race_children :=
+  | (g b : bytes) (task at : u32) : (u32, u32) -> (
+    let count := load_word g (task_record task + 8);
+    match count with
+      | 0 -> failed_pair (lacking g lacking_expression at)
+      | _ -> (
+        let (ty, operand) := await_child g b (task + 1) at;
+        match others_give g b (task + 2) (task + 1 + count) ty at with
+          | true  -> (ty, operand)
+          | false -> failed_pair (lacking g lacking_expression at)
+      )
+  )
+
+let others_give :=
+  | (g b : bytes) (child stop ty at : u32) : bool -> match true with
+    | _ when generation_failed g -> false
+    | _ when child = stop        -> true
+    | _ when child_type g b (load_word g (task_record child + 8)) at = ty ->
+      others_give g b (child + 1) stop ty at
+    | _                                                                   -> false
+
+// The type of what a future or a task gives, or zero for a join or a race.
+let child_type :=
+  | (g b : bytes) (ty at : u32) : u32 -> match is_task ty with
+    | false -> function_type g b (shape_code g ty - 1) at
+    | true  -> (
+      let record := task_record (ty - type_task_base);
+      match load_word g (record + 4) with
+        | 0 -> child_type g b (load_word g (record + 8)) at
+        | 1 -> load_word g (record + 8)
+        | _ -> 0
+    )
 
 // Run the tasks of a scope that wait, from task on.
 let run_tasks :=
@@ -185,24 +344,31 @@ let waits_in :=
 // A result that owns something would need a drop wherever nothing awaits it.
 let run_task :=
   | (g b : bytes) (record at : u32) : u32 -> (
-    let whole  := load_word g 100;
-    let future := load_word g (record + 16);
-    let _      := store_word g 100 0;
-    let (ty, operand) :=
-      run_code g b (load_word g (record + 8)) (load_word g (record + 12)) future at;
-    let _      := store_word g 100 whole;
+    let (ty, operand) := run_alone g b record at;
     let copied := match ty = type_never with
       | true  -> true
       | false -> printable ty;
     match true with
       | _ when generation_failed g -> 0
       | _ when opposite copied     ->
-        lacking g lacking_expression (node_start b future)
+        lacking g lacking_expression (node_start b (load_word g (record + 16)))
       | _ -> (
         let _ := store_word g (record + 4) task_ran;
         let _ := store_word g (record + 8) ty;
         store_word g (record + 12) operand
       )
+  )
+
+// Call the code of a record's future. More follows, so this call ends no body.
+let run_alone :=
+  | (g b : bytes) (record at : u32) : (u32, u32) -> (
+    let whole  := load_word g 100;
+    let future := load_word g (record + 16);
+    let _      := store_word g 100 0;
+    let (ty, operand) :=
+      run_code g b (load_word g (record + 8)) (load_word g (record + 12)) future at;
+    let _ := store_word g 100 whole;
+    (ty, operand)
   )
 
 // No step from here on reaches a scope that is open now. Return what
