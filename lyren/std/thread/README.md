@@ -111,3 +111,17 @@ chmod 700 "$work/squares" && "$work/squares"
 On Linux `link` writes the program. On a Mac it writes an object, which the
 system linker takes with the options that
 [native_darwin.md](../../build/native_darwin.md#build-lyren) shows.
+
+## What it saves
+
+[primes.lyr](../../../tests/compiler/workers/primes.lyr) counts primes in jobs of
+half a million numbers. These are the seconds that `primes WORKERS 200` took on
+25 December 2026, the least of three runs each. The Mac had other work.
+
+| Machine | 1 worker | 2 | 4 | 8 |
+| --- | ---: | ---: | ---: | ---: |
+| Mac, arm64, 15 processors | 3.52 | 2.10 | 1.28 | 0.75 |
+| Linux, x86-64, 4 processors | 0.59 | 0.30 | 0.20 | 0.19 |
+
+Each job starts with a copy of the memory. So a job has to do more work than
+that copy takes, or the program gets slower.

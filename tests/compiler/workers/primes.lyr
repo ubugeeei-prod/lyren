@@ -1,0 +1,121 @@
+// Count primes on worker threads:
+//
+//   primes WORKERS PARTS
+//
+// A part is half a million numbers and a job of its own. The output is the same
+// for any number of workers.
+//
+// A number that is no prime has a prime factor up to its root, and the root of
+// a word is below 65,536. So the program first finds the primes up to there. A
+// worker starts as a copy of the program, so it has them too.
+let env.deps.compiler.backends.native.host_process.(host_arg)
+let env.deps.compiler.backends.native.process.(argc, process_exit)
+let env.std.cmp.(larger)
+let env.std.collections.words
+let env.std.encoding.little
+let env.std.io.print
+let env.std.num.digits
+let env.std.thread
+
+let main :=
+  | () : () -> match argc 0 with
+    | 3 when number 2 < 8590 -> (
+      let region := alloc 4;
+      let team   := thread.team_of (number 1) region (number 2);
+      report team region (small_primes ()) 0
+    )
+    | _ -> (
+      let _ := print.line "Usage: primes WORKERS PARTS, with at most 8589 parts";
+      let _ := process_exit 2;
+      ()
+    )
+
+// An argument that is no number is too large as well.
+let number :=
+  | (index : u32) : u32 -> (
+    let text := alloc (host_arg (index, ""));
+    let _    := host_arg (index, text);
+    match digits.read_decimal text 0 with
+      | digits.spells (word := word, ..) -> word
+      | digits.no_digit  _               -> 4294967295
+      | digits.too_large _               -> 4294967295
+  )
+
+// Write a line for each part: its end, and how many primes are below that.
+let report :=
+  | (team : thread.team) (region primes : bytes) (sum : u32) : () ->
+    match thread.next team with
+      | thread.work part ->
+        little.store region (primes_of part primes) 0 |> thread.finish team
+      | thread.done (job := part, ..)   -> (
+        let found := sum + little.load region 0;
+        let _     := print.decimal (width * (part + 1));
+        let _     := print.text    " ";
+        let _     := print.decimal found;
+        let _     := print.line    "";
+        report team region primes found
+      )
+      | thread.failed (job := part, ..) -> (
+        let _ := print.text    "No count for part ";
+        let _ := print.decimal part;
+        let _ := print.line    "";
+        let _ := process_exit 1;
+        ()
+      )
+      | thread.over -> ()
+
+let width := 500000
+
+// Mark the numbers of a part that a smaller prime divides, and count the rest.
+// The first part starts with 0 and 1, which are no primes.
+let primes_of :=
+  | (part : u32) (primes : bytes) : u32 -> (
+    let marks := alloc width;
+    let _     := sieve marks (width * part) primes 0;
+    match part with
+      | 0 -> unmarked marks 2 0
+      | _ -> unmarked marks 0 0
+  )
+
+let sieve :=
+  | (marks : bytes) (start : u32) (primes : bytes) (index : u32) : u32 ->
+    match size primes / 4 - index with
+      | 0 -> index
+      | _ -> (
+        let prime    := words.load primes index;
+        let multiple := (start + prime - 1) / prime * prime;
+        let _        := mark marks prime (larger multiple (prime * prime) - start);
+        sieve marks start primes (index + 1)
+      )
+
+// Mark each index from one on that is a number of steps away from it.
+let mark :=
+  | (marks : bytes) (step index : u32) : u32 -> match index with
+    | _ when index < size marks -> (
+      let _ := put (marks, index, 1);
+      mark marks step (index + step)
+    )
+    | _                         -> index
+
+let unmarked :=
+  | (marks : bytes) (index sum : u32) : u32 -> match size marks - index with
+    | 0 -> sum
+    | _ -> unmarked marks (index + 1) (sum + 1 - get (marks, index))
+
+// The 6,542 primes below 65,536.
+let small_primes :=
+  | () : bytes -> (
+    let primes := alloc (4 * 6542);
+    let _      := gather primes (alloc 65536) 2 0;
+    primes
+  )
+
+let gather :=
+  | (primes marks : bytes) (candidate count : u32) : u32 -> match candidate with
+    | 65536 -> count
+    | _ when get (marks, candidate) = 1 -> gather primes marks (candidate + 1) count
+    | _ -> (
+      let _ := words.store primes candidate count;
+      let _ := mark marks candidate (candidate * candidate);
+      gather primes marks (candidate + 1) (count + 1)
+    )
