@@ -344,6 +344,7 @@ Each case changes one thing next to a row or another case.
 | [box_clause_escape](cases/box_clause_escape.lyr) | box_escape | The input of a constructor clause owns its arena, so the constructed value holds a box that outlives it: `invalid 5`. |
 | [box_letter_escape](cases/box_letter_escape.lyr) | box_escape_cell | A letter stands for the effects of a callback, so the scope may serve the box that it gives: `invalid 5`. |
 | [box_letter_store](cases/box_letter_store.lyr) | box_letter_escape | The callback captured the cell and stores the box there itself: `invalid 5`. |
+| [box_chosen_store](cases/box_chosen_store.lyr) | box_letter_store | A match chooses such a clause value, so no name tells what the callee captured: `invalid 5`. |
 | [box_held_node](cases/box_held_node.lyr) | box_outlived_tree | main's value is a box of the heap that holds the leaf: `invalid 5`. Its value is not printed. |
 | [box_failed_node](cases/box_failed_node.lyr) | box_held_node | The same leaf as main's failure: `invalid 5` instead of `failed leaf 1`. |
 | [box_levels](cases/box_levels.lyr) | depth_records | Boxes nest at most 16 deep, and a cell between two of them hides none: the 17th ends with `limit 7`. |
@@ -629,6 +630,8 @@ Each of these changes made the replay fail when its cases were added.
   and box_arm_escape and box_result_escape for an input.
 - Finding no request behind a letter. Cases box_letter_escape and
   box_letter_store are then accepted.
+- Counting only a local's name as a callee that captured a cell. Case
+  box_chosen_store is then accepted.
 - Ending the arenas of a value that moves. RUN.STORE.047 then ends
   `invalid 5`.
 - Not looking for a node of an ended arena in a box, or in main's failure.
