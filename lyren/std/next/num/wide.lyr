@@ -1,0 +1,149 @@
+// env.std.num.wide: numbers held as a pair of f64 whose sum they are, which gives
+// them 106 bits or more. A calculation that would lose the last digits of an f64
+// keeps them here and rounds once, at its end, with near.
+//
+// sum and product give the exact answer of two f64, after Knuth's TwoSum and
+// Dekker's product with Veltkamp's split. The others are off by a few parts in
+// 2^100. Nothing here owns, allocates or fails. The answers hold while the numbers
+// stay between 2^-400 and 2^400 or are zero, since a pair has the exponents of an
+// f64. There is no infinite pair.
+let env.std.num.float
+
+// x + y, exactly.
+let {public} sum : f64 -> f64 -> (f64, f64) :=
+  | x y -> (
+    let s := x + y;
+    let t := s - x;
+    (s, x - (s - t) + (y - t))
+  )
+
+// x * y, exactly.
+let {public} product : f64 -> f64 -> (f64, f64) :=
+  | x y -> (
+    let a := halves x;
+    let b := halves y;
+    (x * y, lost (x * y) a b)
+  )
+
+// The upper 26 bits of x and the rest.
+let halves : f64 -> (f64, f64) :=
+  | x -> (
+    let t := x * 134217729;
+    (t - (t - x), x - (t - (t - x)))
+  )
+
+// What p misses of the product of two numbers in halves.
+let lost : f64 -> (f64, f64) -> (f64, f64) -> f64 :=
+  | p (a, b) (c, d) -> b * d - (p - a * c - b * c - a * d)
+
+let {public} plus : (f64, f64) -> (f64, f64) -> (f64, f64) :=
+  | (a, b) (c, d) -> (
+    let s := sum a c;
+    let t := sum b d;
+    joined s t
+  )
+
+let joined : (f64, f64) -> (f64, f64) -> (f64, f64) :=
+  | s (t, u) -> (
+    let first := s |> add t;
+    first |> add u
+  )
+
+let add : f64 -> (f64, f64) -> (f64, f64) :=
+  | z (x, y) -> packed (x, y + z)
+
+// The pair of the same sum whose second number is below half a unit in the last
+// place of the first. The first has to be the greater one.
+let packed : (f64, f64) -> (f64, f64) :=
+  | (x, y) -> (x + y, y - (x + y - x))
+
+let {public} times : (f64, f64) -> (f64, f64) -> (f64, f64) :=
+  | (a, b) (c, d) -> (
+    let p := product a c;
+    p |> add (a * d + b * c)
+  )
+
+// x - y, as in x |> less y.
+let {public} less : (f64, f64) -> (f64, f64) -> (f64, f64) :=
+  | (a, b) x -> plus (0 - a, 0 - b) x
+
+// x / y, as in x |> over y. The second quotient divides what the first one leaves.
+let {public} over : (f64, f64) -> (f64, f64) -> (f64, f64) :=
+  | y x -> refined y x (near x / near y)
+
+let refined : (f64, f64) -> (f64, f64) -> f64 -> (f64, f64) :=
+  | y x q -> (
+    let p    := times (q, 0) y;
+    let rest := x |> less p;
+    packed (q, near rest / near y)
+  )
+
+// The square root of a pair that is not below zero: four steps of Newton from a line
+// that is at most a 17th off, then what their square misses.
+let {public} root : (f64, f64) -> (f64, f64) :=
+  | x -> match float.split (near x) with
+    | some (_, n) -> root_at (n + (n & 1)) x
+    | none        -> x
+
+// n is even, so 2^n has the root 2^(n / 2).
+let root_at : i32 -> (f64, f64) -> (f64, f64) :=
+  | n x ->
+    x
+      |> by (float.scale (0 - n) 1)
+      |> root_near
+      |> by (float.scale (half n) 1)
+
+// The root of a pair from 1/2 up to 2.
+let root_near : (f64, f64) -> (f64, f64) :=
+  | x ->
+    0.41 + 0.59 * near x
+      |> nearer (near x)
+      |> nearer (near x)
+      |> nearer (near x)
+      |> nearer (near x)
+      |> root_from x
+
+let nearer : f64 -> f64 -> f64 :=
+  | m s -> 0.5 * (s + m / s)
+
+let root_from : (f64, f64) -> f64 -> (f64, f64) :=
+  | x s -> (
+    let p    := product s s;
+    let rest := x |> less p;
+    packed (s, near rest / (2 * s))
+  )
+
+let half : i32 -> i32 :=
+  | n -> i32 (u32 (n + 2048 & 4095) >> 1) - 1024
+
+// One step of Horner's rule for a polynomial of pairs: c + z * s.
+let {public} step : (f64, f64) -> (f64, f64) -> (f64, f64) -> (f64, f64) :=
+  | z c s -> (
+    let p := times z s;
+    plus c p
+  )
+
+// The pair times 2^n for a c that is 2^n, exactly.
+let {public} by : f64 -> (f64, f64) -> (f64, f64) :=
+  | c (x, y) -> (c * x, c * y)
+
+// The f64 nearest to a pair.
+let {public} near : (f64, f64) -> f64 :=
+  | (x, y) -> x + y
+
+// The f64 nearest to a pair times 2^n, for a pair from 1/2 up to 4. It is rounded
+// once, also where a subnormal number keeps fewer digits.
+let {public} rounded : i32 -> (f64, f64) -> f64 :=
+  | n x -> match near x with
+    | _ when n < -1080 -> 0
+    | y when float.scale (-1022 - n) 1 ≤ y -> float.scale n y
+    | _ -> cut (float.scale (-1022 - n) 1) x |> float.scale n
+
+// The pair rounded to the last digit that a sum with a greater power of two keeps.
+let cut : f64 -> (f64, f64) -> f64 :=
+  | c (x, y) -> cut_at c (sum c x) y
+
+let cut_at : f64 -> (f64, f64) -> f64 -> f64 :=
+  | c (s, t) y -> s + (t + y) - c
+
+let env.module := env.std.num.wide
