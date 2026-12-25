@@ -1,0 +1,28 @@
+# Programs of writes
+
+The [value programs](values.md) of what the generator's guide says about
+[writes](../../../lyren/generate/arrays.md#writes), and what the checker and the
+evaluator say of them.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| write_elements | The index runs, then the right side, which may read or write the array, and then the write. Elements of one, two and no words. | `log value 4`, then `value ((5, 35, 30, 4), (1, 4294967298))` |
+| write_kinds | Elements that are tuples, options and a `fin`. | `value ((1, true, 2), (7, true, 18446744073709551615), some 5, none, some 3)` |
+| write_loans | Writes through exclusive inputs, a returned loan and a loan of a loan, which the owner reads. | `value (1011, 2128, 6050, 20, 28)` |
+| write_failure | The right side fails after an earlier write, and the array of the caller is dropped. | `fail zero_divisor` |
+| write_loop | 100,000 turns that write through one loan. | `value (1249950000, 1249975000, 1250000000, 1250025000)` |
+| write_fixed | A write to an array that a plain `let` bound. | rejected ownership at `xs` |
+| write_shared | A write through a shared slice. | rejected type at `s` |
+| write_past | `xs[4] := 9` of four elements. | rejected type at `4` |
+| write_type | `xs[0] := true` of words. | rejected type at `true` |
+| write_reader | A shared slice for a `mut (slice u32 2)`. | rejected type at `s` |
+| write_unproved | `a[i] := 1` where nothing bounds `i`. | unsupported expression at `i` |
+| write_closed | A clause value that writes through a loan that it captured. | unsupported input at `s` |
+| write_place | `mut xs` of a local. | unsupported name at `mut` |
+
+The checker accepts write_elements, kinds, loans, failure and loop. The first, the
+third and the fourth run there and give the same values, the same log and the same
+failure. The evaluator does not store a tuple yet, and write_loop reaches its limit of
+values, so these two values come from the rules. The checker gives the same verdicts as
+the generator, at the same offsets, for the rejected programs and for write_unproved. It
+leaves the last two unsupported as well.

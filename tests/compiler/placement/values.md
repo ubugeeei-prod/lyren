@@ -641,5 +641,5 @@ option_array, option_wider, marks_past, words_many and unit_doubled, whose verdi
 are the generator's own. It rejects enum_cover and enum_other at the same offsets and
 leaves enum_array and the other four open programs unsupported.
 
-The programs of [results and failures](results.md), of [slices](slices.md) and of
-[futures and tasks](futures.md) stand on pages of their own.
+The programs of [results and failures](results.md), of [slices](slices.md), of
+[writes](writes.md) and of [futures and tasks](futures.md) stand on pages of their own.

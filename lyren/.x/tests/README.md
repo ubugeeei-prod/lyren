@@ -568,7 +568,7 @@ cat "$g/memory.lyr" lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{applications,handlers,functions,entry}.lyr \
   "$g"/{recursion,instances,closures,arrows,futures,regions,boxes}.lyr \
   "$g"/{matches,patterns,decisions,comparisons,bits,integers,conversions}.lyr \
-  "$g"/{wide,division,overflow,cells,arrays,slices,evidence}.lyr \
+  "$g"/{wide,division,overflow,cells,arrays,slices,writes,evidence}.lyr \
   "$g"/{queries,floats}.lyr \
   lyren/interpret/literals.lyr \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
