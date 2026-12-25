@@ -31,7 +31,6 @@ Use a TMPDIR that permits execution. Stop on the first error.
 ```sh
 set -e
 LOWER0=lyren/bootstrap/b0/mlir/linux0.static
-H=lyren/build/native
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 T=tests/compiler/llvm
@@ -50,8 +49,7 @@ chmod 700 "$D/lower"
 "$D/lower" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
-bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
-    "$T/cases.lyr" "$T/ir.lyr" "$T/replay.lyr" > "$D/replay.lyr"
+bash .x/join.sh "$T/replay.lyr" > "$D/replay.lyr"
 "$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
@@ -108,16 +106,15 @@ module and the three long-running loops.
 ## Apple silicon checks
 
 Set MAC_C0 and MAC_LOWER to the native C0 compiler and Darwin object
-lowerer. Use the same H, C, N and T variables as above and a new D.
-[probe.lyr](probe.lyr) shares the fixtures and IR checker. C0 removes
-unreachable host imports from this ordinary program.
+lowerer. Use the same C, N and T variables as above and a new D.
+[probe.lyr](probe.lyr) shares the fixtures and IR checker. C0 leaves the
+calls of the host out of this ordinary program, which does not reach them.
 
 ```sh
 set -e
 D=$(mktemp -d)
 SDK=$(xcrun --sdk macosx --show-sdk-path)
-bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
-    "$T/cases.lyr" "$T/ir.lyr" "$T/probe.lyr" > "$D/probe.lyr"
+bash .x/join.sh "$T/probe.lyr" > "$D/probe.lyr"
 "$MAC_C0" < "$D/probe.lyr" > "$D/probe.b0"
 "$MAC_LOWER" < "$D/probe.b0" > "$D/probe.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \

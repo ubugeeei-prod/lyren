@@ -100,6 +100,21 @@ files of suite 15 in `DIR/suite-15`, and suites with a name in the list use a
 directory of that name. It starts `./bind` and `./link`, so remove these two
 links from the checkout afterwards.
 
+### Run one suite
+
+A row of [suites.lyr](../suites.lyr) names the root file of its suite, which
+imports the others. Join it in place of the files of `native.lyr` above, here for
+suite 53.
+
+```sh
+bash .x/join.sh tests/compiler/std/replay.lyr > "$BUILD/native.lyr"
+```
+
+A row with several files belongs to an older suite, which imports nothing. Join
+its files as above, behind [memory.lyr](../memory.lyr) and
+[bootstrap.lyr](bootstrap.lyr). Most suites read files of suite 0 and of the
+suites in [schedule.lyr](../schedule.lyr), so give them the DIR of these.
+
 ### Tools of the other suites
 
 Suite 0 proves its compilers and lowerers as plain programs, whose lowerer the

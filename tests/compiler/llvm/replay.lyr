@@ -1,5 +1,17 @@
 // Linux x86-64 LRP2 entry. The parent builds the tools once. Run one
 // fixture per child to give each its own C0 arena and instruction budget.
+let env.memory := 4
+
+let env.deps.compiler.backends.native.host_process.(host_close, host_write)
+let env.deps.compiler.backends.native.process.(argc, arg_is, open_arg)
+let env.deps.compiler.backends.native.process.(select_output, process_exit)
+let env.deps.driver.native.host
+let env.deps.driver.native.host.(append_bytes, host_error, read_file)
+let env.deps.driver.native.host.(arg, argv, no_args)
+let env.deps.driver.native.host.(exited, failed, process_result, signaled)
+let env.package.compiler.core.(core_path)
+let env.package.compiler.llvm.cases
+let env.package.compiler.llvm.ir.(inspect_ir)
 
 let main :=
   | (_ : u32) : u32 -> (
@@ -26,12 +38,12 @@ let suite :=
     let _      := build lower dir error;
     let cc     := consumer_args input output error;
     let tail   := arg (lower, arg (dir, arg (ir, cc)));
-    run_all 1 (case_count 0) self tail input output log
+    run_all 1 (cases.case_count 0) self tail input output log
   )
 
 let parameter :=
   | (i : u32) : bytes -> (
-    let (n, value) := argument i;
+    let (n, value) := host.argument i;
     let _ := require (n = size value) "cannot read argv";
     let _ := require (0 < n) "empty path or selector";
     value
@@ -51,13 +63,13 @@ let fail :=
 
 let say :=
   | (fd : u32) (text : bytes) : u32 ->
-    match size text - transfer false fd text 0 with
+    match size text - host.transfer false fd text 0 with
       | 0 -> 0
       | _ -> process_exit 1
 
 let save :=
   | (path data : bytes) : u32 ->
-    require (write_file path data = size data) path
+    require (host.write_file path data = size data) path
 
 let build :=
   | (lower dir error : bytes) : u32 -> (
@@ -99,8 +111,8 @@ let invoke :=
     code       : u32
   ) : u32 -> (
     let args := arg (exe, no_args);
-    let pid  := spawn args input output error executable;
-    let _    := check_exit (wait_process pid) code exe;
+    let pid  := host.spawn args input output error executable;
+    let _    := check_exit (host.wait_process pid) code exe;
     expect_file error (alloc 0)
   )
 
@@ -133,14 +145,14 @@ let expect_file :=
     let n   := size expected;
     let buf := alloc n;
     let _   := require (read_file path buf = n) path;
-    require (equal_prefix buf expected n) path
+    require (host.equal_prefix buf expected n) path
   )
 
 let build_parts :=
   | (dir c0 lower error exe : bytes) (parts : argv) : u32 -> (
     let unit := append_bytes dir "/unit.lyr";
     let data := append_bytes dir "/unit.b0";
-    let fd   := open_file unit 577 384;
+    let fd   := host.open_file unit 577 384;
     let _    := match fd with
       | _ when host_error fd -> fail unit 1
       | _                    -> 0;
@@ -178,8 +190,8 @@ let consumer_args :=
     | 4 -> (
       let cc   := parameter 3;
       let args := arg (cc, arg ("--version", no_args));
-      let pid  := spawn args input output error false;
-      let _    := check_exit (wait_process pid) 0 cc;
+      let pid  := host.spawn args input output error false;
+      let _    := check_exit (host.wait_process pid) 0 cc;
       let _    := show_log output 1;
       arg (cc, no_args)
     )
@@ -207,8 +219,8 @@ let run_all :=
       let key  := alloc 1;
       let _    := put (key, 0, 48 + id);
       let args := arg (self, arg ("--case", arg (key, tail)));
-      let pid  := spawn args input output log false;
-      let _    := worker_result (wait_process pid) id log;
+      let pid  := host.spawn args input output log false;
+      let _    := worker_result (host.wait_process pid) id log;
       run_all (id + 1) count self tail input output log
     )
 
@@ -231,37 +243,37 @@ let run_case :=
     let id  := case_number 0;
     let dir := parameter 4;
     let ir  := parameter 5;
-    let (name, test) := fixture id;
+    let (name, test) := cases.fixture id;
     let _     := say 2 name;
     let _     := write 10;
     let data  := append_bytes dir "/data.b0";
     let error := append_bytes dir "/tool.err";
     match test with
-      | malformed b -> (
+      | cases.malformed b -> (
         let _ := save data b;
         check_invalid dir data error ir
       )
       // The Linux backend takes twice as many records.
-      | too_long b  -> (
+      | cases.too_long b  -> (
         let _ := save data b;
         observe (append_bytes dir "/llvm") data ir error 1 "image limit\n"
       )
-      | program (b, stdin, code, expected)   -> (
+      | cases.program (b, stdin, code, expected)   -> (
         let _ := save data b;
         check_program dir data error (size b) stdin ir code expected
       )
-      | source (path, stdin, code, expected) ->
+      | cases.source (path, stdin, code, expected) ->
         check_source dir data error path stdin ir code expected
-      | slot (selector, code, expected) ->
+      | cases.slot (selector, code, expected) ->
         check_slot dir data error ir selector code expected
-      | sized (b, code, expected) -> check_sized dir data error b ir code expected
+      | cases.sized (b, code, expected) -> check_sized dir data error b ir code expected
   )
 
 let case_number :=
   | (_ : u32) : u32 -> (
     let key := parameter 2;
     let id  := get (key, 0) - 48;
-    let _   := require (id - 1 < case_count 0) "bad case number";
+    let _   := require (id - 1 < cases.case_count 0) "bad case number";
     id
   )
 
@@ -324,8 +336,8 @@ let consume :=
     let dest  := arg ("-o", arg (exe, no_args));
     let flags := arg ("-Wno-override-module", arg (ir, dest));
     let args  := arg (cc, arg ("-O1", flags));
-    let pid   := spawn args input log error false;
-    let _     := check_exit (wait_process pid) 0 cc;
+    let pid   := host.spawn args input log error false;
+    let _     := check_exit (host.wait_process pid) 0 cc;
     observe exe input out error code expected
   )
 
@@ -338,7 +350,7 @@ let check_source :=
     let again   := append_bytes dir "/repeat.ll";
     let emitter := append_bytes dir "/llvm";
     let _       := invoke (emitter, data, again, error, false, 0);
-    require (compare_files ir again = 0) "IR changed on repeat"
+    require (host.compare_files ir again = 0) "IR changed on repeat"
   )
 
 let check_slot :=

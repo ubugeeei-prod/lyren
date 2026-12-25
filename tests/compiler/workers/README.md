@@ -52,8 +52,7 @@ for ever for a lock of the emulator that another thread held during the fork.
 Rosetta for Linux can lose a thread that ends at once, and it gives the number of
 a closed descriptor to a file of its own.
 
-Run the suite alone as the [native replay](../native/README.md) describes, with
-the parts of row 60 of [suites.lyr](../suites.lyr). It expects the binder and
-the process linker of the checkout as `bind` and `link` in the root, and it needs
-nothing of suite 0. On Apple silicon use the
+Run the suite alone as the [native replay](../native/README.md#run-one-suite)
+describes. It expects the binder and the process linker of the checkout as `bind`
+and `link` in the root, and it needs nothing of suite 0. On Apple silicon use the
 [Darwin linker](../../../lyren/build/native_darwin.md) and `ld` under that name.
