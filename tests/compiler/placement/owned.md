@@ -136,9 +136,16 @@ crate_kept and crate_longer are unsupported `region` there.
 | crated_opened | A vector of pairs comes out of a box. | `r-[1]`, then `value 78` |
 | opened_crates | `box p` opens boxes of tuples, options and a sum, by a sequence and in clauses. | `heap 10`, then `value (13, 7, 8)` |
 | opened_lent | The same through a loan, twice for each box. | `heap 4`, then `value (24, 6)` |
+| opened_guards | Guards on boxes of a number, a tuple and an option, and on two boxes. | Each box dropped once, `heap 13`, then `value ((1, 77, 9), 123, 910, 3, 12)` |
+| opened_guard_lent | A guard lends the box in a box or reads the number beside it. Only the chosen arm moves it. | `heap 10`, then `value (3, 9, 62, 60)` |
+| opened_guard_moved | A guard moves what is in the box. | rejected type at `x` |
+| opened_guard_sum | A guard looks into a list, in a box and through a loan. It runs only for `cons`. | `heap 6`, then `value (10, 7, true, false)` |
+| opened_guard_taken | Guards look at two nodes and lend the rest of a list, which the chosen arm takes. | `heap 7`, then `value (3, 4, 60, 0)` |
+| opened_guard_option | A guard reads a box under `some`. | `heap 3`, then `value (30, 20, 5, 1)` |
+| opened_guard_result | A guard on a box under `ok`, whose word is a number under `err`. | `heap 3`, then `value (30, 40, 5, 4000000000)` |
 
-The checker accepts all of these but crated_moved, which it rejects for ownership, and
-crated_escape, which is unsupported `region` there.
+The checker accepts all of these but crated_moved and opened_guard_moved, which it
+rejects for ownership, and crated_escape, which is unsupported `region` there.
 
 ## Replacing and swapping
 

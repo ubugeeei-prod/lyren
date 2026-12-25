@@ -283,17 +283,22 @@ let branch :=
     let base  := decision_word g 8;
     let (ty, _) := pattern_head g b (pattern_at g b clause place);
     let _ := emit_inner g 40;
-    let _ := emit_text  g "match ";
+    let _ := emit_head  g b base place;
+    let _ := branch_cases g b clause index place (heads_of g ty) floor 0 0;
+    let _ := set_decision g 16 floor;
+    emit_inner g 41
+  )
+
+let emit_head :=
+  | (g b : bytes) (base place : u32) : u32 -> (
+    let _ := emit_text g "match ";
     let _ := match opens_slot (place_type g place) with
       | true  -> (
         let _ := emit_text g "slot_tag m ";
         emit_handle g b base place
       )
       | false -> emit_word g b base place;
-    let _ := emit_text g " with";
-    let _ := branch_cases g b clause index place (heads_of g ty) floor 0 0;
-    let _ := set_decision g 16 floor;
-    emit_inner g 41
+    emit_text g " with"
   )
 
 // The parentheses around a match inside another one.
@@ -376,21 +381,97 @@ let head_record :=
 // the arm clause on, whose number is index.
 let branch_case :=
   | (g b : bytes) (place state ty head clause index : u32) (last : bool) : u32 -> (
-    let count  := decision_word g 0;
-    let record := fact_record count;
-    let _      := emit_text g " | ";
-    let _      := match true with
-      | _ when last -> emit_byte g 95
-      | _ when has_constructors ty ->
-        emit_decimal g (constructor_tag (declared_meaning g head))
-      | _                          -> emit_decimal g head;
+    let count := decision_word g 0;
+    let _     := emit_text g " | ";
+    let _     := match last with
+      | true  -> emit_byte g 95
+      | false -> emit_case_head g ty head;
     let _ := emit_text g " -> ";
-    let _ := set_decision g record place;
-    let _ := set_decision g (record + 4) state;
-    let _ := set_decision g (record + 8) head;
-    let _ := set_decision g 0 (count + 1);
+    let _ := add_fact g place state head;
     let _ := decide g b clause index;
     set_decision g 0 count
+  )
+
+let emit_case_head :=
+  | (g : bytes) (ty head : u32) : u32 -> match has_constructors ty with
+    | true  -> emit_decimal g (constructor_tag (declared_meaning g head))
+    | false -> emit_decimal g head
+
+let add_fact :=
+  | (g : bytes) (place state head : u32) : u32 -> (
+    let count  := decision_word g 0;
+    let record := fact_record count;
+    let _      := set_decision g record place;
+    let _      := set_decision g (record + 4) state;
+    let _      := set_decision g (record + 8) head;
+    set_decision g 0 (count + 1)
+  )
+
+// Whether the guard of the arm needs a value of its pattern's shape: where the pattern
+// names a head and the value has an owner or lends the slot of one. A name of another
+// arm's words may stand for no slot, and a slot may hold the fields of another
+// constructor. The decision starts at the subject afterwards.
+let needs_shape :=
+  | (g b : bytes) (ty operand clause at : u32) : bool -> (
+    let _     := decide_on g ty operand at;
+    let _     := set_decision g 0 0;
+    let place := open_place g b (child_of b clause) ty 0 0;
+    match true with
+      | _ when place = 0 -> false
+      | _ when owned ty  -> true
+      | _                -> meets_slot g b clause
+  )
+
+let meets_slot :=
+  | (g b : bytes) (clause : u32) : bool -> (
+    let place := open_place g b (child_of b clause) (decision_word g 4) 0 0;
+    let found := match place with
+      | 0 -> false
+      | _ -> opens_slot (place_type g place);
+    let ends := match found with
+      | true  -> true
+      | false -> place = 0;
+    match ends with
+      | true  -> (
+        let _ := set_decision g 0 0;
+        found
+      )
+      | false -> (
+        let (_, head) := pattern_head g b (pattern_at g b clause place);
+        let _ := add_fact g place 1 head;
+        meets_slot g b clause
+      )
+  )
+
+// One if the value has every head that the pattern of the arm names, or zero. Each head
+// is read below those above it, so a slot is read only where it is.
+let emit_shape :=
+  | (g b : bytes) (clause : u32) : u32 -> (
+    let place := open_place g b (child_of b clause) (decision_word g 4) 0 0;
+    let (ty, head) := match place with
+      | 0 -> (0, 0)
+      | _ -> pattern_head g b (pattern_at g b clause place);
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when place = 0           -> emit_byte g 49
+      | _ when too_deep g place    -> exceeded g exceeded_groups (decision_word g 12)
+      | _ when heads_of g ty = 1   -> (
+        let _ := add_fact g place 1 head;
+        emit_shape g b clause
+      )
+      | _ -> (
+        let count := decision_word g 0;
+        let _     := emit_inner g 40;
+        let _     := emit_head g b (decision_word g 8) place;
+        let _     := emit_text g " | ";
+        let _     := emit_case_head g ty head;
+        let _     := emit_text g " -> ";
+        let _     := add_fact g place 1 head;
+        let _     := emit_shape g b clause;
+        let _     := emit_text g " | _ -> 0";
+        let _     := set_decision g 0 count;
+        emit_inner g 41
+      )
   )
 
 // An arm that no value selects is unsupported, as in the checker, which

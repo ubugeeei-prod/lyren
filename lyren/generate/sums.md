@@ -112,5 +112,5 @@ orders them.
 
 A constructor without a payload is an immediate tag and requests no slot. The guide to
 [lowering](lowering.md) says when a value is dropped and what a match consumes. An arm
-with a guard is unsupported here, since its names would take a handle before the guard
-has run.
+may have a guard, which runs before any arm takes something. It first asks for the heads
+that its pattern names, since another constructor has other fields in its slot or none.
