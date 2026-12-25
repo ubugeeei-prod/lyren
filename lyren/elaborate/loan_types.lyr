@@ -392,7 +392,7 @@ let free_within :=
       | 50 -> left
       | 52 -> left
       | 56 -> left
-      | 16 -> free_fields e (type_first e t) what inside depth left
+      | 16 -> free_record e t what inside depth left
       | 8  -> free_holder e t what inside depth left
       | 9  -> free_holder e t what inside depth left
       | 10 -> free_holder e t what inside depth left
@@ -517,11 +517,12 @@ let free_loan :=
     | 9  -> free_within e (type_first e t) any_loan 0 depth left
     | _  -> left
 
-// What the payloads of a declared sum hold is asked for each value that is bound,
-// lent or given, so the answer is kept, in two bits for each thing sought: one for a
-// sum that may hold it and two for one that is free of it. The first is kept only
-// from a walk with the whole budget. A walk that met a type which is not checked yet
-// keeps nothing, and free_unsure tells of one.
+// What a declared sum or a record holds is asked for each value that is bound, lent
+// or given, so the answer is kept, in two bits for each thing sought: one for a type
+// that may hold it and two for one that is free of it. The first is kept only from a
+// walk with the whole budget, and the second for a record only where no sum around it
+// is taken to be free. A walk that met a type which is not checked yet keeps nothing,
+// and free_unsure tells of one.
 let free_answers := 137480
 
 let free_unsure  := 139528
@@ -541,27 +542,38 @@ let unsure_free :=
     left
   )
 
+// A declared sum has its answers in a table, and a record in the last word of its
+// type.
+let kept_type := (
+  | kept_sum    u32
+  | kept_record (u32, u32)
+)
+
 let free_declared :=
-  | (e : bytes) (index : u32) (what : sought) (depth budget : u32) : u32 -> (
+  | (e : bytes) (index : u32) (what : sought) (depth budget : u32) : u32 ->
+    free_kept e (kept_sum index) (free_answers + index * 2) what depth budget
+
+let free_record :=
+  | (e : bytes) (t : u32) (what : sought) (inside depth budget : u32) : u32 ->
+    free_kept e (kept_record (t, inside)) (t + 12) what depth budget
+
+let free_kept :=
+  | (e : bytes) (kept : kept_type) (place : u32) (what : sought) (depth budget : u32)
+    : u32 -> (
     let digit := free_digit what;
-    match load_half e (free_answers + index * 2) / digit % 4 with
+    match load_half e place / digit % 4 with
       | 1 -> 0
       | 2 -> budget
       | _ -> (
         let unsure := load_word e free_unsure;
         let _      := store_word e free_unsure 0;
-        let left := free_payloads e index (first_constructor e index) what depth budget;
-        let whole := match depth = free_levels with
-          | true  -> free_types - 2 < budget
-          | false -> false;
-        let answer := match true with
-          | _ when 0 < load_word e free_unsure -> 0
-          | _ when 0 < left -> 2
-          | _ when whole    -> 1
-          | _               -> 0;
-        let kept := load_half e (free_answers + index * 2);
-        let _    := match kept / digit % 4 with
-          | 0 -> store_half e (free_answers + index * 2) (kept + answer * digit)
+        let left   := free_parts e kept what depth budget;
+        let answer := match load_word e free_unsure with
+          | 0 -> free_answer kept left depth budget
+          | _ -> 0;
+        let known := load_half e place;
+        let _     := match known / digit % 4 with
+          | 0 -> store_half e place (known + answer * digit)
           | _ -> 0;
         let _ := match unsure with
           | 0 -> 0
@@ -569,6 +581,26 @@ let free_declared :=
         left
       )
   )
+
+let free_parts :=
+  | (e : bytes) (kept : kept_type) (what : sought) (depth budget : u32) : u32 ->
+    match kept with
+      | kept_sum index ->
+        free_payloads e index (first_constructor e index) what depth budget
+      | kept_record (t, inside) ->
+        free_fields e (type_first e t) what inside depth budget
+
+let free_answer :=
+  | (kept : kept_type) (left depth budget : u32) : u32 -> match left with
+    | 0 -> match true with
+      | _ when opposite (depth = free_levels) -> 0
+      | _ when budget < free_types - 1        -> 0
+      | _                                     -> 1
+    | _ -> match kept with
+      | kept_sum _ -> 2
+      | kept_record (_, inside) -> match inside with
+        | 0 -> 2
+        | _ -> 0
 
 // The payloads as declared: a parameter stands for the argument, which is
 // read apart.

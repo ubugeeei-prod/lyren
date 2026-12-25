@@ -123,7 +123,7 @@ cat "$s/arena.lyr" \
   "$e"/{tree,arena,words,print,types,nodes,masks,unify,numerals}.lyr \
   "$e"/{candidates,literals,scope,flow,loan_types,loans,uses,parts}.lyr \
   "$e"/{passing,stores,payloads,ownership,effects,expressions}.lyr \
-  "$e"/{operators,exact,bits,division,conversions,arrays,slices}.lyr \
+  "$e"/{operators,exact,bits,division,lanes,conversions,arrays,slices}.lyr \
   "$e"/{guards,forms,kinds,arguments,declarations,records,sums,variants}.lyr \
   "$e"/{results,products,futures,tasks,atomics,vectors,regions}.lyr \
   "$e"/{storage,writes,arenas,owners,raises,constants,main}.lyr > "$in/check.lyr"

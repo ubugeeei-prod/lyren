@@ -484,6 +484,13 @@ the answer for a sum is kept, and the suite writes 400 such calls.
 400 calls that give a sum of nested sums are accepted
 ```
 
+The answer for a record is kept too. One call that gives a record six deep and
+eight wide took all native fuel before.
+
+```text
+a call that gives a record of nested records is accepted
+```
+
 A constant that names another one, as `let other := three`, is the same
 number as a divisor. The checker follows at most eight of them, since each
 takes a search. The suite writes chains of 8 and of 119 constants. The first
