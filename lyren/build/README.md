@@ -303,9 +303,10 @@ runs with `--linked`. So a warm build costs nothing more, and a product that has
 grown counts from the next look on.
 
 Nothing is deleted while another command runs in the workspace. Each command holds
-a shared lock on the directory, and only one that gets the exclusive lock deletes
-anything. What was left goes with the next one. If `.work` is a symbolic link,
-nothing goes through it.
+a shared lock on the directory that has `.work`, and only one that gets the
+exclusive lock deletes anything. What was left goes with the next one. If `.work`
+is a symbolic link, the lock is on the directory of its owner, so the owner deletes
+nothing meanwhile, and nothing goes through the link.
 
 ### Generate API documentation
 
