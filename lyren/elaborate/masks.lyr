@@ -35,7 +35,8 @@ let effect_fs_read := 1024
 // one that only reads.
 let effect_sync := 2048
 
-// Above the mask an effect word counts effect variables from one.
+// Above the mask an effect word names variables, regions and payloads, see
+// names_of.
 let effect_span := 4096
 
 let mask_union :=
@@ -50,42 +51,90 @@ let mask_union :=
 let mask_within :=
   | (inner outer bit : u32) : bool -> mask_union inner outer bit = outer
 
-// An effect word holds a mask below effect_span and an effect variable,
-// counted from one, above it. Zero is pure.
+// An effect word holds a mask below effect_span and what it names, counted from
+// one, above it: a letter, a region, the type of a payload or a list of them. Zero
+// is pure.
 let effect_bits :=
   | (word : u32) : u32 -> word % effect_span
 
-let effect_variable :=
+let names_of :=
   | (word : u32) : u32 -> word / effect_span
 
-// A second variable leaves the effects of a computation unresolved, which
-// no guard and no bound admits.
-let unresolved_variable := 1048575
+let with_names :=
+  | (word names : u32) : u32 -> effect_bits word + names * effect_span
 
-// Effect variables from here up are types: a word that names one fails
-// with a payload of that type alone, as fail e does in chapter 21. A word
-// with the fail effect and no payload fails with any type, or with several.
+// Names from here up are types: a word that names one fails with a payload of
+// that type, as fail e does in chapter 21. A word with the fail effect and no
+// payload fails with any type.
 let first_payload := 524288
 
 let is_payload :=
-  | (variable : u32) : bool ->
-    variable - first_payload < unresolved_variable - first_payload
+  | (name : u32) : bool -> name - first_payload < first_list - first_payload
 
-// Effect variables from here up are regions. A word that names one has the
-// state effect of that region alone, and a word with the state effect and
+// Names from here up are regions, below the payloads. A word that names some has
+// the state effect of those regions alone, and a word with the state effect and
 // no region has the state of any region.
 let first_region := 131072
 
 let is_region :=
-  | (variable : u32) : bool -> variable - first_region < first_payload - first_region
+  | (name : u32) : bool -> name - first_region < first_payload - first_region
 
-// Whether a variable stands for the effects of a function, not for a region.
+// Whether a name is a letter, which stands for the effects of a function.
 let is_row :=
-  | (variable : u32) : bool -> variable - 1 < first_region - 1
+  | (name : u32) : bool -> name - 1 < first_region - 1
 
-// The other files make and read effect words only through what follows. Each
-// question about what a word names takes the arena, where the names of a word
-// may lie.
+// From here up, names are a list. The rest is the place of a record among the
+// types, which holds the first name and the names behind it.
+let first_list := 786432
+
+let first_name :=
+  | (e : bytes) (names : u32) : u32 -> match names < first_list with
+    | true  -> names
+    | false -> type_first e (names - first_list)
+
+// The names behind the first one, or zero.
+let later_names :=
+  | (e : bytes) (names : u32) : u32 -> match names < first_list with
+    | true  -> 0
+    | false -> type_second e (names - first_list)
+
+let put_name :=
+  | (e : bytes) (name names : u32) : u32 -> match names with
+    | 0 -> name
+    | _ -> first_list + new_type e type_names name names 0 0
+
+// The effect that a name tells more of, or zero for a letter.
+let told_effect :=
+  | (name : u32) : u32 -> match true with
+    | _ when is_payload name -> effect_fail
+    | _ when is_region name  -> effect_state
+    | _                      -> 0
+
+// Whether one of the names tells more of the effect, or is a letter for zero.
+let tells :=
+  | (e : bytes) (names effect : u32) : bool -> match names with
+    | 0 -> false
+    | _ when told_effect (first_name e names) = effect -> true
+    | _ -> tells e (later_names e names) effect
+
+// The names that tell nothing of the effect.
+let names_without :=
+  | (e : bytes) (names effect : u32) : u32 -> match tells e names effect with
+    | false -> names
+    | true  -> keep_others e names effect 0
+
+let keep_others :=
+  | (e : bytes) (names effect kept : u32) : u32 -> match names with
+    | 0 -> kept
+    | _ -> (
+      let name := first_name e names;
+      let held := match told_effect name = effect with
+        | true  -> kept
+        | false -> put_name e name kept;
+      keep_others e (later_names e names) effect held
+    )
+
+// The other files make and read effect words only through what follows.
 
 // The effects that a letter stands for.
 let letter_effects :=
@@ -93,59 +142,80 @@ let letter_effects :=
 
 // The effect fail e for a payload of type e.
 let failure_of :=
-  | (payload : u32) : u32 -> with_payload effect_fail payload
+  | (payload : u32) : u32 -> name_effects (first_payload + payload)
 
 // The effect state r, or the state of any region for zero.
 let state_of :=
   | (region : u32) : u32 -> effect_state + region * effect_span
 
+// The effects of one name.
+let name_effects :=
+  | (name : u32) : u32 -> told_effect name + name * effect_span
+
 // Whether a word names an effect. A letter in it may stand for more, see may_have.
 let row_has :=
   | (word effect : u32) : bool -> mask_has (effect_bits word) effect
 
-// The type of the payload that a word names, or zero. The third word of a
-// type that is no arrow and no future names none, since it is too small.
-let payload_of :=
-  | (e : bytes) (word : u32) : u32 -> match is_payload (effect_variable word) with
-    | true  -> effect_variable word - first_payload
-    | false -> 0
+// The names from the first payload on, or zero. The third word of a type that is
+// no arrow and no future names none, since it is too small.
+let next_payload :=
+  | (e : bytes) (names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ when is_payload (first_name e names) -> names
+    | _                                      -> next_payload e (later_names e names)
 
-let with_payload :=
-  | (word payload : u32) : u32 ->
-    effect_bits word + (first_payload + payload) * effect_span
+// The payloads of a word. A walk takes the type of the first one from
+// payload_type_of and the next ones from more_payloads.
+let payloads_of :=
+  | (e : bytes) (word : u32) : u32 -> next_payload e (names_of word)
+
+let more_payloads :=
+  | (e : bytes) (payloads : u32) : u32 ->
+    next_payload e (later_names e payloads)
+
+let payload_at :=
+  | (e : bytes) (payloads : u32) : u32 -> first_name e payloads - first_payload
+
+// The type of the one payload that a word names, or zero for none and for several.
+let payload_of :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let payloads := payloads_of e word;
+    match payloads with
+      | 0 -> 0
+      | _ when 0 < more_payloads e payloads -> 0
+      | _                                   -> payload_at e payloads
+  )
 
 // Whether a word names a letter, a region or a payload.
 let names_any :=
-  | (word : u32) : bool -> 0 < effect_variable word
+  | (word : u32) : bool -> 0 < names_of word
 
-// The letter or the region of a word, or zero.
-let open_variable :=
+let holds_letter :=
+  | (e : bytes) (word : u32) : bool -> tells e (names_of word) 0
+
+// Whether a word names a letter or a region.
+let names_open :=
+  | (e : bytes) (word : u32) : bool -> match holds_letter e word with
+    | true  -> true
+    | false -> tells e (names_of word) effect_state
+
+// The effects that the letters of a word stand for.
+let letters_of :=
   | (e : bytes) (word : u32) : u32 -> (
-    let variable := effect_variable word;
-    match is_payload variable with
-      | true  -> 0
-      | false -> variable
+    let others := names_without e (names_of word) effect_fail;
+    with_names 0 (names_without e others effect_state)
   )
 
 // Whether a computation with these effects may have the given one. The effects
 // of a callback that nothing names may be any, and a region is none.
 let may_have :=
-  | (e : bytes) (word effect : u32) : bool -> match true with
-    | _ when row_has word effect              -> true
-    | _ when is_region (effect_variable word) -> false
-    | _                                       -> 0 < open_variable e word
+  | (e : bytes) (word effect : u32) : bool -> match row_has word effect with
+    | true  -> true
+    | false -> holds_letter e word
 
 // A word without one of its effects. The payloads of a failure and the regions
 // of a state go with it.
 let row_without :=
-  | (e : bytes) (word effect : u32) : u32 -> (
-    let variable := effect_variable word;
-    let indexed  := match true with
-      | _ when is_payload variable -> effect_fail
-      | _ when is_region variable  -> effect_state
-      | _                          -> 0;
-    match true with
-      | _ when opposite (row_has word effect) -> word
-      | _ when indexed = effect               -> effect_bits word - effect
-      | _                                     -> word - effect
-  )
+  | (e : bytes) (word effect : u32) : u32 -> match row_has word effect with
+    | false -> word
+    | true  -> with_names (word - effect) (names_without e (names_of word) effect)

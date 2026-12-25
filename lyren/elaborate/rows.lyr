@@ -1,0 +1,485 @@
+// Rows as sets of names, chapter 28. An effect word names the letters, regions and
+// payloads of its row in any order, see masks.lyr. Payloads are types, so two of
+// them may be one type under different numbers, and no walk here compares lists by
+// their numbers alone.
+
+// Whether two names are one letter or region, or one type of a payload.
+let same_named :=
+  | (e : bytes) (left right : u32) : bool -> match left = right with
+    | true  -> true
+    | false -> match is_payload left with
+      | false -> false
+      | true  -> match is_payload right with
+        | false -> false
+        | true  -> same_type e (left - first_payload) (right - first_payload)
+
+let has_name :=
+  | (e : bytes) (names name : u32) : bool -> match names with
+    | 0 -> false
+    | _ when same_named e (first_name e names) name -> true
+    | _ -> has_name e (later_names e names) name
+
+let names_within :=
+  | (e : bytes) (inner outer : u32) : bool -> match inner with
+    | 0 -> true
+    | _ when has_name e outer (first_name e inner) ->
+      names_within e (later_names e inner) outer
+    | _                                            -> false
+
+// Payloads hold types with rows of their own, so where each row has one name, that
+// name is compared once and not for each direction.
+let same_word :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let first  := names_of left;
+    let second := names_of right;
+    match true with
+      | _ when left = right -> true
+      | _ when opposite (effect_bits left = effect_bits right) -> false
+      | _ when opposite (names_within e first second)          -> false
+      | _ when later_names e first + later_names e second = 0  -> 0 < first
+      | _ -> names_within e second first
+  )
+
+// Whether a word has the effect and names none of its instances, as the state of
+// any region.
+let unnamed :=
+  | (e : bytes) (word effect : u32) : bool -> match row_has word effect with
+    | false -> false
+    | true  -> opposite (tells e (names_of word) effect)
+
+// The names of a word that stand beside another one. The state of any region takes
+// in that of a named one, and a failure with any payload one that names its own.
+let names_beside :=
+  | (e : bytes) (word other : u32) : u32 -> (
+    let names  := names_of word;
+    let states := match unnamed e other effect_state with
+      | true  -> names_without e names effect_state
+      | false -> names;
+    match unnamed e other effect_fail with
+      | true  -> names_without e states effect_fail
+      | false -> states
+  )
+
+// Two rows together. A second word that adds no name leaves the names as they
+// are, so admits knows by the number of the word that nothing is new.
+let merge_words :=
+  | (e : bytes) (first second : u32) : u32 -> (
+    let mask  := mask_union (effect_bits first) (effect_bits second) 1;
+    let left  := names_beside e first  second;
+    let right := names_beside e second first;
+    let names := match true with
+      | _ when names_within e right left -> left
+      | _ when names_within e left right -> right
+      | _                                -> join_names e left right;
+    with_names mask names
+  )
+
+let join_names :=
+  | (e : bytes) (names more : u32) : u32 -> match more with
+    | 0 -> names
+    | _ -> (
+      let name   := first_name e more;
+      let joined := match has_name e names name with
+        | true  -> names
+        | false -> put_name e name names;
+      join_names e joined (later_names e more)
+    )
+
+// Whether a row admits what one name stands for.
+let covers :=
+  | (e : bytes) (bound name : u32) : bool -> (
+    let effect := told_effect name;
+    match true with
+      | _ when effect = 0 -> has_name e (names_of bound) name
+      | _ when opposite (row_has bound effect) -> false
+      | _ when unnamed e bound effect          -> true
+      | _                                      -> has_name e (names_of bound) name
+  )
+
+// Whether a row admits each name from here on that tells of the effect, or each
+// letter for zero.
+let covers_all :=
+  | (e : bytes) (bound names effect : u32) : bool -> match names with
+    | 0 -> true
+    | _ -> (
+      let name := first_name e names;
+      let held := match told_effect name = effect with
+        | true  -> covers e bound name
+        | false -> true;
+      match held with
+        | true  -> covers_all e bound (later_names e names) effect
+        | false -> false
+    )
+
+// Whether all instances of an effect in a row lie within those of the bound. Any
+// region covers a named one, and never the other way around.
+let instances_fit :=
+  | (e : bytes) (found bound effect : u32) : bool -> match true with
+    | _ when opposite (row_has found effect) -> true
+    | _ when unnamed e bound effect          -> true
+    | _ when unnamed e found effect          -> false
+    | _ -> covers_all e bound (names_of found) effect
+
+// Whether found effects lie within the expected ones, the payloads of their
+// failures aside, which payload_fits compares.
+let word_fits :=
+  | (e : bytes) (found expected : u32) : bool -> match true with
+    | _ when opposite (mask_within (effect_bits found) (effect_bits expected) 1) ->
+      false
+    | _ when opposite (covers_all e expected (names_of found) 0) -> false
+    | _ -> instances_fit e found expected effect_state
+
+// What found has beside the effects that bound names. An effect of several
+// instances stays where bound lacks one of them.
+let left_out :=
+  | (e : bytes) (found bound : u32) : u32 -> (
+    let names := uncovered e bound (names_of found) 0;
+    let named := effect_bits bound;
+    let mask  := mask_union (effect_bits found) named 1 - named;
+    let fails := left_effect e found bound names mask effect_fail;
+    with_names (mask + fails + left_effect e found bound names mask effect_state) names
+  )
+
+let uncovered :=
+  | (e : bytes) (bound names left : u32) : u32 -> match names with
+    | 0 -> left
+    | _ -> (
+      let name := first_name e names;
+      let more := match covers e bound name with
+        | true  -> left
+        | false -> put_name e name left;
+      uncovered e bound (later_names e names) more
+    )
+
+// The effect that the names left tell more of, or that found has for any instance
+// and bound for some, unless the mask has it already.
+let left_effect :=
+  | (e : bytes) (found bound names mask effect : u32) : u32 -> match true with
+    | _ when mask_has mask effect   -> 0
+    | _ when tells e names effect   -> effect
+    | _ when unnamed e bound effect -> 0
+    | _ when unnamed e found effect -> effect
+    | _                             -> 0
+
+// The first of the names that a call may solve and those behind it, or zero.
+let next_open :=
+  | (e : bytes) (names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ when solvable e (first_name e names) -> names
+    | _                                      -> next_open e (later_names e names)
+
+let closed_names :=
+  | (e : bytes) (names closed : u32) : u32 -> match names with
+    | 0 -> closed
+    | _ -> (
+      let name := first_name e names;
+      let more := match solvable e name with
+        | true  -> closed
+        | false -> put_name e name closed;
+      closed_names e (later_names e names) more
+    )
+
+// Effects agree when they are equal or when the found ones fit within the
+// expected ones. A pure function fits where a wider effect is allowed. A
+// variable of the expected ones that this call may solve takes what they
+// leave out, and one of the found ones is allowed no more than they name.
+let unify_effects :=
+  | (e : bytes) (expected found : u32) : bool -> match expected = found with
+    | true  -> true
+    | false -> (
+      let given := next_open e (names_of found);
+      let known := match given with
+        | 0 -> found
+        | _ -> with_names found (closed_names e (names_of found) 0);
+      let fits := takes_rest e expected known;
+      let _    := allow e given expected;
+      match fits with
+        | true  -> admits e (load_word e 64)
+        | false -> false
+    )
+
+// Several variables of one row may share what the row leaves out in more than one
+// way, and no way is best, so there each stays without it.
+let takes_rest :=
+  | (e : bytes) (expected known : u32) : bool -> (
+    let open := next_open e (names_of expected);
+    match true with
+      | _ when open = 0 -> word_fits e known expected
+      | _ when 0 < next_open e (later_names e open) ->
+        shares_rest e open (covers_word e known expected)
+      | _ -> (
+        let _ := solve e (first_name e open) (left_out e known expected);
+        true
+      )
+  )
+
+let covers_word :=
+  | (e : bytes) (found bound : u32) : bool -> match word_fits e found bound with
+    | true  -> instances_fit e found bound effect_fail
+    | false -> false
+
+let shares_rest :=
+  | (e : bytes) (open : u32) (covered : bool) : bool -> match covered with
+    | false -> 0 < unsupported e missing_effect_set nowhere
+    | true  -> match open with
+      | 0 -> true
+      | _ -> (
+        let _ := solve e (first_name e open) 0;
+        shares_rest e (next_open e (later_names e open)) true
+      )
+
+let allow :=
+  | (e : bytes) (given expected : u32) : u32 -> match given with
+    | 0 -> 0
+    | _ -> (
+      let variable := first_name e given;
+      let _        := solve e variable 0;
+      let _        := add_row e (allowance + variable) expected;
+      allow e (next_open e (later_names e given)) expected
+    )
+
+// Whether each allowance from i on admits what was found for its variable.
+// A variable of the allowance takes what that leaves out, and then the walk
+// starts over, so it finds the least effects that satisfy every row.
+let admits :=
+  | (e : bytes) (i : u32) : bool -> match load_word e 60 - i with
+    | 0 -> true
+    | _ when load_word e i < allowance               -> admits e (i + 8)
+    | _ when opposite (elaborate_steps e 32 nowhere) -> false
+    | _ -> (
+      let bound := load_word e (i + 4);
+      let found := call_effects e (letter_effects (load_word e i - allowance));
+      let open  := next_open e (names_of bound);
+      match admitted e found bound open with
+        | admits_all  -> admits e (i + 8)
+        | admits_none -> false
+        | admits_more -> admits e (load_word e 64)
+        | admits_some -> 0 < unsupported e missing_effect_set nowhere
+    )
+
+// What a bound says of effects within it: it admits them all, its variable now
+// stands for more, it leaves some out, or nothing tells which of several variables
+// or types would take them.
+let admission := (
+  | admits_all
+  | admits_more
+  | admits_none
+  | admits_some
+)
+
+let admitted :=
+  | (e : bytes) (found bound open : u32) : admission -> match open with
+    | 0 -> match word_fits e found bound with
+      | false -> admits_none
+      | true  -> payloads_admitted e found bound
+    | _ when 0 < next_open e (later_names e open) -> (
+      let known := merge_words e bound (call_effects e bound);
+      match covers_word e found known with
+        | true  -> admits_all
+        | false -> admits_some
+    )
+    | _ -> (
+      let wanted := first_name e open;
+      let known  := call_effects e (letter_effects wanted);
+      let grown  := merge_words e known (left_out e found bound);
+      match grown = known with
+        | true  -> admits_all
+        | false -> (
+          let _ := solve e wanted grown;
+          admits_more
+        )
+    )
+
+// Both payloads are compared as they stand.
+let payloads_admitted :=
+  | (e : bytes) (found bound : u32) : admission ->
+    match instances_fit e found bound effect_fail with
+      | true  -> admits_all
+      | false -> admits_some
+
+// Whether the failures within the expected ones have payloads that these name. A
+// letter that the call solves has taken the others. A literal or a loan might have
+// met the known type if it had been known before, so there a payload of another
+// type is unsupported, as is any payload where some are named.
+let payload_fits :=
+  | (e : bytes) (found expected at : u32) : bool -> (
+    let wanted := payloads_of e expected;
+    let given  := payloads_of e found;
+    match true with
+      | _ when wanted = 0 -> true
+      | _ when opposite (row_has found effect_fail) -> true
+      | _ when 0 < next_open e (names_of expected)  -> true
+      | _ when given = 0 -> 0 < unsupported e missing_effect_set at
+      | _                -> payloads_fit e given wanted at
+  )
+
+let payloads_fit :=
+  | (e : bytes) (given wanted at : u32) : bool -> match given with
+    | 0 -> true
+    | _ -> match payload_joins e given wanted at with
+      | true  -> payloads_fit e (more_payloads e given) wanted at
+      | false -> false
+
+let payload_joins :=
+  | (e : bytes) (given wanted at : u32) : bool -> (
+    let payload := payload_at e given;
+    let more    := more_payloads e wanted;
+    match true with
+      | _ when has_name e wanted (first_name e given) -> true
+      | _ when 0 < more -> payload_misses e payload wanted at
+      | _ when unify e (payload_at e wanted) payload -> true
+      | _ when elaborate_failed e -> false
+      | _                         -> payload_misses e payload wanted at
+  )
+
+// One while a function meets the signature that its declaration writes.
+let elaborate_signed := 151896
+
+// A payload that is none of the wanted ones. false says that it never is, which is
+// an error where a signature or a result names them. Other places compare what they
+// inferred, as the arms of a match do, and full Lyren may join the two there.
+let payload_misses :=
+  | (e : bytes) (payload wanted at : u32) : bool -> match wanted with
+    | 0 -> match at = nowhere with
+      | true  -> 0 < misses_inferred e
+      | false -> false
+    | _ when may_become e payload (payload_at e wanted) ->
+      0 < unsupported e missing_effect_set at
+    | _ -> payload_misses e payload (more_payloads e wanted) at
+
+let misses_inferred :=
+  | (e : bytes) : u32 -> match load_word e elaborate_signed with
+    | 0 -> unsupported e missing_effect_set nowhere
+    | _ -> 0
+
+// Whether another order of checking could have given the payload the wanted type:
+// a numeral, a text and a loan take one from where they stand.
+let may_become :=
+  | (e : bytes) (payload wanted : u32) : bool -> match true with
+    | _ when holds_kind e payload type_meta    -> true
+    | _ when holds_kind e payload type_numeral -> true
+    | _ when holds_kind e wanted type_meta     -> true
+    | _ when opposite (loan_free e payload)    -> true
+    | _ when opposite (loan_free e wanted)     -> true
+    | _                                        -> defaulted e payload wanted
+
+// The effects of a function that writes none. A payload that is still open,
+// as that of fail none, is generalized in full Lyren and each use gives it a
+// type of its own. Here the uses would share one, so that the first could
+// refuse the next, and the function fails with a type that is not known.
+let inferred_effects :=
+  | (e : bytes) (word : u32) : u32 -> match open_payload e (payloads_of e word) with
+    | true  -> with_names word (names_without e (names_of word) effect_fail)
+    | false -> word
+
+let open_payload :=
+  | (e : bytes) (payloads : u32) : bool -> match payloads with
+    | 0 -> false
+    | _ when holds_kind e (payload_at e payloads) type_meta -> true
+    | _ -> open_payload e (more_payloads e payloads)
+
+// The effects of saturating an arrow at this call. A solved variable is
+// replaced by its solution, and an unsolved one stays, under the name that
+// its binder gave it. The region of a callee's loan input is solved by the
+// state of what the call lends. A payload that the arguments have solved, as
+// that of fail x, stands for its solution.
+let call_effects :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let names := names_of word;
+    let fails := match tells e names effect_fail with
+      | true  -> effect_fail
+      | false -> 0;
+    let states := match tells e names effect_state with
+      | true  -> effect_state
+      | false -> 0;
+    call_names e names (effect_bits word - fails - states)
+  )
+
+let call_names :=
+  | (e : bytes) (names made : u32) : u32 -> match names with
+    | 0 -> made
+    | _ -> (
+      let own := call_name e (first_name e names);
+      call_names e (later_names e names) (merge_words e made own)
+    )
+
+let call_name :=
+  | (e : bytes) (name : u32) : u32 -> (
+    let found := find_solution e name (load_word e 64);
+    match true with
+      | _ when is_payload name ->
+        name_effects (resolve e (name - first_payload) + first_payload)
+      | _ when 0 < found   -> load_word e (found + 4)
+      | _ when is_row name -> name_effects (type_first e (name * 16))
+      | _                  -> name_effects name
+  )
+
+// The effects of a type that a use copies. A payload is a part of the type,
+// and each effect variable that a call may solve becomes one of this use, so
+// two uses in one call are solved apart. The record of a variable names in
+// its first word the variable that the binder made, in its second the walk
+// that made it, and in its third the variable of its latest use. A use of a
+// declaration, with a base, replaces every variable of its type, and a
+// recursive one also those that are rigid in the body around it.
+let used_effects :=
+  | (e : bytes) (word base at : u32) : u32 ->
+    used_names e word (names_of word) base at 0 0
+
+// What the names of a word become, in made, and how many of them altered. A word
+// whose names all stay is the same one, so the types around it stay too.
+let used_names :=
+  | (e : bytes) (word names base at made altered : u32) : u32 -> match names with
+    | 0 -> match altered with
+      | 0 -> word
+      | _ -> with_names word made
+    | _ -> (
+      let name  := first_name e names;
+      let own   := used_name e name base at;
+      let other := match own = name with
+        | true  -> altered
+        | false -> altered + 1;
+      let rest := later_names e names;
+      used_names e word rest base at (put_name e own made) other
+    )
+
+let used_name :=
+  | (e : bytes) (name base at : u32) : u32 -> (
+    let old  := name * 16;
+    let walk := load_word e 56;
+    let own  := match base with
+      | 0 -> solvable e name
+      | _ when opens_one base -> false
+      | _                     -> is_row name;
+    match true with
+      | _ when is_payload name ->
+        first_payload + instantiate e (name - first_payload) base at
+      | _ when opposite own    -> name
+      | _ when type_second e (type_effects e old) = walk -> type_effects e old / 16
+      | _ -> (
+        let made := new_type e type_effect_variable (type_first e old) walk 0 at;
+        let _    := store_word e (old + 12) made;
+        made / 16
+      )
+  )
+
+// The type of what attempt catches from a computation with these effects:
+// never when it does not fail, the one payload when it is known, and an
+// unknown otherwise. Payloads that were apart may have become one type since.
+let caught_type :=
+  | (e : bytes) (latent at : u32) : u32 -> (
+    let payloads := payloads_of e latent;
+    match true with
+      | _ when opposite (row_has latent effect_fail) ->
+        new_type e type_never 0 0 0 at
+      | _ when payloads = 0 -> fresh_meta e at
+      | _ when one_payload e (first_name e payloads) (more_payloads e payloads) ->
+        payload_at e payloads
+      | _ -> fresh_meta e at
+  )
+
+let one_payload :=
+  | (e : bytes) (name others : u32) : bool -> match others with
+    | 0 -> true
+    | _ when same_named e name (first_name e others) ->
+      one_payload e name (more_payloads e others)
+    | _                                              -> false

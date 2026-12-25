@@ -62,12 +62,11 @@ since [chapter 21](../.x/spec/21-resources.md#typed-failure-composition)
 finds the failures before it looks at what surrounds them. The same body is
 no `result u32 string`, a type error.
 
-An effect word has room for one region, variable or failure type. Two
-different failure types, a failure beside a region, a bare `/ fail`, the
-failure of a storage constructor and that of a record's initializer leave
-the type unknown, and so does a type that is open where a function without
-a written row ends, as that of `fail none`. A scope that is kept is then
-unsupported `effects`. So is one whose value or payload may hold a loan or
+A body may fail with several types. Its result would hold a union of them,
+which has no value here yet. A bare `/ fail`, the failure of a storage
+constructor and that of a record's initializer leave the type unknown, and so
+does a type that is open where a function without a written row ends, as that
+of `fail none`. A scope that is kept is then unsupported `effects`. So is one whose value or payload may hold a loan or
 a function, since the result outlives what the body dropped. A record or a
 declared sum of plain parts, such as numbers, holds neither.
 
@@ -76,10 +75,11 @@ future of a known type must stand, as in the second arm of a match, one that
 fails with another type is unsupported `effects` even in a scope whose result
 is discarded.
 
-A failure of another type than the one that a signature writes is
-unsupported too. A numeral has no type of its own, so `fail 5` under a row
+A failure of another type than those that a signature writes is an effect
+error. A numeral has no type of its own, so `fail 5` under a row
 of `fail u8` or an expected `result t u8` raises an octet, see
-[open numerals](rules.md). A text takes `string` at once and is unsupported
+[open numerals](rules.md), and under a row of two integer types it is
+unsupported. A text takes `string` at once and is unsupported
 under an expected `result t str`, while any other type of error than the
 expected one is a type error.
 [EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.

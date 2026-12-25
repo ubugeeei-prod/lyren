@@ -384,14 +384,15 @@ fails shows its exit status, never a verdict.
   so `missing_case` is coverage, as RUN.UNIT.009 observes. A clause that
   only names what an earlier one took is `coverage` at its bar, so
   `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. An effect that
-  a signature does not admit is `effect`, as EFF.FAIL.146 observes. A guard
-  that states an equality with no decision procedure is `decision` at the
-  equality, so `undecidable_guard` is decision, as PRF.REL.028 observes. An
-  operator that the dialect does not have is `operator` at the operator, so
-  `unbound_operator` is operator, as PRF.REL.031 observes. An escape that
-  an ordinary string does not know, or that names no scalar, is `literal`
-  at its backslash, so `invalid_escape` is literal, as SYN.LIT.413
-  observes. A rule without a word stays `pending` there.
+  a signature does not admit is `effect`, as EFF.FAIL.146 observes, and so
+  is `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an
+  equality with no decision procedure is `decision` at the equality, so
+  `undecidable_guard` is decision, as PRF.REL.028 observes. An operator that
+  the dialect does not have is `operator` at the operator, so
+  `unbound_operator` is operator, as PRF.REL.031 observes. An escape that an
+  ordinary string does not know, or that names no scalar, is `literal` at
+  its backslash, so `invalid_escape` is literal, as SYN.LIT.413 observes. A
+  rule without a word stays `pending` there.
 - The group filter runs first, so its line must hold instead when it does not
   accept the unit. A value of the running program where `comptime` needs a
   known one is `stage` at that value, so `runtime_value` is stage, as
