@@ -20,6 +20,9 @@ A range past the length or one that runs backwards is a type error. Any other on
 needs a proof that `b` is at most the length and `a` at most `b`. The bounds may have
 any integer type, as an index may.
 
+`xs[i..i + 4]`, where `i` is a name and `4` a numeral, is a `slice t 4`. Its ends are 4
+apart, since the proof of `i` at most `i + 4` shows that the sum does not wrap.
+
 ## Reading a slice of any length
 
 `slice.len xs : u32` counts the elements. What a program compares with it proves an

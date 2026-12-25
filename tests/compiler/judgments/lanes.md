@@ -16,6 +16,6 @@ the programs that rules R085 and R086 and the book decide, and
 | [lanes_minus](cases/lanes_minus.lyr) | lanes_less | A prefix `-` on a vector is unsupported. |
 | [lanes_equal_floats](cases/lanes_equal_floats.lyr) | lanes_less | `simd.eq` on floating numbers could be `ieee.equal` or `bits.equal`, so it is unsupported. |
 | [lanes_less_signed](cases/lanes_less_signed.lyr) | lanes_equal_floats | What `simd.lt_u` does with signed lanes is open, so it is unsupported. |
-| [lanes_counted](cases/lanes_counted.lyr) | lanes_less | No chapter gives the number of `simd.count_true` a type. |
-| [lanes_packed](cases/lanes_packed.lyr) | lanes_counted | The integer type that `simd.bitmask` gives is open, so it is unsupported. |
-| [lanes_loaded](cases/lanes_loaded.lyr) | lanes_counted | A load needs a slice of known length and evidence of the target, both of which are missing. |
+| [lanes_stepped](cases/lanes_stepped.lyr) | lanes_loaded | `xs[i..i + 4]` of eight elements may end at 9 for an `i` below 6, and no chapter names a failure for a range, so it is unsupported. |
+| [lanes_packed](cases/lanes_packed.lyr) | lanes_less | The integer type that `simd.bitmask` gives is open, so it is unsupported. |
+| [lanes_loaded](cases/lanes_loaded.lyr) | lanes_less | A load gives as many lanes as its slice has elements, and the type `slice u8` hides how many, so it is unsupported. |

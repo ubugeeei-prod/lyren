@@ -20,6 +20,9 @@ let calls_lanes :=
     let known := match lanes_call_of b head with
       | other_call    -> false
       | fills_lanes   -> true
+      | loads_lanes   -> true
+      | stores_lanes  -> true
+      | counts_lanes  -> true
       | equates_lanes -> true
       | orders_lanes  -> true
       | joins_masks   -> true
@@ -33,6 +36,9 @@ let calls_lanes :=
 let evaluate_lanes :=
   | (b v : bytes) (head argument at : u32) : u32 -> match lanes_call_of b head with
     | fills_lanes   -> evaluate_splat b v argument at
+    | loads_lanes   -> evaluate_load  b v argument at
+    | stores_lanes  -> evaluate_store b v argument at
+    | counts_lanes  -> evaluate_count b v argument at
     | equates_lanes -> evaluate_pair b v argument lanes_equal  at
     | orders_lanes  -> evaluate_pair b v argument lanes_below  at
     | joins_masks   -> evaluate_pair b v argument masks_joined at
@@ -223,3 +229,100 @@ let select_each :=
       select_each v (value_first v mask) (value_first v first)
         (value_first v second) lane at
     )
+
+// simd.load xs and simd.load_unaligned xs read the elements of a slice from the
+// first to the last, each into a lane. A lane shares the number of its element,
+// which no write changes: a write gives the element another one.
+let evaluate_load :=
+  | (b v : bytes) (source at : u32) : u32 -> (
+    let held  := lent_value v (evaluate b v source take_loan);
+    let count := element_count b v held (node_start b source);
+    let first := match true with
+      | _ when run_halted v -> 0
+      | _ when count = 0    -> 0
+      | _                   -> element_number b v held 0 at;
+    let word := match first with
+      | 0 -> 0
+      | _ -> shown_scalar v first;
+    match true with
+      | _ when run_halted v   -> 0
+      | _ when runs_word word -> (
+        let made := new_value v value_lanes 0 word count at;
+        let _    := load_each b v held word 0 count made at;
+        made
+      )
+      | _                     -> lacking v lacking_expression at
+  )
+
+let element_number :=
+  | (b v : bytes) (held i at : u32) : u32 -> (
+    let row := element_at b v held i at;
+    match run_halted v with
+      | true  -> 0
+      | false -> value_first v row
+  )
+
+let load_each :=
+  | (b v : bytes) (held word i count last at : u32) : u32 -> match count - i with
+    | 0 -> 0
+    | _ when opposite (enter_lane v at) -> 0
+    | _ -> (
+      let value := element_number b v held i at;
+      match true with
+        | _ when run_halted v -> 0
+        | _ when shown_scalar v value = word ->
+          load_each b v held word (i + 1) count (add_lane v last value at) at
+        | _                                  -> lacking v lacking_expression at
+    )
+
+// simd.store v xs runs v and then xs, and writes the lanes from the first on.
+let evaluate_store :=
+  | (b v : bytes) (given at : u32) : u32 -> (
+    let lanes  := evaluate b v given take_consume;
+    let target := next_sibling b given;
+    let array  := match run_halted v with
+      | true  -> 0
+      | false -> lent_value v (evaluate b v target take_loan);
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (holds_lanes v lanes) -> lacking v lacking_expression at
+      | _ when opposite (value_kind v array = value_array) ->
+        lacking v lacking_expression (node_start b target)
+      | _ when value_second v array = value_third v lanes  ->
+        store_each v array 0 (value_first v lanes) at
+      | _ -> lacking v lacking_expression (node_start b target)
+  )
+
+let store_each :=
+  | (v : bytes) (array i lane at : u32) : u32 -> match lane with
+    | 0 -> shared_value shared_unit
+    | _ when opposite (enter_lane v at) -> 0
+    | _ -> (
+      let row := element_place v array i at;
+      let _   := match run_halted v with
+        | true  -> 0
+        | false -> store_word v (row + 4) (value_second v lane);
+      store_each v array (i + 1) (value_first v lane) at
+    )
+
+// simd.count_true m gives a nat.
+let evaluate_count :=
+  | (b v : bytes) (given at : u32) : u32 -> (
+    let mask := evaluate b v given take_consume;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (value_kind v mask = value_mask) ->
+        lacking v lacking_expression at
+      | _ -> (
+        let count := count_each v (value_first v mask) 0 at;
+        new_value v value_u32 count word_nat 0 at
+      )
+  )
+
+let count_each :=
+  | (v : bytes) (lane count at : u32) : u32 -> match lane with
+    | 0 -> count
+    | _ when opposite (enter_lane v at) -> 0
+    | _ -> match holds_boolean v (value_second v lane) 1 with
+      | true  -> count_each v (value_first v lane) (count + 1) at
+      | false -> count_each v (value_first v lane) count at
