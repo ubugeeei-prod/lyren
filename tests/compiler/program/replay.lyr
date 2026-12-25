@@ -186,10 +186,12 @@ let replay_one :=
       );
     let bound := bound_unit tools runtime (file (program_path leaf)) memory;
     let plain := run_filter (under tools "link") bound;
-    let actual := ended_program work plain;
-    let both   := match has_lowerer tools with
-      | true  -> through_coda tools work bound |> must_do_same work name actual
+    let (output, errors, code) := ended_program work plain;
+    let both := match has_lowerer tools with
+      | true  ->
+        through_coda tools work bound |> must_do_same work name output errors code
       | false -> 0;
+    let actual := told output errors code;
     match same actual (file (program_path name)) with
       | true  -> (0, both)
       | false -> (
@@ -199,26 +201,37 @@ let replay_one :=
       )
   )
 
-// What a program writes, and its status.
+// The output of a program, its lines on stderr and its status.
 let ended_program :=
-  | (work program : u32) : u32 -> (
+  | (work program : u32) : (u32, u32, u32) -> (
     let path := under work "program";
     let _    := save_mode path program 448;
     let code := capture_in path 0 0;
-    let head := append (shown (stream 1)) (stream 2);
-    let line := cat (literal "[") (digits code) (literal "]\n");
-    append head line
+    (stream 1, stream 2, code)
   )
 
+// The lines of a NAME.out about the end of a program.
+let told :=
+  | (output errors code : u32) : u32 -> (
+    let line := cat (literal "[") (digits code) (literal "]\n");
+    cat (shown output) errors line
+  )
+
+// NAME.out has only the length of a long output, so this compares all of it.
 let must_do_same :=
-  | (work name ended program : u32) : u32 -> match program with
+  | (work name output errors code program : u32) : u32 -> match program with
     | 0 -> 0
     | _ -> (
-      let other := ended_program work program;
-      match same other ended with
+      let (out2, errors2, code2) := ended_program work program;
+      let equal := match same out2 output with
+        | false -> false
+        | true  -> match same errors2 errors with
+          | false -> false
+          | true  -> code2 = code;
+      match equal with
         | true  -> 1
         | false -> (
-          let _ := log (cat name (lf 0) other);
+          let _ := cat name (lf 0) (told out2 errors2 code2) |> log;
           fail "A program does something else through Coda.\n"
         )
     )
