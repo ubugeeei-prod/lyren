@@ -155,6 +155,7 @@ Each case changes one thing next to a row or another case.
 | [query_budget](cases/query_budget.lyr) | call_budget | 4,096 queries of a nested record end with `limit 6`, since a query takes a step for each step of its walk. |
 | [walk_budget](cases/walk_budget.lyr) | call_budget | Passing a tree of 127 nodes on in each of 100,000 turns ends with `limit 6`. The walks of the tree took no steps before and spent the native fuel. |
 | [walk_within](cases/walk_within.lyr) | walk_budget | 1,000 such turns give their value. |
+| [trace_budget](cases/trace_budget.lyr) | call_budget | A loop with a guard and a push in each turn ends with `limit 6`. The steps left fuel for the run but not for its trace of 10 MB, and the run printed nothing. |
 | [cell_writes](cases/cell_writes.lyr) | walk_within | 40,000 writes of a cell give the last value, where the evaluator had no memory left after 16,450 and printed nothing. |
 | [cell_write_budget](cases/cell_write_budget.lyr) | cell_writes | 200,000 end with `limit 6`. |
 | [swap_writes](cases/swap_writes.lyr) | cell_writes | 40,001 swaps of two places leave 2 in the first. |
