@@ -76,11 +76,15 @@ converts byte offsets to UTF-16 positions. The packaged filter accepts at most
 A [block](../.x/spec/s0/blocks.md) holds the steps of a sequence without
 parentheses and semicolons. Only their columns tell where one starts and where the
 sequence ends. [steps.lyr](steps.lyr) finds the signs that C0 draws there, for a
-tool that reads S0 on its own. The [formatter](../fmt/README.md#s0) imports it.
+tool that reads S0 on its own. The [formatter](../fmt/README.md#s0) and the
+[choice of a grammar](dependent/README.md#selecting-a-grammar) import it.
 
 A tool finds the tokens itself, since each one skips texts and comments in its own
 way. It calls `advance` at each token, with the state that `follow` gave for the
-last one. Then `blocks` and `groups` tell how many of them are open there.
+last one. Then `blocks` and `groups` tell how many of them are open there. The
+number that `advance` returns stands for the signs that C0 draws before the token.
+`closed` counts the parentheses in it, and `role_of` tells whether a block opens or
+its next step starts.
 
 The open blocks stand in a `reading`. `fresh` allocates one for a number of blocks.
 A tool with an arena of its own can also give `restart` a place there with `room`

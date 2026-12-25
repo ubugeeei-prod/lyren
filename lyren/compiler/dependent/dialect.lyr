@@ -1,10 +1,12 @@
 // Choose a grammar before parsing. Work on bounded slices, including
 // incomplete editor buffers.
 let env.package.dependent.tokens.(dialect_digit, dialect_token, follows)
+let env.package.steps
 
 let {public} dependent_source :=
-  | (b : bytes) (start end : u32) ->
-    match dialect_scan b start end 0 0 0 0 0 with
+  | (b : bytes) (start end : u32) -> (
+    let r := steps.fresh most_blocks;
+    match dialect_scan b r steps.expects_any start end 0 0 0 0 0 with
       | 0 -> false
       | 1 -> true
       | _ -> (
@@ -15,20 +17,35 @@ let {public} dependent_source :=
           | true  -> false
           | false -> true
       )
+  )
+
+// C0 takes no more groups in each other, and the dependent checker only 40.
+let most_blocks := 64
 
 // 0 selects S0, 1 selects dependent checking and 2 needs a name scan.
 // Only braces outside a binding header select dependent checking.
 let dialect_scan :=
-  | (b : bytes) (i end prev types levels pis previous_rows : u32) : u32 -> (
-    let (k, next, _, _) := dialect_token b i end;
+  | (b : bytes) (r : steps.reading) (before : steps.state)
+      (i end last status levels pis row_state : u32) : u32 -> (
+    let (k, next, start, _) := dialect_token b i end;
+    let (state, drawn) := match k with
+      | 0 -> (before, 0)
+      | _ -> (steps.follow b start before, steps.advance r b start before);
+    let (prev, types, previous_rows) := match drawn with
+      | 0 -> (last, status, row_state)
+      | _ -> drawn_signs drawn last status row_state;
     let rows := match previous_rows with
       | 2 -> 2
       | _ -> clause_kind b next end prev k previous_rows;
     let uses := type_status types prev k;
+    let go   := dialect_scan b r state next end;
     match k with
       | 64 -> 1
-      | 123 when prev = 6 ->
-        dialect_scan b (dialect_scope b next end) end prev uses levels pis rows
+      | 123 when prev = 6 -> (
+        let stop := dialect_scope b next end;
+        let _    := steps.regroup r 125;
+        dialect_scan b r state stop end prev uses levels pis rows
+      )
       | 123 -> 1
       | 0   -> match true with
         | _ when uses = 1   -> 1
@@ -36,16 +53,31 @@ let dialect_scan :=
         | _ when pis = 1    -> 1
         | _ when rows = 1   -> 2
         | _                 -> 0
-      | 3 when prev = 58            -> dialect_scan b next end 8 uses levels pis rows
-      | 3 when introduces_name prev -> dialect_scan b next end k 2    levels pis rows
-      | 4 when introduces_name prev -> dialect_scan b next end k uses 2      pis rows
-      | 5 when introduces_name prev -> dialect_scan b next end k uses levels 2   rows
-      | 4 when prev = 58 -> dialect_scan b next end k uses (seen levels) pis rows
-      | 40 when prev = 5 -> dialect_scan b next end k uses levels (seen pis) rows
-      | _ when prev = 8  -> match rank_start k with
+      | 3 when prev = 58            -> go 8 uses levels pis rows
+      | 3 when introduces_name prev -> go k 2    levels pis rows
+      | 4 when introduces_name prev -> go k uses 2      pis rows
+      | 5 when introduces_name prev -> go k uses levels 2   rows
+      | 4 when prev = 58            -> go k uses (seen levels) pis rows
+      | 40 when prev = 5            -> go k uses levels (seen pis) rows
+      | _ when prev = 8 -> match rank_start k with
         | true  -> 1
-        | false -> dialect_scan b next end k uses levels pis rows
-      | _                -> dialect_scan b next end k uses levels pis rows
+        | false -> go k uses levels pis rows
+      | _               -> go k uses levels pis rows
+  )
+
+// A block leaves out the parentheses around its steps and the semicolon in front
+// of the next one. They count like written signs, so both spellings select the same
+// grammar.
+let drawn_signs :=
+  | (drawn prev types rows : u32) : (u32, u32, u32) -> (
+    let (last, status) := match steps.closed drawn with
+      | 0 -> (prev, types)
+      | _ -> (41, type_status types prev 41);
+    match steps.role_of drawn with
+      | steps.next _    -> (59, type_status status last 59, 2)
+      | steps.opens     -> (last, status, rows)
+      | steps.continues -> (last, status, rows)
+      | steps.nowhere   -> (last, status, rows)
   )
 
 // A second typed row may also be S0. Keep it pending until we know
@@ -63,9 +95,8 @@ let clause_kind :=
     | 47                -> 2
     | 59                -> 2
     | 60                -> 2
+    | 45                -> 2
     | 61 when prev = 61 -> 2
-    | 62 when prev = 45 -> state
-    | _ when prev = 45  -> 2
     | 124 -> (
       let (head_kind, next, _, _) := dialect_token b i end;
       match head_kind with

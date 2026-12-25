@@ -126,12 +126,19 @@ wildcards, untyped arms, strings, commas, semicolons and arithmetic select
 S0 in the absence of a stronger marker. A lone `_` is a wildcard even in
 `(_ : u32)`. A name such as `_input` is a binder.
 
+A [block](../../.x/spec/s0/blocks.md) leaves out the parentheses around its steps
+and the semicolons between them. The scan finds them with the [reader of
+columns](../steps.lyr) that other tools use too. So both spellings of a unit
+select the same grammar, and the second step of a block selects S0 like a
+semicolon.
+
 For otherwise ambiguous rows, the scanner remembers the first occurrence
 of each name. An application before a later declaration selects S0, as
 does a first use of `size` or `alloc` as a function. A parameter with that
 spelling takes precedence, including in a group like `(next x : u32)`.
 The scan compares exact spellings and probes at most 16 slots per name.
-It reserves 384 bytes below 512 source bytes and 6,144 bytes otherwise.
+It reserves 384 bytes below 512 source bytes and 6,144 bytes otherwise, and
+1,036 bytes for the open blocks.
 It does not resolve scopes. An earlier unrelated binder or a full probe
 can hide a forward call. Without a positive S0 marker the dependent
 checker resolves the overload or reports an error. So the order of such a
