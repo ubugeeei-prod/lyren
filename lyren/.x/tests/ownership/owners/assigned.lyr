@@ -1,0 +1,659 @@
+// MEM.OWN - 26, Field updates, and 21, Usage and lifetime: x := e; of a value that owns
+// something. e runs first, the old owner drops once, and the place holds the new one.
+// exchanges.lyr has mem.replace, which gives the old one back.
+
+// The first box goes with the write, and the second with its match.
+let box_replaced := (
+  id := "MEM.OWN.139",
+  source := raw """
+    let main :=
+      | () ->
+        let b := mut (box (u32 1))
+        b := box 2
+        match b with
+          | (box n) -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// none owns nothing, so the scope has nothing left to drop.
+let option_emptied := (
+  id := "MEM.OWN.140",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let before := look o
+        o := none
+        before * 10 + look o
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "10",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+// A write through an exclusive loan drops in the callee.
+let input_emptied := (
+  id := "MEM.OWN.141",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let clear : mut (option handle) -> () / state :=
+      | o -> (o := none;)
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        clear o
+        look o
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "0",
+    drops := ("clear",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+// The callee takes a box and leaves it in the place of its caller.
+let input_filled := (
+  id := "MEM.OWN.142",
+  source := raw """
+    let put : mut (option (box u32)) -> box u32 -> () / state :=
+      | o b -> (
+        o := some b;
+        ()
+      )
+
+    let main :=
+      | () ->
+        let o := mut (some (box (u32 7)))
+        put o (box 1)
+        match o with
+          | some (box n) -> n
+          | none         -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("put", "main"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// e may look at the old owner, which is still there.
+let old_read := (
+  id := "MEM.OWN.143",
+  source := raw """
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () ->
+        let b := mut (box (u32 1))
+        b := box (look b + 4)
+        look b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// A write of one field drops what that held and nothing else.
+let field_replaced := (
+  id := "MEM.OWN.144",
+  source := raw """
+    let handle := new u32
+
+    let pair := (
+      held : handle,
+      n : u32
+    )
+
+    let main :=
+      | () ->
+        let p := mut (pair (held := handle 1, n := 2))
+        p.held := handle 4
+        p.n := 3
+        p.n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main", "main"),
+    destroys := ("handle", "pair", "handle"),
+    native := pass,
+  ),
+)
+
+// A tuple drops the owner in it.
+let tuple_replaced := (
+  id := "MEM.OWN.145",
+  source := raw """
+    let main :=
+      | () ->
+        let p := mut (box (u32 1), u32 2)
+        p := (box 3, 4)
+        match p with
+          | (box a, n) -> a * 10 + n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "34",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// The write runs in one arm alone.
+let arm_writes := (
+  id := "MEM.OWN.146",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let n := match look o with
+          | 1 -> (
+            o := none;
+            5
+          )
+          | _ -> 6
+        n * 10 + look o
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "50",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+// A failure of e leaves the old owner in its place.
+let failed_value := (
+  id := "MEM.OWN.147",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let refuse : u32 -> option handle / fail u32 :=
+      | n -> fail n
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let r := with attempt (
+          o := refuse 3;
+          u32 1
+        )
+        look o
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+// The place ends before the arena that serves its new box.
+let inside_arena := (
+  id := "MEM.OWN.148",
+  source := raw """
+    let main :=
+      | () ->
+        let r := arena 4096
+        with (alloc r) (
+          let b := mut (box (u32 7));
+          b := box 1;
+          match b with
+            | (box n) -> n
+        )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// A future that looks at the place has a loan of it.
+let future_reads := (
+  id := "MEM.OWN.149",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let later := future (look o)
+        o := none
+        later.await
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "o"),
+    message := "later still looks at o.",
+  ),
+)
+
+// So has an option with a loan of the part.
+let option_lends := (
+  id := "MEM.OWN.150",
+  source := raw """
+    let handle := new u32
+
+    let part : ref (option handle) -> option (ref handle) :=
+      | some h -> some h
+      | none   -> none
+
+    let held : option (ref handle) -> bool :=
+      | some _ -> true
+      | none   -> false
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let h := part o
+        o := none
+        held h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 15, text := "o"),
+    message := "h still lends the handle in o.",
+  ),
+)
+
+// And an exclusive loan with a later use.
+let exclusive_lives := (
+  id := "MEM.OWN.151",
+  source := raw """
+    let handle := new u32
+
+    let same : mut (option handle) -> mut (option handle) :=
+      | o -> o
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let m := same o
+        o := none
+        m := none
+        0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "o"),
+    message := "m still lends o exclusively.",
+  ),
+)
+
+// The value moves into the place.
+let given_twice := (
+  id := "MEM.OWN.152",
+  source := raw """
+    let handle := new u32
+
+    let take : handle -> u32 :=
+      | _ -> 1
+
+    let main :=
+      | () ->
+        let h := handle 5
+        let o := mut (some (handle 1))
+        o := some h
+        take h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 11, text := "h"),
+    message := "The write took h.",
+  ),
+)
+
+// A plain let makes no place that may change.
+let fixed_place := (
+  id := "MEM.OWN.153",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () ->
+        let o := some (handle 1)
+        o := none
+        0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 6, text := "o"),
+    message := "o was bound without mut.",
+  ),
+)
+
+// A shared loan permits no write.
+let shared_input := (
+  id := "MEM.OWN.154",
+  source := raw """
+    let handle := new u32
+
+    let clear : ref (option handle) -> () :=
+      | o -> (o := none;)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := shared_place,
+    at := (line := 4, text := "o :="),
+    message := "o is a shared loan.",
+  ),
+)
+
+// A write to the place of a caller is an effect.
+let silent_input := (
+  id := "MEM.OWN.155",
+  source := raw """
+    let handle := new u32
+
+    let clear : mut (option handle) -> () :=
+      | o -> (o := none;)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ":"),
+    message := "The signature hides the state.",
+  ),
+)
+
+// A loan that moved away writes nothing.
+let loan_gone := (
+  id := "MEM.OWN.156",
+  source := raw """
+    let handle := new u32
+
+    let same : mut (option handle) -> u32 :=
+      | _ -> 1
+
+    let clear : mut (option handle) -> u32 / state :=
+      | o -> (
+        let other := o;
+        o := none;
+        same other
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 9, text := "o"),
+    message := "other has the loan now.",
+  ),
+)
+
+// The old place would keep a box of an arena that has ended.
+let arena_ends := (
+  id := "MEM.OWN.157",
+  source := raw """
+    let main :=
+      | () -> (
+        let o := mut (some (box (u32 7)));
+        (
+          let r := arena 4096;
+          with (alloc r) (
+            o := some (box 1);
+            3
+          )
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 6, text := "with (alloc"),
+    message := "o outlives r.",
+  ),
+)
+
+// A place that owned nothing takes an owner and drops it once.
+let none_filled := (
+  id := "MEM.OWN.158",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let main :=
+      | () ->
+        let o : option handle := mut none
+        o := some (handle 1)
+        o := none
+        o := some (handle 2)
+        look o
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main", "main"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// A write of a whole array replaces each element, which first still lends.
+let array_lent := (
+  id := "MEM.OWN.159",
+  source := raw """
+    let look : ref (array (box u32) 2) -> ref (box u32) :=
+      | xs -> xs[0]
+
+    let read : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let write : mut (array (box u32) 2) -> array (box u32) 2 -> u32 / state :=
+      | xs ys -> (
+        let first := look xs;
+        xs := ys;
+        read first
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "xs"),
+    message := "first lends an element of xs.",
+  ),
+)
+
+// A function value may fill a place around it more than once.
+let function_fills := (
+  id := "MEM.OWN.160",
+  source := raw """
+    let handle := new u32
+
+    let look : ref (option handle) -> u32 :=
+      | some _ -> 1
+      | none   -> 0
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let fill := | (n : u32) -> (o := some (handle n);)
+        fill 2
+        fill 3
+        look o
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// But each call would need the one handle that it took along.
+let function_gives := (
+  id := "MEM.OWN.161",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () ->
+        let o := mut (some (handle 1))
+        let h := handle 2
+        let fill := | () -> (o := some h;)
+        fill ()
+        fill ()
+        0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 9, text := "fill"),
+    message := "The first call gave h away.",
+  ),
+)
+
+// A place that moved away may be filled again.
+let refilled := (
+  id := "MEM.OWN.162",
+  source := raw """
+    let grow : box u32 -> box u32 / alloc, fail oom :=
+      | (box n) -> box (n + 1)
+
+    let main :=
+      | () ->
+        let b := mut (box (u32 1))
+        b := grow b
+        match b with
+          | (box n) -> n
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
