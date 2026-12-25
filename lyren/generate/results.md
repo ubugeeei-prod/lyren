@@ -27,7 +27,7 @@ let main :=
   owner, as a list, a box, an array or a cell, has [a page of its own](holders.md).
   One that holds a function is unsupported.
 - Any other result copies too, and it requests no slot. It takes one word for its tag, 0
-  for `ok` and 1 for `err`, and as many as the longer of its two sides takes, 15 in
+  for `ok` and 1 for `err`, and as many as the longer of its two sides takes, 40 in
   all at most. The words that the shorter side leaves over are zero.
 - Its type has a record in the table of [products.lyr](products.lyr), so equal types
   are equal words. A result goes wherever an option of that length goes.

@@ -12,7 +12,7 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 - **Value.** The words are those of any other option or result: a tag, what it carries
   and zeros. Making one asks for no storage. It may carry a sum in a slot, a box, a
   cell, an array, a vector, or a tuple, a record, an option or a result that holds
-  some of these, in 15 words at most.
+  some of these, in 40 words at most.
 - **Owner.** Such a value moves as a box does. One entry of the unwind stack stands for
   all of it. While a constructor's words wait, as in `some (box 1)`, the entry of the
   box itself stands there.

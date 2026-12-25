@@ -88,8 +88,8 @@ let order := | a -> (compare : a -> a -> bool, name : string)
 - The collect filter finds these sums in rounds. The first round finds those whose
   payloads name no other sum, the next one those that hold them, and so on until a
   round finds none. A sum that reaches itself, by whatever types, is never found.
-- A value takes 15 words at most, as a tuple does. A sum that would need more stays in
-  a slot, although it holds no owner.
+- A value takes 15 words at most. A sum that would need more stays in a slot, although
+  it holds no owner, so a function can hold several of them.
 - A tuple, a record, an option, a result, an array, a failure, a future and a function
   value may hold one. An arm may have a guard, may look into two of them at once, as
   `match (a, b) with | (dot, dot) -> 1 | _ -> 0` does, and may name the whole value.
