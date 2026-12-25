@@ -1,0 +1,249 @@
+// What a call may store. A callee that is lent a cell or takes an exclusive
+// loan may put a loan there that came in beside it, which then lasts as long
+// as the place. The type of the callee tells which, as for a result: one that
+// came in as the same type parameter or with the same named region. A loan type
+// without a region has one of its own in each input, so a declared function
+// stores nothing there, which the check of its body ensures. Any other callee,
+// cell.set above all, may store each loan that its inputs leave room for.
+//
+// No name takes on a loan after it was bound yet. So a call that may store the
+// loan of a place of this computation is unsupported, and it is an ownership
+// error where the storage belongs to a caller, which outlives the place.
+
+// Whether a call of this function may store a loan. One that does has the effect
+// state.
+let stores_loans :=
+  | (e : bytes) (callee : u32) : bool -> match writes_state e callee with
+    | false -> false
+    | true  -> lends_storage e callee
+
+let lends_storage :=
+  | (e : bytes) (callee : u32) : bool -> (
+    let f := resolve e callee;
+    match type_kind e f = type_arrow with
+      | false -> false
+      | true  -> match storage_in e (type_first e f) with
+        | 0 -> lends_storage e (type_second e f)
+        | _ -> true
+  )
+
+// Whether a function may write state once it has some of its inputs. An effect
+// that is still a variable may stand for state.
+let writes_state :=
+  | (e : bytes) (callee : u32) : bool -> (
+    let t    := resolve e callee;
+    let word := type_effects e t;
+    match true with
+      | _ when t = 0 -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when mask_has word effect_state            -> true
+      | _ when 0 < open_variable word                -> true
+      | _                                            -> writes_state e (type_second e t)
+  )
+
+// The type of what an input lets a call change, if that has room for a loan,
+// or zero: what a loan lends, or a value with a loan of a cell in it.
+let storage_in :=
+  | (e : bytes) (input : u32) : u32 -> (
+    let t := resolve e input;
+    match free_of e t a_link with
+      | true  -> 0
+      | false -> match type_kind e t - type_ref < 2 with
+        | true  -> resolve e (type_first e t)
+        | false -> t
+  )
+
+// The inputs of a call are numbered from one. Those of its written arguments
+// are given, and the others are left to the function that it gives. Each may
+// bring the loan that the storage of another one takes. call is the head, the
+// first argument and the row where the loans of the call start.
+let check_stores :=
+  | (b e : bytes) (head argument base callee : u32) : u32 ->
+    match stores_loans e callee with
+      | false -> 0
+      | true  -> store_inputs b e (head, argument, base) callee (held_to b e head) 1
+
+// The type that a declared callee is held to by the check of its clauses, or
+// zero for any other callee, as an overload set.
+let held_to :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let found    := find_declaration b e head;
+    let declared := match found with
+      | 0 -> 0
+      | _ -> declaration_type e (found - 1);
+    match true with
+      | _ when 0 < find_local b e head -> 0
+      | _ when opposite (type_kind e declared = type_arrow) -> 0
+      | _ -> match node_kind b (declaration_value e (found - 1)) = tree_clauses with
+        | true  -> declared
+        | false -> 0
+  )
+
+// The input with a number, or zero after the last one.
+let nth_input :=
+  | (e : bytes) (callee n : u32) : u32 -> (
+    let f := after_inputs e callee (n - 1);
+    match type_kind e f = type_arrow with
+      | true  -> resolve e (type_first e f)
+      | false -> 0
+  )
+
+let store_inputs :=
+  | (b e : bytes) (call : (u32, u32, u32)) (callee declared n : u32) : u32 -> (
+    let into := storage_in e (nth_input e callee n);
+    let room := match true with
+      | _ when into = 0     -> 0
+      | _ when declared = 0 -> marks_result
+      | _ -> marks_of e (storage_in e (nth_input e declared n)) mark_loan % mark_loan;
+    let _ := match room with
+      | 0 -> 0
+      | _ -> store_sources b e call callee declared n room 1;
+    match true with
+      | _ when elaborate_failed e             -> 0
+      | _ when nth_input e callee (n + 1) = 0 -> 0
+      | _ -> store_inputs b e call callee declared (n + 1)
+  )
+
+// The loans that come in with each input from m on and that the storage of
+// input n has room for, by the marks of both. What an input lends gives the
+// storage nothing new.
+let store_sources :=
+  | (b e : bytes) (call : (u32, u32, u32)) (callee declared n room m : u32)
+    : u32 -> (
+    let source := nth_input e callee m;
+    let lends  := type_kind e (nth_input e callee n) - type_ref < 2;
+    let fits   := match true with
+      | _ when source = 0         -> false
+      | _ when loan_free e source -> false
+      | _ when m = n              -> opposite lends
+      | _ when declared = 0       -> true
+      | _ ->
+        shares_mark (marks_of e (nth_input e declared m) mark_loan) room 1;
+    let _ := match fits with
+      | true  -> store_between b e call callee declared n room m
+      | false -> 0;
+    match true with
+      | _ when source = 0         -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | _ -> store_sources b e call callee declared n room (m + 1)
+  )
+
+// Where the storage lies that a call may change: in a place that this
+// computation owns, behind a loan that a caller gave it, or elsewhere, as in a
+// place that a clause value captured or one that a value lends.
+let storage := (
+  | own_storage
+  | given_storage
+  | other_storage
+)
+
+// Whether what goes into a storage lends a place of this computation. A loan
+// from a caller has no row, so the type tells whether there may be one.
+let bringing := (
+  | brings_none
+  | brings_perhaps
+  | brings_loan
+)
+
+let store_between :=
+  | (b e : bytes) (call : (u32, u32, u32)) (callee declared n room m : u32)
+    : u32 -> (
+    let (head, argument, base) := call;
+    let into  := nth_argument b argument n;
+    let from  := nth_argument b argument m;
+    let input := nth_input    e declared m;
+    let ty    := storage_in e (nth_input e callee n);
+    let named := marks_of e ty mark_loan < mark_loan;
+    let lent  := brought e base (argument_number m) input room brings_none;
+    match true with
+      | _ when into + from = 0 -> 0
+      | _ when into = 0        -> unsupported e missing_region (node_start b head)
+      | _ when from = 0        -> unsupported e missing_region (node_start b head)
+      | _ -> (
+        let at := node_start b from;
+        match storage_of b e into ty with
+          | own_storage   -> match lent with
+            | brings_none    -> 0
+            | brings_perhaps -> unsupported e missing_region at
+            | brings_loan    -> unsupported e missing_region at
+          | given_storage -> match lent with
+            | brings_none    -> store_given e named at
+            | brings_perhaps -> unsupported e missing_region at
+            | brings_loan    -> loan_conflict e false at
+          | other_storage -> match lent with
+            | brings_none    -> store_given e named at
+            | brings_perhaps -> unsupported e missing_region at
+            | brings_loan    -> unsupported e missing_region at
+      )
+  )
+
+// A loan from a caller may go into the storage of another caller if a region or
+// a type parameter of the storage names it. The unifier has compared them.
+let store_given :=
+  | (e : bytes) (named : bool) (at : u32) : u32 -> match named with
+    | true  -> 0
+    | false -> unsupported e missing_region at
+
+let nth_argument :=
+  | (b : bytes) (argument n : u32) : u32 -> match argument with
+    | 0            -> 0
+    | _ when n = 1 -> argument
+    | _            -> nth_argument b (next_sibling b argument) (n - 1)
+
+// The rows from i on that came in with an input and that the room fits.
+let brought :=
+  | (e : bytes) (i number input room : u32) (found : bringing) : bringing ->
+    match i < loan_count e with
+      | false -> found
+      | true  -> (
+        let flags := loan_flags e i;
+        let place := loan_place e i;
+        let owner := match true with
+          | _ when 0 < loan_holder e i -> 0
+          | _ when opposite (flags % loan_part / loan_argument = number) -> 0
+          | _ when place = place_temporary -> 1
+          | _ when place = place_dropped   -> 1
+          | _                              -> lent_owner e i;
+        let (marks, _) := given_marks e input flags;
+        let fits := match input with
+          | 0 -> true
+          | _ -> shares_mark marks room 1;
+        let doubtful := mask_has flags loan_doubtful;
+        let next     := match true with
+          | _ when owner = 0         -> found
+          | _ when opposite fits     -> found
+          | _ when opposite doubtful -> brings_loan
+          | _ -> match found with
+            | brings_none    -> brings_perhaps
+            | brings_perhaps -> brings_perhaps
+            | brings_loan    -> brings_loan;
+        brought e (i + 1) number input room next
+      )
+
+// The storage of type ty that an argument leads to. A name of this computation
+// owns it unless a loan in it leads on to the storage of another one.
+let storage_of :=
+  | (b e : bytes) (argument ty : u32) : storage -> (
+    let whole := lent_node b e argument;
+    let found := find_local b e (projected_place b e whole);
+    let held  := match type_kind e ty = type_cell with
+      | true  -> type_first e ty
+      | false -> ty;
+    match true with
+      | _ when found = 0              -> other_storage
+      | _ when selects_loan b e whole -> other_storage
+      | _ -> match type_kind e (resolve e (binding_type e (found - 1))) with
+        | 8 -> lent_storage e (found - 1)
+        | 9 -> lent_storage e (found - 1)
+        | _ when found - 1 < capture_floor e -> other_storage
+        | _ when free_of e held a_store      -> own_storage
+        | _                                  -> other_storage
+  )
+
+// What a name of a loan type lends. Only one that came from a caller has no row.
+let lent_storage :=
+  | (e : bytes) (index : u32) : storage ->
+    match load_half e (binding_row index + 10) with
+      | 0 -> given_storage
+      | _ -> other_storage

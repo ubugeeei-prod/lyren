@@ -288,6 +288,16 @@ from an edge of the control flow, never from the body of a callee.
   gives one that may hold the loans of either result. A task of a
   [scope](29-concurrency.md#scope-arbitration) keeps the loans of its future
   until it has run, which is at the end of the scope if nothing awaits it.
+- **Stores.** A callee that changes `state` may put a loan into storage that
+  another argument lends: into a cell behind any loan, or into what a `mut`
+  input lends. The loan then lasts as long as that storage. The declared types
+  tell which loans go there, as they do for a result: what came in as the same
+  type parameter or with the same named region. After `cell.set c (view x)` c
+  keeps the loan of x, since `cell.set` takes a `ref (cell a)` and an `a`. A
+  loan type without a region has one of its own in each input. So a function of
+  the type `ref {r} (cell (ref t)) -> ref t -> () / state r` stores no loan of
+  its second argument, and a body that does is rejected. A place of the
+  function goes into no storage that a caller lends.
 - **Environments.** A call that may write a captured place needs the
   [environment](28-computation.md#functions) of the function alone. If its
   result keeps an exclusive loan of that place, the environment stays lent as
@@ -346,6 +356,7 @@ from an edge of the control flow, never from the body of a callee.
 [parts](../tests/ownership/borrows/parts.lyr),
 [elements](../tests/ownership/borrows/elements.lyr),
 [parts of results](../tests/ownership/borrows/passed.lyr),
+[stores](../tests/ownership/borrows/stores.lyr),
 [bodies](../tests/ownership/borrows/bodies.lyr),
 [raised values](../tests/effects/failure/payloads.lyr) and
 [captures](../tests/effects/failure/captures.lyr) show each case.

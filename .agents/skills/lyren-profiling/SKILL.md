@@ -122,10 +122,11 @@ chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lyr" \
   "$e"/{tree,arena,words,print,types,nodes,masks,unify,numerals}.lyr \
   "$e"/{candidates,literals,scope,flow,loan_types,loans,uses,parts}.lyr \
-  "$e"/{passing,ownership,effects,expressions,operators,bits}.lyr \
-  "$e"/{division,conversions,arrays,slices,guards,forms,declarations}.lyr \
-  "$e"/{records,sums,variants,results,products,futures,tasks}.lyr \
-  "$e"/{regions,storage,writes,arenas,constants,main}.lyr > "$in/check.lyr"
+  "$e"/{passing,stores,ownership,effects,expressions,operators}.lyr \
+  "$e"/{exact,bits,division,conversions,arrays,slices,guards}.lyr \
+  "$e"/{forms,declarations,records,sums,variants,results}.lyr \
+  "$e"/{products,futures,tasks,regions,storage,writes}.lyr \
+  "$e"/{arenas,owners,raises,constants,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$work/lower" < "$in/check.b0" > "$work/check"

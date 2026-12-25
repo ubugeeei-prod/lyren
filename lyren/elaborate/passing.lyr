@@ -7,86 +7,20 @@
 // leave room for it. After a finding the callee may be no function.
 let end_call :=
   | (b e : bytes) (head argument base callee result : u32) : u32 ->
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when stores_loan b e argument callee ->
-        unsupported e missing_region (node_start b head)
-      | _ when loan_free e result -> end_value e base held_by_value false
-      | _ -> (
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> (
         let found := find_local b e head;
-        let _     := match constructs b e head found callee with
-          | true  -> hold_part e base (made_place b e head callee)
-          | false -> pass_call b e head argument base callee result found;
-        end_value e base held_by_value true
+        let makes := constructs b e head found callee;
+        let _     := match makes with
+          | true  -> 0
+          | false -> check_stores b e head argument base callee;
+        let _ := match true with
+          | _ when loan_free e result -> 0
+          | _ when makes              -> hold_part e base (made_place b e head callee)
+          | _ -> pass_call b e head argument base callee result found;
+        end_value e base held_by_value (opposite (loan_free e result))
       )
-
-// Whether a call may put a loan that it is given into a cell that it is only
-// lent, as cell.set does. The cell would keep the loan, and it may outlive what
-// the loan borrows, which nothing follows yet. Such a call has the effect state.
-let stores_loan :=
-  | (b e : bytes) (argument callee : u32) : bool -> match writes_state e callee with
-    | false -> false
-    | true  -> keeps_input b e argument callee 0 0
-
-// Whether a function may write state once it has some of its inputs. An effect
-// that is still a variable may stand for state.
-let writes_state :=
-  | (e : bytes) (callee : u32) : bool -> (
-    let t    := resolve e callee;
-    let word := type_effects e t;
-    match true with
-      | _ when t = 0 -> false
-      | _ when opposite (type_kind e t = type_arrow) -> false
-      | _ when mask_has word effect_state            -> true
-      | _ when 0 < open_variable word                -> true
-      | _                                            -> writes_state e (type_second e t)
-  )
-
-// loans counts the inputs that hold a loan and cells those with a cell that may
-// keep one. An input that has more than such a cell counts as two loans, and one
-// whose argument lasts as long as the program as none.
-let keeps_input :=
-  | (b e : bytes) (argument callee loans cells : u32) : bool -> (
-    let t     := resolve e callee;
-    let input := type_first  e t;
-    let rest  := type_second e t;
-    let next  := match argument with
-      | 0 -> 0
-      | _ -> next_sibling b argument;
-    match true with
-      | _ when opposite (type_kind e t = type_arrow) -> match cells with
-        | 0 -> false
-        | _ -> 1 < loans
-      | _ when loan_free e input         -> keeps_input b e next rest loans cells
-      | _ when holds_static b e argument -> keeps_input b e next rest loans cells
-      | _ when free_of e input a_keeping_cell ->
-        keeps_input b e next rest (loans + 1) cells
-      | _ when loan_of_cell e input ->
-        keeps_input b e next rest (loans + 1) (cells + 1)
-      | _                           -> keeps_input b e next rest (loans + 2) (cells + 1)
-  )
-
-// Whether an argument is the name of a declaration or a text literal. Zero stands
-// for one that a partial application still waits for.
-let holds_static :=
-  | (b e : bytes) (argument : u32) : bool -> match argument with
-    | 0 -> false
-    | _ -> (
-      let node := unwrapped b argument;
-      match node_kind b node with
-        | 1 -> find_local b e node = 0
-        | 3 -> first_child b node = 0
-        | _ -> false
-    )
-
-// Whether a type is a loan of a cell and nothing else.
-let loan_of_cell :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t := resolve e ty;
-    match type_kind e t - type_ref < 2 with
-      | true  -> type_kind e (resolve e (type_first e t)) = type_cell
-      | false -> false
-  )
 
 let pass_call :=
   | (b e : bytes) (head argument base callee result found : u32) : u32 -> (
