@@ -1,4 +1,4 @@
-# Calls for files and folders
+# Calls for files, folders and signals
 
 Suite 71 checks the [calls](../../../lyren/compiler/backends/native/file_process.lyr) that
 an LRP7 program has for files, folders and links.
@@ -11,6 +11,10 @@ The two systems lay out the records of `host_stat` and `host_entries` in differe
 The first octet of each answer tells which one it is, and the program reads both by it.
 Only the number for a folder that is not empty differs, 39 or 66, and the program
 writes 39 for both.
+
+[signals.lyr](signals.lyr) does the same for the
+[call](../../../lyren/compiler/backends/native/signal_process.lyr) that LRP8 adds. Shells
+send it the signals, also two at once and one while it waits.
 
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.

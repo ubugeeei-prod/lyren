@@ -1,4 +1,4 @@
-// The routines of file_process.lyr on Linux. Each takes its path from the arena,
+// The routines of file_process.lyr and signal_process.lyr on Linux. Each takes its path from the arena,
 // as linux_open does, and leaves the answer of the system in the last word.
 let linux_file_routine :=
   | (b : bytes) (routine : u32) : u32 -> match routine with
@@ -14,14 +14,16 @@ let linux_file_routine :=
     | 9  -> linux_readlink b
     | 10 -> linux_entries  b
     | 11 -> linux_folder   b
+    | 12 -> linux_signal   b
     | _  -> write 256
 
 // The routines of LRP6 follow the 16 imports of LRP3 and those of LRP7 the 21 of
-// LRP4. Give them the numbers from 36 on in both, and any other its own.
+// LRP4. LRP8 has one more. Give them the numbers from 36 on in both, and any other its own.
 let linux_routine_number :=
   | (slot end : u32) : u32 -> match end with
     | 31 when 18 < slot -> slot + 17
     | 36 when 23 < slot -> slot + 12
+    | 37 when 23 < slot -> slot + 12
     | _                 -> slot
 
 let linux_path_call :=
@@ -109,4 +111,35 @@ let linux_folder :=
     let count  := elf_two 137 206;
     let call   := linux_syscall 79;
     check + region + count + call + linux_result b 2
+  )
+
+// rt_sigprocmask blocks for 0 and unblocks for 1, as the request does. rt_sigtimedwait
+// takes a signal. Both read the set in the same place, and the time lies above it.
+let linux_signal :=
+  | (b : bytes) : u32 -> (
+    let request := elf_require 2 + linux_access b 139 107 248;
+    let known   := elf_three 131 253 2 + elf_guard 118;
+    let short   := linux_access b 129 123 252 + (elf_word 999 + elf_guard 118);
+    let checks  := request + known + short;
+    let time    := linux_time b;
+    // push set / mov rdi, rsp / keep the trap in r10 / size of the set
+    let set   := elf_immediate 104 134758407 + elf_three 72 137 231;
+    let keep  := elf_two 65 82 + elf_two 106 8 + elf_two 65 90;
+    let take  := elf_two 49 246 + elf_immediate 184 128;
+    let which := elf_three 131 253 2 + elf_two 116 12;
+    // mov rsi, rdi / mov edi, ebp / xor edx, edx
+    let mask := elf_three 72 137 254 + elf_two 137 239 + elf_two 49 210;
+    let call := elf_immediate 184 14 + elf_two 15 5 + elf_two 65 90;
+    // An error, such as the end of the time, is no signal.
+    let none := elf_two 133 192 + elf_two 121 2 + elf_two 49 192;
+    let start := checks + time + (set + keep + take);
+    start + which + mask + (call + none + linux_result b 2)
+  )
+
+// Push the milliseconds as a timespec without seconds. rdx points at it.
+let linux_time :=
+  | (b : bytes) : u32 -> (
+    let nanos := linux_access b 105 67 252 + elf_word 1000000;
+    let place := elf_one 80 + elf_two 106 0 + elf_three 72 137 226;
+    nanos + place
   )

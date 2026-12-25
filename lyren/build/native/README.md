@@ -167,4 +167,6 @@ A unit that also has the declarations of
 [file_process.lyr](../../compiler/backends/native/file_process.lyr) gets LRP6 if it has
 the clock and LRP7 if it has all of
 [report_process.lyr](../../compiler/backends/native/report_process.lyr). See the
-[table of tags](../native_darwin.md#process-boundary).
+[table of tags](../native_darwin.md#process-boundary). With
+[signal_process.lyr](../../compiler/backends/native/signal_process.lyr) as well, LRP7
+becomes LRP8.

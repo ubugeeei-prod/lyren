@@ -251,6 +251,7 @@ separate from these process tests.
 | LRP5 | 25 | LRP4 and all of `thread_process.lyr` |
 | LRP6 | 28 | LRP3 and all of `file_process.lyr` |
 | LRP7 | 33 | LRP4 and all of `file_process.lyr` |
+| LRP8 | 34 | LRP7 and `signal_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -287,7 +288,7 @@ file and process permissions and no timeout. Bind only trusted sources.
   get an error at once instead of waiting. The error is EWOULDBLOCK, 35 here
   and 11 on Linux. The lock belongs to the open file, so a forked child and a
   duplicate share it. It ends when the last of them closes the file.
-- In Darwin LRP4, LRP5 and LRP7, `host_arg (4294967295, buffer)` with a 4096-byte
+- In Darwin LRP4, LRP5, LRP7 and LRP8, `host_arg (4294967295, buffer)` with a 4096-byte
   buffer asks `proc_pidpath` for the current executable. Check for a
   positive byte count below 4096 and a leading slash before using it.
   Other buffer sizes at that index still return negative EINVAL.
@@ -303,6 +304,16 @@ what the system knows about a file. Their routines are in
 tells which system that is. `host_open` also takes the flags 1089 of Linux, to write at
 the end of a file. A program with these calls cannot have workers, which the binder
 refuses. [Suite 71](../../tests/compiler/files/README.md) runs all of them.
+
+### Signals
+
+LRP8 adds `host_signal` of
+[signal_process.lyr](../compiler/backends/native/signal_process.lyr). A program that
+draws on a terminal blocks the signals of the terminal and asks for them between two
+frames. The wait for one is also its pause. Linux has `rt_sigtimedwait` for that. Here
+the program sleeps in `poll`, looks with `sigpending` and takes the signal with
+`sigwait`, so one that comes during the pause is seen at its end. The number of SIGTSTP
+is 20 on both systems, although macOS counts it as 18.
 
 ### Worker threads
 

@@ -1,0 +1,98 @@
+// Ask for host_signal with signals that a shell sends to this program, and write a line
+// for each answer. The lines are the same on both systems. LRP8 needs the calls for
+// files too, so this unit declares them and asks for none.
+let env.memory := 1
+
+let env.deps.compiler.backends.native.file_process.(host_folder)
+let env.deps.compiler.backends.native.host_process.(host_fork, host_wait)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.compiler.backends.native.report_process.(host_command, host_monotonic)
+let env.deps.compiler.backends.native.signal_process.(host_signal)
+let env.deps.driver.native.host.(append_bytes)
+let env.package.compiler.native.checks.(digits, show)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _ := line "block" (host_signal (0, 0));
+    let _ := line "none"  (host_signal (2, 0));
+    let _ := sent "interrupt" "kill -INT $PPID";
+    let _ := sent "stop"      "kill -TSTP $PPID";
+    let _ := sent "window"    "kill -WINCH $PPID";
+    let _ := sent "twice"     "kill -TERM $PPID; kill -TERM $PPID";
+    let _ := line "none again" (host_signal (2, 0));
+    let _ := sent "hang up"   "kill -HUP $PPID; kill -QUIT $PPID";
+    let _ := line "quit"        (host_signal (2, 0));
+    let _ := line "short sleep" (short_sleep 0);
+    let _ := line "later"       (later 0);
+    let _ := line "child"       (shell "kill -INT $$");
+    let _ := line "unknown"     (refused 3 0);
+    let _ := line "too long"    (refused 2 1000);
+    line "let through" (host_signal (1, 0))
+  )
+
+let sent :=
+  | (name script : bytes) : u32 -> (
+    let _ := shell script;
+    line name (host_signal (2, 0))
+  )
+
+// A shell that this program starts, with its raw status.
+let shell :=
+  | (script : bytes) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> run_shell script
+      | _ -> host_wait pid
+  )
+
+let run_shell :=
+  | (script : bytes) : u32 -> (
+    let _     := host_signal (1, 0);
+    let words := append_bytes "/bin/sh\x00-c\x00" script;
+    let _     := host_command (append_bytes words "\x00");
+    process_exit 127
+  )
+
+// Whether a wait of 40 milliseconds without a signal took from 30 to 999 of them.
+let short_sleep :=
+  | (_ : u32) : u32 -> (
+    let (second, start) := host_monotonic 0;
+    let _ := line "nothing comes" (host_signal (2, 40));
+    let (last, end) := host_monotonic 0;
+    let spent := (last - second) * 1000 + end / 1000000 - start / 1000000;
+    match spent - 30 < 970 with
+      | true  -> 1
+      | false -> 0
+  )
+
+// The signal comes while this program waits for it.
+let later :=
+  | (_ : u32) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> run_shell "sleep 0.05; kill -INT $PPID"
+      | _ -> (
+        let answer := host_signal (2, 300);
+        let _      := host_wait pid;
+        answer
+      )
+  )
+
+let refused :=
+  | (request time : u32) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_signal (request, time);
+        process_exit 0
+      )
+      | _ -> host_wait pid
+  )
+
+let line :=
+  | (name : bytes) (answer : u32) : u32 -> (
+    let _ := show name;
+    let _ := show ": ";
+    let _ := show (digits answer);
+    show "\n"
+  )
