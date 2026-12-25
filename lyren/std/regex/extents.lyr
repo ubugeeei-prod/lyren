@@ -1,6 +1,6 @@
 // Trees made from their parts, each with its extent. No number of an extent goes
 // past a limit that is more than any search has room for.
-let env.package.cmp.(larger, smaller)
+let env.package.cmp.(smaller)
 
 let env.package.regex.tree.(
   appetite, between, captured, choice, edge, endless, extent, most, one, repeated,
@@ -13,38 +13,12 @@ let limit := 1000000
 
 let {super} one_of :=
   | (set : characters.set) : tree ->
-    let size_of := extent (
-      words    := set_words set,
-      stops    := 1,
-      shortest := 1,
-      row      := 1,
-      fixed    := 0,
-      spread   := 0,
-    )
+    let size_of := extent (stops := 1, shortest := 1, made := 1, alone := 0, marks := 0)
     tree (shape := one set, extent := size_of)
-
-let set_words :=
-  | (set : characters.set) : u32 -> match set with
-    | characters.any           -> 1
-    | characters.only   _      -> 2
-    | characters.among  ranges -> 2 + 2 * length ranges 0
-    | characters.except ranges -> 2 + 2 * length ranges 0
-
-let {super} length :=
-  | (ranges : [characters.range]) (sum : u32) : u32 -> match ranges with
-    | []          -> sum
-    | [_, ..rest] -> length rest (sum + 1)
 
 let {super} edge_of :=
   | (place : edge) : tree ->
-    let size_of := extent (
-      words    := 1,
-      stops    := 0,
-      shortest := 0,
-      row      := 1,
-      fixed    := 0,
-      spread   := 0,
-    )
+    let size_of := extent (stops := 0, shortest := 0, made := 1, alone := 0, marks := 0)
     tree (shape := between place, extent := size_of)
 
 let {super} sequence_of :=
@@ -53,92 +27,59 @@ let {super} sequence_of :=
 
 let nothing_yet :=
   | (shortest : u32) : extent ->
-    extent (
-      words    := 0,
-      stops    := 0,
-      shortest := shortest,
-      row      := 0,
-      fixed    := 0,
-      spread   := 0,
-    )
+    extent (stops := 0, shortest := shortest, made := 0, alone := 0, marks := 0)
 
 let in_a_row :=
   | (items : [tree]) (so_far : extent) : extent -> match items with
     | [] -> so_far
     | [tree (extent := first, ..), ..rest] ->
-      let extent (shortest := shortest, row := row, ..)  := so_far
-      let extent (shortest := longer,   row := more, ..) := first
-      together so_far first (shortest + longer |> smaller limit)
-        |> with_row (row + more) 0
-        |> in_a_row rest
+      let extent (shortest := shortest, ..) := so_far
+      let extent (shortest := longer, ..)   := first
+      together so_far first (shortest + longer |> smaller limit) 0 |> in_a_row rest
 
-// All numbers of two extents together, but for the row and the shortest text.
+// All numbers of two extents together with some terms more, but for the shortest
+// text.
 let together :=
-  | (one_part other : extent) (shortest : u32) : extent ->
-    let extent (words := words, stops := stops, ..) := one_part
-    let extent (words := more,  stops := waits, ..) := other
-    let extent (fixed := fixed, spread := spread, ..) := one_part
-    let extent (fixed := made,  spread := wide, ..)   := other
+  | (one_part other : extent) (shortest more : u32) : extent ->
+    let extent (stops := stops, made := made, alone := alone, marks := marks, ..) :=
+      one_part
+    let extent (stops := waits, made := others, alone := apart, marks := slots, ..) :=
+      other
     extent (
-      words    := smaller limit (words + more),
       stops    := smaller limit (stops + waits),
       shortest := shortest,
-      row      := 0,
-      fixed    := smaller limit (fixed  + made),
-      spread   := smaller limit (spread + wide),
+      made     := smaller limit (made + others + more),
+      alone    := smaller limit (alone + apart),
+      marks    := smaller limit (marks + slots),
     )
 
-let with_row :=
-  | (row more_words : u32) (this : extent) : extent ->
-    let extent (words := words, stops := stops, shortest := shortest, ..) := this
-    let extent (fixed := fixed, spread := spread, ..) := this
-    extent (
-      words    := smaller limit (words + more_words),
-      stops    := stops,
-      shortest := shortest,
-      row      := smaller limit row,
-      fixed    := fixed,
-      spread   := spread,
-    )
-
-// Each choice has five words for a fork and a jump. The last one needs none. Its
-// terms stand in rows of their own, first alone and then in front of what follows. If
-// all of them are equal, one stands in the row around the choice.
+// Each choice has a term for the fork. The last one needs none.
 let {super} choice_of :=
   | (items : [tree]) : tree ->
-    tree (shape := choice items, extent := side_by_side items 1 (nothing_yet limit))
+    tree (shape := choice items, extent := side_by_side items (nothing_yet limit))
 
 let side_by_side :=
-  | (items : [tree]) (widest : u32) (so_far : extent) : extent -> match items with
-    | [] -> with_row widest 0 so_far
+  | (items : [tree]) (so_far : extent) : extent -> match items with
+    | [] -> so_far
     | [tree (extent := first, ..), ..rest] ->
-      let extent (shortest := shortest, ..)       := so_far
-      let extent (shortest := other, row := row, ..) := first
-      together so_far (apart 1 first) (smaller shortest other)
-        |> with_row 0 5
-        |> side_by_side rest (larger widest row)
-
-// The extent of something whose terms do not stand in the row around it.
-let apart :=
-  | (more : u32) (inside : extent) : extent ->
-    let extent (words := words, stops := stops, shortest := shortest, ..) := inside
-    let extent (row := row, fixed := fixed, spread := spread, ..) := inside
-    extent (
-      words    := words,
-      stops    := stops,
-      shortest := shortest,
-      row      := 1,
-      fixed    := smaller limit (fixed  + row + more),
-      spread   := smaller limit (spread + row + more),
-    )
+      let extent (shortest := shortest, ..) := so_far
+      let extent (shortest := other, ..)    := first
+      together so_far first (smaller shortest other) 1 |> side_by_side rest
 
 let {super} captured_of :=
   | (number : u32) (body : tree) : tree ->
     let tree (extent := inside, ..) := body
-    let extent (row := row, ..) := inside
+    let extent (shortest := shortest, ..) := inside
+    let marks := extent (
+      stops    := 0,
+      shortest := 0,
+      made     := 2,
+      alone    := 0,
+      marks    := 2,
+    )
     tree (
       shape  := captured (number := number, body := body),
-      extent := with_row (row + 2) 4 inside,
+      extent := together inside marks shortest 0,
     )
 
 let {super} repeated_of :=
@@ -146,11 +87,9 @@ let {super} repeated_of :=
     let tree (extent := inside, ..) := body
     let size_of := match highest with
       | endless -> match least with
-        | 0 -> times 1 0 6 inside |> star_terms inside
-        | _ -> times least least 3 inside |> plus_terms least inside
-      | up_to times_most ->
-        times times_most least ((times_most - least) * 3) inside
-          |> counted_terms least times_most inside
+        | 0 -> star_terms inside
+        | _ -> plus_terms least inside
+      | up_to times_most -> counted_terms least times_most inside
     let item := repeated (
       body     := body,
       least    := least,
@@ -159,64 +98,46 @@ let {super} repeated_of :=
     )
     tree (shape := item, extent := size_of)
 
-// The extent of some copies with some words more, of which a match can leave out
-// all but the least.
+// The body and the repetition are made alone. In front of what follows stand the
+// repetition and the body, and for a body that can be empty also a choice to pass over
+// both.
+let star_terms :=
+  | (inside : extent) : extent ->
+    let extent (shortest := shortest, made := made, alone := alone, ..) := inside
+    let past := match shortest with
+      | 0 -> 2
+      | _ -> 1
+    times 1 0 (made + past) (alone + made + 1) inside
+
+// Some copies of a body, of which a match can leave out all but the least, with
+// so many terms.
 let times :=
-  | (copies least more : u32) (inside : extent) : extent ->
-    let extent (words := words, stops := stops, shortest := shortest, ..) := inside
+  | (copies least made alone : u32) (inside : extent) : extent ->
+    let extent (stops := stops, shortest := shortest, marks := marks, ..) := inside
     extent (
-      words    := smaller limit (words * copies + more),
       stops    := smaller limit (stops    * copies),
       shortest := smaller limit (shortest * least),
-      row      := 0,
-      fixed    := 0,
-      spread   := 0,
+      made     := smaller limit made,
+      alone    := smaller limit alone,
+      marks    := marks,
     )
 
-// The body alone and the repetition of it are made once. In front of itself the
-// body is made by the search. If it can be empty, it stands in front of the
-// repetition once more, in a choice.
-let star_terms :=
-  | (inside : extent) (whole : extent) : extent ->
-    let extent (shortest := shortest, row := row, ..) := inside
-    let extent (fixed := fixed, spread := spread, ..) := inside
-    match shortest with
-      | 0 -> with_terms 1 (fixed + 2 * row + 2) (spread + row + 1) whole
-      | _ -> with_terms 1 (fixed + row + 1) (spread + row) whole
-
-let with_terms :=
-  | (row fixed spread : u32) (this : extent) : extent ->
-    let extent (words := words, stops := stops, shortest := shortest, ..) := this
-    extent (
-      words    := words,
-      stops    := stops,
-      shortest := shortest,
-      row      := smaller limit row,
-      fixed    := smaller limit fixed,
-      spread   := smaller limit spread,
-    )
-
-// The body and the repetition are made alone. The copies that have to come and the
-// repetition stand in a row, and a search makes no other ones.
+// The last copy that has to come is also the one that a search makes of the
+// repetition behind it.
 let plus_terms :=
-  | (least : u32) (inside : extent) (whole : extent) : extent ->
-    let extent (row := row, fixed := fixed, spread := spread, ..) := inside
-    with_terms (row * least + 1) (fixed + row + 1) (spread * least) whole
+  | (least : u32) (inside : extent) : extent ->
+    let extent (made := made, alone := alone, ..) := inside
+    times least least (made * least + 1) (alone + made + 1) inside
 
-// The body is made alone. The copies that have to come stand in a row with a count
-// for the others, which a search makes one after the other, each with a smaller count
-// behind it. A body that never comes or comes exactly once is no repetition.
+// Each copy that may be missing has a count in front of it. A body that never comes
+// or comes exactly once is no repetition.
 let counted_terms :=
-  | (least highest : u32) (inside : extent) (whole : extent) : extent ->
-    let extent (row := row, fixed := fixed, spread := spread, ..) := inside
-    let others := highest - least
+  | (least highest : u32) (inside : extent) : extent ->
+    let extent (made := made, alone := alone, ..) := inside
     match highest with
-      | 0 -> with_terms 0 0 0 whole
+      | 0 -> nothing_yet 0
       | _ -> match least * highest with
-        | 1 -> with_terms row fixed spread whole
+        | 1 -> inside
         | _ ->
-          with_terms
-            (row * least + smaller others 1)
-            (fixed + row)
-            (spread * highest + (row + 1) * others)
-            whole
+          let copies := made * highest + highest - least
+          times highest least copies (alone + made) inside

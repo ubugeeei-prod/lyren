@@ -4,8 +4,8 @@
 // terms are equal if their places are, and a set of them needs no comparison.
 //
 // The rules that keep terms small are applied where a term is made. Nothing in front
-// of a term or behind it gives nothing. A choice is flat, has no member twice and
-// none that is nothing. A repetition of a repetition is one repetition.
+// of a term or behind it gives nothing. A choice has no member twice and none that is
+// nothing. A repetition of a repetition is one repetition.
 let env.package.encoding.little
 
 let env.package.regex.tree.(appetite, greedy, lazy)
@@ -68,25 +68,30 @@ let {super} done    := 104
 
 let {super} gap     := 144
 
-let {super} others  := 1344
+let {super} others  := 544
 
-// Make a region ready for a number of terms with some words behind them. A walk has
-// a stamp above 0, so a term that no walk has seen has none.
+// Make a region ready for a number of terms with some words behind them: a chain for
+// every other term and as many words for the way through a sequence. A walk has a
+// stamp above 0, so a term that no walk has seen has none.
 let {super} ready_for :=
   | (terms : u32) (room : bytes) : bytes ->
     let stop := others + terms * term_bytes
-    let _    := little.store room stop  full
-    let _    := little.store room stop  buckets
-    let _    := little.store room terms chains
-    let _    := little.store room (stop + 4 * terms) spine
+    let half := half_of terms
+    let _    := little.store room stop full
+    let _    := little.store room stop buckets
+    let _    := little.store room half chains
+    let _    := little.store room (stop + 4 * half) spine
     let _    := little.store room others  free
     let _    := little.store room is_done done
     room
 
-// The bytes for a number of terms: the terms, a chain for each, and a word for
-// each on the way through a sequence.
 let {super} bytes_for :=
-  | (terms : u32) : u32 -> others + terms * (term_bytes + 8)
+  | (terms : u32) : u32 -> others + terms * term_bytes + 8 * half_of terms
+
+// An expression has as many terms for one way to read it as for the other one. So no
+// sequence is longer than half of them.
+let half_of :=
+  | (terms : u32) : u32 -> terms / 2 + 1
 
 // A number for the next place of an expression that must stay apart.
 let {super} next_number :=
@@ -101,16 +106,20 @@ let {super} body := (
   | can_be_empty
 )
 
-// A term as often as it can come, or not at all. If it can be empty, there are two
-// ways to the end: one through it and one past it.
+// A term as often as it can come, or not at all, and the rest. If the term can be
+// empty, there are two ways to the rest: one through it and one past it.
 let {super} star :=
-  | (room : bytes) (own outer : u32) (hunger : appetite) (what : body) (term : u32)
-      : u32 ->
+  | (room : bytes) (own outer : u32) (hunger : appetite) (what : body)
+      (term rest : u32) : u32 ->
     match loop_of room own outer hunger term with
-      | same loop -> loop
-      | more loop -> match what with
-        | fills        -> loop
-        | can_be_empty -> optional room own hunger (then room term loop)
+      | same loop -> then room loop rest
+      | more loop ->
+        let again := then room loop rest
+        match what with
+          | fills -> again
+          | can_be_empty -> match hunger with
+            | greedy -> choice_of room own [rest, then room term again]
+            | lazy   -> choice_of room own [then room term again, rest]
 
 // A term and then another one. The first one is taken apart up to its end, and its
 // pieces go in front of the second one from the last to the first.
@@ -125,7 +134,8 @@ let {super} then :=
 let take_apart :=
   | (room : bytes) (term rest depth : u32) : u32 -> match term with
     | 104 -> put_back room rest depth
-    | _   ->
+    | _ when depth = get4 (room, chains) -> get (room, size room)
+    | _ ->
       let _ := little.store room term (get4 (room, spine) + 4 * depth)
       take_apart room (rest_of room term) rest (depth + 1)
 
@@ -231,12 +241,6 @@ let {super} hunger_number :=
     | greedy -> 0
     | lazy   -> 1
 
-let {super} optional :=
-  | (room : bytes) (own : u32) (hunger : appetite) (term : u32) : u32 ->
-    match hunger with
-      | greedy -> choice_of room own [done, term]
-      | lazy   -> choice_of room own [term, done]
-
 // One of some terms, the best one first. They come with the last one first. This
 // takes a stamp, so no walk can do it on its way.
 let {super} choice_of :=
@@ -251,8 +255,7 @@ let joined :=
       | 64 -> joined room own last rest
       | _  -> joined room own (term_of room (is_either + own) last choice done) rest
 
-// Drop the members that stand there already, and take a choice apart into its
-// members. A choice that something follows is a member of its own.
+// Drop the members that stand there already and those that match nothing.
 let kept :=
   | (room : bytes) (turn : u32) (chosen members : [u32]) : [u32] ->
     match members with
@@ -260,16 +263,9 @@ let kept :=
       | [first, ..rest] -> match first with
         | 64 -> kept room turn chosen rest
         | _ when get4 (room, first + 28) = turn -> kept room turn chosen rest
-        | _ when is_choice room first ->
-          kept room turn chosen [first_of room first, second_of room first, ..rest]
         | _ ->
           let _ := little.store room turn (first + 28)
           kept room turn [first, ..chosen] rest
-
-let is_choice :=
-  | (room : bytes) (term : u32) : bool -> match kind_of room term with
-    | 6 -> rest_of room term = done
-    | _ -> false
 
 let turned :=
   | (terms later : [u32]) : [u32] -> match terms with

@@ -21,22 +21,47 @@ let env.package.regex.walk
 let env.package.text.copy
 
 // The terms for a match that starts at a place, for one that starts there or
-// later and for one read backwards, and the place of the first list. The second
-// one is the spare list of the states.
-let {super} onward   := 1276
+// later and for one read backwards, the place of the first list, and the number of
+// the slots for groups. The second list is the spare one of the states.
+let {super} onward   := 512
 
-let {super} anywhere := 1280
+let {super} anywhere := 516
 
-let {super} back     := 1284
+let {super} back     := 520
 
-let {super} now      := 1288
+let {super} now      := 524
+
+let {super} slots    := 528
+
+// An expression can be too large. It can have some thousand terms, which take 44 bytes
+// each, and the lists of what a search carries can have 80 KiB. The numbers in an
+// extent are a million at most, so nothing here goes past a word.
+let {super} making := (
+  | ready bytes
+  | too_large
+)
+
+let most_terms := 12288
+
+let most_words := 10000
 
 // Make the engine of a tree with a table of some size. Each way of a search can carry
 // some words with it.
 let {super} engine_of :=
-  | (load : u32) (wanted : states.capacity) (top : tree.tree) : bytes ->
+  | (load : u32) (wanted : states.capacity) (top : tree.tree) : making ->
     let tree.tree (extent := measure, ..) := top
-    let sets  := alphabet.alphabet_of top
+    let tree.extent (stops := stops, ..) := measure
+    match terms_in measure with
+      | _ when most_terms < terms_in measure       -> too_large
+      | _ when most_words / (load + 1) < stops + 3 -> too_large
+      | _ -> match alphabet.alphabet_of top with
+        | alphabet.too_many  -> too_large
+        | alphabet.made sets -> ready (filled load wanted top sets)
+
+let filled :=
+  | (load : u32) (wanted : states.capacity) (top : tree.tree) (sets : alphabet.alphabet)
+      : bytes ->
+    let tree.tree (extent := measure, ..) := top
     let parts := layout_of load wanted measure sets
     let layout (rows := rows, ..) := parts
     let room  := room_of load measure sets parts
@@ -45,6 +70,15 @@ let {super} engine_of :=
     let _     := little.store room (build.anywhere sets rows room ahead) anywhere
     let _     := little.store room (build.term_of sets rows room build.back top) back
     room
+
+// Let a search go to the next place of a word where nothing but the term for a later
+// start is left.
+let {super} with_word :=
+  | (word room : bytes) : bytes -> match size word with
+    | 0 -> room
+    | _ ->
+      let _ := little.store room (get4 (room, anywhere)) states.by_word
+      room
 
 // Where the parts of a region start behind the terms, and how long a list can be.
 let layout := new (
@@ -75,13 +109,13 @@ let layout_of :=
       length  := length,
     )
 
-// Both ways have terms of their own. Two are always there, and three look for a
-// match that starts later: any character, the loop over it, and the first one in front
-// of the second one.
+// Both ways have terms of their own, and only the one onward has marks. Two terms are
+// always there, and three look for a match that starts later: any character, the loop
+// over it, and the first one in front of the second one.
 let {super} terms_in :=
-  | (tree.extent (row := row, fixed := fixed, spread := spread, ..) : tree.extent)
+  | (tree.extent (made := made, alone := alone, marks := marks, ..) : tree.extent)
       : u32 ->
-    5 + 2 * (row + fixed + spread)
+    5 + 2 * (made + alone) - marks
 
 let room_of :=
   | (load : u32) (measure : tree.extent)
@@ -96,6 +130,7 @@ let room_of :=
     let _     := little.store room draft  walk.draft
     let _     := little.store room (draft + 4 * load) walk.best
     let _     := little.store room lists now
+    let _     := little.store room load  slots
     let _     := little.store room other states.spare
     let _     := copy.into room sets stop
     match stop with

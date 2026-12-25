@@ -82,14 +82,16 @@ let {public} parse :=
     ) |> read_all text
 
 let read_all :=
-  | (text : bytes) (now : state) : reading -> match step_of text now with
-    | goes_on next  -> read_all text next
-    | fails problem -> wrong problem
-    | ends          -> finished now
+  | (text : bytes) (now : state) : reading ->
+    let (next, then) := step_of text now
+    match then with
+      | goes_on       -> read_all text next
+      | fails problem -> wrong problem
+      | ends          -> finished next
 
 let step := (
-  | goes_on state
-  | fails   (at : u32, flaw : flaw)
+  | goes_on
+  | fails (at : u32, flaw : flaw)
   | ends
 )
 
@@ -110,8 +112,19 @@ let finished :=
 // may follow the group.
 let body_of :=
   | (items choices : [tree]) : tree -> match choices with
-    | []       -> sequence_of (ahead items [])
-    | [_, .._] -> choice_of (ahead [sequence_of (ahead items []), ..choices] [])
+    | []       -> row_of items
+    | [_, .._] -> choice_of (ahead [row_of items, ..choices] [])
+
+// A single item stands for itself, unless it is a repetition: what stands in a group
+// can be repeated again.
+let row_of :=
+  | (items : [tree]) : tree -> match items with
+    | [] -> sequence_of []
+    | [item, ..more] -> match more with
+      | [] -> match is_repeated item with
+        | true  -> sequence_of items
+        | false -> item
+      | [_, .._] -> sequence_of (ahead items [])
 
 let ahead :=
   | (items later : [tree]) : [tree] -> match items with
@@ -119,24 +132,24 @@ let ahead :=
     | [first, ..rest] -> ahead rest [first, ..later]
 
 let step_of :=
-  | (text : bytes) (now : state) : step ->
+  | (text : bytes) (now : state) : (state, step) ->
     let state (at := at, mode := mode, ..) := now
     match at with
-      | _ when at = size text -> ends
+      | _ when at = size text -> (now, ends)
       | _ -> match get (text, at) with
-        | 36  -> goes_on (add_edge now text_end line_end)
+        | 36  -> (add_edge now text_end line_end, goes_on)
         | 40  -> enter_group text now
         | 41  -> leave_group now
         | 42  -> repeat text now 0 endless (at + 1)
         | 43  -> repeat text now 1 endless (at + 1)
-        | 46  -> goes_on (added now (one_of (dot_of mode)) (at + 1))
+        | 46  -> (added now (one_of (dot_of mode)) (at + 1), goes_on)
         | 63  -> repeat text now 0 (up_to 1) (at + 1)
         | 91  -> add_class  text now
         | 92  -> add_escape text now
-        | 94  -> goes_on (add_edge now text_start line_start)
+        | 94  -> (add_edge now text_start line_start, goes_on)
         | 123 -> add_count text now
-        | 124 -> goes_on (next_choice now)
-        | _   -> goes_on (add_character text now)
+        | 124 -> (next_choice now, goes_on)
+        | _   -> (add_character text now, goes_on)
 
 // Add an edge of the text, or the one of a line that (?m) makes of it.
 let add_edge :=
@@ -186,7 +199,7 @@ let next_choice :=
       at      := at + 1,
       mode    := mode,
       items   := [],
-      choices := [sequence_of (ahead items []), ..choices],
+      choices := [row_of items, ..choices],
       around  := around,
       groups  := groups,
       names   := names,
@@ -194,16 +207,17 @@ let next_choice :=
 
 // Repeat the last item. A ? behind the sign makes the repetition lazy.
 let repeat :=
-  | (text : bytes) (now : state) (least : u32) (limit : most) (after : u32) : step ->
+  | (text : bytes) (now : state) (least : u32) (limit : most) (after : u32)
+      : (state, step) ->
     let state (at := at, mode := mode, items := items, ..) := now
     match items with
-      | [] -> fails (at := at, flaw := nothing_to_repeat)
+      | [] -> (now, fails (at := at, flaw := nothing_to_repeat))
       | [first, ..rest] -> match is_repeated first with
-        | true  -> fails (at := at, flaw := nothing_to_repeat)
+        | true  -> (now, fails (at := at, flaw := nothing_to_repeat))
         | false ->
           let (hunger, next) := appetite_at text after
           let item := repeated_of first least limit hunger
-          goes_on (moved now next mode [item, ..rest])
+          (moved now next mode [item, ..rest], goes_on)
 
 let is_repeated :=
   | (tree (shape := item, ..) : tree) : bool -> match item with
@@ -220,11 +234,11 @@ let appetite_at :=
     | _  -> (greedy, at)
 
 let add_count :=
-  | (text : bytes) (now : state) : step ->
+  | (text : bytes) (now : state) : (state, step) ->
     let state (at := at, ..) := now
     match count_at text (at + 1) with
-      | no_count    -> goes_on (add_character text now)
-      | wrong_order -> fails (at := at, flaw := wrong_count)
+      | no_count    -> (add_character text now, goes_on)
+      | wrong_order -> (now, fails (at := at, flaw := wrong_count))
       | counts (least := least, most := limit, after := after) ->
         repeat text now least limit after
 
@@ -266,27 +280,27 @@ let checked_count :=
 
 // A ( opens a group with a number, unless a ? follows it.
 let enter_group :=
-  | (text : bytes) (now : state) : step ->
+  | (text : bytes) (now : state) : (state, step) ->
     let state (at := at, mode := mode, groups := groups, names := names, ..) := now
     match code_at text (at + 1) with
       | 63 -> match name_at text (at + 2) with
         | no_name  -> match flags_at text (at + 2) turns_on mode with
-          | no_flags -> fails (at := at, flaw := unknown_group)
+          | no_flags -> (now, fails (at := at, flaw := unknown_group))
           | for_group (mode := inner, after := after) ->
-            goes_on (entered now after plain inner groups names)
+            (entered now after plain inner groups names, goes_on)
           | from_here (mode := inner, after := after) ->
             let state (items := items, ..) := now
-            goes_on (moved now after inner items)
-        | bad_name -> fails (at := at, flaw := unknown_group)
+            (moved now after inner items, goes_on)
+        | bad_name -> (now, fails (at := at, flaw := unknown_group))
         | named (name := name, after := after) -> match number_of name names with
-          | group _  -> fails (at := at, flaw := name_twice)
+          | group _  -> (now, fails (at := at, flaw := name_twice))
           | no_group ->
             let number := groups + 1
             let more   := [(name, number), ..names]
-            goes_on (entered now after (numbered number) mode number more)
+            (entered now after (numbered number) mode number more, goes_on)
       | _  ->
         let number := groups + 1
-        goes_on (entered now (at + 1) (numbered number) mode number names)
+        (entered now (at + 1) (numbered number) mode number names, goes_on)
 
 let entered :=
   | (state (at := start, mode := mode, items := items, choices := choices,
@@ -311,28 +325,38 @@ let entered :=
     )
 
 let leave_group :=
-  | (state (at := at, items := items, choices := choices, around := around,
-      groups := groups, names := names, ..) : state) : step ->
+  | (now : state) : (state, step) ->
+    let state (at := at, around := around, ..) := now
     match around with
-      | [] -> fails (at := at, flaw := lone_close)
-      | [waiting, ..outer] ->
-        let pending (number := number, mode := mode, items := before, ..) := waiting
-        let pending (choices := others, ..) := waiting
-        let body := body_of items choices
-        let item := match number with
-          | plain         -> body
-          | numbered this -> captured_of this body
-        goes_on (
-          state (
-            at      := at + 1,
-            mode    := mode,
-            items   := [item, ..before],
-            choices := others,
-            around  := outer,
-            groups  := groups,
-            names   := names,
-          )
-        )
+      | []       -> (now, fails (at := at, flaw := lone_close))
+      | [_, .._] -> (left now, goes_on)
+
+// The state behind the innermost group, which is an item of the one around it.
+let left :=
+  | (now : state) : state ->
+    let state (items := items, choices := choices, around := around, ..) := now
+    match around with
+      | []                 -> now
+      | [waiting, ..outer] -> outside now outer waiting (body_of items choices)
+
+let outside :=
+  | (state (at := at, groups := groups, names := names, ..) : state)
+      (outer : [pending])
+      (pending (number := number, mode := mode, items := before, choices := others, ..)
+        : pending)
+      (body : tree) : state ->
+    let item := match number with
+      | plain         -> body
+      | numbered this -> captured_of this body
+    state (
+      at      := at + 1,
+      mode    := mode,
+      items   := [item, ..before],
+      choices := others,
+      around  := outer,
+      groups  := groups,
+      names   := names,
+    )
 
 // The number of the group with a name.
 let {super} place := (
@@ -419,28 +443,28 @@ let with_dot :=
       | turns_off -> manner (letters := letters, lines := lines, dot := in_line)
 
 let add_escape :=
-  | (text : bytes) (now : state) : step ->
+  | (text : bytes) (now : state) : (state, step) ->
     let state (at := at, mode := manner (letters := letters, ..), ..) := now
     match mark_at text at with
-      | refused problem -> fails (at := at, flaw := problem)
+      | refused problem -> (now, fails (at := at, flaw := problem))
       | position (edge := here, after := after)  ->
-        goes_on (added now (edge_of here) after)
+        (added now (edge_of here) after, goes_on)
       | character (code := code, after := after) ->
         let set := cased letters (characters.only code)
-        goes_on (added now (one_of set) after)
+        (added now (one_of set) after, goes_on)
       | shorthand (ranges := ranges, after := after) ->
-        goes_on (added now (one_of (characters.among ranges)) after)
+        (added now (one_of (characters.among ranges)) after, goes_on)
 
 let add_class :=
-  | (text : bytes) (now : state) : step ->
+  | (text : bytes) (now : state) : (state, step) ->
     let state (at := at, mode := manner (letters := letters, ..), ..) := now
     let start := match code_at text (at + 1) with
       | 94 -> at + 2
       | _  -> at + 1
     match class_from text at start [] with
-      | broken problem -> fails problem
+      | broken problem -> (now, fails problem)
       | closed (ranges := ranges, after := after) ->
         let set := match start with
           | _ when start = at + 1 -> characters.among  ranges
           | _                     -> characters.except ranges
-        goes_on (added now (one_of (cased letters set)) after)
+        (added now (one_of (cased letters set)) after, goes_on)
