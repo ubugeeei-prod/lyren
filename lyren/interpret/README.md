@@ -284,7 +284,8 @@ unit that writes `x := e;` or `p.y := e;` each local of `mut` has a record of it
 and a consuming use copies it. The write replaces what that record says. Nothing below
 it changes: a write of a field makes the records on the way to it anew, so an older copy
 of `p` keeps its fields. A place whose value moved away gets a new record and drops
-nothing. A `mut` input takes a loan that names the record. A field that
+nothing. So does a place whose value owns nothing, as a function value may have taken
+that along. A `mut` input takes a loan that names the record. A field that
 goes to one gets a record of its own first, which `p` then has too. So does an element
 `xs[i]` of what a write may replace, a field in it and an element of a field. An element
 with an owner is unsupported. The result `mut {r} u32` of `| p -> p.y` or `| xs i ->
