@@ -213,7 +213,7 @@ gap passes as one of these rejections.
 | match_none | match_option | `none` takes no slot either: `r+0`. |
 | match_value_failure | arm_failure | A failed arm leaves the match to drop the held value with the rest: `r!9 r-N r-2 r-1`. |
 | arena_loop | local_use | A tail-recursive loop opens and closes one local arena per step, sixteen in all, and each reuses the closed one's number: `a+16 a-16` down to `a+1 a-1`. |
-| providers_fifteen | provider | Fifteen declared providers, r and s among them, fit: `p13+1`. |
+| providers_fifteen | provider | Fifteen providers that main names, r and s among them, fit: `p13+1`. |
 | providers_sixteen | providers_fifteen | A sixteenth reaches limit 9 at its capacity, and no program is printed. |
 | nesting_four | call | Four functions typed within one another fit: `heap+1`. |
 | nesting_five | nesting_four | A chain of five is typed from its last function up: `heap+1`. |
