@@ -20,8 +20,7 @@ let main :=
 
 let told : sample -> (option f64, option f64) :=
   | marks -> (stats.mean marks, stats.variance whole marks)
-$ cd lyren/std/next
-$ lyren exec num.lyr num/f64.lyr num/wide.lyr stats.lyr grades.lyr
+$ lyren exec grades.lyr
 value (some 4, some 5)
 ```
 

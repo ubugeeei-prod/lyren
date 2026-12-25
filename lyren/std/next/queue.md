@@ -35,8 +35,7 @@ let served : queue.queue string -> () / log, alloc, fail oom, diverge :=
       log "then ${name}";
       served rest
     )
-$ lyren exec lyren/std/next/cmp.lyr lyren/std/next/list.lyr \
-    lyren/std/next/queue.lyr tickets.lyr
+$ lyren exec tickets.lyr
 Ada is first, 1 behind
 then Leo
 then Mio

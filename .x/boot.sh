@@ -304,7 +304,8 @@ step 'Checking lyren tasks'
 "$w/lyren" tasks >/dev/null
 (
     cd "$w"
-    made=(bind link pack old_installs task_display lyren units/* workspace-tools/*)
+    made=(bind link pack old_installs task_display lyren units/*)
+    made+=($(find workspace-tools -type f))
     if [[ $host == Darwin-arm64 ]]; then made+=(arm64.lyr); else made+=(c0 lower); fi
     if [[ $way == coda ]]; then made+=(coda/*); fi
     "${sum[@]}" "${made[@]}" > outputs

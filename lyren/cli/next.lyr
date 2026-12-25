@@ -6,10 +6,9 @@
 // in the reference evaluator, whose two filters are next_run and
 // next_observe. program.lyr makes a native program of one instead.
 //
-// The files of a unit are the arguments from the position files on, joined
-// in that order. Each file is a module, and any other imports from it by the
-// path of that module, whatever the order. The last file is the root of the
-// unit, where main stands.
+// The files that a command names are its arguments from a position on. They and what
+// they import make the unit, see unit.lyr, whose table of them is called files below.
+// Each file is a module, and the last one is the root, where main stands.
 //
 // A finding is a row, N<code>@<offset>, a space and its message, which the
 // diagnostics filter places in the source. lsp_syntax writes the rows of
@@ -31,30 +30,32 @@ let unit_aim := (
 let accepted := new (u32, u32, u32, u32)
 
 let check_full :=
-  | (files : u32) : u32 -> (
-    let _ := accepted_unit files (joined_source files) for_verdict;
+  | (at : u32) : u32 -> (
+    let files := unit_files at;
+    let _     := accepted_unit files (joined_source files) for_verdict;
     0
   )
 
 // Print the log entries and main's value, then why the run stopped, if it
 // did. The checker resolves the default calls that the evaluator runs.
 let exec_full :=
-  | (files : u32) : u32 -> run_unit files (literal "")
+  | (at : u32) : u32 -> run_unit at (literal "")
 
 // lyren exec --host RECORD FILE... runs the unit on a recorded run, which
 // answers the operations of the host.
 let exec_recorded :=
-  | (path files : u32) : u32 -> (
+  | (path at : u32) : u32 -> (
     let _ := ensure (0 < path) "Expected a recorded run after --host.";
-    run_unit files (append (literal "H") (source_file path))
+    run_unit at (append (literal "H") (source_file path))
   )
 
 // next_run reads the record, or nothing, behind the solved image.
 let run_unit :=
-  | (files record : u32) : u32 -> (
-    let _ := ensure (option (behind_files files) = 0)
+  | (at record : u32) : u32 -> (
+    let _ := ensure (option (behind_files at) = 0)
       "Only a native program takes arguments. Try lyren exec --native.";
-    let unit := accepted_unit files (joined_source files) for_value;
+    let files := unit_files at;
+    let unit  := accepted_unit files (joined_source files) for_value;
     let (given, rows) := reported (ran unit "P" record);
     let _ := out given;
     match length rows with
@@ -64,9 +65,9 @@ let run_unit :=
 
 // The position behind the last file, where the -- of lyren exec may be.
 let behind_files :=
-  | (files : u32) : u32 -> match unit_file files with
-    | 0 -> files
-    | _ -> behind_files (files + 1)
+  | (at : u32) : u32 -> match unit_file at with
+    | 0 -> at
+    | _ -> behind_files (at + 1)
 
 // What next_run writes for a request, with what the checker solved.
 let ran :=
@@ -102,7 +103,7 @@ let stop_rows :=
 // Request S evaluates the comptime expressions of a unit alone and writes
 // accepted once each has its value.
 let evaluate_stages :=
-  | (files : u32) (unit : accepted) : u32 -> match staged unit with
+  | (files : bytes) (unit : accepted) : u32 -> match staged unit with
     | true  -> (
       let answer := ran unit "S" (literal "");
       match answer with
@@ -128,7 +129,7 @@ let staged :=
 // behind the parser that do not read one another run at once, and the first finding
 // in the order of the filters counts.
 let accepted_unit :=
-  | (files source : u32) (aim : unit_aim) : accepted -> (
+  | (files : bytes) (source : u32) (aim : unit_aim) : accepted -> (
     let image := match ask "lsp_parse" "I" source with
       | finished tree -> tree
       | stopped line  -> refuse files (framed "f" line source) "";
@@ -160,18 +161,19 @@ let start_solver :=
     | true  -> start_tool "lsp_settle" "E" known
     | false -> no_run 0
 
-// Every file but the last is closed as a module. One LF stands between two
-// files, so a comment on the last line of a file ends there. A single file is
-// the unit as it is.
+// One LF stands between two files, so a comment on the last line of a file ends there.
+// A single file is the unit as it is.
 let joined_source :=
-  | (files : u32) : u32 -> (
-    let _      := ensure (0 < unit_file files) "Expected a source file.";
-    let source := source_file (unit_file files);
-    match unit_file (files + 1) with
+  | (files : bytes) : u32 -> joined_from files 0
+
+let joined_from :=
+  | (files : bytes) (row : u32) : u32 -> (
+    let source := load_word files (row + 4);
+    match load_word files (row + 12) with
       | 0 -> source
       | _ -> (
-        let rest := append (literal "\n") (joined_source (files + 1));
-        cat source (closing files source) rest
+        let rest := append (literal "\n") (joined_from files (row + 12));
+        cat source (load_word files (row + 8)) rest
       )
   )
 
@@ -192,134 +194,6 @@ let file_unless :=
     | _ when matches (option 1) command -> 0
     | _                                 -> path
 
-// How the text of a file ends: with the header of its module, or with a
-// declaration that no header closes yet.
-let text_end := (
-  | closed_text
-  | open_text
-)
-
-// What closes a file as a module: nothing for the last one or after a header
-// of its own, or else a header with the path of the file, as lyren build has
-// it.
-let closing :=
-  | (files source : u32) : u32 -> match unit_file (files + 1) with
-    | 0 -> literal ""
-    | _ -> match end_of_text (buffer source) (length source) with
-      | closed_text -> literal ""
-      | open_text   -> (
-        let header := literal "\nlet env.module := env";
-        append header (module_names (unit_file files))
-      )
-
-// A declaration starts a line with let. The last one tells how the text ends, so the
-// search goes back from there.
-let end_of_text :=
-  | (b : bytes) (end : u32) : text_end -> (
-    let i := line_begin b end;
-    match i with
-      | _ when equal_chunk b i "let env.module " 0 15 -> closed_text
-      | _ when equal_chunk b i "let " 0 4             -> open_text
-      | 0 -> closed_text
-      | _ -> end_of_text b (i - 1)
-  )
-
-let line_begin :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ when get (b, i - 1) = 10 -> i
-    | _                          -> line_begin b (i - 1)
-
-// The names of a path, each behind a dot, as .lyren.std.option of the file
-// lyren/std/option/option.lyr. A file with the name of its directory is the
-// module of that directory.
-let module_names :=
-  | (path : u32) : u32 -> (
-    let b    := buffer path;
-    let text := alloc (size b * 3);
-    let n    := write_names b text 0 0 0;
-    slice (literal text) 0 n
-  )
-
-// Write the names of the parts of the path from i on into to from n on, and
-// give where they end. before is the start of the part before i. A name ends
-// at the first dot of its part, so . and .. have none.
-let write_names :=
-  | (path to : bytes) (before i n : u32) : u32 -> (
-    let end  := component_end path i;
-    let next := match name_end path i - i with
-      | 0 -> n
-      | _ when repeats path before i end -> n
-      | _                                -> write_name path to i n;
-    match get (path, end) with
-      | 0 -> next
-      | _ -> write_names path to i (end + 1) next
-  )
-
-let name_end :=
-  | (path : bytes) (i : u32) : u32 -> match get (path, i) with
-    | 0  -> i
-    | 46 -> i
-    | 47 -> i
-    | _  -> name_end path (i + 1)
-
-// Whether the last part of a path, at i, has the name of the one before it.
-let repeats :=
-  | (path : bytes) (before i end : u32) : bool -> (
-    let n := name_end path i - i;
-    match i - before with
-      | 0 -> false
-      | _ when 0 < get (path, end) -> false
-      | _ when name_end path before - before = n ->
-        equal_chunk path before path i n
-      | _                                        -> false
-  )
-
-// A word of the syntax and a digit at the start get a _ to make a name.
-let write_name :=
-  | (path to : bytes) (i n : u32) : u32 -> (
-    let end   := name_end path i;
-    let _     := put (to, n, 46);
-    let first := get (path, i);
-    let start := match first with
-      | _ when first - 48 < 10 -> put_line to (n + 1)
-      | _                      -> n + 1;
-    let after := write_letters path to i end start;
-    match after with
-      | _ when reserved path i (end - i) -> put_line to after
-      | _                                -> after
-  )
-
-let put_line :=
-  | (to : bytes) (n : u32) : u32 -> (
-    let _ := put (to, n, 95);
-    n + 1
-  )
-
-let reserved :=
-  | (path : bytes) (i n : u32) : bool -> match n with
-    | 3 -> equal_chunk path i "let" 0 3
-    | 4 -> match get (path, i + 1) with
-      | 105 -> equal_chunk path i "with" 0 4
-      | _   -> equal_chunk path i "when" 0 4
-    | 5 -> equal_chunk path i "match" 0 5
-    | _ -> false
-
-// A byte that no name of a module has, as the - of my-lib, becomes _.
-let write_letters :=
-  | (path to : bytes) (i end n : u32) : u32 -> match end - i with
-    | 0 -> n
-    | _ -> (
-      let x      := get (path, i);
-      let letter := match x with
-        | _ when x - 97 < 26 -> x
-        | _ when x - 65 < 26 -> x
-        | _ when x - 48 < 10 -> x
-        | _                  -> 95;
-      let _ := put (to, n, letter);
-      write_letters path to (i + 1) end (n + 1)
-    )
-
 let ask :=
   | (unit request : bytes) (input : u32) : filter_end ->
     start_tool unit request input |> finish_tool |> end_of
@@ -328,22 +202,22 @@ let ask :=
 // than the word: the groups that it decided, and comptime. A filter that
 // stopped without a line gave no verdict.
 let accept :=
-  | (files image : u32) (verdict : filter_end) : u32 -> match verdict with
+  | (files : bytes) (image : u32) (verdict : filter_end) : u32 -> match verdict with
     | stopped _     -> explain files (framed "v" 0 image)
     | finished line -> match line with
       | _ when starts line "accepted" -> line
       | _ when starts line "unsupported import" ->
         refuse files (framed "v" line image)
-          "\tName this module's file before the last one. a/b.lyr is env.a.b."
+          "\tNo file of the full dialect has this module. a/b.lyr is env.a.b."
       | _ -> refuse files (framed "v" line image) ""
 
 // The first row tells what to do behind a TAB: hint, or that the file is S0.
 let refuse :=
-  | (files rows : u32) (hint : bytes) : u32 -> match length rows with
+  | (files : bytes) (rows : u32) (hint : bytes) : u32 -> match length rows with
     | 0 -> explain files 0
     | _ -> (
       let end  := stop (buffer rows) 0;
-      let told := match files with
+      let told := match length rows with
         | _ when reads_s0 files ->
           "\tS0 accepts this file. Try --dialect s0."
         | _                     -> hint;
@@ -353,13 +227,10 @@ let refuse :=
 
 // Whether the unit is one file and C0 compiles it.
 let reads_s0 :=
-  | (files : u32) : bool -> match unit_file (files + 1) with
-    | 0 -> (
-      let source := source_file (unit_file files);
-      match end_of (run_image (tool "c0_wide") source) with
-        | finished _ -> true
-        | stopped _  -> false
-    )
+  | (files : bytes) : bool -> match load_word files 12 with
+    | 0 -> match end_of (run_image (tool "c0_wide") (load_word files 4)) with
+      | finished _ -> true
+      | stopped _  -> false
     | _ -> false
 
 // lsp_syntax reads a line of at most 32 bytes after its length.
@@ -375,30 +246,29 @@ let framed :=
 // Show each row in the file that holds its offset and end lyren with the
 // status of the first one.
 let explain :=
-  | (files rows : u32) : u32 -> match length rows with
+  | (files : bytes) (rows : u32) : u32 -> match length rows with
     | 0 -> fail "The checker gave no verdict."
     | _ -> (
-      let _ := explain_files files rows 0;
+      let _ := explain_files files rows 0 0;
       process_exit (row_status (record_byte rows 1) (record_byte rows 2))
     )
 
-// The file at the position files starts at start in the unit. What closes it
-// and the LF after that still belong to it, and a finding there is shown at
-// its end.
+// The file in the row at starts at start in the unit. What closes it and the LF after
+// that still belong to it, and a finding there is shown at its end.
 let explain_files :=
-  | (files rows start : u32) : u32 -> (
-    let path := unit_file files;
+  | (files : bytes) (rows at start : u32) : u32 -> (
+    let path := load_word files at;
     match path with
       | 0 -> 0
       | _ -> (
-        let source := source_file path;
+        let source := load_word files (at + 4);
         let last   := start + length source;
-        let end    := last + length (closing files source);
+        let end    := last + length (load_word files (at + 8));
         let found  := file_rows rows (buffer rows) 0 start last end;
         let _      := match length found with
           | 0 -> 0
           | _ -> diagnostic path source (append (literal "\x02") found);
-        explain_files (files + 1) rows (end + 1)
+        explain_files files rows (at + 12) (end + 1)
       )
   )
 

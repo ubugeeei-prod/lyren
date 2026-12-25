@@ -41,8 +41,7 @@ let named : str -> ref entry -> ordering :=
 
 let listed : ref entry -> () / log :=
   | e -> log "${string.view e.name}: ${string.view e.phone}"
-$ lyren exec lyren/std/next/cmp.lyr lyren/std/next/list.lyr \
-    lyren/std/next/tree.lyr phones.lyr
+$ lyren exec phones.lyr
 Ada: 555 0199
 Mio: 555 0101
 value ()

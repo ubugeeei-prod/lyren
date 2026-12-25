@@ -19,7 +19,7 @@ let fits : u64 -> str -> string :=
 
 let main :=
   | () -> (fits 5000000 "5 MiB", fits 6000000 "5 MiB", fits 1 "5 MIB")
-$ lyren exec lyren/std/next/size.lyr upload.lyr
+$ lyren exec upload.lyr
 value ("yes, 5 MiB at most", "no", "no such unit")
 ```
 
