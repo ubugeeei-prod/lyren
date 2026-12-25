@@ -21,3 +21,10 @@ A row alone does not establish implementation or test coverage.
 Wire v0 cases exercise the scalar contract. Graph, memory and pass rows
 also describe target requirements. Use the [stage contracts](../spec/contracts.md)
 to select an implementation.
+
+## Refused modules
+
+[refusals.jsonl](refusals.jsonl) has one module for each reason of a refusal. The
+[fields](../spec/later.md#8-refused-modules) are explained in the specification. A case
+with the status `main` has the answer of the upstream verifier. A `proposed` one belongs
+to a form that no reader has yet.

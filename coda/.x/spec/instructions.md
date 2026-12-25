@@ -1,19 +1,21 @@
 # Instructions
 
-[Contents](README.md) · [Reasons](35-decisions-10.md) · [Order of work](43-lyren.md#9-order-of-work)
+[Contents](README.md) · [Overview](overview.md) · [Types](types.md) ·
+[Memory](memory.md) · [Decisions](decisions.md)
 
 Status: proposed. This page has every instruction that Coda needs for Lyren.
-It replaces chapters 05 to 08, 10 and sections 5 to 7 of chapter 36.
+It replaces chapters 05 to 08, 10 and 36.
 
 The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
 whose text decides. F1 to F3 and P2 are steps of the
-[order of work](43-lyren.md#9-order-of-work). No tool reads those forms yet and
+[order of work](overview.md#7-order-of-work). No tool reads those forms yet and
 upstream answers P8.
 
 ## 1. Rules for all of them
 
 1. An operand is the number of an earlier value that dominates its use.
-2. The table gives all inputs. Another number of them is G3, another type G2.
+2. The table gives all inputs. Another type is G2. Another number of them is P1, and G3
+   for the inputs of a function or a block.
 3. Each input has exactly one outcome: the results, or a trap where the table names
    one. A trap comes before any effect of its instruction.
 4. All integers are words without a sign. The suffix `_u` or `_s` says how an
@@ -42,8 +44,8 @@ one type.
 | `["extend_u",a]` `extend_s` | `i64` | The number of an `i32` | | main |
 
 Lyren fails for a zero divisor and for a shift by the width or more. The lowering
-[compares first](43-lyren.md#4-how-lyren-reaches-words-calls-and-branches), so
-no Lyren program reaches the trap or the modulo.
+[compares first](overview.md#4-how-lyren-reaches-words-calls-and-branches), so no
+Lyren program reaches the trap or the modulo.
 
 ## 3. Floats
 
@@ -62,8 +64,8 @@ no Lyren program reaches the trap or the modulo.
 
 Rounding is to nearest, ties to even. A NaN that an operation produces is the
 positive quiet NaN with only the high fraction bit set. A division by zero gives an
-infinity or a NaN and never traps. The two choices of `fmuladd` are the only place
-where two targets may differ.
+infinity or a NaN and never traps. `fmuladd` is the only operation whose result a
+target chooses.
 
 ## 4. Calls
 
@@ -94,14 +96,14 @@ module without the field `memory` or `room` that one of these needs is G7.
 
 ## 6. Owned memory
 
-A separate space of objects. The [model](43-lyren.md#7-owned-memory) explains it.
+A separate space of objects. [Memory](memory.md) explains it.
 Nothing here traps: whatever is not proved is refused, and data without a proof
 lives in flat memory.
 
 | Form | Result | Meaning | Needs from s | In |
 | --- | --- | --- | --- | --- |
 | `["slot",size,align,s]` | `ptr` `own` `state` | An object in the frame, bytes without a value | | F2 |
-| `["free",o,s]` | `state` | Ends the object of o | All grants of the object | F2 |
+| `["free",p,o,s]` | `state` | Ends the object of o. p is the pointer that came with o | All grants of the object | F2 |
 | `["offset",p,n]` | `ptr` | p plus n modulo 2^64, same object, no check | | F2 |
 | `["address",p]` | `i64` | The address. Nothing leads back | | F2 |
 | `["load_at",W,align,p,s]` | word, `state` | Reads. `i8` and `i16` give an `i32` with zeros above | `r`, bytes with values | F2 |
@@ -112,8 +114,8 @@ lives in flat memory.
 | `["merge",s,t]` | `state` | The union | No overlap | F2 |
 
 `W` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64` or `ptr`. `size` and `align` are
-literals, and `align` is a power of two. `alloc` can fail and is therefore an
-[ending](#8-endings).
+literals, and `align` is a power of two. The `own` of a `slot` stays in its function.
+`alloc` can fail and is therefore an [ending](#8-endings).
 
 For each access the verifier shows that the object lives, that the range is
 granted, that a read finds values and that the address is aligned. A bound is a
@@ -141,7 +143,7 @@ constant or a comparison on a dominating edge.
 - `atomic_cas` never fails for equal words. It does not notice a word that was
   changed and changed back.
 - Atomic access needs a shared grant, and a shared grant allows nothing else. So
-  valid modules have no data race.
+  a valid module has no data race in owned memory.
 - Volatile access goes to a mapping that the module declares with its address,
   size and widths. It orders nothing between threads. A fault of the device is
   a trap.
@@ -176,7 +178,8 @@ old registry.
 | inside its object, | V611 |
 | granted by the state, | V612 |
 | to a living object | V613 |
-| `free` without the whole object | V615 |
+| `free` without the whole object, or with a pointer that is not the one of its `own` | V615 |
+| The `own` of a `slot` leaves its function | |
 | Volatile access outside of a declared mapping, or of another width | V618 |
 | An order, type or operation that section 7 does not list | V619, V620, V621 |
 
@@ -210,7 +213,7 @@ have been compared with the definition in the upstream interpreter.
 | `alloc` of kind heap, stack, arena | `alloc`, `slot`, library code over one large object |
 | `load` `store` `copy` `fill` `cmpxchg` | `load_at` `store_at` `copy_at` `fill_at` `atomic_cas` |
 | `cert_disjoint` `state_split` `state_merge` | `split`, `merge` |
-| `state_split_sync` | `share`, with a declared [protocol](12-effects.md) |
+| `state_split_sync` | `share`, with a declared [protocol](memory.md#protocols) |
 | `trace` | `write`, or a foreign call |
 | `call_indirect` `tailcall` `tailcall_indirect` | `call_ref` `tail` `tail_ref` |
 | `br` `jmp` | `switch` `jump` |
@@ -233,7 +236,7 @@ have been compared with the definition in the upstream interpreter.
 ### Features
 
 Instructions 102 to 229 of the old registry belong to
-[features](43-lyren.md#3-the-features-sorted) that Lyren's lowering does not need.
+[features](later.md) that Lyren's lowering does not need.
 
 | Old instructions | Instead |
 | --- | --- |
@@ -285,7 +288,9 @@ The other old codes have no place any more.
 | Loads of 16 and 64 bits in flat memory | Two instructions and an `or` today. The same condition |
 | Several threads with one shared grant | `split` divides by bytes. A form that gives both threads the same bytes is missing |
 | Constants and globals as owned objects | No form yet. They live in flat memory |
-| A pointer that is stored in memory | [Section 7.5](43-lyren.md#75-open-pointers-in-memory) |
+| A pointer that is stored in memory | [Three ways](memory.md#9-pointers-in-memory) |
+| References in memory | `W` has no `fn`. A closure inside of a data structure keeps a number, and a `switch` picks the function |
+| A sum of which one alternative owns an object | Every edge to a block has to bring the `own`, and nothing makes one without an object. The paths stay apart, or the data lives in flat memory |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#instructions
 [refusals]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#refusals
