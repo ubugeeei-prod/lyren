@@ -49,6 +49,8 @@ show the boxes alone.
 | owning_kinds | One constructor holds a cell, the other a vector and a box. | `r-[2] heap-2 heap-1`, then `value 12` |
 | owning_cell | An arm takes the cell out and writes it. | `heap-1 heap-2`, then `value 4` |
 | owning_order | An arm names one part. It drops before those without a name. | `heap-1 heap-N heap-2` in the first match, then `value 1` |
+| owning_arena | A sum of words fits an arena without a slot, and one that holds a box an arena of one. | `one+5 one-5`, then `value 3` |
+| owning_arena_tree | The twin whose sum names itself. | `none!4`, then `fail oom` |
 | owning_boxed | A sum names itself in a box only, so its constructor asks for nothing. | `heap+N` three times, `heap-N` three times, then `value 1` |
 | owning_boxes_refused | An arena of two slots refuses the third box of such a sum. | `r+N` twice, `r!N`, `r-N` twice, then `value 100` |
 | owning_boxed_region | Such a sum outlives the arena of its box. | rejected region at the arena |
