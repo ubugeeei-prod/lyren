@@ -41,10 +41,11 @@ unit gets wrong.
   function, no box, no sum that holds itself and no type parameter crosses to a handler
   yet, except for a parameter of the entry.
 - A `str` or `bytes` is a loan that no table shows once it is an input. So an operation
-  that never comes back takes none. The work after `k` names nothing of its clause whose
-  type has room for a loan, and neither does the clause of an operation that answers with
-  such a type name anything around it. `lending_name` in [settled.lyr](settled.lyr) looks
-  for these names. Send a `string` instead.
+  that never comes back takes none. What a request lends may have ended after `k`, so to
+  name it there is rejected `region`. The work after `k` names nothing else of its clause
+  whose type has room for a loan, and neither does the clause of an operation that
+  answers with such a type name anything around it. `lending_name` in
+  [settled.lyr](settled.lyr) looks for these names. Send a `string` instead.
 - The inputs that a handler keeps hold no loan and no function. One may have the type of
   a parameter, as `s` in `keep : s -> (() -> a / (get s, put s, e)) -> (a, s) / e`. Then
   each use of `keep` puts a type there that holds none, or it is unsupported `region` at
