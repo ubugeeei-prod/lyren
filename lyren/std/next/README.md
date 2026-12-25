@@ -43,6 +43,7 @@ header of its module, and a program imports it by that path.
 | [size.lyr](size.lyr) | `env.std.size`, see [sizes in bytes](size.md) |
 | [random/items.lyr](random/items.lyr) | `env.std.random.items`, see [items of a list](random.md#items-of-a-list) |
 | [color.lyr](color.lyr) | `env.std.color`, see [colors](color.md) |
+| [state.lyr](state.lyr), [reader.lyr](reader.lyr) and [writer.lyr](writer.lyr) | `env.std.state`, `env.std.reader` and `env.std.writer`, see [state, readers and writers](handlers.md) |
 
 `let env.std.sized.(len)` needs no file, since the stages have the
 [general `len`](../../elaborate/slices.md#general-length).

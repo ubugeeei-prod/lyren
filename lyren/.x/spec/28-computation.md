@@ -367,6 +367,37 @@ let main : () -> u32 := | () -> with give (ask 1 + ask 2)
 The row of `with h (body)` is what evaluating `h` requests, what the body requests and
 `h` does not answer, and what the clauses of `h` request.
 
+### Handlers of the library
+
+The [library](../../std/next/handlers.md) has three operations with a parameter each and
+their handlers. `state.run s` starts with the state `s` and gives the value of the
+computation with the last state. `reader.give r` answers `ask ()` with `r`, and
+`reader.within f` answers with `f` of the answer around it. `writer.collect` gives the
+value with a list of all that the computation tells, the first one first. For values
+`s`, `t` and `r`, a function `f` that ends and an expression `x` without these requests:
+
+```text
+run s (x)                      = (x, s)
+run s (get ())                 = (s, s)
+(put s; get ())                = (put s; s)
+(put s; put t)                 = put t
+put (get ())                   = ()
+f (get ()) (get ())            = (let s := get (); f s s)
+update f                       = put (f (get ()))
+
+give r (x)                     = x
+give r (ask ())                = r
+f (ask ()) (ask ())            = (let r := ask (); f r r)
+within f (ask ())              = f (ask ())
+(within f (x); ask ())         = (x; ask ())
+
+collect (x)                    = (x, nil)
+collect (tell v; tell w; x)    = (x, (v, w))
+```
+
+`collect` allocates the list and names that in its row. `tell` promises an answer, so a
+list that finds no storage fails once the computation has ended, by rule 6.
+
 ## Suspension
 
 Check [evidence across mutation](26-destruction.md#evidence-across-mutation)
