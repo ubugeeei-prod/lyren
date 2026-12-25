@@ -105,7 +105,8 @@ can import from them.
 [dialects](dialects/.config.lyr). A package in the full dialect has one with S0 in it,
 a directory with a configuration belongs to no plan, and some files have none beside
 them. Files in the full dialect find what they import in their package, beside them and
-in the library, and never a file in S0. The same files are read again after the root names a dialect, with
+in the library, and never a file in S0. `lyren build` and `lyren test` make a program of
+a target there and keep it until one of its files changes. The same files are read again after the root names a dialect, with
 `--dialect`, with a mistake in a configuration and outside of every workspace.
 
 [join.lyr](join.lyr) joins [one file](join/comments.in) with

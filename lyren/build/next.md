@@ -112,6 +112,26 @@ misuse.lyr:4:18  error[N30] Rejected by the type check
 A finding names the file that holds it. [cli/unit.lyr](../cli/unit.lyr) looks for the
 files.
 
+### Targets
+
+A `binary` of a package in the full dialect has its root alone as `source`. Its other files
+are those that the imports lead to, so `deps` stays empty:
+
+```lyren
+let env.std.build.(binary, full, package)
+
+let {public} app := package (
+  targets := [binary (name := "hello", source := "main.lyr")],
+  dialect := full,
+)
+```
+
+`lyren build //app:hello`, `lyren build` and `lyren test //app:hello` make a
+[native program](#native-programs) of the host at `.work/PROFILE/app/hello`. Its profile
+needs `backend := native`, with or without `optimize`, which changes nothing here. A
+target in S0 cannot depend on a library in the full dialect yet, and a library in the
+full dialect has no product of its own.
+
 ### Expressions at compile time
 
 Both commands also evaluate the

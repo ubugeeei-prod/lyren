@@ -12,18 +12,7 @@ let unit_files :=
   | (files : u32) : bytes -> (
     let count := count_files files 0;
     let _     := ensure (0 < count) "Expected a source file.";
-    let root  := unit_file (files + count - 1);
-    let named := alloc (12 * (count + 1));
-    let none  := literal "";
-    let (wanted, known) := name_files named files root (count, 0) none none;
-    let lines := unmet (buffer wanted) 0 (buffer known);
-    match length lines with
-      | 0 -> named
-      | _ -> (
-        let found := alloc (12 * (count + 301));
-        let (n, _) := find_files (unit_home root) found 0 lines known;
-        append_rows found n named 0
-      )
+    unit_from (named_paths files (alloc (4 * count)) 0)
   )
 
 let count_files :=
@@ -31,20 +20,46 @@ let count_files :=
     | 0 -> n
     | _ -> count_files files (n + 1)
 
+let named_paths :=
+  | (files : u32) (paths : bytes) (i : u32) : bytes -> match size paths / 4 - i with
+    | 0 -> paths
+    | _ -> (
+      let _ := store_word paths (4 * i) (unit_file (files + i));
+      named_paths files paths (i + 1)
+    )
+
+// The unit of the files at these paths, a word each.
+let unit_from :=
+  | (paths : bytes) : bytes -> (
+    let count := size paths / 4;
+    let root  := load_word paths (4 * count - 4);
+    let named := alloc (12 * (count + 1));
+    let none  := literal "";
+    let (wanted, known) := name_files named paths root 0 none none;
+    let lines           := unmet (buffer wanted) 0 (buffer known);
+    match length lines with
+      | 0 -> named
+      | _ -> (
+        let found  := alloc (12 * (count + 301));
+        let (n, _) := find_files (unit_home root) found 0 lines known;
+        append_rows found n named 0
+      )
+  )
+
 // Enter the files that the command names behind row i. Return the paths of the modules
 // that all of them import and of those that they close, each on a line without env.
 let name_files :=
-  | (named : bytes) (files root : u32) (count : u32, i : u32) (wanted known : u32)
-    : (u32, u32) -> match count - i with
+  | (named paths : bytes) (root i wanted known : u32)
+    : (u32, u32) -> match size paths / 4 - i with
     | 0 -> (
       let _ := store_word named (12 * i) 0;
       (wanted, known)
     )
     | _ -> (
-      let path   := unit_file (files + i);
+      let path   := load_word paths (4 * i);
       let source := source_file path;
       let (more, own) := links_of (buffer source) 0 (literal "") (literal "");
-      let close := match count - i with
+      let close := match size paths / 4 - i with
         | 1 -> literal ""
         | _ -> match end_of_text (buffer source) (length source) with
           | closed_text -> literal ""
@@ -55,7 +70,7 @@ let name_files :=
       let _     := enter_file named i path source close;
       let asked := append wanted more;
       let given := append known  also;
-      name_files named files root (count, i + 1) asked given
+      name_files named paths root (i + 1) asked given
     )
 
 let enter_file :=
