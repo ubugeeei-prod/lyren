@@ -281,6 +281,17 @@ value. Status 1 means it failed and already dropped what it held.
   every arm with it. So `pick m` beside `add 1` gives `add 1`, whichever arm
   comes first, and where an inner match puts `pick k` beside another function
   the program is unsupported.
+- **Futures.** `future e` is the value of the clause `| -> e`: its type names `e`
+  and its words are the copies of the locals that `e` names. So making one runs
+  and requests nothing, and one that nothing awaits leaves no trace. `f.await`
+  calls the code of `f` with these words, under the provider that serves at the
+  await, as [chapter 28](../.x/spec/28-computation.md#suspension) asks, so the box
+  of `future (box 1)` comes from the provider around the await. Nothing suspends
+  here: the call runs to its end, as in the evaluator, and an await that ends a
+  body is a tail call. What a function value may not do holds for a future too:
+  one that names an owner is unsupported `input`, and one that holds two words and
+  leaves a function, or two of them in the arms of a match, unsupported
+  `expression`.
 - **Recursion.** A call of a function whose typing is still running, its
   own or that of a function it calls, needs the callee's result type
   written, in its clause or its signature. Without one the call is
