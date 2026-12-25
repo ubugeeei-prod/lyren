@@ -1,0 +1,442 @@
+// The printer of blocks. It reads a text that the layout has written, and
+// writes it again without the parentheses and the semicolons of its sequences:
+// each group of steps behind -> or := that takes more than one line becomes a
+// block. Only lyren fmt --blocks runs it, until the whole tree is in this form.
+// The rules are in lyren/fmt/blocks.md.
+let env.deps.compiler.steps
+let env.package.gaps
+let env.package.groups.(gone, mark, row_size, rows)
+let env.package.tokens
+let env.std.cmp.(larger, smaller)
+let env.std.encoding.little
+let env.std.text.copy
+let env.std.text.scan
+
+// For each position of the text the edit buffer holds a code that says how to
+// write the token or the comment there. Zero leaves it with the space in front of
+// it as it is. A sign can go, as groups.gone says. A token can follow the one
+// before it without a space, or start a line at a column, which adds two.
+let joined     := 2
+
+let max_column := 253
+
+// So many blocks can be open in a reading of the text.
+let {package} depth := 1000
+
+// Write the text again. It stays as it is when it is too long for the buffer of
+// a source, when no group can become a block, or when it would outgrow its buffer.
+let {package} rewrite :=
+  | (text b edits : bytes) (source laid : steps.reading) (crlf : bool) : u32 ->
+    rewrite_with text b edits source laid crlf 32768
+
+// The pass may read so many bytes again. After a group that kept its parentheses
+// the lines can stand so that it could lose them now. Then the new text goes
+// through the pass too, for otherwise a second run would change it.
+let rewrite_with :=
+  | (text b edits : bytes) (source laid : steps.reading) (crlf : bool) (left : u32)
+    : u32 -> (
+    let length := size text - 4;
+    let n      := little.load text length;
+    match n < 65536 with
+      | false -> 0
+      | true  -> (
+        let _ := put (text, n, 0);
+        let _ := copy.fill edits 0 (n + 1) 0;
+        let _ := steps.restart source depth;
+        match mark text edits source n with
+          | false -> 0
+          | true  -> (
+            let _    := copy.part_into b text 0 (n + 1) 0;
+            let _    := little.store edits left spare;
+            let _    := restart edits source laid;
+            let _    := place b edits source laid 0 rows steps.expects_any plain;
+            let _    := put (edits, n, gone);
+            let made := render text b edits 0 0 n crlf;
+            let end  := match made with
+              | 0 -> copy.part_into text b 0 n 0
+              | _ -> made;
+            let _    := put (text, end, 0);
+            let _    := little.store text end length;
+            let rest := little.load edits spare;
+            match true with
+              | _ when rest = left -> 0
+              | _ when rest < n    -> 0
+              | _ -> rewrite_with text b edits source laid crlf (rest - n)
+          )
+      )
+  )
+
+// The second pass reads the text as C0 will read it, without the signs of the
+// marked groups, and gives each line its column. A row now holds
+//
+//   0   the place of its group
+//   4   how far the lines around it move
+//   8   the signs that C0 draws in front of a further step
+//   12  the column of its steps, or zero for a group that stays
+//   13  how many signs C0 draws behind the last step
+//
+// The registers follow the rows. The first ones say how far the lines of the
+// present step move, modulo 2^32, and how many spaces stand in front of the
+// present line, in the text that the pass reads and in the new one.
+let shift  := 196580
+
+let margin := 196584
+
+let moved  := 196588
+
+// What came since the last token that stays: the signs that went, as steps.signs
+// writes them, one more than the place of the last such group, the column of the
+// step that the next token starts, the column of the block that ended there, and
+// whether a comment came last.
+let owed    := 196592
+
+let suspect := 196596
+
+let ahead   := 196600
+
+let closed  := 196601
+
+let noted   := 196602
+
+// The place of the present declaration, and how many bytes the pass may still
+// read again.
+let start := 196604
+
+let spare := 196608
+
+// Whether a sign went or a comment came since the last token that stays.
+let since := (
+  | plain
+  | changed
+)
+
+// Go back to the outside of every group and block.
+let restart :=
+  | (edits : bytes) (source laid : steps.reading) : u32 -> (
+    let _ := copy.fill edits 0 (start - shift) shift;
+    let _ := steps.restart source depth;
+    steps.restart laid depth
+  )
+
+let place :=
+  | (b edits : bytes) (source laid : steps.reading) (pos row : u32)
+    (state : steps.state) (news : since) : u32 -> (
+    let i := scan.past_layout b pos;
+    let x := get (b, i);
+    match x with
+      | 0 -> 0
+      | 47 when get (b, i + 1) = 47 -> (
+        let _ := place_comment b edits pos i row;
+        place b edits source laid (gaps.line_end b i) row state changed
+      )
+      | _ when goes edits i x row   -> (
+        let next := drop b edits source i row state;
+        place b edits source laid (i + 1) next steps.expects_any changed
+      )
+      | _ -> match place_token b edits source laid pos i row state news with
+        | true  -> (
+          let next := row_behind b edits i row;
+          let then := steps.follow b i state;
+          place b edits source laid (tokens.past b i) next then plain
+        )
+        | false -> (
+          let _    := keep b edits i row;
+          let _    := restart edits source laid;
+          let from := little.load edits start;
+          place b edits source laid from rows steps.expects_any plain
+        )
+  )
+
+// Whether the token at i is a sign of a group that becomes a block.
+let goes :=
+  | (edits : bytes) (i x row : u32) : bool -> match x with
+    | 40 -> get (edits, i) = gone
+    | 41 -> 0 < get (edits, row + 12)
+    | 59 -> 0 < get (edits, row + 12)
+    | _  -> false
+
+// Leave out the sign at i, and return the row behind it.
+let drop :=
+  | (b edits : bytes) (source : steps.reading) (i row : u32) (state : steps.state)
+    : u32 -> (
+    let _ := add edits (steps.advance source b i state) owed;
+    let _ := put (edits, i, gone);
+    let _ := keep_margin edits (steps.column b i 1);
+    match get (b, i) with
+      | 40 -> enter edits i (row + row_size)
+      | 59 -> part edits row
+      | _  -> leave edits row
+  )
+
+let add :=
+  | (edits : bytes) (n at : u32) : u32 ->
+    little.store edits (little.load edits at + n) at
+
+let keep_margin :=
+  | (edits : bytes) (own : u32) : u32 -> match own with
+    | 0 -> 0
+    | _ -> little.store edits (own - 1) margin
+
+// The steps of a block stand two columns further right than the line that ends
+// with its sign.
+let enter :=
+  | (edits : bytes) (i row : u32) : u32 -> (
+    let column := smaller max_column (little.load edits moved + 3);
+    let _      := little.store edits i row
+      |> little.store edits (little.load edits shift)
+      |> little.store edits 0;
+    let _ := put (edits, row + 12, column);
+    let _ := put (edits, row + 13, 0);
+    let _ := put (edits, ahead, column);
+    let _ := little.store edits (i + 1) suspect;
+    row
+  )
+
+let part :=
+  | (edits : bytes) (row : u32) : u32 -> (
+    let _ := add edits (little.load edits (row + 8)) owed;
+    let _ := put (edits, row + 13, 1);
+    let _ := put (edits, ahead, get (edits, row + 12));
+    let _ := put (edits, closed, 0);
+    let _ := little.store edits (little.load edits row + 1) suspect;
+    row
+  )
+
+let leave :=
+  | (edits : bytes) (row : u32) : u32 -> (
+    let _ := add edits (steps.closing * get (edits, row + 13)) owed;
+    let _ := little.store edits (little.load edits (row + 4)) shift;
+    let _ := put (edits, closed, get (edits, row + 12));
+    let _ := little.store edits (little.load edits row + 1) suspect;
+    row - row_size
+  )
+
+// The column of a line that stood at own and moves with its step.
+let moved_from :=
+  | (edits : bytes) (own : u32) : u32 -> (
+    let by   := little.load edits shift;
+    let left := own + by - 1;
+    match true with
+      | _ when by = 0            -> own
+      | _ when left < max_column -> left + 1
+      | _ when left < 2147483648 -> max_column
+      | _                        -> 1
+  )
+
+let line_code :=
+  | (own column : u32) : u32 -> match column = own with
+    | true  -> 0
+    | false -> column + 2
+
+// A comment on a line of its own stands at the column of the step behind it.
+// Behind the last step of a block it stays in the block. So does one behind a sign
+// that went, if it cannot go on with the comment in front of that sign.
+let place_comment :=
+  | (b edits : bytes) (pos i row : u32) : u32 -> (
+    let own    := steps.column b i 1;
+    let next   := get (edits, ahead);
+    let column := match own with
+      | 0 when get (edits, noted) = 0       -> 0
+      | 0 when gaps.newline_between b pos i -> 0
+      | 0               -> larger next (get (edits, closed))
+      | _ when 0 < next -> next
+      | _               -> larger (get (edits, row + 12)) (moved_from edits own);
+    let _ := put (edits, i, line_code own column);
+    put (edits, noted, 1)
+  )
+
+// Give the token at i its place, and tell whether C0 then reads the same steps.
+// Inside of a line a token goes with the one before it.
+let place_token :=
+  | (b edits : bytes) (source laid : steps.reading) (pos i row : u32)
+    (state : steps.state) (news : since) : bool -> (
+    let own    := steps.column b i 1;
+    let _      := keep_margin edits own;
+    let before := steps.advance source b i state;
+    let same   := match news with
+      | changed -> settle b edits laid pos i row own before state
+      | plain   -> match own with
+        | 0 -> steps.signs laid b i 0 state = before
+        | _ -> settle b edits laid pos i row own before state;
+    let _ := steps.regroup laid (get (b, i));
+    same
+  )
+
+let settle :=
+  | (b edits : bytes) (laid : steps.reading) (pos i row own before : u32)
+    (state : steps.state) : bool -> (
+    let next   := get (edits, ahead);
+    let column := match next with
+      | 0 when own = 0 -> 0
+      | 0              -> moved_from edits own
+      | _              -> next;
+    let after := open_step b edits i row state |> steps.signs laid b i column;
+    let code  := token_code b edits pos i own column;
+    match true with
+      | _ when code = refused  -> false
+      | _ when steps.full laid -> false
+      | _ when after = before + little.load edits owed -> (
+        let _ := put (edits, i, code);
+        let _ := follow_step edits next column;
+        let _ := copy.fill edits 0 (start - owed) owed;
+        true
+      )
+      | _                                              -> blame edits row column
+  )
+
+// A line further left than the steps of the block around it would end that block,
+// whatever the group in front of the line does.
+let blame :=
+  | (edits : bytes) (row column : u32) : bool -> (
+    let _ := match true with
+      | _ when column = 0 -> 0
+      | _ when column < get (edits, row + 12) ->
+        little.store edits (little.load edits row + 1) suspect
+      | _                                     -> 0;
+    false
+  )
+
+// The first step stands right behind the sign of its block. C0 draws the
+// parenthesis at once if it is a let.
+let open_step :=
+  | (b edits : bytes) (i row : u32) (state : steps.state) : steps.state ->
+    match get (edits, ahead) with
+      | 0 -> state
+      | _ when 0 < little.load edits (row + 8) -> state
+      | _ -> (
+        let drawn := match tokens.starts_let b i with
+          | true  -> 1
+          | false -> 0;
+        let _ := little.store edits (steps.further + i) (row + 8);
+        let _ := put (edits, row + 13, drawn);
+        let _ := add edits (steps.opening * drawn) owed;
+        steps.expects_body
+      )
+
+let refused := 256
+
+// The code of a token, or refused if it cannot stand behind the block that ended
+// there. An arm has to be further left than its steps, and what followed the
+// parenthesis on its line cannot go on behind a comment.
+let token_code :=
+  | (b edits : bytes) (pos i own column : u32) : u32 -> (
+    let edge := get (edits, closed);
+    match get (b, i) with
+      | _ when edge = 0                -> line_code own column
+      | 124 when column - 1 < edge - 1 -> line_code own column
+      | 124            -> refused
+      | _ when 0 < own -> line_code own column
+      | _ when gaps.newline_between b pos i -> 0
+      | _ when get (edits, noted) = 0       -> joined
+      | _                                   -> refused
+  )
+
+// The lines behind the start of a step move with it.
+let follow_step :=
+  | (edits : bytes) (next column : u32) : u32 -> (
+    let _ := match next with
+      | 0 -> 0
+      | _ -> little.store edits (next - 1 - little.load edits margin) shift;
+    match column with
+      | 0 -> 0
+      | _ -> little.store edits (column - 1) moved
+  )
+
+// The row behind a token that stays. A let at the margin starts a declaration.
+let row_behind :=
+  | (b edits : bytes) (i row : u32) : u32 -> match get (b, i) with
+    | 40 -> enter_other edits (row + row_size)
+    | 91 -> enter_other edits (row + row_size)
+    | 41 -> row - row_size
+    | 93 -> row - row_size
+    | 108 when row = rows -> (
+      let _ := match steps.column b i 1 with
+        | 1 when tokens.starts_let b i -> little.store edits i start
+        | _                            -> 0;
+      row
+    )
+    | _                   -> row
+
+let enter_other :=
+  | (edits : bytes) (row : u32) : u32 -> (
+    let _ := put (edits, row + 12, 0);
+    row
+  )
+
+// Leave a group its parentheses, because C0 would read other steps at i without
+// them: the group whose sign went last, or else the innermost one around. After
+// too much reading, all groups from this declaration on keep theirs.
+let keep :=
+  | (b edits : bytes) (i row : u32) : u32 -> (
+    let from  := little.load edits start;
+    let again := i + 1 - from;
+    let left  := little.load edits spare;
+    match again < left with
+      | false -> copy.fill edits 0 (rows - from) from
+      | true  -> (
+        let last := little.load edits suspect;
+        let at   := match last with
+          | 0 -> group_around edits row
+          | _ -> last - 1;
+        let _ := put (edits, at, 0);
+        let _ := little.store edits (left - again) spare;
+        clear b edits from (i + 1)
+      )
+  )
+
+// Take back the codes from pos up to stop. Only the marks stay.
+let clear :=
+  | (b edits : bytes) (pos stop : u32) : u32 -> match pos with
+    | _ when pos = stop -> 0
+    | _ -> (
+      let _ := match get (edits, pos) with
+        | 0 -> 0
+        | 1 when get (b, pos) = 40 -> 0
+        | _                        -> put (edits, pos, 0);
+      clear b edits (pos + 1) stop
+    )
+
+let group_around :=
+  | (edits : bytes) (row : u32) : u32 -> match true with
+    | _ when 0 < get (edits, row + 12) -> little.load edits row
+    | _ when row = rows                -> 0
+    | _                                -> group_around edits (row - row_size)
+
+// Write the text again from pos on, behind the first bytes of the new one. The
+// answer is its length, or zero if it can outgrow its buffer.
+let render :=
+  | (text b edits : bytes) (pos at end : u32) (crlf : bool) : u32 -> (
+    let i    := scan.past 0 edits pos;
+    let code := get (edits, i);
+    let stop := match i with
+      | _ when i = end -> end
+      | _              -> scan.back_past_spaces b i;
+    match at + 65800 < size text with
+      | false -> 0
+      | true  -> (
+        let last := copy.part_into text b pos stop at;
+        match code with
+          | _ when i = end     -> last
+          | _ when code = gone -> render text b edits (i + 1) last end crlf
+          | _ -> (
+            let next := match code with
+              | _ when code = joined -> last
+              | _ ->
+                break_line text b stop i last crlf |> copy.fill text 32 (code - 3);
+            let _ := put (text, next, get (b, i));
+            render text b edits (i + 1) (next + 1) end crlf
+          )
+      )
+  )
+
+// The line breaks in front of i, or one where the text goes on.
+let break_line :=
+  | (text b : bytes) (stop i at : u32) (crlf : bool) : u32 ->
+    match gaps.newline_between b stop i with
+      | true  -> (
+        let first := scan.until_either 10 13 b stop;
+        copy.part_into text b first (scan.back_until 10 b i) at
+      )
+      | false -> match crlf with
+        | true  -> copy.fill text 13 1 at |> copy.fill text 10 1
+        | false -> copy.fill text 10 1 at

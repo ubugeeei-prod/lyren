@@ -12,7 +12,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
 | lint | [steps.lyr](../compiler/steps.lyr) and [lint.lyr](../lint/lint.lyr) with the [modules](../std/README.md#modules) that they import | Lint: the source lint's L1 to L6 |
-| format | [table.lyr](../fmt/table.lyr), [labels.lyr](../fmt/labels.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
+| format | [table.lyr](../fmt/table.lyr), [labels.lyr](../fmt/labels.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr), [tokens.lyr](../fmt/tokens.lyr), [groups.lyr](../fmt/groups.lyr), [blocks.lyr](../fmt/blocks.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -89,8 +89,9 @@ share, lint and format modules, the code table that
 [scripts.lyr](scripts.lyr) writes, then one program per example in the
 order of [catalog.lyr](catalog.lyr). A frame is a decimal byte
 count, LF and exactly that many bytes. The generator checks every frame
-before it writes the first byte of HTML. Each program must be UTF-8 and
-at most 81,919 bytes. Each module must have the wasm1 envelope that the
+before it writes the first byte of HTML. The modules take about 1 MB, so it
+asks for 2 MiB of memory. Each program must be UTF-8 and at most 81,919
+bytes. Each module must have the wasm1 envelope that the
 [book packager](../book/wasm.lyr) checks: the byte I/O imports, one
 `run` export and fixed memory. The engine still validates instructions.
 Each table row is E or L with one or two digits, TAB, a title, TAB, a

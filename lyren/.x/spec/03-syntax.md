@@ -247,7 +247,7 @@ stands at the column of the list, which is an error as well.
 2. Functions and builtins of S0 that only act return `()`.
 3. The formatter prints a group of several lines behind `->` or `:=` as a
    block and leaves groups on one line alone. It converts the tree. Today it
-   keeps the form that a source has.
+   does so for S0, and only behind [`--blocks`](../../fmt/blocks.md).
 
 Arms are not part of this. A line at a wrong column cannot change a program in
 silence: each step but the last has [type `()`](02-language.md#grouping-and-evaluation),
