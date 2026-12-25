@@ -13,6 +13,35 @@ The compiler and its tools are written in [S0](../../.x/spec/s0/README.md).
 | [example](example.lyr) | A function with one clause for each value of a `bool` |
 | [tree](tree.lyr) | A recursive sum, a fold over it and two branches that share a subtree |
 
+## Next dialect
+
+`lyren exec --next FILE` checks a file of the [next dialect](../../build/next.md)
+and runs it in the [reference evaluator](../../interpret/README.md). The last line
+is the value of `main`. Each file of the same name in [reject](next/reject/) makes
+one mistake, and `lyren check --next` says where.
+
+```sh
+lyren exec --next lyren/compiler/examples/next/tasks.lyr
+lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
+```
+
+| Example | What it shows | Rejected twin |
+| --- | --- | --- |
+| [steps](next/steps.lyr) | Steps below each other, and a function with one clause for each case | [A case that no clause takes](next/reject/steps.lyr) |
+| [functions](next/functions.lyr) | Functions for every type, functions as values and a pipeline | |
+| [failures](next/failures.lyr) | A failure in the type of a function, and `attempt` | [A failure that the type leaves out](next/reject/failures.lyr) |
+| [owners](next/owners.lyr) | A record that is lent twice and then handed over | [A record that is used after it moved](next/reject/owners.lyr) |
+| [arrays](next/arrays.lyr) | An index that a guard or a mask proves | [An index that nothing proves](next/reject/arrays.lyr) |
+| [tasks](next/tasks.lyr) | Two tasks in a scope | [A task that would outlive its scope](next/reject/tasks.lyr) |
+| [tables](next/tables.lyr) | A table that the compiler computes | |
+| [arenas](next/arenas.lyr) | Storage from a named arena | [A box that would outlive its arena](next/reject/arenas.lyr) |
+
+`lyren build --next FILE` makes a native program. It takes [steps](next/steps.lyr)
+and [functions](next/functions.lyr) today and says for the others what it does not
+compile yet. The [transcript](next/transcript.txt) holds each command with its
+exact output. [Everyday programs](../../.x/tests/evaluation/programs/) show what
+the dialect still lacks.
+
 ## Dependent checker
 
 `lyren check --dependent FILE` checks the types and proofs of a file without
