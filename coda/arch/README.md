@@ -1,0 +1,82 @@
+# Processors
+
+What Coda knows about one processor is in a directory here. It stands for the
+processor together with the system that its programs run on.
+
+| Directory | Processor | System | What it writes |
+| --- | --- | --- | --- |
+| [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | macOS | Programs, and functions that C can call |
+| [x64](x64/README.md) | x86-64 | Linux | Programs |
+
+Files of the same name are [variants](../../lyren/build/packages.md#modules) of one
+module. `aarch64/bank.lyr` and `x64/bank.lyr` are both `env.package.arch.bank`, and a
+program chooses between them with the first file of a directory that it lists. All
+files of a program come from one directory.
+
+## What the shared code needs
+
+The [shared files](../machine/README.md) choose where values live, check the choice,
+order the moves and close the branches. They ask a processor three questions.
+
+| Module | Names | Answer |
+| --- | --- | --- |
+| `bank` | `last_free` | Spots 1 to this one are registers that a call may change |
+| | `passing` | How many inputs, results and operands of a call have a register. They have spots 1, 2 and so on |
+| | `first_kept`, `last_kept` | The spots of the registers that a function has to restore. None is above 32 |
+| | `register_of` | The number of the register behind a spot |
+| | `keeper` | A spot for no value. Moves that form a circle keep one there |
+| `forms` | `operand`, `held` | Which operand an instruction holds as a literal, so that it needs no register for it |
+| | `writes_literals` | Whether each instruction can write a literal for itself |
+| | `subject`, `subject_of` | Whether a switch or a `check` looks at the flags of the comparison right in front of it. The comparison then has no result |
+| `branches` | `step` | How many bytes the places in the code are apart |
+| | `wait` | Write a branch to a target that has no place yet. Its last four bytes carry a number |
+| | `aim` | Give such a branch its target, and return the number |
+| | `back` | Write a branch to a place that is already there, however far that is |
+
+A branch is a number that `branches` makes and reads, for example `jump` or
+`jump_if` with a condition. The witness asks `forms` as well, so it looks for an
+operand where the instruction will read it.
+
+All variants of these three modules offer the same names, and nothing else checks
+that. A name that is missing stops the build of the first program that needs it.
+
+## What a processor does for itself
+
+Everything that writes instructions belongs to one processor. The two directories
+use the same names for the same work.
+
+| Module | Work |
+| --- | --- |
+| `encoder` | The instructions as bytes. Each function has a line in the [table of its suite](../../tests/compiler/coda/machine/README.md#instructions) |
+| `frame` | The part of the stack that a function uses, and values that are passed without a register |
+| `moves` | The ordered moves as instructions |
+| `compute` | Operations and comparisons |
+| `actions` | Memory, streams, checks and charges |
+| `lower` | A function: its blocks, calls and edges |
+| `streams` | The buffers for input and output |
+| `start` | How a program starts and ends |
+| `whole` | All code of a program |
+| `object` | The file for the system |
+| `program_main` | The program that lowers a module |
+
+Both keep [what a module means](../.x/spec/semantics.md). Where the processors
+differ from it, the lowerer writes a test or another instruction.
+
+| Case | Meaning | aarch64 | x86-64 |
+| --- | --- | --- | --- |
+| Division by zero | A trap | A test in front, since the result would be zero | A test in front |
+| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | Not divided, since the processor would fault |
+| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that |
+| An access outside of the memory | A trap | A comparison in front | No page is there, and a handler makes the fault a trap |
+
+## Add a processor
+
+1. Write `encoder` with a line for each function in a table of words or bytes from
+   an assembler, see [the suite](../../tests/compiler/coda/machine/README.md#instructions).
+2. Add `bank`, `forms` and `branches`. Then `//coda:spots` with these files shows
+   and checks the choice of registers.
+3. Add the modules of the second table, and `program.files`, which lists `bank`,
+   `branches`, `forms` and `program_main`. A build finds the others by import.
+4. Add the targets to the [configuration](../.config.lyr).
+5. Run the modules of the other suites and compare them with the interpreter, as
+   [suite 69](../../tests/compiler/coda/x64/README.md) does.

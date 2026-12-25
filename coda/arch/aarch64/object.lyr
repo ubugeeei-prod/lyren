@@ -1,0 +1,232 @@
+// Write the code as an object file for macOS on aarch64. It has one section
+// and a symbol for each export. Behind these come the functions of the
+// system that the code calls, and a relocation for each call.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.graph.names
+
+let env.package.arch.library
+
+let half :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    write (n / 256 % 256)
+  )
+
+let word :=
+  | (n : u32) : u32 -> (
+    let _ := half (n % 65536);
+    half (n / 65536)
+  )
+
+// The same word so many times.
+let words :=
+  | (n count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := word n;
+      words n (count - 1)
+    )
+
+// A number in eight bytes.
+let long :=
+  | (n : u32) : u32 -> (
+    let _ := word n;
+    word 0
+  )
+
+// A name in sixteen bytes.
+let label :=
+  | (name : bytes) : u32 -> (
+    let _ := text.show name;
+    zeros (16 - size name)
+  )
+
+let zeros :=
+  | (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 0;
+      zeros (count - 1)
+    )
+
+// The commands of the header stand in front of the code.
+let header_size := 312
+
+// Write the code between two places. names.values has the entry of each
+// export, counted in instructions from the start.
+let {public} print :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let count  := cells.load b places.export_count;
+    let calls  := library.count b;
+    let length := stop - at;
+    let _      := segment length calls;
+    let _      := system 0;
+    let _      := tables b (header_size + length + 8 * calls) count calls;
+    let _      := code b at stop;
+    let _      := relocations b count calls;
+    let _      := symbols b 0 count 1 |> needed b 0 calls;
+    let _      := write 0;
+    let _      := spellings b 0 count;
+    needed_spellings b 0 calls
+  )
+
+// The header of the file with four commands. The first one is for the only
+// segment and its section `__text`, which has code alone.
+let segment :=
+  | (length calls : u32) : u32 -> (
+    let _ := word 4277009103;
+    let _ := word 16777228;
+    let _ := word 0;
+    let _ := word 1;
+    let _ := word 4;
+    let _ := word (header_size - 32);
+    let _ := words 0 2;
+    let _ := word 25;
+    let _ := word 152;
+    let _ := words 0 4;
+    let _ := long 0;
+    let _ := long length;
+    let _ := long header_size;
+    let _ := long length;
+    let _ := words 7 2;
+    let _ := word 1;
+    let _ := word 0;
+    let _ := label "__text";
+    let _ := label "__TEXT";
+    let _ := long 0;
+    let _ := long length;
+    let _ := word header_size;
+    let _ := word 2;
+    let _ := match calls with
+      | 0 -> word 0
+      | _ -> word (header_size + length);
+    let _ := word calls;
+    let _ := word 2147484672;
+    words 0 3
+  )
+
+// The oldest system for the code is macOS 13.
+let system :=
+  | (_ : u32) : u32 -> (
+    let _ := word 50;
+    let _ := word 24;
+    let _ := word 1;
+    let _ := word 851968;
+    words 0 2
+  )
+
+// Where the symbols and their names are. All of them are visible from
+// outside, first those that are defined here.
+let tables :=
+  | (b : bytes) (at count calls : u32) : u32 -> (
+    let _ := word 2;
+    let _ := word 24;
+    let _ := word at;
+    let _ := word (count + calls);
+    let _ := word (at + 16 * (count + calls));
+    let _ := spelling_size b 0 count 1 |> needed_size b 0 calls |> word;
+    let _ := word 11;
+    let _ := word 80;
+    let _ := words 0 3;
+    let _ := word count;
+    let _ := word count;
+    let _ := word calls;
+    words 0 12
+  )
+
+let spelling_size :=
+  | (b : bytes) (k count total : u32) : u32 -> match k with
+    | _ when k = count -> total
+    | _ -> (
+      let n := names.exported b k |> length_of b;
+      spelling_size b (k + 1) count (total + n)
+    )
+
+// A name has an underscore in front and a zero behind it.
+let length_of :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let at := names.spelling b f;
+    letters b at - at + 2
+  )
+
+let letters :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 0 -> at
+    | _ -> letters b (at + 1)
+
+let code :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := cells.load4 b at |> word;
+      code b (at + 4) stop
+    )
+
+// Each symbol has the place of its name, its kind and its address. Return the
+// place for the next name.
+let symbols :=
+  | (b : bytes) (k count name : u32) : u32 -> match k with
+    | _ when k = count -> name
+    | _ -> (
+      let f := names.exported b k;
+      let _ := word name;
+      let _ := word 271;
+      let _ := long (4 * names.values b f);
+      symbols b (k + 1) count (name + length_of b f)
+    )
+
+let spellings :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let _ := write 95;
+      let _ := names.exported b k |> names.print b;
+      let _ := write 0;
+      spellings b (k + 1) count
+    )
+
+let needed_size :=
+  | (b : bytes) (k calls total : u32) : u32 -> match k with
+    | _ when k = calls -> total
+    | _ -> (
+      let n := size (library.name b k) + 2;
+      needed_size b (k + 1) calls (total + n)
+    )
+
+// A symbol without an address, which the linker has to find.
+let needed :=
+  | (b : bytes) (k calls name : u32) : u32 -> match k with
+    | _ when k = calls -> 0
+    | _ -> (
+      let _ := word name;
+      let _ := word 1;
+      let _ := long 0;
+      needed b (k + 1) calls (name + size (library.name b k) + 2)
+    )
+
+let needed_spellings :=
+  | (b : bytes) (k calls : u32) : u32 -> match k with
+    | _ when k = calls -> 0
+    | _ -> (
+      let _ := write 95;
+      let _ := library.name b k |> text.show;
+      let _ := write 0;
+      needed_spellings b (k + 1) calls
+    )
+
+// The linker puts the distance into the branch at an offset. It wants the last
+// one first.
+let relocations :=
+  | (b : bytes) (count calls : u32) : u32 -> match calls with
+    | 0 -> 0
+    | _ -> (
+      let k := calls - 1;
+      let _ := library.offset b k |> word;
+      let _ := word (754974720 + count + k);
+      relocations b count k
+    )

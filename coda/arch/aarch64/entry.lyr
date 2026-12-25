@@ -1,0 +1,90 @@
+// How other code gets into the functions. An exported function has an entry
+// of the C type
+//
+//   uint32_t name(const uint64_t *inputs, uint64_t *results)
+//
+// It returns 0 after a return, 1 after a trap and 2 if a call found no room.
+// An i32 is the lower half of its word, and a result has zeros above it.
+//
+// The entry keeps x29 on its frame, see frame.lyr. Word 12 has the place for the
+// results.
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.steps
+
+let env.package.arch.frame
+
+let place := 12
+
+// The ways out that all functions share.
+let {public} exits :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _    := cells.store4 b tables.leave to;
+    let trap := frame.close b to;
+    let _    := cells.store4 b tables.trap trap;
+    let room := answer b 1 trap;
+    let _    := cells.store4 b tables.crowded room;
+    answer b 2 room
+  )
+
+let answer :=
+  | (b : bytes) (n to : u32) : u32 ->
+    encoder.literal b 0 n 0 to |> jumps.to_known b branches.jump tables.leave
+
+// The entry of the exported function f. The stack may grow by 256 KiB.
+let {public} function :=
+  | (b : bytes) (f to : u32) : u32 -> (
+    let list    := names.code b f |> code.inputs  b;
+    let results := names.code b f |> code.results b;
+    frame.open b to
+      |> encoder.store b 1 29 place
+      |> encoder.sub_pages b 16 encoder.stack 64
+      |> encoder.store b 16 29 frame.limit
+      |> take b (list + 2) (cells.load b list)
+      |> jumps.to_function b branches.call f
+      |> encoder.load b 16 29 place
+      |> give b 0 (cells.load b results)
+      |> answer b 0
+  )
+
+// The place of the inputs is in x0, so that one comes last.
+let take :=
+  | (b : bytes) (at count to : u32) : u32 -> match count with
+    | 0 -> to
+    | _ -> (
+      let k    := count - 1;
+      let type := cells.load b (at + 2 * k);
+      let next := match k with
+        | _ when k < bank.passing -> fetch b k k type to
+        | _                       -> fetch b 16 k type to |> steps.hand_over b k 16;
+      take b at k next
+    )
+
+let fetch :=
+  | (b : bytes) (d k type to : u32) : u32 -> match type with
+    | 0 -> encoder.load_half b d 0 (2 * k) to
+    | _ -> encoder.load b d 0 k to
+
+let give :=
+  | (b : bytes) (k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let next := match k with
+        | _ when k < bank.passing -> encoder.store b k 16 k to
+        | _ -> steps.take_over b k 17 to |> encoder.store b 17 16 k;
+      give b (k + 1) count next
+    )

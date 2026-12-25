@@ -345,7 +345,7 @@ A filter only reads and writes bytes, so the boot makes it with
 [Coda](../../coda/README.md) and does not need `link` for it. C0 writes its
 image, [lift](../../coda/lift/README.md) reads that as a module, the
 [passes](../../coda/graph/README.md#optimize-a-module) improve it, and
-[program](../../coda/machine/README.md#programs) writes the object file.
+[program](../../coda/arch/aarch64/README.md#programs) writes the object file.
 [darwin_coda.lyr](../../.x/darwin_coda.lyr) has these steps and
 [coda_tools.lyr](../../.x/coda_tools.lyr) the list of the passes. The driver, the
 editor and the language server call the host. They still take `bind` and `link`.

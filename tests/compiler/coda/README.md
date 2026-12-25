@@ -8,9 +8,9 @@ with one case in a line, so most new cases need no code.
 | 3 | [graph/verify.lyr](graph/verify.lyr) | The answer of the verifier to each module, and that of the compiler to modules that it does not support |
 | 51 | [graph/runs.lyr](graph/runs.lyr) | Runs in the interpreter and in the [engine of the Wasm suite](../wasm/README.md#execution-in-the-reference-engine) with stated answers |
 | 52 | [graph/passes.lyr](graph/passes.lyr) | Modules before and after the passes |
-| 55 | [machine/replay.lyr](machine/replay.lyr) | The registers, instructions, object files and runs of the lowerer for arm64 |
+| 55 | [machine/replay.lyr](machine/replay.lyr) | The registers, instructions, object files and runs of the lowerer for aarch64 |
 | 62 | [lift/replay.lyr](lift/replay.lyr) | Programs of C0 as images and as the modules that the lifter makes of them |
-| 64 | [machine/programs.lyr](machine/programs.lyr) | Whole programs on a model of arm64 and macOS, and the same modules in the interpreter |
+| 64 | [machine/programs.lyr](machine/programs.lyr) | Whole programs on a model of aarch64 and macOS, and the same modules in the interpreter |
 | 69 | [x64/programs.lyr](x64/programs.lyr) | Whole programs for Linux on x86-64, and the same modules in the interpreter |
 
 The pages of the [graph](graph/README.md), the [machine](machine/README.md), the

@@ -9,8 +9,8 @@ nor a compiler to be useful.
 | Part | Contents |
 | --- | --- |
 | [Wire v1](graph/README.md) | The format, its rules and the tools that read it |
-| [Machine code](machine/README.md) | The choice of registers with a witness, functions and whole programs for arm64, and measurements |
-| [Programs for Linux](x64/README.md) | Whole programs for x86-64, and measurements |
+| [Machine code](machine/README.md) | The choice of registers with a witness, for every processor |
+| [Processors](arch/README.md) | Programs for macOS on aarch64 and for Linux on x86-64, and measurements |
 | [Programs of C0](lift/README.md) | The lifter, which makes a module of a B0 image |
 | [Execution](.x/spec/semantics.md) | What a module does, and what a pass must preserve |
 | [Optimizations](optimizations.md) | What exists, what is missing and in which order it comes |
@@ -53,8 +53,8 @@ cc "$P/evaluate.o" -o "$P/evaluate"
 | --- | --- |
 | [sum.json](examples/sum.json) | A loop that adds the numbers up to its input |
 | [poly.json](examples/poly.json) | x squared plus two. The [WASI checks](../.x/wasi_tests.lyr) run it in Wasmtime for every integer from -32768 through 32767 |
-| [reverse.json](examples/reverse.json) | A [program](machine/README.md#programs) that writes its input backwards, up to 65,536 bytes |
-| [save.json](examples/save.json) | A function of C0 that was [measured](machine/README.md#one-function) as machine code |
+| [reverse.json](examples/reverse.json) | A [program](arch/aarch64/README.md#programs) that writes its input backwards, up to 65,536 bytes |
+| [save.json](examples/save.json) | A function of C0 that was [measured](arch/aarch64/README.md#one-function) as machine code |
 
 The [suites](../tests/compiler/coda/README.md) say what is tested and how to
 add a case.

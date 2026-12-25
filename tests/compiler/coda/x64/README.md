@@ -1,7 +1,7 @@
 # Programs of Coda on x86-64
 
 [Suite 69](programs.lyr) lowers modules to
-[programs for Linux](../../../../coda/x64/README.md) and starts them. What they
+[programs for Linux](../../../../coda/arch/x64/README.md) and starts them. What they
 write and how they end has to be what the interpreter says about the same module.
 
 - The [runs of suite 51](../graph/README.md#runs) that end with a result or a trap,
@@ -15,7 +15,7 @@ write and how they end has to be what the interpreter says about the same module
 status and the line on stderr. Its lines end a budget exactly or one unit too
 early, fill the stack, and use all pages. Those with the module
 [owing](../graph/modules/owing.json) run out of units while the code still
-[owes](../../../../coda/x64/README.md#units) some, right before a check, an access or
+[owes](../../../../coda/arch/x64/README.md#units) some, right before a check, an access or
 a tail call that would trap or go on.
 
 ```text
@@ -31,5 +31,5 @@ NAME | OLD => NEW | MODULE | REQUEST | END
 ```
 
 [wrapped.lyr](../wrapped.lyr) has what this suite shares with
-[suite 64](../machine/README.md#programs), which runs programs for arm64 on a model.
+[suite 64](../machine/README.md#programs), which runs programs for aarch64 on a model.
 The [encoder](../machine/README.md#instructions) has its table in suite 55.
