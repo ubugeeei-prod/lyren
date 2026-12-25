@@ -6,7 +6,7 @@ together are a [target](../targets/README.md).
 
 | Directory | Processor | Systems | What it writes |
 | --- | --- | --- | --- |
-| [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos) | Programs, and functions that C can call |
+| [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
 Files of the same name are [variants](../../lyren/build/packages.md#modules) of one
@@ -56,6 +56,7 @@ use the same names for the same work.
 | `lower` | A function: its blocks, calls and edges |
 | `streams` | The buffers for input and output |
 | `linux`, `macos` | What this system has to know about the processor. A processor without such a file has no programs for the system |
+| `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 
 [whole.lyr](../machine/whole.lyr) puts a program together. It takes three names from
 `lower`: `begin` decides what holds for all functions, `exits` writes ways out that
@@ -81,9 +82,10 @@ differ from it, the lowerer writes a test or another instruction.
 2. Add `bank`, `forms` and `branches`. Then `//coda:spots` with these files shows
    and checks the choice of registers.
 3. Add the modules of the second table. For Linux the module `linux` has the numbers
-   and steps that [start.lyr](../system/linux/start.lyr) puts together.
+   and steps that [start.lyr](../system/linux/start.lyr) puts together. If the code
+   compares each address and each frame, `faults` has nothing to do.
 4. [Add the target](../targets/README.md#add-a-target). Its list has one file of the
    processor and one of the system in front of
    [program_main.lyr](../machine/program_main.lyr).
-5. Run the modules of the other suites and compare them with the interpreter, as
-   [suite 69](../../tests/compiler/coda/x64/README.md) does.
+5. Give the target a [suite](../../tests/compiler/coda/linux/README.md) that runs the
+   modules of the others and compares them with the interpreter.

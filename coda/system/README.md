@@ -6,7 +6,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 
 | Directory | System | Processors | File |
 | --- | --- | --- | --- |
-| [linux](linux/) | Linux | [x86-64](../arch/x64/README.md) | A static program in the format ELF |
+| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
 A program takes the files of one directory here and of one processor. The name of a
@@ -50,10 +50,14 @@ has. All its [addresses](linux/addresses.lyr) are fixed, and the layout of the p
 divides the region that the system gives. An answer below zero is an error.
 
 [start.lyr](linux/start.lyr) holds for every processor. It puts steps of the module
-`linux` together, such as `begin`, `load` and `wait_if_zero`. The name `guarded` says how the
-code of the processor finds an access outside of the memory. If it is `by_fault`, the
-start installs a handler with a stack of its own, and the module has the handler. If
-it is `by_test`, the code compares each address and there is no handler.
+`linux` together, such as `begin`, `load` and `wait_if_zero`. The module `faults` of the
+processor writes what handles an access outside of the memory, and tells the system
+about it through [signals.lyr](linux/signals.lyr). On x86-64 such an access faults, so
+there is a handler with a stack of its own. The code for aarch64 compares each address
+and each frame before it uses them, so it needs no handler.
+
+A system can have pages of 4, 16 or 64 KiB on aarch64. All parts of a program start at a
+multiple of 64 KiB, so it runs on each of them.
 
 ## macOS
 

@@ -55,7 +55,7 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request, and the code
-comes from clang. The suite needs no assembler. To compare the last two columns
+comes from clang (now Apple clang 17.0.0). The suite needs no assembler. To compare the last two columns
 again on macOS, print both and look for a difference:
 
 ```bash

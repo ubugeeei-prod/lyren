@@ -1,0 +1,102 @@
+// What Linux has to know about aarch64: facts for its file, the numbers of its calls,
+// and the steps with which a program starts and ends. The files of
+// coda/system/linux put them together.
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.frame
+
+let env.package.arch.layout
+
+let env.package.arch.streams
+
+// The processor and its flags in the header of the file. A system can have pages of
+// 4, 16 or 64 KiB, so the parts of the file stand as if they were the largest.
+let {public} machine      := 183
+
+let {public} flags        := 0
+
+let {public} page_size    := 65536
+
+let {public} read_some    := 63
+
+let {public} write_some   := 64
+
+let {public} write_parts  := 66
+
+let {public} exit         := 94
+
+let {public} second_stack := 132
+
+let {public} on_signal    := 134
+
+// The register for the number of a call. The answer comes back in x0.
+let {public} chosen := 8
+
+let {public} input_of :=
+  | (k : u32) : u32 -> k
+
+let {public} input :=
+  | (b : bytes) (k n to : u32) : u32 -> encoder.literal b k n 0 to
+
+// Three registers that no call of the system changes.
+let {public} kept_of :=
+  | (k : u32) : u32 -> 19 + k
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> encoder.move b d x to
+
+let {public} load :=
+  | (b : bytes) (d address to : u32) : u32 ->
+    encoder.literal b d address 0 to |> encoder.load b d d 0
+
+let {public} store_number :=
+  | (b : bytes) (n address to : u32) : u32 ->
+    encoder.literal b bank.other n 0 to |> store b bank.other address
+
+let store :=
+  | (b : bytes) (x address to : u32) : u32 ->
+    encoder.literal b bank.spare address 0 to |> encoder.store b x bank.spare 0
+
+// Branch if a register is zero. The target comes later, for the four bytes in front
+// of the place that this returns.
+let {public} wait_if_zero :=
+  | (b : bytes) (x to : u32) : u32 -> branches.wait b (branches.jump_if_zero 1 x) 0 to
+
+// The system starts a program with the count of its arguments on the stack and the
+// place of the first one behind it. Keep that, and take the own stack. x29 and x28
+// stay as they are from here on.
+let {public} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.load b 0 encoder.stack 1 to
+      |> store b 0 layout.own_name
+      |> encoder.literal b 29 layout.entry 0
+      |> encoder.add_number b 1 encoder.stack 29 0
+      |> encoder.literal b bank.spare layout.low_stack 0
+      |> encoder.store b bank.spare 29 frame.limit
+      |> encoder.literal b bank.memory layout.memory 0
+      |> streams.begin b
+
+// The second input is the place of a text that ends with a zero. Make it the place
+// behind the last slash, and leave the length of the rest in x2.
+let {public} last_part :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let again := encoder.move b 2 1 to;
+    encoder.load_next b 3 2 again
+      |> encoder.compare_number b 0 3 47
+      |> encoder.choose b 1 2 1 encoder.equal
+      |> branches.back b (branches.jump_if_zero 0 3 |> branches.unless) again
+      |> encoder.sub_number b 1 2 2 1
+      |> encoder.take b 1 2 2 1
+  )
+
+// Put two parts of a line on the stack for the system: what last_part found, and a
+// text with its length. The second input gets their place.
+let {public} two_parts :=
+  | (b : bytes) (line length to : u32) : u32 ->
+    encoder.push_two b line length 2 to
+      |> encoder.push_two b 1 2 2
+      |> encoder.add_number b 1 1 encoder.stack 0

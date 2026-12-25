@@ -1,8 +1,16 @@
-# Programs of Coda on x86-64
+# Programs of Coda on Linux
 
-[Suite 69](programs.lyr) lowers modules to
-[programs for Linux](../../../../coda/arch/x64/README.md) and starts them. What they
-write and how they end has to be what the interpreter says about the same module.
+[programs.lyr](programs.lyr) lowers modules to
+[programs for Linux](../../../../coda/system/README.md#linux) and starts them. What they
+write and how they end has to be what the interpreter says about the same module. There
+is one suite for each target.
+
+| Suite | Target | Mistakes | Where CI runs it |
+| --- | --- | --- | --- |
+| 69 | [x64_linux](x64_linux.lyr) | [Table](x64_linux.wrong.txt) | In the job `native` |
+| 74 | [aarch64_linux](aarch64_linux.lyr) | [Table](aarch64_linux.wrong.txt) | In the job `processors`, with QEMU |
+
+Each runs these modules:
 
 - The [runs of suite 51](../graph/README.md#runs) that end with a result or a trap,
   as they are and after all passes. [wrap.lyr](../machine/wrap.lyr) gives each
@@ -18,13 +26,13 @@ early, fill the stack, and use all pages. Those with the module
 [owes](../../../../coda/arch/x64/README.md#units) some, right before a check, an access or
 a tail call that would trap or go on. The module [filled](../graph/modules/filled.json)
 fills the buffer of the output more than once. The line has `A times 300000` for a
-long output of one byte.
+long output of one byte. Another program writes to a pipe that nobody reads.
 
 ```text
 NAME | MODULE | REQUEST | END
 ```
 
-[wrong.txt](wrong.txt) puts a mistake into the lowerer, and the program has to end in
+The table of mistakes puts each of them into the lowerer, and the program has to end in
 another way. The first OLD in the joined source becomes NEW, so `|` cannot be part
 of it.
 

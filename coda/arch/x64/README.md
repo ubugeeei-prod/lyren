@@ -168,5 +168,5 @@ the files of the unit.
 | [streams.lyr](streams.lyr) | The buffers for input and output. A byte in a register goes to its buffer without a call, see [actions.lyr](actions.lyr) |
 | [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
 
-[Suite 69](../../../tests/compiler/coda/x64/README.md) starts such programs and
+[Suite 69](../../../tests/compiler/coda/linux/README.md) starts such programs and
 compares them with the interpreter.

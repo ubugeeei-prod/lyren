@@ -8,11 +8,16 @@ build tool. Here is what each one can do.
 | Target | State | What Coda writes | Files |
 | --- | --- | --- | --- |
 | `aarch64_macos` | Supported | An object file for a linker | [List](aarch64_macos.files) |
+| `aarch64_linux` | Programs only | A static program | [List](aarch64_linux.files) |
 | `x64_linux` | Supported | A static program | [List](x64_linux.files) |
 
 *Supported* means that Lyren builds its own tools there, and that these build them again
 with the same bytes. A target that only runs programs so far has the state
-*programs only*, and a profile cannot name it.
+*programs only*, and a profile cannot name it. On `aarch64_linux` the compiler, the
+lifter, the passes and the lowerer make themselves again with the same bytes. The
+other tools ask the system for more than input and output, and
+[what lowers those](../../lyren/compiler/backends/native/README.md) does not know this
+target.
 
 A list has one file of the processor, one of the system and the main file. The
 others follow [by import](../../lyren/build/packages.md#modules). `//coda:NAME` is the
