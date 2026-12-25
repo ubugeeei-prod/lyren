@@ -190,7 +190,35 @@ let laws := [
 ```
 
 In S0, `lyren fmt` keeps the spaces between the words of such a line, so a table
-that somebody wrote by hand stays.
+that somebody wrote by hand stays. Only [labels](#rows-of-one-shape) have columns.
+
+### Rows of one shape
+
+Rows that start with the same words also have their labels in columns, as in
+[12.out](../../tests/compiler/tooling/layout/12.out) and
+[labels.out](../../tests/compiler/fmt/labels.out):
+
+```
+task (name := "smoke",     action := example,                 after := [stage]),
+task (name := "bootstrap", action := test "//bootstrap:spec", after := [stage]),
+task (name := "std_tests", after := std_suites),
+```
+
+A row is an element of a list, a step of a sequence, the payload of a constructor
+or the value behind an operator. It stands on one line, and the first group in it
+that starts with a label has two labels or more. Rows on consecutive lines share a
+column when they have the same indentation, start with the same words and the same
+label, as `task (name`, and have the same labels before the column. The label in the
+column may differ, so a row can leave a field out, but then no other column follows.
+Blank lines may separate declarations.
+
+What stands behind the group has a column too, like `to_be` in
+`expect (area (width := 2, height := 30)) to_be 60`. A row starts columns of its own
+where a label would move by more than 16 columns or a line would pass 88, without
+the comment behind it. At most seven columns follow the first label, and all other
+words of a row stand one space apart. S0 keeps two tokens without a space together,
+so a label right behind its comma starts no column there. Arguments without labels,
+as in `cell 10 "b"`, follow the rules for [words](#columns).
 
 ### One pass for both dialects
 
