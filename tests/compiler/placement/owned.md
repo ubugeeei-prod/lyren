@@ -86,3 +86,22 @@ the same values.
 
 The checker accepts these. The evaluator gives the same values and drops as many values,
 and it runs holding_read, which is 1.
+
+## Contents of cells
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| crate_tuple | An exchange gives a tuple back, and the scope drops two others. | `heap-1 heap-3 heap-2 heap-4`, then `value 4` |
+| crate_result | A write drops the box of `ok`, an exchange gives an `err` with another back. | `heap-1` before `heap+3`, then `heap-2 heap-3` and `value 7` |
+| crate_record | A function gives the cell of a record back. | `heap-3`, then `value 3` |
+| crate_lent | A function takes the option out through a loan, twice. | `heap-1` once, then `value (true, false)` |
+| crate_vector | A vector of such cells, one written and one popped. | `heap-1` once, then `value 1` |
+| crate_full | A write whose box is refused leaves the old option there. | `r+1 r!2 r-1`, then `value (err oom, 1)` |
+| crate_moved | An option is read after it moved into a cell. | rejected ownership at `x` |
+| crate_kept | Old contents leave the scope of the arena that serves them. | rejected region at `a` |
+| crate_param | New contents that a function was given. | unsupported expression at `x` |
+| crate_escape | Contents of a local arena for an older cell. | unsupported expression at `some` |
+
+The checker accepts the first six and crate_param, which the evaluator runs. It rejects
+crate_moved for ownership and crate_escape for region, and crate_kept is unsupported
+`region` there.
