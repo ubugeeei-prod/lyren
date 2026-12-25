@@ -1,0 +1,311 @@
+// What the source has at the place of a verdict, for the messages of verdicts.lyr and
+// reasons.lyr, which name it and write the repair with it, as div n 2 for n / 2.
+
+// What to write for a rejected operator. No chapter gives integers / and %, since the
+// four functions of chapter 16 name how they round, and none gives == and !=. The rule
+// rejects one operator with its inputs open, (_ / _), at its parenthesis.
+let operator_text :=
+  | (out b : bytes) (root offset : u32) : u32 -> (
+    let node := split_at b root offset 0;
+    match source_byte b offset with
+      | 37 -> (
+        let _ := put_text out "Integers have no %, since it would not say how the " 0;
+        let _ := put_text out "division rounds. Write mod" 0;
+        let _ := put_operands out b node " ";
+        let _ := put_text out " to round down, or rem" 0;
+        let _ := put_operands out b node " ";
+        put_text out " to round toward zero" 0
+      )
+      | 40 -> (
+        let _ := put_text out "Integers have no / and no %. Write div or mod to " 0;
+        put_text out "round down, or quot or rem to round toward zero" 0
+      )
+      | 47 -> (
+        let _ := put_text out "Integers have no /, since it would not say how it " 0;
+        let _ := put_text out "rounds. Write div" 0;
+        let _ := put_operands out b node " ";
+        let _ := put_text out " to round down, or quot" 0;
+        let _ := put_operands out b node " ";
+        put_text out " to round toward zero" 0
+      )
+      | 33 -> (
+        let _ := put_text out "There is no !=. Write !(" 0;
+        let _ := put_sides out b node " = ";
+        put_byte out 41
+      )
+      | _  -> (
+        let _ := put_text out "There is no ==. Write " 0;
+        put_sides out b node " = "
+      )
+  )
+
+let put_operands :=
+  | (out b : bytes) (node : u32) (between : bytes) : u32 -> (
+    let _ := put_byte out 32;
+    put_sides out b node between
+  )
+
+// Both sides of an infix expression, or x and y if one of them is too long to read or
+// an expression that only its operator holds together.
+let put_sides :=
+  | (out b : bytes) (node : u32) (between : bytes) : u32 -> (
+    let left  := left_side b node;
+    let right := right_side b node;
+    let named := match short_operand b left with
+      | true  -> short_operand b right
+      | false -> false;
+    let _ := put_operand out b left named "x";
+    let _ := put_text out between 0;
+    put_operand out b right named "y"
+  )
+
+let left_side :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> first_child b node
+
+let right_side :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> next_sibling b (first_child b node)
+
+let put_operand :=
+  | (out b : bytes) (node : u32) (named : bool) (other : bytes) : u32 ->
+    match named with
+      | true  -> put_source out b (node_start b node) (node_end b node)
+      | false -> put_text out other 0
+
+// The most bytes of the source that a message repeats.
+let most_repeated := 24
+
+// Whether a message can repeat an operand: a name, a number, a field or a group.
+let short_operand :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> (
+      let start := node_start b node;
+      let end   := node_end   b node;
+      match node_kind b node with
+        | _ when start + most_repeated < end -> false
+        | 1  -> opposite (source_byte b start = 95)
+        | 2  -> true
+        | 8  -> written_plainly b start end
+        | 26 -> written_plainly b start end
+        | _  -> false
+    )
+
+// Whether some source fits into a line of JSON as it stands.
+let written_plainly :=
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> (
+      let c := source_byte b i;
+      match c with
+        | 34             -> false
+        | 92             -> false
+        | _ when c < 32  -> false
+        | _ when 126 < c -> false
+        | _              -> written_plainly b (i + 1) end
+    )
+
+// The infix expression whose operator holds an offset, or 0: the innermost node there,
+// since no operand holds it.
+let split_at :=
+  | (b : bytes) (node offset steps : u32) : u32 -> (
+    let (child, taken) := holding b (inner_parts b node offset) offset (steps + 1);
+    match child with
+      | 0 when node_kind b node = tree_infix -> node
+      | 0 -> 0
+      | _ -> split_at b child offset taken
+  )
+
+// The two sides of an operator at whose right one offset is have integer types that
+// differ. The smaller side converts without a failure.
+let sides_text :=
+  | (out b text : bytes) (root offset : u32) (left right : (u32, u32)) : u32 -> (
+    let node  := split_at b root (spaces_start b offset - 1) 0;
+    let width := number_width text left;
+    let given := number_width text right;
+    let _     := put_text out "The left side has type " 0;
+    let _     := put_part out text left;
+    let _     := put_text out " and the right side " 0;
+    let _     := put_part out text right;
+    let _     := put_text out ", and both need one type. Convert " 0;
+    match true with
+      | _ when width < given -> put_converted out b text "the left" right
+        (left_side b node)
+      | _ when given < width -> put_converted out b text "the right" left
+        (right_side b node)
+      | _                    -> put_converted out b text "one" left 0
+  )
+
+let put_converted :=
+  | (out b text side : bytes) (ty : (u32, u32)) (node : u32) : u32 -> (
+    let _ := put_text out side       0;
+    let _ := put_text out ", as in " 0;
+    let _ := put_part out text       ty;
+    let _ := put_byte out 32;
+    put_operand out b node (short_operand b node) "x"
+  )
+
+// What nothing proves at a place, or what is known not to hold there: that the index is
+// below the length, that the divisor is not 0, that the count is below the width or
+// that the number fits. held is the type of what an index reads and ty its own.
+let proof_text :=
+  | (out b text : bytes) (root offset : u32) (word held ty : (u32, u32))
+    (proves : bool) : u32 -> (
+    let node  := starting_at b root offset 0;
+    let named := match true with
+      | _ when opposite (short_operand b node) -> false
+      | _ when proves -> true
+      | _             -> opposite (part_is text word "divisor");
+    let limit := held_length text held;
+    let _     := put_text out (match proves with
+      | true  -> match named with
+        | true  -> "Nothing shows that the "
+        | false -> "Nothing shows that this "
+      | false -> match named with
+        | true  -> "The "
+        | false -> "This ") 0;
+    let _ := put_text out (place_noun text word) 0;
+    let _ := match named with
+      | true  -> (
+        let _ := put_byte out 32;
+        put_operand out b node true ""
+      )
+      | false -> 0;
+    let _ := put_text out (place_state text word proves) 0;
+    let _ := match part_starts text ty "i" with
+      | true  -> put_text out "at least 0 and " 0
+      | false -> 0;
+    let _ := match part_is text word "index" with
+      | true  -> put_length out b text offset limit
+      | false -> 0;
+    match proves with
+      | false -> 0
+      | true  -> match in_guard b root offset 0 with
+        | true  -> (
+          let _ := put_text out ", and a guard may not fail. " 0;
+          put_text out "Test it in one before this" 0
+        )
+        | false -> (
+          let _ := put_text out ". Test it in a guard" 0;
+          let _ := match named with
+            | true  -> guard_text out b text node word limit ty
+            | false -> 0;
+          let _ := put_text out ". If the function should fail instead, " 0;
+          let _ := put_text out "write / fail " 0;
+          let _ := put_text out (open_failure text word) 0;
+          put_text out " behind the result type" 0
+        )
+  )
+
+// Whether a node is a name or a field that starts with one.
+let named_kind :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match node_kind b node with
+      | 1  -> true
+      | 26 -> true
+      | _  -> false
+
+let place_noun :=
+  | (text : bytes) (word : (u32, u32)) : bytes -> match true with
+    | _ when part_is text word "index"   -> "index"
+    | _ when part_is text word "divisor" -> "divisor"
+    | _ when part_is text word "count"   -> "count"
+    | _                                  -> "number"
+
+let place_state :=
+  | (text : bytes) (word : (u32, u32)) (proves : bool) : bytes -> match proves with
+    | true  -> match true with
+      | _ when part_is text word "index"   -> " is "
+      | _ when part_is text word "divisor" -> " is not 0"
+      | _ when part_is text word "count"   -> " is below the width of the number"
+      | _                                  -> " fits the new type"
+    | false -> match true with
+      | _ when part_is text word "index"   -> " is not "
+      | _ when part_is text word "divisor" -> " is 0"
+      | _ when part_is text word "count"   -> " is not below the width of the number"
+      | _                                  -> " does not fit the new type"
+
+let open_failure :=
+  | (text : bytes) (word : (u32, u32)) : bytes -> match true with
+    | _ when part_is text word "index"   -> "bounds"
+    | _ when part_is text word "divisor" -> "zero_divisor"
+    | _ when part_is text word "count"   -> "invalid_shift"
+    | _                                  -> "out_of_range"
+
+// The length of an array type, the number at its end, or an empty range.
+let held_length :=
+  | (text : bytes) (held : (u32, u32)) : (u32, u32) -> (
+    let (_, stop) := held;
+    match part_starts text held "array " with
+      | false -> (stop, stop)
+      | true  -> (
+        let from := last_word text held stop;
+        match failure_digits text from stop = stop with
+          | true  -> (from, stop)
+          | false -> (stop, stop)
+      )
+  )
+
+let last_word :=
+  | (text : bytes) (part : (u32, u32)) (i : u32) : u32 -> (
+    let (from, _) := part;
+    match i with
+      | _ when i = from               -> i
+      | _ when get (text, i - 1) = 32 -> i
+      | _                             -> last_word text part (i - 1)
+  )
+
+// The length that an index stays below, as a number if its type has one, and the name
+// of what it reads if that stands right before the bracket.
+let put_length :=
+  | (out b text : bytes) (offset : u32) (limit : (u32, u32)) : u32 -> (
+    let _ := put_text out "below " 0;
+    let _ := match has_part limit with
+      | true  -> (
+        let _ := put_part out text limit;
+        put_text out ", " 0
+      )
+      | false -> 0;
+    let _    := put_text out "the length" 0;
+    let from := match offset < 2 with
+      | true  -> 0
+      | false -> match source_byte b (offset - 1) with
+        | 91 -> name_from b (offset - 1)
+        | _  -> offset - 1;
+    match true with
+      | _ when offset < 2        -> 0
+      | _ when from = offset - 1 -> 0
+      | _ -> (
+        let _ := put_text out " of " 0;
+        put_source out b from (offset - 1)
+      )
+  )
+
+// Where the name starts that ends at i.
+let name_from :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when name_stop b (i - 1) = i - 1 -> i
+    | _                                  -> name_from b (i - 1)
+
+// A guard that proves the place. An index of a signed type could be negative, so none
+// is short enough for it.
+let guard_text :=
+  | (out b text : bytes) (node : u32) (word limit ty : (u32, u32)) : u32 ->
+    match true with
+      | _ when part_is text word "divisor" -> (
+        let _ := put_text out ", as in when 0 < " 0;
+        put_operand out b node true ""
+      )
+      | _ when opposite (part_starts text ty "u") -> 0
+      | _ when opposite (has_part limit)          -> 0
+      | _ -> (
+        let _ := put_text out ", as in when " 0;
+        let _ := put_operand out b node true "";
+        let _ := put_text out " < " 0;
+        put_part out text limit
+      )

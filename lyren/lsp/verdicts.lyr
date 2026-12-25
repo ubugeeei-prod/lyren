@@ -152,49 +152,63 @@ let verdict_found :=
     : u32 -> (
     let node := starting_at b root offset 0;
     let end  := verdict_end b text node from at offset;
-    let (lead, trail) := match code with
-      | 30 when opened_pattern b node -> around_opening text from at
-      | 30 -> around_rule b text from at offset
-      | 31 -> ("Not checked yet: unsupported ", feature_hint b text from at offset)
-      | _  -> ("Not checked: the checker's ", " limit was reached");
-    let _ := item_start out b code offset end;
-    let _ := put_text out lead 0;
-    let _ := put_range out text from at;
-    let plain := size trail;
-    let told  := told_reason out b text root code from at offset reason plain;
-    let _     := match told with
+    let _    := item_start out b code offset end;
+    let told := match code with
+      | 30 -> told_rule out b text root node from at offset reason
+      | 31 -> told_hole out text reason "" true
+      | _  -> false;
+    let _ := match told with
       | true  -> 0
-      | false -> put_text out trail 0;
+      | false -> plain_text out b text code from at offset reason;
     item_end out
   )
 
-// Write the reason of a verdict instead of trail, if it has words, or else what its rule
-// always means. What around_rule says of the place, as of an old form of an import,
-// says more than either.
-let told_reason :=
-  | (out b text : bytes) (root code from at offset : u32) (reason : (u32, u32))
-    (trail : u32) : bool -> (
+// Say what is wrong at a place that a rule rejects and return whether something is
+// known of it. What the place tells by itself, as of an old form of an import, says
+// more than the reason of the checker, and that says more than the rule always means.
+let told_rule :=
+  | (out b text : bytes) (root node from at offset : u32) (reason : (u32, u32))
+    : bool -> (
     let (start, end) := reason;
     let proves := detail_is text from at "effect";
+    let hint   := match opened_pattern b node with
+      | true  -> opening_hint text from at
+      | false -> place_hint b text from at offset;
+    match true with
+      | _ when 0 < size hint -> (
+        let _ := put_text out hint 0;
+        true
+      )
+      | _ when detail_is text from at "operator" -> (
+        let _ := operator_text out b root offset;
+        true
+      )
+      | _ when reason_text out b text root offset start end proves -> true
+      | _ -> rule_text out b text from at offset
+  )
+
+let told_hole :=
+  | (out text : bytes) (reason : (u32, u32)) (lead : bytes) (called : bool) : bool -> (
+    let (start, end) := reason;
     let before := load_word out 0;
+    let word   := told_part text start end 0;
+    let _      := hole_text out text lead word (told_part text start end 1) called;
+    opposite (load_word out 0 = before)
+  )
+
+// Name the rule, the form or the limit alone.
+let plain_text :=
+  | (out b text : bytes) (code from at offset : u32) (reason : (u32, u32)) : u32 -> (
+    let (lead, trail) := match code with
+      | 30 -> ("Rejected by the ", " check")
+      | 31 -> ("Not checked yet: unsupported ", feature_hint b text from at offset)
+      | _  -> ("Not checked: the checker's ", " limit was reached");
+    let _ := put_text out lead 0;
+    let _ := put_range out text from at;
+    let _ := put_text out trail 0;
     match code with
-      | 31 -> (
-        let word := told_part text start end 0;
-        let _    := hole_text out text word (told_part text start end 1);
-        opposite (load_word out 0 = before)
-      )
-      | 30 when trail = size " check" -> (
-        let _ := put_text out " check: " 0;
-        match reason_text out b text root offset start end proves with
-          | true  -> true
-          | false -> match rule_text out b text from at offset with
-            | true  -> true
-            | false -> (
-              let _ := store_word out 0 before;
-              false
-            )
-      )
-      | _  -> false
+      | 31 when told_hole out text reason ". " false -> 0
+      | _                                            -> 0
   )
 
 // The outermost node below node that starts at offset, or 0. Nodes that
@@ -232,30 +246,25 @@ let operator_length :=
     | 47 -> 1
     | _  -> 2
 
-// The text before and after the rule that rejects a unit. Of the rules that
-// report.lyr in lyren/elaborate names, ambiguous is no check, and a reader
-// of the first dialect may not know what the others with a text ask for.
-let around_rule :=
-  | (b text : bytes) (from at offset : u32) : (bytes, bytes) -> match at with
+// What a rule means at a place, or nothing where the reason of the checker says it. Of
+// the rules that report.lyr in lyren/elaborate names, a reader of the first dialect may
+// not know what those here ask for.
+let place_hint :=
+  | (b text : bytes) (from at offset : u32) : bytes -> match at with
     | _ when detail_is text from at "ambiguous" ->
-      ("Rejected as ", ": more than one clause fits. Write a type that chooses one")
-    | _ when detail_is text from at "operator"  ->
-      ("Rejected by the ", operator_hint b offset)
-    | _ when detail_is text from at "scope"     ->
-      ("Rejected by the ", scope_hint b offset)
-    | _ when detail_is text from at "type"      ->
-      ("Rejected by the ", type_hint b offset)
-    | _ when detail_is text from at "decision"  ->
-      ("Rejected by the ", " check: nothing decides this equality")
+      "More than one clause fits. Write a type that chooses one"
+    | _ when detail_is text from at "scope"     -> scope_hint b offset
+    | _ when detail_is text from at "type"      -> type_hint b offset
+    | _ when detail_is text from at "decision"  -> "Nothing decides this equality"
     | _ when detail_is text from at "stage"     ->
-      ("Rejected by the ", " check: only a run of the program gives this value")
+      "Only a run of the program gives this value"
     | _ when detail_is text from at "storage"   ->
-      ("Rejected by the ", " check: write / alloc, fail oom behind the result type")
+      "This needs memory. Write / alloc, fail oom behind the result type"
     | _ when detail_is text from at "evidence"  ->
-      ("Rejected by the ", " check: nothing proves what the function asks for")
+      "Nothing proves what the function asks for"
     | _ when detail_is text from at "copy" ->
-      ("Rejected by the ", " check: the function uses this value twice, and it moves")
-    | _                                    -> ("Rejected by the ", " check")
+      "The function uses this value twice, and it moves"
+    | _                                    -> ""
 
 // Whether a node is the pattern of let (a, b) := e, which no arm starts before.
 let opened_pattern :=
@@ -263,40 +272,30 @@ let opened_pattern :=
     | 14 -> takes_apart b node
     | _  -> false
 
-// The text around the rule that rejects the pattern of let (a, b) := e.
-let around_opening :=
-  | (text : bytes) (from at : u32) : (bytes, bytes) -> match at with
+// What a rule means at the pattern of let (a, b) := e.
+let opening_hint :=
+  | (text : bytes) (from at : u32) : bytes -> match at with
     | _ when detail_is text from at "coverage" ->
-      ("Rejected by the ", " check: the pattern of a let must take every value")
+      "The pattern of a let must take every value"
     | _ when detail_is text from at "type"     ->
-      ("Rejected by the ", " check: the value does not have the shape of the pattern")
-    | _                                        -> ("Rejected by the ", " check")
-
-// What to write for a rejected operator. No chapter gives integers / and %,
-// since the four functions of chapter 16 name how they round. The rule rejects
-// one operator with its inputs open, (_ / _), at its parenthesis.
-let operator_hint :=
-  | (b : bytes) (offset : u32) : bytes -> match source_byte b offset with
-    | 37 -> " check: write mod x y or rem x y"
-    | 40 -> " check: write div x y or quot x y"
-    | 47 -> " check: write div x y or quot x y"
-    | _  -> " check: write x = y, or !(x = y) for !="
+      "The value does not have the shape of the pattern"
+    | _                                        -> ""
 
 // What to write for a name that no scope gives. In the list of an import that
 // is one which the module keeps for itself or does not have, or a second one.
 let scope_hint :=
   | (b : bytes) (offset : u32) : bytes -> match in_import b offset with
-    | true  -> " check: import {public} names of the module, each once"
-    | false -> " check"
+    | true  -> "An import takes {public} names of the module, each once"
+    | false -> ""
 
 // What to write for a rejected type. A binding of chapter 35 only exports, so a
 // direction "import" is an old way to write a function of another language.
 let type_hint :=
   | (b : bytes) (offset : u32) : bytes -> match spells_at b offset "\"import\"" 0 with
-    | false -> " check"
+    | false -> ""
     | true  -> match gives_direction b offset with
-      | true  -> " check: declare a function from outside with foreign (...)"
-      | false -> " check"
+      | true  -> "Declare a function from outside with foreign (...)"
+      | false -> ""
 
 // Whether the text before offset is direction :=, with any spaces.
 let gives_direction :=

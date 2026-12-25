@@ -162,31 +162,36 @@ the checker never rejects one.
 
 | Code | Severity | Verdict |
 | --- | --- | --- |
-| N30 | Error | A rule rejects the unit, as in `Rejected by the type check: expected u32, found string`, or no candidate is chosen, as in `Rejected as ambiguous: more than one clause fits. Write a type that chooses one` |
+| N30 | Error | A rule rejects the unit, as in `Expected u32, found string`, or no candidate is chosen, as in `More than one clause fits. Write a type that chooses one` |
 | N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
 | N32 | Warning | A [checker limit](../elaborate/limits.md) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap, or its [two replays](../audit/README.md) of a proof disagree |
 
-What follows the name of the check comes from one of three places, and the first that
-has words is used:
+The message of N30 comes from one of three places, and the first that has words is used:
 
-1. [verdicts.lyr](verdicts.lyr) knows an old or foreign form by its place alone. For
-   `==` it says `write x = y, or !(x = y) for !=`, and for `/` between integers
-   `write div x y or quot x y`.
+1. [verdicts.lyr](verdicts.lyr) knows an old or foreign form by its place alone, such
+   as the direction `"import"`, and [operands.lyr](operands.lyr) one with an operator.
+   For `n / 2` between integers it says `Integers have no /, since it would not say how
+   it rounds. Write div n 2 to round down, or quot n 2 to round toward zero`.
 2. [reasons.lyr](reasons.lyr) words the [reason](../elaborate/README.md#reasons) that
    the checker noted, with the types or the names that belong to it, as in
-   `nothing here has the name heigth. A similar name is height`, or
-   `this index is below the length` for the proof that a place lacks.
-3. The same file knows what a rule without a reason always means, as in
-   `nothing shows that this ends` for the termination check.
+   `Nothing here has the name heigth. A similar name is height`. Of a proof that a place
+   lacks [operands.lyr](operands.lyr) says what it is about, as in
+   `Nothing shows that the index n is below 4, the length of codes`.
+3. The first file knows what a rule without a reason always means, as in
+   `Nothing shows that the calls of count end` for the termination check.
 
-Any other line ends behind `check`. A message says what is wrong in the words of the
-source and then, if there is one usual way out, the step to take. It states only what
-the checker knows: when a type has no spelling, or two types read the same, the line
-leaves that part out. For a hole of a text N31 also names what the hole holds:
+Only a message without any of them names the check, as in `Rejected by the type check`.
+A message says what is wrong in the words of the source and then, if there is one usual
+way out, the step to take. A step that suits few programs comes last and says when. It
+states only what the checker knows: when a type has no spelling, or two types read the
+same, the line leaves that part out, and it shows a guard only if that one proves the
+place. For a hole of a text N31 also names what the hole holds, and a function there,
+which never has a text, needs no other words:
 
 ```text
-Not checked yet: unsupported expression. A text shows numbers and texts, and this is a function, u32 -> u32. An input may be missing
+Not checked yet: unsupported expression. A text shows numbers and texts, and this is a value of type bool
+A text shows numbers and texts, and this is a function, u32 -> u32. An input may be missing
 ```
 
 `lyr check` shows the same items with the same codes, as errors or
