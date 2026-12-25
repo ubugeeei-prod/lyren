@@ -197,6 +197,15 @@ await of a future. A turn is `unsupported` elsewhere:
 - beside a task in a `race`, or in a `join` that has other children too,
 - while a binding of the task or the child holds an arena.
 
+### Times
+
+[`pass_time`](../elaborate/host.md) pauses a task until a deadline, and elsewhere is
+`unsupported` where `give_turn` is. The clock is a number. It stands still while a task
+can go on, and once every task waits it moves to the next deadline, as
+[RUN.UNIT.236](../.x/tests/evaluation/units/times.lyr) shows. So a run waits for no time,
+and its order is the same each time. [loops.lyr](loops.lyr) keeps the requests. Tasks
+that give their turns without an end keep the clock where it is.
+
 ### Turns of children
 
 The children of a `join` or a `race` run in rounds, see [joins.lyr](joins.lyr). In each

@@ -1,0 +1,187 @@
+// Tasks that wait for a time, the event loop of chapter 29. pass_time makes a request
+// and pauses until its deadline. Whoever gives the task its turn asks the request
+// whether it is due. A request that was asked in this round already begins a new one.
+// If nothing moved on in the last round, all tasks wait. Then the clock moves to the
+// next deadline. It is a number that starts at zero, so a run waits for no time and
+// gives the same order each time. A native program does the same with a driver, see
+// loops.lyr of the generator.
+//
+// A request holds a deadline, the round in which it was asked last and the next
+// request. A deadline holds seconds, nanoseconds and nothing.
+let value_request := 56
+
+// The third word of shared_turns names two records once the run has a request: the
+// first request, the seconds and the nanoseconds of the clock, then the number of the
+// round and whether it moved anything on.
+let run_loop := 3996284
+
+let loop_state :=
+  | (v : bytes) (at : u32) : u32 -> match load_word v run_loop with
+    | 0 -> (
+      let state := new_value v value_rest 0 0 0 at;
+      let _     := new_value v value_rest 0 0 0 at;
+      let _     := match run_halted v with
+        | true  -> 0
+        | false -> store_word v run_loop state;
+      state
+    )
+    | _ -> load_word v run_loop
+
+let note_progress :=
+  | (v : bytes) (moved : u32) : u32 -> match load_word v run_loop with
+    | 0 -> 0
+    | _ -> store_word v (load_word v run_loop + 24) moved
+
+// A task or a child that begins moves on, and so does a body after give_turn.
+let note_start :=
+  | (v : bytes) (held : u32) : u32 -> match paused v held with
+    | true  -> 0
+    | false -> note_progress v 1
+
+let comes_before :=
+  | (seconds nanos second part : u32) : bool -> match true with
+    | _ when seconds < second -> true
+    | _ when second < seconds -> false
+    | _                       -> nanos < part
+
+let is_due :=
+  | (v : bytes) (state request : u32) : bool -> (
+    let deadline := value_first v request;
+    opposite (
+      comes_before (value_second v state) (value_third v state)
+        (value_first v deadline) (value_second v deadline)
+    )
+  )
+
+let pass_time :=
+  | (b v : bytes) (argument open at : u32) : u32 -> (
+    let first   := evaluate b v argument take_consume;
+    let second  := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b argument) take_consume;
+    let request := match run_halted v with
+      | true  -> 0
+      | false -> submit_time v (value_first v first) (value_first v second) at;
+    let turns   := load_word v run_turns;
+    let waits   := match turns with
+      | 0 -> true
+      | 1 -> 0 < open
+      | _ -> false;
+    match true with
+      | _ when run_halted v     -> 0
+      | _ when opposite waits   -> lacking v lacking_call at
+      | _ when 0 < open         -> pause_step v step_turn request 0 at
+      | _                       -> wait_in_body b v request at
+  )
+
+// The body of a scope is no task, so its tasks have a turn each time that it asks.
+let wait_in_body :=
+  | (b v : bytes) (request at : u32) : u32 -> (
+    let scope := load_word v run_open_tasks;
+    let _     := match scope with
+      | 0 -> 0
+      | _ -> wait_for_tasks b v scope until_round at;
+    match true with
+      | _ when run_halted v -> forget_request v request
+      | _ when asks_due v request at -> shared_value shared_unit
+      | _ when run_halted v -> 0
+      | _ -> wait_in_body b v request at
+  )
+
+// The deadline stops at the last second that a number holds.
+let submit_time :=
+  | (v : bytes) (seconds nanos at : u32) : u32 -> (
+    let state    := loop_state v at;
+    let now      := value_second v state;
+    let sum      := value_third v state + nanos % 1000000000;
+    let half     := seconds / 2 + now / 2 + (seconds % 2 + now % 2) / 2;
+    let second   := match half < 2147483640 with
+      | true  -> seconds + now + nanos / 1000000000 + sum / 1000000000
+      | false -> 4294967295;
+    let deadline := new_value v value_rest second (sum % 1000000000) 0 at;
+    let round    := value_first v (state + 16);
+    let request  := new_value v value_request deadline round (value_first v state) at;
+    let _        := match run_halted v with
+      | true  -> 0
+      | false -> store_word v (state + 4) request;
+    let _ := note_progress v 1;
+    request
+  )
+
+// Zero stands for give_turn, whose caller goes on at its next turn.
+let go_on_turn :=
+  | (v : bytes) (request at : u32) : u32 -> match request with
+    | 0 -> (
+      let _ := note_progress v 1;
+      shared_value shared_unit
+    )
+    | _ -> match asks_due v request at with
+      | true  -> shared_value shared_unit
+      | false -> pause_step v step_turn request 0 at
+
+let asks_due :=
+  | (v : bytes) (request at : u32) : bool -> (
+    let state := load_word v run_loop;
+    let _     := take_steps v 1;
+    let _     := match value_second v request = value_first v (state + 16) with
+      | true  -> begin_round v state
+      | false -> 0;
+    match true with
+      | _ when run_halted v -> false
+      | _ when is_due v state request -> (
+        let _ := forget_request v request;
+        let _ := note_progress  v 1;
+        true
+      )
+      | _ -> (
+        let _ := store_word v (request + 8) (value_first v (state + 16));
+        false
+      )
+  )
+
+let begin_round :=
+  | (v : bytes) (state : u32) : u32 -> (
+    let next := match value_second v (state + 16) with
+      | 0 -> next_deadline v state (value_first v state) 0
+      | _ -> 0;
+    let _ := match next with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word v (state + 8) (value_first v next);
+        store_word v (state + 12) (value_second v next)
+      );
+    let _ := store_word v (state + 20) (value_first v (state + 16) + 1);
+    note_progress v 0
+  )
+
+// The first deadline that the clock did not reach yet, or zero. A request that is due
+// may wait for a scope around, whose tasks have no turn now.
+let next_deadline :=
+  | (v : bytes) (state request found : u32) : u32 -> match request with
+    | 0 -> found
+    | _ -> (
+      let deadline := value_first v request;
+      let better   := match true with
+        | _ when is_due v state request -> false
+        | _ when found = 0              -> true
+        | _ -> comes_before (value_first v deadline) (value_second v deadline)
+          (value_first v found) (value_second v found);
+      let kept := match better with
+        | true  -> deadline
+        | false -> found;
+      next_deadline v state (value_third v request) kept
+    )
+
+// Take a request out of the list, once it is due or when its task never goes on.
+let forget_request :=
+  | (v : bytes) (request : u32) : u32 -> match request with
+    | 0 -> 0
+    | _ -> forget_after v (load_word v run_loop + 4) request
+
+// The word at place names a request of the list.
+let forget_after :=
+  | (v : bytes) (place request : u32) : u32 -> match load_word v place with
+    | 0 -> 0
+    | _ -> match load_word v place = request with
+      | true  -> store_word v place (value_third v request)
+      | false -> forget_after v (load_word v place + 12) request
