@@ -3,8 +3,9 @@
 // settling filter hands over what each use gave a type parameter that an entry names,
 // and what a handler gave one of an operation that it answers, see write_type in
 // lyren/elaborate/answers.lyr. It also has the type of the elements of an array
-// literal, under the node of the literal, and that of the value of a let, under the
-// name that it binds. The words lie behind those of pauses.lyr:
+// literal, under the node of the literal, that of the value of a let, under the name
+// that it binds, and that of each comptime e, under its own node. The words lie behind
+// those of pauses.lyr:
 //
 //   0   how many words the rows take
 //   4   for each row where the name of the use starts, or the node of the name if a
@@ -68,9 +69,10 @@ let told_stop :=
 let told_row :=
   | (b : bytes) (node : u32) : bool -> match image_place b node with
     | false -> false
-    | true  -> match node_kind b node = tree_array with
-      | true  -> true
-      | false -> told_name b node
+    | true  -> match node_kind b node with
+      | 29 -> true
+      | 8  -> 0 < stage_mark b node
+      | _  -> told_name b node
 
 let told_name :=
   | (b : bytes) (name : u32) : bool -> match image_place b name with
@@ -100,16 +102,52 @@ let load_part :=
       | 2 -> told_name b own
       | 3 -> told_name b own
       | 8 -> own - 1 < 5
-      | _ -> kind < 11;
+      | 11 -> parts % 2 = 0
+      | 12 -> told_name b own
+      | 13 -> parts = 1
+      | 14 -> parts = 0
+      | _  -> kind < 11;
+    let means := match kind with
+      | 7  -> 0
+      | 11 -> 0
+      | _  -> own;
+    let row  := told_words g;
     let kept := match true with
       | _ when left = 0       -> false
       | _ when 64 < parts     -> false
       | _ when opposite named -> false
-      | _                     -> keep_told g kind own parts;
-    match kept with
+      | _                     -> keep_told g kind means parts;
+    let loaded := match kept with
       | true  -> load_parts g b parts (left - 1)
+      | false -> false;
+    match loaded with
+      | true  -> (
+        let _ := match kind with
+          | 11 -> told_labels g b syntax_node_base (row + 3) (parts / 2)
+            |> store_word g (told_place (row + 1))
+          | _  -> 0;
+        true
+      )
       | false -> false
   )
+
+// A part in the tree from which on the parts have the labels that the rows from i on
+// name, or zero. The checker names each label by the first node that spells it, so the
+// first label does not tell the others.
+let told_labels :=
+  | (g b : bytes) (part i count : u32) : u32 -> match true with
+    | _ when opposite (part < load_word b 20) -> 0
+    | _ when gives_labels g b part i count    -> part
+    | _                                       -> told_labels g b (part + 20) i count
+
+let gives_labels :=
+  | (g b : bytes) (part i count : u32) : bool -> match true with
+    | _ when count = 0             -> part = 0
+    | _ when part_label b part = 0 -> false
+    | _ when opposite (told_at g i = 12) -> false
+    | _ when same_spelling b (part_label b part) (told_at g (i + 1)) ->
+      gives_labels g b (next_sibling b part) (i + 3) (count - 1)
+    | _                                                              -> false
 
 let load_parts :=
   | (g b : bytes) (parts left : u32) : bool -> match parts with
@@ -129,6 +167,7 @@ let told_known :=
         | 1 -> opposite (formed_type own = type_unit)
         | 2 -> 0 < letter_told   g b own
         | 3 -> 0 < find_declared g b own
+        | 11 -> 0 < own
         | _ -> true;
       match known with
         | true  -> told_known g b (i + 3) stop
@@ -162,6 +201,24 @@ let leaves_unsettled :=
     | _ when told_at g i = 9 -> true
     | _                      -> leaves_unsettled g (i + 3) stop
 
+// Tell the literal of each comptime e the type that the checker found for e, before
+// anything reads the literal. A type with a part that has none here, as one of a type
+// parameter, tells nothing.
+let tell_stages :=
+  | (g b : bytes) (i : u32) : u32 -> match true with
+    | _ when generation_failed g  -> 0
+    | _ when told_words g < i + 1 -> 0
+    | _ -> (
+      let node := told_at g (i + 1);
+      let told := match node_kind b node = tree_group with
+        | true  -> listed_type g b node i (node_start b node)
+        | false -> 0;
+      let _ := match told with
+        | 0 -> 0
+        | _ -> expect g b node told;
+      tell_stages g b (told_at g (i + 2))
+    )
+
 // What a type parameter around the use stands for in the instance being lowered.
 let letter_told :=
   | (g b : bytes) (name : u32) : u32 ->
@@ -184,7 +241,14 @@ let told_type :=
         (type_word, next)
       )
       | 8 -> (type_fixed_base + own - 1, next)
-      | 5 -> (
+      | 13 -> (
+        let (element, after) := told_type g b next at;
+        match generation_failed g with
+          | true  -> (0, after)
+          | false -> (array_type g element own at, after)
+      )
+      | 14 -> (fin_type g own at, next)
+      | 5  -> (
         let (payload, after) := told_type g b next at;
         (option_type g payload lacking_instance at, after)
       )
@@ -206,8 +270,14 @@ let told_type :=
           | false -> (tagged_type g owner value cause lacking_instance at, after)
       )
       | _ -> (
-        let after := wait_told g b next parts at;
-        (close_product g 0 parts lacking_instance at, after)
+        let count := match own with
+          | 0 -> parts
+          | _ -> parts / 2;
+        let after := wait_told g b (next + (parts - count) * 3) count at;
+        let owner := match own with
+          | 0 -> 0
+          | _ -> labels_owner g b own;
+        (close_product g owner count lacking_instance at, after)
       )
   )
 

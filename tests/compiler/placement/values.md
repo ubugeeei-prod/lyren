@@ -92,7 +92,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | typed_text | Locals of `str`, `string`, unit and `option u32`. The literal lends its text to the `str`. | `log hi Lyren`, then `value 4` |
 | typed_mismatch | `let b : bool := 3;`. | rejected type at `3` |
 | typed_string | A string input as a local of type `str`. | rejected type at `t` |
-| typed_match | A match of literals as a local of type `str`. | unsupported expression at `match` |
+| typed_match | A match of literals as a local of type `str`. | `value 4` |
 | typed_provider | `let p : provider := arena 3;`. | unsupported expression at `arena` |
 | typed_instance | A local of a sum of `bool`. | `value 3` |
 | bit_model | `&`, `\|`, `^`, `~`, a shift each way and a mask of low bits, on 0, 2^31 and 2^32 - 1 and on eleven random pairs. | the lines that Python's integers give |
@@ -488,7 +488,7 @@ generator's own. It rejects text_mixed for type at the generator's
 offset: without a written result the first arm's string fixes the
 match's type. text_applied and text_hole_str are unsupported there too,
 at the same offsets. It accepts typed_word, typed_text, typed_match and
-typed_provider, and the runs of the first two give the same values and
+typed_provider, and the runs of the first three give the same values and
 log, and that of typed_provider gives 4. It rejects typed_mismatch and
 typed_string at the generator's offsets. It accepts the first four int
 programs, int_option, int_hex and int_field, whose runs give the same values

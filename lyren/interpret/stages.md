@@ -30,6 +30,12 @@ element alone does, as in `[u8 7, 9]`. Under the written type of a `let` a numbe
 needs no name, and neither does one in a record or a sum without type parameters, whose
 declaration tells its type.
 
+A `none`, an `err "no"` or a constructor does not tell the whole type of the value. The
+checker does, in the [answers](../elaborate/README.md) that the generator reads after the
+table, and `tell_stages` in [told.lyr](../generate/told.lyr) marks the literal with it. A
+type that holds a function, a loan or a type parameter has no mark, so a `none` there is
+an `option u32`.
+
 Any other value is unsupported there. One is a number that no type shows, as in
 `comptime [1, 2]`: [chapter 14](../.x/spec/14-data.md) makes it an integer of any
 size, which the generator does not have. A `float 16`, a `float 128` and a fast type,

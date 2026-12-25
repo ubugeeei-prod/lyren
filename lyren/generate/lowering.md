@@ -332,9 +332,9 @@ value. Status 1 means it failed and already dropped what it held.
   new text, as in the checker. `str` and `string` stay
   two types, as the checker reads them. A literal is a `string`, and
   where a `str` is checked, a literal in any parentheses lends its text
-  and is a `str`, as `greet "Lyren"` for a `str` input. A match or a
-  sequence there would check its parts against `str`, which the
-  generator does not do yet, so a `string` from one is unsupported, and
+  and is a `str`, as `greet "Lyren"` for a `str` input. So does one in the arms of a
+  match or at the end of a sequence there. Any other `string` from one of
+  these is unsupported, and
   any other `string`, as an input of `string` passed on, is a type error.
   `log` takes a `string`, so `log t` of a `str` is a type error too.
 - **Types.** A function is typed by lowering it without output, a callee
