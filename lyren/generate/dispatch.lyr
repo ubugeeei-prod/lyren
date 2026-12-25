@@ -55,13 +55,13 @@ let store_function :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when known = 0           -> not_lowered g at
-      | _ when stored_room < held  -> not_lowered g at
+      | _ when stored_room wanted < held  -> not_lowered g at
       | _ -> (
         let number := arm_number g b known (dispatcher g b wanted 0 at) 0 at;
         let _      := push_unwind g 0 (constant_operand number) at;
         let _      := push_words g known operand 0 0 at;
-        let _      := push_zeros g (stored_room - held) 0 at;
-        (wanted, gather_words g b place_size at)
+        let _      := push_zeros g (stored_room wanted - held) 0 at;
+        (wanted, gather_words g b (words_of wanted) at)
       )
   )
 
@@ -397,7 +397,7 @@ let dispatch :=
         let _ := emit_text g "\nlet ";
         let _ := emit_function_name g b index;
         let _ := emit_text g " :=\n  | (m : bytes)";
-        let _ := emit_parameters g 0 (place_size + inputs);
+        let _ := emit_parameters g 0 (place_size g + inputs);
         emit_text g " : (u32, u32) -> match v1 with\n"
       );
     let regions := dispatch_arms g b index inputs 0 0;
@@ -437,11 +437,12 @@ let dispatch_arms :=
             let _ := emit_text    g " -> ";
             let _ := emit_callee g b code;
             let _ := emit_passed g 2 (held + 2);
-            let _ := emit_passed g (place_size + 1) (place_size + inputs + 1);
+            let _ := emit_passed g (place_size g + 1) (place_size g + inputs + 1);
             let _ := emit_padding g b code (held + inputs);
             emit_byte g 10
           );
-        let reached := arm_regions (declared_field g code 3) held (held + inputs) 0;
+        let summary := declared_field g code 3;
+        let reached := arm_regions summary held (held + inputs) 0 (place_size g);
         dispatch_arms g b index inputs (number + 1) (union_of regions reached)
       )
   )
@@ -458,7 +459,7 @@ let emit_passed :=
 // The regions of an arm's result as the dispatcher's inputs name them: its argument k
 // lies behind the number, and behind all the words that a place holds.
 let arm_regions :=
-  | (summary held count k : u32) : u32 -> match k < count with
+  | (summary held count k room : u32) : u32 -> match k < count with
     | false -> (
       let shared := summary / region_shared * region_shared;
       match mask_has summary region_ambient with
@@ -466,10 +467,10 @@ let arm_regions :=
         | false -> shared
     )
     | true  -> (
-      let rest := arm_regions summary held count (k + 1);
+      let rest := arm_regions summary held count (k + 1) room;
       let word := match k < held with
         | true  -> k + 1
-        | false -> k - held + place_size;
+        | false -> k - held + room;
       match mask_has summary (region_bit (16 + k)) with
         | true  -> union_of rest (region_bit (16 + word))
         | false -> rest
