@@ -1,0 +1,135 @@
+// The operations of aarch64 on operands that are in registers. An i32 in a register has
+// zeros above it, and an instruction for 32 bits clears the upper half.
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.arch.forms
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let quotient := 15
+
+let {public} convert :=
+  | (b : bytes) (at d x to : u32) : u32 ->
+    match code.operation b at |> words.conversion_of with
+      | words.wrap     -> encoder.lower_half b d x to
+      | words.extend_u -> match d with
+        | _ when d = x -> to
+        | _            -> encoder.move b d x to
+      | words.extend_s -> encoder.with_sign b d x to
+
+// What an operation takes on this processor.
+let kind := (
+  | simple
+  | remains
+  | compares
+)
+
+let kind_of :=
+  | (op : words.arithmetic) : kind -> match op with
+    | words.add   -> simple
+    | words.sub   -> simple
+    | words.mul   -> simple
+    | words.div_u -> simple
+    | words.rem_u -> remains
+    | words.div_s -> simple
+    | words.rem_s -> remains
+    | words.and   -> simple
+    | words.or    -> simple
+    | words.xor   -> simple
+    | words.shl   -> simple
+    | words.shr_u -> simple
+    | words.shr_s -> simple
+    | words.eq    -> compares
+    | words.ne    -> compares
+    | words.lt_u  -> compares
+    | words.lt_s  -> compares
+
+let operation :=
+  | (b : bytes) (at : u32) : words.arithmetic ->
+    code.operation b at |> words.arithmetic_of
+
+let {public} on_registers :=
+  | (b : bytes) (at d x y to : u32) : u32 -> (
+    let op   := operation b at;
+    let type := code.type b at;
+    match kind_of op with
+      | simple   -> encoder.operation b op type d x y to
+      | remains  ->
+        encoder.operation b op type quotient x y to
+          |> encoder.multiply_subtract b type d quotient y x
+      | compares ->
+        encoder.compare b type x y to |> encoder.set_if b d (condition b at)
+  )
+
+// The literal at the place `held` is in the instruction, and x is the other operand.
+let {public} on_number :=
+  | (b : bytes) (at held d x to : u32) : u32 -> (
+    let next := with_number b at held d x to;
+    match operation b at |> kind_of with
+      | simple   -> next
+      | remains  -> next
+      | compares -> encoder.set_if b d (turned b at held) next
+  )
+
+// A comparison leaves its result in the flags.
+let with_number :=
+  | (b : bytes) (at held d x to : u32) : u32 -> (
+    let type := code.type b at;
+    match forms.of b at held with
+      | forms.absent         -> to
+      | forms.plus         n -> encoder.add_number   b type d x n to
+      | forms.minus        n -> encoder.sub_number   b type d x n to
+      | forms.left         n -> encoder.shl_number   b type d x n to
+      | forms.right        n -> encoder.shr_u_number b type d x n to
+      | forms.signed_right n -> encoder.shr_s_number b type d x n to
+      | forms.lowest       n -> encoder.keep_bits    b type d x n to
+      | forms.against      n -> encoder.compare_number b type x n to
+  )
+
+// The condition that says yes after a comparison.
+let condition :=
+  | (b : bytes) (at : u32) : u32 ->
+    match code.operation b at - words.first_comparison with
+      | 0 -> encoder.equal
+      | 1 -> encoder.different
+      | 2 -> encoder.below
+      | _ -> encoder.less
+
+// If the instruction holds the first operand, the other one is on the left.
+let turned :=
+  | (b : bytes) (at held : u32) : u32 -> match held - at with
+    | 2 -> encoder.mirrored (condition b at)
+    | _ -> condition b at
+
+// The branch that goes if a comparison says yes, behind the comparison.
+let {public} branch :=
+  | (b : bytes) (at x y to : u32) : (u32, u32) -> (
+    let next := encoder.compare b (code.type b at) x y to;
+    (condition b at |> branches.jump_if, next)
+  )
+
+let {public} branch_number :=
+  | (b : bytes) (at held x to : u32) : (u32, u32) -> (
+    let next := with_number b at held bank.spare x to;
+    (turned b at held |> branches.jump_if, next)
+  )
+
+// The branch that goes if a register has a number.
+let {public} is_number :=
+  | (b : bytes) (x n to : u32) : (u32, u32) -> match n with
+    | 0 -> (branches.jump_if_zero 0 x, to)
+    | _ when n < 4096 -> (
+      let next := encoder.compare_number b 0 x n to;
+      (branches.jump_if encoder.equal, next)
+    )
+    | _ -> (
+      let y    := bank.other;
+      let next := encoder.literal b y n 0 to |> encoder.compare b 0 x y;
+      (branches.jump_if encoder.equal, next)
+    )

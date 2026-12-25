@@ -112,6 +112,18 @@ of each.
 before it writes them, and refuses a list that does not bring the right name to
 each target (W5).
 
+## Registers only
+
+Most processors compute in registers and use the memory only to load and store. They
+share one lowerer: [lower.lyr](lower.lyr) for functions, blocks, calls and edges, and
+[compute.lyr](compute.lyr) and [actions.lyr](actions.lyr) for the instructions between
+them. It brings the operands into registers, and then the processor
+[writes its instruction](../arch/README.md#with-the-shared-lowerer). Each choice is made
+when the lowerer is built.
+
+x86-64 can compute with a value in memory and has only two registers in most
+instructions. So it has a lowerer of its own.
+
 ## Files
 
 Each file is a [module](../../lyren/build/packages.md#modules) of the package
@@ -135,6 +147,12 @@ of the program. The last two also import its
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [order.lyr](order.lyr) | The order of moves that happen at once |
+| [moves.lyr](moves.lyr) | These moves as steps between registers and slots |
+| [bring.lyr](bring.lyr) | Where an instruction finds its operands and leaves its result |
+| [compute.lyr](compute.lyr) | Operations, conversions and comparisons |
+| [widths.lyr](widths.lyr) | How many bytes an access takes |
+| [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
+| [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
 | [main.lyr](main.lyr) | The function that a program starts |
 | [budget.lyr](budget.lyr) | The units of a program, and the line for one that has spent them |
 | [texts.lyr](texts.lyr) | Bytes between the code |

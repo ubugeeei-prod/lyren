@@ -1,0 +1,127 @@
+// Lower the actions and the charges of a program, on a processor that computes in
+// registers only. The bank says where the state of a program is. An operand that is a
+// literal needs no spot here.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.forms
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.steps
+
+let env.package.machine.witness
+
+let env.package.machine.bring
+
+let env.package.machine.widths
+
+let env.package.machine.compute
+
+let env.package.arch.access
+
+let env.package.arch.charges
+
+let env.package.arch.streams
+
+// An entry for C brings no memory, no streams and no budget, so its module
+// can have none of these instructions.
+let ready :=
+  | (b : bytes) : u32 -> match cells.load4 b tables.exhausted with
+    | 0 -> text.stop "unsupported instruction"
+    | _ -> 0
+
+let {public} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> (
+    let _ := ready b;
+    match code.operation b at |> words.action_of with
+      | words.load8     -> load b at v widths.one  to
+      | words.load32    -> load b at v widths.four to
+      | words.input     ->
+        jumps.to_known b branches.call tables.input to |> given b v streams.byte
+      | words.room_left -> given b v bank.room to
+      | words.check     -> check b at to
+      | words.output    -> output b at to
+      | words.store8    -> store b at widths.one  to
+      | words.store32   -> store b at widths.four to
+  )
+
+// A load whose result nobody reads can still trap.
+let load :=
+  | (b : bytes) (at v : u32) (many : widths.width) (to : u32) : u32 -> (
+    let (from, next) := access.reach b (cells.load b (at + 2)) many to;
+    match tables.spot b v with
+      | 0 -> next
+      | _ -> (
+        let d := bring.target b v;
+        access.load b d many from next |> bring.keep b v d
+      )
+  )
+
+let store :=
+  | (b : bytes) (at : u32) (many : widths.width) (to : u32) : u32 -> (
+    let (target, then) := access.reach  b (cells.load b (at + 2)) many to;
+    let (x, next)      := access.stored b (cells.load b (at + 4)) then;
+    access.store b x many target next
+  )
+
+// A result that a register already has.
+let given :=
+  | (b : bytes) (v from to : u32) : u32 ->
+    match tables.spot b v |> registers.home_of with
+      | registers.nowhere    -> to
+      | registers.register d -> steps.move b d    from to
+      | registers.slot     n -> steps.keep b from n    to
+
+// A check right behind its comparison is a branch of that.
+let check :=
+  | (b : bytes) (at to : u32) : u32 -> match witness.subject_of b at with
+    | forms.flags -> (
+      let (w, next) := compute.goes b (at - 6) to;
+      jumps.to_known b (branches.unless w) tables.trap next
+    )
+    | forms.value -> cells.load b (at + 2) |> not_zero b to
+
+let not_zero :=
+  | (b : bytes) (to v : u32) : u32 -> match v with
+    | _ when constants.is_known b v -> match constants.low b v with
+      | 0 -> jumps.to_known b branches.jump tables.trap to
+      | _ -> to
+    | _ -> (
+      let (x, next) := bring.value b v bank.spare to;
+      jumps.to_known b (branches.jump_if_zero 0 x) tables.trap next
+    )
+
+let output :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let (x, there) := bring.operand b (at + 2) streams.byte to;
+    let next := match x with
+      | _ when x = streams.byte -> there
+      | _                       -> steps.move b streams.byte x there;
+    jumps.to_known b branches.call tables.output next
+  )
+
+let {public} charge :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let _ := ready b;
+    let n := cells.load4 b (at + 2);
+    match code.operation b at |> words.charge_of with
+      | words.spend -> charges.spend b n to
+      | words.enter -> charges.enter b n to
+      | words.leave -> charges.leave b n to
+  )

@@ -146,7 +146,7 @@ buffers, then the pages of the module. x28 holds the place where these pages beg
 macOS [start.lyr](../../system/macos/start.lyr) asks the system for the region. For Linux
 it is a part of the file, and it has 64 KiB more for the frame that x29 stands on.
 
-[actions.lyr](actions.lyr) compares each address with the size of the memory
+[access.lyr](access.lyr) compares each address with the size of the memory
 before it loads or stores. A word adds 3 to the address first, in 64 bits, so
 the sum cannot start again at zero. An address that is a literal is compared
 when the code is written. A `check` right behind its comparison only needs the
@@ -273,12 +273,11 @@ instructions of a native tool
 | [forms.lyr](forms.lyr) | Which literals an instruction can hold, and switches on flags |
 | [encoder.lyr](encoder.lyr) | The instructions as numbers |
 | [steps.lyr](steps.lyr) | One step of a value between registers, slots and literals |
-| [bring.lyr](bring.lyr) | Where an instruction finds its operands and leaves its result |
-| [moves.lyr](moves.lyr) | Moves that happen at once |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
-| [compute.lyr](compute.lyr) | The instructions of a block except calls |
-| [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
-| [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [operations.lyr](operations.lyr) | Operations, conversions and comparisons on registers |
+| [access.lyr](access.lyr) | Loads and stores, and the test of an address |
+| [charges.lyr](charges.lyr) | Units and room |
+| [lower.lyr](lower.lyr) | The names of the [shared lowerer](../../machine/README.md#registers-only) |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |

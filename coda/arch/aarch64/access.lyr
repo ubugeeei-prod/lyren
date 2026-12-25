@@ -1,0 +1,97 @@
+// How aarch64 gets to the memory of a program. An address is a literal that the
+// instruction holds, or a register that it adds to x28.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+let env.package.machine.widths.(beyond, four, one, width)
+
+// Where an access goes: to a number that the instruction holds, or to the
+// sum of x28 and a register.
+let {public} place := (
+  | number   u32
+  | register u32
+)
+
+let {public} load :=
+  | (b : bytes) (d : u32) (many : width) (from : place) (to : u32) : u32 ->
+    match many with
+      | one  -> match from with
+        | number n   -> encoder.load_byte    b d bank.memory n to
+        | register x -> encoder.load_byte_at b d bank.memory x to
+      | four -> match from with
+        | number n   -> encoder.load_half b d bank.memory (n / 4) to
+        | register x -> encoder.load_half_at b d bank.memory x to
+
+let {public} store :=
+  | (b : bytes) (x : u32) (many : width) (target : place) (to : u32) : u32 ->
+    match many with
+      | one  -> match target with
+        | number n   -> encoder.store_byte    b x bank.memory n to
+        | register y -> encoder.store_byte_at b x bank.memory y to
+      | four -> match target with
+        | number n   -> encoder.store_half b x bank.memory (n / 4) to
+        | register y -> encoder.store_half_at b x bank.memory y to
+
+// In a store register 31 is a zero.
+let {public} stored :=
+  | (b : bytes) (v to : u32) : (u32, u32) -> match v with
+    | _ when constants.is_known b v -> match constants.low b v with
+      | 0 -> (31, to)
+      | _ -> bring.value b v bank.other to
+    | _                             -> bring.value b v bank.other to
+
+// Find the address of an access, and trap if one of its bytes is outside of
+// the memory.
+let {public} reach :=
+  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) -> match v with
+    | _ when constants.is_known b v -> fixed b (constants.low b v) many to
+    | _ -> (
+      let (x, next) := bring.value b v bank.spare to;
+      (register x, inside b x many next)
+    )
+
+let fixed :=
+  | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
+    let next := match n with
+      | _ when n < memory_size b - beyond many -> to
+      | _ -> jumps.to_known b branches.jump tables.trap to;
+    match n with
+      | _ when n < 4096 -> match n % (1 + beyond many) with
+        | 0 -> (number n, next)
+        | _ -> anywhere b n next
+      | _               -> anywhere b n next
+  )
+
+let anywhere :=
+  | (b : bytes) (n to : u32) : (place, u32) ->
+    (register bank.spare, encoder.literal b bank.spare n 0 to)
+
+let memory_size :=
+  | (b : bytes) : u32 -> 65536 * cells.load b places.memory
+
+// The sum has 64 bits, so the last byte of a word is never at 0 again.
+let inside :=
+  | (b : bytes) (x : u32) (many : width) (to : u32) : u32 -> (
+    let pages := encoder.pages + 16 * cells.load b places.memory;
+    let next  := match many with
+      | one  -> encoder.compare_number b 1 x pages to
+      | four ->
+        encoder.add_number b 1 bank.other x 3 to
+          |> encoder.compare_number b 1 bank.other pages;
+    jumps.to_known b (branches.jump_if encoder.not_below) tables.trap next
+  )
