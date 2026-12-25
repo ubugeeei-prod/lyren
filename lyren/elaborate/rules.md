@@ -626,9 +626,9 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and th
   `set (match b with | true -> x | false -> y) 7` is unsupported unless it is a loan.
 - The value may be a number, a truth value, a text, a product, a record, a sum, an
   option, a result, a cell, a box, an atomic cell, an owner of a nominal type, an
-  array or a vector. It may hold no loan, for a write could store another one there,
-  which nothing follows yet.
-- Unsupported are a place for a function, a future, a task, a provider or a value of a
+  array, a vector or a [function](updates.md#functions-in-a-place). It may hold no loan,
+  for a write could store another one there, which nothing follows yet.
+- Unsupported are a place for a future, a task, a provider or a value of a
   type parameter, `mut p.x` and `mut xs[0]`, which could ask for a loan of the part,
   and an exclusive loan of a field. `ptr.write` through `ptr.from_mut x` changes a
   number or a truth value, and other types only pass the checker.

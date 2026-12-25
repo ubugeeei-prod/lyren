@@ -55,10 +55,40 @@ error, and one of any other name an ownership error.
 - `let s := mut none; s := some (box 4);` is unsupported `region` at the `let`, also for
   `some 4`: the type is still open there, so nothing says which arena the value keeps
   or that it holds no loan. Write the type: `let s : option (box u32) := mut none;`.
-- Unsupported are a value that holds a loan, a function, a linear value, a future, a
-  provider or an atomic, a value of a type parameter, a write through a loan in a field,
-  and `(x, y) := e`. A whole vector passes here, yet neither the evaluator nor the
-  generator writes one.
+- A place may hold a function, itself or in a field, a component or an option, as [the
+  next part](#functions-in-a-place) says.
+- Unsupported are a value that holds a loan, a linear value, a future, a provider or an
+  atomic, a value of a type parameter, a write through a loan in a field, and
+  `(x, y) := e`.
+
+## Functions in a place
+
+```lyren
+let main :=
+  | () -> (
+    let f : u32 -> u32 := mut (| n -> n + 1);
+    let a := f 1;
+    f := | n -> n * 10 + a;
+    (a, f 4)
+  )
+```
+
+This gives `(2, 42)`. The type of a function does not tell the loans that it retains, so
+the checker asks the value itself: `mut e` and `e` of a write may bring none. A declared
+function, one with arguments that copy, and a clause value that copies what it uses
+bring none. A name that was bound before the write keeps the old function, and another
+function that calls `f` lends it.
+
+- A function that runs once at most is unsupported there, as [chapter
+  28](../.x/spec/28-computation.md#functions) lets a function without a body to look at
+  be called again. So an old function owns nothing, and the write drops nothing.
+- A write through a `mut` input, or of a place around a clause value or a future, is
+  unsupported. What goes there may be a function that a caller supplied, and no loan of
+  the callee tells what that one retains.
+- Unsupported are also a function in an array, a payload of a declared sum or a record
+  with type parameters, one that lends something, and `mem.replace` and `mem.swap`.
+- The evaluator runs all of these. The generator writes a record with a function if an
+  owner stands beside it, and says unsupported for the rest.
 
 ## Writes in a function value
 
@@ -131,6 +161,7 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 
 [SYN.BIND](../.x/tests/syntax/bindings/writes.lyr) has the writes that run, those of a
 [field](../.x/tests/syntax/bindings/written_fields.lyr) and the
-[blocked](../.x/tests/syntax/bindings/blocked.lyr) ones, and
+[blocked](../.x/tests/syntax/bindings/blocked.lyr) ones, those of
+[functions](../.x/tests/syntax/bindings/functions.lyr), and
 [MEM.OWN](../.x/tests/ownership/owners/assigned.lyr) those of an owner, also of a place
 that is [empty](../.x/tests/ownership/owners/refilled.lyr).

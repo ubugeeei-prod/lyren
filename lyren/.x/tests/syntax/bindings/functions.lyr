@@ -1,0 +1,206 @@
+// SYN.BIND - 21, 26 and 28: a place that mut made may hold a function, itself or in a
+// record, a product or an option. A write puts in another one that brings no loan and
+// may be called again. The attacks function_* in tests/soundness/ownership have what the
+// checker refuses.
+
+// A declared function, one with an argument and a clause value with a copy of k.
+let function_place := (
+  id := "SYN.BIND.110",
+  source := raw """
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let add : u32 -> u32 -> u32 :=
+      | a b -> a + b
+
+    let main :=
+      | () -> (
+        let f : u32 -> u32 := mut one;
+        let k := f 1;
+        f := ten;
+        let a := f 4;
+        f := add 5;
+        let b := f 4;
+        f := | n -> n + k;
+        (k, a, b, f 4)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(2, 40, 9, 6)", native := pending),
+)
+
+// A name that was bound before the write keeps the older function.
+let function_copy := (
+  id := "SYN.BIND.111",
+  source := raw """
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let main :=
+      | () -> (
+        let f : u32 -> u32 := mut one;
+        let g := f;
+        f := ten;
+        (g 4, f 4)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(5, 40)", native := pending),
+)
+
+// The new value may read the place, as each e does.
+let function_reads_place := (
+  id := "SYN.BIND.112",
+  source := raw """
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let main :=
+      | () -> (
+        let f : u32 -> u32 := mut one;
+        f := match f 1 with
+          | 2 -> ten
+          | _ -> f;
+        f 5
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "50", native := pending),
+)
+
+// A field of a record, and a copy of that record.
+let function_field := (
+  id := "SYN.BIND.113",
+  source := raw """
+    let tool := (act : u32 -> u32, n : u32)
+
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let main :=
+      | () -> (
+        let t := mut (tool (act := one, n := 3));
+        let u := t;
+        t.act := ten;
+        (t.act t.n, u.act u.n)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(30, 4)", native := pending),
+)
+
+// A record with an owner beside it. The old box drops with the write.
+let function_beside_owner := (
+  id := "SYN.BIND.114",
+  source := raw """
+    let tool := (act : u32 -> u32, held : box u32)
+
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let main :=
+      | () -> (
+        let t := mut (tool (act := one, held := box 2));
+        let a := t.act 1;
+        t := tool (act := (| n -> n * 100 + a), held := box 3);
+        (a, t.act 4)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(2, 402)", native := pass),
+)
+
+// A place that moved away gets a record with another function.
+let function_refilled := (
+  id := "SYN.BIND.115",
+  source := raw """
+    let tool := (act : u32 -> u32, held : box u32)
+
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let turn : tool -> tool :=
+      | (act := f, held := h) -> tool (act := ten, held := h)
+
+    let main :=
+      | () -> (
+        let t := mut (tool (act := one, held := box 2));
+        let a := t.act 1;
+        t := turn t;
+        (a, t.act 4)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(2, 40)", native := pass),
+)
+
+// An option and a product.
+let function_parts := (
+  id := "SYN.BIND.116",
+  source := raw """
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let main :=
+      | () -> (
+        let o : option (u32 -> u32) := mut none;
+        o := some ten;
+        let p : (u32 -> u32, u32) := mut (one, 1);
+        p := (ten, 2);
+        let (g, n) := p;
+        match o with
+          | some h -> (h 4, g n)
+          | none   -> (0, 0)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(40, 20)", native := pending),
+)
+
+// A function that the caller supplies goes into a place, which the result then is.
+let function_given := (
+  id := "SYN.BIND.117",
+  source := raw """
+    let one : u32 -> u32 :=
+      | n -> n + 1
+
+    let ten : u32 -> u32 :=
+      | n -> n * 10
+
+    let last : (u32 -> u32) -> (u32 -> u32) :=
+      | g -> (
+        let f : u32 -> u32 := mut ten;
+        f := g;
+        f
+      )
+
+    let main :=
+      | () -> (
+        let g := last one;
+        g 1
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "2", native := pending),
+)
