@@ -1,0 +1,210 @@
+// Refinements, as in let positive := refine u32 (| x -> x > 0), see refinements.md.
+// A value enters the type where an expression is checked against it, and the prover
+// has to show the predicate there. It leaves the type at each use by value, which
+// gives a value of the carrier. No use tests anything when the program runs.
+
+// Whether a node makes a refinement: the word refine, which no declaration or local
+// hides, applied to something. The word has no code, as drop has none.
+let makes_refinement :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let head := first_child b node;
+    match node_kind b node = tree_apply with
+      | false -> false
+      | true  -> match refine_word b head with
+        | false -> false
+        | true  -> find_local b e head + find_declaration b e head = 0
+  )
+
+// The type of a declaration that refines an integer type.
+let refined_type :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let carrier   := next_sibling b (first_child b node);
+    let predicate := match carrier with
+      | 0 -> 0
+      | _ -> next_sibling b carrier;
+    let at := node_start b node;
+    match predicate with
+      | 0 -> unsupported e missing_type_form at
+      | _ when 0 < next_sibling b predicate -> unsupported e missing_type_form at
+      | _ -> (
+        let ty := resolve e (type_of_tree b e carrier);
+        match true with
+          | _ when elaborate_failed e -> 0
+          | _ when integer_type e ty  -> (
+            let clauses := unwrapped b predicate;
+            let _       := check_predicate b e clauses ty;
+            new_type e type_refined ty clauses 0 at
+          )
+          | _ -> unsupported e missing_type_form (node_start b carrier)
+      )
+  )
+
+// The predicate is one clause with one input and no guard. Its body is a condition,
+// as that of a guard is, and the prover has to read it at each value, so it holds
+// numbers, comparisons and what joins them alone. Such a body is total and pure.
+let check_predicate :=
+  | (b e : bytes) (clauses carrier : u32) : u32 -> (
+    let clause  := first_child b clauses;
+    let inputs  := first_child b clause;
+    let pattern := first_child b inputs;
+    let body    := next_sibling b inputs;
+    let at      := node_start b clauses;
+    match true with
+      | _ when opposite (node_kind b clauses = tree_clauses) ->
+        unsupported e missing_expression at
+      | _ when 0 < next_sibling b clause  -> unsupported e missing_clause_set at
+      | _ when pattern = 0                -> unsupported e missing_pattern    at
+      | _ when 0 < next_sibling b pattern -> unsupported e missing_type_form  at
+      | _ when node_kind b body = tree_guard  -> unsupported e missing_type_form  at
+      | _ when node_kind b body = tree_result -> unsupported e missing_type_form  at
+      | _ when opposite (node_kind b (written_name b pattern) = tree_name) ->
+        unsupported e missing_pattern (node_start b pattern)
+      | _ -> (
+        let mark   := binding_count e;
+        let domain := bind_parameter b e pattern carrier;
+        let _      := match unify e carrier domain with
+          | true  -> 0
+          | false -> reject_rule e rule_type (node_start b pattern);
+        let _ := check_claim b e body;
+        pop_bindings e mark
+      )
+  )
+
+let check_claim :=
+  | (b e : bytes) (body : u32) : u32 -> (
+    let unread := unread_term b e body;
+    match unread with
+      | _ when elaborate_failed e -> 0
+      | 0 -> (
+        let effects := own_effects e;
+        let _       := guard_condition b e body;
+        restore_effects e effects
+      )
+      | _ -> unsupported e missing_expression (node_start b unread)
+  )
+
+// The first part of a predicate that this fragment does not read, or zero.
+let unread_term :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    match node_kind b node with
+      | _ when opposite (has_room e (node_start b node)) -> 0
+      | 1  -> 0
+      | 2  -> 0
+      | 6  -> unread_within b e (first_child  b node)
+      | 27 -> unread_within b e (first_child  b node)
+      | 7 when divides_known b e node -> unread_within b e (second_child b node)
+      | _                             -> node
+  )
+
+let second_child :=
+  | (b : bytes) (node : u32) : u32 -> next_sibling b (first_child b node)
+
+let unread_within :=
+  | (b e : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> match descend e (node_start b part) with
+      | false -> 0
+      | true  -> (
+        let found := ascend e (unread_term b e part);
+        match found with
+          | 0 -> unread_within b e (next_sibling b part)
+          | _ -> found
+      )
+
+// A division by a numeral or a constant other than zero needs no check of its own.
+let divides_known :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let left  := second_child b node;
+    let right := match left with
+      | 0 -> 0
+      | _ -> next_sibling b left;
+    match division_head b e (first_child b node) with
+      | false -> false
+      | true  -> match right with
+        | 0 -> false
+        | _ -> 0 < written_number b e right 0
+  )
+
+// What a use by value of an expression gives. One of a refinement gives a value of
+// the carrier, and the mark of the expression keeps the refinement, from which the
+// prover takes that the predicate holds. An exclusive loan can write the place, so
+// it keeps the type.
+let left_refinement :=
+  | (e : bytes) (node how ty : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ when how = use_exclusive -> ty
+    | _ when is_refined e ty     -> (
+      let _ := mark_type e node (resolve e ty);
+      carrier_of e ty
+    )
+    | _                          -> ty
+
+// Whether two refinements are one type: those of one declaration. Whether two
+// predicates that say the same make one type is open.
+let same_refinement :=
+  | (e : bytes) (left right : u32) : bool ->
+    match type_second e left = type_second e right with
+      | true  -> type_first e left = type_first e right
+      | false -> false
+
+// The refinement that the mark of an expression has, or zero.
+let marked_refinement :=
+  | (e : bytes) (node : u32) : u32 -> (
+    let ty := noted_type e node;
+    match ty with
+      | 0 -> 0
+      | _ when type_kind e ty = type_refined -> ty
+      | _                                    -> 0
+  )
+
+// An expression where a refinement is expected. One of the carrier needs a proof of
+// the predicate, which only the prover finds, and one that has this type already
+// needs none.
+let check_refined :=
+  | (b e : bytes) (node target how : u32) : bool -> (
+    let inner := unwrapped b node;
+    let at    := node_start b inner;
+    let fits  := match descend_by e 2 at with
+      | false -> false
+      | true  -> (
+        let found := check_against b e node (type_first e target) how;
+        let _     := ascend_by e 2 0;
+        found
+      );
+    let given := marked_refinement e inner;
+    let known := match given with
+      | 0 -> false
+      | _ -> same_refinement e given target;
+    match true with
+      | _ when opposite fits -> false
+      | _ when known         -> true
+      | _ -> (
+        let _ := store_word e elaborate_unproved 1;
+        let _ := defer b e (proves_refinement inner) target;
+        true
+      )
+  )
+
+// A shared input that takes a loan of a refinement keeps the type of the place that
+// it borrows. Any other loan of the place is one of the carrier, which it may read.
+let lent_refinement :=
+  | (b e : bytes) (loan argument lent : u32) : u32 -> (
+    let given := marked_refinement e (unwrapped b argument);
+    match given with
+      | 0 -> lent
+      | _ when is_refined e (type_first e loan) -> given
+      | _                                       -> lent
+  )
+
+// Two types of which one or both are refinements and that are not the same. A type
+// that holds one of them, as option positive, is another one than option u32, and
+// which conversions there are is open.
+let refines_other :=
+  | (e : bytes) (left right : u32) : bool -> match unlike_carriers e left right with
+    | true  -> false
+    | false -> 0 < unsupported e missing_expression nowhere
+
+let unlike_carriers :=
+  | (e : bytes) (left right : u32) : bool ->
+    opposite (unify e (carrier_of e left) (carrier_of e right))

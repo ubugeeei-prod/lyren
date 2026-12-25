@@ -3,9 +3,10 @@
 An index such as `xs[i + 1]` is safe where the program around it says so. The same
 holds for a divisor, which must not be zero, for the count of a shift, which must be
 below the width, and for a conversion to a type that does not hold every number of the
-source, as `u8 (b - a)`. This library finds that out: it follows what a program
-computes, compares and knows, and asks [Tono](../../tono/README.md) for a proof of each
-place.
+source, as `u8 (b - a)`. A value also has to satisfy the predicate of a
+[refinement](../elaborate/refinements.md) that it enters. This library finds that out:
+it follows what a program computes, compares and knows, and asks
+[Tono](../../tono/README.md) for a proof of each place.
 
 ```lyren
 let xs : array u8 4 := [10, 20, 30, 40]
@@ -40,7 +41,8 @@ A step has a number and names earlier steps alone.
 - **Events.** A statement holds or fails from here on, or a block begins or ends. What a
   block learned ends with it. A guard holds in its arm, and each later arm knows that the
   earlier ones failed. The right operand of `∧` runs only where the left one holds.
-- **Questions.** Whether a number is below another one, fits a type or is not zero.
+- **Questions.** Whether a number is below another one, fits a type or is not zero,
+  and whether a statement holds.
 
 A value that the reader does not understand is some number of its type. A step that is
 missing would let two values pass for one, so a table without room for all steps answers
