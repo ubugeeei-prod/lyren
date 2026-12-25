@@ -15,6 +15,7 @@ header of its module, and a program imports it by that path.
 | [list.lyr](list.lyr) | `env.std.list`, see [lists](list.md) |
 | [non_empty.lyr](non_empty.lyr) | `env.std.non_empty`, see [lists that have an item](non_empty.md) |
 | [queue.lyr](queue.lyr) | `env.std.queue`, see [queues](queue.md) |
+| [tree.lyr](tree.lyr) | `env.std.tree`, see [trees in order](tree.md) |
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
 | [text.lyr](text.lyr) and [three below it](text/) | `env.std.text`, and in it `ascii`, `place` and `utf8`, see [texts](text.md) |
