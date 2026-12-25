@@ -15,6 +15,7 @@ header of its module, and a program imports it by that path.
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
 | [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
+| [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 
 Name the file of a module before the program that uses it, and before a module
 that imports it, as `option` before `result`:
