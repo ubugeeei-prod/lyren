@@ -95,9 +95,9 @@ overload sets. The [other rules](rules.md) hold inside them.
 
   A pattern `leaf p` matches the payload against `p`, so `node (l, r)`
   binds both parts and `node p` the pair. A constructor of another sum is
-  a type error. A payload that the pattern leaves out or adds, one name
-  bound twice in a pattern, and a constructor matched through a loan have
-  no meaning in a chapter yet, so they are unsupported `pattern`.
+  a type error. A payload that the pattern leaves out or adds and one name
+  bound twice in a pattern have no meaning in a chapter yet, so they are
+  unsupported `pattern`, as a constructor matched through a `mut` loan is.
 
   A sum that names itself directly in a payload holds a unique handle, as
   [chapter 25](../.x/spec/25-placement.md) says, so constructing a payload

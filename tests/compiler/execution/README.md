@@ -224,6 +224,7 @@ Each case changes one thing next to a row or another case.
 | [letter_dangling](cases/letter_dangling.lyr) | loan_temporary | A returned loan for a letter outlives its handle: `invalid 5` at its next use. The checker rejects it. |
 | [letter_clause](cases/letter_clause.lyr) | capture_lend | Two clause values lend `h` to a letter, so they keep a view: `value 15`. Before: `invalid 1`. |
 | [letter_held](cases/letter_held.lyr) | letter_clause | They lend it too when their maker holds the function and the loan in captures, lends a temporary, or gives the function some arguments: `value 34`. Before: `invalid 1`. |
+| [shown_part](cases/shown_part.lyr) | letter_held | A pattern that looks through a loan names the box in a list and takes nothing, so `main` drops both boxes. |
 | [letter_made](cases/letter_made.lyr) | letter_clause | A constructor takes what it is given, and neither what one makes nor an owner is a loan, so the clause values own their handles: `value 3`. |
 | [letter_untold](cases/letter_untold.lyr) | letter_clause | The walk cannot tell how `compose more probe` takes the handle: `unsupported 5`. |
 | [letter_call](cases/letter_call.lyr) | letter_untold | Nor how `left` does beside what a call gives: `unsupported 5`. |

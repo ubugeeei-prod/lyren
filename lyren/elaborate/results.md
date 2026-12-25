@@ -12,7 +12,7 @@ surrounds it, so the 7 is an octet under `: result u8 string`, and a value
 whose `e` nothing gives is unsupported `generic` as `none` is.
 
 A match takes `ok p` and `err p` with any pattern for the payload. On any
-other subject they are type errors, through a loan, or while a local or a
+other subject they are type errors, or through a `mut` or while a local or a
 declaration that is no constructor has the name, unsupported `pattern`. A
 lone `ok` or `err` binds the value like any other name. A sum of the unit
 may declare constructors `ok` and `err`, which hide the prelude's.

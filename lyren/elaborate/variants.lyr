@@ -29,10 +29,31 @@ let subject_sum :=
       | _  -> s
   )
 
+// What a pattern other than a name looks at: a shared loan of a value that copies
+// shows the value itself. Any other subject stays as it is.
+let shown_subject :=
+  | (e : bytes) (subject : u32) : u32 -> (
+    let s := resolve e subject;
+    match type_kind e s with
+      | 8 when copyable e (type_first e s) -> shown_subject e (type_first e s)
+      | _                                  -> subject
+  )
+
+// The type of a part of a subject. Through a shared loan a part that copies is read,
+// and any other is lent for as long as the whole is.
+let shown_part :=
+  | (e : bytes) (subject part at : u32) : u32 -> (
+    let s := resolve e subject;
+    match type_kind e s with
+      | 8 when type_kind e (resolve e part) = type_meta ->
+        unsupported e missing_pattern at
+      | 8 when copyable e part -> part
+      | 8 -> new_type e type_ref part (type_second e s) 0 at
+      | _ -> part
+  )
+
 // Check a pattern headed by a constructor against its subject and bind the
-// names in it. As for an option, no chapter says how a constructor matches
-// through a loan, and a payload that the pattern leaves out or adds is not
-// read here.
+// names in it. A payload that the pattern leaves out or adds is not read here.
 let sum_pattern :=
   | (b e : bytes) (head argument subject at : u32) : u32 -> (
     let constructor := constructor_named b e head - 1;
@@ -43,16 +64,20 @@ let sum_pattern :=
     let s           := match verdict e with
       | 0 -> subject_sum e index subject at
       | _ -> 0;
-    let kind    := type_kind e s;
+    let held    := shown_type e s;
+    let kind    := type_kind e held;
     let matches := match kind with
-      | 43 -> type_second e s = index
+      | 43 -> type_second e held = index
       | _  -> false;
-    let payload := match kind with
-      | _ when matches -> opened b e s (payload_type e constructor s at) at
+    let whole := match kind with
+      | _ when matches -> opened b e held (payload_type e constructor held at) at
       | _              -> 0;
+    let payload := match whole with
+      | 0 -> 0
+      | _ -> shown_part e s whole at;
     match true with
       | _ when elaborate_failed e          -> 0
-      | _ when kind - 8 < 2                -> unsupported e missing_pattern at
+      | _ when type_kind e s = 9           -> unsupported e missing_pattern at
       | _ when opposite matches            -> reject_rule e rule_type at
       | _ when payload + argument = 0      -> 0
       | _ when payload = 0                 -> unsupported e missing_pattern at
