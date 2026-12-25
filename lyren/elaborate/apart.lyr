@@ -1,0 +1,177 @@
+// A local binding that takes a value apart. Chapter 02 reads
+//
+//   let (a, b) := e
+//   body
+//
+// as match e with | (a, b) -> body, and the parse filter puts that match in its
+// place. No reader knows such a binding, and its types, coverage, moves and drops
+// are those of the match. The rest of the sequence is the body of the arm.
+//
+// With a type, as in let (a, b) : t := e, e is checked against t before anything
+// is bound. The value then gets a name of its own, and the match opens that:
+//
+//   let whole : t := e
+//   match whole with | (a, b) -> body
+//
+// The match starts at the pattern, so a finding about the whole match points there.
+// The span of the name made here is the pattern, whose text no name spells, so it
+// hides nothing. A binding of one bare name stays as it is, and so does
+// let (a, b) := with f x, which passes the rest of the sequence to f x.
+
+// The most nodes that one binding adds.
+let binding_nodes := 8
+
+// The height that what follows a binding may have. With the levels of the match and
+// those of the parser around it, a height stays within its byte. Every reader has a
+// lower limit of its own on nested matches.
+let opened_height := 180
+
+// Take every binding apart, inner sequences first. The table holds a node after
+// what it contains, so one walk also corrects the heights above a new match.
+let open_bindings :=
+  | (b : bytes) (node last opened : u32) : u32 -> match node < last with
+    | false -> opened
+    | true  -> (
+      let found := match node_kind b node = tree_sequence with
+        | true  -> opened + open_sequence b node
+        | false -> opened;
+      let _ := match found with
+        | 0 -> 0
+        | _ -> measure_node b node;
+      open_bindings b (node + 20) last found
+    )
+
+let measure_node :=
+  | (b : bytes) (node : u32) : u32 ->
+    put (b, node + 2, tallest b (first_child b node) 0 + 1)
+
+// Take the bindings of a sequence apart, the last one first, and return how many
+// there were. A sequence that starts with one holds nothing else then.
+let open_sequence :=
+  | (b : bytes) (sequence : u32) : u32 -> (
+    let opened := open_elements b sequence 0;
+    let first  := first_child b sequence;
+    let _      := match next_sibling b first + node_detail b sequence with
+      | 0 when 0 < opened -> (
+        let _ := put (b, sequence, tree_group);
+        put (b, sequence + 1, 40)
+      )
+      | _                 -> 0;
+    opened
+  )
+
+// Each round opens the last binding of a pattern, which ends the sequence then.
+// Where one has no room, those before it have none either.
+let open_elements :=
+  | (b : bytes) (sequence opened : u32) : u32 -> (
+    let binding := last_opening b (first_child b sequence) 0;
+    match binding with
+      | 0 -> opened
+      | _ -> match has_space b binding with
+        | false -> opened
+        | true  -> (
+          let _ := open_binding b sequence binding;
+          open_elements b sequence (opened + 1)
+        )
+  )
+
+// The last binding of a pattern from element on, or the one found before.
+let last_opening :=
+  | (b : bytes) (element found : u32) : u32 -> match element with
+    | 0 -> found
+    | _ -> match takes_apart b element with
+      | true  -> last_opening b (next_sibling b element) element
+      | false -> last_opening b (next_sibling b element) found
+
+let takes_apart :=
+  | (b : bytes) (node : u32) : bool -> (
+    let pattern := first_child b (first_child b node);
+    match true with
+      | _ when opposite (node_kind b node = tree_binding) -> false
+      | _ when 0 < node_detail b node           -> false
+      | _ when 0 < next_sibling b pattern       -> true
+      | _ when node_kind b pattern = tree_name  -> false
+      | _ when node_kind b pattern = tree_usage -> false
+      | _                                       -> true
+  )
+
+// Whether a binding has room to open: in the table and in height. Without room it
+// stays, and its readers find it unsupported.
+let has_space :=
+  | (b : bytes) (binding : u32) : bool -> (
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match last < load_word b 20 + binding_nodes * 20 with
+      | true  -> false
+      | false -> tallest b (next_sibling b binding) 0 < opened_height
+  )
+
+let open_binding :=
+  | (b : bytes) (sequence binding : u32) : u32 -> (
+    let patterns := first_child b binding;
+    let after    := next_sibling b patterns;
+    let body     := rest_of b sequence binding;
+    let _        := store_word b (binding  + 16) 0;
+    let _        := store_word b (patterns + 16) body;
+    match node_kind b after = tree_signature with
+      | false -> become_match b binding after patterns body
+      | true  -> (
+        let start  := node_start b patterns;
+        let end    := node_end   b patterns;
+        let whole  := new_node b tree_name     1 start end;
+        let list   := new_node b tree_patterns 0 start end;
+        let given  := new_node b tree_name     1 start end;
+        let chosen := new_node b tree_match    0 start end;
+        let _      := store_word b (list    + 12) whole;
+        let _      := store_word b (list    + 16) after;
+        let _      := store_word b (binding + 12) list;
+        let _      := store_word b (binding + 16) chosen;
+        let _      := measure_node b list;
+        let _      := measure_node b binding;
+        become_match b chosen given patterns body
+      )
+  )
+
+// Make node the match of the value with one arm, whose pattern leads to its body.
+let become_match :=
+  | (b : bytes) (node value patterns body : u32) : u32 -> (
+    let start  := node_start b patterns;
+    let end    := node_end   b body;
+    let arms   := new_node b tree_clauses 0 start end;
+    let clause := new_node b tree_clause  0 start end;
+    let _      := put (b, node, tree_match);
+    let _      := put (b, node     + 1, match_of_binding);
+    let _      := put (b, patterns + 1, match_of_binding);
+    let _      := store_word b (node   + 4)  start;
+    let _      := store_word b (node   + 8)  end;
+    let _      := store_word b (node   + 12) value;
+    let _      := store_word b (value  + 16) arms;
+    let _      := store_word b (arms   + 12) clause;
+    let _      := store_word b (clause + 12) patterns;
+    let _      := measure_node b clause;
+    let _      := measure_node b arms;
+    measure_node b node
+  )
+
+// What follows a binding, as one node: the last element, or a group of the rest.
+// Nothing but a semicolon follows in (let (a, b) := e;), whose value is unit. The
+// sequence ends at the binding then, and at its match otherwise.
+let rest_of :=
+  | (b : bytes) (sequence binding : u32) : u32 -> (
+    let rest     := next_sibling b binding;
+    let trailing := node_detail b sequence;
+    let end      := node_end    b sequence;
+    let _        := put (b, sequence + 1, 0);
+    match rest with
+      | 0 -> new_node b tree_group 40 end end
+      | _ when next_sibling b rest + trailing = 0 -> rest
+      | _ -> (
+        let start := node_start b rest;
+        let held  := new_node b tree_sequence trailing start end;
+        let group := new_node b tree_group 40 start end;
+        let _     := store_word b (held  + 12) rest;
+        let _     := store_word b (group + 12) held;
+        let _     := measure_node b held;
+        let _     := measure_node b group;
+        group
+      )
+  )

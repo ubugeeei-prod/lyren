@@ -41,7 +41,7 @@ them as `pending` before the work starts, and add their names here.
 | own.3 | [Patterns look through](../spec/26-destruction.md#patterns-through-a-loan) `ref` and `mut`, as in `sum : ref list -> u32`. `(box x)` opens a box | `RUN.PROG.035-036`, `RUN.PROG.104-109` |
 | own.4 | `cell.get` and `cell.replace` stand beside `cell.set` | `RUN.PROG.037`, `RUN.PROG.110-114` |
 | own.5 | A value copies when all its parts copy. A `new` type and a recursive sum never do | `TYP.MATCH.196`, `RUN.UNIT.050-051`, `RUN.UNIT.085-095`, `TYP.IDENT.017`, `RUN.PROG.115-120` |
-| own.6 | `let (a, b) := e` and `let (x := a, y := b) := e` take a value apart | `RUN.PROG.021-022`, `RUN.PROG.121-124` |
+| own.6 | `let (a, b) := e` and `let (x := a, y := b) := e` take a value apart | `RUN.PROG.021-022`, `RUN.PROG.121-124`, `RUN.UNIT.160-168` |
 | own.7 | `ref e` and `mut e` are expressions | `RUN.PROG.125-126` |
 | own.8 | Places are written: `let mut`, `p.x := v` and `xs[i] := v`, also through a `mut` input | `SYN.BIND.015-018`, `TYP.ARRAY.080-095`, `TYP.ARRAY.101-105`, `RUN.PROG.127-131` |
 | own.9 | One field moves or is lent while its sibling stays in use | `INF.PROJ.013-027`, `RUN.PROG.132-134` |
