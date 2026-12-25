@@ -248,12 +248,14 @@ scope order. The side of a case then stands in the place of that fact, so a side
 that is a disjunction itself can be split next. The left case comes first, and
 all cases share one budget. Four rules keep the work small and its order fixed:
 
-- If the proof of the left case does not use its side, it already proves the
-  goal. Then there is no right case and no case node.
+- If the proof of a case does not use its side, it already proves the goal and
+  needs no case node. After such a left case there is no right one.
 - A countermodel of one case satisfies the disjunction as well, so it refutes
   the goal and ends the search.
 - If the left case stays open, no proof can follow. The right case is still
-  searched, because it may have a countermodel.
+  searched, because it may have a countermodel. The search ends if the left case
+  met a fact that it could neither split nor evaluate, because this fact stays in
+  the right case too.
 - A case tries only the combinations that use its side. The others failed before
   the split.
 
