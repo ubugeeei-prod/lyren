@@ -18,6 +18,8 @@ holds the programs that the chapters decide, and
 | [refined_signed](cases/refined_signed.lyr) | refined_even | `rem n 2` is zero where `mod n 2` is, but the prover takes them for two numbers of which it knows nothing. Unsupported. |
 | [refined_option](cases/refined_option.lyr) | refined_guard | Whether option u32 becomes option small is open. Unsupported. |
 | [refined_taken](cases/refined_taken.lyr) | refined_option | The numeral got its type before anything asked for a proof. Unsupported. |
+| [refined_generic](cases/refined_generic.lyr) | refined_open | The result makes `a` small, so `n` needs the proof. Unsupported. |
+| [refined_proposed](cases/refined_proposed.lyr) | refined_generic | The result makes `a` u32, and `same` takes small numbers alone. `{a := small}` says what is meant. Unsupported. |
 | [refined_function](cases/refined_function.lyr) | refined_option | A function that may give any number does not give small ones. Unsupported. |
 | [refined_called](cases/refined_called.lyr) | refined_guard | No chapter says that the name of a refinement makes a value. Unsupported. |
 | [refined_inline](cases/refined_inline.lyr) | refined_guard | A refinement needs a declaration of its own here. Unsupported. |

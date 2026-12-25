@@ -15,7 +15,7 @@ numerals without a width never wraps. The
 | [exact_checked](cases/exact_checked.lyr) | plus_numerals | `checked.add` of a `nat`, which has no end to pass, is unsupported. |
 | [exact_fraction](cases/exact_fraction.lyr) | plus_numerals | `1.5 < 2` compares rational numbers, which this fragment lacks. |
 | [exact_successor](cases/exact_successor.lyr) | plus_numerals | `succ n` belongs to `nat`: unsupported, never an unknown name. |
-| [exact_width](cases/exact_width.lyr) | plus_numerals | `int 8` names a fixed width, which is not read yet. |
+| [exact_width](cases/exact_width.lyr) | plus_numerals | `int 8` names a fixed width, so it is `i8`. |
 | [exact_named](cases/exact_named.lyr) | exact_width | By [chapter 2](../../../lyren/.x/spec/02-language.md) `int n` is a type of that width for a `nat`, so it is no conversion here. |
 | [exact_widened](cases/exact_widened.lyr) | exact_difference | A `nat` holds every octet, so `nat x` converts it: 255 + 1 is 256. |
 | [exact_half](cases/exact_half.lyr) | convert_dynamic | `n < 256` lets every number below zero through, and `u8 n` of an `int` needs both ends. Before: it ran, and -5 became an octet. |

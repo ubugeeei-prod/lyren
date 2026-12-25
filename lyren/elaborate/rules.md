@@ -317,7 +317,9 @@ have the rules for [guards and patterns](guards.md) and for
   65535 is a type error at the name, and one that starts with a zero, as
   `u08`, is unsupported. Range checks are exact at every width, except
   that a numeral too long for the parse filter to count is unsupported
-  at widths above 256. `uint width` and `int width` are not read yet.
+  at widths above 256. `uint 32` and `int 7` are other names of the types `u32` and
+  `i7`. A width that is an input, as in `uint n`, and one that decimal digits do not
+  spell are not read yet, and neither is `uint 32 3`, which makes a value.
 - **Exact integers.** `nat` holds the naturals and `int` every integer, with
   no greatest one, as [chapter 15](../.x/spec/15-numeric.md) has them. A
   numeral checks against `int` when it is an integer and against `nat` when it
