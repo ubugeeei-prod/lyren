@@ -103,11 +103,12 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 - The new contents may not lie in an arena that ends before the place, also where a
   callee puts them there. A swap of values from an arena is unsupported.
 - Contents that may hold a loan or a function, a linear value, a future, a provider and
-  an atomic are unsupported.
+  an atomic are unsupported, also in a field or a payload.
 - A type parameter may stand for the contents, as in
-  `let take : mut (option a) -> option a / state`. It gets a [note](loanless.lyr) that it
-  holds no loan and no function. The note goes to each use of `take`, also through other
-  functions, and a use with such a type is unsupported `region`.
+  `let take : mut (option a) -> option a / state`. It gets two [notes](loanless.lyr): that
+  it holds no loan and no function, and that it holds none of the other contents above.
+  The notes go to each use of `take`, also through other functions, and a use with such a
+  type is unsupported `region`.
 - Unsupported are an owner in a field, either name without both arguments, and
   `mem.take`, whose signature has the effect of making the default.
 

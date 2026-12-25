@@ -336,7 +336,8 @@ let loan_free :=
 // A function that runs once at most may own a future. A later future may also be what a
 // function gives, or stand behind a loan. The next two are for what a call may store,
 // see stores.lyr: a place that takes a loan in what somebody else lends, and a loan
-// that leads to one. No vector takes an outsider: a loan or a vector, unless a type
+// that leads to one. A bound value is one that a duty or an address keeps at its place:
+// a linear value, a future, a task, a provider and an atomic. No vector takes an outsider: a loan or a vector, unless a type
 // parameter stands for it, see ask_elements.
 let sought := (
   | any_loan
@@ -344,6 +345,7 @@ let sought := (
   | a_future
   | a_later_future
   | a_vector
+  | a_bound_value
   | a_store
   | a_link
   | an_outsider
@@ -359,15 +361,6 @@ let free_types  := 1024
 let free_of :=
   | (e : bytes) (ty : u32) (what : sought) : bool ->
     0 < free_within e ty what 0 free_levels free_types
-
-// Whether only a part of a type that is still unknown may hold a loan.
-let loan_unknown :=
-  | (e : bytes) (ty : u32) : bool -> match true with
-    | _ when opposite (holds_kind e ty type_meta) -> false
-    | _ when shows_loan e ty            -> false
-    | _ when holds_kind e ty type_arrow -> false
-    | _ when holds_kind e ty type_task  -> false
-    | _                                 -> opposite (holds_kind e ty type_future)
 
 // What is left of the budget after a type without a loan, or zero. inside is
 // the sum whose payloads are being read, counted from one.
@@ -390,6 +383,7 @@ let free_within :=
       | _ when laned_type e t      -> left
       | 42 when 0 < inside         -> left
       | _ when stores_nothing e t what -> left
+      | _ when stays_bound e t what    -> 0
       | 33 -> free_both e t what inside depth left
       | 44 -> free_both e t what inside depth left
       | 48 -> free_both e t what inside depth left
@@ -450,6 +444,7 @@ let free_cell :=
       | a_future       -> free_within e held what     inside depth left
       | a_later_future -> free_within e held what     inside depth left
       | a_vector       -> free_within e held what     inside depth left
+      | a_bound_value  -> free_within e held what     inside depth left
       | an_outsider    -> free_within e held what     inside depth left
   )
 
@@ -472,6 +467,7 @@ let stores_nothing :=
       | a_function     -> false
       | a_future       -> type_kind e t = type_meta
       | a_vector       -> false
+      | a_bound_value  -> false
       | an_outsider    -> type_kind e t = type_parameter
       | a_later_future -> false
   )
@@ -516,6 +512,10 @@ let free_holder :=
         | 10 -> 0
         | 18 -> left
         | _  -> free_within e (type_first e t) what inside depth left
+      | a_bound_value  -> match kind with
+        | 14 -> 0
+        | 51 -> 0
+        | _  -> left
       | a_vector -> match kind with
         | 10 -> 0
         | 14 -> 0
@@ -534,6 +534,7 @@ let free_vector :=
       | a_function     -> free_within e element what inside depth left
       | a_future       -> free_within e element what inside depth left
       | a_later_future -> free_within e element what inside depth left
+      | a_bound_value  -> free_within e element what inside depth left
       | a_store        -> free_within e element what inside depth left
       | a_link         -> free_within e element what inside depth left
   )
@@ -568,6 +569,7 @@ let free_digit :=
     | a_vector       -> 1024
     | a_later_future -> 4096
     | an_outsider    -> 16384
+    | a_bound_value  -> 0
 
 let unsure_free :=
   | (e : bytes) (left : u32) : u32 -> (
@@ -593,8 +595,12 @@ let free_record :=
 let free_kept :=
   | (e : bytes) (kept : kept_type) (place : u32) (what : sought) (depth budget : u32)
     : u32 -> (
-    let digit := free_digit what;
-    match load_half e place / digit % 4 with
+    let digit  := free_digit what;
+    let before := match digit with
+      | 0 -> 3
+      | _ -> load_half e place / digit % 4;
+    match before with
+      | 3 -> free_parts e kept what depth budget
       | 1 -> 0
       | 2 -> budget
       | _ -> (
