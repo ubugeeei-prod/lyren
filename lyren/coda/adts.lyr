@@ -29,11 +29,15 @@ let lower_some :=
     )
     | false -> (
       let (vs, vc) := lower_expr b e f arg false;
-      let tag   := emit_const32 e f 1 at;
-      let out_s := ir_vlist_start f;
-      let _     := ir_vlist_push e f tag at;
-      let _     := ir_vlist_push_range e f vs vc at;
-      (out_s, 1 + vc)
+      match ir_blk_ended f (ir_cur_blk f) with
+        | true  -> (unsupported e missing_expression at, 0)
+        | false -> (
+          let tag   := emit_const32 e f 1 at;
+          let out_s := ir_vlist_start f;
+          let _     := ir_vlist_push e f tag at;
+          let _     := ir_vlist_push_range e f vs vc at;
+          (out_s, 1 + vc)
+        )
     )
 
 // Lower `ok e` (is_ok = true, tag 1) or `err e` (is_ok = false, tag 0).
@@ -50,21 +54,25 @@ let lower_result_ctor :=
       )
       | _ -> (
         let (vs, vc) := lower_expr b e f arg false;
-        let tag := match is_ok with
-          | true  -> emit_const32 e f 1 at
-          | false -> emit_const32 e f 0 at;
-        let out_s := ir_vlist_start f;
-        let _     := ir_vlist_push e f tag at;
-        match is_ok with
-          | true  -> (
-            let _  := ir_vlist_push_range e f vs vc at;
-            let ec := coda_push_zero_words e f (type_second e ty) at;
-            (out_s, 1 + vc + ec)
-          )
+        match ir_blk_ended f (ir_cur_blk f) with
+          | true  -> (unsupported e missing_expression at, 0)
           | false -> (
-            let oc := coda_push_zero_words e f (type_first e ty) at;
-            let _  := ir_vlist_push_range e f vs vc at;
-            (out_s, 1 + oc + vc)
+            let tag := match is_ok with
+              | true  -> emit_const32 e f 1 at
+              | false -> emit_const32 e f 0 at;
+            let out_s := ir_vlist_start f;
+            let _     := ir_vlist_push e f tag at;
+            match is_ok with
+              | true  -> (
+                let _  := ir_vlist_push_range e f vs vc at;
+                let ec := coda_push_zero_words e f (type_second e ty) at;
+                (out_s, 1 + vc + ec)
+              )
+              | false -> (
+                let oc := coda_push_zero_words e f (type_first e ty) at;
+                let _  := ir_vlist_push_range e f vs vc at;
+                (out_s, 1 + oc + vc)
+              )
           )
       )
 
@@ -102,12 +110,16 @@ let lower_payload_ctor :=
     )
     | _ -> (
       let (pvs, pvc) := lower_expr b e f arg false;
-      let tag   := emit_const32 e f (coda_ctor_tag e ty index) at;
-      let out_s := ir_vlist_start f;
-      let _     := ir_vlist_push e f tag at;
-      let first := first_constructor e (type_second e ty);
-      let pc    := coda_push_sum_payloads e f ty first index pvs pvc at;
-      (out_s, 1 + pc)
+      match ir_blk_ended f (ir_cur_blk f) with
+        | true  -> (unsupported e missing_expression at, 0)
+        | false -> (
+          let tag   := emit_const32 e f (coda_ctor_tag e ty index) at;
+          let out_s := ir_vlist_start f;
+          let _     := ir_vlist_push e f tag at;
+          let first := first_constructor e (type_second e ty);
+          let pc    := coda_push_sum_payloads e f ty first index pvs pvc at;
+          (out_s, 1 + pc)
+        )
     )
 
 let coda_push_sum_payloads :=
@@ -189,11 +201,15 @@ let lower_record_fields :=
           | true  -> (
             let val := next_sibling b (first_child b given);
             let (ps, pc) := lower_expr b e f val false;
-            let merged_s := ir_vlist_start f;
-            let _        := ir_vlist_push_range e f acc_s acc_c at;
-            let _        := ir_vlist_push_range e f ps    pc    at;
-            lower_record_fields b e f all_fields (next_field e field)
-              (next_sibling b given) merged_s (acc_c + pc) at
+            match ir_blk_ended f (ir_cur_blk f) with
+              | true  -> (unsupported e missing_expression at, 0)
+              | false -> (
+                let merged_s := ir_vlist_start f;
+                let _        := ir_vlist_push_range e f acc_s acc_c at;
+                let _        := ir_vlist_push_range e f ps    pc    at;
+                lower_record_fields b e f all_fields (next_field e field)
+                  (next_sibling b given) merged_s (acc_c + pc) at
+              )
           )
           | false -> (
             let init := field_initializer b elem;
@@ -234,10 +250,14 @@ let lower_labeled_parts :=
     | _ -> (
       let val := next_sibling b (first_child b part);
       let (ps, pc) := lower_expr b e f val false;
-      let merged_s := ir_vlist_start f;
-      let _        := ir_vlist_push_range e f acc_s acc_c at;
-      let _        := ir_vlist_push_range e f ps    pc    at;
-      lower_labeled_parts b e f (next_sibling b part) merged_s (acc_c + pc) at
+      match ir_blk_ended f (ir_cur_blk f) with
+        | true  -> (unsupported e missing_expression at, 0)
+        | false -> (
+          let merged_s := ir_vlist_start f;
+          let _        := ir_vlist_push_range e f acc_s acc_c at;
+          let _        := ir_vlist_push_range e f ps    pc    at;
+          lower_labeled_parts b e f (next_sibling b part) merged_s (acc_c + pc) at
+        )
     )
 
 // Lower field projection `r.x` on a record, parameterized record, or labeled product.
@@ -249,8 +269,9 @@ let lower_select :=
     let bt     := coda_unloan e (coda_node_type b e base);
     let fields := fields_of e bt;
     match true with
-      | _ when elaborate_failed e -> (0, 0)
-      | _ when 0 < fields         -> coda_project_field b e fields label bvs 0 at
+      | _ when elaborate_failed e            -> (0, 0)
+      | _ when ir_blk_ended f (ir_cur_blk f) -> (unsupported e missing_expression at, 0)
+      | _ when 0 < fields -> coda_project_field b e fields label bvs 0 at
       | _ when type_kind e bt = type_product ->
         match 0 < component_label e bt with
           | true  -> coda_project_comp b e bt label bvs 0 at
@@ -359,6 +380,7 @@ let coda_push_zero_in :=
         | _ -> coda_push_zero_words e f (type_second e t) at;
       n1 + n2
     )
+    | 45 -> 0
     | 46 when closed_index (index_of e t) -> (
       let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
       1

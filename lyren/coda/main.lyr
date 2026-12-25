@@ -267,6 +267,7 @@ let coda_scope_group :=
 let coda_lower_decl :=
   | (b e o f : bytes) (index at : u32) : u32 -> (
     let _     := ir_reset f;
+    let _     := eff_reset f;
     let kind  := declaration_kind  e index;
     let value := declaration_value e index;
     let ty    := resolve e (declaration_type e index);
@@ -303,18 +304,27 @@ let coda_lower_function :=
       | _ -> (
         let pats   := first_child b (first_child b clause);
         let astart := load_word f ir_atype_count_off;
-        let (acount, res_ty) := coda_flatten_params b e f ty pats 0 at;
+        let (acount, res_ty, err_ty) := coda_flatten_params b e f ty pats 0 at;
         let rstart := load_word f ir_atype_count_off;
-        let rcount := match elaborate_failed e with
-          | true  -> 0
-          | false -> coda_flatten_type e f res_ty at;
+        let rcount := match true with
+          | _ when elaborate_failed e -> 0
+          | _ when err_ty = 0         -> coda_flatten_type e f res_ty at
+          | _ -> (
+            let n0 := ir_push_atype e f coda_i32 at;
+            let n1 := coda_flatten_type e f res_ty at;
+            let n2 := coda_flatten_type e f err_ty at;
+            n0 + n1 + n2
+          );
         match true with
           | _ when elaborate_failed e -> 0
           | _ when 128 < acount       -> exhausted e limit_bindings at
           | _ when 128 < rcount       -> exhausted e limit_bindings at
           | _ -> (
-            let _      := store_word f ir_fres_start_off rstart;
-            let _      := store_word f ir_fres_count_off rcount;
+            let _ := store_word f ir_fres_start_off rstart;
+            let _ := store_word f ir_fres_count_off rcount;
+            let _ := match err_ty with
+              | 0 -> 0
+              | _ -> eff_push_fn e f res_ty err_ty at;
             let blk    := ir_new_block e f astart acount at;
             let _      := ir_enter_block f blk;
             let vstart := ir_vlist_start f;
@@ -329,29 +339,37 @@ let coda_lower_function :=
   )
 
 // Flatten every explicit input pattern's type into f's arg_types and return
-// (total_arg_words, result_type).
+// (total_arg_words, result_type, catchable_err_type).
 let coda_flatten_params :=
-  | (b e f : bytes) (ty pat count at : u32) : (u32, u32) -> (
+  | (b e f : bytes) (ty pat count at : u32) : (u32, u32, u32) -> (
     let arrow := resolve e ty;
     match true with
-      | _ when elaborate_failed e -> (0, 0)
-      | _ when pat = 0            -> (count, arrow)
+      | _ when elaborate_failed e -> (0,     0,     0)
+      | _ when pat = 0            -> (count, arrow, 0)
       | _ when braced b pat -> (
         let _ := unsupported e missing_generic (node_start b pat);
-        (0, 0)
+        (0, 0, 0)
       )
       | _ when opposite (type_kind e arrow = type_arrow) -> (
         let _ := unsupported e missing_type_form at;
-        (0, 0)
+        (0, 0, 0)
       )
       | _ when opposite (coda_plain_pattern b e pat)     -> (
         let _ := unsupported e missing_pattern (node_start b pat);
-        (0, 0)
+        (0, 0, 0)
       )
       | _ -> (
-        let n    := coda_flatten_type e f (type_first e arrow) at;
-        let next := coda_check_effects e arrow at;
-        coda_flatten_params b e f next (next_sibling b pat) (count + n) at
+        let n      := coda_flatten_type e f (type_first e arrow) at;
+        let err_ty := coda_effect_fail_type e (type_effects e arrow) at;
+        let next   := type_second e arrow;
+        let later  := next_sibling b pat;
+        match later with
+          | 0 -> (count + n, next, err_ty)
+          | _ when 0 < err_ty -> (
+            let _ := unsupported e missing_effect_set at;
+            (0, 0, 0)
+          )
+          | _                 -> coda_flatten_params b e f next later (count + n) at
       )
   )
 
