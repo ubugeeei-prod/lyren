@@ -235,8 +235,9 @@ used or explained above.
   order. It reads the whole top level first and needs no written result type
   for a use above the declaration.
 - The workspace task `lint_file_order` runs the [order rule](../.x/lint/order.lyr)
-  in the directories that follow this. When you convert another one, add it to
-  the list in the rule.
+  on every source. A list in the rule names the places that have an order of
+  their own and those that still wait. When you convert one of the latter, take
+  it out of the list.
 
 ## Read what ships
 
