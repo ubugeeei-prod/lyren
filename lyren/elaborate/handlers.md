@@ -30,7 +30,7 @@ unit gets wrong.
 | An operation that never comes back, `stop : u32 -> a / stop` | Yes | Yes |
 | An [operation of the host](host.md), `(give_text _ _ k)`, but `give_turn` and `pass_time` | Yes | Yes |
 | A clause that stores `k` or hands it on | No | No |
-| An entry with parameters, `get s` | No | No |
+| An [entry with parameters](#entries-with-parameters), `get s` | Yes | No |
 | An operation with `async` | No | No |
 | `let _ := with h;` for any handler but `defer e` | Yes | Yes |
 
@@ -39,7 +39,7 @@ unit gets wrong.
 - The inputs and the answer of an operation are plain data: numbers, truth values,
   texts, bytes, and products, options, results, records and sums of them. No loan, no
   function, no box, no sum that holds itself and no type parameter crosses to a handler
-  yet.
+  yet, except for a parameter of the entry.
 - A `str` or `bytes` is a loan that no table shows once it is an input. So an operation
   that never comes back takes none. The work after `k` names nothing of its clause whose
   type has room for a loan, and neither does the clause of an operation that answers with
@@ -149,6 +149,26 @@ value of its own kind, `value_left`, which names the handler that takes it.
 effects that a letter stands for, none of them may be such an entry, and neither may a
 letter that could hide one, as in
 [EFF.HANDLE.030](../.x/tests/effects/handlers/promises.lyr).
+
+## Entries with parameters
+
+A row names `get u32` by a record of the types: the operation and its parameters, see
+`type_entry` in [types.lyr](types.lyr) and `new_entry` in [masks.lyr](masks.lyr). A use
+of `get` has an unknown there, as for any type parameter, and `meet_around` of
+[entries.lyr](entries.lyr) gives it the parameter from the row around the call as soon
+as the call adds its effects. Where two rows meet, `meet_entries` does the same.
+
+The evaluator finds the handler of a request by the operation alone. So `get u32` and
+`get string` never stand in one row that somebody answers, and no letter hides one of
+them beside the other. Both are `unsupported`. They may stand in rows that are apart, as
+in [EFF.HANDLE.127](../.x/tests/effects/handlers/entries.lyr).
+
+What a parameter becomes has to cross to a handler, which is known at the end of the
+unit. `check_parameters` looks at each record then. A parameter of a declaration may
+stand in one if the type of a declaration shows it in an entry. Each use has a record
+of its own then. If a generic function answers the entry itself, no use tells what the
+parameter is, so `| x -> with caught (stop x)` is `unsupported` for an `x : t`. So is a
+handler that keeps a value of such a type, as the `keep : s -> ...` of the chapter.
 
 ## In native code
 

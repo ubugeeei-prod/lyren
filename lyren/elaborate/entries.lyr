@@ -1,0 +1,394 @@
+// Entries with parameters, chapter 28, as get s of
+//
+//   let get : () -> s / get s
+//
+// An entry in a row names the operation with a type for each parameter, see type_entry.
+// Each use of the operation has unknowns of its own there, as for any type parameter.
+//
+// get u32 and get string are two entries, but the evaluator finds the handler of a
+// request by the operation alone. So no handler may stand between a request and the one
+// that answers it with other parameters. A row whose entries of one operation meet with
+// different types is unsupported, and so is a letter that may hide another entry of an
+// operation that stands beside it, see lies_apart.
+
+// The word of an operation in a row that somebody writes, with its parameters.
+let written_entry :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let head  := entry_head b node;
+    let at    := node_start b node;
+    let plain := operation_entry b e head;
+    let first := match head = node with
+      | true  -> 0
+      | false -> next_sibling b head;
+    let count := entry_parameters b e (find_declaration b e head - 1);
+    match siblings_from b first 0 = count with
+      | false -> reject_rule e rule_type at
+      | true  -> match first with
+        | 0 -> name_effects plain
+        | _ -> name_effects (new_entry e plain (entry_types b e first 0 0) at)
+  )
+
+let entry_head :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_apply with
+    | true  -> first_child b node
+    | false -> node
+
+let entry_types :=
+  | (b e : bytes) (node first last : u32) : u32 -> (
+    let ty   := type_of_tree b e node;
+    let next := next_sibling b node;
+    match next with
+      | 0 when first = 0 -> ty
+      | _ -> (
+        let (start, on) := with_component e first last ty 0 (node_start b node);
+        match next with
+          | 0 -> start
+          | _ -> entry_types b e next start on
+      )
+  )
+
+let siblings_from :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> siblings_from b (next_sibling b node) (count + 1)
+
+// How many parameters the row of an operation gives its entry.
+let entry_parameters :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let signature := declaration_signature b (declaration_name e index);
+    let row       := match signature with
+      | 0 -> 0
+      | _ -> last_row b (first_child b signature);
+    match row with
+      | 0 -> 0
+      | _ when node_kind b row = tree_apply -> siblings_from b (first_child b row) 0 - 1
+      | _                                   -> 0
+  )
+
+// The first entry of the row behind the last result of a function type, or zero.
+let last_row :=
+  | (b : bytes) (written : u32) : u32 -> (
+    let ty    := unwrapped b written;
+    let first := first_child b ty;
+    match true with
+      | _ when node_with b ty tree_infix 10 -> last_row b (next_sibling b first)
+      | _ when node_with b ty tree_infix 47 -> row_entries b (next_sibling b first)
+      | _                                   -> 0
+  )
+
+// Whether the row of a declared operation names it and nothing else, with a type
+// parameter of its own for each parameter of the entry.
+let declares_entry :=
+  | (e : bytes) (word plain : u32) : bool -> (
+    let name := names_of word;
+    match true with
+      | _ when opposite (effect_bits word = effect_asks) -> false
+      | _ when name = 0     -> false
+      | _ when name = plain -> true
+      | _ when opposite (is_applied name)            -> false
+      | _ when opposite (plain_entry e name = plain) -> false
+      | _ -> distinct_parameters e (type_of_name e name)
+  )
+
+let distinct_parameters :=
+  | (e : bytes) (types : u32) : bool -> match type_kind e types with
+    | 42 -> true
+    | 44 -> (
+      let first := type_first  e types;
+      let later := type_second e types;
+      match later with
+        | _ when opposite (type_kind e first = type_parameter) -> false
+        | 0 -> true
+        | _ when holds e later first -> false
+        | _                          -> distinct_parameters e later
+    )
+    | _  -> false
+
+// The name in a row of an entry of this operation, or zero.
+let entry_of :=
+  | (e : bytes) (names plain : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let name := first_name e names;
+      match plain_entry e name = plain with
+        | true  -> name
+        | false -> entry_of e (later_names e names) plain
+    )
+
+// Whether a row has two entries of this operation with different parameters.
+let entries_differ :=
+  | (e : bytes) (names plain : u32) : bool -> (
+    let found := entry_of e names plain;
+    match found with
+      | 0 -> false
+      | _ -> others_differ e names plain found
+  )
+
+let others_differ :=
+  | (e : bytes) (names plain found : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> (
+      let name := first_name e names;
+      match true with
+        | _ when opposite (plain_entry e name = plain) ->
+          others_differ e (later_names e names) plain found
+        | _ when same_named e name found ->
+          others_differ e (later_names e names) plain found
+        | _                              -> true
+    )
+
+// Whether a row has the entries that a clause answers. Two of one operation are not
+// supported, since the clause has the type of one.
+let one_entry :=
+  | (e : bytes) (row answered at : u32) : bool ->
+    match entries_differ e row answered with
+      | true  -> 0 < unsupported e missing_effect_set at
+      | false -> has_entries e row answered
+
+let has_entries :=
+  | (e : bytes) (all some : u32) : bool -> match some with
+    | 0 -> true
+    | _ when 0 < entry_of e all (first_name e some) ->
+      has_entries e all (later_names e some)
+    | _                                             -> false
+
+// The row whose entries tell a call what its parameters are if neither its arguments
+// nor the type that is expected of it do: get () + 1 takes a u32 under a handler of
+// get u32. It is the row of the innermost clause. Where a call solves a letter of that
+// row, what the clause requests goes on to the computation around it. So the entries
+// there count, too, unless the row has one of the same operation. An attempt changes
+// nothing.
+let asked_row := 33940
+
+let tell_entries :=
+  | (e : bytes) (row : u32) : u32 -> (
+    let names := match row = no_row with
+      | true  -> 0
+      | false -> names_of row;
+    let around := match next_open e names with
+      | 0 -> 0
+      | _ -> load_word e asked_row;
+    store_word e asked_row (entries_beside e around names)
+  )
+
+// The names with the entries of others whose operation none of the names has.
+let entries_beside :=
+  | (e : bytes) (others names : u32) : u32 -> match others with
+    | 0 -> names
+    | _ -> (
+      let name := first_name e others;
+      let more := match is_applied name with
+        | true  -> match entry_of e names (plain_entry e name) with
+          | 0 -> put_name e name names
+          | _ -> names
+        | false -> names;
+      entries_beside e (later_names e others) more
+    )
+
+let meet_around :=
+  | (e : bytes) (names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let _ := take_parameters e (first_name e names) (load_word e asked_row);
+      meet_around e (later_names e names)
+    )
+
+let take_parameters :=
+  | (e : bytes) (name row : u32) : bool -> (
+    let plain := plain_entry e name;
+    let other := match is_applied name with
+      | true  -> entry_of e row plain
+      | false -> 0;
+    match true with
+      | _ when other = 0 -> false
+      | _ when entries_differ e row plain -> false
+      | _ when may_meet e open_so_far (type_of_name e other) (type_of_name e name) ->
+        unify e (type_of_name e other) (type_of_name e name)
+      | _ -> false
+  )
+
+// Where a row meets the one that is expected of it, a parameter that is open yet
+// becomes that of the only entry of its operation there. Without such an entry it stays
+// open. false says that two entries of one operation differ, which is not supported.
+let meet_entries :=
+  | (e : bytes) (expected names : u32) : bool -> match names with
+    | 0 -> true
+    | _ -> (
+      let name := first_name e names;
+      match meets_entry e expected name with
+        | true  -> meet_entries e expected (later_names e names)
+        | false -> false
+    )
+
+let meets_entry :=
+  | (e : bytes) (expected name : u32) : bool -> (
+    let plain := plain_entry e name;
+    let other := match is_applied name with
+      | true  -> entry_of e expected plain
+      | false -> 0;
+    match true with
+      | _ when other = 0                -> true
+      | _ when has_name e expected name -> true
+      | _ when entries_differ e expected plain -> false
+      | _ -> unify e (type_of_name e other) (type_of_name e name)
+  )
+
+// The type of a declared operation for the entry that a row has of it.
+let asked_type :=
+  | (b e : bytes) (name row at : u32) : u32 -> (
+    let asked := check_declaration b e (find_declaration b e name - 1);
+    let found := entry_of e row (operation_entry b e name);
+    match is_applied found with
+      | false -> asked
+      | true  -> (
+        let used := used_type e asked at;
+        let own  := names_of (last_effects e (resolve e used));
+        match unify e (type_of_name e own) (type_of_name e found) with
+          | true  -> used
+          | false -> unsupported e missing_effect_set at
+      )
+  )
+
+// Which type parameters may stand for what crosses to a handler, see crosses: none,
+// those of the entries in a row, or those that a declaration shows in an entry of its
+// type. Whoever uses such a declaration gives an entry of its own, and check_parameters
+// looks at that one. An entry that a generic function answers itself is in no type, so
+// nobody would look at what its parameter becomes.
+let crossing_row    := 33936
+
+let shown_parameter := most_word
+
+let crosses_with :=
+  | (e : bytes) (row ty : u32) : bool -> (
+    let around := load_word e crossing_row;
+    let _      := store_word e crossing_row row;
+    let held   := crosses e ty;
+    let _      := store_word e crossing_row around;
+    held
+  )
+
+let entry_parameter :=
+  | (e : bytes) (names parameter : u32) : bool -> match names with
+    | 0 -> false
+    | _ when names = shown_parameter -> shows e elaborate_type_base parameter
+    | _ -> (
+      let name := first_name e names;
+      let held := match is_applied name with
+        | true  -> holds e (type_of_name e name) parameter
+        | false -> false;
+      match held with
+        | true  -> true
+        | false -> entry_parameter e (later_names e names) parameter
+    )
+
+// Whether an operation may take an input of this type, for a row with its entry. The
+// locals of the computation have ended when the handler gets what an operation that
+// never comes back took, so nothing in that may be a loan. A parameter alone is judged
+// where it becomes a type.
+let goes_along :=
+  | (e : bytes) (plain row ty : u32) : bool -> match crosses_with e row ty with
+    | false -> false
+    | true  -> match is_lost plain with
+      | false -> true
+      | true  -> match type_kind e (resolve e ty) with
+        | 42 -> true
+        | _  -> loan_free e ty
+
+// At the end of the unit all is known that an entry got for its parameters. Each has to
+// be a type whose values cross to a handler and back.
+let check_parameters :=
+  | (e : bytes) : u32 -> match elaborate_failed e with
+    | true  -> 0
+    | false -> (
+      let _ := show_declarations e 0 (number_walk e);
+      check_entries e elaborate_type_base
+    )
+
+let check_entries :=
+  | (e : bytes) (t : u32) : u32 -> match t < load_word e 12 with
+    | false -> 0
+    | true  -> match true with
+      | _ when opposite (type_kind e t = type_entry) -> check_entries e (t + 16)
+      | _ when parameters_go e (type_second e t) (type_first e t) ->
+        check_entries e (t + 16)
+      | _ ->
+        unsupported e missing_effect_set (type_effects e t % shown_entry - 1)
+
+// An entry holds the only parameter or the product of several. A product that the
+// source writes looks the same, and there each part goes along, too.
+let parameters_go :=
+  | (e : bytes) (plain types : u32) : bool -> (
+    let t := resolve e types;
+    match type_kind e t with
+      | _ when t = 0 -> true
+      | 44 -> match goes_along e plain shown_parameter (type_first e t) with
+        | true  -> parameters_go e plain (type_second e t)
+        | false -> false
+      | _  -> goes_along e plain shown_parameter t
+  )
+
+// The third word of an entry has this bit if the type of a declaration has the entry.
+let shown_entry := 2147483648
+
+// A constructor has the number of its sum in the place of its type until it is checked.
+let show_declarations :=
+  | (e : bytes) (index walk : u32) : u32 -> match index < declaration_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match declaration_state e index < 2 with
+        | true  -> 0
+        | false -> show_type e (declaration_type e index) walk;
+      show_declarations e (index + 1) walk
+    )
+
+// Mark the entries in the rows of a type, as holds finds its parts.
+let show_type :=
+  | (e : bytes) (ty walk : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let part := match true with
+      | _ when t = 0           -> 0
+      | _ when waits e t       -> type_second e t
+      | _ when holds_part kind -> type_first  e t
+      | _                      -> 0;
+    match true with
+      | _ when part = 0      -> 0
+      | _ when seen e t walk -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | _ -> (
+        let _ := show_names e (names_of (latent_effects e t));
+        let _ := match branch e 0 with
+          | false -> 0
+          | true  -> ascend e (show_type e part walk);
+        match holds_second kind with
+          | true  -> show_type e (type_second e t) walk
+          | false -> 0
+      )
+  )
+
+let show_names :=
+  | (e : bytes) (names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let name  := first_name e names;
+      let entry := match is_applied name with
+        | true  -> applied_record name
+        | false -> 0;
+      let _ := match entry with
+        | 0 -> 0
+        | _ -> (
+          let at := type_effects e entry % shown_entry;
+          store_word e (entry + 12) (at + shown_entry)
+        );
+      show_names e (later_names e names)
+    )
+
+// Whether an entry from this record on that some declaration shows holds the parameter.
+let shows :=
+  | (e : bytes) (t parameter : u32) : bool -> match t < load_word e 12 with
+    | false -> false
+    | true  -> match true with
+      | _ when opposite (type_kind e t = type_entry) -> shows e (t + 16) parameter
+      | _ when type_effects e t < shown_entry        -> shows e (t + 16) parameter
+      | _ when holds e (type_first e t) parameter    -> true
+      | _                                            -> shows e (t + 16) parameter

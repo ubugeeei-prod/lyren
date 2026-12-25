@@ -170,6 +170,13 @@ each call chooses the parameters that the entry leaves out. The module of the
 operation belongs to its identity. Every call adds its entry to the row of its caller,
 and a row of a function may name an entry like any other effect.
 
+The arguments of a call and the type that is expected of it tell the parameters. If they
+leave one open, it is that of the only entry of the operation in the row around the
+call: under a handler of `get u32` the call in `get () + 1` gives a `u32`. That row is
+the one of the innermost function. If a call solves a letter of it, the rows of the
+functions around it count, too. Without such an entry, or with several, the parameter
+is unknown, which is an error.
+
 The declaration promises its callers how a call ends:
 
 | Declaration | A call | A clause that answers it |

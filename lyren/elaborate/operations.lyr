@@ -21,7 +21,8 @@
 // Its clause passes the inputs on to word_request, or to word_lost if it never comes
 // back, below which hangs its name. A function whose row does not name it gets the
 // word for a broken promise as its value, which the checker rejects. Any other
-// declaration keeps no value and is not supported, as one with parameters in its entry.
+// declaration keeps no value and is not supported. An entry may have parameters, as
+// that of get : () -> s / get s, see entries.lyr.
 
 // The names in the order of their codes, each after the byte 48 plus its length,
 // as install_prelude writes the words. host.lyr has their types.
@@ -160,7 +161,8 @@ let own_limit      := 680
 let enter_operation :=
   | (b : bytes) (name signature : u32) : u32 -> (
     let asked := first_child b signature;
-    let word  := match lost_answer b (answer_type b asked) with
+    let row   := row_behind b asked;
+    let word  := match lost_answer b (answer_type b asked) row with
       | true  -> word_lost
       | false -> word_request;
     enter_row b name signature word
@@ -215,18 +217,58 @@ let ask_first :=
       )
   )
 
-// Whether nobody can make an answer of this type: it is never or a letter. A letter
-// of the inputs is none that the checker supports in an operation.
+// Whether nobody can make an answer of this type: it is never or a letter that is no
+// parameter of the entry. A letter of the inputs has to be one, see check_request.
 let lost_answer :=
-  | (b : bytes) (ty : u32) : bool -> (
+  | (b : bytes) (ty row : u32) : bool -> (
     let place  := input_place b ty;
     let start  := node_start b place;
     let length := node_end b place - start;
     match node_kind b place with
-      | 1 when length = 1 -> source_byte b start - 97 < 26
+      | 1 when length = 1 -> match source_byte b start - 97 < 26 with
+        | true  -> opposite (gives_letter b row place)
+        | false -> false
       | 1 when length = 5 -> node_fact b place = 71
       | _                 -> false
   )
+
+// Whether an entry from this one on has the letter as a parameter.
+let gives_letter :=
+  | (b : bytes) (entry letter : u32) : bool -> match entry with
+    | 0 -> false
+    | _ -> (
+      let first := first_child b entry;
+      let held  := match node_kind b entry with
+        | 7 -> spells_alike b (next_sibling b first) letter
+        | _ -> gives_letter b first letter;
+      match held with
+        | true  -> true
+        | false -> gives_letter b (next_sibling b entry) letter
+    )
+
+let spells_alike :=
+  | (b : bytes) (node letter : u32) : bool -> match node with
+    | 0 -> false
+    | _ when opposite (is_letter b node) -> spells_alike b (next_sibling b node) letter
+    | _ when source_byte b (node_start b node) = source_byte b (node_start b letter) ->
+      true
+    | _ -> spells_alike b (next_sibling b node) letter
+
+let is_letter :=
+  | (b : bytes) (node : u32) : bool -> (
+    let start := node_start b node;
+    match node_kind b node with
+      | 1 when node_end b node = start + 1 -> source_byte b start - 97 < 26
+      | _                                  -> false
+  )
+
+// Whether the parameters from this one on are letters that differ.
+let own_letters :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> true
+    | _ when opposite (is_letter b node)               -> false
+    | _ when spells_alike b (next_sibling b node) node -> false
+    | _ -> own_letters b (next_sibling b node)
 
 // Whether nobody can answer the operation, so that it never comes back.
 let never_returns :=
@@ -257,8 +299,9 @@ let first_alike :=
     | false -> first_alike b code (row + 12)
 
 // How the row behind the last result of a signature names the declaration: by its name,
-// not at all, or in a way that has no clause here. That is an entry with parameters, a
-// declaration of another type than a function, and one that has no room left.
+// not at all, or in a way that has no clause here. That is an entry whose parameters
+// are no type parameters that differ, a declaration of another type than a function,
+// and one that has no room left.
 let naming := (
   | named_alone
   | named_nowhere
@@ -298,16 +341,22 @@ let named_entry :=
         | 1  -> match same_binding b name (denoted_name b entry) with
           | true  -> named_alone
           | false -> named_nowhere
-        | 7  -> match named_entry b name first with
-          | named_alone   -> named_apart
-          | named_nowhere -> named_nowhere
-          | named_apart   -> named_apart
-        | 8  -> named_entry b name first
-        | 9  -> named_entry b name first
-        | 36 -> named_entry b name first
+        | 7  -> named_applied b name first
+        | 8  -> named_entry   b name first
+        | 9  -> named_entry   b name first
+        | 36 -> named_entry   b name first
         | _  -> named_nowhere;
       match found with
         | named_nowhere -> named_entry b name (next_sibling b entry)
         | named_alone   -> named_alone
         | named_apart   -> named_apart
     )
+
+// An entry with parameters and this head.
+let named_applied :=
+  | (b : bytes) (name head : u32) : naming ->
+    match same_binding b name (denoted_name b head) with
+      | false -> named_nowhere
+      | true  -> match own_letters b (next_sibling b head) with
+        | true  -> named_alone
+        | false -> named_apart

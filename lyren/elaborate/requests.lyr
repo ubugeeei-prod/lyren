@@ -58,38 +58,40 @@ let requested_type :=
 let own_request :=
   | (b e : bytes) (name : u32) : u32 -> (
     let index := find_declaration b e name - 1;
-    let entry := name_effects (operation_entry b e name);
     let ty    := declaration_type e index;
-    let _     := check_request e ty entry (node_start b (declaration_name e index));
+    let at    := node_start b (declaration_name e index);
+    let row   := match type_kind e (resolve e ty) = type_arrow with
+      | true  -> names_of (last_effects e (resolve e ty))
+      | false -> 0;
+    let _ := check_request e ty (operation_entry b e name) row at;
     ty
   )
 
+// row has the parameters of the entry, whose values cross, too: each use tells what
+// they are, see check_parameters.
 let check_request :=
-  | (e : bytes) (ty entry at : u32) : u32 -> (
+  | (e : bytes) (ty entry row at : u32) : u32 -> (
     let t     := resolve e ty;
     let next  := resolve e (type_second e t);
     let word  := type_effects e t;
-    let plain := match crosses e (type_first e t) with
-      | false -> false
-      | true  -> match holds_lost e (names_of entry) with
-        | true  -> loan_free e (type_first e t)
-        | false -> true;
+    let plain := goes_along e entry row (type_first e t);
     match type_kind e t with
       | _ when elaborate_failed e -> 0
       | 10 when opposite plain    -> unsupported e missing_effect_set at
       | 10 when type_kind e next = type_arrow -> match word with
-        | 0 -> check_request e next entry at
+        | 0 -> check_request e next entry row at
         | _ -> reject_rule e rule_effect at
       | 10 when row_has word effect_async     -> unsupported e missing_effect_set at
-      | 10 when opposite (word = entry)       -> reject_rule e rule_effect at
-      | 10 when holds_lost e (names_of entry) -> 0
-      | 10 when crosses e next                -> 0
+      | 10 when opposite (declares_entry e word entry) -> reject_rule e rule_effect at
+      | 10 when is_lost entry                 -> 0
+      | 10 when crosses_with e row next       -> 0
       | _                                     -> unsupported e missing_effect_set at
   )
 
 // Whether a value of this type goes to a handler or back as an answer: plain data, see
 // plain_parts, or a result or a sum of it, by itself or in a product, an option or a
-// record. The nodes of a recursive sum have an owner, so none of them goes yet.
+// record. The nodes of a recursive sum have an owner, so none of them goes yet. A type
+// parameter goes if it belongs to an entry, see crossing_row.
 let crosses :=
   | (e : bytes) (ty : u32) : bool -> (
     let t := resolve e ty;
@@ -97,6 +99,7 @@ let crosses :=
       | _ when plain_parts e t       -> true
       | _ when elaborate_failed e    -> false
       | _ when opposite (branch e 0) -> false
+      | 42 -> ascended e (entry_parameter e (load_word e crossing_row) t)
       | 7  -> ascended e (crosses e (type_first e t))
       | 33 -> ascended e (both_cross e t)
       | 44 -> ascended e (both_cross e t)
@@ -271,7 +274,7 @@ let pair_entries :=
   | (e : bytes) (letter names : u32) : u32 -> match names with
     | 0 -> 0
     | _ -> (
-      let name  := first_name e names;
+      let name  := plain_entry e (first_name e names);
       let count := load_word e beside_count;
       let _     := match true with
         | _ when opposite (told_effect name = effect_asks) -> 0
@@ -331,6 +334,8 @@ let lies_apart :=
       let name := first_name e names;
       let _    := match true with
         | _ when name = entry           -> reject_rule e rule_effect nowhere
+        | _ when plain_entry e name = entry ->
+          unsupported e missing_effect_set nowhere
         | _ when opposite (is_row name) -> 0
         | _ when stands_apart e (binder_of e name) entry 0 -> 0
         | _ when solvable e name -> unsupported e missing_effect_set nowhere

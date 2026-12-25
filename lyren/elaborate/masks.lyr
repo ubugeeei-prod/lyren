@@ -95,6 +95,60 @@ let is_operation :=
 let is_lost :=
   | (name : u32) : bool -> name - first_lost < first_payload - first_lost
 
+// The name of an entry with parameters lies further on in the range of its operation.
+// The rest counts the records of the types up to the one of the entry, see type_entry.
+let first_applied  := 65536
+
+let operation_span := 131072
+
+let is_applied :=
+  | (name : u32) : bool -> match is_operation name with
+    | false -> false
+    | true  -> first_applied - 1 < (name - first_operation) % operation_span
+
+let applied_record :=
+  | (name : u32) : u32 ->
+    ((name - first_operation) % operation_span - first_applied) * 16
+
+// The operation that a name of an entry stands for, without its parameters.
+let plain_entry :=
+  | (e : bytes) (name : u32) : u32 -> match is_applied name with
+    | true  -> type_second e (applied_record name)
+    | false -> name
+
+// The type that a name holds: that of a payload or of the parameters of an entry.
+let type_of_name :=
+  | (e : bytes) (name : u32) : u32 -> match true with
+    | _ when is_payload name -> named_payload name
+    | _ when is_applied name -> type_first e (applied_record name)
+    | _                      -> 0
+
+// The name of an entry with these parameters, a type or a product of several.
+let new_entry :=
+  | (e : bytes) (plain types at : u32) : u32 -> (
+    let made := new_type e type_entry types plain (at + 1) at;
+    let base := match is_lost plain with
+      | true  -> first_lost
+      | false -> first_operation;
+    match made with
+      | 0 -> plain
+      | _ -> base + first_applied + made / 16
+  )
+
+// A name with another type in its place. It stays the same one for the same type.
+let retyped :=
+  | (e : bytes) (name ty at : u32) : u32 -> match true with
+    | _ when type_of_name e name = ty -> name
+    | _ when is_payload name          -> payload_name ty
+    | _                               -> new_entry e (plain_entry e name) ty at
+
+// The names from the first one on that holds a type, or zero.
+let next_typed :=
+  | (e : bytes) (names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ when 0 < type_of_name e (first_name e names) -> names
+    | _ -> next_typed e (later_names e names)
+
 // Names from here up are requests, below the regions, see request_of.
 let first_request := 130048
 
@@ -306,7 +360,7 @@ let names_but :=
     | 0 -> kept
     | _ -> (
       let name := first_name e names;
-      let more := match name = entry with
+      let more := match plain_entry e name = entry with
         | true  -> kept
         | false -> put_name e name kept;
       names_but e (later_names e names) entry more
