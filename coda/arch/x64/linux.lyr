@@ -1,0 +1,137 @@
+// What Linux has to know about x86-64: facts for its file, the numbers of its calls,
+// and the steps with which a program starts and ends. The files of
+// coda/system/linux put them together.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.texts
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.system.addresses
+
+let env.package.arch.layout
+
+let env.package.arch.debts
+
+// The processor and its flags in the header of the file, and the size of a page.
+let {public} machine      := 62
+
+let {public} flags        := 0
+
+let {public} page_size    := 4096
+
+let {public} read_some    := 0
+
+let {public} write_some   := 1
+
+let {public} write_parts  := 20
+
+let {public} exit         := 231
+
+let {public} second_stack := 131
+
+let {public} on_signal    := 13
+
+// The register for the number of a call. The answer comes back in it.
+let {public} chosen := encoder.rax
+
+let {public} input_of :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> encoder.rdi
+    | 1 -> encoder.rsi
+    | 2 -> encoder.rdx
+    | _ -> 10
+
+// Three registers that no call of the system changes.
+let {public} kept_of :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 3
+    | 1 -> 12
+    | _ -> 13
+
+// The code compares no address, so an access outside of the memory faults, and so
+// does a frame without room.
+let {public} guard := (
+  | by_fault
+  | by_test
+)
+
+let {public} guarded := by_fault
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> encoder.move b 1 d x to
+
+let {public} load :=
+  | (b : bytes) (d address to : u32) : u32 ->
+    encoder.load b 1 d (encoder.fixed address) to
+
+let {public} store_number :=
+  | (b : bytes) (n address to : u32) : u32 ->
+    encoder.store_number b 1 n (encoder.fixed address) to
+
+// Branch if a register is zero. The target comes later, for the four bytes in front
+// of the place that this returns.
+let {public} wait_if_zero :=
+  | (b : bytes) (x to : u32) : u32 ->
+    encoder.compare_zero b 1 x to |> branches.wait b (branches.jump_if encoder.equal) 0
+
+// The system starts a program with the count of its arguments on the stack and the
+// place of the first one behind it. Keep that, and take the own stack.
+let {public} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.load b 1 encoder.rax (encoder.at (encoder.stack, 8)) to
+      |> encoder.store b 1 encoder.rax (encoder.fixed layout.own_name)
+      |> encoder.literal b encoder.stack layout.numbers 0
+      |> store_number b layout.output layout.output_next
+
+// The second input is the place of a text that ends with a zero. Make it the place
+// behind the last slash, and leave the length of the rest in rcx.
+//
+//   mov rcx, rsi / next: mov al, [rcx] / inc rcx / cmp al, '/'
+//   cmove rsi, rcx / test al, al / jnz next / sub rcx, rsi / dec ecx
+let {public} last_part :=
+  | (b : bytes) (to : u32) : u32 ->
+    texts.raw b "\x48\x89\xf1\x8a\x01\x48\xff\xc1\x3c\x2f" to
+      |> texts.raw b "\x48\x0f\x44\xf1\x84\xc0\x75\xf1\x48\x29\xf1\xff\xc9"
+
+// Put two parts of a line on the stack for the system: what last_part found, and a
+// text with its length. The second input gets their place.
+let {public} two_parts :=
+  | (b : bytes) (line length to : u32) : u32 ->
+    encoder.push b length to
+      |> encoder.push b line
+      |> encoder.push b encoder.rcx
+      |> encoder.push b encoder.rsi
+      |> encoder.move b 1 encoder.rsi encoder.stack
+
+// The system comes here with rsi when an access leads to an address that does not
+// exist. If that is below the stack, a function has found no room for its frame. Any
+// other one is a trap. The run ends on the second stack.
+//
+// The place of the access is in the table of debts.lyr, which stands in front of
+// this code. The first row with an address that is not behind it has the debt.
+let {public} fault :=
+  | (b : bytes) (rows : u32) : u32 -> (
+    let to := debts.table b rows;
+    let _  := cells.store4 b tables.fault to;
+    // mov rax, [rsi+16]
+    let start := texts.raw b "\x48\x8b\x46\x10" to
+      |> encoder.change_number b words.eq 1 (encoder.register encoder.rax) layout.region
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.crowded
+      |> encoder.literal b encoder.rcx (addresses.address_of rows - 8) 0;
+    // mov rax, [rdx+168] / next: add rcx, 8 / cmp eax, [rcx] / jb next
+    // mov r11d, [rcx+4]
+    texts.raw b "\x48\x8b\x82\xa8\x00\x00\x00\x48\x83\xc1\x08\x3b\x01\x72\xf8" start
+      |> texts.raw b "\x44\x8b\x59\x04"
+      |> jumps.to_known b branches.jump tables.owing
+  )

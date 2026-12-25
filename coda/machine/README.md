@@ -5,9 +5,10 @@ function at a time. This directory has the part that is the same for all of them
 It chooses where each value lives, and a witness checks the choice. It also puts
 the moves that happen at once into an order, and closes the branches.
 
-The [other part](../arch/README.md) writes the instructions of one processor. It
-makes programs for [macOS on aarch64](../arch/aarch64/README.md) and for
-[Linux on x86-64](../arch/x64/README.md). The boot of a Mac makes the
+The [second part](../arch/README.md) writes the instructions of one processor, and the
+[third](../system/README.md) knows the system. Together they make programs for macOS on
+[aarch64](../arch/aarch64/README.md) and for Linux on
+[x86-64](../arch/x64/README.md). The boot of a Mac makes the
 [filters of the workspace](../../lyren/build/native_darwin.md#filters-through-coda)
 this way.
 
@@ -114,9 +115,10 @@ each target (W5).
 ## Files
 
 Each file is a [module](../../lyren/build/packages.md#modules) of the package
-and imports others by name. They know no processor. Three of them import `bank`,
+and imports others by name. They know no processor. Some of them import `bank`,
 `branches` or `forms` from [the processor](../arch/README.md#what-the-shared-code-needs)
-of the program.
+of the program. The last two also import its
+[system](../system/README.md#what-a-system-provides).
 
 | File | Contents |
 | --- | --- |
@@ -134,3 +136,7 @@ of the program.
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [order.lyr](order.lyr) | The order of moves that happen at once |
 | [main.lyr](main.lyr) | The function that a program starts |
+| [budget.lyr](budget.lyr) | The units of a program, and the line for one that has spent them |
+| [texts.lyr](texts.lyr) | Bytes between the code |
+| [whole.lyr](whole.lyr) | All code of a program |
+| [program_main.lyr](program_main.lyr) | The program that lowers a module to a program |
