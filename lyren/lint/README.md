@@ -122,7 +122,8 @@ other text that starts with a zero byte is empty.
 
 A lint task and `lyren lint` without a file hand out the sources in groups of up
 to 256 KiB, side by side like the groups of a rule. The fuel of a run would do for
-more than twice as much text of the costliest kind.
+four times as much of the sources here, but the costliest text, which is nothing but
+parentheses, takes most of it.
 
 | Rule | Meaning |
 | --- | --- |
@@ -133,9 +134,11 @@ more than twice as much text of the costliest kind.
 | L5 | Source larger than 65535 bytes |
 | L6 | Code past byte column 88 (opt in per file) |
 
-The token scanner skips quoted text and line comments. A parenthesis introducing
-a let sequence begins a fresh expression context. Match alignment uses
-the indentation of the source. This is a style check independent of C0.
+The token scanner skips quoted text and line comments. A let that opens a sequence
+begins a fresh expression context, in parentheses or in a
+[block](../compiler/README.md#steps-of-a-block). Behind the sequence the
+expression around it goes on. Match alignment uses the indentation of the source.
+This is a style check independent of C0.
 A repository adds its own checks as [lint rules](#repository-lint-rules).
 
 ### File length in this repository

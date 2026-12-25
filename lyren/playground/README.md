@@ -11,7 +11,7 @@ WebAssembly and runs them in a worker.
 | locate | [locate.lyr](locate.lyr) | Place a rejection in the editor |
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
-| lint | [lint.lyr](../lint/lint.lyr) itself | Lint: the source lint's L1 to L6 |
+| lint | [steps.lyr](../compiler/steps.lyr) and [lint.lyr](../lint/lint.lyr) with the [modules](../std/README.md#modules) that they import | Lint: the source lint's L1 to L6 |
 | format | [table.lyr](../fmt/table.lyr), [labels.lyr](../fmt/labels.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the

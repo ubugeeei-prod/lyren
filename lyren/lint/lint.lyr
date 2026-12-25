@@ -1,4 +1,5 @@
 // Read the text of a source. Diagnostics use one-based line and byte columns.
+let env.deps.compiler.steps
 let env.std.encoding.little
 let env.std.io.print
 let env.std.text.ascii
@@ -10,46 +11,47 @@ let env.std.text.scan
 // starts with a zero byte is empty.
 let main :=
   | (_ : u32) : u32 -> (
-    let b     := alloc 196610;
+    let b     := alloc 197610;
+    let r     := steps.fresh most_blocks;
     let first := read 0;
     match first with
       | 0 -> match read 0 with
-        | 30 -> sources b (read 0)
+        | 30 -> sources b r (read 0)
         | _  -> 0
-      | _ -> source b first 0
+      | _ -> source b r first 0
   )
 
 let sources :=
-  | (b : bytes) (path : u32) : u32 -> match path with
+  | (b : bytes) (r : steps.reading) (path : u32) : u32 -> match path with
     | 4294967295 -> 0
     | 0 -> (
-      let _ := source b (read 0) 0;
+      let _ := source b r (read 0) 0;
       let _ := write 0;
-      sources b (read 0)
+      sources b r (read 0)
     )
-    | _ -> sources b (read 0)
+    | _ -> sources b r (read 0)
 
 // A source over 65535 bytes gets L5 alone. File length is a repository rule, so
 // the linter only skips the rest.
 let source :=
-  | (b : bytes) (x i : u32) : u32 -> match x with
-    | 0          -> ended b i
-    | 4294967295 -> ended b i
+  | (b : bytes) (r : steps.reading) (x i : u32) : u32 -> match x with
+    | 0          -> ended b r i
+    | 4294967295 -> ended b r i
     | _ when i = 65535 -> (
       let _ := skip (read 0);
       warn 5 1 1
     )
     | _ -> (
       let _ := put (b, i, x);
-      source b (read 0) (i + 1)
+      source b r (read 0) (i + 1)
     )
 
 // The rules look up to six bytes past the end. A longer source before this one
 // has left its own there.
 let ended :=
-  | (b : bytes) (i : u32) : u32 -> (
+  | (b : bytes) (r : steps.reading) (i : u32) : u32 -> (
     let _ := little.store b 0 (little.store b 0 i);
-    lint b
+    lint b r
   )
 
 // Only an exact first-line directive opts in. No new host protocol.
@@ -73,11 +75,12 @@ let distance := (
 )
 
 let lint :=
-  | (b : bytes) : u32 -> (
+  | (b : bytes) (r : steps.reading) : u32 -> (
+    let _     := steps.restart r most_blocks;
     let mode  := directive b "// lint: width=88" 0;
     let left  := scan.past_blanks b 0;
     let first := margin (1, 0, left, mode);
-    walk (b, left, first, nesting (0, 0, 0), apart, 0)
+    walk (b, r, left, first, nesting (0, 0, 0), 0, steps.expects_any, apart, 0)
   )
 
 let directive :=
@@ -105,84 +108,130 @@ let line_stop := scan.until_any 0 10 13
 let walk :=
   | (
     b : bytes,
+    r : steps.reading,
     i : u32,
     margin (line, base, first, mode) : margin,
-    nesting (raw, depth, active) : nesting,
-    above : distance,
-    prev  : u32
+    nesting (raw, around, active) : nesting,
+    open   : u32,
+    before : steps.state,
+    above  : distance,
+    prev   : u32
   ) : u32 -> (
     let x := get (b, i);
     match x with
       | 0 -> 0
       | 47 when get (b, i + 1) = 47 -> (
         let here   := margin (line, base, first, mode);
-        let groups := nesting (raw, depth, active);
-        walk (b, line_stop b i, here, groups, above, prev)
+        let groups := nesting (raw, around, active);
+        walk (b, r, line_stop b i, here, groups, open, before, above, prev)
       )
       | _ when x - 10 < 4 -> (
-        let start := line_start b i x;
-        let left  := scan.past_blanks b start;
-        let next  := margin (line + 1, start, left, next_width mode);
-        let below := match first - i with
+        let start  := line_start b i x;
+        let left   := scan.past_blanks b start;
+        let next   := margin (line + 1, start, left, next_width mode);
+        let groups := nesting (raw, around, active);
+        let below  := match first - i with
           | 0 -> apart
           | _ -> above;
-        walk (b, left, next, nesting (raw, depth, active), below, prev)
+        walk (b, r, left, next, groups, open, before, below, prev)
       )
       | 34 when 0 < text_run b i -> (
         let delimiter := text_run b i;
         let opening   := line_stop b i;
         let body      := line_start b opening (get (b, opening));
-        let (closing, start, quotes, after) := text_end b body delimiter (line + 1);
+        let (closing, start, quotes, stop) := text_end b body delimiter (line + 1);
+        let _      := steps.advance r b i before;
+        let now    := steps.blocks r;
+        let after  := steps.follow b i before;
         let here   := margin (closing, start, quotes, next_width mode);
-        let groups := nesting (raw, depth, active);
-        walk (b, scan.past_blanks b after, here, groups, adjacent, x)
+        let groups := nesting (raw, depth_at b open now around, active);
+        walk (b, r, scan.past_blanks b stop, here, groups, now, after, adjacent, x)
       )
       | _ -> (
-        let col     := i - base + 1;
-        let indent  := first - base;
         let parents := match i - first with
-          | 0 -> pop_matches b active indent
+          | 0 -> pop_matches b active (first - base)
           | _ -> active;
         let end := match x with
           | 34 -> quoted b (i + 1) x
           | 39 -> quoted b (i + 1) x
+          | 40 -> i + 1
+          | 41 -> i + 1
           | _ when ascii.name x -> scan.past_name b (i + 1)
-          | _                   -> i + 1;
-        let word := match x with
-          | 108 -> keyword_at b i end
-          | 109 -> keyword_at b i end
-          | _   -> no_keyword;
-        let spacing := match word with
-          | let_keyword   -> match raw + indent with
-            | 0 -> close_declaration b i line col above
-            | _ -> 0
-          | match_keyword -> 0
-          | no_keyword    -> 0;
-        let nested := match word with
-          | match_keyword -> enter_match b parents indent (location (line, col))
-          | let_keyword   -> parents
-          | no_keyword    -> parents;
-        let bar := match x with
-          | 124 -> check_bar b i first prev (location (line, col))
-          | _   -> 0;
-        let next := match x with
+          | _                   -> steps.past_sign b i;
+        let _   := steps.advance r b i before;
+        let now := steps.blocks r;
+        // Most tokens open and end no block.
+        let depth := match now with
+          | _ when now = open -> around
+          | _                 -> depth_at b open now around;
+        let groups := match x with
           | 40 -> (
-            let level := open_group b i raw depth (location (line, col));
-            nesting (raw + 1, level, nested)
+            let deeper := open_group b i raw depth (location (line, i - base + 1));
+            nesting (raw + 1, deeper, parents)
           )
-          | 41 when raw = 0 -> nesting (0, 0, nested)
-          | 41              -> nesting (raw - 1, get (b, 65535 + raw), nested)
-          | _               -> nesting (raw, depth, nested);
+          | 41 when raw = 0 -> nesting (0, 0, parents)
+          | 41              -> nesting (raw - 1, get (b, 65535 + raw), parents)
+          | 108 -> (
+            let place := location (line, i - base + 1);
+            let outer := raw + first - base;
+            nesting (raw, enter_let b i end outer place above prev depth, parents)
+          )
+          | 109 -> (
+            let place := location (line, i - base + 1);
+            nesting (raw, depth, enter_match b i end parents (first - base) place)
+          )
+          | 124 -> (
+            let _ := check_bar b i first prev (location (line, i - base + 1));
+            nesting (raw, depth, parents)
+          )
+          | _   -> nesting (raw, depth, parents);
         let checked := match mode with
           | disabled -> disabled
           | reported -> reported
           | checking -> match end with
-            | _ when base + 88 < end -> width (x, line, col)
+            | _ when base + 88 < end -> width (x, line, i - base + 1)
             | _                      -> checking;
-        let current := margin (line, base, first, checked);
-        walk (b, scan.past_blanks b end, current, next, adjacent, x)
+        walk (
+          b, r, scan.past_blanks b end, margin (line, base, first, checked), groups,
+          now, steps.follow b i before, adjacent, get (b, end - 1)
+        )
       )
   )
+
+// No sensible source has so many blocks in each other.
+let most_blocks := 1000
+
+// The depth at a token before which open blocks have become now. A table from
+// 196610 on keeps the depth around each one, since the expression there goes on
+// behind it.
+let depth_at :=
+  | (b : bytes) (open now depth : u32) : u32 -> match now with
+    | _ when now = open -> depth
+    | _ when now < open -> get (b, 196610 + now)
+    | _ -> (
+      let _ := put (b, 196610 + open, depth % 256);
+      depth
+    )
+
+// The depth behind the name at i. A let that opens a sequence begins a fresh
+// expression. It stands behind a parenthesis or, in a block, behind an arrow or a
+// :=. Without parentheses and spaces around it, which outer counts, a let is a
+// declaration.
+let enter_let :=
+  | (b : bytes) (i end outer : u32) (loc : location) (above : distance)
+      (prev depth : u32) : u32 -> match keyword_at b i end with
+    | match_keyword -> depth
+    | no_keyword    -> depth
+    | let_keyword   -> (
+      let _ := match outer with
+        | 0 -> close_declaration b i loc above
+        | _ -> 0;
+      match prev with
+        | 40 -> 0
+        | 61 -> 0
+        | 62 -> 0
+        | _  -> depth
+    )
 
 let line_start :=
   | (b : bytes) (i x : u32) : u32 -> match x with
@@ -261,11 +310,12 @@ let keyword_at :=
 
 // A declaration on the line after another.
 let close_declaration :=
-  | (b : bytes) (i line col : u32) (above : distance) : u32 -> match above with
-    | apart    -> 0
-    | adjacent -> match i with
-      | _ when grouped b i -> 0
-      | _                  -> warn 4 line col
+  | (b : bytes) (i : u32) (location (line, col) : location) (above : distance) : u32 ->
+    match above with
+      | apart    -> 0
+      | adjacent -> match i with
+        | _ when grouped b i -> 0
+        | _                  -> warn 4 line col
 
 let grouped :=
   | (b : bytes) (i : u32) : bool -> match i with
@@ -325,7 +375,15 @@ let field :=
     print.decimal value
   )
 
+// The matches that are open behind the name at i.
 let enter_match :=
+  | (b : bytes) (i end active indent : u32) (loc : location) : u32 ->
+    match keyword_at b i end with
+      | match_keyword -> open_match b active indent loc
+      | let_keyword   -> active
+      | no_keyword    -> active
+
+let open_match :=
   | (b : bytes) (active indent : u32) (loc : location) : u32 -> (
     let location (line, col) := loc;
     let level := match indent with
@@ -387,35 +445,26 @@ let clauses_at :=
       | _                  -> clauses_at b (i + 1) depth stop found
   )
 
-// What stands in parentheses. A let opens a block, whose lets start new
-// expressions.
-let group := (
-  | block
-  | expression
-)
-
-// Restore the enclosing expression depth at the matching close.
+// Restore the enclosing expression depth at the matching close. A fourth
+// parenthesis is one too many, unless a let behind it begins a fresh expression.
 let open_group :=
   | (b : bytes) (i raw depth : u32) (loc : location) : u32 -> (
     let location (line, col) := loc;
-    let saved := put (b, 65536 + raw, depth % 256);
-    match group_at b (i + 1) with
-      | block -> 0
-      | expression -> (
-        let warning := match depth with
-          | 3 -> warn 1 line col
-          | _ -> 0;
-        depth + 1
-      )
+    let saved   := put (b, 65536 + raw, depth % 256);
+    let warning := match depth with
+      | 3 when opens_let b (i + 1) -> 0
+      | 3 -> warn 1 line col
+      | _ -> 0;
+    depth + 1
   )
 
-let group_at :=
-  | (b : bytes) (p : u32) : group -> (
+let opens_let :=
+  | (b : bytes) (p : u32) : bool -> (
     let i := next_code b p;
     match keyword_at b i (scan.past_name b i) with
-      | let_keyword   -> block
-      | match_keyword -> expression
-      | no_keyword    -> expression
+      | let_keyword   -> true
+      | match_keyword -> false
+      | no_keyword    -> false
   )
 
 let next_code :=
