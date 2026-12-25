@@ -1,0 +1,294 @@
+// env.std.tree: items in the order that a program gives, where finding, putting in and
+// taking out one of n items takes a number of steps like the digits of n. It serves as
+// a set, and as a map where the items hold a key and more.
+//
+// insert takes an order of items, and every insert into one tree has to take the same.
+// The other functions take a function that says where the wanted item lies as seen from
+// an item: less before it, equal here, greater behind it. So a map is asked by its key.
+//
+// The two sides of an item differ in height by one at most, and a constructor names
+// which is higher. An item takes at most two slots of storage. insert and remove use
+// the tree up and give the next one. has, find, size and look take a loan.
+let env.std.cmp.(equal, greater, less, ordering)
+let env.std.list
+let env.std.list.(cons, nil)
+
+// item holds its sides, or tip where it has none. left has the higher side first, right
+// has it last, and the sides of even are equally high.
+let {public} tree :=
+  | a -> (
+    | tip
+    | item  (a, tree a)
+    | left  (tree a, tree a)
+    | even  (tree a, tree a)
+    | right (tree a, tree a)
+  )
+
+let {public} empty : () -> tree a :=
+  | () -> tip
+
+// Put x at its place. It takes the place of an item that the order finds equal.
+let {public} insert :
+  (ref a -> ref a -> ordering / e) -> a -> tree a -> tree a / e, alloc, fail oom :=
+  | order x t -> (
+    let h := height t;
+    bare (added order x t h)
+  )
+
+// Drop the wanted item. Without one the tree stays as it is.
+let {public} remove :
+  (ref a -> ordering / e) -> tree a -> tree a / e, alloc, fail oom :=
+  | wanted t -> (
+    let h := height t;
+    bare (without wanted t h)
+  )
+
+// What pop finds: nobody, or the first item in the order and the tree without it.
+let {public} front :=
+  | a -> (
+    | nobody
+    | first (a, tree a)
+  )
+
+let {public} pop : tree a -> front a / alloc, fail oom :=
+  | t -> (
+    let h := height t;
+    match parted t h with
+      | none_left         -> nobody
+      | leaves (x, later) -> first (x, bare later)
+  )
+
+// The items of both. Of two equal ones that of the first input stays, since it comes
+// into the other tree last.
+let {public} union :
+  (ref a -> ref a -> ordering / e) -> tree a -> tree a -> tree a / e, alloc, fail oom :=
+  | order more t -> filled order (to_list more) t
+
+// Of two equal items the later one stays.
+let {public} of_list :
+  (ref a -> ref a -> ordering / e) -> list.list a -> tree a / e, alloc, fail oom :=
+  | order xs -> filled order xs tip
+
+let filled :
+  (ref a -> ref a -> ordering / e) -> list.list a -> tree a ->
+    tree a / e, alloc, fail oom :=
+  | _ nil t                -> t
+  | order (cons (x, xs)) t -> filled order xs (insert order x t)
+
+let {public} to_list : tree a -> list.list a / alloc, fail oom :=
+  | t -> before nil t
+
+// The items of a tree and then those of the list.
+let before : list.list a -> tree a -> list.list a / alloc, fail oom :=
+  | later (item (x, left  (l, r))) -> before (cons (x, before later r)) l
+  | later (item (x, even  (l, r))) -> before (cons (x, before later r)) l
+  | later (item (x, right (l, r))) -> before (cons (x, before later r)) l
+  | later (item (x, _))            -> cons (x, later)
+  | later _ -> later
+
+let {public} has : (ref a -> ordering / e) -> ref (tree a) -> bool / e :=
+  | wanted (item (x, sides)) -> (
+    match wanted x with
+      | equal   -> true
+      | less    -> has_before wanted sides
+      | greater -> has_behind wanted sides
+  )
+  | _ _ -> false
+
+let has_before : (ref a -> ordering / e) -> ref (tree a) -> bool / e :=
+  | wanted (left  (l, _)) -> has wanted l
+  | wanted (even  (l, _)) -> has wanted l
+  | wanted (right (l, _)) -> has wanted l
+  | _ _ -> false
+
+let has_behind : (ref a -> ordering / e) -> ref (tree a) -> bool / e :=
+  | wanted (left  (_, r)) -> has wanted r
+  | wanted (even  (_, r)) -> has wanted r
+  | wanted (right (_, r)) -> has wanted r
+  | _ _ -> false
+
+// A loan of the wanted item.
+let {public} find : (ref a -> ordering / e) -> ref (tree a) -> option (ref a) / e :=
+  | wanted (item (x, sides)) -> (
+    match wanted x with
+      | equal   -> some x
+      | less    -> find_before wanted sides
+      | greater -> find_behind wanted sides
+  )
+  | _ _ -> none
+
+let find_before : (ref a -> ordering / e) -> ref (tree a) -> option (ref a) / e :=
+  | wanted (left  (l, _)) -> find wanted l
+  | wanted (even  (l, _)) -> find wanted l
+  | wanted (right (l, _)) -> find wanted l
+  | _ _ -> none
+
+let find_behind : (ref a -> ordering / e) -> ref (tree a) -> option (ref a) / e :=
+  | wanted (left  (_, r)) -> find wanted r
+  | wanted (even  (_, r)) -> find wanted r
+  | wanted (right (_, r)) -> find wanted r
+  | _ _ -> none
+
+let {public} size : ref (tree a) -> u32 :=
+  | tip            -> 0
+  | (item (_, t))  -> 1 + size t
+  | (left  (l, r)) -> size l + size r
+  | (even  (l, r)) -> size l + size r
+  | (right (l, r)) -> size l + size r
+
+// Take in a loan of each item, the first one in the order first.
+let {public} look : (b -> ref a -> b / e) -> b -> ref (tree a) -> b / e :=
+  | _ so_far tip -> so_far
+  | step so_far (item (x, left  (l, r))) -> look step (step (look step so_far l) x) r
+  | step so_far (item (x, even  (l, r))) -> look step (step (look step so_far l) x) r
+  | step so_far (item (x, right (l, r))) -> look step (step (look step so_far l) x) r
+  | step so_far (item (x, _))            -> step so_far x
+  | _ so_far _ -> so_far
+
+let bare : measured a -> tree a :=
+  | (deep (t, _)) -> t
+
+// A tree and its height, which counts the items on the longest way down.
+let measured :=
+  | a -> (
+    | deep (tree a, u32)
+  )
+
+let height : ref (tree a) -> u32 :=
+  | tip            -> 0
+  | (item (_, t))  -> 1 + height t
+  | (left (t, _))  -> height t
+  | (even (t, _))  -> height t
+  | (right (_, t)) -> height t
+
+let added :
+  (ref a -> ref a -> ordering / e) -> a -> tree a -> u32 ->
+    measured a / e, alloc, fail oom :=
+  | order x (item (y, sides)) h -> (
+    match order x y with
+      | equal   -> deep (item (x, sides), h)
+      | less    -> added_before order x sides h y
+      | greater -> added_behind order x sides h y
+  )
+  | _ x _ _ -> deep (item (x, tip), 1)
+
+let added_before :
+  (ref a -> ref a -> ordering / e) -> a -> tree a -> u32 -> a ->
+    measured a / e, alloc, fail oom :=
+  | order x (left  (l, r)) h y -> joined (added order x l (h - 1)) y (deep (r, h - 2))
+  | order x (even  (l, r)) h y -> joined (added order x l (h - 1)) y (deep (r, h - 1))
+  | order x (right (l, r)) h y -> joined (added order x l (h - 2)) y (deep (r, h - 1))
+  | order x _ _ y              -> joined (deep (item (x, tip), 1)) y (deep (tip, 0))
+
+let added_behind :
+  (ref a -> ref a -> ordering / e) -> a -> tree a -> u32 -> a ->
+    measured a / e, alloc, fail oom :=
+  | order x (left  (l, r)) h y -> joined (deep (l, h - 1)) y (added order x r (h - 2))
+  | order x (even  (l, r)) h y -> joined (deep (l, h - 1)) y (added order x r (h - 1))
+  | order x (right (l, r)) h y -> joined (deep (l, h - 2)) y (added order x r (h - 1))
+  | order x _ _ y              -> joined (deep (tip, 0)) y (deep (item (x, tip), 1))
+
+let without :
+  (ref a -> ordering / e) -> tree a -> u32 -> measured a / e, alloc, fail oom :=
+  | wanted (item (y, sides)) h -> (
+    match wanted y with
+      | equal   -> glued sides h
+      | less    -> without_before wanted sides h y
+      | greater -> without_behind wanted sides h y
+  )
+  | _ t h -> deep (t, h)
+
+let without_before :
+  (ref a -> ordering / e) -> tree a -> u32 -> a -> measured a / e, alloc, fail oom :=
+  | wanted (left  (l, r)) h y -> joined (without wanted l (h - 1)) y (deep (r, h - 2))
+  | wanted (even  (l, r)) h y -> joined (without wanted l (h - 1)) y (deep (r, h - 1))
+  | wanted (right (l, r)) h y -> joined (without wanted l (h - 2)) y (deep (r, h - 1))
+  | _ t h y -> deep (item (y, t), h)
+
+let without_behind :
+  (ref a -> ordering / e) -> tree a -> u32 -> a -> measured a / e, alloc, fail oom :=
+  | wanted (left  (l, r)) h y -> joined (deep (l, h - 1)) y (without wanted r (h - 2))
+  | wanted (even  (l, r)) h y -> joined (deep (l, h - 1)) y (without wanted r (h - 1))
+  | wanted (right (l, r)) h y -> joined (deep (l, h - 2)) y (without wanted r (h - 1))
+  | _ t h y -> deep (item (y, t), h)
+
+// The two sides of an item that is gone. The first item of the second takes its place.
+let glued : tree a -> u32 -> measured a / alloc, fail oom :=
+  | (left  (l, r)) h -> refilled (deep (l, h - 1)) (parted r (h - 2))
+  | (even  (l, r)) h -> refilled (deep (l, h - 1)) (parted r (h - 1))
+  | (right (l, r)) h -> refilled (deep (l, h - 2)) (parted r (h - 1))
+  | t h              -> deep (t, h - 1)
+
+let refilled : measured a -> parts a -> measured a / alloc, fail oom :=
+  | l none_left           -> l
+  | l (leaves (x, later)) -> joined l x later
+
+let parts :=
+  | a -> (
+    | none_left
+    | leaves (a, measured a)
+  )
+
+// The first item, and what is left.
+let parted : tree a -> u32 -> parts a / alloc, fail oom :=
+  | (item (y, sides)) h -> parted_sides sides h y
+  | _ _                 -> none_left
+
+let parted_sides : tree a -> u32 -> a -> parts a / alloc, fail oom :=
+  | (left  (l, r)) h y -> behind (parted l (h - 1)) y (deep (r, h - 2))
+  | (even  (l, r)) h y -> behind (parted l (h - 1)) y (deep (r, h - 1))
+  | (right (l, r)) h y -> behind (parted l (h - 2)) y (deep (r, h - 1))
+  | _ _ y              -> leaves (y, deep (tip, 0))
+
+let behind : parts a -> a -> measured a -> parts a / alloc, fail oom :=
+  | none_left y r           -> leaves (y, r)
+  | (leaves (x, later)) y r -> leaves (x, joined later y r)
+
+// x between two trees whose heights differ by two at most. Where one is too high, its
+// inner side moves over to the other.
+let joined : measured a -> a -> measured a -> measured a / alloc, fail oom :=
+  | (deep (l, hl)) x right_side -> match right_side with
+    | deep (r, hr) -> match true with
+      | _ when hr + 1 < hl -> from_left l hl x (deep (r, hr))
+      | _ when hl + 1 < hr -> from_right (deep (l, hl)) x r hr
+      | _                  -> level (deep (l, hl)) x (deep (r, hr))
+
+let from_left : tree a -> u32 -> a -> measured a -> measured a / alloc, fail oom :=
+  | (item (y, left (a, b))) h x r  ->
+    level (deep (a, h - 1)) y (level (deep (b, h - 2)) x r)
+  | (item (y, even (a, b))) h x r  ->
+    level (deep (a, h - 1)) y (level (deep (b, h - 1)) x r)
+  | (item (y, right (a, b))) h x r -> spread (deep (a, h - 2)) y b (h - 1) x r
+  | l h x r -> level (deep (l, h)) x r
+
+let from_right : measured a -> a -> tree a -> u32 -> measured a / alloc, fail oom :=
+  | l x (item (y, right (a, b))) h ->
+    level (level l x (deep (a, h - 2))) y (deep (b, h - 1))
+  | l x (item (y, even (a, b))) h  ->
+    level (level l x (deep (a, h - 1))) y (deep (b, h - 1))
+  | l x (item (y, left (a, b))) h  -> spread l x a (h - 1) y (deep (b, h - 2))
+  | l x r h -> level l x (deep (r, h))
+
+// The tree between x and y falls apart, and its item goes on top.
+let spread :
+  measured a -> a -> tree a -> u32 -> a -> measured a -> measured a / alloc, fail oom :=
+  | l x (item (z, left (a, b))) h y r  ->
+    level (level l x (deep (a, h - 1))) z (level (deep (b, h - 2)) y r)
+  | l x (item (z, even (a, b))) h y r  ->
+    level (level l x (deep (a, h - 1))) z (level (deep (b, h - 1)) y r)
+  | l x (item (z, right (a, b))) h y r ->
+    level (level l x (deep (a, h - 2))) z (level (deep (b, h - 1)) y r)
+  | l x (item (z, _)) _ y r ->
+    level (level l x (deep (tip, 0))) z (level (deep (tip, 0)) y r)
+  | l x _ _ y r -> level l x (level (deep (tip, 0)) y r)
+
+// x between two trees whose heights differ by one at most.
+let level : measured a -> a -> measured a -> measured a / alloc, fail oom :=
+  | (deep (l, hl)) x right_side -> match right_side with
+    | deep (r, hr) -> match hl with
+      | _ when hr < hl -> deep (item (x, left  (l, r)), hl + 1)
+      | _ when hl < hr -> deep (item (x, right (l, r)), hr + 1)
+      | 0              -> deep (item (x, tip), 1)
+      | _              -> deep (item (x, even (l, r)), hl + 1)
+
+let env.module := env.std.tree
