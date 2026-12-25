@@ -179,13 +179,26 @@ let write_records :=
       let _ := note_effect g;
       let _ := note_cells  g;
       let _ := reserve_wildcard g at;
-      let _ := emit_on_line g 0 "let _ := cell_set m ";
-      let _ := emit_variable g record;
-      let _ := emit_byte     g 32;
-      let _ := emit_operand g b operand;
+      let _ := emit_on_line g 0 "let _ := ";
+      let _ := emit_writes g b record operand count;
       let _ := emit_byte g 59;
-      write_records g b (record + 1) (operand + 1) (count - 1) at
+      (type_unit, 0)
     )
+
+// One statement writes all words, since each statement takes a level of its function.
+let emit_writes :=
+  | (g b : bytes) (record operand count : u32) : u32 -> (
+    let _ := emit_text     g "cell_set m ";
+    let _ := emit_variable g record;
+    let _ := emit_byte     g 32;
+    let _ := emit_operand g b operand;
+    match count with
+      | 1 -> 0
+      | _ -> (
+        let _ := emit_on_line g 2 "+ ";
+        emit_writes g b (record + 1) (operand + 1) (count - 1)
+      )
+  )
 
 // The type of the value that a use of a local gives.
 let used_type :=
@@ -316,6 +329,58 @@ let take_place :=
     let _ := emit_byte g 59;
     (owned_in ty, first)
   )
+
+// Whether a value that moves away here may leave its place to a later write. No program
+// then knows by its text whether the place is full where an arm or a step that failed left
+// it, so its words have to tell. Those of an owner in a slot can.
+let refills :=
+  | (g b : bytes) (index at : u32) : bool ->
+    match only_slots g (owned_in (local_type g index)) with
+      | false -> false
+      | true  -> filled_later b (local_name g index) at syntax_node_base
+
+let only_slots :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when opposite (owned ty)   -> true
+    | _ when in_slot ty            -> true
+    | _ when opposite (in_line ty) -> false
+    | _                            -> slots_from g ty 0
+
+let slots_from :=
+  | (g : bytes) (ty index : u32) : bool -> match true with
+    | _ when index = part_count g ty -> true
+    | _ when only_slots g (part_type g ty index) -> slots_from g ty (index + 1)
+    | _                                          -> false
+
+// The value moves away and leaves a constructor without a payload in each word that an
+// owner may have, for which a drop does nothing. So the entry of the place stays as it
+// is, and the next write drops nothing.
+let vacate_place :=
+  | (g : bytes) (ty record at : u32) : (u32, u32) -> (
+    let (_, first) := read_place g ty record at;
+    let held       := owned_in ty;
+    let _ := note_effect g;
+    let _ := note_cells  g;
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := 0";
+    let _ := empty_words g held record 0;
+    let _ := emit_byte g 59;
+    (held, first)
+  )
+
+let empty_words :=
+  | (g : bytes) (held record i : u32) : u32 -> match i = words_of held with
+    | true  -> 0
+    | false -> (
+      let _ := match reaches_owner g held 0 i with
+        | false -> 0
+        | true  -> (
+          let _ := emit_on_line  g 2 "+ cell_set m ";
+          let _ := emit_variable g (record + i);
+          emit_text g " immediate_base"
+        );
+      empty_words g held record (i + 1)
+    )
 
 // The end of a place gives its records back.
 let emit_place_drop :=
@@ -504,13 +569,25 @@ let may_write :=
     | _ -> (
       let start := node_start b first;
       let stop  := node_end b (last_sibling b first);
-      let taken := match slot_in_place ty with
-        | true  -> false
-        | false -> handed_on b name start stop syntax_node_base;
+      let lent := match slot_in_place ty with
+        | true  -> fills_input_of g b syntax_node_base
+        | false -> true;
+      let taken := match lent with
+        | true  -> handed_on b name start stop syntax_node_base
+        | false -> false;
       match taken with
         | true  -> true
         | false -> assigned b name start stop syntax_node_base
     )
+
+// Whether some function of the unit writes a whole input, which may be such a slot.
+let fills_input_of :=
+  | (g b : bytes) (node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (fills_name b 0 4294967295 node) ->
+      fills_input_of g b (node + 20)
+    | _ when writes_input g b (node_start b node) -> true
+    | _                                           -> fills_input_of g b (node + 20)
 
 // Whether the words of a local may have records: all of them are words alone, or it is a
 // product, an option or a result with owners, or an owner in a slot.

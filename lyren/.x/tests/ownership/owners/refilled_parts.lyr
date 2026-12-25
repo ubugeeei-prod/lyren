@@ -1,0 +1,438 @@
+// MEM.OWN - 26, Initialization and loans: places of boxes and records
+// that are filled again behind an arm, a failure or a call that writes its input.
+// refilled.lyr has the rule. Each owner drops once.
+
+// An arm takes the box, another one fills the place again, and the last does nothing.
+let arms_empty := (
+  id := "MEM.OWN.202",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let eat : box u32 -> u32 :=
+      | (box n) -> n
+
+    let pick : u32 -> u32 / alloc, fail oom :=
+      | k -> (
+        let b := mut (box 1);
+        let r := match k with
+          | 1 -> eat b
+          | 2 -> (
+            let x := eat b;
+            b := box 5;
+            x
+          )
+          | _ -> 9;
+        b := box 6;
+        r * 10 + get b
+      )
+
+    let main :=
+      | () -> (
+        (pick 1, pick 2, pick 3)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(16, 16, 96)",
+    drops := ("eat", "pick", "eat", "pick", "pick", "pick", "pick"),
+    destroys := ("box", "box", "box", "box", "box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A record with owners moves and comes back.
+let record_turned := (
+  id := "MEM.OWN.203",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let eat : pair -> u32 :=
+      | p -> get p.left * 100 + get p.right * 10 + p.n
+
+    let turn : pair -> pair / alloc, fail oom :=
+      | p -> pair (left := box (get p.right), right := box (get p.left), n := p.n + 1)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        p := turn p;
+        p := turn p;
+        p := turn p;
+        eat p
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "216",
+    drops := (
+      "turn", "turn", "turn", "turn", "turn", "turn", "turn", "turn", "turn",
+      "eat", "eat", "eat",
+    ),
+    destroys := (
+      "pair", "box", "box", "pair", "box", "box", "pair", "box", "box", "pair",
+      "box", "box",
+    ),
+    native := pass,
+  ),
+)
+
+// The step fails with the old record, so the write behind it drops nothing.
+let record_after_failure := (
+  id := "MEM.OWN.204",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let eat : pair -> u32 :=
+      | p -> get p.left * 100 + get p.right * 10 + p.n
+
+    let turn : pair -> pair / alloc, fail oom :=
+      | p -> pair (left := box (get p.right), right := box (get p.left), n := p.n + 1)
+
+    let bad : pair -> pair / fail u8 :=
+      | _ -> fail (u8 2)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        let r := with attempt (
+          p := bad p;
+          u32 1
+        );
+        p := pair (left := box 4, right := box 5, n := 6);
+        (r, eat p)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 2, 456)",
+    drops := ("bad", "bad", "bad", "eat", "eat", "eat"),
+    destroys := ("pair", "box", "box", "pair", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A whole record that did not move drops both boxes.
+let record_written := (
+  id := "MEM.OWN.205",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let eat : pair -> u32 :=
+      | p -> get p.left * 100 + get p.right * 10 + p.n
+
+    let turn : pair -> pair / alloc, fail oom :=
+      | p -> pair (left := box (get p.right), right := box (get p.left), n := p.n + 1)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        p := pair (left := box 4, right := box 5, n := 6);
+        eat p
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "456",
+    drops := ("main", "main", "main", "eat", "eat", "eat"),
+    destroys := ("pair", "box", "box", "pair", "box", "box"),
+    native := pass,
+  ),
+)
+
+// The same for a box that may have come back.
+let box_after_failure := (
+  id := "MEM.OWN.206",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let eat : box u32 -> u32 :=
+      | (box n) -> n
+
+    let next : box u32 -> box u32 / alloc, fail oom, fail u8 :=
+      | (box 1) -> fail (u8 7)
+      | (box n) -> box (n + 1)
+
+    let main :=
+      | () -> (
+        let b := mut (box 1);
+        let r := with attempt (
+          b := next b;
+          u32 1
+        );
+        b := box 8;
+        (r, eat b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (inr 7), 8)",
+    drops := ("next", "eat"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// It did come back here, so the write drops it.
+let box_after_success := (
+  id := "MEM.OWN.207",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let eat : box u32 -> u32 :=
+      | (box n) -> n
+
+    let next : box u32 -> box u32 / alloc, fail oom, fail u8 :=
+      | (box 1) -> fail (u8 7)
+      | (box n) -> box (n + 1)
+
+    let main :=
+      | () -> (
+        let b := mut (box 4);
+        let r := with attempt (
+          b := next b;
+          u32 1
+        );
+        b := box 8;
+        (r, eat b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 1, 8)",
+    drops := ("next", "main", "eat"),
+    destroys := ("box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// Nothing is left in the place when the function ends with the failure.
+let failure_leaves := (
+  id := "MEM.OWN.208",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let next : box u32 -> box u32 / alloc, fail oom, fail u8 :=
+      | (box 1) -> fail (u8 7)
+      | (box n) -> box (n + 1)
+
+    let work : () -> u32 / alloc, fail oom, fail u8 :=
+      | () -> (
+        let b := mut (box 1);
+        let c := box 3;
+        b := next b;
+        get b + get c
+      )
+
+    let main :=
+      | () -> with attempt (work ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err (inr 7)",
+    drops := ("next", "work"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// A list moves into its own next node.
+let list_grown := (
+  id := "MEM.OWN.209",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let sum : list -> u32 / diverge :=
+      | nil -> 0
+      | cons (n, (box rest)) -> n + sum rest
+
+    let main :=
+      | () -> (
+        let l := mut nil;
+        l := cons (1, box l);
+        l := cons (2, box l);
+        l := cons (3, box l);
+        sum l
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    drops := ("sum", "sum", "sum"),
+    destroys := ("box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// An input lends the place of a box, and the callee writes it.
+let input_written := (
+  id := "MEM.OWN.213",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let set : mut (box u32) -> u32 -> () / alloc, fail oom, state :=
+      | b n -> (b := box n;)
+
+    let main :=
+      | () -> (
+        let b := mut (box 1);
+        set b 8;
+        set b (get b + 1);
+        get b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "9",
+    drops := ("set", "set", "main"),
+    destroys := ("box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// What it wrote stays when a later step of the callee fails.
+let input_kept := (
+  id := "MEM.OWN.211",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let bad : u32 -> u32 / fail u8 :=
+      | n -> fail (u8 3)
+
+    let set : mut (box u32) -> u32 -> () / alloc, fail oom, state, fail u8 :=
+      | b n -> (
+        b := box n;
+        let k := bad 1;
+      )
+
+    let main :=
+      | () -> (
+        let b := mut (box 1);
+        let r := with attempt (set b 5);
+        (r, get b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (inr 3), 5)",
+    drops := ("set", "main"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// The place may move, be filled and be lent again.
+let input_filled_again := (
+  id := "MEM.OWN.212",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let set : mut (box u32) -> u32 -> () / alloc, fail oom, state :=
+      | b n -> (b := box n;)
+
+    let eat : box u32 -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let b := mut (box 1);
+        set b 8;
+        let k := eat b;
+        b := box 2;
+        set b 3;
+        k * 10 + get b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "83",
+    drops := ("set", "eat", "set", "main"),
+    destroys := ("box", "box", "box", "box"),
+    native := pass,
+  ),
+)

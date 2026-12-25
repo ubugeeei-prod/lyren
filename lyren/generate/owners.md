@@ -101,6 +101,13 @@ let main :=
   scope or on a failure and drops what they name then.
 - A move or a match of the whole local reads the words, gives the records back and takes
   the value.
+- If the text has a later `x := e;`, the move leaves the records and the entry. It writes
+  `immediate_base` into each word of an owner, a value that a drop passes over. So it does
+  not matter which arm ran or where a step failed: the next write and the end of the
+  scope drop what is there.
+- `mut (box t)` is the word of the slot. In a declaration that writes a whole input, as
+  `| b -> (b := box 8;)` does, it is a place, and so is each local box of the unit that a
+  call takes.
 
 ## What it reaches
 
@@ -114,9 +121,9 @@ owner reaches more, so a cell that reaches the whole set takes any of them, as i
 
 ## Not yet
 
-A write of a place whose value moved away, one through a `mut (box t)` or a `mut` of a
-sum in a slot, a function that gives a loan of it back, `ref a` for one, one made for a
-loan behind an owned
+A write after a move of a value that has an array, a cell, a vector or a function in it,
+one through a `mut` of a slot that a field of a sum or another input lends, a function
+that gives a loan of it back, `ref a` for one, one made for a loan behind an owned
 argument, a function with owners in one of these, in a sum, a tuple, an option or a
 result, one that `main` gives, and a value of more than 40 words are unsupported. An
 attempt that a sequence discards may give one.

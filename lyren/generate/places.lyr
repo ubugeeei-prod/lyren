@@ -138,3 +138,65 @@ let finds_word :=
     | _ when prelude_code b node = word_mem   -> true
     | _ when writes_local b node              -> true
     | _                                       -> finds_word b word (node + 20)
+
+// Whether a node is x := e; for a whole x between the offsets start and stop.
+let fills_name :=
+  | (b : bytes) (start stop node : u32) : bool -> match true with
+    | _ when opposite (writes_local b node) -> false
+    | _ when node_start b node < start      -> false
+    | _ when stop < node_end b node         -> false
+    | _ -> node_kind b (unwrapped b (first_child b node)) = tree_name
+
+// Whether the declaration around an offset writes a whole input, as | b -> (b := box 8;)
+// does. An input mut (box u32) of it is then a place, and that of any other one is the
+// slot, which a field of a sum has too.
+let writes_input :=
+  | (g b : bytes) (at : u32) : bool -> match names_writers g b with
+    | false -> false
+    | true  -> (
+      let (start, stop) := declaration_around b at syntax_node_base;
+      fills_input b start stop syntax_node_base
+    )
+
+// Where the declaration around an offset starts and stops.
+let declaration_around :=
+  | (b : bytes) (at node : u32) : (u32, u32) -> match true with
+    | _ when opposite (node < load_word b 20)               -> (0, 0)
+    | _ when opposite (node_kind b node = tree_declaration) ->
+      declaration_around b at (node + 20)
+    | _ when at < node_start b node -> declaration_around b at (node + 20)
+    | _ when node_end b node < at   -> declaration_around b at (node + 20)
+    | _                             -> (node_start b node, node_end b node)
+
+let fills_input :=
+  | (b : bytes) (start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20)        -> false
+    | _ when opposite (fills_name b start stop node) ->
+      fills_input b start stop (node + 20)
+    | _ -> (
+      let name := unwrapped b (first_child b node);
+      match let_binds b name start stop syntax_node_base with
+        | true  -> fills_input b start stop (node + 20)
+        | false -> true
+    )
+
+// Whether let name := e; stands behind the offset start and ends before stop.
+let let_binds :=
+  | (b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (node_kind b node = tree_binding) ->
+      let_binds b name start stop (node + 20)
+    | _ when node_start b node < start + 1 -> let_binds b name start stop (node + 20)
+    | _ when stop < node_end b node        -> let_binds b name start stop (node + 20)
+    | _ when same_spelling b (first_child b (first_child b node)) name -> true
+    | _ -> let_binds b name start stop (node + 20)
+
+// Whether x := e; ends behind an offset, so that it may fill x again after a move there.
+let filled_later :=
+  | (b : bytes) (name at node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (fills_name b 0 4294967295 node) ->
+      filled_later b name at (node + 20)
+    | _ when node_end b node < at -> filled_later b name at (node + 20)
+    | _ when same_spelling b (unwrapped b (first_child b node)) name -> true
+    | _ -> filled_later b name at (node + 20)
