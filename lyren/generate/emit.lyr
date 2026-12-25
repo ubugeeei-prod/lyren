@@ -117,10 +117,9 @@ let emit_on_line :=
 // An operand is a variable number, a literal's node or zero. The only name
 // whose node is an operand is true, the word 1, as false is zero. Node
 // addresses start at the node base, far above every variable number. A
-// text literal stands for its text in the machine, which text_of copies
-// there the first time under the literal's node and finds there after, so
-// a text value takes no variable. A numeral of 64 bits has an operand for
-// each of its halves, see wide.lyr.
+// text literal stands for its text in the machine, whose key is the literal's
+// node, see emit_texts, so a text value takes no variable. A numeral of 64 bits
+// has an operand for each of its halves, see wide.lyr.
 let emit_operand :=
   | (g b : bytes) (operand : u32) : u32 -> match true with
     | _ when operand = 0 -> emit_byte g 48
@@ -129,7 +128,7 @@ let emit_operand :=
       emit_decimal g operand
     )
     | _ when 0 < high_numeral operand   -> emit_half g b operand
-    | _ when node_kind b operand = tree_string    -> emit_text_of g operand
+    | _ when node_kind b operand = tree_string    -> emit_decimal g operand
     | _ when node_kind b operand = tree_name      -> emit_byte    g 49
     | _ when wide_type (expected_type b operand)  -> emit_half     g b operand
     | _ when float_type (expected_type b operand) -> emit_half     g b operand
@@ -154,21 +153,51 @@ let text_record_from :=
 let text_record :=
   | (g : bytes) (node : u32) : u32 -> text_record_from g node 0
 
-// (text_of m N "...") with the decoded text as an S0 literal spells it:
-// printable ASCII but a quote or a backslash as itself, and any other
-// byte as \xHH, which C0 reads as that byte.
-let emit_text_of :=
-  | (g : bytes) (node : u32) : u32 -> (
-    let record := text_record g node;
-    let start  := generate_text_bytes + load_word g (record + 4);
-    let _      := emit_text    g "(text_of m ";
-    let _      := emit_decimal g node;
-    let _      := emit_text    g " \"";
-    let _      := emit_escaped g g start (start + load_word g (record + 8));
-    emit_text g "\")"
+// The functions that put the texts of the unit's literals into the machine's table,
+// from text index on. S0 copies a literal each time it evaluates one, so main calls
+// them once, before anything runs. Each binding takes a word of a frame, so a
+// function loads 32 texts and calls the next one.
+let emit_texts :=
+  | (g : bytes) (index : u32) : u32 -> match index < load_word g 116 with
+    | false -> 0
+    | true  -> (
+      let next := index + 32;
+      let _    := emit_text    g "\nlet load_texts_";
+      let _    := emit_decimal g index;
+      let _    := emit_text    g " :=\n  | (m : bytes) : u32 -> (";
+      let _    := emit_loads g index next;
+      let _    := match next < load_word g 116 with
+        | false -> emit_text g "\n    0"
+        | true  -> emit_load g next;
+      let _ := emit_text g "\n  )\n";
+      emit_texts g next
+    )
+
+let emit_loads :=
+  | (g : bytes) (index stop : u32) : u32 -> match true with
+    | _ when index = stop            -> 0
+    | _ when index = load_word g 116 -> 0
+    | _ -> (
+      let record := generate_text_base + index * 12;
+      let start  := generate_text_bytes + load_word g (record + 4);
+      let _      := emit_text g "\n    let _ := load_text m ";
+      let _      := emit_decimal g (load_word g record);
+      let _      := emit_text g " \"";
+      let _      := emit_escaped g g start (start + load_word g (record + 8));
+      let _      := emit_text g "\";";
+      emit_loads g (index + 1) stop
+    )
+
+let emit_load :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let _ := emit_text    g "\n    load_texts_";
+    let _ := emit_decimal g index;
+    emit_text g " m"
   )
 
-// The bytes of from between i and stop, spelled as in an S0 literal.
+// The bytes of from between i and stop, spelled as in an S0 literal: printable ASCII
+// but a quote or a backslash as itself, and any other byte as \xHH, which C0 reads as
+// that byte.
 let emit_escaped :=
   | (g from : bytes) (i stop : u32) : u32 -> match i < stop with
     | false -> 0
