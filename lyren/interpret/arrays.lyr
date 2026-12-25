@@ -17,6 +17,39 @@ let first_element :=
 let element_row :=
   | (v : bytes) (array i : u32) : u32 -> value_first v array + i * 16
 
+// The record of element i, also of an array of stack.array, which has records
+// only for the elements that a write or a read reached.
+let element_place :=
+  | (v : bytes) (array i at : u32) : u32 -> (
+    let wanted := value_first v array + i;
+    let known  := match stored_array v array with
+      | true  -> stored_row v (value_first v (value_third v array)) wanted
+      | false -> element_row v array i;
+    match known with
+      | 0 when opposite (run_halted v) -> reach_element v array wanted at
+      | _                              -> known
+  )
+
+let stored_row :=
+  | (v : bytes) (row wanted : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when run_halted v                -> 0
+    | _ when value_second v row = wanted -> row
+    | _ -> (
+      let _ := take_steps v 1;
+      stored_row v (value_third v row) wanted
+    )
+
+let reach_element :=
+  | (v : bytes) (array wanted at : u32) : u32 -> (
+    let storage := value_third v array;
+    let row     := new_value v value_element 0 wanted (value_first v storage) at;
+    let _       := match run_halted v with
+      | true  -> 0
+      | false -> store_word v (storage + 4) row;
+    row
+  )
+
 // Take a record for each element and give their count.
 let reserve_elements :=
   | (b v : bytes) (element count : u32) : u32 -> match element with
@@ -102,8 +135,19 @@ let evaluate_array :=
   )
 
 // The array that stack.array t n places in the frame. No chapter says what its
-// elements hold, so it has no records and zero in place of the first. A slice
-// of it has none either, and a read or a move of the elements is unsupported.
+// elements hold at first. So a record of the scalar of t links one for each
+// element that a write or a read reached: its value or zero, its index and the
+// next one. The array and a slice of it have that record in place of the height
+// and their first index in place of the first record. A read of an element that
+// nothing wrote and a move of the array are unsupported. The byte after the kind
+// tells such an array from one that a literal makes.
+let stored_kind := 283
+
+let stored_array :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value = value_array with
+    | true  -> 0 < get (v, value + 1)
+    | false -> false
+
 let reserves_storage :=
   | (b v : bytes) (head : u32) : bool -> (
     let space := first_child b head;
@@ -118,20 +162,18 @@ let evaluate_storage :=
     let count := evaluate b v (next_sibling b element) take_consume;
     match run_halted v with
       | true  -> 0
-      | false -> new_value v value_array 0 (value_first v count) 0 at
+      | false -> (
+        let storage := new_value v value_element 0 (scalar_width b v element) 0 at;
+        new_value v stored_kind 0 (value_first v count) storage at
+      )
   )
-
-let without_content :=
-  | (v : bytes) (value : u32) : bool -> match value_kind v value = value_array with
-    | true  -> value_first v value = 0
-    | false -> false
 
 let read_whole :=
   | (v : bytes) (value how at : u32) : u32 -> match true with
     | _ when run_halted v -> value
-    | _ when opposite (how = take_consume)      -> value
-    | _ when opposite (without_content v value) -> value
-    | _                                         -> lacking v lacking_expression at
+    | _ when opposite (how = take_consume)   -> value
+    | _ when opposite (stored_array v value) -> value
+    | _                                      -> lacking v lacking_expression at
 
 // A type written array t n gives each number in the elements its scalar, see
 // sized_within. Return whole.
@@ -140,7 +182,7 @@ let size_array :=
     let element := array_argument b v ty;
     match true with
       | _ when element = 0              -> whole
-      | _ when without_content v array  -> whole
+      | _ when stored_array v array     -> whole
       | _ when i = value_second v array -> whole
       | _ -> (
         let _     := take_steps v 1;
@@ -174,15 +216,19 @@ let evaluate_index :=
 
 let evaluate_element :=
   | (b v : bytes) (node : u32) : u32 -> (
-    let row := selected_row b v node;
-    match run_halted v with
+    let (row, _) := selected_row b v node;
+    let value := match run_halted v with
       | true  -> 0
-      | false -> value_first v row
+      | false -> value_first v row;
+    match value with
+      | 0 when opposite (run_halted v) ->
+        lacking v lacking_expression (node_start b node)
+      | _                              -> value
   )
 
-// The record of the element that xs[i] selects.
+// The record of the element that xs[i] selects, and xs.
 let selected_row :=
-  | (b v : bytes) (node : u32) : u32 -> (
+  | (b v : bytes) (node : u32) : (u32, u32) -> (
     let operand := first_child b node;
     let index   := first_child b (next_sibling b operand);
     let array   := lent_value v (evaluate b v operand take_loan);
@@ -193,46 +239,54 @@ let selected_row :=
       | _ when run_halted v            -> false
       | _ when 0 < value_third v place -> false
       | _                              -> value_first v place < value_second v array;
-    match true with
+    let row := match true with
       | _ when run_halted v -> 0
       | _ when opposite (value_kind v array = value_array) ->
         lacking v lacking_expression (node_start b node)
-      | _ when without_content v array ->
-        lacking v lacking_expression (node_start b node)
-      | _ when within -> element_row v array (value_first v place)
-      | _             -> lacking v lacking_expression (node_start b index)
+      | _ when within -> element_place v array (value_first v place) (node_start b node)
+      | _             -> lacking v lacking_expression (node_start b index);
+    (row, array)
   )
 
 // xs[i] := e; selects the element, then runs e, and stores what it gave in the
 // record that every loan of the element reads. A number that shows no scalar
-// takes that of the element before it. The checker keeps owners out of an
-// array, so nothing drops.
+// takes that of the element before it or of the storage. The checker keeps owners
+// out of an array, so nothing drops.
 let assign_element :=
   | (b v : bytes) (node : u32) : u32 -> (
     let target := first_child b node;
     let place  := inside_parentheses b target;
     let at     := node_start b node;
-    let row    := match node_kind b place = tree_index with
+    let (row, array) := match node_kind b place = tree_index with
       | true  -> selected_row b v place
-      | false -> lacking v lacking_expression at;
+      | false -> (lacking v lacking_expression at, 0);
     let value := match run_halted v with
       | true  -> 0
       | false -> evaluate b v (next_sibling b target) take_consume;
     let _ := match true with
       | _ when run_halted v -> 0
       | _ when opposite (unsettled_number v value) -> 0
+      | _ when stored_array v array ->
+        settled v value (value_second v (value_third v array)) at
       | _ -> settled v value (shown_scalar v (value_first v row)) at;
     match true with
       | _ when run_halted v -> 0
       | _ when opposite (shows_scalars v value) -> lacking v lacking_expression at
       | _ -> (
-        let array := value_second v row;
-        let _     := store_word v (row + 4) value;
-        let _     := raise_height v array (value_height v value);
-        match admits_height v (value_height v array) with
+        let _ := store_word v (row + 4) value;
+        match stored_array v array with
           | true  -> shared_value shared_unit
-          | false -> exceeded v exceeded_depth at
+          | false -> check_height v (value_second v row) value at
       )
+  )
+
+// An array is as high as the highest value that its elements ever held.
+let check_height :=
+  | (v : bytes) (array value at : u32) : u32 -> (
+    let _ := raise_height v array (value_height v value);
+    match admits_height v (value_height v array) with
+      | true  -> shared_value shared_unit
+      | false -> exceeded v exceeded_depth at
   )
 
 // Whether each number in a value that an element may hold shows its scalar. A
