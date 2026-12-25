@@ -1,0 +1,152 @@
+// Types. A number of at most 32 bits is a u32, a loan is what it lends, and an array
+// or a slice of octets is a bytes. A record, a new type and a sum keep their names,
+// and an option is a sum that the module declares for each payload.
+
+// The type of an expression below its loans, or zero without a mark.
+let node_type :=
+  | (b e : bytes) (node : u32) : u32 -> match marked_type b e node with
+    | 0 -> 0
+    | _ -> lent_type e (marked_type b e node)
+
+// The type below any loans.
+let lent_type :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t - type_ref < 2 with
+      | true  -> lent_type e (type_first e t)
+      | false -> t
+  )
+
+let say_type :=
+  | (b e o : bytes) (ty at : u32) : u32 -> (
+    let t := lent_type e ty;
+    match type_kind e t with
+      | _ when t = 0 -> unsupported e missing_type_form at
+      | 1            -> say o "bool"
+      | 4            -> say o "()"
+      | 6            -> say_named b e o (declaration_name e (type_first e t)) at
+      | 7            -> say_instance b e o t at
+      | 43 when type_first e t = 0  ->
+        say_named b e o (declaration_name e (type_second e t)) at
+      | 44 when type_second e t = 0 -> unsupported e missing_type_form at
+      | 44 -> (
+        let _ := put_byte o 40;
+        let _ := say_parts b e o t at;
+        put_byte o 41
+      )
+      | _ when is_word e t   -> say o "u32"
+      // Octets by themselves are a value that a write to another one leaves alone, and
+      // a bytes is not.
+      | _ when of_octets e t -> match is_loan e ty with
+        | true  -> say o "bytes"
+        | false -> unsupported e missing_type_form at
+      | _                    -> unsupported e missing_type_form at
+  )
+
+let say_instance :=
+  | (b e o : bytes) (t at : u32) : u32 -> say_option b e o "option" t at
+
+// A name of an option: word and what tells its payload.
+let say_option :=
+  | (b e o word : bytes) (t at : u32) : u32 -> (
+    let key := match type_kind e t = type_option with
+      | true  -> payload_key e (type_first e t)
+      | false -> 0;
+    match key with
+      | 0 -> unsupported e missing_type_form at
+      | _ -> (
+        let _ := note_instance e o key 0 at;
+        let _ := say o word;
+        say_key b e o key at
+      )
+  )
+
+// The key of an option's payload: 1 a word, 2 a bool, or 16 more than the index of
+// a declared type. Zero is no payload that this fragment writes.
+let payload_key :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := lent_type e ty;
+    match type_kind e t with
+      | 1 -> 2
+      | 6 -> 16 + type_first  e t
+      | 43 when type_first e t = 0 -> 16 + type_second e t
+      | _ when is_word e t         -> 1
+      | _                          -> 0
+  )
+
+// An integer of at most 32 bits, a numeral that nothing gave a type, or a fin.
+let is_word :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 0  -> false
+    | 36 -> true
+    | 50 -> true
+    | _  -> (
+      let form := integer_form e t;
+      match true with
+        | _ when form = 0                 -> false
+        | _ when integer_exact < form + 1 -> false
+        | _                               -> form % integer_signed < 33
+    )
+
+let note_instance :=
+  | (e o : bytes) (key i at : u32) : u32 -> match load_word o 12 - i with
+    | 0 when i = instance_limit -> unsupported e missing_type_form at
+    | 0 -> (
+      let _ := store_word o (instance_row i) key;
+      store_word o 12 (i + 1)
+    )
+    | _ when load_word o (instance_row i) = key -> 0
+    | _                                         -> note_instance e o key (i + 1) at
+
+let instance_row :=
+  | (i : u32) : u32 -> instance_base + i * 4
+
+let say_key :=
+  | (b e o : bytes) (key at : u32) : u32 -> match key with
+    | 1 -> 0
+    | 2 -> say o "_bool"
+    | _ -> (
+      let _ := put_byte o 95;
+      say_named b e o (declaration_name e (key - 16)) at
+    )
+
+let say_parts :=
+  | (b e o : bytes) (t at : u32) : u32 -> (
+    let _    := say_type b e o (type_first e t) at;
+    let next := type_second e t;
+    match next with
+      | 0 -> 0
+      | _ -> (
+        let _ := say o ", ";
+        say_parts b e o next at
+      )
+  )
+
+let of_octets :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 46 -> type_kind e (resolve e (type_first e t)) = type_u8
+    | 28 -> type_kind e (resolve e (type_first e t)) = type_u8
+    | _  -> false
+
+let is_loan :=
+  | (e : bytes) (ty : u32) : bool -> type_kind e (resolve e ty) - type_ref < 2
+
+let say_instances :=
+  | (b e o : bytes) (i : u32) : u32 -> match load_word o 12 - i with
+    | 0 -> 0
+    | _ -> (
+      let key := load_word o (instance_row i);
+      let _   := say o "\nlet {public} option";
+      let _   := say_key b e o key 0;
+      let _   := say o " := (\n  | none";
+      let _   := say_key b e o key 0;
+      let _   := say o "\n  | some";
+      let _   := say_key b e o key 0;
+      let _   := put_byte o 32;
+      let _   := match key with
+        | 1 -> say o "u32"
+        | 2 -> say o "bool"
+        | _ -> say_named b e o (declaration_name e (key - 16)) 0;
+      let _ := say o "\n)\n";
+      say_instances b e o (i + 1)
+    )

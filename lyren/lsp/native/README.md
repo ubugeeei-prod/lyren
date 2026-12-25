@@ -30,6 +30,7 @@ in the order of its README.
 | `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `nodes`, `arena`, `scope`, `report`, `groups`, `references`, `facts`, `steps`, `phases`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
 | `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), for `lyren build --next` alone |
+| `next_module` | the [writer](../../modules/) of S0 modules, for the build of a tool that has a module of the next dialect |
 | `fmt_next` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |

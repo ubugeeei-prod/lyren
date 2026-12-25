@@ -1,0 +1,90 @@
+// The text of a module, which stays here until the whole module is written, so a
+// verdict never lets a part of it out. Before it stand what the writer knows of each
+// node and the types that the module gets with their first use.
+//
+//   0      the bytes in use
+//   4      how deep the current line stands
+//   8      one bit for each helper that the module uses, see say_helpers
+//   12     the instances of option in use, and their keys from 16 on
+//   144    four bytes for each node: the name of a binder, see names.lyr
+//   98448  the text
+let instance_limit := 32
+
+let instance_base  := 16
+
+let named_base     := 144
+
+let text_base      := 98448
+
+// Four times the longest source. What goes beyond ends the writer with a limit.
+let text_limit  := 262144
+
+let output_size := text_base + text_limit
+
+let say_number :=
+  | (o : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> say_number o (n / 10);
+    put_byte o (48 + n % 10)
+  )
+
+let put_byte :=
+  | (o : bytes) (c : u32) : u32 -> (
+    let used := load_word o 0;
+    match used < text_limit with
+      | false -> 0
+      | true  -> (
+        let _ := put (o, text_base + used, c);
+        store_word o 0 (used + 1)
+      )
+  )
+
+let say_source :=
+  | (o b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put_byte o (source_byte b i);
+      say_source o b (i + 1) stop
+    )
+
+// A new line at the current depth, which starts with text.
+let line :=
+  | (o text : bytes) : u32 -> (
+    let _ := put_byte o 10;
+    let _ := say_spaces o (load_word o 4 * 2);
+    say o text
+  )
+
+let say_spaces :=
+  | (o : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put_byte o 32;
+      say_spaces o (count - 1)
+    )
+
+let say :=
+  | (o text : bytes) : u32 -> say_from o text 0
+
+let say_from :=
+  | (o text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put_byte o (get (text, i));
+      say_from o text (i + 1)
+    )
+
+let indent :=
+  | (o : bytes) : u32 -> store_word o 4 (load_word o 4 + 1)
+
+let outdent :=
+  | (o : bytes) : u32 -> store_word o 4 (load_word o 4 - 1)
+
+let write_text :=
+  | (o : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (o, i));
+      write_text o (i + 1) stop
+    )
