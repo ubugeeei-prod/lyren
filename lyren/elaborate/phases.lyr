@@ -15,10 +15,13 @@ let stages_read :=
     | _ -> false
 
 // How a binding came into scope, in its third word: as an input of a clause,
-// whose argument is known at build time or not, or in any other way.
+// whose argument is known at build time or not, as a type parameter in braces,
+// which is no value of the program, or in any other way.
 let bound_at_run   := 1
 
 let bound_at_build := 2
+
+let bound_as_type  := 3
 
 let bound_as :=
   | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index + 8)
@@ -27,6 +30,7 @@ let bound_as :=
 let mark_input :=
   | (b e : bytes) (pattern from : u32) : u32 ->
     match stage_mark b (input_type b pattern) with
+      | 0 when braced b pattern -> mark_bound e from bound_as_type
       | 0 -> mark_bound e from bound_at_run
       | _ -> mark_bound e from bound_at_build
 
@@ -37,6 +41,25 @@ let mark_bound :=
       let _ := store_word e (binding_row index + 8) how;
       mark_bound e (index + 1) how
     )
+
+// comptime e, the braces of a call or parentheses. Braces hold types, whose
+// names are no values, and the checker reports a comptime in them.
+let walk_group :=
+  | (b e g : bytes) (node returned : u32) : u32 -> (
+    let inner := first_child b node;
+    let uses  := load_word e 28;
+    match true with
+      | _ when stage_mark b node = stage_value -> walk_stage b e g inner
+      | _ when braced b node -> (
+        let _ := store_word e 28 0;
+        let _ := walk_children b e g inner;
+        store_word e 28 uses
+      )
+      | _ -> (
+        let _ := carry_place g inner returned;
+        walk_children b e g inner
+      )
+  )
 
 let walk_stage :=
   | (b e g : bytes) (expression : u32) : u32 -> (
@@ -65,8 +88,9 @@ let stage_name :=
       | 0 when 0 < staged_inputs b e (find_declaration b e node) ->
         unsupported e missing_expression at
       | 0 -> 0
-      | _ when opposite (found < load_word e 24)     -> 0
-      | _ when bound_as e (found - 1) = bound_at_run -> reject_rule e rule_stage at
+      | _ when opposite (found < load_word e 24)      -> 0
+      | _ when bound_as e (found - 1) = bound_as_type -> 0
+      | _ when bound_as e (found - 1) = bound_at_run  -> reject_rule e rule_stage at
       | _ -> unsupported e missing_expression at
   )
 
@@ -147,11 +171,16 @@ let walk_supplied :=
     walk_arguments b e g left (next_sibling b (first_child b node))
   )
 
+// Braces with type arguments fill no input.
 let walk_arguments :=
   | (b e g : bytes) (pattern argument : u32) : u32 -> match argument with
     | 0 -> pattern
     | _ when pattern = 0 -> walk_beyond b e g argument
-    | _ when braced b pattern ->
+    | _ when braced b argument -> (
+      let _ := walk b e g argument;
+      walk_arguments b e g pattern (next_sibling b argument)
+    )
+    | _ when braced b pattern  ->
       walk_arguments b e g (next_sibling b pattern) argument
     | _ -> (
       let _ := match stage_mark b (input_type b pattern) with
