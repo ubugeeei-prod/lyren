@@ -48,7 +48,8 @@ ownership error, so no program uses one number twice by mistake.
   the same state give the same source again.
 - PCG32 gives 32 bits at a time. `next` takes two of them, the low half first.
 - **No secrets.** Whoever sees a few numbers can work out the others. A key or a
-  token needs the random numbers of the system.
+  token needs the random numbers of the system, which `random_bytes` of
+  [`env.std.host`](host.md) gives.
 
 ## Items of a list
 

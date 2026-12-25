@@ -138,8 +138,10 @@ Then it shows the error for a number in the place of a date.
 
 ## Limits
 
-- **Clocks of the machine and time zones.** No module asks the system for the time yet,
-  and nothing knows the offset of a city.
+- **The time of day.** `env.std.host` has a clock that only tells how long something took:
+  the difference of two answers of [`now`](host.md) is a number of nanoseconds. Nothing
+  asks the system which instant it is yet.
+- **Time zones.** Nothing knows the offset of a city.
 - **Every day of a span.** There is no `fold` over the days, since a native program
   cannot take a function together with a type parameter yet.
 - **Names of days and months.** They belong to a language and come with one.
