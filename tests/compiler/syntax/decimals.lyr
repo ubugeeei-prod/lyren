@@ -3,6 +3,43 @@
 // coefficient written and its flags. numeric_decimal of
 // lyren/.x/tests/numeric.jsonl rounds 9.995 at decimal 3 2 to the even
 // 1000, which no coefficient of three digits holds, so it overflows.
+
+let main :=
+  | (_ : u32) -> (
+    let b        := alloc syntax_arena_size;
+    let out      := alloc 64;
+    let expect   := alloc 64;
+    let work     := numeral_work 0;
+    let cases    := decimals_cases b out work 0;
+    let _        := check_require "decimals" (cases = 28) "expected 28 cases";
+    let modes    := decimals_mode_cases b out work 0;
+    let _        := check_require "decimals" (modes = 10) "expected 10 mode cases";
+    let over     := decimals_rounds b out expect work 1000 1 0;
+    let _        := check_put "decimals: 28 cases and 10 in other modes, 1000 drawn, ";
+    let _        := check_count over;
+    let _        := check_put " past their precision\n";
+    let x        := numeral_buffer 0;
+    let integers := decimals_integer_cases b x 0;
+    let _        := check_require "integers" (integers = 40) "expected 40 cases";
+    let held     := decimals_integers b x 400 7 0;
+    let _        := check_put "integers: 40 cases, 400 drawn, ";
+    let _        := check_count held;
+    check_put " in range\n"
+  )
+
+let decimals_cases :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i : u32) : u32 -> (
+    let (id, literal, precision, scale, want, flags) := decimals_case i;
+    let even := numeral_nearest_even;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := decimals_check id b out work literal want precision scale even flags;
+        decimals_cases b out work (i + 1)
+      )
+  )
+
 let decimals_case :=
   | (i : u32) : (bytes, bytes, u32, u32, bytes, u32) -> match i with
     | 0  -> ("numeric_decimal", "9.995", 3, 2, "", numeral_overflow)
@@ -48,18 +85,6 @@ let decimals_hex :=
     | 27 -> ("hex_tie", "0x1p-4", 2, 2, "6", numeral_inexact)
     | _  -> ("", "", 0, 0, "", 0)
 
-let decimals_show :=
-  | (id : bytes) (out : bytes) (flags : u32) : u32 -> (
-    let _ := check_put "syntax FAIL ";
-    let _ := check_put id;
-    let _ := check_put "\n  actual   ";
-    let _ := check_span out 8 (load_word out 0);
-    let _ := check_put " flags ";
-    let _ := write (48 + flags);
-    let _ := write 10;
-    write 256
-  )
-
 // Convert literal at decimal p s in mode: the coefficient written must be
 // want, with nothing written when want is empty, and the flags flags. A
 // value past the precision counts as numeral_overflow.
@@ -78,16 +103,27 @@ let decimals_check :=
       | _                     -> decimals_show id out raised
   )
 
-let decimals_cases :=
+let decimals_show :=
+  | (id : bytes) (out : bytes) (flags : u32) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put "\n  actual   ";
+    let _ := check_span out 8 (load_word out 0);
+    let _ := check_put " flags ";
+    let _ := write (48 + flags);
+    let _ := write 10;
+    write 256
+  )
+
+let decimals_mode_cases :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
     (i : u32) : u32 -> (
-    let (id, literal, precision, scale, want, flags) := decimals_case i;
-    let even := numeral_nearest_even;
+    let (id, literal, mode, precision, scale, want, flags) := decimals_mode_case i;
     match size id with
       | 0 -> i
       | _ -> (
-        let _ := decimals_check id b out work literal want precision scale even flags;
-        decimals_cases b out work (i + 1)
+        let _ := decimals_check id b out work literal want precision scale mode flags;
+        decimals_mode_cases b out work (i + 1)
       )
   )
 
@@ -115,144 +151,6 @@ let decimals_mode_case :=
     | 8 -> ("exact_in_mode", "1.25", numeral_toward_negative, 3, 2, "125", 0)
     | 9 -> ("no_mode", "1", 5, 3, 0, "", 0)
     | _ -> ("", "", 0, 0, 0, "", 0)
-
-let decimals_mode_cases :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (i : u32) : u32 -> (
-    let (id, literal, mode, precision, scale, want, flags) := decimals_mode_case i;
-    match size id with
-      | 0 -> i
-      | _ -> (
-        let _ := decimals_check id b out work literal want precision scale mode flags;
-        decimals_mode_cases b out work (i + 1)
-      )
-  )
-
-// The oracle below works in u32 apart from numerals.lyr: a drawn numeral m
-// 10^-f with m of up to six digits and f up to 3, at decimal p s with p up
-// to 6 and s up to 3, scales to m 10^(s - f), below 2^32, or divides by
-// 10^(f - s) with a remainder that it rounds in mode, as a magnitude of
-// the drawn sign.
-let decimals_ten :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 1
-    | _ -> 10 * decimals_ten (k - 1)
-
-let decimals_oracle :=
-  | (m f s mode : u32) (sign : numeral_sign) : (u32, u32) -> match f with
-    | _ when f < s + 1 -> (m * decimals_ten (s - f), 0)
-    | _ -> (
-      let divisor := decimals_ten (f - s);
-      let q       := m / divisor;
-      let rest    := m % divisor;
-      match rest with
-        | 0 -> (q, 0)
-        | _ -> (q + decimals_up q rest (divisor / 2) mode sign, numeral_inexact)
-    )
-
-// What rounding adds to the magnitude q before a rest that is not zero.
-let decimals_up :=
-  | (q rest half mode : u32) (sign : numeral_sign) : u32 -> match rest with
-    | _ when decimals_outward mode sign  -> 1
-    | _ when numeral_nearest_away < mode -> 0
-    | _ when half < rest                 -> 1
-    | _ when rest < half                 -> 0
-    | _ when mode = numeral_nearest_even -> q % 2
-    | _                                  -> 1
-
-let decimals_outward :=
-  | (mode : u32) (sign : numeral_sign) : bool -> match sign with
-    | positive -> mode = numeral_toward_positive
-    | negative -> mode = numeral_toward_negative
-
-// The sign that a drawn number gives.
-let decimals_sign :=
-  | (drawn : u32) : numeral_sign -> match drawn % 2 with
-    | 0 -> positive
-    | _ -> negative
-
-let decimals_width :=
-  | (m count : u32) : u32 -> match m / 10 with
-    | 0 -> count
-    | _ -> decimals_width (m / 10) (count + 1)
-
-// Write the count lowest decimal digits of m, the highest first, from
-// offset first of the source. Return what is left of m.
-let decimals_fill :=
-  | (b : bytes) (m first count : u32) : u32 -> match count with
-    | 0 -> m
-    | _ -> (
-      let _ := put (b, syntax_source_base + first + (count - 1), 48 + m % 10);
-      decimals_fill b (m / 10) first (count - 1)
-    )
-
-// Write the minus of a negative numeral. Return where its digits start.
-let decimals_minus :=
-  | (b : bytes) (sign : numeral_sign) : u32 -> match sign with
-    | positive -> 0
-    | negative -> (
-      let _ := put (b, syntax_source_base, 45);
-      1
-    )
-
-// Spell m with f digits after a point, and a minus first when negative,
-// as the source. Return its length.
-let decimals_spell :=
-  | (b : bytes) (m f : u32) (sign : numeral_sign) : u32 -> (
-    let first  := decimals_minus b sign;
-    let digits := decimals_width m 1;
-    let whole  := match digits with
-      | _ when f < digits -> digits - f
-      | _                 -> 1;
-    let point := first + whole;
-    match f with
-      | 0 -> (
-        let _ := decimals_fill b m first whole;
-        point
-      )
-      | _ -> (
-        let rest := decimals_fill b m (point + 1) f;
-        let _    := decimals_fill b rest first whole;
-        let _    := put (b, syntax_source_base + point, 46);
-        point + 1 + f
-      )
-  )
-
-// The decimal of n, the highest digit first, after the header of x.
-let decimals_number :=
-  | (x : bytes) (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> decimals_number x (n / 10);
-    numeral_put x (48 + n % 10)
-  )
-
-// The text the oracle expects in expect: a minus before a nonzero negative
-// coefficient, then its digits.
-let decimals_expect :=
-  | (expect : bytes) (c : u32) (sign : numeral_sign) : u32 -> (
-    let _ := store_word expect 0 8;
-    let _ := match sign with
-      | positive -> 0
-      | negative -> match c with
-        | 0 -> 0
-        | _ -> numeral_put expect 45;
-    decimals_number expect c
-  )
-
-// Whether a conversion is what the oracle found: the coefficient c with its
-// flags, as expect holds it, or nothing written for a c that reaches limit.
-let decimals_agree :=
-  | (out expect : bytes) (seen : numeral_fixed) (c limit flags : u32) : bool ->
-    match seen with
-      | no_coefficient     -> false
-      | past_precision     -> match c with
-        | _ when c < limit -> false
-        | _                -> load_word out 0 = 8
-      | coefficient raised -> match c with
-        | _ when limit < c + 1  -> false
-        | _ when raised = flags -> check_twin out expect
-        | _                     -> false
 
 // Draw count numerals and forms with the ZX81 generator and check each
 // against the oracle. Return how many overflowed. Messages appear only on
@@ -286,11 +184,151 @@ let decimals_rounds :=
       decimals_rounds b out expect work (count - 1) shape more
     )
 
+let decimals_ten :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 10 * decimals_ten (k - 1)
+
+// The sign that a drawn number gives.
+let decimals_sign :=
+  | (drawn : u32) : numeral_sign -> match drawn % 2 with
+    | 0 -> positive
+    | _ -> negative
+
+// Spell m with f digits after a point, and a minus first when negative,
+// as the source. Return its length.
+let decimals_spell :=
+  | (b : bytes) (m f : u32) (sign : numeral_sign) : u32 -> (
+    let first  := decimals_minus b sign;
+    let digits := decimals_width m 1;
+    let whole  := match digits with
+      | _ when f < digits -> digits - f
+      | _                 -> 1;
+    let point := first + whole;
+    match f with
+      | 0 -> (
+        let _ := decimals_fill b m first whole;
+        point
+      )
+      | _ -> (
+        let rest := decimals_fill b m (point + 1) f;
+        let _    := decimals_fill b rest first whole;
+        let _    := put (b, syntax_source_base + point, 46);
+        point + 1 + f
+      )
+  )
+
+// Write the minus of a negative numeral. Return where its digits start.
+let decimals_minus :=
+  | (b : bytes) (sign : numeral_sign) : u32 -> match sign with
+    | positive -> 0
+    | negative -> (
+      let _ := put (b, syntax_source_base, 45);
+      1
+    )
+
+let decimals_width :=
+  | (m count : u32) : u32 -> match m / 10 with
+    | 0 -> count
+    | _ -> decimals_width (m / 10) (count + 1)
+
+// Write the count lowest decimal digits of m, the highest first, from
+// offset first of the source. Return what is left of m.
+let decimals_fill :=
+  | (b : bytes) (m first count : u32) : u32 -> match count with
+    | 0 -> m
+    | _ -> (
+      let _ := put (b, syntax_source_base + first + (count - 1), 48 + m % 10);
+      decimals_fill b (m / 10) first (count - 1)
+    )
+
+// The oracle works in u32 apart from numerals.lyr: a drawn numeral m 10^-f
+// with m of up to six digits and f up to 3, at decimal p s with p up to 6 and
+// s up to 3, scales to m 10^(s - f), below 2^32, or divides by 10^(f - s)
+// with a remainder that it rounds in mode, as a magnitude of the drawn sign.
+let decimals_oracle :=
+  | (m f s mode : u32) (sign : numeral_sign) : (u32, u32) -> match f with
+    | _ when f < s + 1 -> (m * decimals_ten (s - f), 0)
+    | _ -> (
+      let divisor := decimals_ten (f - s);
+      let q       := m / divisor;
+      let rest    := m % divisor;
+      match rest with
+        | 0 -> (q, 0)
+        | _ -> (q + decimals_up q rest (divisor / 2) mode sign, numeral_inexact)
+    )
+
+// What rounding adds to the magnitude q before a rest that is not zero.
+let decimals_up :=
+  | (q rest half mode : u32) (sign : numeral_sign) : u32 -> match rest with
+    | _ when decimals_outward mode sign  -> 1
+    | _ when numeral_nearest_away < mode -> 0
+    | _ when half < rest                 -> 1
+    | _ when rest < half                 -> 0
+    | _ when mode = numeral_nearest_even -> q % 2
+    | _                                  -> 1
+
+let decimals_outward :=
+  | (mode : u32) (sign : numeral_sign) : bool -> match sign with
+    | positive -> mode = numeral_toward_positive
+    | negative -> mode = numeral_toward_negative
+
+// The text the oracle expects in expect: a minus before a nonzero negative
+// coefficient, then its digits.
+let decimals_expect :=
+  | (expect : bytes) (c : u32) (sign : numeral_sign) : u32 -> (
+    let _ := store_word expect 0 8;
+    let _ := match sign with
+      | positive -> 0
+      | negative -> match c with
+        | 0 -> 0
+        | _ -> numeral_put expect 45;
+    decimals_number expect c
+  )
+
+// The decimal of n, the highest digit first, after the header of x.
+let decimals_number :=
+  | (x : bytes) (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> decimals_number x (n / 10);
+    numeral_put x (48 + n % 10)
+  )
+
+// Whether a conversion is what the oracle found: the coefficient c with its
+// flags, as expect holds it, or nothing written for a c that reaches limit.
+let decimals_agree :=
+  | (out expect : bytes) (seen : numeral_fixed) (c limit flags : u32) : bool ->
+    match seen with
+      | no_coefficient     -> false
+      | past_precision     -> match c with
+        | _ when c < limit -> false
+        | _                -> load_word out 0 = 8
+      | coefficient raised -> match c with
+        | _ when limit < c + 1  -> false
+        | _ when raised = flags -> check_twin out expect
+        | _                     -> false
+
 let decimals_fail :=
   | (b : bytes) (end : u32) : u32 -> (
     let _ := check_span b syntax_source_base (syntax_source_base + end);
     let _ := write 10;
     check_fail "decimals" "numerals.lyr and the oracle disagree"
+  )
+
+let decimals_integer_cases :=
+  | (b x : bytes) (i : u32) : u32 -> (
+    let (id, literal, width, form, want) := decimals_integer_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let end   := place_text b literal 0;
+        let found := numeral_integer b x 0 end width form;
+        let _     := match found with
+          | _ when found = want -> 0
+          | _                   -> decimals_integer_fail id found;
+        decimals_integer_cases b x (i + 1)
+      )
   )
 
 // Integers at fixed widths through numeral_integer. R192 reads -128 at a
@@ -367,40 +405,6 @@ let decimals_integer_fail :=
     write 256
   )
 
-let decimals_integer_cases :=
-  | (b x : bytes) (i : u32) : u32 -> (
-    let (id, literal, width, form, want) := decimals_integer_case i;
-    match size id with
-      | 0 -> i
-      | _ -> (
-        let end   := place_text b literal 0;
-        let found := numeral_integer b x 0 end width form;
-        let _     := match found with
-          | _ when found = want -> 0
-          | _                   -> decimals_integer_fail id found;
-        decimals_integer_cases b x (i + 1)
-      )
-  )
-
-let decimals_two :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 1
-    | _ -> 2 * decimals_two (k - 1)
-
-// The oracle in u32: zero fits every width; otherwise a value fits a signed
-// width below 2^(width - 1), or at it when negative, and an unsigned one
-// when it is not negative and below 2^width.
-let decimals_fits_width :=
-  | (v width : u32) (sign : numeral_sign) (form : signedness) : bool -> match form with
-    | signed   -> match sign with
-      | positive -> v < decimals_two (width - 1)
-      | negative -> v < decimals_two (width - 1) + 1
-    | unsigned -> match sign with
-      | negative -> v = 0
-      | positive -> match width with
-        | 32 -> true
-        | _  -> v < decimals_two width
-
 // Draw count integers with a sign, a width of 1 to 32 and a signedness, a
 // magnitude below 2^(width + 1) so that many sit near a bound, and check
 // each against the oracle. Return how many fit. Each conversion costs about
@@ -432,25 +436,21 @@ let decimals_integers :=
       decimals_integers b x (count - 1) shape more
     )
 
-let main :=
-  | (_ : u32) -> (
-    let b        := alloc syntax_arena_size;
-    let out      := alloc 64;
-    let expect   := alloc 64;
-    let work     := numeral_work 0;
-    let cases    := decimals_cases b out work 0;
-    let _        := check_require "decimals" (cases = 28) "expected 28 cases";
-    let modes    := decimals_mode_cases b out work 0;
-    let _        := check_require "decimals" (modes = 10) "expected 10 mode cases";
-    let over     := decimals_rounds b out expect work 1000 1 0;
-    let _        := check_put "decimals: 28 cases and 10 in other modes, 1000 drawn, ";
-    let _        := check_count over;
-    let _        := check_put " past their precision\n";
-    let x        := numeral_buffer 0;
-    let integers := decimals_integer_cases b x 0;
-    let _        := check_require "integers" (integers = 40) "expected 40 cases";
-    let held     := decimals_integers b x 400 7 0;
-    let _        := check_put "integers: 40 cases, 400 drawn, ";
-    let _        := check_count held;
-    check_put " in range\n"
-  )
+let decimals_two :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 2 * decimals_two (k - 1)
+
+// The oracle in u32: zero fits every width; otherwise a value fits a signed
+// width below 2^(width - 1), or at it when negative, and an unsigned one
+// when it is not negative and below 2^width.
+let decimals_fits_width :=
+  | (v width : u32) (sign : numeral_sign) (form : signedness) : bool -> match form with
+    | signed   -> match sign with
+      | positive -> v < decimals_two (width - 1)
+      | negative -> v < decimals_two (width - 1) + 1
+    | unsigned -> match sign with
+      | negative -> v = 0
+      | positive -> match width with
+        | 32 -> true
+        | _  -> v < decimals_two width

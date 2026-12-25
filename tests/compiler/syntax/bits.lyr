@@ -2,6 +2,60 @@
 // lyren/syntax/numerals.lyr. Each row gives a width, an exact decimal
 // literal and the IEEE bits that nearest-even rounding gives, most
 // significant digit first. The reader never sees an id.
+
+let main :=
+  | (_ : u32) -> (
+    let buffer   := alloc 8192;
+    let rows     := rewrite_exact buffer (row_read buffer 0);
+    let b        := alloc syntax_arena_size;
+    let out      := alloc 64;
+    let work     := numeral_work 0;
+    let count    := bits_rows rows b out work 0 0;
+    let _        := check_require "bits" (count = 11) "expected 11 rows";
+    let cases    := bits_cases b out work 0;
+    let _        := check_require "bits" (cases = 36) "expected 36 cases";
+    let modes    := bits_mode_cases b out work 0;
+    let _        := check_require "bits" (modes = 23) "expected 23 mode cases";
+    let digits   := alloc 160;
+    let _        := put (digits, 0, 1);
+    let powers   := bits_powers b out work digits 1 1;
+    let _        := check_require "bits" (powers = 151) "expected 151 powers";
+    let integers := bits_integers b out work 1000 0 1;
+    let _        := check_require "bits" (integers = 1000) "expected 1000 integers";
+    let counted  := "bits: 11 literal vectors, 36 cases and 23 in other modes, ";
+    let widths   := "binary16 to binary128, 151 powers of one half, ";
+    let drawn    := "1000 signed integers in drawn modes, in decimal or hex, ";
+    let oracles  := check_join drawn "all with their flags\n";
+    check_put (check_join counted (check_join widths oracles))
+  )
+
+let bits_rows :=
+  | (rows b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i count : u32) : u32 -> match i with
+    | _ when i < size rows -> (
+      let end := row_line_end rows i;
+      match end with
+        | _ when end = i -> bits_rows rows b out work (end + 1) count
+        | _ -> (
+          let _ := bits_row rows b out work i end;
+          bits_rows rows b out work (end + 1) (count + 1)
+        )
+    )
+    | _                    -> count
+
+let bits_row :=
+  | (rows b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end : u32) : u32 -> (
+    let id      := row_field rows "\"id\""      start end;
+    let literal := row_field rows "\"literal\"" start end;
+    let want    := row_field rows "\"expect\""  start end;
+    let width   := bits_width rows start end;
+    let (code, seen) := bits_of b out work literal width numeral_nearest_even;
+    match code with
+      | encoded _ -> check_text id seen want
+      | no_bits   -> check_fail id "no bits"
+  )
+
 let bits_width :=
   | (rows : bytes) (start end : u32) : u32 -> (
     let key   := "\"width\"";
@@ -29,45 +83,19 @@ let bits_of :=
     (code, format_copy out)
   )
 
-let bits_flag_text :=
-  | (0 : u32) -> "no flags"
-  | (1 : u32) -> "inexact"
-  | (3 : u32) -> "underflow inexact"
-  | (5 : u32) -> "overflow inexact"
-  | (_ : u32) -> "other flags"
-
-// The flags must be want. The id names a failure.
-let bits_flags :=
-  | (id : bytes) (seen want : u32) : u32 -> match seen with
-    | _ when seen = want -> 0
-    | _                  -> check_show id (bits_flag_text seen) (bits_flag_text want)
-
-let bits_row :=
-  | (rows b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end : u32) : u32 -> (
-    let id      := row_field rows "\"id\""      start end;
-    let literal := row_field rows "\"literal\"" start end;
-    let want    := row_field rows "\"expect\""  start end;
-    let width   := bits_width rows start end;
-    let (code, seen) := bits_of b out work literal width numeral_nearest_even;
-    match code with
-      | encoded _ -> check_text id seen want
-      | no_bits   -> check_fail id "no bits"
+let bits_cases :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i : u32) : u32 -> (
+    let (id, width, literal, want, flags) := bits_case i;
+    let even := numeral_nearest_even;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let (code, seen) := bits_of b out work literal width even;
+        let _ := bits_check id seen want code flags;
+        bits_cases b out work (i + 1)
+      )
   )
-
-let bits_rows :=
-  | (rows b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (i count : u32) : u32 -> match i with
-    | _ when i < size rows -> (
-      let end := row_line_end rows i;
-      match end with
-        | _ when end = i -> bits_rows rows b out work (end + 1) count
-        | _ -> (
-          let _ := bits_row rows b out work i end;
-          bits_rows rows b out work (end + 1) (count + 1)
-        )
-    )
-    | _                    -> count
 
 // More literals with their IEEE bits and flags: a binary16 tie that rounds
 // to infinity, exponents up and down, literals that get no bits, past the
@@ -116,6 +144,84 @@ let bits_flag_case :=
       numeral_underflow + numeral_inexact)
     | _  -> bits_hex_case i
 
+// m 2^-k exactly: the decimal digits of m 5^k, then E-k.
+let bits_scaled :=
+  | (m k : u32) : bytes -> (
+    let digits := alloc 160;
+    let _      := put (digits, 0, 1);
+    let length := bits_five_power digits 1 k;
+    let grown  := bits_times digits 0 length m 0;
+    let text   := alloc grown;
+    let _      := bits_spell text digits grown;
+    check_join text (check_join "E-" (bits_decimal k positive))
+  )
+
+let bits_five_power :=
+  | (digits : bytes) (length k : u32) : u32 -> match k with
+    | 0 -> length
+    | _ -> bits_five_power digits (bits_times digits 0 length 5 0) (k - 1)
+
+// digits := digits * m, for m below 2^28. Return the new length.
+let bits_times :=
+  | (digits : bytes) (i length m carry : u32) : u32 -> match carry with
+    | _ when i < length -> (
+      let v := get (digits, i) * m + carry;
+      let _ := put (digits, i, v % 10);
+      bits_times digits (i + 1) length m (v / 10)
+    )
+    | 0 -> length
+    | _ -> (
+      let _ := put (digits, length, carry % 10);
+      bits_times digits (length + 1) (length + 1) m (carry / 10)
+    )
+
+// Write the length digits, least significant first in digits, in order.
+let bits_spell :=
+  | (text digits : bytes) (length : u32) : u32 -> match length with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (text, size text - length, 48 + get (digits, length - 1));
+      bits_spell text digits (length - 1)
+    )
+
+// n in decimal, after a minus when negative, which the digits leave room
+// for as a leading zero.
+let bits_decimal :=
+  | (n : u32) (sign : numeral_sign) : bytes -> (
+    let count := bits_minus sign + bits_decimal_length n 1;
+    let text  := alloc count;
+    let _     := bits_decimal_digits text n count;
+    bits_signed text sign
+  )
+
+// The bytes of the minus that a sign takes.
+let bits_minus :=
+  | (sign : numeral_sign) : u32 -> match sign with
+    | positive -> 0
+    | negative -> 1
+
+let bits_decimal_length :=
+  | (n count : u32) : u32 -> match n / 10 with
+    | 0 -> count
+    | _ -> bits_decimal_length (n / 10) (count + 1)
+
+let bits_decimal_digits :=
+  | (text : bytes) (n i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (text, i - 1, 48 + n % 10);
+      bits_decimal_digits text (n / 10) (i - 1)
+    )
+
+// Put the minus of a negative numeral into the first byte of text.
+let bits_signed :=
+  | (text : bytes) (sign : numeral_sign) : bytes -> match sign with
+    | positive -> text
+    | negative -> (
+      let _ := put (text, 0, 45);
+      text
+    )
+
 // Hex numerals, R189 first: 0x1.8p+1 is 24 times 2^-3, so 3. Hex digits
 // take either case and e is one of them, while p or P marks the binary
 // exponent. Hex 1.99999a times 2^-4 is the binary32 nearest 0.1 exactly,
@@ -161,17 +267,29 @@ let bits_check :=
       )
   )
 
-let bits_cases :=
+// The flags must be want. The id names a failure.
+let bits_flags :=
+  | (id : bytes) (seen want : u32) : u32 -> match seen with
+    | _ when seen = want -> 0
+    | _                  -> check_show id (bits_flag_text seen) (bits_flag_text want)
+
+let bits_flag_text : u32 -> bytes :=
+  | 0 -> "no flags"
+  | 1 -> "inexact"
+  | 3 -> "underflow inexact"
+  | 5 -> "overflow inexact"
+  | _ -> "other flags"
+
+let bits_mode_cases :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
     (i : u32) : u32 -> (
-    let (id, width, literal, want, flags) := bits_case i;
-    let even := numeral_nearest_even;
+    let (id, width, literal, mode, want, flags) := bits_mode_case i;
     match size id with
       | 0 -> i
       | _ -> (
-        let (code, seen) := bits_of b out work literal width even;
+        let (code, seen) := bits_of b out work literal width mode;
         let _ := bits_check id seen want code flags;
-        bits_cases b out work (i + 1)
+        bits_mode_cases b out work (i + 1)
       )
   )
 
@@ -235,51 +353,66 @@ let bits_mode_tiny :=
     | 22 -> ("no_mode", 32, "1", 5, "", 0)
     | _  -> ("", 0, "", 0, "", 0)
 
-let bits_mode_cases :=
+// digits holds 5^(k - 1) in decimal, least significant first, so 2^-k is
+// 0. followed by 5^k padded to k digits. Check k up to 151 and return the
+// last one checked.
+let bits_powers :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (i : u32) : u32 -> (
-    let (id, width, literal, mode, want, flags) := bits_mode_case i;
-    match size id with
-      | 0 -> i
-      | _ -> (
-        let (code, seen) := bits_of b out work literal width mode;
-        let _ := bits_check id seen want code flags;
-        bits_mode_cases b out work (i + 1)
-      )
-  )
-
-// m 2^-k exactly: the decimal digits of m 5^k, then E-k.
-let bits_scaled :=
-  | (m k : u32) : bytes -> (
-    let digits := alloc 160;
-    let _      := put (digits, 0, 1);
-    let length := bits_five_power digits 1 k;
-    let grown  := bits_times digits 0 length m 0;
-    let text   := alloc grown;
-    let _      := bits_spell text digits grown;
-    check_join text (check_join "E-" (bits_decimal k positive))
-  )
-
-let bits_five_power :=
-  | (digits : bytes) (length k : u32) : u32 -> match k with
-    | 0 -> length
-    | _ -> bits_five_power digits (bits_times digits 0 length 5 0) (k - 1)
-
-// Write the length digits, least significant first in digits, in order.
-let bits_spell :=
-  | (text digits : bytes) (length : u32) : u32 -> match length with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (text, size text - length, 48 + get (digits, length - 1));
-      bits_spell text digits (length - 1)
+    (digits : bytes) (k length : u32) : u32 -> match k with
+    | 152 -> 151
+    | _   -> (
+      let grown   := bits_times digits 0 length 5 0;
+      let literal := alloc (k + 2);
+      let _       := put (literal, 0, 48);
+      let _       := put (literal, 1, 46);
+      let _       := bits_fraction literal digits 0 k grown;
+      let want    := bits_half_power k;
+      let even    := numeral_nearest_even;
+      let _       := bits_expect b out work literal even want (bits_half_flags k);
+      bits_powers b out work digits (k + 1) grown
     )
 
-// The oracles below compute binary32 bits with u32 arithmetic of their
-// own, apart from numerals.lyr, and write them as eight hex digits.
+// Write the k digits after the point, the most significant first: zeros,
+// then the length digits of 5^k.
+let bits_fraction :=
+  | (literal digits : bytes) (i k length : u32) : u32 -> match i with
+    | _ when i < k -> (
+      let place := k - 1 - i;
+      let c     := match place with
+        | _ when place < length -> 48 + get (digits, place)
+        | _                     -> 48;
+      let _ := put (literal, i + 2, c);
+      bits_fraction literal digits (i + 1) k length
+    )
+    | _            -> i
+
+// The oracles compute binary32 bits with u32 arithmetic of their own, apart
+// from numerals.lyr, and write them as eight hex digits. 2^-k is exact in
+// binary32 down to the smallest subnormal 2^-149. Half of it, 2^-150, ties to
+// the even zero, and 2^-151 rounds to zero, both tiny and inexact.
+let bits_half_power :=
+  | (k : u32) : u32 -> match true with
+    | _ when k < 127 -> (127 - k) * 8388608
+    | _ when k < 150 -> bits_two (149 - k)
+    | _              -> 0
+
 let bits_two :=
   | (k : u32) : u32 -> match k with
     | 0 -> 1
     | _ -> 2 * bits_two (k - 1)
+
+// Compare the bits and flags of literal at binary32 in mode with the
+// oracle's. The literal names a failure, and string literals allocate when
+// they are evaluated, so the loops spell messages only on the failing path.
+let bits_expect :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (literal : bytes) (mode want flags : u32) : u32 -> (
+    let (code, seen) := bits_of b out work literal 32 mode;
+    let _ := check_text literal seen (bits_hex want);
+    match code with
+      | encoded raised -> bits_flags literal raised flags
+      | no_bits        -> check_fail literal "no bits"
+  )
 
 let bits_hex :=
   | (v : u32) : bytes -> (
@@ -300,174 +433,10 @@ let bits_hex_digits :=
       bits_hex_digits text (v / 16) (i - 1)
     )
 
-// Compare the bits and flags of literal at binary32 in mode with the
-// oracle's. The literal names a failure, and string literals allocate when
-// they are evaluated, so the loops below spell messages only on the
-// failing path.
-let bits_expect :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (literal : bytes) (mode want flags : u32) : u32 -> (
-    let (code, seen) := bits_of b out work literal 32 mode;
-    let _ := check_text literal seen (bits_hex want);
-    match code with
-      | encoded raised -> bits_flags literal raised flags
-      | no_bits        -> check_fail literal "no bits"
-  )
-
-// 2^-k is exact in binary32 down to the smallest subnormal 2^-149. Half
-// of it, 2^-150, ties to the even zero, and 2^-151 rounds to zero, both
-// tiny and inexact.
-let bits_half_power :=
-  | (k : u32) : u32 -> match true with
-    | _ when k < 127 -> (127 - k) * 8388608
-    | _ when k < 150 -> bits_two (149 - k)
-    | _              -> 0
-
 let bits_half_flags :=
   | (k : u32) : u32 -> match k with
     | _ when k < 150 -> 0
     | _              -> numeral_underflow + numeral_inexact
-
-// digits holds 5^(k - 1) in decimal, least significant first, so 2^-k is
-// 0. followed by 5^k padded to k digits. Check k up to 151 and return the
-// last one checked.
-let bits_powers :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (digits : bytes) (k length : u32) : u32 -> match k with
-    | 152 -> 151
-    | _   -> (
-      let grown   := bits_times digits 0 length 5 0;
-      let literal := alloc (k + 2);
-      let _       := put (literal, 0, 48);
-      let _       := put (literal, 1, 46);
-      let _       := bits_fraction literal digits 0 k grown;
-      let want    := bits_half_power k;
-      let even    := numeral_nearest_even;
-      let _       := bits_expect b out work literal even want (bits_half_flags k);
-      bits_powers b out work digits (k + 1) grown
-    )
-
-// digits := digits * m, for m below 2^28. Return the new length.
-let bits_times :=
-  | (digits : bytes) (i length m carry : u32) : u32 -> match carry with
-    | _ when i < length -> (
-      let v := get (digits, i) * m + carry;
-      let _ := put (digits, i, v % 10);
-      bits_times digits (i + 1) length m (v / 10)
-    )
-    | 0 -> length
-    | _ -> (
-      let _ := put (digits, length, carry % 10);
-      bits_times digits (length + 1) (length + 1) m (carry / 10)
-    )
-
-// Write the k digits after the point, the most significant first: zeros,
-// then the length digits of 5^k.
-let bits_fraction :=
-  | (literal digits : bytes) (i k length : u32) : u32 -> match i with
-    | _ when i < k -> (
-      let place := k - 1 - i;
-      let c     := match place with
-        | _ when place < length -> 48 + get (digits, place)
-        | _                     -> 48;
-      let _ := put (literal, i + 2, c);
-      bits_fraction literal digits (i + 1) k length
-    )
-    | _            -> i
-
-let bits_bit_length :=
-  | (n count : u32) : u32 -> match n with
-    | 0 -> count
-    | _ -> bits_bit_length (n / 2) (count + 1)
-
-// n rounded to 24 significant bits in mode as binary32, without its sign.
-let bits_integer :=
-  | (n mode : u32) (sign : numeral_sign) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let e := bits_bit_length n 0 - 1;
-      match e with
-        | _ when e < 24 -> (
-          let exact := n * bits_two (23 - e);
-          (e + 127) * 8388608 + (exact - 8388608)
-        )
-        | _             -> bits_rounded n e (bits_two (e - 23)) mode sign
-    )
-
-// Whether a directed mode moves a magnitude of this sign up.
-let bits_outward :=
-  | (mode : u32) (sign : numeral_sign) : bool -> match sign with
-    | positive -> mode = numeral_toward_positive
-    | negative -> mode = numeral_toward_negative
-
-let bits_rounded :=
-  | (n e scale mode : u32) (sign : numeral_sign) : u32 -> (
-    let q       := n / scale;
-    let rounded := q + bits_up q (n % scale) (scale / 2) mode sign;
-    match rounded with
-      | 16777216 -> (e + 128) * 8388608
-      | _        -> (e + 127) * 8388608 + (rounded - 8388608)
-  )
-
-// What rounding adds to the magnitude q before a rest.
-let bits_up :=
-  | (q rest half mode : u32) (sign : numeral_sign) : u32 -> match rest with
-    | 0 -> 0
-    | _ when bits_outward mode sign      -> 1
-    | _ when numeral_nearest_away < mode -> 0
-    | _ when half < rest                 -> 1
-    | _ when rest < half                 -> 0
-    | _ when mode = numeral_nearest_even -> q % 2
-    | _                                  -> 1
-
-// A u32 is exact in binary32 when its bits below the top 24 are zero, and
-// never overflows.
-let bits_integer_flags :=
-  | (n : u32) : u32 -> (
-    let e := bits_bit_length n 0 - 1;
-    match true with
-      | _ when n < 16777216              -> 0
-      | _ when n % bits_two (e - 23) = 0 -> 0
-      | _                                -> numeral_inexact
-  )
-
-// n in decimal, after a minus when negative, which the digits leave room
-// for as a leading zero.
-let bits_decimal :=
-  | (n : u32) (sign : numeral_sign) : bytes -> (
-    let count := bits_minus sign + bits_decimal_length n 1;
-    let text  := alloc count;
-    let _     := bits_decimal_digits text n count;
-    bits_signed text sign
-  )
-
-// The bytes of the minus that a sign takes.
-let bits_minus :=
-  | (sign : numeral_sign) : u32 -> match sign with
-    | positive -> 0
-    | negative -> 1
-
-// Put the minus of a negative numeral into the first byte of text.
-let bits_signed :=
-  | (text : bytes) (sign : numeral_sign) : bytes -> match sign with
-    | positive -> text
-    | negative -> (
-      let _ := put (text, 0, 45);
-      text
-    )
-
-let bits_decimal_length :=
-  | (n count : u32) : u32 -> match n / 10 with
-    | 0 -> count
-    | _ -> bits_decimal_length (n / 10) (count + 1)
-
-let bits_decimal_digits :=
-  | (text : bytes) (n i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (text, i - 1, 48 + n % 10);
-      bits_decimal_digits text (n / 10) (i - 1)
-    )
 
 // Draw count integers with the ZX81 generator: any u32, one in [2^24,
 // 2^25), where every odd one is a tie, or one below 2^24, which is exact,
@@ -496,6 +465,51 @@ let bits_integers :=
       let _ := bits_expect b out work literal mode want (bits_integer_flags n);
       bits_integers b out work (count - 1) (done + 1) kind
     )
+
+// n rounded to 24 significant bits in mode as binary32, without its sign.
+let bits_integer :=
+  | (n mode : u32) (sign : numeral_sign) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let e := bits_bit_length n 0 - 1;
+      match e with
+        | _ when e < 24 -> (
+          let exact := n * bits_two (23 - e);
+          (e + 127) * 8388608 + (exact - 8388608)
+        )
+        | _             -> bits_rounded n e (bits_two (e - 23)) mode sign
+    )
+
+let bits_bit_length :=
+  | (n count : u32) : u32 -> match n with
+    | 0 -> count
+    | _ -> bits_bit_length (n / 2) (count + 1)
+
+let bits_rounded :=
+  | (n e scale mode : u32) (sign : numeral_sign) : u32 -> (
+    let q       := n / scale;
+    let rounded := q + bits_up q (n % scale) (scale / 2) mode sign;
+    match rounded with
+      | 16777216 -> (e + 128) * 8388608
+      | _        -> (e + 127) * 8388608 + (rounded - 8388608)
+  )
+
+// What rounding adds to the magnitude q before a rest.
+let bits_up :=
+  | (q rest half mode : u32) (sign : numeral_sign) : u32 -> match rest with
+    | 0 -> 0
+    | _ when bits_outward mode sign      -> 1
+    | _ when numeral_nearest_away < mode -> 0
+    | _ when half < rest                 -> 1
+    | _ when rest < half                 -> 0
+    | _ when mode = numeral_nearest_even -> q % 2
+    | _                                  -> 1
+
+// Whether a directed mode moves a magnitude of this sign up.
+let bits_outward :=
+  | (mode : u32) (sign : numeral_sign) : bool -> match sign with
+    | positive -> mode = numeral_toward_positive
+    | negative -> mode = numeral_toward_negative
 
 // n in hex after a minus when negative, as its eight digits with a point
 // after k of them, 0 < k < 8, and the binary exponent that takes the point
@@ -530,28 +544,13 @@ let bits_hex_point :=
       bits_hex_point text digits (place + 1) (i + 1) k
     )
 
-let main :=
-  | (_ : u32) -> (
-    let buffer   := alloc 8192;
-    let rows     := rewrite_exact buffer (row_read buffer 0);
-    let b        := alloc syntax_arena_size;
-    let out      := alloc 64;
-    let work     := numeral_work 0;
-    let count    := bits_rows rows b out work 0 0;
-    let _        := check_require "bits" (count = 11) "expected 11 rows";
-    let cases    := bits_cases b out work 0;
-    let _        := check_require "bits" (cases = 36) "expected 36 cases";
-    let modes    := bits_mode_cases b out work 0;
-    let _        := check_require "bits" (modes = 23) "expected 23 mode cases";
-    let digits   := alloc 160;
-    let _        := put (digits, 0, 1);
-    let powers   := bits_powers b out work digits 1 1;
-    let _        := check_require "bits" (powers = 151) "expected 151 powers";
-    let integers := bits_integers b out work 1000 0 1;
-    let _        := check_require "bits" (integers = 1000) "expected 1000 integers";
-    let counted  := "bits: 11 literal vectors, 36 cases and 23 in other modes, ";
-    let widths   := "binary16 to binary128, 151 powers of one half, ";
-    let drawn    := "1000 signed integers in drawn modes, in decimal or hex, ";
-    let oracles  := check_join drawn "all with their flags\n";
-    check_put (check_join counted (check_join widths oracles))
+// A u32 is exact in binary32 when its bits below the top 24 are zero, and
+// never overflows.
+let bits_integer_flags :=
+  | (n : u32) : u32 -> (
+    let e := bits_bit_length n 0 - 1;
+    match true with
+      | _ when n < 16777216              -> 0
+      | _ when n % bits_two (e - 23) = 0 -> 0
+      | _                                -> numeral_inexact
   )

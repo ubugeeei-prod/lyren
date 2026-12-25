@@ -6,25 +6,44 @@
 // fixed point after one pass. The two run as separate processes, since
 // one unit with both outgrows C0's input, and the tree comparison uses
 // reparsed.lyr, so this unit prints none.
-let format_crlf :=
-  | (text target : bytes) (i at : u32) : u32 -> match i with
-    | _ when i < size text -> (
-      let c     := get (text, i);
-      let moved := match c with
-        | 10 -> (
-          let _ := put (target, at, 13);
-          at + 1
-        )
-        | _  -> at;
-      let _ := put (target, moved, c);
-      format_crlf text target (i + 1) (moved + 1)
-    )
-    | _                    -> at
 
-let crlf_text :=
-  | (text : bytes) : bytes -> (
-    let target := alloc (size text * 2);
-    rewrite_exact target (format_crlf text target 0 0)
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 16384;
+    let rows   := rewrite_exact buffer (row_read buffer 0);
+    let b      := alloc syntax_arena_size;
+    let out    := alloc 4096;
+    let saved  := alloc 8192;
+    let laid   := relaid_rows rows b out saved 0 0;
+    let _      := check_require "rows" (laid = 16) "expected 16 rewritten rows";
+    check_put "relaid: 16 bars layouts under four rewrites\n"
+  )
+
+let relaid_rows :=
+  | (rows b out saved : bytes) (i laid : u32) : u32 -> match i with
+    | _ when i < size rows -> (
+      let end  := row_line_end rows i;
+      let more := match end with
+        | _ when end = i -> 0
+        | _              -> relaid_row rows b out saved i end;
+      relaid_rows rows b out saved (end + 1) (laid + more)
+    )
+    | _                    -> laid
+
+// Return 1 when the row parsed completely and was rewritten. layouts.lyr
+// and bars.lyr check each row's status against the fixture.
+let relaid_row :=
+  | (rows b out saved : bytes) (start end : u32) : u32 -> (
+    let id     := row_field rows "\"id\""     start end;
+    let source := row_field rows "\"source\"" start end;
+    let root   := syntax_parse_text b source;
+    match root with
+      | 0 -> 0
+      | _ when syntax_complete b -> (
+        let _ := relaid_complete id b out saved source;
+        1
+      )
+      | _                        -> 0
   )
 
 // Line breaks between tokens cannot change the layout, and CRLF input
@@ -47,41 +66,23 @@ let relaid_complete :=
     format_same id (format_of id b out noted) noted
   )
 
-// Return 1 when the row parsed completely and was rewritten. layouts.lyr
-// and bars.lyr check each row's status against the fixture.
-let relaid_row :=
-  | (rows b out saved : bytes) (start end : u32) : u32 -> (
-    let id     := row_field rows "\"id\""     start end;
-    let source := row_field rows "\"source\"" start end;
-    let root   := syntax_parse_text b source;
-    match root with
-      | 0 -> 0
-      | _ when syntax_complete b -> (
-        let _ := relaid_complete id b out saved source;
-        1
-      )
-      | _                        -> 0
+let crlf_text :=
+  | (text : bytes) : bytes -> (
+    let target := alloc (size text * 2);
+    rewrite_exact target (format_crlf text target 0 0)
   )
 
-let relaid_rows :=
-  | (rows b out saved : bytes) (i laid : u32) : u32 -> match i with
-    | _ when i < size rows -> (
-      let end  := row_line_end rows i;
-      let more := match end with
-        | _ when end = i -> 0
-        | _              -> relaid_row rows b out saved i end;
-      relaid_rows rows b out saved (end + 1) (laid + more)
+let format_crlf :=
+  | (text target : bytes) (i at : u32) : u32 -> match i with
+    | _ when i < size text -> (
+      let c     := get (text, i);
+      let moved := match c with
+        | 10 -> (
+          let _ := put (target, at, 13);
+          at + 1
+        )
+        | _  -> at;
+      let _ := put (target, moved, c);
+      format_crlf text target (i + 1) (moved + 1)
     )
-    | _                    -> laid
-
-let main :=
-  | (_ : u32) -> (
-    let buffer := alloc 16384;
-    let rows   := rewrite_exact buffer (row_read buffer 0);
-    let b      := alloc syntax_arena_size;
-    let out    := alloc 4096;
-    let saved  := alloc 8192;
-    let laid   := relaid_rows rows b out saved 0 0;
-    let _      := check_require "rows" (laid = 16) "expected 16 rewritten rows";
-    check_put "relaid: 16 bars layouts under four rewrites\n"
-  )
+    | _                    -> at

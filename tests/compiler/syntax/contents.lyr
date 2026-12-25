@@ -3,10 +3,64 @@
 // lyren/.x/tests, and the text or hex expected of them. The rest follow the
 // literal rules of lyren/.x/spec/03-syntax.md. Each case names the token
 // that holds the literal and what it decodes to, unless it has no contents.
+
+// Whether a literal with a piece keeps its contents.
+let piece_effect := (
+  | keeps
+  | spoils
+)
+
+let main :=
+  | (_ : u32) -> (
+    let b      := alloc syntax_arena_size;
+    let out    := alloc 65544;
+    let texts  := contents_cases b out 0 0;
+    let _      := check_require "contents" (texts = 42) "expected 42 literals";
+    let octets := contents_cases b out 0 1;
+    let _      := check_require "contents" (octets = 6) "expected 6 byte literals";
+    let _      := check_require "text" (contents_distinct b out) "normalized";
+    let long   := contents_long b out 0;
+    let _      := check_require "contents" (long = 3) "expected 3 long literals";
+    let _      := contents_long_malformed b out;
+    let want   := alloc 256;
+    let kept   := contents_drawn  b out want 1000 1 0;
+    let blocks := contents_blocks b out want 1000 7 0;
+    let _      := check_put "contents: 42 literals and 6 byte literals, ";
+    let _      := check_put "10 of them rule cases, 4 long literals to 60002 bytes, ";
+    let _      := check_put "one malformed, 1000 drawn, ";
+    let _      := check_count kept;
+    let _      := check_put " with contents, 1000 multiline, ";
+    let _      := check_count blocks;
+    check_put " with contents\n"
+  )
+
 let literal_reading := (
   | decodes bytes
   | no_contents
 )
+
+// A literal without contents here leaves no text behind either.
+let contents_cases :=
+  | (b out : bytes) (i byte : u32) : u32 -> (
+    let (id, source, token, reading) := contents_case_of i byte;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let found := contents_read b out source token byte;
+        let _     := match reading with
+          | decodes want -> contents_check id b out token found want
+          | no_contents  -> (
+            let _ := check_require id (opposite found) "read";
+            check_require id (output_length out = 0) "partial text"
+          );
+        contents_cases b out (i + 1) byte
+      )
+  )
+
+let contents_case_of :=
+  | (i byte : u32) : (bytes, bytes, u32, literal_reading) -> match byte with
+    | 0 -> contents_case i
+    | _ -> contents_byte_case i
 
 let contents_case :=
   | (i : u32) : (bytes, bytes, u32, literal_reading) -> match i with
@@ -98,15 +152,6 @@ let contents_byte_case :=
     | 5 -> ("raw_octet", "bytes \"\xff\"", 1, no_contents)
     | _ -> ("", "", 0, no_contents)
 
-// Where the literal of a token ends in a source of length bytes. One that
-// the lexer ends early as an error token, at a malformed byte, reads as
-// written to the end of the source, so text.lyr is checked on its own as
-// well.
-let contents_end :=
-  | (b : bytes) (token length : u32) : u32 -> match token_kind b token with
-    | 3 -> token_end b token
-    | _ -> length
-
 // Parse the source and read the literal of the token as text or bytes.
 let contents_read :=
   | (b out source : bytes) (token byte : u32) : bool -> (
@@ -118,35 +163,21 @@ let contents_read :=
       | _ -> syntax_byte_contents b out start end
   )
 
+// Where the literal of a token ends in a source of length bytes. One that
+// the lexer ends early as an error token, at a malformed byte, reads as
+// written to the end of the source, so text.lyr is checked on its own as
+// well.
+let contents_end :=
+  | (b : bytes) (token length : u32) : u32 -> match token_kind b token with
+    | 3 -> token_end b token
+    | _ -> length
+
 let contents_check :=
   | (id b out : bytes) (token : u32) (found : bool) (want : bytes) : u32 -> (
     let _ := check_require id (opposite (syntax_failed b)) "limit failure";
     let _ := check_require id (token_kind b token = token_string) "no string";
     let _ := check_require id found "no contents";
     check_text id (format_copy out) want
-  )
-
-let contents_case_of :=
-  | (i byte : u32) : (bytes, bytes, u32, literal_reading) -> match byte with
-    | 0 -> contents_case i
-    | _ -> contents_byte_case i
-
-// A literal without contents here leaves no text behind either.
-let contents_cases :=
-  | (b out : bytes) (i byte : u32) : u32 -> (
-    let (id, source, token, reading) := contents_case_of i byte;
-    match size id with
-      | 0 -> i
-      | _ -> (
-        let found := contents_read b out source token byte;
-        let _     := match reading with
-          | decodes want -> contents_check id b out token found want
-          | no_contents  -> (
-            let _ := check_require id (opposite found) "read";
-            check_require id (output_length out = 0) "partial text"
-          );
-        contents_cases b out (i + 1) byte
-      )
   )
 
 // syntax_text: strings are not normalized, so the precomposed U+00E9 and
@@ -159,117 +190,75 @@ let contents_distinct :=
     opposite (check_same first (format_copy out) 0)
   )
 
-// Whether a literal with a piece keeps its contents.
-let piece_effect := (
-  | keeps
-  | spoils
-)
-
-// A piece of a drawn literal: its spelling, the bytes it decodes to as
-// text and whether text admits it. The pieces from 16 on have no contents
-// as text: a malformed byte, \x41, which a byte literal reads as A, an
-// unknown escape and a hole.
-let contents_piece :=
-  | (i : u32) : (bytes, bytes, piece_effect) -> match i with
-    | 0  -> ("a",       "a",        keeps)
-    | 1  -> ("Z9",      "Z9",       keeps)
-    | 2  -> (" ",       " ",        keeps)
-    | 3  -> ("\\n",     "\n",       keeps)
-    | 4  -> ("\\t",     "\t",       keeps)
-    | 5  -> ("\\\\",    "\\",       keeps)
-    | 6  -> ("\\\"",    "\"",       keeps)
-    | 7  -> ("\\$",     "$",        keeps)
-    | 8  -> ("\\0",     "\x00",     keeps)
-    | 9  -> ("\\u{e9}", "\xc3\xa9", keeps)
-    | 10 -> ("\\u{1F600}", "\xf0\x9f\x98\x80", keeps)
-    | 11 -> ("\xc3\xa9",   "\xc3\xa9",         keeps)
-    | 12 -> ("e\xcc\x81",  "e\xcc\x81",        keeps)
-    | 13 -> ("$",   "$", keeps)
-    | 14 -> ("\\'", "'", keeps)
-    | 15 -> ("\\u{10FFFF}", "\xf4\x8f\xbf\xbf", keeps)
-    | 16 -> ("\xff",  "",  spoils)
-    | 17 -> ("\\x41", "A", spoils)
-    | 18 -> ("\\q",   "",  spoils)
-    | _  -> ("${x}",  "",  spoils)
-
-let contents_drawn_text :=
-  | (mode : u32) : (bytes, bytes) -> match mode with
-    | 0 -> ("\"",     "\"")
-    | 1 -> ("raw \"", "\"")
-    | 2 -> ("\"\"\"\n", "\n\"\"\"")
-    | _ -> ("bytes \"", "\"")
-
-// How a piece reads in a mode: what it decodes to and whether the literal
-// keeps contents. A raw string keeps every spelling and refuses only the
-// malformed byte; a byte literal also reads \x41.
-let contents_piece_in :=
-  | (piece mode : u32) : (bytes, bytes, piece_effect) -> (
-    let (spelling, decoded, effect) := contents_piece piece;
-    match mode with
-      | 1 when piece = 16 -> (spelling, spelling, spoils)
-      | 1                 -> (spelling, spelling, keeps)
-      | 3 when piece = 17 -> (spelling, decoded,  keeps)
-      | _                 -> (spelling, decoded,  effect)
+// Each long literal is one string token whose contents repeat the decoded
+// piece. A text.lyr whose step for each scalar beyond ASCII called its loop
+// again trapped on 200 of U+00E9.
+let contents_long :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, opening, piece, count, closing, decoded, length) := contents_long_case i;
+    match count with
+      | 0 -> i
+      | _ -> (
+        let opened   := place_text b opening 0;
+        let repeated := contents_repeat b piece opened count;
+        let end      := place_text b closing repeated;
+        let _        := syntax_parse b end;
+        let _        := check_require id (token_kind b 0 = token_string) "no string";
+        let _        := check_require id (token_end b 0 = end) "token cut short";
+        let _        := check_require id (syntax_contents b out 0 end) "no contents";
+        let _        := check_require id (load_word out 0 = 8 + length) "length";
+        let held     := contents_cycle out decoded 8 (8 + length);
+        let _        := check_require id held "contents differ from the pieces";
+        contents_long b out (i + 1)
+      )
   )
 
-// One piece in eight is from the last four. A raw string, which an
-// escaped quote would close, takes a instead of it, and a line of a drawn
-// multiline string, mode 4, takes Z9 for a space, so its leading spaces
-// are exactly its indentation.
-let contents_draw_piece :=
-  | (state mode : u32) : u32 -> (
-    let piece := match state % 8 with
-      | 0 -> 16 + state / 8 % 4
-      | _ -> state / 8 % 16;
-    match mode with
-      | 1 when piece = 6 -> 0
-      | 4 when piece = 2 -> 1
-      | _                -> piece
-  )
+// Long literals, each an opening, count copies of a piece and a closing,
+// and the piece's decoding with the length of the contents: 30,000 of
+// U+00E9 in 60,002 bytes, near the parser's 65,535, a multiline string of
+// 1,000 lines of four kana under two spaces, whose last line break is
+// framing, and 4,000 of U+1F600 in a raw string.
+let contents_long_case :=
+  | (i : u32) : (bytes, bytes, bytes, u32, bytes, bytes, u32) -> match i with
+    | 0 -> ("wide", "\"", "\xc3\xa9", 30000, "\"", "\xc3\xa9", 60000)
+    | 1 -> (
+      "kana", "\"\"\"\n", "  \xe3\x83\xa6\xe3\x83\xbc\xe3\x82\xb6\xe3\x83\xbc\n",
+      1000, "  \"\"\"", "\xe3\x83\xa6\xe3\x83\xbc\xe3\x82\xb6\xe3\x83\xbc\n", 12999
+    )
+    | 2 -> (
+      "emoji", "raw \"", "\xf0\x9f\x98\x80", 4000, "\"", "\xf0\x9f\x98\x80", 16000
+    )
+    | _ -> ("", "", "", 0, "", "", 0)
 
-// Write count drawn pieces into the source from at and their decoding into
-// want from wanted. Return the ends, whether every piece keeps contents,
-// how many are not a space, and the generator state.
-let contents_draw :=
-  | (b want : bytes) (mode count at wanted : u32) (kept : piece_effect)
-    (solid state : u32) : (u32, u32, piece_effect, u32, u32) -> match count with
-    | 0 -> (at, wanted, kept, solid, state)
+// Write count copies of text into the source from at. Return the offset
+// after them.
+let contents_repeat :=
+  | (b text : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
     | _ -> (
-      let piece := contents_draw_piece state mode;
-      let (spelling, decoded, effect) := contents_piece_in piece mode;
-      let ahead   := place_text b spelling at;
-      let written := copy_into want decoded wanted 0;
-      let still   := match effect with
-        | keeps  -> kept
-        | spoils -> spoils;
-      let more := match piece with
-        | 2 -> solid
-        | _ -> solid + 1;
-      let next := (state * 75 + 74) % 65537;
-      contents_draw b want mode (count - 1) ahead written still more next
+      let next := place_text b text at;
+      contents_repeat b text next (count - 1)
     )
 
-// The literal of a token in a drawn source of length bytes must decode to
-// the first expected bytes of want when it keeps its contents, and leave
-// out empty when it does not. Return one for a literal with contents.
-let contents_judge :=
-  | (b out want : bytes) (token length expected : u32) (kept : piece_effect)
-    (found : bool) : u32 -> (
-    let lexed  := token_kind b token = token_string;
-    let agreed := match kept with
-      | keeps  -> match token with
-        | _ when opposite lexed -> false
-        | _ when found          -> check_holds out want expected
-        | _                     -> false
-      | spoils -> match token with
-        | _ when found -> false
-        | _            -> output_length out = 0;
-    let _ := match agreed with
-      | true  -> 0
-      | false -> contents_drawn_fail b length;
-    match token with
-      | _ when found -> 1
-      | _            -> 0
+// The bytes of out from p to end repeat text from its first byte at 8.
+let contents_cycle :=
+  | (out text : bytes) (p end : u32) : bool -> match p with
+    | _ when p = end -> true
+    | _ when get (out, p) = get (text, (p - 8) % size text) ->
+      contents_cycle out text (p + 1) end
+    | _                                                     -> false
+
+// A malformed byte after 2,000 scalars still takes the contents away and
+// leaves out empty.
+let contents_long_malformed :=
+  | (b out : bytes) : u32 -> (
+    let opened   := place_text b "\"" 0;
+    let repeated := contents_repeat b "\xc3\xa9" opened 2000;
+    let end      := place_text b "\xff\"" repeated;
+    let _        := syntax_parse b end;
+    let found    := syntax_contents b out 0 end;
+    let _        := check_require "long_malformed" (opposite found) "read";
+    check_require "long_malformed" (load_word out 0 = 8) "partial text"
   )
 
 // Draw a literal of up to nine pieces in one of four modes, ordinary, raw,
@@ -306,13 +295,140 @@ let contents_drawn :=
       contents_drawn b out want (rounds - 1) after (kept + more)
     )
 
-// Write count spaces at at. Return the offset after them.
-let contents_spaces :=
-  | (target : bytes) (base at count : u32) : u32 -> match count with
-    | 0 -> at
+let contents_drawn_text :=
+  | (mode : u32) : (bytes, bytes) -> match mode with
+    | 0 -> ("\"",     "\"")
+    | 1 -> ("raw \"", "\"")
+    | 2 -> ("\"\"\"\n", "\n\"\"\"")
+    | _ -> ("bytes \"", "\"")
+
+// Write count drawn pieces into the source from at and their decoding into
+// want from wanted. Return the ends, whether every piece keeps contents,
+// how many are not a space, and the generator state.
+let contents_draw :=
+  | (b want : bytes) (mode count at wanted : u32) (kept : piece_effect)
+    (solid state : u32) : (u32, u32, piece_effect, u32, u32) -> match count with
+    | 0 -> (at, wanted, kept, solid, state)
     | _ -> (
-      let _ := put (target, base + at, 32);
-      contents_spaces target base (at + 1) (count - 1)
+      let piece := contents_draw_piece state mode;
+      let (spelling, decoded, effect) := contents_piece_in piece mode;
+      let ahead   := place_text b spelling at;
+      let written := copy_into want decoded wanted 0;
+      let still   := match effect with
+        | keeps  -> kept
+        | spoils -> spoils;
+      let more := match piece with
+        | 2 -> solid
+        | _ -> solid + 1;
+      let next := (state * 75 + 74) % 65537;
+      contents_draw b want mode (count - 1) ahead written still more next
+    )
+
+// One piece in eight is from the last four. A raw string, which an
+// escaped quote would close, takes a instead of it, and a line of a drawn
+// multiline string, mode 4, takes Z9 for a space, so its leading spaces
+// are exactly its indentation.
+let contents_draw_piece :=
+  | (state mode : u32) : u32 -> (
+    let piece := match state % 8 with
+      | 0 -> 16 + state / 8 % 4
+      | _ -> state / 8 % 16;
+    match mode with
+      | 1 when piece = 6 -> 0
+      | 4 when piece = 2 -> 1
+      | _                -> piece
+  )
+
+// How a piece reads in a mode: what it decodes to and whether the literal
+// keeps contents. A raw string keeps every spelling and refuses only the
+// malformed byte; a byte literal also reads \x41.
+let contents_piece_in :=
+  | (piece mode : u32) : (bytes, bytes, piece_effect) -> (
+    let (spelling, decoded, effect) := contents_piece piece;
+    match mode with
+      | 1 when piece = 16 -> (spelling, spelling, spoils)
+      | 1                 -> (spelling, spelling, keeps)
+      | 3 when piece = 17 -> (spelling, decoded,  keeps)
+      | _                 -> (spelling, decoded,  effect)
+  )
+
+// A piece of a drawn literal: its spelling, the bytes it decodes to as
+// text and whether text admits it. The pieces from 16 on have no contents
+// as text: a malformed byte, \x41, which a byte literal reads as A, an
+// unknown escape and a hole.
+let contents_piece :=
+  | (i : u32) : (bytes, bytes, piece_effect) -> match i with
+    | 0  -> ("a",       "a",        keeps)
+    | 1  -> ("Z9",      "Z9",       keeps)
+    | 2  -> (" ",       " ",        keeps)
+    | 3  -> ("\\n",     "\n",       keeps)
+    | 4  -> ("\\t",     "\t",       keeps)
+    | 5  -> ("\\\\",    "\\",       keeps)
+    | 6  -> ("\\\"",    "\"",       keeps)
+    | 7  -> ("\\$",     "$",        keeps)
+    | 8  -> ("\\0",     "\x00",     keeps)
+    | 9  -> ("\\u{e9}", "\xc3\xa9", keeps)
+    | 10 -> ("\\u{1F600}", "\xf0\x9f\x98\x80", keeps)
+    | 11 -> ("\xc3\xa9",   "\xc3\xa9",         keeps)
+    | 12 -> ("e\xcc\x81",  "e\xcc\x81",        keeps)
+    | 13 -> ("$",   "$", keeps)
+    | 14 -> ("\\'", "'", keeps)
+    | 15 -> ("\\u{10FFFF}", "\xf4\x8f\xbf\xbf", keeps)
+    | 16 -> ("\xff",  "",  spoils)
+    | 17 -> ("\\x41", "A", spoils)
+    | 18 -> ("\\q",   "",  spoils)
+    | _  -> ("${x}",  "",  spoils)
+
+// The literal of a token in a drawn source of length bytes must decode to
+// the first expected bytes of want when it keeps its contents, and leave
+// out empty when it does not. Return one for a literal with contents.
+let contents_judge :=
+  | (b out want : bytes) (token length expected : u32) (kept : piece_effect)
+    (found : bool) : u32 -> (
+    let lexed  := token_kind b token = token_string;
+    let agreed := match kept with
+      | keeps  -> match token with
+        | _ when opposite lexed -> false
+        | _ when found          -> check_holds out want expected
+        | _                     -> false
+      | spoils -> match token with
+        | _ when found -> false
+        | _            -> output_length out = 0;
+    let _ := match agreed with
+      | true  -> 0
+      | false -> contents_drawn_fail b length;
+    match token with
+      | _ when found -> 1
+      | _            -> 0
+  )
+
+let contents_drawn_fail :=
+  | (b : bytes) (length : u32) : u32 -> (
+    let _ := check_span b syntax_source_base (syntax_source_base + length);
+    let _ := write 10;
+    check_fail "drawn" "contents differ from the pieces"
+  )
+
+// Draw multiline strings of one to three lines under a closing line of
+// zero or two spaces and compare their contents with the lines drawn.
+// Return the literals that had contents.
+let contents_blocks :=
+  | (b out want : bytes) (rounds state kept : u32) : u32 -> match rounds with
+    | 0 -> kept
+    | _ -> (
+      let width  := state % 2 * 2;
+      let count  := 1 + state / 2 % 3;
+      let opened := place_text b "\"\"\"\n" 0;
+      let next   := (state * 75 + 74) % 65537;
+      let drawn  := contents_block_lines b want count width opened 0 0 keeps next;
+      let (at, wanted, ending, effect, after) := drawn;
+      let closing := contents_spaces b syntax_source_base at width;
+      let length  := place_text b "\"\"\"" closing;
+      let _       := syntax_parse b length;
+      let found   := syntax_contents b out 0 (contents_end b 0 length);
+      let text    := wanted - ending;
+      let more    := contents_judge b out want 0 length text effect found;
+      contents_blocks b out want (rounds - 1) after (kept + more)
     )
 
 // Draw count lines of a multiline string whose closing line holds width
@@ -351,126 +467,11 @@ let contents_block_lines :=
       contents_block_lines b want (count - 1) width ended closed (size eol) still after
     )
 
-// Draw multiline strings of one to three lines under a closing line of
-// zero or two spaces and compare their contents with the lines drawn.
-// Return the literals that had contents.
-let contents_blocks :=
-  | (b out want : bytes) (rounds state kept : u32) : u32 -> match rounds with
-    | 0 -> kept
-    | _ -> (
-      let width  := state % 2 * 2;
-      let count  := 1 + state / 2 % 3;
-      let opened := place_text b "\"\"\"\n" 0;
-      let next   := (state * 75 + 74) % 65537;
-      let drawn  := contents_block_lines b want count width opened 0 0 keeps next;
-      let (at, wanted, ending, effect, after) := drawn;
-      let closing := contents_spaces b syntax_source_base at width;
-      let length  := place_text b "\"\"\"" closing;
-      let _       := syntax_parse b length;
-      let found   := syntax_contents b out 0 (contents_end b 0 length);
-      let text    := wanted - ending;
-      let more    := contents_judge b out want 0 length text effect found;
-      contents_blocks b out want (rounds - 1) after (kept + more)
-    )
-
-let contents_drawn_fail :=
-  | (b : bytes) (length : u32) : u32 -> (
-    let _ := check_span b syntax_source_base (syntax_source_base + length);
-    let _ := write 10;
-    check_fail "drawn" "contents differ from the pieces"
-  )
-
-// Long literals, each an opening, count copies of a piece and a closing,
-// and the piece's decoding with the length of the contents: 30,000 of
-// U+00E9 in 60,002 bytes, near the parser's 65,535, a multiline string of
-// 1,000 lines of four kana under two spaces, whose last line break is
-// framing, and 4,000 of U+1F600 in a raw string.
-let contents_long_case :=
-  | (i : u32) : (bytes, bytes, bytes, u32, bytes, bytes, u32) -> match i with
-    | 0 -> ("wide", "\"", "\xc3\xa9", 30000, "\"", "\xc3\xa9", 60000)
-    | 1 -> (
-      "kana", "\"\"\"\n", "  \xe3\x83\xa6\xe3\x83\xbc\xe3\x82\xb6\xe3\x83\xbc\n",
-      1000, "  \"\"\"", "\xe3\x83\xa6\xe3\x83\xbc\xe3\x82\xb6\xe3\x83\xbc\n", 12999
-    )
-    | 2 -> (
-      "emoji", "raw \"", "\xf0\x9f\x98\x80", 4000, "\"", "\xf0\x9f\x98\x80", 16000
-    )
-    | _ -> ("", "", "", 0, "", "", 0)
-
-// Write count copies of text into the source from at. Return the offset
-// after them.
-let contents_repeat :=
-  | (b text : bytes) (at count : u32) : u32 -> match count with
+// Write count spaces at at. Return the offset after them.
+let contents_spaces :=
+  | (target : bytes) (base at count : u32) : u32 -> match count with
     | 0 -> at
     | _ -> (
-      let next := place_text b text at;
-      contents_repeat b text next (count - 1)
+      let _ := put (target, base + at, 32);
+      contents_spaces target base (at + 1) (count - 1)
     )
-
-// The bytes of out from p to end repeat text from its first byte at 8.
-let contents_cycle :=
-  | (out text : bytes) (p end : u32) : bool -> match p with
-    | _ when p = end -> true
-    | _ when get (out, p) = get (text, (p - 8) % size text) ->
-      contents_cycle out text (p + 1) end
-    | _                                                     -> false
-
-// Each long literal is one string token whose contents repeat the decoded
-// piece. A text.lyr whose step for each scalar beyond ASCII called its loop
-// again trapped on 200 of U+00E9.
-let contents_long :=
-  | (b out : bytes) (i : u32) : u32 -> (
-    let (id, opening, piece, count, closing, decoded, length) := contents_long_case i;
-    match count with
-      | 0 -> i
-      | _ -> (
-        let opened   := place_text b opening 0;
-        let repeated := contents_repeat b piece opened count;
-        let end      := place_text b closing repeated;
-        let _        := syntax_parse b end;
-        let _        := check_require id (token_kind b 0 = token_string) "no string";
-        let _        := check_require id (token_end b 0 = end) "token cut short";
-        let _        := check_require id (syntax_contents b out 0 end) "no contents";
-        let _        := check_require id (load_word out 0 = 8 + length) "length";
-        let held     := contents_cycle out decoded 8 (8 + length);
-        let _        := check_require id held "contents differ from the pieces";
-        contents_long b out (i + 1)
-      )
-  )
-
-// A malformed byte after 2,000 scalars still takes the contents away and
-// leaves out empty.
-let contents_long_malformed :=
-  | (b out : bytes) : u32 -> (
-    let opened   := place_text b "\"" 0;
-    let repeated := contents_repeat b "\xc3\xa9" opened 2000;
-    let end      := place_text b "\xff\"" repeated;
-    let _        := syntax_parse b end;
-    let found    := syntax_contents b out 0 end;
-    let _        := check_require "long_malformed" (opposite found) "read";
-    check_require "long_malformed" (load_word out 0 = 8) "partial text"
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let b      := alloc syntax_arena_size;
-    let out    := alloc 65544;
-    let texts  := contents_cases b out 0 0;
-    let _      := check_require "contents" (texts = 42) "expected 42 literals";
-    let octets := contents_cases b out 0 1;
-    let _      := check_require "contents" (octets = 6) "expected 6 byte literals";
-    let _      := check_require "text" (contents_distinct b out) "normalized";
-    let long   := contents_long b out 0;
-    let _      := check_require "contents" (long = 3) "expected 3 long literals";
-    let _      := contents_long_malformed b out;
-    let want   := alloc 256;
-    let kept   := contents_drawn  b out want 1000 1 0;
-    let blocks := contents_blocks b out want 1000 7 0;
-    let _      := check_put "contents: 42 literals and 6 byte literals, ";
-    let _      := check_put "10 of them rule cases, 4 long literals to 60002 bytes, ";
-    let _      := check_put "one malformed, 1000 drawn, ";
-    let _      := check_count kept;
-    let _      := check_put " with contents, 1000 multiline, ";
-    let _      := check_count blocks;
-    check_put " with contents\n"
-  )

@@ -12,6 +12,69 @@
 // before the formatter ran: bars one level below their owner, arms one
 // level below the line that introduces the match, and a broken group with
 // one element per line.
+
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 16384;
+    let rows   := rewrite_exact buffer (row_read buffer 0);
+    let b      := alloc syntax_arena_size;
+    let out    := alloc 4096;
+    let saved  := alloc 8192;
+    let (count, laid) := layouts_rows rows b out saved 0 0 0;
+    let _ := check_require "rows" (count = 21) "expected 21 rows";
+    let _ := check_require "rows" (laid  = 17) "expected 17 layouts";
+    check_put "layouts: 21 bars rows, 17 at a fixed point\n"
+  )
+
+let layouts_rows :=
+  | (rows b out saved : bytes) (i count laid : u32) : (u32, u32) -> match i with
+    | _ when i < size rows -> (
+      let end := row_line_end rows i;
+      match end with
+        | _ when end = i -> layouts_rows rows b out saved (end + 1) count laid
+        | _ -> (
+          let more := layouts_row rows b out saved i end;
+          layouts_rows rows b out saved (end + 1) (count + 1) (laid + more)
+        )
+    )
+    | _                    -> (count, laid)
+
+// Return 1 when the row was laid out.
+let layouts_row :=
+  | (rows b out saved : bytes) (start end : u32) : u32 -> (
+    let id     := row_field rows "\"id\""     start end;
+    let source := row_field rows "\"source\"" start end;
+    let status := row_status id (row_field rows "\"status\"" start end);
+    format_row id b out saved source status
+  )
+
+let format_row :=
+  | (id b out saved source : bytes) (status : parse_status) : u32 -> (
+    let root := syntax_parse_text b source;
+    let _    := check_require id (0 < root) "parse failed";
+    let _    := check_status id (syntax_complete b) status;
+    match status with
+      | recovers -> format_recovered id b out saved source
+      | parses   -> (
+        let _ := format_complete id b out saved source;
+        1
+      )
+  )
+
+// A recovered row lays out as written when it is a unit, and not at all
+// when it is an expression. Return 1 when the row was laid out.
+let format_recovered :=
+  | (id b out saved source : bytes) : u32 -> (
+    let _    := laid_recovers id b out saved source;
+    let want := format_expected id;
+    match size want with
+      | 0 -> 0
+      | _ -> (
+        let _ := format_same id (laid_keeps id b out saved source) want;
+        1
+      )
+  )
+
 let format_expected :=
   | (id : bytes) : bytes -> match true with
     | _ when check_same id "plain" 0    -> "x | y\n"
@@ -43,65 +106,3 @@ let format_expected :=
 let format_complete :=
   | (id b out saved source : bytes) : u32 ->
     format_same id (laid_settles id b out saved source) (format_expected id)
-
-// A recovered row lays out as written when it is a unit, and not at all
-// when it is an expression. Return 1 when the row was laid out.
-let format_recovered :=
-  | (id b out saved source : bytes) : u32 -> (
-    let _    := laid_recovers id b out saved source;
-    let want := format_expected id;
-    match size want with
-      | 0 -> 0
-      | _ -> (
-        let _ := format_same id (laid_keeps id b out saved source) want;
-        1
-      )
-  )
-
-let format_row :=
-  | (id b out saved source : bytes) (status : parse_status) : u32 -> (
-    let root := syntax_parse_text b source;
-    let _    := check_require id (0 < root) "parse failed";
-    let _    := check_status id (syntax_complete b) status;
-    match status with
-      | recovers -> format_recovered id b out saved source
-      | parses   -> (
-        let _ := format_complete id b out saved source;
-        1
-      )
-  )
-
-// Return 1 when the row was laid out.
-let layouts_row :=
-  | (rows b out saved : bytes) (start end : u32) : u32 -> (
-    let id     := row_field rows "\"id\""     start end;
-    let source := row_field rows "\"source\"" start end;
-    let status := row_status id (row_field rows "\"status\"" start end);
-    format_row id b out saved source status
-  )
-
-let layouts_rows :=
-  | (rows b out saved : bytes) (i count laid : u32) : (u32, u32) -> match i with
-    | _ when i < size rows -> (
-      let end := row_line_end rows i;
-      match end with
-        | _ when end = i -> layouts_rows rows b out saved (end + 1) count laid
-        | _ -> (
-          let more := layouts_row rows b out saved i end;
-          layouts_rows rows b out saved (end + 1) (count + 1) (laid + more)
-        )
-    )
-    | _                    -> (count, laid)
-
-let main :=
-  | (_ : u32) -> (
-    let buffer := alloc 16384;
-    let rows   := rewrite_exact buffer (row_read buffer 0);
-    let b      := alloc syntax_arena_size;
-    let out    := alloc 4096;
-    let saved  := alloc 8192;
-    let (count, laid) := layouts_rows rows b out saved 0 0 0;
-    let _ := check_require "rows" (count = 21) "expected 21 rows";
-    let _ := check_require "rows" (laid  = 17) "expected 17 layouts";
-    check_put "layouts: 21 bars rows, 17 at a fixed point\n"
-  )
