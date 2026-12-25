@@ -432,3 +432,65 @@ Do not take the 36 for more than it is:
 Next: let the message of `missing_semicolon` say that a `;` is missing behind this step,
 and no more. A trial for it needs programs that small models fail without a message, or
 it will show as little as this one.
+
+## After round 9, 25 December 2026
+
+No judge ran, because none of the 18 messages changed. Rounds 8 and 9 asked for other
+words for `missing_semicolon`. That was the wrong thing to change.
+
+### The words stay
+
+Small models repaired programs with one missing `;`, each with one of four messages. The
+first trial had 12 programs. Its packets held nothing but such programs, and even without
+a message all 12 attempts worked. The second one put 3 of them, each with exactly one
+other `;`, among 6 cases without any:
+
+| Message | First trial | Second trial |
+| --- | ---: | ---: |
+| None | 12 of 12 | 0 of 6 |
+| `Expected ; before the next step`, as today | 24 of 24 | 12 of 12 |
+| `A ; is missing behind this step` | 24 of 24 | 12 of 12 |
+| The same and `Between ( and ) every step but the last ends with ;` | 24 of 24 | 12 of 12 |
+
+Without a message all six took the other `;` away. That is also how the failed repairs of
+`missing_semicolon` in the rounds look, but no text here led to it. So nothing speaks for
+other words, and the 7 of 10 of this case are what small models make of a good message.
+
+### The place was wrong
+
+The case has a `let` behind the missing `;`, and for that the message was right. Each
+source of this repository that the checker accepts, up to 30,000 bytes, lost one `;` at
+the end of a line for a test. Most of them got another message:
+
+| What `lyr check` says of 1,386 sources | Before | Now |
+| --- | ---: | ---: |
+| `Expected ; before the next step`, where it is missing | 383 | 979 |
+| `Expected ; and the expression that the binding scopes over`, mostly on another line | 470 | 2 |
+| `One input too many`, at the next step | 296 | 296 |
+| Only a warning that the checker does not know a form yet | 55 | 55 |
+| Anything else | 182 | 54 |
+
+The parser now [reads such a step twice](../../lyren/syntax/steps.md). Two calls below each
+other are one complete call, so there the checker has to find the mistake. In 292 of those
+296 its message now ends with `If the next step starts here, write ; before it`.
+
+### Repairs do not show the gain
+
+Ten small models repaired six other programs whose next step is no `let`. Expected were 5
+of 12 with the old messages and 10 or more with the new ones:
+
+| Message | Parser finds it | Checker finds it |
+| --- | ---: | ---: |
+| None | 3 of 3 | 0 of 3 |
+| Before | 6 of 6 | 6 of 6 |
+| Now | 6 of 6 | 6 of 6 |
+
+The old messages did as well as the new ones, so this trial shows no gain. Two of the six
+repairs with an old message of the parser also wrote `u32` in front of a number that
+needed none, where the message had `Unexpected token` at it. None did so with the new ones. That was noticed
+afterwards and is too little to count. What is certain is the place, and that the editor
+can offer to insert the `;` there.
+
+Next: add cases from real sessions. All 18 programs were written for this evaluation, and
+this one hid that seven of ten such mistakes got another message. Before a message gets
+new words, look at what `lyr check` says about the same mistake in the sources here.
