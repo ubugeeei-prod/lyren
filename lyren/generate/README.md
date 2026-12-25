@@ -535,7 +535,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 7 | 43 levels per generated function: its bindings and open groups, with the places that a decision tests |
 | 8 | 262,144 bytes of output |
 | 9 | 15 providers |
-| 10 | 4 functions typed within one another, those of a cycle included |
+| 10 | 4 functions typed within one another, which only a cycle and what stands above it need |
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
@@ -577,9 +577,12 @@ format that packs disjoint fields is much cheaper with `+` than with `|`.
 The three helpers take 1.2 KB of the output, and `word_and` 371 B0
 instructions of a program that calls it.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
-capacity. Four functions typed within one another fit, and a fifth
-reaches limit 10 at its name. The collect filter counts every literal of
-the tree that decodes, run or not, before any program is written, so
+capacity. A function is typed on its first call, within its caller, unless a
+chain of calls is longer than four. Then the functions are typed from the last
+callee up. Only a cycle has no last one, so its fifth function reaches limit
+10 at its name. The program leaves out each function that `main` never
+reaches, once it is typed like the others. The collect filter counts every
+literal of the tree that decodes, run or not, before any program is written, so
 limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 

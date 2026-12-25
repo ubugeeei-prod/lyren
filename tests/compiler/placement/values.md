@@ -195,6 +195,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cycle_region | A result that may lie in a closed provider only through a function still being typed. | rejected region at `a` |
 | cycle_unstated | A function without a written result type is called back. | unsupported recursion at `a` |
 | cycle_five | Five functions in a ring, one typed within another. | limit 10 at `e` |
+| call_chain | Eight functions, each above the one that it calls, which the generator types from the last one up. | `value 512` |
+| call_unreached | Functions that main never reaches: a cycle that names a function in use and chooses an instance of its own. | `log 7 0`, then `value 10` |
 | cycle_forward | A member whose whole body is a call, in a ring that 100,000 rounds run. | `value 5` |
 | cycle_wide | An `i64` and nested patterns in two functions that take a list apart in turn. | the events, a log of three numbers, then `value 9223372021854775803` |
 | cycle_piped | 100,000 calls round a ring as the last stages of pipelines. | `value 249999999999999` |
@@ -541,6 +543,7 @@ It accepts cycle_lists and cycle_wide, whose runs give the same values. The othe
 programs recurse on words, which nothing certifies, so without a signature
 that writes `/ diverge` the checker leaves them unsupported, and their values
 come from the rules, worked out by hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
+It accepts call_chain and call_unreached, whose runs give the same values and logs.
 
 It accepts divide_model, divide_dynamic, divide_piped and divide_width, whose
 runs give the same values and 28, and divide_failure and divide_refused, whose

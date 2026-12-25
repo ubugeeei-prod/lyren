@@ -191,6 +191,7 @@ let grouped :=
 // lr_f m, or lr_first m 1 with the number of a group's member.
 let emit_callee :=
   | (g b : bytes) (index : u32) : u32 -> (
+    let _      := mark_callee g index;
     let member := grouped g index;
     let named  := match member with
       | true  -> group_first g (group_leader g index) 0
@@ -204,6 +205,15 @@ let emit_callee :=
         emit_decimal g (group_number g index)
       )
   )
+
+let mark_callee :=
+  | (g : bytes) (index : u32) : u32 -> match load_word g 92 with
+    | 0 -> 0
+    | _ when load_word g 92 = index + 1 -> 0
+    | _ -> put (g, call_mark (load_word g 92 - 1) index, 1)
+
+let call_mark :=
+  | (caller index : u32) : u32 -> generate_call_base + caller * 256 + index
 
 // Zeros for the inputs that a member lacks, after count words.
 let emit_padding :=
@@ -278,3 +288,149 @@ let open_member :=
     let _ := emit_text g " -> (";
     group_width g b leader 0 0
   )
+
+// A function typed on its first call nests inside its caller, so a chain of calls
+// nests as deep as it is long. A unit with a longer chain than the limit types its
+// functions from the last callee up instead, which nests none of them. The rank of
+// a function is one more than the greatest among those that it names, and 0 in a
+// cycle or above one. It stands where the caller will once the function is typed.
+let type_ranked :=
+  | (g b : bytes) : u32 -> (
+    let deepest := match generation_failed g with
+      | true  -> 0
+      | false -> rank_functions g b;
+    match generate_nesting_limit < deepest with
+      | true  -> type_ranks g b 1 deepest
+      | false -> 0
+  )
+
+// The greatest rank. Each round ranks the functions whose callees have ranks, the
+// last one first, since a file mostly names a function above it.
+let rank_functions :=
+  | (g b : bytes) : u32 -> match rank_round g b (declared_count g) 0 with
+    | 0 -> greatest_rank g (declared_count g) 0
+    | _ -> rank_functions g b
+
+let rank_round :=
+  | (g b : bytes) (index found : u32) : u32 -> match index with
+    | 0 -> found
+    | _ -> (
+      let last := index - 1;
+      let rank := match unranked g last with
+        | true  -> ranks_below g b last (first_child b (declared_value g last)) 1
+        | false -> 0;
+      let more := match rank with
+        | 0 -> found
+        | _ -> (
+          let _ := store_word g (group_caller last) rank;
+          found + 1
+        );
+      rank_round g b last more
+    )
+
+let unranked :=
+  | (g : bytes) (index : u32) : bool -> match declared_kind g index = kind_function with
+    | true  -> load_word g (group_caller index) = 0
+    | false -> false
+
+// The rank so far, after the functions that a node, what it holds and its later
+// siblings name, or 0 once one of them has none.
+let ranks_below :=
+  | (g b : bytes) (index node rank : u32) : u32 -> match node with
+    | 0               -> rank
+    | _ when rank = 0 -> 0
+    | _ -> (
+      let own   := rank_over g b index node rank;
+      let inner := ranks_below g b index (first_child b node) own;
+      ranks_below g b index (next_sibling b node) inner
+    )
+
+let rank_over :=
+  | (g b : bytes) (index node rank : u32) : u32 -> (
+    let named := match node_kind b node = tree_name with
+      | true  -> find_declared g b node
+      | false -> 0;
+    match true with
+      | _ when named = 0         -> rank
+      | _ when named = index + 1 -> rank
+      | _ when opposite (declared_kind g (named - 1) = kind_function) -> rank
+      | _ -> (
+        let below := load_word g (group_caller (named - 1));
+        match true with
+          | _ when below = 0    -> 0
+          | _ when below < rank -> rank
+          | _                   -> below + 1
+      )
+  )
+
+let greatest_rank :=
+  | (g : bytes) (index rank : u32) : u32 -> match index with
+    | 0 -> rank
+    | _ -> (
+      let own := match declared_kind g (index - 1) = kind_function with
+        | true  -> load_word g (group_caller (index - 1))
+        | false -> 0;
+      match rank < own with
+        | true  -> greatest_rank g (index - 1) own
+        | false -> greatest_rank g (index - 1) rank
+    )
+
+let type_ranks :=
+  | (g b : bytes) (rank deepest : u32) : u32 -> match deepest < rank with
+    | true  -> 0
+    | false -> (
+      let _ := type_rank g b rank 0;
+      type_ranks g b (rank + 1) deepest
+    )
+
+let type_rank :=
+  | (g b : bytes) (rank index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let _ := match true with
+        | _ when generation_failed g -> 0
+        | _ when opposite (declared_kind g index = kind_function) -> 0
+        | _ when 0 < declared_state g index              -> 0
+        | _ when load_word g (group_caller index) = rank -> type_function g b index
+        | _                                              -> 0;
+      type_rank g b rank (index + 1)
+    )
+
+// The functions that main never reaches are typed like any other, but the program
+// leaves them out. So a library costs a program what it calls of it. A unit without
+// main has no program, and its functions still get their verdicts.
+let reach_functions :=
+  | (g : bytes) (found : u32) : u32 -> match found with
+    | 0 -> reach_all g 0
+    | _ -> (
+      let _ := put (g, call_mark (found - 1) (found - 1), 1);
+      reach_callees g (found - 1) 0
+    )
+
+let reach_all :=
+  | (g : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let _ := put (g, call_mark index index, 1);
+      reach_all g (index + 1)
+    )
+
+let reach_callees :=
+  | (g : bytes) (caller index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let called := get (g, call_mark caller index);
+      let known  := get (g, call_mark index  index);
+      let _      := match known < called with
+        | false -> 0
+        | true  -> (
+          let _ := put (g, call_mark index index, 1);
+          reach_callees g index 0
+        );
+      reach_callees g caller (index + 1)
+    )
+
+let main_reaches :=
+  | (g : bytes) (index : u32) : bool -> match declared_kind g index = kind_function with
+    | true  -> get (g, call_mark index index) = 1
+    | false -> false
