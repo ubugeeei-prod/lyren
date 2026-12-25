@@ -473,7 +473,10 @@ let mirror :=
 
 A box is read as a sum with one constructor, `box p`, by value and through a loan.
 Taking an owner out of a box returns the slot of the box right away and prints no event,
-as for a sum. No arm on a box may have a guard yet.
+as for a sum. An arm on a sum or on a box may have a guard. It runs before an arm is
+chosen, and only for a value that has the heads of its pattern: `cons (x, _) when x < 3`
+reads no slot of `nil`, and `ok (box x) when x < 3` none of an `err`. It may lend what
+the pattern names, which stays with the value until an arm is chosen.
 
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the same
@@ -576,7 +579,7 @@ lack, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
 function, a parameter of a sum or a record that only a later argument or a later use
 tells, a type parameter that stands for a loan, `cell a` before an argument gives `a`
-its type, guarded arms of a sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
+its type, `decide`, an equality of anything but integers and bools or as a
 value, an arm that moves an owned value from outside the match where another arm keeps
 it for what follows, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no

@@ -232,7 +232,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_repeats | An operand calls a function that calls itself, whose termination the generator does not check. | unsupported expression at `spin` |
 | equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
 | equal_sum | A guarded arm of a sum that copies. | `value 1` |
-| equal_owned | The same of one that names itself. | unsupported expression at `leaf` |
+| equal_owned | The same of one that names itself, whose slot the guard reads. | `heap-1`, then `value 1` |
 | equal_named | A guarded name that is also a function's or a sum's, on a word, a bool and an option. | `value 1231213` |
 | equal_wide | Guards on a match of an `i64`, beside the same numeral without one, with orders and equalities of both halves. | `value 123456` |
 | equal_halves | `u64`s that share their low half are not equal. | `value 4294967300231` |

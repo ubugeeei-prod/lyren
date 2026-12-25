@@ -233,7 +233,9 @@ let some_guard :=
 // what its pattern binds of a subject of type ty, which are variables that
 // already hold their values: some's payload is a word even under none. The
 // result of the guard at offset N is the word gN. Beside a numeral it also
-// says whether the subject, an integer, is that number.
+// says whether the subject, an integer, is that number. Where the pattern looks at an
+// owner, the guard runs only for a value of that shape, since no other one has what
+// the names stand for.
 let lower_guards :=
   | (g b : bytes) (ty operand clause : u32) : u32 -> match true with
     | _ when clause = 0          -> 0
@@ -247,17 +249,14 @@ let lower_guards :=
 
 let lower_guard :=
   | (g b : bytes) (ty operand clause : u32) : u32 -> (
-    let mark      := local_count g;
-    let _         := bind_names g b clause ty operand false;
-    let condition := first_child b (arm_guard b clause);
-    let at        := node_start b condition;
-    let (kind, holds) := lower_condition g b condition;
-    let _ := match true with
-      | _ when generation_failed g -> 0
-      | _ when joinable kind       -> 0
-      | _                          -> refuse g violated_type at;
+    let at     := node_start b (first_child b (arm_guard b clause));
+    let shaped := match number_type ty with
+      | true  -> false
+      | false -> needs_shape g b ty operand clause at;
+    let (_, holds) := match shaped with
+      | true  -> lower_shaped g b ty operand clause at
+      | false -> lower_named g b ty operand clause;
     let (head, _) := pattern_parts b (child_of b clause);
-    let _ := store_word g 20 mark;
     let _ := reserve_wildcard g at;
     let _ := emit_on_line g 0 "let ";
     let _ := emit_guard   g b clause;
@@ -272,6 +271,53 @@ let lower_guard :=
         emit_text g " | false -> 0"
       );
     emit_byte g 59
+  )
+
+// The guard with the names of its arm, as its type and its word.
+let lower_named :=
+  | (g b : bytes) (ty operand clause : u32) : (u32, u32) -> (
+    let mark      := local_count g;
+    let _         := bind_names g b clause ty operand false;
+    let condition := first_child b (arm_guard b clause);
+    let (kind, holds) := lower_condition g b condition;
+    let _ := store_word g 20 mark;
+    let _ := match true with
+      | _ when generation_failed g -> 0
+      | _ when joinable kind       -> 0
+      | _                          -> refuse g violated_type (node_start b condition);
+    (kind, holds)
+  )
+
+// The same in a group that runs when the value has the shape of the pattern. The group
+// ends as any other, with a status, which says nothing about a guard.
+let lower_shaped :=
+  | (g b : bytes) (ty operand clause at : u32) : (u32, u32) -> (
+    let shape := fresh_variable g at;
+    let _     := emit_binding g shape;
+    let _     := emit_shape g b clause;
+    let _     := set_decision g 0 0;
+    let _     := emit_byte g 59;
+    let (_, value) := begin_step g at;
+    let _         := emit_text     g "match ";
+    let _         := emit_variable g shape;
+    let _         := emit_text     g " with";
+    let _         := emit_on_line g 2 "| 0 -> (0, 0)";
+    let _         := emit_on_line g 2 "| _ -> (";
+    let floor     := unwind_floor g;
+    let groups    := load_word g 40;
+    let variables := load_word g 36;
+    let flat      := load_word g generate_flat_words;
+    let _         := store_word g 32 (unwind_count g);
+    let _         := store_word g 40 (groups + 1);
+    let (kind, holds) := lower_named g b ty operand clause;
+    let _ := finish_group g b kind holds (groups + 1);
+    let _ := store_word g 40 groups;
+    let _ := store_word g 32 floor;
+    let _ := store_word g 36 variables;
+    let _ := store_word g generate_flat_words flat;
+    let _ := emit_line g 2;
+    let _ := emit_text g ");";
+    (kind, value)
   )
 
 let emit_guard :=
