@@ -26,6 +26,7 @@ header of its module, and a program imports it by that path.
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 | [time/calendar.lyr](time/calendar.lyr) | `env.std.time.calendar`, see [dates and times](time.md) |
 | [random.lyr](random.lyr) | `env.std.random`, see [random numbers](random.md) |
+| [time.lyr](time.lyr) | `env.std.time`, see [dates and times](time.md#instants) |
 
 Name the file of a module before the program that uses it, and before a module
 that imports it, as `option` before `result`:
