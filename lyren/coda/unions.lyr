@@ -1,4 +1,4 @@
-// Anonymous sums `(a | b)`, copyable flat-memory arrays, and nominal types
+// Anonymous sums `(a | b)`, copies of flat-memory arrays, and nominal types
 // with constructor clauses (`new t with | ...`).
 
 // Lower `inl e` (is_left = true, tag 0) or `inr e` (is_left = false, tag 1).
@@ -39,80 +39,136 @@ let lower_either_ctor :=
           )
       )
 
-// Lower a taken value that cannot share its address (see coda_hands_on).
-// A copyable fixed array allocates fresh flat memory and copies its words;
-// any other non-word copyable type is cleanly refused.
+// Lower a taken value that cannot share its address (see coda_hands_on). Each array in
+// it, wherever it stands, gets fresh flat memory.
 let lower_copied_value :=
   | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) -> (
-    let ty := coda_unloan e (coda_node_type b e node);
-    match coda_can_copy_array e ty with
-      | false -> (unsupported e missing_type_form at, 0)
-      | true  -> (
-        let (vs, vc) := lower_lent b e f node false;
-        match true with
-          | _ when elaborate_failed e            -> (0, 0)
-          | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
-          | _ when opposite (vc = 1) -> (unsupported e missing_type_form at, 0)
-          | _ -> finish_tail e f
-            (coda_copy_array e f ty (ir_vlist_at f vs) at) tail
-      )
+    let ty       := coda_unloan e (coda_node_type b e node);
+    let (vs, vc) := lower_lent b e f node false;
+    match true with
+      | _ when elaborate_failed e            -> (0, 0)
+      | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
+      | _ -> finish_tail e f (coda_copy_parts e f ty vs vc 0 at, vc) tail
   )
 
-let coda_can_copy_array :=
-  | (e : bytes) (ty : u32) : bool -> match type_kind e ty = type_array with
-    | false -> false
-    | true  -> match closed_index (index_of e ty) with
-      | false -> false
-      | true  -> copyable e ty
+// The words of a value of which those of ty begin at i, with the address of a copy for
+// each array in ty. The words of a constructor that the value does not have are zero.
+// Their copy is a block that nobody reads.
+let coda_copy_parts :=
+  | (e f : bytes) (ty vs vc i at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when elaborate_failed e   -> vs
+      | _ when coda_is_words e t at -> vs
+      | 6 when 0 < fields_of e t    -> coda_copy_fields e f (fields_of e t) vs vc i at
+      | 6  -> coda_copy_parts e f (type_second e t) vs vc i at
+      | 7  -> coda_copy_parts e f (type_first  e t) vs vc (i + 1) at
+      | 33 -> coda_copy_pair  e f t vs vc (i + 1) at
+      | 43 -> coda_copy_sum   e f t vs vc i at
+      | 44 -> coda_copy_pair  e f t vs vc i at
+      | 46 when closed_index (index_of e t) -> (
+        let own  := coda_copy_array e f t (ir_vlist_at f (vs + i)) at;
+        let made := ir_vlist_start f;
+        let _    := ir_vlist_push_range e f vs i at;
+        let _    := ir_vlist_push e f own at;
+        let _    := ir_vlist_push_range e f (vs + i + 1) (vc - i - 1) at;
+        made
+      )
+      | _  -> unsupported e missing_type_form at
+  )
+
+let coda_copy_pair :=
+  | (e f : bytes) (t vs vc i at : u32) : u32 -> (
+    let first := coda_copy_parts e f (type_first e t) vs vc i at;
+    match type_second e t with
+      | 0 -> first
+      | _ -> coda_copy_parts e f (type_second e t) first vc
+        (i + coda_flat_count e (type_first e t) at) at
+  )
+
+let coda_copy_fields :=
+  | (e f : bytes) (field vs vc i at : u32) : u32 -> match field with
+    | 0 -> vs
+    | _ -> (
+      let own := coda_copy_parts e f (field_type e field) vs vc i at;
+      coda_copy_fields e f (next_field e field) own vc
+        (i + coda_flat_count e (field_type e field) at) at
+    )
+
+let coda_copy_sum :=
+  | (e f : bytes) (t vs vc i at : u32) : u32 -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_copy_fields e f (fields_of e t) vs vc i at
+      | _ when 0 < sum_shape e index -> unsupported e missing_type_form at
+      | _ -> coda_copy_ctors e f t (first_constructor e index) vs vc (i + 1) at
+  )
+
+let coda_copy_ctors :=
+  | (e f : bytes) (t ctor vs vc i at : u32) : u32 -> match ctor with
+    | 0 -> vs
+    | _ -> (
+      let next    := later_constructor e (type_second e t) ctor;
+      let payload := coda_ctor_payload e ctor t at;
+      match payload with
+        | 0 -> coda_copy_ctors e f t next vs vc i at
+        | _ -> (
+          let own := coda_copy_parts e f payload vs vc i at;
+          coda_copy_ctors e f t next own vc (i + coda_flat_count e payload at) at
+        )
+    )
 
 // Allocate a fresh flat-memory copy of `array elem len` starting at `src`.
 let coda_copy_array :=
-  | (e f : bytes) (ty src at : u32) : (u32, u32) -> (
-    let len    := index_of e ty;
+  | (e f : bytes) (ty src at : u32) : u32 -> (
     let elem   := resolve e (type_first e ty);
-    let stride := heap_type_bytes  e f   elem   at;
-    let total  := heap_array_bytes e len stride at;
+    let stride := heap_type_bytes  e f elem at;
+    let total  := heap_array_bytes e (index_of e ty) stride at;
     match true with
-      | _ when elaborate_failed e -> (0, 0)
-      | _ when total = 0          -> ir_vlist_one e f src at
+      | _ when elaborate_failed e -> 0
+      | _ when total = 0          -> src
       | _ -> (
-        let dst := heap_alloc e f total at;
-        let _   := coda_copy_words_loop e f elem src dst total at;
-        ir_vlist_one e f dst at
+        let plain := coda_is_words e elem at;
+        let dst   := heap_alloc e f total at;
+        let all   := emit_const32 e f total at;
+        let _     := match plain with
+          | true  -> coda_copy_elements e f (prim type_u32) 4 src dst all at
+          | false -> (
+            let none := emit_binary e f op_ne src (emit_const32 e f 0 at) at;
+            let live := emit_binary e f op_mul all none at;
+            coda_copy_elements e f elem stride src dst live at
+          );
+        dst
       )
   )
 
-// An element that is an array is the address of one, so its copy is an array of its own.
-let coda_copy_words_loop :=
-  | (e f : bytes) (elem src dst total at : u32) : u32 -> (
+// Copy the elements of `stride` bytes each. An array in one is the address of its own
+// elements, so it is copied as well. An array at zero is a part that the value does not
+// have, and has no elements to follow.
+let coda_copy_elements :=
+  | (e f : bytes) (elem stride src dst stop at : u32) : u32 -> (
     let c_at     := load_word f ir_atype_count_off;
     let _        := ir_push_atype e f coda_i32 at;
     let cpy_hdr  := ir_new_block e f c_at 1 at;
     let cpy_body := ir_new_block e f 0    0 at;
     let cpy_done := ir_new_block e f 0    0 at;
-    let c_total  := emit_const32 e f total at;
-    let c4       := emit_const32 e f 4     at;
+    let c_step   := emit_const32 e f stride at;
     let _        := ir_end_jump f cpy_hdr
       (ir_vlist_push e f (emit_const32 e f 0 at) at) 1;
     let _    := ir_enter_block     f cpy_hdr;
     let off  := ir_blk_args_vstart f cpy_hdr;
-    let more := emit_binary e f op_lt_u off c_total at;
+    let more := emit_binary e f op_lt_u off stop at;
     let cs   := ir_case_start f;
     let _    := ir_push_case e f 0 cpy_done 0 0 at;
     let _    := ir_end_switch f more cs 1 cpy_body 0 0;
     let _    := ir_enter_block f cpy_body;
     let sp   := emit_binary e f op_add src off at;
     let dp   := emit_binary e f op_add dst off at;
-    let w    := emit_load32 e f sp at;
-    let own  := match type_kind e elem = type_array with
-      | false -> w
-      | true  -> (
-        let (vs, _) := coda_copy_array e f elem w at;
-        ir_vlist_at f vs
-      );
-    let _    := emit_store32 e f dp own at;
-    let next := emit_binary e f op_add off c4 at;
-    let _    := ir_end_jump f cpy_hdr (ir_vlist_push e f next at) 1;
+    let (vs, vc) := heap_load_value e f elem sp 0 at;
+    let own      := coda_copy_parts e f elem vs vc 0 at;
+    let _        := heap_store_value e f elem dp 0 own at;
+    let next     := emit_binary e f op_add off c_step at;
+    let _        := ir_end_jump f cpy_hdr (ir_vlist_push e f next at) 1;
     ir_enter_block f cpy_done
   )
 
