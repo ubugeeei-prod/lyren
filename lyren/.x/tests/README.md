@@ -542,7 +542,7 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
 bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,kernel}.lyr \
-  "$d"/{kernel_paths,kernel_sums,paths,pairs,sums,groups,check}.lyr \
+  "$d"/{kernel_paths,kernel_sums,uses,paths,pairs,sums,groups,check}.lyr \
   "$d"/{declarations,facts,display,specialize,executable}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}

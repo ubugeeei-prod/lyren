@@ -1,0 +1,100 @@
+// How often a clause uses its inputs. The checker compares the count with the usage
+// that an input states, and an input without uses gets an inferred zero. The kernel
+// knows no usage, so it finds no fault here.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, load32, second, store32, tag_of, third)
+let env.package.dependent.terms
+
+// Demand the locals in a normal term that nobody wrote, such as an implicit
+// argument, at multiplier m.
+let {super} spend_at :=
+  | (b : bytes) (m env term : u32) : u32 -> (
+    let outer := push b m;
+    let _     := spend b env term;
+    pop b outer
+  )
+
+// The word at 56 multiplies each use of a local: 0 in types and erased
+// arguments, 1, 2 for unrestricted, or the key of a usage parameter q.
+// Push a multiplier and return the one it replaces for the matching pop.
+let {super} push :=
+  | (b : bytes) (m : u32) : u32 -> (
+    let outer := load32 b 56;
+    let _     := store32 b 56 m;
+    outer
+  )
+
+let {super} pop :=
+  | (b : bytes) (outer : u32) : u32 -> store32 b 56 outer
+
+// Types and levels demand nothing, and a method of an induction can run many
+// times. An input counts as unrestricted if its function has no known type here.
+let spend :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let depth := arena.enter b;
+    let _     := match tag_of b term with
+      | _ when arena.failed b -> 0
+      | 1  -> demand b (terms.local_of b env term)
+      | 10 -> (
+        let _  := spend b env (first b term);
+        let ty := terms.neutral_type b env (first b term);
+        let m  := match ty with
+          | 0 -> scaled b 0
+          | _ -> multiplier b (first b ty);
+        spend_at b m env (second b term)
+      )
+      | 12 -> spend b env (third b term)
+      | 64 -> spend b env (third b term)
+      | 65 -> spend b env (first b term)
+      | 39 -> spend_both b env (second b term) (third  b term)
+      | 47 -> spend_both b env (first  b term) (second b term)
+      | 48 -> spend b env (first b term)
+      | 51 -> (
+        let _ := spend_at b (scaled b 0) env (second b term);
+        spend_at b (scaled b 0) env (third b term)
+      )
+      | 53 -> spend_both b env (first b term) (second b term)
+      | _  -> 0;
+    arena.leave b 0
+  )
+
+// The multiplier of an argument for the input key. An input with an inferred
+// zero takes it like an @ 0 input.
+let {super} multiplier :=
+  | (b : bytes) (key : u32) : u32 -> match arena.zero_inferred b key with
+    | true  -> 0
+    | false -> scaled b (second b key)
+
+// Scale the multiplier by the usage of the input an argument fills. A
+// literal 0 or 1 multiplies directly. Products we cannot name are
+// unrestricted.
+let {super} scaled :=
+  | (b : bytes) (usage : u32) : u32 -> (
+    let m := load32 b 56;
+    match true with
+      | _ when m = 0              -> 0
+      | _ when usage = 0          -> 2
+      | _ when tag_of b usage = 2 -> m * first b usage
+      | _ when m = 1              -> usage
+      | _ when m = usage          -> m
+      | _                         -> 2
+  )
+
+// A local entry sums its runtime demand in the third field. Uses on one
+// path add up. A single use of q stays symbolic, and every other sum is
+// unrestricted.
+let {super} demand :=
+  | (b : bytes) (local : u32) : u32 -> (
+    let m := load32 b 56;
+    match true with
+      | _ when local = 0         -> 0
+      | _ when m = 0             -> 0
+      | _ when third b local = 0 -> store32 b (local + 16) m
+      | _                        -> store32 b (local + 16) 2
+  )
+
+let spend_both :=
+  | (b : bytes) (env left right : u32) : u32 -> (
+    let _ := spend b env left;
+    spend b env right
+  )

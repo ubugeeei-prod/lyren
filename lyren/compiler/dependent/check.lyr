@@ -9,14 +9,15 @@ let env.package.dependent.sums.(new_family)
 let env.package.dependent.syntax.(fits_word, same_name)
 let env.package.dependent.terms
 let env.package.dependent.terms.(domain_at, typed, unbound_implicit, universe)
+let env.package.dependent.uses
 
 // Infer a term whose uses count at multiplier m, then restore the outer
 // multiplier.
 let {super} infer_at :=
   | (b : bytes) (env term m : u32) : u32 -> (
-    let outer := terms.push_multiplier b m;
+    let outer := uses.push b m;
     let entry := infer b env term;
-    let _     := terms.pop_multiplier b outer;
+    let _     := uses.pop b outer;
     entry
   )
 
@@ -73,11 +74,11 @@ let synthesize :=
       | _ when arena.failed b -> 0
       | 1 -> (
         let local := terms.lookup b env 0 term;
-        let _     := terms.demand b local;
+        let _     := uses.demand b local;
         let entry := terms.resolved b term local;
         match tag_of b (second b entry) with
           | 4  -> arena.reject b 34 pos
-          | 37 -> terms.reflexivity b term expected
+          | 37 -> paths.reflexivity b term expected
           | 56 -> fits b term entry expected 37
           | _  -> entry
       )
@@ -129,7 +130,7 @@ let call :=
       | 29 -> match third b ty with
         // The argument selects the arm, so it cannot assume either usage.
         | 0 -> (
-          let actual   := infer_at b env arg (terms.scaled b 0);
+          let actual   := infer_at b env arg (uses.scaled b 0);
           let selected := choose b head fn (second b actual) (at_pos b arg);
           applied b env selected (first b actual)
         )
@@ -229,19 +230,13 @@ let argument :=
     match tag_of b ty with
       | 17 when fills -> terms.rank_of b env value
       | 11 when fills -> (
-        let outer  := terms.push_multiplier b (multiplier b key);
+        let outer  := uses.push b (uses.multiplier b key);
         let filled := checked b env value (second b ty) 37;
-        let _      := terms.pop_multiplier b outer;
+        let _      := uses.pop b outer;
         filled
       )
       | _             -> reject_at b 36 arg
   )
-
-// An input with an inferred zero takes its argument like an @ 0 input.
-let multiplier :=
-  | (b : bytes) (key : u32) : u32 -> match arena.zero_inferred b key with
-    | true  -> 0
-    | false -> terms.scaled b (second b key)
 
 let {super} checked :=
   | (b : bytes) (env term expected code : u32) : u32 ->
@@ -277,7 +272,8 @@ let named_call :=
     match skipping with
       | false -> applied b env fn (argument b env fn arg)
       | true  -> (
-        let entry  := infer_at b env (second b arg) (multiplier b (first b next));
+        let m      := uses.multiplier b (first b next);
+        let entry  := infer_at b env (second b arg) m;
         let rank   := terms.rank_in b (second b entry);
         let filled := match rank with
           | 0 -> reject_at b 36 arg
@@ -309,7 +305,8 @@ let implicit_call :=
 // Fill the implicit inputs before an explicit one from the type wanted of
 // the call or the type actual of its argument arg, so each use instantiates
 // the schema afresh. A level needs no check, a type must inhabit its domain.
-// Each value becomes an ordinary argument, which the kernel rechecks. Zero
+// Each value becomes an ordinary argument, which the kernel rechecks, and
+// demands its locals as a written one would once all inputs have a value. Zero
 // if an input has no solution.
 let implicit_inputs :=
   | (b : bytes) (env fn arg actual wanted : u32) : u32 -> (
@@ -322,9 +319,14 @@ let implicit_inputs :=
         let value := match tag_of b ty with
           | 17 -> found
           | _  -> inhabits b env arg found (second b ty);
-        match value with
+        let filled := match value with
           | 0 -> 0
-          | _ -> implicit_inputs b env (applied b env fn value) arg actual wanted
+          | _ -> implicit_inputs b env (applied b env fn value) arg actual wanted;
+
+        let used := match filled with
+          | 0 -> 0
+          | _ -> uses.spend_at b (uses.multiplier b (first b ty)) env value;
+        filled
       )
       | _                                -> fn
   )
@@ -384,7 +386,7 @@ let inferred_call :=
     match explicit with
       | 0 -> reject_at b 36 arg
       | _ -> (
-        let entry  := infer_at b env arg (multiplier b (first b explicit));
+        let entry  := infer_at b env arg (uses.multiplier b (first b explicit));
         let filled := implicit_inputs b env fn arg (second b entry) wanted;
         match filled with
           | 0 -> reject_at b 36 arg
@@ -395,9 +397,9 @@ let inferred_call :=
 // A function or pair type demands no runtime value of any name.
 let quantified :=
   | (b : bytes) (env term : u32) : u32 -> (
-    let outer := terms.push_multiplier b 0;
+    let outer := uses.push b 0;
     let ty    := telescope b term env term false 0 0 0;
-    let _     := terms.pop_multiplier b outer;
+    let _     := uses.pop b outer;
     ty
   )
 

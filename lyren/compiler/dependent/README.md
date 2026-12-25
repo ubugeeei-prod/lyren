@@ -37,7 +37,8 @@ from a later one, and all share the same arena. Other packages can import the
    It shares substitution and conversion with the checker. Its rules for paths
    and for declared sums are in the next two files,
    [kernel_paths.lyr](kernel_paths.lyr) and [kernel_sums.lyr](kernel_sums.lyr).
-6. [paths.lyr](paths.lyr) reads `x = y` and types [path, points and elim](paths.md).
+6. [uses.lyr](uses.lyr) counts the uses of each input. [paths.lyr](paths.lyr)
+   reads `x = y` and types [path, refl, points and elim](paths.md).
 7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
    [groups.lyr](groups.lyr) gives the order in which declarations are checked.
@@ -440,7 +441,8 @@ let shared :=
   `@ q` and unrestricted elsewhere. An `@ 0` input then needs no use, an
   `@ 1` input exactly one and an `@ q` input exactly one use at `q`.
   Otherwise E49 names the binder. Products other than `q` times `q` are
-  unrestricted, which only rejects more programs.
+  unrestricted, which only rejects more programs. An implicit argument that the
+  checker inserts counts like a written one.
 - The usage and braces belong to the binder key. Substitution keeps them
   and conversion compares them, so a function that reads its input cannot
   stand in for `∀ (v @ 0 : nat) -> u32`.
