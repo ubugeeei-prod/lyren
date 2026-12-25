@@ -64,7 +64,7 @@ so if it leaves an arena of that set, the program is unsupported and not rejecte
 ## Not yet
 
 A constructor pattern for a sum in a part, a loan of such a value or of an owned field,
-one in an option, a result, a sum, a box or a vector, a function with owners in one of
-these or in a tuple, one that `attempt` protects or that `main` gives, an owned field
-with a value of its own in the declaration, and a value of more than 15 words are
-unsupported.
+one in an option, a result, a sum, a box or a vector, so also one that a kept `attempt`
+gives, a function with owners in one of these or in a tuple, one that `main` gives, an
+owned field with a value of its own in the declaration, and a value of more than 15
+words are unsupported. An attempt that a sequence discards may give one.
