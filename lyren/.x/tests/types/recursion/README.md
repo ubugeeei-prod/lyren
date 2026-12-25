@@ -31,6 +31,7 @@ cases that share a rule.
 | [guards.lyr](guards.lyr) | A corecursive call waits under a lazy field until the next observation. |
 | [constructions.lyr](constructions.lyr) | A construction delays its lazy fields, labeled or not, in a sum, a record or a nominal type. |
 | [consumers.lyr](consumers.lyr) | A use outside the place returned consumes the stream. |
+| [heads.lyr](heads.lyr) | The head of a pattern has a name that something gives. |
 | [storage.lyr](storage.lyr) | Building a payload of a recursive sum requests storage, which no signature may hide. |
 
 ## Reading a case
