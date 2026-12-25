@@ -3,12 +3,105 @@
 // difference or a product of indexes, or a declared constant of an integer type,
 // which stands for its value. A value fits a word here. One that does not, or
 // that lies below zero, is unsupported. generate/indices.lyr computes the same.
+//
+// An input of the declaration, as in {n : nat}, is an index alone and not yet in
+// a sum or another term. lengths.lyr says how a type keeps it.
 let index_value :=
   | (b e : bytes) (index : u32) : u32 -> (
-    let _ := match node_kind b (unwrapped b index) with
-      | 2 -> 0
-      | _ -> note_numerals b e index;
-    closed_value b e index most_word
+    let input := index_input b e (unstaged b index);
+    let _     := match node_kind b (unwrapped b index) with
+      | 2                -> 0
+      | _ when 0 < input -> 0
+      | _                -> note_numerals b e index;
+    match input with
+      | 0 -> closed_value b e index (index_open - 1)
+      | _ -> index_at e input
+  )
+
+// The record of an input that stands for an index, or zero for any other term.
+let index_input :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let bound := match node_kind b node = tree_name with
+      | true  -> bound_parameter b e node
+      | false -> 0;
+    match bound with
+      | 0 -> 0
+      | _ when parameter_sort e bound = sort_index -> bound
+      | _                                          -> 0
+  )
+
+// Whether two indexes agree. An unknown one, which a use leaves to its arguments,
+// takes what the other says. An input of the declaration that is being checked stands
+// for any number, so it agrees with itself alone.
+let unify_index :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let first  := settled_index e left;
+    let second := settled_index e right;
+    match true with
+      | _ when first = second         -> true
+      | _ when unknown_index e first  -> settles_as e first  second
+      | _ when unknown_index e second -> settles_as e second first
+      | _                             -> false
+  )
+
+let unknown_index :=
+  | (e : bytes) (index : u32) : bool -> match closed_index index with
+    | true  -> false
+    | false -> type_kind e (index_record index) = type_meta
+
+let settles_as :=
+  | (e : bytes) (unknown index : u32) : bool ->
+    0 < store_word e (index_record unknown + 4) (index_type e index)
+
+// The record that stands for an index.
+let index_type :=
+  | (e : bytes) (index : u32) : u32 -> match closed_index index with
+    | true  -> new_type e type_index index 0 0 nowhere
+    | false -> index_record index
+
+// What a use of a declaration makes of an index in its type, see instantiate.
+let used_index :=
+  | (e : bytes) (index base at : u32) : u32 -> match closed_index index with
+    | true  -> index
+    | false -> index_at e (instantiate e (index_record index) base at)
+
+let used_fin :=
+  | (e : bytes) (t base at : u32) : u32 -> (
+    let bound := used_index e (type_first e t) base at;
+    match bound = index_of e t with
+      | true  -> t
+      | false -> new_type e (noted_word e t) bound 0 0 at
+  )
+
+// Each index that a use leaves to its arguments has to be known in the end, see the
+// settling filter. No argument tells n where none is given for option (fin n). The
+// record holds the unknown and the name of the parameter.
+let ask_indices :=
+  | (b e : bytes) (parameter at : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ -> (
+      let _ := match parameter_sort e parameter = sort_index with
+        | true  -> defer b e (settles_index at)
+          (new_type e 0 (type_effects e parameter) (type_first e parameter) 0 at)
+        | false -> 0;
+      ask_indices b e (type_second e parameter) at
+    )
+
+// Whether the unknown that a walk looks for is the index of this type, see finds.
+let index_finds :=
+  | (e : bytes) (t unknown : u32) : bool -> match open_record e t with
+    | 0 -> false
+    | _ -> finds e (open_record e t) unknown
+
+// {n @ 0 : nat} gives n to types alone, and each use at run time is an error.
+let bind_counted :=
+  | (b e : bytes) (noted : u32) : u32 -> (
+    let index := binding_count e;
+    let bound := bind_sorted b e (first_child b noted) sort_index;
+    match quantity_of b (next_sibling b (first_child b noted)) with
+      | _ when elaborate_failed e -> bound
+      | 16 -> erase_names e index (binding_count e)
+      | _  -> unsupported e missing_binder_type (node_start b noted)
   )
 
 // The evaluator computes what comptime says and the length of stack.array, and asks
@@ -111,11 +204,18 @@ let named_index :=
     let at       := node_start b name;
     let declared := find_declaration b e name;
     match true with
-      | _ when 0 < find_local b e name  -> unsupported e missing_type_form at
-      | _ when 0 < declared             -> declared_index b e (declared - 1) at
-      | _ when names_no_number b e name -> reject_rule e rule_type at
-      | _                               -> unknown_name b e name at
+      | _ when 0 < bound_parameter b e name -> bound_index b e name at
+      | _ when 0 < find_local b e name      -> unsupported e missing_type_form at
+      | _ when 0 < declared                 -> declared_index b e (declared - 1) at
+      | _ when names_no_number b e name     -> reject_rule e rule_type at
+      | _                                   -> unknown_name b e name at
   )
+
+// An input in a sum or another term, or a parameter that is a type.
+let bound_index :=
+  | (b e : bytes) (name at : u32) : u32 -> match index_input b e name with
+    | 0 -> reject_rule e rule_type at
+    | _ -> unsupported e missing_type_form at
 
 // Whether a name means something else than a number, as a type, a type parameter
 // and true do.
