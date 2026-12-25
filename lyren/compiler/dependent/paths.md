@@ -40,9 +40,10 @@ let id_path :=
   value, even of an `@ 0` input. A proof is an ordinary value: an `@ 0`
   proof cannot be returned.
 
-The [kernel](kernel.lyr) derives `type u` for a path type from its carrier's
-universe and `x = x` for `refl`, and checks every endpoint against the
-carrier. A checker that gave `refl` its expected type would still be caught.
+The [kernel](kernel_paths.lyr) derives `type u` for a path type from its carrier's
+universe and checks every endpoint against the carrier. `refl` keeps its point x
+alone. The kernel derives `x = x` for it at the type of x, so a checker that gave
+`refl` its expected type would still be caught.
 
 ## Points of a path
 

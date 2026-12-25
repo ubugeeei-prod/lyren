@@ -97,7 +97,7 @@ occurrences and every run must restore the original arena cursor.
 | 88 | Return an assumed path from x to y | 0, K |
 | 89 | Return `refl` at x in its place | 1, E38@4 and LF |
 | 90 | Check `refl` at `path x x` | 0, K |
-| 91 | Give that `refl` the carrier `u32` | 1, E38@4 and LF |
+| 91 | Give that `refl` a carrier, which it leaves to the kernel | 1, E38@4 and LF |
 | 92 | Claim that `refl` is a nat | 1, E38@4 and LF |
 | 93 | Carry a witness of `f x` along a path to `f y` | 0, K |
 | 94–96 | Start the motive's paths elsewhere, return a number or ignore the path | 1, E38@4 and LF |
