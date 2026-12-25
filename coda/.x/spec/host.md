@@ -281,5 +281,5 @@ The interpreter runs an import by a model that the request names. Without one th
 | Bound for nested calls through foreign code | Assumed, never checked |
 | Threads of Wasm | [Wasm](wasm.md#12-open-points) names no standard way to start one |
 
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/35-abi.md
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md
+[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md

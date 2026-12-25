@@ -19,8 +19,8 @@ Choose the reader first. The number 1 alone does not say which format is meant.
 - Text that starts with `module @name`, and strings such as `coda.v1.core`, come from
   the [old chapters][old]. No tool reads them.
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
-[exec]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md
-[plan]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations.md
-[suite]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/tests/compiler/coda/graph/README.md
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
+[exec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md
+[plan]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations.md
+[suite]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/tests/compiler/coda/graph/README.md
 [old]: https://github.com/ubugeeei-prod/lyren/tree/683260f6e/coda/.x/spec

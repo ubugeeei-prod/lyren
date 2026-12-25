@@ -390,11 +390,11 @@ then has to
 | Where resource bounds are written | Beside the module. Its form belongs to the artifact |
 
 [g7]: overview.md#10-what-is-missing-for-all-of-lyren
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
-[form]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#form
-[values]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#values
-[actions]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#actions
-[limits]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#refusals
-[exec]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#execution
-[l24]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/24-layout.md
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/35-abi.md
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
+[form]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#form
+[values]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#values
+[actions]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#actions
+[limits]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#refusals
+[exec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#execution
+[l24]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/24-layout.md
+[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md

@@ -336,6 +336,6 @@ The other old codes have no place any more.
 | References in memory | `W` has no `fn`. A closure inside of a data structure keeps a number, and a `switch` picks the function |
 | A sum that stays a value and of which one alternative owns an object | Outcomes help only at a call. As a block input it needs one block for each alternative. In memory it waits for [shapes](memory.md#9-pointers-in-memory) |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#instructions
-[refusals]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#refusals
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#instructions
+[refusals]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#refusals
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations

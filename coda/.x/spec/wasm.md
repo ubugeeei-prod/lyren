@@ -9,11 +9,16 @@ Wasm parts of chapter 20. The Component Model is a [later feature](later.md).
 
 ## 1. What main does
 
-The [compiler of main][compile] verifies a module of words, calls and branches and
-writes a Wasm module with the same exports, no imports and no memory. It gives each
-value a local, nests the blocks with `block` and `loop`, and uses the multiple
-results and tail calls of WebAssembly 3. It answers `unsupported instruction` for
-every action. All rules there stay as they are. The rest of this page adds to them.
+The [compiler of main][compile] (`//coda/graph:compile`) verifies a Wire v1 module and
+writes a WebAssembly 3 core module with the same exports, flat memory (when declared),
+all Wire v1 actions (`load8`, `load32`, `store8`, `store32`, `read`, `write`, `check`),
+and charges (`spend`, `enter`, `leave`, `room`). It gives each value a local, nests the
+blocks with `block` and `loop`, and uses multiple results and tail calls.
+`//coda/graph:compile_wasi` emits WASI Preview 1 command modules (`_start`, `memory`,
+`fd_read`, `fd_write`), wired into `lyr build` for optimized `wasip1` targets. All rules
+there stay as they are. The rest of this page adds F0 (`data`, general `imports`,
+`ref`/`call_ref`), F1 (`f32`/`f64`), F2 (`slot`/`alloc`), F3 (`atomics`/`threads`), and
+F5 (`v128`).
 
 ## 2. Targets
 
@@ -342,6 +347,6 @@ show which reasons were one.
 | Budget at the start | Main gives a native program 312,500,000 units for each page, at least for 16 pages. The same number here would make both end at the same place |
 | A record of versions | The old design put 42 bytes into a section `coda.abi`. Main writes none, and no reader exists |
 
-[compile]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#compile-a-module
-[programs]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#programs
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/35-abi.md#webassembly
+[compile]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#compile-a-module
+[programs]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md#programs
+[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#webassembly

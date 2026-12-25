@@ -6,7 +6,7 @@
 Status: proposed. This page says what a run means, what the verifier checks, and what
 a pass has to show. It replaces chapters 13 to 16 and section 10 of chapter 36.
 
-The base is main at `1a84ed0f6`: its [execution rules][exec], its
+The base is main at `ba91ef2f3`: its [execution rules][exec], its
 [refusals][refusals] and its [pass obligations][duties]. They hold as they are. This
 page adds what the [new forms](instructions.md) need, and says where main has no check
 yet.
@@ -506,14 +506,14 @@ it brings its own reasons.
 | Is an address part of a result? | The old rules let a pass change addresses, but `address` turns one into a word that a program can return. Either the address is an answer from outside, as in section 1.2, or such a program has several behaviors |
 | Must the first block of a loop write down its grants? | If it does, one walk is enough. If not, the analysis has to repeat until nothing changes |
 
-[exec]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#execution
-[order]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#traps-and-order
-[charges]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#charges
-[duties]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#pass-obligations
-[refusals]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#refusals
-[run]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#run-a-module
-[optimize]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#optimize-a-module
-[machine]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#where-values-live
-[witness]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#witness
-[sweep]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/tests/compiler/coda/graph/README.md#passes
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
+[exec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#execution
+[order]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#traps-and-order
+[charges]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#charges
+[duties]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#pass-obligations
+[refusals]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#refusals
+[run]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#run-a-module
+[optimize]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#optimize-a-module
+[machine]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#where-values-live
+[witness]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#witness
+[sweep]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/tests/compiler/coda/graph/README.md#passes
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations

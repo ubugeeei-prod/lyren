@@ -4,12 +4,14 @@
 [Instructions](instructions.md) · [Memory](memory.md) · [Wasm](wasm.md)
 
 Status: proposed. This page says how a verified module becomes a program or an object
-for Linux on x86-64. With its [second part](machine-2.md) it replaces chapters 18, 19,
-22, 23 and the native parts of chapter 20.
+for `x64_linux` (Linux on x86-64). With its [second part](machine-2.md) it replaces
+chapters 18, 19, 22, 23 and the native parts of chapter 20.
 
-Main has a [machine path][machine] for arm64 on macOS and a [design][x86] for x86-64
-without code. Its choice of registers, witness and moves are shared. This page adds what
-x86-64 needs. "Main" in a table marks a rule of that path or design.
+Main already has a shared [machine path][machine] (`coda/machine`) and seven Wire v1
+[targets][targets] across `coda/arch/` and `coda/system/`, including [`x64_linux`][x86]
+and `aarch64_macos`. Its choice of registers, witness and moves are shared. This page
+adds what `x64_linux` needs for Coda Wire alpha (F0–F5). "Main" in a table marks a rule
+that already exists on main.
 
 ## 1. Rules for all native targets
 
@@ -48,15 +50,24 @@ empty every register that [section 4](#4-instructions) names as fixed or changed
 
 ### 1.2 Targets
 
-| Target | Format | C convention | Largest alignment | Needed feature | State |
-| --- | --- | --- | ---: | --- | --- |
-| `x86_64-unknown-linux-gnu` | ELF64 | `sysv64` | 64 | `sse2` | First condition ([ADR-077](decisions.md#adr-077)) |
-| `aarch64-apple-darwin` | Mach-O | `aapcs64` | 16 | `neon` | Main, words and flat memory |
-| `aarch64-unknown-linux-gnu` | ELF64 | `aapcs64` | 16 | `neon` | [Later step](machine-2.md) |
-| `x86_64-apple-darwin` | Mach-O | `sysv64` | 64 | `sse2` | [Later step](machine-2.md) |
-| `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` | COFF | `win64` | 64, 16 | `sse2`, `neon` | [Later step](machine-2.md) |
+Target names follow Lyren's `<processor>_<system>` convention ([chapter 35][l35t]),
+matching [`coda/targets`][targets].
 
-All are little-endian with pointers of 64 bits and a stack aligned to 16 bytes. Wasm has
+| Target | Format | Byte order | C convention | Largest alignment | Needed feature | State |
+| --- | --- | --- | --- | ---: | --- | --- |
+| `x64_linux` | ELF64 | little | `sysv64` | 64 | `sse2` | Main (Wire v1); first condition for alpha ([ADR-077](decisions.md#adr-077)) |
+| `aarch64_macos` | Mach-O | little | `aapcs64` | 16 | `neon` | Main (Wire v1); alpha in [second part](machine-2.md) |
+| `aarch64_linux` | ELF64 | little | `aapcs64` | 16 | `neon` | Main (Wire v1 programs); alpha in [second part](machine-2.md) |
+| `riscv64_linux` | ELF64 | little | `lp64d` | 16 | `rv64gc` | Main (Wire v1 programs); alpha in [second part](machine-2.md) |
+| `loongarch64_linux` | ELF64 | little | `lp64d` | 16 | `lp64d` | Main (Wire v1 programs); alpha in [second part](machine-2.md) |
+| `ppc64le_linux` | ELF64 | little | `elfv2` | 16 | `altivec` | Main (Wire v1 programs); alpha in [second part](machine-2.md) |
+| `s390x_linux` | ELF64 | big | `s390x` | 16 | `z13` | Main (Wire v1 programs); alpha in [second part](machine-2.md) |
+| `x64_macos` | Mach-O | little | `sysv64` | 64 | `sse2` | [Later step](machine-2.md) |
+| `x64_windows`, `aarch64_windows` | COFF | little | `win64` | 64, 16 | `sse2`, `neon` | [Later step](machine-2.md) |
+
+All have 64-bit pointers and a stack aligned to 16 bytes (8 bytes on `s390x_linux` per
+ABI). All are little-endian except `s390x_linux`, which is big-endian; Wire v1 flat
+memory keeps little-endian byte order on every target. Wasm has
 [its own page](wasm.md). [Boards](later.md#35-boards-board) and
 [targets without an operating system](later.md#36-targets-without-an-operating-system)
 come later. Any other name is refused.
@@ -586,13 +597,15 @@ A tool may do less. It then names what it cannot do and never cuts anything off.
 | Allocator | Which import `alloc` and `free` call, and its signature, is not written anywhere |
 | The entry of main and floats | `uint64_t` words can carry their bits, but nothing says so |
 
-[machine]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md
-[x86]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#x86-64
-[witness]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#witness
-[calls]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#calls-and-frames
-[moves]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#moves
-[memory]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#memory-and-streams
-[programs]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#programs
-[spots]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#print-the-spots
+[machine]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md
+[targets]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md
+[x86]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/x64/README.md
+[witness]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#witness
+[calls]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#calls-and-frames
+[moves]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#moves
+[memory]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#memory-and-streams
+[programs]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md#programs
+[spots]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#print-the-spots
 [psabi]: https://gitlab.com/x86-psABIs/x86-64-ABI
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/35-abi.md#native
+[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#native
+[l35t]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#names-of-targets

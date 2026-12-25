@@ -454,9 +454,9 @@ Bounds on work, allocations or bytes are no part of a module. A build can
 | Order of inputs that point into one object | The callee takes two pointers for two objects. It cannot join neighbouring ranges of them. The caller can |
 | Protocols and mappings | They have no JSON form. It is also open where the direction, the order and the care for the cache of a device are written |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
-[actions]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#actions
-[charges]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#charges
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md
-[l23]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/23-provenance.md#one-derivation-rule
-[l31]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/31-cost.md#stack-capacity
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
+[actions]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#actions
+[charges]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#charges
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md
+[l23]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/23-provenance.md#one-derivation-rule
+[l31]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/31-cost.md#stack-capacity

@@ -115,6 +115,29 @@ chooses once and not in every turn of a loop.
 
 The baseline is always there: the edge for 0 leads to code without `needs`.
 
+### 4.1 Lowering Lyren's `has f` evidence
+
+In Lyren ([chapter 35][l35f]), `cpu.find f` returns `option (has f)`, and
+`env.target.find f` evaluates to a build-time constant of the same type. A value of
+`has f` takes zero storage, may be passed into other functions, and may be kept in a
+record or closure.
+
+Because Coda checks `needs` by CFG dominance and function headers rather than tracking
+zero-size evidence tokens, the lowering bridges `has f` in two ways:
+
+1. **Direct calls (`f` passed as an argument)**: erase the zero-size `has f` parameter
+   and attach the corresponding feature name to the callee's `needs` list. Any caller
+   inside the `some` branch of `cpu.find f` (dominated by `["feature", ...]`) or with
+   the same `needs` satisfies rule 1 directly.
+2. **Stored or escaped `has f`**: when a program stores `has f` in a data structure or
+   closure and uses it where `["feature", ...]` no longer dominates, the lowering takes
+   a `ref` to the guarded specialization inside the `1` branch (which rule 1 allows)
+   and carries that function reference (or calls through the specialization's `needs`
+   closure) rather than naming the guarded function from an unguarded block.
+3. **Target-guaranteed features**: when the build profile guarantees `f`, both
+   `env.target.find f` and `cpu.find f` lower to the `some` branch and the lowerer
+   folds `["feature", ...]` to `1`.
+
 ## 5. Lowering
 
 | Form | x86-64, `sse2` only | arm64 | Wasm |
@@ -149,5 +172,6 @@ join two equal operations into one of 256 bits.
 | `fma`, conversions, minimum, sums with saturation | They work lane by lane. A form follows once Lyren [names the operation][l43] |
 | Sum of all lanes | The order decides the result for floats. It is written with `lane` until Lyren fixes one |
 
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/35-abi.md
-[l43]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/43-operations.md
+[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md
+[l35f]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#features-of-the-processor
+[l43]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/43-operations.md

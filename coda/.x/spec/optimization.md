@@ -123,21 +123,23 @@ names. A new pass needs [decision A](#7-decisions-that-are-needed).
 | Pass | Rows |
 | --- | --- |
 | `fold` | S1, S2, S8, S9, S10, S11, S15, S16 |
-| `share` | S3, S4 |
+| `share`, `pure` (with `summary`) | S3, S4 (including pure calls) |
 | `dead` | S5, S6 |
 | `ranges` | S7, S12, C4, K1, K7 |
 | `inputs`, `line` | C3; C1, C2 |
-| `inline`, `loop`, `uncalled` | I1; C9, C10; I7 |
+| `charges` | K5 |
+| `loads` | M6 (intra-block flat memory) |
+| `hoist` | L2 (pure loop-invariant code motion) |
+| `inline`, `embed`, `given`, `loop`, `halt`, `uncalled` | I1; I2/I3; C9, C10; C2; I7 |
 | **New** | |
-| `join-charges` | K5 |
 | `switch-and-cfg` | S13, C5, C6, C7, C8 |
-| `load-elimination` | M6, M19, M20 |
+| `load-elimination` | M6 (inter-block / owned), M19, M20 |
 | `store-and-copy-opt` | S14, M7, M8, M9, M21 |
 | `sroa-and-slot-reuse` | M1, M2, M3, M10, M11, M12, J11 |
-| `loop-opt` | L1 to L14, K2, K3, M16, M18 |
+| `loop-opt` | L1, L3 to L14 (and memory/call extensions of L2), K2, K3, M16, M18 |
 | `vectorize` | V1 to V6 |
-| `interprocedural-opt` | I3, I4, I5, I8, I9, I10, I20 |
-| `profile-specialize` | I2, I12, I13, I14, J3, J4, J5 |
+| `interprocedural-opt` | I4, I5, I8, I9, I10, I20 |
+| `profile-specialize` | I12, I13, I14, J3, J4, J5 |
 | **No pass on modules** | |
 | Lowering to a target | G1 to G19, C11, K6, S17, I15, J2 |
 | Front end | M13, I17, I18, I19, J10, J12 |
@@ -377,19 +379,19 @@ One row for each one. "Left" names what the proposal does not take and the reaso
 | [QBE][qbe] | A small set of types and forms that one person can read, a clear border to the C ABI | Trust in the front end. Pointers as plain integers and raw memory without a contract: a wrong access has no defined result |
 | [WebAssembly][wasm] | Validation before the run, traps with a defined place, flat memory with bounds, imports as the only way out | The operand stack and nested control as the inner form: passes want a graph. Linear memory as the only memory: it does not know objects, so a freed one can still be read. Free choice of [NaN bits][nan]. Its validation says nothing about a correct translation |
 
-[plan]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations.md
-[rule]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/rule.md
-[forms]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/rule.md#facts
-[facts]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/facts.md
-[order]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/order.md
-[steps]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/order.md#steps
-[measure]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/order.md#measurements
-[questions]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/order.md#questions
-[passes]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#optimize-a-module
-[charges]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#charges
-[cost]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#what-the-charges-cost
-[placement]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/25-placement.md#destination-passing
-[l38]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/38-rules.md
+[plan]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations.md
+[rule]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/rule.md
+[forms]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/rule.md#facts
+[facts]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/facts.md
+[order]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md
+[steps]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#steps
+[measure]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#measurements
+[questions]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#questions
+[passes]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#optimize-a-module
+[charges]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#charges
+[cost]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#what-the-charges-cost
+[placement]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/25-placement.md#destination-passing
+[l38]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/38-rules.md
 [llvm]: https://llvm.org/docs/LangRef.html
 [ub]: https://llvm.org/docs/UndefinedBehavior.html
 [clif]: https://github.com/bytecodealliance/wasmtime/blob/main/cranelift/docs/ir.md

@@ -8,7 +8,9 @@ the [first part](machine.md). None of it is a condition for the main backend, ex
 that [M3](overview.md) wants floats and atomics on arm64 too.
 
 The [path of main][machine] has the registers, frames, words, flat memory, streams,
-charges and the object file for arm64 on macOS. It is not repeated here.
+charges and native emission for `aarch64_macos`, `aarch64_linux`, `riscv64_linux`,
+`loongarch64_linux`, `ppc64le_linux`, and `s390x_linux` (big-endian). It is not
+repeated here.
 
 ## 1. arm64
 
@@ -232,10 +234,12 @@ The start code calls `main` and then `ExitProcess` with the status.
 Each step is done when a sum, an object in data, a call of an import and a pointer to a
 function link and run, in both directions with C.
 
-1. Floats and atomics for arm64 on macOS (M3).
-2. ELF64 for arm64.
-3. Mach-O for x86-64, then programs without the system's linker.
-4. COFF for x86-64, then arm64, then PE images.
+1. Floats and atomics for `aarch64_macos` (M3).
+2. F0/F1/F3 ELF64 objects and imports for `aarch64_linux`, then `riscv64_linux`,
+   `loongarch64_linux`, `ppc64le_linux`, and `s390x_linux` (Wire v1 programs already
+   run on all five).
+3. Mach-O for `x64_macos`, then programs without the system's linker.
+4. COFF for `x64_windows`, then `aarch64_windows`, then PE images.
 
 ## 6. Open points
 
@@ -246,5 +250,5 @@ function link and run, in both directions with C.
 | Windows on arm64 without `.reloc` | The system refuses an image that cannot move. So a static image is no choice there |
 | macOS without `dyld` | The old text had such images. No released system starts them for a user, so they are left out |
 
-[machine]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md
-[object]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#object-file
+[machine]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md
+[object]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#object-file

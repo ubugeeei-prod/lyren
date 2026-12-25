@@ -250,7 +250,8 @@ Settle first:
 
 ### 3.6 Targets without an operating system
 
-These are `x86_64-unknown-none` and `aarch64-unknown-none`, with ELF64, static linking
+These are `x64_none` (`x86_64-unknown-none`) and `aarch64_none` (`aarch64-unknown-none`),
+with ELF64, static linking
 and the C convention and first feature of the [Linux target](machine.md#12-targets).
 A [board](#35-boards-board) follows the same rules.
 
@@ -451,11 +452,11 @@ much is found.
 | When is a feature of section 2 dropped for good? | No rule. Suggestion: when the lowering is complete and its measurement shows no loss |
 
 [old]: https://github.com/ubugeeei-prod/lyren/tree/683260f6e/coda/.x/spec
-[l15]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/15-numeric.md#floating-semantics
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
-[l29]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/29-concurrency.md
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/35-abi.md#webassembly
-[l36]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/36-freestanding.md#board-contract
-[container]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/34-artifacts.md#container-10
-[query]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/34-artifacts.md#query-identity
-[storage]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/34-artifacts.md#storage-pressure
+[l15]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/15-numeric.md#floating-semantics
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations
+[l29]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/29-concurrency.md
+[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#webassembly
+[l36]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/36-freestanding.md#board-contract
+[container]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/34-artifacts.md#container-10
+[query]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/34-artifacts.md#query-identity
+[storage]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/34-artifacts.md#storage-pressure

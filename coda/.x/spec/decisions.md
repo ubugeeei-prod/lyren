@@ -657,6 +657,6 @@ Points about the forms of tokens are in [types](types.md) and [memory](memory.md
 | Do limits on allocations or work need a field? (ADR-034) | The old text had seven fields for each function. The new forms have none |
 | What does the IR section of a container hold? (ADR-046) | JSON or a later binary form. Nobody has decided |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
-[order]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/optimizations/order.md#questions
-[passes]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#pass-obligations
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
+[order]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#questions
+[passes]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#pass-obligations

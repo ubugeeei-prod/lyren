@@ -5,7 +5,7 @@
 
 Status: proposed. This page says what Coda is for, what Lyren needs from it and in
 which order to build that. It replaces chapters 00, 01, 26, 27 and 43. Facts about
-main are those of revision `1a84ed0f6`.
+main are those of revision `ba91ef2f3`.
 
 ## 1. What Coda is
 
@@ -40,14 +40,14 @@ C0 compiles today.
 
 | Part | In main | Proposed |
 | --- | --- | --- |
-| Format, verifier, interpreter | Words, calls, flat memory, input and output, charges | Floats, references, owned memory, atomics |
-| Passes | Nine | Passes that use tokens, with [checks](verification.md) |
-| Wasm | Scalar modules | [Memory and the new forms](wasm.md) |
-| Native | arm64 on macOS, whole programs, all of C0 among them | [Linux x86-64](machine.md) first |
-| Producer | A [lifter][lift] from B0 images. Types and owners are gone there, so it serves for measurements | The lowering of checked terms |
+| Format, verifier, interpreter | Words, calls, flat memory, input and output, charges (`coda/graph`) | Floats, references, `data`, host imports, owned memory, atomics, vectors |
+| Passes | Sixteen (`fold`, `ranges`, `dead`, `share`, `pure`/`summary`, `inputs`, `line`, `charges`, `loads`, `hoist`, `given`, `inline`, `embed`, `loop`, `uncalled`, `halt`) | Passes that use tokens, loops/vectors, with [checks](verification.md) |
+| Wasm | Flat memory, all Wire v1 actions and charges (`compile`), WASI Preview 1 commands (`compile_wasi`, wired into `lyr build` `wasip1`) | [F0 `data`/imports/`ref`, floats, atomics, owned memory, vectors](wasm.md) |
+| Native | Seven targets (`x64_linux`, `aarch64_macos`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux`) across `coda/{machine,system,arch,targets}` | [F0–F5 forms, C ABI, stack charges, and further targets](machine.md) |
+| Producer | Both the B0 [lifter][lift] and [`next_coda`][next_coda] lowering checked next-dialect terms (scalars, ADTs, unions, flat-memory cells/boxes/arrays/vectors/strings, `fail`/`attempt`, closed closures) | Open function references (P2), host/float/thread lowering, owned tokens (P3) |
 
-The tools are written in S0 and built by the Lyren compiler. That is no dependency of
-the format.
+The tools are written in S0, packaged into nested `coda/*` packages, and built by `lyr`.
+That is no dependency of the format.
 
 ## 3. Features
 
@@ -74,7 +74,7 @@ The first design had 30 features. Seven need forms of their own
 | Products and tuples | One value for each field. In memory a layout with fixed offsets |
 | Vectors and masks | [`v128`](vectors.md), as many as the lanes fill |
 | `refine t p` | The words of t. The predicate is tested where Lyren has no proof, and it leaves nothing behind |
-| Choice by processor | [`feature`](vectors.md#4-processor-features) and a function with `needs` |
+| Choice by processor | [`feature`](vectors.md#4-processor-features) and a function with `needs` (`cpu.find f : option (has f)` evidence propagates `needs` or captures a `ref` inside the `1` branch) |
 | Sums, `option`, `result` | A tag and the words of the largest alternative, or the compact code of the [layout](types.md). A match is a `switch` |
 | `unit`, `never` | No value. A block that no path leaves by a return |
 | `fail e` and `with attempt` | A result list that starts with a tag. The caller branches on it. Several failure types are cases of one tag. If a result owns an object, each case is an [outcome](instructions.md#outcomes) |
@@ -151,13 +151,13 @@ track.
 
 | Track | Step | Done when |
 | --- | --- | --- |
-| **Producer** | P1. Lower checked terms of the next dialect to Wire v1 as it is: words, sums, failures as tags, flat memory, `room` | The programs of the generator suite give the same output through Coda |
+| **Producer** | P1. Lower checked terms of the next dialect to Wire v1 as it is: words, sums, failures as tags, flat memory, `room` | Done for the Wire v1 fragment in [`next_coda`][next_coda]; remaining generator cases need F0/F1/F3 or flat-memory deallocation in Program mode |
 | | P2. Function references | Closures and open dictionaries run without a `switch` over all candidates |
 | | P3. Owners and loans as tokens | The same programs, with owned memory for the types that were chosen for it |
-| **Machine** | M1. Linux x86-64 on the shared register choice and witness | Whole programs agree with the interpreter and with arm64 |
+| **Machine** | M1. Native targets on the shared register choice and witness | Done for Wire v1 across seven targets in [`coda/targets`][targets]; F0 (`data`, imports, `ref`) follows next |
 | | M2. Stack from [charges](memory.md) | A recursion to the last admitted frame does not touch the guard page |
-| | M3. Floats, then atomics and volatile, on both processors | Results agree bit by bit. Forbidden outcomes are absent in the model |
-| | M4. Wasm with memory and actions | The compiler no longer answers `unsupported instruction` |
+| | M3. Floats, then atomics and volatile, on `x64_linux` and `aarch64_macos` (then other targets) | Results agree bit by bit. Forbidden outcomes are absent in the model |
+| | M4. Wasm with memory, actions and WASI Preview 1 | Done for Wire v1 (`compile` and `compile_wasi`); F0/F1/F3/F5 forms follow as each format step lands |
 | **Format** | F0. Flat memory with [data, all widths, `copy`, imports](host.md), arguments and status | A program reads a file, sorts its lines and writes them. A C program calls a library twice, and the second call sees what the first one stored |
 | | F1. `f32` and `f64` in reader, verifier and interpreter | The numeric cases of Lyren |
 | | F2. `slot`, `alloc`, accesses, `split`, `merge`, lending to calls, outcomes | Each claim of the verifier has a module that is refused without it. The interpreter tracks objects and never contradicts the verifier |
@@ -252,11 +252,13 @@ reader and verifier.
 | May a trap report its reason? (Q4) | Yes, as a diagnostic that no program can read |
 | Shapes, certificates or flat memory for trees? | Flat memory now, shapes after an experiment |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
-[lift]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/lift/README.md
-[spec]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/README.md
-[l24]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/24-layout.md
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
-[l26]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/26-destruction.md#exit-paths
-[l30p]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/30-execution.md#operation-preconditions
-[l30]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/30-execution.md#panic-free-safe-code
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
+[lift]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/lift/README.md
+[next_coda]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/coda/README.md
+[targets]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md
+[spec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/README.md
+[l24]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/24-layout.md
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations
+[l26]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/26-destruction.md#exit-paths
+[l30p]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/30-execution.md#operation-preconditions
+[l30]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/30-execution.md#panic-free-safe-code
