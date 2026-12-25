@@ -581,14 +581,14 @@ value. Status 1 means it failed and already dropped what it held.
 - **Pointers and writes.** `with unsafe (e)` is `e`. A write to a place ends every
   `ptr t` to it, so a pointer that may still be read has the value that the place had when
   `ptr.from_ref` made it, and it holds that value. A local that may be written has a
-  record in the table of the cells, which each use reads and the end of its scope gives
-  back: one that its scope writes as `x := e;` or, in a unit that does so or names
-  `from_mut`, hands to a call. A `ptr_mut t` and a `mut t` are the number of the record,
-  and a guard proves nothing about a local with one. An access that the
-  [evaluator](../interpret/pointers.md) ends as invalid is not found here. Unsupported
-  are a pointer to anything but a named number or bool, one in a tuple, a record or an
-  option, `p.y := e;`, a write to a value of two words, as a `u64`, and a function that
-  lends such a local on, since it holds a copy.
+  record in the table of the cells for each word, which a use reads and the end of its
+  scope gives back: one that its scope writes as `x := e;` or `x.y := e;` or hands to a
+  call. A `mut t` is the [numbers of these records](places.lyr), so those of a field are
+  some of them. A `ptr_mut t` is one number, and a guard proves nothing about such a
+  local. An access that the [evaluator](../interpret/pointers.md) ends as invalid is not
+  found here. Unsupported are a pointer to anything but a named number or bool, one in a
+  tuple, a record or an option, a write to a text or a tuple with labels, and a function
+  that lends such a local on, since it holds a copy.
 - **Direct initialization.** `box e` is an ordinary strict call: it
   evaluates `e`, then requests the box's slot, like a constructor with
   one field. `box.init e` reserves the box's slot first and runs `e`
