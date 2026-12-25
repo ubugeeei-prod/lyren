@@ -16,6 +16,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 5 | 0.94, 0.78 | 1.00, 1.00 | 0.78, 0.83 | 0.94, 0.79 | 1.00, 0.91 | 1.00, -0.02 | 0 |
 | 6 | 1.00, 1.00 | 0.90, 1.00 | 0.91, 1.00 | 0.94, 0.79 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 | 7 | 1.00, 1.00 | 0.82, 1.00 | 0.91, 0.91 | 0.93, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
+| 8 | 1.00, 1.00 | 0.82, 0.83 | 0.78, 0.91 | 1.00, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -28,6 +29,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 5 | 1.79, 2.00, 0.00 | 1.91, 1.91, 1.41 | 1.20, 1.58, 0.00 | 1.75, 1.95, 0.00 | 1.08, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 6 | 2.00, 2.00, 0.00 | 2.00, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 1.91, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 7 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
+| 8 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.58, 0.00 | 2.00, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -315,3 +317,64 @@ a gain, and the reason to change it is what the judges and a reader see: the lin
 Next: no message is far behind the clear ones any more. `missing_field` is the lowest,
 with 20, and could name the fields that the type has. For more than that the 18 programs
 are used up. New ones should come from real sessions.
+
+## Round 8, 25 December 2026
+
+One message changed, that of `missing_field`. It said only that the type has no field
+`height`. Now it goes on: `Its fields are width and depth. Use one of them or add height
+to the type`. A field with a similar name still comes alone, as in `misspelled_name`.
+
+The other 17 messages are the same as in round 7. Expected, written down before the
+judges ran:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| `missing_field` has 22 or more | 22, after 20 in rounds 6 and 7 |
+| Its *action* is 2 or more of 4 | 2, after 0 |
+| The other 17 keep their mean within 1.0, and none moves by more than 4 | 22.9 after 23.1. None moved by more than 1 |
+| The mean total is 22.9 or more | 22.9 |
+| At least 34 of 36 repairs work, both of `missing_field` among them | Missed. 32 do, and both of `missing_field` |
+
+The clear messages have 22.9 too. What the round shows:
+
+- Both judges gave `missing_field` 1 for *action* because the reader still has to choose
+  the field. The clear message got 1 from both for the same reason. The checker cannot
+  know which field was meant, so this is what such a message can have.
+- *Action* fell to 0.78 on the tune cases. In four of its five splits a judge asks
+  whether a fact asks for something, as `A similar name is height` or `Expected u32, found
+  string` does. That was open in round 5 already, and it is for a round about the rubric.
+- The gain does not show in the repairs. All ten attempts without a message
+  repaired this program as well.
+
+Eight new repairers tried every message twice:
+
+| Message | Round 7, of 36 | Round 8, of 36 |
+| --- | --- | --- |
+| None | 25 repaired | 26 repaired, 1 detour |
+| Wrong | 11 repaired, 4 detours | 13 repaired, 2 detours |
+| Compiler | 34 repaired | 32 repaired |
+| Clear | 36 repaired | 36 repaired |
+
+The four failures are two each of two old messages, and all attempts so far say more
+than these two:
+
+| Case | Message of the compiler | Repaired with it | With none | With the clear one |
+| --- | --- | ---: | ---: | ---: |
+| unclosed_group | Up to round 6: `Expected ) to close the group` | 6 of 6 | 9 of 10 | 9 of 10 |
+| unclosed_group | Since round 7: `Write ) behind the last thing that it should hold` | 1 of 4 | | |
+| missing_semicolon | Since round 5: `Expected ; before the next step` | 5 of 8 | 0 of 10 | 9 of 10 |
+
+- The message that `unclosed_group` has since round 7 makes the repairs worse, although
+  the judges gave it 22 after 12. All three failures write `add (times 2 3 (times 4 5))`.
+  They follow the advice to the end of the line, and the old message gave none. So
+  round 7 was wrong to call its failed repair luck.
+- All three failures of `missing_semicolon` put the `;` where it is missing and take the
+  next one away, as if the message asked to move it.
+
+Two replays at the same time spoil each other, because both write to the same files. This
+happened here at first and counted eight results wrong. Each pass was replayed again
+alone, twice with the same result, and so was round 7.
+
+Next: change the advice of `unclosed_group`, since a parser that does not know where the
+group ends should not sound as if the end of the line will do. Then let the message of
+`missing_semicolon` say that a `;` is missing behind this step, and no more.
