@@ -2,67 +2,6 @@
 // helpers, the frame steps and the direct calls into them. lower.lyr
 // installs them in a table, one body per slot, and emits from it.
 
-// One internal function per instruction. Relative stack pointers index
-// the final memory page. Wasm memarg offsets keep both stacks private.
-// The table also stores nine shared functions, two optional WASI
-// adapters, the bodies of the two slot helpers and the two frame steps,
-// the patterns that select them, the two direct calls into the slot
-// helpers and the two Consts that do a whole call of one. The first byte
-// of each slot is its body size. A marker ff stands for the record's
-// immediate.
-let {super} slot :=
-  | (op : u32) : u32 -> op * 256
-
-let install :=
-  | (table : bytes) (start : u32) (code : bytes) (i extra : u32) : u32 ->
-    match size code - i with
-      | 0 -> put (table, start, i + extra)
-      | _ -> (
-        let x      := get (code, i);
-        let _      := put (table, start + 1 + i, x);
-        let growth := match x with
-          | 255 -> extra + 4
-          | _   -> extra;
-        install table start code (i + 1) growth
-      )
-
-let {super} body :=
-  | (table : bytes) (op : u32) (code : bytes) : u32 -> install table (slot op) code 0 0
-
-// C0 spends about five instructions on each byte of a literal, and both
-// the tool archive and the playground's backend module grow with them,
-// so the templates of the shared functions and slot helpers are packed
-// four bytes to a little-endian word. Only the direct calls hold an ff
-// marker.
-// tests/compiler/wasm/bodies.lyr spells out every byte again.
-let put_word :=
-  | (table : bytes) (at w : u32) : u32 -> (
-    let _ := put (table, at, w % 256);
-    let _ := put (table, at + 1, w / 256   % 256);
-    let _ := put (table, at + 2, w / 65536 % 256);
-    put (table, at + 3, w / 16777216)
-  )
-
-let eight :=
-  | (table : bytes) (at w0 w1 w2 w3 w4 w5 w6 w7 : u32) : u32 -> (
-    let _ := put_word table at w0;
-    let _ := put_word table (at + 4)  w1;
-    let _ := put_word table (at + 8)  w2;
-    let _ := put_word table (at + 12) w3;
-    let _ := put_word table (at + 16) w4;
-    let _ := put_word table (at + 20) w5;
-    let _ := put_word table (at + 24) w6;
-    put_word table (at + 28) w7
-  )
-
-// The size and the first eight words of a template. Longer templates
-// continue with eight at 32-byte steps.
-let template :=
-  | (table : bytes) (op length w0 w1 w2 w3 w4 w5 w6 w7 : u32) : u32 -> (
-    let _ := put (table, slot op, length);
-    eight table (slot op + 1) w0 w1 w2 w3 w4 w5 w6 w7
-  )
-
 let {super} runtime :=
   | (t : bytes) : u32 -> (
     // Functions 2..5 push and pop the operand and return stacks.
@@ -85,6 +24,51 @@ let {super} runtime :=
     let octet := template t 25 14
       1090527232 72286848 537591872 2816 0 0 0 0;
     run_loop t
+  )
+
+// The size and the first eight words of a template. Longer templates
+// continue with eight at 32-byte steps.
+let template :=
+  | (table : bytes) (op length w0 w1 w2 w3 w4 w5 w6 w7 : u32) : u32 -> (
+    let _ := put (table, slot op, length);
+    eight table (slot op + 1) w0 w1 w2 w3 w4 w5 w6 w7
+  )
+
+// One internal function per instruction. Relative stack pointers index
+// the final memory page. Wasm memarg offsets keep both stacks private.
+// The table also stores nine shared functions, two optional WASI
+// adapters, the bodies of the two slot helpers and the two frame steps,
+// the patterns that select them, the two direct calls into the slot
+// helpers and the two Consts that do a whole call of one. The first byte
+// of each slot is its body size. A marker ff stands for the record's
+// immediate.
+let {super} slot :=
+  | (op : u32) : u32 -> op * 256
+
+let eight :=
+  | (table : bytes) (at w0 w1 w2 w3 w4 w5 w6 w7 : u32) : u32 -> (
+    let _ := put_word table at w0;
+    let _ := put_word table (at + 4)  w1;
+    let _ := put_word table (at + 8)  w2;
+    let _ := put_word table (at + 12) w3;
+    let _ := put_word table (at + 16) w4;
+    let _ := put_word table (at + 20) w5;
+    let _ := put_word table (at + 24) w6;
+    put_word table (at + 28) w7
+  )
+
+// C0 spends about five instructions on each byte of a literal, and both
+// the tool archive and the playground's backend module grow with them,
+// so the templates of the shared functions and slot helpers are packed
+// four bytes to a little-endian word. Only the direct calls hold an ff
+// marker.
+// tests/compiler/wasm/bodies.lyr spells out every byte again.
+let put_word :=
+  | (table : bytes) (at w : u32) : u32 -> (
+    let _ := put (table, at, w % 256);
+    let _ := put (table, at + 1, w / 256   % 256);
+    let _ := put (table, at + 2, w / 65536 % 256);
+    put (table, at + 3, w / 16777216)
   )
 
 // Function 8 guards against reentry and spends one of five billion fuel
@@ -190,6 +174,12 @@ let {super} frame_steps :=
     template t 36 7 159389704 7899184 0 0 0 0 0 0
   )
 
+let {super} helper_calls :=
+  | (t : bytes) : u32 -> (
+    let load := helper_call t 37 31;
+    helper_call t 38 61
+  )
+
 // A Call into a slot helper pushes its return address and calls the
 // helper's function directly, so the helper's first record needs no
 // dispatch. Its marker is that function's index. The Call then charges
@@ -198,12 +188,6 @@ let helper_call :=
   | (t : bytes) (op charge : u32) : u32 -> (
     let _ := template t op 16 268444416 1107234820 184755231 0 0 0 0 0;
     put (t, slot op + 9, charge)
-  )
-
-let {super} helper_calls :=
-  | (t : bytes) : u32 -> (
-    let load := helper_call t 37 31;
-    helper_call t 38 61
   )
 
 // C0 pushes a local's offset with a Const just before each Call of a
@@ -243,3 +227,19 @@ let {super} local_calls :=
     let read_call := body t 39 "\x00\x41\xff\x10\x09\x0b";
     body t 40 "\x00\x41\xff\x10\x0a\x0b"
   )
+
+let {super} body :=
+  | (table : bytes) (op : u32) (code : bytes) : u32 -> install table (slot op) code 0 0
+
+let install :=
+  | (table : bytes) (start : u32) (code : bytes) (i extra : u32) : u32 ->
+    match size code - i with
+      | 0 -> put (table, start, i + extra)
+      | _ -> (
+        let x      := get (code, i);
+        let _      := put (table, start + 1 + i, x);
+        let growth := match x with
+          | 255 -> extra + 4
+          | _   -> extra;
+        install table start code (i + 1) growth
+      )

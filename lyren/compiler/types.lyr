@@ -1,5 +1,99 @@
 // Ask C0 to finish checking before emitting any facts. Each row describes
 // one source occurrence using its zero-based byte offset, name and type.
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let b       := alloc arena_size;
+    let checked := analyze b false;
+    facts b "u32bytesbool -> " token_rows
+  )
+
+// Walk the 12-byte token records from token_rows. A token below the symbol
+// table at symbol_rows is punctuation or a keyword, not a name.
+let facts :=
+  | (b pool : bytes) (p : u32) : u32 -> match word b p with
+    | 0 -> 0
+    | _ -> (
+      let id := word b p;
+      let _  := match true with
+        | _ when id < symbol_rows   -> 0
+        | _ when is_label_token b p -> 0
+        | _                         -> fact_row b pool p id;
+      facts b pool (p + 12)
+    )
+
+// A label is no occurrence of the name that it spells: ( or a comma comes
+// before it and a colon or := after it. A binder there has its own fact.
+let is_label_token :=
+  | (b : bytes) (p : u32) : bool -> match true with
+    | _ when 0 < fact_type b p -> false
+    | _ when starts_component (word b (p - 12)) -> match word b (p + 12) with
+      | 58  -> true
+      | 139 -> true
+      | _   -> false
+    | _                                         -> false
+
+// In a unit with modules, a name before a colon or := keeps the row of its
+// spelling in place of a type, see modules.lyr of C0.
+let fact_type :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let t := word b (p + 4);
+    match t < symbol_rows with
+      | true  -> t
+      | false -> match t < image_magic with
+        | true  -> 0
+        | false -> t
+  )
+
+let starts_component :=
+  | (kind : u32) : bool -> match kind with
+    | 40 -> true
+    | 44 -> true
+    | _  -> false
+
+let fact_row :=
+  | (b pool : bytes) (p id : u32) : u32 -> (
+    let t    := fact_type b p;
+    let kind := word b (id + 8);
+    match true with
+      | _ when kind = 4294967292 -> match t with
+        | 0 -> 0
+        | _ -> function_row b pool p id t
+      | _ when 0 < t    -> (
+        let _ := print_num (word b (p + 8));
+        let _ := write 9;
+        let _ := spelling (b, id);
+        let _ := write 9;
+        let _ := type_spelling b pool t;
+        write 10
+      )
+      | _ when kind = 0 -> 0
+      | _ when kind = 4294967294 -> 0
+      | _ when kind = 4294967293 -> 0
+      | _                        -> function_row b pool p id id
+  )
+
+let function_row :=
+  | (b pool : bytes) (p id symbol : u32) : u32 -> (
+    let kind  := word b (symbol + 8);
+    let _     := print_num (word b (p + 8));
+    let _     := write 9;
+    let _     := spelling (b, id);
+    let _     := write 9;
+    let input := match kind with
+      | 4294967295 -> word b (id + 20)
+      | 4294967291 -> 0
+      | _          -> kind;
+    let _ := match input with
+      | 0 -> 0
+      | _ -> (
+        let _ := type_spelling b pool input;
+        flush (pool, 12, 16)
+      );
+    let _ := type_spelling b pool (word b (symbol + 12));
+    write 10
+  )
+
 let spelling :=
   | (b : bytes, id : u32) : u32 -> (
     let start := word b id;
@@ -49,18 +143,6 @@ let type_spelling :=
       write 41
     )
 
-// A component with its label, if it has one, as in x : u32.
-let field_spelling :=
-  | (b pool : bytes) (t : u32) : u32 -> match labeled_type b t with
-    | false -> type_spelling b pool t
-    | true  -> (
-      let _ := spelling (b, word b t);
-      let _ := write 32;
-      let _ := write 58;
-      let _ := write 32;
-      type_spelling b pool (word b (t + 4))
-    )
-
 // The components after the first. A labeled product stays flat and another
 // product keeps its own parentheses.
 let rest_spelling :=
@@ -92,95 +174,14 @@ let labeled_type :=
     | false -> false
     | true  -> is_label (word b t)
 
-// In a unit with modules, a name before a colon or := keeps the row of its
-// spelling in place of a type, see modules.lyr of C0.
-let fact_type :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let t := word b (p + 4);
-    match t < symbol_rows with
-      | true  -> t
-      | false -> match t < image_magic with
-        | true  -> 0
-        | false -> t
-  )
-
-let fact_row :=
-  | (b pool : bytes) (p id : u32) : u32 -> (
-    let t    := fact_type b p;
-    let kind := word b (id + 8);
-    match true with
-      | _ when kind = 4294967292 -> match t with
-        | 0 -> 0
-        | _ -> function_row b pool p id t
-      | _ when 0 < t    -> (
-        let _ := print_num (word b (p + 8));
-        let _ := write 9;
-        let _ := spelling (b, id);
-        let _ := write 9;
-        let _ := type_spelling b pool t;
-        write 10
-      )
-      | _ when kind = 0 -> 0
-      | _ when kind = 4294967294 -> 0
-      | _ when kind = 4294967293 -> 0
-      | _                        -> function_row b pool p id id
-  )
-
-let function_row :=
-  | (b pool : bytes) (p id symbol : u32) : u32 -> (
-    let kind  := word b (symbol + 8);
-    let _     := print_num (word b (p + 8));
-    let _     := write 9;
-    let _     := spelling (b, id);
-    let _     := write 9;
-    let input := match kind with
-      | 4294967295 -> word b (id + 20)
-      | 4294967291 -> 0
-      | _          -> kind;
-    let _ := match input with
-      | 0 -> 0
-      | _ -> (
-        let _ := type_spelling b pool input;
-        flush (pool, 12, 16)
-      );
-    let _ := type_spelling b pool (word b (symbol + 12));
-    write 10
-  )
-
-// A label is no occurrence of the name that it spells: ( or a comma comes
-// before it and a colon or := after it. A binder there has its own fact.
-let is_label_token :=
-  | (b : bytes) (p : u32) : bool -> match true with
-    | _ when 0 < fact_type b p -> false
-    | _ when starts_component (word b (p - 12)) -> match word b (p + 12) with
-      | 58  -> true
-      | 139 -> true
-      | _   -> false
-    | _                                         -> false
-
-let starts_component :=
-  | (kind : u32) : bool -> match kind with
-    | 40 -> true
-    | 44 -> true
-    | _  -> false
-
-// Walk the 12-byte token records from token_rows. A token below the symbol
-// table at symbol_rows is punctuation or a keyword, not a name.
-let facts :=
-  | (b pool : bytes) (p : u32) : u32 -> match word b p with
-    | 0 -> 0
-    | _ -> (
-      let id := word b p;
-      let _  := match true with
-        | _ when id < symbol_rows   -> 0
-        | _ when is_label_token b p -> 0
-        | _                         -> fact_row b pool p id;
-      facts b pool (p + 12)
+// A component with its label, if it has one, as in x : u32.
+let field_spelling :=
+  | (b pool : bytes) (t : u32) : u32 -> match labeled_type b t with
+    | false -> type_spelling b pool t
+    | true  -> (
+      let _ := spelling (b, word b t);
+      let _ := write 32;
+      let _ := write 58;
+      let _ := write 32;
+      type_spelling b pool (word b (t + 4))
     )
-
-let main :=
-  | (_ : u32) : u32 -> (
-    let b       := alloc arena_size;
-    let checked := analyze b false;
-    facts b "u32bytesbool -> " token_rows
-  )
