@@ -79,7 +79,9 @@ The compiler checks u32, bool, bytes, (), nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
 two arms delimit a boolean match, so grouping is optional there. The
-compiler optimizes direct self calls in tail position. A call takes a
+compiler jumps where a [call is in tail
+position](calling-convention.md#calls-in-tail-position), also to another function. Any
+other call takes a
 [frame](calling-convention.md#frames) with the slots that its function needs, at
 most 62. A small function is [copied](calling-convention.md#copies-of-small-functions)
 to its calls and takes none. A byte region occupies two slots. Region bounds are

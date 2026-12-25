@@ -63,8 +63,8 @@ prints with those of io. They keep three rules.
   does for `get` and `put`.
 - What puts something into a region takes the region first and the index
   last, and answers with the index after it. So a pipe carries the index.
-- A loop over data calls itself in tail position. Only such a call takes no
-  room from the [calls that can nest](../.x/spec/s0/nested-calls.md).
+- A loop over data calls itself or the next function in tail position. Only such
+  a call takes no room from the [calls that can nest](../.x/spec/s0/nested-calls.md).
 
 ## Joined libraries
 

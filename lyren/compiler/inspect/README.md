@@ -155,8 +155,9 @@ through to the record after the Call. Branches move with the copy, so a
 branch to the Return lands on that record. Each inlined call skips the
 Call, the Return and one return stack entry. Fuel and return stack depth
 shrink and nothing else changes, so a program that halts within its fuel
-writes the same bytes. A function whose calls were all inlined loses its
-own records.
+writes the same bytes. A call in tail position is a Jump to the function. Its copy
+ends with a Jump to the Return of the caller, which costs what the two skipped
+records did. A function whose calls were all inlined loses its own records.
 
 Both requests check everything and plan every site before the first
 output byte, and both write through one emitter. Request `s` runs it into
@@ -260,10 +261,10 @@ entry writes it once and then runs the function as before.
 129 128 127 128 255 0 128 255 72 128 255 127 128 10
 ```
 
-An entry is a call of the function or a branch to its first record. A copy that
-C0 made of a small function is no entry. C0
-compiles a self call in tail position as a jump past the first record,
-so a loop counts one entry however many steps it takes. In
+An entry is a call of the function or a branch to its first record, as C0 writes
+it for a call of another function in tail position. A copy that C0 made of a small
+function is no entry. A call of a function to itself in tail position is a jump past
+the first record, so a loop counts one entry however many steps it takes. In
 [fib.lyr](../../../tests/compiler/inspection/fib.lyr), `fib 10` enters
 `fib` 177 times, as `2 * fib 11 - 1` predicts, and `count_down 5` enters
 `count_down` once.

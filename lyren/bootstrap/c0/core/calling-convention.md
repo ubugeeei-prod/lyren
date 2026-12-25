@@ -21,12 +21,24 @@ contiguous ranges. Wildcards consume their full range. A local initializer
 runs before its binding becomes visible. Scope exit restores the binding
 and slot cursors. A computed value of the unit is a function without inputs:
 its call takes nothing from the operand stack. The result stays on the
-operand stack while the function gives its frame back and returns. A
-direct self call in tail position jumps to the argument stores after
-computing every new word. A call in an arm is in tail position only if
-nothing follows the last arm of its match, also behind the parentheses
-around it. The previous frame remains readable during evaluation,
-including when swapping arguments.
+operand stack while the function gives its frame back and returns.
+
+### Calls in tail position
+
+A call in an arm is in tail position only if nothing follows the last arm of its
+match, also behind the parentheses around it. The function computes every new
+word while its frame is still readable, also when arguments change places. Then
+one of these follows:
+
+| Called function | Records | Return address |
+| --- | --- | --- |
+| The same one | A jump to its argument stores. The frame stays | That of the first call |
+| A small one that can be [copied](#copies-of-small-functions) | The copy. The function goes on to its end | None |
+| Any other one | The size of the frame, the move that gives it back, and a jump to the first record of the called function | That of the caller |
+
+A jump to the first record of a function is always such a call, so a tool that
+follows calls has to follow these jumps, too. Each function still has one return,
+its last record, even if no way leads there.
 
 ### Copies of small functions
 
@@ -38,7 +50,8 @@ call if all of this holds:
 - The definition ends before the call.
 - The function loads all its input words first, once each and in order, and then
   uses no slot. A function that uses no slot at all is fine, too.
-- It calls only routines of the runtime. A copy inside it is no call.
+- It calls only routines of the runtime, and no function in tail position. A copy
+  inside it is no call.
 - No jump leads to its stores, as a tail call of itself does.
 - At most 16 records follow the loads.
 
@@ -109,7 +122,8 @@ B0 has 4096 entries for operands and 4096 for return addresses. Neither ends
 before the frames do:
 
 - Each open call has a frame of 16 bytes or more. So at most 4032 are open, and
-  a routine of the runtime needs two return addresses more.
+  a routine of the runtime needs two return addresses more. A call in tail
+  position takes over the return address of a frame that has gone.
 - The words that wait in the open calls are at most a sixteenth of the bytes of
   their frames. The running function has at most 57 words more than a sixteenth
   of its own frame, and a routine of the runtime needs seven more. All frames

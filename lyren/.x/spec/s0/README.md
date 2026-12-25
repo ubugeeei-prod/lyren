@@ -104,8 +104,8 @@ pointer arithmetic, resizing, explicit free or persistent state.
 ### Nested calls
 
 Each call that has not returned holds a frame. All frames share 64,512 bytes, and
-a call that finds too little room always stops the program. A direct call of a
-function to itself in tail position takes over the frame of its caller, so every
+a call that finds too little room always stops the program. A function gives its
+frame back before a call in tail position, whichever function that calls, so every
 loop over data needs this form. At least 1,008 calls can nest if each function
 holds up to 16 words in names, see [Nested calls](nested-calls.md) for the sizes,
 an example of each form and `slack ()`.

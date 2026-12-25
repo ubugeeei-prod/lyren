@@ -140,9 +140,7 @@ key that leaves u32 fails at its item, since it cannot be compared.
 in each round, as `zip` does, passing over skips on either side. The
 first pair that differs decides, a traversal that ends first is less,
 and nothing is pulled after the decision. Equal pairs recur in tail
-position of `compare_items` alone: S0 runs only self tail calls in
-constant depth, and a comparison that went through a second function
-traps on 100000 equal items. `equal_items` answers whether the
+position, so 100000 equal items run in constant depth. `equal_items` answers whether the
 comparison is `equal`, and the relations whether it is one of the
 orderings they accept, as Rust's lt is `partial_cmp == Some(Less)`, so
 each pulls exactly what the comparison does. `is_sorted` keeps the
@@ -375,7 +373,5 @@ without ends or an exact length when called rather than by its type,
 and slots start zeroed rather than uninitialized. A
 `collect` that exhausts C0's arena traps instead of failing with oom,
 and spans release nothing, so source release on early exit is not
-observable. S0 runs only self tail calls in constant depth, so every
-consumer loops in one function: a collection whose loop passed through
-a second function per item trapped at 400 words, and
-[long.lyr](../../.x/tests/services/long.lyr) now collects 20000.
+observable. Every consumer recurs in tail position, so it runs in constant
+depth, and [long.lyr](../../.x/tests/services/long.lyr) collects 20000.

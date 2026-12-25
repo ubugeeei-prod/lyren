@@ -1,6 +1,7 @@
 # Nested calls
 
-Each call that has not returned holds a frame, also that of `main`. All frames
+Each call that has not returned holds a frame, also that of `main`. Only a call
+[in tail position](#loops) takes the place of its caller. All frames
 share 64,512 bytes, whatever [memory](README.md#memory) the program has. The size of a
 frame depends on the function:
 
@@ -27,9 +28,10 @@ the called function does anything.
 
 ## Loops
 
-A direct call of a function to itself in tail position takes over the frame of its
-caller. So a loop in this form runs for any number of rounds, and every loop
-over data needs it, with the result so far as an input.
+A call is in tail position if its result is the result of the function. Such a
+function gives its frame back before the called one takes its own, so nothing of it
+stays. So a loop in this form runs for any number of rounds, and every loop over
+data needs it, with the result so far as an input.
 
 ~~~lyren
 let sum :=
@@ -39,8 +41,37 @@ let sum :=
 ~~~
 
 The last arm could also add `get (data, at)` to the result of `sum`. Then each
-byte keeps a frame, and a text of 4,032 bytes already stops the program. Calls
-between two functions, also in tail position, hold a frame each.
+byte keeps a frame, and a text of 4,032 bytes already stops the program.
+
+The called function can also be another one. So each state of a scanner can be a
+function that calls the next state:
+
+~~~lyren
+let blank :=
+  | (text : bytes) (at words : u32) : u32 -> match at = size text with
+    | true  -> words
+    | false -> match 32 < get (text, at) with
+      | true  -> word text (at + 1) (words + 1)
+      | false -> blank text (at + 1) words
+
+let word :=
+  | (text : bytes) (at words : u32) : u32 -> match at = size text with
+    | true  -> words
+    | false -> match 32 < get (text, at) with
+      | true  -> word text (at + 1) words
+      | false -> blank text (at + 1) words
+~~~
+
+These calls are in tail position:
+
+- The last expression of the body, also as the last step of a sequence.
+- The last expression of an arm, if nothing follows the last arm of its match. The
+  same holds for a match in an arm of another one.
+- The function behind the last `|>` of such an expression.
+
+An operand, an input of another call, the value of a `let` and what a `match` looks
+at are not. A called function with a larger frame than its caller can still find too
+little room.
 
 ## What slack answers
 

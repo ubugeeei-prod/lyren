@@ -33,6 +33,7 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | A slot of a frame, a word on the stack | The value itself, without any instruction |
 | A place where several ways meet | A block. Its inputs are the words of the stack that are not the same on all ways |
 | A jump back to the start of the function | An edge back to a block, so a loop |
+| A jump to another function, behind the end of the frame | `tail` |
 | A branch to the trap | `check` |
 | The index of `get` or `put` | `lt_u` with the size, `check`, `add`, and then `load8` or `store8` |
 | A byte that is stored or written | A `check` that it is less than 256 before it |
