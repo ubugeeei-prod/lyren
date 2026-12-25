@@ -1,11 +1,13 @@
-// A B0 image: a header of four bytes, then five for each record. The last
-// byte of the header is the memory of the program in MiB. See
-// lyren/bootstrap/b0/README.md for what the records do.
+// A B0 image: a header of four bytes, then five for each record. The last byte of the
+// header is the memory of the program in MiB. See lyren/bootstrap/b0/README.md for what
+// the records do. The image of a process has a table in front of it, see imports.lyr.
 let env.package.graph.cells
 
 let env.package.lift.room
 
 let env.package.lift.refusal
+
+let env.package.lift.imports
 
 let {public} operation := (
   | add
@@ -64,12 +66,19 @@ let {public} operand :=
   | (b : bytes) (i : u32) : u32 -> cells.load4 b (5 * i + 5)
 
 let {public} memory :=
-  | (b : bytes) : u32 -> get (b, 3) * 1048576
+  | (b : bytes) : u32 -> match get (b, 3) with
+    | _ when get (b, 3) < 16 -> get (b, 3) * 1048576
+    | _                      -> get (b, 3) |> power
+
+let power :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | _ -> 2 * power (n - 1)
 
 // Read an image from standard input. Return the number of its records.
 let {public} take :=
   | (b : bytes) : u32 -> (
-    let stop  := fill b 0 (read 0);
+    let stop  := imports.take b |> fill b 4;
     let count := match has_header b stop with
       | true  -> (stop - 4) / 5
       | false -> refusal.malformed b;
@@ -90,8 +99,16 @@ let has_header :=
   | (b : bytes) (stop : u32) : bool -> match cells.load b 0 with
     | _ when stop < 9            -> false
     | _ when 0 < (stop - 4) % 5  -> false
-    | 16972 when get (b, 2) = 48 -> get (b, 3) - 1 < 15
+    | 16972 when get (b, 2) = 48 -> has_size b (get (b, 3))
     | _                          -> false
+
+// The memory in MiB, or the power of two of its bytes from 16 MiB to 1,024. Only a
+// process can have so much.
+let has_size :=
+  | (b : bytes) (n : u32) : bool -> match imports.count b with
+    | _ when n - 1 < 15 -> true
+    | 0                 -> false
+    | _                 -> n - 24 < 7
 
 // Only a constant and a branch have an operand, and each branch leads to a
 // record of the image.
