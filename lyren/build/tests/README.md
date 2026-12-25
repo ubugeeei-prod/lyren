@@ -99,10 +99,17 @@ a [`.x` directory](modules/tools/.x/) import from each other, and no other file
 can import from them.
 
 [darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
-silicon binds, because no Mac runs in CI. It reads the
-[list of the boot](../../../.x/darwin_units.lyr), so each unit has the text that
-the boot gives it. C0 refuses a name that a unit misses or declares twice, and
-a line that asks for memory behind another one.
+silicon binds, because no Mac runs in CI. It has no list of its own. The
+[boot](../../../.x/boot.sh) joins its first tools for it with `--mac-units DIR`,
+and the [list of the packer](../../../.x/darwin_units.lyr) has the others, so
+each unit has the text that the boot gives it. A list that names a missing file
+stops the join. C0 refuses a name that a unit misses or declares twice, and a line
+that asks for memory behind another one.
+
+The workspace fixture also boots a copy of the tree with a broken binder and then
+without it. Both times the boot must
+[name its step](../../bootstrap/b0/native/README.md#when-a-boot-stops) and the
+reason, and leave no install behind.
 
 [limits.lyr](limits.lyr) runs as its own program on the workspace in
 [limits](limits/.config.lyr), for which it writes four large parts. A library, a
