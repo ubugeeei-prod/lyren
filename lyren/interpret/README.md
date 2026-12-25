@@ -255,7 +255,8 @@ frame ends, in reverse order of acquisition, and a view never does.
   its pattern matches, the payload under `some`, also nested, or the
   whole subject for a lone name. A record pattern, as `(width := w)`,
   binds views of its fields and `_` none, and the hidden owner keeps the
-  record. A numeral pattern matches the number it names and binds nothing:
+  record. A pattern `t p` of a nominal type matches `p` with the
+  representation in the same way. A numeral pattern matches the number it names and binds nothing:
   the signs and all words of the two are compared, since an `i128` -1 and
   18446744073709551615 share their first two words. A numeral that the
   evaluator does not read as a value either, as `1e2`, is unsupported 1
@@ -396,9 +397,10 @@ their places, and where that is unsupported are on
 ## Construction
 
 A nominal value is a new resource that holds its representation. A plain
-`new u32` takes the representation as given. With constructor clauses,
-as in `new u8 with | () -> 3 | (n : u8) -> n`, the argument selects the
-clause as it selects a candidate of an overload set, see [Calls](calls.md):
+`new u32` takes the representation as given, a number in its written width.
+With constructor clauses, as in `new u8 with | () -> 3 | (n : u8) -> n`, the
+argument selects the clause as it selects a candidate of an overload set, see
+[Calls](calls.md):
 `()` takes unit, `u8` and `u32` take a number, an `option` input takes
 `none` and `some`, and a nominal input the value of its declaration.
 That clause runs in a frame of the nominal declaration, which owns the
@@ -611,10 +613,10 @@ steps leave about an eighth of the fuel. On darwin-01 they take 0.26 s of
 user time. Asking whether the run has halted reads one byte, which every
 evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 263,900 of the
-655,359 bytes and about 69,600 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 258,800 of the
+655,359 bytes and about 70,000 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 53,300 bytes and about 15,000 tokens. A written byte
+the lexer's text decoder, 62,700 bytes and about 17,700 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
 

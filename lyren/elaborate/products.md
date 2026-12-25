@@ -31,7 +31,16 @@ function with fewer effects than the signature gives it is an effect error, as
 pattern that says more than a part is a type error at that part. So neither
 hides what the function does. A part may state more effects.
 
-A match splits a product into its components, so `(true, _)` and `(_, true)`
+A pattern `t p` opens a value of `let t := new r;`, as `user_id n` does, and `p`
+matches the `r` that it holds. For a record `p` takes the fields by their labels,
+as in `point (x := a, y := b)`. The constructor of another type is a type error,
+an alias of `t` opens the same values, and a local named `t` makes the pattern
+unsupported. The match takes the value, which moves, as
+[TYP.IDENT](../.x/tests/types/identity/openings.lyr) shows. A type whose value owns
+storage, one with constructor clauses and a loan of a value open nothing yet.
+
+A match splits a product into its components, and a value of its own type into what
+it holds, so `(true, _)` and `(_, true)`
 leave `(false, false)` without an arm, a coverage error.
 
 A product may be the payload of a constructor of a

@@ -144,7 +144,8 @@ value. Status 1 means it failed and already dropped what it held.
   record of plain fields has no drop and `ref point` takes a copy of the words.
 - **Types of their own.** `let port := new u16` has an entry with its declaration and
   one part without a label. So `port 80` is `80`, and only what a program prints
-  tells it from one.
+  tells it from one. A pattern `port n` reads the same words as `n`, and so does
+  `point (x := a, y := b)` as `(x := a, y := b)`.
 - **Names of the unit.** `let word := u32` and `let start := next` name what the
   other name does, so they add nothing. A use of `let limit : u32 := next 5` is
   the lowered `next 5`, where no local and no type parameter around the use is in
