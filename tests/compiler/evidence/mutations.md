@@ -59,7 +59,7 @@ occurrences and every run must restore the original arena cursor.
 | 45 | Put a boolean value in a function domain | 1, E38@4 and LF |
 | 46 | Use the bound number as the result type | 1, E38@4 and LF |
 | 47 | A signature with 100 inputs disagrees with the number | 1, E38@4 and LF |
-| 48 | A signature with 250 inputs exhausts the calls that can nest | 1, E39@13 and LF |
+| 48 | A signature with 2,000 inputs exhausts the calls that can nest | 1, E39@13 and LF |
 | 49 | The function type `u32 -> type 0` inhabits `type 1` | 0, K |
 | 50 | Claim that same function type inhabits `type 0` | 1, E38@4 and LF |
 | 51 | Replace the lambda's parameter by the literal zero | 1, E38@4 and LF |

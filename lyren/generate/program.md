@@ -50,11 +50,12 @@ only what it uses. It holds 262,144 slots, 262,144 built texts with 6 MiB of
 bytes, 2 MiB of [arrays](arrays.md), 65,536 cells and 256 providers. A full table is a limit, but a heap
 without slots is `oom`, which an `attempt` handles.
 
-Two limits of B0 stay whatever the memory. It has 255 frames, so about 230
-calls may wait for one another. A generated function with a step that waits for
-a call first counts the frames that are left, and with less than 20 the program
-ends with `Not completed: the call stack is full`. The runtime needs 15 of them
-to write out a log entry. A tail call takes no frame, see
+Two limits of B0 stay whatever the memory. The
+[frames of all calls](../.x/spec/s0/nested-calls.md) share 64,512 bytes, so about
+1,900 calls of a small function may wait for one another. A generated function
+with a step that waits for a call first asks how many more calls can nest, and with
+less than 20 the program ends with `Not completed: the call stack is full`. The
+runtime nests 15 to write out a log entry. A tail call takes no frame, see
 [lowering](lowering.md), so a function whose only calls are such ones, as most
 loops are, takes a single frame and counts nothing. And B0 has fuel for 75
 billion instructions, after which the program says `Out of fuel` and has status

@@ -1,224 +1,200 @@
-// Append to the ordered C0 sources. Freeze the pre-byte-offset helpers for modes 0..3.
-let old_address :=
-  | (b : bytes) (byte : u32) : u32 -> (
-    let top      := lit b 0;
-    let frame_id := ins b 16;
-    let page     := lit b 256;
-    let base     := ins b 7;
-    let slot     := lit b 1;
-    let index    := ins b 16;
-    let four     := lit b 4;
-    let scaled   := ins b 7;
-    let start    := ins b 5;
-    let delta    := lit b byte;
-    ins b 5
-  )
+// Programs that use the helpers of C0 at their limits. Append this file to the
+// ordered C0 sources. One byte selects the program, whose first part is the
+// runtime as image.lyr writes it. Each program writes X. The modes up to 16 then
+// write 1 if a word is the expected one. Modes 2, 3, 6, 7, 11, 12, 13, 16, 19 and
+// 20 stop before that.
+//
+// All 64,512 bytes of the frames are free when a program starts, so an offset is
+// 64,512 less than the address that it means. One word is on the stack.
 
-let old_store :=
-  | (b : bytes) (i : u32) : u32 -> match i = 4 with
-    | true  -> ins b 2
-    | false -> (
-      let dup     := ins b 3;
-      let ptr     := old_address b i;
-      let swap    := ins b 4;
-      let radix   := lit b 256;
-      let low     := ins b 9;
-      let store   := ins b 17;
-      let divisor := lit b 256;
-      let high    := ins b 8;
-      old_store b (i + 1)
+let sample_word := 1128415553
+
+let all_free    := 64512
+
+let push_all :=
+  | (b : bytes) (numbers : [u32]) : u32 -> match numbers with
+    | [] -> pc b
+    | [first, ..rest] -> (
+      let _ := lit b first;
+      push_all b rest
     )
 
-let old_load :=
-  | (b : bytes) (i : u32) : u32 -> match i = 0 with
-    | true  -> ins b 15
-    | false -> (
-      let radix := lit b 256;
-      let scale := ins b 7;
-      let ptr   := old_address b (i - 1);
-      let load  := ins b 16;
-      let add   := ins b 5;
-      old_load b (i - 1)
+let ins_all :=
+  | (b : bytes) (ops : [u32]) : u32 -> match ops with
+    | [] -> pc b
+    | [first, ..rest] -> (
+      let _ := ins b first;
+      ins_all b rest
     )
 
-// Modes 4..7 repeat the legacy frame alias and stack probes on current C0.
-// Mode 8 overwrites the offset itself. Later stores must use the new offset.
-let probe_store :=
-  | (b : bytes) (mode : u32) : u32 -> (
-    let setup := match mode with
-      | 8  -> (let slot := lit b 1; select_slot b)
-      | 9  -> frame b 5
-      | 14 -> frame b 5
-      | _  -> 0;
-    let value := match mode with
-      | 3               -> 0
-      | 7               -> 0
-      | 8               -> lit b 1128415492
-      | 12              -> lit b 256
-      | _ when 8 < mode -> 0
-      | _               -> lit b 1128415489;
-    match mode with
-      | _ when mode < 4 -> old_store b 0
-      | 12              -> store_bytes b 3 false
-      | _ when 8 < mode -> 0
-      | _               -> store_bytes b 0 false
+// Push the numbers and call the instruction that is n behind the start of a
+// helper.
+let call_into :=
+  | (b : bytes) (place n : u32) (numbers : [u32]) : u32 -> (
+    let _ := push_all b numbers;
+    emit b 14 (word b place + n)
   )
 
-let probe_load :=
-  | (b : bytes) (mode : u32) : u32 -> (
-    let arg := match mode with
-      | 8  -> lit b 4
-      | 9  -> lit b 4294967040
-      | 10 -> lit b 1048572
-      | 11 -> lit b 1048573
-      | 13 -> 0
-      | _  -> lit b 0;
-    let call     := ins b 14;
-    let expected := match mode with
-      | 9               -> lit b 1
-      | 14              -> lit b 1
-      | _ when 9 < mode -> lit b 0
-      | _               -> lit b 1128415488;
-    let equal  := ins b 10;
-    let out    := ins b 19;
-    let halt   := ins b 0;
-    let target := patch b call (pc b);
-    let base   := address b;
-    // Call the interior of a fused block with an already computed address.
-    let interior := match mode with
-      | 14 -> patch b call (pc b)
-      | _  -> 0;
-    load_bytes b
+let store_at :=
+  | (b : bytes) (offset : u32) : u32 ->
+    call_into b at_store_slot 0 [sample_word, offset]
+
+let load_at :=
+  | (b : bytes) (offset : u32) : u32 -> call_into b at_load_slot 0 [offset]
+
+// Write whether the word on the stack is n, and halt.
+let check_word :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := lit b n;
+    ins_all b [10, 19, 0]
   )
 
-// The first store changes frame zero to frame one. Only the remaining bytes
-// land there, so loading the word from frame one must give 0x43424100.
+// Store a word through one offset and load it through another.
+let round_trip :=
+  | (b : bytes) (offset from n : u32) : u32 -> (
+    let _ := store_at b offset;
+    let _ := load_at b from;
+    check_word b n
+  )
+
+// Fill the stack to n words. The loop counts down and leaves each number.
+let fill_stack :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _    := lit b (n - 2);
+    let loop := ins b 3;
+    let _    := lit b 1;
+    let _    := ins_all b [6, 3];
+    let done := ins b 13;
+    let _    := emit b 12 loop;
+    patch b done (pc b)
+  )
+
+// A load needs room for four words above those that wait, and a store for three
+// with the word itself among those.
+let load_below :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := store_at b 32;
+    let _ := fill_stack b n;
+    let _ := load_at b 32;
+    check_word b sample_word
+  )
+
+let store_below :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := fill_stack b (n - 1);
+    round_trip b 32 32 sample_word
+  )
+
+// The same with the frame pointer, then with an index.
+let move_below :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := fill_stack b n;
+    let _ := call_into b at_move 0 [0 - 32];
+    let _ := ins_all b [2, 2, 2];
+    let _ := call_into b at_address 0 [100, 10, 9];
+    check_word b 109
+  )
+
+// A jump over a constant lands on the call behind it. The second half of the
+// store copies the word at 12 to the address on the stack.
+let enter_inside :=
+  | (b : bytes) : u32 -> (
+    let _    := store_at b 36;
+    let _    := lit b 36;
+    let over := ins b 12;
+    let _    := lit b 40;
+    let _    := patch b over (pc b);
+    let _    := call_into b at_load_slot 0 [];
+    let _    := call_into b at_store_slot 36 [all_free];
+    let _    := call_into b at_load_field 0  [all_free];
+    ins_all b [10, 19, 0]
+  )
+
 let slot_case :=
-  | (b : bytes) (mode : u32) : u32 -> (
-    let depth := match mode with
-      | 15              -> 2
-      | 16              -> 3
-      | _ when mode < 8 -> mode % 4
-      | _               -> 0;
-    let space := match depth with
-      | 0               -> 0
-      | 3 when mode < 8 -> 0
-      | _ -> (
-        let initial := lit b (4089 + depth);
-        let loop    := ins b 3;
-        let one     := lit b 1;
-        let dec     := ins b 6;
-        let dup     := ins b 3;
-        let done    := ins b 13;
-        let again   := emit b 12 loop;
-        patch b done (pc b)
-      );
-    let stored := probe_store b mode;
-    match mode < 4 with
-      | false -> probe_load b mode
-      | true  -> (
-        let call     := ins b 14;
-        let expected := lit b 1128415488;
-        let equal    := ins b 10;
-        let out      := ins b 19;
-        let halt     := ins b 0;
-        let target   := patch b call (pc b);
-        let zero     := lit b 0;
-        old_load b 4
-      )
-  )
+  | (b : bytes) (mode : u32) : u32 -> match mode with
+    | 0  -> round_trip b 32 32 sample_word
+    | 1  -> load_below b 4092
+    | 2  -> load_below b 4093
+    | 3  -> (
+      let _ := ins b 2;
+      call_into b at_load_slot 0 []
+    )
+    // The word at address 0 replaces the frame pointer by 0x4141.
+    | 4  -> round_trip b (0 - all_free) (0 - 16705) sample_word
+    | 5  -> store_below b 4093
+    | 6  -> store_below b 4094
+    | 7  -> (
+      let _ := ins b 2;
+      call_into b at_store_slot 0 [32]
+    )
+    // The bytes from 12 on go to 13 one after another, so all are the first.
+    | 8  -> round_trip b (13 - all_free) (13 - all_free) 1094795585
+    | 9  -> (
+      let _ := store_at b 32;
+      let _ := call_into b at_move 0 [256];
+      let _ := load_at b (32 - 256);
+      check_word b sample_word
+    )
+    | 10 -> round_trip b (1048572 - all_free) (1048572 - all_free) sample_word
+    | 11 -> load_at b (1048573 - all_free)
+    | 12 -> store_at b (1048573 - all_free)
+    | 13 -> call_into b at_move 0 [0 - all_free - 1]
+    | 14 -> enter_inside b
+    | 15 -> move_below b 4093
+    | _  -> move_below b 4094
 
-// Modes 17..19 call the helper that checks an index, for index 3 of 10 bytes
-// from 100 on, and write the address. The helper keeps the index at the offset
-// 252. In the last two modes it names other offsets of the same sum.
-let probe_index :=
-  | (b : bytes) (kept taken : u32) : u32 -> (
-    let call   := runtime b;
-    let helper := word b at_address;
-    let first  := patch b (helper + 1) kept;
-    let second := patch b (helper + 6) taken;
-    let entry  := patch b call (pc b);
-    let base   := lit b 100;
-    let length := lit b 10;
-    let index  := lit b 3;
-    let check  := emit b 14 helper;
-    let out    := ins b 19;
-    ins b 0
-  )
-
-let keep_byte :=
-  | (b : bytes) (at n : u32) : u32 -> (
-    let to    := lit b at;
-    let value := lit b n;
-    ins b 17
-  )
-
-// Add n to the byte at an address. These are the records of frame, which has
-// zero for the address and one for n.
-let add_byte :=
-  | (b : bytes) (at n : u32) : u32 -> (
-    let to   := lit b at;
-    let dup  := ins b 3;
-    let load := ins b 16;
-    let more := lit b n;
-    let add  := ins b 5;
-    ins b 17
+let shown_index :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let _ := call_into b at_address 0 [100, 10, index];
+    ins_all b [19, 0]
   )
 
 let write_digit :=
   | (b : bytes) (at : u32) : u32 -> (
-    let from  := lit b at;
-    let load  := ins b 16;
-    let zero  := lit b 48;
-    let digit := ins b 5;
-    ins b 19
+    let _ := lit b at;
+    let _ := ins b 16;
+    let _ := lit b 48;
+    ins_all b [5, 19]
   )
 
-// Modes 20..22 are no move of the frame, although a sum of what sets them
-// apart is that of one: an address beyond the memory, one with a negative n,
-// and one that a jump enters behind its Load.
-let probe_frame :=
+// Mode 17 writes 103, the address of the item 3 of 10 behind 100. In mode 18 the
+// helper reads its lowest byte from another place, which holds zero. In mode 21
+// a failed check leads to a part that writes 40. In mode 22 the helper of the
+// frame pointer puts its high byte at 5, so the pointer has been zero since the
+// start. A lowerer must see the difference.
+let near_case :=
   | (b : bytes) (mode : u32) : u32 -> match mode with
-    | 20 -> (
-      let add   := add_byte b 2147483648 1;
-      let shown := write_digit b 0;
-      ins b 0
+    | 17 -> shown_index b 3
+    | 18 -> (
+      let _ := patch b (word b at_address + 45) 3;
+      shown_index b 3
     )
+    | 19 -> shown_index b 10
+    | 20 -> call_into b at_move 0 [65536 - all_free]
     | 21 -> (
-      let five  := keep_byte b 1 5;
-      let add   := add_byte b 1 4294967295;
-      let four  := write_digit b 1;
-      let shown := write_digit b 0;
-      ins b 0
+      let _ := shown_index b 10;
+      let _ := patch b (word b at_address + 30) (pc b);
+      let _ := push_all b [48, 52];
+      ins_all b [19, 19, 0]
     )
     | _  -> (
-      let seven := keep_byte b 0 7;
-      let enter := pc b + 3;
-      let add   := add_byte b 0 4294967293;
-      let flag  := lit b 9;
-      let load  := ins b 16;
-      let first := ins b 13;
-      let shown := write_digit b 0;
-      let halt  := ins b 0;
-      let again := patch b first (pc b);
-      let mark  := keep_byte b 9 1;
-      let to    := lit b 0;
-      let value := lit b 7;
-      emit b 12 enter
+      let _ := patch b (word b at_move + 16) 5;
+      let _ := call_into b at_move 0 [1024];
+      let _ := write_digit b 5;
+      ins b 0
     )
 
 let main : u32 -> u32 :=
   | _ -> (
     let b      := alloc arena_size;
     let magic  := save b image_magic 19939916;
+    let call   := runtime b;
+    let start  := patch b call (pc b);
     let marker := lit b 88;
     let sent   := ins b 19;
     let mode   := read 0;
     let last   := match mode with
-      | 17               -> probe_index b 252      252
-      | 18               -> probe_index b 251      508
-      | 19               -> probe_index b 16777468 252
       | _ when mode < 17 -> slot_case b mode
-      | _                -> probe_frame b mode;
+      | _                -> near_case b mode;
     flush (b, image_magic, instruction_rows + pc b * 5)
   )

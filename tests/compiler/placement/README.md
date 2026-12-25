@@ -243,7 +243,8 @@ Each name in [values.txt](values.txt) is a whole unit in
 [values](values/), whose `main` takes unit as the checker's and the
 reference evaluator's programs do. The replay generates it for request
 `V`, so its program prints main's value after the outcome, and the
-program's output must be its `.out` file exactly. A program that the
+program's output must be its `.out` file exactly. A line `2048 * heap-N` there
+stands for 2,048 lines `heap-N`. A program that the
 generator refuses is listed with its verdict, as a case is. [values.md](values.md)
 lists what each program shows, and what the checker and the reference evaluator
 say of the same unit. A `library_` program imports a module of
@@ -254,7 +255,7 @@ say of the same unit. A `library_` program imports a module of
 
 A type that names itself allows a value as deep as the slots reach. The value
 programs drop_list, drop_chain and drop_tree build a deep value and drop it,
-and their `.out` files list every slot in order. A node goes before its fields
+and their `.out` files give every slot in order. A node goes before its fields
 and its last field before its first. So drop_tree ends its 128 nodes from the
 outside in, then its leaves from the inside out.
 
@@ -275,8 +276,8 @@ either with L4.
 
 `slot_drop` and `claim`, the final check, in
 [runtime_events.lyr](../../../lyren/generate/runtime_events.lyr) walk a value
-in a loop, since a program has only
-[255 native frames](../../../lyren/.x/spec/s0/README.md#nested-calls). A slot
+in a loop, since only a limited number of
+[calls can nest](../../../lyren/.x/spec/s0/nested-calls.md). A slot
 whose other field waits goes into a list of its own, linked by the last word of
 each slot, which nothing else uses. The
 [program of a user](../../../lyren/generate/program.md) puts a dropped slot on a
@@ -284,7 +285,7 @@ list, and the request that takes it from there drops what it owned.
 [deep](../program/deep.lyr) drops 196,608 cells that way.
 
 A walk that calls itself for one of the two fields runs up to 8% fewer B0
-instructions, but ends after 250 cells on that side.
+instructions, but ends after 803 cells on that side.
 
 ## Controls
 
@@ -387,7 +388,7 @@ Each of these changes made the replay fail when it was tried.
   function being lowered: case recursion_nested is listed as
   `unsupported recursion at build`.
 - Every call and match binds its status and checks it, as before tail
-  calls: case tail_deep traps in B0's 255 native frames, and its program
+  calls: case tail_deep traps when the frames are full, and its program
   exits with status 1 before it prints anything.
 - Every word operation is emitted as `+`: case sub_wraps prints `r+1`.
 - No guard ever holds: equal_guards gives 5355 and equal_options 3434.
@@ -425,7 +426,7 @@ Each of these changes made the replay fail when it was tried.
 - A declaration of any kind hides a constructor of its name in a pattern:
   value program pattern_missed says unsupported expression at `none`.
 - Functions that call each other stay separate S0 functions: value program
-  cycle_deep traps in B0's 255 native frames before it prints anything.
+  cycle_deep traps when the frames are full, before it prints anything.
 - The unit is typed once although a function called another one still
   being typed: value program cycle_region runs, and the runtime stops it
   with `fault: a closed provider still holds a live slot`. Case
@@ -433,9 +434,9 @@ Each of these changes made the replay fail when it was tried.
 - A call passes no zeros for the inputs that its callee lacks: C0 refuses
   value program cycle_inputs.
 - A function's body that is a call checks the callee's status: value program
-  cycle_forward traps in the native frames.
+  cycle_forward traps when the frames are full.
 - A drop goes on with a first field by a call: value program drop_chain traps
-  after 250 of its 256 drops and prints no outcome. With a call for the last
+  after 803 of its 2,048 drops and prints no outcome. With a call for the last
   field, drop_list does.
 - A drop takes the first field before the last: value program drop_tree prints
   `heap-128` after its first `heap-N`.
@@ -501,7 +502,7 @@ Each of these changes made the replay fail when it was tried.
 - A function's name keeps no module: C0 refuses closure_module, which has two
   `lr_square`.
 - Only a body that is itself a call or a match gives its value on as it is:
-  tail_steps traps in the native frames and tail_typed is unsupported
+  tail_steps traps when the frames are full and tail_typed is unsupported
   `expression` at its last `other`.
 - A match that a binding names leaves its function's result to the matches in
   its arms: tail_typed is rejected for type at `log size`.

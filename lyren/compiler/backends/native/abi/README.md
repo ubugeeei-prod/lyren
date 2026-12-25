@@ -393,9 +393,12 @@ and drops the word that comes out of it. `x64.input_words` and
    stacks from the tops in the machine state below, above the B0 frames
    that wait for that call. Otherwise set them to their bases, the values
    of `elf_registers`. Set r10 to the exit status 1 stub. Unless `main`
-   or an earlier call did, store the arena's first cursor, 65536, in frame
-   zero's slot 2, as the C0 entry would: a foreign entry never runs it,
-   and from cursor 0 the first allocation would overwrite frame zero.
+   or an earlier call did, store the arena's first cursor, 65536, and the
+   64,512 bytes that are free for frames in
+   [frame zero](../../../../bootstrap/c0/core/calling-convention.md), as the C0
+   entry would. A foreign entry never runs that. From cursor 0 the first
+   allocation would overwrite frame zero, and without free bytes the first
+   call would trap.
 2. Copy each argument member into a word on the operand stack, zero above
    its width, or an eight-byte member into two: from its register bits,
    read from a floating register with `movq rax, xmmN`, or from its bytes

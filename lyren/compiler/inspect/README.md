@@ -23,28 +23,28 @@ shipped or dropped separately.
 ## Example
 
 C0 compiles [scale.lyr](../../../tests/compiler/inspection/scale.lyr) to a
-1,604-byte image. `double` is called twice from `main` and `unused`
+1,399-byte image. `double` is called twice from `main` and `unused`
 never. `origins` writes this sidecar for the same unit.
 
 ```text
 lyren-inspect 1
 target b0
-image 1604 2750617721
-runtime 0 271
+image 1399 605493901
+runtime 0 246
 subject 137 double
 span 133 175
-body 271 291
+body 246 258
 subject 181 unused
 span 177 219
 removed
 subject 225 main
 span 221 329
-body 291 320
+body 258 279
 end
 ```
 
-`double` is declared in source bytes 133 up to 175, and records 271 up
-to 291 hold its code. The runtime holds the first 271 records. C0's
+`double` is declared in source bytes 133 up to 175, and records 246 up
+to 258 hold its code. The runtime holds the first 246 records. C0's
 reachability pass removed `unused`. That pass leaves a relocation entry
 for every record and sends a removed record to the next survivor, here
 the first record of `main`. Reading that entry would bind `unused` to
@@ -56,7 +56,7 @@ the line that holds a breakpoint, then the sidecar and the image.
 
 ```text
 $ { printf '181\n'; cat scale.sidecar scale.b0; } | lookup
-image 1604 2750617721
+image 1399 605493901
 subject 181 unused
 span 177 219
 removed
@@ -203,23 +203,23 @@ For [shared.lyr](../../../tests/compiler/inspection/shared.lyr), `left`
 and `right` both call `step`. With both as roots:
 
 ```text
-image 1804 1542462049
-runtime 0 271 1355: left right
-range 271 290 95 step: left right
-range 290 310 100 left: left
-range 310 330 100 right: right
-union 1650
-shared 1450
-unique left 100
-unique right 100
+image 1519 2388862303
+runtime 0 246 1230: left right
+range 246 257 55 step: left right
+range 257 269 60 left: left
+range 269 281 60 right: right
+union 1405
+shared 1285
+unique left 60
+unique right 60
 ```
 
 Bytes are records times five. The union counts every retained range
-once, so `step` adds 95 bytes, not 190, and lists both roots. Shared
+once, so `step` adds 55 bytes, not 110, and lists both roots. Shared
 bytes are those of ranges with two or more roots, and each root's unique
 bytes those that only it retains. After the inlining pass each root
-holds a copy of `step`: shared bytes drop to the runtime's 1,355 and the
-union grows to 1,725. B0 images have no padding.
+holds a copy of `step`: shared bytes drop to the runtime's 1,230 and the
+union grows to 1,440. B0 images have no padding.
 
 The checks before the first output byte are the lookup's and the
 pass's layout check. A root that is no declared name is refused with

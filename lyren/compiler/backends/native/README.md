@@ -28,6 +28,13 @@ instructions for each MiB of memory. Exit 0 means Halt. Invalid execution
 exits 1. The budget limits instructions and does not bound blocking system
 calls.
 
+The block of the first record in a
+[routine of C0](../../../bootstrap/c0/core/calling-convention.md#runtime) does the
+work of all its records but the return. It charges and checks them at once and
+jumps behind them. A store and the writer of a word have two such blocks each,
+since one would be too long. Every other record keeps its own block, so a branch
+can lead to any of them.
+
 ### Exhausted fuel
 
 A native program that has spent its budget writes one line to stderr, such
@@ -43,7 +50,9 @@ lower_entry.lyr stay silent, because the checked-in
 emitter.
 
 Run from `lyren/compiler/backends/native` on Linux x86-64. The tree
-program writes A.
+program writes A. The seed does not know the routines that C0 writes today. Its
+programs are right, but take about eight times the instructions. So the lowerer
+makes itself and C0 again.
 
 ```
 set -e
@@ -53,8 +62,11 @@ seed=../../../bootstrap/b0/mlir/linux0.static
 chmod 700 "$work/c0"
 cat linux_x64.lyr lower_entry.lyr > "$work/lower.lyr"
 "$work/c0" < "$work/lower.lyr" > "$work/backend.b0"
-"$seed" < "$work/backend.b0" > "$work/lower"
+"$seed" < "$work/backend.b0" > "$work/first"
+chmod 700 "$work/first"
+"$work/first" < "$work/backend.b0" > "$work/lower"
 chmod 700 "$work/lower"
+"$work/lower" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 "$work/c0" < ../../examples/tree.lyr > "$work/tree.b0"
 "$work/lower" < "$work/tree.b0" > "$work/tree"
 chmod 700 "$work/tree"
@@ -118,13 +130,11 @@ The linker for macOS reads the same table.
 
 Join the files of a unit with [.x/join.sh](../../../../.x/join.sh). It puts the
 line in which `linux_code.lyr` asks for [memory](../../../bootstrap/b0/README.md#memory)
-at the top, where C0 wants it. The seed refuses such a program, so let it lower
-the [plain lowerer](#linux-x86-64-lowering) and use that one:
+at the top, where C0 wants it. The seed refuses such a program, so use the
+[plain lowerer](#linux-x86-64-lowering):
 
 ```
 n=lyren/compiler/backends/native
-cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
-chmod 700 "$work/lower"
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
   sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
 ```
@@ -138,11 +148,17 @@ The image, the state and the code of a program have these properties.
 - **Registers.** A constant stays a number until an instruction needs it, and
   five registers hold operands and the slots of the current frame. What is
   pending goes to the operand stack in memory before a segment ends.
-- **Groups.** C0 calls helpers for the slots of a frame, for checked indexes
-  and for words, and moves the frame with six records. The generator compares
-  the records of a helper with the known text, never its name or place, and
-  writes one or two instructions for the call. Fuel and traps stay those of
-  the records. A helper that differs is an ordinary call.
+- **Groups.** C0 calls
+  [routines](../../../bootstrap/c0/core/calling-convention.md#runtime) for the
+  slots of a frame, the frame pointer, checked indexes and words. `elf_helpers`
+  in `linux_x64.lyr` has their records for all emitters on this page. The
+  generator compares a called routine with that text, never its name or place,
+  and writes a few instructions for the call. Fuel and traps stay those of the
+  records. A routine that differs is an ordinary call.
+- **Frame pointer.** `ebp` is the frame pointer as an address, so an access to a
+  slot is one instruction. The memory starts at a multiple of 65,536, so the low
+  half of `ebp` is the word at 0 at all times. A store that reaches this word
+  loads `ebp` again.
 - **Calls.** B0 calls are machine calls, and `rsp` is the return stack, with
   one page of slack behind its 4,096 entries for system calls. The process
   linker also calls a routine for each stream. A stream takes no entry in B0, so
@@ -168,11 +184,10 @@ status is 1 each time, and what the program wrote before is the same.
 These lowerers take the [longest image](../../../bootstrap/b0/README.md#length),
 262,144 records. The generator is a B0 program with a budget of its own. A
 program of C0 takes about 40,000 instructions for each record, and some images
-take more. The most expensive one that a search found calls the helper for
-indexes in four of five records, and other calls enter between them. At full
-length it needs 36 billion, or 39 billion in the process linker if it has the
-imports for workers. So `linux_code.lyr` asks for 9 MiB of memory, which pay for
-45 billion.
+take more. The most expensive one that a search found calls the routine for
+indexes in two of three records, and other calls enter between them. At full
+length the process linker needs 34 billion for it if it has the imports for
+workers. So `linux_code.lyr` asks for 9 MiB of memory, which pay for 45 billion.
 
 The process linker checks every branch of the image before it replaces
 imports and byte I/O. Only those may enter the host routines behind the

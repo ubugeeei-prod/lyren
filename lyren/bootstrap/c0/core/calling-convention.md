@@ -1,26 +1,27 @@
 # C0 to B0 calling convention
 
-This private convention is shared by the B0 and Linux code generators.
-It specifies no stable ABI for foreign languages or later editions.
+This private convention is shared by C0, which writes it, and the backends, which
+replace [calls of its runtime](#runtime) by shorter code. It specifies no stable
+ABI for foreign languages or later editions.
 
 ## Calls
 
-The entry code initializes the arena cursor at 65536, calls main with
-one zero word, drops the u32 result, then halts. An input or a result `()`
-has no word. Then a jump to the call stands in place of the push, or a halt
-in place of the drop. A call evaluates its argument once, left to right,
+The entry code takes the room for all frames, sets the end of the arena to
+65536, calls main with one zero word, drops the u32 result, then halts. An input
+or a result `()` has no word. Then a jump to the call stands in place of the push,
+or a halt in place of the drop. A call evaluates its argument once, left to right,
 before touching the destination frame. The operand stack contains the
 flattened argument in source order, with the last word on top. A separate B0
 return stack holds continuation addresses.
 Targets, fixups and branch operands are absolute B0 instruction indices.
 
-On entry a function increments the frame byte and stores argument words
+On entry a function takes its [frame](#frames) and stores argument words
 in reverse pop order into ascending logical slots. Pattern bindings name
 contiguous ranges. Wildcards consume their full range. A local initializer
 runs before its binding becomes visible. Scope exit restores the binding
 and slot cursors. A computed value of the unit is a function without inputs:
 its call takes nothing from the operand stack. The result stays on the
-operand stack while the function decrements the frame byte and returns. A
+operand stack while the function gives its frame back and returns. A
 direct self call in tail position jumps to the argument stores after
 computing every new word. A call in an arm is in tail position only if
 nothing follows the last arm of its match, also behind the parentheses
@@ -48,21 +49,103 @@ payload on the chosen branch.
 A rejected branch cannot evaluate its body. Equal widths do not imply type
 equality. The compiler checks field order, nesting and nominal identity.
 
+## Frames
+
+The first 65536 bytes of the memory hold the frames of all open calls. The
+lowest 32 of them belong to the runtime. All numbers are little-endian.
+
+| Bytes | Content |
+| --- | --- |
+| 0–1 | The frame pointer, which counts the free bytes below the frame of the running function |
+| 2 | The byte that `put` stores and `write` sends, until the place is known |
+| 4–7 | An index, while it is compared with a length |
+| 8–11 | The end of the arena in use |
+| 12–15 | The word that is stored |
+
+The frames lie above and grow down. They share 64512 bytes. Slot i of a frame is
+the word at the frame pointer + 32 + 4 * i. A function takes the room that it
+needs and no more. C0 knows the number when it reaches the end of the function,
+and patches it into the first record. It is the largest of these:
+
+- Four bytes for each slot.
+- Sixteen bytes for each word that waits on the operand stack while the function
+  calls another one. One such word counts at least, so no frame is smaller than
+  16 bytes.
+- Sixteen bytes for each word above 57 that the function has there at any time.
+
+A function starts by adding its size below zero to the frame pointer. It ends by
+adding the size, and the return follows. The frame pointer has two bytes, and a
+number below zero does not fit. So a call that finds too little room stops the
+program before it writes a slot. A unit that asks for more memory gets no more
+room for frames. A pointer of three bytes would cost five records more in each
+access to a slot.
+
+### One check for three stacks
+
+B0 has 4096 entries for operands and 4096 for return addresses. Neither ends
+before the frames do:
+
+- Each open call has a frame of 16 bytes or more. So at most 4032 are open, and
+  a routine of the runtime needs two return addresses more.
+- The words that wait in the open calls are at most a sixteenth of the bytes of
+  their frames. The running function has at most 57 words more than a sixteenth
+  of its own frame, and a routine of the runtime needs seven more. All frames
+  have 64512 bytes, so these are 4032 + 57 + 7 = 4096 words.
+
+`slack ()` divides the free bytes by the largest frame of the image. So at least
+that many calls more can nest, whichever functions they are.
+
+## Runtime
+
+Every image starts with the same 246 records, but for the two around the call of
+main and the size of the memory. The functions of the program follow.
+
+| Records | Routine | Takes | Leaves | Cost with its call |
+| --- | --- | --- | --- | --- |
+| 0 | Jump to the entry | | | |
+| 1–3 | Trap: a load beyond the memory | | | |
+| 4–61 | Store in a slot | Word, offset | | 60 |
+| 62–95 | Load a slot | Offset | Word | 36 |
+| 70–95 | Load a word | Address | Word | 27 |
+| 96–115 | Move the frame pointer | Number of bytes | | 22 |
+| 116–165 | Check an index | Base, length, index | Base + index | 51 |
+| 166–217 | Write a word | Address, word | Address + 4 | 53 |
+| 218–236 | Allocate | Number of bytes | Base, number of bytes | 150 |
+| 237–245 | Entry | | | |
+
+The offset of slot i is 32 + 4 * i. The first two and the fourth of these routines
+always get a constant, so their costs count its record too.
+
+The backends know the routines by their records. One place in each compares them:
+`elf_helpers` in [linux_x64.lyr](../../../compiler/backends/native/linux_x64.lyr)
+for Linux, [darwin_helpers.lyr](../../../compiler/backends/native/darwin_helpers.lyr)
+for macOS and [runtime.lyr](../../../../coda/lift/runtime.lyr) for Coda. An image
+with other records there still runs correctly, but each record for itself. So
+change a routine together with these places and with
+[the tests that spell it](../../../../tests/compiler/native/helpers.lyr).
+
+```text
+store in a slot    1LbM0LAASDbRcSWbQDbRdSWbQDbReSWbQfSWDcLWD1AdLWD2AeLW3AfLWr
+load a slot        1LbM0LAAD2ADLS1ALbMAwMSDLS1ALbMAAr
+move the pointer   1LbM0LAADbR0SWbQ1SWr
+check an index     DDbR4SWbQDbR5SWbQDbR6SWbQ7SWSTZ7LbM6LAbM5LAbM4LAAr
+write a word       DbRcSWbQDbRdSWbQDbReSWbQfSWDcLWD1AdLWD2AeLWD3AfLW4Ar
+```
+
+A digit is a constant, c to f are 12 to 15, b is 256 and w is 65536. The other
+letters are Dup, Swap, Add, Mul, Div as Q, Rem, Lt as T, Zero as Z, Load, Store
+as W and Return as r. Z leads to the trap.
+
+A word goes through the bytes from 12 on, since only Dup and Swap reach the
+operands below the top. A store writes its bytes in order, so it also defines what
+happens when the place overlaps those bytes. A backend may write the word at once
+where the result is the same.
+
 ## Bounds and lifetime
 
-Each frame is 256 bytes. Word i starts at frame * 256 + 4 * i. Frames
-1 through 255 are available, including main. An additional non-tail call
-traps on byte overflow before it can overwrite frame zero. Slots 0–61
-are available to bindings. Slots 62–63 are scratch space. Frame zero holds
-the frame index at byte 0, the selected store offset (4 * i) at byte 1,
-the pending byte at 2, and the arena cursor at bytes 8–11. A slot load
-receives the same offset on the operand stack. It computes one address
-and reads two little-endian halfwords. The two B0 stacks have independent
-4096-word limits.
-
-The arena grows from 65536 to the end of the
+Slots 0–61 are available to bindings. The arena grows from 65536 to the end of the
 [memory](../../b0/README.md#memory), which is 1048576 for a unit that does not
-ask for more. Before increasing the cursor, compare
+ask for more. Before moving the end, compare
 the requested count with the remaining capacity. Empty regions are legal.
 Every byte access checks the exclusive region bound. Copies share storage
 and remain usable after return. No region is freed during an invocation.

@@ -21,8 +21,8 @@ let replay_values :=
 
 // A value program is a whole unit, generated for request V, so its program
 // prints main's value after the outcome. That output must be its .out file
-// exactly, read within 8 KiB. A program the generator refuses is listed
-// with its verdict.
+// exactly, read within 8 KiB and with its repeated lines written out. A
+// program the generator refuses is listed with its verdict.
 let value_row :=
   | (dir generator buffer name : bytes) : bytes -> (
     let program := value_unit dir buffer name;
@@ -33,7 +33,7 @@ let value_row :=
         let unit     := append_bytes dir "placement-row-unit.lyr";
         let _        := join_program unit output;
         let exe      := compile dir unit "placement-row";
-        let expected := read_text (value_source name ".out") 8192;
+        let expected := unfold_lines (read_text (value_source name ".out") 8192);
         let _        := observe_file dir exe program 0 expected;
         " passed\n"
       )
@@ -66,3 +66,47 @@ let value_library :=
     | 14 when equal_prefix name "library_option" 14   -> "lyren/std/next/option.lyr"
     | 16 when equal_prefix name "library_function" 16 -> "lyren/std/next/function.lyr"
     | _                                               -> ""
+
+// A line `2048 * heap-N` of an .out file stands for 2,048 lines `heap-N`.
+let unfold_lines :=
+  | (text : bytes) : bytes -> (
+    let room := alloc 65536;
+    span_bytes room 0 (unfold_from text 0 room 0)
+  )
+
+let unfold_from :=
+  | (text : bytes) (i : u32) (room : bytes) (at : u32) : u32 -> match i < size text with
+    | false -> at
+    | true  -> (
+      let (count, start) := line_count text i i 0;
+      let stop := line_stop text i + 1;
+      unfold_from text stop room (put_lines text start stop count room at)
+    )
+
+// How often the line from i on stands there, and where its text starts. The
+// digits read up to j give n.
+let line_count :=
+  | (text : bytes) (i j n : u32) : (u32, u32) -> (
+    let c := get (text, j);
+    match c with
+      | 32 when i < j      -> (n, j + 3)
+      | _ when c - 48 < 10 -> line_count text i (j + 1) (10 * n + c - 48)
+      | _                  -> (1, i)
+  )
+
+let put_lines :=
+  | (text : bytes) (start stop count : u32) (room : bytes) (at : u32) : u32 ->
+    match count with
+      | 0 -> at
+      | _ -> (
+        let next := put_line text start stop room at;
+        put_lines text start stop (count - 1) room next
+      )
+
+let put_line :=
+  | (text : bytes) (i stop : u32) (room : bytes) (at : u32) : u32 -> match i < stop with
+    | false -> at
+    | true  -> (
+      let _ := put (room, at, get (text, i));
+      put_line text (i + 1) stop room (at + 1)
+    )

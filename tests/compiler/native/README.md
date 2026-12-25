@@ -9,10 +9,12 @@ root. The runner starts a suite with two arguments.
 .runner-suite LOWER0 DIR
 ```
 
-* LOWER0 is the executable B0-to-ELF seed. It receives one image on stdin
+* LOWER0 is an executable B0-to-ELF lowerer. It receives one image on stdin
   with no arguments and writes the executable to stdout. The tests expect
   status 0 on success, status 1 with no stdout for malformed images, and
-  empty stderr. Its machine code can differ from the Lyren backend's.
+  empty stderr. Its machine code can differ from the Lyren backend's. Suite 0
+  gets the checked-in seed. The others get `./lower`, the lowerer of the tree,
+  because the seed gives a program of today about eight times the instructions.
 * DIR is a private directory on an executable, writable filesystem. Paths may
   contain spaces. The caller owns cleanup. Use a fresh directory per run.
 * A suite opens its own argv[0] to inspect the linked ELF. Children use execve
@@ -33,34 +35,18 @@ tools stay in `DIR/fast` for the caller. Nothing is installed or published.
 Use the [native process bindings](../../../lyren/build/native/). The
 standalone host self-test has its own entry point and is excluded here.
 
-Set LOWER0 to the supplied seed path and BUILD and DIR to distinct, fresh
-directories. Check each command before using its output.
+Set BUILD and DIR to distinct, fresh directories.
+[first_stage.sh](../../../.x/first_stage.sh) builds C0, the lowerer, the binder
+and the linker from the seed. The runner starts the last three in the checkout.
 
 ```sh
 LOWER0=lyren/bootstrap/b0/mlir/linux0.static
 BUILD=$(mktemp -d)
 DIR=$(mktemp -d)
-C=lyren/bootstrap/c0/core
-N=lyren/compiler/backends/native
-
-sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$BUILD/bind.lyr"
-bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$BUILD/link.lyr"
-bash .x/join.sh tests/compiler/runner.lyr > "$BUILD/replay.lyr"
-
-"$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
-chmod 700 "$BUILD/c0"
-"$BUILD/c0" < "$BUILD/bind.lyr" > "$BUILD/bind.b0"
-"$BUILD/c0" < "$BUILD/link.lyr" > "$BUILD/link.b0"
-"$LOWER0" < "$BUILD/bind.b0" > "$BUILD/bind"
-# LOWER0 refuses the linker, which asks for more than one MiB of memory.
-cat "$N"/{linux_x64,lower_entry}.lyr | "$BUILD/c0" | "$LOWER0" > "$BUILD/lower"
-chmod 700 "$BUILD/lower"
-"$BUILD/lower" < "$BUILD/link.b0" > "$BUILD/link"
-chmod 700 "$BUILD/bind" "$BUILD/link"
-"$BUILD/bind" < "$BUILD/replay.lyr" > "$BUILD/replay.lrp"
-"$BUILD/link" < "$BUILD/replay.lrp" > "$BUILD/replay"
+bash .x/first_stage.sh "$BUILD"
+ln -s "$BUILD"/{bind,link,lower} .
+bash .x/join.sh tests/compiler/runner.lyr | ./bind | ./link > "$BUILD/replay"
 chmod 700 "$BUILD/replay"
-ln -s "$BUILD/bind" "$BUILD/link" .
 "$BUILD/replay" "$LOWER0" "$DIR" --only "0 65" 4
 ```
 
@@ -90,8 +76,8 @@ The number at the end says how many suites may run at once, from 1 to 64. A path
 can follow it: clang for suite 2 or a browser for [suite 61](../browser/), which
 runs only when you name it. Take a fresh DIR for each run. It leaves the files of
 suite 15 in `DIR/suite-15`, and suites with a name in the list use a directory of
-that name. It starts `./bind` and `./link`, so remove these two links from the
-checkout afterwards.
+that name. It starts `./bind`, `./link` and `./lower`, so remove these three links
+from the checkout afterwards.
 
 ### Run one suite again
 
@@ -125,7 +111,7 @@ The fast tools are no part of the proof. Each one must write the same bytes as
 a proved one: the compilers for the source of C0, `lyrenc` for its own source and
 `lower3` for its own image. The compilers must also reject a source with the same
 words. Otherwise suite 0 fails, says which tool it was, and no suite that needs a
-tool starts. `c0` and `lower` come from the seed and stay as they are.
+tool starts. `c1` and `lower1`, the first generation of the tree, stay as they are.
 
 ## Coverage and failure diagnosis
 
@@ -150,18 +136,18 @@ reported phase there and the retained files in `DIR/suite-65`.
 | 4–5 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 122,879 and 122,880 source bytes. |
 | 6–8 | Run raw B0, an 8,193-byte binary stream and decimal probes through both lowerers. Reject invalid headers, records, targets and lengths before any ELF bytes. See the case index in DIR/case. |
 | 9 | Exercise all 17 binary slot selectors, including aliasing, stack peaks and interior entry. |
-| 10 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. Run an image with one record more, which the seed rejects. |
+| 10 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. Run an image with one record more. |
 | 11 | Check fused frame paths and the fixed native budget exactly at Halt, one instruction short and two short. |
 | 12 | Rebuild the packer, digit and decimal images, verify the decimal listing and reject malformed word pairs with exact output prefixes. |
 | 13–21 | Check all 256 input bytes, EOF, non-digit suffixes, integer limits and leading zeroes. Compare emitted records and observe the native value with Eq and Write. |
-| 22–25 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,091 live operands. |
+| 22–25 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,092 live operands. |
 | 26–28 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 32 rejections on three paths and verify type facts and diagnostic output. |
 | 29–30 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
 | 31–33 | Compare the compatibility and build models, and trap on a modified finite reference. |
 | 34 | Check declaration visibility. |
 | 35 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 655,359 and 655,360 source bytes. |
 | 36 | Test the wide compiler at 163,838 and 163,839 tokens. |
-| 37 | Run a program of about 100,300 instructions from the wide compiler, more than the seed takes. |
+| 37 | Run a program of about 100,300 instructions from the wide compiler. |
 | 38 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
 | 39 | Test the wide compiler at 8,192 and 8,193 names. |
 
@@ -186,16 +172,14 @@ with the same sources. It needs the files of suite 0 in DIR.
 
 | Generation | Compiler | Lowerer |
 | --- | --- | --- |
-| First | `c0`, which the seed translated | LOWER0, the seed, or `lower` for the reader of suites |
+| First | `c1` | `lower1`, built from [lower_entry.lyr][plain] by suite 0 |
 | Last | `c3` | `compact`, built from [filter_entry.lyr][filter] by suite 0 |
 
-The seed gives each instruction a block of 64 bytes and moves one byte per
-system call. It refuses the reader of suites, which asks for 2 MiB, so `lower`
-takes that one: the seed's translation of the ordinary lowerer, whose programs
-move one byte per system call, too. The last lowerer is the one of the
-[workspace tools][filters]. It packs the instructions, branches directly and
-buffers both streams. So the programs of the two generations have different
-machine code, and the suite fails if they are the same.
+The first lowerer gives each instruction a block of 64 bytes and moves one byte
+per system call. The last one is the one of the [workspace tools][filters]. It
+packs the instructions, branches directly and buffers both streams. So the
+programs of the two generations have different machine code, and the suite fails
+if they are the same.
 
 Each generation builds the printer of public types, the reader of test suites
 and three suites. Both images of a program must be equal. Then both programs
@@ -207,12 +191,10 @@ read the same input and must end with the same status and the same bytes.
 * The reader translates three suites and rejects a broken one. Two of the
   suites pass. The third has a wrong expectation and exits 1.
 
-The seed rejects a program that asks for more than one MiB of memory. So the
-printer, the reader and the three suites have to do with that.
-
 Both generations start from `compiler.b0`. Their agreement says nothing about
 where that image or the seed came from. That needs the
 [independent review](../../../lyren/bootstrap/b0/native/README.md#verify-the-mac-object).
 
+[plain]: ../../../lyren/compiler/backends/native/lower_entry.lyr
 [filter]: ../../../lyren/compiler/backends/native/filter_entry.lyr
 [filters]: ../../../lyren/compiler/backends/native/README.md#file-filters-on-linux-x86-64

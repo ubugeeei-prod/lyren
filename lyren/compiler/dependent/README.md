@@ -612,8 +612,8 @@ inserted levels and the 16-byte [goal probe](goals.md), followed by the open
 blocks and 1,024 buckets for global names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. An expression nests 40 times at most. Every walk
-over a term asks how many of the [255 calls](../../.x/spec/s0/README.md#nested-calls)
-of a program are left and stops with E39 while 40 are. A `u32` literal must fit 32 bits.
+over a term asks how many more [calls can nest](../../.x/spec/s0/nested-calls.md)
+and stops with E39 when these are fewer than 40. A `u32` literal must fit 32 bits.
 Neither `nat` literals nor universe levels have a fixed ceiling. Offsets below one billion are
 immediate. Larger offsets use base 10^9 limbs in the same bounded arena.
 Normalization can consume substantial space, and native programs also

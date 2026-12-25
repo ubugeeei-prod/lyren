@@ -39,7 +39,7 @@ native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   > "$work/core.lyr"
-cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$work/arm64.lyr"
+cat "$native"/{darwin_macho,darwin_helpers,darwin_segment}.lyr > "$work/arm64.lyr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lyr" >> "$work/arm64.lyr"
 cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
 # C0 reads at most 122,879 bytes, so these two drop their comment lines.
@@ -105,7 +105,7 @@ lowerer's input format and the resulting program's I/O unchanged.
 ```
 code "$native/process.lyr" "$work/core.lyr" "$core/b0_entry.lyr" \
   > "$work/fast-c0.lyr"
-cat "$native"/{process,darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
+cat "$native"/{process,darwin_macho,darwin_helpers,darwin_segment,darwin_arm64}.lyr \
   > "$work/fast-lower.lyr"
 "$work/bind" < "$work/fast-c0.lyr" > "$work/fast-c0.link"
 "$work/link" < "$work/fast-c0.link" > "$work/fast-c0.o"
@@ -217,7 +217,9 @@ the same trusted process images as Linux. Each begins with a four-byte
 tag, little-endian u32 instruction indices in declaration order and one
 executable B0 image. Use the current binder for signature checks and
 tree shaking. The linker validates the complete B0 payload before
-redirecting distinct Const 0 entries to private offsets beyond the PC table.
+redirecting distinct entries to private offsets beyond the PC table. Each of them
+is the first record of a function, a Const with the size of its
+[frame](../bootstrap/c0/core/calling-convention.md#frames) below zero.
 Ordinary branches cannot name those extra entries. The table alone
 cannot establish source types or prove that a PC denotes a function.
 The linker takes an image of [262,144 instructions](../bootstrap/b0/README.md#length).

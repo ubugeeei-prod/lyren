@@ -39,7 +39,8 @@ so this unit does not carry them. Trimmed, it takes 98,000 bytes and
    checks before any group.
 3. [components.lyr](components.lyr) finds the strongly connected
    components of these references with Tarjan's search, which keeps its
-   own stack, since B0 code has only 255 native frames. A component is a
+   own stack, since a unit can have more declarations than calls
+   [can nest](../.x/spec/s0/nested-calls.md). A component is a
    recursive group when a member names a member, itself included. It
    also closes a group's size-change graphs under composition.
 4. [positivity.lyr](positivity.lyr) checks each group that holds a sum, a

@@ -4,9 +4,10 @@
 // Inside it, operands stay in registers until something else can see them.
 //
 // ebx is the operand stack, as in the ordinary emitter. The machine stack
-// holds B0 return addresses and ebp the address of the current frame. r8 is
-// the fuel and r10 the trap. eax, ecx, edx, esi and edi hold operands. r9 and
-// r11 are free between two instructions of B0. The rest belongs to streams.
+// holds B0 return addresses. ebp is the frame pointer of C0 as an address, so
+// its low half is always the word at zero. r8 is the fuel and r10 the trap. eax,
+// ecx, edx, esi and edi hold operands. r9 and r11 are free between two
+// instructions of B0. The rest belongs to streams.
 //
 // The generator runs twice over the same records. The first run finds the
 // address of each segment, the second one writes. Its state lives in one
@@ -14,10 +15,10 @@
 // costs less fuel than an argument that each function hands on.
 //
 // An image of 262,144 records and its tables take 2.6 MB. The process linker
-// needs up to 39 billion instructions for one, and each MiB pays for five.
+// needs up to 34 billion instructions for one, and each MiB pays for five.
 let env.memory := 9
 
-// A byte for each record: the helper that starts there (1 to 4), 8 when a
+// A byte for each record: the helper that starts there (1 to 6), 8 when a
 // segment has to start there, 16 once a call was seen and 32 for a trap. A
 // process names its routines like records behind the end of the image, so this
 // table and the next one have 64 more entries.
@@ -26,8 +27,9 @@ let code_marks := 1310724
 // The address of each segment, then of the routines behind the program.
 let code_places := 1572932
 
-// Five registers: how many operands use each, the frame offset that it also
-// holds or 255, and whether its value is known to fit in a byte.
+// Five registers: how many operands use each, the slot that it also holds or
+// 255, and whether its value is known to fit in a byte. A slot is named by a
+// quarter of its offset.
 let code_refs  := 2621764
 
 let code_tags  := 2621769
@@ -48,31 +50,30 @@ let code_top  := 2621782
 // Where a comparison waits in the flags: 1 on top, 2 below a constant.
 let code_flag := 2621783
 
-// The offset that a slot store still has to leave in byte 1, or 255.
-let code_select := 2621784
+// The slot whose word the last store still has to leave at 12, or 255, and the
+// operand that it stored, which only matters when that is a constant.
+let code_late := 2621784
 
-// Whether the frame is known not to be zero, how many further return
-// addresses are known to fit, and whether a register can hold a slot.
-let code_framed := 2621785
+// How many further return addresses are known to fit, and whether a register
+// can hold a slot.
+let code_deep  := 2621790
 
-let code_deep   := 2621786
+let code_held  := 2621791
 
-let code_held   := 2621787
-
-let code_clock  := 2621788
+let code_clock := 2621792
 
 // 1 in a program with workers. All its threads run the same code, but each has
 // the memory and the stacks at a distance of its own, which FS holds.
-let code_threads := 2621789
+let code_threads := 2621793
 
-let code_blocks  := 2621792
+let code_blocks  := 2621796
 
-let code_queue   := 2621796
+let code_queue   := 2621800
 
 // For each slot of a frame the register that took it last.
-let code_holders := 2621860
+let code_holders := 2621864
 
-let code_room    := 2621924
+let code_room    := 2622120
 
 // Addresses of the program. The return stack ends in one page of slack,
 // which the calls below it use. Its lowest words keep the first rsp, a byte
@@ -102,7 +103,7 @@ let code_save :=
   )
 
 // Count n bytes and return whether to write them. One record of the image
-// takes at most 167 bytes.
+// takes at most 172 bytes, so the count stays below 256, see code_records.
 let code_more :=
   | (b : bytes) (n : u32) : u32 -> (
     let _ := put (b, code_cursor, get (b, code_cursor) + n);
@@ -220,6 +221,22 @@ let code_set_byte :=
     code_one b x
   )
 
+// Store a register or a constant in a word at an address.
+let code_keep :=
+  | (b : bytes) (e address : u32) : u32 -> (
+    let _ := code_fs b;
+    match e < 262144 with
+      | false -> (
+        let _ := code_one b 137;
+        code_absolute b (code_number (e % 262144)) address
+      )
+      | true  -> (
+        let _ := code_one b 199;
+        let _ := code_absolute b 0 address;
+        code_word b (code_value b e)
+      )
+  )
+
 let code_arena :=
   | (b : bytes) : u32 -> elf_base (get (b, 3))
 
@@ -251,17 +268,25 @@ let code_push :=
     let _   := match top - get (b, code_base) < 12 with
       | true  -> 0
       | false -> code_spill b;
-    let p := code_queue + top % 16 * 4;
-    let _ := put (b, p, e % 256) + put (b, p + 2, e / 65536);
-    let _ := match e < 262144 with
-      | true  -> put (b, p + 1, e / 256 % 256)
-      | false -> 0;
+    let _ := code_put_operand b (code_queue + top % 16 * 4) e;
     put (b, code_top, top + 1)
   )
 
+// An operand takes three bytes. The middle one only matters in a constant.
+let code_put_operand :=
+  | (b : bytes) (p e : u32) : u32 -> (
+    let _ := put (b, p, e % 256) + put (b, p + 2, e / 65536);
+    match e < 262144 with
+      | true  -> put (b, p + 1, e / 256 % 256)
+      | false -> 0
+  )
+
 let code_operand :=
-  | (b : bytes) (place : u32) : u32 -> (
-    let p    := code_queue + place % 16 * 4;
+  | (b : bytes) (place : u32) : u32 ->
+    code_read_operand b (code_queue + place % 16 * 4)
+
+let code_read_operand :=
+  | (b : bytes) (p : u32) : u32 -> (
     let high := get (b, p + 2);
     let e    := get (b, p) + high * 65536;
     match high < 4 with
@@ -430,24 +455,13 @@ let code_settle :=
       )
   )
 
-let code_put_select :=
-  | (b : bytes) : u32 -> (
-    let k := get (b, code_select);
-    match k with
-      | 255 -> 0
-      | _   -> (
-        let _ := put (b, code_select, 255);
-        code_set_byte b (code_arena b + 1) k
-      )
-  )
-
 // Leave every operand on the operand stack. No flag changes.
 let code_rest :=
   | (b : bytes) : u32 -> (
     let top := get (b, code_top);
-    let _   := match get (b, code_select) with
+    let _   := match get (b, code_late) with
       | 255 -> 0
-      | _   -> code_put_select b;
+      | _   -> code_put_late b;
     let _ := match top - get (b, code_base) with
       | 0 -> 0
       | _ -> code_spill_all b top;

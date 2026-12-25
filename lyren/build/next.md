@@ -111,8 +111,8 @@ The program ends with the status that the table above gives a run. A failure
 that reaches the caller of `main` is 1 with `main failed with oom`, and a full
 table of its [machine](../generate/program.md) is 3 with
 `Not completed: the text space is full`. It names no place, since a program
-does not know its source. About 230 calls may wait for one another, and one
-more is 3 with `Not completed: the call stack is full`. A function that calls
+does not know its source. About 1,900 calls of a small function may wait for one
+another, and one more is 3 with `Not completed: the call stack is full`. A function that calls
 itself last is a loop and waits for nothing. After 75 billion instructions the
 program ends with 1 and `Out of fuel`.
 

@@ -475,7 +475,7 @@ or an exhausted limit is never a rejection.
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
 | `steps` | 400,000 in each filter. A step through a [layout](#layout-queries) takes eight of them |
-| `depth` | all but 24 of the 255 native frames of a filter, and 48 levels of a type or a parameter summary |
+| `depth` | room for 24 more calls in a filter, and 48 levels of a type or a parameter summary |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 rows in the calls being checked: what was found for an effect variable, or what an argument allows it |
@@ -495,11 +495,11 @@ user time to read and check on darwin-01, against 0.20 s when one clause
 takes them all.
 
 A declaration is checked on its first use, so a use of a later
-declaration nests its check inside the user's. Each level takes 11 of the
-255 native frames that B0 code has beside those of the expression around the
-use, and a chain of 26 such uses trapped before the `nesting` limit existed.
-So every walk asks [`slack ()`](../.x/spec/s0/README.md#nested-calls) how many
-frames are left before it takes a level, and ends with `limit depth` below 24.
+declaration nests its check inside the user's. Each level nests 11 calls beside those of the
+expression around the use, and a long chain of such uses trapped before the
+`nesting` limit existed. So every walk asks
+[`slack ()`](../.x/spec/s0/nested-calls.md#what-slack-answers) how many more calls can
+nest before it takes a level, and ends with `limit depth` below 24.
 Between two such questions the checker nests at most 23 calls, the group filter
 21 and the settling filter 13. The filters used to count the frames of each
 form by hand instead. Of 3,360 chains of up to eight functions that nest one of

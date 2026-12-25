@@ -43,7 +43,7 @@ darwin_units() {
     local linker
     linker=("$1/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_process}.lyr)
     {
-        cat "$n"/{darwin_macho,darwin_word,darwin_segment}.lyr
+        cat "$n"/{darwin_macho,darwin_helpers,darwin_segment}.lyr
         sed '/^let main :/,$d' "$n/darwin_arm64.lyr"
         cat "$n/darwin_host.lyr"
     } > "$1/arm64.lyr"
@@ -226,19 +226,33 @@ linux_units() {
     join "${api[@]}" .x/old_installs.lyr | code > "$w/old_installs.lyr"
 }
 
+# A program can make a new one of its own name.
 linux_make() {
-    translate "$@" "$w/$1"
-    chmod 700 "$w/$1"
+    translate "$@" "$w/$1.new"
+    linux_ready "$1"
+}
+
+linux_program() {
+    "$2" > "$w/$1.new"
+    linux_ready "$1"
+}
+
+linux_ready() {
+    chmod 700 "$w/$1.new"
+    mv -f "$w/$1.new" "$w/$1"
 }
 
 linux_tools() {
     step 'Compiling c0'
-    "$seed" < "$c/compiler.b0" > "$w/c0"
-    chmod 700 "$w/c0"
-    # The seed refuses programs that ask for memory, such as the linker.
-    step 'Compiling bind and link'
-    linux_make bind "$w/c0" "$seed" &
+    linux_program c0 "$seed" < "$c/compiler.b0"
+    # The seed does not know the routines of this C0, so its programs take about
+    # eight times the instructions. The lowerer makes itself and C0 again. The
+    # seed also refuses programs that ask for memory, such as the linker.
     linux_make lower "$w/c0" "$seed"
+    linux_make lower "$w/c0" "$w/lower"
+    linux_program c0 "$w/lower" < "$c/compiler.b0"
+    step 'Compiling bind and link'
+    linux_make bind "$w/c0" "$w/lower" &
     linux_make link "$w/c0" "$w/lower"
     wait "$!"
     step 'Building workspace packer'

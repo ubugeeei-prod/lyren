@@ -79,16 +79,19 @@ harness or host self-test entry belongs in this translation unit.
 | 72–75 | Real root, bootstrap and compiler records, evaluated as the driver does. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
-| 88–95 | C0's word load by Const and Call, which lowers as one whole call, by Jump with no saved address and by a Call with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
-| 96–102 | The word store then the load, stores that overwrite the frame byte and byte 1, an offset of 256, a store with no value, and depths 4,093 and 4,094, each by a whole call |
-| 103–108 | C0's frame steps: two enters and a called leave that returns, an enter from frames 254 and 255, a called leave from frames 1 and 0, and a near enter with Const 2 that must stay record by record |
-| 109–113 | A Jump into an enter, an enter at depths 4,093 and 4,094, and an enter that ends the image, whole and without its Store |
-| 114–118 | Whole calls of the word load and store after 4,095 and 4,096 return addresses, where the Call would find no room for its own, and a Call of the load's second record, which must stay an ordinary Call |
-| 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
+| 88–95 | C0's load of a slot by Const and Call, which lowers as one whole call, by Jump with no saved address and by a Call with no offset, at depths 4,092 and 4,093, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
+| 96–102 | The store in a slot then the load, the word that it leaves at 12, an offset of 13 where the copy reads what it wrote, a slot past the memory, a store with no value, and depths 4,092 and 4,093 |
+| 103–107 | The move of the frame pointer: up and down, to 65,535, to 65,536, to 0 and below 0 |
+| 108–113 | A near move that must stay record by record, a Jump into the Call after a whole call, a move at depths 4,093 and 4,094, and a move that ends the image, whole and without its Return |
+| 114–118 | Whole calls of the load and the store after 4,095 and 4,096 return addresses, where the Call would find no room for its own, and a Call of the load's second record, which must stay an ordinary Call |
+| 119–122 | The check of an index below the length and at it, and at depths 4,090 and 4,091 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
-| 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97 and 103 with a budget on each side of every Write and the Halt |
+| 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97, 103 and 119 with a budget on each side of a Write and the Halt |
 | 140 | Compile [calls.lyr](calls.lyr) with C0: a pair and three result words, a bytes argument, three arguments, a self tail call, recursion, a sum result, bool results of mutually recursive calls, calls as the arguments of a call, a bytes result and 50 nested frames. It writes `ABC{DEF?HIJYN@K(` natively and as both modules in the engine, and both modules pass the static reader |
 | 141 | A Jump past the Const that does a whole call into its Call, with another offset pushed: the Call stays an ordinary Call and reads that offset |
+| 142–143 | A check whose Zero leads to Halt, and one whose Zero leads to a load of the last byte. Both must stay record by record |
+| 144–147 | The index that the check leaves at 4, a check without a base, and its Call after 4,095 and 4,096 return addresses |
+| 148–149 | A load of offset 65,535 and of 65,536 from the highest frame pointer. Only the first is a whole call |
 
 [Cases](cases.lyr) build the fixtures and independently classify B0 before
 either emitter sees it. [Executions](executions.lyr) hold the execution
@@ -104,16 +107,14 @@ no output. The reader checks the module header, section order and lengths,
 canonical unsigned LEBs, types, imports, function signatures, table, memory,
 globals, exports, every element index, every body length and instruction
 sequence, WASI iovec data and exact EOF. It decodes each signed immediate
-against the B0 operand and rejects any encoding with a redundant last byte,
-and each direct call's index as a canonical unsigned LEB. The guard check
-belongs to the address helper itself. [sequences.lyr](sequences.lyr) spells
-C0's word load and store from the pieces that the calling convention names
-and both frame steps. The fixtures place them, and the reader expects the
-slot helper or frame step body exactly where one starts, a whole call from a
-plain Const just before a Call of its first record, which leaves that Call
-ordinary, and a direct call of the helper's function from any other such
-Call. It spells shared functions 9 and 10 for those whole calls from the
-same pieces. These assertions deliberately pin this emitter's encoding. A
+against the B0 operand and rejects any encoding with a redundant last byte.
+The guard check belongs to the address helper itself.
+[sequences.lyr](sequences.lyr) spells the four helpers of C0 from the pieces that
+the calling convention names. The fixtures place them, and the reader expects a
+whole call exactly from a Const just before a Call of one of the first three,
+which leaves that Call ordinary, and from a Call of the check. It spells the
+shared functions 9 to 12 for them. These assertions deliberately pin this
+emitter's encoding. A
 change to another valid encoding may require updating expectations. Only the
 probe links the reader, so the replay's unit stays well within what C0
 reads.
@@ -126,17 +127,16 @@ permit and forbid. A case keeps its ID, and none has the IDs from 44 to 71.
 
 ## Execution in the reference engine
 
-Cases 18, 19, 21, 76 to 124, 140 and 141 run each program three ways: natively
+Cases 18, 19, 21, 76 to 124 and 140 to 149 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The
 execution cases in [executions.lyr](executions.lyr) centre on Call and Return: values
 left on the operand stack, nested and recursive calls, returns past the
-image or with no saved address, both 4,096-entry stacks, and C0's slot
-helpers, their direct and whole calls and frame steps at each boundary
-of their single-function lowering. Both modules of every execution case
-also pass the static reader, which knows where a slot helper or frame
-step starts.
+image or with no saved address, both 4,096-entry stacks, and the whole calls
+of C0's helpers at each boundary of their single-function lowering. Both
+modules of every execution case also pass the static reader, which knows
+where a helper starts.
 
 The engine is [engine.lyr](engine/engine.lyr) with the modules beside it. It
 shares no code with the emitters and knows nothing about B0 or Coda. It decodes
@@ -173,16 +173,15 @@ exceed the budget and run only natively. The tree example takes about 70,000
 instructions as wasm1.
 
 Cases 125 to 139 observe fuel exhaustion instead. Each lowers the
-program of case 76, 88, 97 or 103 (execution cases 0, 12, 21 and 27 in
+program of case 76, 88, 97, 103 or 119 (execution cases 0, 12, 21, 27 and 43 in
 `fuel_case`) to both modules, replaces the run loop's
 `i64.const` of five billion, the only one in either module, with a few
 units in the same five LEB bytes, and runs it in the engine. Every B0
 record costs one unit, so a program traps at the first record that
 finds none left, after the output written before it. The budgets sit
-on both sides of each Write and the Halt, after a plain Call and
-Return, a whole call of each slot helper, two enters and a called
-leave. A body that charged one record too many or too few would move a
-byte of output. These runs are engine-only, because LOWER0's budget is
+on both sides of a Write and the Halt, after a plain Call and Return and a
+whole call of each helper. A body that charged one record too many or too few
+would move a byte of output. These runs are engine-only, because LOWER0's budget is
 fixed.
 
 ## Native Apple silicon checks
@@ -225,7 +224,7 @@ The probe takes a letter followed by a decimal number and LF.
 | `dID` | Raw B0 for 1–43 except 21, which gives a source path. Planner request line for 72–75. |
 | `wLENGTH` or `iLENGTH` | After LF supply exactly LENGTH bytes of B0 followed by the complete Wasm or WASI module. Leading spaces from wc are accepted. |
 | `eID` | After LF supply the full planner output. |
-| `xID` or `nID` | The program or the standard input of execution case 76–124 or 141. |
+| `xID` or `nID` | The program or the standard input of execution case 76–124 or 141–149. |
 | `vID` | After LF supply the native exit digit and immediately the native output. |
 | `rID` | After LF supply the engine's complete output for either module. |
 

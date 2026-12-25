@@ -144,7 +144,7 @@ of these codes at its declaration. No product or cache is written.
 | --- | --- |
 | C15 | The last mark says that the memory has run out |
 | C16 | The program wrote `Out of fuel` on stderr |
-| C17 | Any other end, such as a division by zero, a byte outside of a buffer or more than 255 nested calls |
+| C17 | Any other end, such as a division by zero, a byte outside of a buffer or [nested calls](../../.x/spec/s0/nested-calls.md) without room |
 
 ```text
 app/.config.lyr:6:5  error[C15] Configuration out of memory

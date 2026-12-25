@@ -350,135 +350,190 @@ let elf_instruction :=
     | 18             -> elf_input  0
     | _              -> elf_output 0
 
-// b = 256, w = 65536, ? = legacy displacement 0..3.
-let elf_digit :=
-  | (x want : u32) : u32 -> match x with
-    | 256              -> 98
-    | 65536            -> 119
-    | 4                -> 52
-    | _ when 3 < x     -> 0
-    | _ when want = 63 -> 63
-    | _                -> 48 + x
+// The helpers of C0 as its image.lyr writes them, for both Linux emitters.
+// First comes a letter for each operation: Dup Swap Add Mul Quotient Remainder
+// less Than, Zero, return, Load and Write to memory. A constant below 16 is a
+// digit, b is 256 and w is 65536. A helper for a slot takes its offset, and the
+// load of a word is the end of the load of a slot.
+let elf_helpers :=
+  | (_ : u32) : bytes -> (
+    let all := alloc 234;
+    let _   := elf_text all 0 "...DSA.MQR.T.Z.rLW..";
+    // Load a slot, 34 records, and store in one, 58.
+    let _ := elf_text all 20 "1LbM0LAAD2ADLS1ALbMAwMSDLS1ALbMAAr";
+    let _ := elf_text all 54 "1LbM0LAASDbRcSWbQDbRdSWbQDbReSWbQfSWD";
+    let _ := elf_text all 91 "cLWD1AdLWD2AeLW3AfLWr";
+    // Move the frame pointer, 20, check an index, 50, and write a word, 52.
+    let _ := elf_text all 112 "1LbM0LAADbR0SWbQ1SWr";
+    let _ := elf_text all 132 "DDbR4SWbQDbR5SWbQDbR6SWbQ7SWSTZ7LbM6LAbM5LAbM4LAAr";
+    let _ := elf_text all 182 "DbRcSWbQDbRdSWbQDbReSWbQfSWDcLWD1AdLWD2AeLWD3AfLW4Ar";
+    all
+  )
 
+let elf_text :=
+  | (all : bytes) (at : u32) (text : bytes) : u32 -> elf_text_from all at text 0
+
+let elf_text_from :=
+  | (all : bytes) (at : u32) (text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> 0
+    | false -> (
+      let _ := put (all, at + i, get (text, i));
+      elf_text_from all at text (i + 1)
+    )
+
+let elf_digit :=
+  | (x : u32) : u32 -> match x with
+    | 256               -> 98
+    | 65536             -> 119
+    | _ when x < 10     -> 48 + x
+    | _ when x - 12 < 4 -> 87 + x
+    | _                 -> 0
+
+// Whether the n records at p spell the text at i. The image has left records
+// from p on.
 let elf_match :=
-  | (b : bytes) (p left : u32) (ops pat : bytes) (i n : u32) : bool -> match n with
+  | (b : bytes) (p left : u32) (texts : bytes) (i n : u32) : bool -> match n with
     | 0               -> true
     | _ when left < n -> false
     | _ -> (
-      let want := get (pat, i);
-      let op   := get (b,   p);
+      let op   := get (b, p);
       let code := match op with
-        | 1 -> elf_digit (elf_read_word b (p + 1)) want
-        | _ -> get (ops, op);
-      match code = want with
-        | true  -> elf_match b (p + 5) (left - 1) ops pat (i + 1) (n - 1)
+        | 1 -> elf_digit (elf_read_word b (p + 1))
+        | _ -> get (texts, op);
+      match code = get (texts, i) with
+        | true  -> elf_match b (p + 5) (left - 1) texts (i + 1) (n - 1)
         | false -> false
     )
 
-let elf_span :=
-  | (b : bytes) (p op left : u32) (ops cur old : bytes) : u32 -> match op with
-    | 3 when elf_match b p left ops cur 0  14 -> 14
-    | 3 when elf_match b p left ops cur 15 16 -> 16
-    | 3 when elf_match b p left ops cur 32 16 -> 16
-    | 3 when elf_match b p left ops old 0  18 -> 18
-    | 1 when elf_match b p left ops cur 49 11 -> 11
-    | 1 when elf_match b p left ops cur 61 30 -> 30
-    | 1 when elf_match b p left ops old 19 61 -> 61
-    | _                                       -> 1
+// A Load beyond the memory, as the runtime of C0 has it for failed checks.
+let elf_traps :=
+  | (b : bytes) (p left limit : u32) : bool -> match get (b, p) with
+    | 1 when 1 < left -> match get (b, p + 5) with
+      | 16 -> limit - 1 < elf_read_word b (p + 1)
+      | _  -> false
+    | _               -> false
 
-// Check 1 <= depth <= 4096 - peak/4 with one unsigned comparison.
-let elf_depth : u32 -> u32 :=
-  | peak -> (
-    let offset := elf_two 141 131 + elf_word (0 - 17825796);
-    let cmp    := elf_immediate 61 (16380 - peak);
+// How many records from i on one block does at once: all of a helper but its
+// return, or one half of it. Each number stands for one text.
+let elf_span :=
+  | (b : bytes) (origin i count : u32) (texts : bytes) : u32 -> (
+    let p    := origin + elf_record i;
+    let left := count - i;
+    match get (b, p) with
+      | 1 when elf_match b p left texts 20  33 -> 33
+      | 1 when elf_match b p left texts 54  36 -> 36
+      | 1 when elf_match b p left texts 112 19 -> 19
+      | 3 when elf_match b p left texts 28  25 -> 25
+      | 3 when elf_match b p left texts 90  21 -> 21
+      | 3 when elf_match b p left texts 182 27 -> 27
+      | 3 when elf_match b p left texts 209 24 -> 24
+      | 3 when elf_match b p left texts 132 49 -> (
+        // The only branch in a helper has to lead to a trap.
+        let to    := elf_read_word b (p + 151);
+        let limit := get (b, origin + 3) * 1048576;
+        match elf_traps b (origin + elf_record to) (count - to) limit with
+          | true  -> 49
+          | false -> 1
+      )
+      | _                                      -> 1
+  )
+
+// Check pops <= depth <= 4096 - peak with one unsigned comparison.
+let elf_depth :=
+  | (pops peak : u32) : u32 -> (
+    let offset := elf_two 141 131 + elf_word (0 - 17825792 - 4 * pops);
+    let cmp    := elf_immediate 61 (4 * (4096 - peak - pops));
     offset + cmp + elf_guard 118
   )
 
-let elf_slot :=
-  | (mib : u32) (b : bytes) (p span fuel distance : u32) : u32 -> (
-    let check := match span with
-      | 61 -> elf_stack_check 251 17842160 118
-      | 18 -> elf_require 1 + elf_stack_check 251 17842160 118
-      | 11 -> elf_depth 12
-      | 30 -> elf_depth 12
-      | _  -> elf_depth 16;
-    let base := elf_immediate 191 (elf_base mib);
-    let addr := match span with
-      // Reload AH = frame and AL = offset on every store to allow aliasing.
-      | _ when span < 18 -> elf_three 15 182 71 + elf_one 1 + elf_two
-        138 39
-      | _                -> elf_three 15 182 7 + elf_three 193 224 8;
-    let index := match span with
-      | 30 -> (
-        // Add wraps before checking all four bytes.
-        let add := elf_three 3 67 252;
-        let cmp := elf_immediate 61 (mib * 1048576 - 4);
-        add + cmp + elf_guard 118
-      )
-      | _ when span < 18 -> 0
-      | _                -> elf_three 15 182 79 + elf_one 1 + elf_two 1 248;
-    let access := match span with
-      | 61 -> elf_three 139 4 136 + elf_push    0
-      | 30 -> elf_three 139 4 7   + elf_replace 0
-      | 18 -> (
-        // Keep the legacy scaled slot in ecx.
-        let low   := elf_three 138 83 252;
-        let store := elf_three 136 84 136 + elf_one (get (b, p + 51));
-        low + store + (elf_three 193 107 252 + elf_one 8)
-      )
-      | _  -> (
-        let value := elf_three 139 75 252;
-        let byte  := match span with
-          | 11 -> elf_stack_check 249 256 114
-          | _  -> 0;
-        let store := match span with
-          | 14 -> elf_three 136 12 7
-          | 16 -> elf_three 136 76 7 + elf_one (get (b, p + 41))
-          | _  -> elf_three 136 76 7 + elf_one 3;
-        let shift := match span with
-          | 11 -> elf_pop 0
-          | _  -> elf_three 193 107 252 + elf_one 8;
-        value + byte + (store + shift)
-      );
-    let used := check + base + (addr + index) + access;
-    let next := fuel + used + 5;
-    used + elf_immediate 233 (distance - next)
+// Read the frame pointer into eax and add the offset on the stack.
+let elf_slot_address :=
+  | (mib : u32) : u32 -> (
+    let pointer := elf_two 15 183 + elf_two 4 37 + elf_word (elf_base mib);
+    pointer + elf_three 3 67 252
+  )
+
+let elf_store_word :=
+  | (at : u32) : u32 -> elf_three 137 4 37 + elf_word at
+
+// Copy the word from 12 to the address on the stack. movsb takes one byte after
+// another, as the records do, so an address that is near 12 works as well.
+let elf_copy_word :=
+  | (mib : u32) : u32 -> (
+    let check := elf_top 0 + elf_word_check mib;
+    let from  := elf_immediate 190 (elf_base mib + 12);
+    let to    := elf_two 141 184 + elf_word (elf_base mib);
+    check + from + to + elf_half 42148 + elf_half 42148
+  )
+
+// Trap unless the four bytes from eax on lie in the memory.
+let elf_word_check : u32 -> u32 :=
+  | mib -> elf_immediate 61 (mib * 1048576 - 4) + elf_guard 118
+
+let elf_load_word :=
+  | (mib : u32) : u32 -> (
+    let check := elf_word_check mib;
+    let load  := elf_two 139 128 + elf_word (elf_base mib);
+    check + load + elf_replace 0
+  )
+
+let elf_index :=
+  | (mib : u32) : u32 -> (
+    let keep  := elf_top 0 + elf_store_word (elf_base mib + 4);
+    let check := elf_three 59 67 248 + elf_guard 114;
+    let add   := elf_three 1 67 244;
+    keep + check + add + elf_three 131 235 8
+  )
+
+let elf_move_frame :=
+  | (mib : u32) : u32 -> (
+    let moved := elf_slot_address mib;
+    let check := elf_immediate 61 65536 + elf_guard 114;
+    let store := elf_one 102 + elf_store_word (elf_base mib);
+    moved + check + store + elf_pop 0
+  )
+
+// Put the value in place at 12 and its address below it.
+let elf_store_slot :=
+  | (mib : u32) : u32 -> (
+    let slot  := elf_slot_address mib;
+    let value := elf_three 139 75 248;
+    let keep  := elf_three 137 12 37 + elf_word (elf_base mib + 12);
+    slot + value + keep + elf_three 137 67 248 + elf_pop 0
+  )
+
+// The code of the records that elf_span has found, distance bytes in front of
+// the block for the record behind them.
+let elf_fused :=
+  | (mib span fuel distance : u32) : u32 -> (
+    let used := match span with
+      | 33 -> elf_depth 1 3 + elf_slot_address mib + elf_load_word mib
+      | 36 -> elf_depth 2 2 + elf_store_slot mib
+      | 19 -> elf_depth 1 2 + elf_move_frame mib
+      | 25 -> elf_depth 1 3 + elf_top 0 + elf_load_word mib
+      | 21 -> elf_depth 1 2 + elf_copy_word mib + elf_pop 0
+      | 49 -> elf_depth 3 3 + elf_index mib
+      | 27 -> elf_depth 1 2 + elf_top 0 + elf_store_word (elf_base mib + 12) + elf_pop 0
+      | _  -> elf_depth 1 2 + elf_copy_word mib + elf_two 131 67 + elf_two 252 4;
+    used + elf_immediate 233 (distance - fuel - used - 5)
   )
 
 // No I/O in spans. Charge full fuel and keep every interior entry.
 let elf_blocks :=
-  | (b : bytes) (origin i count : u32) (ops cur old : bytes) : u32 ->
-    match i = count with
+  | (b : bytes) (origin i count : u32) (texts : bytes) : u32 -> match i = count with
     | true  -> elf_fail 0
     | false -> (
       let mib  := get (b, origin + 3);
       let p    := origin + elf_record i;
-      let op   := get (b, p);
-      let span := elf_span b p op (count - i) ops cur old;
+      let span := elf_span b origin i count texts;
       let fuel := elf_tick span;
       let code := match span with
-        | 1 -> elf_instruction mib op (elf_read_word b (p + 1)) i
-        | _ -> elf_slot mib b p span fuel (span * 64);
+        | 1 -> elf_instruction mib (get (b, p)) (elf_read_word b (p + 1)) i
+        | _ -> elf_fused mib span fuel (span * 64);
       let padding := elf_pad (fuel + code) 64;
-      elf_blocks b origin (i + 1) count ops cur old
+      elf_blocks b origin (i + 1) count texts
     )
 
-let elf_patterns :=
-  | (_ : u32) -> (
-    // Opcode table and exact patterns, allocated once per image.
-    // Dup Swap Add Mul Quotient Remainder Load Write-memory.
-    let ops := bytes "...DSA.MQR......LW..";
-    let cur := bytes
-      "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW 0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA"
-    ;
-    let old := bytes
-      "D0LbM1L4MA?ASbRWbQ 0bM0LbM1L4MA3ALAbM0LbM1L4MA2ALAbM0LbM1L4MA1ALAbM0LbM1L4MA0ALA"
-    ;
-    (ops, cur, old)
-  )
-
 let elf_lower :=
-  | (b : bytes) (origin i count : u32) : u32 -> (
-    let (ops, cur, old) := elf_patterns 0;
-    elf_blocks b origin i count ops cur old
-  )
+  | (b : bytes) (origin i count : u32) : u32 ->
+    elf_blocks b origin i count (elf_helpers 0)

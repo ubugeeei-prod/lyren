@@ -28,7 +28,7 @@ cat runtime.mlir > "$work/c0.mlir"
 "$llvm/mlir-translate" --mlir-to-llvmir "$work/c0.mlir" -o "$work/c0.ll"
 /usr/bin/clang -Wno-override-module -O1 "$work/c0.ll" -o "$work/c0"
 
-cat "$native"/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
+cat "$native"/{darwin_macho,darwin_helpers,darwin_segment,darwin_arm64}.lyr \
   > "$work/lower.lyr"
 PATH= "$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 cat runtime.mlir > "$work/lower0.mlir"
