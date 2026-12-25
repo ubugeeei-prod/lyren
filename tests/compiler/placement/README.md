@@ -176,7 +176,7 @@ gap passes as one of these rejections.
 | arm_coverage | payload | A match without a final `_` or name misses values: rejected coverage. |
 | arm_twice | payload | A repeated numeral arm, which C0 refuses, is unsupported. |
 | match_tree | instance | Naming a handle field makes the match consume its subject, so the leaf arm holds the whole leaf and drops it at its end: `heap+1 heap-1`. |
-| arm_moves | existing | An arm that moves an owned value from outside the match is not read yet. |
+| arm_moves | existing | One arm moves a value and the other leaves it to a scope that goes on, which is not read yet. See [arms.md](arms.md). |
 | match_leaf | existing | A match reads a local tree where it is: its word field builds a leaf in `s`, and its scope still drops it, `r+5 s+5 r-5`. |
 | match_cons | nil_tag | The `cons` arm copies its word field: `r+N s+3 r-N`. |
 | match_nil | nil_tag | An immediate tag selects its arm too: `s+9`. |
@@ -236,6 +236,9 @@ gap passes as one of these rejections.
 | logical_wider | logical_wide | One more reaches limit 7, the levels of a function. |
 | typed_local | scope_end | A local of a written type drops at its scope's end as any other: `s+7 r+1 s-7`. |
 | typed_moved | twice | It moves as any other too: rejected ownership at its second use. |
+| given_early | arm_moves | An arm owns `b` from its start, so a request that fails before the move drops it: `r!9 heap-2 heap-1`. |
+| given_late | given_early | The failure comes after the move, and `b` still goes once. |
+| given_none | given_late | The arm moves nothing, and the order is the same. |
 
 ## Value programs
 
