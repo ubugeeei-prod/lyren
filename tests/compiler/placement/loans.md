@@ -20,18 +20,17 @@ evaluator say of them.
 | lent_late | The argument after a lent option fails. An option of the scope stays, and one made for the call goes. | `heap+3 a+8 a!9 a-8 heap-3`, then `value 8` |
 | lent_sum | Loans of declared sums with a box, by themselves and in a part. | `heap-9 heap-1 heap-5 heap-4`, then `value 1328` |
 | lent_generic | The loan of a record with type parameters, opened by a pattern. | `heap-5 heap-1`, then `value 24` |
-| lent_returned | A function gives the loan of a tuple back. | unsupported expression at `p` |
+| lent_returned | A function gives the loan of a tuple back. | `heap+1 heap-1`, then `value 3` |
 | lent_behind | A tuple made for a loan behind an owned argument. | unsupported expression at its first `box` |
-| lent_letter | `ref a` takes an owner. | unsupported instance at `xs` |
+| lent_letter | `ref a` takes an owner. | `heap+N heap-N`, then `value 7` |
 | lent_shared | A shared loan where an exclusive one is asked for. | rejected type at `xs` |
 | lent_written | A pointer that would write a list. | unsupported expression at `xs` |
 | lent_place | A function gives a `mut u32` back. | unsupported expression at `n` |
 
 The checker rejects lent_shared at the same offset and accepts the others. The
-evaluator gives the same values, and `value 6`, `value 7`, `value 4`, `value 3` and
-`value 3` for lent_after, lent_letter, lent_place, lent_returned and lent_behind. It
-reaches limit 6 at lent_turns, and it does not support the clause of lent_clause or the
-pointer of lent_written.
+evaluator gives the same values, and `value 6`, `value 4` and `value 3` for lent_after,
+lent_place and lent_behind. It reaches limit 6 at lent_turns, and it does not support
+the clause of lent_clause or the pointer of lent_written.
 
 ## Changed beside an owner
 

@@ -160,6 +160,7 @@ rejects for ownership, and crated_escape, which is unsupported `region` there.
 | exchanged_rounds | 5,000 places in turn, where the table has room for 1,024 records. | `value 5000` |
 | exchanged_letters | Functions with a type parameter for the contents exchange options of boxes, elements and fields of elements. | `heap-1 heap-2`, then `value (7, 7, 0, 4563, 142)` |
 | exchanged_elements | The same for an element of a vector and one of an array in a record. | `slots+[1] slots-[1]`, then `value (4, 9, 2, 8, 3)` |
+| lent_results | Functions give a loan of a pair, an option and an array back, also as `ref a`. | `heap-2 heap-1`, then `value (4, 7, 0, 9)` |
 | exchanged_field | The option is a field of a record. | `heap-1` once, then `value 2` |
 
 The checker accepts all but exchanged_field, unsupported `region` there. The evaluator
