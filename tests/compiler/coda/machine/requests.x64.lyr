@@ -1,0 +1,106 @@
+// The functions of x64.lyr and branches.x64.lyr that a line can name. An
+// operation starts with its number in the format, and a branch ends with its own
+// place and that of its target. A place in memory is a register and a number, or
+// a number alone after a name that ends in _fixed.
+let env.deps.coda.graph.words
+
+let env.deps.coda.machine.x64
+
+let env.deps.coda.machine.branches
+
+let env.package.compiler.coda.machine.asked.(number, asks)
+
+let {public} encode :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let c := number b 0;
+    let d := number b 1;
+    let x := number b 2;
+    let y := number b 3;
+    match get (b, 0) with
+      | _ when asks b "operation" -> x64.operation b (words.arithmetic_of c) d x y to
+      | _ when asks b "operation_number" ->
+        x64.operation_number b (words.arithmetic_of c) d x y to
+      | _ when asks b "multiply_number"  -> x64.multiply_number b c d x y to
+      | _ when asks b "compare"        -> x64.compare b c d x to
+      | _ when asks b "compare_number" -> x64.compare_number b c d x to
+      | _ when asks b "shift_number"   -> x64.shift_number b c d x y to
+      | _ when asks b "shift"          -> x64.shift b c d x to
+      | _ when asks b "divide"         -> x64.divide b c d to
+      | _ when asks b "divide_signed"  -> x64.divide_signed b c d to
+      | _ when asks b "spread_sign"    -> x64.spread_sign b c to
+      | _ when asks b "negate"         -> x64.negate b c d to
+      | _ when asks b "move"           -> x64.move b c d x to
+      | _ when asks b "with_sign"      -> x64.with_sign b c d to
+      | _ when asks b "low_byte"       -> x64.low_byte  b c d to
+      | _ when asks b "low_half"       -> x64.low_half  b c d to
+      | _ when asks b "sum"            -> x64.sum b c d x y to
+      | _ when asks b "sum_number"     -> x64.sum_number b c d x y to
+      | _ when asks b "set_if"         -> x64.set_if b c d to
+      | _ when asks b "literal"        -> x64.literal b c d x to
+      | _ when asks b "push"           -> x64.push b c to
+      | _ when asks b "pop"            -> x64.pop  b c to
+      | _ when asks b "return"         -> x64.return b to
+      | _ when asks b "system_call"    -> x64.system_call b to
+      | _                              -> in_memory b c d x y to
+  )
+
+let in_memory :=
+  | (b : bytes) (c d x y to : u32) : u32 -> match get (b, 0) with
+    | _ when asks b "load"               -> x64.load b c d (x64.at (x, y)) to
+    | _ when asks b "load_fixed"         -> x64.load b c d (x64.fixed x) to
+    | _ when asks b "store"              -> x64.store b c d (x64.at (x, y)) to
+    | _ when asks b "store_fixed"        -> x64.store b c d (x64.fixed x) to
+    | _ when asks b "load_byte"          -> x64.load_byte b c (x64.at (d, x)) to
+    | _ when asks b "load_byte_fixed"    -> x64.load_byte b c (x64.fixed d) to
+    | _ when asks b "store_byte"         -> x64.store_byte b c (x64.at (d, x)) to
+    | _ when asks b "store_byte_fixed"   -> x64.store_byte b c (x64.fixed d) to
+    | _ when asks b "store_number"       -> x64.store_number b c (x64.at (d, x)) to
+    | _ when asks b "store_number_fixed" -> x64.store_number b c (x64.fixed d) to
+    | _ when asks b "store_byte_number" ->
+      x64.store_byte_number b c (x64.at (d, x)) to
+    | _ when asks b "store_byte_number_fixed" ->
+      x64.store_byte_number b c (x64.fixed d) to
+    | _ when asks b "compare_with"       -> x64.compare_with b c d (x64.at (x, y)) to
+    | _ when asks b "compare_with_fixed" -> x64.compare_with b c d (x64.fixed x) to
+    | _                                  -> branch b c d x y to
+
+let branch :=
+  | (b : bytes) (c d x y to : u32) : u32 -> match get (b, 0) with
+    | _ when asks b "jump"         -> aim b branches.jump c d to
+    | _ when asks b "call"         -> aim b branches.call c d to
+    | _ when asks b "jump_if"      -> aim b (branches.jump_if c) d x to
+    | _ when asks b "jump_unless"  -> aim b (unless_condition c) d x to
+    | _ when asks b "jump_if_zero" -> aim b (branches.jump_if_zero c d) x y to
+    | _ when asks b "jump_unless_zero" ->
+      aim b (branches.jump_if_zero c d |> branches.unless) x y to
+    | _ when asks b "jump_back"      -> back b branches.jump c d to
+    | _ when asks b "call_back"      -> back b branches.call c d to
+    | _ when asks b "jump_back_if"   -> back b (branches.jump_if c) d x to
+    | _ when asks b "jump_back_zero" -> back b (branches.jump_if_zero c d) x y to
+    | _ when asks b "skip_if"        -> x64.skip_if b c to |> over b d
+    | _ when asks b "skip"           -> x64.skip b to |> over b c
+    | _                              -> write 256
+
+let unless_condition :=
+  | (condition : u32) : u32 -> branches.jump_if condition |> branches.unless
+
+// A branch first waits with a number, which has to come out again. A wrong
+// one stops the program. Only the distance to the target counts.
+let aim :=
+  | (b : bytes) (w from target to : u32) : u32 -> (
+    let next := branches.wait b w 4321 to;
+    match branches.aim b (next - 4) (to + target - from) with
+      | 4321 -> next
+      | _    -> write 256
+  )
+
+let back :=
+  | (b : bytes) (w from target to : u32) : u32 ->
+    branches.back b w (to + target - from) to
+
+// A jump over so many bytes, which are left out.
+let over :=
+  | (b : bytes) (count from : u32) : u32 -> (
+    let _ := x64.land b from (from + count);
+    from
+  )

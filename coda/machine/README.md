@@ -100,12 +100,15 @@ Lines of earlier functions can stand before a refusal.
 ## Encoder
 
 [arm64.lyr](arm64.lyr) has one function for each form of an instruction that
-the lowerer writes, and [branches.arm64.lyr](branches.arm64.lyr) has the branches. A literal takes one to four instructions. A branch whose
-target has no address yet carries the number of another branch that waits for
-the same target.
+the lowerer writes, and [branches.arm64.lyr](branches.arm64.lyr) has the branches.
+[x64.lyr](x64.lyr) and [branches.x64.lyr](branches.x64.lyr) are the same for
+[x86-64](#x86-64), which has no lowering yet. A literal takes one to four
+instructions of arm64 and one of x86-64. A branch whose target has no address yet
+carries the number of another branch that waits for the same target.
 
 The [suite](../../tests/compiler/coda/machine/README.md#instructions) compares
-the words with those of an assembler, which takes no part in a build.
+the words and the bytes with those of an assembler, which takes no part in a
+build.
 
 ## Lowering
 
@@ -428,3 +431,5 @@ The other files belong to arm64 alone.
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |
 | [lower_main.lyr](lower_main.lyr) | The program that lowers a module to functions for C |
+
+x86-64 has [x64.lyr](x64.lyr) with its instructions.

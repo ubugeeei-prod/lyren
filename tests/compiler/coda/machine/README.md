@@ -45,26 +45,41 @@ new rule of the allocator, and see that it is refused.
 ## Instructions
 
 [words.txt](words.txt) states the words of the
-[encoder](../../../../coda/machine/README.md#encoder).
+[encoder](../../../../coda/machine/README.md#encoder) for arm64, and
+[bytes.txt](bytes.txt) the bytes of the one for x86-64.
 
 ```text
-REQUEST | ASSEMBLY | WORDS
+REQUEST | ASSEMBLY | CODE
 ```
 
-[encode.lyr](encode.lyr) answers the request, which names a function of the
-encoder and its numbers. The assembly was written by hand from the meaning of
-the function, and the words come from clang. The suite needs no assembler. To
-compare the last two columns again on macOS, print both and look for a
-difference:
+[encode.lyr](encode.lyr) answers the request. It names a function of the encoder
+and its numbers, and a variant of `requests` for each processor calls the
+function. The assembly was written from the meaning of the request, and the code
+comes from clang. The suite needs no assembler. To compare the last two columns
+again on macOS, print both and look for a difference:
 
 ```bash
 work=$(mktemp -d)
-cut -d'|' -f2 tests/compiler/coda/machine/words.txt | tr ';' '\n' > "$work/a.s"
+here=tests/compiler/coda/machine
+cut -d'|' -f2 $here/words.txt | tr ';' '\n' > "$work/a.s"
 clang -c -arch arm64 "$work/a.s" -o "$work/a.o"
 otool -X -t "$work/a.o" | cut -d' ' -f2- | tr -s ' ' '\n' | grep . \
   > "$work/clang"
-cut -d'|' -f3 tests/compiler/coda/machine/words.txt | tr -s ' ' '\n' \
-  | grep . > "$work/table"
+cut -d'|' -f3 $here/words.txt | tr -s ' ' '\n' | grep . > "$work/table"
+diff "$work/clang" "$work/table"
+```
+
+In the assembly of x86-64 an `@` is the place of the line itself:
+
+```bash
+{
+  echo .intel_syntax noprefix
+  awk -F'|' '{ gsub(/@/, "s" NR, $2); print "s" NR ":" $2 }' $here/bytes.txt
+} > "$work/b.s"
+clang -c -arch x86_64 "$work/b.s" -o "$work/b.o"
+otool -X -t "$work/b.o" | cut -d' ' -f2- | tr -s ' ' '\n' | grep . \
+  > "$work/clang"
+cut -d'|' -f3 $here/bytes.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/clang" "$work/table"
 ```
 
