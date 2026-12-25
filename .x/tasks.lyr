@@ -1,0 +1,170 @@
+// tasks MODE LYREN ARGUMENT... is what ./x does after it has found the driver LYREN. It
+// starts the driver for the arguments and leaves with its status. The driver writes to
+// the output of this program, so test output and plans go to the caller as they are.
+//
+// With the MODE live the output goes to the display in .x/task-ui.sh. It then gets a
+// line that starts with a tab for what the plain output does not say: plan and the
+// steps of a check, or total and the number of programs that a build makes.
+let env.std.host.(argument, command, exit, failure, finished, io_error, success)
+let env.std.host.(output, print, print_error, program, reason, run)
+let env.std.host.(with_argument, with_environment)
+let env.std.text.(cut, ends, lines)
+
+let main : () -> exit / io, process, diverge :=
+  | () -> match (argument 0, argument 1) with
+    | (some mode, some lyren) -> dispatch (decide_bool (mode = "live")) lyren (word 2)
+    | _                       -> refused "arguments" "it needs a mode and a driver"
+
+// An argument that is not there counts as an empty one.
+let word : u32 -> string / io :=
+  | i -> match argument i with
+    | none      -> ""
+    | some text -> text
+
+let dispatch : bool -> string -> string -> exit / io, process, diverge :=
+  | _ lyren first when asks_help first    -> help lyren
+  | live lyren first when first = "build" -> build live lyren (word 3)
+  | live lyren first when first = "check" -> check live lyren
+  | _ lyren _ -> run_task lyren
+
+let asks_help : string -> bool :=
+  | first when first = ""   -> true
+  | first when first = "-h" -> true
+  | first -> decide_bool (first = "--help")
+
+let help : string -> exit / io, process :=
+  | lyren -> (
+    let _ := print "build\n";
+    driver lyren "tasks"
+      |> run
+      |> left
+  )
+
+let run_task : string -> exit / io, process, diverge :=
+  | lyren ->
+    driver lyren "run"
+      |> with_arguments 2
+      |> run
+      |> left
+
+let build : bool -> string -> string -> exit / io, process, diverge :=
+  | _ lyren option when option = "--dry-run" -> planned lyren named_build
+  | _ lyren option when option = "--explain" -> planned lyren told_build
+  | live lyren _ -> (
+    let _ := match (live, argument 3) with
+      | (true, none) -> tell_total lyren
+      | _            -> ();
+    driver lyren "build"
+      |> with_arguments 3
+      |> run
+      |> left
+  )
+
+let tell_total : string -> () / io, process, diverge :=
+  | lyren -> match driver lyren "plan" |> output with
+    | err _    -> ()
+    | ok ended -> (
+      let total := lines (
+        | (n : u32) (row : str) -> n + binaries row
+      ) 0 (string.view ended.text);
+      said "\ttotal ${total}\n"
+    )
+
+let binaries : str -> u32 :=
+  | row -> match binary_label row with
+    | none   -> 0
+    | some _ -> 1
+
+// The label in a row of the plan if it is that of a binary. A row has the kind, the
+// label and the source, with tabs between them.
+let binary_label : str -> option str :=
+  | row -> match cut "\t" row with
+    | none -> none
+    | some (kind, rest) when kind = "binary" -> some (first_field rest)
+    | some _ -> none
+
+let first_field : str -> str :=
+  | row -> match cut "\t" row with
+    | none            -> row
+    | some (field, _) -> field
+
+// Say what a build would make, and make nothing.
+let planned : string -> (str -> string) -> exit / io, process, diverge :=
+  | lyren form -> match argument 4 with
+    | some _ -> failure 2
+    | none   -> match driver lyren "plan" |> output with
+      | err cause -> refused lyren (reason cause)
+      | ok ended  -> (
+        let _ := lines (
+          | (_ : ()) (row : str) -> say_build form row
+        ) () (string.view ended.text);
+        status_of ended.status
+      )
+
+let say_build : (str -> string) -> str -> () / io :=
+  | form row -> match binary_label row with
+    | none       -> ()
+    | some label -> said (form label)
+
+let named_build : str -> string :=
+  | label -> "build\t${label}\tdev\n"
+
+let told_build : str -> string :=
+  | label -> "  build ${label} using profile dev\n"
+
+// The driver runs the steps of a check side by side and reports them in order.
+let check : bool -> string -> exit / io, process, diverge :=
+  | false lyren -> run_task lyren
+  | true lyren  -> (
+    let dry :=
+      driver lyren "run"
+        |> with_argument "check"
+        |> with_argument "--dry-run";
+    match output dry with
+      | err cause -> refused lyren (reason cause)
+      | ok ended  -> match ended.status with
+        | 0      -> tell_steps lyren ended.text
+        | status -> failure status
+  )
+
+let tell_steps : string -> string -> exit / io, process, diverge :=
+  | lyren plan -> (
+    let _ := said (lines step_after "\tplan" (string.view plan));
+    let _ := said "\n";
+    run_task lyren
+  )
+
+// A row of a group only names what other rows do.
+let step_after : string -> str -> string :=
+  | told row -> match ends "\tgroup" row with
+    | true  -> told
+    | false -> "${told} ${first_field row}"
+
+let driver : string -> string -> command :=
+  | lyren name ->
+    program lyren
+      |> with_argument name
+      |> with_environment
+
+let with_arguments : u32 -> command -> command / io, diverge :=
+  | i start -> match argument i with
+    | none      -> start
+    | some text -> with_arguments (i + 1) (with_argument text start)
+
+let left : result u8 io_error -> exit / io :=
+  | ok status -> status_of status
+  | err cause -> refused "the driver" (reason cause)
+
+let status_of : u8 -> exit :=
+  | 0      -> success
+  | status -> failure status
+
+let said : string -> () / io :=
+  | text -> match print text with
+    | _ -> ()
+
+let refused : string -> string -> exit / io :=
+  | what why -> (
+    let _ := print_error "tasks: ${what}: ${why}\n";
+    failure 1
+  )

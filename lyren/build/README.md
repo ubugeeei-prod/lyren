@@ -227,7 +227,8 @@ Use `./x check --explain` to see each step and its direct dependencies
 without running any actions. For example, `smoke` waits for `stage`.
 Even though `check` also lists `stage`, it runs only once. For scripts,
 `./x check --dry-run` prints tab-separated rows. The [launcher](../../x.sh)
-delegates to `lyren tasks` and `lyren run`. The [Linux replay guide](../../.x/checks.md)
+builds [tasks.lyr](../../.x/tasks.lyr) with the driver of the last boot, and that
+program delegates to `lyren tasks`, `lyren build` and `lyren run`. The [Linux replay guide](../../.x/checks.md)
 also compares the compiler image with the seed.
 
 The nearest enclosing workspace owns the working directory. Inspect task
