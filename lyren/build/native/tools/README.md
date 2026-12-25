@@ -45,6 +45,8 @@ but byte offsets refer to that intermediate file.
 The driver stores its directory and kernel-reported executable path at
 scratch offsets 4 and 8. The bridge keeps the head of the child binding
 list at offset 32784, between the transfer buffer and the image cache.
+Three words behind it hold what the driver reads at most once: its current
+directory, the place of the command word and LYREN_TEST_CASE.
 The CLI calls the workspace routines directly. Only requests that cross
 the process boundary carry operation numbers. The driver keeps its own
 path and the selected child bindings locally.
