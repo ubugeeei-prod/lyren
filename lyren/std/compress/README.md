@@ -6,6 +6,7 @@ Smaller forms of bytes, and what they stand for. Each format is a module, as
 | Function | Answer |
 | --- | --- |
 | `deflate.decode limit packed` | What a whole stream of RFC 1951 stands for |
+| `deflate.explain flaw` | A few words for what is wrong |
 
 Nobody has to trust packed bytes. Unpacking answers with one of these, and it
 never stops the program:
@@ -25,18 +26,10 @@ let env.std.compress.deflate
 
 let env.std.io.print
 
-let env.std.num.digits
-
-let env.std.text.copy
-
 let tell :=
   | (packed : bytes) : u32 -> match deflate.decode 1000 packed with
-    | deflate.means data   -> print.line data
-    | deflate.wrong reason -> match reason with
-      | deflate.cut        -> print.line "The rest is missing."
-      | deflate.damaged at ->
-        digits.decimal at |> copy.append "Damaged at byte " |> print.line
-      | deflate.too_large  -> print.line "More than 1000 bytes."
+    | deflate.means data -> print.line data
+    | deflate.wrong why  -> deflate.explain why |> print.line
 
 let main :=
   | (_ : u32) : u32 -> (
@@ -50,6 +43,6 @@ It prints this:
 
 ```
 a rose is a rose is a rose
-The rest is missing.
-Damaged at byte 0
+the packed bytes end too early
+the packed bytes are damaged
 ```
