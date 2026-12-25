@@ -33,6 +33,7 @@ header of its module, and a program imports it by that path.
 | [random.lyr](random.lyr) | `env.std.random`, see [random numbers](random.md) |
 | [time.lyr](time.lyr) | `env.std.time`, see [dates and times](time.md#instants) |
 | [size.lyr](size.lyr) | `env.std.size`, see [sizes in bytes](size.md) |
+| [random/items.lyr](random/items.lyr) | `env.std.random.items`, see [items of a list](random.md#items-of-a-list) |
 
 Name the file of a module before the program that uses it, and before a module
 that imports it, as `option` before `result`:

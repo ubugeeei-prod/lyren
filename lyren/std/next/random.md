@@ -50,6 +50,39 @@ ownership error, so no program uses one number twice by mistake.
 - **No secrets.** Whoever sees a few numbers can work out the others. A key or a
   token needs the random numbers of the system.
 
+## Items of a list
+
+`env.std.random.items` has one function for a [list](list.md):
+
+```text
+$ cat drawn.lyr
+let env.std.list.(build)
+
+let env.std.random
+
+let env.std.random.items
+
+// The winner among so many tickets, which are numbered from 100 on.
+let winner : u32 -> random.source -> string / diverge, alloc, fail :=
+  | tickets s -> match items.choice (build tickets numbered) s with
+    | (some ticket, _) -> "ticket ${ticket}"
+    | (none, _)        -> "no ticket was sold"
+
+let numbered : u32 -> u32 :=
+  | n -> n + 100
+
+let main :=
+  | () -> (winner 40 (random.split_mix 7), winner 0 (random.split_mix 7))
+$ cd lyren/std/next
+$ lyren exec --next --native cmp.lyr list.lyr num/bits.lyr num/bits64.lyr hash.lyr random.lyr random/items.lyr drawn.lyr
+value ("ticket 132", "no ticket was sold")
+```
+
+`choice xs s` gives one item, each with the same chance, or `none` for an empty list,
+and the source behind its draws. It uses the list up, drops the other items and draws
+once for each item after the first one, since only the end of a list tells how many there
+are. A native program has lists of `u32` alone so far.
+
 ## Evidence
 
 [vectors.lyr](../../../tests/next/random/vectors.lyr) has the first numbers that the
@@ -61,10 +94,14 @@ and [rolls.lyr](../../../tests/next/random/rolls.lyr) counts the eyes of a die. 
 [transcript](../../../tests/next/random/transcript.txt) runs them and shows the error
 for a source that is used twice.
 
+Python made the same [choices](../../../tests/next/items/transcript.txt) from lists of 0
+to 33 items, and the same 5,000 choices from five items. Those from three items run in the
+reference evaluator too.
+
 ## Limits
 
-- **Lists.** The library has no list yet, so there is no `shuffle` and no choice
-  from one.
+- **Shuffling.** It gives a list and a source, and a native program cannot give a pair with
+  a list in it yet. So there is no `shuffle`.
 - **Long native runs.** A program has fuel for about 900,000 calls of `next` of
   PCG32, 1,200,000 of the other two, and 370,000 of `between`. Then it ends with
   `Out of fuel`.
