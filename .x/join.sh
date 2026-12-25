@@ -2,6 +2,10 @@
 # Join the source files of one unit in the given order, as lyr build does.
 #
 #     bash .x/join.sh FILE... [-- FILE...]
+#     bash .x/join.sh --files FILE... [-- FILE...]
+#
+# With --files it prints a line for each file of the unit instead, in their order: the
+# path, the name of the module and that of its package.
 #
 # Every file is a module, so a header that names the module closes each file.
 # The files behind -- form the last module together, which stays open. Run this
@@ -212,7 +216,8 @@ function follow_strings(row, count, hole) {
 # The configuration of the workspace names the members. The first file that
 # stays open is the one behind --. No module can come between the open files.
 BEGIN {
-    for (i = 1; i < ARGC; i++) expand(ARGV[i])
+    listing = ARGV[1] == "--files"
+    for (i = 1 + listing; i < ARGC; i++) expand(ARGV[i])
     for (i = 1; i <= givens; i++) ARGV[i] = given[i]
     ARGC = givens + 1
     while ((getline row < ".config.lyr") > 0) {
@@ -232,6 +237,10 @@ BEGIN {
             if (!open) follow(ARGV[i])
             unit[++units] = ARGV[i]
         }
+    }
+    if (listing) {
+        for (i = 1; i <= units; i++) print unit[i], locate(unit[i]), package
+        exit
     }
     for (i = 1; i <= units; i++) ARGV[i] = unit[i]
     ARGC = units + 1
@@ -291,6 +300,7 @@ function check_paths(i) {
 
 END {
     if (failed) exit 1
+    if (listing) exit
     if (header != "") print header
     if (!open) open = files + 1
     if (modular) check_paths()

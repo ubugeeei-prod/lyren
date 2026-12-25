@@ -9,7 +9,7 @@ let env.package.compiler.places.desk.(met_most, most_finds, most_items, room)
 let env.package.compiler.places.shapes.(argument, constant_named, local, means)
 let env.package.compiler.places.shapes.(parameter, result, skip, sum_end)
 let env.package.compiler.places.units.(accessors, after_known, apart, arrow, assign)
-let env.package.compiler.places.units.(before_it, code_at, file_of, first_name)
+let env.package.compiler.places.units.(before_it, code_at, first_name)
 let env.package.compiler.places.units.(last_row, last_token, name_token, number)
 let env.package.compiler.places.units.(pair_access, partner, pipe, row_before, row_of)
 let env.package.compiler.places.units.(value_at, value_of, word_match, word_size)
@@ -55,7 +55,7 @@ let named_access :=
     match end with
       | 0 -> 0
       | _ when call = name_token m (row_of m call) -> 0
-      | _ when stop - state = 1 -> first_step m (code_at m state) start end word
+      | _ when stop - state = 1 -> first_step m (code_at m state) start end (width word)
       | _                       -> 0
   )
 
@@ -63,8 +63,10 @@ let named_access :=
 let pair_accessed :=
   | (m : bytes) (word call : u32) : u32 -> match code_at m (call + 1) with
     | 40 when code_at m (call + 3) = 44 -> (
-      let end := comma m (partner m (call + 1)) (call + 4);
-      first_step m (code_at m (call + 2)) (call + 4) end word
+      let last := partner m (call + 1);
+      let end  := comma m last (call + 4);
+      let many := width word |> kept_of m (last + 1);
+      first_step m (code_at m (call + 2)) (call + 4) end many
     )
     | _                                 -> 0
 
@@ -76,12 +78,12 @@ let comma :=
       | _  -> comma m end (skip m i)
 
 let first_step :=
-  | (m : bytes) (state start end word : u32) : u32 ->
+  | (m : bytes) (state start end many : u32) : u32 ->
     match first_name < state with
       | false -> 0
       | true  -> (
         let home := row_of m start;
-        push m (address (state, home, start, end, width word, 0, 0, 1))
+        push m (address (state, home, start, end, many, 0, 0, 1))
       )
 
 // The words of units.lyr stand in pairs that take four, two, four and one byte.
@@ -90,6 +92,16 @@ let width :=
     | 1 -> 2
     | 3 -> 1
     | _ -> 4
+
+// How many of these bytes the program looks at. `get4 (b, at) % 65536` is a number of two
+// bytes.
+let kept_of :=
+  | (m : bytes) (i many : u32) : u32 -> match code_at m i with
+    | 37 when code_at m (i + 1) = number -> match value_at m (i + 1) with
+      | 65536 -> 2
+      | 256   -> 1
+      | _     -> many
+    | _                                  -> many
 
 // Add an address unless the search has met it.
 let push :=
@@ -279,9 +291,9 @@ let is_step :=
     )
 
 // The constant that one token names, counted from one, or zero.
-let named_at :=
+let {super} named_at :=
   | (m : bytes) (token : u32) : u32 -> match first_name < code_at m token with
-    | true  -> constant_named m (file_of m (row_of m token)) (code_at m token)
+    | true  -> constant_named m token
     | false -> 0
 
 // What a number multiplies in X * NUMBER or NUMBER * X, and that number, or zero.
@@ -359,7 +371,7 @@ let followed_name :=
 let followed_call :=
   | (m : bytes) (a : address) (code : u32) : u32 -> (
     let address (_, _, start, _, _, _, _, _) := a;
-    results m (a |> called_at start) code (file_of m (row_of m start)) (last_row m code)
+    results m (a |> called_at start) start (last_row m code)
   )
 
 let called_at :=
@@ -369,15 +381,15 @@ let called_at :=
   )
 
 let results :=
-  | (m : bytes) (a : address) (code file row : u32) : u32 -> match row with
+  | (m : bytes) (a : address) (token row : u32) : u32 -> match row with
     | 0 -> 0
     | _ -> (
       let (start, end) := result m (row - 1);
       let _ := match end with
         | 0 -> 0
-        | _ when means m code file (row - 1) -> push m (a |> over start end)
-        | _                                  -> 0;
-      results m a code file (row_before m (row - 1))
+        | _ when means m token (row - 1) -> push m (a |> over start end)
+        | _                              -> 0;
+      results m a token (row_before m (row - 1))
     )
 
 // The search came into a function by a call, so it leaves through the same one. An
@@ -414,7 +426,7 @@ let from_callers :=
         let _    := match end with
           | 0 -> 0
           | _ when call = name_token m caller -> 0
-          | _ when means m code (file_of m caller) row -> match held with
+          | _ when means m call row -> match held with
             | 0 -> push m next
             | _ -> (
               let (from, to) := argument m call (held - 1);
@@ -423,7 +435,7 @@ let from_callers :=
                   push m (next |> in_state (code_at m from) caller)
                 | _                                  -> 0
             )
-          | _                                          -> 0;
+          | _                       -> 0;
         from_callers m a row code p held (before_it m call)
       )
 

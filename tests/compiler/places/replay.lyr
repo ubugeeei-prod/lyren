@@ -12,12 +12,15 @@ let env.package.compiler.native.checks.(checked, digits, expect_exit, path_arg)
 let env.package.compiler.native.checks.(fail, require, show)
 let env.package.compiler.native.texts.(slice)
 let env.package.compiler.places.cases.(directories, mutants, programs, shared_places)
+let env.package.compiler.places.cases.(units)
 let env.package.compiler.places.desk.(add_total, mistakes, new_desk, programs_seen)
 let env.package.compiler.places.desk.(shared_seen)
 let env.package.compiler.places.flow.(searched)
+let env.package.compiler.places.links.(linked)
 let env.package.compiler.places.overlaps.(compared, name_count, pair_count, pair_row_of)
 let env.package.compiler.places.overlaps.(pair_word, place_word)
-let env.package.compiler.places.programs.(add_list, ends_with, forget_paths, path_at)
+let env.package.compiler.places.programs.(add_line, add_unit, ends_with)
+let env.package.compiler.places.programs.(forget_paths, path_at)
 let env.package.compiler.places.programs.(same_text)
 let env.package.compiler.places.shapes.(settle_all)
 let env.package.compiler.places.units.(add_source, code_at, code_of, concat, emptied)
@@ -31,6 +34,7 @@ let main :=
     let dir := append_bytes (path_arg 2) "/";
     let m   := new_desk 0;
     let _   := check_programs m programs;
+    let _   := check_units    m units;
     let _   := check_directories m dir directories;
     let _   := check_lists m dir (lists_of dir) 0;
     let _   := check_mutants m dir mutants;
@@ -51,19 +55,45 @@ let check_programs :=
   | (m : bytes) (rows : [(bytes, [bytes], bytes, bytes)]) : u32 -> match rows with
     | [] -> 0
     | [(name, source, one, other), ..rest] -> (
-      let _    := emptied m;
-      let _    := add_source m (concat source) 0;
-      let _    := looked m;
-      let n    := pair_count m;
-      let good := match size one with
-        | 0            -> n = 0
-        | _ when n = 1 -> has_pair m one other 0
-        | _            -> false;
-      let _ := match good with
-        | true  -> 0
-        | false -> mistake m ["cannot be told in the small program: ", name];
+      let _ := emptied m;
+      let _ := add_source m (concat source) 0;
+      let _ := judge_small m name one other;
       check_programs m rest
     )
+
+// The same for programs of several modules.
+let check_units :=
+  | (m : bytes) (rows : [(bytes, [(bytes, bytes)], bytes, bytes)]) : u32 ->
+    match rows with
+      | [] -> 0
+      | [(name, files, one, other), ..rest] -> (
+        let _ := emptied m;
+        let _ := forget_paths m;
+        let _ := add_files m files;
+        let _ := judge_small m name one other;
+        check_units m rest
+      )
+
+let add_files :=
+  | (m : bytes) (files : [(bytes, bytes)]) : u32 -> match files with
+    | [] -> 0
+    | [(line, source), ..rest] -> (
+      let _ := add_line m line |> add_source m source;
+      add_files m rest
+    )
+
+let judge_small :=
+  | (m name one other : bytes) : u32 -> (
+    let _    := looked m;
+    let n    := pair_count m;
+    let good := match size one with
+      | 0            -> n = 0
+      | _ when n = 1 -> has_pair m one other 0
+      | _            -> false;
+    match good with
+      | true  -> 0
+      | false -> mistake m ["cannot be told in the small program: ", name]
+  )
 
 let mistake :=
   | (m : bytes) (parts : [bytes]) : u32 -> (
@@ -73,6 +103,7 @@ let mistake :=
 
 let looked :=
   | (m : bytes) : u32 -> (
+    let _ := linked m;
     let _ := settle_all m 0;
     let _ := searched m;
     compared m
@@ -115,12 +146,6 @@ let list_sources :=
     let depth := ["-maxdepth", "1", "-name", "*.lyr", "!", "-name", omitted];
     found_files dir (words_of roots (words_of depth no_args)) list
   )
-
-// The list with the files of a program. The suite writes one for a program without.
-let list_of :=
-  | (dir name : bytes) : bytes -> match ends_with name ".files" with
-    | true  -> name
-    | false -> append_bytes dir name
 
 let found_files :=
   | (dir : bytes) (words : argv) (list : bytes) : u32 -> (
@@ -167,7 +192,7 @@ let judge_apart :=
     match pid with
       | 0 -> (
         let _     := put4 (m, mistakes, 0);
-        let _     := read_program m (list_of dir name);
+        let _     := read_program m dir name;
         let _     := looked m;
         let count := digits (name_count m 0 0);
         let _     := show (concat [name, ": ", count, " places\n"]);
@@ -179,11 +204,17 @@ let judge_apart :=
   )
 
 let read_program :=
-  | (m list : bytes) : u32 -> (
+  | (m dir name : bytes) : u32 -> (
     let _ := emptied m;
     let _ := forget_paths m;
-    add_list m list
+    list_of dir name |> add_unit m dir
   )
+
+// The list with the files of a program. The suite writes one for a program without.
+let list_of :=
+  | (dir name : bytes) : bytes -> match ends_with name ".files" with
+    | true  -> name
+    | false -> concat [dir, name, ".files"]
 
 let leave :=
   | (m : bytes) : u32 -> match get4 (m, mistakes) with
@@ -271,7 +302,7 @@ let check_mutants :=
 let check_mutant :=
   | (m dir list name : bytes) (value : u32) (other : bytes) : u32 -> (
     let _   := put4 (m, mistakes, 0);
-    let _   := read_program m (list_of dir list);
+    let _   := read_program m dir list;
     let row := last_row m (code_of m name);
     let _   := require (0 < row) name;
     let _   := set_number m (row - 1) value;

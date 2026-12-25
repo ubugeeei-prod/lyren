@@ -1,6 +1,7 @@
 // What stands where in a declaration: the arguments of a call, the parameters and the
 // result of a function, and the numbers that constants stand for. A range of tokens
 // goes from its first one to the one behind its last, and (0, 0) is none.
+let env.package.compiler.places.links.(anywhere, in_file)
 let env.package.compiler.places.units.(arrow, assign, before_it, code_at, end_of)
 let env.package.compiler.places.units.(file_of, first_name, first_token, is_open)
 let env.package.compiler.places.units.(is_shut, known_as, last_row, name_token, number)
@@ -200,21 +201,11 @@ let semicolon :=
       | 59 -> i
       | _  -> semicolon m end (skip m i)
 
-// Whether the name `code` in a file means this declaration. One in the same file goes
-// before those of other files.
+// Whether the name at a token means this declaration of its name.
 let {super} means :=
-  | (m : bytes) (code file row : u32) : bool -> match file_of m row with
-    | _ when file_of m row = file -> true
-    | _ -> match in_file m file (last_row m code) with
-      | 0 -> true
-      | _ -> false
-
-// The declaration of a chain that is in this file, counted from one, or zero.
-let {super} in_file :=
-  | (m : bytes) (file row : u32) : u32 -> match row with
-    | 0 -> 0
-    | _ when file_of m (row - 1) = file -> row
-    | _                                 -> in_file m file (row_before m (row - 1))
+  | (m : bytes) (token row : u32) : bool -> match value_at m token with
+    | _ when value_at m token = anywhere -> true
+    | _                                  -> value_at m token = file_of m row
 
 // What is known of a declaration: nothing yet, that it is a constant or that it is not.
 let {super} constant := 1
@@ -241,7 +232,7 @@ let settled :=
         | _ when depth = 0                -> (false, 0)
         | _ when end_of m row < start + 1 -> (false, 0)
         | _ when code_at m (start - 1) = assign ->
-          total m (file_of m row) start (end_of m row) depth
+          total m start (end_of m row) depth
         | _                                     -> (false, 0);
       let _ := match good with
         | true  -> settle m row constant value
@@ -251,24 +242,24 @@ let settled :=
 
 // A sum of products of numbers and constants.
 let total :=
-  | (m : bytes) (file start end depth : u32) : (bool, u32) -> (
+  | (m : bytes) (start end depth : u32) : (bool, u32) -> (
     let stop := sum_end m start end;
-    let (good, value) := multiplied m file start stop depth;
+    let (good, value) := multiplied m start stop depth;
     match good with
       | false -> (false, 0)
-      | true  -> more_sum m file stop end depth value
+      | true  -> more_sum m stop end depth value
   )
 
 let more_sum :=
-  | (m : bytes) (file i end depth so_far : u32) : (bool, u32) -> match i < end with
+  | (m : bytes) (i end depth so_far : u32) : (bool, u32) -> match i < end with
     | false -> (true, so_far)
     | true  -> (
       let stop := sum_end m (i + 1) end;
-      let (good, value) := multiplied m file (i + 1) stop depth;
+      let (good, value) := multiplied m (i + 1) stop depth;
       match code_at m i with
         | _ when is_false good -> (false, 0)
-        | 43 -> more_sum m file stop end depth (so_far + value)
-        | _  -> more_sum m file stop end depth (so_far - value)
+        | 43 -> more_sum m stop end depth (so_far + value)
+        | _  -> more_sum m stop end depth (so_far - value)
     )
 
 let is_false :=
@@ -286,25 +277,25 @@ let {super} sum_end :=
       | _  -> sum_end m (skip m i) end
 
 let multiplied :=
-  | (m : bytes) (file start end depth : u32) : (bool, u32) -> (
+  | (m : bytes) (start end depth : u32) : (bool, u32) -> (
     let next := skip m start;
-    let (good, value) := atom m file start end depth;
+    let (good, value) := atom m start end depth;
     match good with
       | false -> (false, 0)
       | true  -> match end - next with
         | 0 -> (true, value)
         | _ when code_at m next = 42 -> (
-          let (also, by) := multiplied m file (next + 1) end depth;
+          let (also, by) := multiplied m (next + 1) end depth;
           (also, value * by)
         )
-        | _ when code_at m next = 47 -> divided m file (next + 1) end depth value
+        | _ when code_at m next = 47 -> divided m (next + 1) end depth value
         | _                          -> (false, 0)
   )
 
 // Only a last divisor, since a division goes from the left to the right.
 let divided :=
-  | (m : bytes) (file i end depth value : u32) : (bool, u32) -> (
-    let (good, by) := atom m file i end depth;
+  | (m : bytes) (i end depth value : u32) : (bool, u32) -> (
+    let (good, by) := atom m i end depth;
     match true with
       | _ when is_false good  -> (false, 0)
       | _ when by = 0         -> (false, 0)
@@ -313,14 +304,14 @@ let divided :=
   )
 
 let atom :=
-  | (m : bytes) (file i end depth : u32) : (bool, u32) -> (
+  | (m : bytes) (i end depth : u32) : (bool, u32) -> (
     let code := code_at m i;
     match code with
       | _ when end < i + 1      -> (false, 0)
       | _ when code = number    -> (true, value_at m i)
-      | 40 when 0 < partner m i -> total m file (i + 1) (partner m i) depth
+      | 40 when 0 < partner m i -> total m (i + 1) (partner m i) depth
       | _ when first_name < code -> (
-        let row := declared m file code;
+        let row := declared m i;
         match row with
           | 0 -> (false, 0)
           | _ when settled m (row - 1) (depth - 1) -> (true, value_of m (row - 1))
@@ -329,20 +320,19 @@ let atom :=
       | _                        -> (false, 0)
   )
 
-// The declaration of a name for this file, counted from one, or zero.
+// The declaration that the name at a token means, counted from one, or zero.
 let declared :=
-  | (m : bytes) (file code : u32) : u32 -> (
-    let last := last_row m code;
-    let here := in_file m file last;
-    match here with
-      | 0 -> last
-      | _ -> here
+  | (m : bytes) (token : u32) : u32 -> (
+    let last := last_row m (code_at m token);
+    match value_at m token with
+      | _ when value_at m token = anywhere -> last
+      | _                                  -> in_file m (value_at m token) last
   )
 
-// The constant that a name means in this file, counted from one, or zero.
+// The constant that the name at a token means, counted from one, or zero.
 let {super} constant_named :=
-  | (m : bytes) (file code : u32) : u32 -> (
-    let row := declared m file code;
+  | (m : bytes) (token : u32) : u32 -> (
+    let row := declared m token;
     match row with
       | 0 -> 0
       | _ when known_as m (row - 1) = constant -> row

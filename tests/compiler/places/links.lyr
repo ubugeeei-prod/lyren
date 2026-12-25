@@ -1,0 +1,199 @@
+// The file that declares each name. A name can stand in many modules of a unit, and the
+// imports of a file say which one it means there. So this runs once all files are read,
+// and leaves the answer in the token of the name.
+let env.package.compiler.places.desk.(cleared, joints_base, joints_most, link_row)
+let env.package.compiler.places.desk.(links_base, links_used, most_links, paths_base)
+let env.package.compiler.places.desk.(paths_used, room)
+let env.package.compiler.places.units.(
+  assign, code_at, file_of, first_name, first_token
+)
+let env.package.compiler.places.units.(
+  is_path, last_part, last_row, name_code, name_end
+)
+let env.package.compiler.places.units.(
+  partner, row_before, row_count, row_of, same_bytes
+)
+let env.package.compiler.places.units.(set_home, token_count, value_at)
+
+// A file imports a module, or a name out of one. A file with one of these has the third
+// kind too. There a name without a home is a local or stands for something outside of the
+// unit.
+let whole  := 1
+
+let single := 2
+
+let strict := 3
+
+// The home of a name is a file, one of these two, or zero for a small program without
+// files. In an old unit all names are in one scope, so any declaration can be meant.
+let {super} anywhere := 1
+
+let {super} nowhere  := 2
+
+let {super} linked :=
+  | (m : bytes) : u32 -> (
+    let _ := cleared m joints_base (joints_base + joints_most * 4);
+    let _ := put4 (m, links_used, 0);
+    let _ := import_all m 0;
+    name_all m 0
+  )
+
+let import_all :=
+  | (m : bytes) (row : u32) : u32 -> match row_count m - row with
+    | 0 -> 0
+    | _ -> (
+      let let_token := first_token m row;
+      let token     := match code_at m (let_token + 1) with
+        | 123 -> partner m (let_token + 1) + 1
+        | _   -> let_token + 1;
+      let _ := match is_import m token with
+        | true  -> import_at m (file_of m row) token
+        | false -> 0;
+      import_all m (row + 1)
+    )
+
+let is_import :=
+  | (m : bytes) (token : u32) : bool -> match true with
+    | _ when code_at m token < first_name   -> false
+    | _ when code_at m (token + 1) = assign -> false
+    | _                                     -> is_path m (value_at m token)
+
+let import_at :=
+  | (m : bytes) (file token : u32) : u32 -> (
+    let start := value_at m token;
+    let from  := module_named m file (start + 4) (name_end m start) paths_base;
+    let _     := add_link m file 0 strict file;
+    match code_at m (token + 1) with
+      | 46 -> import_names m file from (token + 3) (partner m (token + 2))
+      | _  -> add_link m file (code_at m token) whole from
+  )
+
+let import_names :=
+  | (m : bytes) (file from token end : u32) : u32 -> match token < end with
+    | false -> 0
+    | true  -> (
+      let _ := match first_name < code_at m token with
+        | true  -> add_link m file (code_at m token) single from
+        | false -> 0;
+      import_names m file from (token + 1) end
+    )
+
+// The file whose module has the name from start to stop, or zero. A name that starts with
+// `package` goes on from the package of the file.
+let module_named :=
+  | (m : bytes) (file start stop it : u32) : u32 -> match it < get4 (m, paths_used) with
+    | false -> 0
+    | true  -> match is_module m file start stop it with
+      | true  -> it
+      | false -> module_named m file start stop (field m it 3)
+
+let is_module :=
+  | (m : bytes) (file start stop it : u32) : bool -> (
+    let name   := field m it 1;
+    let length := field m it 2 - name - 1;
+    let own    := field m file 2;
+    let lead   := field m file 3 - own - 1;
+    match get4 (m, start) with
+      | 1801675120 -> match length = lead + stop - start - 7 with
+        | false -> false
+        | true  -> match same_bytes m own name lead with
+          | true  -> same_bytes m (start + 7) (name + lead) (length - lead)
+          | false -> false
+      | _ -> match length = stop - start with
+        | true  -> same_bytes m start name length
+        | false -> false
+  )
+
+// Where field i of the line of a file starts. A blank ends each, and a line feed the last.
+let field :=
+  | (m : bytes) (at i : u32) : u32 -> match i with
+    | 0 -> at
+    | _ -> match get (m, at) < 33 with
+      | true  -> field m (at + 1) (i - 1)
+      | false -> field m (at + 1) i
+
+let add_link :=
+  | (m : bytes) (file code kind from : u32) : u32 -> (
+    let link   := get4 (m, links_used);
+    let at     := links_base + link * link_row;
+    let bucket := bucket_of file code kind;
+    let _      := room link most_links;
+    let _      := put4 (m, at, file);
+    let _      := put4 (m, at + 4,  code);
+    let _      := put4 (m, at + 8,  kind);
+    let _      := put4 (m, at + 12, from);
+    let _      := put4 (m, at + 16, get4 (m, bucket));
+    let _      := put4 (m, bucket, link + 1);
+    put4 (m, links_used, link + 1)
+  )
+
+let bucket_of :=
+  | (file code kind : u32) : u32 ->
+    joints_base + ((file * 31 + code) * 7 + kind) % joints_most * 4
+
+let name_all :=
+  | (m : bytes) (token : u32) : u32 -> match token_count m - token with
+    | 0 -> 0
+    | _ -> (
+      let _ := match first_name < code_at m token with
+        | true  -> home_at m token |> set_home m token
+        | false -> 0;
+      name_all m (token + 1)
+    )
+
+let home_at :=
+  | (m : bytes) (token : u32) : u32 -> (
+    let start := value_at m token;
+    let code  := code_at m token;
+    let file  := file_of m (row_of m token);
+    let last  := last_part m start (name_end m start);
+    let home  := match last with
+      | _ when is_path m start -> nowhere
+      | _ when last = start    -> home_of m file code 8
+      | _ -> (
+        let before := last_part m start (last - 1);
+        let from   := link_to m file (name_code m before (last - 1)) whole;
+        home_of m from code 8
+      );
+    match home with
+      | 0 when 0 < link_to m file 0 strict -> nowhere
+      | 0 -> anywhere
+      | _ -> home
+  )
+
+// The file that declares a name for this one: the file itself, or the one from which it
+// imports the name. That one can have it from another one.
+let home_of :=
+  | (m : bytes) (file code depth : u32) : u32 -> match depth with
+    | 0               -> 0
+    | _ when file = 0 -> 0
+    | _ when 0 < in_file m file (last_row m code) -> file
+    | _ -> home_of m (link_to m file code single) code (depth - 1)
+
+// The file that an import of this file leads to, or zero.
+let link_to :=
+  | (m : bytes) (file code kind : u32) : u32 ->
+    link_from m file code kind (get4 (m, bucket_of file code kind))
+
+let link_from :=
+  | (m : bytes) (file code kind link : u32) : u32 -> (
+    let at := links_base + (link - 1) * link_row;
+    match link with
+      | 0 -> 0
+      | _ when is_link m at file code kind -> get4 (m, at + 12)
+      | _ -> link_from m file code kind (get4 (m, at + 16))
+  )
+
+let is_link :=
+  | (m : bytes) (at file code kind : u32) : bool -> match get4 (m, at) = file with
+    | false -> false
+    | true  -> match get4 (m, at + 4) = code with
+      | false -> false
+      | true  -> get4 (m, at + 8) = kind
+
+// The declaration of a chain that is in this file, counted from one, or zero.
+let {super} in_file :=
+  | (m : bytes) (file row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when file_of m (row - 1) = file -> row
+    | _                                 -> in_file m file (row_before m (row - 1))

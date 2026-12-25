@@ -1,20 +1,27 @@
-// The files that make one program: those of a list with the lists inside it. The paths
+// The files that make one program: those of a list and those that they import. The paths
 // stand in one text with a line each, and the number of a file says where its line
 // starts.
-let env.deps.driver.native.host.(equal_prefix, read_file)
-let env.package.compiler.native.checks.(checked, require)
+let env.deps.driver.native.host.(append_bytes, arg, equal_prefix, no_args, read_file)
+let env.deps.driver.native.host.(spawn)
+let env.package.compiler.native.checks.(checked, expect_exit, require)
 let env.package.compiler.native.texts.(slice)
-let env.package.compiler.places.desk.(paths_base, paths_used, room, text_used)
+let env.package.compiler.places.desk.(links_base, paths_base, paths_used, room)
 let env.package.compiler.places.units.(add_file)
 
 let {super} forget_paths :=
   | (m : bytes) : u32 -> put4 (m, paths_used, paths_base)
 
-// Read every source that the list names, each once.
-let {super} add_list :=
-  | (m list : bytes) : u32 -> (
+// Read every source of the unit that a list makes. The script that joins the unit says
+// which ones these are, and their modules.
+let {super} add_unit :=
+  | (m dir list : bytes) : u32 -> (
+    let unit   := append_bytes dir "unit";
+    let error  := append_bytes dir "stderr";
+    let words  := arg (".x/join.sh", arg ("--files", arg (list, no_args)));
+    let pid    := spawn (arg ("/bin/bash", words)) "/dev/null" unit error false;
+    let _      := expect_exit pid 0 list;
     let buffer := alloc 32768;
-    let text   := slice buffer 0 (checked (read_file list buffer) list);
+    let text   := slice buffer 0 (checked (read_file unit buffer) unit);
     add_lines m text 0
   )
 
@@ -22,13 +29,8 @@ let add_lines :=
   | (m text : bytes) (i : u32) : u32 -> match i < size text with
     | false -> 0
     | true  -> (
-      let end  := line_end text (size text) i;
-      let line := slice text i end;
-      let _    := match true with
-        | _ when is_comment line         -> 0
-        | _ when ends_with line ".files" -> add_list m line
-        | _ when ends_with line ".lyr"   -> add_path m line
-        | _                              -> 0;
+      let end := line_end text (size text) i;
+      let _   := add_path m (slice text i end);
       add_lines m text (end + 1)
     )
 
@@ -39,11 +41,6 @@ let line_end :=
       | 10 -> i
       | _  -> line_end text stop (i + 1)
 
-let is_comment :=
-  | (line : bytes) : bool -> match size line with
-    | 0 -> true
-    | _ -> get (line, 0) = 47
-
 let {super} ends_with :=
   | (text end : bytes) : bool -> match size text < size end with
     | true  -> false
@@ -53,14 +50,19 @@ let {super} ends_with :=
     )
 
 let add_path :=
-  | (m path : bytes) : u32 -> match has_path m path paths_base with
-    | true  -> 0
-    | false -> (
-      let file := get4 (m, paths_used);
-      let _    := room (file + size path) text_used;
-      let _    := put4 (m, paths_used, copied m file path 0);
-      add_file m path file
-    )
+  | (m line : bytes) : u32 -> (
+    let file := add_line m line;
+    add_file m (path_at m file) file
+  )
+
+// Take the line of a file, and return its number.
+let {super} add_line :=
+  | (m line : bytes) : u32 -> (
+    let file := get4 (m, paths_used);
+    let _    := room (file + size line) links_base;
+    let _    := put4 (m, paths_used, copied m file line 0);
+    file
+  )
 
 let copied :=
   | (m : bytes) (at : u32) (path : bytes) (i : u32) : u32 -> match i with
@@ -73,16 +75,13 @@ let copied :=
       copied m at path (i + 1)
     )
 
-let has_path :=
-  | (m path : bytes) (file : u32) : bool -> match file < get4 (m, paths_used) with
-    | false -> false
-    | true  -> match same_text (path_at m file) path with
-      | true  -> true
-      | false -> has_path m path (line_end m (get4 (m, paths_used)) file + 1)
-
 let {super} path_at :=
-  | (m : bytes) (file : u32) : bytes ->
-    slice m file (line_end m (get4 (m, paths_used)) file)
+  | (m : bytes) (file : u32) : bytes -> slice m file (blank_at m file)
+
+let blank_at :=
+  | (m : bytes) (i : u32) : u32 -> match get (m, i) with
+    | 32 -> i
+    | _  -> blank_at m (i + 1)
 
 let {super} same_text :=
   | (a b : bytes) : bool -> match size a with
