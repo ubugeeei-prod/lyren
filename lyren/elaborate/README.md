@@ -94,7 +94,8 @@ files. The second starts with the first six of them.
     [how often a function may run](calls.md).
 32. [kinds.lyr](kinds.lyr) binds the type parameters that braces name, and
     [polymorphic.lyr](polymorphic.lyr) reads the types of
-    [polymorphic inputs](declarations.md#polymorphic-inputs).
+    [polymorphic inputs](declarations.md#polymorphic-inputs), from which
+    [patterns.lyr](patterns.lyr) finds the constructors they name.
 33. [arguments.lyr](arguments.lyr) reads the type arguments that braces write.
 34. [binders.lyr](binders.lyr) binds the inputs of a clause.
 35. [declarations.lyr](declarations.lyr) checks clauses and declarations

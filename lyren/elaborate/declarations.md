@@ -425,10 +425,14 @@ let main :=
   result `(u32, u32)`. This is a scoped pattern of
   [chapter 42](../.x/spec/42-inference.md#recovering-omitted-constructors). So a
   `result` maps by its value as well, where its last argument is the cause. A
-  constructor that would name another such type is a type error. A part of the
-  type that nothing has told yet waits for the arguments and the result. Where
-  it still is open, the last argument is `a`, as for any other constructor, and
-  if that does not fit, the use is unsupported `generic`.
+  constructor that would name another such type is a type error.
+- **Open parts.** A part of that type may still be open, as the value in
+  `err "gone"`. It may name `a` too, so it is a function of `a` that the rest of
+  the argument tells: after `| none -> err "gone"` the arm `| some x -> ok x`
+  makes `g a` the type `result a string`. A part that is the same for two
+  types does not read `a`. If the whole argument leaves a part open, then the
+  last argument of the type is `a`, as for any other constructor, and any
+  other part is one type for every `a`.
 - **Order.** A clause value such as `| x -> x` does not tell the `f` of an input
   `{a : type} -> f a -> g a`. So a call of a declared function that gives it one
   and then further arguments checks the last of them first, as in
