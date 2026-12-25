@@ -371,7 +371,7 @@ an arrow, and the console record and a pair, whose commas separate
 components. The book's `read_text` with a body, its row on a line of its
 own, is one declaration. A value, a guard, a trailing comma, a bar, a
 row without its first effect and one whose arrow lacks its type recover,
-and 8,188 effects stay one node at the token limit. A `let` that ends after
+and 16,380 effects stay one node at the token limit. A `let` that ends after
 a function type with a row is an operation. Without the row, without the
 arrow, with a row on its input alone and in a sequence it misses its value.
 The program prints
@@ -380,7 +380,7 @@ complete forms, the declaration's on several lines. Rows are parsed
 only, and the checker reports them unsupported. The parser before this
 rule fails `spec`, a copy that reads rows in every mode fails `console`
 and one without rows in results fails `result`. The runner checks
-`effects: 22 cases, 8188 effects in one row`.
+`effects: 22 cases, 16380 effects in one row`.
 
 ## Corpora
 
@@ -426,12 +426,12 @@ and laid out, so the deepest inputs exercise the recursion of both passes.
 | `n` | Nested spreads `(..(..x,),)` | 15 | Depth |
 | `n` | Indices `x[0][0]...` | 61 | Height |
 | `n` | Handlers `(let x := with ...; x)` | 20 | Height, and depth at 64 |
-| `s` | Source bytes | 65,535 | Source |
+| `s` | Source bytes | 131,071 | Source |
 | `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
 | `s` | `( \| : t \| : t ... )` | 1,024 missing constructor names | Repairs |
 | `s` | Layout of `(x; ...; yz)` in a 1,032-byte buffer | 1,024 bytes of text | Layout |
-| `t` | `(x, x, ...)` | 16,384 tokens | Tokens |
-| `h` | `"${(x, x, ...)}"`, whose hole's tokens count while it is read | 8,188 commas | Tokens |
+| `t` | `(x, x, ...)` | 32,768 tokens | Tokens |
+| `h` | `"${(x, x, ...)}"`, whose hole's tokens count while it is read | 16,380 commas | Tokens |
 
 In `h`, four holes of 30 additions between two names also take more steps
 than the 80 that the four tokens of the main table allow, so the parse

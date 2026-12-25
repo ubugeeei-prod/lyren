@@ -158,7 +158,7 @@ source bytes, so trim them with
 runner's `trim` step does:
 
 ```text
-bash .x/join.sh lyren/syntax/parser.files lyren/syntax/{output,observe}.lyr \
+bash .x/join.sh lyren/syntax/{memory.lyr,parser.files,output.lyr,observe.lyr} \
   tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,bars}.lyr > bars.lyr
 trim < bars.lyr > trimmed.lyr
 c0 < trimmed.lyr > bars.b0
