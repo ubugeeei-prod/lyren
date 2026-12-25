@@ -288,6 +288,11 @@ from an edge of the control flow, never from the body of a callee.
   gives one that may hold the loans of either result. A task of a
   [scope](29-concurrency.md#scope-arbitration) keeps the loans of its future
   until it has run, which is at the end of the scope if nothing awaits it.
+- **Environments.** A call that may write a captured place needs the
+  [environment](28-computation.md#functions) of the function alone. If its
+  result keeps an exclusive loan of that place, the environment stays lent as
+  long as the result is used. With `let f := edit x`, the results of `f 1` and
+  `f 2` are never usable at once.
 - **Callbacks.** A loan type without a region in the input of a function
   input, as `f : ref t -> b`, has a region that ends with each call of f.
   The type b cannot name that region, so it may not stand for a type that
@@ -319,6 +324,8 @@ from an edge of the control flow, never from the body of a callee.
 - **Parts that a pattern leaves.** `_` leaves a part in the subject of a
   match, which drops it after the arm. The drop of a pending future uses its
   loans, so they last through the arm. A mere loan has no later use.
+- **Guards.** A guard is on the path to each later arm, so a loan that it ends
+  stays ended there. The body of an arm is on no path to another arm.
 - **Failures.** Each call that may fail, and each `x?` whose `x` may hold an
   error, has an edge to the end of the attempt scope that handles the
   failure, or out of the function. The edge carries the moves and the ended

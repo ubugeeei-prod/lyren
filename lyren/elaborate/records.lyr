@@ -187,6 +187,7 @@ let project_field :=
           | true  -> take_place e base held digit part
           | false -> take_part e base (portion_of e held digit part);
         let _ := lend_temporary b e receiver found;
+        let _ := lend_environment e base (place_owner b e receiver) part;
         let _ := match type_kind e (resolve e part) with
           | 8 -> drop_temporaries e base place_unused
           | _ -> 0;
@@ -231,8 +232,32 @@ let read_part :=
     match true with
       | _ when found = 0                -> 0
       | _ when opposite (copyable e ty) -> 0
-      | _ when loan_free e ty           -> copy_captures e base 0
-      | _                               -> copy_captures e base found
+      | _ when opposite (numeral_path b e node) -> 0
+      | _ when loan_free e ty -> copy_captures e base 0
+      | _                     -> copy_captures e base found
+  )
+
+// Whether each index and each bound in the path to a part is a numeral. Any other
+// one may select any element, so it reads the whole.
+let numeral_path :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let whole := lent_node b e node;
+    match true with
+      | _ when opposite (projects b whole)   -> true
+      | _ when opposite (names_part b whole) -> false
+      | _ when elaborate_step e 0            -> numeral_path b e (first_child b whole)
+      | _                                    -> false
+  )
+
+let names_part :=
+  | (b : bytes) (node : u32) : bool -> (
+    let (from, to) := range_bounds b node;
+    let index := first_child b (next_sibling b (first_child b node));
+    match true with
+      | _ when opposite (node_kind b node = tree_index) -> true
+      | _ when from = 0 -> numeral_node b (unwrapped b index)
+      | _ when numeral_node b (unwrapped b from) -> numeral_node b (unwrapped b to)
+      | _                                        -> false
   )
 
 // Whether a selection from a local gives a shared loan that the field
@@ -240,10 +265,12 @@ let read_part :=
 let selects_loan :=
   | (b e : bytes) (node : u32) : bool -> match projects b node with
     | false -> false
-    | true  -> match type_kind e (selected_type b e node) = type_ref with
+    | true  -> match shared_loan e (selected_type b e node) with
       | true  -> true
       | false -> selects_loan b e (lent_node b e (first_child b node))
 
+// The type of what a selection from a local gives. For a range it is that of
+// what the range selects from, which has the same elements.
 let selected_type :=
   | (b e : bytes) (node : u32) : u32 -> match true with
     | _ when node_kind b node = tree_name  -> match find_local b e node with
@@ -258,10 +285,12 @@ let selected_type :=
       let field    := match node_kind b node = tree_index with
         | true  -> 0
         | false -> field_named b e fields (next_sibling b receiver);
-      match field with
-        | 0 when type_kind e held = type_array -> resolve e (type_first e held)
-        | 0 -> 0
-        | _ -> resolve e (field_type e field)
+      match type_kind e held with
+        | _ when 0 < field            -> resolve e (field_type e field)
+        | _ when selects_range b node -> held
+        | 28 -> resolve e (type_first e held)
+        | 46 -> resolve e (type_first e held)
+        | _  -> 0
     )
 
 // The place that a part is read from: p for p.name, p[i] and (p).name, so a
@@ -299,6 +328,15 @@ let lends_body :=
       | 79 -> false
       | _  -> true
     | _  -> false
+
+// Whether a part is read from a range, which brings a loan of its own.
+let through_range :=
+  | (b e : bytes) (node : u32) : bool -> match true with
+    | _ when opposite (projects b node) -> false
+    | _ when selects_range b node       -> true
+    | _ when elaborate_step e 0 ->
+      through_range b e (lent_node b e (first_child b node))
+    | _                         -> false
 
 // Search only the remaining declaration suffix. Skipping a default is
 // legal. A repeated or reordered field can never match again. Return the

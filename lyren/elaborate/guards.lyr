@@ -182,7 +182,7 @@ let guard_condition :=
 // guard compared is evidence, see conversions.lyr, and every local before it is
 // closed, see division.lyr. Return the body.
 let check_guarded :=
-  | (b e : bytes) (slot result : u32) : u32 -> (
+  | (b e : bytes) (slot result : u32) (next : after_guard) : u32 -> (
     let floor := load_word e elaborate_floor;
     let known := evidence_count e;
     let body  := match node_kind b slot = tree_guard with
@@ -190,6 +190,7 @@ let check_guarded :=
       | true  -> (
         let _     := close_below e (binding_count e);
         let after := check_guard b e slot;
+        let _     := fail_guard e next;
         let _     := add_evidence b e (first_child b slot);
         after
       );
@@ -200,6 +201,26 @@ let check_guarded :=
     let _ := store_word e elaborate_floor    floor;
     body
   )
+
+// What a guard that does not hold leads to: another clause, which sees no name
+// of this one, or the next arm of a match. The states of the names in scope
+// are in the snapshot, up to the last of them, and the loans of the subject
+// from a row on.
+let after_guard := (
+  | next_clause
+  | next_arm (u32, u32, u32)
+)
+
+// The next arm starts from what the guard left. It moved nothing, but a use in
+// it may have ended a loan of a name or of the subject.
+let fail_guard :=
+  | (e : bytes) (next : after_guard) : u32 -> match next with
+    | next_clause -> 0
+    | next_arm (snapshot, end, held) -> (
+      let from := scope_floor e;
+      let _    := copy_states e snapshot from from end states_save;
+      keep_lost e held
+    )
 
 // Check each arm in turn. Its body checks against the result that earlier
 // arms fixed, so after an arm of u8 1 a numeral checks as an octet and a
@@ -230,7 +251,8 @@ let check_arms :=
           | true  -> unsupported e missing_pattern (node_start b slot)
           | false -> 0;
         let _    := name_arm e mark (binding_count e);
-        let body := check_guarded b e slot result;
+        let body := check_guarded b e slot result (next_arm (snapshot, end, held));
+        let _    := forget_lost e held base;
         let _    := leave_bindings e result mark at;
         let _    := add_given e around;
         let _    := leave_scope e base mark result (node_start b body);

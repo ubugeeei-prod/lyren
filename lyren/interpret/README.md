@@ -57,30 +57,31 @@ these files in this order.
 15. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
 16. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
 17. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-18. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+18. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
+19. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-19. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+20. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-20. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+21. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-21. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+22. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-22. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
-23. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+23. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
+24. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-24. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
+25. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
-25. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+26. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-26. [extents.lyr](../compiler/layout/extents.lyr) and
+27. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-27. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-28. [main.lyr](main.lyr) is the run filter.
+28. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+29. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -336,6 +337,13 @@ the run as unsupported, although the checker accepts none. The elements
 share one type, so a numeral beside `f32 1.5` rounds to that format. A report
 spells an array as its literal, `value [7, 5, 12]`. An element that is an
 owner or holds a loan or a future is unsupported.
+
+A slice `xs[a..b]` is a loan of an array value that shares the records of
+`xs` from `a` up to `b`, so making one copies no element, and `mut` changes
+nothing about it. `xs` is selected first, then `a` and `b` run. Bounds that
+are out of order or past the length end the run as unsupported, although the
+checker accepts none. As other loans, a slice inside an option, a cell or a
+record, or as the result of `main`, is unsupported.
 
 ## Text
 

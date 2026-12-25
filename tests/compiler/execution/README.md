@@ -240,6 +240,7 @@ Each case changes one thing next to a row or another case.
 | [set_function](cases/set_function.lyr) | set_option | A function selects the candidate whose input is an arrow. |
 | [set_closure](cases/set_closure.lyr) | set_order | A clause value of two candidates is a set too. |
 | [set_modes](cases/set_modes.lyr) | set_order | Candidates that lend and take their argument unlike stay `unsupported 2`, before the argument runs. |
+| [set_slice](cases/set_slice.lyr) | set_modes | A slice is a loan of an array value, so nothing tells the candidate for the array from the one for the slice: `unsupported 2`. |
 | [set_constructor](cases/set_constructor.lyr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
 | [set_depth](cases/set_depth.lyr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
 | [set_frames](cases/set_frames.lyr) | depth_calls | A chain of 34 sets ends with `limit 7`: selecting at the deepest level stays within B0's native frames. |

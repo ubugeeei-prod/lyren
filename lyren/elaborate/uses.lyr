@@ -1,0 +1,254 @@
+// What a use of a place does to the loans of it, chapter 26. The rows of the
+// table in loans.lyr are met from the newest to the oldest. One that conflicts
+// with the use is lost: a value that is still in use rejects the use, a name
+// becomes stale, and the subject of a match keeps the offset of the use for the
+// arms that take the loan later. In a body that runs later, a use also captures the
+// place, and the clause value or the future retains that loan.
+
+// Whether a holder will use its loans in any case: a value does, and so does
+// the drop of what a pattern left in the subject.
+let in_use :=
+  | (holder : u32) : bool -> match holder with
+    | 0 -> true
+    | _ -> holder = held_by_rest
+
+// A use of a place meets the loans of it that share an element with the use. A
+// read or a reservation conflicts with the exclusive ones that have taken
+// effect, and an exclusive use with each. A move takes the storage, so it
+// conflicts with a loan of no element too, and one that moves only if an
+// unsolved type turns out not to copy conflicts perhaps.
+let place_use := (
+  | reading
+  | claiming
+  | taking
+  | perhaps_taking
+)
+
+let use_place :=
+  | (e : bytes) (index : u32) (use : place_use) (at : u32) : u32 ->
+    use_elements e index whole_place use at
+
+let use_elements :=
+  | (e : bytes) (index : u32) (part : elements) (use : place_use) (at : u32) : u32 ->
+    meet_loans e (loan_count e) (index + 1) part use at
+
+// The name whose place a loan borrows, counted from one, or zero.
+let lent_name :=
+  | (place : u32) : u32 -> match sort_of place with
+    | name_place n     -> n
+    | read_place n     -> n
+    | computed_place _ -> 0
+    | no_place         -> 0
+
+let meet_loans :=
+  | (e : bytes) (i place : u32) (part : elements) (use : place_use) (at : u32) : u32 ->
+    match i with
+      | 0 -> 0
+      | _ when opposite (elaborate_step e at) -> 0
+      | _ -> (
+        let row := i - 1;
+        let _   := match lent_name (loan_place e row) = place with
+          | false -> 0
+          | true  -> match conflicts e row part use with
+            | true  -> lose_loan e row use at
+            | false -> 0;
+        meet_loans e row place part use at
+      )
+
+let conflicts :=
+  | (e : bytes) (i : u32) (part : elements) (use : place_use) : bool -> match use with
+    | reading  -> match in_effect e i with
+      | true  -> overlap part (loan_elements e i)
+      | false -> false
+    | claiming -> overlap part (loan_elements e i)
+    | taking   -> true
+    | perhaps_taking -> true
+
+// Whether an exclusive loan has taken effect. The mark of one that a value
+// holds says that it waits for its call.
+let in_effect :=
+  | (e : bytes) (i : u32) : bool -> match loan_holder e i with
+    | _ when opposite (mask_has (loan_flags e i) loan_exclusive) -> false
+    | 0 -> loan_mark e i = 0
+    | _ -> true
+
+// A use ends the loan of row i. A match may still read its subject, where the
+// loan is marked, see keep_lost.
+let lose_loan :=
+  | (e : bytes) (i : u32) (use : place_use) (at : u32) : u32 -> (
+    let taken := loan_flags  e i;
+    let held  := loan_holder e i;
+    let flags := match use with
+      | reading        -> taken
+      | claiming       -> taken
+      | taking         -> taken
+      | perhaps_taking -> with_flag taken loan_doubtful;
+    match true with
+      | _ when in_use held        -> loan_conflict e (mask_has flags loan_doubtful) at
+      | _ when held < held_by_arm -> make_stale e (held - 1) flags at
+      | _ when opposite (held = held_by_subject) -> 0
+      | _ when 0 < loan_mark e i                 -> 0
+      | _                                        -> mark_loan_at e i (at + 1)
+  )
+
+// A use in the guard of an arm that ends a loan of the subject matters to each
+// later arm that takes the loan, and one in the body to none. After the guard
+// the marks from row i on are kept, and after the arm the others, up to stop,
+// are forgotten.
+let keep_lost :=
+  | (e : bytes) (i : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match lost_now e i with
+        | true  -> mark_loan_at e i (loan_mark e i + loan_kept)
+        | false -> 0;
+      keep_lost e (i + 1)
+    )
+
+let forget_lost :=
+  | (e : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := match lost_now e i with
+        | true  -> mark_loan_at e i 0
+        | false -> 0;
+      forget_lost e (i + 1) stop
+    )
+
+// Whether the arm being checked has ended the loan of row i of the subject.
+let lost_now :=
+  | (e : bytes) (i : u32) : bool -> match loan_holder e i = held_by_subject with
+    | true  -> loan_mark e i - 1 < loan_kept - 1
+    | false -> false
+
+// An exclusive loan of elements, as an argument takes one, reserves them until
+// its call starts, as that of a whole place does, see end_loans. The rows from i
+// on hold the loans of the arguments, and each reserved one takes effect here.
+// It does not meet itself, and a place whose loan byte is set is lent to the
+// same call as a whole.
+let start_loans :=
+  | (e : bytes) (i : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match loan_mark e i with
+        | 0 -> 0
+        | _ when 0 < loan_holder e i -> 0
+        | _                          -> start_loan e i (loan_mark e i - 1);
+      start_loans e (i + 1)
+    )
+
+let start_loan :=
+  | (e : bytes) (i at : u32) : u32 -> (
+    let place := loan_place    e i;
+    let part  := loan_elements e i;
+    let _     := match get (e, binding_row (place - 1) + 9) with
+      | 0 -> 0
+      | _ when overlap part whole_place -> reject_rule e rule_ownership at
+      | _                               -> 0;
+    let _ := store_half e (loan_row i) place_unused;
+    let _ := use_elements e (place - 1) part claiming at;
+    let _ := store_half e (loan_row i) place;
+    mark_loan_at e i 0
+  )
+
+// A body being checked for a later run captures the bindings below the
+// capture floor. A place that it lends stays lent to the clause value or the
+// future, and so do the loans of a name in it. A copyable place that it only
+// reads is copied, as chapter 28 allows.
+let capture_place :=
+  | (e : bytes) (index : u32) (part : elements) (how : u32) : u32 -> (
+    let ty := binding_type e index;
+    let _  := match loan_free e ty with
+      | true  -> 0
+      | false -> copy_loans e index held_by_capture;
+    let flags := match how = use_exclusive with
+      | true  -> loan_taken + loan_exclusive
+      | false -> loan_taken;
+    match how with
+      | _ when shared_loan e ty -> 0
+      | 1 when copyable e ty    -> 0
+      | 1 -> lend_elements e (index + 1) part held_by_capture flags
+      | 2 -> lend_elements e (index + 1) part held_by_capture flags
+      | _ -> 0
+  )
+
+// A body that runs later has read a part that copies of a name, counted from
+// one, and what it captured for that starts at row i. The part may be copied
+// instead of lending the place of the whole. So may the loans that the whole
+// holds if the part holds none, for which the name is given as zero.
+let copy_captures :=
+  | (e : bytes) (i name : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let place  := loan_place e i;
+      let copied := match sort_of place with
+        | name_place n     -> place_read + n
+        | read_place _     -> place
+        | computed_place _ -> place_unused
+        | no_place         -> place;
+      let _ := match true with
+        | _ when opposite (loan_holder e i = held_by_capture) -> 0
+        | _ when name = 0     -> store_half e (loan_row i) copied
+        | _ when name = place -> store_half e (loan_row i) copied
+        | _                   -> 0;
+      copy_captures e (i + 1) name
+    )
+
+// The body whose rows start at base has been checked. The clause value or the
+// future, which owes them, retains its captures, and what it gives holds the
+// loans that the body's value holds. A capture from beyond the enclosing body is
+// one of that body too. A place that the body moves goes into the value, which
+// then borrows nothing where the body also lends that place.
+let end_capture :=
+  | (e : bytes) (base owing : u32) : u32 -> (
+    let _ := end_value e base held_by_value false;
+    hold_captures e base (loan_count e) (loan_retained + owing)
+  )
+
+let hold_captures :=
+  | (e : bytes) (i stop kept : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let place := loan_place e i;
+      let flags := loan_flags e i;
+      let name  := place % place_read;
+      let owned := match mask_has flags loan_taken with
+        | true  -> binding_moved e (name - 1)
+        | false -> false;
+      let _ := match true with
+        | _ when loan_holder e i = held_by_body ->
+          write_loan e i place held_by_value flags
+        | _ when owned -> write_loan e i place_unused held_by_value 0
+        | _ -> (
+          let _ := match name - 1 < capture_floor e with
+            | true  -> copy_loan e i held_by_capture flags
+            | false -> 0;
+          write_loan e i place held_by_value (unite (flags % loan_taken) kept 1)
+        );
+      hold_captures e (i + 1) stop kept
+    )
+
+// Each call of a function that gives an exclusive loan of what it captured
+// takes its environment alone, as chapter 28 says of a place that a call
+// updates. So a value of type ty, whose rows start at base and which a use
+// copied out of the local that holds it, counted from one, borrows the slot of
+// that local exclusively.
+let lend_environment :=
+  | (e : bytes) (base owner ty : u32) : u32 -> match true with
+    | _ when owner = 0 -> 0
+    | _ when opposite (holds_kind e ty type_mut) -> 0
+    | _ when opposite (copyable e ty)            -> 0
+    | _ when opposite (gives_exclusive e base)   -> 0
+    | _ -> add_loan e owner held_by_value (loan_exclusive + loan_slot)
+
+let gives_exclusive :=
+  | (e : bytes) (i : u32) : bool -> match i < loan_count e with
+    | false -> false
+    | true  -> (
+      let flags := loan_flags e i;
+      match true with
+        | _ when 0 < loan_holder e i           -> gives_exclusive e (i + 1)
+        | _ when mask_has flags loan_retained  -> gives_exclusive e (i + 1)
+        | _ when mask_has flags loan_exclusive -> true
+        | _                                    -> gives_exclusive e (i + 1)
+    )

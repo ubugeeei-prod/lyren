@@ -76,35 +76,66 @@ let check_array :=
 let known_index :=
   | (b e : bytes) (index held : u32) : u32 -> (
     let ty     := resolve e (synth b e index use_consume);
-    let length := type_second e held;
+    let extent := stated_extent e held;
+    let length := extent - 1;
     match true with
-      | _ when elaborate_failed e -> 0
-      | _ when opposite (type_kind e held = type_array) -> ty
+      | _ when elaborate_failed e    -> 0
+      | _ when extent = 0            -> ty
       | _ when integer_form e ty = 0 -> ty
       | _ when greatest_value b e (unwrapped b index) ty < length ->
         new_type e type_fin length 0 0 (node_start b index)
       | _                                                         -> ty
   )
 
-// xs[i] selects an element in place, also through a loan of the array. It
-// lends xs while the index runs, as a call lends an argument for a ref input
-// while the later ones run. Read by value the element must copy, and a
-// shared use, as a hole of a text or an input that takes a ref, reads it
-// where it is, as a field is read, see project_field. An element lies in a
-// packed record if its array does, whatever the index projects meanwhile.
+// The element that a numeral names, or every one.
+let named_element :=
+  | (b : bytes) (index : u32) : elements -> match plain_bound b index with
+    | false -> whole_place
+    | true  -> (
+      let named := digits_of b (unwrapped b index);
+      elements (named, named + 1)
+    )
+
+// The local, counted from one, that a place belongs to, or zero.
+let place_owner :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let place := projected_place b e node;
+    match node_kind b place = tree_name with
+      | true  -> find_local b e place
+      | false -> 0
+  )
+
+// Use the operand of xs[i] or xs[a..b], which belongs to the given local,
+// counted from one. If the operand is that local, only these elements of it
+// are used.
+let synth_operand :=
+  | (b e : bytes) (operand owner : u32) (part : elements) (how : u32) : u32 -> (
+    let place := unwrapped b operand;
+    match node_kind b place with
+      | 1 when 0 < owner -> use_local b e (owner - 1) part how (node_start b place)
+      | _                -> synth b e operand how
+  )
+
+// xs[i] selects an element in place, also through a loan of the array or from
+// a slice. Read by value the element must copy, and a shared use, as a hole of
+// a text or an input that takes a ref, reads it where it is, as a field is
+// read, see project_field. An element lies in a packed record if its array
+// does, whatever the index projects meanwhile.
 let synth_index :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let operand := first_child b node;
     let index   := first_child b (next_sibling b operand);
     let at      := node_start b node;
     let base    := loan_count e;
-    let found   := resolve e (synth b e operand use_shared);
+    let owner   := place_owner b e operand;
+    let part    := named_element b index;
+    let found   := resolve e (synth_operand b e operand owner part use_shared);
     let held    := lent_type e found;
     let noted   := load_word e elaborate_packed_place;
     let field   := load_word e elaborate_packed_field;
     let element := type_first e held;
     let stop    := loan_count e;
-    let _       := lend_operand b e (lent_node b e operand);
+    let _       := lend_operand b e operand owner;
     let ty      := match true with
       | _ when index = 0 -> unsupported e missing_expression at
       | _ when numeral_node b (unwrapped b index) -> held
@@ -113,20 +144,12 @@ let synth_index :=
     let _ := note_packed b e node found held field;
     let _ := defer b e (reads_array node) (new_type e type_arrow held ty 0 at);
     let _ := end_value e stop held_by_value false;
-    let _ := match type_kind e held = type_array with
-      | false -> unsupported e missing_expression at
-      | true  -> (
-        let _ := match how = use_shared with
-          | true  -> take_place e base held 1 element
-          | false -> take_part e base (portion_of e held 1 element);
-        let _ := lend_temporary b e operand found;
-        let _ := match type_kind e (resolve e element) with
-          | 8 -> drop_temporaries e base place_unused
-          | _ -> 0;
-        match numeral_node b (unwrapped b index) with
-          | true  -> read_part b e node base element
-          | false -> 0
-      );
+    let _ := match type_kind e held with
+      | 28 -> read_element b e base operand found element how
+      | 46 -> read_element b e base operand found element how
+      | _  -> unsupported e missing_expression at;
+    let _ := lend_environment e base owner element;
+    let _ := read_part b e node base element;
     match how with
       | _ when elaborate_failed e -> 0
       | 1 -> element
@@ -139,13 +162,34 @@ let synth_index :=
       | _                         -> unsupported e missing_expression at
   )
 
-// The place that an array is read from is lent to the value being computed,
-// unless a loan in it leads to the array.
+// The place that elements are read from is lent to the value being computed
+// while the index or the bounds run, unless a loan in it leads to them. owner is
+// the local that the place belongs to, counted from one, or zero.
 let lend_operand :=
-  | (b e : bytes) (whole : u32) : u32 -> (
-    let found := find_local b e (projected_place b e whole);
-    match found with
-      | 0 -> 0
-      | _ when selects_loan b e whole -> 0
-      | _                             -> borrow_place e (found - 1) 0
+  | (b e : bytes) (operand owner : u32) : u32 -> match owner with
+    | 0 -> 0
+    | _ when selects_loan b e (lent_node b e operand) -> 0
+    | _                                               -> borrow_place e (owner - 1) 0
+
+// The value whose rows start at base goes on with the loans that an element has.
+let read_element :=
+  | (b e : bytes) (base operand found element how : u32) : u32 -> (
+    let held := lent_type e found;
+    let _    := match how = use_shared with
+      | true  -> take_place e base held 1 element
+      | false -> take_part e base (portion_of e held 1 element);
+    let _ := lend_temporary b e operand found;
+    match type_kind e (resolve e element) with
+      | 8 -> drop_temporaries e base place_unused
+      | _ -> 0
   )
+
+// An element of a local, counted from one, goes to a loan input with a loan of
+// itself alone. For any other place owner is zero.
+let lend_element :=
+  | (b e : bytes) (owner node : u32) : u32 -> match owner with
+    | 0 -> 0
+    | _ -> (
+      let index := first_child b (next_sibling b (first_child b node));
+      borrow_elements e (owner - 1) (named_element b index) loan_taken
+    )

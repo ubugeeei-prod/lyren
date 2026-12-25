@@ -205,8 +205,9 @@ let unify_same :=
       | 14 -> unify_futures  e left right
       | 15 -> unify_contents e left right
       | 35 -> written_as e (type_first e left) (type_first e right)
-      | 8  -> unify_loans e left right
-      | 9  -> unify_loans e left right
+      | 8  -> unify_loans  e left right
+      | 9  -> unify_loans  e left right
+      | 28 -> unify_slices e left right
       | _ when kind - type_provider < 2 -> true
       | 33 -> unify_results e left right
       | 45 -> true
@@ -304,10 +305,10 @@ let unify_bytes :=
     | _  -> false
 
 let octets_agree :=
-  | (e : bytes) (elements : u32) : bool -> match elements with
-    | _ when unify e (type_first e elements) (prim type_u8) ->
+  | (e : bytes) (held : u32) : bool -> match held with
+    | _ when unify e (type_first e held) (prim type_u8) ->
       0 < unsupported e missing_expression nowhere
-    | _                                                     -> false
+    | _                                                 -> false
 
 // A cell is read and written, so its contents must agree both ways: a
 // cell of pure functions is no cell of logging ones.
@@ -355,18 +356,36 @@ let unify_futures :=
 // A loan type that names a region bound here takes a loan of that region
 // only. One without a region takes any, and so does a callee's.
 let unify_loans :=
+  | (e : bytes) (left right : u32) : bool -> match fits_region e left right with
+    | true  -> lends_as e left (type_first e left) (type_first e right)
+    | false -> false
+
+let fits_region :=
   | (e : bytes) (left right : u32) : bool -> (
     let region := type_second e left;
     let other  := type_second e right;
     let _      := note_direction e region other;
-    let free   := load_word e 72 / any_region % 2 = 1;
-    let fits   := match true with
+    let bound  := match load_word e 72 / any_region % 2 with
+      | 0 -> region_bound e region
+      | _ -> false;
+    match true with
       | _ when region = other -> true
-      | _ when free           -> true
-      | _                     -> opposite (region_bound e region);
-    match fits with
-      | true  -> lends_as e left (type_first e left) (type_first e right)
-      | false -> false
+      | _ when bound          -> false
+      | _                     -> meet_place e (left + 8) other
+  )
+
+// A type that says which place a loan is of may have to take a loan of another
+// one, as in the arms of a match. word is where it says so. Of two places it then
+// names the older one, and beside any other region none.
+let meet_place :=
+  | (e : bytes) (word other : u32) : bool -> (
+    let place := load_word e word;
+    let _     := match true with
+      | _ when opposite (is_place place) -> 0
+      | _ when opposite (is_place other) -> store_word e word 0
+      | _ when other < place             -> store_word e word other
+      | _                                -> 0;
+    true
   )
 
 // Whether what is lent, of the type lent, may stand where a loan names inner.
@@ -382,27 +401,45 @@ let lends_as :=
 // unsupported and no type error.
 let fits_loan :=
   | (b e : bytes) (loan lent argument base : u32) : bool -> match true with
+    | _ when reads_only b e loan lent argument ->
+      match type_kind e (resolve e (type_first e loan)) with
+        | 28 -> false
+        | _  -> 0 < unsupported e missing_expression (node_start b argument)
     | _ when takes_loan b e loan lent argument base -> true
     | _ when views_array e loan lent ->
       0 < unsupported e missing_expression (node_start b argument)
     | _                              -> false
 
+// Whether an exclusive input gets a slice that is lent for reading, as each is
+// but the range that the input takes itself. A mut of a slice is an exclusive
+// slice and no loan of the place that holds a shared one, so another mut input
+// would need a word for that.
+let reads_only :=
+  | (b e : bytes) (loan lent argument : u32) : bool -> match type_kind e lent with
+    | 28 when type_kind e loan = type_mut -> opposite (selects_range b argument)
+    | _                                   -> false
+
 // An input takes a loan of its own kind and borrows a place, and a shared
-// one reads through an exclusive loan. A place comes with the loans that it
-// holds, from row base on.
+// one reads through an exclusive loan. A slice may hide its length there. A
+// place comes with the loans that it holds, from row base on, while a slice is
+// a loan of what it holds itself.
 let takes_loan :=
   | (b e : bytes) (loan lent argument base : u32) : bool -> (
     let kind  := type_kind  e lent;
     let inner := type_first e loan;
     match kind with
-      | _ when kind = type_kind e loan   -> unify_loans e loan lent
+      | _ when kind = type_kind e loan   -> match fits_region e loan lent with
+        | true  -> lends_slice e loan inner (type_first e lent)
+        | false -> false
       | _ when hides_shared e kind inner -> false
-      | _ when rereads e kind inner      -> unify e inner (type_first e lent)
+      | _ when rereads e kind inner -> unify e inner (type_first e lent)
       | _ when fits_place b e loan lent argument -> (
-        let _ := mark_inside e base (loan_count e);
+        let _ := match kind with
+          | 28 -> 0
+          | _  -> mark_inside e base (loan_count e);
         lend_place b e argument
       )
-      | _ when kind = type_mut -> unify e inner (type_first e lent)
+      | _ when kind = type_mut -> fits_slice e inner (type_first e lent)
       | _                      -> false
   )
 
@@ -414,8 +451,8 @@ let fits_place :=
     let inner := type_first e loan;
     let place := projected_place b e (unwrapped b argument);
     match node_kind b place = tree_name with
-      | true  -> lends_as e loan inner lent
-      | false -> unify e inner lent
+      | true  -> lends_slice e loan inner lent
+      | false -> fits_slice e inner lent
   )
 
 // An exclusive input of an unknown type would take a variable that holds a

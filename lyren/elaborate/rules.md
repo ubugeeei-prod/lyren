@@ -338,13 +338,14 @@ have the rules for [guards and patterns](guards.md) and for
   regions together. A callee's region stands for the state of what the
   call lends, so a write to the caller's loan of `q` is `state q` there.
   A loan keeps its region in a record or an array, so for `h.link` or
-  `xs[0]` that is a loan the state is that of this loan, also where `h`
-  or `xs` is a local.
+  `xs[0]` that is a loan, and for a part of what it lends, the state is that of
+  this loan, also where `h` or `xs` is a local.
   A write to an owned cell of the computation or to a new one hides, as
   [chapter 21](../.x/spec/21-resources.md) allows, since no one else
   observes it. A cell that a clause value or a future captured, or that a
   guard only reads, keeps the coarse effect. Where a declaration names a
-  region, only a loan of that region fits it.
+  region, only a loan of that region fits it. A slice has the region of what it
+  borrows, see [its state](slices.md#state).
 - **Fin.** `fin n` holds the naturals below `n`, so `fin 4` takes 3 and
   no 4, and `fin 0` takes nothing. The bound is a numeral of decimal
   digits that fits a `u32`, and any other spelling or expression there is
@@ -357,20 +358,18 @@ have the rules for [guards and patterns](guards.md) and for
   A `fin` agrees only with its own bound, all bounds
   share one head for overloads, and neither an operator nor a text hole
   takes one.
-- **Slices.** `slice A` borrows a contiguous initialized range of `A`,
-  as [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)
-  describes. The fragment has no length index, so `slice A` is the only
-  form. `slice.get : u32 -> ref (slice A) -> option (ref A)` looks up one
-  element as [chapter 43](../.x/spec/43-operations.md#storage-text-and-services)
-  gives it. The lookup is total and adds no failure effect, so a pure
-  guard may use it, and a shared input reborrows an exclusive slice for
-  reading. The index is still `u32`, the default integer type. Chapter 43
-  asks for the target index type, which
-  [layout queries](README.md#layout-queries) give. `slice.at` and `slice.split_at` need a checked
-  length and are missing. No slice can be constructed yet, because the
-  array view of [chapter 10](../.x/spec/10-elaboration.md#application)
-  is missing, so an array where a loan of such a slice belongs is
-  unsupported. A local or declaration named `slice` hides the word.
+- **Slices.** `slice A` borrows a contiguous initialized range of `A`, as
+  [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory) says, and
+  `slice A n` states its length. A range of an array makes a
+  [slice](slices.md). `slice.get : u32 -> ref (slice A) -> option (ref A)`
+  looks up one element as
+  [chapter 43](../.x/spec/43-operations.md#storage-text-and-services) gives it.
+  The lookup is total and adds no failure effect, so a pure guard may use it,
+  and a shared input reborrows an exclusive slice for reading. The index is
+  still `u32`, the default integer type. Chapter 43 asks for the target index
+  type, which [layout queries](README.md#layout-queries) give. `slice.at` and
+  `slice.split_at` are missing. A local or declaration named `slice` hides the
+  word.
 - **Storage.** `box t` and `vector t` own what they hold and never copy, so
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and
