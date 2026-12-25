@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Join the source files of one unit in the given order, as lyr build does.
 #
-#     bash .x/join.sh FILE... [-- FILE...]
-#     bash .x/join.sh --files FILE... [-- FILE...]
+#     bash .x/join.sh [--tools DIR] FILE... [-- FILE...]
+#     bash .x/join.sh [--tools DIR] --files FILE... [-- FILE...]
 #
 # With --files it prints a line for each file of the unit instead, in their order: the
 # path, the name of the module and that of its package.
@@ -36,7 +36,64 @@
 set -euo pipefail
 [ -f .config.lyr ] || { echo ".x/join.sh: no .config.lyr here" >&2; exit 1; }
 
-awk '
+if [[ ${1:-} == --lower-full ]]; then
+    shift
+    tools=${1:-}
+    shift
+    if [[ -n $tools && ! -x $tools/next_module && -x $tools/fast/next_module ]]; then
+        tools="$tools/fast"
+    fi
+    if [[ -z $tools || ! -x $tools/next_module ]]; then
+        if [[ -n ${LYREN_TOOLS:-} && -x $LYREN_TOOLS/next_module ]]; then
+            tools=$LYREN_TOOLS
+        elif [[ -f .work/boot-path ]]; then
+            driver=$(cat .work/boot-path)
+            tools="${driver%/lyr}/workspace-tools"
+        fi
+    fi
+    if [[ -z $tools || ! -x $tools/next_module ]]; then
+        echo ".x/join.sh: missing next_module tools to lower full-dialect module" >&2
+        exit 1
+    fi
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    { printf I; cat "$1"; } > "$tmp/req"
+    if ! "$tools/lsp_parse" < "$tmp/req" > "$tmp/tree"; then
+        cat "$tmp/tree" >&2
+        exit 1
+    fi
+    { printf W; cat "$tmp/tree"; } > "$tmp/req"
+    groups=$("$tools/next_groups" < "$tmp/req")
+    if [[ $groups != accepted* ]]; then
+        printf '%s\n' "$groups" >&2
+        exit 1
+    fi
+    { printf M; cat "$tmp/tree"; } > "$tmp/req"
+    if ! "$tools/lsp_check" < "$tmp/req" > "$tmp/marked"; then
+        cat "$tmp/marked" >&2
+        exit 1
+    fi
+    { printf W; cat "$tmp/marked" "$tmp/tree"; } > "$tmp/req"
+    settled=$("$tools/lsp_settle" < "$tmp/req")
+    if [[ $settled != accepted* ]]; then
+        printf '%s\n' "$settled" >&2
+        exit 1
+    fi
+    if ! cat "$tmp/marked" "$tmp/tree" | "$tools/next_module" > "$tmp/written.lyr"; then
+        cat "$tmp/written.lyr" >&2
+        exit 1
+    fi
+    cat "$tmp/written.lyr"
+    exit 0
+fi
+
+tools_dir=""
+if [[ ${1:-} == --tools ]]; then
+    tools_dir=${2:-}
+    shift 2
+fi
+
+awk -v script="$0" -v tools_dir="$tools_dir" '
 # The text between the quotes behind the label in a row.
 function field(row, label) {
     if (!match(row, label " := \"[^\"]*\"")) return ""
@@ -93,6 +150,44 @@ function exists(path, row) {
     if ((getline row < path) < 0) return 0
     close(path)
     return 1
+}
+
+function sq(s, q) {
+    q = sprintf("%c", 39)
+    gsub(q, q "\\" q q, s)
+    return q s q
+}
+
+# Whether path belongs to a directory whose nearest .config.lyr sets dialect := full.
+function is_full(path, dir, d, cfg, row) {
+    dir = path
+    sub(/\/[^\/]*$/, "", dir)
+    if (dir == path) dir = "."
+    if (dir in dir_dialect) return dir_dialect[dir] == "full"
+    d = dir
+    while (1) {
+        cfg = (d == "." ? ".config.lyr" : d "/.config.lyr")
+        if (exists(cfg)) {
+            while ((getline row < cfg) > 0) {
+                if (row ~ /dialect[ \t]*:=[ \t]*full/) {
+                    close(cfg)
+                    dir_dialect[dir] = "full"
+                    return 1
+                }
+                if (row ~ /dialect[ \t]*:=[ \t]*s0/) {
+                    close(cfg)
+                    dir_dialect[dir] = "s0"
+                    return 0
+                }
+            }
+            close(cfg)
+        }
+        if (d == ".") break
+        if (d !~ /\//) d = "."
+        else sub(/\/[^\/]*$/, "", d)
+    }
+    dir_dialect[dir] = "s0"
+    return 0
 }
 
 # Whether the first declaration of a file is an import.
@@ -306,7 +401,19 @@ END {
     if (modular) check_paths()
     first[files + 1] = NR + 1
     for (i = 1; i <= files; i++) {
-        for (j = first[i]; j < first[i + 1]; j++) print line[j]
+        if (is_full(name[i])) {
+            cmd = "bash " sq(script) " --lower-full " sq(tools_dir) " " sq(name[i])
+            while ((rc = (cmd | getline s0_line)) > 0) {
+                if (s0_line ~ /^[ \t]*\/\//) print ""
+                else print s0_line
+            }
+            if (rc < 0 || close(cmd) != 0) {
+                print ".x/join.sh: failed to lower " name[i] > "/dev/stderr"
+                exit 1
+            }
+        } else {
+            for (j = first[i]; j < first[i + 1]; j++) print line[j]
+        }
         if (modular && i < open) printf "\nlet env.module := env.%s\n\n", module[i]
     }
 }

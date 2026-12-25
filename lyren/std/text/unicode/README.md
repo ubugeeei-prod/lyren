@@ -55,7 +55,7 @@ such as `decimal_number`. The last three functions need no table. A number above
 10FFFF is no code point, so it is unassigned and in no class.
 
 An answer from the table takes about 45 ns and one of
-[text.ascii](../ascii.lyr) about 20. So a program that reads mostly ASCII tests
+[text.ascii](../ascii/ascii.lyr) about 20. So a program that reads mostly ASCII tests
 `code < 128` first and asks `text.ascii` then.
 
 ## Clusters
