@@ -330,13 +330,15 @@ let loan_free :=
 
 // What a walk over a type looks for: a loan of any sort, only a function or a
 // pending future, each of which may retain some, or a vector. A task, kind 51, is
-// a future that its scope runs. The other two are for what a call may store, see
+// a future that its scope runs. A later future may also be what a function gives,
+// or stand behind a loan. The last two are for what a call may store, see
 // stores.lyr: a place that takes a loan in what somebody else lends, and a loan
 // that leads to one.
 let sought := (
   | any_loan
   | a_function
   | a_future
+  | a_later_future
   | a_vector
   | a_store
   | a_link
@@ -428,12 +430,13 @@ let free_cell :=
   | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
     let held := type_first e t;
     match what with
-      | a_store    -> free_within e held any_loan 0      depth left
-      | a_link     -> free_within e held what     inside depth left
-      | any_loan   -> free_within e held what     inside depth left
-      | a_function -> free_within e held what     inside depth left
-      | a_future   -> free_within e held what     inside depth left
-      | a_vector   -> free_within e held what     inside depth left
+      | a_store        -> free_within e held any_loan 0      depth left
+      | a_link         -> free_within e held what     inside depth left
+      | any_loan       -> free_within e held what     inside depth left
+      | a_function     -> free_within e held what     inside depth left
+      | a_future       -> free_within e held what     inside depth left
+      | a_later_future -> free_within e held what     inside depth left
+      | a_vector       -> free_within e held what     inside depth left
   )
 
 // Whether a type leads to no such place: a function cannot look into a value of
@@ -448,12 +451,13 @@ let stores_nothing :=
       | 42 -> true
       | _  -> false;
     match what with
-      | a_store    -> closed
-      | a_link     -> closed
-      | any_loan   -> false
-      | a_function -> false
-      | a_future   -> false
-      | a_vector   -> false
+      | a_store        -> closed
+      | a_link         -> closed
+      | any_loan       -> false
+      | a_function     -> false
+      | a_future       -> false
+      | a_vector       -> false
+      | a_later_future -> false
   )
 
 let free_fields :=
@@ -476,19 +480,26 @@ let free_holder :=
   | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
     let kind := type_kind e t;
     match what with
-      | any_loan   -> 0
-      | a_store    -> free_loan e t depth left
-      | a_link     -> free_loan e t depth left
-      | a_future   -> match kind with
+      | any_loan -> 0
+      | a_store  -> free_loan e t depth left
+      | a_link   -> free_loan e t depth left
+      | a_future -> match kind with
         | 14 -> 0
         | 51 -> 0
         | _  -> left
-      | a_function -> match kind with
+      | a_later_future -> match kind with
+        | 10 -> free_within e (type_second e t) what inside depth left
+        | 14 -> 0
+        | 18 -> left
+        | 51 -> 0
+        | 55 -> left
+        | _  -> free_within e (type_first e t) what inside depth left
+      | a_function     -> match kind with
         | 10 -> 0
         | 18 -> left
         | 55 -> left
         | _  -> free_within e (type_first e t) what inside depth left
-      | a_vector   -> match kind with
+      | a_vector -> match kind with
         | 10 -> 0
         | 14 -> 0
         | 51 -> 0
@@ -500,12 +511,13 @@ let free_vector :=
   | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
     let element := type_first e t;
     match what with
-      | a_vector   -> 0
-      | any_loan   -> free_within e element what inside depth left
-      | a_function -> free_within e element what inside depth left
-      | a_future   -> free_within e element what inside depth left
-      | a_store    -> free_within e element what inside depth left
-      | a_link     -> free_within e element what inside depth left
+      | a_vector       -> 0
+      | any_loan       -> free_within e element what inside depth left
+      | a_function     -> free_within e element what inside depth left
+      | a_future       -> free_within e element what inside depth left
+      | a_later_future -> free_within e element what inside depth left
+      | a_store        -> free_within e element what inside depth left
+      | a_link         -> free_within e element what inside depth left
   )
 
 // What a loan leads to: an exclusive one lets its holder replace all of it, and
@@ -530,12 +542,13 @@ let free_unsure  := 139528
 
 let free_digit :=
   | (what : sought) : u32 -> match what with
-    | any_loan   -> 1
-    | a_function -> 4
-    | a_future   -> 16
-    | a_store    -> 64
-    | a_link     -> 256
-    | a_vector   -> 1024
+    | any_loan       -> 1
+    | a_function     -> 4
+    | a_future       -> 16
+    | a_store        -> 64
+    | a_link         -> 256
+    | a_vector       -> 1024
+    | a_later_future -> 4096
 
 let unsure_free :=
   | (e : bytes) (left : u32) : u32 -> (
