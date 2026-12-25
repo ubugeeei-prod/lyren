@@ -15,20 +15,36 @@ let capture_in :=
 
 // Transfer ownership of the input descriptor. A linker child can consume
 // stdin directly, including a pipe, without seeking or copying its image.
+// The child builds its arguments, so they take no space in this process. It
+// reads them from the record file, whose position both share, and this process
+// leaves that file alone until the child has ended.
 let capture_fd :=
-  | (argv src dir : u32) : u32 -> end_child (begin_child argv src dir)
-
-// Start a program and go on. Its streams stay apart from those of the others
-// until end_child waits for it.
-let begin_child :=
-  | (argv src dir : u32) : (u32, u32, u32) -> (
-    let dst := io_result (host_memfd "out\x00");
-    let err := io_result (host_memfd "err\x00");
-    let pid := io_result (host_fork  0);
-    let _   := match pid with
+  | (argv src dir : u32) : u32 -> (
+    let (pid, dst, err) := fork_child 0;
+    let _ := match pid with
       | 0 -> spawn src dst err (arguments argv dir)
       | _ -> io_result (host_close src);
+    end_child (pid, dst, err)
+  )
+
+// Start a program and go on. Its streams stay apart from those of the others
+// until end_child waits for it. This process goes on using the record file, so
+// the arguments have left that file before.
+let begin_child :=
+  | (args : bytes) (src : u32) : (u32, u32, u32) -> (
+    let (pid, dst, err) := fork_child 0;
+    let _ := match pid with
+      | 0 -> spawn src dst err args
+      | _ -> io_result (host_close src);
     (pid, dst, err)
+  )
+
+// The process number, which is zero in the child, and files for both streams.
+let fork_child :=
+  | (_ : u32) : (u32, u32, u32) -> (
+    let dst := io_result (host_memfd "out\x00");
+    let err := io_result (host_memfd "err\x00");
+    (io_result (host_fork 0), dst, err)
   )
 
 let end_child :=
