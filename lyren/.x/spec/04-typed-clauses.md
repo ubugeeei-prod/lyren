@@ -95,6 +95,11 @@ let project : (u8, u8) -> u8 :=
   | (x, y) -> x
 ```
 
+The [dependent checker](../../compiler/dependent/README.md#checking-rules) has the
+first form only. Its clause takes the type of each name from the signature or
+another function type that is expected there. If one input of a clause has a
+type, all of them need one.
+
 For local annotations, group consecutive independent names sharing one
 explicit domain as `| (x y : u8) -> body`. Keep separate groups when a
 later annotation mentions an earlier binder. Do not move annotations

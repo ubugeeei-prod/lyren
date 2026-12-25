@@ -158,7 +158,7 @@ declaration = "let" name [":" (expr | "level")] ":=" initializer
 initializer = expr | sum | "|" group+ ":" result "->" sum
 sum         = "(" alternative+ ")"
 alternative = "|" name implicit* [atom] [":" equality]
-clause      = "|" group+ [":" result] "->" expr
+clause      = "|" (group+ [":" result] | name+) "->" expr
 group       = "(" binder+ ":" (expr | "level") ")" | implicit
 implicit    = "{" binder+ ":" (expr | "level") "}"
 binder      = name ["@" quantity]
@@ -233,6 +233,13 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
   other function by [what both give there](../../.x/spec/12-kernel.md#eta-for-functions).
   Partial applications retain the remaining parameters. Result annotations are
   optional.
+- The inputs of a clause have types, or all are names alone, as in
+  `let first : ∀ {a : type 0} -> a -> a -> a := | x y -> x`. A name takes the
+  type, the usage or the level of its input from the function that is expected
+  there. The signature of a declaration, the domain of an argument, a pair type
+  and the motive of `elim` give one. The clause passes over the implicit inputs
+  in front of it, whose names stay in scope. A name that has no explicit input is
+  an error (E36). Without an arrow the names start [a sum](sums.md).
 
 For example, the following declarations exercise grouped parameters,
 type-valued functions, partial application and a value-dependent domain.

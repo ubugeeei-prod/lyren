@@ -53,6 +53,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lyr), [squares](inference/indices/squares.lyr), [systems](inference/indices/systems.lyr), [symbolic](inference/indices/symbolic.lyr), [retention](inference/indices/retention.lyr) |
 | INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr) |
+| INF.DOMAIN | [Check a known domain](../spec/10-elaboration.md#check-a-known-domain) | [Names](inference/domains/names.lyr) |
 | INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lyr), [clauses](inference/names/clauses.lyr), [signatures](inference/names/signatures.lyr) |
 | MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lyr), [Places](ownership/projections/places.lyr), [Defaults](ownership/projections/defaults.lyr) |
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lyr), [Places](ownership/evidence/places.lyr), [Joins](ownership/evidence/joins.lyr), [Guards](ownership/evidence/guards.lyr) |
@@ -449,10 +450,10 @@ the exit status, the reply and an empty line, as in
   so `unbound_name` and `forward_reference`, a later binder's name, are
   E32 too, as INF.NAME.007 and 012 observe. The second declaration of a
   name is E33 at it, so `duplicate_name` is E33, as PRF.UNIT.008 observes. An
-  argument that leaves an implicit input open is E36 at it, so `undetermined_input` is E36, as
-  PRF.SUM.034 observes. An argument outside its
-  domain is E37 at it, so `input_mismatch` is E37, as PRF.REL.012
-  observes. A value whose type or universe is not the declared one is
+  argument that leaves an implicit input open is E36 at it and so is the name of
+  an input that no expected type determines, so `undetermined_input` is E36, as
+  PRF.SUM.034 and INF.DOMAIN.007 observe. An argument outside its domain is E37
+  at it, so `input_mismatch` is E37, as PRF.REL.012 observes. A value whose type or universe is not the declared one is
   E38, so `result_mismatch` and `level_mismatch` are E38, as PRF.REL.013
   and TYP.TERM.003 observe. `refl` for a path whose endpoints do not
   convert is E38 at it, so `endpoint_mismatch` is E38, as TYP.TERM.010

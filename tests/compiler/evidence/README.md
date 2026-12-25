@@ -77,11 +77,12 @@ keep their former IDs as `legacy`. The
 [conformance runner](../../../lyren/.x/tests/README.md#the-dependent-checker)
 sends each one to the same filter, so they no longer run here.
 
-[binders.lyr](binders.lyr) keeps ten adjacent sources, which check the code
+[binders.lyr](binders.lyr) keeps thirteen adjacent sources, which check the code
 of each rejection: calls into erased and ordinary inputs, a linear input
 used twice or at `q`, an unused linear input in an overload arm, usage in
 conversion, a positional implicit argument, an implicit split, a level or
-global name after `@` and the literal 2. The
+global name after `@`, the literal 2, a result type or a typed input after a
+name without a type and an alternative with three payloads. The
 [usage fixture](../../dependent/usage.lyr) must check and print braces and
 each written usage in its interface.
 
