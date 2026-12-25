@@ -337,14 +337,14 @@ exits with status 1:
 
 ```text
 $ lyren fmt deep.lyr
-lyren: Next-dialect depth limit at byte 16
+lyren: Depth limit at byte 16
 ```
 
 The parser limit is `source`, `token`, `node`, `depth`, `repair`, `step`
 or `height`, and the offset is where the parse stopped. A source of
 65,536 bytes stops at byte 65,535. A layout may take as many bytes as a
 source, so every layout can be formatted, parsed and checked again. One
-that would take more fails with `Next-dialect layout exceeds 65535
+that would take more fails with `The layout exceeds 65535
 bytes`, even when its source is short: indentation can make a layout
 much longer than its source. Alignment never fails this way, since a layout
 that fits only without it comes without it.

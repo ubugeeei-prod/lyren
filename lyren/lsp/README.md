@@ -257,7 +257,7 @@ did not parse keeps its bytes in that edit, and a source with no other
 declaration gets none, since an uncertain region is never rewritten. A
 parse limit
 fails with the formatter's line, such as
-`Next-dialect depth limit at byte 16`. So does a source with a character that
+`Depth limit at byte 16`. So does a source with a character that
 reorders text, as the formatter never writes one.
 
 The same tree, even a recovered one, answers `textDocument/documentSymbol`,

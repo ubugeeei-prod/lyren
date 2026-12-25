@@ -32,10 +32,10 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
 | Recovery | [recovered.in](recovered.in), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
 | Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
-| Source limit | 65,536 and then 65,535 spaces | `lyren: Next-dialect source limit at byte 65535`, then the spaces |
-| Depth limit | 20 nested groups | `lyren: Next-dialect depth limit at byte 16` |
-| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
-| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
+| Source limit | 65,536 and then 65,535 spaces | `lyren: Source limit at byte 65535`, then the spaces |
+| Depth limit | 20 nested groups | `lyren: Depth limit at byte 16` |
+| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: The layout exceeds 65535 bytes` |
+| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: The layout exceeds 65535 bytes` |
 | Aligned layout limit | Two declarations and a comment whose layout takes 65,535 bytes aligned, then 65,536, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
 | Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
@@ -227,7 +227,7 @@ second pass. The runner also formats a string whose closing line indents
 with a tab, which spaces replace on every line that has it, and a string
 of 16,379 lines at the margin, whose move takes its layout to exactly
 65,535 bytes: it formats to itself, and one more line fails with
-`lyren: Next-dialect layout exceeds 65535 bytes`.
+`lyren: The layout exceeds 65535 bytes`.
 
 The expressions fixture holds next-dialect forms whose tree a space
 changes, as [the syntax rules](../../../lyren/syntax/README.md) read
