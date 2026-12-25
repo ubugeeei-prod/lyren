@@ -116,6 +116,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 36. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
+    [demands.lyr](demands.lyr) lends a field where a loan is needed.
 37. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
