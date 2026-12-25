@@ -3,12 +3,13 @@ let env.package.compiler.native.checks.(require)
 let env.package.compiler.places.desk.(most_pairs, most_places, pair_row, pairs_base)
 let env.package.compiler.places.desk.(pairs_used, place_row, places_base, places_used)
 let env.package.compiler.places.desk.(room)
-let env.package.compiler.places.flow.(find_count, find_word)
+let env.package.compiler.places.flow.(find_count, find_word, named_at)
+let env.package.compiler.places.links.(in_file)
 let env.package.compiler.places.roots.(forget_nodes, is_root, node_word, walk_count)
 let env.package.compiler.places.roots.(walk_node, walked)
-let env.package.compiler.places.shapes.(constant)
+let env.package.compiler.places.shapes.(means)
 let env.package.compiler.places.units.(apart, before_it, code_at, code_of, concat)
-let env.package.compiler.places.units.(end_of, known_as, last_row, last_token)
+let env.package.compiler.places.units.(end_of, file_of, last_row, last_token)
 let env.package.compiler.places.units.(name_token, spelled, value_of)
 
 // How many constants and registers are places. One can be a place of many states.
@@ -66,15 +67,21 @@ let is_guess :=
     | _ when find_word m find 1 < 128 -> true
     | _ -> (
       let code := code_at m (name_token m (find_word m find 0));
-      calculates m (last_token m code)
+      calculates m (find_word m find 0) (last_token m code)
     )
 
 let calculates :=
-  | (m : bytes) (token : u32) : bool -> match token with
+  | (m : bytes) (row token : u32) : bool -> match token with
     | 0 -> false
-    | _ when is_operator (code_at m (token - 1)) -> true
-    | _ when is_operator (code_at m (token + 1)) -> true
-    | _                                          -> calculates m (before_it m token)
+    | _ when is_operand m token -> match means m token row with
+      | true  -> true
+      | false -> calculates m row (before_it m token)
+    | _                         -> calculates m row (before_it m token)
+
+let is_operand :=
+  | (m : bytes) (token : u32) : bool -> match is_operator (code_at m (token - 1)) with
+    | true  -> true
+    | false -> is_operator (code_at m (token + 1))
 
 let is_operator :=
   | (code : u32) : bool -> match code with
@@ -125,16 +132,18 @@ let same_place :=
     | _ when place_word m a i = place_word m b i -> same_place m a b (i + 1)
     | _                                          -> false
 
-// NAME_end says where the table NAME ends. Without it only its first byte counts.
+// NAME_end says where the table NAME ends. Without it only its first byte counts. If it
+// is not behind the table, it is a place of its own that keeps an end.
 let bytes_of :=
   | (m : bytes) (row start reach : u32) : u32 -> (
     let name := spelled m (code_at m (name_token m row));
-    let end  := last_row m (code_of m (concat [name, "_end"]));
+    let last := last_row m (code_of m (concat [name, "_end"]));
+    let end  := in_file m (file_of m row) last;
     match end with
       | 0 -> at_least_one reach
-      | _ when known_as m (end - 1) = constant ->
+      | _ when value_of m row < value_of m (end - 1) ->
         table_bytes (value_of m row) (value_of m (end - 1)) start
-      | _                                      -> at_least_one reach
+      | _                                            -> at_least_one reach
   )
 
 // Both constants can count in words, and then the place is four times the first one.
@@ -168,12 +177,12 @@ let shares :=
       | _ when row = other -> false
       | _ when apart (place_word m a 3) (place_word m b 3) -> false
       | _ when apart (place_word m a 4) (place_word m b 4) -> false
-      | _ when is_free m a b        -> false
-      | _ when mentions m row other -> false
-      | _ when mentions m other row -> false
-      | _ when is_end m row other   -> false
-      | _ when is_end m other row   -> false
-      | _                           -> true
+      | _ when is_free m a b          -> false
+      | _ when mentions m row other 8 -> false
+      | _ when mentions m other row 8 -> false
+      | _ when is_end m row other     -> false
+      | _ when is_end m other row     -> false
+      | _                             -> true
   )
 
 // Whether neither place starts within the other one. The last word of a state ends at
@@ -188,18 +197,38 @@ let is_free :=
         | false -> true
   )
 
-// Whether a constant is made of the other one.
+// Whether a constant is made of the other one. A second name for a place stands for the
+// first one: with `ways := arrivals` and `measured := ways`, measured is made of arrivals.
+// A place some bytes behind another one does not, or a row of places would hide its ends.
 let mentions :=
-  | (m : bytes) (row other : u32) : bool -> (
-    let start := name_token m row + 1;
-    has_code m (code_at m (name_token m other)) start (end_of m row)
-  )
+  | (m : bytes) (row other depth : u32) : bool ->
+    names_in m row other (name_token m row + 1) depth
 
-let has_code :=
-  | (m : bytes) (code i end : u32) : bool -> match i with
-    | _ when i = end            -> false
-    | _ when code_at m i = code -> true
-    | _                         -> has_code m code (i + 1) end
+let names_in :=
+  | (m : bytes) (row other i depth : u32) : bool -> match i with
+    | _ when i = end_of m row            -> false
+    | _ when is_name_of m other i        -> true
+    | _ when renames m row other i depth -> true
+    | _                                  -> names_in m row other (i + 1) depth
+
+let is_name_of :=
+  | (m : bytes) (row i : u32) : bool ->
+    match code_at m i = code_at m (name_token m row) with
+      | true  -> means m i row
+      | false -> false
+
+// Whether the token names a constant with the same value that is made of the other one.
+let renames :=
+  | (m : bytes) (row other i depth : u32) : bool -> match depth with
+    | 0 -> false
+    | _ -> (
+      let named := named_at m i;
+      match named with
+        | 0 -> false
+        | _ when value_of m (named - 1) = value_of m row ->
+          mentions m (named - 1) other (depth - 1)
+        | _                                              -> false
+    )
 
 let is_end :=
   | (m : bytes) (row other : u32) : bool -> (
