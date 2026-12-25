@@ -11,7 +11,8 @@
 //
 // Which type a name stands for is a row of eight pairs, a key and its type.
 // The key of a type parameter is the node of its name, see letter_type, and
-// that of an input that takes a function the node of the input plus one. A
+// that of an input that takes a function the node of the input plus one. An input
+// whose type is written nowhere has the key of its node plus two. A
 // clause's row starts with the clause and the type of its value. An instance's
 // row lies at its number. A call whose arguments are still being lowered fills
 // a row of its own, taken from the far end, since an argument may call a
@@ -69,13 +70,18 @@ let expected_input :=
     let outer := enter_row g row;
     let open  := match row with
       | 0 -> false
-      | _ -> unbound g b row (input_written b pattern);
+      | _ -> waits_input g b row pattern;
     let (_, ty) := match open with
       | true  -> (0, 0)
       | false -> typed_input g b pattern;
     let _ := enter_row g outer;
     ty
   )
+
+let waits_input :=
+  | (g b : bytes) (row pattern : u32) : bool -> match open_input b pattern with
+    | true  -> kept_type g b row (pattern + 2) = 0
+    | false -> unbound g b row (input_written b pattern)
 
 // The same for a type that is written elsewhere.
 let known_type :=
@@ -120,15 +126,39 @@ let fit_argument :=
     let lent := match expected = type_str with
       | false -> false
       | true  -> node_kind b (unwrapped b argument) = tree_string;
-    let at := node_start b argument;
+    let at   := node_start b argument;
+    let open := match expected with
+      | 0 -> open_input b pattern
+      | _ -> false;
     match true with
-      | _ when generation_failed g    -> 0
+      | _ when generation_failed g -> 0
+      | _ when open                -> take_type     g b row pattern ty at
       | _ when 0 < arrow_of b written -> take_function g b row pattern ty at
       | _ when opposite named         -> checked_type g b argument ty expected
       | _ when match_type g b row written argument ty expected at -> ty
       | _ when generation_failed g -> 0
       | _ when lent                -> checked_type g b argument ty expected
       | _                          -> lacking g lacking_instance at
+  )
+
+// The argument alone tells the type of its input. One that the function might only
+// borrow has a type that the checker knows.
+let take_type :=
+  | (g b : bytes) (row pattern ty at : u32) : u32 -> (
+    let given := match is_function ty with
+      | true  -> chosen_function g b ty at
+      | false -> ty;
+    let copied := match is_function ty with
+      | true  -> true
+      | false -> printable ty;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when opposite copied     -> lacking g lacking_instance at
+      | _ -> (
+        let _ := guess_type g ty;
+        let _ := fill_row g (row_record row) (pattern + 2) given at 0;
+        given
+      )
   )
 
 // Whether a node calls a generic function or a function value, whose result's

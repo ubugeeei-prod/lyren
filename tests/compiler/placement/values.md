@@ -457,6 +457,11 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | enum_array | An array of them. | `value [off, bright, dim]` |
 | enum_cover | Two arms for three constructors. | rejected coverage at `match` |
 | enum_other | A constructor of another enumeration. | rejected type at `shut` |
+| open_told | Clauses that write no type for their input, which an arrow says. | `heap+N heap-N`, then `value (50, 5, 0, 3, dim)` |
+| open_called | Functions whose arguments tell the types of their inputs, at several types. | `log a`, `log b`, then `value ((8, 144), (4, "x"), (3, (true, true)), some ("a", true))` |
+| open_owned | A list for such an input, which the function might borrow. | unsupported instance at the argument |
+| open_guessed | A numeral for one whose body asks for a `u8`. | unsupported expression at `u8` |
+| open_held | A binding of such a clause. | unsupported instance at `add` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -642,10 +647,10 @@ element, mixed and word at the same offsets and leaves the others
 unsupported.
 
 It accepts the programs of options, marks and fields, nominal_opened,
-clauses_guarded, words_held, tuple_ends, enum_main, enum_arms and enum_held, whose
-runs give the same values, and also option_guessed, option_array, option_wider,
-marks_past, words_many and unit_doubled, whose verdicts are the generator's own. It
-rejects enum_cover and enum_other at the same offsets and leaves enum_array
-unsupported.
+clauses_guarded, words_held, tuple_ends, enum_main, enum_arms, enum_held and
+open_told, whose runs give the same values, and also option_guessed, option_array,
+option_wider, marks_past, words_many and unit_doubled, whose verdicts are the
+generator's own. It rejects enum_cover and enum_other at the same offsets and leaves
+enum_array and the other four open programs unsupported.
 
 The programs of results and failures stand on [a page of their own](results.md).

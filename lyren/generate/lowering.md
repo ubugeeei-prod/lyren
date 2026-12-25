@@ -319,7 +319,9 @@ value. Status 1 means it failed and already dropped what it held.
   so `first (sample ()) (leaf 3)` drops the leaf in `first`. A parameter
   that stands for unit takes no parameter of the generated function. A tuple
   is read part by part: at `label (true, 200, "n")` the first part of
-  `(a, u8, str)` tells `a`, and the others check their literals.
+  `(a, u8, str)` tells `a`, and the others check their literals. An input
+  whose type is written nowhere is a parameter of its own, so `let id := | x -> x`
+  is a template as well.
   A numeral that no written type meets is a word here, while the checker may
   take `same 3` as a `u8` from what surrounds it. So once a call gave a
   parameter the type `u32`, two integer types that differ are unsupported
