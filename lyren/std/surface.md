@@ -208,7 +208,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `net.address` | `arpa/inet.h`, `netinet/in.h`, Go `net/netip` | Library: [addresses and blocks](net/README.md#addresses), without zones | `integers`, `views` | none | small |
 | `net.resolve` | `netdb.h`, Go `net` | None | `services` | net | medium |
 | `net.url` | Go `net/url` | Library: [parts, links and queries](net/README.md#urls) | `views`, `text.builder` module | none | small |
-| `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | None | `net`, `task` modules, `net.tls` for HTTPS | net | large |
+| `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | Library: [messages as values](net/http/README.md), without connections | `net`, `task` modules, `net.tls` for HTTPS | net | large |
 | `net.http.cookie` | Go `net/http/cookiejar` | None | `map`, `time` modules | none | small |
 | `net.http.gateway` | Go `net/http/cgi`, `net/http/fcgi` | None | `net.http`, `process` modules | net, process | small |
 | `net.line` | Go `net/textproto` | None | `io` module | caller's | small |

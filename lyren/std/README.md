@@ -22,7 +22,7 @@ joins before its own code.
 | [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |
 | [iter](iter/README.md) | Traversals, their stages and sinks |
 | [mem](mem/README.md) | Counted sharing |
-| [net](net/README.md) | Addresses of the Internet and URLs, without connections |
+| [net](net/README.md) | Addresses of the Internet, URLs and [messages of HTTP](net/http/README.md), without connections |
 | [next](next/README.md) | Modules of the next dialect |
 | [num](num/README.md) | Checked arithmetic, integer division, bits and numerals |
 | [proof](proof/README.md) | Proofs about paths, for the dependent checker |

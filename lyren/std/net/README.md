@@ -1,7 +1,8 @@
 # Networks
 
 What programs on a network write to each other, as values. Each source is a
-module, as `env.std.net.address`. Nothing here opens a connection.
+module, as `env.std.net.address`. Nothing here opens a connection. The messages of
+HTTP have [a package of their own](http/README.md).
 
 ## Addresses
 
