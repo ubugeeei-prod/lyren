@@ -110,10 +110,13 @@ same values and drops as many values.
 | crate_kept | Old contents leave the scope of the arena that serves them. | rejected region at `a` |
 | crate_param | New contents that a function was given. | unsupported expression at `x` |
 | crate_escape | Contents of a local arena for an older cell. | unsupported expression at `some` |
+| crate_part | A cell takes one box of a pair that a call gave. | `heap-4 heap-1 heap-3`, then `value 41` |
+| crate_matched | The same for a pair that a match gave. | `heap-2 heap-1 heap-5`, then `value 21` |
+| crate_longer | The cell outlives the arena of the pair. | unsupported expression at `a` |
 
-The checker accepts the first six and crate_param, which the evaluator runs. It rejects
-crate_moved for ownership and crate_escape for region, and crate_kept is unsupported
-`region` there.
+The checker accepts the first six, crate_part, crate_matched and crate_param, which the
+evaluator runs. It rejects crate_moved for ownership and crate_escape for region, and
+crate_kept and crate_longer are unsupported `region` there.
 
 ## Contents of boxes
 
