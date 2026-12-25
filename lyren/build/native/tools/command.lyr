@@ -1,57 +1,45 @@
-let decimal :=
-  | (n : u32) : u32 -> (
-    let high := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
-    let b := alloc 1;
-    let _ := put (b, 0, 48 + n % 10);
-    append high (literal b)
-  )
-
-let child_status :=
-  | (exe status : u32) (delegate : bool) -> (
-    let code   := status / 256;
-    let signal := status % 128;
-    match true with
-      | _ when status = 0 -> 0
-      | _ when delegate   -> match signal with
-        | 0 -> process_exit code
-        | _ -> process_exit (128 + signal)
-      | _ -> (
-        let reason := match signal with
-          | 0 -> append (literal " failed (exit status: ") (decimal code)
-          | _ -> append (literal " failed (signal: ") (decimal signal);
-        failure (cat exe reason (literal ")"))
-      )
-  )
-
-// Fill one NUL-terminated field in the forked child's zeroed buffer.
-// Failed PATH candidates must not accumulate copies of the entire argv.
-let copy_field :=
-  | (b : bytes) (at h : u32) -> (
-    let n := length h;
-    let _ := read_all (data_fd 0) b at n;
-    at + n + 1
-  )
-
-// A native test program reads LYREN_TEST_CASE in place of the driver's
-// stdin, which is empty when the variable is unset.
-let test_input :=
-  | (_ : u32) : u32 -> (
-    let fd     := io_result (host_memfd "case\x00");
-    let filter := inherited "LYREN_TEST_CASE=";
-    let _      := match filter with
+let command :=
+  | (op : u32) : u32 -> (
+    let dir      := arg 2;
+    let override := arg 3;
+    let env      := match length override with
       | 0 -> 0
-      | _ -> emit_data fd filter;
-    let _ := position_fd fd 0;
-    fd
+      | _ -> append (literal "PATH=") override;
+    let prefix := separate (sys_path 0) (separate dir env);
+    let exe    := arg 4;
+    let args   := original_args 5 exe;
+    match op with
+      | 30 -> direct_exec prefix exe args true
+      | 36 -> direct_exec prefix exe args false
+      | _ when leaf_start (buffer exe) (length exe) = 0 -> (
+        let path := search_path override;
+        search prefix exe args path (buffer path) 0 2
+      )
+      | _ -> direct_exec prefix exe args false
+  )
+
+let direct_exec :=
+  | (prefix exe args : u32) (delegate : bool) : u32 -> (
+    let (errno, status) := attempt prefix exe args;
+    match errno with
+      | 0 -> child_status exe status delegate
+      | _ -> invalid exe (os_message errno)
+  )
+
+let attempt :=
+  | (prefix path args : u32) : (u32, u32) -> (
+    let n     := length prefix + length path;
+    let total := n + length args + 3;
+    match total < 32769 with
+      | true  -> execute_candidate prefix path args total
+      | false -> (7, 0)
   )
 
 // Replace the diagnostic channel in the child with an errno channel.
 // The shim closes it on exec. A program returning 127 is unambiguous.
 // A native suite writes its report straight to the driver's stdout.
 let execute_candidate :=
-  | (prefix path args size_bytes : u32) -> (
+  | (prefix path args size_bytes : u32) : (u32, u32) -> (
     let err   := io_result (host_memfd "errno\x00");
     let input := match arg_is (1, "36") with
       | true  -> test_input 0
@@ -78,22 +66,64 @@ let execute_candidate :=
       )
   )
 
-let attempt :=
-  | (prefix path args : u32) -> (
-    let n     := length prefix + length path;
-    let total := n + length args + 3;
-    match total < 32769 with
-      | true  -> execute_candidate prefix path args total
-      | false -> (7, 0)
+// A native test program reads LYREN_TEST_CASE in place of the driver's
+// stdin, which is empty when the variable is unset.
+let test_input :=
+  | (_ : u32) : u32 -> (
+    let fd     := io_result (host_memfd "case\x00");
+    let filter := inherited "LYREN_TEST_CASE=";
+    let _      := match filter with
+      | 0 -> 0
+      | _ -> emit_data fd filter;
+    let _ := position_fd fd 0;
+    fd
   )
 
-let direct_exec :=
-  | (prefix exe args : u32) (delegate : bool) -> (
-    let (errno, status) := attempt prefix exe args;
-    match errno with
-      | 0 -> child_status exe status delegate
-      | _ -> invalid exe (os_message errno)
+// Fill one NUL-terminated field in the forked child's zeroed buffer.
+// Failed PATH candidates must not accumulate copies of the entire argv.
+let copy_field :=
+  | (b : bytes) (at h : u32) : u32 -> (
+    let n := length h;
+    let _ := read_all (data_fd 0) b at n;
+    at + n + 1
   )
+
+let child_status :=
+  | (exe status : u32) (delegate : bool) : u32 -> (
+    let code   := status / 256;
+    let signal := status % 128;
+    match true with
+      | _ when status = 0 -> 0
+      | _ when delegate   -> match signal with
+        | 0 -> process_exit code
+        | _ -> process_exit (128 + signal)
+      | _ -> (
+        let reason := match signal with
+          | 0 -> append (literal " failed (exit status: ") (decimal code)
+          | _ -> append (literal " failed (signal: ") (decimal signal);
+        failure (cat exe reason (literal ")"))
+      )
+  )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let high := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    let b := alloc 1;
+    let _ := put (b, 0, 48 + n % 10);
+    append high (literal b)
+  )
+
+let search_path :=
+  | (override : u32) : u32 -> match length override with
+    | 0 -> (
+      let old := inherited "PATH=";
+      match old with
+        | 0 -> literal "/usr/bin:/bin"
+        | _ -> old
+    )
+    | _ -> override
 
 // Only an explicit bare task name searches PATH. The kernel resolves
 // relative candidates after chdir. Always keep the original argv[0].
@@ -113,34 +143,4 @@ let search :=
       | 0 -> child_status exe status false
       | _ when get (b, end) = 0 -> invalid exe (os_message next)
       | _                       -> search prefix exe args path b (end + 1) next
-  )
-
-let search_path :=
-  | (override : u32) -> match length override with
-    | 0 -> (
-      let old := inherited "PATH=";
-      match old with
-        | 0 -> literal "/usr/bin:/bin"
-        | _ -> old
-    )
-    | _ -> override
-
-let command :=
-  | (op : u32) : u32 -> (
-    let dir      := arg 2;
-    let override := arg 3;
-    let env      := match length override with
-      | 0 -> 0
-      | _ -> append (literal "PATH=") override;
-    let prefix := separate (sys_path 0) (separate dir env);
-    let exe    := arg 4;
-    let args   := original_args 5 exe;
-    match op with
-      | 30 -> direct_exec prefix exe args true
-      | 36 -> direct_exec prefix exe args false
-      | _ when leaf_start (buffer exe) (length exe) = 0 -> (
-        let path := search_path override;
-        search prefix exe args path (buffer path) 0 2
-      )
-      | _ -> direct_exec prefix exe args false
   )

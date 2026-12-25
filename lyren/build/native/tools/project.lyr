@@ -5,101 +5,45 @@
 // creates the first one, so a rejection or a late conflict creates
 // nothing.
 
-let fail :=
-  | (message : bytes) : u32 -> failure (literal message)
+// The operands are the working directory and lyren's original arguments:
+// an optional --ai, new or init, then lyren new [NAME [--template TEMPLATE]]
+// or lyren init [NAME]. lyren init names the project after its directory.
+let project_command :=
+  | (_ : u32) : u32 -> (
+    let dir := arg 2;
+    let ai  := arg_is (3, "--ai");
+    let at  := match ai with
+      | true  -> 4
+      | false -> 3;
+    let id := arg (at + 1);
+    match true with
+      | _ when arg_is (at, "init") -> (
+        let _ := ensure (arg (at + 2) = 0) "Unexpected project option.";
+        match id with
+          | 0 -> created dir (basename dir) false false
+          | _ -> created dir id false false
+      )
+      | _ when id = 0 -> asked_project dir ai
+      | _             -> created dir id true (template_option (at + 2))
+  )
 
 let ensure :=
   | (ok : bool) (message : bytes) : u32 -> match ok with
     | true  -> 0
     | false -> fail message
 
-// scaffolded checks that the reply ends with NUL, which stops this scan
-// and line_end inside every record.
-let project_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0 -> i
-    | _ -> project_end b (i + 1)
+let fail :=
+  | (message : bytes) : u32 -> failure (literal message)
 
-let unique_file :=
-  | (files : bytes) (end path : u32) : u32 -> match end with
-    | 0 -> 0
-    | _ when same (load_word files (end - 8)) path -> fail "Duplicate project file."
-    | _                                            -> unique_file files (end - 8) path
-
-let project_files :=
-  | (dir data : u32) (b : bytes) (i : u32) (files : bytes) (n : u32) : u32 ->
-    match i = length data with
-      | true  -> n
-      | false -> (
-        let split := line_end b i;
-        let named := match i < split with
-          | true  -> get (b, split) = 10
-          | false -> false;
-        let _    := ensure named "Missing project file name.";
-        let end  := project_end b (split + 1);
-        let path := join dir (slice data i split);
-        let _    := unique_file files n path;
-        let _    := match path_status path with
-          | absent_path  -> 0
-          | present_path -> invalid path "Refusing to overwrite file."
-          | blocked_path -> invalid path "Cannot access project file.";
-        let _ := store_word files n path;
-        let _ := store_word files (n + 4) (slice data (split + 1) end);
-        project_files dir data b (end + 1) files (n + 8)
-      )
-
-// Run /bin/mkdir with these arguments, without an environment or input.
-let run_mkdir :=
-  | (args : u32) : u32 -> (
-    let src := io_result (host_memfd "empty\x00");
-    let (status, _, _) := captured (buffer args) src;
-    let _ := io_result (host_close src);
-    match status with
-      | 0 -> 0
-      | _ -> fail "Cannot create a project directory."
-  )
-
-// Every project path is absolute, so its leaf starts after a slash.
-let make_parent :=
-  | (path : u32) : u32 -> (
-    let leaf   := leaf_start (buffer path) (length path);
-    let parent := slice path 0 (leaf - 1);
-    match leaf with
-      | 1 -> 0
-      | _ -> run_mkdir (append (literal "/bin/mkdir\x00-p\x00--\x00") parent)
-  )
-
-// O_CREAT | O_EXCL keeps a competing creator's file intact. A failed
-// write may leave the files already created by this invocation.
-let create_files :=
-  | (files : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let path := load_word files i;
-      let _    := make_parent path;
-      let fd   := io_result (host_open (193, 384, buffer path));
-      let _    := emit_data fd (load_word files (i + 4));
-      let _    := io_result (host_close fd);
-      create_files files (i + 8) end
-    )
-
-let create_project :=
-  | (dir data fresh : u32) : u32 -> (
-    let _ := match fresh with
-      | 0 -> 0
-      | _ -> match path_status dir with
-        | absent_path  -> 0
-        | present_path -> invalid dir "Project already exists."
-        | blocked_path -> invalid dir "Cannot access project folder.";
-
-    // Each record uses at least three bytes for a name, LF and NUL.
-    let files := alloc (length data / 3 * 8);
-    let end   := project_files dir data (buffer data) 0 files 0;
-    let _     := ensure (0 < end) "Empty project template.";
-    let _     := match fresh with
-      | 0 -> 0
-      | _ -> run_mkdir (append (literal "/bin/mkdir\x00--\x00") dir);
-    create_files files 0 end
+// lyren new creates the directory NAME. lyren init fills the working directory.
+let created :=
+  | (dir id : u32) (fresh minimal : bool) : u32 -> (
+    let data := scaffolded id minimal;
+    let (project, flag) := match fresh with
+      | true  -> (join dir id, 1)
+      | false -> (dir, 0);
+    let _ := create_project project data flag;
+    out (append project (literal "\n"))
   )
 
 // The scaffold filter rejects an invalid name before its first record. Its
@@ -127,15 +71,116 @@ let scaffolded :=
       )
   )
 
-// lyren new creates the directory NAME. lyren init fills the working directory.
-let created :=
-  | (dir id : u32) (fresh minimal : bool) : u32 -> (
-    let data := scaffolded id minimal;
-    let (project, flag) := match fresh with
-      | true  -> (join dir id, 1)
-      | false -> (dir, 0);
-    let _ := create_project project data flag;
-    out (append project (literal "\n"))
+let create_project :=
+  | (dir data fresh : u32) : u32 -> (
+    let _ := match fresh with
+      | 0 -> 0
+      | _ -> match path_status dir with
+        | absent_path  -> 0
+        | present_path -> invalid dir "Project already exists."
+        | blocked_path -> invalid dir "Cannot access project folder.";
+
+    // Each record uses at least three bytes for a name, LF and NUL.
+    let files := alloc (length data / 3 * 8);
+    let end   := project_files dir data (buffer data) 0 files 0;
+    let _     := ensure (0 < end) "Empty project template.";
+    let _     := match fresh with
+      | 0 -> 0
+      | _ -> run_mkdir (append (literal "/bin/mkdir\x00--\x00") dir);
+    create_files files 0 end
+  )
+
+let project_files :=
+  | (dir data : u32) (b : bytes) (i : u32) (files : bytes) (n : u32) : u32 ->
+    match i = length data with
+      | true  -> n
+      | false -> (
+        let split := line_end b i;
+        let named := match i < split with
+          | true  -> get (b, split) = 10
+          | false -> false;
+        let _    := ensure named "Missing project file name.";
+        let end  := project_end b (split + 1);
+        let path := join dir (slice data i split);
+        let _    := unique_file files n path;
+        let _    := match path_status path with
+          | absent_path  -> 0
+          | present_path -> invalid path "Refusing to overwrite file."
+          | blocked_path -> invalid path "Cannot access project file.";
+        let _ := store_word files n path;
+        let _ := store_word files (n + 4) (slice data (split + 1) end);
+        project_files dir data b (end + 1) files (n + 8)
+      )
+
+// scaffolded checks that the reply ends with NUL, which stops this scan
+// and line_end inside every record.
+let project_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ -> project_end b (i + 1)
+
+let unique_file :=
+  | (files : bytes) (end path : u32) : u32 -> match end with
+    | 0 -> 0
+    | _ when same (load_word files (end - 8)) path -> fail "Duplicate project file."
+    | _                                            -> unique_file files (end - 8) path
+
+// Run /bin/mkdir with these arguments, without an environment or input.
+let run_mkdir :=
+  | (args : u32) : u32 -> (
+    let src := io_result (host_memfd "empty\x00");
+    let (status, _, _) := captured (buffer args) src;
+    let _ := io_result (host_close src);
+    match status with
+      | 0 -> 0
+      | _ -> fail "Cannot create a project directory."
+  )
+
+// O_CREAT | O_EXCL keeps a competing creator's file intact. A failed
+// write may leave the files already created by this invocation.
+let create_files :=
+  | (files : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let path := load_word files i;
+      let _    := make_parent path;
+      let fd   := io_result (host_open (193, 384, buffer path));
+      let _    := emit_data fd (load_word files (i + 4));
+      let _    := io_result (host_close fd);
+      create_files files (i + 8) end
+    )
+
+// Every project path is absolute, so its leaf starts after a slash.
+let make_parent :=
+  | (path : u32) : u32 -> (
+    let leaf   := leaf_start (buffer path) (length path);
+    let parent := slice path 0 (leaf - 1);
+    match leaf with
+      | 1 -> 0
+      | _ -> run_mkdir (append (literal "/bin/mkdir\x00-p\x00--\x00") parent)
+  )
+
+// Without a name lyren new asks for one and for the template. With --ai
+// there is nobody to ask.
+let asked_project :=
+  | (dir : u32) (ai : bool) : u32 -> (
+    let _ := match ai with
+      | true  -> fail "Expected lyren new NAME."
+      | false -> 0;
+    let id      := project_prompt "Project name: ";
+    let _       := ensure (0 < length id) "Expected a project name.";
+    let mode    := project_prompt "Template (app or minimal) [app]: ";
+    let minimal := match length mode with
+      | 0 -> false
+      | _ -> minimal_template mode;
+    let _ := created dir id true minimal;
+    log (cat (literal "Next: cd ") id (literal " && lyren run check\n"))
+  )
+
+let project_prompt :=
+  | (question : bytes) : u32 -> (
+    let _ := log (literal question);
+    project_answer (alloc 65) 0
   )
 
 // Read one answer through LF. A project name has the scaffold filter's
@@ -153,12 +198,6 @@ let project_answer :=
       | 0  -> fail "Invalid answer."
       | _ when i = 64 -> fail "Answer too long."
       | _             -> project_answer b (i + 1)
-  )
-
-let project_prompt :=
-  | (question : bytes) : u32 -> (
-    let _ := log (literal question);
-    project_answer (alloc 65) 0
   )
 
 let minimal_template :=
@@ -179,42 +218,3 @@ let template_option :=
       let _ := ensure (arg (at + 2) = 0) "Unexpected project option.";
       minimal_template (arg (at + 1))
     )
-
-// Without a name lyren new asks for one and for the template. With --ai
-// there is nobody to ask.
-let asked_project :=
-  | (dir : u32) (ai : bool) : u32 -> (
-    let _ := match ai with
-      | true  -> fail "Expected lyren new NAME."
-      | false -> 0;
-    let id      := project_prompt "Project name: ";
-    let _       := ensure (0 < length id) "Expected a project name.";
-    let mode    := project_prompt "Template (app or minimal) [app]: ";
-    let minimal := match length mode with
-      | 0 -> false
-      | _ -> minimal_template mode;
-    let _ := created dir id true minimal;
-    log (cat (literal "Next: cd ") id (literal " && lyren run check\n"))
-  )
-
-// The operands are the working directory and lyren's original arguments:
-// an optional --ai, new or init, then lyren new [NAME [--template TEMPLATE]]
-// or lyren init [NAME]. lyren init names the project after its directory.
-let project_command :=
-  | (_ : u32) : u32 -> (
-    let dir := arg 2;
-    let ai  := arg_is (3, "--ai");
-    let at  := match ai with
-      | true  -> 4
-      | false -> 3;
-    let id := arg (at + 1);
-    match true with
-      | _ when arg_is (at, "init") -> (
-        let _ := ensure (arg (at + 2) = 0) "Unexpected project option.";
-        match id with
-          | 0 -> created dir (basename dir) false false
-          | _ -> created dir id false false
-      )
-      | _ when id = 0 -> asked_project dir ai
-      | _             -> created dir id true (template_option (at + 2))
-  )

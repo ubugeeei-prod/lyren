@@ -4,38 +4,19 @@
 // first missing or unusable pin. Mode 2 then prints one row per pin for
 // the driver to bind: ID, executable and bin directory. Mode 3 lists the
 // store for lyren toolchain list.
-let pin_found := (
-  | pin_installed (u32, u32)
-  | pin_missing
-  | pin_unusable
-)
 
-let pin_stop :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 9  -> i
-    | 10 -> i
-    | _  -> pin_stop b (i + 1)
-
-let pin_path :=
-  | (dir part : u32) : u32 -> cat dir (literal "/") part
-
-let pin_clean :=
-  | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 0  -> true
-    | 58 -> false
-    | _ when get (b, i) < 32 -> false
-    | _                      -> pin_clean b (i + 1)
-
-// A missing store is fine until a workspace needs a tool outside the
-// packed image. Check each component without following links.
-let pin_directory :=
-  | (path : u32) : u32 -> match path_kind path with
-    | 0 -> 0
-    | 1 -> path
-    | _ -> failure (append
-      (literal "Expected a user-owned directory without shared write access: ")
-      path)
+let select_pins :=
+  | (mode : u32) : u32 -> (
+    let store := pin_store 0;
+    match is mode "3" with
+      | true  -> match store with
+        | 0 -> 0
+        | _ -> query_store store
+      | false -> (
+        let rows := read_fd 0;
+        pin_rows (buffer rows) rows 0 store mode
+      )
+  )
 
 let pin_store :=
   | (_ : u32) : u32 -> (
@@ -61,68 +42,22 @@ let pin_store :=
       )
   )
 
-let pin_executable :=
-  | (bin id : u32) : pin_found -> (
-    let exe := pin_path bin id;
-    match path_kind exe with
-      | 2 -> pin_installed (bin, exe)
-      | _ -> pin_unusable
-  )
+let pin_clean :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 0  -> true
+    | 58 -> false
+    | _ when get (b, i) < 32 -> false
+    | _                      -> pin_clean b (i + 1)
 
-let pin_release :=
-  | (dir id : u32) : pin_found -> match path_kind dir with
-    | 0 -> pin_missing
-    | 1 -> (
-      let bin := pin_path dir (literal "bin");
-      match path_kind bin with
-        | 1 -> pin_executable bin id
-        | _ -> pin_unusable
-    )
-    | _ -> pin_unusable
-
-let pin_resolve :=
-  | (store id release : u32) : pin_found -> match store with
-    | 0 -> pin_missing
-    | _ -> (
-      let dir := pin_path store id;
-      match path_kind dir with
-        | 0 -> pin_missing
-        | 1 -> pin_release (pin_path dir release) id
-        | _ -> pin_unusable
-    )
-
-let pin_row :=
-  | (id release status : u32) : u32 -> (
-    let tab := literal "\t";
-    let row := cat id tab release;
-    out (append (cat row tab status) (literal "\n"))
-  )
-
-let pin_describe :=
-  | (id release : u32) (found : pin_found) : u32 -> match found with
-    | pin_installed (_, exe) -> pin_row id release exe
-    | pin_missing            -> pin_row id release (literal "missing")
-    | pin_unusable           -> pin_row id release (literal "unusable")
-
-let pin_unavailable :=
-  | (reason : bytes) (id release : u32) : u32 -> (
-    let prefix := cat (literal reason) id (literal " ");
-    let path   := cat (literal " at LYREN_HOME/tools/") id (literal "/");
-    let suffix := cat release (literal "/bin/") id;
-    failure (cat prefix release (append path suffix))
-  )
-
-let pin_require :=
-  | (id release : u32) (found : pin_found) : u32 -> match found with
-    | pin_missing     -> pin_unavailable "Missing pinned tool "  id release
-    | pin_unusable    -> pin_unavailable "Unusable pinned tool " id release
-    | pin_installed _ -> 0
-
-let pin_bind :=
-  | (id : u32) (found : pin_found) : u32 -> match found with
-    | pin_installed (bin, exe) -> pin_row id exe bin
-    | pin_missing              -> 0
-    | pin_unusable             -> 0
+// A missing store is fine until a workspace needs a tool outside the
+// packed image. Check each component without following links.
+let pin_directory :=
+  | (path : u32) : u32 -> match path_kind path with
+    | 0 -> 0
+    | 1 -> path
+    | _ -> failure (append
+      (literal "Expected a user-owned directory without shared write access: ")
+      path)
 
 let pin_rows :=
   | (b : bytes) (rows i store mode : u32) : u32 ->
@@ -143,15 +78,81 @@ let pin_rows :=
         pin_rows b rows (line_end b i + 1) store mode
       )
 
-let select_pins :=
-  | (mode : u32) : u32 -> (
-    let store := pin_store 0;
-    match is mode "3" with
-      | true  -> match store with
-        | 0 -> 0
-        | _ -> query_store store
-      | false -> (
-        let rows := read_fd 0;
-        pin_rows (buffer rows) rows 0 store mode
-      )
+let pin_stop :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 9  -> i
+    | 10 -> i
+    | _  -> pin_stop b (i + 1)
+
+let pin_found := (
+  | pin_installed (u32, u32)
+  | pin_missing
+  | pin_unusable
+)
+
+let pin_resolve :=
+  | (store id release : u32) : pin_found -> match store with
+    | 0 -> pin_missing
+    | _ -> (
+      let dir := pin_path store id;
+      match path_kind dir with
+        | 0 -> pin_missing
+        | 1 -> pin_release (pin_path dir release) id
+        | _ -> pin_unusable
+    )
+
+let pin_path :=
+  | (dir part : u32) : u32 -> cat dir (literal "/") part
+
+let pin_release :=
+  | (dir id : u32) : pin_found -> match path_kind dir with
+    | 0 -> pin_missing
+    | 1 -> (
+      let bin := pin_path dir (literal "bin");
+      match path_kind bin with
+        | 1 -> pin_executable bin id
+        | _ -> pin_unusable
+    )
+    | _ -> pin_unusable
+
+let pin_executable :=
+  | (bin id : u32) : pin_found -> (
+    let exe := pin_path bin id;
+    match path_kind exe with
+      | 2 -> pin_installed (bin, exe)
+      | _ -> pin_unusable
   )
+
+let pin_describe :=
+  | (id release : u32) (found : pin_found) : u32 -> match found with
+    | pin_installed (_, exe) -> pin_row id release exe
+    | pin_missing            -> pin_row id release (literal "missing")
+    | pin_unusable           -> pin_row id release (literal "unusable")
+
+let pin_row :=
+  | (id release status : u32) : u32 -> (
+    let tab := literal "\t";
+    let row := cat id tab release;
+    out (append (cat row tab status) (literal "\n"))
+  )
+
+let pin_require :=
+  | (id release : u32) (found : pin_found) : u32 -> match found with
+    | pin_missing     -> pin_unavailable "Missing pinned tool "  id release
+    | pin_unusable    -> pin_unavailable "Unusable pinned tool " id release
+    | pin_installed _ -> 0
+
+let pin_unavailable :=
+  | (reason : bytes) (id release : u32) : u32 -> (
+    let prefix := cat (literal reason) id (literal " ");
+    let path   := cat (literal " at LYREN_HOME/tools/") id (literal "/");
+    let suffix := cat release (literal "/bin/") id;
+    failure (cat prefix release (append path suffix))
+  )
+
+let pin_bind :=
+  | (id : u32) (found : pin_found) : u32 -> match found with
+    | pin_installed (bin, exe) -> pin_row id exe bin
+    | pin_missing              -> 0
+    | pin_unusable             -> 0

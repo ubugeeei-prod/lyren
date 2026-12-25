@@ -1,17 +1,12 @@
 let checker_hash :=
   | (_ : u32) -> ("/usr/bin/sha256sum\x00", 68)
 
-let read_value :=
-  | (fd : u32) (b : bytes) (i n dst : u32) : u32 -> (
-    let end := scan_value b i n;
-    let _   := write_all dst b i (end - i);
-    match end < n with
-      | true  -> read_fd dst
-      | false -> (
-        let count := io_result (host_read (fd, 0, size b, b));
-        let _     := io_ensure (0 < count) "Incomplete environment.\n";
-        read_value fd b 0 count dst
-      )
+let inherited :=
+  | (key : bytes) -> (
+    let fd := io_result (host_open (0, 0, "/proc/self/environ\x00"));
+    let h  := find_key fd key (alloc 8192) 0;
+    let _  := io_result (host_close fd);
+    h
   )
 
 // Only the requested value enters the record store. Absent is handle 0,
@@ -29,17 +24,43 @@ let find_key :=
       )
   )
 
-let inherited :=
-  | (key : bytes) -> (
-    let fd := io_result (host_open (0, 0, "/proc/self/environ\x00"));
-    let h  := find_key fd key (alloc 8192) 0;
-    let _  := io_result (host_close fd);
-    h
+let read_value :=
+  | (fd : u32) (b : bytes) (i n dst : u32) : u32 -> (
+    let end := scan_value b i n;
+    let _   := write_all dst b i (end - i);
+    match end < n with
+      | true  -> read_fd dst
+      | false -> (
+        let count := io_result (host_read (fd, 0, size b, b));
+        let _     := io_ensure (0 < count) "Incomplete environment.\n";
+        read_value fd b 0 count dst
+      )
   )
+
+let query_kind :=
+  | (path : u32) -> (
+    let b := alloc 1;
+    let _ := put (b, 0, path_kind path);
+    write_all 1 b 0 1
+  )
+
+let path_kind :=
+  | (path : u32) : u32 -> (
+    let end     := without_slash (buffer path) (length path);
+    let request := separate (sys_path 0) (slice path 0 end);
+    let (status, data) := capture (buffer request);
+    metadata_kind path status data
+  )
+
+let without_slash :=
+  | (b : bytes) (i : u32) : u32 -> match true with
+    | _ when i < 2               -> i
+    | _ when get (b, i - 1) = 47 -> without_slash b (i - 1)
+    | _                          -> i
 
 // Metadata commands are fixed absolute paths, run with an empty envp.
 let capture :=
-  | (args : bytes) -> (
+  | (args : bytes) : (u32, u32) -> (
     let dst := io_result (host_memfd "metadata\x00");
     let pid := io_result (host_fork  0);
     match pid with
@@ -55,8 +76,17 @@ let capture :=
       )
   )
 
+let metadata_kind :=
+  | (path status data : u32) : u32 -> match status % 128 with
+    | 0 -> match status / 256 with
+      | 0  -> classify data
+      | 2  -> 0
+      | 13 -> invalid path "Permission denied (os error 13)"
+      | _  -> invalid path (os_message (status / 256))
+    | _ -> invalid path "Tool metadata reader terminated."
+
 let classify :=
-  | (data : u32) -> (
+  | (data : u32) : u32 -> (
     let _     := io_ensure (length data = 148) "Incomplete tool metadata.\n";
     let b     := buffer data;
     let mode  := load_word b 24;
@@ -68,34 +98,20 @@ let classify :=
     file_kind owner user mode empty
   )
 
-let without_slash :=
-  | (b : bytes) (i : u32) : u32 -> match true with
-    | _ when i < 2               -> i
-    | _ when get (b, i - 1) = 47 -> without_slash b (i - 1)
-    | _                          -> i
-
-let metadata_kind :=
-  | (path status data : u32) -> match status % 128 with
-    | 0 -> match status / 256 with
-      | 0  -> classify data
-      | 2  -> 0
-      | 13 -> invalid path "Permission denied (os error 13)"
-      | _  -> invalid path (os_message (status / 256))
-    | _ -> invalid path "Tool metadata reader terminated."
-
-let path_kind :=
+// Return one LF-terminated row per entry name.
+let entry_names :=
   | (path : u32) : u32 -> (
-    let end     := without_slash (buffer path) (length path);
-    let request := separate (sys_path 0) (slice path 0 end);
-    let (status, data) := capture (buffer request);
-    metadata_kind path status data
-  )
-
-let query_kind :=
-  | (path : u32) -> (
-    let b := alloc 1;
-    let _ := put (b, 0, path_kind path);
-    write_all 1 b 0 1
+    let cmd := literal "/bin/ls\x00-1A\x00--zero\x00--\x00";
+    let (status, data) := capture (buffer (append cmd path));
+    match status with
+      | 0 -> (
+        let b    := alloc (length data);
+        let _    := read_all (data_fd 0) b 0 (size b);
+        let rows := io_result (host_memfd "names\x00");
+        let _    := inventory_rows b 0 0 true rows;
+        read_fd rows
+      )
+      | _ -> invalid path "Cannot list tool directory."
   )
 
 // ls --zero in the C locale sorts names by byte. Skip the entire
@@ -115,22 +131,6 @@ let inventory_rows :=
         )
         | _  -> inventory_rows b (i + 1) start clean fd
 
-// Return one LF-terminated row per entry name.
-let entry_names :=
-  | (path : u32) : u32 -> (
-    let cmd := literal "/bin/ls\x00-1A\x00--zero\x00--\x00";
-    let (status, data) := capture (buffer (append cmd path));
-    match status with
-      | 0 -> (
-        let b    := alloc (length data);
-        let _    := read_all (data_fd 0) b 0 (size b);
-        let rows := io_result (host_memfd "names\x00");
-        let _    := inventory_rows b 0 0 true rows;
-        read_fd rows
-      )
-      | _ -> invalid path "Cannot list tool directory."
-  )
-
 let query_realpath :=
   | (path : u32) -> (
     let cmd := literal "/usr/bin/readlink\x00-en\x00--\x00";
@@ -140,10 +140,10 @@ let query_realpath :=
       | _ -> invalid path "Cannot resolve tool path."
   )
 
+let linker_identity :=
+  | (_ : u32) : u32 -> link_object 0
+
 // Operations 45 and 47 link Mach-O programs, which only Darwin packages
 // build.
 let link_object :=
   | (_ : u32) : u32 -> failure (literal "Darwin linking requires a Darwin host.")
-
-let linker_identity :=
-  | (_ : u32) : u32 -> link_object 0
