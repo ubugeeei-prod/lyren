@@ -1,0 +1,160 @@
+// A message of the client: how the router looks into it, and the replies that
+// it writes without a tool.
+let env.std.encoding.json
+let env.std.encoding.json.strings
+let env.std.io.print
+let env.std.text.find
+
+// Where a session stands.
+let {package} lifecycle := (
+  | unready
+  | running
+  | shut_down
+)
+
+// A message with the session that it belongs to. The flags are those that
+// initialize sets, see server.lyr. A message without an id is a notification.
+let {package} message := new (
+  state  : lifecycle,
+  flags  : u32,
+  doc    : json.document,
+  method : bytes,
+  id     : json.place,
+)
+
+// What stands for a message that the router cannot read. Its reply has the id
+// null.
+let {package} unread :=
+  | (state : lifecycle) : message -> message (
+    state  := state,
+    flags  := 0,
+    doc    := json.document (text := "", table := ""),
+    method := "",
+    id     := json.missing,
+  )
+
+// Whether the method is a name behind textDocument/.
+let {package} about :=
+  | (name : bytes) (message (method := method, ..) : message) : bool ->
+    match find.after "textDocument/" method 0 with
+      | find.found start -> find.is_slice name method start (size method)
+      | find.missing     -> false
+
+let {package} doc_of :=
+  | (message (doc := doc, ..) : message) : json.document -> doc
+
+// The value that a JSON Pointer leads to from the whole message.
+let {package} value_at :=
+  | (pointer : bytes) (request : message) : json.place ->
+    json.find pointer (doc_of request) json.root
+
+// The same for a value that has to be a string, and for one that has to be an
+// array.
+let {package} string_at :=
+  | (pointer : bytes) (request : message) : json.place ->
+    match value_at pointer request with
+      | json.missing     -> json.missing
+      | json.found value -> match true with
+        | _ when json.is_string (doc_of request) value -> json.found value
+        | _                                            -> json.missing
+
+let {package} array_at :=
+  | (pointer : bytes) (request : message) : json.place ->
+    match value_at pointer request with
+      | json.missing     -> json.missing
+      | json.found value -> match true with
+        | _ when json.is_array (doc_of request) value -> json.found value
+        | _                                           -> json.missing
+
+// Whether the message has true at a place.
+let {package} is_set :=
+  | (pointer : bytes) (request : message) : bool ->
+    match value_at pointer request with
+      | json.missing     -> false
+      | json.found value -> json.is_true (doc_of request) value
+
+// A number of the protocol. An integer has 32 bits with its sign, and those
+// below zero stand here as their two's complement.
+let {package} number := (
+  | whole u32
+  | no_number
+)
+
+let {package} integer_of :=
+  | (doc : json.document) (value : u32) : number ->
+    match json.integer_of doc value with
+      | json.natural  word -> bounded word 2147483648 word
+      | json.negative word -> bounded word 2147483649 (0 - word)
+      | json.other         -> no_number
+
+let bounded :=
+  | (distance limit word : u32) : number -> match distance with
+    | _ when distance < limit -> whole word
+    | _                       -> no_number
+
+// A line or a column, which an object has for a name. It has 31 bits.
+let {package} count_of :=
+  | (name : bytes) (doc : json.document) (object : u32) : number ->
+    match json.member name doc object with
+      | json.missing     -> no_number
+      | json.found value -> match json.integer_of doc value with
+        | json.natural  word -> bounded word 2147483648 word
+        | json.negative _    -> no_number
+        | json.other         -> no_number
+
+// Reply to a request with a result.
+let {package} success :=
+  | (request : message) (result : bytes) : u32 -> (
+    let message (state := state, ..) := request;
+    success_in state request result
+  )
+
+// The same with the state that the session has from now on.
+let {package} success_in :=
+  | (state : lifecycle) (request : message) (result : bytes) : u32 -> (
+    let _ := write_state state;
+    let _ := envelope request;
+    let _ := print.text ",\"result\":";
+    let _ := print.text result;
+    write 125
+  )
+
+// The host reads the state of the session in front of a reply, keeps it and
+// sends it with the next message.
+let {package} write_state :=
+  | (state : lifecycle) : u32 -> match state with
+    | unready   -> write 0
+    | running   -> write 1
+    | shut_down -> write 2
+
+let {package} envelope :=
+  | (request : message) : u32 -> (
+    let _ := print.text "{\"jsonrpc\":\"2.0\",\"id\":";
+    identifier request
+  )
+
+let {package} identifier :=
+  | (message (doc := doc, id := id, ..) : message) : u32 -> match id with
+    | json.found value -> json.print_source doc value
+    | json.missing     -> print.text "null"
+
+// Every byte of a literal costs the router image about 25 bytes of
+// instructions, so a message that several places use is spelled once.
+let {package} invalid_request :=
+  | (request : message) : u32 -> failure request 32600 "Invalid Request"
+
+let {package} invalid_position :=
+  | (request : message) : u32 -> failure request 32602 "Invalid position"
+
+// Reply to a request with an error. The codes of JSON-RPC are below zero.
+let {package} failure :=
+  | (request : message) (code : u32) (text : bytes) : u32 -> (
+    let message (state := state, ..) := request;
+    let _ := write_state state;
+    let _ := envelope request;
+    let _ := print.text    ",\"error\":{\"code\":-";
+    let _ := print.decimal code;
+    let _ := print.text    ",\"message\":";
+    let _ := strings.print text;
+    print.text "}}"
+  )

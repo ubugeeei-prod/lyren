@@ -1,10 +1,13 @@
-// Requests of a next-dialect session. The router joins this file before
-// snapshots.lyr and server.lyr, which ask it for the dialect of a source and
-// for the outline that a client wants.
-let env.package.common.(decimal, quote)
-let env.package.json.(field, following, kind, length, start_at)
-let env.package.server.(document_method, identifier, invalid_position, success)
-let env.package.snapshots.(address_of, config_uri, inside, malformed, outside, position)
+// Requests of a next-dialect session. The router asks this file for the
+// dialect of a source and for the outline that a client wants.
+let env.package.message.(
+  about, array_at, doc_of, identifier, invalid_position, message, success,
+)
+let env.package.position
+let env.std.encoding.json
+let env.std.io.print
+let env.std.text.find
+let env.std.text.scan
 
 // The client records the dialect for the session. A .config.lyr keeps its
 // front end, and every other source in a next-dialect session parses in
@@ -15,117 +18,169 @@ let {package} reader := (
   | first_dialect
 )
 
+let {package} reader_of :=
+  | (request : message) (uri : u32) : reader -> match true with
+    | _ when is_config (json.text_of (doc_of request) uri) -> configuration
+    | _ when session request -> next_dialect
+    | _                      -> first_dialect
+
+// Whether the last part of a URI is the name of a configuration.
+let is_config :=
+  | (uri : bytes) : bool -> (
+    let start := scan.back_until 47 uri (size uri);
+    find.is_slice ".config.lyr" uri start (size uri)
+  )
+
+// The flags of a session are 1 for Markdown hover, 2 for inlay hints, 4 for
+// next-dialect sources and 8 for related information in diagnostics. They
+// stay zero in a plain session.
+let session :=
+  | (message (flags := flags, ..) : message) : bool -> flags / 4 % 2 = 1
+
 // A next-dialect snapshot is operation 15. For a client that does not
 // accept related information it is 18, which the host runs alike and the
 // renderer publishes without that part.
 let {package} operation :=
-  | (b : bytes) : u32 -> match get (b, 0) / 8 % 2 with
+  | (message (flags := flags, ..) : message) : u32 -> match flags / 8 % 2 with
     | 1 -> 15
     | _ -> 18
 
-// A next-dialect session reads document symbols (request S), folding
-// ranges (request R), selection ranges (request P) and quick fixes
-// (request A) from the tree image. Other sessions have none of them.
-let {package} outline_request :=
-  | (b : bytes) (method : u32) : u32 -> match method with
-    | _ when session b -> match method with
-      | _ when document_method b method "documentSymbol" -> 83
-      | _ when document_method b method "foldingRange"   -> 82
-      | _ when document_method b method "selectionRange" -> 80
-      | _ when document_method b method "codeAction"     -> 65
-      | _                                                -> 0
-    | _                -> 0
+// What the tree of a next-dialect source answers.
+let outline_form := (
+  | symbols
+  | folds
+  | selections
+  | fixes
+  | no_outline
+)
 
-// Main copies the session flags to the first byte: 1 for Markdown hover,
-// 2 for inlay hints, 4 for next-dialect sources and 8 for related
-// information in diagnostics. The flags stay zero in a plain session.
-let session :=
-  | (b : bytes) : bool -> get (b, 0) / 4 % 2 = 1
+// Only a next-dialect session has requests for the tree.
+let {package} offers_outline :=
+  | (request : message) : bool -> match outline_of request with
+    | symbols    -> true
+    | folds      -> true
+    | selections -> true
+    | fixes      -> true
+    | no_outline -> false
+
+let outline_of :=
+  | (request : message) : outline_form -> match true with
+    | _ when session request -> match true with
+      | _ when about "documentSymbol" request -> symbols
+      | _ when about "foldingRange" request   -> folds
+      | _ when about "selectionRange" request -> selections
+      | _ when about "codeAction" request     -> fixes
+      | _                                     -> no_outline
+    | _                      -> no_outline
+
+let {package} outline :=
+  | (request : message) (dialect : reader) (text : bytes) (uri : u32) : u32 ->
+    match true with
+      | _ when places_valid request text -> match dialect with
+        | configuration -> success request "null"
+        | first_dialect -> success request "null"
+        | next_dialect  -> tree_request request text uri
+      | _                                -> invalid_position request
+
+// Whether each place that the request names is in the text.
+let places_valid :=
+  | (request : message) (text : bytes) : bool -> match outline_of request with
+    | symbols -> true
+    | folds   -> true
+    | selections -> match array_at "/params/positions" request with
+      | json.missing -> false
+      | json.found positions -> (
+        let doc := doc_of request;
+        let (item, last) := json.inside doc positions;
+        positions_valid text doc last item 0
+      )
+    | fixes      -> range_valid request text
+    | no_outline -> true
+
+// Every position must lie in the text, off a surrogate pair, before any
+// of them reaches the host. A request names at most 64.
+let positions_valid :=
+  | (text : bytes) (doc : json.document) (last item count : u32) : bool ->
+    match item with
+      | _ when item = last -> true
+      | _ when count = 64  -> false
+      | _ -> match position.locate text doc item with
+        | position.malformed -> false
+        | position.outside   -> false
+        | position.inside _  ->
+          positions_valid text doc last (json.after doc item) (count + 1)
+
+// Both ends of the requested range lie in the text, off a surrogate pair,
+// and the start comes no later than the end.
+let range_valid :=
+  | (request : message) (text : bytes) : bool -> (
+    let first := position.locate_at "/params/range/start" request text;
+    let last  := position.locate_at "/params/range/end"   request text;
+    match first with
+      | position.malformed -> false
+      | position.outside   -> false
+      | position.inside start -> match last with
+        | position.malformed   -> false
+        | position.outside     -> false
+        | position.inside stop -> start < stop + 1
+  )
 
 // Operation 16 asks the host for an outline reply, which lsp_syntax writes
 // whole from the request byte and the encoded ID. A selection request
 // adds the offsets of its positions and a quick fix request those of its
 // range and the URI. A .config.lyr has no tree.
-let {package} outline :=
-  | (b : bytes) (uri id asked params end : u32) : u32 -> (
-    let positions := field b params (bytes "positions");
-    let last      := following b positions;
-    let range     := field b params (bytes "range");
-    let valid     := match asked with
-      | 80 -> match kind (b, positions) with
-        | 91 -> positions_valid b (positions + 12) last end 0
-        | _  -> false
-      | 65 -> range_valid b range end
-      | _  -> true;
-    match asked with
-      | _ when valid -> match reader_of b uri with
-        | configuration -> success b 1 id (bytes "null")
-        | first_dialect -> success b 1 id (bytes "null")
-        | next_dialect  -> (
-          let _ := write 16;
-          let _ := write asked;
-          let _ := identifier b id;
-          match asked with
-            | 80 -> position_offsets b (positions + 12) last end
-            | 65 -> range_offsets b range end uri
-            | _  -> 0
-        )
-      | _            -> invalid_position b id
+let tree_request :=
+  | (request : message) (text : bytes) (uri : u32) : u32 ->
+    match outline_of request with
+      | symbols -> tree_head 83 request
+      | folds   -> tree_head 82 request
+      | selections -> (
+        let _ := tree_head 80 request;
+        match array_at "/params/positions" request with
+          | json.missing -> 0
+          | json.found positions -> (
+            let doc := doc_of request;
+            let (item, last) := json.inside doc positions;
+            position_offsets text doc last item
+          )
+      )
+      | fixes -> (
+        let _ := tree_head 65 request;
+        range_offsets request text uri
+      )
+      | no_outline -> 0
+
+let tree_head :=
+  | (kind : u32) (request : message) : u32 -> (
+    let _ := write 16;
+    let _ := write kind;
+    identifier request
   )
-
-// Every position must lie in the text, off a surrogate pair, before any
-// of them reaches the host. A request names at most 64.
-let positions_valid :=
-  | (b : bytes) (item last end count : u32) : bool ->
-    match item with
-      | _ when item = last -> true
-      | _ when count = 64  -> false
-      | _ -> match position (b, 520000, end, item) with
-        | malformed -> false
-        | outside   -> false
-        | inside _  -> positions_valid b (following b item) last end (count + 1)
-
-// Both ends of the requested range lie in the text, off a surrogate pair,
-// and the start comes no later than the end.
-let range_valid :=
-  | (b : bytes) (range end : u32) : bool ->
-    match position (b, 520000, end, field b range (bytes "start")) with
-      | malformed -> false
-      | outside   -> false
-      | inside start ->
-        match position (b, 520000, end, field b range (bytes "end")) with
-          | malformed   -> false
-          | outside     -> false
-          | inside stop -> start < stop + 1
-
-let {package} reader_of :=
-  | (b : bytes) (uri : u32) : reader -> match uri with
-    | _ when config_uri b uri -> configuration
-    | _ when session b        -> next_dialect
-    | _                       -> first_dialect
 
 // The byte offset of each position, after a tab.
 let position_offsets :=
-  | (b : bytes) (item last end : u32) : u32 -> match item with
+  | (text : bytes) (doc : json.document) (last item : u32) : u32 -> match item with
     | _ when item = last -> 0
     | _ -> (
       let _ := write 9;
-      let _ := decimal (address_of (position (b, 520000, end, item)) - 520000);
-      position_offsets b (following b item) last end
+      let _ := position.locate text doc item |> position.index_of |> print.decimal;
+      position_offsets text doc last (json.after doc item)
     )
 
 // The byte offsets of both ends of the range, then the URI as JSON that
 // the quick fixes edit, each after a tab.
 let range_offsets :=
-  | (b : bytes) (range end uri : u32) : u32 -> (
-    let start := position (b, 520000, end, field b range (bytes "start"));
-    let stop  := position (b, 520000, end, field b range (bytes "end"));
-    let _     := write 9;
-    let _     := decimal (address_of start - 520000);
-    let _     := write 9;
-    let _     := decimal (address_of stop - 520000);
-    let _     := write 9;
-    quote b (start_at b uri + 1) (length b uri)
+  | (request : message) (text : bytes) (uri : u32) : u32 -> (
+    let _ := write 9;
+    let _ := position.locate_at "/params/range/start" request text
+      |> position.index_of
+      |> print.decimal;
+    let _ := write 9;
+    let _ := position.locate_at "/params/range/end" request text
+      |> position.index_of
+      |> print.decimal;
+    let _ := write 9;
+    json.print_source (doc_of request) uri
   )
 
 // Hover reads a next-dialect tree alone: lsp_hover shows the literal
@@ -133,22 +188,20 @@ let range_offsets :=
 // the cursor's byte offset after a tab. A malformed position fails, and
 // one outside the text or inside a surrogate pair has nothing to show.
 let {package} hover :=
-  | (b : bytes) (uri method : u32) : bool -> match reader_of b uri with
+  | (request : message) (dialect : reader) : bool -> match dialect with
     | configuration -> false
     | first_dialect -> false
-    | next_dialect  -> document_method b method "hover"
+    | next_dialect  -> about "hover" request
 
 let {package} hover_query :=
-  | (b : bytes) (id params end : u32) : u32 ->
-    match position (b, 520000, end, field b params (bytes "position")) with
-      | malformed -> invalid_position b id
-      | outside   -> success b 1 id (bytes "null")
-      | inside cursor -> match cursor with
-        | _ when cursor = end -> success b 1 id (bytes "null")
+  | (request : message) (text : bytes) : u32 ->
+    match position.locate_at "/params/position" request text with
+      | position.malformed -> invalid_position request
+      | position.outside   -> success request "null"
+      | position.inside cursor -> match cursor with
+        | _ when cursor = size text -> success request "null"
         | _ -> (
-          let _ := write 16;
-          let _ := write 72;
-          let _ := identifier b id;
+          let _ := tree_head 72 request;
           let _ := write 9;
-          decimal (cursor - 520000)
+          print.decimal cursor
         )

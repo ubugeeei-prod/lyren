@@ -13,9 +13,7 @@ next-dialect filters only after a client chooses that dialect. A snapshot
 The [native workspace builder](../../../.x/workspace.lyr) stages the host
 and these filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
-native file filter lowerer. All paths in this table are relative to `lyren/`. Both
-editor filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router
-only, `compiler/dependent/dialect.lyr` stands between those files. The
+native file filter lowerer. All paths in this table are relative to `lyren/`. The
 next-dialect filters stay out of the tool archive, as the host does, and
 `fmt_next` is the [formatter of lyren fmt --next](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
@@ -23,8 +21,8 @@ in the order of its README.
 
 | Executable | Concatenation order |
 | --- | --- |
-| `lsp_server` | router prefix, `lsp/json.lyr`, `lsp/docs.lyr`, `lsp/tool_reply.lyr`, `lsp/hints.lyr`, `lsp/next.lyr`, `lsp/snapshots.lyr`, `lsp/server.lyr` |
-| `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lyr` |
+| `lsp_server` | `lsp/server.lyr` and the modules that it imports |
+| `lsp_render` | `lsp/common.lyr`, `lsp/response.lyr`, [checker sources][checker], `lsp/render.lyr` |
 | `lsp_parse` | `syntax/arena.lyr`, `syntax/tokens.lyr`, `syntax/lexer.lyr`, `syntax/names.lyr`, `syntax/blocks.lyr`, `syntax/kinds.lyr`, `syntax/expressions.lyr`, `syntax/groups.lyr`, `syntax/clauses.lyr`, `syntax/integers.lyr`, `elaborate/modules.lyr`, `elaborate/link.lyr`, `elaborate/parse.lyr` |
 | `lsp_syntax` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `lsp/syntax.lyr`, `lsp/error_tokens.lyr`, `lsp/verdicts.lyr`, `lsp/outline.lyr`, `lsp/fixes.lyr` |
 | `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |

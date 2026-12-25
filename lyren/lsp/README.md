@@ -299,11 +299,12 @@ range must lie in the text, the start first.
 
 ## Bootstrap interface
 
-Within a frame the B0 router accepts at most 256 KiB of JSON, 20,000
-records and 64 levels of nesting. That is room for about 1,100 edits in
-one notification. A snapshot holds at most 128 KiB of UTF-8 text. An edit
+Within a frame the B0 router accepts at most 256 KiB of JSON with 20,000
+values and names in it. That is room for about 1,100 edits in one
+notification. A snapshot holds at most 128 KiB of UTF-8 text. An edit
 batch exceeding that bound leaves the snapshot unchanged. These limits
-keep the parser and two edit buffers in 1 MiB.
+keep the message, the rows that [`encoding.json`](../std/encoding/README.md#json)
+makes of it and the region for the edits in 1 MiB.
 
 An edit costs the lines between it and the one before it and the text from
 the start of its line to its end, but not the whole text. So the largest
@@ -316,15 +317,17 @@ The two S0 filters are modules, and [join.sh](../../.x/join.sh) makes a unit of
 the files of each. They share the UTF-16 coordinates, hover ranges and snapshot
 framing of `common.lyr` and `response.lyr`.
 
-* The router is [server.lyr](server.lyr) with `json.lyr`, `docs.lyr`,
-  `tool_reply.lyr`, `hints.lyr`, `next.lyr` and `snapshots.lyr`. It also imports
+* The router is [server.lyr](server.lyr) with the modules that it imports,
+  among them `encoding.json` of `std` and
   [dialect.lyr](../compiler/dependent/dialect.lyr) of the checker.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
-  `docs.lyr` reads the `///` block above a declaration as text,
-  `hints.lyr` keeps the rows of lets without a type, `next.lyr`
-  routes the requests of a next-dialect session and `snapshots.lyr`
-  applies the edits of a document.
+  `message.lyr` looks into a message and writes the replies that need no
+  tool, `position.lyr` finds a line and a column in a text, `snapshots.lyr`
+  applies the edits of a document and `next.lyr` routes the requests of a
+  next-dialect session. `docs.lyr` reads the `///` block above a declaration
+  as text and `hints.lyr` keeps the rows of lets without a type. The older
+  reader in [json.lyr](json.lyr) is for the conformance corpus and the book.
 * The renderer is [render.lyr](render.lyr) over the [checker sources][checker],
   for diagnostics and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
@@ -349,6 +352,8 @@ requests. `lsp_check` and `lsp_settle` are the
 [checker]: ../compiler/dependent/README.md#checker-source-order
 
 A packet is a little-endian u32 byte count followed by that many bytes.
+A JSON-encoded ID or URI below is the source of that value in the request,
+so a reply repeats what the client spelled.
 The router receives a state byte, phase byte and JSON packet. Phase 0
 starts a request. A reply of 5 plus a URI asks the host to replay the
 request with phase 1 and an extra snapshot packet. An absent snapshot
