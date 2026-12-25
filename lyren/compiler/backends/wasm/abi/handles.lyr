@@ -33,6 +33,15 @@ let {public} outcome := (
 
 let slot_bytes := 20
 
+// Where the slot of a handle to that type of resource starts, unless the
+// table has no such handle.
+let slot := (
+  | own_at    u32
+  | borrow_at u32
+  | lent_at   u32
+  | missing   fault
+)
+
 let {public} create :=
   | (slots : u32) : bytes -> alloc (slot_bytes * (slots + 1))
 
@@ -40,11 +49,6 @@ let {public} create :=
 let {public} own :=
   | (table : bytes) (resource representation : u32) : outcome ->
     add table 1 resource representation 0
-
-// Give the index of a new handle that lasts as long as the call.
-let {public} borrow :=
-  | (table : bytes) (call resource representation : u32) : outcome ->
-    add table 2 resource representation call
 
 let add :=
   | (table : bytes) (state resource representation call : u32) : outcome -> (
@@ -78,23 +82,33 @@ let free_index :=
       )
   )
 
-// Free a slot and give the representation that it had.
-let removed :=
+let word :=
   | (table : bytes) (at : u32) : u32 -> (
-    let _ := put_word table at 0;
-    let _ := put_word table (at + 4) (word table 4);
-    let _ := put_word table 4 (at / slot_bytes);
-    word table (at + 8)
+    let low := get (table, at) + 256 * get (table, at + 1);
+    low + 65536 * (get (table, at + 2) + 256 * get (table, at + 3))
   )
 
-// Where the slot of a handle to that type of resource starts, unless the
-// table has no such handle.
-let slot := (
-  | own_at    u32
-  | borrow_at u32
-  | lent_at   u32
-  | missing   fault
-)
+let put_word :=
+  | (table : bytes) (at value : u32) : u32 -> (
+    let _ := put (table, at, value % 256);
+    let _ := put (table, at + 1, value / 256   % 256);
+    let _ := put (table, at + 2, value / 65536 % 256);
+    put (table, at + 3, value / 16777216)
+  )
+
+// Give the index of a new handle that lasts as long as the call.
+let {public} borrow :=
+  | (table : bytes) (call resource representation : u32) : outcome ->
+    add table 2 resource representation call
+
+// Give the resource of an own handle away: its representation, once.
+let {public} give :=
+  | (table : bytes) (resource index : u32) : outcome ->
+    match look_up table resource index with
+      | own_at at   -> given (removed table at)
+      | borrow_at _ -> refused only_borrowed
+      | lent_at _   -> refused on_loan
+      | missing why -> refused why
 
 let look_up :=
   | (table : bytes) (resource index : u32) : slot -> (
@@ -114,14 +128,14 @@ let held :=
     | 0 -> borrow_at at
     | _ -> lent_at at
 
-// Give the resource of an own handle away: its representation, once.
-let {public} give :=
-  | (table : bytes) (resource index : u32) : outcome ->
-    match look_up table resource index with
-      | own_at at   -> given (removed table at)
-      | borrow_at _ -> refused only_borrowed
-      | lent_at _   -> refused on_loan
-      | missing why -> refused why
+// Free a slot and give the representation that it had.
+let removed :=
+  | (table : bytes) (at : u32) : u32 -> (
+    let _ := put_word table at 0;
+    let _ := put_word table (at + 4) (word table 4);
+    let _ := put_word table 4 (at / slot_bytes);
+    word table (at + 8)
+  )
 
 // Drop a handle. An own handle gives the representation for the destructor.
 let {public} drop :=
@@ -174,18 +188,4 @@ let finish_from :=
       | _ -> match word table at with
         | 2 when word table (at + 16) = call -> refused (kept index)
         | _                                  -> finish_from table call (index + 1)
-  )
-
-let word :=
-  | (table : bytes) (at : u32) : u32 -> (
-    let low := get (table, at) + 256 * get (table, at + 1);
-    low + 65536 * (get (table, at + 2) + 256 * get (table, at + 3))
-  )
-
-let put_word :=
-  | (table : bytes) (at value : u32) : u32 -> (
-    let _ := put (table, at, value % 256);
-    let _ := put (table, at + 1, value / 256   % 256);
-    let _ := put (table, at + 2, value / 65536 % 256);
-    put (table, at + 3, value / 16777216)
   )
