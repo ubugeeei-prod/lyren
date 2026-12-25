@@ -153,9 +153,6 @@ let lower_and_compare :=
     let eval_out := append_bytes dir "eval-main";
     let _        := run dir (append_bytes dir "run") eval_in eval_out 0;
     let coda_txt := load eval_out;
-    let _        := require (equal_prefix coda_txt "return " 7)
-      (append_bytes "main did not return in Coda: " name);
-    let coda_val := slice coda_txt 7 (size coda_txt - 1);
     let req      := solved_request dir buf "coda" tree;
     let trace    := append_bytes dir "trace";
     let obs      := append_bytes dir "observed";
@@ -164,9 +161,55 @@ let lower_and_compare :=
     let ref_txt  := load obs;
     let marker   := place_of ref_txt " value " 0;
     let ref_val  := slice ref_txt (marker + 7) (size ref_txt - 1);
-    require (same coda_val ref_val)
-      (append_bytes "Coda and evaluator disagree on " name)
+    let _        := match equal_prefix coda_txt "return " 7 with
+      | true  -> (
+        let coda_val := slice coda_txt 7 (size coda_txt - 1);
+        require (same coda_val ref_val)
+          (append_bytes "Coda and evaluator disagree on " name)
+      )
+      | false -> check_logged_main dir name json coda_txt ref_txt marker ref_val;
+    0
   )
+
+// When main writes log lines, compare both the logged lines (against next_observe
+// request L's `logs ...`) and main's return value, and also verify optimize + wasm.
+let check_logged_main :=
+  | (dir name json coda_txt ref_txt : bytes) (marker : u32) (ref_val : bytes) : u32 -> (
+    let split     := place_of coda_txt "\n\nreturn " 0;
+    let coda_logs := newlines_to_commas (slice coda_txt 0 split);
+    let coda_val  := slice coda_txt (split + 9) (size coda_txt - 1);
+    let log_mark  := place_of ref_txt " logs " 0;
+    let ref_logs  := slice ref_txt (log_mark + 6) marker;
+    let _         := require (same coda_logs ref_logs)
+      (append_bytes "Coda and evaluator logs disagree on " name);
+    let _ := require (same coda_val ref_val)
+      (append_bytes "Coda and evaluator disagree on " name);
+    let opt := through_passes dir json;
+    let _   := observe_file dir (append_bytes dir "check") opt 0 "";
+    let _   := observe_file dir (append_bytes dir "run")
+      (with_request dir "100000 main" opt) 0 coda_txt;
+    let _ := compiled dir json;
+    must_answer dir "100000 main" coda_txt
+  )
+
+let newlines_to_commas :=
+  | (text : bytes) : bytes -> (
+    let out := alloc (size text);
+    let _   := copy_commas text out 0 (size text);
+    out
+  )
+
+let copy_commas :=
+  | (src dst : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let b := get (src, i);
+      let c := match b with
+        | 10 -> 44
+        | _  -> b;
+      let _ := put (dst, i, c);
+      copy_commas src dst (i + 1) stop
+    )
 
 let prog_json :=
   | (dir name : bytes) : bytes ->
@@ -201,7 +244,14 @@ let run_native_checks :=
     let _ := native_one dir "tuples"    "200 pair_calc 100 20 255";
     let _ := native_one dir "recursion" "10000 is_even 200";
     let _ := native_one dir "shift_dyn" "200 shift_left 1 5";
-    native_one dir "shift_dyn" "200 shift_left 1 32"
+    let _ := native_one dir "shift_dyn" "200 shift_left 1 32";
+    let _ := native_one dir "records"   "1000 main";
+    let _ := native_one dir "options"   "1000 main";
+    let _ := native_one dir "results"   "1000 main";
+    let _ := native_one dir "sums"      "1000 main";
+    let _ := native_one dir "bounded"   "1000 main";
+    let _ := native_one dir "logging"   "1000 main";
+    native_one dir "multimod" "1000 main"
   )
 
 let native_one :=
@@ -300,13 +350,15 @@ let run_entry_program :=
       (append_bytes "program mode stdout disagrees on " name)
   )
 
-// Verify Program mode refuses missing main and main with non-unit input.
+// Verify Program mode refuses missing main, non-unit input, and non-printable output.
 let run_entry_refusals :=
   | (dir : bytes) : u32 -> (
     let no_main  := "let {public} f : u32 -> u32 :=\n  | x -> x + 1\n";
     let _        := expect_entry_refusal dir "no_main" no_main "unsupported entry@0\n";
     let arg_main := "let main : u32 -> u32 :=\n  | x -> x\n";
-    expect_entry_refusal dir "arg_main" arg_main "unsupported entry@4\n"
+    let _ := expect_entry_refusal dir "arg_main" arg_main "unsupported entry@4\n";
+    let opt_main := "let main : () -> option u32 :=\n  | () -> some 7\n";
+    expect_entry_refusal dir "opt_main" opt_main "unsupported entry@4\n"
   )
 
 let expect_entry_refusal :=

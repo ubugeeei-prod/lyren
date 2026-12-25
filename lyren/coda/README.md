@@ -36,20 +36,28 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | `i1`..`i32` | `i32`, sign-extended in high bits |
 | `u33`..`u64` | `i64`, zero-extended in high bits |
 | `i33`..`i64` | `i64`, sign-extended in high bits |
-| Flat unlabeled tuples `(a, b, ...)` | Concatenated words (multiple inputs/results) |
+| Flat tuples and labeled products `(a, b)`, `(x := a, y := b)` | Concatenated words (multiple inputs/results) |
+| Records & `new t` (without constructor clauses) | Flattened field words in declaration order; `new t` is zero-cost; supports default initializers, field projection `r.x`, and record/`new` patterns |
+| `option t` | `(i32 tag, <t words>)` (`0` = `none` with zeroed payload, `1` = `some`) |
+| `result t e` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`) |
+| Non-recursive copy sums (enums & tagged unions, monomorphic & parameterized) | `(i32 tag, <ctor_0 words>, <ctor_1 words>, ...)` |
 | `+`, `-`, `*`, `&`, `\|`, `^`, `~` | Wrapping Coda ops + width normalization |
+| `checked.{add,sub,mul}`, `overflowing.{add,sub,mul}`, `saturating.{add,sub,mul}` | Exact overflow detection across `u1..u64` and `i1..i64` returning `option t`, `bool`, or clamped `t` |
 | `div`, `mod`, `quot`, `rem` | Unsigned `div_u`/`rem_u`; signed `div_s`/`rem_s` with floor adjustment for `div`/`mod` and narrow `INT_MIN / -1` normalization |
 | `<<`, `>>` | Explicit `lt_u count width` -> `switch` -> `trap` guard on every dynamic count (`rule.md` & `semantics_shift`); literal counts `< width` skip the guard |
 | `<`, `>`, `<=`, `>=`, `=`, `decide_bool`, `!` | Signed/unsigned comparisons in Coda (`i32` `0`/`1`) |
 | `&&`, `\|\|` | Short-circuiting `switch` and join block |
-| `match` | Sorted Wire v1 `switch` for unguarded `bool`/`i32` literals; sequential tests for guards, `i64`/`u64` literals and flat tuple patterns |
+| `match` | Sorted Wire v1 `switch` for unguarded `bool`/`i32` literals and `option`/`result`/sum tags with plain payloads; sequential tests for guards, `i64`/`u64` literals, tuples/records, and nested patterns |
+| `log "..."` (string literals without holes) | Wire v1 `write` actions matching `next_observe` (`print_spelled`) + `\n` |
 | Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion) |
 | Explicit integer conversions (`u8 x`, `i64 y`, ...) | `wrap`, `extend_u`, `extend_s` or identity |
-| Effects | Pure, `diverge`, `fail zero_divisor`, `fail invalid_shift` |
+| Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{public}` and `main` |
+| Effects | Pure, `log`, `diverge`, `fail zero_divisor`, `fail invalid_shift` |
 
-All `{public}` declarations (and `main` if declared) are exported. Exported names
-must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private names outside
-that rule are mangled to `fn_<index>`.
+All `{public}` declarations (and `main` if declared) of the final module are exported.
+Exported names must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private
+names outside that rule and declarations from imported modules are mangled to
+`fn_<index>`.
 
 ## Files
 
@@ -57,18 +65,22 @@ that rule are mangled to `fn_<index>`.
 
 1. [memory.lyr](memory.lyr) sets the 4 MiB arena budget.
 2. [output.lyr](output.lyr) buffers Wire v1 JSON and validates/formats names.
-3. [types.lyr](types.lyr) checks and flattens supported types and effects.
+3. [types.lyr](types.lyr) checks and flattens supported types, sums, records and effects.
 4. [builder.lyr](builder.lyr) builds per-function SSA/CFG blocks, renumbers values
    and blocks in dominance-preserving emission order, and prints Wire v1 JSON.
 5. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
 6. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
    comparison, logical and conversion operations.
-7. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
-8. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
-   bindings, tuples, calls and tail calls.
-9. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
-   and Wire v1 value-printing wrappers/helpers.
-10. [main.lyr](main.lyr) is the filter entry point.
+7. [bounded.lyr](bounded.lyr) lowers `checked`/`overflowing`/`saturating` arithmetic
+   and `log "..."` string literals.
+8. [adts.lyr](adts.lyr) lowers zero fillers, `option`, `result`, non-recursive sums,
+   records (with default initializers), projections and pattern classification.
+9. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
+10. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
+    bindings, tuples, calls and tail calls.
+11. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+    and Wire v1 value-printing wrappers/helpers.
+12. [main.lyr](main.lyr) is the filter entry point.
 
 [Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
 with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them

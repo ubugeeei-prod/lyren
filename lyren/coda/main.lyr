@@ -13,11 +13,12 @@ let main :=
     let f := alloc ir_arena_size;
     let _ := elaborate_reset e;
     let (prog, root) := coda_load_input b e;
-    let _     := coda_link_names b e 0;
-    let first := first_child b root;
-    let _     := coda_plan_decls b e o first prog;
-    let _     := match prog with
-      | true  -> coda_run_program b e o f first
+    let _       := coda_link_names b e 0;
+    let first   := first_child b root;
+    let own_mod := coda_last_module b first 0;
+    let _       := coda_plan_decls b e o first own_mod prog;
+    let _       := match prog with
+      | true  -> coda_run_program b e o f first own_mod
       | false -> coda_run_library b e o f first;
     let _ := match load_word o out_used_off = out_text_limit with
       | true  -> exhausted e limit_steps 0
@@ -37,10 +38,11 @@ let coda_run_library :=
     | _                                     -> coda_emit_module b e o f first
 
 let coda_run_program :=
-  | (b e o f : bytes) (first : u32) : u32 -> match elaborate_failed e with
+  | (b e o f : bytes) (first own_mod : u32) : u32 -> match elaborate_failed e with
     | true  -> 0
     | false -> (
-      let (main_idx, res_ty, res_count) := coda_find_program_entry b e first;
+      let (main_idx, res_ty, res_count) :=
+        coda_find_program_entry b e first own_mod;
       match elaborate_failed e with
         | true  -> 0
         | false -> (
@@ -62,58 +64,90 @@ let coda_link_names :=
       coda_link_names b e (i + 1)
     )
 
+// Module number of the last declaration in the unit (the exported module).
+let coda_last_module :=
+  | (b : bytes) (node cur : u32) : u32 -> match node with
+    | 0 -> cur
+    | _ -> (
+      let name := coda_bound_name b node;
+      let next := match selects b name with
+        | true  -> cur
+        | false -> name_module b name;
+      coda_last_module b (next_sibling b node) next
+    )
+
 // Classify every top-level declaration, validate names and mark exports.
-// Multi-module units with imported closed modules are refused cleanly.
+// Declarations from earlier imported modules in a multi-module unit become
+// internal mangled helpers; only the last module exports its public/main names.
 let coda_plan_decls :=
-  | (b e o : bytes) (node : u32) (prog : bool) : u32 -> match node with
+  | (b e o : bytes) (node own_mod : u32) (prog : bool) : u32 -> match node with
     | 0 -> 0
     | _ when elaborate_failed e -> 0
     | _ -> (
       let name  := coda_bound_name b node;
       let at    := node_start b name;
-      let found := find_declaration b e name;
-      let _     := match true with
-        | _ when 0 < name_module b name -> unsupported e missing_import     at
-        | _ when found = 0              -> unsupported e missing_expression at
-        | _ ->
-          coda_plan_one b e o node name (found - 1) at prog;
-      coda_plan_decls b e o (next_sibling b node) prog
+      let found := match selects b name with
+        | true  -> 0
+        | false -> find_declaration b e name;
+      let own := name_module b name = own_mod;
+      let _   := match true with
+        | _ when selects b name -> unsupported e missing_import     at
+        | _ when found = 0      -> unsupported e missing_expression at
+        | _ -> coda_plan_one b e o node name (found - 1) own prog at;
+      coda_plan_decls b e o (next_sibling b node) own_mod prog
     )
 
 let coda_plan_one :=
-  | (b e o : bytes) (node name index at : u32) (prog : bool) : u32 -> (
+  | (b e o : bytes) (node name index : u32) (own prog : bool) (at : u32) : u32 -> (
     let kind := declaration_kind e index;
     let ty   := resolve e (declaration_type e index);
-    let exp  := match prog with
-      | true  -> false
-      | false -> match coda_is_public b node with
+    let exp  := match true with
+      | _ when prog         -> false
+      | _ when opposite own -> false
+      | _ -> match coda_is_public b node with
         | true  -> true
         | false -> coda_is_main b name;
+    let force := match true with
+      | _ when opposite own -> true
+      | _ when prog         -> coda_prog_mangle b name
+      | _                   -> false;
     match kind with
-      | 1 when opposite (type_kind e ty = type_nominal) -> 0
+      | 1 when type_kind e ty = type_nominal -> match 0 < constructors_of e ty with
+        | true  -> unsupported e missing_clause_set at
+        | false -> 0
+      | 1  -> 0
+      | 6  -> match family_record e index with
+        | true  -> 0
+        | false -> match sum_shape e index with
+          | 0 -> 0
+          | _ -> unsupported e missing_type_form at
       | 8  -> 0
       | 9  -> 0
       | 10 -> 0
-      | 2  -> coda_register_fn b e o name index exp prog at
+      | 2  -> coda_register_fn b e o name index exp force at
       | 3  -> match node_kind b (declaration_value e index) = tree_clauses with
         | true  -> unsupported e missing_clause_set at
-        | false -> coda_register_fn b e o name index exp prog at
+        | false -> coda_register_fn b e o name index exp force at
       | 4  -> unsupported e missing_import    at
       | 5  -> unsupported e missing_generic   at
       | _  -> unsupported e missing_type_form at
   )
 
+let coda_prog_mangle :=
+  | (b : bytes) (name : u32) : bool -> match coda_is_main b name with
+    | true  -> true
+    | false -> coda_rt_prefix b name
+
 let coda_register_fn :=
-  | (b e o : bytes) (name index : u32) (exp prog : bool) (at : u32) : u32 -> (
+  | (b e o : bytes) (name index : u32) (exp force_mangle : bool) (at : u32) : u32 -> (
     let valid  := coda_valid_name b name;
     let mangle := match true with
+      | _ when force_mangle               -> true
       | _ when opposite valid             -> true
       | _ when coda_mangled_prefix b name -> true
-      | _ when prog -> match coda_is_main b name with
-        | true  -> true
-        | false -> coda_rt_prefix b name
-      | _           -> false;
+      | _                                 -> false;
     let mode := match true with
+      | _ when force_mangle -> coda_alloc_mangled b e o
       | _ when exp    -> match valid with
         | true  -> 1
         | false -> 0

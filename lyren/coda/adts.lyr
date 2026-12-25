@@ -1,0 +1,454 @@
+// Algebraic data types and records: zero-word fillers, options, results,
+// non-recursive copy sums, record construction (with default initializers),
+// labeled products, and field projection.
+
+// Lower `none` for an option type: (tag = 0, zeroed payload words).
+let lower_none :=
+  | (b e f : bytes) (node at : u32) : (u32, u32) -> (
+    let ty := coda_node_type b e node;
+    match type_kind e ty = type_option with
+      | false -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
+      | true  -> (
+        let tag   := emit_const32 e f 0 at;
+        let out_s := ir_vlist_start f;
+        let _     := ir_vlist_push e f tag at;
+        let pc    := coda_push_zero_words e f (type_first e ty) at;
+        (out_s, 1 + pc)
+      )
+  )
+
+// Lower `some e`: (tag = 1, lowered payload words).
+let lower_some :=
+  | (b e f : bytes) (arg at : u32) : (u32, u32) -> match 0 < next_sibling b arg with
+    | true  -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | false -> (
+      let (vs, vc) := lower_expr b e f arg false;
+      let tag   := emit_const32 e f 1 at;
+      let out_s := ir_vlist_start f;
+      let _     := ir_vlist_push e f tag at;
+      let _     := ir_vlist_push_range e f vs vc at;
+      (out_s, 1 + vc)
+    )
+
+// Lower `ok e` (is_ok = true, tag 1) or `err e` (is_ok = false, tag 0).
+let lower_result_ctor :=
+  | (b e f : bytes) (ty arg : u32) (is_ok : bool) (at : u32) : (u32, u32) ->
+    match true with
+      | _ when opposite (type_kind e ty = type_result) -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
+      | _ when 0 < next_sibling b arg -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ -> (
+        let (vs, vc) := lower_expr b e f arg false;
+        let tag := match is_ok with
+          | true  -> emit_const32 e f 1 at
+          | false -> emit_const32 e f 0 at;
+        let out_s := ir_vlist_start f;
+        let _     := ir_vlist_push e f tag at;
+        match is_ok with
+          | true  -> (
+            let _  := ir_vlist_push_range e f vs vc at;
+            let ec := coda_push_zero_words e f (type_second e ty) at;
+            (out_s, 1 + vc + ec)
+          )
+          | false -> (
+            let oc := coda_push_zero_words e f (type_first e ty) at;
+            let _  := ir_vlist_push_range e f vs vc at;
+            (out_s, 1 + oc + vc)
+          )
+      )
+
+// Lower a nullary constructor of a non-recursive copy sum.
+let lower_nullary_ctor :=
+  | (b e f : bytes) (node index at : u32) : (u32, u32) -> (
+    let ty := coda_node_type b e node;
+    match coda_is_inline_sum e ty with
+      | false -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
+      | true  -> (
+        let tag   := emit_const32 e f (coda_ctor_tag e ty index) at;
+        let out_s := ir_vlist_start f;
+        let _     := ir_vlist_push e f tag at;
+        let first := first_constructor e (type_second e ty);
+        let pc    := coda_push_sum_payloads e f ty first most_word 0 0 at;
+        (out_s, 1 + pc)
+      )
+  )
+
+// Lower a constructor with payload of a non-recursive copy sum.
+let lower_payload_ctor :=
+  | (b e f : bytes) (index ty arg at : u32) : (u32, u32) -> match true with
+    | _ when opposite (coda_is_inline_sum e ty) -> (
+      let _ := unsupported e missing_type_form at;
+      (0, 0)
+    )
+    | _ when 0 < next_sibling b arg -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ -> (
+      let (pvs, pvc) := lower_expr b e f arg false;
+      let tag   := emit_const32 e f (coda_ctor_tag e ty index) at;
+      let out_s := ir_vlist_start f;
+      let _     := ir_vlist_push e f tag at;
+      let first := first_constructor e (type_second e ty);
+      let pc    := coda_push_sum_payloads e f ty first index pvs pvc at;
+      (out_s, 1 + pc)
+    )
+
+let coda_push_sum_payloads :=
+  | (e f : bytes) (ty ctor chosen pvs pvc at : u32) : u32 -> match ctor with
+    | 0 -> 0
+    | _ -> (
+      let payload := coda_ctor_payload e ctor ty at;
+      let own     := match payload with
+        | 0 -> 0
+        | _ when ctor = chosen -> (
+          let _ := ir_vlist_push_range e f pvs pvc at;
+          pvc
+        )
+        | _                    -> coda_push_zero_words e f payload at;
+      let next := later_constructor e (type_second e ty) ctor;
+      own + coda_push_sum_payloads e f ty next chosen pvs pvc at
+    )
+
+// Lower a record constructor call `point (x := 1, y := 2)` or `cfg ()`.
+let lower_record_call :=
+  | (b e f : bytes) (ty arg at : u32) : (u32, u32) -> (
+    let fields := fields_of e ty;
+    let inner  := first_child b arg;
+    let given  := match inner with
+      | 0 -> 0
+      | _ when node_kind b inner = tree_tuple -> first_child b inner
+      | _                                     -> inner;
+    match true with
+      | _ when fields = 0 -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when 0 < next_sibling b arg -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when opposite (node_with b arg tree_group 40) -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ -> lower_record_fields b e f fields fields given 0 0 at
+  )
+
+// Lower a labeled tuple or expected-type record literal `(x := 1, y := 2)`.
+let lower_record_literal :=
+  | (b e f : bytes) (node first at : u32) : (u32, u32) -> (
+    let ty     := coda_node_type b e node;
+    let fields := fields_of e ty;
+    match true with
+      | _ when 0 < fields -> lower_record_fields b e f fields fields first 0 0 at
+      | _ when type_kind e ty = type_product -> lower_labeled_parts b e f first 0 0 at
+      | _ when type_kind e ty = type_nominal ->
+        match type_kind e (resolve e (type_second e ty)) = type_product with
+          | true  -> lower_labeled_parts b e f first 0 0 at
+          | false -> (
+            let _ := unsupported e missing_expression at;
+            (0, 0)
+          )
+      | _ -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+  )
+
+let lower_record_fields :=
+  | (b e f : bytes) (all_fields field given acc_s acc_c at : u32) : (u32, u32) ->
+    match true with
+      | _ when elaborate_failed e -> (0, 0)
+      | _ when field = 0          -> (acc_s, acc_c)
+      | _ -> (
+        let elem    := field_element e field;
+        let label   := field_name b elem;
+        let matched := match given with
+          | 0 -> false
+          | _ when node_kind b given = tree_assignment ->
+            same_name b label (first_child b given)
+          | _                                          -> false;
+        match matched with
+          | true  -> (
+            let val := next_sibling b (first_child b given);
+            let (ps, pc) := lower_expr b e f val false;
+            let merged_s := ir_vlist_start f;
+            let _        := ir_vlist_push_range e f acc_s acc_c at;
+            let _        := ir_vlist_push_range e f ps    pc    at;
+            lower_record_fields b e f all_fields (next_field e field)
+              (next_sibling b given) merged_s (acc_c + pc) at
+          )
+          | false -> (
+            let init := field_initializer b elem;
+            match init with
+              | 0 -> (
+                let _ := unsupported e missing_expression at;
+                (0, 0)
+              )
+              | _ -> (
+                let _ := coda_bind_earlier_fields b e f all_fields field acc_s at;
+                let (ps, pc) := lower_expr b e f init false;
+                let merged_s := ir_vlist_start f;
+                let _        := ir_vlist_push_range e f acc_s acc_c at;
+                let _        := ir_vlist_push_range e f ps    pc    at;
+                lower_record_fields b e f all_fields (next_field e field)
+                  given merged_s (acc_c + pc) at
+              )
+          )
+      )
+
+let coda_bind_earlier_fields :=
+  | (b e f : bytes) (field stop vstart at : u32) : u32 -> match field = stop with
+    | true  -> 0
+    | false -> (
+      let name := field_name b (field_element e field);
+      let cnt  := coda_flat_count e (field_type e field) at;
+      let _    := ir_bind_node f name vstart cnt;
+      coda_bind_earlier_fields b e f (next_field e field) stop (vstart + cnt) at
+    )
+
+let lower_labeled_parts :=
+  | (b e f : bytes) (part acc_s acc_c at : u32) : (u32, u32) -> match part with
+    | 0 -> (acc_s, acc_c)
+    | _ when opposite (node_kind b part = tree_assignment) -> (
+      let _ := unsupported e missing_expression (node_start b part);
+      (0, 0)
+    )
+    | _ -> (
+      let val := next_sibling b (first_child b part);
+      let (ps, pc) := lower_expr b e f val false;
+      let merged_s := ir_vlist_start f;
+      let _        := ir_vlist_push_range e f acc_s acc_c at;
+      let _        := ir_vlist_push_range e f ps    pc    at;
+      lower_labeled_parts b e f (next_sibling b part) merged_s (acc_c + pc) at
+    )
+
+// Lower field projection `r.x` on a record, parameterized record, or labeled product.
+let lower_select :=
+  | (b e f : bytes) (node at : u32) : (u32, u32) -> (
+    let base  := first_child b node;
+    let label := next_sibling b base;
+    let (bvs, _) := lower_expr b e f base false;
+    let bt     := coda_node_type b e base;
+    let fields := fields_of e bt;
+    match true with
+      | _ when elaborate_failed e -> (0, 0)
+      | _ when 0 < fields         -> coda_project_field b e fields label bvs 0 at
+      | _ when type_kind e bt = type_product ->
+        match 0 < component_label e bt with
+          | true  -> coda_project_comp b e bt label bvs 0 at
+          | false -> (
+            let _ := unsupported e missing_expression at;
+            (0, 0)
+          )
+      | _ -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+  )
+
+let coda_project_field :=
+  | (b e : bytes) (field label bvs off at : u32) : (u32, u32) -> match field with
+    | 0 -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ -> (
+      let cnt := coda_flat_count e (field_type e field) at;
+      match same_name b label (field_name b (field_element e field)) with
+        | true  -> (bvs + off, cnt)
+        | false -> coda_project_field b e (next_field e field) label bvs (off + cnt) at
+    )
+
+let coda_project_comp :=
+  | (b e : bytes) (comp label bvs off at : u32) : (u32, u32) -> match comp with
+    | 0 -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ -> (
+      let cnt := coda_flat_count e (type_first e comp) at;
+      match same_name b label (component_label e comp) with
+        | true  -> (bvs + off, cnt)
+        | false -> coda_project_comp b e (type_second e comp) label bvs (off + cnt) at
+    )
+
+// Push zeroed placeholder SSA values for any supported type directly into ir_vlists.
+let coda_push_zero_words :=
+  | (e f : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when t = 0              -> unsupported e missing_type_form at
+      | _ when opposite (descend_by e 4 at) -> 0
+      | _ -> ascend_by e 4 (coda_push_zero_in e f t at)
+  )
+
+let coda_push_zero_in :=
+  | (e f : bytes) (t at : u32) : u32 -> match type_kind e t with
+    | 1  -> (
+      let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
+      1
+    )
+    | 4  -> 0
+    | 6  -> coda_push_zero_nominal e f t at
+    | 7  -> (
+      let _ := ir_vlist_push e f (emit_const32 e f 0 at) at;
+      1 + coda_push_zero_words e f (type_first e t) at
+    )
+    | 33 -> (
+      let _  := ir_vlist_push e f (emit_const32 e f 0 at) at;
+      let n1 := coda_push_zero_words e f (type_first  e t) at;
+      let n2 := coda_push_zero_words e f (type_second e t) at;
+      1 + n1 + n2
+    )
+    | 43 -> coda_push_zero_sum e f t at
+    | 44 -> (
+      let n1 := coda_push_zero_words e f (type_first e t) at;
+      let n2 := match type_second e t with
+        | 0 -> 0
+        | _ -> coda_push_zero_words e f (type_second e t) at;
+      n1 + n2
+    )
+    | _ when coda_is_int e t -> (
+      let z := emit_zero e f (coda_is_wide e t) at;
+      let _ := ir_vlist_push e f z at;
+      1
+    )
+    | _                      -> unsupported e missing_type_form at
+
+let coda_push_zero_nominal :=
+  | (e f : bytes) (t at : u32) : u32 -> match true with
+    | _ when 0 < constructors_of e t -> unsupported e missing_clause_set at
+    | _ when 0 < fields_of e t       -> coda_push_zero_fields e f (fields_of   e t) at
+    | _                              -> coda_push_zero_words  e f (type_second e t) at
+
+let coda_push_zero_sum :=
+  | (e f : bytes) (t at : u32) : u32 -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_push_zero_fields e f (fields_of e t) at
+      | _ when 0 < sum_shape e index -> unsupported e missing_type_form at
+      | _ -> (
+        let _     := ir_vlist_push e f (emit_const32 e f 0 at) at;
+        let first := first_constructor e index;
+        1 + coda_push_zero_ctors e f t first at
+      )
+  )
+
+let coda_push_zero_fields :=
+  | (e f : bytes) (field at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let n1 := coda_push_zero_words e f (field_type e field) at;
+      n1 + coda_push_zero_fields e f (next_field e field) at
+    )
+
+let coda_push_zero_ctors :=
+  | (e f : bytes) (t ctor at : u32) : u32 -> match ctor with
+    | 0 -> 0
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let n1      := match payload with
+        | 0 -> 0
+        | _ -> coda_push_zero_words e f payload at;
+      let next := later_constructor e (type_second e t) ctor;
+      n1 + coda_push_zero_ctors e f t next at
+    )
+
+// Whether a pattern unconditionally matches every value of its type.
+let coda_plain_pattern :=
+  | (b e : bytes) (pat : u32) : bool -> (
+    let (head, held) := pattern_parts b pat;
+    match node_kind b head with
+      | 8               -> unit_group b head
+      | 21              -> true
+      | 9               -> coda_plain_elements b e (first_child b head)
+      | 1 when held = 0 -> coda_takes_all     b e head
+      | 1 when coda_opens_nominal b e head -> coda_plain_pattern b e held
+      | _                                  -> false
+  )
+
+let coda_plain_elements :=
+  | (b e : bytes) (elem : u32) : bool -> match elem with
+    | 0 -> true
+    | _ -> (
+      let sub := match node_kind b elem = tree_assignment with
+        | true  -> next_sibling b (first_child b elem)
+        | false -> elem;
+      match coda_plain_pattern b e sub with
+        | true  -> coda_plain_elements b e (next_sibling b elem)
+        | false -> false
+    )
+
+let coda_opens_nominal :=
+  | (b e : bytes) (head : u32) : bool -> match node_kind b head = tree_name with
+    | false -> false
+    | true  -> match marked_meaning e head with
+      | means_declared index -> match declaration_kind e index with
+        | 1 -> true
+        | 6 -> family_record e index
+        | _ -> false
+      | means_local _ -> false
+      | means_prelude -> false
+      | means_nothing -> false
+
+// Declaration index + 1 if head names a sum constructor, or 0.
+let coda_declared_ctor :=
+  | (b e : bytes) (head : u32) : u32 -> match node_kind b head = tree_name with
+    | false -> 0
+    | true  -> match marked_meaning e head with
+      | means_declared index -> match declaration_kind e index with
+        | 7 -> index + 1
+        | _ -> 0
+      | means_local _ -> 0
+      | means_prelude -> 0
+      | means_nothing -> 0
+
+let coda_is_catchall :=
+  | (b e : bytes) (head held : u32) : bool -> match held with
+    | 0 -> coda_takes_all b e head
+    | _ -> false
+
+let coda_takes_all :=
+  | (b e : bytes) (head : u32) : bool -> match coda_binds_name b e head with
+    | true  -> true
+    | false -> wildcard b head
+
+let coda_binds_name :=
+  | (b e : bytes) (pat : u32) : bool -> match node_kind b pat with
+    | 1 when wildcard b pat -> false
+    | 1 -> match marked_meaning e pat with
+      | means_local _ -> true
+      | means_nothing -> true
+      | means_prelude -> false
+      | means_declared index -> match declaration_kind e index with
+        | 1 -> false
+        | 6 -> false
+        | 7 -> false
+        | _ -> true
+    | _ -> false
+
+let coda_prelude_code :=
+  | (b e : bytes) (name : u32) : u32 -> match node_kind b name with
+    | 1 -> match marked_meaning e name with
+      | means_prelude    -> word_code b name
+      | means_local _    -> 0
+      | means_declared _ -> 0
+      | means_nothing    -> 0
+    | _ -> 0
