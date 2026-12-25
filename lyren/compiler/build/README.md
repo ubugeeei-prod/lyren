@@ -65,6 +65,9 @@ workspace for each rule of `workspace.lyr`, and
 [rules.txt](../../../tests/compiler/build/modules/rules.txt) lists what the
 host answers.
 
+A target without a `source` publishes `NAME.lyr`, so a row always has the path and no
+reader has to know the rule. The two forms are one value, also for a dependency.
+
 A `depends` row names a library only by label. Before writing anything,
 the host therefore requires each local dependency to be a library that
 the package lists, with the same name, source and dependencies.
