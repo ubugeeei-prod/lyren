@@ -291,9 +291,9 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 ## Compile a module
 
 [compile_main.lyr](compile_main.lyr) verifies a module and writes it as
-WebAssembly. The output exports the same names, has no imports and no
-memory, and uses functions with several results and the tail calls of
-WebAssembly 3.
+WebAssembly. The output exports the same names and uses functions with
+several results and the tail calls of WebAssembly 3. A module without
+memory or actions has no imports, no memory and no globals.
 
 ```sh
 "$P/compile" < coda/examples/sum.json > "$P/sum.wasm"
@@ -304,6 +304,29 @@ target after it has read all its operands. A signed division has code
 around it, since WebAssembly traps where the smallest number is divided
 by -1 and Coda does not. All other operations have an instruction that does
 the same.
+
+Actions and charges add only the WebAssembly sections that a module needs:
+
+- A module with `memory` gets one memory whose minimum and maximum are its
+  page count, exported as `memory` unless an export of the module already
+  has that name. `load8`, `load32`, `store8` and `store32` emit
+  `i32.load8_u`, `i32.load`, `i32.store8` and `i32.store` with alignment 1
+  and offset 0.
+- `check` tests `i32.eqz` and runs `unreachable` inside an `if`.
+- `read` and `write` import `env.read: () -> i32` and `env.write: (i32) -> ()`
+  only when used, shifting every defined function index in calls, tail calls
+  and exports by the number of imports. `write` masks its operand to its low
+  byte before calling `env.write`.
+- `room`, `enter` and `leave` use a mutable `i32` global initialized to the
+  module's `room` value. `enter n` checks with `i32.lt_u` and traps on
+  shortage before subtracting `n`; `leave n` adds `n` modulo 2^32.
+- `spend` uses a mutable `i64` budget global initialized to 4,294,967,295
+  and a mutable `i32` global exported as `__coda_trap_code` initialized to
+  0. When fewer than `n` units remain (`i64.lt_u`), `spend n` leaves the
+  budget unchanged, sets `__coda_trap_code` to 20 and executes
+  `unreachable`, since WebAssembly has no distinct *exhausted* stop. A host
+  can inspect `__coda_trap_code` after a trap to distinguish exhaustion from
+  a trap.
 
 WebAssembly has no jump to any place, so [shape.lyr](shape.lyr) finds a
 nesting for the blocks. A block that several forward edges reach is a join.
@@ -320,12 +343,11 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
-| `unsupported instruction` | The module has an [action](#actions). The compiler does not translate them yet |
-| `unsupported size` | The [work](#refusals) for the module is more than 85,000, or its types, exports and code take more than 238,800 bytes |
+| `unsupported size` | The [work](#refusals) for the module is more than 85,000, or its types, imports, memory, globals, exports and code take more than 238,800 bytes |
 
-A WebAssembly engine has its own limit for the depth of calls. Where the
-interpreter says `inconclusive room`, an engine traps or stops at another
-depth.
+A WebAssembly engine has its own limit for the depth of calls and for
+memory size. Where the interpreter says `inconclusive room`, an engine
+traps or stops at another depth.
 
 ## Optimize a module
 

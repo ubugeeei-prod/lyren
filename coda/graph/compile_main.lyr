@@ -31,21 +31,30 @@ let most_work := 85000
 
 let main :=
   | (_ : u32) -> (
-    let b         := alloc (sizes + 4 * 4096);
-    let _         := reader.module b;
-    let _         := work.within b most_work;
-    let _         := check.module b;
-    let count     := number b places.code 0;
-    let types     := places.other_code;
-    let functions := binary.number b count types |> signatures b places.code;
-    let exports   := binary.number b count functions |> indices b 0 count;
-    let shown     := cells.load b places.export_count;
-    let codes     := binary.number b shown exports |> export_names b 0 shown;
+    let b        := alloc (sizes + 4 * 4096);
+    let _        := reader.module b;
+    let _        := work.within b most_work;
+    let _        := check.module b;
+    let _        := wasm.scan b;
+    let imported := wasm.has_read b + wasm.has_write b;
+    let count    := number b places.code imported - imported;
+    let types    := places.other_code;
+    let imports  := binary.number b (count + imported) types
+      |> signatures b places.code
+      |> import_types b;
+    let functions := import_section b count imports;
+    let memories  := binary.number b count functions |> indices b 0 count;
+    let globals   := memory_section b memories;
+    let exports   := global_section b globals;
+    let codes     := export_section b exports;
     let end       := bodies b places.code 0 codes;
     let _         := write_all "\x00asm\x01\x00\x00\x00" 0;
-    let _         := section b 1 types     functions;
-    let _         := section b 3 functions exports;
-    let _         := section b 7 exports   codes;
+    let _         := section b 1 types imports;
+    let _         := optional_section b 2 imports functions;
+    let _         := section b 3 functions memories;
+    let _         := optional_section b 5 memories globals;
+    let _         := optional_section b 6 globals  exports;
+    let _         := section b 7 exports codes;
     let _         := write 10;
     let _         := total b 0 count (binary.width count) |> write_number;
     let _         := write_number count;
@@ -98,6 +107,146 @@ let indices :=
   | (b : bytes) (n count to : u32) : u32 -> match n with
     | _ when n = count -> to
     | _                -> binary.number b n (wasm.checked to) |> indices b (n + 1) count
+
+let import_types :=
+  | (b : bytes) (to : u32) : u32 ->
+    maybe_type b (wasm.has_read b) 0 1 to
+      |> maybe_type b (wasm.has_write b) 1 0
+
+let maybe_type :=
+  | (b : bytes) (present params results to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 96 (wasm.checked to)
+        |> single_i32 b params
+        |> single_i32 b results
+
+let single_i32 :=
+  | (b : bytes) (count to : u32) : u32 -> match count with
+    | 0 -> binary.byte b 0 to
+    | _ -> binary.byte b 1 to |> binary.byte b 127
+
+let import_section :=
+  | (b : bytes) (count to : u32) : u32 -> (
+    let reads  := wasm.has_read  b;
+    let writes := wasm.has_write b;
+    let added  := reads + writes;
+    match added with
+      | 0 -> to
+      | _ ->
+        binary.number b added (wasm.checked to)
+          |> maybe_import b reads  "read"  count
+          |> maybe_import b writes "write" (count + reads)
+  )
+
+let maybe_import :=
+  | (b : bytes) (present : u32) (field : bytes) (type_index to : u32) : u32 ->
+    match present with
+      | 0 -> to
+      | _ ->
+        name_bytes b "env" to
+          |> name_bytes b field
+          |> binary.byte   b 0
+          |> binary.number b type_index
+
+let memory_section :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let pages := cells.load b places.memory;
+    match pages with
+      | 0 -> to
+      | _ ->
+        binary.byte b 1 (wasm.checked to)
+          |> binary.byte   b 1
+          |> binary.number b pages
+          |> binary.number b pages
+  )
+
+let global_section :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let has_room  := wasm.has_room  b;
+    let has_spend := wasm.has_spend b;
+    let added     := has_room + 2 * has_spend;
+    match added with
+      | 0 -> to
+      | _ ->
+        binary.number b added (wasm.checked to)
+          |> maybe_room_global  b has_room
+          |> maybe_spend_global b has_spend
+  )
+
+let maybe_room_global :=
+  | (b : bytes) (present to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 127 (wasm.checked to)
+        |> binary.byte   b 1
+        |> binary.byte   b 65
+        |> binary.signed b (cells.load4 b places.room) 0
+        |> binary.byte   b 11
+
+let maybe_spend_global :=
+  | (b : bytes) (present to : u32) : u32 -> match present with
+    | 0 -> to
+    | _ ->
+      binary.byte b 126 (wasm.checked to)
+        |> binary.byte   b 1
+        |> binary.byte   b 66
+        |> binary.signed b 4294967295 0
+        |> binary.byte   b 11
+        |> binary.byte   b 127
+        |> binary.byte   b 1
+        |> binary.byte   b 65
+        |> binary.byte   b 0
+        |> binary.byte   b 11
+
+let export_section :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let shown   := cells.load b places.export_count;
+    let has_mem := match cells.load b places.memory with
+      | 0 -> 0
+      | _ -> 1 - has_memory_export b 0 shown;
+    let has_spend := wasm.has_spend b;
+    let entries   := shown + has_mem + has_spend;
+    binary.number b entries (wasm.checked to)
+      |> export_names b 0 shown
+      |> maybe_export b has_mem   "memory"           2 0
+      |> maybe_export b has_spend "__coda_trap_code" 3 (wasm.has_room b + 1)
+  )
+
+let maybe_export :=
+  | (b : bytes) (present : u32) (name : bytes) (kind index to : u32) : u32 ->
+    match present with
+      | 0 -> to
+      | _ ->
+        name_bytes b name to
+          |> binary.byte   b kind
+          |> binary.number b index
+
+let has_memory_export :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let from := names.exported b k |> names.spelling b;
+      match same_text b from "memory" 0 with
+        | true  -> 1
+        | false -> has_memory_export b (k + 1) count
+    )
+
+let same_text :=
+  | (b : bytes) (at : u32) (word : bytes) (i : u32) : bool ->
+    match size word - i with
+      | 0 -> get (b, at + i) = 0
+      | _ when get (b, at + i) = get (word, i) -> same_text b at word (i + 1)
+      | _                                      -> false
+
+let name_bytes :=
+  | (b text : bytes) (to : u32) : u32 ->
+    binary.number b (size text) (wasm.checked to) |> copy_text b text 0
+
+let copy_text :=
+  | (b text : bytes) (i to : u32) : u32 -> match size text - i with
+    | 0 -> to
+    | _ -> binary.byte b (get (text, i)) to |> copy_text b text (i + 1)
 
 let export_names :=
   | (b : bytes) (k count to : u32) : u32 -> match k with
@@ -157,6 +306,11 @@ let write_range :=
       let _ := write (get (b, at));
       write_range b (at + 1) stop
     )
+
+let optional_section :=
+  | (b : bytes) (id at stop : u32) : u32 -> match stop - at with
+    | 0 -> 0
+    | _ -> section b id at stop
 
 let section :=
   | (b : bytes) (id at stop : u32) : u32 -> (
