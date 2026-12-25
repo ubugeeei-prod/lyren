@@ -140,6 +140,27 @@ let mark_cells :=
       )
   )
 
+// No word tells of an arena that ends outside of the declaration. What a call may have
+// stored could lie in any of them, and so could what a function stores later that keeps
+// a loan of the place. A word of the prelude names what it stores, so the types tell.
+let forget_cells :=
+  | (b e : bytes) (callee argument : u32) : u32 -> (
+    let f := resolve e callee;
+    match true with
+      | _ when argument = 0 -> 0
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ -> (
+        let place := projected_place b e (unwrapped b argument);
+        let found := match reaches_cell e (type_first e f) with
+          | true  -> find_local b e place
+          | false -> 0;
+        let _ := match found with
+          | 0 -> 0
+          | _ -> forget_regions e (binding_type e (found - 1));
+        forget_cells b e (type_second e f) (next_sibling b argument)
+      )
+  )
+
 // cell.set. cell.replace, which stores too, has its check in cells.lyr.
 let sets_cell :=
   | (b e : bytes) (head : u32) : bool -> match selects b head with
@@ -253,8 +274,12 @@ let check_stored :=
       | applies_function    -> 0
       | applies_value       -> now;
     match true with
-      | _ when word = 0 -> 0
       | _ when opposite (call_requests e effect_state) -> 0
+      | _ when word = 0 -> match called_form b e head with
+        | applies_word        -> 0
+        | applies_constructor -> 0
+        | applies_function    -> forget_cells b e callee argument
+        | applies_value       -> forget_cells b e callee argument
       | _ when 0 < captured -> unsupported e missing_region at
       | _ when lends_cell b e callee argument (ending_now e word) ->
         unsupported e missing_region at
@@ -341,6 +366,9 @@ let call_result :=
       | true  -> joins_arena (join_arenas given borrowed)
       | false -> joins_arena (loosened (join_arenas now borrowed));
     let _    := check_stored b e head callee now borrowed;
+    let _    := match type_kind e (resolve e ty) = type_arrow with
+      | true  -> forget_cells b e callee argument
+      | false -> 0;
     let _    := check_failing e (load_word e region_ran) (join_arenas now held) at;
     let made := placed b e callee argument ty all at;
     let _    := check_given b e head made (join_arenas given held);
