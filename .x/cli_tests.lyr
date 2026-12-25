@@ -80,9 +80,9 @@ let driver_checks :=
     coda_next_check dir driver
   )
 
-// A pure next-dialect unit builds through next_coda -> optimize -> x64_linux
-// directly on Linux, producing a compact static ELF without S0 or B0, and
-// matches lyren exec --next byte-for-byte.
+// A pure next-dialect unit builds through next_coda -> optimize -> host target, on
+// Linux to a compact static ELF without S0 or B0, and matches lyren exec --next
+// byte-for-byte. Its report names that way.
 let coda_next_check :=
   | (dir driver : u32) : u32 -> (
     let head   := literal "let main :=\n  | () -> ((), true, false, ";
@@ -90,7 +90,7 @@ let coda_next_check :=
     let wide   := literal "u64 18446744073709551615, i64 (-9223372036854775808))\n";
     let _      := save (join dir (literal "coda_pure.lyr")) (cat head ints wide);
     let args   := "coda_pure.lyr\t--out\tcoda_pure";
-    let _      := program_report dir driver args "   Built  " "coda_pure";
+    let way    := program_report dir driver args "   Built  " "coda_pure";
     let w1     := literal "value ((), true, false, 4294967295, -2147483648, ";
     let w2     := literal "18446744073709551615, -9223372036854775808)\n";
     let want   := append w1 w2;
@@ -98,8 +98,87 @@ let coda_next_check :=
     let _      := ensure (same shown want) "Wrong Coda native output.\n";
     let native := append driver (literal "\texec\t--next\t--native\tcoda_pure.lyr");
     let _      := ensure (same (command dir native) want) "Wrong --native output.\n";
+    let _      := failing_main dir driver;
     let bin    := file (join dir (literal "coda_pure"));
-    match is (slice bin 0 4) "\x7fELF" with
-      | false -> 0
-      | true  -> ensure (length bin < 8192) "Expected a compact Coda ELF.\n"
+    match takes_coda (buffer bin) with
+      | false -> way_is through_b0 way
+      | true  -> (
+        let _ := way_is through_coda way;
+        let _ := broken_filter dir driver;
+        match is (slice bin 0 4) "\x7fELF" with
+          | false -> 0
+          | true  -> ensure (length bin < 8192) "Expected a compact Coda ELF.\n"
+      )
+  )
+
+// Which way made a program, as its report says. Only Linux on x86-64 and Apple silicon
+// have the direct one, and only for some units.
+let program_way := (
+  | through_b0
+  | through_coda
+)
+
+// The report of lyren build --next names the program and its size, which
+// depends on the system.
+let program_report :=
+  | (dir driver : u32) (args state place : bytes) : program_way -> (
+    let cmd     := cat driver (literal "\tbuild\t--next\t") (literal args);
+    let shown   := check_result dir cmd 0;
+    let program := file (join dir (literal place));
+    let head    := cat (literal state) (literal place) (literal "  ");
+    let line    := cat head (digits (length program)) (literal " bytes");
+    match same shown (append line (literal " through Coda\n")) with
+      | true  -> through_coda
+      | false -> (
+        let want := append line (lf 0);
+        let _    := ensure (same shown want) "Wrong report of a native program.\n";
+        through_b0
+      )
+  )
+
+// A failure that leaves main is a trap in Coda, which says nothing. So the generator
+// takes such a unit on each system.
+let failing_main :=
+  | (dir driver : u32) : u32 -> (
+    let head := literal "let part : u32 -> u32 / fail zero_divisor :=\n";
+    let body := literal "  | n -> div 1 n\n\nlet main :=\n  | () -> ";
+    let unit := cat head body (literal "(log \"first\"; part 0)\n");
+    let _    := save (join dir (literal "fails.lyr")) unit;
+    let args := "fails.lyr\t--out\tfails";
+    let _ := program_report dir driver args "   Built  " "fails" |> way_is through_b0;
+    let status := capture_in (join dir (literal "fails")) 0 dir;
+    let _      := ensure (status = 1) "Wrong status after a failure of main.\n";
+    let _      := ensure (is (stream 1) "first\n") "Wrong output before a failure.\n";
+    let said   := contains (buffer (stream 2)) 0 "main failed with zero_divisor\n";
+    ensure said "A native program does not name its failure.\n"
+  )
+
+let way_is :=
+  | (want way : program_way) : u32 -> match (want, way) with
+    | (through_b0, through_b0)     -> 0
+    | (through_coda, through_coda) -> 0
+    | _ -> fail "A native program was made on the wrong way.\n"
+
+// Whether a program is for one of the systems with the direct way: an ELF file for
+// x86-64, whose number is 62, or a Mach-O file, which only Apple silicon has here.
+let takes_coda :=
+  | (b : bytes) : bool -> match starts b 0 "\x7fELF" 0 with
+    | false -> starts b 0 "\xcf\xfa\xed\xfe" 0
+    | true  -> get (b, 18) = 62
+
+// A filter of the direct way that ends without a refusal has an error. The generator
+// must not hide it.
+let broken_filter :=
+  | (dir driver : u32) : u32 -> (
+    let place := literal "tools=$(dirname \"$(readlink -f \"$0\")\") && ";
+    let copy  := literal "cp -R \"$tools\" broken && printf '#!/bin/sh\\nexit 1\\n' ";
+    let stops := literal "> broken/next_coda\t";
+    let shell := cat (literal "/bin/sh\t-c\t") place (append copy stops);
+    let _     := command dir (append shell driver);
+    let unit  := literal "let main :=\n  | () -> 8\n";
+    let _     := save (join dir (literal "eight.lyr")) unit;
+    let build := join dir (literal "broken/lyren\tbuild\t--next\teight.lyr");
+    let said  := buffer (check_result dir build 1);
+    let want  := "The direct compiler failed in next_coda: no verdict";
+    ensure (contains said 0 want) "A build hides a broken filter.\n"
   )

@@ -98,8 +98,9 @@ let native_program :=
     let (path, old) := kept_program first input;
     match length old with
       | 0 -> (
-        let (made_at, program) := make_program path (native_unit files source) input;
-        (made_at, program, made)
+        let (object, state)    := native_unit files source;
+        let (made_at, program) := make_program path object input;
+        (made_at, program, state)
       )
       | _ -> (path, old, reused)
   )
@@ -194,7 +195,7 @@ let joined_runtime :=
   )
 
 let native_unit :=
-  | (files source : u32) : u32 -> (
+  | (files source : u32) : (u32, product_state) -> (
     let (image, known, line) := accepted_unit files source;
     let plain  := valued_image files image known line;
     let object := coda_program plain;
@@ -203,14 +204,15 @@ let native_unit :=
         let table := generated files "next_collect" "" plain;
         let input := cat plain table (solved image known);
         let text  := generated files "next_generate" "P" input;
-        assembled "link" (assembled "bind" (append (joined_runtime text) text))
+        let unit  := assembled "bind" (append (joined_runtime text) text);
+        (assembled "link" unit, made)
       )
-      | _ -> object
+      | _ -> (object, made_through_coda)
   )
 
 // Try the direct Coda pipeline (lsp_check M -> next_coda P -> optimize ->
-// host target) on supported hosts. Return 0 on refusal or other hosts so
-// native_unit falls back silently to next_generate.
+// host target) on supported hosts. Return 0 for a unit that one of the filters
+// refuses, and on other hosts, so that native_unit goes on with next_generate.
 let coda_program :=
   | (plain : u32) : u32 -> match record_byte (native_selector 0) 0 with
     | 69 -> coda_target "x64_linux"     plain
@@ -234,14 +236,31 @@ let coda_target :=
 let coda_ask :=
   | (unit request : bytes) (input : u32) : u32 -> match ask unit request input with
     | finished output -> output
-    | stopped _       -> 0
+    | stopped verdict -> coda_refusal unit verdict
+
+// A filter refuses a unit in words, `unsupported type@12` or `limit steps@0`, and
+// then the generator takes it. Any other end is an error of the filter. The generator
+// would hide it, and units that the filter does not refuse may be wrong for the same
+// reason, so the build ends here.
+let coda_refusal :=
+  | (unit : bytes) (verdict : u32) : u32 -> match verdict with
+    | _ when starts verdict "unsupported " -> 0
+    | _ when starts verdict "limit "       -> 0
+    | _ -> (
+      let line := match length verdict with
+        | 0 -> literal "no verdict"
+        | _ -> slice verdict 0 (line_end (buffer verdict) 0);
+      let lead := cat (literal "The direct compiler failed in ") (literal unit)
+        (literal ": ");
+      fatal 0 0 (append lead line)
+    )
 
 let improved_coda :=
   | (module : u32) : u32 -> all_coda (append (literal "all\n") module)
 
 let all_coda :=
-  | (request : u32) : u32 -> match end_of (run_image (tool "optimize") request) with
-    | stopped _ -> 0
+  | (request : u32) : u32 -> match ask "optimize" "" request with
+    | stopped verdict -> coda_refusal "optimize" verdict
     | finished answer -> match answer with
       | _ when starts answer "{" -> answer
       | _                        -> all_coda answer
