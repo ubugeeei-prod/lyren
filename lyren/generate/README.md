@@ -64,6 +64,7 @@ output and a verdict. These files follow.
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. |
 | | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place. |
+| | [stored.lyr](stored.lyr) reads the arrow of a [place that keeps functions](stored.md), and [dispatch.lyr](dispatch.lyr) puts them there and calls them. |
 | | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
@@ -544,7 +545,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 11 | 16 local providers per function |
 | 12 | 256 decoded text literals with 16,384 bytes of text |
 | 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
-| 14 | 64 instances of functions and sums and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
+| 14 | 64 instances of functions and sums and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values, 128 functions in places and 2,048 words for the types of tuples and records |
 | 15 | 96 types of options, results, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
 
 A level of depth nests at most six calls and a nested typing about eight, so
@@ -631,8 +632,8 @@ final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`, a written type of a
 local provider, as in `let p : provider := arena 3;`, inputs of handler type, a value
-of `layout t`, several clauses without a pattern, what [function values](lowering.md)
-lack, a tuple or a record with a part that is owned, a provider or a function, one of
+of `layout t`, several clauses without a pattern, what [function values](lowering.md) and
+[their places](stored.md#not-yet) lack, a tuple or a record with an owned part, one of
 more than 15 words and one in a box, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
 function, a parameter of a sum that only a later argument or a later use tells, a

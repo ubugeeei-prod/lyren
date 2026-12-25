@@ -1,0 +1,473 @@
+// Function values where an arrow is kept, see stored.lyr. S0 has no call of a function
+// that only runs tell, so the functions that places of one arrow hold are the arms of
+// one S0 function, their dispatcher, which a call of such a value calls. An arm has the
+// number that starts the value.
+//
+// The number of arms lies at generate_stored_base, then for each the dispatcher as its
+// declaration's index and the type of the function value. The arms of a dispatcher come
+// up while functions are typed, so what it requests, fails with and reaches grows with
+// them, as that of a recursive function does, see settle_unit.
+//
+// A dispatcher is a declaration without a name whose value is the type of the place.
+let arm_record :=
+  | (number : u32) : u32 -> generate_stored_base + 4 + number * 8
+
+// The type whose values a function dispatches, or zero for any other function.
+let dispatched :=
+  | (g : bytes) (index : u32) : u32 -> match is_stored (declared_value g index) with
+    | true  -> declared_value g index
+    | false -> 0
+
+let dispatcher :=
+  | (g b : bytes) (ty index at : u32) : u32 -> match index < declared_count g with
+    | true  -> match declared_value g index = ty with
+      | true  -> index
+      | false -> dispatcher g b ty (index + 1) at
+    | false -> match index = generate_declaration_limit with
+      | true  -> exceeded g exceeded_declarations at
+      | false -> (
+        let record := declaration_record index;
+        let result := part_type g ty (part_count g ty - 1);
+        let _      := clear_registers g record (record + 28);
+        let _      := store_word g (record + 4) ty;
+        let _      := declare_meaning g index kind_function result;
+        let _      := store_word g 16 (index + 1);
+        let _      := lower_quietly g b index;
+        index
+      )
+
+let lower_quietly :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let quiet := load_word g 44;
+    let _     := store_word g 44 1;
+    let _     := lower_function g b index;
+    store_word g 44 quiet
+  )
+
+// The value of type ty of a function that node gave, as one of the type wanted.
+let store_function :=
+  | (g b : bytes) (node ty operand wanted : u32) : (u32, u32) -> (
+    let at    := node_start b node;
+    let known := match owned ty with
+      | true  -> lacking g lacking_expression at
+      | false -> function_for g b ty wanted at;
+    let held := words_of known;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when known = 0           -> not_lowered g at
+      | _ when stored_room < held  -> not_lowered g at
+      | _ -> (
+        let number := arm_number g b known (dispatcher g b wanted 0 at) 0 at;
+        let _      := push_unwind g 0 (constant_operand number) at;
+        let _      := push_words g known operand 0 0 at;
+        let _      := push_zeros g (stored_room - held) 0 at;
+        (wanted, gather_words g b place_size at)
+      )
+  )
+
+let arm_number :=
+  | (g b : bytes) (ty index number at : u32) : u32 -> (
+    let count  := load_word g generate_stored_base;
+    let record := arm_record number;
+    let same   := match load_word g record = index with
+      | true  -> load_word g (record + 4) = ty
+      | false -> false;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when number < count -> match same with
+        | true  -> number
+        | false -> arm_number g b ty index (number + 1) at
+      | _ when number = generate_stored_limit -> exceeded g exceeded_instances at
+      | _ -> (
+        let _ := store_word g record index;
+        let _ := store_word g (record + 4) ty;
+        let _ := store_word g generate_stored_base (count + 1);
+        let _ := store_word g group_pending 1;
+        let _ := lower_quietly g b index;
+        number
+      )
+  )
+
+// The function that ty is where it takes and gives what the type wanted says, or zero.
+// That tells an open one which instance it is, as an arrow does, see meet_open.
+let function_for :=
+  | (g b : bytes) (ty wanted at : u32) : u32 -> match chosen g ty with
+    | true  -> fitting_function g b ty wanted at
+    | false -> (
+      let code  := shape_code g ty;
+      let own   := filled_row g code ty at;
+      let first := first_input g b code;
+      let next  := input_after b first (supplied_count g ty);
+      let told  := tell_inputs g b own first next wanted 0 at;
+      let asked := match told with
+        | false -> 0
+        | true -> ask_kept g b own ty (part_type g wanted (part_count g wanted - 1)) at;
+      match asked with
+        | 0 -> drop_row g own * 0
+        | _ -> (
+          let found := settle_function g b asked own at;
+          match true with
+            | _ when generation_failed g       -> 0
+            | _ when opposite (chosen g found) -> 0
+            | _                                -> fitting_function g b found wanted at
+        )
+    )
+
+// Give the open inputs of a function the types of wanted from the one index on. A
+// function without an input takes unit.
+let tell_inputs :=
+  | (g b : bytes) (own first pattern wanted index at : u32) : bool -> (
+    let ended := index + 1 = part_count g wanted;
+    let ty    := part_type g wanted index;
+    let fits  := match true with
+      | _ when ended       -> pattern = 0
+      | _ when first = 0   -> ty = type_unit
+      | _ when pattern = 0 -> false
+      | _                  -> tell_input g b own pattern ty at;
+    match true with
+      | _ when opposite fits -> false
+      | _ when ended         -> true
+      | _ -> tell_inputs g b own first (sibling_of b pattern) wanted (index + 1) at
+  )
+
+let tell_input :=
+  | (g b : bytes) (own pattern ty at : u32) : bool -> (
+    let written := input_written b pattern;
+    let known   := kept_type g b own (pattern + 2);
+    match true with
+      | _ when unit_group b pattern   -> ty = type_unit
+      | _ when open_input b pattern   -> match known with
+        | 0 -> fill_row g (row_record own) (pattern + 2) ty at 0
+        | _ -> known = ty
+      | _ when 0 < arrow_of b written -> match is_stored ty with
+        | false -> false
+        | true  -> match meet_arrow g b own (arrow_of b written) ty at with
+          | 0 -> false
+          | _ -> fill_row g (row_record own) (pattern + 1) ty at 0
+      | _ when names_parameter g b written -> tell_letters g b own written ty at
+      | _                                  -> known_type g b own written = ty
+  )
+
+// Ask an open function for the result, which a clause without a written one takes.
+let ask_kept :=
+  | (g b : bytes) (own ty wanted at : u32) : u32 -> (
+    let code := shape_code g ty;
+    let (_, slot, _) := code_parts b (code_value g code);
+    let written := match slot with
+      | 0 -> 0
+      | _ -> without_effect g b (child_of b slot);
+    let asked := load_word g (shape_of ty + 8);
+    match true with
+      | _ when generation_failed g    -> 0
+      | _ when 0 < arrow_of b written -> ty
+      | _ when 0 < written -> match tell_letters g b own written wanted at with
+        | true  -> ty
+        | false -> 0
+      | _ when code < syntax_node_base -> ty
+      | _ when asked = 0               -> asked_type g ty own wanted at
+      | _ when asked = wanted          -> ty
+      | _                              -> 0
+  )
+
+let fitting_function :=
+  | (g b : bytes) (ty wanted at : u32) : u32 -> (
+    let code   := shape_code g ty;
+    let first  := first_input g b code;
+    let next   := input_after b first (supplied_count g ty);
+    let row    := instance_row g (code - 1);
+    let result := part_type g wanted (part_count g wanted - 1);
+    match takes_inputs g b row first next wanted 0 with
+      | false -> 0
+      | true  -> match typed_result g b (code - 1) at with
+        | 0 -> 0
+        | _ when declared_meaning g (code - 1) = type_never -> ty
+        | _ when typed_result g b (code - 1) at = result    -> ty
+        | _                                                 -> 0
+  )
+
+let takes_inputs :=
+  | (g b : bytes) (row first pattern wanted index : u32) : bool -> (
+    let ended := index + 1 = part_count g wanted;
+    let ty    := part_type g wanted index;
+    let fits  := match true with
+      | _ when ended       -> pattern = 0
+      | _ when first = 0   -> ty = type_unit
+      | _ when pattern = 0 -> false
+      | _                  -> expected_input g b row pattern = ty;
+    match true with
+      | _ when opposite fits -> false
+      | _ when ended         -> true
+      | _ -> takes_inputs g b row first (sibling_of b pattern) wanted (index + 1)
+  )
+
+// The type of a place for the function that node gave where nothing tells an arrow, as
+// for the first element of [inc, double]. An open function tells none.
+let place_for :=
+  | (g b : bytes) (ty at : u32) : u32 -> (
+    let known := known_function g b ty at;
+    let code  := shape_code g known;
+    match true with
+      | _ when generation_failed g       -> 0
+      | _ when opposite (chosen g known) -> lacking g lacking_instance at
+      | _ -> (
+        let row   := instance_row g (code - 1);
+        let first := first_input g b code;
+        let next  := input_after b first (supplied_count g known);
+        let count := match first with
+          | 0 -> (
+            let _ := keep_side g type_unit lacking_expression at;
+            1
+          )
+          | _ -> keep_inputs_of g b row next 0 at;
+        let result := typed_result g b (code - 1) at;
+        let _      := keep_side g result lacking_expression at;
+        stored_type g (count + 1) at
+      )
+  )
+
+let keep_inputs_of :=
+  | (g b : bytes) (row pattern count at : u32) : u32 -> match pattern with
+    | 0 -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let _ := keep_side g (expected_input g b row pattern) lacking_expression at;
+      keep_inputs_of g b row (next_sibling b pattern) (count + 1) at
+    )
+
+// A function value goes into the place that its node was told of, if any.
+let into_place :=
+  | (g b : bytes) (node ty operand : u32) : (u32, u32) -> match is_function ty with
+    | false -> (ty, operand)
+    | true  -> (
+      let wanted := marked_type g b node;
+      match is_stored wanted with
+        | true  -> store_function g b node ty operand wanted
+        | false -> (ty, operand)
+    )
+
+// A value of another type where one of the place expected stands. The checker compared
+// them, but not each function that comes here could tell its types.
+let outside_place :=
+  | (g b : bytes) (node ty expected : u32) : u32 -> match true with
+    | _ when function_or_arrow ty -> lacking g lacking_expression (node_start b node)
+    | _ when is_stored ty         -> lacking g lacking_expression (node_start b node)
+    | _                           -> mismatched g b node ty expected
+
+// The same for a value that is kept, whatever its node was told.
+let kept_value :=
+  | (g b : bytes) (node ty operand : u32) : (u32, u32) -> match is_function ty with
+    | false -> (ty, operand)
+    | true  -> (
+      let wanted := place_for g b ty (node_start b node);
+      match generation_failed g with
+        | true  -> (0, 0)
+        | false -> store_function g b node ty operand wanted
+    )
+
+// Whether a value of a place fits where an arrow is written, whose parameters it tells.
+let meet_kept :=
+  | (g b : bytes) (row arrow ty index at : u32) : bool -> (
+    let target := arrow_target b arrow;
+    let more   := arrow_of     b target;
+    let last   := index + 2 = part_count g ty;
+    let fits   := meet_side g b row (first_child b arrow) (part_type g ty index) at;
+    match true with
+      | _ when opposite fits -> false
+      | _ when last          -> meet_side g b row target (part_type g ty (index + 1)) at
+      | _ when more = 0      -> false
+      | _                    -> meet_kept g b row more ty (index + 1) at
+  )
+
+let meet_side :=
+  | (g b : bytes) (row written ty at : u32) : bool -> (
+    let arrow := arrow_of b written;
+    match true with
+      | _ when generation_failed g -> false
+      | _ when 0 < arrow -> match is_stored ty with
+        | true  -> meet_kept g b row arrow ty 0 at
+        | false -> false
+      | _ when names_parameter g b written -> tell_letters g b row written ty at
+      | _                                  -> known_type g b row written = ty
+  )
+
+// A part of a written type may be an arrow, as in list (a -> b), whose sides name
+// parameters as the parts of a tuple do. An input that is an arrow itself takes
+// functions, see arrows.lyr.
+let names_side :=
+  | (g b : bytes) (written : u32) : bool -> match arrow_of b written with
+    | 0 -> names_parameter g b written
+    | _ -> match names_side g b (first_child b (arrow_of b written)) with
+      | true  -> true
+      | false -> names_side g b (arrow_target b (arrow_of b written))
+
+let unbound_side :=
+  | (g b : bytes) (row written : u32) : bool -> match arrow_of b written with
+    | 0 -> unbound g b row written
+    | _ -> match unbound_side g b row (first_child b (arrow_of b written)) with
+      | true  -> true
+      | false -> unbound_side g b row (arrow_target b (arrow_of b written))
+
+let known_side :=
+  | (g b : bytes) (row written : u32) : u32 -> (
+    let outer := enter_row g row;
+    let ty    := match unbound_side g b row written with
+      | true  -> 0
+      | false -> kept_written g b written lacking_input;
+    let _ := enter_row g outer;
+    ty
+  )
+
+let match_side :=
+  | (g b : bytes) (row written given ty known at : u32) : bool -> (
+    let arrow := arrow_of b written;
+    match true with
+      | _ when arrow = 0    -> match_type g b row written given ty known at
+      | _ when is_stored ty -> meet_kept g b row arrow ty 0 at
+      | _                   -> false
+  )
+
+// A call of a value of the type ty, as call_function has it for a known function.
+let call_kept :=
+  | (g b : bytes) (ty operand start early node : u32) : (u32, u32) -> (
+    let at     := node_start b node;
+    let index  := dispatcher g b ty 0 at;
+    let whole  := load_word g 100;
+    let inputs := part_count g ty - 1;
+    let ran    := match early with
+      | 0 -> early_input g b node start 0 0
+      | _ -> early;
+    let held := push_words g ty operand 0 0 at;
+    let (count, rest) := kept_arguments g b ty 0 start held ran at;
+    let (now, later) := match rest with
+      | 0 -> (whole, whole)
+      | _ when whole = start -> (0, rest)
+      | _                    -> (0, whole);
+    let left := match rest with
+      | 0 -> ran
+      | _ -> 0;
+    let result := part_type g ty inputs;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let _ := store_word g 100 now;
+        let (given, value) := step_into g b index result 0 start count left at;
+        let _ := store_word g 100 later;
+        match rest with
+          | 0 -> (given, value)
+          | _ -> apply_rest g b given value rest ran node
+      )
+  )
+
+// The arguments wait like those of any call. Return their words and the argument that
+// the result takes, or zero.
+let kept_arguments :=
+  | (g b : bytes) (ty index argument count early at : u32) : (u32, u32) -> (
+    let expected := part_type g ty index;
+    match true with
+      | _ when generation_failed g         -> (0, 0)
+      | _ when index + 1 = part_count g ty -> (count, argument)
+      | _ when argument = 0                -> failed_pair (lacking g lacking_input at)
+      | _ -> (
+        let place := node_start b argument;
+        let _     := expect g b argument expected;
+        let (given, value)   := argument_value g b argument expected early;
+        let (found, operand) := as_octets g b given value expected place;
+        let passed := passed_type found expected;
+        let action := waiting_action g found expected count place;
+        let taken  := match generation_failed g with
+          | true  -> 0
+          | false -> checked_type g b argument passed expected;
+        let words := match taken with
+          | 0 -> 0
+          | _ -> push_words g taken operand action 0 at;
+        let next := next_sibling b argument;
+        kept_arguments g b ty (index + 1) next (count + words) early at
+      )
+  )
+
+// The dispatcher's body: what its arms request, fail with and reach, and in the program
+// the arms themselves.
+let dispatch :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let ty     := dispatched g index;
+    let inputs := place_words g ty 0;
+    let _      := match generation_quiet g with
+      | true  -> 0
+      | false -> (
+        let _ := emit_text g "\nlet ";
+        let _ := emit_function_name g b index;
+        let _ := emit_text g " :=\n  | (m : bytes)";
+        let _ := emit_parameters g 0 (place_size + inputs);
+        emit_text g " : (u32, u32) -> match v1 with\n"
+      );
+    let regions := dispatch_arms g b index inputs 0 0;
+    let _       := match generation_quiet g with
+      | true  -> 0
+      | false -> emit_text g "    | _ -> (1, 0)\n";
+    let _ := declare_regions g index regions;
+    part_type g ty (part_count g ty - 1)
+  )
+
+// The words that the inputs of a place take.
+let place_words :=
+  | (g : bytes) (ty index : u32) : u32 -> match index + 1 = part_count g ty with
+    | true  -> 0
+    | false -> words_of (part_type g ty index) + place_words g ty (index + 1)
+
+let dispatch_arms :=
+  | (g b : bytes) (index inputs number regions : u32) : u32 -> (
+    let record := arm_record number;
+    let ty     := load_word g (record + 4);
+    let code   := shape_code g ty - 1;
+    match true with
+      | _ when number = load_word g generate_stored_base -> regions
+      | _ when opposite (load_word g record = index)     ->
+        dispatch_arms g b index inputs (number + 1) regions
+      | _ when opposite (declared_kind g code = kind_function) ->
+        dispatch_arms g b index inputs (number + 1) regions
+      | _ -> (
+        let held := words_of ty;
+        let _    := note_call g code 0;
+        let _    := mark_callee g code;
+        let _    := match generation_quiet g with
+          | true  -> 0
+          | false -> (
+            let _ := emit_text    g "    | ";
+            let _ := emit_decimal g number;
+            let _ := emit_text    g " -> ";
+            let _ := emit_callee g b code;
+            let _ := emit_passed g 2 (held + 2);
+            let _ := emit_passed g (place_size + 1) (place_size + inputs + 1);
+            let _ := emit_padding g b code (held + inputs);
+            emit_byte g 10
+          );
+        let reached := arm_regions (declared_field g code 3) held (held + inputs) 0;
+        dispatch_arms g b index inputs (number + 1) (union_of regions reached)
+      )
+  )
+
+let emit_passed :=
+  | (g : bytes) (number stop : u32) : u32 -> match number < stop with
+    | false -> 0
+    | true  -> (
+      let _ := emit_byte     g 32;
+      let _ := emit_variable g number;
+      emit_passed g (number + 1) stop
+    )
+
+// The regions of an arm's result as the dispatcher's inputs name them: its argument k
+// lies behind the number, and behind all the words that a place holds.
+let arm_regions :=
+  | (summary held count k : u32) : u32 -> match k < count with
+    | false -> match mask_has summary region_ambient with
+      | true  -> region_ambient
+      | false -> 0
+    | true  -> (
+      let rest := arm_regions summary held count (k + 1);
+      let word := match k < held with
+        | true  -> k + 1
+        | false -> k - held + place_size;
+      match mask_has summary (region_bit (16 + k)) with
+        | true  -> union_of rest (region_bit (16 + word))
+        | false -> rest
+    )
