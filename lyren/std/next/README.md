@@ -14,7 +14,7 @@ header of its module, and a program imports it by that path.
 | [host.lyr](host.lyr) | `env.std.host` |
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
-| [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
+| [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 
@@ -367,8 +367,8 @@ value ((8, 3), ok 144, err too_large)
 
 The [programs](../../../tests/next/num/) call each function on the ends of its type.
 Their [transcript](../../../tests/next/num/transcript.txt) has the runs in the
-evaluator and as native programs, with the lines that Python's integers give. Two more try
-the laws on all pairs of a `u8` and of an `i8`.
+evaluator and as native programs, with the lines that Python's integers give. Two
+more try the laws on all pairs of a `u8` and of an `i8`.
 
 ## Bits of a word
 
@@ -401,6 +401,33 @@ Only a count that is no numeral has no operator yet.
 each function on edge words. Suite 41 runs it as a native program, and the
 [transcript](../../../tests/next/transcript.txt) runs it in the reference
 evaluator.
+
+`env.std.num.bits8`, `bits16` and `bits64` have the same functions for a `u8`, a
+`u16` and a `u64`, with 8, 16 or 64 in the place of 32. They work on the halves or
+the word around the number, so [bits.lyr](num/bits.lyr) stands before them. A byte
+has no order of bytes, so `bits8` lacks `reverse_bytes`.
+
+```text
+$ cat rook.lyr
+let env.std.num.bits64
+
+// The squares of a chessboard that a rook on a1 attacks: its file and its rank.
+let rook : u64 :=
+  72340172838076673 ^ 255
+
+let main :=
+  | () -> (
+    bits64.count rook,
+    bits64.trailing_zeros rook,
+    bits64.reverse rook |> bits64.leading_zeros,
+    rook |> bits64.rotate_left 1 |> bits64.count
+  )
+$ lyren exec --next lyren/std/next/num/bits.lyr lyren/std/next/num/bits64.lyr rook.lyr
+value (14, 1, 1, 14)
+```
+
+Python's integers give the lines of their [programs](../../../tests/next/bits/). One
+more tries six laws on every `u16`.
 
 ## Floating numbers
 
