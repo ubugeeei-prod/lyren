@@ -280,6 +280,78 @@ let emit_place_drop :=
       )
   )
 
+// A call that ends a body or an arm is the last to use what these hold. A place of words
+// alone has no destructor, so it ends before such a call, which then takes no frame.
+// The arguments were read by then. This holds back as soon as something else is still
+// live from entry down, which has to drop after the call, or if the call takes the
+// record of a place.
+let end_places :=
+  | (g b : bytes) (index pattern argument entry at : u32) : u32 -> match true with
+    | _ when opposite (load_word g 100 = argument)              -> 0
+    | _ when live_entries g entry 0 = 0                         -> 0
+    | _ when opposite (live_entries g entry 0 = live_places g 0) -> 0
+    | _ when pattern = 0                                        -> 0
+    | _ when holds_record g (clause_type g b index)             -> 0
+    | _ when takes_record g b (instance_row g index) pattern    -> 0
+    | _ -> (
+      let _ := drop_down g entry (unwind_floor g) at;
+      forget_live g entry
+    )
+
+let forget_live :=
+  | (g : bytes) (entry : u32) : u32 -> match unwind_floor g < entry with
+    | false -> 0
+    | true  -> (
+      let _ := forget_entry g entry;
+      forget_live g (entry - 1)
+    )
+
+// How many locals from the index on have a place of words alone that is still live.
+let live_places :=
+  | (g : bytes) (index : u32) : u32 -> match index < local_count g with
+    | false -> 0
+    | true  -> (
+      let ty    := local_type  g index;
+      let entry := local_entry g index;
+      let live  := match true with
+        | _ when opposite (is_storage ty)   -> 0
+        | _ when places_owner ty            -> 0
+        | _ when entry < unwind_floor g + 1 -> 0
+        | _ when unwind_action g entry = 0  -> 0
+        | _                                 -> 1;
+      live + live_places g (index + 1)
+    )
+
+let takes_record :=
+  | (g b : bytes) (row pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ -> (
+      let ty := expected_input g b row pattern;
+      match true with
+        | _ when ty = 0            -> true
+        | _ when holds_record g ty -> true
+        | _ -> takes_record g b row (next_sibling b pattern)
+    )
+
+// Whether a value may name the record of a place: an exclusive loan or a ptr_mut, or
+// one that has such a part. A function that a value stores may hold any.
+let holds_record :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when is_storage ty  -> true
+    | _ when is_writer ty   -> true
+    | _ when is_arrow ty    -> true
+    | _ when is_task ty     -> true
+    | _ when is_stored ty   -> true
+    | _ when is_function ty -> parts_hold_record g ty 0
+    | _ when in_line ty     -> parts_hold_record g ty 0
+    | _                     -> false
+
+let parts_hold_record :=
+  | (g : bytes) (ty index : u32) : bool -> match true with
+    | _ when index = part_count g ty                 -> false
+    | _ when holds_record g (part_type g ty index) -> true
+    | _ -> parts_hold_record g ty (index + 1)
+
 // The inputs of a function from the local index on, each of which is a place of the
 // function's own.
 let keep_inputs :=
