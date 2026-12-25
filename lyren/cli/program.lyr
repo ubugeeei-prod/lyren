@@ -1,8 +1,9 @@
 // lyren build --next FILE... [--out PROGRAM] makes a native program of a
 // next-dialect unit, and lyren exec --next --native FILE... [-- ARGUMENT...] runs
-// it. next.lyr joins and checks the files. For an accepted unit next_collect and
-// next_generate write S0, which follows the runtime of a user's program, see
-// ../generate/program.md. bind and link make the program of both.
+// it. next.lyr joins and checks the files. On Linux, accepted units in the direct
+// Coda fragment compile through next_coda, optimize and x64_linux straight to
+// native machine code without S0 or B0. Any unit outside that fragment falls back
+// to next_collect, next_generate, bind and link, see ../generate/program.md.
 //
 // Below .work/next/.cache each program has the digest of its source and of the
 // tools as its name, and a key beside it has all of them. So an unchanged unit starts
@@ -151,13 +152,17 @@ let make_program :=
 // helper names.
 let program_input :=
   | (source : u32) : [u32] -> (
-    let linker := match record_byte (native_selector 0) 0 with
+    let host   := record_byte (native_selector 0) 0;
+    let linker := match host with
       | 77 -> call_tools 47 0 0 0
       | _  -> 0;
     let checks := ["lsp_parse", "next_groups", "lsp_check", "lsp_settle", "next_run"];
     let makers := ["next_collect", "next_generate", "bind", "link"];
-    let texts  := own_tools [source, program_runtime 0, floats_runtime 0, linker];
-    named_tools makers (named_tools checks texts)
+    let direct := match host with
+      | 69 -> ["next_coda", "optimize", "x64_linux"]
+      | _  -> [];
+    let texts := own_tools [source, program_runtime 0, floats_runtime 0, linker];
+    named_tools direct (named_tools makers (named_tools checks texts))
   )
 
 let named_tools :=
@@ -190,11 +195,53 @@ let native_unit :=
   | (files source : u32) : u32 -> (
     let (image, known, line) := accepted_unit files source;
     let plain := valued_image files image known line;
-    let table := generated files "next_collect" "" plain;
-    let input := cat plain table (solved image known);
-    let text  := generated files "next_generate" "P" input;
-    assembled "link" (assembled "bind" (append (joined_runtime text) text))
+    let elf   := coda_program plain;
+    match elf with
+      | 0 -> (
+        let table := generated files "next_collect" "" plain;
+        let input := cat plain table (solved image known);
+        let text  := generated files "next_generate" "P" input;
+        assembled "link" (assembled "bind" (append (joined_runtime text) text))
+      )
+      | _ -> elf
   )
+
+// Try the direct Coda pipeline (lsp_check M -> next_coda P -> optimize ->
+// x64_linux) on Linux. Return 0 on refusal or other hosts so native_unit falls
+// back silently to next_generate.
+let coda_program :=
+  | (plain : u32) : u32 -> match record_byte (native_selector 0) 0 with
+    | 69 -> coda_linux plain
+    | _  -> 0
+
+let coda_linux :=
+  | (plain : u32) : u32 -> (
+    let marked := coda_ask "lsp_check" "M" plain;
+    let module := match marked with
+      | 0 -> 0
+      | _ -> coda_ask "next_coda" "P" (append marked plain);
+    let ready := match module with
+      | 0 -> 0
+      | _ -> improved_coda module;
+    match ready with
+      | 0 -> 0
+      | _ -> coda_ask "x64_linux" "" ready
+  )
+
+let coda_ask :=
+  | (unit request : bytes) (input : u32) : u32 -> match ask unit request input with
+    | finished output -> output
+    | stopped _       -> 0
+
+let improved_coda :=
+  | (module : u32) : u32 -> all_coda (append (literal "all\n") module)
+
+let all_coda :=
+  | (request : u32) : u32 -> match end_of (run_image (tool "optimize") request) with
+    | stopped _ -> 0
+    | finished answer -> match answer with
+      | _ when starts answer "{" -> answer
+      | _                        -> all_coda answer
 
 // The generator knows nothing of comptime, so request K of next_run writes the
 // image again with each value as a literal. Every value exists by now, so one

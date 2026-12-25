@@ -13,7 +13,15 @@ printf I | cat - module.lyr > request && lsp_parse < request > tree
 printf M | cat - tree > request && lsp_check < request > marked
 printf C | cat - marked tree > request && lsp_settle < request # accepted
 cat marked tree | next_coda > module.json
+printf P | cat - marked tree | next_coda > program.json
 ```
+
+When stdin starts with `'P'` (Program mode), `next_coda` requires a root `main`
+function of `()` returning a supported value type, renames the user's `main`
+internally, emits only `"main"` (`() -> ()`) as the module's export, and wraps
+it with Wire v1 `write` actions and decimal-printing helpers so the compiled
+binary prints the exact `value <result>\n` format of `lyren exec --next`. Any
+missing or non-unit entry refuses with `unsupported entry@<offset>`.
 
 Any construct outside the supported fragment exits with status 1 and prints one
 refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
@@ -58,7 +66,9 @@ that rule are mangled to `fn_<index>`.
 7. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
 8. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
    bindings, tuples, calls and tail calls.
-9. [main.lyr](main.lyr) is the filter entry point.
+9. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+   and Wire v1 value-printing wrappers/helpers.
+10. [main.lyr](main.lyr) is the filter entry point.
 
 [Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
 with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them

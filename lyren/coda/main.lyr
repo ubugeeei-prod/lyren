@@ -1,33 +1,57 @@
 // Lower checked next-dialect terms to Coda Wire v1 JSON (next_coda).
-// Reads the marked image from lsp_check (request M) followed by the tree image
-// from lsp_parse (request I). Prints a valid Wire v1 JSON module on stdout, or
-// one refusal line (`unsupported <reason>@<offset>`) and traps with exit 1.
+// Reads either the marked image from lsp_check (request M) followed by the tree
+// image from lsp_parse (request I) for Library mode, or a leading 'P' byte
+// followed by marked + tree for Program mode (exporting only `main : () -> ()`
+// that prints `value <result>\n`). Prints a valid Wire v1 JSON module on stdout,
+// or one refusal line (`unsupported <reason>@<offset>`) and traps with exit 1.
 
 let main :=
   | (_ : u32) -> (
-    let b     := alloc syntax_arena_size;
-    let e     := alloc marked_arena_size;
-    let o     := alloc out_arena_size;
-    let f     := alloc ir_arena_size;
-    let _     := elaborate_reset e;
-    let root  := load_marked b e;
+    let b := alloc syntax_arena_size;
+    let e := alloc marked_arena_size;
+    let o := alloc out_arena_size;
+    let f := alloc ir_arena_size;
+    let _ := elaborate_reset e;
+    let (prog, root) := coda_load_input b e;
     let _     := coda_link_names b e 0;
     let first := first_child b root;
-    let _     := coda_plan_decls b e o first;
-    let _     := match true with
-      | _ when elaborate_failed e             -> 0
-      | _ when load_word o out_export_off = 0 -> unsupported e missing_expression 0
-      | _                                     -> coda_emit_module b e o f first;
+    let _     := coda_plan_decls b e o first prog;
+    let _     := match prog with
+      | true  -> coda_run_program b e o f first
+      | false -> coda_run_library b e o f first;
     let _ := match load_word o out_used_off = out_text_limit with
       | true  -> exhausted e limit_steps 0
       | false -> 0;
     match verdict e with
       | 0 -> out_flush o out_text_base (out_text_base + load_word o out_used_off)
       | _ -> (
-        let _ := print_verdict e;
+        let _ := coda_print_verdict e;
         write 256
       )
   )
+
+let coda_run_library :=
+  | (b e o f : bytes) (first : u32) : u32 -> match true with
+    | _ when elaborate_failed e             -> 0
+    | _ when load_word o out_export_off = 0 -> unsupported e missing_expression 0
+    | _                                     -> coda_emit_module b e o f first
+
+let coda_run_program :=
+  | (b e o f : bytes) (first : u32) : u32 -> match elaborate_failed e with
+    | true  -> 0
+    | false -> (
+      let (main_idx, res_ty, res_count) := coda_find_program_entry b e first;
+      match elaborate_failed e with
+        | true  -> 0
+        | false -> (
+          let _ := out_say o "{\"version\":1,\"exports\":[\"main\"],\"functions\":[";
+          let _ := coda_emit_functions b e o f first 0;
+          let _ := match elaborate_failed e with
+            | true  -> 0
+            | false -> coda_emit_program_tail b e o main_idx res_ty res_count;
+          out_say o "]}\n"
+        )
+    )
 
 let coda_link_names :=
   | (b e : bytes) (i : u32) : u32 -> match declaration_count e - i with
@@ -41,7 +65,7 @@ let coda_link_names :=
 // Classify every top-level declaration, validate names and mark exports.
 // Multi-module units with imported closed modules are refused cleanly.
 let coda_plan_decls :=
-  | (b e o : bytes) (node : u32) : u32 -> match node with
+  | (b e o : bytes) (node : u32) (prog : bool) : u32 -> match node with
     | 0 -> 0
     | _ when elaborate_failed e -> 0
     | _ -> (
@@ -51,50 +75,50 @@ let coda_plan_decls :=
       let _     := match true with
         | _ when 0 < name_module b name -> unsupported e missing_import     at
         | _ when found = 0              -> unsupported e missing_expression at
-        | _                             -> coda_plan_one b e o node name (found - 1) at;
-      coda_plan_decls b e o (next_sibling b node)
+        | _ ->
+          coda_plan_one b e o node name (found - 1) at prog;
+      coda_plan_decls b e o (next_sibling b node) prog
     )
 
 let coda_plan_one :=
-  | (b e o : bytes) (node name index at : u32) : u32 -> (
+  | (b e o : bytes) (node name index at : u32) (prog : bool) : u32 -> (
     let kind := declaration_kind e index;
     let ty   := resolve e (declaration_type e index);
-    let exp  := match coda_is_public b node with
-      | true  -> true
-      | false -> coda_is_main b name;
+    let exp  := match prog with
+      | true  -> false
+      | false -> match coda_is_public b node with
+        | true  -> true
+        | false -> coda_is_main b name;
     match kind with
       | 1 when opposite (type_kind e ty = type_nominal) -> 0
       | 8  -> 0
       | 9  -> 0
       | 10 -> 0
-      | 2  -> coda_register_fn b e o name index exp at
+      | 2  -> coda_register_fn b e o name index exp prog at
       | 3  -> match node_kind b (declaration_value e index) = tree_clauses with
         | true  -> unsupported e missing_clause_set at
-        | false -> coda_register_fn b e o name index exp at
+        | false -> coda_register_fn b e o name index exp prog at
       | 4  -> unsupported e missing_import    at
       | 5  -> unsupported e missing_generic   at
       | _  -> unsupported e missing_type_form at
   )
 
 let coda_register_fn :=
-  | (b e o : bytes) (name index : u32) (exp : bool) (at : u32) : u32 -> (
-    let valid := coda_valid_name b name;
-    let mode  := match true with
-      | _ when exp   -> match valid with
+  | (b e o : bytes) (name index : u32) (exp prog : bool) (at : u32) : u32 -> (
+    let valid  := coda_valid_name b name;
+    let mangle := match true with
+      | _ when opposite valid             -> true
+      | _ when coda_mangled_prefix b name -> true
+      | _ when prog -> match coda_is_main b name with
+        | true  -> true
+        | false -> coda_rt_prefix b name
+      | _           -> false;
+    let mode := match true with
+      | _ when exp    -> match valid with
         | true  -> 1
         | false -> 0
-      | _ when valid -> match coda_mangled_prefix b name with
-        | true  -> (
-          let k := coda_free_mangled b e (load_word o out_mangle_off);
-          let _ := store_word o out_mangle_off (k + 1);
-          2 + k
-        )
-        | false -> 1
-      | _ -> (
-        let k := coda_free_mangled b e (load_word o out_mangle_off);
-        let _ := store_word o out_mangle_off (k + 1);
-        2 + k
-      );
+      | _ when mangle -> coda_alloc_mangled b e o
+      | _             -> 1;
     match mode with
       | 0 -> unsupported e missing_expression at
       | _ -> (
@@ -107,6 +131,13 @@ let coda_register_fn :=
           );
         store_word o out_func_off (load_word o out_func_off + 1)
       )
+  )
+
+let coda_alloc_mangled :=
+  | (b e o : bytes) : u32 -> (
+    let k := coda_free_mangled b e (load_word o out_mangle_off);
+    let _ := store_word o out_mangle_off (k + 1);
+    2 + k
   )
 
 let coda_is_public :=
