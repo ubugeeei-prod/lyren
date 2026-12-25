@@ -22,7 +22,7 @@ Start completion at `env.`. A path describes where to find a binding. Availabili
 | `env.package`, `env.module` | Root of the compiling package and current lexical module. |
 | `env.parent.module` | Enclosing module. Repeat `parent` to ascend. Lookup cannot climb out of the package. |
 | `env.deps`, `env.workspace` | Resolved dependency interfaces and workspace context. Workspace membership grants no implicit import. |
-| `env.host`, `env.target` | Build machine and destination properties. Use `env.target.index_bits` for destination indexing. |
+| `env.host`, `env.target` | Build machine and destination properties. Use `env.target.index_bits` for destination indexing and `env.target.find` for a [feature of the processor](35-abi.md#features-of-the-processor). |
 
 ```lyren
 let env.(std, package, deps)

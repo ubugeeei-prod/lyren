@@ -375,7 +375,8 @@ the effects of the callbacks, as those of an option do. The
 ## Integers
 
 T is one of u8, u16, u32, u64, i8, i16, i32 and i64, and each has a module of its
-name under env.std.num. U is the type of the same width without a sign. An
+name under env.std.num, with the [bits and texts](15-numeric.md#one-module-for-each-type)
+as well. U is the type of the same width without a sign. An
 operation gives the exact number or a cause. None wraps, fails or allocates.
 
 | Path | Inputs | Result | Types |
@@ -430,7 +431,8 @@ beside them.
 
 | Path | Inputs | Result or requirement |
 | --- | --- | --- |
-| slice.len | ref slice[A] | index, in constant time |
+| sized.len | ref T with a sized dictionary | index, in constant time |
+| slice.len | ref slice[A] | index, the len of a slice |
 | slice.get | index, ref slice[A] | option (ref A) |
 | slice.at | fin N, ref slice[A,N] | ref A |
 | slice.split_at | fin (N+1), mut slice[A,N] | disjoint mutable prefix and suffix |
@@ -660,6 +662,5 @@ rows by phase, laws, safety and target predicates. Resolve aliases by
 origin identity. A target-only operation needs a positive target witness.
 Reject ambiguous paths and derived dependency cycles without a primitive
 base. Require valid and invalid client fixtures and a no_std capability
-check. A missing signature remains unavailable. A family schema does not
-publish all members of the Rust inventory. The individual declarations
-remain a library implementation and conformance task.
+check. A missing signature remains unavailable. A family schema does not publish all
+members of the Rust inventory. The single declarations remain a task of the library.

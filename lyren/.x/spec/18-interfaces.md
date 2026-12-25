@@ -147,6 +147,50 @@ foreign type is an explicit ordinary value. Record chosen and absent
 candidates in query dependencies. Default construction follows the
 [stronger origin restriction](07-defaults.md).
 
+### One operation, one name
+
+An operation that several types have is one general function. A protocol names what a
+type has to bring, and the general function takes that dictionary as an implicit input:
+
+```lyren
+let {public} sized :=
+  | t -> (len : ref t -> index,)
+
+let {public} len : {d : sized t} -> ref t -> index :=
+  | xs -> d.len xs
+```
+
+A program imports the general name, and the type of the data chooses the
+implementation. The data comes last, so a nested call can be a pipeline:
+
+```lyren
+let env.std.sized.(len)
+
+let payload : ref (slice u8) -> index :=
+  | xs when 2 ≤ len xs -> xs[2..len xs] |> len
+  | _                  -> 0
+```
+
+1. The implementation for a type stands in the module of that type under the name of the
+   operation, as `slice.len`, `str.len` and `u32.trailing_zeros`. A module does not get
+   a name of its own for one width or type, as `bits64` would be.
+2. The path to an implementation stays an ordinary function. It says the type where the
+   general name leaves it open, and it needs no dictionary.
+3. The general function finds a dictionary by the tiers above. A type of a program
+   takes part once its owner gives it one, and no list of types stands in the library.
+4. A numeral has no type of its own, so it chooses nothing. `trailing_zeros 40` is
+   ambiguous, while `trailing_zeros (u32 40)` and `u32.trailing_zeros 40` are 3.
+5. The choice is made before code is generated and costs nothing at run time. What the
+   checker knows of an implementation it knows of the general call as well: at a slice
+   the guard `i < len xs` proves `xs[i]`.
+6. An operation that only one type has gets no general name.
+
+`len` answers in constant time. A function that counts one item after another is called
+`size`, as that of a linked list.
+
+How a module marks its canonical dictionary is open in
+[#72](https://github.com/ubugeeei-prod/lyren/issues/72).
+
 ## Interface contracts
 
 Use typed products in the defining module's interface metadata. These
