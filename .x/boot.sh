@@ -42,7 +42,7 @@ display() {
 # --mac-units and compiles them on Linux.
 darwin_units() {
     local linker
-    linker=("$1/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_files,darwin_process}.lyr)
+    linker=("$1/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_files,darwin_sockets,darwin_process}.lyr)
     {
         cat "$n"/{darwin_macho,darwin_helpers,darwin_segment}.lyr
         sed '/^let main :/,$d' "$n/darwin_arm64.lyr"
