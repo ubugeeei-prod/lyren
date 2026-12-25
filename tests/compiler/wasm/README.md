@@ -9,7 +9,9 @@ standard descriptors open. Use a fresh directory for each run.
 
 The runner builds C0, both Wasm emitters, the reference engine, the
 probe with the static reader, the configure front end and the planner
-once.
+once. The
+[lowerer of the workspace](../../../lyren/compiler/backends/native/README.md#file-filters-on-linux-x86-64)
+makes these tools. `LOWER0` starts its build and makes the programs of the cases.
 It forks one worker at a time to isolate the arena and stdin. All child
 tools execute natively. Only the runner needs LRP2 imports. A successful
 run exits 0 and prints `native Wasm replay passed`. Wrong argument count

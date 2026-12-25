@@ -59,19 +59,39 @@ let run_case :=
 
 let build :=
   | (dir lower : bytes) : u32 -> (
+    let compact  := compact_lowerer dir lower;
+    let emitters := "lyren/compiler/backends/wasm/";
+    let wasm     := build_program dir compact emitters "wasm1";
+    let wasi     := build_program dir compact emitters "wasi1";
+    let engine   := build_program dir compact "tests/compiler/wasm/engine/" "engine";
+    let filter   := "lyren/build/native/bind_input.lyr";
+    let trim     := compile_tool dir compact filter "/trim";
+    let probe    := build_tool dir compact probe_unit     "/probe";
+    let front    := build_tool dir compact configure_unit "/configure";
+    let planner  := compile_tool dir compact "lyren/build/plan.lyr" "/plan";
+    make_graph dir compact (alloc 65535)
+  )
+
+// A program of LOWER0 calls the system for each byte. The tools come from the
+// lowerer of the workspace, which makes programs that buffer both streams. It asks
+// for more than the one MiB that LOWER0 gives, so the ordinary lowerer makes it. The
+// programs of the cases stay with LOWER0.
+let compact_lowerer :=
+  | (dir lower : bytes) : bytes -> (
     let core     := "lyren/bootstrap/c0/core/compiler.b0";
     let compiler := append_bytes dir "/c0";
-    let ready    := invoke (dir, lower, core, compiler, true, 0);
-    let emitters := "lyren/compiler/backends/wasm/";
-    let wasm     := build_program dir lower emitters "wasm1";
-    let wasi     := build_program dir lower emitters "wasi1";
-    let engine   := build_program dir lower "tests/compiler/wasm/engine/" "engine";
-    let filter   := "lyren/build/native/bind_input.lyr";
-    let trim     := compile_tool dir lower filter "/trim";
-    let probe    := build_tool dir lower probe_unit     "/probe";
-    let front    := build_tool dir lower configure_unit "/configure";
-    let planner  := compile_tool dir lower "lyren/build/plan.lyr" "/plan";
-    make_graph dir lower (alloc 65535)
+    let _        := invoke (dir, lower, core, compiler, true, 0);
+    let plain    := build_lowerer dir lower plain_unit   "/plain";
+    let compact  := build_lowerer dir plain compact_unit "/compact";
+    let _        := invoke (dir, compact, core, compiler, true, 0);
+    compact
+  )
+
+let build_lowerer :=
+  | (dir lower : bytes) (tool : listed_unit) (name : bytes) : bytes -> (
+    let unit := join_files dir (tool_files tool 0) (append_bytes dir "/unit.lyr");
+    let _    := compile_tool dir lower unit name;
+    append_bytes dir name
   )
 
 let invoke : (bytes, bytes, bytes, bytes, bool, u32) -> u32 :=
@@ -147,6 +167,8 @@ let compile_tool :=
 
 // A unit that comes from a list of files.
 let listed_unit := (
+  | plain_unit
+  | compact_unit
   | probe_unit
   | configure_unit
 )
@@ -165,12 +187,27 @@ let build_tool :=
 let tool_files :=
   | (tool : listed_unit) (i : u32) : argv -> (
     let path := match tool with
+      | plain_unit     -> plain_file i
+      | compact_unit   -> compact_file i
       | probe_unit     -> probe_file i
       | configure_unit -> configure_file i;
     match size path with
       | 0 -> no_args
       | _ -> arg (path, tool_files tool (i + 1))
   )
+
+let plain_file : u32 -> bytes :=
+  | 0 -> "lyren/compiler/backends/native/linux_x64.lyr"
+  | 1 -> "lyren/compiler/backends/native/lower_entry.lyr"
+  | _ -> ""
+
+let compact_file : u32 -> bytes :=
+  | 0 -> "lyren/compiler/backends/native/linux_x64.lyr"
+  | 1 -> "lyren/compiler/backends/native/linux_code.lyr"
+  | 2 -> "lyren/compiler/backends/native/linux_records.lyr"
+  | 3 -> "lyren/compiler/backends/native/linux_segments.lyr"
+  | 4 -> "lyren/compiler/backends/native/filter_entry.lyr"
+  | _ -> ""
 
 // The probe's unit, which README.md also builds on Darwin. Only its
 // static reader runs here.
