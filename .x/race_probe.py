@@ -25,23 +25,18 @@ print("no lyren, memfd, sizes:       ", writers(os.memfd_create("out"), 5000))
 d = tempfile.mkdtemp()
 open(d + "/shared.lyr", "w").write("let main :=\n  | () -> 8\n")
 clear = lambda: shutil.rmtree(d + "/.work", ignore_errors=True)
-end = time.time() + 100
-apart = collections.Counter(); n = 0
-while time.time() < end and n < 150:
-    clear(); n += 1
-    out = [(open(f"{d}/o{i}", "wb"), open(f"{d}/e{i}", "wb")) for i in range(6)]
-    ps = [subprocess.Popen([lyren, "exec", "--next", "--native", "shared.lyr"], cwd=d, stdin=subprocess.DEVNULL, stdout=o, stderr=e) for o, e in out]
-    codes = [p.wait() for p in ps]
-    for o, e in out: o.close(); e.close()
-    for i in range(6): apart[(codes[i], open(f"{d}/o{i}", "rb").read(), open(f"{d}/e{i}", "rb").read()[:300])] += 1
-print("own files, cold cache:", n, "rounds", dict(apart))
-end = time.time() + 100
-shared = collections.Counter(); n = 0
-while time.time() < end and n < 150:
-    clear(); n += 1
-    o = os.memfd_create("out"); e = os.memfd_create("err")
-    loop = f"for i in 1 2 3 4 5 6; do {lyren} exec --next --native shared.lyr & done; wait"
-    subprocess.run(["/bin/sh", "-c", loop], cwd=d, stdin=subprocess.DEVNULL, stdout=o, stderr=e)
-    shared[(os.pread(o, 4096, 0), os.pread(e, 600, 0))] += 1
-    os.close(o); os.close(e)
-print("one memfd, cold cache:", n, "rounds", dict(shared))
+subprocess.run([lyren, "exec", "--next", "--native", "shared.lyr"], cwd=d)
+for form in ("memfd", "file"):
+    for cold in (0, 1):
+        seen = collections.Counter(); end = time.time() + 55; n = 0
+        tail = "" if form == "memfd" else " > shared.$i 2>&1"
+        after = "" if form == "memfd" else "; cat shared.1 shared.2 shared.3 shared.4 shared.5 shared.6"
+        loop = f"for i in 1 2 3 4 5 6; do {lyren} exec --next --native shared.lyr{tail} & done; wait{after}"
+        while time.time() < end:
+            if cold: clear()
+            n += 1
+            o = os.memfd_create("out"); e = os.memfd_create("err")
+            subprocess.run(["/bin/sh", "-c", loop], cwd=d, stdin=subprocess.DEVNULL, stdout=o, stderr=e)
+            seen[(os.pread(o, 4096, 0).replace(b"value 8\n", b"+"), os.pread(e, 600, 0))] += 1
+            os.close(o); os.close(e)
+        print("case with", form, "cold" if cold else "warm", n, "rounds", dict(seen))
