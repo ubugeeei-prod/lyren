@@ -49,8 +49,8 @@ join these files in this order.
 9. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
    `ieee.equal` and `bits.equal`, and gives the bits of a number.
 10. [records.lyr](records.lyr) constructs nominal values, through their
-    constructor clauses or, for a record, field by field, reads fields,
-    writes cells and drops values.
+    constructor clauses or, for a record, field by field, reads fields and
+    drops values. [cells.lyr](cells.lyr) reads and writes cells.
 11. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
     runs `with attempt (e)`.
 12. [requests.lyr](requests.lyr) runs the [operations of a program and their

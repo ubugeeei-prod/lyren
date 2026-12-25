@@ -24,10 +24,10 @@ let drop_action :=
 // The values that a call may be lent.
 let lendable :=
   | (ty : u32) : bool -> match true with
-    | _ when is_cell ty  -> true
-    | _ when is_array ty -> true
+    | _ when is_cell ty   -> true
+    | _ when is_array ty  -> true
     | _ when is_vector ty -> true
-    | _                  -> in_slot ty
+    | _                   -> in_slot ty
 
 // The loan of a cell or an array, which no function gives back.
 let stays_lent :=
@@ -122,11 +122,12 @@ let still_lent :=
       | _ -> 0 < local_entry g (local - 1)
   )
 
-// cell.set c e evaluates c, then e, then replaces the contents. A cell made
-// for the write alone is dropped after it, or when e fails. In a pipeline
-// e |> cell.set c the input e runs first, which only shows when c is no name.
-let write_cell :=
-  | (g b : bytes) (node : u32) : (u32, u32) -> (
+// cell.get c copies the contents of c. cell.set c e and cell.replace c e evaluate c,
+// then e, then replace the contents. A cell made for the call alone is dropped after
+// it, or when e fails. In a pipeline e |> cell.set c the input e runs first, which only
+// shows when c is no name.
+let use_cell :=
+  | (g b : bytes) (node : u32) (member : cell_member) : (u32, u32) -> (
     let target   := next_sibling b (first_child b node);
     let contents := sibling_of b target;
     let at       := node_start b node;
@@ -134,11 +135,20 @@ let write_cell :=
     let first    := match named with
       | true  -> 0
       | false -> piped_input b node;
+    let swaps := match member with
+      | copies_contents   -> false
+      | swaps_contents    -> true
+      | stores_contents   -> false
+      | no_cell_operation -> false;
+    let whole := match member with
+      | copies_contents   -> contents = 0
+      | swaps_contents    -> takes_one b contents
+      | stores_contents   -> takes_one b contents
+      | no_cell_operation -> false;
     let (found, cell) := match true with
-      | _ when contents = 0                -> failed_pair (lacking g lacking_input at)
-      | _ when 0 < next_sibling b contents -> failed_pair (lacking g lacking_input at)
-      | _ when 0 < first -> not_lowered g (node_start b target)
-      | _                -> lend_local g b target;
+      | _ when opposite whole -> failed_pair (lacking g lacking_input at)
+      | _ when 0 < first      -> not_lowered g (node_start b target)
+      | _                     -> lend_local g b target;
     let made := is_cell found;
     let lent := match made with
       | true  -> loan_type found
@@ -151,42 +161,89 @@ let write_cell :=
       | _ when opposite (is_loan lent) -> mistyped g b target
       | _ when opposite (is_cell (lent_inside lent)) -> mistyped g b target
       | _ -> (
-        let _ := replace_contents g b target contents cell (lent_contents lent) at;
+        let held := lent_contents lent;
+        let (ty, value) := match contents with
+          | 0 -> copy_contents g b cell held at
+          | _ -> replace_contents g b target contents cell held swaps at;
         let _ := match made with
           | false -> 0
           | true  -> (
             let _ := emit_statement g unwind_cell cell at;
             pop_unwind g 1
           );
-        (type_unit, 0)
+        (ty, value)
       )
   )
+
+let takes_one :=
+  | (b : bytes) (contents : u32) : bool -> match contents with
+    | 0 -> false
+    | _ -> next_sibling b contents = 0
+
+// A word is its own copy. No value in a slot is copied yet.
+let copy_contents :=
+  | (g b : bytes) (cell held at : u32) : (u32, u32) -> match owned held with
+    | true  -> not_lowered g at
+    | false -> (
+      let _     := note_effect g;
+      let _     := note_cell_use g uses_read;
+      let value := fresh_variable g at;
+      let _     := emit_binding g value;
+      let _     := emit_text    g "cell_read m ";
+      let _     := emit_operand g b cell;
+      let _     := emit_byte g 59;
+      let _     := set_region g value (region_of g cell);
+      (held, value)
+    )
 
 // A cell keeps the set of providers that its first contents may reach, and
 // new contents that reach more are unsupported: they might outlive their
 // provider in the cell, which the loans of a call do not show.
 let replace_contents :=
-  | (g b : bytes) (target contents cell expected at : u32) : u32 -> (
+  | (g b : bytes) (target contents cell expected : u32) (swaps : bool) (at : u32)
+    : (u32, u32) -> (
     let _ := expect g b contents expected;
     let (ty, operand) := lower g b contents;
     let reached := region_of g cell;
     match true with
-      | _ when generation_failed g -> 0
-      | _ when checked_type g b contents ty expected = 0 -> 0
+      | _ when generation_failed g -> (0, 0)
+      | _ when checked_type g b contents ty expected = 0 -> (0, 0)
       | _ when opposite (still_lent g b target) ->
-        refuse g violated_ownership (node_start b target)
+        failed_pair (refuse g violated_ownership (node_start b target))
       | _ when opposite (union_of reached (region_of g operand) = reached) ->
-        lacking g lacking_expression (node_start b contents)
-      | _ -> (
-        let _ := note_effect g;
-        let _ := note_cells  g;
-        let _ := reserve_wildcard g at;
-        let _ := emit_on_line g 0 "let _ := cell_set m ";
-        let _ := emit_operand g b cell;
-        let _ := emit_byte g 32;
-        let _ := emit_operand g b operand;
-        emit_byte g 59
-      )
+        not_lowered g (node_start b contents)
+      | _ when swaps -> swap_contents g b cell operand expected at
+      | _            -> store_contents g b cell operand at
+  )
+
+// The old contents go to who called cell.replace, with the providers that the cell may
+// reach.
+let swap_contents :=
+  | (g b : bytes) (cell operand held at : u32) : (u32, u32) -> (
+    let _   := note_effect g;
+    let _   := note_cell_use g uses_swap;
+    let old := fresh_variable g at;
+    let _   := emit_binding g old;
+    let _   := emit_text    g "cell_swap m ";
+    let _   := emit_operand g b cell;
+    let _   := emit_byte g 32;
+    let _   := emit_operand g b operand;
+    let _   := emit_byte g 59;
+    let _   := set_region g old (region_of g cell);
+    (held, old)
+  )
+
+let store_contents :=
+  | (g b : bytes) (cell operand at : u32) : (u32, u32) -> (
+    let _ := note_effect g;
+    let _ := note_cells  g;
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := cell_set m ";
+    let _ := emit_operand g b cell;
+    let _ := emit_byte g 32;
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 59;
+    (type_unit, 0)
   )
 
 // How an argument waits on the unwind stack while the later ones run: an
@@ -207,9 +264,9 @@ let waiting_action :=
       | _ when is_array found         -> unwind_block_lent
       | _ when silent found           -> unwind_lent
       | _ when owned_waiting g (top - count) top -> lacking g lacking_expression at
-      | _ when is_cell found -> unwind_lent
+      | _ when is_cell found   -> unwind_lent
       | _ when is_vector found -> unwind_vector_lent
-      | _                    -> unwind_slot_lent
+      | _                      -> unwind_slot_lent
   )
 
 // A cell whose drop nothing shows, since it owns no other value.
@@ -323,7 +380,20 @@ let drop_lent :=
 // The program calls the helpers of cells, also in a function that takes a
 // cell when no other one makes any.
 let note_cells :=
-  | (g : bytes) : u32 -> put (g, 127, 1)
+  | (g : bytes) : u32 -> note_cell_use g uses_cells
+
+// Which helpers it calls: all of them but the two that few programs need.
+let uses_cells := 1
+
+let uses_read  := 2
+
+let uses_swap  := 4
+
+let note_cell_use :=
+  | (g : bytes) (part : u32) : u32 -> (
+    let whole := mask_union (get (g, 127)) uses_cells 1;
+    put (g, 127, mask_union whole part 1)
+  )
 
 let emit_cell_drop :=
   | (g : bytes) : u32 -> (
@@ -394,7 +464,11 @@ let emit_cell_uses :=
     let _ := emit_text g "    cell_replace m cell 1 contents\n";
     let _ := match load_word g generate_writers with
       | 2 -> emit_cell_read g
-      | _ -> 0;
+      | _ when mask_has (get (g, 127)) uses_read -> emit_cell_read g
+      | _                                        -> 0;
+    let _ := match mask_has (get (g, 127)) uses_swap with
+      | true  -> emit_cell_swap g
+      | false -> 0;
     let _ := emit_text g "\nlet cell_drop :=\n";
     let _ := emit_text g "  | (m : bytes) (cell : u32) : u32 -> (\n";
     let _ := emit_text g "    let _ := cell_replace m cell 0 (word_at m 40);\n";
@@ -406,4 +480,14 @@ let emit_cell_read :=
     let _ := emit_text g "\nlet cell_read :=\n";
     let _ := emit_text g "  | (m : bytes) (cell : u32) : u32 ->\n";
     emit_text g "    word_at m (cell_record cell + 4)\n"
+  )
+
+let emit_cell_swap :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet cell_swap :=\n";
+    let _ := emit_text g "  | (m : bytes) (cell contents : u32) : u32 -> (\n";
+    let _ := emit_text g "    let place := cell_record cell + 4;\n";
+    let _ := emit_text g "    let old := word_at m place;\n";
+    let _ := emit_text g "    let _ := set_word m place contents;\n";
+    emit_text g "    old\n  )\n"
   )

@@ -144,6 +144,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 43. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
 44. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold.
+    [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`.
 45. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that
@@ -380,7 +381,9 @@ result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 last five. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
-`cell.set : ref (cell a) -> a -> () / state`, `str.len`, `str.get`, `str.slice`,
+`cell.set : ref (cell a) -> a -> () / state`, with all their arguments
+`cell.get : ref (cell a) -> a / state`, for an `a` that copies, and
+`cell.replace : ref (cell a) -> a -> a / state`, `str.len`, `str.get`, `str.slice`,
 `str.bytes`, `str.from_utf8` and `string.view` on [texts](../.x/spec/14-data.md#operations-of-the-prelude),
 `atomic.new`, `atomic.load` and
 the other operations on [atomic cells](atomics.md),
@@ -553,8 +556,8 @@ types](recursion.md#without-a-signature), sums and
 records over a [constructor](declarations.md#higher-kinds), type parameters of
 several clauses without a pattern, of clause values and of values other than
 functions, copy and drop obligations on a parameter, the group filter's
-certificates in the checker, reading a cell, the obligation `sync`, written
-future types, a kept `attempt` of several failure types, handler values outside
+certificates in the checker, `cell.get` and `cell.replace` of contents that may
+hold a loan or a function, the obligation `sync`, written future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers,
 `let _ := with defer e;`, randomness, usage annotations, linear values in parts, captures and awaits, destructors,
 patterns and updates of [products with labels](products.md) that no

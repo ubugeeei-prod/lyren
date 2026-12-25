@@ -420,8 +420,8 @@ by a numeral below the width,
 `ieee.equal a b` and `bits.equal a b` of two `f32`s or two `f64`s,
 `bits.u32 x`, `bits.u64 x`, `bits.f32 n` and `bits.f64 n`, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
-integers of one type or two bools, `cell e`, `cell.set c e`,
-`box e`, `box.init e`, the handler `alloc p` for
+integers of one type or two bools, `cell e`, `cell.set c e`, `cell.replace c e`,
+`cell.get c` of one word, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
@@ -644,7 +644,7 @@ it for what follows, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no
 default `==`, a chain such as `a < b < c`, an order on anything but numbers and the
 other operators, `/` of integers, `float 16` and `float 128`, a floating number in a
-hole, reading a cell, for which no chapter names an operation yet, a function that
+hole, `cell.get` of contents that take a slot, a function that
 gives a loan of a cell back, a cell in a cell or in a field, new contents of a cell
 that reach a provider which its first ones do not, a piped write `e |> cell.set c` to
 a `c` that is no name, a guard that calls a function with a cell of its own, a letter

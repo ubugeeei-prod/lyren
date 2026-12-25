@@ -1,0 +1,91 @@
+// Cells, chapter 21: cell.get, cell.replace and cell.set lend the cell and read or
+// replace its contents in place.
+
+// The operation of the prelude's cell that atom starts, unless a local or a
+// declaration takes the name cell.
+let cell_operation :=
+  | (b v : bytes) (atom : u32) : cell_member -> match true with
+    | _ when opposite (word_code b atom = word_cell) -> no_cell_operation
+    | _ when local_place b v atom            -> no_cell_operation
+    | _ when 0 < lookup_declaration b v atom -> no_cell_operation
+    | _                                      -> cell_member_of b atom
+
+let names_cell :=
+  | (b v : bytes) (atom : u32) : bool -> match cell_operation b v atom with
+    | copies_contents   -> true
+    | swaps_contents    -> true
+    | stores_contents   -> true
+    | no_cell_operation -> false
+
+// A cell made for the call alone is dropped after it, and a loan of a cell reaches the
+// cell it lends. When the new contents halt, nothing is written, and such a cell is
+// dropped at once. A cell cannot keep a loan.
+let apply_cell :=
+  | (b v : bytes) (member : cell_member) (argument at : u32) : u32 -> (
+    let contents := match argument with
+      | 0 -> 0
+      | _ -> next_sibling b argument;
+    let given := match true with
+      | _ when argument = 0                -> 0
+      | _ when contents = 0                -> 1
+      | _ when next_sibling b contents = 0 -> 2
+      | _                                  -> 3;
+    let writes := match member with
+      | copies_contents   -> false
+      | swaps_contents    -> true
+      | stores_contents   -> true
+      | no_cell_operation -> false;
+    let full := match writes with
+      | true  -> given = 2
+      | false -> given = 1;
+    let made := match full with
+      | true  -> argument_state b v argument take_loan = held_lent
+      | false -> false;
+    let target := match full with
+      | true  -> evaluate b v argument take_loan
+      | false -> 0;
+    let replacement := match given with
+      | 2 when full -> evaluate b v contents take_consume
+      | _           -> 0;
+    let cell  := lent_value v target;
+    let owned := match made with
+      | true  -> cell = target
+      | false -> false;
+    let usable := match full with
+      | true  -> value_kind v cell = value_cell
+      | false -> false;
+    match true with
+      | _ when run_halted v    -> match owned with
+        | true  -> drop_value v cell at
+        | false -> 0
+      | _ when opposite usable -> lacking v lacking_call at
+      | _ when value_kind v replacement = value_loan -> lacking v lacking_loan at
+      | _ -> (
+        let result := use_contents v member cell replacement at;
+        let _      := match owned with
+          | true  -> drop_value v cell at
+          | false -> 0;
+        result
+      )
+  )
+
+// cell.set drops the old contents in the running call, and cell.replace gives them
+// back. Contents that hold a resource never copy.
+let use_contents :=
+  | (v : bytes) (member : cell_member) (cell replacement at : u32) : u32 -> (
+    let previous := value_first v cell;
+    match member with
+      | copies_contents   -> match bears_resource v previous with
+        | true  -> lacking v lacking_expression at
+        | false -> previous
+      | swaps_contents    -> (
+        let _ := store_word v (cell + 4) replacement;
+        previous
+      )
+      | stores_contents   -> (
+        let _ := store_word v (cell + 4) replacement;
+        let _ := drop_value v previous at;
+        shared_value shared_unit
+      )
+      | no_cell_operation -> lacking v lacking_call at
+  )

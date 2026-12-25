@@ -539,22 +539,22 @@ value. Status 1 means it failed and already dropped what it held.
   `e`, closes after it and is called `arena` in the events. That of
   `let h := alloc (arena 1);` lasts for the rest of the sequence. Any other `arena n`
   without a name is unsupported, as an argument is.
-- **Local state.** `cell e` evaluates `e` and calls `cell_new`, which
-  keeps the value in a record of the machine's table. A cell is a place of
-  its computation and no slot, so it requests nothing, prints no event and
-  counts under neither `no_heap` nor `no_alloc`. `cell.set c e` evaluates
-  `c`, then `e`, then `cell_set` replaces the contents and drops the old
-  ones there, in the running call, as the reference evaluator does. When
-  `e` fails, nothing is written. A cell is owned: it moves, and its last
-  owner drops its contents and gives the record back.
-- **Loans of a cell.** A `ref` input takes the number of the cell's record,
-  so every loan sees a write. A local cell stays with its scope and may not
-  move while the later arguments run: `f c (use c)` is an ownership error at
-  the lent `c`. The caller keeps a cell made for the call on its unwind stack
-  and drops it after the callee returned or failed, so such a call is no tail
-  call. The evaluator drops it with the callee's inputs, the last first,
-  which is the same order unless an owned argument stands before a cell that
-  holds a handle, so that is unsupported. The input of a pipeline, as in
+- **Local state.** `cell e` evaluates `e` and calls `cell_new`, which keeps the value in
+  a record of the machine's table. A cell is a place of its computation and no slot, so
+  it requests nothing, prints no event and counts under neither `no_heap` nor
+  `no_alloc`. `cell.set c e` evaluates `c`, then `e`, then `cell_set` replaces the
+  contents and drops the old ones there, in the running call, as the reference evaluator
+  does. When `e` fails, nothing is written. In `cell.replace c e`, `cell_swap` gives the
+  old contents back, and `cell.get c` copies them with `cell_read` if they are one word.
+  Only a program that calls these two helpers gets them. A cell is owned: it moves, and
+  its last owner drops its contents and gives the record back.
+- **Loans of a cell.** A `ref` input takes the number of the cell's record, so every
+  loan sees a write. A local cell stays with its scope and may not move while the later
+  arguments run: `f c (use c)` is an ownership error at the lent `c`. The caller keeps a
+  cell made for the call on its unwind stack and drops it after the callee returned or
+  failed, so such a call is no tail call. The evaluator drops it with the callee's
+  inputs, the last first, which is the same order unless an owned argument stands before
+  a cell that holds a handle, so that is unsupported. The input of a pipeline, as in
   `c |> f 9`, is lent before the other arguments run. Regions have no meaning
   at run time, so `{r}` and the effect `state r` leave nothing in the
   program.

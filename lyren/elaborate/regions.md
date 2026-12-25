@@ -42,7 +42,7 @@ These ways out are rejected for `region`, at the scope or the call that
 serves the box, or at the pattern that takes it out of a value:
 
 - A scope gives a box that it makes as its value, alone or in an option.
-- `cell.set` moves the box into a cell bound before the arena or behind an
+- `cell.set` or `cell.replace` moves the box into a cell bound before the arena or behind an
   input's loan, also from a clause value that captured the box. The box may
   come from one arm of a match, or from a pattern that takes it out of a
   record or a sum. So do `vector.push` and `xs[i] := e;` with an older vector.
@@ -76,6 +76,8 @@ unsupported `region`, also in some correct programs:
   providers, gives back a box that it was given, requests from the scope
   around it, or gives a result, an option or a sum of a box.
 - A match gives one of two functions that keep different arenas.
+- `cell.replace` gives a box or a vector back. It may lie in any arena that serves the
+  cell or the new contents.
 - A call that may write, in a scope of a local arena or with a value that
   keeps one, may store a box in an older cell that it is lent or, unless it
   is a declared function, in one that it captured. So may an `await`. A
