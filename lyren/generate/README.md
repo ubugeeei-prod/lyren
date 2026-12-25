@@ -33,6 +33,7 @@ verdicts, [names.lyr](names.lyr), which finds names and reads numerals and the
 prelude's words, [declarations.lyr](declarations.lyr), which reads written types,
 [products.lyr](products.lyr), which keeps the types of tuples and records,
 [composed.lyr](composed.lyr), which reads the types of cells, arrays and `fin`s,
+[indices.lyr](indices.lyr), which computes the lengths in them,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for and
 the names of number types, and [report.lyr](report.lyr), which writes the
 output and a verdict. These files follow in this order, one LF between files.

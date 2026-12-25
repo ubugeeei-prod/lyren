@@ -21,7 +21,8 @@ let main :=
 
 ## Types
 
-- `n` is a decimal numeral. The elements are of a type that copies and reaches
+- `n` is an index that [indices.lyr](indices.lyr) computes, as `4` or
+  `2 * size`. The elements are of a type that copies and reaches
   no provider: a number, a `fin`, `bool`, `()`, `str`, `string` or an option,
   a tuple or a record of these. An array of another type is unsupported.
 - An array and a `fin` may be the type of an input, of a result and of a
