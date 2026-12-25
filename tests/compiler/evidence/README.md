@@ -34,9 +34,9 @@ module, and then through the
 [wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
 Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`,
 `terms.lyr`, `faces.lyr`, `substitution.lyr`, `kernel.lyr`, `kernel_paths.lyr`,
-`kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`, `check.lyr`,
-`declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The pass adds
-`specialize.lyr`.
+`kernel_sums.lyr`, `uses.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`,
+`check.lyr`, `declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The pass
+adds `specialize.lyr`.
 
 | Filter | Files in order |
 | --- | --- |
@@ -110,6 +110,10 @@ accepts an erased argument when neither clause uses it and reports E49
 when the clause selected later returns it. The last four sources give the type
 of `i` to a function that keeps its input: inside a pair, as a result and at the
 other end of a path from `i`.
+
+A call that leaves out an implicit argument demands the locals in it as well.
+The rows for that add one declaration to a [fixture](../../dependent/inserted.lyr).
+Each covers one kind of term in such an argument, or one usage of its input.
 
 Two automatic requests check grammar selection. The same chain has no
 `@` or braces, yet T must print `f : ∀ (k : nat) -> u32`. A unit

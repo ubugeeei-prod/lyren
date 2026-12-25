@@ -36,53 +36,6 @@ let {public} bucket :=
 let {super} globals :=
   | (hash : u32) : u32 -> 960000 + hash % 1024 * 4
 
-// The prelude's refl checks against a path type only. It keeps the
-// carrier and the left endpoint, and its type path x x, which its
-// occurrence records, must convert to the expected path x y. Any other
-// expected type, or none, gives refl no type (E38).
-let {super} reflexivity :=
-  | (b : bytes) (term expected : u32) -> (
-    let carrier  := carrier_at b expected 0;
-    let endpoint := second b expected;
-    match tag_of b expected with
-      | 36 -> (
-        let ty    := node b 36 0 carrier endpoint endpoint;
-        let entry := typed b (node b 36 0 carrier endpoint 0) ty;
-        let fact  := remember_entry b term entry;
-        entry
-      )
-      | _  -> arena.reject_at b 38 term
-  )
-
-let {super} typed :=
-  | (b : bytes) (value ty : u32) : u32 -> node b 19 0 value ty 0
-
-// The type of the points at r of a path of type ty. It is the carrier, unless
-// that is a line of types (64).
-let {super} carrier_at :=
-  | (b : bytes) (ty r : u32) : u32 -> (
-    let carrier := first b ty;
-    match tag_of b carrier with
-      | 64 -> instance b carrier r
-      | _  -> carrier
-  )
-
-// Keep the normal value next to the type on each parsed occurrence.
-let {super} remember_entry :=
-  | (b : bytes) (id entry : u32) : u32 -> match id with
-    | 0 -> 0
-    | _ -> (
-      let ty := remember b id (second b entry);
-      store32 b (id + 16) (first b entry)
-    )
-
-// Attach a type only to a parsed name. Neutral identities retain the
-// original binder spelling in their third field through substitution.
-let {super} remember :=
-  | (b : bytes) (id ty : u32) : u32 -> match id with
-    | 0 -> 0
-    | _ -> store32 b (id + 12) ty
-
 // The scope env with the levels inserted so far as its outermost locals. The
 // type of an input can name such a level, and the kernel reads the scope of a
 // call from the outside in.
@@ -144,6 +97,22 @@ let {super} resolved :=
       )
   )
 
+// Keep the normal value next to the type on each parsed occurrence.
+let {super} remember_entry :=
+  | (b : bytes) (id entry : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ -> (
+      let ty := remember b id (second b entry);
+      store32 b (id + 16) (first b entry)
+    )
+
+// Attach a type only to a parsed name. Neutral identities retain the
+// original binder spelling in their third field through substitution.
+let {super} remember :=
+  | (b : bytes) (id ty : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ -> store32 b (id + 12) ty
+
 // The entry a name denotes: a local, a global, a level inserted for the
 // signature or a prelude name, else zero.
 let denoted :=
@@ -190,6 +159,9 @@ let {super} prelude :=
       | _ when 36 < kind -> typed b 0 (node b kind 0 0 0 0)
       | _                -> typed b (node b kind 0 0 0 0) (universe b (level b 0 0))
   )
+
+let {super} typed :=
+  | (b : bytes) (value ty : u32) : u32 -> node b 19 0 value ty 0
 
 let {super} universe :=
   | (b : bytes) (rank : u32) : u32 -> node b 3 0 rank 0 0
@@ -356,6 +328,16 @@ let {super} sort_of :=
     arena.leave b result
   )
 
+// The type of the points at r of a path of type ty. It is the carrier, unless
+// that is a line of types (64).
+let {super} carrier_at :=
+  | (b : bytes) (ty r : u32) : u32 -> (
+    let carrier := first b ty;
+    match tag_of b carrier with
+      | 64 -> instance b carrier r
+      | _  -> carrier
+  )
+
 // The prelude's nat and usage inhabit type 0 like the two scalars.
 let {super} primitive_type :=
   | 34 : bool   -> true
@@ -376,11 +358,11 @@ let {super} rank_in :=
 // The type of a neutral term: the domain of a variable in env, what the
 // type of a call's head gives at its argument, what a path induction's
 // motive gives at the end of its proof, a component of a pair's type, the
-// universe of a sum, what a motive gives at the target of an induction, or the
-// carrier at a point of a path. Any other term has none here.
-let neutral_type :=
+// type of a sum or a constructor, what a motive gives at the target of an
+// induction, or the carrier at a point of a path. Any other term has none here.
+let {super} neutral_type :=
   | (b : bytes) (env term : u32) : u32 -> match tag_of b term with
-    | 1  -> domain_of b env term
+    | 1  -> second b (local_of b env term)
     | 10 -> (
       let ty := neutral_type b env (first b term);
       match input_binder (tag_of b ty) with
@@ -395,6 +377,7 @@ let neutral_type :=
         | _  -> 0
     )
     | 49 -> first b term
+    | 50 -> second b term
     | 51 -> (
       let target := third b term;
       let ty     := neutral_type b env target;
@@ -417,12 +400,12 @@ let neutral_type :=
     )
     | _  -> 0
 
-// The domain of a variable bound in env, else zero.
-let domain_of :=
+// The entry of a variable bound in env, else zero.
+let {super} local_of :=
   | (b : bytes) (env key : u32) : u32 -> match env with
     | 0 -> 0
-    | _ when first b (second b env) = key -> second b (second b env)
-    | _                                   -> domain_of b (third b env) key
+    | _ when first b (second b env) = key -> second b env
+    | _                                   -> local_of b (third b env) key
 
 // The type of a function: of a level (17) or of any other input (11).
 let {super} input_binder : u32 -> bool :=
@@ -597,45 +580,4 @@ let {super} alternatives :=
 
     let signatures := node b 29 0 (second b x) (second b y) n;
     typed b arms signatures
-  )
-
-// The word at 56 multiplies each use of a local: 0 in types and erased
-// arguments, 1, 2 for unrestricted, or the key of a usage parameter q.
-// Push a multiplier and return the one it replaces for the matching pop.
-let {super} push_multiplier :=
-  | (b : bytes) (m : u32) -> (
-    let outer := load32 b 56;
-    let _     := store32 b 56 m;
-    outer
-  )
-
-let {super} pop_multiplier :=
-  | (b : bytes) (outer : u32) -> store32 b 56 outer
-
-// Scale the multiplier by the usage of the input an argument fills. A
-// literal 0 or 1 multiplies directly. Products we cannot name are
-// unrestricted.
-let {super} scaled :=
-  | (b : bytes) (usage : u32) -> (
-    let m := load32 b 56;
-    match true with
-      | _ when m = 0              -> 0
-      | _ when usage = 0          -> 2
-      | _ when tag_of b usage = 2 -> m * first b usage
-      | _ when m = 1              -> usage
-      | _ when m = usage          -> m
-      | _                         -> 2
-  )
-
-// A local entry sums its runtime demand in the third field. Uses on one
-// path add up. A single use of q stays symbolic, and every other sum is
-// unrestricted.
-let {super} demand :=
-  | (b : bytes) (local : u32) -> (
-    let m := load32 b 56;
-    match true with
-      | _ when local = 0         -> 0
-      | _ when m = 0             -> 0
-      | _ when third b local = 0 -> store32 b (local + 16) m
-      | _                        -> store32 b (local + 16) 2
   )
