@@ -34,12 +34,15 @@ goes through `bind_input.lyr`, which drops comments and needless blanks.
 For every [scenario program](../../../lyren/.x/tests/execution/interpret/)
 and [adjacent program](cases/), the suite writes its tree image with
 request `I` of the parse filter, checks the image with request `C` and
-writes `<id> <verdict>`. After an `accepted` verdict, and only then, the
-evaluator runs the image with request `L`, and its observation follows on
-the same line:
+writes `<id> <verdict>`. After an `accepted` verdict the evaluator runs
+the image with request `L`, and its observation follows on the same line.
+It also runs a program that the checker refuses for a
+[storage region](../../../lyren/elaborate/regions.md), after `; `, as a
+witness of what the rule prevents. No other refused program runs.
 
 ```text
 argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
+box_escape rejected region@277; invalid 5@231
 ```
 
 The comparator reads those lines, the scenario rows, the adjacent
@@ -65,7 +68,7 @@ pending, and a program without a row fails the replay.
   | `reject` | `rejected`, and nothing runs. An unsupported feature or an exhausted limit of the checker never passes. |
 
   A row with a program but any other expectation fails the replay.
-- A case states its status and, once accepted, its `run`: `completed`,
+- A case states its status and, once accepted or with a witness, its `run`: `completed`,
   `failed`, `invalid`, `unsupported` or `limit`. It may also name the
   `entries`, `body`, `drops` and `logs` of the run, its `failure` without
   the quotes of a text, and main's `value`. An empty field means the line
@@ -321,14 +324,14 @@ Each case changes one thing next to a row or another case.
 | [box_full](cases/box_full.lyr) | argument_failure | A full arena fails with `oom` and never falls back to the heap. The payload drops, then the box still held. |
 | [box_payload_failure](cases/box_payload_failure.lyr) | box_full | The payload of `box.init` fails after the reservation, so no second box exists. |
 | [box_caller_arena](cases/box_caller_arena.lyr) | box_full | A function allocates in an arena that its caller owns, and the box drops before the arena ends. |
-| [box_escape](cases/box_escape.lyr) | box_caller_arena | The arena ends with the call that returns its box: `invalid 5`. The checker accepts it, as MEM.ALLOC.035 records. |
-| [box_escape_cell](cases/box_escape_cell.lyr) | box_escape | A box leaves its arena's scope through a cell: `invalid 5`, MEM.ALLOC.034. |
-| [box_outlived_tree](cases/box_outlived_tree.lyr) | box_escape | A match reads a tree whose arena ended: `invalid 5`. |
+| [box_escape](cases/box_escape.lyr) | box_caller_arena | The arena ends with the call that returns its box: `invalid 5`. The checker rejects the call, as MEM.ALLOC.035 records. |
+| [box_escape_cell](cases/box_escape_cell.lyr) | box_escape | A box leaves its arena's scope through a cell: `invalid 5`. The checker rejects the scope, as MEM.ALLOC.034 records. |
+| [box_outlived_tree](cases/box_outlived_tree.lyr) | box_escape | A match reads a tree whose arena ended: `invalid 5`. The type of a sum does not say where its nodes lie, so the call is unsupported `region`. |
 | [box_local_escape](cases/box_local_escape.lyr) | box_caller_arena | Locals end in reverse order, so the arena of the newer local ends while the older one still holds a box of it: `invalid 5`. |
 | [box_match_escape](cases/box_match_escape.lyr) | box_escape | The subject of a match owns its arena, so the box that the arm gives away outlives it: `invalid 5` at the arm. |
 | [box_arm_escape](cases/box_arm_escape.lyr) | box_escape | An arm of a match makes the arena that `build`'s input then owns: `invalid 5`. |
 | [box_result_escape](cases/box_result_escape.lyr) | box_arm_escape | A call makes that arena: `invalid 5`. |
-| [box_scope_escape](cases/box_scope_escape.lyr) | box_escape_cell | The scope's handler makes the arena at the end of a sequence, and the scope still owns it: `invalid 5` where the scope starts. |
+| [box_scope_escape](cases/box_scope_escape.lyr) | box_escape_cell | The scope's handler makes the arena at the end of a sequence, and the scope still owns it: `invalid 5` where the scope starts. The checker accepts it. |
 | [box_clause_escape](cases/box_clause_escape.lyr) | box_escape | The input of a constructor clause owns its arena, so the constructed value holds a box that outlives it: `invalid 5`. |
 | [box_held_node](cases/box_held_node.lyr) | box_outlived_tree | main's value is a box of the heap that holds the leaf: `invalid 5`. Its value is not printed. |
 | [box_failed_node](cases/box_failed_node.lyr) | box_held_node | The same leaf as main's failure: `invalid 5` instead of `failed leaf 1`. |

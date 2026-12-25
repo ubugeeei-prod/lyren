@@ -61,7 +61,8 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
   run. A box that its arena still holds then has outlived its storage, and
   so has a request that reaches the arena or a tree node in the subject of
   a match, in main's value or in its failure: `invalid 5`. The checker
-  accepts the first in MEM.ALLOC.034 and MEM.ALLOC.035.
+  refuses the programs that it can tell, see
+  [storage regions](../elaborate/regions.md).
 
 A box is a level of a value, and a value has at most 16, as
 [ownership at run time](README.md#ownership-at-run-time) counts them. The
