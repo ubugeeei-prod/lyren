@@ -119,10 +119,10 @@ let print_normal :=
     let upper := 2147483648 + high / 2;
     let lower := high % 2 * 2147483648 + low / 2;
     let down  := 63 - (field - one);
-    let scale := float_power (down % 32) 1;
+    let scale := float_power (down % 32);
     let (whole, units, left) := match down < 32 with
       | true  -> (
-        let moved := upper % scale * float_power (32 - down) 1;
+        let moved := upper % scale * float_power (32 - down);
         (upper / scale, moved + lower / scale, lower % scale)
       )
       | false -> match lower with
@@ -133,11 +133,6 @@ let print_normal :=
       | _ when 0 < left  -> print_scaled m 49 high low field one
       | _                -> print_wide m units whole
   )
-
-let float_power :=
-  | (n power : u32) : u32 -> match n with
-    | 0 -> power
-    | _ -> float_power (n - 1) (power * 2)
 
 let print_scaled :=
   | (m : bytes) (lead high low field one : u32) : u32 -> (
@@ -171,3 +166,302 @@ let print_fraction :=
         | false -> machine_write m (87 + digit);
       print_fraction m (high * 16 + low / 268435456) (low * 16)
     )
+
+// What a magnitude is, the bits without the sign.
+let rank_zero     := 0
+
+let rank_finite   := 1
+
+let rank_infinite := 2
+
+let rank_nan      := 3
+
+let f32_rank :=
+  | (magnitude : u32) : u32 -> match true with
+    | _ when magnitude = 0          -> rank_zero
+    | _ when magnitude < 2139095040 -> rank_finite
+    | _ when magnitude = 2139095040 -> rank_infinite
+    | _                             -> rank_nan
+
+let f64_rank :=
+  | (low magnitude : u32) : u32 -> match true with
+    | _ when magnitude < 2146435072 -> match magnitude with
+      | 0 when low = 0 -> rank_zero
+      | _              -> rank_finite
+    | _ when 2146435072 < magnitude -> rank_nan
+    | _ when 0 < low -> rank_nan
+    | _              -> rank_infinite
+
+// The sign bit of a number, and its magnitude.
+let float_sign :=
+  | (word : u32) : u32 -> word / 2147483648 * 2147483648
+
+let float_magnitude :=
+  | (word : u32) : u32 -> word % 2147483648
+
+// Two to a power below 32, a factor for each bit of the exponent.
+let float_power :=
+  | (n : u32) : u32 -> (
+    let low := (1 + n % 2) * (1 + n / 2 % 2 * 3) * (1 + n / 4 % 2 * 15);
+    low * (1 + n / 8 % 2 * 255) * (1 + n / 16 * 65535)
+  )
+
+// Set the lowest bit of a word when what was lost below it is not zero. It
+// then still tells a tie from what lies above one.
+let jammed :=
+  | (word lost : u32) : u32 -> match lost with
+    | 0 -> word
+    | _ -> word / 2 * 2 + 1
+
+// A significand on its way out is a word for an f32 and two for an f64. Its
+// exponent is the field that the number has when the highest bit is set, plus
+// 4096, so one below the normal range stays unsigned.
+let f32_raised :=
+  | (exponent word : u32) : (u32, u32) -> match true with
+    | _ when 2147483647 < word -> (exponent, word)
+    | _ when word < 8388608    -> f32_raised (exponent - 8) (word * 256)
+    | _                        -> f32_raised (exponent - 1) (word * 2)
+
+let f64_raised :=
+  | (exponent low high : u32) : (u32, u32, u32) -> match true with
+    | _ when 2147483647 < high -> (exponent, low, high)
+    | _ when high = 0          -> f64_raised (exponent - 32) 0 low
+    | _ when high < 8388608 ->
+      f64_raised (exponent - 8) (low * 256) (high * 256 + low / 16777216)
+    | _ ->
+      f64_raised (exponent - 1) (low * 2) (high * 2 + low / 2147483648)
+
+// Shifted right by any count, with the bits lost jammed.
+let f32_lowered :=
+  | (word count : u32) : u32 -> match count < 32 with
+    | false -> jammed 0 word
+    | true  -> (
+      let scale := float_power count;
+      jammed (word / scale) (word % scale)
+    )
+
+let f64_lowered :=
+  | (low high count : u32) : (u32, u32) -> match true with
+    | _ when count = 0  -> (low, high)
+    | _ when count < 32 -> (
+      let scale := float_power count;
+      let moved := high % scale * float_power (32 - count);
+      (jammed (moved + low / scale) (low % scale), high / scale)
+    )
+    | _                 -> (f32_lowered (jammed high low) (count - 32), 0)
+
+// The number of a significand that is not zero, rounded once, to nearest with
+// ties to even. The bits below the ones that a format keeps say where the rest
+// lies. A carry out of the fraction moves the exponent up, from the greatest
+// finite number to infinity too. A subnormal number has no leading one.
+let f32_rounded :=
+  | (sign exponent word : u32) : u32 -> (
+    let (field, raised) := f32_raised exponent word;
+    let (least, down)   := match field < 4097 with
+      | true  -> (0, f32_lowered raised (4097 - field))
+      | false -> (field - 4097, raised);
+    let whole := down / 256;
+    let up    := match 128 < down % 256 + whole % 2 with
+      | true  -> 1
+      | false -> 0;
+    match least < 254 with
+      | true  -> sign + least * 8388608 + whole + up
+      | false -> sign + 2139095040
+  )
+
+let f64_rounded :=
+  | (sign exponent low high : u32) : (u32, u32) -> (
+    let (field, under, upper) := f64_raised exponent low high;
+    let (last, first)         := match field < 4097 with
+      | true  -> f64_lowered under upper (4097 - field)
+      | false -> (under, upper);
+    let least := match field < 4097 with
+      | true  -> 0
+      | false -> field - 4097;
+    let whole := last / 2048 + first % 2048 * 2097152;
+    let up    := match 1024 < last % 2048 + whole % 2 with
+      | true  -> 1
+      | false -> 0;
+    match least < 2046 with
+      | true  -> wide_sum whole (sign + least * 1048576 + first / 2048) up 0
+      | false -> (0, sign + 2146435072)
+  )
+
+// The exponent and the significand of a finite magnitude. The significand has
+// its leading one at bit 23 or 52, and a subnormal number has none.
+let f32_opened :=
+  | (magnitude : u32) : (u32, u32) -> match magnitude < 8388608 with
+    | true  -> (4097, magnitude)
+    | false -> (4096 + magnitude / 8388608, magnitude % 8388608 + 8388608)
+
+let f64_opened :=
+  | (magnitude : u32) : (u32, u32) -> match magnitude < 1048576 with
+    | true  -> (4097, magnitude)
+    | false -> (4096 + magnitude / 1048576, magnitude % 1048576 + 1048576)
+
+// The sum. The number of the greater magnitude comes first, so a NaN does.
+let f32_sum :=
+  | (x y : u32) : u32 -> match float_magnitude x < float_magnitude y with
+    | true  -> f32_joined y x
+    | false -> f32_joined x y
+
+// A sum of zero is positive unless both numbers are negative, and infinities
+// of two signs have none.
+let f32_joined :=
+  | (x y : u32) : u32 -> (
+    let large := float_magnitude x;
+    let small := float_magnitude y;
+    let alike := float_sign x = float_sign y;
+    match true with
+      | _ when 2139095040 < large -> 2143289344
+      | _ when large = 2139095040 -> match small = large with
+        | false -> x
+        | true  -> match alike with
+          | true  -> x
+          | false -> 2143289344
+      | _ when alike -> match small with
+        | 0 -> x
+        | _ -> f32_apart (float_sign x) large small true
+      | _ when small = large -> 0
+      | _ when small = 0     -> x
+      | _                    -> f32_apart (float_sign x) large small false
+  )
+
+// Two finite magnitudes above zero, the greater one first, as a sum or as a
+// difference. Both have seven more bits below. The second one moves to the
+// exponent of the first, and loses a bit only when it moves by more than
+// seven. Then the difference keeps all but one of its bits.
+let f32_apart :=
+  | (sign large small : u32) (alike : bool) : u32 -> (
+    let (field, first)  := f32_opened large;
+    let (other, second) := f32_opened small;
+    let moved := f32_lowered (second * 128) (field - other);
+    match alike with
+      | true  -> f32_rounded sign (field + 1) (first * 128 + moved)
+      | false -> f32_rounded sign (field + 1) (first * 128 - moved)
+  )
+
+let f64_sum :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let first  := float_magnitude high;
+    let second := float_magnitude other_high;
+    match wide_below low first other second with
+      | true  -> f64_joined other other_high low high
+      | false -> f64_joined low high other other_high
+  )
+
+let f64_joined :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let large := float_magnitude high;
+    let small := float_magnitude other_high;
+    let alike := float_sign high = float_sign other_high;
+    let left  := f64_rank low   large;
+    let right := f64_rank other small;
+    match true with
+      | _ when left = rank_nan   -> (0, 2146959360)
+      | _ when 2 < left + right  -> match alike with
+        | true  -> (low, high)
+        | false -> match right = rank_infinite with
+          | true  -> (0, 2146959360)
+          | false -> (low, high)
+      | _ when left = rank_zero  -> match alike with
+        | true  -> (low, high)
+        | false -> (0, 0)
+      | _ when right = rank_zero -> (low, high)
+      | _ when alike -> f64_apart (float_sign high) (low, large) (other, small) true
+      | _ when wide_same low large other small -> (0, 0)
+      | _ -> f64_apart (float_sign high) (low, large) (other, small) false
+  )
+
+// As f32_apart, with ten more bits below.
+let f64_apart :=
+  | (sign : u32) (large small : (u32, u32)) (alike : bool) : (u32, u32) -> (
+    let (low,   high)       := large;
+    let (other, other_high) := small;
+    let (field, first)  := f64_opened high;
+    let (least, second) := f64_opened other_high;
+    let (rest, moved)   :=
+      f64_lowered (other * 1024) (second * 1024 + other / 4194304) (field - least);
+    let whole := first * 1024 + low / 4194304;
+    let (under, upper) := match alike with
+      | true  -> wide_sum (low * 1024) whole rest moved
+      | false -> wide_difference (low * 1024) whole rest moved;
+    f64_rounded sign (field + 1) under upper
+  )
+
+// The difference adds the second number with the other sign.
+let f32_difference :=
+  | (x y : u32) : u32 -> f32_sum x (y + 2147483648)
+
+let f64_difference :=
+  | (low high other other_high : u32) : (u32, u32) ->
+    f64_sum low high other (other_high + 2147483648)
+
+// The product of two finite numbers above zero has both leading ones raised,
+// so its highest bit or the next one is set, and of its lower half only
+// whether it is zero counts.
+let f32_product :=
+  | (x y : u32) : u32 -> (
+    let sign  := float_sign x + float_sign y;
+    let left  := f32_rank (float_magnitude x);
+    let right := f32_rank (float_magnitude y);
+    match true with
+      | _ when left = rank_nan  -> 2143289344
+      | _ when right = rank_nan -> 2143289344
+      | _ when left + right = 2 -> match left with
+        | 1 -> (
+          let (field, first)  := f32_significand (float_magnitude x);
+          let (other, second) := f32_significand (float_magnitude y);
+          let (low, high)     := word_product first second;
+          f32_rounded sign (field + other - 4222) (jammed high low)
+        )
+        | _ -> 2143289344
+      | _ when 2 < left + right -> sign + 2139095040
+      | _                       -> sign
+  )
+
+let f32_significand :=
+  | (magnitude : u32) : (u32, u32) -> (
+    let (field, word) := f32_opened magnitude;
+    f32_raised field (word * 256)
+  )
+
+let f64_significand :=
+  | (low magnitude : u32) : (u32, u32, u32) -> (
+    let (field, high) := f64_opened magnitude;
+    f64_raised field (low * 2048) (high * 2048 + low / 2097152)
+  )
+
+let f64_product :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let sign  := float_sign high + float_sign other_high;
+    let left  := f64_rank low   (float_magnitude high);
+    let right := f64_rank other (float_magnitude other_high);
+    match true with
+      | _ when left = rank_nan  -> (0, 2146959360)
+      | _ when right = rank_nan -> (0, 2146959360)
+      | _ when left + right = 2 -> match left with
+        | 1 -> f64_multiplied sign (low, high) (other, other_high)
+        | _ -> (0, 2146959360)
+      | _ when 2 < left + right -> (0, sign + 2146435072)
+      | _                       -> (0, sign)
+  )
+
+// No sum of the parts below leaves two words: each adds at most two words to a
+// product of two others.
+let f64_multiplied :=
+  | (sign : u32) (first second : (u32, u32)) : (u32, u32) -> (
+    let (left, last)      := first;
+    let (right, other)    := second;
+    let (field, a, b)     := f64_significand left  (float_magnitude last);
+    let (least, c, d)     := f64_significand right (float_magnitude other);
+    let (lost, carry)     := word_product a c;
+    let (inner, inner_up) := word_product b c;
+    let (outer, outer_up) := word_product a d;
+    let (whole, whole_up) := word_product b d;
+    let (part, part_up)   := wide_sum inner inner_up carry 0;
+    let (rest, rest_up)   := wide_sum outer outer_up part  0;
+    let (half, half_up)   := wide_sum whole whole_up part_up 0;
+    let (under, upper)    := wide_sum half half_up rest_up 0;
+    f64_rounded sign (field + least - 5118) (jammed (jammed under rest) lost) upper
+  )

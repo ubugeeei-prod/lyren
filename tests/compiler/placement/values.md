@@ -266,7 +266,10 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | float_wider | An `f32` where a call takes an `f64`. | rejected type at `f32` |
 | float_guess | `n < x` of an `f64` after `let n := 3;`. | unsupported expression at `x` |
 | float_pattern | `1` as a pattern of an `f32`. | unsupported expression at `1` |
-| float_sum | `f64 0.1 + 0.2`. | unsupported expression at `f64` |
+| float_sum | `f64 0.1 + 0.2`. | `value 0x1.3333333333334p-2` |
+| float_arithmetic | `+`, `-` and `*` at `f32` and `f64`: ties, numbers just above one, carries, subnormal numbers, zeros and overflow, as bits. | logs one `y` for each |
+| float_invalid | `inf - inf` and `inf * 0` give one NaN, which no order holds for. | logs ` nnnn` and ` ny` twice, then `value nan` |
+| float_quotient | `f64 1 / 3`. | unsupported expression at `f64` |
 | float_bounded | `div (f32 3) 2`, which takes integers. | unsupported expression at `div` |
 | cell_region | A write through a loan of region `r`, as EFF.STATE.001. | `value 7` |
 | cell_second | Two loans, as EFF.STATE.003. | `value 9` |
@@ -499,9 +502,10 @@ name_passed, whose run gives a function, which prints as `other`. It leaves
 name_exact unsupported and rejects name_member and name_value at the same
 offsets.
 
-It accepts float_rounded, float_order, float_least, float_whole, float_infinity
-and float_passed, whose runs give the same values, and float_guess and
-float_sum, whose runs give `true` and `0x1.3333333333334p-2`. It rejects
+It accepts float_rounded, float_order, float_least, float_whole, float_infinity,
+float_passed, float_sum, float_arithmetic and float_invalid, whose runs give the
+same values, and float_guess and float_quotient, whose runs give `true` and
+`0x1.5555555555555p-2`. It rejects
 float_mixed and float_wider at the same offsets, and leaves float_pattern and
 float_bounded unsupported.
 
