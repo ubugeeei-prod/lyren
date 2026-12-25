@@ -55,8 +55,8 @@ fixture checks Darwin-specific errno and flags.
 
 [host.lyr](host.lyr) and [clock.lyr](clock.lyr) start with the calls through
 `host_process.lyr`. The clock supplies only the LRP3 extension. [report.lyr](report.lyr)
-uses the record store of the workspace, which imports the full LRP4 signatures.
-Their tables must have the tags `LRP2`, `LRP3` and `LRP4`.
+uses the record store of the workspace, which imports the full LRP7 signatures.
+Their tables must have the tags `LRP2`, `LRP3` and `LRP7`.
 
 The host launches itself by absolute path, checks empty and literal
 arguments and alternates stream and slice I/O on binary data. It checks

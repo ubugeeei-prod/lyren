@@ -166,16 +166,14 @@ exactly the editors above.
   such target before any write, then `No files changed.`
 - **Idempotence.** Running setup again reports each target as unchanged and
   writes nothing.
-- **Order of writes.** Setup first creates the missing directories with
-  `/bin/mkdir -p`. It then writes each file completely to `NAME.lyr-new`
-  without following a link and renames it over the target with
-  `/bin/mv -f`. If a write fails after an earlier rename, the rows already
-  printed list every changed file.
+- **Order of writes.** Setup first creates the missing directories. It then
+  writes each file completely to `NAME.lyr-new` without following a link and
+  renames it over the target. If a write fails after an earlier rename, the
+  rows already printed list every changed file.
 - **No project access.** Setup reads `HOME`, `XDG_CONFIG_HOME` and
   `XDG_DATA_HOME` with `/usr/bin/printenv`. It checks for editor
-  directories with `/bin/test -e`, which follows links. It never reads the
-  working directory or a workspace manifest. It neither starts an editor
-  nor downloads anything.
+  directories and follows links. It never reads the working directory or a
+  workspace manifest. It neither starts an editor nor downloads anything.
 - **Pinned server.** Every generated server command is the absolute path of
   the packaged `lyren` beside this tool. Neither `PATH` nor a project can
   substitute another program. Run setup again after moving the package.

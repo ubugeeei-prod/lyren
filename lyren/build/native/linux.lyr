@@ -21,14 +21,27 @@ let link_darwin :=
 let darwin_plan :=
   | (_ : u32) : u32 -> fail "backend.darwin_arm64 requires a Darwin arm64 host."
 
-// Open our own executable before spawning readlink. The child sees the
-// same open file on stdin even when argv[0] is just a PATH alias.
+// The link leads to the file of this process even when argv[0] is just a PATH alias.
 let executable_path :=
   | (_ : u32) -> (
-    let exe  := io_result (host_open (2097152, 0, "/proc/self/exe\x00"));
-    let args := "/usr/bin/readlink\x00-n\x00/proc/self/fd/0\x00";
-    filter_output (filter_fd args exe)
+    let link  := "/proc/self/exe\x00";
+    let start := size link;
+    let room  := alloc (start + 4096);
+    let _     := copy_octets room link 0;
+    let n     := io_result (host_readlink (start, room));
+    let _     := io_ensure (n < 4096) "The driver path is too long.\n";
+    let h     := reserve n;
+    let _     := write_all (data_fd 0) room start n;
+    h
   )
+
+let copy_octets :=
+  | (to from : bytes) (i : u32) : u32 -> match i = size from with
+    | true  -> 0
+    | false -> (
+      let _ := put (to, i, get (from, i));
+      copy_octets to from (i + 1)
+    )
 
 // The driver hands an image all of its input and reads its output after it
 // ends, so the image can buffer both, as the driver's own filters do. If a

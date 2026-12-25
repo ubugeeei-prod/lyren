@@ -170,15 +170,13 @@ let run_linked :=
     result
   )
 
-// A driver never changes its directory, so it asks once. pwd ends its line with
-// LF, which the path drops.
+// A driver never changes its directory, so it asks once.
 let current_path :=
   | (_ : u32) : u32 -> (
     let kept := load_word (scratch 0) directory_cell;
     match kept with
       | 0 -> (
-        let line := require_filter "/bin/pwd\x00-P\x00" 0;
-        let path := slice line 0 (length line - 1);
+        let path := working_directory 0;
         let _    := store_word (scratch 0) directory_cell path;
         path
       )
@@ -259,10 +257,15 @@ let ensure_parent :=
 
 let ensure_directory :=
   | (0   : u32) : u32 -> 0
-  | (dir : u32) : u32 -> (
-    let cmd := literal "/bin/mkdir\x00-p\x00--\x00";
-    require_filter (buffer (append cmd dir)) 0
-  )
+  | (dir : u32) : u32 -> made_directories dir (make_directories dir)
+
+let made_directories :=
+  | (dir folder_result : u32) : u32 -> match folder_result with
+    | 0 -> 0
+    | _ -> (
+      let _ := log (cat (literal "Cannot make the directory ") dir (literal ".\n"));
+      process_exit 1
+    )
 
 // Hash a field already in memory exactly as hash_field hashes a record.
 let hash_bytes :=
@@ -400,32 +403,14 @@ let read_entry :=
       )
   )
 
+// A missing or inaccessible cache cannot invalidate a successful task.
 let cache_directory :=
   | (0   : u32) : bool -> false
   | (dir : u32) : bool -> (
     match path_status dir with
       | blocked_path -> false
       | present_path -> true
-      | absent_path  -> create_cache dir
-  )
-
-// A missing or inaccessible cache cannot invalidate a successful task.
-// Run mkdir only for an absent directory. Keep diagnostics for required
-// outputs on the separate ensure_directory path.
-let create_cache :=
-  | (dir : u32) : bool -> (
-    let cmd  := literal "/bin/mkdir\x00-p\x00--\x00";
-    let argv := buffer (append cmd dir);
-    let pid  := host_fork 0;
-    match pid with
-      | 0 -> (
-        let _ := host_close 2;
-        let _ := host_exec argv;
-        let _ := process_exit 1;
-        false
-      )
-      | _ when pid < 2147483648 -> host_wait pid = 0
-      | _                       -> false
+      | absent_path  -> make_directories dir = 0
   )
 
 let save_slot :=

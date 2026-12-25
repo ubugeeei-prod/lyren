@@ -236,6 +236,7 @@ Programs built by lyren retain normal stdin/stdout and receive no process import
 
 For configurations, package resolution, caching and tasks, build the
 [native workspace CLI](../../.x/checks.md). Its driver uses
-LRP4 process bindings and stores records in a private seekable file. LRP5
+LRP7 process bindings, stores records in a private seekable file and makes and
+replaces files with [calls](../compiler/backends/native/file_process.lyr) of its own. LRP5
 adds [workers](../compiler/backends/native/workers.md) on threads of their own.
 The standalone driver here keeps C0 and the ELF emitter in one unit.

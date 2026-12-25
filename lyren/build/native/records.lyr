@@ -4,7 +4,10 @@
 let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
 let env.deps.compiler.backends.native.host_process.(host_arg, host_close, host_open)
 let env.deps.compiler.backends.native.host_process.(host_read, host_write)
-let env.deps.compiler.backends.native.host_process.(host_exec, host_fork, host_wait)
+let env.deps.compiler.backends.native.file_process.(host_folder, host_make_folder)
+let env.deps.compiler.backends.native.file_process.(host_remove_file)
+let env.deps.compiler.backends.native.file_process.(host_remove_folder, host_rename)
+let env.deps.compiler.backends.native.file_process.(host_stat)
 let env.deps.compiler.backends.native.report_process.(host_memfd, host_seek)
 let env.deps.compiler.backends.native.report_process.(host_monotonic, host_scratch)
 
@@ -387,18 +390,91 @@ let write_over :=
   )
 
 let move_file :=
-  | (from to : u32) : u32 -> (
-    let paths := cat from (literal "\x00") to;
-    let args  := buffer (append (literal "/bin/mv\x00-f\x00--\x00") paths);
-    let pid   := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let _ := host_exec args;
-        process_exit 127
-      )
-      | _ ->
-        io_ensure (io_result (host_wait pid) = 0) "Cannot replace a program.\n"
-  )
+  | (from to : u32) : u32 ->
+    io_ensure (replace_file from to = 0) "Cannot replace a program.\n"
 
 let {public} write_file :=
   | (path h : u32) : u32 -> save_mode path h 384
+
+// The functions below answer with zero or with a negative error of the system.
+
+// Give a file another path on the same disk, in place of a file that stands there.
+let {public} replace_file :=
+  | (from to : u32) : u32 -> (
+    let names := buffer (cat from (literal "\x00") to);
+    host_rename (length from + 1, names)
+  )
+
+let {public} remove_file :=
+  | (path : u32) : u32 -> host_remove_file (buffer path)
+
+// Only an empty directory goes.
+let {public} remove_directory :=
+  | (path : u32) : u32 -> host_remove_folder (buffer path)
+
+// What stands at a path or where a link there leads: 4 for a directory, 8 for a file,
+// another number for anything else and 0 for nothing. A path that this process may not
+// look at counts as nothing.
+let {public} standing_kind :=
+  | (path : u32) : u32 -> (
+    let n    := length path;
+    let at   := n + 1;
+    let room := alloc (at + 144);
+    let _    := read_all (data_fd 0) room 0 n;
+    match host_stat (at, room) with
+      | 0 -> (
+        let file_mode := at + get (room, at);
+        get (room, file_mode + 1) / 16
+      )
+      | _ -> 0
+  )
+
+let {public} add_directory :=
+  | (path : u32) : u32 -> host_make_folder (511, buffer path)
+
+// Make a directory and those above it that are missing. One that is there is fine, and
+// another process may make it at the same time.
+let {public} make_directories :=
+  | (path : u32) : u32 -> (
+    let folder_result := make_directory_once path;
+    match 0 - folder_result with
+      | 2 -> (
+        let folder_start := leaf_start (buffer path) (length path);
+        match folder_start with
+          | 0 -> folder_result
+          | 1 -> folder_result
+          | _ -> (
+            let upper_result := make_directories (slice path 0 (folder_start - 1));
+            match upper_result with
+              | 0 -> make_directory_once path
+              | _ -> upper_result
+          )
+      )
+      | _ -> folder_result
+  )
+
+let make_directory_once :=
+  | (path : u32) : u32 -> (
+    let folder_result := add_directory path;
+    match folder_result with
+      | 0 -> 0
+      | _ -> match standing_kind path with
+        | 4 -> 0
+        | _ -> folder_result
+  )
+
+// The path from the root to the directory in which this process runs, without a link.
+let {public} working_directory :=
+  | (_ : u32) : u32 -> (
+    let room := alloc 4096;
+    let _    := io_result (host_folder room);
+    let n    := folder_end room 0;
+    let h    := reserve n;
+    let _    := write_all (data_fd 0) room 0 n;
+    h
+  )
+
+let folder_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ -> folder_end b (i + 1)

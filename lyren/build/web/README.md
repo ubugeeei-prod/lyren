@@ -16,7 +16,7 @@ process imports of the first one in front, see [join.sh](../../../.x/join.sh).
 4. `build/web/link.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
-Link the LRP4 image and install `web-link` in a private tool
+Link the LRP7 image and install `web-link` in a private tool
 directory. Build these native filters beside it.
 
 * [macro-filter](../../compiler/macros/) checks the templates.

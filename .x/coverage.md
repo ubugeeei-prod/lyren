@@ -105,7 +105,7 @@ a [decision](../lyren/.x/runner/legacy/slices.md#effects).
 ## CI report driver
 
 Follow the [Linux build steps](checks.md) in a trusted checkout.
-Build one LRP4 unit from [`records.lyr`](../lyren/build/native/records.lyr),
+Build one LRP7 unit from [`records.lyr`](../lyren/build/native/records.lyr),
 [`native_host.lyr`](native_host.lyr) and the following files in this order.
 [join.sh](join.sh) puts the process imports of `records.lyr` in front.
 
@@ -129,7 +129,7 @@ chmod 700 "$work/probes"
 ```
 
 Count the entire source against C0's 122,879-byte limit. The bound unit
-starts with `LRP4`, 21 little-endian import indices and the four-byte B0
+starts with `LRP7`, 33 little-endian import indices and the four-byte B0
 header. Each remaining instruction takes five bytes. C0's limit of 51,136
 instructions applies before it removes unreachable code.
 

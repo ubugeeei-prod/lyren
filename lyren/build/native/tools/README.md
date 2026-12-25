@@ -9,12 +9,12 @@ workspace filter or compiled project.
 ## Assemble the driver
 
 Use the current process binder. Check the first four bytes of each
-process table for `LRP4` before linking. The binder is the concatenation
+process table for `LRP7` before linking. The binder is the concatenation
 of [the ordered core sources](../../../bootstrap/c0/core/) and
 `lyren/compiler/backends/native/process_entry.lyr`. That backend also has
 [the sources of the linker](../../../compiler/backends/native/README.md#compact-linux-programs).
 
-Each LRP4 process starts with the [record store](../records.lyr). It imports the
+Each LRP7 process starts with the [record store](../records.lyr). It imports the
 process files, which [join.sh](../../../../.x/join.sh) puts in front of it.
 
 The driver starts with [memory.lyr](../../../cli/memory.lyr), whose header asks
@@ -135,7 +135,7 @@ refuses one that is not absolute or holds a control byte. Before linking,
 PROGRAM.o must be an arm64 Mach-O object. The linker runs with the
 inherited environment. It is `/usr/bin/ld`, or the absolute path in
 `LYREN_LD` when that is set and not empty. Afterwards PROGRAM.link must be an arm64
-executable, and only then does `/bin/mv -f` replace PROGRAM. Linux
+executable, and only then does a rename replace PROGRAM. Linux
 helpers refuse it. Operation 47 prints the same checked SDK path, NUL and
 the linker path. The driver keys a Darwin product by them, so another SDK
 or linker relinks.
@@ -183,7 +183,7 @@ directly. It marks the errno descriptor close-on-exec, so a real exit
 127 remains distinguishable from a failed launch.
 
 The host needs procfs, GNU `/usr/bin/readlink` and `/bin/ls --zero`.
-These fixed metadata commands run with empty environments. LRP4 limits
+These fixed metadata commands run with empty environments. The process calls limit
 each packed request to 32768 bytes including helper fields and NULs.
 Large inventories must fit the S0 arena. Supervised delegation preserves
 normal exit codes, mapping signals to 128 plus the signal number. Some
