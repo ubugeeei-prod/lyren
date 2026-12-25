@@ -46,6 +46,7 @@ An output of 4,096 bytes or more shows its length.
 | [tables](tables.lyr) | Two vectors of 524,288 numbers, and a third one that has no room. |
 | [packed](packed.lyr) | A vector of 2,097,152 octets, whose view is read as `bytes` ten times. |
 | [shared](shared.lyr) | A vector and texts that grow towards each other in one space, and a text that has no room. |
+| [bits](bits.lyr) | Sums of `&`, `\|` and `^` of 100,000 drawn pairs of 32 bits and of 50,000 pairs of 64 bits. Python's integers gave them. The [linker](../../../lyren/compiler/backends/native/README.md#compact-linux-programs) has to know the function that joins bits. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
@@ -55,6 +56,8 @@ events show what happened to each slot.
 Each of these changes makes the suite fail:
 
 - A division that does not read what the checker proved: refined tests its divisors.
+- A generator or a C0 that writes the digits of `word_and` in another way: the linker
+  does not know the function that joins bits. Teach it the new one.
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
 - A slot from the list that keeps its block: blocks says that the array space is full.

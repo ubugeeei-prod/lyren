@@ -158,6 +158,12 @@ The image, the state and the code of a program have these properties.
   generator compares a called routine with that text, never its name or place,
   and writes a few instructions for the call. Fuel and traps stay those of the
   records. A routine that differs is an ordinary call.
+- **Bits.** B0 has no operator on bits. The [generator of the full
+  dialect](../../../generate/lowering.md) writes `x & y` as a sum of sixteen digits,
+  for which C0 makes 351 records. If their slots and numbers are right and nothing
+  leads into them, they are a group of one `and`. A function of 360 records that does
+  nothing else is a group for its caller. Both charge the 1,439 or 1,605 instructions
+  of the records. The generator for macOS and the ordinary lowerer run the records.
 - **Frame pointer.** `ebp` is the frame pointer as an address, so an access to a
   slot is one instruction. The memory starts at a multiple of 65,536, so the low
   half of `ebp` is the word at 0 at all times. A store that reaches this word
@@ -210,7 +216,7 @@ The suite of [random images](../../../../tests/compiler/images/) runs each image
 in a machine that follows the [B0 rules](../../../bootstrap/b0/README.md) and
 compares exit status and output with those of the lowered programs. It draws
 operand stacks near both ends, slots, helpers with one changed record, branches
-into groups, and fuel that ends inside a segment. Before you trust it with a new
+into groups, the digits that join bits, and fuel that ends inside a segment. Before you trust it with a new
 group, put a wrong check into the generator, to see that the suite finds it.
 
 ## Files and folders on Linux x86-64

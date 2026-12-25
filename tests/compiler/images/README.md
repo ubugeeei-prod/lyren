@@ -27,14 +27,19 @@ writes its operands and the first slots of its frame.
   branch enters a group, or a helper is only nearly the one of C0.
 
 After the 200 random images come four that read and write a byte inside 4,096
-calls or one more.
+calls or one more. The next 80 also have the function that joins the bits of two
+words, as the [generator](../../../lyren/generate/bits.lyr) writes it, and the same
+digits for any two slots. In the last 42 the operands, the return addresses or the
+frames are about to run out where bits are joined, or a helper that this needs has
+another number in it, or one record of the function is another one, or a branch enters
+the digits.
 
 ## What is compared
 
 Each image goes through the plain lowerer, through `program` or `filter`, and as
 a table with the imports of LRP4 or LRP5 through `./link`. Each program runs with
-the fuel that the image needs, with one unit less and with a part of it. The
-suite changes the budget in the file of the program for that.
+the fuel that the image needs, with 10,000 units more if it ends, with one unit less
+and with a part of it. The suite changes the budget in the file of the program for that.
 
 The exit status and the output have to agree. The message on the standard error
 does not count, because the compact programs [differ

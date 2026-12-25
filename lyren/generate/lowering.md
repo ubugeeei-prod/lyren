@@ -228,16 +228,15 @@ value. Status 1 means it failed and already dropped what it held.
   of its sign. Only more words take a step, for the ones above its own:
   `let (v5, v6) := (v4, 0);`, or `0 - v4 / 2147483648` for a signed one. A check of
   `u8 n` comes first: `match 255 < v1 with | true -> failed_with m 773 | false -> (0, 0)`.
-- **Bits.** S0 has no operator on bits, so they become its arithmetic.
-  `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
-  mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
-  `a | b` or `a ^ b` calls `word_and`, `word_or` or `word_xor`, which only
-  a program that joins bits ends with. `word_and` adds sixteen digits of
-  two bits: digits `a` and `b` have the product 0, 1, 2, 3, 4, 6 or 9,
-  and `177 % (a * b + 1) % 4` is the digit of `a & b` for each. `a | b` is
-  `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice.
-  See their [cost](limits.md). A smaller type wraps `<<` as it
-  does a product, `~a` of a `u8` is `255 - a`, and the copies of a sign join like
+- **Bits.** S0 has no operator on bits, so they become its arithmetic. `~a` is
+  `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a mask of low bits
+  such as `a & 255` is `a % 256`. Any other `a & b`, `a | b` or `a ^ b` calls
+  `word_and`, with which only a program that joins bits ends. It adds sixteen digits of
+  two bits: digits `a` and `b` have the product 0, 1, 2, 3, 4, 6 or 9, and
+  `177 % (a * b + 1) % 4` is the digit of `a & b` for each. `a | b` is
+  `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice. The lowerer for
+  Linux makes [one instruction](limits.md) of `word_and`. A smaller type wraps `<<` as
+  it does a product, `~a` of a `u8` is `255 - a`, and the copies of a sign join like
   other bits. A longer number joins word by word, so `a & 0x7ff0000000000000` of a
   `u64` is `(0, word_and v2 2146435072)`, and its shift takes bits from the word
   beside: `a >> 7` is `(v1 / 128 + v2 * 33554432, v2 / 128)`. A count of the width

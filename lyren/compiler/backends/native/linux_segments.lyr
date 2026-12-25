@@ -10,6 +10,8 @@
 //   24  the call of the helper that loads a word
 //   25  the call of the helper that writes a word
 //   26  Zero to a trap
+//   28  the digits that join the bits of two slots
+//   29  the call of a function that does nothing else
 //
 // The process linker writes one more itself:
 //
@@ -23,12 +25,14 @@ let code_fuse :=
     let next := match op with
       | 1  -> match get (b, p + 5) with
         | 14 -> code_groups b i p
-        | _  -> 1
+        | 1 when code_aim b p = 177 -> code_digits b i p
+        | _                         -> 1
       | 14 -> (
         let kind := code_helper b p;
-        match kind < 4 with
-          | true  -> 14
-          | false -> 19 + kind
+        match kind with
+          | 7               -> 29
+          | _ when kind < 4 -> 14
+          | _               -> 19 + kind
       )
       | 13 -> match code_trapping b (code_aim b p) with
         | 0 -> 13
@@ -63,19 +67,118 @@ let code_groups :=
       | 0 -> 1
       | _ when 0 < code_starts b (i + 1) -> 1
       | 3 when n + 65535 < 131071        -> 22
-      | _ when 2 < kind  -> 1
-      | _ when 0 < n % 4 -> 1
-      | _ when n - 16 < 1001 -> (
+      | _ when 2 < kind -> 1
+      | _ when code_is_slot n -> (
         let _ := put (b, p + 1, n / 4);
         19 + kind
       )
-      | _                    -> 1
+      | _                     -> 1
   )
+
+let code_is_slot :=
+  | (offset : u32) : bool -> match offset % 4 with
+    | 0 -> offset - 16 < 1001
+    | _ -> false
+
+// S0 has no operator on bits. It writes x & y as the sum of sixteen digits of two
+// bits, 177 % (x / w % 4 * (y / w % 4) + 1) % 4 * w for each power w of four. C0
+// makes 351 records of it, and one instruction does the same. As with the helpers of
+// C0, the records tell and no name. The slots of x and y take the first two bytes.
+let code_digits :=
+  | (b : bytes) (i p : u32) : u32 -> (
+    let x      := code_aim b (p + 5);
+    let y      := code_aim b (p + 35);
+    let shared := match code_is_slot x with
+      | false -> false
+      | true  -> match code_is_slot y with
+        | false -> false
+        | true  -> code_spells_digits b p x y (code_aim b (p + 10)) 1;
+    match shared with
+      | false -> 1
+      | true  -> match code_helper b (p + 10) with
+        | 1 when code_whole b (i + 1) (i + 350) -> (
+          let _ := put (b, p + 1, x / 4) + put (b, p + 2, y / 4);
+          28
+        )
+        | _                                     -> 1
+  )
+
+// Whether nothing leads to a record from i to the last one. The end of the image has
+// a mark, too.
+let code_whole :=
+  | (b : bytes) (i last : u32) : bool -> match code_starts b i with
+    | 0 when i < last -> code_whole b (i + 1) last
+    | 0               -> true
+    | _               -> false
+
+let code_spells_digits :=
+  | (b : bytes) (p x y load weight : u32) : bool -> match weight with
+    | 0 -> true
+    | _ -> match code_spells b "vxLwQ4RyLwQ4RM1AR4RwM" p 0 x y load weight with
+      | false -> false
+      | true  -> match get (b, p + 105) with
+        | _ when weight = 1 -> code_spells_digits b (p + 105) x y load 4
+        | 5                 -> code_spells_digits b (p + 110) x y load (weight * 4)
+        | _                 -> false
+
+// Whether the records at p spell the text from i on, with the letters of elf_helpers.
+// A digit is a constant, v is 177, and L calls the helper at to.
+let code_spells :=
+  | (b text : bytes) (p i x y to weight : u32) : bool -> match i = size text with
+    | true  -> true
+    | false -> (
+      let (op, number) := match get (text, i) with
+        | 65  -> (5, 0)
+        | 76  -> (14, to)
+        | 77  -> (7,  0)
+        | 81  -> (8,  0)
+        | 82  -> (9,  0)
+        | 114 -> (15, 0)
+        | 118 -> (1, 177)
+        | 119 -> (1, weight)
+        | 120 -> (1, x)
+        | 121 -> (1, y)
+        | _   -> (1, get (text, i) - 48);
+      match get (b, p) - op + (code_aim b p - number) with
+        | 0 when get (b, p) = op -> code_spells b text (p + 5) (i + 1) x y to weight
+        | _                      -> false
+    )
+
+// Whether the function at p only joins the bits of its two inputs: it takes a frame
+// of 16 bytes, stores them, adds the digits, gives the frame back and returns.
+let code_joins :=
+  | (b : bytes) (p left : u32) (texts : bytes) : bool -> (
+    let move  := code_aim b (p + 5);
+    let store := code_aim b (p + 15);
+    let load  := code_aim b (p + 40);
+    match true with
+      | _ when left < 360 -> false
+      | _ when code_differs b "xL" p (0 - 16) 0 move      -> false
+      | _ when code_differs b "yLxL" (p + 10) 32 36 store -> false
+      | _ when code_differs b "xLr" (p + 1785) 16 0 move  -> false
+      | _ when code_other b p left move texts 112 20      -> false
+      | _ when code_other b p left store texts 54 58      -> false
+      | _ when code_other b p left load texts 20 34       -> false
+      | _ -> code_spells_digits b (p + 30) 32 36 load 1
+  )
+
+let code_differs :=
+  | (b text : bytes) (p x y to : u32) : bool ->
+    match code_spells b text p 0 x y to 0 with
+      | true  -> false
+      | false -> true
+
+// Whether the function at to is not the helper with the n records of the text at i.
+let code_other :=
+  | (b : bytes) (p left to : u32) (texts : bytes) (i n : u32) : bool ->
+    match elf_match b (5 * to + 4) (p / 5 + left - to) texts i n with
+      | true  -> false
+      | false -> true
 
 // What an operation does, in one word: the operands that it pops (2 bits),
 // its peak above the depth before it (3), what it pushes (2), the return
 // addresses that it needs (2), whether it ends a segment (1), its records
-// (3) and its fuel. A stream ends a segment, since what the program wrote
+// (9) and its fuel. A stream ends a segment, since what the program wrote
 // before a trap counts.
 let code_effect :=
   | (op : u32) : u32 -> match op with
@@ -99,11 +202,13 @@ let code_effect :=
     | 24             -> code_facts 1 3 1 27 + 128
     | 25             -> code_facts 2 2 1 53 + 128
     | 26             -> code_facts 1 0 0 1
-    | _              -> code_facts 0 0 0 1 + 512
+    | 28             -> code_facts 0 7 1 1439 + 128 + 1024 * 350
+    | 29             -> code_facts 2 5 1 1605 + 256
+    | _              -> code_facts 0 0 0 1    + 512
 
 let code_facts :=
   | (pops peak pushes fuel : u32) : u32 ->
-    pops + 4 * peak + 32 * pushes + 1024 + 8192 * fuel
+    pops + 4 * peak + 32 * pushes + 1024 + 524288 * fuel
 
 // Follow the records from i to the end of their segment. depth starts at
 // 128, and low and high are its bounds. more is the number of return
@@ -115,8 +220,8 @@ let code_scan :=
     let least := depth - does % 4;
     let peak  := depth + does / 4 % 8;
     let after := least + does / 32 % 4;
-    let stop  := i + does / 1024 % 8;
-    let spent := fuel + does / 8192;
+    let stop  := i + does / 1024 % 512;
+    let spent := fuel + does / 524288;
     let down  := match least < low with
       | true  -> least
       | false -> low;
@@ -304,12 +409,14 @@ let code_called :=
 
 // The helper of C0 whose first record is at p, or zero. It takes a constant: 1
 // loads and 2 stores a slot, 3 moves the frame pointer. Or operands: 4 checks an
-// index, 5 loads a word and 6 writes one.
+// index, 5 loads a word and 6 writes one. Not of C0 is 7, which joins the bits of its
+// two inputs.
 let code_kind :=
   | (b : bytes) (p left : u32) (texts : bytes) : u32 -> match get (b, p) with
     | 1 when elf_match b p left texts 20  34 -> 1
     | 1 when elf_match b p left texts 54  58 -> 2
     | 1 when elf_match b p left texts 112 20 -> 3
+    | 1 when code_joins b p left texts       -> 7
     | 3 when elf_match b p left texts 28  26 -> 5
     | 3 when elf_match b p left texts 182 52 -> 6
     | 3 when elf_match b p left texts 132 50 -> (

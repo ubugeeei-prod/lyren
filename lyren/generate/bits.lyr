@@ -66,12 +66,21 @@ let emit_joined :=
       | _                               -> emit_joined_words g b operator first second
   )
 
+// x + y counts each bit that both have twice, so x | y takes them off once and x ^ y
+// twice.
 let emit_joined_words :=
   | (g b : bytes) (operator first second : u32) : u32 -> (
     let _ := match operator with
-      | 38  -> emit_text g "word_and "
-      | 124 -> emit_text g "word_or "
-      | _   -> emit_text g "word_xor ";
+      | 38 -> 0
+      | _  -> (
+        let _ := emit_operand g b first;
+        let _ := emit_text g " + ";
+        let _ := emit_operand g b second;
+        match operator with
+          | 124 -> emit_text g " - "
+          | _   -> emit_text g " - 2 * "
+      );
+    let _ := emit_text g "word_and ";
     let _ := emit_operand g b first;
     let _ := emit_byte g 32;
     let _ := emit_operand g b second;
@@ -410,33 +419,21 @@ let flip_parts :=
       flip_parts g b ty operand words (i + 1)
     )
 
-// A program that joins bits ends with the helpers it calls, so any other
-// one does not pay for them. word_and adds the bits that its words share,
-// two at a time: digits a and b from 0 to 3 have the product 0, 1, 2, 3, 4,
-// 6 or 9, which decides a & b, and 177 % (a * b + 1) % 4 gives it for each.
-// All sixteen digits stand in one expression, since a call or a loop costs
-// more than a digit. x + y counts each shared bit twice, so x | y takes
-// them off once and x ^ y twice.
+// A program that joins bits ends with word_and, so any other one does not pay for
+// it. It adds the bits that its words share, two at a time: digits a and b from 0 to 3
+// have the product 0, 1, 2, 3, 4, 6 or 9, which decides a & b, and
+// 177 % (a * b + 1) % 4 gives it for each. All sixteen digits stand in one expression,
+// since a call or a loop costs more than a digit. The lowerer for Linux knows this
+// function by its code and puts one instruction in its place, see code_joins of
+// linux_segments.lyr. So change both together.
 let emit_bit_helpers :=
   | (g : bytes) : u32 -> match get (g, 124) with
     | 0 -> 0
     | _ -> (
-      let _ := emit_helper_head g "and";
-      let _ := emit_text        g "(\n";
-      let _ := emit_digit       g 1;
-      let _ := emit_text        g "  )\n";
-      let _ := emit_helper_head g "or";
-      let _ := emit_text        g "x + y - word_and x y\n";
-      let _ := emit_helper_head g "xor";
-      emit_text g "x + y - 2 * word_and x y\n"
+      let _ := emit_text g "\nlet word_and :=\n  | (x y : u32) : u32 -> (\n";
+      let _ := emit_digit g 1;
+      emit_text g "  )\n"
     )
-
-let emit_helper_head :=
-  | (g : bytes) (name : bytes) : u32 -> (
-    let _ := emit_text g "\nlet word_";
-    let _ := emit_text g name;
-    emit_text g " :=\n  | (x y : u32) : u32 -> "
-  )
 
 // The digits from the one that counts weight up, one on a line.
 let emit_digit :=

@@ -45,15 +45,15 @@ thirteen comparisons. A guard takes its own word beside its comparison's: a
 match on a word fits twenty arms such as `m when m = 3`, and one more
 reaches limit 7.
 A shift by a numeral, `~` and a low mask take two B0 instructions beside
-the read of their operand. A call of `word_and` takes 1,516 and one of
-`word_or` or `word_xor` about 1,790, where an addition takes 34, because
-C0 reads a word from memory in some 30 and each digit reads both. A loop
-of 1,000,000 calls took about 2.4 µs for each on Linux x86-64, a shared
-machine. A table of 256 nibble pairs in the machine took as long, and a
-loop over the 32 bits more than ten times as many instructions. So a
-format that packs disjoint fields is much cheaper with `+` than with `|`.
-The three helpers take 1.2 KB of the output, and `word_and` 371 B0
-instructions of a program that calls it. Bits of a `u128` call it four times.
+the read of their operand. A call of `word_and` takes 1,605 from the budget of the
+program, where an addition takes 34, because
+C0 reads a word from memory in some 30 and each digit reads both. A
+loop over the 32 bits takes more than ten times as many. Bits of a `u128` call it
+four times. So a format that packs disjoint fields leaves more of the budget with `+`
+than with `|`. On Linux x86-64 the time is another one: the lowerer puts one
+instruction in the place of the call. 2,000,000 rounds with one `^` took 10.0 ms, and
+8.5 ms without it. The records themselves, which run on macOS, took 78 ms on the same
+machine. `word_and` takes 1 KB of the generated text and 360 B0 instructions.
 Each value of a `u128` takes four words of its function, so one of three such
 inputs has room for eleven results.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its

@@ -4,14 +4,19 @@
 // nearly one that a lowerer knows, or a branch enters it behind its start.
 //
 // A drawing is a region with the image and behind it the state of the dice, the
-// place of the next record, the number of routines and where they start.
+// place of the next record, the number of routines, the number of kinds of pieces, the
+// place of the routine that joins bits and where the other routines start.
 let draw_dice     := 32768
 
 let draw_next     := 32772
 
 let draw_count    := 32776
 
-let draw_routines := 32780
+let draw_kinds    := 32780
+
+let draw_joiner   := 32784
+
+let draw_routines := 32788
 
 // The imports of a process have the records from 1 on. Four records behind them
 // select the standard output, which a process has to do. Another program jumps
@@ -34,9 +39,20 @@ let draw_put    := 194
 
 let draw_show   := 246
 
+// One in six pieces of a drawing with bits joins two words.
 let draw_image :=
+  | (seed : u32) : bytes -> draw_whole (new_drawing (seed * 2654435769 + 1))
+
+let draw_bits :=
   | (seed : u32) : bytes -> (
-    let b     := new_drawing (seed * 2654435769 + 1);
+    let b := new_drawing (seed * 2654435769 + 1);
+    let _ := put_word b draw_kinds 23;
+    let _ := draw_join_routine b;
+    draw_whole b
+  )
+
+let draw_whole :=
+  | (b : bytes) : bytes -> (
     let _     := draw_routine b (roll b 4);
     let _     := start_here b;
     let _     := move_frame b (some_room b);
@@ -48,9 +64,10 @@ let draw_image :=
 
 let new_drawing :=
   | (dice : u32) : bytes -> (
-    let b := alloc 32792;
+    let b := alloc 32804;
     let _ := copy_into b 0 "LB0\x01" 0;
-    let _ := put_word b draw_dice dice;
+    let _ := put_word b draw_dice  dice;
+    let _ := put_word b draw_kinds 19;
     let _ := roll b 2 + roll b 2;
     let _ := draw_helpers b;
     b
@@ -171,7 +188,7 @@ let draw_pieces :=
     | _ -> draw_pieces b (draw_piece b depth) (left - 1)
 
 let draw_piece :=
-  | (b : bytes) (depth : u32) : u32 -> match roll b 19 with
+  | (b : bytes) (depth : u32) : u32 -> match roll b (word b draw_kinds) with
     | 0  -> push b depth (some_number b)
     | 1  -> push_slot b depth
     | 2  -> store_slot b (at_least b depth 1)
@@ -190,7 +207,55 @@ let draw_piece :=
     | 15 -> draw_branch   b depth
     | 16 -> draw_loop     b depth
     | 17 -> draw_put_word b depth
-    | _  -> draw_stream   b depth
+    | 19 -> draw_digits b depth (some_offset b) (some_offset b)
+    | 20 -> draw_digits b depth (some_offset b) (some_offset b)
+    | 21 -> draw_join b (push_slot b (push b depth (some_number b)))
+    | 22 -> draw_join b (push b (push_slot b depth) (some_number b))
+    | _  -> draw_stream b depth
+
+// The routine that a program of S0 has for x & y, see bits.lyr of the generator.
+let draw_join_routine :=
+  | (b : bytes) : u32 -> (
+    let _ := put_word b draw_joiner (word b draw_next);
+    let _ := move_frame b (0 - 16);
+    let _ := use_helper b (push b 1 36) draw_store;
+    let _ := use_helper b (push b 1 32) draw_store;
+    let _ := draw_digits b 0 32 36;
+    let _ := move_frame b 16;
+    draw_record b 15 0
+  )
+
+let draw_join :=
+  | (b : bytes) (depth : u32) : u32 -> use_helper b depth (word b draw_joiner) - 1
+
+// The bits that two slots share, as sixteen digits of two bits.
+let draw_digits :=
+  | (b : bytes) (depth x y : u32) : u32 -> draw_digits_from b (depth + 1) x y 1
+
+let draw_digits_from :=
+  | (b : bytes) (depth x y weight : u32) : u32 -> match weight with
+    | 0 -> depth
+    | _ -> (
+      let _ := draw_record b 1 177;
+      let _ := draw_digit  b x weight;
+      let _ := draw_digit  b y weight;
+      let _ := draw_record b 7 0;
+      let _ := operate b (push b 2 1) 5;
+      let _ := operate b 2 9;
+      let _ := operate b (push b 2 4) 9;
+      let _ := operate b (push b 2 weight) 7;
+      let _ := match weight with
+        | 1 -> 0
+        | _ -> draw_record b 5 0;
+      draw_digits_from b depth x y (weight * 4)
+    )
+
+let draw_digit :=
+  | (b : bytes) (slot weight : u32) : u32 -> (
+    let _ := use_helper b (push b 0 slot) draw_load;
+    let _ := operate b (push b 1 weight) 8;
+    operate b (push b 1 4) 9
+  )
 
 let push_slot :=
   | (b : bytes) (depth : u32) : u32 ->
@@ -342,15 +407,8 @@ let start_here :=
 let deep_start :=
   | (b : bytes) (kind : u32) : u32 -> match kind with
     | 0 -> (
-      let n     := 4080 + roll b 24;
-      let _     := push b 0 n;
-      let start := word b draw_next;
-      let _     := draw_record b 3 0;
-      let _     := operate b (push b 2 1) 6;
-      let _     := draw_record b 3 0;
-      let _     := draw_record b 13 (word b draw_next + 2);
-      let _     := draw_record b 12 start;
-      level b (n + 1) (n + 1 - roll b 8)
+      let depth := push_many b (4080 + roll b 24);
+      level b depth (depth - roll b 8)
     )
     | 1 -> (
       let hole := nest b (4084 + roll b 14);
@@ -358,6 +416,19 @@ let deep_start :=
       unwind b hole
     )
     | _ -> 0
+
+// The numbers from n down to zero.
+let push_many :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _     := push b 0 n;
+    let start := word b draw_next;
+    let _     := draw_record b 3 0;
+    let _     := operate b (push b 2 1) 6;
+    let _     := draw_record b 3 0;
+    let _     := draw_record b 13 (word b draw_next + 2);
+    let _     := draw_record b 12 start;
+    n + 1
+  )
 
 // Nest so many calls with a number that each of them counts down. What follows
 // runs in the last one with that number as its operand, up to unwind.
@@ -431,3 +502,58 @@ let nested_streams :=
     let _    := draw_record b 0 0;
     drawn_image b
   )
+
+// Join bits where the operands, the return addresses or the frames are about to run
+// out, and where a helper that this needs has another number in it. Then one record of
+// the function is another one, or a branch enters the digits.
+let edge_of_bits :=
+  | (n : u32) : bytes -> (
+    let b      := new_drawing 0;
+    let _      := draw_join_routine b;
+    let joiner := word b draw_joiner;
+    let _      := start_here b;
+    let room   := match n - 28 < 5 with
+      | true  -> n - 14
+      | false -> 64512;
+    let _     := move_frame b room;
+    let depth := match true with
+      | _ when n < 20 -> join_either b (push_many b (4095 - n / 2)) (n % 2)
+      | _ when n < 28 -> (
+        let hole := nest b (4106 - n / 2);
+        let _    := level b (join_either b 1 (n % 2)) 1;
+        unwind b hole
+      )
+      | _ when n < 40 -> join_either b 0 1
+      | _             -> enter_digits b (n % 2);
+    let _ := match n with
+      | 33 -> record (b, draw_load  + 20,  1,  65535)
+      | 34 -> record (b, draw_store + 9,   1,  13)
+      | 35 -> record (b, draw_move  + 11,  1,  2)
+      | 36 -> record (b, draw_move  + 16,  1,  2)
+      | 37 -> record (b, joiner     + 70,  6,  0)
+      | 38 -> record (b, joiner     + 356, 7,  0)
+      | 39 -> record (b, joiner     + 359, 12, draw_trap)
+      | _  -> 0;
+    let _ := show_state b depth 6;
+    drawn_image b
+  )
+
+// A branch leads to the last record of the digits if the number is zero.
+let enter_digits :=
+  | (b : bytes) (number : u32) : u32 -> (
+    let three := push b (push b (push b 0 3) 4) number;
+    let hole  := word b draw_next;
+    let depth := draw_digits b (operate b three 13) 32 40;
+    let _     := record (b, hole, 13, word b draw_next - 1);
+    match number with
+      | 0 -> depth - 2
+      | _ -> depth
+  )
+
+// Two slots, or two operands with a call.
+let join_either :=
+  | (b : bytes) (depth kind : u32) : u32 -> match kind with
+    | 0 -> draw_digits b depth 32 40
+    | _ -> match depth < 2 with
+      | true  -> draw_join b (push b (push b depth 2863311530) 4042322160)
+      | false -> draw_join b depth
