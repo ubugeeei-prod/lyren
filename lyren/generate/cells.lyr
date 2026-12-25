@@ -109,8 +109,8 @@ let lend_local :=
       | _                              -> (loan_of ty, local_operand g index)
   )
 
-// The words of a product with owners that its place has now, or the loan of an array in
-// a field, which stays there.
+// The words of a product with owners that its place has now, or the loan of an array, a
+// vector or a cell in a field, which stays there.
 let lend_kept :=
   | (g b : bytes) (argument : u32) : (u32, u32) -> (
     let (ty, record) := named_place g b argument;
@@ -127,6 +127,8 @@ let lend_field :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when is_array own        -> (loan_of own, operand)
+      | _ when is_vector own       -> (loan_of own, operand)
+      | _ when is_cell own         -> (loan_of own, operand)
       | _                          -> lower g b argument
   )
 
@@ -498,6 +500,9 @@ let uses_swap  := 4
 // Some places of the program lie in slots and blocks, see lent_parts.lyr.
 let uses_inner := 8
 
+// A place whose cell moved away may end, so the drop has to know that there is none.
+let uses_empty := 16
+
 let note_cell_use :=
   | (g : bytes) (part : u32) : u32 -> (
     let whole := mask_union (get (g, 127)) uses_cells 1;
@@ -590,9 +595,17 @@ let emit_cell_uses :=
       | true  -> emit_cell_swap g
       | false -> 0;
     let _ := emit_text g "\nlet cell_drop :=\n";
-    let _ := emit_text g "  | (m : bytes) (cell : u32) : u32 -> (\n";
+    let _ := match mask_has (get (g, 127)) uses_empty with
+      | true  -> emit_drop_guard g
+      | false -> emit_text g "  | (m : bytes) (cell : u32) : u32 -> (\n";
     let _ := emit_text g "    let _ := cell_replace m cell 0 (word_at m 40);\n";
     emit_text g "    set_word m 40 cell\n  )\n"
+  )
+
+let emit_drop_guard :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "  | (m : bytes) (cell : u32) : u32 -> match immediate cell";
+    emit_text g " with | true -> 0 | false -> (\n"
   )
 
 let emit_cell_read :=

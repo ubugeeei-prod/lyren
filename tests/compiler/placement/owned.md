@@ -194,6 +194,11 @@ gives the same values and the same failure, and 2 for exchanged_field.
 | handed_refused | An arena refuses the box behind a call that handed the place on. | `r!4`, then `r-3` and `fail oom` |
 | handed_value | A function value that only reads takes a place, as another function writes one. | `heap-1` in the writer, then `value 4` |
 | handed_exchange | `mem.replace` and `mem.swap` of inputs. | Nothing drops before the end, then `value (1, 2, 6)` |
+| contents_vector | Three vectors of boxes pass through one place, two of them after a move. | `r+[1]` and `r-[1]` three times each |
+| contents_cell | A cell with a box moves away and a function fills the place. | Four boxes, each once, then `value 5` |
+| contents_record | A record with a cell, a vector and a box moves, and no arm fills the place. | Three boxes and one buffer, each once |
+| contents_arm | One arm moves a vector and a cell, and another one writes both. | `heap-8`, then `heap-1` and its buffer |
+| contents_exchange | `mem.swap` and `mem.replace` of vectors. | Three vectors, each once, then `value (2, 2, 3, 7)` |
 
 The checker and the evaluator give the same values and the same failure.
 
