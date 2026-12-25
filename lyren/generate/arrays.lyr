@@ -99,7 +99,9 @@ let fill_behind :=
   | (g b before : bytes) (first element early operand count at : u32) : (u32, u32) ->
     match is_array element with
       | true  -> fill_inner g b first element early operand count at
-      | false -> fill_flat g b before first element early operand count at
+      | false -> match lies_flat g element with
+        | true  -> fill_held g b before first element early operand count at
+        | false -> fill_flat g b before first element early operand count at
 
 let fill_flat :=
   | (g b before : bytes) (first element early operand count at : u32) : (u32, u32) -> (
@@ -264,11 +266,19 @@ let lower_index :=
   | (g b : bytes) (node : u32) : (u32, u32) ->
     match passes_loan g b (unwrapped b (first_child b node)) with
       | true  -> lend_place g b node
-      | false -> read_index g b node
+      | false -> match reads_item g b node with
+        | true  -> read_item_part g b node
+        | false -> read_index g b node
+
+// Whether a node is xs[i][j] or xs[i].y[j], where the place of the inner array needs one
+// name instead of the three of a slice.
+let reads_item :=
+  | (g b : bytes) (node : u32) : bool -> match selects_element b node with
+    | false -> false
+    | true  -> 0 < inner_type g b (first_child b (unwrapped b node))
 
 // Behind a local that a clause borrowed, an element at a numeral that copied_part does not
 // hold is unsupported. The checker takes it as a copy, so the clause may outlive the array.
-// For an element of a vector the checker keeps the loan, see selects_grown there.
 // One that writes a part of the local holds a loan of it and cannot.
 let read_index :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
@@ -277,9 +287,8 @@ let read_index :=
     let at      := node_start b node;
     let copied  := match index with
       | 0 -> false
-      | _ when opposite (numeral_node b (unwrapped b index)) -> false
       | _ when in_vector g b node -> false
-      | _                         -> outlives_local g b operand;
+      | _                         -> outlives_local g b node;
     let (found, place) := match copied with
       | true  -> not_lowered g (node_start b operand)
       | false -> lend_holder g b operand;
@@ -516,7 +525,8 @@ let read_element :=
 // Read some words of an element that lie behind the skipped ones.
 let read_part :=
   | (g b : bytes) ((block, start, place) : (u32, u32, u32))
-    (element skipped words at : u32) : u32 -> match comes_late g words 1 with
+    (element skipped words at : u32) : u32 ->
+    match element_waits g element skipped words with
     | true  -> late_element g (block, start, place) element skipped words at
     | false -> (
       let first := begin_words g words at;
@@ -532,12 +542,21 @@ let read_words :=
       emit_byte g 59
     )
     | false -> (
-      let _     := emit_comma g words i;
-      let whole := of_block block;
-      let width := words_of element;
-      let _     := emit_loaded g b element whole start place width (skipped + i);
+      let _ := emit_comma     g words i;
+      let _ := emit_item_word g b (block, start, place) element (skipped + i);
       read_words g b (block, start, place) element skipped words (i + 1)
     )
+
+// Word i of the value of an element. An array in it gets a block of its own.
+let emit_item_word :=
+  | (g b : bytes) ((block, start, place) : (u32, u32, u32)) (element i : u32) : u32 -> (
+    let whole := of_block block;
+    let width := flat_words g element;
+    let (word, array) := flat_word g element i;
+    match array with
+      | 0 -> emit_loaded     g b element whole start place width word
+      | _ -> emit_inner_load g b whole array start place width word
+  )
 
 // A block and the place of word i of an element of width words. place counts from the
 // element that start names, or from the first one of the block where it is zero.

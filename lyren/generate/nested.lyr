@@ -13,7 +13,7 @@
 // The words of an element, or how many small elements of one word an inner array has.
 let element_items :=
   | (g : bytes) (ty : u32) : u32 -> match is_array ty with
-    | false -> words_of ty
+    | false -> flat_words g ty
     | true  -> array_length g ty * element_items g (array_element g ty)
 
 // Whether a node is xs[i] for a single index.
@@ -29,27 +29,21 @@ let selects_element :=
       | _                             -> next_sibling b index = 0
   )
 
-// What a path of indices starts from, as g for g[i][j].
+// What a path of indices starts from, as g for g[i][j], also through g[i].y.
 let outer_array :=
-  | (b : bytes) (node : u32) : u32 -> match selects_element b node with
+  | (b : bytes) (node : u32) : u32 -> match passes_index b node with
     | true  -> outer_array b (first_child b (unwrapped b node))
     | false -> node
 
 // The type of the inner array that a path of indices names in a local or in what it
 // lends, or zero. It asks nothing of the generator that would run an index.
 let inner_type :=
-  | (g b : bytes) (node : u32) : u32 -> match selects_element b node with
+  | (g b : bytes) (node : u32) : u32 -> match passes_index b node with
     | false -> 0
     | true  -> (
-      let outer := unwrapped b (first_child b (unwrapped b node));
-      let held   := match selects_element b outer with
-        | true  -> inner_type g b outer
-        | false -> path_type  g b outer;
-      let element := match is_loan held with
-        | true  -> contents_type g (lent_inside held)
-        | false -> contents_type g held;
-      match is_array element with
-        | true  -> element
+      let ty := path_type g b node;
+      match is_array ty with
+        | true  -> ty
         | false -> 0
     )
 
@@ -78,14 +72,20 @@ let path_type :=
             part
           )
       )
+      | _ when selects_element b place -> (
+        let held := path_type g b (first_child b place);
+        match is_loan held with
+          | true  -> contents_type g (lent_inside held)
+          | false -> contents_type g held
+      )
       | _ -> 0
   )
 
 // The local that a path of indices starts with, or the node itself.
 let outer_holder :=
-  | (g b : bytes) (node : u32) : u32 -> match inner_type g b node with
-    | 0 -> node
-    | _ -> outer_holder g b (first_child b (unwrapped b node))
+  | (g b : bytes) (node : u32) : u32 -> match inside_array g b node with
+    | false -> node
+    | true  -> outer_holder g b (first_child b (unwrapped b node))
 
 let contents_type :=
   | (g : bytes) (ty : u32) : u32 -> match true with
@@ -102,27 +102,22 @@ let lend_holder :=
 
 let lend_inner :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let operand := first_child b node;
-    let index   := child_of b (sibling_of b operand);
-    let at      := node_start b node;
-    let (found, block) := lend_holder g b operand;
-    let (_, inner, extent, start) := viewed g found block;
-    let place := match generation_failed g with
-      | true  -> 0
-      | false -> lower_proved g b node index (length_from extent block);
+    let at := node_start b node;
+    let (element, part, (block, start, place), skipped) := flat_place g b node;
     match generation_failed g with
       | true  -> (0, 0)
       | false -> (
-        let count := array_length g inner;
+        let (width, more) := inner_steps g element part skipped;
+        let count := array_length g part;
         let value := begin_words g 3 at;
         let _     := emit_byte g 40;
         let _     := emit_operand g b block;
         let _     := emit_text g ", ";
-        let _     := emit_first_word g b start place count;
+        let _     := emit_inner_start g b start place width more;
         let _     := emit_text g ", ";
         let _     := emit_decimal g count;
         let _     := emit_text g ");";
-        (slice_type g (array_element g inner) (count + 1) at, value)
+        (slice_type g (array_element g part) (count + 1) at, value)
       )
   )
 
@@ -240,10 +235,11 @@ let place_inner :=
 let unwind_inner_lent := 112
 
 let inner_action :=
-  | (b : bytes) (argument action : u32) : u32 -> match true with
-    | _ when opposite (action = unwind_block_lent)    -> action
-    | _ when selects_element b argument               -> unwind_inner_lent
-    | _                                               -> action
+  | (g b : bytes) (argument action : u32) : u32 -> match true with
+    | _ when opposite (inside_array g b argument) -> action
+    | _ when action = unwind_block_lent           -> unwind_inner_lent
+    | _ when shows_product action -> shown_part_base + product_place action
+    | _                           -> action
 
 // The lines that print the elements of an inner array, one function for each level. from
 // is the place of its first word or small element.

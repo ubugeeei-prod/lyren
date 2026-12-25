@@ -30,6 +30,16 @@ say of them.
 | whole_written | 10,003 turns that write and exchange two arrays through loans, and `mem.replace` of rows. | `value ([4, 5, 1, 2, 3], [4, 5, 1, 2, 3], [4, 5, 1, 2, 3], ([[2, 3], [2, 3]], [[7, 1], [2, 3]]))` |
 | whole_fails | The right side of `a := e;` fails, which leaves `a` as it was. | `value (ok (), [10, 6], err "zero", [12, 6])` |
 | inner_written | Fields that are arrays and rows of arrays beside a box, also up to a failure. | `heap+4 heap-4`, then `value (ok (), (3, 7), err "zero", 4, [3, 5, 5], [[7, 8, 9], [1, 2, 3]])` |
+| inner_mixed | Elements that are records with arrays of small and wide numbers, records, options and rows. | `heap 0` and `value ((50, 2, 5000000000, 6000000000), (77, 6, 13, -30, -1), (none, 60, 8, 4), (5, 7, some 9, 6, 3), (8, 5000000000, 1, -3))` |
+| inner_returned | Calls take such an element or an array in it as a `mut` input. One fails while another waits, and one after a write. | `heap 0` and `value (err bounds, ok 1, err bounds, (70, 9, 5), (33, 9, 7))` |
+| inner_copied | Such an element copies into another one, a local, a literal, a function value, an option and a field, and both sides change after that. | `heap 0` and `value ((2022, 9922), (2022, 21, 2022), (19844, 9922, 9907))` |
+| inner_late | Calls read elements of 20 words from the block behind writes to them: an array of the element, a word, an exchange and a whole new element. | `heap 0` and `value ((801020201, 8), (203020202, 1), (102010402, 4), (104010404, 6), 4, 4, 8)` |
+| inner_order | The first arguments are copies of what an element holds. A call behind them writes its array, the element or both, or stands in an index that fails. | `heap 0` and `value ((101137, 17), (202227, 200780), (101143, 202220), (202344, 100357), ok 101125, err bounds)` |
+| inner_traded | `mem.swap` and `mem.replace` of such elements in a field beside a box, also where the new value fails. | `heap+5 heap-5`, then `value (err "zero", ok 48, (9, 7, 80), (2, 4))` |
+| inner_found | `slice.get` gives such an element to a guard, an arm and a function. | `heap 0` and `value (15, 6, 9, 100)` |
+| inner_exchanged | `mem.swap` of the arrays in two elements. | unsupported expression at `cs` |
+| inner_held | A clause reads an element of an array in an element and outlives both. | `heap 0` and `value 8` |
+| inner_printed | An array of such records as a result. | unsupported result at `main` |
 | pointer_wide | A write to a `u64`. | unsupported expression at `x` |
 | pointer_held | A pointer in a tuple. | unsupported expression at `ptr.from_ref x` |
 | pointer_unnamed | A pointer to a value without a name. | unsupported expression at `(u32 3)` |
@@ -44,5 +54,7 @@ and place_moved reach its limits, so the values of these four are worked out by 
 
 The checker accepts the three about arrays that end. The evaluator gives the same values
 for array_ends_views and array_ends_owner and reaches its limits in array_ends, so the
-values there are worked out by hand. It accepts the six about inner arrays, and the
-evaluator gives the same values, and `value (3, 90)` for inner_escape.
+values there are worked out by hand. It accepts the thirteen about inner arrays, and the
+evaluator gives the same values, and for the refused ones `value (3, 90)` for
+inner_escape, `value (1, 40, 6, 1)` for inner_exchanged and
+`value [crate (cells [1, 2], tag 3), crate (cells [4, 5], tag 6)]` for inner_printed.

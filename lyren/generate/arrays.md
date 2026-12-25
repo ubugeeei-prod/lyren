@@ -166,6 +166,30 @@ The elements of an array may be arrays. They lie flat in the block of the outer 
   call costs two passes over the row. Other rows may be lent to the same call. See
   [lent_rows.lyr](lent_rows.lyr).
 
+## Records with arrays as elements
+
+A record or a tuple with arrays in it, as in `array crate 2` with `crate := (tag : u8,
+cells : array u32 3)`, is a flat element too. The bytes of `cells` lie in the block of
+the outer array, each part at a multiple of its step. In a local, an argument and a
+[vector](vectors.md) the record keeps a block for each array, and
+[flat_elements.lyr](flat_elements.lyr) goes from one to the other.
+
+- **Reads.** `cs[i].cells[j]` names the place of the first inner element and reads one
+  element there, which is one variable more than `cs[i].tag`. No block is made.
+- **By value.** `cs[i]`, `cs[i].cells`, `slice.get i s` and the old value of
+  `mem.replace cs[i] e` get a block for each array, and later writes to either side do not
+  reach the other.
+- **Late reads.** A call may read the words of `cs[i].y` by itself, see
+  [late.lyr](late.lyr). A part with an array in it never comes late, since its read makes
+  a block.
+- **Writes.** `cs[i].cells[j] := e;` and `cs[i].tag := e;` store into the outer block. A
+  whole array or record goes in with `block_fill`, and its own blocks go after that.
+- **Loans.** `f cs[i]` and `f cs[i].cells` for a `mut` input go as a
+  [row](#inner-arrays) does. The call gets copies, and the bytes return after it, also
+  where it fails.
+- **Clauses.** A clause that only reads `cs[1].cells[0]` holds a copy of that number, as for
+  `xs[1]`, see [held elements](lowering.md).
+
 ## Whole arrays
 
 `a := e;`, `mem.replace a e` and `mem.swap a b` of locals and of `mut` inputs copy the
@@ -454,7 +478,8 @@ limit 14.
 - An index in hex.
 - An array in an option, a result or a sum that `main` gives.
 - Arrays of owned elements.
-- An array in a record that is an element, as `cs[i].xs`.
+- `mem.swap` and `mem.replace` of an array in an element, as `cs[i].xs`, and an array of
+  such records that `main` gives.
 - A call that borrows an inner array and gives back what may lead into it, as a slice or
   a `mut` loan, see [inner arrays](#inner-arrays). So is a function value that keeps a
   row, as `let h := f g[i];`, a row before `|>`, and one for a call that may pause.

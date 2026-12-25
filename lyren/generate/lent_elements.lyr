@@ -124,7 +124,7 @@ let holder_access :=
       | 0 -> 0
       | _ -> local_type g (local - 1);
     match node_kind b place with
-      | _ when 0 < inner_type g b place -> holder_access g b (first_child b place)
+      | _ when inside_array g b place -> holder_access g b (first_child b place)
       | 1  -> access_of g b operand
       | 26 -> match true with
         | _ when local = 0 -> unstated_place
@@ -154,6 +154,21 @@ let asks_writable :=
         | false -> refuse g violated_ownership begins
         | true  -> 0
   )
+
+// The words of an element of a vector, which keeps the blocks of its arrays.
+let read_plain :=
+  | (g b : bytes) ((block, start, place) : (u32, u32, u32))
+    (element skipped words at : u32) : u32 -> match lies_flat g element with
+    | false -> read_part g b (block, start, place) element skipped words at
+    | true  -> read_part g b (block, start, place) type_word skipped words at
+
+// A name for the words of a record where they lie cannot name its arrays, which have no
+// blocks there.
+let keeps_blocks :=
+  | (g : bytes) (ty : u32) (flat named : bool) : bool -> match true with
+    | _ when opposite flat  -> false
+    | _ when opposite named -> false
+    | _                     -> lies_flat g ty
 
 // Whether a local is a place of mut or a loan. Any other owner stays as it is.
 let may_change :=
@@ -214,9 +229,9 @@ let place_in_buffer :=
 // A call that gives a loan back may give one of the element. So it takes the element where
 // it lies, see bind_inside. Nothing has to go back or end then.
 let words_or_small :=
-  | (g b : bytes) (block start place element i left at : u32) : u32 ->
+  | (g b : bytes) (block start place element width i left at : u32) : u32 ->
     match packed_bytes g element with
-      | 0 -> words_named g b block start place (words_of element) i left at
+      | 0 -> words_named g b block start place width i left at
       | _ -> (
         let _ := note_cell_use g uses_small;
         let _ := emit_binding  g (fresh_variable g at);
@@ -263,22 +278,33 @@ let copy_element :=
     let (ty, before) := match generation_failed g with
       | true  -> (0, 0)
       | false -> part_of_element g b argument element;
-    let skipped := match vector with
-      | false -> before
-      | true  -> match in_block element with
-        | true  -> before + 1
-        | false -> before;
+    let flat    := match vector with
+      | true  -> false
+      | false -> lies_flat g element;
+    let skipped := match true with
+      | _ when flat -> (
+        let (word, _) := flat_word g element before;
+        word
+      )
+      | _ when opposite vector           -> before
+      | _ when opposite (in_block element) -> before
+      | _                                -> before + 1;
+    let width := match flat with
+      | true  -> flat_words g element
+      | false -> words_of element;
     match true with
       | _ when generation_failed g         -> (0, 0)
       | _ when opposite (has_records g ty) -> not_lowered g at
       | _ when words_of ty = 0             -> not_lowered g at
       | _ when opposite (place_of_type ty = expected) ->
         failed_pair (refuse g violated_type at)
+      | _ when keeps_blocks g ty flat named -> failed_pair
+        (lacking g lacking_expression at)
       | _ when named -> (
         let first := load_word g 36 + 1;
         let _     := note_cell_use g uses_read;
         let _     := note_cell_use g uses_inner;
-        let _     := words_or_small g b block start place element skipped
+        let _     := words_or_small g b block start place element width skipped
           (words_of ty) at;
         // The buffer reaches its arena, and what owns nothing does not.
         let _     := region_of g block |> doubted_region |> reach_value g ty first;
@@ -286,7 +312,9 @@ let copy_element :=
       )
       | _ -> (
         let count  := words_of ty;
-        let value  := read_part g b (block, start, place) element skipped count at;
+        let value  := match flat with
+          | true  -> read_part  g b (block, start, place) element before count at
+          | false -> read_plain g b (block, start, place) element skipped count at;
         let _      := note_effect g;
         let _      := note_cell_use g uses_read;
         let record := new_records g b value (words_of ty) at;
@@ -294,10 +322,15 @@ let copy_element :=
         let _      := emit_operand g b block;
         let _      := emit_byte g 59;
         let _      := emit_binding g (fresh_variable g at);
-        let _      := emit_first_word g b start place (words_of element);
+        let _      := emit_first_word g b start place width;
         let _      := emit_offset g " + " skipped;
         let _      := emit_byte g 59;
-        (waiting_element g element (words_of ty), record)
+        let own := match flat with
+          | true  -> lies_flat g ty
+          | false -> false;
+        match own with
+          | true  -> (held_part_base + product_place ty * 2 + 1, record)
+          | false -> (waiting_element g element (words_of ty), record)
       )
   )
 
