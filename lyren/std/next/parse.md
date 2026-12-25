@@ -51,8 +51,9 @@ value ()
   either case.
 - The answer is a `result`, and the checker refuses it where a number is asked for. So
   nobody computes with a number that was not there.
-- A smaller type comes from its mask, as in `u16 (port & 65535)`, which is exact below
-  the bound 65535.
+- An arm with a guard takes the number to a smaller type, as in
+  `| ok n when n < 65536 -> ok (u16 n)`. The checker does not take `u16 n` without the guard,
+  whatever bound the call had.
 
 ```text
 natural n "n" = ok n
