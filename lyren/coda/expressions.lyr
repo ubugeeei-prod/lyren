@@ -2,7 +2,17 @@
 // blocks/sequences, local let bindings, direct calls, tail calls, pipelines,
 // bounded arithmetic, log, decide_bool, and match.
 
+// Lower a node whose value is taken, see coda_hands_on.
 let lower_expr :=
+  | (b e f : bytes) (node : u32) (tail : bool) : (u32, u32) -> match true with
+    | _ when elaborate_failed e -> (0, 0)
+    | _ when opposite (coda_hands_on b e node (node_start b node)) ->
+      (unsupported e missing_type_form (node_start b node), 0)
+    | _ -> lower_lent b e f node tail
+
+// Lower a node that a loan reads, so the place keeps its value and nobody else gets it:
+// the base of an index, a range or a field, and what a ref or mut input takes.
+let lower_lent :=
   | (b e f : bytes) (node : u32) (tail : bool) : (u32, u32) -> (
     let at := node_start b node;
     match true with
@@ -280,7 +290,7 @@ let lower_declared_call :=
       | 7 -> finish_tail e f (lower_payload_ctor b e f index ty arg at) tail
       | 9 -> finish_tail e f (lower_convert b e f ty arg at) tail
       | 2 -> (
-        let (as_, ac) := lower_call_args b e f node arg at;
+        let (as_, ac) := lower_call_args b e f node arg dty at;
         lower_direct_call e f index as_ ac ty tail at
       )
       | _ -> (
@@ -304,18 +314,19 @@ let lower_nominal_call :=
       )
       | _                             -> lower_expr b e f arg tail
 
-// Lower call arguments, evaluating the last argument first if call_piped.
+// Lower call arguments, evaluating the last argument first if call_piped. The type of
+// the function says which of them it borrows.
 let lower_call_args :=
-  | (b e f : bytes) (node first_arg at : u32) : (u32, u32) ->
+  | (b e f : bytes) (node first_arg fn at : u32) : (u32, u32) ->
     match node_detail b node = call_piped with
-      | false -> lower_args_lr b e f first_arg 0 0 0 at
+      | false -> lower_args_lr b e f first_arg 0 fn 0 0 at
       | true  -> (
         let last := last_sibling b first_arg;
         match last = first_arg with
-          | true  -> lower_args_lr b e f first_arg 0 0 0 at
+          | true  -> lower_args_lr b e f first_arg 0 fn 0 0 at
           | false -> (
-            let (ls, lc) := lower_expr b e f last false;
-            let (es, ec) := lower_args_lr b e f first_arg last 0 0 at;
+            let (ls, lc) := lower_arg b e f last (coda_input_of b e first_arg last fn);
+            let (es, ec) := lower_args_lr b e f first_arg last fn 0 0 at;
             let out_s := ir_vlist_start f;
             let _     := ir_vlist_push_range e f es ec at;
             let _     := ir_vlist_push_range e f ls lc at;
@@ -323,18 +334,34 @@ let lower_call_args :=
           )
       )
 
+let coda_input_of :=
+  | (b e : bytes) (arg wanted fn : u32) : u32 -> match arg = wanted with
+    | true  -> fn
+    | false -> coda_input_of b e (next_sibling b arg) wanted
+      (resolve e (type_second e fn))
+
 let lower_args_lr :=
-  | (b e f : bytes) (arg stop acc_s acc_c at : u32) : (u32, u32) ->
+  | (b e f : bytes) (arg stop fn acc_s acc_c at : u32) : (u32, u32) ->
     match true with
       | _ when arg = stop         -> (acc_s, acc_c)
       | _ when elaborate_failed e -> (0, 0)
       | _ -> (
-        let (ps, pc) := lower_expr b e f arg false;
+        let (ps, pc) := lower_arg b e f arg fn;
         let merged_s := ir_vlist_start f;
         let _        := ir_vlist_push_range e f acc_s acc_c at;
         let _        := ir_vlist_push_range e f ps    pc    at;
-        lower_args_lr b e f (next_sibling b arg) stop merged_s (acc_c + pc) at
+        lower_args_lr b e f (next_sibling b arg) stop (resolve e (type_second e fn))
+          merged_s (acc_c + pc) at
       )
+
+// Lower an argument for the first input of the arrow fn.
+let lower_arg :=
+  | (b e f : bytes) (arg fn : u32) : (u32, u32) -> match type_kind e fn with
+    | 10 -> match type_kind e (resolve e (type_first e fn)) with
+      | 8 -> lower_lent b e f arg false
+      | 9 -> lower_lent b e f arg false
+      | _ -> lower_expr b e f arg false
+    | _  -> lower_expr b e f arg false
 
 let lower_direct_call :=
   | (e f : bytes) (index args_s args_c ty : u32) (tail : bool) (at : u32)
