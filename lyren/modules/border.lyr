@@ -1,0 +1,338 @@
+// The border. A u8 of the next dialect is a u32 of S0, so a caller in S0 can give a
+// number that its type does not have. A public function with such an input becomes two:
+// one with the name of the source, which checks what it gets, and a private twin with
+// the body, which the module calls itself. write 256 traps.
+//
+//   let {public} next :=
+//     | (input_at4 : u32) : u32 -> (
+//       let _ := (match input_at4 < 256 with | true -> 0 | false -> write 256);
+//       next_at2 input_at4
+//     )
+//
+// What a type asks of the border is a sum over its parts: one for each part that has a
+// check, a buffer for each bytes, and written_buffer more if the function writes to it.
+let buffer         := 65536
+
+let written_buffer := 16777216
+
+let say_border :=
+  | (b e o : bytes) (scope name ty clause at : u32) : u32 -> (
+    let first := first_child b (first_child b clause);
+    let _     := match two_buffers (input_asks e ty at) with
+      | false -> 0
+      | true  -> unsupported e missing_type_form at;
+    let _    := say o "\nlet ";
+    let _    := say_spelled b o scope;
+    let _    := put_byte o 32;
+    let _    := say_spelled b o name;
+    let _    := say o " :=\n  |";
+    let last := say_received b e o ty first at;
+    let _    := say o " : ";
+    let _    := say_type b e o last at;
+    let _    := say o " -> (";
+    let _    := store_word o 4 2;
+    let _    := say_checks b e o ty first at;
+    let _    := line o "";
+    let _    := say_named b e o name at;
+    let _    := say_passed b o first;
+    let _    := store_word o 4 0;
+    say o "\n  )\n"
+  )
+
+// A caller in S0 can give one buffer twice, and the module trusts that nothing else
+// reads what it writes to.
+let two_buffers :=
+  | (asked : u32) : bool -> match asked < written_buffer with
+    | true  -> false
+    | false -> buffer * 2 - 1 < asked % written_buffer
+
+// What the inputs of a function ask. An erased input is a promise that S0 cannot
+// write.
+let input_asks :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let arrow := resolve e ty;
+    match type_kind e arrow with
+      | 10 when usage_of e arrow = used_never -> unsupported e missing_binder_type at
+      | 10 -> asks e (type_first e arrow) 16 at + input_asks e (type_second e arrow) at
+      | _  -> 0
+  )
+
+// A type deeper than depth stops the writer.
+let asks :=
+  | (e : bytes) (ty depth at : u32) : u32 -> (
+    let t := below_loans e ty;
+    match type_kind e t with
+      | _ when depth = 0      -> unsupported e missing_type_form at
+      | 6 when has_fields e t -> asked_fields e (fields_of e t) (depth - 1) at
+      | 6  -> asks e (type_second e t) (depth - 1) at
+      | 7  -> asks e (type_first  e t) (depth - 1) at
+      | 28 -> asked_buffer e ty
+      | 43 -> (
+        let first := first_constructor e (type_second e t);
+        asked_payloads e t first (depth - 1) at
+      )
+      | 44 -> asked_parts e t (depth - 1) at
+      | 46 -> asked_buffer e ty + 1
+      | _  -> match value_count e t with
+        | 0 -> 0
+        | _ -> 1
+  )
+
+let has_fields :=
+  | (e : bytes) (t : u32) : bool -> 0 < fields_of e t
+
+let asked_fields :=
+  | (e : bytes) (field depth at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let rest := asked_fields e (next_field e field) depth at;
+      asks e (field_type e field) depth at + rest
+    )
+
+let asked_buffer :=
+  | (e : bytes) (ty : u32) : u32 -> match type_kind e (resolve e ty) with
+    | 9 -> buffer + written_buffer
+    | _ -> buffer
+
+let asked_payloads :=
+  | (e : bytes) (t constructor depth at : u32) : u32 -> (
+    let payload := payload_type e constructor t at;
+    let own     := match payload with
+      | 0 -> 0
+      | _ -> asks e payload depth at;
+    match later_constructor e (type_second e t) constructor with
+      | 0 -> own
+      | _ -> (
+        let later := later_constructor e (type_second e t) constructor;
+        own + asked_payloads e t later depth at
+      )
+  )
+
+let asked_parts :=
+  | (e : bytes) (t depth at : u32) : u32 -> match t with
+    | 0 -> 0
+    | _ -> (
+      let rest := asked_parts e (type_second e t) depth at;
+      asks e (type_first e t) depth at + rest
+    )
+
+// How many values a number has that is narrower than 32 bits, or zero.
+let value_count :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 36                 -> type_first e t
+    | _ when is_word e t -> word_span e t
+    | _                  -> 0
+
+// The inputs get names of the writer. The result is the type behind the last one.
+let say_received :=
+  | (b e o : bytes) (ty pattern at : u32) : u32 -> (
+    let arrow := resolve e ty;
+    match pattern with
+      | 0 -> arrow
+      | _ when unit_group b pattern -> (
+        let _ := say o " ()";
+        say_received b e o (type_second e arrow) (next_sibling b pattern) at
+      )
+      | _ -> (
+        let _ := say o " (";
+        let _ := say_made o "input" pattern;
+        let _ := say o " : ";
+        let _ := say_type b e o (type_first e arrow) at;
+        let _ := put_byte o 41;
+        say_received b e o (type_second e arrow) (next_sibling b pattern) at
+      )
+  )
+
+let say_checks :=
+  | (b e o : bytes) (ty pattern at : u32) : u32 -> (
+    let arrow := resolve e ty;
+    match pattern with
+      | 0 -> 0
+      | _ -> (
+        let _ := match has_check e (type_first e arrow) at with
+          | false -> 0
+          | true  -> (
+            let _ := line o "let _ := ";
+            let _ := say_check b e o (type_first e arrow) (node_number pattern) at;
+            put_byte o 59
+          );
+        say_checks b e o (type_second e arrow) (next_sibling b pattern) at
+      )
+  )
+
+let has_check :=
+  | (e : bytes) (ty at : u32) : bool -> 0 < asks e ty 16 at % buffer
+
+// The check of the value named input_at and a number. It is 0 or the end.
+let say_check :=
+  | (b e o : bytes) (ty n at : u32) : u32 -> (
+    let t := below_loans e ty;
+    let _ := put_byte o 40;
+    let _ := match type_kind e t with
+      | 6 when has_fields e t -> (
+        let _ := say_field_checks b e o t (fields_of e t) n at;
+        put_byte o 48
+      )
+      | 6  -> say_content_check b e o t n at
+      | 7  -> say_some_check    b e o t n at
+      | 43 -> (
+        let _ := say_input o "match " n;
+        let _ := say o " with";
+        say_payload_checks b e o t (first_constructor e (type_second e t)) n at
+      )
+      | 44 -> (
+        let _ := say_part_checks b e o t t n at;
+        put_byte o 48
+      )
+      | 46 -> (
+        let _ := say_input o "match size " n;
+        say_bound o " = " (type_second e t)
+      )
+      | _  -> say_range e o t n
+    ;
+    put_byte o 41
+  )
+
+// let point (x := input_at24577, ..) := input_at4; let _ := (...);
+let say_field_checks :=
+  | (b e o : bytes) (t field n at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let _ := match has_check e (field_type e field) at with
+        | false -> 0
+        | true  -> (
+          let part := next_part o;
+          let _    := say o "let ";
+          let _    := say_named b e o (declaration_name e (type_first e t)) at;
+          let _    := say o " (";
+          let _    := say_label b o (label_of b e field);
+          let _    := say_input o " := " part;
+          let _    := say_input o ", ..) := " n;
+          say_part_check b e o (field_type e field) part at
+        );
+      say_field_checks b e o t (next_field e field) n at
+    )
+
+// A number for the part of an input, past those of the nodes.
+let next_part :=
+  | (o : bytes) : u32 -> (
+    let made := load_word o part_count + 1;
+    let _    := store_word o part_count made;
+    syntax_node_limit + made
+  )
+
+let say_input :=
+  | (o before : bytes) (n : u32) : u32 -> (
+    let _ := say o before;
+    let _ := say o "input_at";
+    say_number o n
+  )
+
+let say_part_check :=
+  | (b e o : bytes) (ty part at : u32) : u32 -> (
+    let _ := say o "; let _ := ";
+    let _ := say_check b e o ty part at;
+    say o "; "
+  )
+
+let say_content_check :=
+  | (b e o : bytes) (t n at : u32) : u32 -> (
+    let part := next_part o;
+    let _    := say o "let ";
+    let _    := say_named b e o (declaration_name e (type_first e t)) at;
+    let _    := say_input o " "    part;
+    let _    := say_input o " := " n;
+    let _    := say o "; ";
+    say_check b e o (type_second e t) part at
+  )
+
+let say_some_check :=
+  | (b e o : bytes) (t n at : u32) : u32 -> (
+    let part := next_part o;
+    let _    := say_input o "match " n;
+    let _    := say_option b e o " with | none" t at;
+    let _    := say_option b e o " -> 0 | some" t at;
+    let _    := say_input o " " part;
+    let _    := say o " -> ";
+    say_check b e o (type_first e t) part at
+  )
+
+let say_payload_checks :=
+  | (b e o : bytes) (t constructor n at : u32) : u32 -> (
+    let payload := payload_type e constructor t at;
+    let _       := say o " | ";
+    let _       := say_named b e o (declaration_name e constructor) at;
+    let _       := match payload with
+      | 0 -> say o " -> 0"
+      | _ when has_check e payload at -> (
+        let part := next_part o;
+        let _    := say_input o " " part;
+        let _    := say o " -> ";
+        say_check b e o payload part at
+      )
+      | _                             -> say o " _ -> 0";
+    match later_constructor e (type_second e t) constructor with
+      | 0 -> 0
+      | _ -> (
+        let later := later_constructor e (type_second e t) constructor;
+        say_payload_checks b e o t later n at
+      )
+  )
+
+// let (_, input_at24577) := input_at4; let _ := (...);
+let say_part_checks :=
+  | (b e o : bytes) (whole t n at : u32) : u32 -> match t with
+    | 0 -> 0
+    | _ -> (
+      let _ := match has_check e (type_first e t) at with
+        | false -> 0
+        | true  -> (
+          let part := next_part o;
+          let _    := say o "let (";
+          let _    := say_places e o whole t part;
+          let _    := say_input o ") := " n;
+          say_part_check b e o (type_first e t) part at
+        );
+      say_part_checks b e o whole (type_second e t) n at
+    )
+
+let say_places :=
+  | (e o : bytes) (t chosen part : u32) : u32 -> (
+    let _ := match t with
+      | _ when t = chosen -> say_input o "" part
+      | _                 -> put_byte o 95;
+    match type_second e t with
+      | 0 -> 0
+      | _ -> (
+        let _ := say o ", ";
+        say_places e o (type_second e t) chosen part
+      )
+  )
+
+let say_bound :=
+  | (o operator : bytes) (bound : u32) : u32 -> (
+    let _ := say o operator;
+    let _ := say_number o bound;
+    say o " with | true -> 0 | false -> write 256"
+  )
+
+let say_range :=
+  | (e o : bytes) (t n : u32) : u32 -> (
+    let count := value_count e t;
+    let _     := say_input o "match " n;
+    let _     := match type_kind e t with
+      | 36 -> 0
+      | _ when is_signed e t -> say_offset o " + " (count / 2)
+      | _                    -> 0;
+    say_bound o " < " count
+  )
+
+let say_passed :=
+  | (b o : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let _ := match unit_group b pattern with
+        | true  -> say o " ()"
+        | false -> say_made o " input" pattern;
+      say_passed b o (next_sibling b pattern)
+    )
