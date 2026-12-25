@@ -164,7 +164,7 @@ The bootstrap job runs the [native archive tests](../tests/compiler/archive/).
 They check malformed images and truncated records, then pack and restore
 all 21 shared filters, the Darwin lowerer and the Linux driver. The tests
 reject stale source keys and modified images, check reuse and relink the
-driver. The catalog must fit in 448 KiB and the driver in 896 KiB. The
+driver. The catalog must fit in 512 KiB and the driver in 896 KiB. The
 catalog exists only during the test. The installed filters are separate
 native executables. The optional Rust benchmark records the compiler
 version in `compare.log` when available.
