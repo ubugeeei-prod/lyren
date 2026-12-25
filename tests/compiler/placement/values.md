@@ -281,6 +281,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cell_second | Two loans, as EFF.STATE.003. | `value 9` |
 | cell_give | A cell moves through two functions, and `main` writes it. | `value 6` |
 | cell_contents | Cells of strings and bools. | `log done`, then `value 1` |
+| cell_named | Cells of a type of its own, in a field too, and of a record with one field. | `value (2, 4, 8)` |
 | cell_owned | Each write drops the old tree in place, and the scope the last one. | `r-1` before `log set`, `r-2` before `log end`, `r-N r-4 r-3` at the end |
 | cell_temporary | Two cells made for a call end with it, the last first. | `r-2 r-5` before `log out` |
 | cell_failure | Failed contents leave the old ones. | `empty!3 r-2 empty!6`, and `r-1` after `log after` |
@@ -582,7 +583,7 @@ runs give the same values, and float_guess, whose run gives `true`. It rejects
 float_mixed and float_wider at the same offsets and float_whole_quotient, and
 leaves float_pattern and float_bounded unsupported.
 
-The checker accepts cell_region, cell_second, cell_give, cell_contents,
+The checker accepts cell_region, cell_second, cell_give, cell_contents, cell_named,
 cell_unmade and cell_piped, whose runs give the same values and log, and
 cell_result, cell_nested, cell_entry, cell_hidden, whose run gives 3, and
 cell_piped_write, whose run logs `given`, then `made`. It rejects cell_type,
