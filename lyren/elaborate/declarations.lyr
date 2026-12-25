@@ -21,6 +21,10 @@ let kind_alias := 8
 // An alias of a function type, as let step := u32 -> u32.
 let kind_type := 9
 
+// A row that a declaration names, as let web : effect := (io, fail u16). Its type is
+// that of a function with those effects, which no value has.
+let kind_row := 10
+
 // A body fits its bound when its mask does and its variable, if any, is
 // the bound's own.
 let within_bound :=
@@ -271,6 +275,8 @@ let elaborate_declaration :=
     let value   := declaration_value e index;
     let aliased := nominal_named b e value;
     match true with
+      | _ when 0 < named_entries b (declaration_name e index) ->
+        (kind_row, row_type b e value)
       | _ when nominal_value b value -> (kind_nominal, nominal_type b e index value)
       | _ when 0 < aliased           -> (kind_nominal, aliased)
       | _ when aliases_constructor b e value -> (kind_alias, alias_function b e value)
@@ -281,6 +287,12 @@ let elaborate_declaration :=
       | _ when imported b e index               -> (kind_library, 0)
       | _ when record_value b value -> (kind_nominal, record_type b e index value)
       | _                           -> (kind_value,   check_value b e value written)
+  )
+
+let row_type :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let unit := prim type_unit;
+    new_type e type_arrow unit unit (effect_row b e value) (node_start b value)
   )
 
 // Whether a value is a function type, perhaps in parentheses.
@@ -324,6 +336,7 @@ let written_type :=
       | _  -> 0;
     let ty := match signature with
       | 0 -> 0
+      | _ when 0 < named_entries b (declaration_name e index) -> 0
       | _ -> type_of_tree b e (signature_binders b e (first_child b signature));
     let _ := store_word e 124 0;
     match node_kind b (declaration_value e index) with
@@ -512,17 +525,19 @@ let check_declaration :=
 // a valid program. Such a use is unsupported generic, and so is a use of
 // a name imported from the standard library, kind 4, which has no type. A
 // sum, kind 6, is no value and neither is an alias of a constructor, 8, or of a
-// function type, 9. Arguments in braces from given on, or zero, belong to a generic function.
+// function type, 9, nor a row, 10. Arguments in braces from given on, or zero, belong
+// to a generic function.
 let declaration_value_type :=
   | (b e : bytes) (index given at : u32) : u32 -> (
     let ty := check_declaration b e index;
     match declaration_kind e index with
       | 4 -> unsupported e missing_generic at
       | 6 when family_record e index -> family_constructor e index at
-      | 6 -> unsupported e missing_type_form at
-      | 8 -> unsupported e missing_type_form at
-      | 9 -> unsupported e missing_type_form at
-      | _ when holds_kind e ty type_meta -> unsupported e missing_generic   at
+      | 6  -> unsupported e missing_type_form at
+      | 8  -> unsupported e missing_type_form at
+      | 9  -> unsupported e missing_type_form at
+      | 10 -> reject_rule e rule_type at
+      | _ when holds_kind e ty type_meta -> unsupported e missing_generic at
       | 5                -> generic_use b e index ty given at
       | _ when 0 < given -> unsupported e missing_expression (node_start b given)
       | 1 -> match constructors_of e ty with

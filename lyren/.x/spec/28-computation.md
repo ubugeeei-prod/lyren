@@ -96,6 +96,25 @@ callback row to pure. Separate row parameters erase after checking.
 See [typed failure composition](21-resources.md#typed-failure-composition)
 for non-resuming requests, selective removal and capture into data.
 
+### Rows
+
+The effects of a function type follow a slash, with a comma between two of them.
+Neither their order nor a repeated one has a meaning. Brackets group a row, which a
+function type among the components of a product or the fields of a record needs, since
+the comma ends the component there. `()` is the empty row.
+
+A declaration of the kind `effect` names a row. Its name stands for the entries of
+that row wherever an effect may stand, also in another row:
+
+```lyren
+let web : effect := (io, fail u16)
+
+let retry : (string -> string / (web, e)) -> string -> string / web, log, e
+```
+
+Such a name is no value and no type. Reject a row that holds itself, also through
+others, and an unbound letter in the declaration, since no function binds it.
+
 ### Operations
 
 An operation is a function that has a type and no value. A `let` may end after

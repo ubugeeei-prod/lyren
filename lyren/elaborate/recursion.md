@@ -31,7 +31,8 @@ so this unit does not carry them. Trimmed, it takes 130,000 bytes and
    `l` and `r` are bound, so a function may share a label's name. The name
    of an effect after a result, as `log` in `u32 -> u32 / log`, is no
    reference either, so a function may be called `log`, while `failure` in
-   `/ fail failure` is one, and in `x / log y` the slash divides. The
+   `/ fail failure` is one, and so is the name of a declared row. In `x / log y`
+   the slash divides. The
    region `r` of `ref {r} t` and `state r` is no reference. The walk
    detaches such a name from the unit, so no later pass finds a
    declaration under it. The same walk reads the interface of each public

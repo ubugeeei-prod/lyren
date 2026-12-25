@@ -17,11 +17,16 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   of its own: `/ e, f` needs both, `/ state r, state s` allows writes to the two
   regions, and `/ fail u8, fail u16` fails with either type. An alias names the
   same type, so `/ fail u16, fail small` with `let small := u16` has one entry.
+  [Brackets](../.x/spec/28-computation.md#rows) group a row, as in `/ (log, e)`, and
+  `let web : effect := (io, fail u16)` names one, for `/ web, e`. A letter in such a
+  declaration is unsupported `effects`. A longer name that nothing declares is a
+  scope error, and one that names another kind of declaration is unsupported.
   A bare `fail` stands for a failure of any type and `state` for any region, and
   both cover the entries that name one. Where a signature lists the failures, one
   of another type is an effect error.
   [EFF.ROW](../.x/tests/effects/rows/several.lyr) and
-  [EFF.FAIL](../.x/tests/effects/failure/several.lyr) show rows of several entries.
+  [EFF.FAIL](../.x/tests/effects/failure/several.lyr) show rows of several entries,
+  and [named rows](../.x/tests/effects/rows/named.lyr) the brackets and the names.
 - **Effect variables.** A variable is rigid in the clause that binds it, and
   an [effect parameter](declarations.md) in its whole declaration.
   Each use of a function has variables of its own, as
