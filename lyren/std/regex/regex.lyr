@@ -1,7 +1,7 @@
 // Regular expressions. A program reads an expression once and searches any
-// number of texts with it. The time for a text is its length times that of the
-// expression at most, so no text and no expression can stop a program. That is
-// why nothing here refers back to what a group has found or looks ahead. Of the
+// number of texts with it. The time for a text grows with its length times that of the
+// expression and no faster, also for all matches, so no text can stop a program. That
+// is why nothing here refers back to what a group has found or looks ahead. Of the
 // matches that start first, the one wins that a search from left to right would
 // try first, as in Perl, Go and Python.
 //
@@ -15,6 +15,8 @@ let env.package.regex.opening
 let env.package.regex.search
 
 let env.package.regex.states
+
+let env.package.regex.sweep
 
 let env.package.regex.syntax
 
@@ -58,9 +60,9 @@ let {public} parse :=
     | tree.parsed pattern -> compiled pattern
 
 let compiled :=
-  | (tree.pattern (tree := top, groups := groups, names := names) : tree.pattern)
-      : reading ->
-    match engine.engine_of (2 * groups) states.usual top with
+  | (pattern : tree.pattern) : reading ->
+    let tree.pattern (tree := top, groups := groups, names := names) := pattern
+    match engine.engine_of states.usual pattern with
       | engine.too_large  -> wrong (at := 0, flaw := too_large)
       | engine.ready room ->
         let word := opening.word_of top
@@ -88,16 +90,23 @@ let {public} first :=
   | (expression : regex) (text : bytes) : place -> next expression text 0
 
 let {public} next :=
-  | (expression : regex) (text : bytes) (at : u32) : place -> match at with
-    | _ when size text < at -> missing
-    | _ ->
-      let regex (engine := room, word := word, ..) := expression
-      let stop := search.end_of room word text search.last_end at
-      match stop with
-        | 4294967295 -> missing
-        | _ ->
-          let start := search.start_of room text at stop
-          hit_at expression text walk.first_wins start stop |> found
+  | (expression : regex) (text : bytes) (at : u32) : place ->
+    let (start, stop) := bounds_from expression text at
+    match start with
+      | 4294967295 -> missing
+      | _          -> hit_at expression text walk.first_wins start stop |> found
+
+// Where the next match starts and stops, or search.no_place twice.
+let bounds_from :=
+  | (regex (engine := room, word := word, ..) : regex) (text : bytes) (at : u32)
+      : (u32, u32) ->
+    match at with
+      | _ when size text < at -> (search.no_place, search.no_place)
+      | _ ->
+        let stop := search.end_of room word text search.last_end at
+        match stop with
+          | 4294967295 -> (stop, stop)
+          | _          -> (search.start_of room text at stop, stop)
 
 // The match that is the whole text, also if a shorter one would come first.
 let {public} whole :=
@@ -136,26 +145,56 @@ let {public} occurs :=
 // All matches of a text that do not overlap. An empty one at the end of the one
 // before it does not count.
 let {public} all :=
-  | (expression : regex) (text : bytes) : [hit] ->
-    all_from expression text 0 search.no_place []
+  | (expression : regex) (text : bytes) : [hit] -> matches expression text with_groups
 
+// Whether somebody asks for the groups of the matches.
+let asked := (
+  | with_groups
+  | places_only
+)
+
+let matches :=
+  | (expression : regex) (text : bytes) (wanted : asked) : [hit] ->
+    let done := all_from expression text wanted 0 search.no_place (4 * size text) []
+    hits_ahead done []
+
+// A search can read far behind the end of its match, and the next one reads the same
+// again. If they have read four times the text in vain, one pass does the rest. So the
+// time for all matches is that of some searches through the text. The answer has the
+// last match first.
 let all_from :=
-  | (expression : regex) (text : bytes) (at last : u32) (done : [hit]) : [hit] ->
-    match next expression text at with
-      | missing    -> hits_ahead done []
-      | found this ->
-        let hit (start := start, stop := stop, ..) := this
-        match stop with
-          | _ when start < stop -> all_from expression text stop stop [this, ..done]
-          | _ when start = last ->
-            all_from expression text (character_after text stop) stop done
-          | _ ->
-            all_from expression text (character_after text stop) stop [this, ..done]
+  | (expression : regex) (text : bytes) (wanted : asked) (at last spare : u32)
+      (done : [hit]) : [hit] ->
+    let (start, stop) := bounds_from expression text at
+    match start with
+      | 4294967295 -> done
+      | _ ->
+        let hits := with_match expression text wanted last start stop done
+        let from := behind text start stop
+        let vain := read_behind expression stop
+        match spare with
+          | _ when spare < vain -> rest_from expression text wanted from stop hits
+          | _ -> all_from expression text wanted from stop (spare - vain) hits
 
-let hits_ahead :=
-  | (hits later : [hit]) : [hit] -> match hits with
-    | []            -> later
-    | [one, ..rest] -> hits_ahead rest [one, ..later]
+let with_match :=
+  | (expression : regex) (text : bytes) (wanted : asked) (last start stop : u32)
+      (done : [hit]) : [hit] ->
+    match start with
+      | _ when start < stop -> [hit_of expression text wanted start stop, ..done]
+      | _ when start = last -> done
+      | _                   -> [hit_of expression text wanted start stop, ..done]
+
+let hit_of :=
+  | (expression : regex) (text : bytes) (wanted : asked) (start stop : u32) : hit ->
+    match wanted with
+      | with_groups -> hit_at expression text walk.first_wins start stop
+      | places_only -> hit (start := start, stop := stop, groups := [])
+
+// Where the next match can start. Behind an empty one that is the next character.
+let behind :=
+  | (text : bytes) (start stop : u32) : u32 -> match start with
+    | _ when start < stop -> stop
+    | _                   -> character_after text stop
 
 let character_after :=
   | (text : bytes) (at : u32) : u32 -> match at with
@@ -163,6 +202,33 @@ let character_after :=
     | _ ->
       let (_, after) := characters.decode text at
       after
+
+let read_behind :=
+  | (regex (engine := room, ..) : regex) (stop : u32) : u32 ->
+    get4 (room, search.reached) - stop
+
+let rest_from :=
+  | (expression : regex) (text : bytes) (wanted : asked) (at last : u32)
+      (done : [hit]) : [hit] ->
+    let regex (engine := room, ..) := expression
+    match at with
+      | _ when size text < at -> done
+      | _ ->
+        sweep.from_index room text at last |> with_spans expression text wanted done
+
+let with_spans :=
+  | (expression : regex) (text : bytes) (wanted : asked) (done : [hit])
+      (found_ones : [sweep.span]) : [hit] ->
+    match found_ones with
+      | [] -> done
+      | [sweep.span (start := start, stop := stop), ..rest] ->
+        let hits := [hit_of expression text wanted start stop, ..done]
+        with_spans expression text wanted hits rest
+
+let hits_ahead :=
+  | (hits later : [hit]) : [hit] -> match hits with
+    | []            -> later
+    | [one, ..rest] -> hits_ahead rest [one, ..later]
 
 // What a group has found. The group 0 is the whole match. Nothing is there for
 // a group that took no part, and for a number or a name that no group has.
@@ -200,8 +266,17 @@ let {public} piece := (
 // The text with some pieces in place of each match.
 let {public} replace :=
   | (expression : regex) (pieces : [piece]) (text : bytes) : bytes ->
-    let hits := all expression text
+    let hits := asked_by pieces |> matches expression text
     replaced hits pieces text 0 [] |> reversed |> copy.concat
+
+let asked_by :=
+  | (pieces : [piece]) : asked -> match pieces with
+    | [] -> places_only
+    | [one, ..rest] -> match one with
+      | plain _ -> asked_by rest
+      | copied number -> match number with
+        | 0 -> asked_by rest
+        | _ -> with_groups
 
 let replaced :=
   | (hits : [hit]) (pieces : [piece]) (text : bytes) (at : u32) (done : [bytes])
@@ -227,7 +302,7 @@ let filled :=
 // end of the text parts nothing.
 let {public} split :=
   | (expression : regex) (text : bytes) : [bytes] ->
-    split_at (all expression text) text 0 [] |> reversed
+    split_at (matches expression text places_only) text 0 [] |> reversed
 
 let split_at :=
   | (hits : [hit]) (text : bytes) (at : u32) (done : [bytes]) : [bytes] ->

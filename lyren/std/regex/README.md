@@ -99,9 +99,14 @@ refuses them.
 The first pass goes forward and finds the end of the match, and the second one goes
 back to its start. The groups come from a third pass over the match alone. If the
 expression starts with a plain word, the search goes from one place of that word to the
-next. `all`, `replace` and `split` start a new search behind each match, so a text in
-which each search reads to the end, as `.*a|b` does with many `b`, still takes its
-length squared.
+next.
+
+`all`, `replace` and `split` search again behind each match. A search can read far
+behind the end of its match: `.*a|b` looks for an `a` behind each `b`. If the searches
+have read four times the text in vain, one pass finds all matches that are left. It reads
+the text as one match of `(?:E|any)*`, where `E` is the expression, and each way carries
+where its match has started. So the time for all matches is that of a few searches
+through the text. The pass needs eight bytes for each character that is left.
 
 An expression keeps the room for its searches. That is two kilobytes for `[a-z]+`, six
 for `(\d{4})-(\d\d)-(\d\d)` and seven for `(cat|dog|bird)s`. The table in it has 64 KiB
@@ -121,4 +126,5 @@ allocates only its answer, and two threads need an expression each.
 | [letters.lyr](letters.lyr), [engine.lyr](engine.lyr) | All of this in one region |
 | [opening.lyr](opening.lyr) | The plain word that every match starts with |
 | [search.lyr](search.lyr) | The end, the start and the groups of a match |
+| [sweep.lyr](sweep.lyr) | All matches that are left in one pass |
 | [code.lyr](code.lyr), [machine.lyr](machine.lyr) | The engine before this one. No search uses it, and [drawn_spec.lyr](drawn_spec.lyr) compares the two on expressions and texts that [drawn.lyr](drawn.lyr) draws. |
