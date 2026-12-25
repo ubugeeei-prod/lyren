@@ -1,0 +1,204 @@
+// Scoped higher-order patterns, chapter 42. A polymorphic input opens its parameters
+// to types that nothing is known of. Where ?g a meets a type for such an a, the type
+// says what ?g is for every argument.
+
+// Whether ?f a meets a type where a stands for any type, since a polymorphic input
+// opened it after the use of ?f. Then ?f is the function from a to that type and no
+// other, by the scoped patterns of chapter 42. What constructor_of leaves open, such
+// as a loan, stays so.
+let scoped_pattern :=
+  | (e : bytes) (applied ty : u32) : bool -> (
+    let letter := resolve e (type_first  e applied);
+    let head   := resolve e (type_second e applied);
+    match type_kind e ty with
+      | _ when opposite (type_kind e letter = type_parameter) -> false
+      | _ when opposite (opened_for_all e letter)             -> false
+      | _ when names_letter e head letter -> false
+      | 8  -> false
+      | 9  -> false
+      | 14 -> false
+      | 27 -> false
+      | 28 -> false
+      | 51 -> false
+      | _  -> true
+  )
+
+// A numeral without a type yet against another type. For ?g a it is a pattern as well,
+// where ?g gives that numeral's type for every a.
+let meet_numeral :=
+  | (e : bytes) (open ty : u32) : bool -> (
+    let pattern := match waits e ty with
+      | true  -> scoped_pattern e (type_second e ty) open
+      | false -> false;
+    match pattern with
+      | true  -> recover_scoped e (type_second e ty) open
+      | false -> meet_type e open ty
+  )
+
+// Whether an unknown constructor could name the letter itself, since it is newer. One
+// that raise_open made gets the letter as its argument.
+let names_letter :=
+  | (e : bytes) (head letter : u32) : bool -> match letter < head with
+    | true  -> opposite (get (e, head + 1) = raised_head)
+    | false -> false
+
+// The type may still have parts that nothing tells, as option ?b has. Each may depend
+// on the letter, see raise_open. The arguments of a call come before that.
+let recover_scoped :=
+  | (e : bytes) (applied ty : u32) : bool -> (
+    let letter := resolve e (type_first e applied);
+    match true with
+      | _ when opposite (holds e ty any_unknown) ->
+        propose e applied (function_of e letter ty)
+      | _ when 0 < load_word e elaborate_meeting -> true
+      | _ -> (
+        let _ := match ends_open e ty letter with
+          | true  -> raise_part e (resolve e (last_part e ty)) letter raised_last
+          | false -> 0;
+        let _ := raise_open e ty letter;
+        propose e applied (function_of e letter ty)
+      )
+  )
+
+// Whether the last argument is such a part and the rest of the type does not name the
+// letter.
+let ends_open :=
+  | (e : bytes) (ty letter : u32) : bool -> (
+    let last := last_part e ty;
+    match true with
+      | _ when last = 0 -> false
+      | _ when opposite (stands_free e (resolve e last)) -> false
+      | _ -> opposite (holds e (type_first e ty) letter)
+  )
+
+// The type function from a type that an opening made to a type around it, or the
+// constructor g alone for g a. The letter keeps in its third word what replaces it,
+// see instantiate.
+let function_of :=
+  | (e : bytes) (letter ty : u32) : u32 -> (
+    let plain := match type_kind e ty = type_applied with
+      | true  -> resolve e (type_first e ty) = letter
+      | false -> false;
+    match plain with
+      | true  -> type_second e ty
+      | false -> (
+        let own  := new_type e type_parameter 0 0 0 nowhere;
+        let _    := store_word e (letter + 12) own;
+        let _    := next_walk e;
+        let body := instantiate e ty (own - 3) nowhere;
+        let _    := store_word e (letter + 12) any_type;
+        new_type e type_function own body 0 nowhere
+      )
+  )
+
+// A part ?b of a type that ?g a meets, for an a that an opening made. Nothing tells ?b
+// yet, and it may name a, so ?b becomes ?h a for a new ?h, and the type function that
+// ?g gets names ?h too. The second byte of the record of ?h a says that and what ?h is
+// if the argument ends without telling it: the same type for every a, or a itself for
+// the last argument of a type, by the rule for constructors.
+let raised_same := 2
+
+let raised_last := 3
+
+let raised_head := 4
+
+let raise_open :=
+  | (e : bytes) (ty letter : u32) : u32 -> (
+    let part := open_part e ty;
+    match part with
+      | 0 -> 0
+      | _ -> (
+        let _ := raise_part e part letter raised_same;
+        raise_open e ty letter
+      )
+  )
+
+let raise_part :=
+  | (e : bytes) (part letter mark : u32) : u32 -> (
+    let head := new_type e (type_meta + 256 * raised_head) 0 0 0 nowhere;
+    let made := apply_type e head letter nowhere;
+    let _    := put (e, made + 1, mark);
+    store_word e (part + 4) made
+  )
+
+// The first part of a type that nothing tells, or zero.
+let open_part :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when t = 0           -> 0
+      | _ when stands_free e t -> t
+      | _ when waits e t       -> 0
+      | _ when opposite (holds_part kind) -> 0
+      | _ when opposite (branch e 0)      -> 0
+      | _ -> (
+        let found := open_part e (type_first e t);
+        let _     := ascend e 0;
+        match found with
+          | 0 -> match holds_second kind with
+            | true  -> open_part e (type_second e t)
+            | false -> 0
+          | _ -> found
+      )
+  )
+
+// Decide each ?h a that is still open, for the parameters made since the given place.
+let tell_raised :=
+  | (e : bytes) (t since : u32) : u32 -> match t < load_word e 12 with
+    | false -> 0
+    | true  -> (
+      let _ := match raised_since e t since with
+        | true  -> tell_part e t
+        | false -> false;
+      tell_raised e (t + 16) since
+    )
+
+let raised_since :=
+  | (e : bytes) (t since : u32) : bool -> match true with
+    | _ when opposite (waits e t)         -> false
+    | _ when get (e, t + 1) < raised_same -> false
+    | _ when 0 < type_first e t           -> false
+    | _ -> opposite (type_first e (type_second e t) < since)
+
+let tell_part :=
+  | (e : bytes) (t : u32) : bool -> (
+    let head := resolve e (type_second e (type_second e t));
+    tell_head e head (get (e, t + 1))
+  )
+
+let tell_head :=
+  | (e : bytes) (head mark : u32) : bool -> (
+    let own  := new_type e type_parameter 0 0 0 nowhere;
+    let body := match mark = raised_last with
+      | true  -> own
+      | false -> fresh_meta e nowhere;
+    solve_constructor e head (new_type e type_function own body 0 nowhere)
+  )
+
+// Whether ?h a and ?h b for two known types have to be one type. Only an ?h that does
+// not read its argument does that. Any other unknown constructor keeps a and b apart.
+let raised_apart :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let first := resolve e (type_first e left);
+    let other := resolve e (type_first e right);
+    match true with
+      | _ when first = other                 -> false
+      | _ when type_kind e first = type_meta -> false
+      | _ when type_kind e other = type_meta -> false
+      | _ -> get (e, resolve e (type_second e left) + 1) = raised_head
+  )
+
+// What a type function makes of a type if its body still applies such an ?h. Each ?h
+// stays the same one and gets an application of its own. A solved unknown stands for
+// the argument, since instantiate asks for a record that is newer than the parameter.
+let opened_body :=
+  | (e : bytes) (function argument at : u32) : u32 -> (
+    let own  := type_first e function;
+    let _    := store_word e (own + 12) (new_type e type_meta argument 0 0 at);
+    let _    := next_walk e;
+    let made := instantiate e (type_second e function) (own - 3) at;
+    let _    := next_walk e;
+    let _    := store_word e (own + 12) 0;
+    made
+  )

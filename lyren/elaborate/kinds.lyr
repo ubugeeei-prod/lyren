@@ -334,7 +334,9 @@ let recover_neither :=
   | (e : bytes) (left right : u32) : bool -> (
     let same := resolve e (type_second e left) = resolve e (type_second e right);
     match true with
-      | _ when same -> arguments_agree e left right
+      | _ when same -> match raised_apart e left right with
+        | true  -> tell_head e (resolve e (type_second e left)) raised_same
+        | false -> arguments_agree e left right
       | _ when 0 < load_word e elaborate_meeting -> true
       | _ -> 0 < unsupported e missing_generic (type_effects e right)
   )
@@ -364,87 +366,6 @@ let constructor_from :=
   | (e : bytes) (applied ty : u32) : u32 -> match descend e 0 with
     | true  -> ascend e (constructor_of e ty (type_effects e applied))
     | false -> 0
-
-// Whether ?f a meets a type where a stands for any type, since a polymorphic input
-// opened it after the use of ?f. Then ?f is the function from a to that type and no
-// other, by the scoped patterns of chapter 42. What constructor_of leaves open, such
-// as a loan, stays so.
-let scoped_pattern :=
-  | (e : bytes) (applied ty : u32) : bool -> (
-    let letter := resolve e (type_first  e applied);
-    let head   := resolve e (type_second e applied);
-    match type_kind e ty with
-      | _ when opposite (type_kind e letter = type_parameter) -> false
-      | _ when opposite (opened_for_all e letter)             -> false
-      | _ when letter < head -> false
-      | 8  -> false
-      | 9  -> false
-      | 14 -> false
-      | 27 -> false
-      | 28 -> false
-      | 51 -> false
-      | _  -> true
-  )
-
-// The type may still have a part that nothing tells. The arguments of a call come
-// before that.
-let recover_scoped :=
-  | (e : bytes) (applied ty : u32) : bool -> (
-    let letter   := resolve e (type_first e applied);
-    let unclear  := holds e ty any_unknown;
-    let function := match ends_open e ty applied with
-      | true  -> constructor_from e applied ty
-      | false -> function_of e letter ty;
-    match unclear with
-      | false -> propose e applied function
-      | true  -> match load_word e elaborate_meeting with
-        | 0 -> propose e applied (guessed e function)
-        | _ -> true
-  )
-
-// Whether the open part is the last argument, as in option ?b. Then ?b is a, as the
-// rule for constructors has it, unless the rest of the type names a too.
-let ends_open :=
-  | (e : bytes) (ty applied : u32) : bool -> (
-    let letter := resolve e (type_first e applied);
-    let last   := last_part e ty;
-    match true with
-      | _ when last = 0 -> false
-      | _ when opposite (stands_free e (resolve e last)) -> false
-      | _ -> opposite (holds e (type_first e ty) letter)
-  )
-
-// The type function that a type with an open part gave. Another one may fit once that
-// is told, so where this one does not nothing is decided, see record_escapes.
-let guessed :=
-  | (e : bytes) (function : u32) : u32 -> match type_kind e function with
-    | 49 -> (
-      let _ := store_word e (function + 12) guessed_function;
-      function
-    )
-    | _  -> function
-
-let guessed_function := 1
-
-// The type function from a type that an opening made to a type around it, or the
-// constructor g alone for g a. The letter keeps in its third word what replaces it,
-// see instantiate.
-let function_of :=
-  | (e : bytes) (letter ty : u32) : u32 -> (
-    let plain := match type_kind e ty = type_applied with
-      | true  -> resolve e (type_first e ty) = letter
-      | false -> false;
-    match plain with
-      | true  -> type_second e ty
-      | false -> (
-        let own  := new_type e type_parameter 0 0 0 nowhere;
-        let _    := store_word e (letter + 12) own;
-        let _    := next_walk e;
-        let body := instantiate e ty (own - 3) nowhere;
-        let _    := store_word e (letter + 12) any_type;
-        new_type e type_function own body 0 nowhere
-      )
-  )
 
 // A type as a constructor of its last argument, as option for option u8 or
 // result t for result t e, or zero for a type without one. The chapters do
@@ -605,6 +526,8 @@ let apply_type :=
   | (e : bytes) (constructor argument at : u32) : u32 -> (
     let head := resolve e constructor;
     match type_kind e head with
+      | 49 when holds e (type_second e head) any_waiting ->
+        opened_body e head argument at
       | 49 -> with_arguments e (type_second e head) (type_first e head) argument at
       | 11 -> (
         let applied := new_type e type_applied argument head at at;
