@@ -7,7 +7,8 @@ ordinary checks. Use a trusted, private workspace tool directory. A
 session needs only the fixed sibling executables below, and the five
 filters of the full dialect only for a source in it. The driver `lyr` beside them
 says which dialect a document has, unless the client chose one, and reads the files of
-a snapshot [that imports](../README.md#imports).
+a snapshot [that imports](../README.md#imports). In the full dialect it does so if
+`lsp_check` stops at an import.
 
 ## Stage the tools
 
@@ -126,7 +127,8 @@ prefix. Its second argument is the absolute path of a copy of
 [the workspace of modules.lyr](../../build/tests/modules/). It edits a program
 there without saving it, breaks and repairs a file that the program imports, and
 opens a new file and a document without a file. In an empty directory `drafts` of that
-copy it writes a configuration, breaks it and names the other dialect.
+copy it writes a configuration, breaks it and names the other dialect. Then a document of
+the full dialect there imports a module beside it, which the test breaks and repairs.
 
 `lsp_warm_tests` compares a server that has followed edits with a fresh one
 that opens the last text. Append `client.lyr`, `documents.lyr`,

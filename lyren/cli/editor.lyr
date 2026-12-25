@@ -1,16 +1,19 @@
 // The server of lyr lsp knows no workspaces. It starts lyr again with one of
-// three requests, the first one for each document that a client opens and the others
-// for a snapshot that imports:
+// four requests, the first one for each document that a client opens and the others
+// for a snapshot that imports. The last one is for the full dialect and those before it
+// for S0:
 //
 //   lyr lsp dialect  print full or s0, or what is wrong, with status 1
 //   lyr lsp check    print nothing, or what is wrong, with status 1
 //   lyr lsp types    print the rows of lyr types
+//   lyr lsp unit     print nothing, or a row for each finding, with status 1
 //
 // The input is the length of the URI in four bytes, the URI and the text.
 let editor_request := (
   | shows_dialect
   | shows_errors
   | shows_rows
+  | shows_unit
   | starts_server
 )
 
@@ -27,6 +30,7 @@ let request_named :=
     | _ when matches word "dialect" -> shows_dialect
     | _ when matches word "check"   -> shows_errors
     | _ when matches word "types"   -> shows_rows
+    | _ when matches word "unit"    -> shows_unit
     | _                             -> starts_server
 
 let editor_command :=
@@ -43,6 +47,7 @@ let editor_command :=
       0
     )
     | shows_rows    -> out (single_types (snapshot_unit 0))
+    | shows_unit    -> check_shown 0
     | starts_server -> serve_editor 0
 
 // The text of a snapshot can differ from its file, so it goes without a name.
@@ -50,6 +55,84 @@ let snapshot_unit :=
   | (_ : u32) : single -> (
     let (path, text) := snapshot 0;
     shown_unit 0 path text
+  )
+
+// The checks of a unit whose last file has the text of the editor. The server runs
+// nothing of a program, so the comptime expressions wait for lyr check.
+let check_shown :=
+  | (_ : u32) : u32 -> (
+    let (path, text) := snapshot 0;
+    let named := alloc 4;
+    let _     := store_word named 0 path;
+    let files := unit_from named text;
+    let _     := accepted_unit files (joined_source files) for_editor;
+    0
+  )
+
+// Who reads the findings of a unit.
+let unit_reader := (
+  | a_terminal
+  | a_server
+)
+
+let reader_of_unit :=
+  | (_ : u32) : unit_reader -> match asked_by_server 0 with
+    | shows_unit    -> a_server
+    | shows_dialect -> a_terminal
+    | shows_errors  -> a_terminal
+    | shows_rows    -> a_terminal
+    | starts_server -> a_terminal
+
+// Print the rows with places in the text of the editor, which is the last file. What is
+// wrong in another file stands at the first import, and its message is the line that a
+// terminal shows first. The file in the row at starts at start in the unit.
+let editor_rows :=
+  | (files : bytes) (rows at start : u32) : u32 -> (
+    let source := load_word files (at + 4);
+    let last   := start + length source;
+    let end    := last + length (load_word files (at + 8));
+    let found  := file_rows rows (buffer rows) 0 start last end;
+    match load_word files (at + 12) with
+      | 0 -> out found
+      | _ -> (
+        let _ := match length found with
+          | 0 -> 0
+          | _ -> imported_row files (load_word files at) source found;
+        editor_rows files rows (at + 12) (end + 1)
+      )
+  )
+
+let imported_row :=
+  | (files : bytes) (path source found : u32) : u32 -> (
+    let code := byte_after (buffer found) 0 64;
+    let seen := rendered path source (append (literal "\x02") found);
+    let from := first_import (buffer (last_source files 0)) 0;
+    let line := slice seen 0 (line_end (buffer seen) 0 + 1);
+    out (cat (slice found 0 code) (digits from) (append (literal " ") line))
+  )
+
+let last_source :=
+  | (files : bytes) (at : u32) : u32 -> match load_word files (at + 12) with
+    | 0 -> load_word files (at + 4)
+    | _ -> last_source files (at + 12)
+
+// Where the env of the first import stands.
+let first_import :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let at   := after_env b i;
+    let next := next_let b (i + 1);
+    match at with
+      | 0 when 0 < next -> first_import b next
+      | 0               -> 0
+      | _               -> at - 4
+  )
+
+// What is wrong without a place in a file, as in a configuration.
+let editor_failure :=
+  | (path source detail : u32) : u32 -> (
+    let seen := rendered path source detail;
+    let line := slice seen 0 (line_end (buffer seen) 0 + 1);
+    out (append (literal "N33@0 ") line)
   )
 
 let snapshot :=

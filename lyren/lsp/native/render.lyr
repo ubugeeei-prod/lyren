@@ -37,9 +37,9 @@ let diagnostics :=
       | false -> (6, told)
       | true  -> match op with
         | 7  -> (7, configuration_error label prefix snapshot config)
-        | 15 -> (15, next_items   server label slot snapshot)
-        | 18 -> (18, next_items   server label slot snapshot)
-        | 20 -> (6,  import_error server label uri  snapshot)
+        | 15 -> (15, next_items server label uri slot snapshot)
+        | 18 -> (18, next_items server label uri slot snapshot)
+        | 20 -> (6, import_error server label uri snapshot)
         | _  -> check_snapshot op label snapshot tools;
     let warnings := required (analyze_source lint label snapshot);
     let fd       := io_result (host_memfd label);
@@ -142,9 +142,10 @@ let decimal_value :=
 // recovered tree keeps its syntax items alone, so its image goes without
 // a verdict and the checker does not run. A failure travels with its
 // first 32 bytes and the snapshot text, since no image holds the source
-// then. The slot keeps the image for the queries of this snapshot.
+// then. The slot keeps the image for the queries of this snapshot. If the checker
+// lacks a module that the document imports, the driver checks it with its files.
 let next_items :=
-  | (server label : bytes) (slot snapshot : u32) : u32 -> (
+  | (server label : bytes) (uri slot snapshot : u32) : u32 -> (
     let parsed := next_on_text server label next_parse_tool 73 snapshot;
     let src    := io_result (host_memfd label);
     let _      := match parsed with
@@ -153,10 +154,9 @@ let next_items :=
         let verdict := match repair_count image with
           | 0 -> next_verdict server label image
           | _ -> 0;
-        let n := chunk (length verdict, 255);
-        let _ := send_byte src 86;
-        let _ := send_byte src n;
-        let _ := transfer (data_fd 0) (verdict + 4) src 0 n;
+        let _ := match imports_files verdict with
+          | true  -> send_rows server label src uri snapshot
+          | false -> send_verdict src verdict;
         emit_data src image
       )
       | rejected limit -> (
@@ -167,6 +167,35 @@ let next_items :=
         transfer (data_fd 0) (snapshot + 8) src 0 (length snapshot - 4)
       );
     required (invoke_next server label next_items_tool src)
+  )
+
+let send_verdict :=
+  | (src verdict : u32) : u32 -> (
+    let n := chunk (length verdict, 255);
+    let _ := send_byte src 86;
+    let _ := send_byte src n;
+    transfer (data_fd 0) (verdict + 4) src 0 n
+  )
+
+// Whether the checker stopped at an import.
+let imports_files :=
+  | (verdict : u32) : bool -> (
+    let word := "unsupported import";
+    match verdict with
+      | 0 -> false
+      | _ when length verdict < size word -> false
+      | _                                 -> is (slice verdict 0 (size word)) word
+  )
+
+// Request T of lsp_syntax takes the rows of the driver, none for an accepted unit.
+let send_rows :=
+  | (server label : bytes) (src uri snapshot : u32) : u32 -> (
+    let _ := send_byte src 84;
+    match ask_driver server label driver_unit_tool uri snapshot with
+      | accepted _    -> packet src 0
+      | rejected rows -> match length rows with
+        | 0 -> packet src (literal "N33@0 lyr lsp unit stopped early\n")
+        | _ -> packet src rows
   )
 
 // An LTI4 image, which lyren/elaborate/tree.lyr describes, holds the repair
