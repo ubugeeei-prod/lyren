@@ -112,8 +112,9 @@ have the rules for [guards and patterns](guards.md) and for
   an ownership error. Nor may it keep the [arena](regions.md) of a local. A
   local that the value took with it is not dropped, as `b` in
   `(let b := box 3; some b)`. So `(let x := e; r)` gives what
-  `match e with | x -> r` does, a value of any type. Several names or a pattern
-  are unsupported, as are `let x := mut e;` of anything but an
+  `match e with | x -> r` does, a value of any type. A pattern takes the
+  value apart, see [below](#bindings-of-a-pattern). `let x := mut e;` is
+  unsupported for anything but an
   [array](arrays.md#writes) or a [vector](vectors.md) and `let _ := with h;` for
   any handler but `unsafe`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
@@ -578,3 +579,33 @@ have the rules for [guards and patterns](guards.md) and for
   ownership error if it is used again, see [loans.md](loans.md).
 
 What it asks of effects, handlers and failures stands in [effects.md](effects.md).
+
+## Bindings of a pattern
+
+`let (a, b) := e; body` is `match e with | (a, b) -> body`, as
+[chapter 02](../.x/spec/02-language.md#declarations-and-scope) says. The parse
+filter writes that match, see [apart.lyr](apart.lyr), so the checker, the
+[evaluator](../interpret/) and the [generator](../generate/) read one form and none
+has a rule of its own for it.
+
+- Any pattern of an arm may stand there: a product in a product, a record by its
+  labels as `(x := a, y := b)`, `_`, a part with its type as `(a : u8, b)`, and the
+  constructor of a type of one shape, as `handle n`.
+- `let (a, b) : t := e;` checks `e` against `t` before a name is bound. The match
+  then opens the checked value, so `(300, 3)` against `(u8, u32)` is a type error at
+  `300`.
+- Each part that owns something moves to its name and is dropped once. What `_`
+  leaves out stays with the value and drops with it.
+- The pattern has to take every value. `let (a, 1) := e;` is a coverage error at the
+  pattern, and `let (a, b, c) := e;` for a pair a type error there.
+  [RUN.UNIT](../.x/tests/evaluation/units/openings.lyr) shows these rules.
+- The names keep the sizes that [recursion](recursion.md) reads, also under a type.
+
+Each such binding nests the rest of its sequence one match deeper. Twenty of them in
+a row pass every stage, and so do ten with a plain `let` between each two. Far more
+reach the `depth` limit of a stage. A binding whose rest is higher than `opened_height`
+of apart.lyr stays as it is, unsupported `expression`. Not yet: the pattern `()`, a
+pattern that binds a name twice, `box p`, a pattern after `:= with h`, and one at the
+top of a unit, which the parser refuses. The generator has no tuple with a box, a cell
+or a sum that owns a slot yet, see its [gaps](../generate/README.md#not-yet), so only
+the evaluator takes such a pair apart.
