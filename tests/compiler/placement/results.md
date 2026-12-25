@@ -25,6 +25,8 @@ evaluator say of them.
 | result_try | `x?` twice in one expression, and a kept attempt. | `value "16 zero"` |
 | result_high | An `i64` through `x?` and a kept attempt. | `value -12884901887` |
 | result_kept | Attempts that a call keeps. | `value 115` |
+| result_picked | `attempt e` takes one of three failures that leave an arena. | `value (ok (err 7), err "one", ok (ok 103), err (8589934592, -3))` |
+| result_several | `main` may fail with an octet or with text. | heap 0, `fail "three"` |
 | result_scopes | A failure leaves a scope of `alloc`. | `value (err "zero", ok 1)` |
 | result_grown | A kept attempt around a leaf of the heap. | `heap+4 heap-4`, then `value ok 4` |
 | result_dropped | A failure drops a leaf in an attempt, and that of `main` the leaf it holds. | `heap+8 heap+3 heap-3 heap-8`, then `fail (5, "seven")` |

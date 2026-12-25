@@ -81,7 +81,7 @@ the whole have a track of their own. No tool needs them.
 | --- | --- | --- |
 | eff.1 | A row is a list: several failures, several letters, parentheses and a name for a row | `EFF.ROW`, `EFF.STATE`, `EFF.FAIL.009-024`, `EFF.FAIL.049-056`, `EFF.FAIL.220-223` |
 | eff.2 | A failure carries any value, and `?` and `attempt` work | `EFF.FAIL.041-048`, `EFF.FAIL.057-166`, `EFF.FAIL.180-219` |
-| eff.3 | `attempt e` picks one failure of several | `EFF.FAIL.025-032`, `EFF.FAIL.240-249`, `RUN.PROG.301-303` |
+| eff.3 | `attempt e` picks one failure of several | `EFF.FAIL.025-032`, `EFF.FAIL.240-249`, `EFF.FAIL.258-263`, `RUN.PROG.301-303` |
 | eff.4 | `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range` are names | `EFF.FAIL.224-229`, `RUN.PROG.304-307`, `RUN.PROG.310` |
 | eff.5 | A function that builds a tree says `/ alloc, fail oom` | `RUN.PROG.308-309`, `EFF.FAIL.250-257` |
 | eff.6 | Host operations have rows: arguments, streams, files, processes, clock, random numbers and the exit status | `EFF.HOST.001-009`, `EFF.HOST.013-024` |

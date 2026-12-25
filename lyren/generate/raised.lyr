@@ -1,0 +1,170 @@
+// The types of the values that a computation fails with. Zero is none and a type is
+// itself. Several are several_types plus the place of their entry in the table of
+// products.lyr, which has the owner raised_owner and lists them from the least on. So
+// equal sets are equal words, as settle in functions.lyr needs it.
+let several_types := 2147483648
+
+let raised_owner  := 65533
+
+let raised_count :=
+  | (g : bytes) (raised : u32) : u32 -> match raised with
+    | 0 -> 0
+    | _ when raised < several_types -> 1
+    | _ -> load_word g (product_word (raised - several_types))
+
+let raised_at :=
+  | (g : bytes) (raised index : u32) : u32 -> match raised < several_types with
+    | true  -> raised
+    | false -> load_word g (product_word (raised - several_types + 2 + index))
+
+// Whether a type is one of these, from the index on.
+let holds_failure :=
+  | (g : bytes) (raised ty index : u32) : bool -> match true with
+    | _ when index = raised_count g raised -> false
+    | _ when raised_at g raised index = ty -> true
+    | _                                    -> holds_failure g raised ty (index + 1)
+
+// The first types and, from the index on, the others.
+let joined_failures :=
+  | (g : bytes) (raised others index : u32) : u32 -> match raised with
+    | _ when index = raised_count g others -> raised
+    | 0 when index = 0 -> others
+    | _ -> (
+      let joined := with_failure g raised (raised_at g others index);
+      joined_failures g joined others (index + 1)
+    )
+
+let with_failure :=
+  | (g : bytes) (raised ty : u32) : u32 -> match holds_failure g raised ty 0 with
+    | true  -> raised
+    | false -> (
+      let below := keep_between g raised 0 ty 0;
+      let _     := keep_part g ty lacking_expression 0;
+      let above := keep_between g raised ty several_types 0;
+      several_kept g (below + 1 + above)
+    )
+
+let without_failure :=
+  | (g : bytes) (raised ty : u32) : u32 -> match holds_failure g raised ty 0 with
+    | false -> raised
+    | true  -> (
+      let below := keep_between g raised 0 ty 0;
+      let above := keep_between g raised ty several_types 0;
+      several_kept g (below + above)
+    )
+
+// Keep the types between low and high as parts of an entry. Return how many.
+let keep_between :=
+  | (g : bytes) (raised low high index : u32) : u32 ->
+    match index < raised_count g raised with
+      | false -> 0
+      | true  -> (
+        let ty   := raised_at g raised index;
+        let kept := match true with
+          | _ when ty < low + 1 -> 0
+          | _ when ty < high    -> 1
+          | _                   -> 0;
+        let _ := match kept with
+          | 0 -> 0
+          | _ -> keep_part g ty lacking_expression 0;
+        kept + keep_between g raised low high (index + 1)
+      )
+
+// The set of the last count types that wait. One type alone needs no entry.
+let several_kept :=
+  | (g : bytes) (count : u32) : u32 -> match count with
+    | _ when generation_failed g -> 0
+    | 0 -> 0
+    | 1 -> (
+      let register := generate_product_base + 4;
+      let waiting  := load_word g register;
+      let _        := store_word g register (waiting - 1);
+      load_word g (product_word (generate_product_words - waiting))
+    )
+    | _ -> several_types + entry_kept g raised_owner count 0
+
+// The only tuple of a set with this many parts from the index on, or the only number
+// if parts is zero. Zero is none or two of them.
+let only_failure :=
+  | (g : bytes) (raised parts index found : u32) : u32 -> (
+    let ty    := raised_at g raised index;
+    let alike := match parts with
+      | 0 -> number_type ty
+      | _ when opposite (is_product ty) -> false
+      | _ when 0 < record_owner g ty    -> false
+      | _                               -> part_count g ty = parts;
+    match true with
+      | _ when index = raised_count g raised -> found
+      | _ when opposite alike ->
+        only_failure g raised parts (index + 1) found
+      | _ when 0 < found -> 0
+      | _                -> only_failure g raised parts (index + 1) ty
+  )
+
+// What the machine notes of a failure, see failed_with in runtime.lyr.
+let failure_code :=
+  | (ty : u32) : u32 -> match ty with
+    | _ when ty = type_oom          -> 0
+    | _ when ty = type_zero_divisor -> 1
+    | _                             -> ty + 1
+
+// The first word of a failure with a value, whose other words follow.
+let open_failure :=
+  | (g : bytes) (ty : u32) : u32 -> (
+    let _ := emit_text    g "value_failed m ";
+    let _ := emit_decimal g ty;
+    emit_text g " (0"
+  )
+
+// The type e of the handler attempt e, or zero for any other expression.
+let picked_failure :=
+  | (g b : bytes) (handler : u32) : u32 -> (
+    let place := unwrapped b handler;
+    let head  := match node_kind b place = tree_apply with
+      | true  -> first_child b place
+      | false -> 0;
+    let given := match head with
+      | 0 -> 0
+      | _ when next_sibling b (sibling_of b head) = 0 -> sibling_of b head
+      | _                                             -> 0;
+    match true with
+      | _ when given = 0 -> 0
+      | _ when opposite (attempt_word b head) -> 0
+      | _ when 0 < find_local g b head        -> 0
+      | _ when 0 < find_declared g b head     -> 0
+      | _ -> written_type g b (unwrapped b given) lacking_handler
+  )
+
+// An attempt of one type fails with every other failure of its body, whose status is
+// in a variable. Each of them is one of the code around it then.
+let pass_others :=
+  | (g : bytes) (picked raised reasons status at : u32) : u32 -> (
+    let others := without_failure g raised picked;
+    let told   := match picked with
+      | _ when picked = type_oom          -> reasons / reason_zero * reason_zero
+      | _ when picked = type_zero_divisor -> reasons % reason_zero
+      | _                                 -> reasons;
+    match true with
+      | _ when generation_failed g      -> 0
+      | _ when 1 < reasons % reason_oom -> lacking g lacking_handler at
+      | _ when others + told = 0        -> 0
+      | _ -> (
+        let _ := note_raised g others;
+        let _ := match told / reason_oom % 2 with
+          | 0 -> 0
+          | _ -> note_reason g reason_oom;
+        let _ := match told / reason_zero with
+          | 0 -> 0
+          | _ -> note_reason g reason_zero;
+        let _ := match told % 2 with
+          | 0 -> 0
+          | _ -> note_refusal g;
+        let _ := note_effect g;
+        let (passed, _) := begin_step g at;
+        let _ := emit_text     g "passed_on m ";
+        let _ := emit_variable g status;
+        let _ := emit_byte     g 32;
+        let _ := emit_decimal g (failure_code picked);
+        end_step g passed at
+      )
+  )

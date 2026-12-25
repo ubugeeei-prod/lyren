@@ -6,15 +6,16 @@
 // generate_failure_base say what the code around a step raised so far, a function or
 // the body of an attempt:
 //
-//   0    the type of the values, zero without one or failure_mixed for two types
+//   0    the types of the values, see raised.lyr
 //   4    what may fail it without a value, each a bit: reason_refused, reason_own,
 //        reason_oom and reason_zero
-//   8    the type that a written row or the type of the result asks of a value
+//   8    the types that a written row or the type of the result asks of a value, or
+//        asked_unknown
 //   12   the node whose value a sequence discards
 //   16   1 once the program has an expression that gives no value
 //   20   the first one for each declaration, whose byte at generate_reason_base has
 //        the second
-let failure_mixed := 1073741823
+let asked_unknown := 4294967295
 
 // The type of the program tells of storage that box and the constructors of a
 // recursive sum ask for, and of a division by zero: fail oom and fail zero_divisor.
@@ -31,15 +32,12 @@ let reason_zero    := 8
 let failure_record :=
   | (index : u32) : u32 -> generate_failure_base + 20 + index * 4
 
-let raised_type :=
+let raised_types :=
   | (g : bytes) : u32 -> load_word g generate_failure_base
 
 let note_raised :=
-  | (g : bytes) (ty : u32) : u32 -> match raised_type g with
-    | _ when ty = 0 -> 0
-    | 0             -> store_word g generate_failure_base ty
-    | _ when raised_type g = ty -> 0
-    | _                         -> store_word g generate_failure_base failure_mixed
+  | (g : bytes) (raised : u32) : u32 ->
+    joined_failures g (raised_types g) raised 0 |> store_word g generate_failure_base
 
 // A slot request at offset at. Without a provider that the function
 // installed itself, the provider its caller selected serves it.
@@ -137,7 +135,7 @@ let discard_next :=
 // or zero. Return what leave_failures needs to go back.
 let enter_failures :=
   | (g : bytes) (asked : u32) : (u32, u32, u32, u32) -> (
-    let noted := raised_type g;
+    let noted := raised_types g;
     let flags := load_word g (generate_failure_base + 4);
     let outer := asked_failure g;
     let node  := discarded_node g;
@@ -162,7 +160,7 @@ let ask_failure :=
 // What a function raises, from its body or from the row that it writes.
 let record_failures :=
   | (g : bytes) (index : u32) : u32 -> (
-    let _ := store_word g (failure_record index) (raised_type g);
+    let _ := store_word g (failure_record index) (raised_types g);
     put (g, generate_reason_base + index, load_word g (generate_failure_base + 4))
   )
 
@@ -183,10 +181,9 @@ let written_failure :=
     let _ := match effect with
       | 0 -> 0
       | _ -> note_row g b (row_entries b effect);
-    match true with
-      | _ when generation_failed g           -> 0
-      | _ when raised_type g = failure_mixed -> 0
-      | _                                    -> raised_type g
+    match generation_failed g with
+      | true  -> 0
+      | false -> raised_types g
   )
 
 let noted_reasons :=
@@ -256,10 +253,44 @@ let note_failing :=
     | _ when fixed_failure ty       -> 0
     | _                             -> note_raised g ty
 
+// What the value of a fail e has to be: the one type that is asked. Among several a
+// numeral takes the only number and a tuple the only one of as many parts. Zero is
+// whatever e gives.
+let asked_payload :=
+  | (g b : bytes) (argument : u32) : u32 -> (
+    let asked := asked_failure g;
+    let count := match asked = asked_unknown with
+      | true  -> 2
+      | false -> raised_count g asked;
+    let open  := open_operand b argument;
+    let parts := siblings b (first_part b argument) 0;
+    let only  := match true with
+      | _ when count < 2             -> asked
+      | _ when asked = asked_unknown -> 0
+      | _ when open      -> only_failure g asked 0 0 0
+      | _ when parts = 0 -> 0
+      | _                -> only_failure g asked parts 0 0;
+    match only with
+      | 0 when count < 2     -> 0
+      | 0 when opposite open -> 0
+      | 0 -> lacking g lacking_expression (node_start b argument)
+      | _ -> only
+  )
+
+// Whether a value of this type may fail where these types are asked.
+let may_raise :=
+  | (g : bytes) (ty : u32) : bool -> (
+    let asked := asked_failure g;
+    match true with
+      | _ when asked = 0             -> true
+      | _ when asked = asked_unknown -> true
+      | _                            -> holds_failure g asked ty 0
+  )
+
 // fail e gives no value, whatever is expected there.
 let lower_fail :=
   | (g b : bytes) (argument at : u32) : (u32, u32) -> (
-    let asked := asked_failure g;
+    let asked := asked_payload g b argument;
     let _     := match asked with
       | 0 -> note_guess g b argument
       | _ -> expect g b argument asked;
@@ -268,8 +299,9 @@ let lower_fail :=
       | _ when generation_failed g        -> 0
       | _ when opposite (printable found) -> lacking g lacking_expression at
       | _ when 14 < words                 -> lacking g lacking_expression at
-      | _ when 0 < asked -> checked_type g b argument found asked
-      | _                -> found;
+      | _ when 0 < asked         -> checked_type g b argument found asked
+      | _ when may_raise g found -> found
+      | _                        -> lacking g lacking_expression at;
     match ty with
       | 0 -> (0, 0)
       | _ -> (
@@ -283,7 +315,7 @@ let lower_fail :=
             let _ := emit_line g 0;
             (0, 0)
           );
-        let _ := emit_text g "value_failed m (0";
+        let _ := open_failure g ty;
         let _ := leave_words g b (entry + 1) 0 words;
         let _ := emit_byte g 41;
         let _ := pop_unwind g words;
@@ -323,11 +355,9 @@ let given_or_raised :=
 let raise_error :=
   | (g b : bytes) (cause operand at : u32) : u32 -> (
     let words := words_of cause;
-    let asked := asked_failure g;
-    let fits  := match asked with
-      | 0 -> true
-      | _ when fixed_failure cause -> true
-      | _                          -> asked = cause;
+    let fits  := match fixed_failure cause with
+      | true  -> true
+      | false -> may_raise g cause;
     let _ := match fits with
       | true  -> note_failing g cause
       | false -> lacking g lacking_expression at;
@@ -341,7 +371,7 @@ let raise_error :=
       | _ when cause = type_oom          -> emit_text g "refused_failed m"
       | _ when cause = type_zero_divisor -> emit_text g "zero_failed m"
       | _ when fixed_failure cause       -> lacking g lacking_expression at
-      | _                                -> emit_text g "value_failed m (0";
+      | _                                -> open_failure g cause;
     let _ := push_words g cause (operand + 1) 0 0 at;
     let _ := leave_words g b (unwind_count g - words + 1) 0 words;
     let _ := match fixed_failure cause with
@@ -351,14 +381,14 @@ let raise_error :=
     end_step g status at
   )
 
-// Whether an expression is the handler attempt, by its name or that of a local.
+// Whether an expression is the handler attempt, by its name or that of a local, or
+// attempt e.
 let handles_failure :=
   | (g b : bytes) (handler : u32) : bool -> (
     let named := unwrapped b handler;
     match find_local g b named with
-      | 0 -> match attempt_word b named with
-        | true  -> find_declared g b named = 0
-        | false -> false
+      | 0 when opposite (attempt_word b named) -> 0 < picked_failure g b named
+      | 0 -> find_declared g b named = 0
       | _ -> local_type g (find_local g b named - 1) = type_attempt
   )
 
@@ -392,8 +422,11 @@ let expect_last :=
 // failure_mixed when they are of two types. A division is noted here whatever the
 // program knows of its divisor. The checker keeps no attempt that can fail with a
 // value and by a zero, so beside a value it has proved that no divisor is zero.
+let failure_mixed := 1073741823
+
 let caught_type :=
   | (g : bytes) (raised reasons : u32) : u32 -> match reasons / reason_oom with
+    | _ when 1 < raised_count g raised -> failure_mixed
     | 0                 -> raised
     | 2 when 0 < raised -> raised
     | _ when 0 < raised -> failure_mixed
@@ -402,13 +435,12 @@ let caught_type :=
     | _                 -> failure_mixed
 
 // The result of an attempt that nothing discards. It stands in variables of its own:
-// what the body gave under a status of 0, and else the value that the machine kept.
+// what the body gave under a status of 0, and else the value that the machine kept,
+// which has the type raised. The flags tell of refused slots that it has to pass on.
 // The status and the first word of the body are in the variables from status on.
 let keep_result :=
-  | (g : bytes) (ty status given values reasons at : u32) : (u32, u32) -> (
-    let raised := caught_type g values reasons;
-    let flags  := reasons % reason_oom;
-    let whole  := match given with
+  | (g : bytes) (ty status given raised flags at : u32) : (u32, u32) -> (
+    let whole := match given with
       | 0 -> outcome_kept g ty raised at
       | _ -> given;
     let value := match generation_failed g with
@@ -518,11 +550,26 @@ let emit_given_word :=
 // The value that main fails with prints as one that main gives does. The machine
 // kept all of its words, so they count from one.
 let emit_failure_report :=
-  | (g b : bytes) (ty : u32) : u32 -> (
+  | (g b : bytes) (raised : u32) : u32 -> (
     let _ := emit_text g "\nlet report_failure :=\n  | (m : bytes) (outcome";
     let _ := emit_text g " : u32) : u32 -> match raised_value m outcome with";
-    let _ := emit_text g "\n    | 0 -> 0\n    | _ -> (";
-    let _ := emit_text g "\n      let _ := failure_starts m;\n      let _ := say m \"";
+    let _ := emit_text g "\n    | 0 -> 0";
+    emit_reports g b raised 0
+  )
+
+let emit_reports :=
+  | (g b : bytes) (raised index : u32) : u32 -> (
+    let ty   := raised_at g raised index;
+    let last := index + 1 = raised_count g raised;
+    let _    := emit_text g "\n    | ";
+    let _    := match last with
+      | true  -> emit_byte    g 95
+      | false -> emit_decimal g ty;
+    let _ := emit_text g " -> (\n      let _ := failure_starts m;";
+    let _ := emit_text g "\n      let _ := say m \"";
     let _ := say_value g b ty 1;
-    emit_text g "\";\n      failure_ends m\n    )\n"
+    let _ := emit_text g "\";\n      failure_ends m\n    )";
+    match last with
+      | true  -> emit_byte g 10
+      | false -> emit_reports g b raised (index + 1)
   )
