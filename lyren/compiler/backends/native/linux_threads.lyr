@@ -10,6 +10,7 @@
 //
 //   17842224  distance, thread id, status, offset and length of the result
 //   17842248  distances of the workers 1 to 16, only used by the caller
+//   17842376  the descriptor that the worker closes at its end, or -1
 //
 // The thread id is zero in the caller. The kernel stores it before a worker
 // starts. When the worker ends, the kernel clears it and wakes the caller.
@@ -25,6 +26,8 @@ let worker_length   := 17842244
 
 let worker_handles  := 17842248
 
+let worker_file     := 17842376
+
 let worker_guard    := 17879040
 
 let worker_top      := 17887216
@@ -39,7 +42,7 @@ let linux_runtime :=
       let _ := elf_pad (linux_end    0) 64;
       let _ := elf_pad (linux_settle 0) 40;
       let _ := elf_pad (linux_unmap  b) 24;
-      elf_pad (linux_copy_block b) 128
+      elf_pad (linux_copy_block b + linux_over 0) 128
     )
 
 let linux_call :=
@@ -109,8 +112,8 @@ let linux_distance :=
     | 0 -> 0
     | _ -> code_text "\x64\x48\x03\x3c\x25" + elf_word worker_distance
 
-// Every end comes here with its status in edi. A worker leaves the status
-// in its block. The caller waits for all its workers before it ends.
+// Every end comes here with its status in edi. A worker leaves the status in its
+// block and goes on in linux_over. The caller waits for all its workers before it ends.
 let linux_end :=
   | (_ : u32) : u32 -> (
     let caller := linux_in_worker 0 + elf_two 117 38;
@@ -122,9 +125,19 @@ let linux_end :=
     // idle: dec ebx / jnz next / pop rdi / exit_group
     let next  := code_text "\xff\xcb\x75\xe8\x5f";
     let group := linux_kernel 231;
-    // mov fs:[status], edi / exit
+    // mov fs:[status], edi / jmp linux_over
     let worker := code_text "\x64\x89\x3c\x25" + elf_word worker_status;
-    caller + first + load + live + next + group + worker + linux_kernel 60
+    let over   := elf_jump (elf_block 4 + 110);
+    caller + first + load + live + next + group + worker + over
+  )
+
+// The rest of a worker's end stands behind linux_copy_block, which has room for these
+// bytes. A pipe whose writing end closes here tells its reader.
+let linux_over :=
+  | (_ : u32) : u32 -> (
+    // mov edi, fs:[file] / push 3 / pop rax / close / push 60 / pop rax / exit
+    let file := code_text "\x64\x8b\x3c\x25" + elf_word worker_file;
+    file + code_text "\x6a\x03\x58\x0f\x05\x6a\x3c\x58\x0f\x05"
   )
 
 // Wait for the end of a worker. Whatever futex returns, only a cleared id ends
@@ -238,12 +251,16 @@ let linux_start :=
     let undo := elf_one 80 + linux_call_unmap 0 + elf_two 88 89;
     // caller: pop r9 / pop r8 / mov r10d, trap / jmp result
     let caller := code_text "\x41\x59\x41\x58\x41\xba" + elf_word code_trap;
-    let both   := which + publish + handle + undo + caller + elf_two 235 26;
+    let both   := which + publish + handle + undo + caller + elf_two 235 40;
     // worker: or r12d, -1 / or r13d, -1 / mov r10d, trap / mov r8, fuel
     let streams := code_text "\x41\x83\xcc\xff\x41\x83\xcd\xff\x41\xba";
     let fuel    := elf_word code_trap + code_fuel (get (b, 3));
+    // mov eax, [argument] / dec eax / mov fs:[file], eax
+    let file := linux_access b 139 67 252 + elf_two 255 200;
+    let keep := code_text "\x64\x89\x04\x25" + elf_word worker_file;
     // xor eax, eax / result:
-    let worker := streams + fuel + elf_two 49 192 + linux_replace b;
+    let own    := file + keep + elf_two 49 192;
+    let worker := streams + fuel + own + linux_replace b;
     guard + copy + clone + both + worker
   )
 

@@ -6,7 +6,8 @@
 // the bytes after pthread_join. Handles 1..16 index a table at x25 + 64,
 // which the unbuffered streams and B0 code never touch.
 // A control block holds the pthread at 0, the worker block at 8, both
-// stack offsets at 16 and 24, the result at 32 and its length at 40.
+// stack offsets at 16 and 24, the result at 32, its length at 40 and at 44 what the
+// caller gave to host_spawn, one more than the descriptor that ends with the worker.
 // Branch opcodes with imm19, here b.al and cbz or cbnz on one register.
 let always     := 1409286158
 
@@ -218,10 +219,11 @@ let spawn_worker :=
     let _ := arm b "\x02\x02\x98\xf2";
     let _ := thread_call b 25;
 
-    // Record the block and the stack offsets x20 - x19 and x21 - x19, then
+    // Record the block, the stack offsets x20 - x19 and x21 - x19 and the argument, then
     // pthread_create(&control->thread, NULL, worker entry, control).
     let _       := arm b "\xe0\x87\x40\xa9\x01\x04\x00\xf9\x89\x02\x13\xcb";
     let _       := arm b "\xaa\x02\x13\xcb\x09\x28\x01\xa9";
+    let _       := arm b "\x89\xc2\x5f\xb8\x09\x2c\x00\xb9";
     let _       := arm b "\xe3\x03\x00\xaa\x01\x00\x80\xd2";
     let _       := address_of b 2 start;
     let _       := thread_call b 23;
@@ -355,7 +357,8 @@ let report_fuel :=
 
 // Halt, traps and process_exit call this from 120 with the status in w20.
 // Join every live worker and release its result before the usual flush,
-// so no worker outlives the exit path. [sp] LR, [sp + 8] index,
+// so no worker outlives the exit path. A worker has none and closes the descriptor that
+// the caller gave to it. [sp] LR, [sp + 8] index,
 // [sp + 16] control.
 let drain_workers :=
   | (b : bytes) -> (
@@ -379,7 +382,14 @@ let drain_workers :=
     let _ := arm b "\xe9\x0b\x40\xb9\x29\x05\x00\x11\xe9\x0b\x00\xb9";
     let _ := arm b "\x3f\x41\x00\x71";
     let _ := condition b below scan;
-    let _ := arm b "\xfe\x03\x40\xf9\xff\x83\x00\x91";
-    let _ := jump_to b 340;
+
+    // ldr x9,[sp,#120] is argv / ldr x9,[sp,#168] is the control block
+    let _      := arm b "\xe9\x3f\x40\xf9";
+    let caller := pending b nonzero_x9;
+    let _      := arm b "\xe9\x57\x40\xf9\x20\x2d\x40\xb9\x00\x04\x00\x51";
+    let _      := library_call b 8;
+    let _      := resolve b caller;
+    let _      := arm b "\xfe\x03\x40\xf9\xff\x83\x00\x91";
+    let _      := jump_to b 340;
     entry
   )
