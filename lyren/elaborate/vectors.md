@@ -55,9 +55,10 @@ let main :=
   [chapter 30](../.x/spec/30-execution.md#indexing). An index that a proof
   settles must not request it, and nothing proves a bound on a length yet. So
   the access is unsupported where the scope may tell the length: after a guard,
-  in an arm, and in a `let` that was not lent exclusively before. An index that
-  is no integer, or a negative one, is a type error. A numeral above the greatest
-  `u32` is unsupported.
+  in an arm, and in a `let` that was not lent exclusively before. An index that is no integer,
+  or a negative one, is a type error, and so is `vector.len xs` or
+  `vector.capacity xs` as an index of the same `xs`, since no element stands
+  there. A numeral above the greatest `u32` is unsupported.
 - **Elements.** An element stays in the vector past the call that put it there.
   One that may hold a loan, a function, a future, a provider or another vector,
   also in a record, a sum or a cell, is unsupported, since the type of the
@@ -71,12 +72,14 @@ arguments or as a value and an import from `env.std.vector` are unsupported. No
 chapter lists the alternatives of `alloc_error` or says whether it copies, so
 nothing but a name or `_` matches one, and a second use of it is unsupported.
 
-Two indexes request `fail` although the scope refutes them. The length itself
-is never an index, as in `xs[vector.len xs]`. And an arm that pushes makes the
-length open in the arms after it too. Both accesses raise `bounds` when they
-run.
+Some indexes request `fail` although the scope refutes them. The length that a
+`let` names, as in `let n := vector.len xs; xs[n]`, is not compared with that of
+`xs`, nor is one behind a conversion or of another name for the same vector. And
+an arm that pushes makes the length open in the arms after it too. All these
+accesses raise `bounds` when they run.
 
 [MEM.ALLOC](../.x/tests/ownership/allocation/vectors.lyr) shows each case from
 101 on, and its cases of
 [regions](../.x/tests/ownership/allocation/vector_regions.lyr) show what outlives
-an arena.
+an arena. Those of [bounds](../.x/tests/ownership/allocation/vector_bounds.lyr)
+show which index is refuted.
