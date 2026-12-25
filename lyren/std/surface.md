@@ -111,7 +111,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.table` | Go `text/tabwriter` | Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
 | `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
-| `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | None | `views`, `storage` | alloc | large |
+| `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | Library: [search, groups, replacement](regex/README.md), without Unicode classes | `views`, `storage` | alloc | large |
 | `fmt` | `printf` family of `stdio.h`, `wchar.h`, `inttypes.h`, `fmtmsg.h`, Go `fmt` | Prelude: [text holes](../interpret/README.md#text) for words and texts | `dictionaries`, `closures`, `floats` for floats | caller's | large |
 | `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Library: [numerals of a word](num/README.md#numerals), [texts in quotes](encoding/README.md#texts-inside-of-other-texts). Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
 

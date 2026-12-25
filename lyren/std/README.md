@@ -27,6 +27,7 @@ joins before its own code.
 | [proof](proof/README.md) | Proofs about paths, for the dependent checker |
 | [ptr](ptr/README.md) | Addresses, origins, loans and device mappings |
 | [random](random/README.md) | Seeded generators and the entropy protocol |
+| [regex](regex/README.md) | Regular expressions in linear time |
 | [sync](sync/README.md) | Word channels and atomic orders |
 | [text](text/README.md) | UTF-8 validation, borrowed text, copying, finding and splitting, and [Unicode](text/unicode/README.md) |
 | [thread](thread/README.md) | Jobs on worker threads |

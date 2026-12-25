@@ -1,0 +1,313 @@
+// What an expression finds comes from the package regexp of Go 1.26, which
+// searches in the same order. The rows are its own examples and those that
+// showed a difference while this module was written.
+let env.package.cmp.(same)
+
+let env.package.num.digits
+
+let env.package.regex
+
+let env.package.text.copy
+
+// An expression, a text and the matches as the program of Go prints them: the
+// place of the match and of each group, with _ for a group that took no part.
+let row := new (bytes, bytes, bytes)
+
+// The number of the first row that goes otherwise, or 0.
+let surprise :=
+  | (rows : [row]) (at : u32) : u32 -> match rows with
+    | [] -> 0
+    | [row (expression, text, wanted), ..rest] ->
+      match shown expression text |> same wanted with
+        | true  -> surprise rest (at + 1)
+        | false -> at
+
+let shown :=
+  | (words text : bytes) : bytes -> match regex.parse words with
+    | regex.wrong (at := at, ..) -> copy.append "wrong " (digits.decimal at)
+    | regex.parsed expression    -> regex.all expression text |> show_hits ""
+
+let show_hits :=
+  | (done : bytes) (hits : [regex.hit]) : bytes -> match hits with
+    | [] -> done
+    | [regex.hit (start := start, stop := stop, groups := groups), ..rest] ->
+      let all  := regex.taken (start := start, stop := stop)
+      let line := show_parts done [all, ..groups]
+      show_hits (copy.append line ";") rest
+
+let show_parts :=
+  | (done : bytes) (parts : [regex.part]) : bytes -> match parts with
+    | [] -> done
+    | [part, ..rest] ->
+      let piece := match part with
+        | regex.absent -> "_ "
+        | regex.taken (start := start, stop := stop) ->
+          copy.concat [digits.decimal start, "-", digits.decimal stop, " "]
+      show_parts (copy.append done piece) rest
+
+let choices := [
+  row ("a|ab", "ab", "0-1 ;"),
+  row ("(a|ab)(c|bcd)(d*)", "abcd", "0-4 0-1 1-4 4-4 ;"),
+  row ("(a+)(b)?", "xaab a", "1-4 1-3 3-4 ;5-6 5-6 _ ;"),
+  row ("(?:x|(y))*z", "xyxz", "0-4 1-2 ;"),
+  row ("a|", "ba", "0-0 ;1-2 ;"),
+  row ("(|a)+", "aaa", "0-0 0-0 ;1-1 1-1 ;2-2 2-2 ;3-3 3-3 ;"),
+  row ("(a|b)*?c", "abc", "0-3 1-2 ;"),
+  row ("x*", "axxb", "0-0 ;1-3 ;4-4 ;"),
+  row ("", "ab", "0-0 ;1-1 ;2-2 ;"),
+  row ("b", "ab", "1-2 ;"),
+  row ("(?:(a)|b)*", "ab", "0-2 0-1 ;"),
+  row ("((a)|(b))+", "aba", "0-3 2-3 2-3 1-2 ;"),
+  row ("(|\\d|.*?)*", "ab", "0-0 0-0 ;1-1 1-1 ;2-2 2-2 ;"),
+  row ("(a*)*", "b", "0-0 0-0 ;1-1 1-1 ;"),
+  row ("(a*)+", "b", "0-0 0-0 ;1-1 1-1 ;"),
+  row ("(a+)*", "aa", "0-2 0-2 ;"),
+]
+
+let counts := [
+  row ("a{2}", "aaaaa", "0-2 ;2-4 ;"),
+  row ("a{2,}", "aaaaa", "0-5 ;"),
+  row ("a{1,2}", "aaaaa", "0-2 ;2-4 ;4-5 ;"),
+  row ("a{1,2}?", "aaa", "0-1 ;1-2 ;2-3 ;"),
+  row ("a{0}b", "ab", "1-2 ;"),
+  row ("(ab){2}", "ababab", "0-4 2-4 ;"),
+  row ("(a){0,2}b", "aaab", "1-4 2-3 ;"),
+  row ("a{,2}", "a{,2}", "0-5 ;"),
+  row ("a{", "a{", "0-2 ;"),
+  row ("a{1", "a{1", "0-3 ;"),
+  row ("a+?", "aaa", "0-1 ;1-2 ;2-3 ;"),
+  row ("a??b", "ab", "0-2 ;"),
+  row ("a*?$", "aa", "0-2 ;"),
+]
+
+let classes := [
+  row ("[a-c]+", "xabcx", "1-4 ;"),
+  row ("[^a-c]+", "xabcx", "0-1 ;4-5 ;"),
+  row ("[]a]+", "a]", "0-2 ;"),
+  row ("[^]a]", "a]b", "2-3 ;"),
+  row ("[a-]+", "b-a", "1-3 ;"),
+  row ("[-a]+", "b-a", "1-3 ;"),
+  row ("\\d+", "a12b3", "1-3 ;4-5 ;"),
+  row ("\\D+", "a12b3", "0-1 ;3-4 ;"),
+  row ("\\w+", "a_1 \xc3\xa92", "0-3 ;6-7 ;"),
+  row ("\\W", "a\xc3\xa9 ", "1-3 ;3-4 ;"),
+  row ("\\s+", "a \t\n\x0bb", "1-4 ;"),
+  row ("[\\d.]+", "v1.2", "1-4 ;"),
+  row ("[^\\d.]+", "v1.2", "0-1 ;"),
+  row ("[\\D1]+", "121a", "0-1 ;2-4 ;"),
+  row ("[[:upper:]_]+", "aB_c", "1-3 ;"),
+  row ("[\xc3\xa9-\xc3\xbc]+", "a\xc3\xa9\xc3\xb6z", "1-5 ;"),
+  row ("[\\]\\-]+", "a]-", "1-3 ;"),
+  row ("[a\\-c]+", "abc-", "0-1 ;2-4 ;"),
+  row (".", "\n\xc3\xa9", "1-3 ;"),
+  row ("a.", "a", ""),
+  row ("a[^b]", "a", ""),
+]
+
+let escapes := [
+  row ("\\x41\\x{42}\\x{e9}", "AB\xc3\xa9", "0-4 ;"),
+  row ("\\a\\f\\n\\r\\t\\v", "\x07\x0c\n\r\t\x0b", "0-6 ;"),
+  row ("\\.\\*\\\\", ".*\\", "0-3 ;"),
+  row ("\\{\\}", "{}", "0-2 ;"),
+  row ("a.c", "a\nc", ""),
+]
+
+let edges := [
+  row ("^a", "aa", "0-1 ;"),
+  row ("a$", "aa", "1-2 ;"),
+  row ("(?m)^a$", "a\na\nb", "0-1 ;2-3 ;"),
+  row ("(?m)$", "a\n", "1-1 ;2-2 ;"),
+  row ("^$", "", "0-0 ;"),
+  row ("\\bfoo\\b", "foo food foo", "0-3 ;9-12 ;"),
+  row ("\\Boo", "foo", "1-3 ;"),
+  row ("\\Aa", "aa", "0-1 ;"),
+  row ("a\\z", "aa", "1-2 ;"),
+  row ("\\b", "ab c", "0-0 ;2-2 ;3-3 ;4-4 ;"),
+  row ("(^|x)a", "axa", "0-1 0-0 ;1-3 1-2 ;"),
+  row ("a.\\b", "a", ""),
+  row ("(?:a\\Bb)*?a\\B|ab", "ab a", "0-1 ;"),
+]
+
+let flags := [
+  row ("(?i)Stra\xc3\x9fe", "STRA\xc3\x9fE", "0-7 ;"),
+  row ("(?i)[a-c]+", "xAbC", "1-4 ;"),
+  row ("(?i)[x-z]", "Z", "0-1 ;"),
+  row ("(?i)[X-Z]", "z", "0-1 ;"),
+  row ("(?i)[^a]+", "aAb", "2-3 ;"),
+  row ("a(?i)b", "aB AB", "0-2 ;"),
+  row ("a(?i:b)c", "aBc aBC", "0-3 ;"),
+  row ("(?s).+", "a\nb", "0-3 ;"),
+  row ("(?s:.)a", "\naba", "0-2 ;2-4 ;"),
+  row ("(?i)a(?-i)b", "Ab AB", "0-2 ;"),
+  row ("((?i)a)b", "Ab AB", "0-2 0-1 ;"),
+]
+
+let names := [
+  row ("(?P<year>\\d+)-(?<day>\\d+)", "x12-3", "1-5 1-3 4-5 ;"),
+]
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// Where an expression is wrong and why, or 9999.
+let refusal :=
+  | (words : bytes) : u32 -> match regex.parse words with
+    | regex.parsed _ -> 9999
+    | regex.wrong (at := at, flaw := what) -> match what with
+      | regex.open_group        -> 100 + at
+      | regex.lone_close        -> 200 + at
+      | regex.unknown_group     -> 300 + at
+      | regex.name_twice        -> 400 + at
+      | regex.open_class        -> 500 + at
+      | regex.unknown_class     -> 600 + at
+      | regex.wrong_range       -> 700 + at
+      | regex.lone_escape       -> 800 + at
+      | regex.unknown_escape    -> 900 + at
+      | regex.nothing_to_repeat -> 1000 + at
+      | regex.wrong_count       -> 1100 + at
+      | regex.too_large         -> 1200 + at
+
+// The match that is the whole text, or the first one from an index on.
+let whole :=
+  | (words text : bytes) : bytes -> match regex.parse words with
+    | regex.wrong  _          -> "wrong"
+    | regex.parsed expression -> regex.whole expression text |> show_place
+
+let next :=
+  | (words text : bytes) (at : u32) : bytes -> match regex.parse words with
+    | regex.wrong  _          -> "wrong"
+    | regex.parsed expression -> regex.next expression text at |> show_place
+
+let show_place :=
+  | (place : regex.place) : bytes -> match place with
+    | regex.missing  -> "missing"
+    | regex.found it -> show_hits "" [it]
+
+let occurs :=
+  | (words text : bytes) : u32 -> match regex.parse words with
+    | regex.wrong  _ -> 9
+    | regex.parsed expression -> match regex.occurs expression text with
+      | true  -> 1
+      | false -> 0
+
+let split :=
+  | (words text : bytes) : bytes -> match regex.parse words with
+    | regex.wrong  _          -> "wrong"
+    | regex.parsed expression -> regex.split expression text |> copy.join "|"
+
+let replace :=
+  | (words : bytes) (pieces : [regex.piece]) (text : bytes) : bytes ->
+    match regex.parse words with
+      | regex.wrong  _          -> "wrong"
+      | regex.parsed expression -> regex.replace expression pieces text
+
+// What a group of the first match has found, by its number or by its name.
+let by_number :=
+  | (words : bytes) (number : u32) (text : bytes) : bytes ->
+    match regex.parse words with
+      | regex.wrong  _ -> "wrong"
+      | regex.parsed expression -> match regex.first expression text with
+        | regex.missing  -> "missing"
+        | regex.found it -> regex.group number it text |> show_capture
+
+let by_name :=
+  | (words name text : bytes) : bytes -> match regex.parse words with
+    | regex.wrong  _ -> "wrong"
+    | regex.parsed expression -> match regex.first expression text with
+      | regex.missing  -> "missing"
+      | regex.found it -> regex.named name expression it text |> show_capture
+
+let show_capture :=
+  | (capture : regex.capture) : bytes -> match capture with
+    | regex.captured words -> words
+    | regex.nothing        -> "nothing"
+
+let nested :=
+  | (depth : u32) : bytes ->
+    copy.append (copy.repeat depth "(") (copy.repeat depth ")")
+
+let date := "(?<year>\\d+)-(?<month>\\d+)|(?<none>x)"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "takes the choice that a search from left to right would take"
+    | expect (surprise choices 1) to_be 0
+
+  | it "repeats as often as a count says"
+    | expect (surprise counts 1) to_be 0
+
+  | it "reads classes of characters"
+    | expect (surprise classes 1) to_be 0
+    | expect (surprise escapes 1) to_be 0
+
+  | it "finds the edges of texts, lines and words"
+    | expect (surprise edges 1) to_be 0
+
+  | it "changes how letters, lines and the dot are read"
+    | expect (surprise flags 1) to_be 0
+
+  | it "gives groups numbers and names"
+    | expect (surprise names 1) to_be 0
+    | expect (by_name   date "month" "on 2026-12" |> is "12")      to_be 1
+    | expect (by_name   date "none"  "on 2026-12" |> is "nothing") to_be 1
+    | expect (by_name   date "day"   "on 2026-12" |> is "nothing") to_be 1
+    | expect (by_number date 0       "on 2026-12" |> is "2026-12") to_be 1
+    | expect (by_number date 1       "on 2026-12" |> is "2026")    to_be 1
+    | expect (by_number date 4       "on 2026-12" |> is "nothing") to_be 1
+
+  | it "matches the whole text or none of it"
+    | expect (whole "a|ab" "ab"  |> is "0-2 ;")   to_be 1
+    | expect (whole "a|ab" "abc" |> is "missing") to_be 1
+    | expect (whole "a*"   ""    |> is "0-0 ;")   to_be 1
+    | expect (whole "b"    "ab"  |> is "missing") to_be 1
+
+  | it "searches from an index and still sees what stands before it"
+    | expect (next "a"  "aba" 1 |> is "2-3 ;")   to_be 1
+    | expect (next "^a" "aba" 2 |> is "missing") to_be 1
+    | expect (next "$"  "ab"  2 |> is "2-2 ;")   to_be 1
+    | expect (next ""   "ab"  3 |> is "missing") to_be 1
+    | expect (occurs "b+" "abc") to_be 1
+    | expect (occurs "d"  "abc") to_be 0
+
+  | it "parts a text and replaces what it finds"
+    | expect (split ",\\s*" "a, b,,c" |> is "a|b||c") to_be 1
+    | expect (split ","     ",a,"     |> is "|a|")    to_be 1
+    | expect (split ""      "abc"     |> is "a|b|c")  to_be 1
+    | expect (split "x"     ""        |> is "")       to_be 1
+    | expect (replace "a" [] "banana" |> is "bnn") to_be 1
+    | expect (replace "x*" [regex.plain "-"] "abc" |> is "-a-b-c-") to_be 1
+
+  | it "says where an expression is wrong"
+    | expect (refusal "a(b(c)") to_be 101
+    | expect (refusal "ab)")    to_be 202
+    | expect (refusal "(?)")    to_be 300
+    | expect (refusal "a(?=b)") to_be 301
+    | expect (refusal "(?<a>x)(?<a>y)") to_be 407
+    | expect (refusal "a[b")         to_be 501
+    | expect (refusal "[[:word:]]")  to_be 601
+    | expect (refusal "[b-a]")       to_be 701
+    | expect (refusal "[a-\\d]")     to_be 701
+    | expect (refusal "ab\\")        to_be 802
+    | expect (refusal "(a)\\1")      to_be 903
+    | expect (refusal "\\x{110000}") to_be 900
+    | expect (refusal "*a")      to_be 1000
+    | expect (refusal "a**")     to_be 1002
+    | expect (refusal "a{2,1}")  to_be 1101
+    | expect (refusal "a{1001}") to_be 1101
+    | expect (refusal "((a{1000}){1000}){1000}") to_be 1200
+
+  | it "takes groups in groups without a limit of its own"
+    | expect (refusal (nested 1000)) to_be 9999
+    | expect (refusal (copy.repeat 1000 "(")) to_be 1099
+
+  | it "takes no longer for an expression that fails in many ways"
+    | expect (occurs "(a*)*b" (copy.repeat 500 "a")) to_be 0
+    | expect (occurs "(a|aa)+$" (copy.append (copy.repeat 500 "a") "b")) to_be 0
+
+  | it "escapes a text to the expression for it alone"
+    | expect (regex.escape "a.b_c*(1)" |> is "a\\.b_c\\*\\(1\\)") to_be 1
+    | expect (whole (regex.escape "[a]{2}|\\") "[a]{2}|\\" |> is "0-8 ;") to_be 1
+)
