@@ -134,9 +134,9 @@ it, or drop it if the totals follow the repairs as well without it.
 ## Improve a message
 
 Take a case from the end of the report and change what the compiler says. The checker
-gives a rule and a place, and [verdicts.lyr](../../lyren/lsp/verdicts.lyr) turns them into
-words. More than a rule needs a change of the [checker](../../lyren/elaborate/README.md)
-itself. Then boot, collect a new round with the same rubric and run judges and repairers.
+gives a rule, a place and a [reason](../../lyren/elaborate/README.md#reasons), and
+[reasons.lyr](../../lyren/lsp/reasons.lyr) turns them into words. A mistake without a
+reason needs one from the checker first. Then boot, collect a new round with the same rubric and run judges and repairers.
 Compare the *actual* column of that case, and check that no other case got worse.
 
 A message has other readers. Search for its text before you change it, since

@@ -1,7 +1,8 @@
 # Rounds
 
-Each round scores the same 54 messages: 18 programs, each with the message of the
-compiler, a clear one and a wrong one. Six judges give two independent scores to each.
+Each round scores 54 messages: 18 programs, each with the message of the
+compiler, a clear one and a wrong one. The rubric changed up to round 4 and the messages
+of the compiler since then. Six judges give two independent scores to each.
 [README.md](README.md#read-the-report) explains the numbers.
 
 Agreement beyond chance, on the tune cases and then on the held cases:
@@ -12,6 +13,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 2 | 1.00, 0.91 | 0.71, 1.00 | 0.94, 1.00 | 0.94, 0.89 | 1.00, 1.00 | 0.66, 0.43 | 0 |
 | 3 | 1.00, 1.00 | 0.85, 0.88 | 0.89, 1.00 | 1.00, 0.89 | 1.00, 1.00 | 1.00, 1.00 | 1 |
 | 4 | 1.00, 1.00 | 0.84, 1.00 | 0.89, 1.00 | 1.00, 0.89 | 1.00, 1.00 | 1.00, - | 0 |
+| 5 | 0.94, 0.78 | 1.00, 1.00 | 0.78, 0.83 | 0.94, 0.79 | 1.00, 0.91 | 1.00, -0.02 | 0 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -21,6 +23,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 2 | 0.83, 2.00, 0.00 | 1.70, 2.00, 1.00 | 0.16, 1.62, 0.00 | 1.50, 1.95, 0.00 | 0.16, 2.00, 2.00 | 1.66, 1.95, 1.41 |
 | 3 | 0.83, 2.00, 0.00 | 1.54, 1.50, 1.20 | 0.20, 1.54, 0.00 | 1.50, 2.00, 0.00 | 0.08, 2.00, 0.00 | 1.66, 1.91, 2.00 |
 | 4 | 0.83, 2.00, 0.00 | 1.83, 1.91, 1.50 | 0.20, 1.54, 0.00 | 1.41, 2.00, 0.00 | 0.08, 2.00, 0.00 | 1.66, 1.91, 2.00 |
+| 5 | 1.79, 2.00, 0.00 | 1.91, 1.91, 1.41 | 1.20, 1.58, 0.00 | 1.75, 1.95, 0.00 | 1.08, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -104,3 +107,81 @@ In 13 of the 18 cases the compiler says `Rejected by the ... check` and no more.
 them still get 14, since the place is right, nothing is false and it is one finding. None
 of the 18 messages has a line of help. So more than one message at a time can win from
 words that name the mistake: what each check already knows when it refuses.
+
+## Round 5, 25 December 2026
+
+The first round about the messages. The rubric, the cases and the two written messages of
+each stayed as they were. The compiler now writes the
+[reason](../../lyren/elaborate/README.md#reasons) that the checker noted behind the name of
+the check, and a missing `;` or a `=` in place of `:=` is one finding at its place.
+
+Expected, written down before the judges ran:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| *Cause* is 1.80 or more on both sets | 1.79 and 1.83, so missed by one score on the tune cases |
+| *Words* is 1.50 or more | 1.08 on both sets, missed |
+| *Action* is 1.00 or more | 1.20 and 1.16 |
+| *Place*, *truth* and *focus* do not fall | *Truth* fell from 1.83 to 1.75 on the held cases, by one score. The others did not fall |
+| No case has less than in round 4 | None has |
+| Four named cases gain 8 or more | They gain 9 to 21 |
+| `unclosed_group` stays at 12, as its message did | It got 16 |
+| At least 32 of 36 repairs work | 34 did |
+
+The totals of the compiler, of 24 points:
+
+| Case | Round 4 | Round 5 | Case | Round 4 | Round 5 |
+| --- | ---: | ---: | --- | ---: | ---: |
+| missing_semicolon | 3 | 24 | missing_case | 14 | 20 |
+| equals_in_let | 12 | 24 | unopened_option | 14 | 20 |
+| missing_argument | 8 | 18 | escaped_task | 14 | 19 |
+| unproved_index | 8 | 17 | moved_value | 14 | 19 |
+| comma_arguments | 14 | 22 | wrong_argument | 14 | 19 |
+| capital_type | 14 | 21 | missing_field | 14 | 18 |
+| misspelled_name | 14 | 21 | mixed_widths | 14 | 18 |
+| hidden_effect | 13 | 20 | endless_recursion | 14 | 16 |
+| unclosed_group | 12 | 16 | division | 17 | 18 |
+
+The mean went from 12.6 to 19.4. The clear messages have 22.9. What the round shows:
+
+- Six new judges gave the same message of `unclosed_group` 4 points more than the six
+  before them. So a gain of 4 or less, as in `missing_field`, `mixed_widths`,
+  `endless_recursion` and `division`, is no evidence that a message became better.
+- *Words* gives 1 to every message that starts with `Rejected by the ... check`, and each
+  judge names that start as the reason, also where plain words follow. It is the largest
+  loss that is left, one point of each judge in 13 cases.
+- Two hints cost *truth*, since they are one way out and not the one that the program
+  needs: `or write / diverge` for a recursion that forgot to count down, and `or write /
+  fail bounds` where the comment asks for 0. In `mixed_widths` the words `expected u8` can
+  lead to a conversion that loses digits.
+- *Action*, *cause* and *truth* are now just below 0.80 on one set each. The messages say
+  more, so more depends on whether a fact such as `A similar name is height` asks for
+  something, and whether a cause without a name of the program is complete. That is for a
+  round about the rubric. *Focus* has -0.02 because 35 of 36 scores are the same.
+
+Eight new repairers tried every message twice, as in the rounds before:
+
+| Message | Earlier rounds, of 36 | Round 5, of 36 |
+| --- | --- | --- |
+| None | 24 repaired | 27 repaired, 1 detour |
+| Wrong | 15 repaired, 4 detours | 13 repaired, 6 detours |
+| Compiler | 29 of 35 repaired, 3 detours | 34 repaired, no detour |
+| Clear | 36 repaired | 35 repaired |
+
+The programs without a message went better too, so a part of the gain is the luck of the
+repairers. But each case that failed before, `capital_type`, `hidden_effect`,
+`missing_semicolon` and `unproved_index`, now has a repair without a detour. The two
+failures, and the one with a clear message:
+
+- In `missing_semicolon` one repairer of the compiler's message and one of the clear one
+  put the `;` where it is missing and took the next one away. So the total of the compiler
+  is higher and its repairs are worse, which is one attempt and no reason to change
+  anything.
+- In `moved_value` the repairer read `A function that takes a ref borrows it`, changed the
+  type and wrote `number (ref mine)` too. The message does not say that the call stays.
+
+Next: say only the reason where there is one, without the name of the check. Offer
+`/ diverge` and `/ fail bounds` behind the repair that most programs need, and say of a
+moved value that the call stays. `unclosed_group` needs a change of the
+[recovery](../../lyren/syntax/README.md), which closes the group at the end of the wrong
+line.
