@@ -120,24 +120,50 @@ let write_values :=
 
 // The node becomes parentheses around a literal of the value, whose text joins
 // the source.
-// The generator reads a number alone as a u32, so a number of another scalar,
-// or one that no written type gives a scalar, has no literal here, and
-// neither has a value that is no number and no truth value.
 let write_value :=
   | (b v : bytes) (node value : u32) : u32 -> (
-    let at := node_start b node;
-    match value_kind v value with
-      | _ when run_halted v -> 0
-      | 1 when names_truth b syntax_node_base -> lacking v lacking_expression at
-      | 1 -> match value_first v value with
-        | 0 -> hold_literal b v node tree_name word_false "false"
-        | _ -> hold_literal b v node tree_name word_true  "true"
-      | 2 when value_second v value = word_u32 -> (
-        let number := value_first v value;
-        let digits := decimal_text number (alloc 10) 10;
-        hold_literal b v node tree_number (bits_of number 0) digits
+    let literal := literal_of b v (node_start b node) value;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _ := put (b, node + 3, stage_literal);
+        store_word b (node + 12) literal
       )
-      | _                                      -> lacking v lacking_expression at
+  )
+
+// The generator reads a number alone as a u32, so a number of another scalar,
+// or one that no written type gives a scalar, has no literal here. Neither has
+// a value that is no number, no truth value and no array of such ones.
+let literal_of :=
+  | (b v : bytes) (at value : u32) : u32 -> match value_kind v value with
+    | _ when run_halted v -> 0
+    | 1 when names_truth b syntax_node_base -> lacking v lacking_expression at
+    | 1 -> match value_first v value with
+      | 0 -> leaf_literal b v at tree_name word_false "false"
+      | _ -> leaf_literal b v at tree_name word_true  "true"
+    | 2 when value_second v value = word_u32 -> (
+      let number := value_first v value;
+      let digits := decimal_text number (alloc 10) 10;
+      leaf_literal b v at tree_number (bits_of number 0) digits
+    )
+    | 27 -> array_literal b v at value
+    | _  -> lacking v lacking_expression at
+
+// The brackets of [x, y] and in them its elements, which a tuple holds if there are
+// several. Only spaces part their texts, since the generator reads the nodes.
+let array_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> (
+    let start := source_length b + 1;
+    let count := value_second v value;
+    let _     := join_text b v at "[";
+    let first := element_literals b v at value 0 0 0;
+    let end   := source_length b;
+    let _     := join_text b v at "]";
+    let inner := match count < 2 with
+      | true  -> first
+      | false -> new_node b v at (tree_tuple + 131072) (start + 2) end first;
+    let kind := tree_array + 91 * 256 + 196608;
+    new_node b v at kind start (source_length b) inner
   )
 
 // The type t of an input (x : comptime t) takes the place of comptime t, which
@@ -207,28 +233,62 @@ let copy_digits :=
       copy_digits digits text from (i + 1)
     )
 
-let hold_literal :=
-  | (b v : bytes) (node kind fact : u32) (text : bytes) : u32 -> (
-    let start   := source_length b + 1;
-    let end     := start + size text;
-    let literal := load_word b 20;
-    let last    := syntax_node_base + syntax_node_limit * 20;
-    let at      := node_start b node;
+// The literals of the elements from i on, each one the sibling of the one before it,
+// and of all the first one, or zero for none.
+let element_literals :=
+  | (b v : bytes) (at value i before first : u32) : u32 -> match true with
+    | _ when run_halted v             -> 0
+    | _ when i = value_second v value -> first
+    | _ -> (
+      let element := value_first v (element_place v value i at);
+      let literal := literal_of b v at element;
+      let head    := match before with
+        | 0 -> literal
+        | _ -> (
+          let _ := store_word b (before + 16) literal;
+          first
+        );
+      element_literals b v at value (i + 1) literal head
+    )
+
+let leaf_literal :=
+  | (b v : bytes) (at kind fact : u32) (text : bytes) : u32 -> (
+    let start := join_text b v at text;
+    new_node b v at (kind + 65536 + fact * 16777216) start (source_length b) 0
+  )
+
+// A space and the text go behind the source. Give where the text starts.
+let join_text :=
+  | (b v : bytes) (at : u32) (text : bytes) : u32 -> (
+    let start := source_length b + 1;
+    let end   := start + size text;
     match true with
+      | _ when run_halted v              -> 0
       | _ when syntax_source_limit < end -> exceeded v exceeded_values at
-      | _ when last < literal + 20       -> exceeded v exceeded_values at
       | _ -> (
         let _ := put (b, syntax_source_base + start - 1, 32);
         let _ := append_source b text (syntax_source_base + start) 0;
         let _ := store_word b 8 end;
-        let _ := store_word b 20 (literal + 20);
-        let _ := store_word b literal (kind + 65536 + fact * 16777216);
-        let _ := store_word b (literal + 4)  start;
-        let _ := store_word b (literal + 8)  end;
-        let _ := store_word b (literal + 12) 0;
-        let _ := store_word b (literal + 16) 0;
-        let _ := put (b, node + 3, stage_literal);
-        store_word b (node + 12) literal
+        start
+      )
+  )
+
+// A record behind all others, which has no sibling yet. kind is its first word.
+let new_node :=
+  | (b v : bytes) (at kind start end child : u32) : u32 -> (
+    let node := load_word b 20;
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match true with
+      | _ when run_halted v     -> 0
+      | _ when last < node + 20 -> exceeded v exceeded_values at
+      | _ -> (
+        let _ := store_word b 20 (node + 20);
+        let _ := store_word b node kind;
+        let _ := store_word b (node + 4)  start;
+        let _ := store_word b (node + 8)  end;
+        let _ := store_word b (node + 12) child;
+        let _ := store_word b (node + 16) 0;
+        node
       )
   )
 

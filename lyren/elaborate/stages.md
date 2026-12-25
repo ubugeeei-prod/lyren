@@ -70,8 +70,10 @@ it.
   `unsupported type`, and so is then every other use in the unit.
 
 [An array](arrays.md) is such a value too: `let table := comptime [1, f 2, 3]`
-evaluates its elements once, and `table[1]` reads one of them. `lyren build
---next` refuses it. A native table needs an array literal that request `K`
-can write and constant data in the generator. A generated one, as
+evaluates its elements once, and `table[1]` reads one of them. Request `K`
+writes an array of `u32` or truth values as a literal, so `lyren build --next`
+takes it. The native program makes the array again for each `table[1]`, as for
+any other array that the unit declares. To read a large table without that cost
+the generator needs constant data. A generated one, as
 `comptime (make_table 256)`, also needs an operation that fills an array and
 more steps than a build has now.
