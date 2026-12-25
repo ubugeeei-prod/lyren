@@ -1,6 +1,29 @@
 // Synthetic incremental workload. One topologically ordered DAG per run.
 // Eight bytes per node: two u16 parent indices, local input revision,
 // cached revision, cached payload, and independent full-build payload.
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let n := match read_size 0 with
+      | 1000   -> 1000
+      | 10000  -> 10000
+      | 100000 -> 100000
+      | _      -> write 256;
+    let b           := alloc (8 * n);
+    let graph       := construct b 0 n;
+    let cold        := measure b n n;
+    let unchanged   := measure b n 0;
+    let edit_leaf   := put (b, n * 8 - 4, 2);
+    let leaf        := measure b n 1;
+    let edit_shared := put (b, 4, 3);
+    let shared      := measure b n n;
+    let total       := field (bytes "nodes=")      0 cold;
+    let warm        := field (bytes " unchanged=") 0 unchanged;
+    let last        := field (bytes " leaf=")      0 leaf;
+    let root        := field (bytes " shared=")    0 shared;
+    write 10
+  )
+
 let read_size : u32 -> u32 :=
   | n -> (
     let x     := read 0;
@@ -12,15 +35,6 @@ let read_size : u32 -> u32 :=
       | _ when 10000 < n  -> write 256
       | _ when digit < 10 -> read_size (n * 10 + digit)
       | _                 -> write 256
-  )
-
-let parent :=
-  | (b : bytes) (p : u32) : u32 -> get (b, p) + 256 * get (b, p + 1)
-
-let edge :=
-  | (b : bytes) (p id : u32) : u32 -> (
-    let lo := put (b, p, id % 256);
-    put (b, p + 1, id / 256)
   )
 
 let construct :=
@@ -37,10 +51,20 @@ let construct :=
       construct b (i + 1) n
     )
 
-let maximum :=
-  | (a b : u32) : u32 -> match a with
-    | _ when a < b -> b
-    | _            -> a
+let edge :=
+  | (b : bytes) (p id : u32) : u32 -> (
+    let lo := put (b, p, id % 256);
+    put (b, p + 1, id / 256)
+  )
+
+let measure :=
+  | (b : bytes) (n expected : u32) : u32 -> (
+    let count   := update b 0 n 0;
+    let checked := verify b 0 n;
+    match count - expected with
+      | 0 -> count
+      | _ -> write 256
+  )
 
 // Every edit has a new globally increasing revision. Revision equality
 // decides reuse, even when a changed input produces the same payload.
@@ -75,6 +99,14 @@ let update :=
       update b (i + 1) n (count + changed)
     )
 
+let parent :=
+  | (b : bytes) (p : u32) : u32 -> get (b, p) + 256 * get (b, p + 1)
+
+let maximum :=
+  | (a b : u32) : u32 -> match a with
+    | _ when a < b -> b
+    | _            -> a
+
 // Derive the dependencies from the node number again. No cached
 // revision or stored edge participates in the reference calculation.
 let verify :=
@@ -98,23 +130,6 @@ let verify :=
         | _ -> write 256
     )
 
-let measure :=
-  | (b : bytes) (n expected : u32) : u32 -> (
-    let count   := update b 0 n 0;
-    let checked := verify b 0 n;
-    match count - expected with
-      | 0 -> count
-      | _ -> write 256
-  )
-
-let decimal : u32 -> u32 :=
-  | n -> (
-    let high := match n / 10 with
-      | 0 -> 0
-      | _ -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
 let field :=
   | (name : bytes) (i n : u32) : u32 -> match size name - i with
     | 0 -> decimal n
@@ -123,24 +138,10 @@ let field :=
       field name (i + 1) n
     )
 
-let main : u32 -> u32 :=
-  | _ -> (
-    let n := match read_size 0 with
-      | 1000   -> 1000
-      | 10000  -> 10000
-      | 100000 -> 100000
-      | _      -> write 256;
-    let b           := alloc (8 * n);
-    let graph       := construct b 0 n;
-    let cold        := measure b n n;
-    let unchanged   := measure b n 0;
-    let edit_leaf   := put (b, n * 8 - 4, 2);
-    let leaf        := measure b n 1;
-    let edit_shared := put (b, 4, 3);
-    let shared      := measure b n n;
-    let total       := field (bytes "nodes=")      0 cold;
-    let warm        := field (bytes " unchanged=") 0 unchanged;
-    let last        := field (bytes " leaf=")      0 leaf;
-    let root        := field (bytes " shared=")    0 shared;
-    write 10
+let decimal : u32 -> u32 :=
+  | n -> (
+    let high := match n / 10 with
+      | 0 -> 0
+      | _ -> decimal (n / 10);
+    write (48 + n % 10)
   )

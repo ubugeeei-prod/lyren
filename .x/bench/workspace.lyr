@@ -1,5 +1,19 @@
 // Emit a portable ASCII cpio archive of a workspace. Only accept a
 // canonical size and LF.
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let first := read 0 - 48;
+    let n     := match first with
+      | 0                 -> write 256
+      | _ when first < 10 -> members first
+      | _                 -> write 256;
+    let b := alloc 32767;
+    let _ := root b n;
+    let _ := groups b 0 n;
+    packages b 0 n
+  )
+
 let members :=
   | (n : u32) : u32 -> (
     let x     := read 0;
@@ -12,181 +26,6 @@ let members :=
       | _ when digit < 10 -> members (n * 10 + digit)
       | _                 -> write 256
   )
-
-let output :=
-  | (b : bytes) (i end : u32) : u32 -> match end - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (b, i));
-      output b (i + 1) end
-    )
-
-let text :=
-  | (s : bytes) : u32 -> output s 0 (size s)
-
-let octal :=
-  | (n width : u32) : u32 -> match width with
-    | 0 -> match n with
-      | 0 -> 0
-      | _ -> write 256
-    | _ -> (
-      let _ := octal (n / 8) (width - 1);
-      write (48 + n % 8)
-    )
-
-// Fixed device, regular file mode 0644, owner, group, link count and mtime.
-// The name is a directory and a leaf with a terminating NUL. No alignment
-// padding in odc.
-let entry :=
-  | (id : u32) (dir leaf data : bytes) (n : u32) : u32 -> (
-    let _ := text "070707000000";
-    let _ := octal id 6;
-    let _ := text "10064400000000000000000100000000000000000";
-    let _ := octal (size dir + size leaf + 1) 6;
-    let _ := octal n 11;
-    let _ := text dir;
-    let _ := text leaf;
-    let _ := write 0;
-    output data 0 n
-  )
-
-let copy :=
-  | (b : bytes) (p : u32) (s : bytes) (i : u32) : u32 -> match size s - i with
-    | 0 -> p
-    | _ -> (
-      let _ := put (b, p, get (s, i));
-      copy b (p + 1) s (i + 1)
-    )
-
-let append :=
-  | (b : bytes) (s : bytes) (p : u32) : u32 -> copy b p s 0
-
-// The unrelated libraries are a00 through j95. A group package, named by
-// the letter, holds a hundred of them in its directory.
-let leaf_name :=
-  | (n : u32) : bytes -> (
-    let b := alloc 3;
-    let _ := put (b, 0, 97 + n / 100);
-    let _ := put (b, 1, 48 + n / 10 % 10);
-    let _ := put (b, 2, 48 + n % 10);
-    b
-  )
-
-let group_name :=
-  | (n : u32) : bytes -> (
-    let b := alloc 1;
-    let _ := put (b, 0, 97 + n);
-    b
-  )
-
-let group_count :=
-  | (n : u32) : u32 -> (n - 4 + 99) / 100
-
-let directory :=
-  | 0 -> "app"
-  | 1 -> "left"
-  | 2 -> "right"
-  | 3 -> "shared"
-  | i -> (
-    let b := alloc 5;
-    let _ := append b (group_name ((i - 4) / 100)) 0
-      |> append b "/"
-      |> append b (leaf_name (i - 4));
-    b
-  )
-
-// The names from i up to n, a line each.
-let listed :=
-  | (b before after : bytes) (i n p : u32) : u32 -> match n - i with
-    | 0 -> p
-    | _ -> (
-      let next := append b "    " p
-        |> append b before
-        |> append b (leaf_name i)
-        |> append b after;
-      listed b before after (i + 1) n next
-    )
-
-let group_members :=
-  | (b : bytes) (i n p : u32) : u32 -> match n - i with
-    | 0 -> p
-    | _ -> (
-      let next := append b "    at \"" p
-        |> append b (group_name i)
-        |> append b "\",\n";
-      group_members b (i + 1) n next
-    )
-
-let smaller :=
-  | (a c : u32) : u32 -> match a with
-    | _ when a < c -> a
-    | _            -> c
-
-// Each group lists its packages by name.
-let groups :=
-  | (b : bytes) (i n : u32) : u32 -> match group_count n - i with
-    | 0 -> 0
-    | _ -> (
-      let last := smaller (i * 100 + 100) (n - 4);
-      let end  := append b "let env.std.build.(package)\n\n" 0
-        |> append b "let {public} project := package (\n  packages := [\n"
-        |> listed b "\"" "\",\n" (i * 100) last
-        |> append b "  ],\n)\n";
-      let _ := entry (2002 + i) (group_name i) "/.config.lyr" b end;
-      groups b (i + 1) n
-    )
-
-let imports :=
-  | 0 -> "let env.std.build.(binary, external, package)\n\n"
-  | 1 -> "let env.std.build.(external, lib, package)\n\n"
-  | 2 -> "let env.std.build.(external, lib, package)\n\n"
-  | _ -> "let env.std.build.(lib, package)\n\n"
-
-let product :=
-  | 0 -> "let product := binary (\n  name   := \"main\",\n  source := \"main.lyr\",\n"
-  | _ -> "let product := lib (\n  name   := \"lib\",\n  source := \"lib.lyr\",\n"
-
-let dependencies :=
-  | 0 -> "  deps   := [\n    external (package := \"left\",  name := \"lib\"),\n"
-  | 1 -> "  deps   := [external (package := \"shared\", name := \"lib\")],\n"
-  | 2 -> "  deps   := [external (package := \"shared\", name := \"lib\")],\n"
-  | _ -> ""
-
-let more_dependencies :=
-  | 0 -> "    external (package := \"right\", name := \"lib\"),\n  ],\n"
-  | _ -> ""
-
-let source_imports :=
-  | 0 -> "let env.deps.left.lib.(left_value)\nlet env.deps.right.lib.(right_value)\n\n"
-  | 1 -> "let env.deps.shared.lib.(base)\n\n"
-  | 2 -> "let env.deps.shared.lib.(base)\n\n"
-  | _ -> ""
-
-let source :=
-  | 0 -> "let main :=\n  | (_ : u32) : u32 -> write (left_value 0 + right_value 0)\n"
-  | 1 -> "let {public} left_value :=\n  | (n : u32) : u32 -> base n\n"
-  | 2 -> "let {public} right_value :=\n  | (n : u32) : u32 -> base n + 1\n"
-  | 3 -> "let {public} base :=\n  | (_ : u32) : u32 -> 32\n"
-  | _ -> "let leaf :=\n  | (n : u32) : u32 -> n\n"
-
-let packages :=
-  | (b : bytes) (i n : u32) : u32 -> match n - i with
-    | 0 -> entry 0 "TRAILER!!!" "" b 0
-    | _ -> (
-      let dir := directory i;
-      let end := append b (imports i) 0
-        |> append b (product i)
-        |> append b (dependencies i)
-        |> append b (more_dependencies i)
-        |> append b ")\n\nlet {public} project := package (targets := [product])\n";
-      let _    := entry (2 + i * 2) dir "/.config.lyr" b end;
-      let leaf := match i with
-        | 0 -> "/main.lyr"
-        | _ -> "/lib.lyr";
-      let last := append b (source_imports i) 0 |> append b (source i);
-      let _    := entry (3 + i * 2) dir leaf b last;
-      packages b (i + 1) n
-    )
 
 let root_imports := "let env.std.build.(b0, lint, member, profile, task, workspace)\n\n"
 
@@ -208,15 +47,177 @@ let root :=
     entry 1 "" ".config.lyr" b end
   )
 
-let main :=
-  | (_ : u32) : u32 -> (
-    let first := read 0 - 48;
-    let n     := match first with
-      | 0                 -> write 256
-      | _ when first < 10 -> members first
-      | _                 -> write 256;
-    let b := alloc 32767;
-    let _ := root b n;
-    let _ := groups b 0 n;
-    packages b 0 n
+let append :=
+  | (b : bytes) (s : bytes) (p : u32) : u32 -> copy b p s 0
+
+let copy :=
+  | (b : bytes) (p : u32) (s : bytes) (i : u32) : u32 -> match size s - i with
+    | 0 -> p
+    | _ -> (
+      let _ := put (b, p, get (s, i));
+      copy b (p + 1) s (i + 1)
+    )
+
+let group_members :=
+  | (b : bytes) (i n p : u32) : u32 -> match n - i with
+    | 0 -> p
+    | _ -> (
+      let next := append b "    at \"" p
+        |> append b (group_name i)
+        |> append b "\",\n";
+      group_members b (i + 1) n next
+    )
+
+let group_name :=
+  | (n : u32) : bytes -> (
+    let b := alloc 1;
+    let _ := put (b, 0, 97 + n);
+    b
   )
+
+let group_count :=
+  | (n : u32) : u32 -> (n - 4 + 99) / 100
+
+// Fixed device, regular file mode 0644, owner, group, link count and mtime.
+// The name is a directory and a leaf with a terminating NUL. No alignment
+// padding in odc.
+let entry :=
+  | (id : u32) (dir leaf data : bytes) (n : u32) : u32 -> (
+    let _ := text "070707000000";
+    let _ := octal id 6;
+    let _ := text "10064400000000000000000100000000000000000";
+    let _ := octal (size dir + size leaf + 1) 6;
+    let _ := octal n 11;
+    let _ := text dir;
+    let _ := text leaf;
+    let _ := write 0;
+    output data 0 n
+  )
+
+let text :=
+  | (s : bytes) : u32 -> output s 0 (size s)
+
+let output :=
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (b, i));
+      output b (i + 1) end
+    )
+
+let octal :=
+  | (n width : u32) : u32 -> match width with
+    | 0 -> match n with
+      | 0 -> 0
+      | _ -> write 256
+    | _ -> (
+      let _ := octal (n / 8) (width - 1);
+      write (48 + n % 8)
+    )
+
+// Each group lists its packages by name.
+let groups :=
+  | (b : bytes) (i n : u32) : u32 -> match group_count n - i with
+    | 0 -> 0
+    | _ -> (
+      let last := smaller (i * 100 + 100) (n - 4);
+      let end  := append b "let env.std.build.(package)\n\n" 0
+        |> append b "let {public} project := package (\n  packages := [\n"
+        |> listed b "\"" "\",\n" (i * 100) last
+        |> append b "  ],\n)\n";
+      let _ := entry (2002 + i) (group_name i) "/.config.lyr" b end;
+      groups b (i + 1) n
+    )
+
+let smaller :=
+  | (a c : u32) : u32 -> match a with
+    | _ when a < c -> a
+    | _            -> c
+
+// The names from i up to n, a line each.
+let listed :=
+  | (b before after : bytes) (i n p : u32) : u32 -> match n - i with
+    | 0 -> p
+    | _ -> (
+      let next := append b "    " p
+        |> append b before
+        |> append b (leaf_name i)
+        |> append b after;
+      listed b before after (i + 1) n next
+    )
+
+// The unrelated libraries are a00 through j95. A group package, named by
+// the letter, holds a hundred of them in its directory.
+let leaf_name :=
+  | (n : u32) : bytes -> (
+    let b := alloc 3;
+    let _ := put (b, 0, 97 + n / 100);
+    let _ := put (b, 1, 48 + n / 10 % 10);
+    let _ := put (b, 2, 48 + n % 10);
+    b
+  )
+
+let packages :=
+  | (b : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> entry 0 "TRAILER!!!" "" b 0
+    | _ -> (
+      let dir := directory i;
+      let end := append b (imports i) 0
+        |> append b (product i)
+        |> append b (dependencies i)
+        |> append b (more_dependencies i)
+        |> append b ")\n\nlet {public} project := package (targets := [product])\n";
+      let _    := entry (2 + i * 2) dir "/.config.lyr" b end;
+      let leaf := match i with
+        | 0 -> "/main.lyr"
+        | _ -> "/lib.lyr";
+      let last := append b (source_imports i) 0 |> append b (source i);
+      let _    := entry (3 + i * 2) dir leaf b last;
+      packages b (i + 1) n
+    )
+
+let directory :=
+  | 0 : bytes -> "app"
+  | 1 : bytes -> "left"
+  | 2 : bytes -> "right"
+  | 3 : bytes -> "shared"
+  | i : bytes -> (
+    let b := alloc 5;
+    let _ := append b (group_name ((i - 4) / 100)) 0
+      |> append b "/"
+      |> append b (leaf_name (i - 4));
+    b
+  )
+
+let imports : u32 -> bytes :=
+  | 0 -> "let env.std.build.(binary, external, package)\n\n"
+  | 1 -> "let env.std.build.(external, lib, package)\n\n"
+  | 2 -> "let env.std.build.(external, lib, package)\n\n"
+  | _ -> "let env.std.build.(lib, package)\n\n"
+
+let product : u32 -> bytes :=
+  | 0 -> "let product := binary (\n  name   := \"main\",\n  source := \"main.lyr\",\n"
+  | _ -> "let product := lib (\n  name   := \"lib\",\n  source := \"lib.lyr\",\n"
+
+let dependencies : u32 -> bytes :=
+  | 0 -> "  deps   := [\n    external (package := \"left\",  name := \"lib\"),\n"
+  | 1 -> "  deps   := [external (package := \"shared\", name := \"lib\")],\n"
+  | 2 -> "  deps   := [external (package := \"shared\", name := \"lib\")],\n"
+  | _ -> ""
+
+let more_dependencies : u32 -> bytes :=
+  | 0 -> "    external (package := \"right\", name := \"lib\"),\n  ],\n"
+  | _ -> ""
+
+let source_imports : u32 -> bytes :=
+  | 0 -> "let env.deps.left.lib.(left_value)\nlet env.deps.right.lib.(right_value)\n\n"
+  | 1 -> "let env.deps.shared.lib.(base)\n\n"
+  | 2 -> "let env.deps.shared.lib.(base)\n\n"
+  | _ -> ""
+
+let source : u32 -> bytes :=
+  | 0 -> "let main :=\n  | (_ : u32) : u32 -> write (left_value 0 + right_value 0)\n"
+  | 1 -> "let {public} left_value :=\n  | (n : u32) : u32 -> base n\n"
+  | 2 -> "let {public} right_value :=\n  | (n : u32) : u32 -> base n + 1\n"
+  | 3 -> "let {public} base :=\n  | (_ : u32) : u32 -> 32\n"
+  | _ -> "let leaf :=\n  | (n : u32) : u32 -> n\n"
