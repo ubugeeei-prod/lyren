@@ -105,7 +105,7 @@ below are ordinal numbers, and `limit` takes the limit of a sequence:
 ```lyren
 let ord : type 0 := (
   | base
-  | next ord
+  | next  ord
   | limit (num -> ord)
 )
 
