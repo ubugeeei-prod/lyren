@@ -191,7 +191,7 @@ declarations, as used in the revision 1 examples.
 ```text
 let choose : bool -> u32 :=
   | enabled -> match enabled with
-    | true -> 65
+    | true  -> 65
     | false -> 66
 ```
 

@@ -11,16 +11,16 @@ Lyren explores a functional systems language with deterministic destruction, exp
 ```text
 let answer := 42
 
-let byte := uint 8
+let byte   := uint 8
 
-let small := type 0
+let small  := type 0
 
 let exact : answer = 42 := refl
 
 let frame_length : ref (slice u8) -> option u16 :=
   | xs when length xs ≥ 2 ->
     some ((widen xs[0] << 8) | widen xs[1])
-  | _ -> none
+  | _                     -> none
 ```
 
 The guard supplies both bounds facts. A checked implementation should read two bytes without copying the input or allocating a proof object. No Lyren compiler currently checks this example.

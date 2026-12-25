@@ -65,11 +65,11 @@ There is no call-site lookup by explicit parameter name.
 let add :=
   | (x : u32) (y : u32) -> x + y
 
-let inc := add 1
+let inc   := add 1
 let three := inc 2
 
 let settings := new (
-  port : u32,
+  port    : u32,
   retries : u32 := 3,
 )
 
@@ -79,7 +79,7 @@ let listen :=
 let direct := listen (port := 80,)
 let saved : settings := (port := 80,)
 let forwarded := listen saved
-let explicit := listen (settings (port := 80,))
+let explicit  := listen (settings (port := 80,))
 ```
 
 Each call to `listen` passes one record. The first two constructions
@@ -106,8 +106,8 @@ let difference : u8 -> u8 -> u8 :=
   | x y -> x - y
 
 let from_ten := difference 10
-let on_pair := uncurry difference
-let direct := curry on_pair
+let on_pair  := uncurry difference
+let direct   := curry on_pair
 
 let a := difference 10 3
 let b := from_ten 3
@@ -407,7 +407,7 @@ let find :=
     let found := with escape;
     each xs with
       | x when x = target -> found (some x)
-      | _ -> ();
+      | _                 -> ();
     none
   )
 ```

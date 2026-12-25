@@ -59,7 +59,7 @@ let span := (lo : nat, hi : nat)
 
 let advance_span : span -> step span nat :=
   | s when s.lo < s.hi -> emit (s.lo, span (lo := s.lo + 1, hi := s.hi))
-  | _ -> done
+  | _                  -> done
 
 let traversal := std.iter.derive advance_span
 

@@ -93,8 +93,8 @@ in its environment, even if it has never been installed.
 
 ```lyren
 let local := alloc r
-let one := with local (leaf 42)
-let two := (
+let one   := with local (leaf 42)
+let two   := (
   let _ := with local;
   leaf 42
 )

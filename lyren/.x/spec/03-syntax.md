@@ -156,7 +156,7 @@ let main :=
       | 49 ->
         line 79 75
         line 33 10
-      | _ -> (line 78 79; line 33 10)
+      | _  -> (line 78 79; line 33 10)
     write 46
 ```
 
