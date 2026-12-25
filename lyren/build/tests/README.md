@@ -103,9 +103,10 @@ can import from them.
 silicon binds, because no Mac runs in CI. It has no list of its own. The
 [boot](../../../.x/boot.sh) joins its first tools for it with `--mac-units DIR`,
 and the [list of the packer](../../../.x/darwin_units.lyr) has the others, so
-each unit has the text that the boot gives it. A list that names a missing file
-stops the join. C0 refuses a name that a unit misses or declares twice, and a line
-that asks for memory behind another one.
+each unit has the text that the boot gives it, without the comments that the
+boot drops. A list that names a missing file stops the join. C0 refuses a name
+that a unit misses or declares twice, and a line that asks for memory behind
+another one.
 
 The workspace fixture also boots a copy of the tree with a broken binder and then
 without it. Both times the boot must
