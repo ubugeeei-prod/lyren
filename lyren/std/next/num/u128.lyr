@@ -1,0 +1,77 @@
+// env.std.num.u128: what a step on 64 bits needs while it works, before its answer is
+// 64 bits again. A product of two sizes has 128 bits, and so has a number with 18 more
+// digits.
+//
+// A number here is a sign and a size, since the least i64 has no counterpart above
+// zero. Nothing owns, allocates or fails. The parts are for modules such as
+// env.std.num.rational and env.std.num.decimal. This is no arithmetic of long numbers.
+let {public} sign := (
+  | negative
+  | positive
+)
+
+let {public} side : i64 -> sign :=
+  | n when n < 0 -> negative
+  | _            -> positive
+
+let {public} turned : sign -> sign :=
+  | negative -> positive
+  | positive -> negative
+
+// The sign of a product.
+let {public} joined : sign -> sign -> sign :=
+  | positive s -> s
+  | negative s -> turned s
+
+// A number without its sign.
+let {public} size : i64 -> u64 :=
+  | n when 0 ≤ n -> u64 n
+  | n            -> 0x8000000000000000 - u64 (n & 0x7fffffffffffffff)
+
+// The sum of two sizes with their signs. Both are below 2^127.
+let {public} added : sign -> u128 -> sign -> u128 -> (sign, u128) :=
+  | positive m positive n -> (positive, m + n)
+  | negative m negative n -> (negative, m + n)
+  | s m _ n when n < m    -> (s, m - n)
+  | _ m t n               -> (t, n - m)
+
+// The i64 of a sign and a size, or none where it does not fit.
+let {public} signed : sign -> u128 -> option i64 :=
+  | s m -> match m with
+    | n when n < 0x8000000000000000 -> some (with_sign s (i64 (n & 0x7fffffffffffffff)))
+    | n when n = 0x8000000000000000 -> least_of s
+    | _                             -> none
+
+let with_sign : sign -> i64 -> i64 :=
+  | negative n -> 0 - n
+  | positive n -> n
+
+let least_of : sign -> option i64 :=
+  | negative -> some (-9223372036854775808)
+  | positive -> none
+
+// The quotient and the rest of t by n, and zeros for an n of 0. What fits in 64 bits
+// takes one division. A longer one goes on bit by bit below its upper half.
+let {public} divided : u64 -> u128 -> (u128, u64) :=
+  | n t -> match n with
+    | 0 -> (0, 0)
+    | k when t < 0x10000000000000000 -> (u128 (div (low t) k), mod (low t) k)
+    | k -> (
+      let high := low (t >> 64);
+      let r    := u128 (mod high k);
+      divided_low 64 k (low t) r (u128 (div high k))
+    )
+
+let divided_low : u32 -> u64 -> u64 -> u128 -> u128 -> (u128, u64) :=
+  | k n bits_left r q -> match k with
+    | 0 -> (q, low r)
+    | _ -> match (r << 1) + u128 (bits_left >> 63) with
+      | m when u128 n ≤ m ->
+        divided_low (k - 1) n (bits_left << 1) (m - u128 n) ((q << 1) + 1)
+      | m -> divided_low (k - 1) n (bits_left << 1) m (q << 1)
+
+// The lowest 64 bits.
+let {public} low : u128 -> u64 :=
+  | n -> u64 (n & 0xffffffffffffffff)
+
+let env.module := env.std.num.u128
