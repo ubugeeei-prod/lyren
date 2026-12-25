@@ -9,6 +9,12 @@
 // does. A tree or resolutions that do not load run nothing, and the filter
 // writes the request alone, R for S and K. The evaluator trusts the checker's
 // verdict, so run the checker's filters on the same image first.
+//
+// Request T is P for a run whose coverage counts. In front of what P writes stand T, the
+// steps of the run, the length of the source and a byte for each of its places, which is
+// 1 if the body of a clause that starts there ran. lyr test takes them off, and
+// next_arms.lyr of lyren/compiler/inspect reads all from the length on.
+let request_begun := 84
 
 let write_kind_codes :=
   | (kind : u32) : u32 -> match kind = 36 with
@@ -48,31 +54,42 @@ let write_trace :=
 // The byte that a trace starts with. K and S have no trace of their own, so a
 // build that stops gives the one of R.
 let trace_request :=
-  | (request : u32) : u32 -> match stage_request request with
-    | true  -> 82
-    | false -> request
+  | (request : u32) : u32 -> match request with
+    | _ when stage_request request   -> 82
+    | _ when request = request_begun -> 80
+    | _                              -> request
 
 let write_run :=
   | (b v : bytes) (root request : u32) : u32 -> (
+    let _ := match request = request_begun with
+      | true  -> write_begun b v
+      | false -> 0;
     let _ := write (trace_request request);
     let _ := write_tree b root;
     write_trace v 0
+  )
+
+let write_begun :=
+  | (b v : bytes) : u32 -> (
+    let length := source_length b;
+    let _      := write request_begun;
+    let _      := write_word (load_word v 24);
+    let _      := write_word length;
+    write_arena_bytes v run_begun_base (run_begun_base + length)
   )
 
 let main :=
   | (_ : u32) -> (
     let request  := read 0;
     let b        := alloc syntax_arena_size;
-    let v        := alloc run_arena_size;
+    let v        := alloc (run_arena_size + syntax_source_limit + 1);
     let root     := load_tree b;
     let _        := erase_proofs b syntax_node_base;
     let _        := prepare_run b v root;
     let resolved := match root with
       | 0 -> false
       | _ -> load_resolutions b v;
-    let asked := match run_request request with
-      | true  -> true
-      | false -> stage_request request;
+    let asked := run_request (trace_request request);
     match true with
       | _ when opposite asked    -> write 256
       | _ when opposite resolved -> write (trace_request request)

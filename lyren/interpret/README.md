@@ -145,6 +145,13 @@ observer reads them back at the same places, so both filters must come from the
 same arena.lyr and trace.lyr. It prints as the request asks, and `unsupported tree` when the run filter
 had no tree or resolutions to run, which it shows by writing the request
 alone. Requests `P` and `N` print [reports for lyr](#reports-for-lyr).
+
+The run filter answers request `T` with what it writes for `P` and puts in front of it
+what [`lyr test --coverage`](../test/coverage.md#the-full-dialect) reads: `T`, the steps of
+the run and the length of the source, four bytes each with the low one first, and then a
+byte for each place of the source. It is 1 if the body of a clause starts there and ran.
+The observer does not take these.
+
 A trace that ends early, goes on or counts more records than
 their tables hold prints nothing, as an unknown request does in either
 filter.
