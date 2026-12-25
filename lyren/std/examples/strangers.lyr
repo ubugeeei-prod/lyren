@@ -1,0 +1,60 @@
+// Who asks a server and is in none of the allowed networks? The addresses stand at
+// the start of the lines of a log.
+let env.std.io.print
+
+let env.std.net.address
+let env.std.net.block
+
+let env.std.regex
+
+let env.std.text.copy
+let env.std.text.maybe
+let env.std.text.split
+
+let allowed := "10.0.0.0/8\n2001:db8::/32\n192.168.1.0/24\n"
+
+let log     := copy.concat [
+  "10.2.3.4 GET /\n",
+  "203.0.113.9 GET /admin\n",
+  "2001:db8::7 GET /tea\n",
+  "::ffff:192.168.1.3 POST /\n",
+  "bad line\n",
+]
+
+let main :=
+  | (_ : u32) -> match regex.parse "(?m)^(\\S+) (GET|POST) (\\S+)$" with
+    | regex.wrong (flaw := why, ..) -> regex.explain why |> print.line
+    | regex.parsed line ->
+      check (split.lines allowed |> blocks) line (regex.all line log)
+
+let check :=
+  | (list : [block.block]) (line : regex.regex) (hits : [regex.hit]) : u32 ->
+    match hits with
+      | [] -> 0
+      | [hit, ..rest] ->
+        let _ := regex.group 1 hit log |> maybe.or_value "" |> tell list
+        check list line rest
+
+// Print an address that no network has. Other words are none.
+let tell :=
+  | (list : [block.block]) (text : bytes) : u32 -> match address.parse text with
+    | address.wrong  _  -> 0
+    | address.parsed it -> match address.unmapped it |> is_in list with
+      | true  -> 0
+      | false -> print.line text
+
+let is_in :=
+  | (list : [block.block]) (it : address.address) : bool -> match list with
+    | [] -> false
+    | [first, ..rest] -> match block.holds first it with
+      | true  -> true
+      | false -> is_in rest it
+
+let blocks :=
+  | (lines : [bytes]) : [block.block] -> match lines with
+    | [] -> []
+    | [line, ..rest] -> match block.parse line with
+      | block.parsed it -> [it, ..blocks rest]
+      | block.wrong (flaw := why, ..) ->
+        let _ := block.explain why |> print.line
+        blocks rest

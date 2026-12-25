@@ -199,7 +199,8 @@ module with many runs has a transcript beside its programs, as
 [next/num](../../../tests/next/num/transcript.txt). The
 [lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
 [examples](../../compiler/examples/README.md) of the next dialect and of the
-dependent checker have a transcript too. An empty transcript fails. The
+dependent checker have a transcript too, and so have the
+[examples of the standard library](../../std/examples/README.md). An empty transcript fails. The
 [driver](../../../.x/cli_tests.lyr) of [check.lyr](check.lyr) also profiles the suite
 of [modules](modules/.config.lyr), where each function must keep its file and line.
 Then it replays all transcripts, on Linux and on a

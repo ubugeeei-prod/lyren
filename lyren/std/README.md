@@ -1,5 +1,57 @@
 # Standard library
 
+A program names the modules that it uses and gives values from one to the next:
+
+```lyren
+let env.std.encoding.csv
+
+let env.std.io.print
+
+let env.std.text.table
+
+let cups := "tea,cups\nsencha,3\n\"oolong, cold\",12\n"
+
+let main :=
+  | (_ : u32) -> match csv.parse csv.comma cups with
+    | csv.wrong (flaw := why, ..) -> csv.explain why |> print.line
+    | csv.rows rows               ->
+      table.markdown [table.left, table.right] rows |> print.text
+```
+
+`lyren exec cups.lyr < /dev/null` checks it, runs it and prints this:
+
+```text
+| tea          | cups |
+| ------------ | ---: |
+| sencha       |    3 |
+| oolong, cold |   12 |
+```
+
+The program reads its input with [io](io/README.md), so `exec` without `< /dev/null` waits
+for the terminal. The [examples](examples/README.md) do whole jobs: they answer a request
+of HTTP, turn an RSS feed into a page, add up a CSV file and list the parts of a mail.
+
+## Names
+
+The same idea has the same name in each module, and the input that a pipe carries comes
+last.
+
+| Name | Holds |
+| --- | --- |
+| `parse text` | The value that a text stands for: `parsed it`, or `wrong (at := at, flaw := why)` with the index of the first character that does not fit. `wrong at` alone where only one thing can be wrong. |
+| `explain why` | A few words for such a flaw, for a person |
+| `text_of it` | The text of a value, which `parse` reads again |
+| `encode it`, `decode text` | From bytes or lists to a format and back. `decode` answers `means data` or `wrong at`. |
+| `written text`, `unfit why` | What writing answers if not every value has a form |
+| `found it`, `missing` | What a search answers. `maybe.or_value other` gives the text or another one, see [texts that can be missing](text/README.md#texts-that-can-be-missing). |
+| `value_of name pairs`, `values_of name pairs` | The first or each value under a name, in fields, queries and cookies |
+
+A name of a sum belongs to its module, so a program writes `csv.wrong` and `url.wrong`.
+Where two answers stand in one module, one of them has names of its own, as
+`http.asks` and `http.answers`.
+
+## Packages
+
 The library is split by subject. Each directory below has its own guide. The
 ones that the [configuration](.config.lyr) of `std` lists are
 [nested packages](build/README.md#nested-packages), so `//std/num:division` is
@@ -17,6 +69,7 @@ joins before its own code.
 | [compress](compress/README.md) | DEFLATE, reading |
 | [doc](doc/README.md) | Document trees, search and HTML |
 | [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text, tables, JSON, and [mail and forms](encoding/mime/README.md) |
+| [examples](examples/README.md) | Programs that use several modules |
 | [flags](flags/README.md) | The options of a command line |
 | [fs](fs/README.md) | Paths as text |
 | [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |

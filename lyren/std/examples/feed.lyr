@@ -1,0 +1,85 @@
+// Turn an RSS feed into a small page. The links of a feed can be relative, and its
+// titles can hold any character.
+let env.std.encoding.html
+let env.std.encoding.xml
+
+let env.std.io.print
+
+let env.std.net.url
+
+let env.std.text.ascii
+let env.std.text.copy
+let env.std.text.template
+
+let feed := copy.concat [
+  "<?xml version=\"1.0\"?>\n",
+  "<rss version=\"2.0\"><channel>\n",
+  "<title>Tea &amp; Co</title><link>https://tea.example/news/</link>\n",
+  "<item><title>New: &lt;Sencha&gt;</title><link>sencha.html</link></item>\n",
+  "<item><title><![CDATA[Ice & lemon]]></title><link>/ice</link></item>\n",
+  "<item><title>Gift</title><link>javascript:alert(1)</link></item>\n",
+  "</channel></rss>\n",
+]
+
+let page := copy.concat [
+  "<h1>{title}</h1>\n",
+  "<ul>\n",
+  "{items:rows}\n",
+  "  <li><a href=\"{link}\">{title}</a></li>\n",
+  "{end}\n",
+  "</ul>\n",
+]
+
+let main :=
+  | (_ : u32) -> match xml.parse feed with
+    | xml.wrong (flaw := why, ..) -> xml.explain why |> print.line
+    | xml.parsed root -> match xml.inside "channel" root with
+      | []             -> print.line "no channel"
+      | [channel, .._] -> render channel
+
+let render :=
+  | (channel : xml.node) : u32 -> match text_in "link" channel |> url.parse with
+    | url.wrong (flaw := why, ..) -> url.explain why |> print.line
+    | url.parsed home ->
+      let values := [
+        ("title", text_in "title" channel |> html.encode |> template.words),
+        ("items", xml.inside "item" channel |> rows home |> template.rows),
+      ]
+      match template.parse page with
+        | template.wrong (flaw := why, ..) -> template.explain why |> print.line
+        | template.parsed it -> match template.fill values it with
+          | template.filled text                 -> print.text text
+          | template.no_value (hole := name, ..) -> print.line name
+
+// The text of the first element with this name, or nothing.
+let text_in :=
+  | (name : bytes) (it : xml.node) : bytes -> match xml.inside name it with
+    | []           -> ""
+    | [first, .._] -> xml.text_of first
+
+let rows :=
+  | (home : url.parts) (items : [xml.node]) : [[(bytes, template.value)]] ->
+    match items with
+      | []              -> []
+      | [first, ..rest] -> [row home first, ..rows home rest]
+
+let row :=
+  | (home : url.parts) (it : xml.node) : [(bytes, template.value)] ->
+    let place := match text_in "link" it |> url.parse with
+      | url.parsed link -> url.resolve home link |> safe
+      | url.wrong  _    -> "#"
+    [
+      ("title", text_in "title" it |> html.encode |> template.words),
+      ("link", html.encode_value place |> template.words),
+    ]
+
+// A feed can hold a javascript: link, which would run in the page.
+let safe :=
+  | (it : url.parts) : bytes ->
+    let url.parts (scheme := scheme, ..) := it
+    match scheme with
+      | url.absent     -> "#"
+      | url.given text -> match true with
+        | _ when ascii.same "https" text -> url.join it
+        | _ when ascii.same "http" text  -> url.join it
+        | _                              -> "#"
