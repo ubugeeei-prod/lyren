@@ -162,32 +162,65 @@ let names_elements :=
   | (e : bytes) (ty walk : u32) : bool -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
+    let part := match true with
+      | _ when holds_part kind -> type_first e t
+      | _                      -> 0;
     match true with
+      | _ when t = 0               -> false
       | _ when kind = type_vector  -> true
       | _ when kind = type_applied -> true
       | _ when waits e t           -> true
-      | _ when hides_vector e t    -> true
-      | _ when opposite (holds_part kind) -> false
-      | _ when seen e t walk              -> false
-      | _ when opposite (branch e 0)      -> true
-      | _ -> (
-        let first := names_elements e (type_first e t) walk;
-        let _     := ascend e 0;
-        match true with
-          | _ when first -> true
-          | _ when opposite (holds_second kind) -> false
-          | _ when elaborate_step e 0 -> names_elements e (type_second e t) walk
-          | _                         -> true
-      )
+      | _ when seen e t walk       -> false
+      | _ when elements_held e t walk -> true
+      | _ when part = 0               -> false
+      | _ when elements_beside e part walk  -> true
+      | _ when opposite (holds_second kind) -> false
+      | _ when elaborate_step e 0           -> names_elements e (type_second e t) walk
+      | _                                   -> true
   )
 
-// Whether a sum has a vector in a payload or a record in a field.
-let hides_vector :=
-  | (e : bytes) (t : u32) : bool -> match type_kind e t with
-    | 16 -> opposite (free_of e t a_vector)
-    | 43 ->
-      0 = free_declared e (type_second e t) a_vector free_levels free_types
+let elements_beside :=
+  | (e : bytes) (ty walk : u32) : bool -> match branch e 0 with
+    | false -> true
+    | true  -> (
+      let named := names_elements e ty walk;
+      let _     := ascend e 0;
+      named
+    )
+
+// The same for the fields of a record and what a declared sum holds.
+let elements_held :=
+  | (e : bytes) (t walk : u32) : bool -> match type_kind e t with
+    | 16 -> elements_in_fields e (type_first e t) walk
+    | 43 -> (
+      let index := type_second e t;
+      match family_record e index with
+        | true  -> elements_in_fields e (declared_first e index) walk
+        | false -> elements_in_payloads e index (first_constructor e index) walk
+    )
     | _  -> false
+
+let elements_in_fields :=
+  | (e : bytes) (field walk : u32) : bool -> match field with
+    | 0 -> false
+    | _ when field_type e field = 0 -> true
+    | _ when elements_beside e (field_type e field) walk -> true
+    | _ -> elements_in_fields e (next_field e field) walk
+
+// A constructor that is not checked yet may hold one.
+let elements_in_payloads :=
+  | (e : bytes) (index constructor walk : u32) : bool -> (
+    let ty    := declaration_type e constructor;
+    let next  := later_constructor e index constructor;
+    let named := match type_kind e ty with
+      | _ when opposite (declaration_state e constructor = 2) -> true
+      | 10 -> elements_beside e (type_first e ty) walk
+      | _  -> false;
+    match true with
+      | _ when named    -> true
+      | _ when next = 0 -> false
+      | _               -> elements_in_payloads e index next walk
+  )
 
 let answer_elements :=
   | (e : bytes) (used at : u32) : passage ->
@@ -212,7 +245,8 @@ let elements_known :=
       | _ when t = 0      -> left
       | 30                -> vector_known e (resolve e (type_first e t)) left
       | 16                -> fields_known e (type_first e t) (depth - 1) left
-      | 43 when hides_vector e t -> vector_known e (resolve e (type_first e t)) left
+      | 43 when elements_held e t (number_walk e) ->
+        vector_known e (resolve e (type_first e t)) left
       | _ when opposite (holds_part kind) -> left
       | _ when holds_second kind -> (
         let rest := elements_known e (type_first e t) (depth - 1) left;
