@@ -71,6 +71,54 @@ version, a later patch included. Do not infer host services from a target.
 Async component proposals, memory64 and unpinned world versions are
 outside this profile. No silent fallback to preview1.
 
+## Foreign functions
+
+A function of another language has a signature and a body that names its symbol:
+
+```lyren
+let ly_add : u32 -> u32 -> u32 := foreign (
+  symbol     := "ly_add",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let load : ptr u8 -> u8 / unsafe := foreign (
+  symbol     := "ly_load",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+```
+
+Such a function is called, passed and named like any other. `foreign` is a name of
+the prelude and no keyword. It takes the metadata of a
+[binding](#binding-and-target-selection) without a subject and a direction, as
+literals.
+
+1. `foreign` is the whole body of a declaration with a signature. For several
+   targets it is the body of each arm of a match over the target, which is decided
+   before code generation. Anywhere else it is an error, since the linker resolves a
+   declaration and no value that a program computes.
+2. The inputs and the result need a place in the C signature of the target, and the
+   effects need to meet the failure policy.
+3. Nobody checks the symbol against the signature. The word `foreign` is the explicit
+   unsafe declaration: its author vouches that the symbol keeps the signature and the
+   rules of memory. So all that a program trusts outside of itself stands behind one
+   word.
+4. An author can only vouch for what holds at every call. Whether a raw pointer is
+   valid depends on the call, so a signature with one among its inputs must name
+   `unsafe`, and the caller takes the obligation with `with unsafe (e)`. Any other
+   signature may name it as well.
+5. A call for a target that no arm names is an error before code generation. A
+   declaration that nobody calls is none.
+6. `comptime` and the reference evaluator run no foreign code. A call there is
+   refused, never replaced.
+
+A `let` that ends after its type declares an
+[operation](28-computation.md#operations), which a handler or the host answers, and
+no foreign function.
+
 ## Binding and target selection
 
 A declaration can have multiple bindings with distinct public symbols.
@@ -90,10 +138,10 @@ let change_export := (
 )
 ```
 
-An import resolves its subject to a declared signature. Use the same
-metadata with direction "import". Match the lowered signatures ignoring
-direction and local names. Require a separate binding for a different
-calling convention. Select board profile thumbv7m-none-eabi with
+A binding exports. A function that comes from outside is
+[declared with `foreign`](#foreign-functions). Match the lowered signatures of
+both for one symbol and target, ignoring local names. Require a separate binding
+for a different calling convention. Select board profile thumbv7m-none-eabi with
 convention aapcs32-base as described in [board startup](36-freestanding.md).
 The target names are Lyren keys, independent of foreign compiler flags.
 Emit ELF64 x86-64 or ELF32 Arm EABI5 respectively, little endian, with

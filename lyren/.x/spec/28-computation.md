@@ -129,7 +129,8 @@ let write_file : string -> string -> result () io_error / fs.write
 Call an operation, pass it and name it like any other function. Its row says
 what a call requests, and the nearest handler or the host answers the call.
 Any other type needs a value behind it: `let f : u32 -> u32` is an incomplete
-declaration, and so is `let x : u32 / io`, since a value requests nothing.
+declaration, and so is `let x : u32 / io`, since a value requests nothing. A function
+of another language has the body [`foreign`](35-abi.md#foreign-functions).
 
 The host knows its operations by their names. A unit that declares one of them
 must give it the type and the row that it has. So no declaration hides what a

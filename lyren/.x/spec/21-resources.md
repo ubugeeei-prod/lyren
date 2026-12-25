@@ -186,7 +186,7 @@ Check higher-order forwarding and callback invocation separately.
 | Operation | Obligation |
 | --- | --- |
 | Consume an owned value | Invalidate its old place unless it is copyable. Borrowed reads do not count as consuming uses. |
-| Use twice on one path | Require copy or explicit independent duplication. Two exclusive arms can each consume the same owner once. |
+| Use twice on one path | Require a value that [copies](#copying) or explicit independent duplication. Two exclusive arms can each consume the same owner once. |
 | Leave scope | Automatically destroy ordinary live owners. Require explicit discharge of linear obligations on every exit. |
 | `drop x` | Consume x and run its synchronous destructor now. No subsequent use of x. |
 | `linear x` | Require one consuming action on each path, including forwarding to a new owner. |
@@ -206,6 +206,52 @@ An inferred state effect records an operation, never grants permission.
 Infer regions from use and outlives constraints. Release a borrow at last use. State input-to-result relationships explicitly as `ref {r} a` when the public signature leaves multiple possibilities. Returning one of two references requires a usable common region. Never return a reference to a dead local. A function that lends only `nodes` does not prevent another function from updating separate `errors` when their published access sets establish disjointness. Treat unknown overlap conservatively. Erase region parameters after checking.
 
 Capture only used places. Read-only access can capture a shared borrow. Mutation requires exclusive permission and sequential use. Moving a captured value out makes the closure one-shot, and [chapter 28](28-computation.md#functions) says which inputs take it. Verify the actual invocation bound: a known singleton can accept a one-shot function, a repeated traversal cannot, and an empty traversal still requires legal disposal. A closure, future or suspended continuation must not retain borrows past their regions.
+
+### Copying
+
+One rule says whether a value may be used again after a consuming use: *a value
+copies if everything that it holds copies*. Its structure decides, so no declaration
+asks for it.
+
+| Value | On a second use |
+| --- | --- |
+| Number, `bool`, `()`, raw pointer, `str`, `bytes`, shared loan | Copies |
+| Product, record, sum, `option`, `result`, fixed array | Copies if each of its components, payloads or elements does |
+| Function | Copies if each [capture](28-computation.md#functions) does |
+| Value of a type declared with `new` | Moves, whatever it holds |
+| Value of a recursive sum | Moves, since it owns the storage of its parts |
+| Exclusive loan, `box`, `vector`, `string`, `cell`, future, linear value | Moves |
+| Value of a type parameter | Copies where the type that a use puts there does |
+
+```lyren
+let color := (
+  | red
+  | blue
+)
+
+let point := (
+  x : u32,
+  y : u32,
+)
+
+let user_id := new u64
+```
+
+A `color`, a `point` and a `result point color` copy. A `user_id` moves. `new` hides
+the structure, so it is the one way to make an owner of something that copies, such
+as the number of an open file. To use such a value twice, lend it, or take it apart
+where its constructor is visible.
+
+- A sum is recursive if a payload leads back to it, directly or through other
+  declarations. In such a group each payload position whose type leads back into the
+  group holds a [handle](25-placement.md#finite-representation-and-costs), whichever
+  member declares it.
+- An interface records whether an exported type copies, and which type parameters of
+  a function have to. A payload that owns something, added to a type that copied,
+  changes the interface, and the comparison of two versions reports it.
+- A copy is no event of the program, because nobody can change either value. A second
+  use asks for no second storage. Bytes are written only where a value gets a new
+  place, and the [cost](31-cost.md) of that counts its size.
 
 ## Placement and costs
 

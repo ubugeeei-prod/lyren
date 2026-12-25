@@ -65,6 +65,57 @@ Use caller ownership unless a shared or exclusive borrow is indicated.
 | random.step | owned deterministic state | word and successor state, pure |
 | random.entropy | exclusive host source, exclusive byte slice | result unit progress_error / random |
 
+### Streams of a program
+
+A program reaches its arguments, its three streams and everything else outside of
+itself by [operations](28-computation.md#operations), whose effects its type names.
+`main` gets no value for them, and no module holds a stream. `env.std.host` has a
+function for each request:
+
+| Function of `env.std.host` | Type |
+| --- | --- |
+| `argument` | `u32 -> option string / io`, counted from zero |
+| `read_input` | `() -> result (option bytes) io_error / io`, `none` at the end |
+| `write_output`, `write_error` | `bytes -> result () io_error / io` |
+| `print`, `print_error` | `string -> result () io_error / io` |
+
+- A write passes on all bytes or fails. It never drops the rest without a word.
+- The status of a program is the [result of `main`](30-execution.md#program-entry).
+- A reader or a writer is a value that holds the function which moves its bytes, so
+  its effects are those of that function. One over `read_input` has `io`, and one over
+  a region of memory has none.
+- A handler may answer a request before the host does, as for any operation. A test
+  gives a program its input this way.
+- A target that lacks a service refuses the program before code generation, at the
+  operation that asks for it.
+
+An error says what a program can act on, and the number of the system stays inside
+the library:
+
+```lyren
+let io_error := (
+  | missing
+  | denied
+  | directory
+  | full
+  | closed
+  | failed
+)
+
+let progress_error := (
+  | ended   index
+  | stopped (index, io_error)
+)
+```
+
+`progress_error` tells how many bytes had moved. `ended` is an input that was over
+before its region was full, and `stopped` a transfer that failed for a cause. A write
+that moves nothing though bytes are left is `stopped` with `closed`. A provider that
+reports more bytes than it was offered is `stopped` with `failed`, and the count of
+that step is not trusted.
+
+### Traversal and transfer
+
 Traversals consume each predecessor state once. A user-defined sink
 requires one from_iter operation honoring source release on every exit.
 A span traversing [2,7) filtered for even numbers then squared yields
