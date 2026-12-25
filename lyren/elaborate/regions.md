@@ -66,6 +66,8 @@ unsupported `region`, also in some correct programs:
 - A scope of an unnamed arena gives any other value than a number, a truth
   value, a text or unit, as the box that a function returns, unless its body
   requests nothing.
+- A sequence or an arm gives a value that may keep the arena of one of its names,
+  as `(let p := arena 1; build p)` does.
 - A write moves the box into an older cell that a later expression names
   again. That one may move the cell or overwrite the box before the arena
   ends. No place marks the end of an arena yet, so the checker cannot

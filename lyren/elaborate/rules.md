@@ -96,12 +96,13 @@ have the rules for [guards and patterns](guards.md) and for
   numeral one, as in `let n := 3;`. A later binding of the same name
   shadows an earlier one. A local is dropped at the end of its sequence,
   so the sequence's value must hold no loan of it: one that surely does is
-  an ownership error. A sequence that binds a local gives a truth value, a
-  number, a text, unit, or a product, an option, a record or a type of its own
-  of these, and any other value, such as a loan, a function or a record that
-  owns a box, is unsupported, as are several names or a pattern,
-  `let x := mut e;` of anything but an [array](arrays.md#writes) or a
-  [vector](vectors.md) and `let _ := with h;` for any handler but `unsafe`.
+  an ownership error. Nor may it keep the [arena](regions.md) of a local. A
+  local that the value took with it is not dropped, as `b` in
+  `(let b := box 3; some b)`. So `(let x := e; r)` gives what
+  `match e with | x -> r` does, a value of any type. Several names or a pattern
+  are unsupported, as are `let x := mut e;` of anything but an
+  [array](arrays.md#writes) or a [vector](vectors.md) and `let _ := with h;` for
+  any handler but `unsafe`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
