@@ -144,7 +144,9 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 43. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
 44. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold.
-    [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`.
+    [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`, and
+    [updates.lyr](updates.lyr) the [writes](updates.md) `x := e;` and
+    `p.y := e;`.
 45. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that

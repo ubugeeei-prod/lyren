@@ -409,7 +409,7 @@ Each case changes one thing next to a row or another case.
 | [ptr_callee_read](cases/ptr_callee_read.lyr) | ptr_callee_write | A `ref` loan leaves `p` alone. |
 | [ptr_kept_loan](cases/ptr_kept_loan.lyr) | ptr_kept_loan_first | The write ends the loan that a partial application keeps: `invalid 6`. The checker rejects it. |
 | [ptr_kept_loan_first](cases/ptr_kept_loan_first.lyr) | ptr_kept_loan | Called before the write, it gives 4 + 1, and `x` is then 5. |
-| [ptr_captured](cases/ptr_captured.lyr) | ptr_kept_loan | The run cannot tell whether `f` holds a loan or a copy of `x`: `unsupported 5`. |
+| [ptr_captured](cases/ptr_captured.lyr) | ptr_kept_loan_first | `f` holds a loan of `x`, by [chapter 28](../../../lyren/.x/spec/28-computation.md#functions), so the checker rejects the write. The run cannot tell it from a copy: `unsupported 5`. |
 | [ptr_bound_payload](cases/ptr_bound_payload.lyr) | ptr_live_input | A pointer to a name that a pattern bound is not followed yet: `unsupported 1`. |
 
 ## Controls

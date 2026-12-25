@@ -163,6 +163,7 @@ let admits_access :=
       | false -> (broken_dangling, broken_conflict);
     match true with
       | _ when run_halted v                 -> false
+      | _ when run_marked v mark_updates    -> true
       | _ when opposite lives               -> 0 < broken v ended         at
       | _ when opposite permitted           -> 0 < broken v broken_access at
       | _ when opposite (node_lives v node) -> 0 < broken v conflict      at
@@ -199,7 +200,8 @@ let lent_argument :=
     let node       := loan_node v value;
     let permission := input_permission b pattern;
     match true with
-      | _ when run_halted v -> 0
+      | _ when run_halted v              -> 0
+      | _ when run_marked v mark_updates -> lend_changing v permission value at
       | _ when opposite (reachable v (lent_value v value)) -> value
       | _ when permission = 0 -> lacking v lacking_loan at
       | _ when node           -> derive_node v value value_loan permission at
@@ -225,9 +227,11 @@ let viewed_value :=
 let bind_passed :=
   | (b v : bytes) (pattern value state at : u32) : u32 -> match true with
     | _ when state = held_pending -> bind_argument v value state at
-    | _ when reachable v value    ->
+    | _ when run_marked v mark_updates ->
+      bind_argument v (lend_temporary b v pattern value state at) state at
+    | _ when reachable v value ->
       bind_place v 0 value state (input_permission b pattern) at
-    | _                           -> bind_argument v value state at
+    | _                        -> bind_argument v value state at
 
 // A use of a place that holds a reachable value reads it, and a consuming one
 // gives a copy. A lent temporary has the type of its loan, so a consuming use
@@ -249,6 +253,7 @@ let use_place :=
 // it has a loan or a pointer, the run cannot tell when the capture lent it.
 let use_captured :=
   | (v : bytes) (value how at : u32) : u32 -> match true with
+    | _ when run_marked v mark_updates        -> use_changing v value how at
     | _ when loan_node v value                -> lacking v lacking_capture at
     | _ when opposite (reachable v value)     -> value
     | _ when has_node v (newest_node v) value -> lacking v lacking_capture at
@@ -267,6 +272,14 @@ let read_loan :=
   | (v : bytes) (value at : u32) : u32 -> match loan_node v value with
     | false -> own_copy v (lent_value v value) at
     | true  -> read_node v value at
+
+// An operand of an operator on numbers, which reads the one that a loan lends, by
+// chapter 26. In a run without pointers a use of such a loan gives the number already.
+let read_operand :=
+  | (v : bytes) (value at : u32) : u32 -> match true with
+    | _ when run_halted v      -> 0
+    | _ when loan_node v value -> read_node v value at
+    | _                        -> value
 
 let read_node :=
   | (v : bytes) (node at : u32) : u32 -> (

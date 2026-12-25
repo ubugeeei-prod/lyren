@@ -610,7 +610,8 @@ What it asks of effects, handlers and failures stands in [effects.md](effects.md
 [chapter 21](../.x/spec/21-resources.md) asks of every exclusive loan. `mut y` copies
 `y` or moves its owner, so an owned input `h` gets such a place by `let h := mut h;`.
 [places.lyr](places.lyr) asks the question for every way to such a loan: an argument
-of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, and `xs[i] := e;`.
+of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and the
+[writes](updates.md) `x := e;` and `p.y := e;`.
 
 - What a plain `let`, a declaration, an owned input or a name of a pattern binds is
   never lent exclusively, an ownership error at that place. It holds for values that
@@ -623,8 +624,8 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, and `xs[i] := e;`.
   which nothing follows yet.
 - Unsupported are a place for a function, a future, a task, a provider or a value of a
   type parameter, `mut p.x` and `mut xs[0]`, which could ask for a loan of the part,
-  an exclusive loan of a field, and `x := e`. `ptr.write` through `ptr.from_mut x`
-  changes a number or a truth value, and other types only pass the checker.
+  and an exclusive loan of a field. `ptr.write` through `ptr.from_mut x` changes a
+  number or a truth value, and other types only pass the checker.
 
 `tests/soundness/ownership/place_*` shows each type with and without `mut`.
 

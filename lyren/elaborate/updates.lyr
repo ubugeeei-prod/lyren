@@ -1,0 +1,121 @@
+// x := e; and p.y := e; write a place, chapters 2 and 26. The place is a local that mut
+// made, or what an exclusive loan in a local lends, or a field of one.
+//
+// e is checked first, as it runs first, and may read the place. The write is an
+// exclusive use of the whole local, so it ends the loans of it, and what a guard or a
+// proof knew of the local holds no longer, see steady_local and steady.
+
+let assign_place :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b (first_child b node);
+    match node_kind b place with
+      | 1  -> write_place b e node place
+      | 26 -> write_place b e node place
+      | _  -> assign_element b e node
+  )
+
+// A write is unsupported in a clause value or a future that captured the place, and
+// through a loan that a field holds. So are contents that hold a loan or lie in
+// storage, and those that do not copy, whose old value would have to be dropped.
+let write_place :=
+  | (b e : bytes) (node place : u32) : u32 -> (
+    let root  := projected_place b e place;
+    let owner := match node_kind b root = tree_name with
+      | true  -> find_local b e root
+      | false -> 0;
+    let found := match owner with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (owner - 1));
+    let at    := node_start b node;
+    let start := node_start b place;
+    let _     := match owner with
+      | 0 -> synth b e root use_shared
+      | _ -> 0;
+    let _ := match node_detail b node = role_update with
+      | true  -> check_access e (written_access b e place root owner found) start at
+      | false -> unsupported e missing_expression at;
+    let base := loan_count e;
+    let ty   := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when place = root       -> lent_type e found
+      | _                         -> resolve e (synth b e place use_shared);
+    let _ := end_value e base held_by_value false;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> checked_as b e (next_sibling b (first_child b node)) ty;
+    let _ := end_value e base held_by_value false;
+    let _ := check_written e ty at;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let index := owner - 1;
+        let _     := mark_local e root index;
+        let _     := use_local b e index whole_place use_exclusive at;
+        let _     := mark_type e root  found;
+        let _     := mark_type e place ty;
+        let _     := use_elements e index whole_place (field_use place root) at;
+        let _     := end_value e base held_by_value false;
+        let _     := add_effect_word e (lent_state b e root found);
+        prim type_unit
+      )
+  )
+
+// A write of the whole ends each loan of it. One of a field perhaps does, as the loan
+// may be of another field, so a later use of what holds the loan is unsupported.
+let field_use :=
+  | (place root : u32) : place_use -> match place = root with
+    | true  -> claiming
+    | false -> perhaps_taking
+
+let written_access :=
+  | (b e : bytes) (place root owner found : u32) : place_access -> match owner with
+    | 0 -> match node_kind b root = tree_name with
+      | false -> unstated
+      | true  -> match find_declaration b e root with
+        | 0 -> unstated
+        | _ -> fixed_place
+    | _ when owner < capture_floor e + 1 -> unstated
+    | _ when passes_loan b e place root  -> unstated
+    | _ -> match type_kind e found with
+      | 8  -> read_only_loan
+      | 28 -> read_only_loan
+      | 9  -> free_place e place root owner
+      | _ when is_mutable e owner -> free_place e place root owner
+      | 11 -> unstated
+      | _  -> fixed_place
+
+// A field of a local that a call borrows waits, since the call may have another field.
+let free_place :=
+  | (e : bytes) (place root owner : u32) : place_access -> match true with
+    | _ when place = root -> mutable_place
+    | _ when 0 < get (e, binding_row (owner - 1) + 9) -> unstated
+    | _                                               -> mutable_place
+
+// Whether a part of the place between the root and the written field is a loan, or may
+// be one.
+let passes_loan :=
+  | (b e : bytes) (place root : u32) : bool -> match place = root with
+    | true  -> false
+    | false -> (
+      let receiver := lent_node b e (first_child b place);
+      match true with
+        | _ when receiver = root -> false
+        | _ when opposite (node_kind b receiver = tree_select) -> true
+        | _ when opposite (elaborate_step e 0)                 -> true
+        | _ -> match type_kind e (selected_type b e receiver) with
+          | 0  -> true
+          | 8  -> true
+          | 9  -> true
+          | 11 -> true
+          | 28 -> true
+          | _  -> passes_loan b e receiver root
+    )
+
+let check_written :=
+  | (e : bytes) (ty at : u32) : u32 -> match true with
+    | _ when elaborate_failed e        -> 0
+    | _ when opposite (loan_free e ty) -> unsupported e missing_region at
+    | _ when can_keep e ty             -> unsupported e missing_region at
+    | _ when is_open e ty              -> 0
+    | _ when copyable e ty             -> 0
+    | _                                -> unsupported e missing_expression at
