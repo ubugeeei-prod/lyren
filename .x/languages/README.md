@@ -1,10 +1,12 @@
 # Tracked source languages
 
-Compile [languages.lyr](languages.lyr) alone with C0 and the native filter
-lowerer. From the repository root, with the executable in a private directory,
-run these commands in order. Check each exit status before using its output.
+[languages.lyr](languages.lyr) is a [full-dialect](../../lyren/build/next.md) program,
+the first tool of the repository that moved to it as a whole. From the repository root,
+with a private directory in `work`, run these commands in order. Check each exit status
+before using its output.
 
 ```sh
+"$(cat .work/boot-path)" build .x/languages/languages.lyr --out "$work/languages"
 git ls-tree -rlz HEAD > "$work/tree"
 "$work/languages" < "$work/tree" > "$work/languages.md"
 ```
@@ -18,14 +20,14 @@ the result.
 
 Shares use counted blob bytes, rounded independently to two decimal places.
 Empty files count toward files. Languages with zero bytes have no row.
-The filter expects Git headers of at most 128 bytes and a u32 source total.
-Its memory is enough for about 28,000 paths. Truncation within a record,
-invalid counted sizes, overflow and a larger tree trap before output. A
-complete prefix is indistinguishable from a shorter tree.
+One language may have up to 2^44 bytes of source. The memory is enough for a tree with
+64 MiB of records. Truncation within a record, invalid counted sizes and a larger tree
+end the program with 1 before it prints a table. A complete prefix is indistinguishable
+from a shorter tree.
 
 ## Shell files
 
-`known` in [languages.lyr](languages.lyr) lists every shell file that may stay
+`listed` in [languages.lyr](languages.lyr) names every shell file that may stay
 until Lyren replaces it (#233). The command `x` is on it too, although it is a
 link without an extension. The filter counts the files on the list. It rejects
 any other `.sh` or `.ps1` file. It also rejects an executable file that ends in
@@ -47,15 +49,15 @@ empty files, nested copies and additional benchmark sources.
 
 ## Native checks
 
-Compile [cases.lyr](../tests/compiler/languages/cases.lyr) separately as a
+Compile [cases.lyr](../../tests/compiler/languages/cases.lyr) separately as a
 filter. With empty stdin it emits the input for [mixed.txt][mixed]. Feed it
 ASCII `1` for [limit.txt][limit]. Pipe each result through `languages` and
 compare stdout byte for byte. Empty input to `languages` gives just the header
 and separator. Inputs `2`, `3` and `4` to `cases` produce a missing NUL, a
-bad size and a total overflow. Each must make `languages` exit 1 silently.
+bad size and too many bytes. Each must make `languages` exit 1 silently.
 Input `5` adds shell files under new names. `languages` must exit 1 and print
 exactly [unlisted.txt][unlisted].
 
-[mixed]: ../tests/compiler/languages/mixed.txt
-[limit]: ../tests/compiler/languages/limit.txt
-[unlisted]: ../tests/compiler/languages/unlisted.txt
+[mixed]: ../../tests/compiler/languages/mixed.txt
+[limit]: ../../tests/compiler/languages/limit.txt
+[unlisted]: ../../tests/compiler/languages/unlisted.txt
