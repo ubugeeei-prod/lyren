@@ -42,7 +42,7 @@ A run has a memory, an input, an output, a budget and room for frames. Only
 actions read or change them. All their operands and results are words of 32
 bits.
 
-A module says how many pages of 65,536 bytes its memory has, 255 at most. When
+A module says how many pages of 65,536 bytes its memory has, 16,384 at most. When
 an export is invoked, every byte is 0. An address is read without a sign and
 needs no alignment. `load8` gives the byte there, and `load32` the word of the
 four bytes from there on, the lowest one first. `store8` writes the low byte of
@@ -53,6 +53,16 @@ traps if one of its bytes lies outside of the memory. The bytes do not go on at
 `read` takes the next byte of the input and gives it. At the end of the input it
 gives -1, as often as it is asked. `write` adds the low byte of its operand to
 the output. What a run has written stays there if it traps later.
+
+`send` takes the number of a stream, an address and a count, and gives the stream the
+bytes that lie there. It traps like an access if one of them lies outside of the memory,
+and with a count of 0 the address can be the first one behind it. What `write` has added
+before comes first, also if the stream is another one. The system may take fewer bytes or
+none. The result says how many it took, or it is below 0 for an error. Which streams there
+are is up to the target.
+
+`stop` ends the run with a status, which is the low byte of its operand. That is neither a
+result nor a trap, and the output stays. Nothing behind it runs.
 
 `check` traps if its operand is 0, and otherwise does nothing.
 

@@ -1,9 +1,12 @@
-// The input and the output of a program go through buffers of 64 KiB. The two
-// routines for one byte take or give it in r11 and change no other register. So no
-// value has to move for them.
+// The input and the output of a program go through buffers of 64 KiB. The two routines
+// for one byte take or give it in r11 and change no other register. So no value has to
+// move for them. The one for many bytes, which go to any stream, leaves the answer
+// there.
 //
 // Each routine has its rare parts in front, so all branches go back. A name
 // of a part here is the place behind the code of the part before it.
+let env.package.graph.places
+
 let env.package.graph.cells
 
 let env.package.graph.words
@@ -23,7 +26,8 @@ let env.package.arch.layout
 let env.package.system.calls
 
 let {public} routines :=
-  | (b : bytes) (to : u32) : u32 -> flush b to |> input b |> output b
+  | (b : bytes) (to : u32) : u32 ->
+    flush b to |> input b |> output b |> send b |> stop b
 
 let r11 := bank.spare
 
@@ -132,4 +136,39 @@ let output :=
       |> branches.back b (branches.jump_if encoder.equal) full
       |> encoder.pop b encoder.rax
       |> encoder.return b
+  )
+
+// Give the bytes that layout.sent names to a stream, behind all that wait. They have to
+// lie in the memory. Nothing waits any more when that turns out to be wrong, so the
+// program can end at once.
+let send :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _ := cells.store4 b tables.send to;
+    save b to
+      |> jumps.to_known b branches.call tables.flush
+      |> encoder.load b 0 encoder.rsi (encoder.fixed (layout.sent + 4))
+      |> encoder.load b 0 encoder.rdx (encoder.fixed (layout.sent + 8))
+      |> encoder.move b 1 encoder.rax encoder.rsi
+      |> encoder.operation_with b words.add 1 encoder.rax (encoder.register encoder.rdx)
+      |> encoder.change_number b words.eq 1 (encoder.register encoder.rax)
+        (65536 * cells.load b places.memory)
+      |> jumps.to_known b (branches.jump_if encoder.above) tables.broken
+      |> encoder.change_number b words.add 1 (encoder.register encoder.rsi)
+        layout.memory
+      |> encoder.load b 0 encoder.rdi (encoder.fixed layout.sent)
+      |> calls.choose b calls.write_some
+      |> calls.enter  b calls.write_some
+      |> encoder.move b 0 r11 encoder.rax
+      |> restore b
+      |> encoder.return b
+  )
+
+// End with the status in r11.
+let stop :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _ := cells.store4 b tables.stop to;
+    encoder.push b r11 to
+      |> jumps.to_known b branches.call tables.flush
+      |> encoder.pop b encoder.rdi
+      |> jumps.to_known b branches.jump tables.leave
   )

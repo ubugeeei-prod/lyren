@@ -163,6 +163,9 @@ blocks, 300 drawn modules and the tools of this repository, for all seven target
 prices are the smallest ones that no module exceeds, and about 3 % more. For the tools they
 are 1.3 times what reading and lowering take, and 1.8 times what x86-64 takes to choose.
 
+A `send` with its three operands in slots costs more than any other action. It took 99 % of
+its price at most, with 15 to 450 values at once.
+
 A run has 75,000 million units and pays with 72,000 million. If a change makes a lowerer
 slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
 [programs for Linux](../../tests/compiler/coda/linux/programs.txt) is close to that: a run

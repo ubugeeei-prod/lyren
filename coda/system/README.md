@@ -34,6 +34,7 @@ x86-64, and `arch/aarch64/macos.lyr` is the same for macOS and aarch64.
 | Status | Line on stderr | Meaning |
 | --- | --- | --- |
 | 0 | | `main` returned |
+| 0 to 255 | | `stop` ended the program with this status |
 | 1 | | A trap, or the system refused memory, input or output |
 | 1 | `NAME: Out of fuel after 5 billion steps` | The [budget](../graph/README.md#actions) has too few units left. A step is a unit, and the number is the budget |
 | 2 | `NAME: Out of stack` | The stack is full. The interpreter calls this `inconclusive room` |
@@ -41,7 +42,8 @@ x86-64, and `arch/aarch64/macos.lyr` is the same for macOS and aarch64.
 A program on a board leaves [a word](#a-board) instead of a status and a line.
 
 The output so far is written in each case, before the line. A closed pipe is a failure
-of the output and no signal. A program has 312,500,000 units for each page of its
+of the output and no signal. Only a program with a `send` leaves the signal as it is, and
+the system ends it like most programs. A program has 312,500,000 units for each page of its
 memory, and at least those of 16 pages. These are the units that a program of C0 has
 with as much memory, see [budget.lyr](../machine/budget.lyr).
 

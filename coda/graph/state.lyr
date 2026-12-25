@@ -57,14 +57,17 @@ let {public} end_output :=
     | _ -> write 10
 
 // What comes of an action: a trap, or the word that it defines. That is 0
-// for one that defines none.
+// for one that defines none. Or the program ends with a status, or it asks for a
+// stream that a run here does not have.
 let {public} result := (
   | trapped
-  | done u32
+  | done    u32
+  | stopped u32
+  | unknown
 )
 
 let {public} act :=
-  | (b : bytes) (op x y : u32) : result -> match words.action_of op with
+  | (b : bytes) (op x y z : u32) : result -> match words.action_of op with
     | words.load8     -> match x with
       | _ when x < size_of b -> done (get (b, memory + x))
       | _                    -> trapped
@@ -86,6 +89,31 @@ let {public} act :=
     | words.check     -> match x with
       | 0 -> trapped
       | _ -> done 0
+    | words.sending   -> match z with
+      | _ when size_of b < z     -> trapped
+      | _ when size_of b - z < y -> trapped
+      | _                        -> send b x y z
+    | words.stopping  -> stopped (x % 256)
+
+// The output is stream 1, and it takes every byte.
+let send :=
+  | (b : bytes) (stream at n : u32) : result -> match stream with
+    | 1 -> match n with
+      | 0 -> done 0
+      | _ -> (
+        let _ := put (b, written, 1);
+        let _ := write_all b (memory + at) (memory + at + n);
+        done n
+      )
+    | _ -> unknown
+
+let write_all :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      write_all b (at + 1) stop
+    )
 
 let nothing :=
   | (_ : u32) : result -> done 0

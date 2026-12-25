@@ -19,8 +19,9 @@ A large tool needs [more than one request](../../graph/README.md#size-of-a-reque
 `optimize`.
 
 A program reads its input, writes its output and
-[ends](../../system/README.md#how-a-program-ends) as the interpreter says. The lifter refuses an image that uses calls of the system, so only
-filters can go this way.
+[ends](../../system/README.md#how-a-program-ends) as the interpreter says. Beside filters
+the lifter takes [a process](../../lift/README.md#processes) that only writes to its
+streams and ends with a status. It refuses one that uses any other call of the system.
 
 ## The tools of a boot
 
@@ -51,6 +52,9 @@ narrow it down to an input.
 | `unsupported number of debts` | A function would need more than 64 [stubs](#units) |
 
 ## Programs of lyr build
+
+`lyr build FILE` makes the program of a unit in the full dialect this way too, also when
+the generator writes it, see [its programs](../../../lyren/generate/program.md#through-coda).
 
 A profile with `optimize := true` and the backend `native` or `x64_linux ()` makes
 its binaries this way. The profile `release` of this repository is one.
@@ -120,6 +124,15 @@ debt goes over a stub that pays first, and if the units are not there, the run h
 ended before the trap. An access has no branch, so a table behind the code says
 which debt holds from which address on, and the handler looks it up.
 
+## Bytes for a stream
+
+`send` and `stop` are rare, and each of them asks the system for something. So they have
+one [routine](streams.lyr) each, which writes the output that waits first. `send` puts its
+operands into [three fixed places](layout.lyr) and calls the routine, which keeps all
+registers but the one for the answer. No value has to move for it. The routine compares
+the end of the bytes with that of the memory, since the system would only say that an
+address is bad.
+
 ## Streaks
 
 To read or write a byte asks for units and looks at the buffer. Where a block moves
@@ -187,7 +200,7 @@ the files of the unit.
 | [streaks.lyr](streaks.lyr) | Several bytes in a row: which instructions belong together, and which of them are left out |
 | [bursts.lyr](bursts.lyr) | The code for them |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
-| [streams.lyr](streams.lyr) | The buffers for input and output. As long as the buffer has a next byte or room for one, no call is needed, see [actions.lyr](actions.lyr) |
+| [streams.lyr](streams.lyr) | The buffers for input and output, and what sends bytes and stops. As long as the buffer has a next byte or room for one, no call is needed, see [actions.lyr](actions.lyr) |
 | [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
 
 [Suite 69](../../../tests/compiler/coda/linux/README.md) starts such programs and
