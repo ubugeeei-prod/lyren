@@ -32,9 +32,10 @@ writes the program. Both units start with the same files:
 verdicts, [names.lyr](names.lyr), which finds names and reads numerals and the
 prelude's words, [declarations.lyr](declarations.lyr), which reads written types,
 [products.lyr](products.lyr), which keeps the types of tuples and records,
+[composed.lyr](composed.lyr), which reads the types of cells, arrays and `fin`s,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for and
-the names of number types, and [report.lyr](report.lyr), which writes the output and a verdict. These
-files follow in this order, one LF between files.
+the names of number types, and [report.lyr](report.lyr), which writes the
+output and a verdict. These files follow in this order, one LF between files.
 
 | Collect filter | Generator |
 | --- | --- |
@@ -65,6 +66,8 @@ files follow in this order, one LF between files.
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of `u32`s. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
+| | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
+| | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |
 
@@ -229,11 +232,11 @@ The program prints `heap 0`, `success` and `value 5`. A value is reported as the
 evaluator prints it, an integer in decimal, a bool as `true` or `false`, unit as
 `()`, text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, an option
 of a word as its constructor applies, `none` or `some 3`, a tuple as its parts
-between parentheses, `(74, (true, ()))` or `(3,)`, and a record with its name
-and labels, `point (x 3, y 4)`, but only after a success. A value of another
-type has no report yet, so `V` leaves such a `result` unsupported. Requests `G`,
-`H` and `A` print no value, and the programs they give are the same as before
-`V` existed.
+between parentheses, `(74, (true, ()))` or `(3,)`, a record with its name
+and labels, `point (x 3, y 4)`, and an array as its literal, but only after a
+success. A value of another type has no report yet, so `V` leaves such a `result`
+unsupported. Requests `G`, `H` and `A` print no value, and the programs they give
+are the same as before `V` existed.
 
 The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lyr)
 matches an option of a word, and its `payload none` reports `value 0`
@@ -282,7 +285,9 @@ An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
 not, or the input is `()`, which matches unit. The prelude's other types
 take no argument, so `str u32` is unsupported, as the checker reads it. An
 option, a `u64`, an `i64` and an `f64` take two words, unit none and any other input
-one, and each input starts within the first 14 words of a function.
+one, and each input starts within the first 14 words of a function. The types
+`array t n` and `fin n`, the literal `[x, y]` and the index `xs[i]` have
+[a page of their own](arrays.md).
 
 The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as
 `let point := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`,
@@ -482,6 +487,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option or a sum, whose patterns look at 128 places |
 | 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
+| 15 | 96 types of [arrays and `fin`s](arrays.md#limits) that literals are checked against |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -538,12 +544,12 @@ of the steps.
 [memory.lyr](memory.lyr) asks for 4 MiB, which bring 20 billion instructions.
 The generator keeps the program and copies each text that goes into it, so one
 as large as limit 8 allows takes at most 512 KiB of them. A unit of 240 small
-functions gives 98 KB. The arena takes 56 KiB beside the syntax arena in each
-filter, and the program follows it in the generator.
-The generator's trimmed unit has 238,700 of the 655,359 input bytes and
-about 63,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 60,600 bytes and about 16,500 tokens with the
-text and fragment decoders. In one unit, before the collect filter took the declarations,
+functions gives 98 KB. The arena takes 57 KiB beside the syntax arena in each
+filter, and the program follows it in the generator. The
+generator's trimmed unit has about two fifths of the 655,359 input bytes and of
+the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's about a tenth, with the text and fragment
+decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
@@ -552,11 +558,9 @@ parse in progress, 1,917 bytes and 565 tokens, which live in
 lyren/syntax/tokens.lyr. The second filter reads the image again: on
 darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
-While it still parsed its input, before the trim dropped spaces between
-tokens, it had 81,179 bytes and 19,799 tokens.
-The runtime of a test holds 4,096 slots, 64 literal texts and 256 built ones in
-97,664 bytes, 8,192 of them the records of cells, and walks trees
-recursively for drops and the final check.
+The runtime of a test holds 4,096 slots, 64 literal texts, 256 built ones and
+64 KiB of arrays in 163,256 bytes and walks trees recursively for drops and the
+final check.
 
 ## Not yet
 
@@ -588,10 +592,10 @@ contents of a cell that reach a provider which its first ones do not, a
 piped write `e |> cell.set c` to a `c` that is no name, a guard that calls
 a function with a cell of its own, a loan of a sum or a box, explicit
 region annotations, a direct initializer that names its
-destination, pinning, cancellation and direct arrays are missing, and so
+destination, pinning, cancellation and what [arrays](arrays.md) lack are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
-`some (u8 3)`, which the checker accepts, a report of a value other than an
-number, a bool, unit, text, an option of a word or a product of these,
+`some (u8 3)`, which the checker accepts, a report of a value other than a
+number, a bool, unit, text, an option of a word or a product or an array of these,
 the other prelude words that the checker reads, as `u128`, an integer in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an
 integer type beside `u32`, a box of one, a match or a sequence checked

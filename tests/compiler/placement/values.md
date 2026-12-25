@@ -397,6 +397,31 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | foreign_call | A call of a function that an import binds. | unsupported expression at `twice` |
 | foreign_export | The same function under an export. | `value 6` |
 | foreign_value | The imported function as an argument. | unsupported expression at `twice` |
+| array_index | An index by a numeral, a mask and a guard, through a loan. | `value 12905` |
+| array_bounds | Guards of a signed local with both sides, of two comparisons and of an equality. | `value ((12, 1, 1), (7, 2, 5), 3)` |
+| array_kinds | Elements of 64 and 8 bits, text, bools and options, and an index of `fin 2`. | `log b\n -4294967297`, `log 0 -128`, then `value 3` |
+| array_pairs | Elements that are tuples, a `fin` among their parts. | `value [(4294967296, 0x1.8p+0, (2, "4294967296")), (3, 1, (0, "b"))]` |
+| array_passed | Calls take and give arrays. | `value 339` |
+| array_order | Elements and an index that log, and an array that no local holds. | `log note 4`, `log note 5`, `log note 7`, then `value 5` |
+| array_held | A request fails while a local, a literal and a call hold arrays. | `r+1 r!2 r-1 r!2 r!3`, then `value 6` |
+| array_turns | 9,000 turns that each make an array for a call. | `value 9000` |
+| array_frame | A literal of 32 elements in one function. | `value 32` |
+| array_arm | One arm of two moves an array from outside. | unsupported expression at `take xs` |
+| array_attempt | An array moves into `attempt` after a request that can fail. | unsupported expression at the protected call |
+| array_guessed | A numeral that a binding names indexes as a `fin 3`. | unsupported expression at `i` |
+| array_widths | `[3]` that a binding names is lent as an `array u8 1`. | unsupported expression at `xs` |
+| array_unproved | `xs[i]` where nothing bounds `i`. | unsupported expression at `i` |
+| array_guard_wide | A guard `n <= 4` for four elements. | unsupported expression at `n` |
+| array_shadow | A binding hides the name that the guard bounds. | unsupported expression at `n` |
+| array_signed | `n < 4` leaves an `i32` below zero open. | unsupported expression at `n` |
+| array_twice | A second use of an array that a call took. | unsupported expression at `xs` |
+| array_lent | One call takes an array and a loan of it. | unsupported expression at `xs` |
+| array_nested | An array of arrays. | unsupported expression at `array` |
+| array_outside | `xs[2]` of two elements. | rejected type at `2` |
+| array_length | Two elements for `array u32 3`. | rejected type at `[` |
+| array_element | `[1, true]`. | rejected type at `true` |
+| array_mixed | An `array i8 2` for an `array u32 2`. | rejected type at `ys` |
+| array_word | `n[0]` of a word. | rejected type at `0` |
 | attempt_moved | An owned local moves into `attempt` before a request that an arena refuses. | `heap+5 heap+6 r!1 heap-5 heap-6`, then `value 6` |
 | attempt_owner | One would move after such a request. | unsupported expression at the protected call |
 | atomic_cell | A local atomic cell and a load. | unsupported input at `u32`, the result with its effect |
@@ -578,3 +603,11 @@ and the events come from the rules of
 
 The checker accepts atomic_cell, atomic_input and atomic_fence, whose runs give
 7, 1 and 1.
+
+It accepts array_index, bounds, kinds, passed, order, held and frame, whose runs
+give the same values and logs, array_turns, whose run reaches limit 7, and
+array_pairs, whose run is unsupported, so the values of these two come from the
+rules. It also accepts array_arm, attempt, guessed and widths, which run there
+and whose verdicts are the generator's own. It rejects array_outside, length,
+element, mixed and word at the same offsets and leaves the others
+unsupported.

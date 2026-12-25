@@ -43,14 +43,43 @@ let type_span :=
 
 // The type that expect wrote into a number's record, or zero. It takes the
 // byte of the node's height, which the parser alone reads and which is 1
-// for a leaf, and adds 128, so no height passes for a type.
+// for a leaf, and adds 128, so no height passes for a type. A fin is type_fin_base
+// here, whose bound marked_type knows.
 let expected_type :=
   | (b : bytes) (numeral : u32) : u32 -> (
     let mark := node_height b (unsigned_number b numeral);
-    match mark < 128 with
-      | true  -> 0
-      | false -> mark - 128
+    match true with
+      | _ when mark < 128 -> 0
+      | _ when mark < 160 -> mark - 128
+      | _                 -> type_fin_base
   )
+
+// The code of a fin or of an array has no room in the byte, which holds its place
+// among the types that literals were checked against.
+let type_mark :=
+  | (g : bytes) (ty at : u32) : u32 -> match ty < type_sum_base with
+    | true  -> 128 + ty
+    | false -> 160 + mark_place g ty 0 at
+
+let mark_word :=
+  | (place : u32) : u32 -> generate_mark_base + 4 + place * 4
+
+let mark_place :=
+  | (g : bytes) (ty place at : u32) : u32 -> match true with
+    | _ when place = generate_mark_limit -> exceeded g exceeded_literals at
+    | _ when place = load_word g generate_mark_base -> (
+      let _ := store_word g (mark_word place) ty;
+      let _ := store_word g generate_mark_base (place + 1);
+      place
+    )
+    | _ when load_word g (mark_word place) = ty     -> place
+    | _                                             -> mark_place g ty (place + 1) at
+
+// The fin or the array that a literal was checked against, or zero.
+let marked_type :=
+  | (g b : bytes) (literal : u32) : u32 -> match node_height b literal < 160 with
+    | true  -> 0
+    | false -> load_word g (mark_word (node_height b literal - 160))
 
 // Whether an expression is numerals alone, joined by operators that keep
 // their type. Full Lyren solves its type and exact value from what surrounds
@@ -85,22 +114,31 @@ let computed_numerals :=
     | true  -> opposite (numeral_node b (unwrapped b node))
     | false -> false
 
-// Check the value of node against the type ty, a number type or a product: each
-// numeral that gives it, through parentheses, the end of a sequence, the body of a
-// scope, the arms of a match and the parts of a product, takes its type there.
-// Another type leaves the numerals alone. The walk is part of lowering, so it
-// counts its depth.
+// Check the value of node against the type ty, a number type, a fin, an array or a
+// product: each numeral and each array that gives it, through parentheses, the end
+// of a sequence, the body of a scope, the arms of a match and the parts of a product,
+// takes its type there. What a loan needs is what it lends. Another type leaves them
+// alone. The walk is part of lowering, so it counts its depth.
 let expect :=
-  | (g b : bytes) (node ty : u32) : u32 -> (
-    let tells := match number_type ty with
-      | true  -> true
-      | false -> is_product ty;
-    match true with
-      | _ when opposite tells -> 0
-      | _ when generation_descend g (node_start b node) ->
-        generation_ascend g (expect_within g b (unwrapped b node) ty)
-      | _                                               -> 0
-  )
+  | (g b : bytes) (node ty : u32) : u32 -> match true with
+    | _ when is_loan ty -> expect g b node (ty - type_loan_base)
+    | _ when opposite (tells_literals ty) -> 0
+    | _ when generation_descend g (node_start b node) ->
+      generation_ascend g (expect_within g b (unwrapped b node) ty)
+    | _                                               -> 0
+
+let tells_literals :=
+  | (ty : u32) : bool -> match true with
+    | _ when number_type ty -> true
+    | _ when is_product ty  -> true
+    | _ when is_array ty    -> true
+    | _                     -> is_fin ty
+
+let expectable :=
+  | (ty : u32) : bool -> match true with
+    | _ when integer_type ty -> true
+    | _ when is_array ty     -> true
+    | _                      -> is_fin ty
 
 let expect_within :=
   | (g b : bytes) (node ty : u32) : u32 -> (
@@ -116,8 +154,12 @@ let expect_within :=
       | _ when is_product ty -> match kind = tree_tuple with
         | true  -> expect_parts g b first ty 0
         | false -> 0
-      | _ when numeral_node b node -> put (b, unsigned_number b node + 2, 128 + ty)
-      | _ when ty = type_word      -> 0
+      | _ when is_array ty   -> match kind = tree_array with
+        | true  -> put (b, node + 2, type_mark g ty (node_start b node))
+        | false -> 0
+      | _ when numeral_node b node ->
+        put (b, unsigned_number b node + 2, type_mark g ty (node_start b node))
+      | _ when ty = type_word -> 0
       | _ when open_operand b node ->
         lacking g lacking_expression (node_start b node)
       | _                          -> 0
@@ -190,6 +232,10 @@ let numeral_value :=
           (type_word, literal_operand g b node)
         )
       | _ when float_type ty -> (ty, node)
+      | _ when is_fin ty     -> (
+        let fin := marked_type g b (unsigned_number b node);
+        (fin, bounded_numeral g b node (fin_bound g fin) at)
+      )
       | _ -> match numeral_fit b ty node with
         | 0 -> (ty, node)
         | 1 -> failed_pair (outside_type g b node ty)
@@ -241,6 +287,8 @@ let lower_operands :=
         let (left_type, first) := lower g b left;
         let _ := expect g b right left_type;
         let (right_type, second) := lower g b right;
+        let _ := operand_read g b left  left_type;
+        let _ := operand_read g b right right_type;
         ((left_type, first), (right_type, second))
       )
   )
@@ -251,30 +299,61 @@ let lower_right_first :=
     let (right_type, second) := lower g b (next_sibling b left);
     let _ := expect g b left right_type;
     let (left_type, first) := lower g b left;
+    let _ := operand_read g b left left_type;
+    let _ := operand_read g b (next_sibling b left) right_type;
     ((left_type, first), (right_type, second))
   )
+
+// No operator on an array or a fin is read yet.
+let operand_read :=
+  | (g b : bytes) (node ty : u32) : u32 -> match true with
+    | _ when is_array ty -> lacking g lacking_expression (node_start b node)
+    | _ when is_fin ty   -> lacking g lacking_expression (node_start b node)
+    | _                  -> 0
 
 // An operand of another type than its operator takes, or a value of
 // another type than the one it is checked against. A numeral that became a
 // u32 without a written type, as n of let n := 3;, may have taken this type
 // in full Lyren, so from then on two integer types that differ are
 // unsupported and no rejection. So are str and string once a type parameter
-// took string, since the text may be a literal that is lent as a str.
+// took string, since the text may be a literal that is lent as a str. A fin counts
+// as an integer here, and two arrays of one length differ as their elements do.
 let mismatched :=
   | (g b : bytes) (node ty expected : u32) : u32 -> (
-    let at      := node_start b node;
-    let guessed := match true with
-      | _ when number_type ty -> match number_type expected with
-        | true  -> get (g, 125) % 2 = 1
-        | false -> false
-      | _ when is_text ty     -> match is_text expected with
-        | true  -> 1 < get (g, 125)
-        | false -> false
-      | _                     -> false;
-    match guessed with
+    let at := node_start b node;
+    match guessed_apart g ty expected with
       | true  -> lacking g lacking_expression at
       | false -> refuse g violated_type at
   )
+
+// Whether two types that differ may be one in full Lyren, which knows more about
+// the numerals and the literals that gave them.
+let guessed_apart :=
+  | (g : bytes) (ty expected : u32) : bool -> match true with
+    | _ when is_loan ty    -> match is_loan expected with
+      | true  -> guessed_apart g (ty - type_loan_base) (expected - type_loan_base)
+      | false -> false
+    | _ when is_array ty   -> match same_length g ty expected with
+      | true  -> guessed_apart g (array_element g ty) (array_element g expected)
+      | false -> false
+    | _ when is_product ty -> is_product expected
+    | _ when numbered ty   -> match numbered expected with
+      | true  -> get (g, 125) % 2 = 1
+      | false -> false
+    | _ when is_text ty    -> match is_text expected with
+      | true  -> 1 < get (g, 125)
+      | false -> false
+    | _                    -> false
+
+let same_length :=
+  | (g : bytes) (ty other : u32) : bool -> match is_array other with
+    | true  -> array_length g ty = array_length g other
+    | false -> false
+
+let numbered :=
+  | (ty : u32) : bool -> match number_type ty with
+    | true  -> true
+    | false -> is_fin ty
 
 // A numeral that its type ty does not hold, or a count that no shift of a ty
 // takes. A u32 may be another type once a numeral became one without a

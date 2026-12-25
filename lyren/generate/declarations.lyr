@@ -94,6 +94,14 @@ let type_sum_base := 32
 // value.
 let type_box_base := 4096
 
+// array t n and fin n, each plus the place of its record, see composed.lyr. The codes
+// lie between those of the sums and of the boxes.
+let type_array_base  := 1024
+
+let type_fin_base    := 2432
+
+let type_place_limit := 1408
+
 // A cell of one of the types above, but no cell, and a loan of a cell. Their
 // codes lie above those of nested boxes.
 let type_cell_base := 1048576
@@ -150,11 +158,12 @@ let sum_type :=
 let is_result :=
   | (ty : u32) : bool -> type_result_base < ty + 1
 
-// A sum and a box own storage, and a cell its contents. A word, a provider,
-// a handler, a result, a loan and a function do not.
+// A sum, a box and an array own storage, and a cell its contents. A word, a
+// provider, a handler, a result, a loan and a function do not.
 let owned :=
   | (ty : u32) : bool -> match true with
     | _ when ty < type_sum_base -> false
+    | _ when is_fin ty          -> false
     | _ when is_result ty       -> false
     | _                         -> ty < type_loan_base
 
@@ -164,8 +173,7 @@ let cell_contents :=
     | _ when ty = type_word   -> true
     | _ when ty = type_bool   -> true
     | _ when ty = type_string -> true
-    | _ when is_cell ty       -> false
-    | _                       -> owned ty
+    | _                       -> in_slot ty
 
 // An integer type of any width, u32 included.
 let integer_type :=
@@ -271,10 +279,10 @@ let arrow_of :=
     )
 
 // A written type is an integer of at most 64 bits, bool, provider, str,
-// string, option u32, a cell of what a cell may own, a loan of a cell, an
-// arrow or a declared sum, applied to a word or not. The prelude's types other
-// than option, cell and ref take no argument, so u32 u32 is unsupported, as
-// the checker reads it. A type parameter is what it stands for in the instance
+// string, option u32, a cell of what a cell may own, an array, fin n, a loan of
+// a cell or an array, an arrow or a declared sum, applied to a word or not. The
+// prelude's other types take no argument, so u32 u32 is unsupported, as the
+// checker reads it. A type parameter is what it stands for in the instance
 // being lowered. feature names what is unsupported when the type is not one
 // of these.
 let value_type :=
@@ -318,8 +326,11 @@ let value_type :=
         | _ when opposite of_words -> lacking g feature at
         | _ when value_type g b argument feature = type_word -> type_option
         | _                                                  -> lacking g feature at
-      | _ when 0 < lent                -> lent_type g b lent feature at
-      | _ when makes_cell              -> written_cell g b argument feature
+      | _ when 0 < lent   -> lent_type g b lent feature at
+      | _ when makes_cell -> written_cell g b argument feature
+      | _ when prelude_code b head = word_array ->
+        written_array g b argument feature at
+      | _ when prelude_code b head = word_fin   -> written_fin g b argument feature at
       | _ when parameter_letter b head -> letter_type g b head at
       | _ when some_word b head        -> refuse g violated_scope at
       | _ when log_word b head         -> refuse g violated_scope at
@@ -337,18 +348,6 @@ let declared_type :=
       | _ when 0 < argument    -> lacking g feature at
       | _ when kind = kind_record -> record_type g b index
       | _                         -> lacking g feature at
-  )
-
-let cell_word :=
-  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 99 101 108 108) 0
-
-let written_cell :=
-  | (g b : bytes) (argument feature : u32) : u32 -> (
-    let inner := value_type g b argument feature;
-    match true with
-      | _ when generation_failed g -> 0
-      | _ when cell_contents inner -> cell_type inner
-      | _                          -> lacking g feature (node_start b argument)
   )
 
 // The result that a function writes, without the effects that may follow it,

@@ -1,0 +1,164 @@
+// What proves an index in range without a check at run time: the guards of the
+// arms around it and a mask, read as lyren/elaborate/conversions.lyr reads them.
+//
+// The guards that hold are a stack of rows of three words: a local, counted from
+// one, 1 if the comparison shows that it is not negative, and the greatest value
+// that it allows, or bound_open. An arm's body runs only after its guard gave true
+// and no local ever changes, so a row holds to the end of the body.
+let bound_open := 4294967295
+
+let evidence_count :=
+  | (g : bytes) : u32 -> load_word g generate_evidence_base
+
+let evidence_row :=
+  | (index : u32) : u32 -> generate_evidence_base + 4 + index * 12
+
+// Read the guard of an arm whose names are bound. Return how many rows there were.
+let trust_guard :=
+  | (g b : bytes) (clause : u32) : u32 -> (
+    let count := evidence_count g;
+    let _     := match arm_guard b clause with
+      | 0 -> 0
+      | _ -> add_evidence g b (first_child b (arm_guard b clause));
+    count
+  )
+
+let forget_guards :=
+  | (g : bytes) (count : u32) : u32 -> store_word g generate_evidence_base count
+
+// What a condition that holds says: a comparison of a local with a numeral, and
+// both operands of an &&.
+let add_evidence :=
+  | (g b : bytes) (tested : u32) : u32 -> (
+    let node     := unwrapped b tested;
+    let left     := unwrapped b (child_of b node);
+    let right    := unwrapped b (sibling_of b (child_of b node));
+    let operator := node_detail b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_infix)         -> 0
+      | _ when opposite (generation_step g (node_start b node)) -> 0
+      | _ when operator = operator_and -> (
+        let _ := add_evidence g b left;
+        add_evidence g b right
+      )
+      | _ when numeral_node b right    -> add_bound g b left operator right
+      | _ when numeral_node b left     -> add_bound g b right (turned operator) left
+      | _                              -> 0
+  )
+
+// The comparison that a > b is for b < a.
+let turned :=
+  | (operator : u32) : u32 -> match operator with
+    | 60 -> 62
+    | 62 -> 60
+    | 15 -> 16
+    | 16 -> 15
+    | _  -> operator
+
+// A comparison past the last row is left out, which proves less and never more.
+let add_bound :=
+  | (g b : bytes) (side operator numeral : u32) : u32 -> (
+    let index := evidence_count g;
+    let row   := evidence_row index;
+    let found := match node_kind b side = tree_name with
+      | true  -> find_local g b side
+      | false -> 0;
+    let above := match numeral_below_zero b numeral with
+      | true  -> 0
+      | false -> 1;
+    let (least, greatest) := match operator with
+      | 61 -> (above, greatest_under b numeral 0)
+      | 15 -> (0,     greatest_under b numeral 0)
+      | 60 -> (0,     greatest_under b numeral 1)
+      | 62 -> (above, bound_open)
+      | 16 -> (above, bound_open)
+      | _  -> (0,     bound_open);
+    match true with
+      | _ when found = 0 -> 0
+      | _ when index = generate_evidence_limit -> 0
+      | _ -> (
+        let _ := store_word g row found;
+        let _ := store_word g (row + 4) least;
+        let _ := store_word g (row + 8) greatest;
+        forget_guards g (index + 1)
+      )
+  )
+
+// Whether a numeral is a number below zero, which -0 is not.
+let numeral_below_zero :=
+  | (b : bytes) (numeral : u32) : bool -> match node_kind b numeral = tree_prefix with
+    | false -> false
+    | true  -> (
+      let (status, word) := numeral_bits b numeral;
+      match status with
+        | 0 -> 0 < word
+        | _ -> true
+    )
+
+// The greatest number up to a numeral or, where under is 1, below it. Only one in
+// decimal digits that a word holds bounds anything here. Nothing unsigned lies
+// below 0.
+let greatest_under :=
+  | (b : bytes) (numeral under : u32) : u32 -> (
+    let start := node_start b numeral;
+    let (status, value) := literal_value b start (node_end b numeral) 0;
+    match true with
+      | _ when 0 < status    -> bound_open
+      | _ when value < under -> 0
+      | _                    -> value - under
+  )
+
+// Whether an index of the integer type ty is below the length: whatever a mask
+// leaves is, and so is a local as far as the guards say.
+let index_proved :=
+  | (g b : bytes) (whole ty length : u32) : bool -> (
+    let mask  := mask_of b whole;
+    let found := match node_kind b whole = tree_name with
+      | true  -> find_local g b whole
+      | false -> 0;
+    let rows  := evidence_count g;
+    let least := match signed_integer ty with
+      | true  -> shown_positive g found rows
+      | false -> true;
+    match true with
+      | _ when 0 < mask       -> greatest_under b mask 0 < length
+      | _ when opposite least -> false
+      | _                     -> tightest g found bound_open rows < length
+  )
+
+// The numeral c of x & c or c & x, or zero for any other expression: x & 3 lies from
+// 0 to 3 for any x.
+let mask_of :=
+  | (b : bytes) (whole : u32) : u32 -> (
+    let left  := unwrapped b (child_of b whole);
+    let right := unwrapped b (sibling_of b (child_of b whole));
+    match true with
+      | _ when opposite (node_with b whole tree_infix 38) -> 0
+      | _ when node_kind b left = tree_number             -> left
+      | _ when node_kind b right = tree_number            -> right
+      | _                                                 -> 0
+  )
+
+let shown_positive :=
+  | (g : bytes) (found count : u32) : bool -> (
+    let row := evidence_row (count - 1);
+    match count with
+      | 0 -> false
+      | _ when load_word g row = found -> match load_word g (row + 4) with
+        | 0 -> shown_positive g found (count - 1)
+        | _ -> 0 < found
+      | _                              -> shown_positive g found (count - 1)
+  )
+
+// The least of the greatest values that the first count rows allow a local.
+let tightest :=
+  | (g : bytes) (found known count : u32) : u32 -> (
+    let row := evidence_row (count - 1);
+    match count with
+      | 0 -> known
+      | _ when opposite (load_word g row = found) -> tightest g found known (count - 1)
+      | _ when load_word g (row + 8) < known ->
+        tightest g found (load_word g (row + 8)) (count - 1)
+      | _ ->
+        tightest g found known (count - 1)
+  )
