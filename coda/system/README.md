@@ -6,7 +6,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 
 | Directory | System | Processors | File |
 | --- | --- | --- | --- |
-| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [riscv64](../arch/riscv64/README.md), [s390x](../arch/s390x/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
+| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [ppc64le](../arch/ppc64le/README.md), [riscv64](../arch/riscv64/README.md), [s390x](../arch/s390x/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
 A program takes the files of one directory here and of one processor. The name of a
@@ -60,8 +60,9 @@ there is a handler with a stack of its own. The code for the others compares eac
 and each frame before it uses them, so it needs no handler. These processors share
 [one layout](linux/regions.lyr).
 
-A system can have pages of 4, 16 or 64 KiB on aarch64 and loongarch64. All parts of a program start at a
-multiple of 64 KiB, so it runs on each of them.
+A system can have pages of 4, 16 or 64 KiB on aarch64 and loongarch64, and of 4 or 64 KiB
+on ppc64le. All parts of a program start at a multiple of 64 KiB, so it runs on each of
+them.
 
 ## macOS
 

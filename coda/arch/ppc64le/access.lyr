@@ -1,0 +1,84 @@
+// How ppc64le gets to the memory of a program. An address is a number of 15 bits that the
+// instruction holds, or a register that it adds to r31.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+let env.package.machine.widths.(beyond, four, one, width)
+
+// Where an access goes: to a number that the instruction holds, or to the sum of r31 and a
+// register.
+let {public} place := (
+  | number   u32
+  | register u32
+)
+
+let {public} load :=
+  | (b : bytes) (d : u32) (many : width) (from : place) (to : u32) : u32 ->
+    match many with
+      | one  -> match from with
+        | number n   -> encoder.load_byte    b d bank.memory n to
+        | register x -> encoder.load_byte_at b d bank.memory x to
+      | four -> match from with
+        | number n   -> encoder.load_half    b d bank.memory n to
+        | register x -> encoder.load_half_at b d bank.memory x to
+
+let {public} store :=
+  | (b : bytes) (x : u32) (many : width) (target : place) (to : u32) : u32 ->
+    match many with
+      | one  -> match target with
+        | number n   -> encoder.store_byte    b x bank.memory n to
+        | register y -> encoder.store_byte_at b x bank.memory y to
+      | four -> match target with
+        | number n   -> encoder.store_half    b x bank.memory n to
+        | register y -> encoder.store_half_at b x bank.memory y to
+
+let {public} stored :=
+  | (b : bytes) (v to : u32) : (u32, u32) -> bring.value b v bank.other to
+
+// Find the address of an access, and trap if one of its bytes is outside of the memory.
+// The register of an address can have anything in its upper half, so the lower one moves.
+let {public} reach :=
+  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) -> match v with
+    | _ when constants.is_known b v -> fixed b (constants.low b v) many to
+    | _ -> (
+      let (x, then) := bring.value b v bank.spare to;
+      let next := encoder.literal b bank.other (end_for b many) 0 then
+        |> encoder.compare_unsigned b 0 x bank.other
+        |> jumps.to_known b (branches.jump_if encoder.not_less) tables.trap
+        |> encoder.lowest b bank.spare x 32;
+      (register bank.spare, next)
+    )
+
+let fixed :=
+  | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
+    let next := match n with
+      | _ when n < end_for b many -> to
+      | _                         -> jumps.to_known b branches.jump tables.trap to;
+    match n with
+      | _ when n < 32768 -> (number n, next)
+      | _                -> (register bank.spare, encoder.literal b bank.spare n 0 next)
+  )
+
+// The first address at which such an access is not inside any more.
+let end_for :=
+  | (b : bytes) (many : width) : u32 -> (
+    let pages := cells.load b places.memory;
+    match pages with
+      | 0 -> 0
+      | _ -> 65536 * pages - beyond many
+  )

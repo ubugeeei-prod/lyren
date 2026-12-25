@@ -12,6 +12,7 @@ is one suite for each target.
 | 76 | [riscv64_linux](riscv64_linux.lyr) | [Table](riscv64_linux.wrong.txt) | In the job `processors`, with QEMU |
 | 77 | [loongarch64_linux](loongarch64_linux.lyr) | [Table](loongarch64_linux.wrong.txt) | In the job `processors`, with QEMU |
 | 78 | [s390x_linux](s390x_linux.lyr) | [Table](s390x_linux.wrong.txt) | In the job `processors`, with QEMU |
+| 79 | [ppc64le_linux](ppc64le_linux.lyr) | [Table](ppc64le_linux.wrong.txt) | In the job `processors`, with QEMU |
 
 The file of a target also says what starts a program. For another processor that is
 QEMU from the package `qemu-user-static` of Debian or Ubuntu, with the program as its

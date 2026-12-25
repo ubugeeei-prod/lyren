@@ -1,0 +1,253 @@
+// What an instruction of ppc64le can do with a literal in itself. Most numbers have 16 bits,
+// and a sum or an operation on bits takes one more instruction for the upper ones. A switch
+// right behind a comparison can use its flags. Then the literal or the result of the
+// comparison needs no spot.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+// What an instruction does to a value with the number that it holds: add, multiply, shift,
+// keep so many of the lowest bits, work on the bits, or compare with a sign or without one.
+let {public} form := (
+  | absent
+  | plus         u32
+  | product      u32
+  | left         u32
+  | right        u32
+  | signed_right u32
+  | lowest       u32
+  | masked       u32
+  | either       u32
+  | flips        u32
+  | against      u32
+  | above_zero   u32
+)
+
+// The form of an operation whose operand at a place is a literal.
+let {public} of :=
+  | (b : bytes) (at place : u32) : form -> (
+    let v := cells.load b place;
+    match place - at with
+      | 4 when constants.is_known b v -> of_second b at v
+      | 2 when constants.is_known b v -> of_first  b at v
+      | _                             -> absent
+  )
+
+let of_second :=
+  | (b : bytes) (at v : u32) : form -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    match op with
+      | words.add   -> with_operands b op v
+      | words.sub   -> signed b v |> difference b v
+      | words.mul   -> with_operands b op v
+      | words.div_u -> constants.exponent b v |> divided
+      | words.rem_u -> constants.exponent b v |> kept
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> with_operands b op v
+      | words.or    -> with_operands b op v
+      | words.xor   -> with_operands b op v
+      | words.shl   -> left (constants.count b at v)
+      | words.shr_u -> right (constants.count b at v)
+      | words.shr_s -> signed_right (constants.count b at v)
+      | words.eq    -> with_operands b op v
+      | words.ne    -> with_operands b op v
+      | words.lt_u  -> with_operands b op v
+      | words.lt_s  -> with_operands b op v
+  )
+
+// The operands change sides, so a comparison also has to turn around.
+let of_first :=
+  | (b : bytes) (at v : u32) : form -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    match op with
+      | words.add   -> with_operands b op v
+      | words.sub   -> absent
+      | words.mul   -> with_operands b op v
+      | words.div_u -> absent
+      | words.rem_u -> absent
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> with_operands b op v
+      | words.or    -> with_operands b op v
+      | words.xor   -> with_operands b op v
+      | words.shl   -> absent
+      | words.shr_u -> absent
+      | words.shr_s -> absent
+      | words.eq    -> with_operands b op v
+      | words.ne    -> with_operands b op v
+      | words.lt_u  -> with_operands b op v
+      | words.lt_s  -> with_operands b op v
+  )
+
+// These take a literal on either side.
+let with_operands :=
+  | (b : bytes) (op : words.arithmetic) (v : u32) : form -> match op with
+    | words.add   -> signed b v |> sum b v
+    | words.mul   -> constants.exponent b v |> times (signed b v)
+    | words.and   -> constants.ones b v |> bits_of b v
+    | words.or    -> unsigned b v |> joined
+    | words.xor   -> unsigned b v |> flipped
+    | words.eq    -> compared b v
+    | words.ne    -> compared b v
+    | words.lt_u  -> unsigned b v |> compared_unsigned
+    | words.lt_s  -> signed b v |> compared_signed
+    | words.sub   -> absent
+    | words.div_u -> absent
+    | words.rem_u -> absent
+    | words.div_s -> absent
+    | words.rem_s -> absent
+    | words.shl   -> absent
+    | words.shr_u -> absent
+    | words.shr_s -> absent
+
+// The operand of an operation that its instruction can hold.
+let {public} operand := (
+  | neither
+  | first
+  | second
+)
+
+let {public} held :=
+  | (b : bytes) (at : u32) : operand -> match at with
+    | _ when of b at (at + 4) |> exists -> second
+    | _ when of b at (at + 2) |> exists -> first
+    | _                                 -> neither
+
+// Any other operand needs a register, also if it is a literal.
+let {public} writes_literals := false
+
+let exists :=
+  | (it : form) : bool -> match it with
+    | absent         -> false
+    | plus _         -> true
+    | product _      -> true
+    | left _         -> true
+    | right _        -> true
+    | signed_right _ -> true
+    | lowest _       -> true
+    | masked _       -> true
+    | either _       -> true
+    | flips _        -> true
+    | against _      -> true
+    | above_zero _   -> true
+
+// A literal as 32 bits, if the instruction makes the right number of them.
+let number := (
+  | fits u32
+  | far
+)
+
+let signed :=
+  | (b : bytes) (v : u32) : number -> (
+    let low := constants.low b v;
+    match constants.type b v with
+      | 0 -> fits low
+      | _ when constants.high b v = 0 - low / 2147483648 -> fits low
+      | _                                                -> far
+  )
+
+let unsigned :=
+  | (b : bytes) (v : u32) : number -> match constants.high b v with
+    | 0 -> constants.low b v |> fits
+    | _ -> far
+
+// Close to 2^31 the upper part of a sum would get another sign, which an i32 does not
+// notice.
+let sum :=
+  | (b : bytes) (v : u32) (it : number) : form -> match it with
+    | far    -> absent
+    | fits n -> match constants.type b v with
+      | 0 -> plus n
+      | _ -> match n with
+        | _ when n - 2147450880 < 32769 -> absent
+        | _                             -> plus n
+
+let difference :=
+  | (b : bytes) (v : u32) (it : number) : form -> match it with
+    | far    -> absent
+    | fits n -> fits (0 - n) |> sum b v
+
+let times :=
+  | (it : number) (n : constants.bits) : form -> match n with
+    | constants.exactly k -> left k
+    | constants.other     -> match it with
+      | far    -> absent
+      | fits k -> match encoder.is_short k with
+        | true  -> product k
+        | false -> absent
+
+let divided :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> right k
+
+// No instruction keeps zero bits, so a remainder of 1 stays a division.
+let kept :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> match k with
+      | 0 -> absent
+      | _ -> lowest k
+
+let bits_of :=
+  | (b : bytes) (v : u32) (n : constants.bits) : form -> match n with
+    | constants.exactly _ -> kept n
+    | constants.other     -> match unsigned b v with
+      | far    -> absent
+      | fits k -> match k / 65536 with
+        | 0 -> masked k
+        | _ -> absent
+
+let joined :=
+  | (it : number) : form -> match it with
+    | fits n -> either n
+    | far    -> absent
+
+let flipped :=
+  | (it : number) : form -> match it with
+    | fits n -> flips n
+    | far    -> absent
+
+let compared :=
+  | (b : bytes) (v : u32) : form -> (
+    let it := unsigned b v |> compared_unsigned;
+    match exists it with
+      | true  -> it
+      | false -> signed b v |> compared_signed
+  )
+
+let compared_signed :=
+  | (it : number) : form -> match it with
+    | far    -> absent
+    | fits n -> match encoder.is_short n with
+      | true  -> against n
+      | false -> absent
+
+let compared_unsigned :=
+  | (it : number) : form -> match it with
+    | far    -> absent
+    | fits n -> match n / 65536 with
+      | 0 -> above_zero n
+      | _ -> absent
+
+// What a switch looks at: the flags of a comparison right in front of it, or the value of
+// its operand.
+let {public} subject := (
+  | flags
+  | value
+)
+
+let {public} subject_of :=
+  | (b : bytes) (at : u32) : subject -> (
+    let from := cells.load b (at + 2) |> constants.definition b;
+    match at - from with
+      | 6 when code.operation b from - words.first_comparison < 4 -> flags
+      | _                                                         -> value
+  )

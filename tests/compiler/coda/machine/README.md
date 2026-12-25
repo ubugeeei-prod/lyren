@@ -46,8 +46,8 @@ new rule of the allocator, and see that it is refused.
 
 [words.txt](words.txt) states the words of the
 [encoder](../../../../coda/arch/aarch64/README.md#encoder) for aarch64,
-[words.riscv64.txt](words.riscv64.txt) and
-[words.loongarch64.txt](words.loongarch64.txt) those for riscv64 and loongarch64.
+[words.riscv64.txt](words.riscv64.txt), [words.loongarch64.txt](words.loongarch64.txt) and
+[words.ppc64le.txt](words.ppc64le.txt) those for riscv64, loongarch64 and ppc64le.
 [bytes.txt](bytes.txt) and [words.s390x.txt](words.s390x.txt) state the bytes for x86-64 and
 s390x, whose instructions have different lengths.
 
@@ -58,7 +58,7 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
-an assembler: Apple clang 17.0.0, and GNU as 2.42 for the three others. The suite needs no
+an assembler: Apple clang 17.0.0, and GNU as 2.42 for the four others. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
 difference:
 
@@ -87,9 +87,9 @@ cut -d'|' -f3 $here/bytes.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/clang" "$work/table"
 ```
 
-Apple clang does not know the three others. On Ubuntu the packages
-`binutils-riscv64-linux-gnu`, `binutils-loongarch64-linux-gnu` and
-`binutils-s390x-linux-gnu` have an assembler. For loongarch64 leave out the first line and
+Apple clang does not know the four others. On Ubuntu the packages
+`binutils-riscv64-linux-gnu`, `binutils-loongarch64-linux-gnu`,
+`binutils-powerpc64le-linux-gnu` and `binutils-s390x-linux-gnu` have an assembler. For loongarch64 leave out the first line and
 the options of `as`:
 
 ```bash
@@ -104,8 +104,20 @@ cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/gnu" "$work/table"
 ```
 
-For s390x leave out the first line as well, and take the options `-march=z13` and the bytes
-of a line:
+For ppc64le leave out the first line as well, take the option `-mpower8`, and join the
+four bytes of each word, which `objdump` shows apart:
+
+```bash
+p=ppc64le
+cut -d'|' -f2 $here/words.$p.txt | tr ';' '\n' > "$work/e.s"
+powerpc64le-linux-gnu-as -mpower8 "$work/e.s" -o "$work/e.o"
+powerpc64le-linux-gnu-objcopy -O binary -j .text "$work/e.o" "$work/e.bin"
+od -An -v -tx4 --endian=little "$work/e.bin" | tr -s ' ' '\n' | grep . > "$work/gnu"
+cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
+diff "$work/gnu" "$work/table"
+```
+
+For s390x take the option `-march=z13` and the bytes of a line:
 
 ```bash
 p=s390x
