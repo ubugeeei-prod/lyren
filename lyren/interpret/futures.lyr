@@ -98,6 +98,61 @@ let release_children :=
       release_children v (value_second v component) at
     )
 
+// Make a clause value or a future with its captures, unless its body
+// names an owner of a resource or a future of its surroundings.
+let made_with_captures :=
+  | (b v : bytes) (kind node at : u32) : u32 ->
+    match names_owned b v node (load_word v 20) with
+      | true  -> lacking v lacking_capture at
+      | false -> (
+        let outer    := load_word v 64;
+        let count    := run_binding_count v;
+        let shared   := capture_frame v (load_word v 20) outer at;
+        let _        := move_captures b v node outer count at;
+        let captures := own_in_order b v node shared at;
+        let _        := store_word v 16 count;
+        leveled v (new_value v kind node captures outer at) at
+      )
+
+// A running clause value or future still owns what its owned captures hold. One that
+// the value being made at node consumes moves on into that value, as an owner of the
+// frame does: it waits as a binding from count on for own_in_order, which takes the
+// owners in the order of the body's first uses. An empty capture, one that a newer
+// place of its name hides and one that the body only lends stay where they are.
+let move_captures :=
+  | (b v : bytes) (node capture count at : u32) : u32 -> match capture with
+    | 0 -> 0
+    | _ -> (
+      let name := value_first  v capture;
+      let held := value_second v capture;
+      let use  := match owned_place b v node capture count with
+        | true  -> use_inside b v node name
+        | false -> 1;
+      let _ := match use with
+        | 1 -> 0
+        | 2 -> (
+          let _ := store_word v (capture + 8) 0;
+          bind_value v name held held_moving at
+        )
+        | _ -> match first_use b v node name < node_end b node with
+          | true  -> lacking v lacking_capture at
+          | false -> 0;
+      move_captures b v node (value_third v capture) count at
+    )
+
+// Whether the name of an owned capture, used in the value at node, means that capture
+// and it still holds its value.
+let owned_place :=
+  | (b v : bytes) (node capture count : u32) : bool -> (
+    let name := value_first v capture;
+    match true with
+      | _ when opposite (value_kind v capture = value_owned) -> false
+      | _ when value_second v capture = 0        -> false
+      | _ when 0 < lookup_binding b v name count -> false
+      | _ when opposite (lookup_capture b v name (load_word v 64) = capture) -> false
+      | _ -> opposite (inputs_hide b node name)
+  )
+
 // A future that ran or was dropped keeps no loan, though a place may still
 // share it, so both mark it, see future_ran.
 let drop_future :=

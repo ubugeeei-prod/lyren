@@ -69,6 +69,10 @@ from uses of the place, so such a clause value is unsupported 5.
   Like any move, it conflicts with a loan of the owner that is pending
   for a call around it, as in `reserve h (apply (| () -> close h))`:
   invalid 6 where the value is made.
+- What a running clause value or future owns moves on in the same way into a
+  value that its body makes and that consumes it. In
+  `(future (future (shut h))).await` the outer future owns the handle until it
+  runs, and then the inner one does.
 - An owner of a future is an owner like any other: a clause that awaits
   a captured future owns it, so calling it twice ends invalid 1 rather
   than awaiting the future twice.

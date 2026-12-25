@@ -122,6 +122,9 @@ Each of these changes made the replay fail when its cases were added.
 - Moving the owner without an owned capture. Case capture_consume then
   lends the handle to `use`, nobody drops it, and the run ends
   `invalid 3`.
+- Not moving what a running value owns into a value that its body makes.
+  Case future_nested then ends `invalid 1`, and case capture_handed leaks:
+  `invalid 3`.
 - Not dropping what a clause value or a future owns. Cases
   capture_resource and future_unawaited then leak: `invalid 3`.
 - Giving the owned handle out without leaving the capture empty. Case
