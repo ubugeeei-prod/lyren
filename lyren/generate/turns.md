@@ -48,6 +48,28 @@ go on with a failure, as above.
 If the first child of a `race` never pauses, it wins before the others start. Then the
 race stays a call of that child.
 
+## Tasks that wait for a time
+
+[`pass_time`](../elaborate/host.md) submits a request and pauses. The request is a block
+of the machine and the frame of that pause, so scopes, joins and races treat it like any
+other. [loops.lyr](loops.lyr) writes the loop:
+
+- A task asks its request at each turn whether it is due. All requests that are asked in
+  one round see the same time, so among those the order of the tasks and children
+  decides, as chapter 29 says of a [batch](../.x/spec/29-concurrency.md#commitment).
+- If nothing moved on in a whole round, every task waits. The loop blocks there and
+  nowhere else.
+- A task that never goes on gives its request up.
+
+What depends on the system is a driver of three functions, `driver_submit`,
+`driver_cancel` and `driver_wait`. Another driver takes their place without a change of
+the generated code:
+
+| Driver | Where | How it waits |
+| --- | --- | --- |
+| [program_host.lyr](program_host.lyr) | A program of a user | It reads the monotonic clock until the deadline and keeps one processor busy meanwhile, since the imports of a program have no call that sleeps yet |
+| [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once |
+
 ## What is unsupported
 
 A pause is an unsupported `expression`

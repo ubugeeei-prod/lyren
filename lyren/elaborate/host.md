@@ -43,6 +43,7 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `save_bytes` | `u32 -> string -> bytes -> result () u32 / fs.write` | The same for bytes |
 | `copy_path` | `string -> string -> result () u32 / fs.read, fs.write` | The second path gets the bytes and the mode of the first |
 | `give_turn` | `() -> () / async` | The other tasks of the scope run before the caller goes on, see [turns](../interpret/ownership.md#turns-of-tasks) |
+| `pass_time` | `u32 -> u32 -> () / async` | The caller goes on once so many seconds and nanoseconds have passed, and the other tasks run until then, see [times](../generate/turns.md#tasks-that-wait-for-a-time) |
 
 - An `err` holds the number that the system gives the error.
 - The name chooses the operation, in whatever module it stands. The declaration
@@ -61,8 +62,11 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 [host.lyr](host.lyr) refuses a `main` whose row has `unsafe`, see
 [EFF.HOST.011](../.x/tests/effects/host/operations.lyr).
 
-`give_turn` is no request to the machine: the scheduler of the program answers it. So
-no recorded run has it, and nothing else than its order shows that a task gave its turn.
+The scheduler of the program answers `give_turn` and `pass_time`. So `pass_time` names
+`async` and not `clock`, which a handler could then no longer answer as a whole, and no
+recorded run has them, and nothing else than its order shows that a task gave its turn.
+In the evaluator and in a test the clock of `pass_time` is a number that starts at zero,
+so no run waits. `take_time` reads another clock there, that of the recorded run.
 
 ## Where they run
 

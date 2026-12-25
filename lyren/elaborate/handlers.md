@@ -28,7 +28,7 @@ unit gets wrong.
 | A clause that ends with `k`, with inputs of the handler as its state | Yes | Yes |
 | A clause that works on after `k`, as `k n + 1` | Yes | Yes |
 | An operation that never comes back, `stop : u32 -> a / stop` | Yes | Yes |
-| An [operation of the host](host.md), `(give_text _ _ k)`, but `give_turn` | Yes | Yes |
+| An [operation of the host](host.md), `(give_text _ _ k)`, but `give_turn` and `pass_time` | Yes | Yes |
 | A clause that stores `k` or hands it on | No | No |
 | An entry with parameters, `get s` | No | No |
 | An operation with `async` | No | No |

@@ -144,7 +144,7 @@ an effect error at the declaration. Each effect of the host admits itself alone:
 | `process` | Another program, which may do anything that the system lets it do |
 | `clock` | The time |
 | `random` | Bytes that nobody can guess |
-| `async` | A turn for the other tasks of the scope, with `give_turn`. The scheduler answers it, see [chapter 29](29-concurrency.md) |
+| `async` | A turn for the other tasks of the scope, with `give_turn`, or until a time, with `pass_time`. The scheduler answers both, see [chapter 29](29-concurrency.md) |
 
 The [program entry](30-execution.md#program-entry)
 says which requests may reach the host.
@@ -340,7 +340,8 @@ let main : () -> (u32, u32) :=
   )
 ```
 
-`main` is `(5, 6)`. The scheduler answers `give_turn`, so no clause names it. A
+`main` is `(5, 6)`. The scheduler answers `give_turn` and `pass_time`, so no clause names
+them. A
 [foreign function](35-abi.md#foreign-functions) asks nobody, so no handler answers it.
 
 A sum that counts the requests shows rule 9. Here `main` is `3 + 1 + 1`, and with

@@ -1,0 +1,132 @@
+// RUN.UNIT - 29, Host requests: tasks that wait for a time. The clock of a test is a
+// number, which moves on once every task waits.
+
+// The deadlines give the order, whoever forked first, and the last one comes after a
+// carry into the seconds.
+let deadlines_order := (
+  id := "RUN.UNIT.236",
+  source := raw """
+    let pass_time : u32 -> u32 -> () / async
+
+    let late :=
+      | (s n : u32) (name : string) -> (pass_time s n; log name)
+
+    let main :=
+      | () -> with scope (
+        let a := fork (future (late 2 0 "a"));
+        let b := fork (future (late 0 1999999999 "b"));
+        let c := fork (future (late 0 5 "c"));
+        pass_time 0 6;
+        log "body";
+        a.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("c", "body", "b", "a"),
+    native := pass,
+  ),
+)
+
+// A race with a time is a timeout. The loser gives up its request, so the clock does
+// not reach it.
+let timeout_wins := (
+  id := "RUN.UNIT.237",
+  source := raw """
+    let pass_time : u32 -> u32 -> () / async
+
+    let slow :=
+      | () -> (pass_time 9 0; log "never"; u8 1)
+
+    let main :=
+      | () -> (
+        let x := (race (future (slow ()), future (pass_time 1 0; u8 2))).await;
+        pass_time 7 0;
+        log "end";
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("end",),
+    native := pass,
+  ),
+)
+
+// The clock stands still while another task can go on. Requests that are due at once
+// come in the order of the children.
+let turns_go_first := (
+  id := "RUN.UNIT.238",
+  source := raw """
+    let pass_time : u32 -> u32 -> () / async
+
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> (join (
+        future (pass_time 0 1; log "a"),
+        future (give_turn (); give_turn (); give_turn (); log "b"),
+        future (pass_time 0 1; log "c"),
+        future (pass_time 0 0; log "d"),
+      )).await
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("d", "b", "a", "c"),
+    native := pass,
+  ),
+)
+
+// A failure gives up the requests of the other tasks, and what they hold drops.
+let waits_given_up := (
+  id := "RUN.UNIT.239",
+  source := raw """
+    let pass_time : u32 -> u32 -> () / async
+
+    let held := new u32
+
+    let hold :=
+      | (n : u32) -> (let h := held n; pass_time n 0; log "never"; u8 1)
+
+    let run :=
+      | (x : result u8 u8) -> with attempt (
+        with scope (
+          let a := fork (future (hold 5));
+          let b := fork (future (pass_time 1 0; log "fails"; x?));
+          a.await + b.await
+        )
+      )
+
+    let main :=
+      | () -> match run (err 7) with
+        | ok n  -> n
+        | err e -> (pass_time 9 0; e)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("fails",),
+    drops := ("hold",),
+    destroys := ("held",),
+    native := pass,
+  ),
+)
