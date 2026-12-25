@@ -390,6 +390,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | foreign_call | A call of a function that an import binds. | unsupported expression at `twice` |
 | foreign_export | The same function under an export. | `value 6` |
 | foreign_value | The imported function as an argument. | unsupported expression at `twice` |
+| attempt_moved | An owned local moves into `attempt` before a request that an arena refuses. | `heap+5 heap+6 r!1 heap-5 heap-6`, then `value 6` |
+| attempt_owner | One would move after such a request. | unsupported expression at the protected call |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -556,3 +558,7 @@ same value and logs, and that of tail_steps reaches limit 7. The checker leaves
 tail_owned unsupported, whose recursion nothing certifies, so its events come
 from the rules, worked out by hand. It accepts name_letters, whose run gives the
 same value and log.
+
+The checker accepts attempt_moved and attempt_owner. The evaluator gives 6 and 3,
+and the events come from the rules of
+[lowering](../../../lyren/generate/lowering.md).
