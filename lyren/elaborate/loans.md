@@ -179,7 +179,9 @@ rejected at `shut x`'s argument, and `let n := size v; shut x; n` is
 accepted, as chapter 26 keeps a loan live only while a later use may reach
 it. A value that no name holds yet is always used later, so
 `after (view x) (shut x)` is rejected, and dropping a pending future uses
-its loans.
+its loans. So does dropping a function that owns one. Only a function that
+[runs once at most](calls.md) may, and its call ends the loans that it owes,
+unless the result may hold a future that owes them.
 
 A guard runs before the later arms are tried, so a loan that it ends is ended for
 all of them. After `match mut xs[0..2] with` no arm may bind the slice below a

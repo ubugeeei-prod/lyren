@@ -336,7 +336,10 @@ from an edge of the control flow, never from the body of a callee.
   new place, so a value whose calls give a loan of the part may not leave.
 - **Parts that a pattern leaves.** `_` leaves a part in the subject of a
   match, which drops it after the arm. The drop of a pending future uses its
-  loans, so they last through the arm. A mere loan has no later use.
+  loans, so they last through the arm. A mere loan has no later use. The drop
+  of a function that owns a pending future drops that future too, whether its
+  body consumes it, as in `| () -> pending.await`, or it was the argument of a
+  call that waits for more.
 - **Guards.** A guard is on the path to each later arm, so a loan that it ends
   stays ended there. The body of an arm is on no path to another arm.
 - **Failures.** Each call that may fail, and each `x?` whose `x` may hold an
