@@ -54,6 +54,10 @@ same type, or a weaker one, again. A shared loan of a `positive` can be read as 
 `u32`. An exclusive loan keeps the type, since a write through it has to keep the
 predicate.
 
+A type parameter can stand for a refinement. Braces give it, as in
+`twice {a := small} step 3`, or an argument, or the refinement that is expected of the
+call. Then each argument of that type needs its proof.
+
 Two uses of one declaration are one type. Two declarations are two types, and a value
 goes from one to the other with a proof.
 
@@ -91,12 +95,14 @@ relation, itself a refinement, as its carrier.
 
 - A refinement of anything but an integer type. The book also refines `type u` and
   `a -> b`, whose predicates are propositions.
-- `uint 32` as the carrier. Write `u32`.
 - `refine` inside another type. Give it a declaration.
 - Predicates that are named, call functions or have several clauses.
 - An open numeral that meets the type after it was read, as in `let x := some 3` before
   `x` goes to an `option positive`. Write the type at the `let`.
-- A generic function that gets such a function after a plain number, for the same reason.
+- A generic function that gets such a function after a plain number, for the same reason,
+  unless its result is expected to be a refinement.
+- `twice step 3` where a `u32` is expected and `step` takes a `small`: the type that is
+  expected makes the parameter a `u32`. Write `twice {a := small} step 3`.
 - `atomic positive`, whose sums would write unproved numbers.
 - Proofs that the prover does not find, such as `mod (x + 2) 2 = 0` from
   `mod x 2 = 0`.

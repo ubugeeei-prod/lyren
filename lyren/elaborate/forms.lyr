@@ -252,6 +252,40 @@ let float_format :=
       | _   -> reject_rule e rule_type (node_start b index)
     | _ -> unsupported e missing_type_form at
 
+// uint w and int w are the integer types of w bits, so uint 32 is u32 itself, as chapter
+// 14 says. A width that no integer has is a type error, and one that is an input of the
+// declaration is not read yet.
+let width_type :=
+  | (b e : bytes) (head at : u32) : u32 -> (
+    let index := next_sibling b head;
+    let sign  := match word_code b head = word_uint with
+      | true  -> 0
+      | false -> integer_signed;
+    let width := match next_sibling b index with
+      | 0 -> index_value b e index
+      | _ -> unsupported e missing_type_form at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (closed_index width) ->
+        unsupported e missing_type_form (node_start b index)
+      | _ when width - 1 < 65535 -> integer_of_width e width sign at
+      | _                        -> reject_rule e rule_type (node_start b index)
+  )
+
+let integer_of_width :=
+  | (e : bytes) (width sign at : u32) : u32 -> match width + sign with
+    | 8     -> prim type_u8
+    | 16    -> later_scalar (type_i8 + 2)
+    | 32    -> prim type_u32
+    | 64    -> later_scalar type_u64
+    | 128   -> later_scalar type_u128
+    | 65544 -> later_scalar type_i8
+    | 65552 -> later_scalar (type_i8 + 1)
+    | 65568 -> later_scalar (type_i8 + 3)
+    | 65600 -> later_scalar (type_i8 + 4)
+    | 65664 -> later_scalar (type_i8 + 5)
+    | _     -> new_scalar e type_integer (width + sign) at
+
 // fast t names the fast type of a floating format, strict f32 as fast f32 or
 // float 16 as fast (float 16). Chapter 15 permits its contraction between
 // binary formats alone, so any other type is an error. Whether an unknown type
@@ -304,7 +338,9 @@ let type_application :=
         slice_type b e (next_sibling b head) (node_start b node)
       | _ when fast_word b head ->
         fast_type b e (next_sibling b head) (node_start b node)
-      | _ when word_code b head = word_simd -> lanes_type b e node
+      | _ when word_code b head = word_simd    -> lanes_type b e node
+      | _ when word_code b head - word_int < 2 ->
+        width_type b e head (node_start b node)
       | _ when linear_word b head ->
         linear_type b e (next_sibling b head) (node_start b node)
       | _ -> (
