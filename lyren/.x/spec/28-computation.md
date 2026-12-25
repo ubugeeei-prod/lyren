@@ -277,7 +277,10 @@ let main : () -> u32 :=
    match has already run.
 2. The rest is the same handler, resumed. It takes the other inputs of the handler and
    then the answer, so `k t ()` and `() |> k t` go on with the state `t`. An input
-   that never changes stays outside, as `n` of `give`.
+   that never changes stays outside, as `n` of `give`. An input may own something. A
+   clause takes it then, and what the clause gives `k` belongs to the rest. If the
+   computation leaves the handler, its inputs are destroyed after what the computation
+   held, from the last to the first.
 3. The nearest handler with a clause for a request answers it. Other requests go outward
    and come back through it. A clause runs outside its own handler, so a request in it
    goes outward too, also one that this handler answers.

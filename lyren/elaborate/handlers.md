@@ -49,12 +49,14 @@ unit gets wrong.
 - The work after `k` cannot fail and lends no local of its clause. In native code it
   holds no owner that a provider serves, and the handler gives plain data.
 - A handler by clauses has a signature, which says what the last column is.
-- In native code the inputs that a handler keeps are plain data, too, and so is the
-  value of the computation if the handler has such inputs. A generic handler has all of
-  its arguments where it is written, as in `with (give 21) (e)`, but not in
-  `let h := give 21;`.
-- With an operation that never comes back, the computation gives plain data in native
-  code, and what the handler holds then takes at most 14 words with the request. Such
+- In native code the inputs that a handler keeps are plain data or
+  [own something](../generate/owners.md), alone or in a tuple or a record. `keep a b`
+  without its computation is a function value, which holds one box or vector, so a
+  handler with more of them takes all its arguments at once: `keep a b work`. A generic
+  handler has all of its arguments where it is written, as in `with (give 21) (e)`, but
+  not in `let h := give 21;`.
+- With an operation that never comes back, the inputs and what the computation gives are
+  plain data in native code. They take at most 14 words with the request. Such
   an operation has all inputs where it is used, so it is no function value. A generic
   handler needs a computation that can come to an end: in
   `with caught (put 1; stop 9)` nothing tells the generator what `a` is.
@@ -155,6 +157,10 @@ link, too, and what a clause gives for the rest replaces them. A clause takes me
 the provider around its handler, which the link names. So a request costs a walk over
 the links between it and its handler and two calls, and it allocates nothing.
 The handler gives its block back at the end, also after a failure.
+
+The link owns what the inputs own. A clause cannot fail before it gives the next ones, so
+no exit finds a link without them. If the computation leaves the handler, a helper such
+as `close_u4` closes the link and drops its owners. At the end the inputs move out of it.
 
 A request that never comes back leaves as a failure does, with the status 1:
 
