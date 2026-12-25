@@ -4,22 +4,24 @@
 //
 // Start with the native binder and process linker in the private directory
 // WORK. Coda comes first, see darwin_coda.lyr. After that up to JOBS workers take
-// the tools from a queue. Only the final symlink exposes a complete package.
+// the tools from a queue. A tool of the install PREVIOUS stays if it would come out the
+// same, see reuse.lyr. Only the final symlink exposes a complete package.
 
 // Where the parts are and what links them.
 let place := new (
-  work   : u32,
-  dir    : u32,
-  sdk    : u32,
-  linker : u32,
-  way    : lowering,
+  work     : u32,
+  dir      : u32,
+  sdk      : u32,
+  linker   : u32,
+  way      : lowering,
+  previous : u32,
 )
 
 // What a queue has jobs for, see workers.lyr.
 let stage := (
   | slow_coda
   | fast_coda
-  | workspace_tools
+  | workspace_tools standing
 )
 
 let job_count := darwin_unit_count - 1
@@ -27,32 +29,49 @@ let job_count := darwin_unit_count - 1
 let main :=
   | (_ : u32) -> (
     let at := here 0;
-    let place (work := work, dir := dir, ..) := at;
+    let place (work := work, dir := dir, previous := previous, ..) := at;
     let jobs   := jobs_of (arg 4);
     let units  := append (under work "units\t") (under work "objects\t");
     let _      := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
     let _      := build_coda at jobs;
     let _      := log (cat (literal "Parallel build x") (digits jobs) (lf 0));
-    let _      := run_stage workspace_tools job_count jobs;
+    let old    := judge previous work (makers at);
+    let _      := run_stage (workspace_tools old) job_count jobs;
     let _      := identify (install_texts dir);
     let _      := package_tool at "bind";
     let _      := package_tool at "link";
     let helper := tool_source dir "darwin.lyr\t";
-    let _      := apple_process at digested_process "lyr-tools" helper;
+    let _      := apple_process at old digested_process "lyr-tools" helper;
     let driver := under dir "lyr";
     system_call "/bin/ln\t-s\t" (cat driver (literal "\t") (under work "lyr"))
+  )
+
+// The programs that make the tools, with the packer, which knows how they are called.
+let makers :=
+  | (at : place) : [bytes] -> (
+    let place (way := way, ..) := at;
+    match way with
+      | by_link -> ["pack", "bind", "link"]
+      | by_coda -> [
+        "pack", "bind", "link", "coda/c0_wide", "coda/lift", "coda/optimize",
+        "coda/aarch64_macos",
+      ]
   )
 
 let here :=
   | (_ : u32) : place -> (
     let _    := initialize_driver 0;
     let work := absolute_directory (arg 1);
+    let last := match argc 0 with
+      | 7 -> arg 6
+      | _ -> 0;
     place (
-      work   := work,
-      dir    := under work "workspace-tools",
-      sdk    := absolute_directory (arg 2),
-      linker := absolute_directory (arg 3),
-      way    := way_of (arg 5),
+      work     := work,
+      dir      := under work "workspace-tools",
+      sdk      := absolute_directory (arg 2),
+      linker   := absolute_directory (arg 3),
+      way      := way_of (arg 5),
+      previous := last,
     )
   )
 
@@ -93,19 +112,12 @@ let build_coda :=
         )
   )
 
-// The previous package keeps the text of each unit. Without such a package,
-// every text counts as changed.
-let unit_state := (
-  | unchanged
-  | changed
-)
-
 let apple_process :=
-  | (at : place) (kind : digest) (name : bytes) (unit : u32) : u32 -> (
+  | (at : place) (old : standing) (kind : digest) (name : bytes) (unit : u32) : u32 -> (
     let place (work := work, dir := dir, ..) := at;
-    match reuse_process at kind name unit with
-      | unchanged -> under dir name
-      | changed   -> (
+    match reuse_process at old kind name unit with
+      | taken   -> under dir name
+      | changed -> (
         let _      := building name;
         let object := match kind with
           | digested         -> filter_object at name unit
@@ -141,35 +153,25 @@ let filter_object :=
         )
     )
 
-// Keep the actual bound input, including generated declarations and
-// imports. The launcher checks the previous toolchain and output hashes. A
-// link keeps the file that macOS has scanned before.
+// Keep the actual bound input, including generated declarations and imports, for the
+// next boot.
 let reuse_process :=
-  | (at : place) (kind : digest) (name : bytes) (unit : u32) : unit_state -> (
-    let place (work := work, dir := dir, ..) := at;
-    let path := under (under work "units") name;
-    let _    := save path unit;
-    match argc 0 with
-      | _ when argc 0 < 7 -> changed
-      | _ -> (
-        let previous := arg 6;
-        let old      := under (under previous "units") name;
-        let compare  := cat (literal "/usr/bin/cmp\t-s\t") old (literal "\t");
-        match capture_in (append compare path) 0 0 with
-          | 0 -> (
-            let source := under (under previous "workspace-tools") name;
-            let both   := cat source (literal "\t") (append source (literal ".id"));
-            let files  := match kind with
-              | digested         -> both
-              | digested_process -> both
-              | undigested       -> source;
-            let _ := system_call "/bin/ln\t" (cat files (literal "\t") dir);
-            let _ := log (cat (literal "Reusing ") (literal name) (lf 0));
-            unchanged
-          )
-          | _ -> changed
-      )
-  )
+  | (at : place) (old : standing) (kind : digest) (name : bytes) (unit : u32)
+    : unit_state -> (
+      let place (work := work, dir := dir, previous := previous, ..) := at;
+      let _      := save (under (under work "units") name) unit;
+      let source := append (earlier previous name) (literal "\t");
+      let both   := cat source (earlier previous name) (literal ".id\t");
+      let files  := match kind with
+        | digested         -> both
+        | digested_process -> both
+        | undigested       -> source;
+      let state := take_tool old previous work name (append files dir);
+      let _     := match state with
+        | taken   -> log (cat (literal "Reusing ") (literal name) (lf 0))
+        | changed -> 0;
+      state
+    )
 
 let building :=
   | (name : bytes) : u32 -> log (cat (literal "Building ") (literal name) (lf 0))
@@ -204,9 +206,9 @@ let identify :=
 // A worker joins the text of its unit itself, because it has its own record file.
 let do_job :=
   | (at : place) (all : stage) (i : u32) : u32 -> match all with
-    | slow_coda       -> make_slowly at i
-    | fast_coda       -> make_again  at i
-    | workspace_tools -> build_job at i
+    | slow_coda           -> make_slowly at i
+    | fast_coda           -> make_again  at i
+    | workspace_tools old -> build_job at old i
 
 let make_slowly :=
   | (at : place) (i : u32) : u32 -> (
@@ -230,23 +232,23 @@ let make_again :=
   )
 
 let build_job :=
-  | (at : place) (i : u32) : u32 -> match i with
-    | 0 -> bootstrap_pair at
-    | _ -> build_unit at (i + 1)
+  | (at : place) (old : standing) (i : u32) : u32 -> match i with
+    | 0 -> bootstrap_pair at old
+    | _ -> build_unit at old (i + 1)
 
 let build_unit :=
-  | (at : place) (i : u32) : u32 -> (
+  | (at : place) (old : standing) (i : u32) : u32 -> (
     let (name, kind, unit) := darwin_unit i;
-    apple_process at kind name unit
+    apple_process at old kind name unit
   )
 
 let bootstrap_pair :=
-  | (at : place) : u32 -> (
-    let c0       := build_unit at 0;
+  | (at : place) (old : standing) : u32 -> (
+    let c0       := build_unit at old 0;
     let actual   := run_filter c0 (unit_text (compiler_paths 0));
     let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let _        := ensure (same actual expected) "Compiler fixed point failed.\n";
-    apple_loaders at c0 (build_unit at 1)
+    apple_loaders at c0 (build_unit at old 1)
   )
 
 // Reuse the same emitter prefix that built the process linker. One

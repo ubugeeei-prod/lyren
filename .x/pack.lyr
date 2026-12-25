@@ -9,9 +9,9 @@
 //
 // If Coda refuses a filter, the first lowerer takes it, and the packer says so.
 //
-// PREVIOUS is an install with the same C0, lowerer and Coda, which boot.sh has
-// checked. Then WORK has its Coda too, and a filter whose text is the same comes from
-// there.
+// PREVIOUS is an install whose files boot.sh has checked. A filter of it stays if it
+// would come out the same, see reuse.lyr. If WORK has no `filter`, the texts of C0, the
+// lowerer and Coda are the same as well. Then WORK has the Coda of that install, too.
 let place := new (
   work     : u32,
   dir      : u32,
@@ -23,7 +23,7 @@ let place := new (
 let stage := (
   | slow_coda
   | fast_coda
-  | package_filters
+  | package_filters standing
 )
 
 let package_filter_count := listed_count + 7
@@ -36,10 +36,11 @@ let main :=
     let jobs  := jobs_of (arg 2);
     let units := under work "units\t";
     let _     := system_call "mkdir\t" (cat units (under work "start\t") dir);
-    let _     := match length previous with
-      | 0 -> first_programs at jobs
-      | _ -> old_programs work previous;
-    let _      := run_stage package_filters package_filter_count jobs;
+    let _     := match file_exists (under work "filter") with
+      | true  -> first_programs at jobs
+      | false -> old_programs work previous;
+    let old    := judge previous work (makers way);
+    let _      := run_stage (package_filters old) package_filter_count jobs;
     let _      := fixed_point dir;
     let _      := take_over work dir;
     let _      := write_identity (install_texts dir);
@@ -63,6 +64,16 @@ let here :=
       previous := last,
     )
   )
+
+// What makes the filters. The texts stand for the first compiler and lowerer, which an
+// install does not keep.
+let makers :=
+  | (way : lowering) : [bytes] -> match way with
+    | by_link -> ["pack.lyr", "c0_wide.lyr", "filter.lyr"]
+    | by_coda -> [
+      "pack.lyr", "c0_wide.lyr", "filter.lyr", "coda/lift", "coda/optimize",
+      "coda/x64_linux",
+    ]
 
 // The binder of the boot has the narrow limits. The wide compiler makes one that
 // takes every program of the package.
@@ -102,9 +113,9 @@ let do_job :=
   | (at : place) (all : stage) (i : u32) : u32 -> (
     let place (work := work, ..) := at;
     match all with
-      | slow_coda       -> make_slowly work i
-      | fast_coda       -> make_again  work i
-      | package_filters -> make_filter at   i
+      | slow_coda           -> make_slowly work i
+      | fast_coda           -> make_again  work i
+      | package_filters old -> make_filter at old i
   )
 
 let make_slowly :=
@@ -134,40 +145,21 @@ let install_through :=
       )
 
 let make_filter :=
-  | (at : place) (i : u32) : u32 -> (
-    let place (work := work, dir := dir, way := way, ..) := at;
+  | (at : place) (old : standing) (i : u32) : u32 -> (
+    let place (work := work, dir := dir, way := way, previous := previous) := at;
     let (name, paths) := package_filter i;
     let unit := unit_text paths;
     let _    := save (under (under work "units") name) unit;
-    match took_over at name with
-      | true  -> 0
-      | false -> (
+    let tool := append (earlier previous name) (literal "\t");
+    let both := cat tool (earlier previous name) (literal ".id\t");
+    match take_tool old previous work name (append both dir) with
+      | taken   -> 0
+      | changed -> (
         let start := start_dir work;
         let image := compile_unit (literal name) (under start "c0_wide") unit;
         match way with
           | by_link -> install_image dir name image (under start "filter")
           | by_coda -> install_through (coda_dir work) work dir name image
-      )
-  )
-
-// Whether the previous install had a filter with this text, which is then in this one
-// too.
-let took_over :=
-  | (at : place) (name : bytes) : bool -> (
-    let place (work := work, dir := dir, previous := previous, ..) := at;
-    match length previous with
-      | 0 -> false
-      | _ -> (
-        let old      := under (under previous "units") name;
-        let new_text := append (literal "\t") (under (under work "units") name);
-        match capture_in (cat (literal "/usr/bin/cmp\t-s\t") old new_text) 0 0 with
-          | 0 -> (
-            let tool := under (under previous "workspace-tools") name;
-            let both := cat tool (literal "\t") (append tool (literal ".id\t"));
-            let _    := system_call "/bin/ln\t" (append both dir);
-            true
-          )
-          | _ -> false
       )
   )
 

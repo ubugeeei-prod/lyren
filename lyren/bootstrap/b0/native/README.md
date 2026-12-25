@@ -143,14 +143,23 @@ install from before stays the current one.
 
 ## Reuse
 
-The install that `.work/boot-path` names and the one before it are eligible. The
-launcher compares the seed, the joined text of each program that it builds itself and,
-on a Mac, the SDK and the linker. It also verifies the previous tool hashes. A change
-in another file or in the words of a comment keeps those programs. If one of the
-two installs has the same sources, the launcher checks that driver, names it and
-returns immediately. Otherwise the packer can reuse tools whose complete input bytes
-still match, with their digests. Both are links to the previous files, which macOS has
-scanned before. It regenerates auxiliary files, and on Linux all programs that call the
+The install that `.work/boot-path` names and the one before it are eligible, if they
+are for the same system: on a Mac also for this SDK and this linker. The launcher
+verifies the hashes of their files. If one of the two has the same sources, it checks
+that driver, names it and returns immediately. Otherwise a boot goes through these
+parts, and each one depends only on what the part before it has made.
+
+| Part | It stays if |
+| --- | --- |
+| The programs that the launcher builds: C0, the binder, the linker and the packer | the seed and their joined texts are the same |
+| Coda's programs, which make the filters | they and the part above have the same texts |
+| A tool | its complete text is the same, and the programs that make it are, byte for byte |
+
+So a new comment in Coda builds Coda again, but no tool, since its programs come out
+as before. A change in how Coda translates builds all of them. On Linux the first part
+goes along with the second one, because an install does not keep the lowerer from
+before Coda. Tools that stay are links to the previous files, which macOS has scanned
+before. The packer regenerates auxiliary files, and on Linux all programs that call the
 system. A failed build leaves the previous marker in place. Use
 `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build. Keep the checkout and its
 private .work directory under trusted control.
