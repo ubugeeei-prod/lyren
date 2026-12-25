@@ -8,14 +8,14 @@
 // total. If the program skips one, as the right operand of &&, it still stands for a
 // value of its type, about which nobody claims anything.
 
-// The region of the prover. Registers come first, 64 bytes, and then a table for
+// The region of the prover. Registers come first, 80 bytes, and then a table for
 // each of the files of this directory.
 //
 //   0   the steps in use, counted from step 1
 //   4   nonzero once the steps do not say all that the program does
 //   56  nonzero once a question stands among them
 //   60  the steps that the searches of the unit took, see goals.lyr
-let step_base            := 64
+let step_base            := 80
 
 let step_width           := 20
 
@@ -76,6 +76,7 @@ let {public} question := (
   | fit     // a number of the type whose form is the second word
   | nonzero // other than zero
   | valid   // a statement that holds, and no number
+  | claimed // a statement that holds, by the evidence in the second word if there is any
 )
 
 // The first word of a row is one of these codes and 16 times the code of an
@@ -138,7 +139,8 @@ let {package} question_of :=
     | 0 -> index
     | 1 -> fit
     | 2 -> nonzero
-    | _ -> valid
+    | 3 -> valid
+    | _ -> claimed
 
 let row_of :=
   | (step : u32) : u32 -> step_base + step * step_width
@@ -209,6 +211,20 @@ let {public} add_free :=
 
 let {public} add_below :=
   | (p : bytes) (end : u32) : u32 -> add p 3 end 0 0
+
+// Say that the program knows a free number or one below an end better than its steps.
+// The second word of these is one then.
+let {public} as_result :=
+  | (p : bytes) (step : u32) : u32 -> (
+    let _ := match value_kind p step with
+      | free     -> put4 (p, row_of step + 8, 1)
+      | below    -> put4 (p, row_of step + 8, 1)
+      | unread   -> 0
+      | number   -> 0
+      | pair     -> 0
+      | computed -> 0;
+    step
+  )
 
 let {public} add_pair :=
   | (p : bytes) (head others : u32) : u32 -> add p 4 head others 0
@@ -315,7 +331,8 @@ let {public} ask :=
       | index   -> 0
       | fit     -> 1
       | nonzero -> 2
-      | valid   -> 3;
+      | valid   -> 3
+      | claimed -> 4;
     let _ := put4 (p, 56, 1);
     add p (15 + code * 16) about limit place
   )
@@ -379,6 +396,7 @@ let {package} operands_of :=
     | 12 -> one_operand
     | 15 -> match question_of p step with
       | index   -> two_operands
+      | claimed -> two_operands
       | fit     -> one_operand
       | nonzero -> one_operand
       | valid   -> one_operand
@@ -394,11 +412,16 @@ let {public} answer := (
 let {package} settle :=
   | (p : bytes) (step : u32) (said : answer) : u32 -> (
     let code := match said with
-      | open    -> 0
+      | open    -> 3
       | proved  -> 1
       | refuted -> 2;
     put4 (p, row_of step + 16, code)
   )
+
+// Whether a search looked for an answer. A question past a limit is open too, but
+// nobody looked.
+let {public} searched :=
+  | (p : bytes) (step : u32) : bool -> 0 < get4 (p, row_of step + 16)
 
 let {public} answer_of :=
   | (p : bytes) (step : u32) : answer -> match get4 (p, row_of step + 16) with

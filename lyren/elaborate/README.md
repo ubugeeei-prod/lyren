@@ -80,7 +80,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     a call and marks the names whose loans the owner ended.
 15. [uses.lyr](uses.lyr) tells which loans a use of a place ends, and which a
     body that runs later captures. [usages.lyr](usages.lyr) counts the uses of
-    `x @ 0` and `x @ 1`.
+    `x @ 0` and `x @ 1`. [claims.lyr](claims.lyr) reads what an input asks to be
+    [proved](propositions.md).
 16. [parts.lyr](parts.lyr) tells which part of a value holds a loan.
 17. [passing.lyr](passing.lyr) moves the loans of the arguments into the parts
     of a call's result. [stores.lyr](stores.lyr) tells which of them the call
@@ -440,7 +441,7 @@ pattern through a `mut` is unsupported yet.
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
 [products](products.md), [arrays](arrays.md), [slices](slices.md),
-[indexes](indices.md), [written usages](usages.md),
+[indexes](indices.md), [written usages](usages.md), [proofs as inputs](propositions.md),
 [vectors](vectors.md), [arenas](regions.md), [atomic cells](atomics.md),
 [named operators](operators.md) and
 [values at build time](stages.md) have rules of their own.
@@ -473,7 +474,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision`, `operator`, `stage`, `usage` or `storage` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision`, `operator`, `stage`, `usage`, `storage` or `evidence` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
 

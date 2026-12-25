@@ -28,6 +28,8 @@ the answers, see [reading.lyr](../elaborate/reading.lyr).
 | [steps.lyr](steps.lyr) | The table of steps: numbers, statements, events and questions |
 | [facts.lyr](facts.lyr) | The statements that hold at a step, and the results known to be exact |
 | [terms.lyr](terms.lyr) | One question in the words of a session of Tono |
+| [search.lyr](search.lyr) | The search for one goal |
+| [claims.lyr](claims.lyr) | Whether a statement holds that a call owes |
 | [goals.lyr](goals.lyr) | The answers: proved, refuted or open |
 
 ## Steps
@@ -41,8 +43,8 @@ A step has a number and names earlier steps alone.
 - **Events.** A statement holds or fails from here on, or a block begins or ends. What a
   block learned ends with it. A guard holds in its arm, and each later arm knows that the
   earlier ones failed. The right operand of `∧` runs only where the left one holds.
-- **Questions.** Whether a number is below another one, fits a type or is not zero,
-  and whether a statement holds.
+- **Questions.** Whether a number is below another one, fits a type or is not zero, and
+  whether a statement holds: by what is known there, or by another statement alone.
 
 A value that the reader does not understand is some number of its type. A step that is
 missing would let two values pass for one, so a table without room for all steps answers
@@ -75,6 +77,11 @@ is asked again once more is known.
 | proved | Tono proves the goal and replays its certificate. |
 | refuted | Tono proves the opposite, and some values satisfy every fact. The session said all that is known: no result in it was in doubt and no fact was left out. |
 | open | Anything else, also a search that reached a limit |
+
+A statement is refuted otherwise: some values satisfy every fact and not the statement.
+None of them may stand for a result, as that of a call, which the program may know better
+than its steps do. A goal of Tono is one comparison. So both sides of `∧` and of `=` are
+goals of their own, and for `a ∨ b` it is `b` where `a` does not hold.
 
 Facts that contradict each other prove every goal, so a place in an arm that never runs is
 proved. That is why the opposite alone refutes nothing, see [chapter
@@ -118,6 +125,7 @@ The cases for [indices](../.x/tests/types/arrays/proofs.lyr),
 [divisors](../.x/tests/evaluation/numbers/divisors.lyr),
 [shifts](../.x/tests/evaluation/numbers/shifts.lyr) and [narrowing
 conversions](../.x/tests/evaluation/numbers/narrowing.lyr) hold programs with a proof,
-which run in the evaluator and as native code, and some that a proof refutes. The
+which run in the evaluator and as native code, and some that a proof refutes. Those for
+[proofs as inputs](../.x/tests/evaluation/programs/claims.lyr) ask for statements. The
 [judgment replay](../../tests/compiler/judgments/README.md) has the near ones without a
 proof, each with its place.

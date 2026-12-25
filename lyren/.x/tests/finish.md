@@ -65,7 +65,7 @@ them as `pending` before the work starts, and add their names here.
 | dep.4 | Other measures end too, as `hi - lo` of a binary search | `RUN.PROG.207-208` |
 | dep.5 | Lengths are inputs: `{n : nat} (xs : ref (array u8 n))` and `fin n`, with named and computed lengths | `INF.INDEX`, `TYP.INDEX`, `SYN.LIT.393-407`, `RUN.PROG.209-212` |
 | dep.6 | `@ 0` erases an input, and `@ 1` uses it once | `TYP.ERASE`, `TYP.USAGE`, `INF.USE`, `RUN.PROG.213-216` |
-| dep.7 | Propositions are inputs and results: `{h @ 0 : i < n}`, `refl`, `decide` and `cast` | `PRF.REL.001-010`, `PRF.REL.020-032`, `RUN.PROG.217-221` |
+| dep.7 | Propositions are inputs and results: `{h @ 0 : i < n}`, `refl`, `decide` and `cast` | `PRF.REL.001-010`, `PRF.REL.020-032`, `RUN.PROG.217-221`, `RUN.PROG.340-354` |
 | dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | `RUN.PROG.222-225` |
 | dep.9 | A lemma is a function. The kernel checks it, and `opaque` closes it | `PRF.OPAQUE`, `RUN.PROG.226-227` |
 | dep.10 | CI replays in the kernel each proof that a tool uses | `PRF.NUMBER` |

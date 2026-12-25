@@ -157,7 +157,7 @@ the checker never rejects one.
 
 | Code | Severity | Verdict |
 | --- | --- | --- |
-| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=` and for `/` and `%` between integers as in `Rejected by the operator check: write div x y or quot x y`, and one for a name that an import cannot bring, `Rejected by the scope check: import {public} names of the module, each once`, and one for a recursive value whose storage the type does not tell of, `Rejected by the storage check: write / alloc, fail oom behind the result type`, or no candidate is chosen, as in `Rejected as ambiguous` |
+| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=` and for `/` and `%` between integers as in `Rejected by the operator check: write div x y or quot x y`, and one for a name that an import cannot bring, `Rejected by the scope check: import {public} names of the module, each once`, and one for a recursive value whose storage the type does not tell of, `Rejected by the storage check: write / alloc, fail oom behind the result type`, and one for a call without the proof that its function asks for, `Rejected by the evidence check: nothing proves what the function asks for`, or no candidate is chosen, as in `Rejected as ambiguous` |
 | N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
 | N32 | Warning | A [checker limit](../elaborate/limits.md) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |

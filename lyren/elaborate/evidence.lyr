@@ -1,0 +1,313 @@
+// Proofs as inputs for the prover, see claims.lyr. In the body of a function that asks
+// for a proof its proposition is a fact. A call has to show it, with what the program
+// knows there: the numbers of a proposition become the arguments of the call, and the
+// prover answers whether it holds. A proof that the call writes, as {h := refl}, shows
+// it by itself, so nothing else counts for it.
+//
+// Every name of a proposition is an input of the function, whose binder has a note with
+// the step of its value, see reading.lyr. A call gives the binders other values for as
+// long as it reads the propositions, also where the function calls itself. An input
+// that keeps its own value by mistake would prove what does not hold, so state_claims
+// gives one to each.
+
+// The steps of an index: the number that it is, the input n for {n : nat}, a sum or
+// some natural. An unknown that no argument told is some natural too.
+let index_step :=
+  | (e p : bytes) (index : u32) : u32 -> match closed_index index with
+    | true  -> steps.add_number p index steps.exact_form
+    | false -> (
+      let (record, count, rest) := index_term e index;
+      let known := settled_index e (index_at e record);
+      let named := type_kind e (resolve e record) = type_parameter;
+      let one   := match true with
+        | _ when slack () < reading_calls -> steps.add_unread p
+        | _ when named              -> parameter_step e p (resolve e record)
+        | _ when closed_index known -> index_step e p known
+        | _                         -> steps.add_free p steps.exact_form;
+      let taken := match count with
+        | 1 -> one
+        | _ -> (
+          let times := steps.add_number p count steps.exact_form;
+          steps.compute p steps.product times one steps.exact_form
+        );
+      match rest with
+        | 0 -> taken
+        | _ when slack () < reading_calls -> steps.add_unread p
+        | _ -> steps.compute p steps.sum taken (index_step e p rest) steps.exact_form
+    )
+
+// The value of {n : nat}, which is one natural wherever the function names it.
+let parameter_step :=
+  | (e p : bytes) (parameter : u32) : u32 -> bound_index e p (type_first e parameter)
+
+let bound_index :=
+  | (e p : bytes) (binder : u32) : u32 -> match note_of e binder with
+    | 0 -> (
+      let step := steps.add_free p steps.exact_form;
+      let _    := note e binder step;
+      step
+    )
+    | _ -> note_of e binder
+
+// The length of an array whose type names an index in it, or zero for another type.
+let open_length :=
+  | (e p : bytes) (held : u32) : u32 -> match type_kind e held with
+    | 46 -> index_step e p (index_of e held)
+    | _  -> 0
+
+// A proposition with the steps that the names of its inputs have now.
+let read_claim :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let node := claim_node b written;
+    match slack () < reading_calls with
+      | true  -> steps.add_unread p
+      | false -> read_parts b e p node (first_child b node)
+  )
+
+let read_parts :=
+  | (b e p : bytes) (node first : u32) : u32 -> (
+    let next := next_sibling b first;
+    match claim_form_of b node with
+      | no_claim     -> steps.add_unread p
+      | denied_claim -> steps.deny p (read_claim b e p first)
+      | relation_claim -> (
+        let left  := read_amount b e p first;
+        let right := read_amount b e p next;
+        match node_detail b node with
+          | 60 -> steps.compare p steps.less   left  right
+          | 62 -> steps.compare p steps.less   right left
+          | 15 -> steps.compare p steps.atmost left  right
+          | 16 -> steps.compare p steps.atmost right left
+          | _  -> steps.compare p steps.equal  left  right
+      )
+      | joined_claim   -> (
+        let left  := read_claim b e p first;
+        let right := read_claim b e p next;
+        match node_detail b node = operator_and with
+          | true  -> steps.add_both   p left right
+          | false -> steps.add_either p left right
+      )
+  )
+
+// A number of a proposition, which no width makes wrap.
+let read_amount :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let node  := unwrapped b written;
+    let exact := steps.exact_form;
+    match node_kind b node with
+      | _ when slack () < reading_calls -> steps.add_unread p
+      | 1 when marked_type b e node = 0 -> bound_index e p (binder_named e node)
+      | 1 -> read_name b e p node
+      | 2 when plain_word b node -> steps.add_number p (digits_of b node) exact
+      | 6 -> (
+        let first  := first_child b node;
+        let left   := read_amount b e p first;
+        let right  := read_amount b e p (next_sibling b first);
+        let action := match node_detail b node with
+          | 43 -> steps.sum
+          | _  -> steps.product;
+        steps.compute p action left right exact
+      )
+      | _ -> steps.add_unread p
+  )
+
+let binder_named :=
+  | (e : bytes) (name : u32) : u32 ->
+    syntax_node_base + (marked_meaning e name - 1) * 20
+
+// What a clause asks for holds in its body.
+let hold_claims :=
+  | (b e p : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let claim := proof_claim b pattern;
+      let _     := match claim with
+        | 0 -> 0
+        | _ -> steps.hold p (read_claim b e p claim);
+      hold_claims b e p (next_sibling b pattern)
+    )
+
+// The head of a call that owes proofs has a note before the prover answers: one more
+// than the place of the first record of indexes, see used_indices, or one without any.
+let want_claims :=
+  | (e : bytes) (head known : u32) : u32 -> (
+    let place := match known with
+      | 0 -> 0
+      | _ -> (known - elaborate_type_base) / 16 + 1;
+    note e head (place + 1)
+  )
+
+// A conversion by the name of a type has a note at its head too, see proof_slot.
+let owed_by :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let noted   := note_of e head;
+    let meaning := marked_meaning e head;
+    match node_kind b head with
+      | 1 when names_declaration meaning -> match noted < note_open with
+        | true  -> noted
+        | false -> 0
+      | _                                -> 0
+  )
+
+// The arguments first, and then the proofs that the call writes, both with the names of
+// the caller. Then the propositions, with those of the function.
+let read_proved_call :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let head  := first_child b node;
+    let place := note_of e head - 1;
+    let known := match place with
+      | 0 -> 0
+      | _ -> elaborate_type_base + (place - 1) * 16;
+    let given  := read_arguments b e p (next_sibling   b head);
+    let _      := read_proofs    b e p (given_evidence b node);
+    let value  := declared_value e (marked_meaning e head);
+    let inputs := first_child b (first_child b (first_child b value));
+    let owed   := state_claims b e p inputs given known node;
+    let _      := steps.ask p steps.claimed owed 0 head;
+    some_value b e p node
+  )
+
+// The values of the arguments, the first one in front.
+let read_arguments :=
+  | (b e p : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ when slack () < reading_calls -> steps.spoil p
+    | _ when in_braces b argument     -> read_arguments b e p (next_sibling b argument)
+    | _ -> (
+      let first := read_value b e p argument;
+      steps.add_pair p first (read_arguments b e p (next_sibling b argument))
+    )
+
+// The braces of each proof that a call writes get a note with what it shows.
+let read_proofs :=
+  | (b e p : bytes) (given : u32) : u32 -> match given with
+    | 0 -> 0
+    | _ -> (
+      let written := next_sibling b (first_child b (first_child b given));
+      let _       := note e given (read_proof b e p written);
+      read_proofs b e p (next_evidence b (later_sibling b given))
+    )
+
+// refl shows what holds without any fact, and h what the function asked for.
+let read_proof :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    let ty   := marked_type b e node;
+    match ty with
+      | 0 -> steps.add_truth p 1
+      | _ -> read_claim b e p (type_first e ty)
+  )
+
+// Give the inputs from this one on the values of a call and return what the call has to
+// show by the facts alone. A written proof is asked about by itself. Then each input has
+// its own value again.
+let state_claims :=
+  | (b e p : bytes) (pattern given known node : u32) : u32 -> (
+    let next  := next_sibling b pattern;
+    let claim := proof_claim b pattern;
+    match pattern with
+      | 0 -> steps.add_truth p 1
+      | _ when slack () < reading_calls -> steps.add_unread p
+      | _ when 0 < claim -> (
+        let stated := read_claim b e p claim;
+        let proof  := evidence_for b (given_evidence b node) (proof_name b pattern);
+        let others := state_claims b e p next given known node;
+        match proof with
+          | 0 -> steps.add_both p stated others
+          | _ -> (
+            let _ := steps.ask p steps.claimed stated (note_of e proof) proof;
+            others
+          )
+      )
+      | _ when in_braces b pattern -> (
+        let names := first_child b (first_child b pattern);
+        let first := match node_kind b names with
+          | 7 -> first_child b names
+          | _ -> proof_name b pattern;
+        state_indices b e p first pattern given known node
+      )
+      | _ -> (
+        let (value, others) := steps.components p given;
+        let name   := written_name b pattern;
+        let before := swap_note e name (known_step p value);
+        let owed   := state_claims b e p next others known node;
+        let _      := swap_note e name before;
+        owed
+      )
+  )
+
+// Give a binder another note and return the one that it had. An input without a name
+// has none.
+let swap_note :=
+  | (e : bytes) (binder step : u32) : u32 -> match binder with
+    | 0 -> 0
+    | _ -> (
+      let before := note_of e binder;
+      let _      := note e binder step;
+      before
+    )
+
+let known_step :=
+  | (p : bytes) (step : u32) : u32 -> match step with
+    | 0 -> steps.add_unread p
+    | _ -> step
+
+let state_indices :=
+  | (b e p : bytes) (name pattern given known node : u32) : u32 -> match name with
+    | 0 -> state_claims b e p (next_sibling b pattern) given known node
+    | _ when slack () < reading_calls -> steps.add_unread p
+    | _ -> (
+      let grouped := node_kind b (first_child b (first_child b pattern)) = tree_apply;
+      let next    := match grouped with
+        | true  -> next_sibling b name
+        | false -> 0;
+      let before := swap_note e name (index_step e p (index_for e known name));
+      let owed   := state_indices b e p next pattern given known node;
+      let _      := swap_note e name before;
+      owed
+    )
+
+// The index that a call found for the input of this name. One that is missing is some
+// natural, which no number stands for.
+let index_for :=
+  | (e : bytes) (known name : u32) : u32 -> match known with
+    | 0 -> index_open
+    | _ when type_first e (type_second e known) = name ->
+      index_at e (type_first e known)
+    | _ -> index_for e (type_effects e known) name
+
+let evidence_for :=
+  | (b : bytes) (given name : u32) : u32 -> match given with
+    | 0 -> 0
+    | _ when same_name b (first_child b (first_child b given)) name -> given
+    | _ -> evidence_for b (next_evidence b (later_sibling b given)) name
+
+// Without a proof the call is an error, whatever the program does later: chapter 30
+// has a check at run time for four operations alone, and this is none of them. The
+// prover knows values then for which the facts hold and the proposition does not. A
+// place where it finds neither is unsupported.
+let settle_claims :=
+  | (b e : bytes) (head : u32) : u32 -> match load_word e checker_verdict with
+    | 0 -> (
+      let _     := settle_claim b e head (node_start b head) rule_evidence;
+      let given := next_evidence b (plain_argument b (next_sibling b head));
+      settle_proofs b e given
+    )
+    | _ -> 0
+
+let settle_proofs :=
+  | (b e : bytes) (given : u32) : u32 -> match given with
+    | 0 -> 0
+    | _ -> (
+      let written := next_sibling b (first_child b (first_child b given));
+      let _       := settle_claim b e given (node_start b written) rule_type;
+      settle_proofs b e (next_evidence b (later_sibling b given))
+    )
+
+let settle_claim :=
+  | (b e : bytes) (place at rule : u32) : u32 -> match elaborate_failed e with
+    | true  -> 0
+    | false -> match proof_of b e place with
+      | steps.proved  -> 0
+      | steps.refuted -> reject_rule e rule at
+      | steps.open    -> unsupported e missing_expression at
