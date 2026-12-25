@@ -179,8 +179,7 @@ There `let x := first 1; let y := second 2; let z := x;` left `z` as the
 last owner bound, so the first handle goes before the second one.
 `let (a, b) := e;` runs as the match that the parse filter
 [makes of it](../elaborate/rules.md#bindings-of-a-pattern), so a part that no name
-takes drops with that match. `let _ := with h;` of any handler but `unsafe` is
-unsupported 1, as it is for the checker.
+takes drops with that match.
 
 ## Calls
 

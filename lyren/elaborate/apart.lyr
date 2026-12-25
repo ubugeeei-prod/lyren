@@ -16,10 +16,11 @@
 // The match starts at the pattern, so a finding about the whole match points there.
 // The span of the name made here is the pattern, whose text no name spells, so it
 // hides nothing. A binding of one bare name stays as it is, and so does
-// let (a, b) := with f x, which passes the rest of the sequence to f x.
+// let (a, b) := with f x, which passes the rest of the sequence to f x. The same walk
+// makes let _ := with h; the scope of h around the rest, see give_rest in bodies.lyr.
 
 // The most nodes that one binding adds.
-let binding_nodes := 8
+let binding_nodes := 16
 
 // The height that what follows a binding may have. With the levels of the match and
 // those of the parser around it, a height stays within its byte. Every reader has a
@@ -29,16 +30,16 @@ let opened_height := 180
 // Take every binding apart, inner sequences first. The table holds a node after
 // what it contains, so one walk also corrects the heights above a new match.
 let open_bindings :=
-  | (b : bytes) (node last opened : u32) : u32 -> match node < last with
+  | (b : bytes) (unit node last opened : u32) : u32 -> match node < last with
     | false -> opened
     | true  -> (
       let found := match node_kind b node = tree_sequence with
-        | true  -> opened + open_sequence b node
+        | true  -> opened + open_sequence b unit node
         | false -> opened;
       let _ := match found with
         | 0 -> 0
         | _ -> measure_node b node;
-      open_bindings b (node + 20) last found
+      open_bindings b unit (node + 20) last found
     )
 
 let measure_node :=
@@ -48,8 +49,8 @@ let measure_node :=
 // Take the bindings of a sequence apart, the last one first, and return how many
 // there were. A sequence that starts with one holds nothing else then.
 let open_sequence :=
-  | (b : bytes) (sequence : u32) : u32 -> (
-    let opened := open_elements b sequence 0;
+  | (b : bytes) (unit sequence : u32) : u32 -> (
+    let opened := open_elements b unit sequence 0;
     let first  := first_child b sequence;
     let _      := match next_sibling b first + node_detail b sequence with
       | 0 when 0 < opened -> (
@@ -60,28 +61,34 @@ let open_sequence :=
     opened
   )
 
-// Each round opens the last binding of a pattern, which ends the sequence then.
+// Each round opens the last such binding, which ends the sequence then.
 // Where one has no room, those before it have none either.
 let open_elements :=
-  | (b : bytes) (sequence opened : u32) : u32 -> (
-    let binding := last_opening b (first_child b sequence) 0;
+  | (b : bytes) (unit sequence opened : u32) : u32 -> (
+    let binding := last_opening b unit (first_child b sequence) 0;
     match binding with
       | 0 -> opened
       | _ -> match has_space b binding with
         | false -> opened
         | true  -> (
-          let _ := open_binding b sequence binding;
-          open_elements b sequence (opened + 1)
+          let _ := match takes_apart b binding with
+            | true  -> open_binding b sequence binding
+            | false -> give_rest b sequence binding unit;
+          open_elements b unit sequence (opened + 1)
         )
   )
 
-// The last binding of a pattern from element on, or the one found before.
+// The last binding of a pattern or of a handler from element on, or the one found
+// before.
 let last_opening :=
-  | (b : bytes) (element found : u32) : u32 -> match element with
-    | 0 -> found
-    | _ -> match takes_apart b element with
-      | true  -> last_opening b (next_sibling b element) element
-      | false -> last_opening b (next_sibling b element) found
+  | (b : bytes) (unit element found : u32) : u32 -> (
+    let next := next_sibling b element;
+    match element with
+      | 0 -> found
+      | _ when takes_apart b element     -> last_opening b unit next element
+      | _ when opens_rest b element unit -> last_opening b unit next element
+      | _                                -> last_opening b unit next found
+  )
 
 let takes_apart :=
   | (b : bytes) (node : u32) : bool -> (

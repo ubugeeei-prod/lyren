@@ -36,10 +36,52 @@ let delay_body :=
       )
   )
 
-// Whether a handler is one of the prelude's, which no declaration hides. A local of
-// such a name stays with them, and the checker says what it is.
+// let _ := with h; gives h the rest of its sequence, so the binding becomes the scope
+// with h (rest), the last element, see apart.lyr. attempt and unsafe keep the first
+// form, see opened_handler in effects.lyr.
+let give_rest :=
+  | (b : bytes) (sequence binding unit : u32) : u32 -> (
+    let handler := next_sibling b (first_child b binding);
+    let body    := rest_of b sequence binding;
+    let _       := put (b, binding, tree_scope);
+    let _       := put (b, binding + 1, 0);
+    let _       := store_word b (binding + 8) (node_end b body);
+    let _       := store_word b (binding + 16) 0;
+    let _       := store_word b (handler + 16) body;
+    let _       := hold b binding handler;
+    let _       := delay_body b handler unit;
+    hold b binding handler
+  )
+
+// Whether a binding hands what follows it to a handler.
+let opens_rest :=
+  | (b : bytes) (element unit : u32) : bool -> (
+    let patterns := first_child b element;
+    let name     := first_child b patterns;
+    match true with
+      | _ when opposite (node_kind b element = tree_binding) -> false
+      | _ when opposite (node_detail b element = 7)          -> false
+      | _ when opposite (lone_hole b name) -> false
+      | _ when 0 < next_sibling b name     -> false
+      | _ -> match handler_code b (next_sibling b patterns) unit with
+        | 40 -> false
+        | 50 -> false
+        | _  -> true
+  )
+
+// Whether a handler is one of the prelude's.
 let runs_in_place :=
-  | (b : bytes) (handler unit : u32) : bool -> (
+  | (b : bytes) (handler unit : u32) : bool -> match handler_code b handler unit with
+    | 40 -> true
+    | 41 -> true
+    | 50 -> true
+    | 79 -> true
+    | _  -> false
+
+// The code of the word that a handler names, which no declaration hides, or zero. A
+// local of such a name stays with them, and the checker says what it is.
+let handler_code :=
+  | (b : bytes) (handler unit : u32) : u32 -> (
     let place := input_place b handler;
     let named := match node_kind b place with
       | 7 -> first_child b place
@@ -47,12 +89,9 @@ let runs_in_place :=
     let code := match node_kind b named with
       | 1 -> node_fact b named
       | _ -> 0;
-    match code with
-      | 40 -> opposite (declares b named (first_child b unit))
-      | 41 -> opposite (declares b named (first_child b unit))
-      | 50 -> opposite (declares b named (first_child b unit))
-      | 79 -> opposite (declares b named (first_child b unit))
-      | _  -> false
+    match declares b named (first_child b unit) with
+      | true  -> 0
+      | false -> code
   )
 
 // Whether a declaration of the unit, from this one on, has the name.

@@ -338,3 +338,155 @@ let open_clause := (
     message := "No clause answers stop 1.",
   ),
 )
+
+// Each handler of a block has what follows it, so the state of the first one survives
+// stop.
+let rest_of_a_block := (
+  id := "EFF.HANDLE.055",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a u32 / e :=
+      | (stop cause _) -> err cause
+      | x              -> ok x
+
+    let get : () -> u32 / get
+
+    let put : u32 -> () / put
+
+    let keep : u32 -> (() -> a / (get, put, e)) -> (a, u32) / e :=
+      | s (get () k) -> k s s
+      | _ (put t k)  -> k t ()
+      | s x          -> (x, s)
+
+    let main : () -> (result u32 u32, u32) :=
+      | () -> (
+        let start := 3;
+        let _     := with (keep start);
+        put (get () + 1);
+        let _ := with caught;
+        put (get () + 1);
+        stop 9
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 9, 5)",
+    native := pending,
+  ),
+)
+
+// A provider has the rest of the block like any other handler.
+let rest_with_a_provider := (
+  id := "EFF.HANDLE.056",
+  source := raw """
+    let main :=
+      | () -> (
+        let r     := arena 8;
+        let local := alloc r;
+        let _     := with local;
+        let b     := box 3;
+        4
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    drops := ("main",),
+    destroys := ("box",),
+    native := pass,
+  ),
+)
+
+// After the last semicolon the rest is ().
+let empty_rest := (
+  id := "EFF.HANDLE.057",
+  source := raw """
+    let twice : (() -> ()) -> u32 :=
+      | f -> (
+        f ();
+        f ();
+        2
+      )
+
+    let main : () -> u32 :=
+      | () -> (
+        let _ := with twice;
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    native := pass,
+  ),
+)
+
+// A handler may run the rest more than once, so the rest cannot use up a value.
+let spent_in_the_rest := (
+  id := "EFF.HANDLE.058",
+  source := raw """
+    let close : vector u32 -> u32 :=
+      | v -> 3
+
+    let twice : (() -> u32) -> u32 :=
+      | f -> f () + f ()
+
+    let both : vector u32 -> u32 :=
+      | v -> (
+        let _ := with twice;
+        close v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 10, text := "close v"),
+    message := "The second run would close v again.",
+  ),
+)
+
+// Handlers and patterns take turns in one block. Two handlers run what follows them
+// twice.
+let rest_among_patterns := (
+  id := "EFF.HANDLE.059",
+  source := raw """
+    let twice : (() -> u32) -> u32 :=
+      | f -> f () + f ()
+
+    let main : () -> u32 :=
+      | () -> (
+        let (a, b) := (3, 4);
+        let _ := with twice;
+        let (c, d) := (a + 1, b);
+        let _ := with twice;
+        c + d
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "32",
+    native := pass,
+  ),
+)
