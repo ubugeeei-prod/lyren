@@ -26,6 +26,8 @@ empty stderr.
    The joined lines must equal [kernel.txt](../../solver/kernel.txt).
 8. Run the adapter on the frames of client phase F, which no solver sees.
    The joined lines must equal [forged.txt](../../solver/forged.txt).
+9. Run the adapter on the sessions of step 3. The joined lines must equal
+   [sessions.txt](../../solver/sessions.txt).
 
 The harness streams the frames and outputs of the phases through one
 buffer, so their size does not depend on its arena. These limits remain:
@@ -42,4 +44,4 @@ limit, such as `DIR/outputs holds more than 196608 bytes`.
 
 On failure inspect `DIR/parts-output`, `DIR/phase`, `DIR/frames`,
 `DIR/outputs`, `DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/mutants`,
-`DIR/kernel-input`, `DIR/kernel` and `DIR/forged`.
+`DIR/kernel-input`, `DIR/kernel`, `DIR/forged` and `DIR/sessions`.

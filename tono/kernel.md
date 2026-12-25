@@ -63,6 +63,25 @@ let other := opaque
     ) (| (h : y < x) -> elim (| (q : 1 ≤ 0) -> x ≤ y) (no h)) (decide y x)
 ```
 
+A disjunction is a declared sum of the prelude, `or a b`, with the constructors `left`
+and `right`:
+
+- Rule 12 is its elimination with one function for each side. Rule 9 names the input of
+  the function around it that has the same form.
+- [Rule 13](bounds.md#rule-13) is `one_of x y b (| n -> n)`, which starts from the same
+  split as `other`. The second comparison b follows from the negation of the first one by
+  counting.
+
+So the six nodes for [`a <= a * a`](bounds.md#rule-13) become this proof:
+
+```lyren
+elim (| (e : or (a ≤ 0) (1 ≤ a)) -> a ≤ a * a) (
+  | c5 -> other a (a * a) (| n2 -> 1 * n2 + 1 * c5)
+) (
+  | c5 -> other a (a * a) (| n4 -> 1 * n4 + 1 * c5 * c5 + 1 * c5)
+) (one_of a 0 (1 ≤ a) (| n -> n))
+```
+
 The adapter computes no row and compares no weight. If the numbers do not add up, the
 kernel refuses the sum (E37 or E38).
 
@@ -131,10 +150,9 @@ Tono accepts these certificates in a replay, but the kernel does not check them:
 
 | Certificate | Refusal | Cause |
 | --- | --- | --- |
-| A disjunction in the goal or among the facts | U6 | A term for `or` and its elimination, which the adapter does not have. So no proof by [cases](README.md#cases) reaches the kernel yet, and neither does rule 13. |
 | An integer | U6 | A type of integers with sums, products and an order. |
 | Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
-| A proposition | U6 | Terms for the other connectives. |
+| Another connective than `or` | U6 | Terms for falsity, `not`, `and` and `->`. |
 | Many names, facts or operations inside each other | E39 | The guard of the [checker](../lyren/compiler/dependent/README.md) at a depth of 40. Each variable and each fact is one level around the goal. Fifteen facts about 16 variables pass in a chain. Sixteen facts do not, if the goal is the sum of their variables. |
 
 A premise that several nodes share is written once per use, so a proof can become longer

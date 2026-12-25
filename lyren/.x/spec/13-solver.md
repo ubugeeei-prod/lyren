@@ -434,10 +434,10 @@ signature, and for integers since version 9.
 
 Two limits stay open next to these steps:
 
-- **Kernel.** Accepted replay is no kernel proof. The adapter rebuilds the steps 1, 2,
-  3 and 6 for naturals, since the kernel adds and multiplies
-  [proofs of orders](12-kernel.md#proofs-of-orders). It has no term for a node of cases
-  and none for integers. Tono gives the reasons under
+- **Kernel.** Accepted replay is no kernel proof. The adapter rebuilds every step for
+  naturals, since the kernel adds and multiplies
+  [proofs of orders](12-kernel.md#proofs-of-orders). It has no term for integers. Tono
+  gives the reasons under
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Such proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.

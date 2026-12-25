@@ -175,17 +175,17 @@ rows ask whether a product, a negation or an absolute value fits its type.
 
 [kernel.txt](kernel.txt) lists, per phase B frame, what the kernel adapter
 observed for its replay. It accepts (`K`) the certificate of every comparison of
-naturals and of every path in the scenarios, by sums, products and induction. The other
+naturals, of every disjunction of them and of every path in the scenarios. The other
 lines are:
 
 | Line | Rows |
 | --- | --- |
 | E38 and E32 | A certificate for another goal, and one whose premise has left with its scope |
+| U4 | `join_crossed`, which cites the hypothesis of one case in the other |
 | E37 | The two rows with a wrong divisor, whose terms do not add up |
 | U2, U3 and U5 | A cyclic premise, an unknown rule and a missing case |
-| U6 | Integers, propositions, eight-bit cases and each row with `or`, which the adapter does not state |
+| U6 | Integers, propositions and eight-bit cases, which the adapter does not state |
 
-`join_escaped` has popped its disjunction, and rule 12 is unknown there (U3).
 `chain_full` cites 15 facts about 16 variables. The costliest row, `chain_full` or one by
 induction, takes 2.6 of the 10 billion fuel units of a process. If a change makes the
 adapter much dearer, a row may end without a line. The input is one little-endian
@@ -201,6 +201,13 @@ constructor that takes a function on its own carrier (U1). Frame 2 has five node
 rule 11 for the false goal `x <= y`. Two of them do not add up (E37), two have a premise
 or a word that is not there (U5), and one names a variable that nobody declared (U1). Its
 last goal is `x <= x` with a proof of 17 terms (K).
+
+[sessions.txt](sessions.txt) holds the lines for the sessions of the
+[wire checks](#wire-checks). Most of them forge a certificate for one check of a replay,
+and the adapter has none of these checks. It refuses the shapes that it cannot print, and
+the kernel refuses each proof of a false goal. It accepts some forged ones, whose goal
+holds: a term with a parameter too many proves the same, and so does one with a
+conclusion that only an inner node has wrong.
 
 ## Wire checks
 
