@@ -1,0 +1,62 @@
+// A whole array as a place: a := e;, mem.replace a e and mem.swap a c, where a is a local
+// or an input with an exclusive loan. An array never changes its length, so the new
+// elements go into the block that a has. Its operand and every loan of it stay as they
+// are, and nothing records which block a names. store_inner copies the elements, as it
+// does for a row of an array of arrays.
+
+// The type of the array that such a place holds, or zero.
+let whole_array_type :=
+  | (g b : bytes) (target : u32) : u32 -> (
+    let place := unwrapped b target;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    let ty := match local with
+      | 0 -> 0
+      | _ -> local_type g (local - 1);
+    match true with
+      | _ when is_array ty                 -> ty
+      | _ when opposite (is_loan ty)       -> 0
+      | _ when is_array (lent_inside ty)   -> lent_inside ty
+      | _                                  -> 0
+  )
+
+// The block of the place, if the program may write it.
+let whole_block :=
+  | (g b : bytes) (target : u32) : u32 -> (
+    let at    := node_start b target;
+    let owner := named_owner g b target;
+    let fixed := match owner with
+      | 0 -> false
+      | _ -> opposite (local_mutable g (owner - 1));
+    match access_of g b target with
+      | unstated_place -> lacking g lacking_expression at
+      | shared_loan    -> refuse g violated_type at
+      | writable_place -> match fixed with
+        | true  -> refuse g violated_ownership at
+        | false -> (
+          let (_, block) := lend_local g b target;
+          block
+        )
+  )
+
+// e runs first, so a failure of it leaves the array as it was, and e may read it.
+let write_whole :=
+  | (g b : bytes) (target written held at : u32) : (u32, u32) -> (
+    let block := whole_block g b target;
+    let _     := match generation_failed g with
+      | true  -> 0
+      | false -> expect g b written held;
+    let (found, value) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> lower g b written;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when checked_type g b written found held = 0 -> (0, 0)
+      | _ when opposite (still_lent g b target) ->
+        failed_pair (refuse g violated_ownership (node_start b target))
+      | _ -> (
+        let _ := store_inner g b block 0 0 held value at;
+        (type_unit, 0)
+      )
+  )

@@ -75,8 +75,8 @@ the same way.
 
 ## Not yet
 
-- `mem.replace` and `mem.swap` of a local that is a box, a sum, a cell, an array or a
-  vector itself, and of an element that owns something: unsupported `expression`.
+- `mem.replace` and `mem.swap` of a local that is a box, a sum, a cell or a vector
+  itself, and of an element that owns something: unsupported `expression`.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.

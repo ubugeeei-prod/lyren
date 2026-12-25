@@ -27,6 +27,8 @@ say of them.
 | inner_shown | Three levels as a result. | `value [[[1, 2]], [[3, 4]]]` |
 | inner_escape | A function gives back a slice of the row that it borrowed. | unsupported expression at `pick` |
 | whole_shown | A result with arrays in a record, a tuple and other arrays. The machine knows how many blocks it has. | `value (pair (left [1, 2, 9], right ([-5, 7], true), more [[8], [3]]), [some 1, none])` |
+| whole_written | 10,003 turns that write and exchange two arrays through loans, and `mem.replace` of rows. | `value ([4, 5, 1, 2, 3], [4, 5, 1, 2, 3], [4, 5, 1, 2, 3], ([[2, 3], [2, 3]], [[7, 1], [2, 3]]))` |
+| whole_fails | The right side of `a := e;` fails, which leaves `a` as it was. | `value (ok (), [10, 6], err "zero", [12, 6])` |
 | pointer_wide | A write to a `u64`. | unsupported expression at `x` |
 | pointer_held | A pointer in a tuple. | unsupported expression at `ptr.from_ref x` |
 | pointer_unnamed | A pointer to a value without a name. | unsupported expression at `(u32 3)` |

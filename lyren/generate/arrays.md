@@ -151,9 +151,19 @@ The elements of an array may be arrays. They lie flat in the block of the outer 
 
 ## Whole arrays
 
-`main` may give arrays in a tuple or a record, which
-[shown_arrays.lyr](shown_arrays.lyr) prints. In a test the program tells the machine how
-many blocks such a value has.
+`a := e;`, `mem.replace a e` and `mem.swap a b` of locals and of `mut` inputs copy the
+elements into the block that the array already has, see
+[whole_arrays.lyr](whole_arrays.lyr). An array never changes its length, so they fit.
+
+- **Loans.** The block and the operand of `a` stay, so every loan of `a` reads the new
+  elements, and nothing has to record which block `a` names.
+- **Order.** `e` runs first and may read `a`. If it fails, `a` keeps its elements.
+- **Drops.** The block of `e` goes after the copy. The old elements of `mem.replace` get a
+  block of their own before it.
+- **Cost.** Each is a pass over the elements, as any copy of an array is.
+- **Results.** `main` may give arrays in a tuple or a record, which
+  [shown_arrays.lyr](shown_arrays.lyr) prints. In a test the program tells the
+  machine how many blocks such a value has.
 
 ## Writes
 
@@ -402,7 +412,8 @@ limit 14.
   its result, see [the last call](#values). So a loop that lends its next turn a new
   array is as deep as it has turns.
 - An index in hex.
-- An array in an option, a result or a sum that `main` gives.
+- A write of a field that is an array, `p.xs := e;`, which the checker does not take yet,
+  and an array in an option, a result or a sum that `main` gives.
 - Arrays of owned elements, and `slice.at` and `slice.get` of an element that is an array.
 - A whole inner array for a `mut` input, and a call that borrows one and gives back what
   may lead into it, as a slice, see [inner arrays](#inner-arrays).
