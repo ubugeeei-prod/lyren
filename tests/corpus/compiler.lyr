@@ -13,14 +13,146 @@
 // filter its verdict. Only their verdict words count, so a recovered tree,
 // a missing feature or a limit is unsupported. Each DIR is a private
 // scratch directory.
-let base64_digit : u32 -> u32 :=
-  | x -> match x with
-    | 43                 -> 62
-    | 47                 -> 63
-    | _ when x - 65 < 26 -> x - 65
-    | _ when x - 97 < 26 -> x - 71
-    | _ when x - 48 < 10 -> x + 4
-    | _                  -> write 256
+
+let verdict := (
+  | accepted
+  | rejected
+  | unsupported
+)
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let _      := select_output 1;
+    let b      := alloc 510000;
+    let root   := json b (request_bytes b 1);
+    let status := answer b root;
+    let _      := emit "{\"status\":\"";
+    let _      := emit (status_word status);
+    emit "\"}\n"
+  )
+
+let request_bytes :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> i - 1
+      | _ -> (
+        let _ := require (i < 262145);
+        let _ := put (b, i, x);
+        request_bytes b (i + 1)
+      )
+  )
+
+// What a case gives a compiler to check. A scenario is prose, and only a
+// check observation has a verdict.
+let case_subject := (
+  | whole_module
+  | expression
+  | nothing_to_check
+)
+
+let pipeline := (
+  | next_filters
+  | dependent_command
+)
+
+// The next-dialect filters read modules only.
+let answer :=
+  | (b : bytes) (root : u32) : verdict -> match subject_of b root with
+    | nothing_to_check -> unsupported
+    | expression   -> match pipeline_named (parameter 1) with
+      | next_filters      -> unsupported
+      | dependent_command -> dependent_answer b root
+    | whole_module -> match pipeline_named (parameter 1) with
+      | next_filters      -> next_answer b root
+      | dependent_command -> dependent_answer b root
+
+let subject_of :=
+  | (b : bytes) (root : u32) : case_subject -> (
+    let form := field b root "form";
+    match root with
+      | _ when matches b (field b root "observe") "check" -> match form with
+        | _ when matches b form "scenario" -> nothing_to_check
+        | _ when matches b form "module"   -> whole_module
+        | _                                -> expression
+      | _                                                 -> nothing_to_check
+  )
+
+let pipeline_named : bytes -> pipeline :=
+  | name -> match size name with
+    | _ when starts_with name "next" -> next_filters
+    | _                              -> dependent_command
+
+let starts_with :=
+  | (s start : bytes) : bool -> match size s with
+    | _ when size s < size start -> false
+    | _                          -> equal s 0 start 0 (size start)
+
+let parameter : u32 -> bytes :=
+  | i -> (
+    let (n, value) := argument i;
+    let _ := require (n < 4096);
+    value
+  )
+
+let dependent_answer :=
+  | (b : bytes) (root : u32) : verdict ->
+    checked (parameter 2) (parameter 3) (case_source b root)
+
+let checked :=
+  | (lyren dir source : bytes) : verdict -> (
+    let path        := append_bytes dir "/case.lyr";
+    let diagnostics := append_bytes dir "/diagnostics";
+    let _           := require (write_file path source = size source);
+    let check       := arg ("check", arg ("--dependent", arg (path, no_args)));
+    let args        := arg (lyren, arg ("--ai", check));
+    let output      := append_bytes dir "/output";
+    let pid         := spawn args "/dev/null" output diagnostics false;
+    match wait_process pid with
+      | exited code -> match code with
+        | 0 -> accepted
+        | 1 -> rejection diagnostics
+        | _ -> unsupported
+      | signaled _  -> unsupported
+      | failed _    -> unsupported
+  )
+
+let rejection : bytes -> verdict :=
+  | path -> (
+    let d := alloc 65536;
+    let n := read_file path d;
+    match n with
+      | _ when host_error n -> unsupported
+      | _ -> match code_at d 0 n with
+        | 0  -> unsupported
+        | 30 -> unsupported
+        | 31 -> unsupported
+        | 32 -> unsupported
+        | _  -> rejected
+  )
+
+// The first diagnostic decides. Its code follows the first "code":"E.
+let code_at :=
+  | (d : bytes) (i n : u32) : u32 -> match i with
+    | _ when n < i + 10 -> 0
+    | _ when equal d i "\"code\":\"E" 0 9 -> (
+      let tens := get (d, i + 9)  - 48;
+      let ones := get (d, i + 10) - 48;
+      tens * 10 + ones
+    )
+    | _                                   -> code_at d (i + 1) n
+
+let case_source :=
+  | (b : bytes) (root : u32) : bytes -> (
+    let item  := field b root "source_b64";
+    let _     := require ((kind (b, item)) = 34);
+    let start := (start_at b item) + 1;
+    let n     := length b item;
+    let _     := require ((n % 4) = 0);
+    let pad   := base64_padding b (start + n);
+    let count := ((n / 4) * 3) - pad;
+    base64_bytes b start (alloc count) 0
+  )
 
 let base64_padding :=
   | (b : bytes) (end : u32) : u32 -> match get (b, end - 1) with
@@ -55,115 +187,42 @@ let base64_bytes :=
       )
   )
 
-let request_bytes :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295 -> i - 1
-      | _ -> (
-        let _ := require (i < 262145);
-        let _ := put (b, i, x);
-        request_bytes b (i + 1)
-      )
+let base64_digit : u32 -> u32 :=
+  | x -> match x with
+    | 43                 -> 62
+    | 47                 -> 63
+    | _ when x - 65 < 26 -> x - 65
+    | _ when x - 97 < 26 -> x - 71
+    | _ when x - 48 < 10 -> x + 4
+    | _                  -> write 256
+
+let next_answer :=
+  | (b : bytes) (root : u32) : verdict -> (
+    let dir     := parameter 2;
+    let parser  := append_bytes dir "/next-parse";
+    let groups  := append_bytes dir "/next-groups";
+    let checker := append_bytes dir "/next-check";
+    let filters := (parser, groups, checker, append_bytes dir "/next-settle");
+    next_checked dir filters (case_source b root) (alloc 262144)
   )
 
-let case_source :=
-  | (b : bytes) (root : u32) : bytes -> (
-    let item  := field b root "source_b64";
-    let _     := require ((kind (b, item)) = 34);
-    let start := (start_at b item) + 1;
-    let n     := length b item;
-    let _     := require ((n % 4) = 0);
-    let pad   := base64_padding b (start + n);
-    let count := ((n / 4) * 3) - pad;
-    base64_bytes b start (alloc count) 0
+// The group filter decides first. The checker sees only a unit it accepts.
+let next_checked :=
+  | (dir : bytes) (filters : (bytes, bytes, bytes, bytes)) (source buf : bytes)
+    : verdict -> (
+    let (parser, groups, checker, settler) := filters;
+    let image := filtered (parser, dir, 73, source, buf);
+    match size image with
+      | 0 -> unsupported
+      | _ -> match read_verdict (filtered (groups, dir, 71, image, buf)) with
+        | rejected    -> rejected
+        | unsupported -> unsupported
+        | accepted    -> (
+          let known := filtered (checker, dir, 67, image, buf);
+          let both  := append_bytes known image;
+          read_verdict (filtered (settler, dir, 67, both, buf))
+        )
   )
-
-// What a case gives a compiler to check. A scenario is prose, and only a
-// check observation has a verdict.
-let case_subject := (
-  | whole_module
-  | expression
-  | nothing_to_check
-)
-
-let subject_of :=
-  | (b : bytes) (root : u32) : case_subject -> (
-    let form := field b root "form";
-    match root with
-      | _ when matches b (field b root "observe") "check" -> match form with
-        | _ when matches b form "scenario" -> nothing_to_check
-        | _ when matches b form "module"   -> whole_module
-        | _                                -> expression
-      | _                                                 -> nothing_to_check
-  )
-
-let verdict := (
-  | accepted
-  | rejected
-  | unsupported
-)
-
-let status_word : verdict -> bytes :=
-  | accepted    -> "accepted"
-  | rejected    -> "rejected"
-  | unsupported -> "unsupported"
-
-// The first diagnostic decides. Its code follows the first "code":"E.
-let code_at :=
-  | (d : bytes) (i n : u32) : u32 -> match i with
-    | _ when n < i + 10 -> 0
-    | _ when equal d i "\"code\":\"E" 0 9 -> (
-      let tens := get (d, i + 9)  - 48;
-      let ones := get (d, i + 10) - 48;
-      tens * 10 + ones
-    )
-    | _                                   -> code_at d (i + 1) n
-
-let rejection : bytes -> verdict :=
-  | path -> (
-    let d := alloc 65536;
-    let n := read_file path d;
-    match n with
-      | _ when host_error n -> unsupported
-      | _ -> match code_at d 0 n with
-        | 0  -> unsupported
-        | 30 -> unsupported
-        | 31 -> unsupported
-        | 32 -> unsupported
-        | _  -> rejected
-  )
-
-let checked :=
-  | (lyren dir source : bytes) : verdict -> (
-    let path        := append_bytes dir "/case.lyr";
-    let diagnostics := append_bytes dir "/diagnostics";
-    let _           := require (write_file path source = size source);
-    let check       := arg ("check", arg ("--dependent", arg (path, no_args)));
-    let args        := arg (lyren, arg ("--ai", check));
-    let output      := append_bytes dir "/output";
-    let pid         := spawn args "/dev/null" output diagnostics false;
-    match wait_process pid with
-      | exited code -> match code with
-        | 0 -> accepted
-        | 1 -> rejection diagnostics
-        | _ -> unsupported
-      | signaled _  -> unsupported
-      | failed _    -> unsupported
-  )
-
-let starts_with :=
-  | (s start : bytes) : bool -> match size s with
-    | _ when size s < size start -> false
-    | _                          -> equal s 0 start 0 (size start)
-
-let first_bytes :=
-  | (dst src : bytes) (i n : u32) : bytes -> match i with
-    | _ when i = n -> dst
-    | _ -> (
-      let _ := put (dst, i, get (src, i));
-      first_bytes dst src (i + 1) n
-    )
 
 // The standard output of a filter given a request byte and its input, or
 // nothing when the filter fails. Every filter reads into the one buffer
@@ -192,79 +251,21 @@ let filtered : (bytes, bytes, u32, bytes, bytes) -> bytes :=
       | failed _    -> alloc 0
   )
 
+let first_bytes :=
+  | (dst src : bytes) (i n : u32) : bytes -> match i with
+    | _ when i = n -> dst
+    | _ -> (
+      let _ := put (dst, i, get (src, i));
+      first_bytes dst src (i + 1) n
+    )
+
 let read_verdict : bytes -> verdict :=
   | out -> match size out with
     | _ when starts_with out "accepted"  -> accepted
     | _ when starts_with out "rejected " -> rejected
     | _                                  -> unsupported
 
-// The group filter decides first. The checker sees only a unit it accepts.
-let next_checked :=
-  | (dir : bytes) (filters : (bytes, bytes, bytes, bytes)) (source buf : bytes)
-    : verdict -> (
-    let (parser, groups, checker, settler) := filters;
-    let image := filtered (parser, dir, 73, source, buf);
-    match size image with
-      | 0 -> unsupported
-      | _ -> match read_verdict (filtered (groups, dir, 71, image, buf)) with
-        | rejected    -> rejected
-        | unsupported -> unsupported
-        | accepted    -> (
-          let known := filtered (checker, dir, 67, image, buf);
-          let both  := append_bytes known image;
-          read_verdict (filtered (settler, dir, 67, both, buf))
-        )
-  )
-
-let next_answer :=
-  | (b : bytes) (root : u32) : verdict -> (
-    let dir     := parameter 2;
-    let parser  := append_bytes dir "/next-parse";
-    let groups  := append_bytes dir "/next-groups";
-    let checker := append_bytes dir "/next-check";
-    let filters := (parser, groups, checker, append_bytes dir "/next-settle");
-    next_checked dir filters (case_source b root) (alloc 262144)
-  )
-
-let dependent_answer :=
-  | (b : bytes) (root : u32) : verdict ->
-    checked (parameter 2) (parameter 3) (case_source b root)
-
-let pipeline := (
-  | next_filters
-  | dependent_command
-)
-
-let pipeline_named : bytes -> pipeline :=
-  | name -> match size name with
-    | _ when starts_with name "next" -> next_filters
-    | _                              -> dependent_command
-
-// The next-dialect filters read modules only.
-let answer :=
-  | (b : bytes) (root : u32) : verdict -> match subject_of b root with
-    | nothing_to_check -> unsupported
-    | expression   -> match pipeline_named (parameter 1) with
-      | next_filters      -> unsupported
-      | dependent_command -> dependent_answer b root
-    | whole_module -> match pipeline_named (parameter 1) with
-      | next_filters      -> next_answer b root
-      | dependent_command -> dependent_answer b root
-
-let parameter : u32 -> bytes :=
-  | i -> (
-    let (n, value) := argument i;
-    let _ := require (n < 4096);
-    value
-  )
-
-let main : u32 -> u32 :=
-  | _ -> (
-    let _      := select_output 1;
-    let b      := alloc 510000;
-    let root   := json b (request_bytes b 1);
-    let status := answer b root;
-    let _      := emit "{\"status\":\"";
-    let _      := emit (status_word status);
-    emit "\"}\n"
-  )
+let status_word : verdict -> bytes :=
+  | accepted    -> "accepted"
+  | rejected    -> "rejected"
+  | unsupported -> "unsupported"

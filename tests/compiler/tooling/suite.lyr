@@ -1,89 +1,14 @@
-// Each case edits tests/example-suite.lyr: the text to replace and its
-// replacement. Case 4 converts the suite to CRLF instead.
-let mutation :=
-  | 0 -> ("(double 0) to_be 0", "(double 0) to_be 1")
-  | 1 -> ("(double 2) to_be 4", "write 65 to_be write 65")
-  | 2 -> ("(double 2) to_be 4", "size (bytes \" to_be \") to_be 7")
-  // A helper may take any name the runtime does not reserve with suite_.
-  | 5 -> ("env.test (", "let line := 0\n\nenv.test (")
-  // Both expectations of the first case fail. They share one heading.
-  | 6 -> (
-    "to_be 4\n    | expect (double 0) to_be 0",
-    "to_be 5\n    | expect (double 0) to_be 1"
-  )
-  | _ -> ("(double 2) to_be 4", "true to_be 4")
-
-// An edit the translator must reject, and the line its T1 names. Case 8
-// appends a stray line instead.
-let invalid_test :=
-  | 0 -> ("expect (double 2)", "(double 2)", 8)
-  | 1 -> ("(expect, to_be)", "(expect, missing)", 5)
-  | 2 -> ("let env.test.(expect, to_be);", "", 5)
-  | 3 -> ("(double 2) to_be 4", "double 2 = 4", 8)
-  | 4 -> ("(double 2) to_be 4", "(double 2) to_be ", 8)
-  | 5 -> ("  | it \"should double\"", "", 8)
-  | 6 -> ("  | it \"wraps\"", "  | it \"empty\"\n  | it \"wraps\"", 12)
-  | 7 -> ("should double\"", "should double", 7)
-  | _ -> ("", "", 14)
-
-let rejected_at :=
-  | (dir reader source : bytes) (line : u32) : u32 -> (
-    let _ := save (append_bytes dir "suite.in") source;
-    rejected_input dir reader line
-  )
-
-let rejected_input :=
-  | (dir reader : bytes) (line : u32) : u32 -> (
-    let path   := append_bytes dir "suite.err";
-    let _      := run dir reader (append_bytes dir "suite.in") path 1;
-    let output := fixture path;
-    let tail   := append_bytes (digits line) "\n";
-    let suffix := append_bytes "T1@" tail;
-    let start  := size output - size suffix;
-    require (has_at output suffix start 0) suffix
-  )
-
-let suite_error :=
-  | (dir reader sample : bytes) (i : u32) : u32 -> match i with
-    | 9 -> 0
-    | _ -> (
-      let (from, to, line) := invalid_test i;
-      let source := match i with
-        | 8 -> append_bytes sample "unexpected"
-        | _ -> replace_first sample from to;
-      let _ := rejected_at dir reader source line;
-      suite_error dir reader sample (i + 1)
-    )
-
-// The runtime, closed as a module, and the translated suite, as lyren test
-// builds it.
-let suite_body :=
-  | (dir reader test : bytes) : bytes -> (
-    let path    := append_bytes dir "suite.in";
-    let lowered := append_bytes dir "lowered.lyr";
-    let _       := save path test;
-    let _       := run dir reader path lowered 0;
-    let files   := append_bytes "lyren/test/test_runtime.lyr -- " lowered;
-    join_unit files (append_bytes dir "suite.lyr")
-  )
-
-let passing :=
-  | (_ : u32) : bytes -> "ok should double\nok wraps\n2 passed\n"
-
-// Every case runs after a failure. Each failed expectation reports its
-// line, the column of its expect and both values, and the totals end
-// the report before the run exits with status 1.
-let failed_once :=
-  | (_ : u32) : bytes -> (
-    let heading := "FAIL should double\n  9:7  expected 1, actual 0\n";
-    append_bytes heading "ok wraps\n1 passed, 1 failed\n"
-  )
-
-let failed_twice :=
-  | (_ : u32) : bytes -> (
-    let heading := "FAIL should double\n  8:7  expected 5, actual 4\n";
-    let second  := "  9:7  expected 1, actual 0\nok wraps\n";
-    append_bytes heading (append_bytes second "1 passed, 1 failed\n")
+let suite_contract :=
+  | (dir : bytes) : u32 -> (
+    let reader := compile_program dir "lyren/test/suite.lyr" "reader";
+    let src    := fixture "tests/example-suite.lyr";
+    let _      := suite_program dir reader src 0;
+    let _      := long_case   dir reader src;
+    let _      := long_titles dir reader src;
+    let _      := marked_suites dir reader src 0;
+    let _      := filtered_cases dir reader src;
+    let _      := large_suites dir reader src;
+    late_marks dir reader src
   )
 
 let suite_program :=
@@ -114,10 +39,92 @@ let suite_program :=
       suite_program dir reader src (i + 1)
     )
 
-let repeated :=
-  | (text : bytes) (count : u32) : bytes -> (
-    let n := count * size text;
-    fill_with (alloc n) text 0 n
+let suite_error :=
+  | (dir reader sample : bytes) (i : u32) : u32 -> match i with
+    | 9 -> 0
+    | _ -> (
+      let (from, to, line) := invalid_test i;
+      let source := match i with
+        | 8 -> append_bytes sample "unexpected"
+        | _ -> replace_first sample from to;
+      let _ := rejected_at dir reader source line;
+      suite_error dir reader sample (i + 1)
+    )
+
+// An edit the translator must reject, and the line its T1 names. Case 8
+// appends a stray line instead.
+let invalid_test : u32 -> (bytes, bytes, u32) :=
+  | 0 -> ("expect (double 2)", "(double 2)", 8)
+  | 1 -> ("(expect, to_be)", "(expect, missing)", 5)
+  | 2 -> ("let env.test.(expect, to_be);", "", 5)
+  | 3 -> ("(double 2) to_be 4", "double 2 = 4", 8)
+  | 4 -> ("(double 2) to_be 4", "(double 2) to_be ", 8)
+  | 5 -> ("  | it \"should double\"", "", 8)
+  | 6 -> ("  | it \"wraps\"", "  | it \"empty\"\n  | it \"wraps\"", 12)
+  | 7 -> ("should double\"", "should double", 7)
+  | _ -> ("", "", 14)
+
+let rejected_at :=
+  | (dir reader source : bytes) (line : u32) : u32 -> (
+    let _ := save (append_bytes dir "suite.in") source;
+    rejected_input dir reader line
+  )
+
+let rejected_input :=
+  | (dir reader : bytes) (line : u32) : u32 -> (
+    let path   := append_bytes dir "suite.err";
+    let _      := run dir reader (append_bytes dir "suite.in") path 1;
+    let output := fixture path;
+    let tail   := append_bytes (digits line) "\n";
+    let suffix := append_bytes "T1@" tail;
+    let start  := size output - size suffix;
+    require (has_at output suffix start 0) suffix
+  )
+
+// Each case edits tests/example-suite.lyr: the text to replace and its
+// replacement. Case 4 converts the suite to CRLF instead.
+let mutation : u32 -> (bytes, bytes) :=
+  | 0 -> ("(double 0) to_be 0", "(double 0) to_be 1")
+  | 1 -> ("(double 2) to_be 4", "write 65 to_be write 65")
+  | 2 -> ("(double 2) to_be 4", "size (bytes \" to_be \") to_be 7")
+  // A helper may take any name the runtime does not reserve with suite_.
+  | 5 -> ("env.test (", "let line := 0\n\nenv.test (")
+  // Both expectations of the first case fail. They share one heading.
+  | 6 -> (
+    "to_be 4\n    | expect (double 0) to_be 0",
+    "to_be 5\n    | expect (double 0) to_be 1"
+  )
+  | _ -> ("(double 2) to_be 4", "true to_be 4")
+
+// The runtime, closed as a module, and the translated suite, as lyren test
+// builds it.
+let suite_body :=
+  | (dir reader test : bytes) : bytes -> (
+    let path    := append_bytes dir "suite.in";
+    let lowered := append_bytes dir "lowered.lyr";
+    let _       := save path test;
+    let _       := run dir reader path lowered 0;
+    let files   := append_bytes "lyren/test/test_runtime.lyr -- " lowered;
+    join_unit files (append_bytes dir "suite.lyr")
+  )
+
+// Every case runs after a failure. Each failed expectation reports its
+// line, the column of its expect and both values, and the totals end
+// the report before the run exits with status 1.
+let failed_once :=
+  | (_ : u32) : bytes -> (
+    let heading := "FAIL should double\n  9:7  expected 1, actual 0\n";
+    append_bytes heading "ok wraps\n1 passed, 1 failed\n"
+  )
+
+let passing :=
+  | (_ : u32) : bytes -> "ok should double\nok wraps\n2 passed\n"
+
+let failed_twice :=
+  | (_ : u32) : bytes -> (
+    let heading := "FAIL should double\n  8:7  expected 5, actual 4\n";
+    let second  := "  9:7  expected 1, actual 0\nok wraps\n";
+    append_bytes heading (append_bytes second "1 passed, 1 failed\n")
   )
 
 // 400 expectations in one case would pass the ~255 native frames that a
@@ -128,6 +135,12 @@ let long_case :=
     let checks := repeated check 400;
     let unit   := suite_body dir reader (replace_first src check checks);
     observe dir (compile dir unit "test") "" 0 (passing 0)
+  )
+
+let repeated :=
+  | (text : bytes) (count : u32) : bytes -> (
+    let n := count * size text;
+    fill_with (alloc n) text 0 n
   )
 
 // The runtime keeps a title of at most 255 bytes. One more byte is a T1
@@ -143,17 +156,6 @@ let long_titles :=
     let over    := replace_first src "should double" (append_bytes longest "t");
     rejected_at dir reader over 7
   )
-
-// A final line that starts with byte 1 names the suite's file and,
-// after a tab, the input line on which that file starts. The report
-// counts lines from there. Each case marks the suite whose line 9 fails.
-// Case 1 joins a library before it as the interface linker does, so the
-// suite starts on input line 4.
-let trailer_case :=
-  | 0 -> ("\n\x01tests/example-suite.lyr", "tests/example-suite.lyr:9:7")
-  | 1 -> ("\n\x01spec.lyr\t4", "spec.lyr:9:7")
-  // Quotes, a backslash and a control byte reach the report as they are.
-  | _ -> ("\n\x01a \"q\" \\ \x02.lyr", "a \"q\" \\ \x02.lyr:9:7")
 
 let marked_suites :=
   | (dir reader src : bytes) (i : u32) : u32 -> match i with
@@ -172,6 +174,17 @@ let marked_suites :=
       let _       := observe dir (compile dir unit "test") "" 1 report;
       marked_suites dir reader src (i + 1)
     )
+
+// A final line that starts with byte 1 names the suite's file and,
+// after a tab, the input line on which that file starts. The report
+// counts lines from there. Each case marks the suite whose line 9 fails.
+// Case 1 joins a library before it as the interface linker does, so the
+// suite starts on input line 4.
+let trailer_case : u32 -> (bytes, bytes) :=
+  | 0 -> ("\n\x01tests/example-suite.lyr", "tests/example-suite.lyr:9:7")
+  | 1 -> ("\n\x01spec.lyr\t4", "spec.lyr:9:7")
+  // Quotes, a backslash and a control byte reach the report as they are.
+  | _ -> ("\n\x01a \"q\" \\ \x02.lyr", "a \"q\" \\ \x02.lyr:9:7")
 
 // Stdin selects the cases whose titles contain it. The first case prints
 // AA if its expectation runs, so a filter that skips it must leave no AA.
@@ -222,17 +235,4 @@ let late_marks :=
   | (dir reader src : bytes) : u32 -> (
     let _ := rejected_at dir reader (append_bytes src "\n\x01late.lyr\t9") 8;
     rejected_at dir reader (append_bytes src "\n\x01late.lyr\t1\t5") 4
-  )
-
-let suite_contract :=
-  | (dir : bytes) : u32 -> (
-    let reader := compile_program dir "lyren/test/suite.lyr" "reader";
-    let src    := fixture "tests/example-suite.lyr";
-    let _      := suite_program dir reader src 0;
-    let _      := long_case   dir reader src;
-    let _      := long_titles dir reader src;
-    let _      := marked_suites dir reader src 0;
-    let _      := filtered_cases dir reader src;
-    let _      := large_suites dir reader src;
-    late_marks dir reader src
   )
