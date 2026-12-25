@@ -74,6 +74,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |
+| | [writes.lyr](writes.lyr) lowers `xs[i] := e;` and `mut xs[a..b]`. |
 | | [texts.lyr](texts.lyr) lowers `str.len`, `str.get`, `str.slice` and `string.view`. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |

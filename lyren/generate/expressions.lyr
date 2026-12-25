@@ -190,6 +190,7 @@ let last_step :=
       | _ when node_kind b body = tree_select   -> sibling_of b first
       | _ when node_kind b body = tree_match    -> child_of b (sibling_of b first)
       | _ when node_kind b body = tree_group    -> last_step b first
+      | _ when node_with b body tree_sequence 1 -> 0
       | _ when node_kind b body = tree_sequence -> last_step b (last_sibling b first)
       | _ when node_kind b body = tree_tuple    -> body
       | _                                       -> 0
@@ -247,22 +248,23 @@ let lower_node :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let kind := node_kind b node;
     match true with
-      | _ when kind = tree_name    -> lower_name g b node
-      | _ when numeral_node b node -> numeral_value g b node
-      | _ when kind = tree_apply   -> lower_application g b node
-      | _ when kind = tree_group   -> lower_group       g b node
-      | _ when kind = tree_scope   -> lower_scope       g b node
-      | _ when kind = tree_match   -> lower_match       g b node
-      | _ when kind = tree_infix   -> lower_infix       g b node
-      | _ when kind = tree_prefix  -> lower_prefix g b node false
-      | _ when kind = tree_string  -> text_value g b node
-      | _ when kind = tree_clauses -> clause_value g b node
-      | _ when kind = tree_select  -> lower_select g b node
-      | _ when kind = tree_tuple   -> lower_tuple  g b node
-      | _ when kind = tree_array   -> lower_array  g b node
-      | _ when kind = tree_index   -> lower_index  g b node
-      | _ when kind = tree_try     -> propagate g b node
-      | _                          -> not_lowered g (node_start b node)
+      | _ when kind = tree_name       -> lower_name g b node
+      | _ when numeral_node b node    -> numeral_value g b node
+      | _ when kind = tree_apply      -> lower_application g b node
+      | _ when kind = tree_group      -> lower_group       g b node
+      | _ when kind = tree_scope      -> lower_scope       g b node
+      | _ when kind = tree_match      -> lower_match       g b node
+      | _ when kind = tree_infix      -> lower_infix       g b node
+      | _ when kind = tree_prefix     -> lower_prefix g b node false
+      | _ when kind = tree_string     -> text_value g b node
+      | _ when kind = tree_clauses    -> clause_value g b node
+      | _ when kind = tree_select     -> lower_select g b node
+      | _ when kind = tree_tuple      -> lower_tuple  g b node
+      | _ when kind = tree_array      -> lower_array  g b node
+      | _ when kind = tree_index      -> lower_index  g b node
+      | _ when kind = tree_try        -> propagate g b node
+      | _ when kind = tree_assignment -> lower_write g b node
+      | _                             -> not_lowered g (node_start b node)
   )
 
 // A numeral that nothing types is a u32 and its own operand. One that a u32
@@ -388,6 +390,7 @@ let lower_group :=
     let _ := match true with
       | _ when inner = 0 -> 0
       | _ when opposite (discarded_node g = node) -> 0
+      | _ when node_with b inner tree_sequence 1  -> 0
       | _ when sequence -> discard_next g (last_sibling b (first_child b inner))
       | _               -> discard_next g inner;
     match true with
@@ -395,8 +398,21 @@ let lower_group :=
         not_lowered g at
       | _ when inner = 0               -> (type_unit, 0)
       | _ when opposite sequence       -> lower g b inner
-      | _ when node_detail b inner = 1 -> not_lowered g at
+      | _ when node_detail b inner = 1 -> finished_sequence g b (first_child b inner) at
       | _                              -> lower_sequence g b (first_child b inner)
+  )
+
+// (a; b;) gives (). A last value that is owned or that a handler gave would have to
+// drop before the locals do, so it is unsupported.
+let finished_sequence :=
+  | (g b : bytes) (element at : u32) : (u32, u32) -> (
+    let (ty, _) := lower_sequence g b element;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when owned ty            -> not_lowered g at
+      | _ when is_result ty        -> not_lowered g at
+      | _ when ty = type_never     -> not_lowered g at
+      | _                          -> (type_unit, 0)
   )
 
 // The type that a value of type ty at node has where expected is checked,
@@ -515,15 +531,16 @@ let lower_binding :=
 // let a := arena n; opens a local provider. Any other value is lowered
 // and bound.
 let bind_value :=
-  | (g b : bytes) (pattern value rest : u32) : (u32, u32) ->
-    match arena_value b value with
-      | true  -> open_local g b pattern value rest
+  | (g b : bytes) (pattern written rest : u32) : (u32, u32) ->
+    match arena_value b written with
+      | true  -> open_local g b pattern written rest
       | false -> (
+        let (value, changes) := initial_value g b written;
         let _ := note_guess g b value;
         let (ty, operand) := match wildcard_name b pattern with
           | true  -> lower_unused g b value
           | false -> lower g b value;
-        bind_lowered g b pattern ty operand rest
+        bind_lowered g b pattern ty operand changes rest
       )
 
 // let x : t := e; checks e against the written type t, as a body is checked
@@ -531,7 +548,7 @@ let bind_value :=
 // provider takes no written type yet.
 let bind_typed :=
   | (g b : bytes) (pattern signature rest : u32) : (u32, u32) -> (
-    let value   := next_sibling b signature;
+    let (value, changes) := initial_value g b (next_sibling b signature);
     let written := written_type g b (first_child b signature) lacking_expression;
     match true with
       | _ when generation_failed g -> (0, 0)
@@ -542,15 +559,20 @@ let bind_typed :=
         let bound := match generation_failed g with
           | true  -> 0
           | false -> checked_type g b value ty written;
-        bind_lowered g b pattern bound operand rest
+        bind_lowered g b pattern bound operand changes rest
       )
   )
 
 let bind_lowered :=
-  | (g b : bytes) (pattern ty operand rest : u32) : (u32, u32) -> (
-    let at := node_start b pattern;
+  | (g b : bytes) (pattern ty operand : u32) (changes : bool) (rest : u32)
+    : (u32, u32) -> (
+    let at    := node_start b pattern;
+    let fixed := match changes with
+      | true  -> opposite (is_array ty)
+      | false -> false;
     match true with
-      | _ when generation_failed g     -> (0, 0)
+      | _ when generation_failed g -> (0, 0)
+      | _ when fixed               -> not_lowered g at
       | _ when wildcard_name b pattern -> (
         let _ := discard g ty operand at;
         lower_sequence g b rest
@@ -558,22 +580,25 @@ let bind_lowered :=
       | _ when is_result ty   -> failed_pair (lacking g lacking_handler at)
       | _ when is_function ty -> (
         let known := known_function g b ty at;
-        scope_local g b pattern known operand rest
+        scope_local g b pattern known operand false rest
       )
-      | _                     -> scope_local g b pattern ty operand rest
+      | _                     -> scope_local g b pattern ty operand changes rest
   )
 
 // An owned local is on the unwind stack while it lives. One still held
 // when its scope ends is dropped there, after the value of the scope is
 // computed.
 let scope_local :=
-  | (g b : bytes) (pattern ty operand rest : u32) : (u32, u32) -> (
+  | (g b : bytes) (pattern ty operand : u32) (changes : bool) (rest : u32)
+    : (u32, u32) -> (
     let at    := node_start b pattern;
     let mark  := local_count g;
     let entry := match owned ty with
       | true  -> push_unwind g (drop_action ty) operand at
       | false -> 0;
-    let _ := push_local g pattern ty operand entry at;
+    let _ := push_local g pattern ty operand (match changes with
+      | true  -> entry + local_changes
+      | false -> entry) at;
     let (result_type, result) := lower_sequence g b rest;
     let held := local_entry g mark;
     let _    := match held with

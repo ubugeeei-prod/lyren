@@ -1,0 +1,190 @@
+// Writes: xs[i] := e; for an array that let xs := mut e; bound or for an exclusive
+// loan of an array or a slice, and mut xs[a..b], which makes such a loan. A loan names
+// the block of its array, so every other one reads what a write leaves there.
+//
+// An exclusive loan has a type of its own, see composed.lyr, and the same words as a
+// shared one. The checker proves that nothing else uses its elements meanwhile and
+// that it moves instead of copying. The generator relies on both.
+
+// What let x := written; evaluates, and whether it makes x a mutable place: mut e
+// gives the value of a call or of an array literal e. Any other mut lends a place.
+let initial_value :=
+  | (g b : bytes) (written : u32) : (u32, bool) -> (
+    let given := match lends_exclusively g b written with
+      | true  -> unwrapped b (sibling_of b (first_child b written))
+      | false -> 0;
+    match true with
+      | _ when given = 0 -> (written, false)
+      | _ when node_kind b given = tree_apply -> (given, true)
+      | _ when node_kind b given = tree_array -> (given, true)
+      | _                                     -> (written, false)
+  )
+
+// Whether a node applies the prelude's mut to one operand.
+let lends_exclusively :=
+  | (g b : bytes) (node : u32) : bool -> match node_kind b node = tree_apply with
+    | false -> false
+    | true  -> (
+      let head := first_child b node;
+      match true with
+        | _ when opposite (prelude_code b head = word_mut) -> false
+        | _ when 0 < find_local g b head    -> false
+        | _ when 0 < find_declared g b head -> false
+        | _                                 -> sibling_of b (sibling_of b head) = 0
+    )
+
+// What an exclusive loan may do with the place that it names.
+let place_access := (
+  | writable_place
+  | shared_loan
+  | unstated_place
+)
+
+// A local that owns an array, an exclusive loan and a range of either may be lent
+// exclusively. A shared loan never becomes exclusive.
+let access_of :=
+  | (g b : bytes) (operand : u32) : place_access -> (
+    let place := unwrapped b operand;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    let ty := match local with
+      | 0 -> 0
+      | _ -> local_type g (local - 1);
+    match true with
+      | _ when is_array ty           -> writable_place
+      | _ when is_exclusive ty       -> writable_place
+      | _ when is_slice ty           -> shared_loan
+      | _ when is_loan ty            -> shared_loan
+      | _ when selects_range b place -> access_of g b (first_child b place)
+      | _                            -> unstated_place
+  )
+
+let selects_range :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_index with
+    | false -> false
+    | true  -> (
+      let index := child_of b (sibling_of b (first_child b node));
+      node_with b index tree_infix operator_range
+    )
+
+// mut xs[a..b], and the range that an exclusive input takes, where mut may be left
+// out.
+let lower_exclusive :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let place := unwrapped b node;
+    let at    := node_start b node;
+    match access_of g b place with
+      | shared_loan    -> failed_pair (refuse g violated_type at)
+      | unstated_place -> not_lowered g at
+      | writable_place -> (
+        let (ty, operand) := lower_index g b place;
+        match generation_failed g with
+          | true  -> (0, 0)
+          | false -> (exclusive_type ty, operand)
+      )
+  )
+
+// mut e lends a range. Any other place waits, as in the checker.
+let lend_range :=
+  | (g b : bytes) (head argument : u32) : (u32, u32) ->
+    match selects_range b (unwrapped b argument) with
+      | true  -> lower_exclusive g b argument
+      | false -> failed_pair (out_of_scope g b head)
+
+// An input that takes a loan borrows the cell or the array that its argument names.
+// An exclusive input takes the array that a local owns or a range as such a loan.
+let lower_argument :=
+  | (g b : bytes) (argument expected : u32) : (u32, u32) -> match true with
+    | _ when is_loan expected -> (
+      let (ty, operand) := lend_local g b argument;
+      match named_owner g b argument with
+        | _ when generation_failed g -> (0, 0)
+        | 0 -> (ty, operand)
+        | _ when opposite (is_exclusive expected) -> (ty, operand)
+        | _ when is_array (lent_inside ty)        -> (exclusive_type ty, operand)
+        | _                                       -> (ty, operand)
+    )
+    | _ when opposite (is_exclusive expected)       -> lower g b argument
+    | _ when selects_range b (unwrapped b argument) -> lower_exclusive g b argument
+    | _                                             -> lower g b argument
+
+// xs[i] := e; checks i, runs e and writes last, as chapter 10 reads the right side
+// first. So e may read xs or write to it. The elements copy, so nothing drops.
+let lower_write :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let target  := unwrapped b (first_child b node);
+    let operand := first_child b target;
+    let index   := match node_kind b target = tree_index with
+      | true  -> child_of b (sibling_of b operand)
+      | false -> 0;
+    let at    := node_start b node;
+    let start := node_start b operand;
+    let owner := named_owner g b operand;
+    let fixed := match owner with
+      | 0 -> false
+      | _ -> opposite (local_mutable g (owner - 1));
+    let named := node_kind b (unwrapped b operand) = tree_name;
+    let plain := match true with
+      | _ when index = 0                -> false
+      | _ when selects_range b target   -> false
+      | _ when 0 < next_sibling b index -> false
+      | _ when node_with b node tree_assignment role_update -> named
+      | _                                                   -> false;
+    let access := match plain with
+      | true  -> access_of g b operand
+      | false -> unstated_place;
+    match access with
+      | unstated_place -> not_lowered g at
+      | shared_loan    -> failed_pair (refuse g violated_type start)
+      | writable_place -> match fixed with
+        | true  -> failed_pair (refuse g violated_ownership start)
+        | false -> write_element g b node operand index at
+  )
+
+let write_element :=
+  | (g b : bytes) (node operand index at : u32) : (u32, u32) -> (
+    let (found, block) := lend_local g b operand;
+    let (_, element, extent, start) := viewed g found block;
+    let place := match true with
+      | _ when generation_failed g -> 0
+      | _ when extent = 0          -> lacking g lacking_expression (node_start b index)
+      | _                          -> lower_place g b index (extent - 1);
+    let written := sibling_of b (first_child b node);
+    let _       := expect g b written element;
+    let (ty, value) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> lower g b written;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when checked_type g b written ty element = 0 -> (0, 0)
+      | _ when opposite (still_lent g b operand) ->
+        failed_pair (refuse g violated_ownership (node_start b operand))
+      | _ -> (
+        let _     := note_effect g;
+        let width := words_of element;
+        let _     := match width with
+          | 0 -> 0
+          | _ -> (
+            let _ := reserve_wildcard g at;
+            let _ := emit_on_line g 0 "let _ := ";
+            write_words g b block start place width value 0
+          );
+        (type_unit, 0)
+      )
+  )
+
+// One statement stores all words of the element, as new_block does for a literal.
+let write_words :=
+  | (g b : bytes) (block start place width value i : u32) : u32 -> match i = width with
+    | true  -> emit_byte g 59
+    | false -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> emit_on_line g 2 "+ ";
+      let _ := emit_text g "block_put m ";
+      let _ := emit_place g b block start place width i;
+      let _ := emit_byte g 32;
+      let _ := emit_operand g b (value + i);
+      write_words g b block start place width value (i + 1)
+    )

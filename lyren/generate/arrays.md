@@ -30,6 +30,8 @@ let main :=
   tuple, an option and a function value hold no array yet.
 - A numeral that is checked against `fin n` is a type error from `n` on. Nothing
   else makes a `fin` here, and no operator, match or hole reads one yet.
+- `mut (array t n)` and `mut (slice t n)` are the exclusive loans, see
+  [Writes](#writes).
 - `slice t n` lends `n` such elements and `slice t` a number of them that it hides,
   see [Slices](#slices).
 - [composed.lyr](composed.lyr) reads these types. Their records lie in the table
@@ -89,7 +91,46 @@ let main :=
   `xs[i..c]` up to the numeral `c`. Two numerals state the length. One past the
   length and a range that runs backwards are type errors, and any other range is
   unsupported `expression`, as in the [checker](../elaborate/slices.md).
-- **Captures.** A clause value and a future may hold a slice.
+- **Captures.** A clause value and a future may hold a shared slice.
+
+## Writes
+
+`xs[i] := e;` replaces an element in the block of the array, so every loan of it reads
+the new one:
+
+```lyren
+let set :=
+  | (s : mut (slice u32 2)) (n : u32) -> (
+    s[0] := n;
+    s[1] := s[0] + 1;
+  )
+
+let main :=
+  | () -> (
+    let xs : array u32 4 := mut [1, 2, 3, 4];
+    set (mut xs[1..3]) 7;
+    xs[1] * 10 + xs[2]
+  )
+```
+
+`main` gives 78. [writes.lyr](writes.lyr) lowers the write.
+
+- **Order.** `i` runs, then `e`, and the write comes last, as one `let _ := block_put`
+  for all words of the element. `i` needs the evidence that a read needs. Elements
+  copy, so the old one needs no drop.
+- **Places.** `xs` is a local that `let xs := mut e;` bound to the array of a call or a
+  literal `e`, or an exclusive loan. The first is marked in its local's record. A write
+  to another array that a local owns is an ownership error, and one through a shared
+  loan is a type error.
+- **Exclusive loans.** `mut (array t n)` and `mut (slice t n)` have type codes of their
+  own and the same words as the shared loans. Such an input takes an array that a local
+  owns, a new one, another exclusive loan or a range of these, with `mut` before the
+  range or without. An exclusive loan passes for a shared one and never the other way.
+- **What the checker proves.** Two exclusive loans never share an element, an exclusive
+  loan moves where it is bound again, and only a `ref` input reads through one. The
+  generator relies on this and does not look for it again.
+- `(a; b;)` gives `()`. One whose last value owns storage is unsupported, since that
+  would have to drop before the locals do.
 
 ## What proves an index
 
@@ -138,8 +179,9 @@ limit 14.
   loop that makes an array in each turn is as deep as it has turns. One whose
   array moves into a call that ends before the next turn is not.
 - An index in hex.
-- Arrays of arrays and of owned elements, writes and `stack.array`.
-- `mut` before a slice or an array and in a type.
+- Arrays of arrays and of owned elements, and `stack.array`.
+- `mut xs` of a local, `mut e` of a call that gives no array, and a write through a
+  loan that a clause or a future captures.
 - A range of an array that no local holds, as of a value of the unit, whose array
   would have to last as long as the slice.
 - A slice in an option, a tuple, a record or a cell, and one for a type parameter.
