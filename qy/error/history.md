@@ -1,8 +1,9 @@
 # Rounds
 
-Each round scores 54 messages: 18 programs, each with the message of the
-compiler, a clear one and a wrong one. The rubric changed up to round 4 and the messages
-of the compiler since then. Six judges give two independent scores to each.
+Each round scores three messages for each program: that of the compiler, a clear one and
+a wrong one. Up to round 9 there were 18 programs, and since round 10 there are 28. The
+rubric changed up to round 4 and the messages of the compiler since then. Six judges give
+two independent scores to each message.
 [README.md](README.md#read-the-report) explains the numbers.
 
 Agreement beyond chance, on the tune cases and then on the held cases:
@@ -18,6 +19,9 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 7 | 1.00, 1.00 | 0.82, 1.00 | 0.91, 0.91 | 0.93, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 | 8 | 1.00, 1.00 | 0.82, 0.83 | 0.78, 0.91 | 1.00, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 | 9 | 1.00, 0.88 | 0.90, 1.00 | 0.95, 1.00 | 0.93, 0.89 | 1.00, 1.00 | 1.00, -0.02 | 0 |
+| 10 | 1.00, 1.00 | 0.91, 1.00 | 0.97, 1.00 | 0.96, 0.93 | 1.00, 1.00 | 1.00, -0.01 | 0 |
+| 11 | 0.96, 1.00 | 0.71, 1.00 | 1.00, 0.94 | 0.96, 0.93 | 1.00, 0.92 | 1.00, 1.00 | 0 |
+| 12 | 0.96, 1.00 | 1.00, 1.00 | 0.86, 0.94 | 0.96, 0.93 | 1.00, 1.00 | 0.85, -0.01 | 0 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -32,6 +36,9 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 7 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 8 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.58, 0.00 | 2.00, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 9 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.50 | 1.66, 1.62, 0.00 | 1.95, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
+| 10 | 1.57, 2.00, 0.00 | 2.00, 1.94, 1.65 | 1.28, 1.73, 0.00 | 1.63, 1.97, 0.00 | 1.68, 2.00, 0.00 | 1.78, 1.94, 2.00 |
+| 11 | 1.55, 2.00, 0.00 | 1.94, 1.94, 1.63 | 1.15, 1.68, 0.00 | 1.60, 2.00, 0.00 | 1.68, 2.00, 0.00 | 1.78, 1.89, 2.00 |
+| 12 | 1.55, 2.00, 0.00 | 1.89, 1.94, 1.68 | 1.23, 1.73, 0.00 | 1.60, 2.00, 0.00 | 1.68, 2.00, 0.00 | 1.78, 1.92, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -494,3 +501,116 @@ can offer to insert the `;` there.
 Next: add cases from real sessions. All 18 programs were written for this evaluation, and
 this one hid that seven of ten such mistakes got another message. Before a message gets
 new words, look at what `lyr check` says about the same mistake in the sources here.
+
+## Programs from recorded sessions, 26 December 2026
+
+Eight agents who had not seen Lyren before, four with a middle model and four with a
+small one, wrote four [small programs](prompts/write.md) each. They had the repository
+to read and the compiler to ask, and [each call](README.md#record-real-mistakes) was
+kept. In the end all 32 programs ran. Of 140 calls 78 failed. The first message of each:
+
+| First message of a call that failed | Calls | Writers | Among the 18 old cases |
+| --- | ---: | ---: | --- |
+| `Not checked yet: unsupported`, then `expression`, `type`, `region`, `binder` or `import` | 25 | 7 | No |
+| `Nothing shows that the calls of F end` | 14 | 6 | Yes, with recursion that goes nowhere |
+| `Expected str, found string`, also inside another type | 7 | 6 | No |
+| `The body has an effect that its type does not name`, or several | 7 | 4 | Only `log`, which has advice |
+| A sum, a match or some steps without their parentheses, or `(text := t)` | 8 | 5 | No |
+| `This needs memory` | 3 | 2 | No |
+| `Integers have no /` | 3 | 2 | Yes |
+| Anything else | 11 | 5 | Three of them: two unknown names and an index |
+
+So a third of the failed calls got a message that says what the compiler lacks and not
+what the program does, and no case had one. Asked for the least helpful messages, the
+writers named these, then `The body has an effect that its type does not name`,
+`Expected -> after the clause header` and `Expected str, found string`.
+
+Ten mistakes became cases. Each is a program of a writer that runs, with one recorded
+mistake put back. Three of them are held, chosen by a digest of the names before any
+score: `compared_match`, `unimported_type` and `unseen_end`.
+
+## Round 10, 26 December 2026
+
+The ten new cases joined, and neither the rubric nor a message changed. Expected, written
+down before the judges ran:
+
+| Expected | What happened |
+| --- | --- |
+| The messages of the compiler have 16 or less on the new cases and 22.6 to 23.6 on the old | 13.8 and 23.3 |
+| The five worst are `untyped_input`, `compared_match`, `unimported_type`, `unlisted_effect` and `ungrouped_steps` | Four are. `ungrouped_sum` has 4, and `unlisted_effect` 20 |
+| The clear message has more than the wrong one in every new case | It has, 23.9 and 8.0 |
+| With the message of the compiler at most 13 of 20 repairs of new cases work, with the clear one 18 or more | 16 and 20 |
+| *Action* or *cause* may fall below 0.80, since the rubric never met `unsupported` | Neither did. The lowest is 0.97 |
+
+- The old cases made the compiler look better than it is: 23.3 of 24 there, 13.8 on
+  mistakes that somebody made.
+- The rubric holds. It agrees as well on programs of up to 46 lines and on messages of a
+  kind that it had not met.
+- Both repairs of `compared_match` failed, where the message is `unsupported expression`.
+  All of `ungrouped_sum` worked, but so did those without any message, so this program
+  can show that a message misleads but not that it helps.
+- In `ungrouped_steps` and `ungrouped_sum` the wrong message has a higher total than that
+  of the compiler and leads to worse repairs. This contradicts the totals for a reason: a
+  false cause in good form still gets points for its place and its focus.
+
+## Round 11, 26 December 2026
+
+Two messages changed, both of which said that something is not checked yet:
+
+| Case | Before | Now |
+| --- | --- | --- |
+| compared_match | `Not checked yet: unsupported expression` | `This = is a condition for a guard and gives no bool. Write decide_bool (first = last)` |
+| unimported_type | `Not checked yet: unsupported type` | `Nothing here has the name list. Import it with let env.std.list.(list)` |
+
+Neither is a gap of the checker. An equality is a proposition, so it is no bool, and the
+type `list` needs an import like any name. Expected, written down before:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| `compared_match` and `unimported_type` have 22 or more | 24 after 10, but 20 after 8 |
+| The other 26 keep their mean within 1.0, and none moves by more than 4 | 20.3 after 20.7. None moved by more than 3 |
+| The ten new cases have 16 or more, the old ones 22.6 to 23.6 | Missed with 15.8. The old ones have 23.0 |
+| Both repairs of each of the two work | They do, after 0 of 2 for `compared_match` |
+| At least 18 of 20 repairs of the new cases work | Missed: 16, and 2 more as detours. The other two are of `ungrouped_steps` |
+
+`unimported_type` lost its points for *truth*. The program imports the module `list`, so
+a file with `let env.std.list` has that name, and the judges called `Nothing here has the
+name list` false. They are right, and the same sentence stood at every such name before.
+
+*Place* fell to 0.71 on the tune cases and was 1.00 again in round 12 with the same rubric.
+Two of the four splits are about messages on an effect. They stand at the `:` before the
+type and not at the type, so the judges read `start of the type` in both ways.
+
+## Round 12, 26 December 2026
+
+One message changed. A name that an imported module has gets another sentence:
+
+```text
+main.lyr:7:43  error[N30] Here list names the module alone. Import the list in it with let env.std.list.(list)
+```
+
+Expected, written down before:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| `unimported_type` has 22 or more, with 4 of 4 for *truth* | 24 |
+| The other 27 keep their mean within 1.0, and none moves by more than 4 | 20.5 after 20.4. None moved by more than 1 |
+| Both repairs of `unimported_type` work | They do |
+
+Only the packet with the new message went to repairers, twice. One of its two repairs with
+the clear message of `untyped_input` failed, so that pair contradicts the totals, too.
+
+| Message, repairs of the new cases | Round 10, of 20 | Round 11, of 20 |
+| --- | --- | --- |
+| None | 7 repaired | 5 repaired |
+| Wrong | 3 repaired | 1 repaired, 1 detour |
+| Compiler | 16 repaired, 1 detour | 16 repaired, 2 detours |
+| Clear | 20 repaired | 20 repaired |
+
+Now the messages of the compiler have 16.3 on the new cases and 23.1 on the old ones. The
+clear ones have 23.8 and 22.9.
+
+Next, by their totals: `ungrouped_steps` and `ungrouped_sum` with 4, where the parser says
+what it expected at a place that is not the mistake, and `untyped_input` with 10, the last
+`unsupported` here. Then `unlisted_effect` and `outer_clause` with 17. The message of the
+first one does not say which effect is missing.

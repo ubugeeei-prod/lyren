@@ -1,6 +1,7 @@
 # Quality of compile errors
 
-Agents score what `lyr check` says about 18 programs with one mistake each.
+Agents score what `lyr check` says about 28 programs with one mistake each. Ten of the
+mistakes come from recorded sessions, where agents wrote programs and had to repair them.
 The scores say which messages to improve first. They are only worth something if the
 [rubric](rubric.md) is, so each round also measures the rubric, and the report says what
 to change in it. [history.md](history.md) records what each round changed and why.
@@ -10,6 +11,7 @@ to change in it. [history.md](history.md) records what each round changed and wh
 | [rubric.md](rubric.md) | The criteria. Each heading of the third level is one, with the scores 0, 1 and 2 |
 | [prompts/judge.md](prompts/judge.md) | The task of a judge, who scores messages with the rubric |
 | [prompts/repair.md](prompts/repair.md) | The task of a repairer, who mends programs with nothing but the messages |
+| [prompts/write.md](prompts/write.md) | The task of a writer, whose mistakes may become cases |
 | [cases](cases/) | The programs, their repairs and two written messages for each |
 | [repairs](repairs/) | Every repair that was tried and how it ended, with a digest of its program and message. Each round has a file, and the first one, `4.tsv`, holds rounds 1 to 4 |
 | [collect.lyr](collect.lyr), [replay.lyr](replay.lyr), [score.lyr](score.lyr) | The tools of a round. [spec.lyr](spec.lyr) tests what they compute |
@@ -48,7 +50,8 @@ for tool in collect replay score; do
 done
 ```
 
-Each judge and each repairer reads one packet and took about 85,000 tokens and a minute.
+Each judge and each repairer reads one packet and took about 100,000 tokens and one to
+three minutes.
 
 1. Name the round and make its packets. It stops if the compiler accepts one of the broken
    programs by now, or if a repair no longer runs.
@@ -168,19 +171,42 @@ Try out both kinds of help. The clear one has to repair the program, and the wro
 must not. Put about one case of three into the held set, and choose before you see
 a score. New cases need repairers, since they have no repairs yet.
 
+### Record real mistakes
+
+A mistake that somebody made is worth more than one that you think of. Give each writer a
+directory of its own with this file as `lyr`, which keeps every call. Set `log` to an
+empty directory outside of it and `real` to the path in `.work/boot-path`:
+
+```bash
+#!/usr/bin/env bash
+log=/absolute/log/w1 real=/absolute/boot/lyr
+n=$(printf '%s/%03d' "$log" "$(ls "$log" | wc -l)"); mkdir "$n"
+printf '%s\n' "$*" > "$n/args"
+for a in "$@"; do [[ $a == *.lyr && -f $a ]] && cp "$a" "$n/"; done
+timeout 60 "$real" "$@" > "$n/out" 2>&1; code=$?
+echo $code > "$n/status"; cat "$n/out"; exit $code
+```
+
+Start the writers with [the task](prompts/write.md), a list of tasks each, their directory
+and a copy of the repository to read. Eight of them took about 120,000 tokens and up to
+four minutes each. Then count the first message of each call that failed, and look at the
+frequent ones and at those that the writers name in their answers. For a case take a
+program that ran in the end, put one recorded mistake back and check that the message is
+the recorded one.
+
 ## Limits
 
 - The judges and repairers are language models. They stand in for people and were not
   compared with any.
-- One author, an AI, wrote the programs, their causes, both written messages and the
+- One author, an AI, wrote 18 of the programs, all causes, both written messages and the
   rubric. The held cases limit how much a change can fit to what its author has seen, but
-  they come from the same hand. Cases from real sessions would be more independent.
-- In 13 of the 18 cases the compiler says the same sentence with another name of a check,
-  and the rubric says what that counts. Judges score these in one go, so a part of the
-  agreement comes cheap. It means less the more the messages differ.
-- The programs have at most 16 lines. In a small program the place alone gives much
-  away, so the repairs show less of what a message is worth than those of a large
-  program would.
+  they come from the same hand. The ten programs from sessions are by other agents, who
+  are language models too. No case comes from a person.
+- The writers read this repository, which is where they learned the language. Somebody who
+  knows only another language makes other mistakes.
+- Most programs have less than 20 lines, and the longest has 46. In a small program the
+  place alone gives much away. Seven of ten repairs work without any message, so they
+  show less of what a message is worth than those of a large program would.
 - Only the full dialect is covered. S0 and the dependent checker have messages of their own.
 - No CI job runs a round, because it needs a model. CI builds the tools with `./x build`
   and runs their suite with `./x check`.
