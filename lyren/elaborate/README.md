@@ -118,8 +118,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     [refinements.lyr](refinements.lyr) checks a [refinement](refinements.md) and what
     enters and leaves it.
 27. [arrays.lyr](arrays.lyr) checks the type of an array, its literal, the
-    element `xs[i]` and `stack.array t n`. [places.lyr](places.lyr) before it tells
-    which places may change.
+    element `xs[i]` and `stack.array t n`. [places.lyr](places.lyr) tells which places
+    may change and [elements.lyr](elements.lyr) what a pattern takes of an element.
 28. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
 29. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
 30. [forms.lyr](forms.lyr) reads the type that a tree denotes.
