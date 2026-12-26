@@ -1,0 +1,328 @@
+// Run from the repository root. Argument one is the builder's private
+// directory with web, c0 and filter. Each invocation exercises the actual
+// filter boundary, including its exit status and all diagnostic bytes.
+let env.memory := 3
+
+let env.deps.driver.native.host.(argument, append_bytes, host_error, equal_prefix)
+let env.deps.driver.native.host.(read_file, write_file, spawn, wait_process, transfer)
+let env.deps.driver.native.host.(argv, arg, no_args)
+let env.deps.driver.native.host.(process_result, exited, signaled, failed)
+let env.deps.compiler.backends.native.process.(process_exit)
+
+let stage := (
+  | expand
+  | twice
+  | reject
+  | render
+  | wrong_type
+)
+
+let main :=
+  | () -> (
+    let (n, work) := argument 1;
+    match n with
+      | 0                   -> fail "missing build directory"
+      | _ when host_error n -> fail "missing build directory"
+      | _ -> (
+        let server := load "lyren/std/web/server.lyr";
+        let _ := pages work server;
+        let _ := whitespace work;
+        let _ := indentation work server;
+        let _ := transparent work;
+        let _ := diagnostics work server;
+        let _ := transfer false 1 "Web macros passed.\n" 0;
+        0
+      )
+  )
+
+let pages :=
+  | (work server : bytes) : u32 -> (
+    let card := load "lyren/compiler/macros/card.lyr";
+    let _ := check work render (link card server)
+      "<article class=\"card\">\n  <h2>Lyren &amp; Vega</h2>\n</article>\n";
+    let jp := "\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e ";
+    let title := append_bytes "(let x := \"<&>\\\"'\"; template \"\"\"" jp;
+    let html  := append_bytes title "{{ x }}{{x}}\"\"\")";
+    let safe  := "&lt;&amp;&gt;&quot;&#39;";
+    let _ := check work render (program html server)
+      (append_bytes jp (append_bytes safe safe));
+    let _ := check work render
+      (program "template \"\"\"a\"\"\"\"\"\"b {{{{c}} \\n\"\"\"" server)
+      "a\"\"\"b {{c}} \\n";
+    let _ := check work render
+      (program "template \"\"\"name=\"lyren\"\"\"\"" server)
+      "name=\"lyren\"";
+    let _ := check work render
+      (program "template \"\"\"a\"\"b\"\"\"" server)
+      "a\"\"b";
+    let _ := check work render
+      (program "style \"\"\"a {color:red}\"\"\"" server)
+      "a {color:red}";
+    let _ := check work render
+      (program "style (card, \"\"\"h2 {color:red}\"\"\")" server)
+      "@scope (.card) {h2 {color:red}}";
+    let _ := check work render
+      (program "style \"\"\"\n  div {\n    color:red\n  }\n\"\"\"" server)
+      "div {\n  color:red\n}";
+    let _ := check work render
+      (program "style (card, \"\"\"\n  h2 {color:red}\n\"\"\")" server)
+      "@scope (.card) {h2 {color:red}}";
+    let pre := append_bytes "(let x := \"<a>\\n    b\"; "
+      "template \"\"\"\n    <pre>\n      {{x}}\n    </pre>\n  \"\"\")";
+    let _ := check work render (program pre server)
+      "<pre>\n  &lt;a&gt;\n    b\n</pre>";
+    // Standalone and explicit dedent forms consume no server bindings.
+    let _ := check work render
+      "let main := | () -> write (get (dedent \"\"\"\n    {{L}}\n  \"\"\", 2))"
+      "L";
+    check work render
+      "let main := | () -> write (get (\"\"\"\n    {{L}}\n  \"\"\", 2))"
+      "L"
+  )
+
+// Compare the generated literals as source bytes, before C0 decodes them.
+let whitespace :=
+  | (work : bytes) : u32 -> (
+    let _ := literal work " x  " "\" x  \"";
+    let _ := literal work "\n    one\n      two\n  " "\"one\\n  two\"";
+    let _ := literal work "\n    one\n  two\n" "\"  one\\ntwo\"";
+    let _ := literal work "\r\n\tone\r\n\t\ttwo\r\n" "\"one\\x0d\\n\\x09two\"";
+    let _ := literal work "\n  a\n\n \n  b\n\n" "\"a\\n\\n\\nb\\n\"";
+    let _ := literal work "\n\n  a\n     \n  b\n" "\"\\na\\n   \\nb\"";
+    let _ := literal work "\n  a\n \tb\n" "\" a\\n\\x09b\"";
+    let _ := literal work "\n  a\n\tb\n" "\"\\n  a\\n\\x09b\\n\"";
+    let _ := literal work "\n  a\nb\n" "\"\\n  a\\nb\\n\"";
+    let _ := literal work "\n  \n" "\"\\n  \\n\"";
+    let _ := literal work "\n  a\n  b" "\"\\n  a\\n  b\"";
+    let _ := literal work "a\n  b\n  " "\"a\\n  b\\n  \"";
+    let _ := literal work "" "\"\"";
+    let _ := literal work "\"" "\"\\\"\"";
+    let _ := literal work "\"\"" "\"\\\"\\\"\"";
+    let _ := literal work "tail\"" "\"tail\\\"\"";
+    let _ := literal work "tail\"\"" "\"tail\\\"\\\"\"";
+    let _ := literal work "a\"\"\"\"\"\"b" "\"a\\\"\\\"\\\"b\"";
+    let _ := literal work "\"\"\"\"\"\"" "\"\\\"\\\"\\\"\"";
+    let _ := literal work "\n  a\"\"\"\"\"\"b\n  {{x}}\n" "\"a\\\"\\\"\\\"b\\n{{x}}\"";
+    let _ := literal work "// {{name}}" "\"// {{name}}\"";
+    let gap := repeated 32 120000;
+    literal work (append_bytes "\n" (append_bytes gap "x\n")) "\"x\""
+  )
+
+let literal :=
+  | (work body expected : bytes) : u32 -> (
+    let raw := append_bytes "\"\"\"" (append_bytes body "\"\"\"");
+    let _ := check work expand raw expected;
+    check work expand (append_bytes "dedent " raw) expected
+  )
+
+let indentation :=
+  | (work server : bytes) : u32 -> (
+    let child := append_bytes "(let x := \"<&\\n b\"; "
+      "template (indent := 2, \"\"\"\n    <pre>\n      {{x}}\n    </pre>\n  \"\"\"))";
+    let _ := check work render (program child server)
+      "  <pre>\n    &lt;&amp;\n b\n  </pre>";
+    let _ := check work render
+      (program "template (indent := keep, \"\"\"\n  a\n    b\n  \"\"\")" server)
+      "\n  a\n    b\n  ";
+    let _ := check work render
+      (program "style (indent, \"\"\"h2 {}\"\"\")" server)
+      "@scope (.indent) {h2 {}}";
+    let _ := check work render
+      (program "style (card, indent := 2, \"\"\"\n  h2 {}\n  h3 {}\n\"\"\")" server)
+      "@scope (.card) {  h2 {}\n  h3 {}}";
+    let _ := check work render
+      (program "style (indent, indent := 2, \"\"\"h2 {}\"\"\")" server)
+      "@scope (.indent) {  h2 {}}";
+    let _ := check work render
+      (program "style (indent := 1, \"\"\".a {}\"\"\")" server)
+      " .a {}";
+    let _ := check work expand "dedent (indent := 0, \"\"\"\n  x\n\"\"\")"
+      "\"x\"";
+    let _ := check work expand
+      "dedent (indent := 2, \"\"\"\n  x\n\n  \"\"\"\"\"\"y\n\n\"\"\")"
+      "\"  x\\n\\n  \\\"\\\"\\\"y\\n\"";
+    let _ := check work expand
+      "dedent (indent := 1, \"\"\"\r\n\tx\r\n\r\n\ty\r\n\"\"\")"
+      "\" x\\x0d\\n\\x0d\\n y\"";
+    let _ := check work expand "dedent (indent := keep, \"\"\"\r\n\t{{x}}\r\n\"\"\")"
+      "\"\\x0d\\n\\x09{{x}}\\x0d\\n\"";
+    let _ := check work expand "dedent (indent := 2, \"\"\"\n  x\n    \n  y\n\"\"\")"
+      "\"  x\\n  \\n  y\"";
+    let _ := check work expand "dedent (indent := 3, \"\"\"\"\"\")"
+      "\"\"";
+    check work expand "dedent (indent := 64, \"\"\"x\"\"\")"
+      (append_bytes "\"" (append_bytes (repeated 32 64) "x\""))
+  )
+
+let transparent :=
+  | (work : bytes) : u32 -> (
+    let _ := unchanged work "let style := | (s : bytes) : bytes -> s";
+    let _ := unchanged work "let f := | () -> style (\"title\")";
+    let _ := unchanged work "template \"indented\" dedent \"plain\" style \"body\"";
+    let _ := unchanged work
+      "// template \"\"\"{{bad + 1}}\"\"\"\n// dedent \"\"\"x\"\"\"";
+    let _ := unchanged work
+      "let g := | () -> \"\\\"template \\\"\\\"\\\"{{abc}}\\\"\\\"\\\"\"";
+    let _ := unchanged work "let h := | () -> \"style (card, \\\".x{}\\\") // text\"";
+    let _ := unchanged work "style (indent) template (indent) dedent (indented)";
+    let _ := unchanged work "let my_template := template\nlet my_style := style";
+    let _ := check work twice "// \"\"\"{{bad}}\n\"\"\"ok\"\"\""
+      "// \"\"\"{{bad}}\n\"ok\"";
+    let _ := check work twice "my_template \"\"\"{{name}}\"\"\""
+      "my_template \"{{name}}\"";
+    check work twice "let f := | () -> template \"\"\"hello\"\"\""
+      "let f := | () -> (let _ := web_raw \"hello\"; 0)"
+  )
+
+let unchanged :=
+  | (work source : bytes) : u32 -> check work expand source source
+
+let diagnostics :=
+  | (work server : bytes) : u32 -> (
+    let _ := check work reject "style \"\"\"{{value}}\"\"\""
+      "style must be static@9\n";
+    let _ := check work reject "text template \"\"\"{{x + 1}}\"\"\""
+      "expected }}@21\n";
+    let _ := check work reject "template \"\"\""
+      "unterminated literal@12\n";
+    let _ := check work reject "\"\"\"abc"
+      "unterminated literal@6\n";
+    let _ := check work reject "template (indent := 2, \"\"\"ok\"\"\""
+      "expected )@31\n";
+    let _ := check work reject "a\x00b"
+      "zero byte@1\n";
+    let _ := check work reject "template \"\"\"\n  a\n    {{x + 1}}\n\"\"\""
+      "expected }}@25\n";
+    let _ := check work reject
+      "style (card, \"\"\"\r\n  .a {\r\n    {{value}}\r\n  }\r\n\"\"\")"
+      "style must be static@30\n";
+    let _ := check work reject "dedent (indent := 0, \"\"\"\n  x\n  \"\"\"xx)"
+      "expected )@34\n";
+    let _ := check work reject "template (indent = 2, \"\"\"x\"\"\")"
+      "expected :=@17\n";
+    let _ := check work reject "template (indent := -1, \"\"\"x\"\"\")"
+      "expected indent 0..64 or keep@20\n";
+    let _ := check work reject "style (indent := 65, \"\"\".x\"\"\")"
+      "indent exceeds 64@18\n";
+    let _ := check work reject "dedent (indent := 999999999999, \"\"\"x\"\"\")"
+      "indent exceeds 64@19\n";
+    let _ := check work reject "dedent (indent := keep \"\"\"x\"\"\")"
+      "expected comma after indent@23\n";
+    let _ := check work reject "dedent (indent := 3, x)"
+      "expected triple quote@21\n";
+    let _ := check work reject "style (card, indent := 2, \"\"\"{{value}}\"\"\")"
+      "style must be static@29\n";
+    let _ := check work reject "template (indent := 2, \"\"\"\n  {{x + 1}}\n\"\"\")"
+      "expected }}@33\n";
+    let _ := check work reject "template \"\"\"one\"\"\"\"\"\"two{{ + 1}}\"\"\""
+      "expected a name@27\n";
+    let _ := check work reject (repeated 120 122880) "source too large@122879\n";
+    let slashes := append_bytes "template \"\"\""
+      (append_bytes (repeated 92 62000) "\"\"\"");
+    let _ := check work reject slashes "expansion too large@122879\n";
+    check work wrong_type (program "(let x := 17; template \"\"\"{{x}}\"\"\")" server)
+      "E11@75\n"
+  )
+
+let repeated :=
+  | (c n : u32) : bytes -> fill (alloc n) c n
+
+let fill :=
+  | (b : bytes) (c n : u32) : bytes -> match n with
+    | 0 -> b
+    | _ -> (let _ := put (b, n - 1, c); fill b c (n - 1))
+
+let program :=
+  | (expr server : bytes) : bytes -> link (append_bytes "let main := | () -> " expr)
+    server
+
+let link :=
+  | (source server : bytes) : bytes -> append_bytes source (append_bytes "\n\n" server)
+
+let check :=
+  | (work : bytes) (mode : stage) (source expected : bytes) : u32 -> (
+    let input := append_bytes work "/macros.in";
+    let next  := append_bytes work "/macros.out";
+    let final := append_bytes work "/macros.result";
+    let n := write_file input source;
+    let _ := match n = size source with
+      | true  -> 0
+      | false -> fail input;
+    let status := match mode with
+      | reject     -> 1
+      | expand     -> 0
+      | twice      -> 0
+      | render     -> 0
+      | wrong_type -> 0;
+    let _ := run work "/web" input next false status;
+    let result := match mode with
+      | reject     -> next
+      | expand     -> next
+      | twice -> (
+        let _ := verify input next expected;
+        let _ := run work "/web" next final false 0;
+        final
+      )
+      | render     -> execute work next final
+      | wrong_type -> (let _ := run work "/c0" next final false 1; final);
+    verify input result expected
+  )
+
+let verify :=
+  | (input result expected : bytes) : u32 -> (
+    let value := load result;
+    let same := match size value = size expected with
+      | true  -> equal_prefix value expected (size value)
+      | false -> false;
+    match same with
+      | true  -> 0
+      | false -> (
+        let _ := transfer false 2 (append_bytes "Expected " expected) 0;
+        let _ := transfer false 2 (append_bytes "\nReceived " value) 0;
+        fail input
+      )
+  )
+
+let execute :=
+  | (work source final : bytes) : bytes -> (
+    let ir := append_bytes work "/macros.b0";
+    let exe := append_bytes work "/macros.page";
+    let _ := run work "/c0" source ir false 0;
+    let _ := run work "/filter" ir exe true 0;
+    let _ := run work "/macros.page" "/dev/null" final false 0;
+    final
+  )
+
+let run :=
+  | (work tool input output : bytes) (exe : bool) (status : u32) : u32 -> (
+    let path := append_bytes work tool;
+    let log  := append_bytes work "/macros.log";
+    let pid  := spawn (arg (path, no_args)) input output log exe;
+    match wait_process pid with
+      | exited code -> match code = status with
+        | true  -> 0
+        | false -> fail (append_bytes "unexpected exit from " path)
+      | signaled _ -> fail (append_bytes "signal from " path)
+      | failed _ -> fail (append_bytes "cannot launch " path)
+  )
+
+let load :=
+  | (path : bytes) : bytes -> (
+    let buf := alloc 8192;
+    let n   := read_file path buf;
+    match host_error n with
+      | true  -> (let _ := fail path; alloc 0)
+      | false -> take buf (alloc n) n
+  )
+
+let take :=
+  | (src dst : bytes) (n : u32) : bytes -> match n with
+    | 0 -> dst
+    | _ -> (let _ := put (dst, n - 1, get (src, n - 1)); take src dst (n - 1))
+
+let fail :=
+  | (path : bytes) : u32 -> (
+    let _ := transfer false 2 (append_bytes "\nMacro test failed at " path) 0;
+    let _ := transfer false 2 "\n" 0;
+    process_exit 1
+  )

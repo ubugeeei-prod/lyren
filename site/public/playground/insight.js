@@ -1,29 +1,18 @@
-// Run the Lyren highlighter off the UI thread. Convert its per-byte output
-// to UTF-16 offsets, matching the DOM, textarea and symbols.lyr.
+import { LineIndex, createTokenizer } from './highlight.js'
+
+// The main thread sends only changed rows. A single response transfers
+// compact class bytes for UTF-16 ranges without cloning the source again.
 if (typeof document === 'undefined') {
   const lexer = fetch('/playground/wasm/tokens.wasm', { redirect: 'error' })
-    .then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)).catch(() => null)
+    .then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b))
+    .then(createTokenizer).catch(() => null)
   self.onmessage = async ({ data }) => {
-    const bytes = new TextEncoder().encode(data)
-    const module = await lexer
-    if (!module || bytes.length > 81919) return postMessage([])
-    let at = 0, out = 0, last = -1, offset = 0
-    const spans = []
-    const read = () => at < bytes.length ? bytes[at++] : -1
-    const write = kind => {
-      if (last !== kind) {
-        if (spans.length >= 16384) throw new Error('Highlight budget exceeded')
-        spans.push(offset, kind)
-        last = kind
-      }
-      const byte = bytes[out++]
-      if (byte < 128 || byte >= 192) offset += byte >= 240 ? 2 : 1
-    }
     try {
-      new WebAssembly.Instance(module, { env: { read, write } }).exports.run()
-      postMessage(offset === data.length ? spans : [])
+      const lex = await lexer
+      const classes = lex(data)
+      postMessage(classes, [classes.buffer])
     } catch {
-      postMessage([])
+      postMessage(null)
     }
   }
 }
@@ -41,7 +30,9 @@ export function connect({ onEdit, onRun, onUses, notify }) {
   const menu = document.querySelector('.suggest')
   const ja = document.documentElement.lang === 'ja'
   const history = []
-  let code = '', rows = [], parts = [], lines = []
+  const index = new LineIndex()
+  const lines = index.starts
+  let code = '', rows = [], fallback = null, nodes = 0
   let worker, pending, releaseTab = false, menuIndex = 0, menuAt = -1
   let awaitingSymbols = -1
   const lineHeight = 24, pad = 16
@@ -59,7 +50,13 @@ export function connect({ onEdit, onRun, onUses, notify }) {
   }
 
   const line = offset => floor(lines, offset, n => n)
-  const part = offset => parts[floor(parts, offset, p => p.start)]
+  function part(offset) {
+    if (fallback) return { node: fallback, start: 0 }
+    const i = line(offset), pieces = index.rows[i].parts
+    const item = pieces[floor(pieces, offset - lines[i], p => p.start)]
+    return { node: item.node, start: lines[i] + item.start }
+  }
+
   function range(start, end = start) {
     const a = part(start), b = end > start ? part(end - 1) : a
     const span = new Range()
@@ -68,45 +65,86 @@ export function connect({ onEdit, onRun, onUses, notify }) {
     return span
   }
 
-  function paint(spans = []) {
+  function paint(row) {
     const fragment = document.createDocumentFragment()
-    parts = []
-    if (!spans.length) spans = [0, 0]
-    for (let i = 0; i < spans.length; i += 2) {
-      const start = spans[i], kind = spans[i + 1]
-      const node = document.createTextNode(code.slice(start, spans[i + 2]))
-      parts.push({ start, kind, node })
-      if (!kind) fragment.append(node)
-      else {
+    const parts = []
+    const text = row.text + (row.last ? (row.text ? '' : '\u200b') : '\n')
+    const classes = row.classes
+    nodes -= row.parts?.length ?? 0
+    let start = 0
+    while (start < text.length) {
+      let end = start + 1
+      const kind = classes?.[start] ?? 0
+      if (!classes || nodes >= 16384) end = text.length
+      else while (end < text.length && (classes[end] ?? 0) === kind) end++
+      const node = document.createTextNode(text.slice(start, end))
+      parts.push({ start, node })
+      if (kind && nodes < 16384) {
         const token = document.createElement('span')
         token.className = 't' + kind
         token.append(node)
         fragment.append(token)
-      }
+      } else fragment.append(node)
+      nodes++
+      start = end
     }
-    if (!code || code.endsWith('\n')) fragment.append('\u200b')
-    marks.replaceChildren(fragment)
-    sync()
-    select()
+    row.parts = parts
+    row.node.replaceChildren(fragment)
   }
 
-  // Keep at most one outstanding job. Only draw the latest input.
+  function patch() {
+    const { removed, added, anchor } = index.update(code)
+    if (code.length > 81919 || lines.length > 8192) {
+      fallback = document.createTextNode(code)
+      marks.replaceChildren(fallback)
+      nodes = 0
+      return
+    }
+    let fresh = added
+    if (fallback) {
+      fallback = null
+      marks.replaceChildren()
+      fresh = index.rows
+      for (const row of fresh) row.parts = null
+    } else {
+      for (const row of removed) {
+        nodes -= row.parts.length
+        row.node.remove()
+      }
+    }
+    const fragment = document.createDocumentFragment()
+    for (const row of fresh) {
+      row.node = document.createElement('span')
+      paint(row)
+      fragment.append(row.node)
+    }
+    marks.insertBefore(fragment, fresh === added ? anchor?.node ?? null : null)
+  }
+
   function color() {
-    if (pending != null || code.length > 81919 || !code) return
+    if (pending || fallback || !code) return
     if (!worker) {
       try {
         worker = new Worker(import.meta.url, { type: 'module' })
       } catch { return }
       worker.onmessage = ({ data }) => {
-        const current = pending === code
+        const job = pending
         pending = null
-        if (current) paint(data)
-        else color()
+        const changed = index.apply(job, data ?? new Uint8Array(job.source.length))
+        if (!fallback) {
+          for (const row of changed) paint(row)
+          sync()
+          select()
+          color()
+        }
       }
-      worker.onerror = () => worker.terminate()
+      worker.onerror = () => {
+        worker.terminate()
+        worker = pending = null
+      }
     }
-    pending = code
-    worker.postMessage(code)
+    pending = index.pending()
+    if (pending) worker.postMessage(pending.source)
   }
 
   function sync() {
@@ -126,13 +164,12 @@ export function connect({ onEdit, onRun, onUses, notify }) {
     back.disabled = true
     rows = []
     code = source.value
-    lines = [0]
-    for (let i = 0; i < code.length; i++) {
-      if (code[i] === '\n') lines.push(i + 1)
-    }
-    gutter.textContent = lines.map((_, i) => i + 1).join('\n')
+    const oldCount = lines.length
+    patch()
+    if (oldCount !== lines.length) gutter.textContent = lines.map((_, i) => i + 1).join('\n')
     dismiss()
-    paint()
+    sync()
+    select()
     color()
   }
 

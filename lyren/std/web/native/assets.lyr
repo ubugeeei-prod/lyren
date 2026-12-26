@@ -1,0 +1,109 @@
+// Map an origin-relative request to a local file. Reject escapes, hidden
+// files, empty components and unknown extensions. Queries are never paths.
+
+let {pub} resolve :=
+  | () : bytes -> match read 0 with
+    | 47 -> parse (alloc 512) 0 0 0
+    | _ -> ""
+
+let parse :=
+  | (b : bytes) (start dot i : u32) : bytes -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> finish b start dot i
+      | 63 -> finish b start dot i
+      | _ when i = size b -> ""
+      | 47 when i = start -> ""
+      | 47 -> (
+        let _ := put (b, i, c);
+        parse b (i + 1) 0 (i + 1)
+      )
+      | 46 when i = start -> ""
+      | 46 -> (
+        let _ := put (b, i, c);
+        parse b start (i + 1) (i + 1)
+      )
+      | _ when safe c -> (
+        let _ := put (b, i, c);
+        parse b start dot (i + 1)
+      )
+      | _ -> ""
+  )
+
+let safe :=
+  | (c : u32) : bool -> match c with
+    | 45 -> true
+    | 95 -> true
+    | _ when c < 48 -> false
+    | _ when c < 58 -> true
+    | _ when c < 65 -> false
+    | _ when c < 91 -> true
+    | _ when c < 97 -> false
+    | _ -> c < 123
+
+let finish :=
+  | (b : bytes) (start dot n : u32) : bytes -> match true with
+    | _ when n = start -> pair "text/html\n" (pair (slice b 0 n) "index.html")
+    | _ when dot = 0 -> ""
+    | _ -> (
+      let mime := media_type (slice b dot n);
+      match size mime with
+        | 0 -> ""
+        | _ -> pair mime (slice b 0 n)
+    )
+
+let media_type :=
+  | (s : bytes) : bytes -> match true with
+    | _ when same s "html" 0 -> "text/html\n"
+    | _ when same s "js" 0 -> "text/javascript\n"
+    | _ when same s "css" 0 -> "text/css\n"
+    | _ when same s "json" 0 -> "application/json\n"
+    | _ when same s "wasm" 0 -> "application/wasm\n"
+    | _ when same s "jpg" 0 -> "image/jpeg\n"
+    | _ when same s "png" 0 -> "image/png\n"
+    | _ when same s "webp" 0 -> "image/webp\n"
+    | _ when same s "svg" 0 -> "image/svg+xml\n"
+    | _ when same s "ttf" 0 -> "font/ttf\n"
+    | _ when same s "woff2" 0 -> "font/woff2\n"
+    | _ when same s "lyr" 0 -> "text/plain\n"
+    | _ when same s "in" 0 -> "text/plain\n"
+    | _ when same s "md" 0 -> "text/markdown\n"
+    | _ when same s "vert" 0 -> "text/plain\n"
+    | _ when same s "frag" 0 -> "text/plain\n"
+    | _ when same s "txt" 0 -> "text/plain\n"
+    | _ -> ""
+
+let same :=
+  | (a b : bytes) (i : u32) : bool -> match true with
+    | _ when size a < size b -> false
+    | _ when size b < size a -> false
+    | _ when i = size a -> true
+    | _ when get (a, i) = get (b, i) -> same a b (i + 1)
+    | _ -> false
+
+let slice :=
+  | (b : bytes) (i n : u32) : bytes -> fill b (alloc (n - i)) i 0
+
+let fill :=
+  | (s out : bytes) (base i : u32) : bytes -> match i = size out with
+    | true -> out
+    | false -> (
+      let _ := put (out, i, get (s, base + i));
+      fill s out base (i + 1)
+    )
+
+let pair :=
+  | (first second : bytes) : bytes -> (
+    let out := alloc (size first + size second);
+    let _ := copy first out 0 0;
+    let _ := copy second out (size first) 0;
+    out
+  )
+
+let copy :=
+  | (s out : bytes) (base i : u32) : u32 -> match i = size s with
+    | true -> 0
+    | false -> (
+      let _ := put (out, base + i, get (s, i));
+      copy s out base (i + 1)
+    )

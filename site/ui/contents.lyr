@@ -1,0 +1,329 @@
+// The static generator and the Worker send a chapter index (+32 for Japanese)
+// followed by trusted std.doc.markdown output. The browser reuses this catalog
+// with commands 64 and 65 to filter the existing links, without replacing them.
+let env.std.web.server.(web_raw, web_text)
+
+let main :=
+  | () -> (
+    let header := read 0;
+    match header with
+      | 64 -> search false
+      | 65 -> search true
+      | _ when header < 12      -> page header false
+      | _ when header - 32 < 12 -> page (header - 32) true
+      | _                       -> write 256
+  )
+
+let page :=
+  | (current : u32) (ja : bool) : u32 -> (
+    let body := alloc 196608;
+    let end := receive body 0;
+    let _ := navigation current ja;
+    let _ := template """<article>""";
+    let _ := article body end ja;
+    let _ := match current < 6 with
+      | true  -> companion ja
+      | false -> 0;
+    let _ := pagination current ja;
+    let _ := template """</article>""";
+    outline body 0 end ja false
+  )
+
+let receive :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> i
+      | _ when i = size buf -> write 256
+      | _ -> (let _ := put (buf, i, c); receive buf (i + 1))
+  )
+
+let navigation :=
+  | (current : u32) (ja : bool) : u32 -> (
+    let label := local ja "Contents" "目次";
+    let prompt := local ja "Search chapters" "章のタイトルを検索";
+    let empty := local ja "No matching chapters" "一致する章はありません";
+    let tutorial := local ja "S0 tutorial" "S0 チュートリアル";
+    let guide := local ja "Language guide" "言語ガイド";
+    let _ := template """
+      <nav class="contents" aria-label="{{label}}">
+        <input type="search" class="learn-search" hidden
+          aria-label="{{prompt}}" placeholder="{{prompt}}" autocomplete="off">
+        <div class="learn-chapters">
+          <b>{{tutorial}}</b>
+    """;
+    let _ := entries 0 6 current ja;
+    let _ := template """<b>{{guide}}</b>""";
+    let _ := entries 6 12 current ja;
+    template """
+          <span class="learn-empty" role="status" hidden>{{empty}}</span>
+        </div>
+      </nav>
+    """
+  )
+
+let local :=
+  | (ja : bool) (english japanese : bytes) : bytes -> match ja with
+    | true  -> japanese
+    | false -> english
+
+let entries :=
+  | (i end current : u32) (ja : bool) : u32 -> match i = end with
+    | true -> 0
+    | false -> (
+      let root := local ja "/learn/" "/ja/learn/";
+      let name := slug i;
+      let text := title i ja;
+      let _ := match i = current with
+        | true ->
+          template """<a href="{{root}}{{name}}/" aria-current="page">{{text}}</a>"""
+        | false -> template """<a href="{{root}}{{name}}/">{{text}}</a>""";
+      entries (i + 1) end current ja
+    )
+
+let slug : u32 -> bytes :=
+  | 0 -> "hello"
+  | 1 -> "functions"
+  | 2 -> "guards"
+  | 3 -> "wrappers"
+  | 4 -> "streams"
+  | 5 -> "packets"
+  | 6 -> "reading"
+  | 7 -> "native"
+  | 8 -> "effects"
+  | 9 -> "ownership"
+  | 10 -> "types"
+  | _ -> "boot"
+
+let title :=
+  | (i : u32) (ja : bool) : bytes -> match i with
+    | 0 -> local ja "A single byte" "1 バイトを出力する"
+    | 1 -> local ja "Functions and cases" "関数と場合分け"
+    | 2 -> local ja "Ordered guards" "ガードと評価順序"
+    | 3 -> local ja "Distinct types" "同じ数値に異なる型を付ける"
+    | 4 -> local ja "A stream of bytes" "バイト列と末尾再帰"
+    | 5 -> local ja "Partial input" "短い入力を扱う"
+    | 6 -> local ja "Reading Lyren" "Lyren の読み方"
+    | 7 -> local ja "Borrowed slices" "スライスと境界の証明"
+    | 8 -> local ja "Effects and handlers" "エフェクトとハンドラ"
+    | 9 -> local ja "Loans and moves" "借用とムーブ"
+    | 10 -> local ja "Dependent types" "依存型と証明"
+    | _ -> local ja "Build from source" "ソースからビルドする"
+
+// Only decorate an actual :::play directive. In particular, a replacement
+// article from the edge store may have no sample, headings or controls.
+let article :=
+  | (body : bytes) (end : u32) (ja : bool) : u32 -> (
+    let play := find body 0 end "<button type=\"button\" data-play=\"";
+    let _ := emit body 0 play;
+    match play = end with
+      | true -> 0
+      | false -> (
+        let stop := find body play end "</button>";
+        let _ := editor ja;
+        let _ := emit body play (stop + 9);
+        let _ := result ja;
+        emit body (stop + 9) end
+      )
+  )
+
+let editor :=
+  | (ja : bool) : u32 -> (
+    let source := local ja "Lyren S0 program" "Lyren S0 プログラム";
+    let input := local ja "Standard input" "標準入力";
+    let run := local ja "Run" "実行";
+    let edit := local ja "Edit" "編集";
+    let reset := local ja "Reset" "元に戻す";
+    let discard := local ja "Discard your edits?" "編集を破棄しますか？";
+    let load_error := local ja "Cannot load example input." "入力例を読み込めません。";
+    let edit_error := local ja "Cannot edit" "編集できません";
+    let url := local ja "/playground/" "/ja/playground/";
+    template """
+      <textarea class="learn-code" hidden aria-label="{{source}}" spellcheck="false"
+        autocapitalize="off" autocorrect="off" wrap="off"></textarea>
+      <label class="learn-input" hidden>{{input}}
+        <textarea rows="2" maxlength="65536" spellcheck="false"
+          autocapitalize="off" autocorrect="off" wrap="off"></textarea>
+      </label>
+      <div class="learn-actions" hidden data-playground="{{url}}"
+        data-load-error="{{load_error}}">
+        <button type="button" class="learn-run">{{run}}</button>
+        <button type="button" class="learn-edit" data-reset="{{reset}}"
+          data-discard="{{discard}}" data-error="{{edit_error}}">{{edit}}</button>
+    """
+  )
+
+let result :=
+  | (ja : bool) : u32 -> (
+    let timeout := local ja
+      "Execution exceeded 10 seconds." "実行時間が 10 秒を超えました。";
+    let retry := local ja "Retry" "再試行";
+    let failed := local ja "Execution failed" "実行できませんでした";
+    let running := local ja "Running…" "実行中…";
+    let compiling := local ja "Compiling S0…" "S0 をコンパイル中…";
+    let stopped := local ja "The worker stopped." "ワーカーが停止しました。";
+    let output := local ja "Standard output" "標準出力";
+    let empty := local ja "(empty)" "（空）";
+    template """
+      </div>
+      <div class="learn-result" role="status" aria-live="polite" hidden
+        data-timeout="{{timeout}}" data-retry="{{retry}}" data-failed="{{failed}}"
+        data-running="{{running}}" data-compiling="{{compiling}}"
+        data-stopped="{{stopped}}" data-output="{{output}}" data-empty="{{empty}}">
+        <span></span><pre></pre>
+      </div>
+    """
+  )
+
+let companion :=
+  | (ja : bool) : u32 -> (
+    let path := local ja "/ui/#lyra" "/ja/ui/#lyra";
+    let label := local ja "Meet Lyra" "リラのこと";
+    template """
+      <a class="lyra-link" href="{{path}}">
+        <img src="/assets/lyra.webp" alt="" loading="lazy">{{label}} &rarr;
+      </a>
+    """
+  )
+
+let pagination :=
+  | (current : u32) (ja : bool) : u32 -> (
+    let root := local ja "/learn/" "/ja/learn/";
+    let _ := template """<div class="pagination">""";
+    let _ := match current with
+      | 0 -> 0
+      | _ -> (
+        let prev := slug (current - 1);
+        let label := title (current - 1) ja;
+        template """<a href="{{root}}{{prev}}/" rel="prev">&larr; {{label}}</a>"""
+      );
+    let _ := match current with
+      | 11 -> 0
+      | _ -> (
+        let next := slug (current + 1);
+        let label := title (current + 1) ja;
+        template """<a href="{{root}}{{next}}/" rel="next">{{label}} &rarr;</a>"""
+      );
+    template """</div>"""
+  )
+
+// Markdown emits validated IDs and escaped text. Strip nested inline tags,
+// including links, so a heading never contributes another anchor to the TOC.
+let outline :=
+  | (body : bytes) (i end : u32) (ja opened : bool) : u32 -> (
+    let start := find body i end "<h2 id=\"";
+    match start = end with
+      | true -> match opened with
+        | true  -> template """</aside>"""
+        | false -> 0
+      | false -> (
+        let id := start + 8;
+        let stop := find body id end "\">";
+        let close := find body (stop + 2) end "</h2>";
+        let _ := match opened with
+          | true -> 0
+          | false -> (
+            let label := local ja "On this page" "このページの内容";
+            template """
+              <aside class="toc" aria-label="{{label}}">
+                <b>{{label}}</b>
+            """
+          );
+        let _ := template """<a href="#""";
+        let _ := emit body id stop;
+        let _ := template """">""";
+        let _ := plain body (stop + 2) close;
+        let _ := template """</a>""";
+        outline body (close + 5) end ja true
+      )
+  )
+
+let find :=
+  | (s : bytes) (i end : u32) (word : bytes) : u32 -> match true with
+    | _ when end < i + size word -> end
+    | _ when starts s i word 0 -> i
+    | _ -> find s (i + 1) end word
+
+let starts :=
+  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match true with
+    | _ when j = size word -> true
+    | _ when get (s, i + j) = get (word, j) -> starts s i word (j + 1)
+    | _ -> false
+
+let emit :=
+  | (s : bytes) (i end : u32) : u32 -> match i < end with
+    | true -> (let _ := write (get (s, i)); emit s (i + 1) end)
+    | false -> 0
+
+let plain :=
+  | (s : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true -> match get (s, i) with
+      | 60 -> plain s (find s i end ">" + 1) end
+      | _  -> (let _ := write (get (s, i)); plain s (i + 1) end)
+
+// Return one visibility byte per DOM row, including the two section labels
+// and the empty result. A query longer than any catalog entry cannot match.
+let search :=
+  | (ja : bool) : u32 -> (
+    let query := alloc 128;
+    let n := query_length query 0;
+    let rows := alloc 12;
+    let tutorial := group rows ja query n 0 6;
+    let guide := group rows ja query n 6 12;
+    match tutorial + guide with
+      | 0 -> write 1
+      | _ -> write 0
+  )
+
+let query_length :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true -> i
+    | false -> (
+      let c := read 0;
+      match c with
+      | 4294967295 -> i
+        | _ -> (let _ := put (s, i, fold c); query_length s (i + 1))
+    )
+
+let fold :=
+  | (c : u32) : u32 -> match c - 65 < 26 with
+    | true  -> c + 32
+    | false -> c
+
+let group :=
+  | (rows : bytes) (ja : bool) (query : bytes) (n i end : u32) : u32 -> (
+    let count := matches rows ja query n i end;
+    let _ := match count with
+      | 0 -> write 0
+      | _ -> write 1;
+    let _ := emit rows i end;
+    count
+  )
+
+let matches :=
+  | (rows : bytes) (ja : bool) (query : bytes) (n i end : u32) : u32 ->
+    match i = end with
+      | true -> 0
+      | false -> (
+        let hit := includes (title i ja) (slug i) query n 0 0;
+        let _ := put (rows, i, hit);
+        hit + matches rows ja query n (i + 1) end
+      )
+
+// Match against "title slug" without allocating concatenated keys. The host
+// supplies NFKC input. Both catalogs only use ASCII for cased characters.
+let includes :=
+  | (label name query : bytes) (n i j : u32) : u32 -> match true with
+    | _ when j = n -> 1
+    | _ when size label + 1 + size name < i + n -> 0
+    | _ -> (
+      let at := i + j;
+      let c := match at with
+        | _ when at < size label -> get (label, at)
+        | _ when at = size label -> 32
+        | _ -> get (name, at - size label - 1);
+      match fold c = get (query, j) with
+        | true  -> includes label name query n i (j + 1)
+        | false -> includes label name query n (i + 1) 0
+    )

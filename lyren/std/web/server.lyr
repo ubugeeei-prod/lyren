@@ -1,0 +1,45 @@
+// Server components write straight to their enclosing byte stream.
+// Only trusted static markup and already rendered children go through web_raw.
+let {pub} web_raw :=
+  | (s : bytes) : u32 -> raw_from s 0
+
+let raw_from :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> 0
+    | false -> (let _ := write (get (s, i)); raw_from s (i + 1))
+
+// For HTML text and quoted attributes. A URL needs its own scheme policy.
+let {pub} web_text :=
+  | (s : bytes) : u32 -> text_from s 0
+
+let text_from :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> 0
+    | false -> (
+      let _ := match get (s, i) with
+        | 38 -> web_raw "&amp;"
+        | 60 -> web_raw "&lt;"
+        | 62 -> web_raw "&gt;"
+        | 34 -> web_raw "&quot;"
+        | 39 -> web_raw "&#39;"
+        | 0  -> web_raw "&#xfffd;"
+        | _  -> write (get (s, i));
+      text_from s (i + 1)
+    )
+
+// Stream a pre-rendered child, without a virtual tree or an intermediate copy.
+let {pub} web_slot :=
+  | () : u32 -> (
+    let b := read 0;
+    match b with
+      | 4294967295 -> 0
+      | _          -> (let _ := write b; web_slot ())
+  )
+
+// Age and both exclusive cutoffs use seconds. Invalid windows expire.
+let {pub} cache_action :=
+  | (age fresh until : u32) : u32 -> match true with
+    | _ when until < fresh -> 2
+    | _ when age < fresh   -> 0
+    | _ when age < until   -> 1
+    | _                    -> 2

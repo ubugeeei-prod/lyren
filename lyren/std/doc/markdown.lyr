@@ -1,0 +1,401 @@
+// Read UTF-8 Markdown into a caller-owned HTML region. The first word of
+// the separate cursor counts output bytes. The second latches a rejection.
+let env.package.text.utf8.(utf8_valid_prefix)
+
+let {pub} render_markdown :=
+  | (s output : bytes) : u32 -> match true with
+    | _ when 32768 < size s -> 0
+    | _ when utf8_valid_prefix s < size s -> 0
+    | _ when readable s 0 -> (
+      let cursor := alloc 8;
+      let _ := blocks s (output, cursor) 0 false;
+      match get4 (cursor, 4) with
+        | 0 -> get4 (cursor, 0)
+        | _ -> 0
+    )
+    | _ -> 0
+
+let readable :=
+  | (s : bytes) (i : u32) : bool -> match i with
+    | _ when i = size s -> true
+    | _ -> match get (s, i) with
+      | 9   -> readable s (i + 1)
+      | 10  -> readable s (i + 1)
+      | 127 -> false
+      | _ when get (s, i) < 32 -> false
+      | _ -> readable s (i + 1)
+
+// The first paragraph directly after a title is the lead.
+let blocks :=
+  | (s : bytes) (w : (bytes, bytes)) (i : u32) (lead : bool) : u32 -> match true with
+    | _ when size s < i -> 0
+    | _ when i = size s -> 0
+    | _ when failed w -> 0
+    | _ -> (
+      let end := seek s i (size s) 10;
+      let kind := block_kind s i end;
+      let next := match kind with
+        | 0 -> end + 1
+        | _ when kind < 7 -> heading s w i end kind
+        | 7 -> fence s w i end
+        | 8 -> directive s w i end
+        | 9 -> list s w i false
+        | 10 -> list s w i true
+        | 11 -> paragraph s w (i + 2) end "<blockquote><p>" "</p></blockquote>\n"
+        | _ when lead -> prose s w i end "<p class=\"lede\">"
+        | _ -> prose s w i end "<p>";
+      let first := match kind with
+        | 0 -> lead
+        | _ -> kind = 1;
+      blocks s w next first
+    )
+
+let block_kind :=
+  | (s : bytes) (i end : u32) : u32 -> match true with
+    | _ when blank s i end -> 0
+    | _ when at s i = 35 -> hashes s i 0
+    | _ when prefix s i "```" -> 7
+    | _ when prefix s i ":::" -> 8
+    | _ when prefix s i "- " -> 9
+    | _ when prefix s i "* " -> 9
+    | _ when prefix s i "> " -> 11
+    | _ when digit (at s i) -> match prefix s (digits s i) ". " with
+      | true -> 10
+      | false -> 12
+    | _ -> 12
+
+let blank :=
+  | (s : bytes) (i end : u32) : bool -> match true with
+    | _ when i = end -> true
+    | _ when at s i = 32 -> blank s (i + 1) end
+    | _ when at s i = 9 -> blank s (i + 1) end
+    | _ -> false
+
+let hashes :=
+  | (s : bytes) (i n : u32) : u32 -> match at s i with
+    | 35 when n < 6 -> hashes s (i + 1) (n + 1)
+    | 32 -> n
+    | _  -> 12
+
+let digits :=
+  | (s : bytes) (i : u32) : u32 -> match digit (at s i) with
+    | true -> digits s (i + 1)
+    | false -> i
+
+let heading :=
+  | (s : bytes) (w : (bytes, bytes)) (i end depth : u32) : u32 -> (
+    let start := i + depth + 1;
+    let _ := emit w "<h";
+    let _ := byte w (48 + depth);
+    let limit := match true with
+      | _ when depth = 1 -> end
+      | _ -> anchor s w start end;
+    let _ := match blank s start limit with
+      | true -> fail w
+      | false -> 0;
+    let _ := byte w 62;
+    let _ := inline s w start limit;
+    let _ := emit w "</h";
+    let _ := byte w (48 + depth);
+    let _ := emit w ">\n";
+    end + 1
+  )
+
+let anchor :=
+  | (s : bytes) (w : (bytes, bytes)) (start end : u32) : u32 -> match true with
+    | _ when start = end -> end
+    | _ when prefix s start " {#" -> (
+      let _ := emit w " id=\"";
+      let _ := identifier s w (start + 3) (end - 1);
+      let _ := match at s (end - 1) with
+        | 125 -> byte w 34
+        | _ -> fail w;
+      start
+    )
+    | _ -> anchor s w (start + 1) end
+
+// Only the closing delimiter's newline is structural. A final empty code
+// line preserves the trailing LF of an executable file.
+let fence :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> (
+    let start := end + 1;
+    let stop := closing s start "```";
+    let _ := emit w "<pre><code";
+    let _ := match end - i with
+      | 3 -> 0
+      | _ -> (
+        let _ := emit w " class=\"language-";
+        let _ := identifier s w (i + 3) end;
+        byte w 34
+      );
+    let _ := byte w 62;
+    let _ := match stop with
+      | _ when size s < stop -> fail w
+      | _ when start = stop -> 0
+      | _ -> escaped s w start (stop - 1);
+    let _ := emit w "</code></pre>\n";
+    stop + 4
+  )
+
+let directive :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> (
+    let start := end + 1;
+    let stop := closing s start ":::";
+    let _ := match true with
+      | _ when size s < stop -> fail w
+      | _ when stop < start + 2 -> fail w
+      | _ when prefix s i ":::play " -> (
+        let _ := emit w "<button type=\"button\" data-play=\"";
+        let _ := identifier s w (i + 8) end;
+        paragraph s w start (stop - 1) "\">" "</button>\n"
+      )
+      | _ when prefix s i ":::hint " -> (
+        let _ := emit w "<details class=\"hint\"><summary><span>";
+        let _ := inline s w (i + 8) end;
+        paragraph s w start (stop - 1) "</span></summary><p>" "</p></details>\n"
+      )
+      | _ when prefix s i ":::answer " -> (
+        let _ := emit w "<details><summary>";
+        let _ := inline s w (i + 10) end;
+        paragraph s w start (stop - 1) "</summary><p>" "</p></details>\n"
+      )
+      | _ when prefix s i ":::sources\n" ->
+        paragraph s w start (stop - 1) "<p class=\"sources\">" "</p>\n"
+      | _ -> fail w;
+    stop + 4
+  )
+
+let closing :=
+  | (s : bytes) (i : u32) (marker : bytes) : u32 -> match true with
+    | _ when size s < i + 3 -> size s + 1
+    | _ -> (
+      let end := seek s i (size s) 10;
+      match end - i with
+        | 3 when prefix s i marker -> i
+        | _ -> closing s (end + 1) marker
+    )
+
+let list :=
+  | (s : bytes) (w : (bytes, bytes)) (i : u32) (ordered : bool) : u32 -> (
+    let _ := match ordered with
+      | true -> emit w "<ol>\n"
+      | false -> emit w "<ul>\n";
+    let next := items s w i ordered;
+    let _ := match ordered with
+      | true -> emit w "</ol>\n"
+      | false -> emit w "</ul>\n";
+    next
+  )
+
+let items :=
+  | (s : bytes) (w : (bytes, bytes)) (i : u32) (ordered : bool) : u32 -> match true with
+    | _ when size s < i -> i
+    | _ -> (
+      let end := seek s i (size s) 10;
+      let kind := match ordered with
+        | true -> 10
+        | false -> 9;
+      match block_kind s i end with
+        | _ when block_kind s i end = kind -> (
+          let start := digits s i + 2;
+          let _ := paragraph s w start end "<li>" "</li>\n";
+          items s w (end + 1) ordered
+        )
+        | _ -> i
+    )
+
+let prose :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) (open : bytes) : u32 ->
+    paragraph s w i (continue_line s end) open "</p>\n"
+
+let continue_line :=
+  | (s : bytes) (end : u32) : u32 -> match true with
+    | _ when end = size s -> end
+    | _ -> (
+      let start := end + 1;
+      let stop := seek s start (size s) 10;
+      match block_kind s start stop with
+        | 12 -> continue_line s stop
+        | _ -> end
+    )
+
+let paragraph :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) (open close : bytes) : u32 -> (
+    let _ := emit w open;
+    let _ := inline s w i end;
+    let _ := emit w close;
+    end + 1
+  )
+
+let inline :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> match true with
+    | _ when failed w -> end
+    | _ when end < i + 1 -> end
+    | _ -> (
+      let next := match at s i with
+        | 92 when i + 1 < end -> (let _ := escape w (at s (i + 1)); i + 2)
+        | 96 -> span s w i end 1
+        | 42 when at s (i + 1) = 42 -> span s w i end 2
+        | 42 -> span s w i end 3
+        | 91 -> link s w i end
+        | 10 -> (let _ := byte w 32; i + 1)
+        | _ -> (let _ := escape w (at s i); i + 1);
+      inline s w next end
+    )
+
+let span :=
+  | (s : bytes) (w : (bytes, bytes)) (i end style : u32) : u32 -> (
+    let width := match style with
+      | 2 -> 2
+      | _ -> 1;
+    let start := i + width;
+    let stop := seek s start end (at s i);
+    match true with
+      | _ when end < stop + width -> (let _ := escape w (at s i); i + 1)
+      | _ when width = 2 -> match at s (stop + 1) with
+        | 42 -> (
+          let _ := emit w "<strong>";
+          let _ := escaped s w start stop;
+          let _ := emit w "</strong>";
+          stop + 2
+        )
+        | _ -> (let _ := byte w 42; i + 1)
+      | _ -> (
+        let code := style = 1;
+        let _ := match code with
+          | true -> emit w "<code>"
+          | false -> emit w "<em>";
+        let _ := escaped s w start stop;
+        let _ := match code with
+          | true -> emit w "</code>"
+          | false -> emit w "</em>";
+        stop + 1
+      )
+  )
+
+let link :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> (
+    let split := seek s (i + 1) end 93;
+    match true with
+      | _ when end < split + 2 -> (let _ := byte w 91; i + 1)
+      | _ when at s (split + 1) = 40 -> (
+        let start := split + 2;
+        let stop := seek s start end 41;
+        match true with
+          | _ when stop = end -> fail w
+          | _ when split = i + 1 -> fail w
+          | _ when valid_url s start stop -> (
+            let _ := emit w "<a href=\"";
+            let _ := escaped s w start stop;
+            let _ := emit w "\">";
+            let _ := escaped s w (i + 1) split;
+            let _ := emit w "</a>";
+            stop + 1
+          )
+          | _ -> fail w
+      )
+      | _ -> (let _ := byte w 91; i + 1)
+  )
+
+let valid_url :=
+  | (s : bytes) (i end : u32) : bool -> match true with
+    | _ when i = end -> false
+    | _ when prefix s i "//" -> false
+    | _ when at s i = 47 -> url_tail s i end
+    | _ when at s i = 35 -> url_tail s i end
+    | _ when prefix s i "https://" -> match true with
+      | _ when end < i + 9 -> false
+      | _ when at s (i + 8) = 47 -> false
+      | _ -> url_tail s (i + 8) end
+    | _ -> false
+
+let url_tail :=
+  | (s : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> match at s i with
+      | 34 -> false
+      | 39 -> false
+      | 60 -> false
+      | 62 -> false
+      | 92 -> false
+      | _ when at s i < 33 -> false
+      | _ -> url_tail s (i + 1) end
+
+let identifier :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> match true with
+    | _ when end < i + 1 -> fail w
+    | _ when at s i - 97 < 26 -> name_bytes s w i end
+    | _ -> fail w
+
+let name_bytes :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> match i with
+    | _ when i = end -> i
+    | _ -> (
+      let c := at s i;
+      let _ := match c with
+        | 45 -> byte w c
+        | _ when c - 97 < 26 -> byte w c
+        | _ when digit c -> byte w c
+        | _ -> fail w;
+      name_bytes s w (i + 1) end
+    )
+
+let digit :=
+  | (c : u32) : bool -> c - 48 < 10
+
+let prefix :=
+  | (s : bytes) (i : u32) (word : bytes) : bool -> prefix_at s i word 0
+
+let prefix_at :=
+  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match true with
+    | _ when j = size word -> true
+    | _ when at s (i + j) = get (word, j) -> prefix_at s i word (j + 1)
+    | _ -> false
+
+let seek :=
+  | (s : bytes) (i end c : u32) : u32 -> match true with
+    | _ when end < i + 1 -> end
+    | _ when at s i = c -> i
+    | _ -> seek s (i + 1) end c
+
+let at :=
+  | (s : bytes) (i : u32) : u32 -> match true with
+    | _ when i < size s -> get (s, i)
+    | _ -> 0
+
+let escaped :=
+  | (s : bytes) (w : (bytes, bytes)) (i end : u32) : u32 -> match true with
+    | _ when end < i + 1 -> end
+    | _ -> (let _ := escape w (get (s, i)); escaped s w (i + 1) end)
+
+let escape :=
+  | (w : (bytes, bytes)) (c : u32) : u32 -> match c with
+    | 38 -> emit w "&amp;"
+    | 60 -> emit w "&lt;"
+    | 62 -> emit w "&gt;"
+    | _ -> byte w c
+
+let emit :=
+  | (w : (bytes, bytes)) (text : bytes) : u32 -> literal w text 0
+
+let literal :=
+  | (w : (bytes, bytes)) (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> 0
+    | _ -> (let _ := byte w (get (text, i)); literal w text (i + 1))
+
+let byte :=
+  | ((out, cursor) : (bytes, bytes)) (c : u32) : u32 -> (
+    let n := get4 (cursor, 0);
+    match n with
+      | _ when n < size out -> (
+        let _ := put (out, n, c);
+        put4 (cursor, 0, n + 1)
+      )
+      | _ -> put4 (cursor, 4, 1)
+  )
+
+let fail :=
+  | ((_, cursor) : (bytes, bytes)) : u32 -> put4 (cursor, 4, 1)
+
+let failed :=
+  | ((_, cursor) : (bytes, bytes)) : bool -> get4 (cursor, 4) = 1

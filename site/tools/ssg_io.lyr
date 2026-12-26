@@ -1,0 +1,145 @@
+// Trusted Linux build. Every child receives an argv and distinct file paths.
+// Only the binder and process linker may replace the native imports.
+let env.deps.driver.native.host.(argument, append_bytes, open_file, transfer)
+let env.deps.driver.native.host.(host_error, spawn, wait_process, read_file)
+let env.deps.driver.native.host.(argv, arg, no_args, exited, failed, signaled)
+let env.deps.compiler.backends.native.host_process.(host_read, host_write, host_close)
+let env.deps.compiler.backends.native.report_process.(host_monotonic)
+let env.deps.compiler.backends.native.file_process.(host_make_folder, host_set_mode)
+let env.deps.compiler.backends.native.process.(process_exit)
+
+let {pub} workspace :=
+  | () : bytes -> (
+    let (n, path) := argument 1;
+    match n with
+      | 0 -> (let _ := stop_build "missing tool directory" ""; path)
+      | _ when host_error n -> (let _ := stop_build "bad tool directory" ""; path)
+      | _ -> path
+  )
+
+let {pub} stop_build :=
+  | (reason path : bytes) : u32 -> (
+    let _ := transfer false 2 "ssg: " 0;
+    let _ := transfer false 2 reason 0;
+    let _ := transfer false 2 " " 0;
+    let _ := transfer false 2 path 0;
+    let _ := transfer false 2 "\n" 0;
+    process_exit 1
+  )
+
+let {pub} folder :=
+  | (path : bytes) : u32 -> (
+    let status := host_make_folder (493, append_bytes path (alloc 1));
+    match status with
+      | 0 -> 0
+      | _ when status = 0 - 17 -> 0
+      | _ -> stop_build "cannot create directory" path
+  )
+
+let {pub} scratch :=
+  | (name : bytes) : bytes -> append_bytes (append_bytes (workspace ()) "/") name
+
+let {pub} filter :=
+  | (command input output : bytes) : u32 ->
+    run command no_args input output false
+
+// spawn creates private files. A completed public asset must be nonempty
+// and readable by the static server, just like the checked-in assets.
+let {pub} publish :=
+  | (command input path : bytes) : u32 -> (
+    let _ := filter command input path;
+    let fd := open_file path 0 0;
+    let _ := check fd path;
+    let n := host_read (fd, 0, 1, alloc 1);
+    let _ := check (host_close fd) path;
+    match n with
+      | 1 -> check (host_set_mode (420, append_bytes path (alloc 1))) path
+      | _ -> stop_build "empty output" path
+  )
+
+let {pub} run :=
+  | (command : bytes) (args : argv) (input output : bytes) (binary : bool) : u32 -> (
+    let log := scratch "stderr";
+    let pid := spawn (arg (command, args)) input output log binary;
+    match wait_process pid with
+      | exited code -> match code with
+        | 0 -> 0
+        | _ -> (
+          let _ := diagnostic log;
+          let _ := diagnostic output;
+          stop_build "failed" command
+        )
+      | signaled _ -> stop_build "interrupted" command
+      | failed _   -> stop_build "cannot launch" command
+  )
+
+let diagnostic :=
+  | (path : bytes) : u32 -> (
+    let buf := alloc 4096;
+    let n   := read_file path buf;
+    match host_error n with
+      | true  -> 0
+      | false -> host_write (2, 0, n, buf)
+  )
+
+let {pub} load :=
+  | (path buf : bytes) : u32 -> (
+    let n := read_file path buf;
+    match host_error n with
+      | true  -> stop_build "cannot read" path
+      | false -> n
+  )
+
+// Write a small frame followed by the first n bytes of a reusable buffer.
+let {pub} save :=
+  | (path frame buf : bytes) (n : u32) : u32 -> (
+    let fd := open_file path 577 420;
+    let _ := check fd path;
+    let _ := check (transfer false fd frame 0) path;
+    let _ := drain fd buf 0 n path;
+    check (host_close fd) path
+  )
+
+let drain :=
+  | (fd : u32) (buf : bytes) (at n : u32) (path : bytes) : u32 -> match at with
+    | _ when at = n -> 0
+    | _ -> (
+      let count := host_write (fd, at, n - at, buf);
+      let _ := check count path;
+      match count with
+        | 0 -> stop_build "incomplete write" path
+        | _ -> drain fd buf (at + count) n path
+    )
+
+let check :=
+  | (status : u32) (path : bytes) : u32 -> match host_error status with
+    | true  -> stop_build "cannot write" path
+    | false -> status
+
+let {pub} copy :=
+  | (src dest buf : bytes) : u32 -> save dest "" buf (load src buf)
+
+let {pub} octet :=
+  | (value : u32) : bytes -> (
+    let b := alloc 1;
+    let _ := put (b, 0, value);
+    b
+  )
+
+let {pub} program :=
+  | (name source : bytes) : u32 -> (
+    let image := scratch (append_bytes name ".b0");
+    let _ := filter (scratch "c0_wide") source image;
+    run (scratch "filter") no_args image (scratch name) true
+  )
+
+let {pub} unit :=
+  | (name source : bytes) : u32 -> (
+    let _ := join (arg ("--raw", arg (source, no_args)));
+    program name (scratch "joined")
+  )
+
+// Use the repository's standard import resolver. No argument is shell source.
+let {pub} join :=
+  | (args : argv) : u32 ->
+    run "/bin/bash" (arg (".x/join.sh", args)) "/dev/null" (scratch "joined") false

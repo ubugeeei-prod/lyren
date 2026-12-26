@@ -14,6 +14,11 @@ The branch indices are (0, 0), (0, 1), and (4, 0). In
 A perspective projection unfolds into the same view as the printed cover.
 The geometry takes inspiration from string theory. The motion is artistic.
 
+On WebGL 2 the [shader stages](../lyren/std/shader/field.lyr) share the same
+projection as [the 2D path](public/strings.js). Both consume the same cached
+four-dimensional points. Keep the assembly diagram caption readable as HTML
+when [HTML in Canvas](https://github.com/WICG/html-in-canvas) is unavailable.
+
 The five tracks in [motion.lyr](tools/motion.lyr) govern the aperture,
 camera, title, launch and plate separation. The intro lasts 3.2 seconds
 once per session. The default orbit takes 24 seconds. Escape skips the
@@ -44,3 +49,18 @@ between B0 and assembly views. Reserve warm red for failed diagnostics.
 Show selection and keyboard focus with shapes or underlines as well as color.
 
 [Andrew J. Hanson, A Construction for Computer Visualization of Certain Complex Curves, 1994](https://legacy.cs.indiana.edu/~hansona/papers/CP2-94.pdf)
+
+## Lyra
+
+The [guide](ui/contents.lyr) keeps Lyra beside a question in a native
+disclosure. Use one `:::hint` before the first listing of a tutorial.
+The [resting portrait](public/assets/lyra.webp) loads on its own. Opening
+a hint reveals the teacher. Editing, a diagnostic and output select the
+other three [poses](public/assets/lyra-poses.webp). The output has room for
+a short reaction without covering a line of source or a diagnostic.
+
+The [gallery](ui/showcase.lyr) ends with an interactive plate at
+`/ui/#lyra` or `/ja/ui/#lyra`. Vega Chord joins the five points of the
+navigation mark. Lyren emits the 32 curves, five strings and a radio group.
+Use the arrow keys to select a pose. The motion settles after a single
+gesture. With reduced motion enabled the final pose appears immediately.

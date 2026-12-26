@@ -1,0 +1,227 @@
+// Check a single-site stack without I/O. An empty result means success.
+let env.package.infra.stack.(resource, binding, worker, assets)
+let env.package.infra.stack.(version_metadata, custom_domain)
+let env.package.infra.stack.(find_name, binding_name, service_name)
+let env.package.infra.stack.(equal, rank, identity)
+
+let {pub} validate :=
+  | (items : [resource]) : bytes -> match true with
+    | _ when size (find_name items 0) = 0 -> "missing version metadata"
+    | _ when size (find_name items 1) = 0 -> "missing asset bundle"
+    | _ when size (find_name items 2) = 0 -> "missing worker"
+    | _ when size (find_name items 3) = 0 -> "missing custom domain"
+    | _ when equal (find_name items 0) (find_name items 1) -> "duplicate binding"
+    | _ -> check_all items items
+
+let check_all :=
+  | (all items : [resource]) : bytes -> match items with
+    | [] -> ""
+    | [first, ..rest] -> match duplicate first rest with
+      | true -> "duplicate resource"
+      | false -> (
+        let reason := check_one all first;
+        match size reason with
+          | 0 -> check_all all rest
+          | _ -> reason
+      )
+
+let duplicate :=
+  | (item : resource) (items : [resource]) : bool -> match items with
+    | [] -> false
+    | [head, ..tail] -> match true with
+      | _ when rank head < rank item -> duplicate item tail
+      | _ when rank item < rank head -> duplicate item tail
+      | _ when rank item < 3 -> true
+      | _ when equal (identity item) (identity head) -> true
+      | _ -> duplicate item tail
+
+let check_one :=
+  | (all : [resource]) (item : resource) : bytes -> match item with
+    | worker (app, main, date, needs) -> match true with
+      | _ when valid_host (service_name app) 0 0 true -> entry all main date needs
+      | _ -> "invalid worker name"
+    | version_metadata key -> binding_error (binding_name key)
+    | assets (key, directory, patterns) -> match path directory false with
+      | false -> "invalid asset path"
+      | true -> match routes patterns with
+        | true -> binding_error (binding_name key)
+        | false -> "invalid or duplicate worker-first pattern"
+    | custom_domain (dns, target) ->
+      match equal (service_name target) (find_name all 2) with
+        | false -> "unknown worker"
+        | true -> match valid_host dns 0 0 false with
+          | true -> ""
+          | false -> "invalid domain"
+
+let entry :=
+  | (all : [resource]) (main date : bytes) (needs : [binding]) : bytes ->
+    match path main false with
+      | false -> "invalid worker path"
+      | true -> match valid_date date with
+        | true -> imports all needs
+        | false -> "invalid compatibility date"
+
+let imports :=
+  | (items : [resource]) (needs : [binding]) : bytes -> match needs with
+    | [] -> "expected two requirements"
+    | [first, ..rest] -> match rest with
+      | [] -> "expected two requirements"
+      | [second, ..tail] -> match tail with
+        | [] -> pair items (binding_name first) (binding_name second)
+        | [_, .._] -> "expected two requirements"
+
+let pair :=
+  | (items : [resource]) (a b : bytes) : bytes -> match true with
+    | _ when equal a b -> "duplicate requirement"
+    | _ when provides items a -> match provides items b with
+      | true -> ""
+      | false -> "unknown binding"
+    | _ -> "unknown binding"
+
+let provides :=
+  | (items : [resource]) (name : bytes) : bool ->
+    match equal name (find_name items 0) with
+      | true -> true
+      | false -> equal name (find_name items 1)
+
+let binding_error :=
+  | (s : bytes) : bytes -> match identifier s 0 with
+    | true -> ""
+    | false -> "invalid binding"
+
+let identifier :=
+  | (s : bytes) (i : u32) : bool -> match true with
+    | _ when i = size s -> 0 < i
+    | _ when get (s, i) = 95 -> identifier s (i + 1)
+    | _ when letter (get (s, i)) -> identifier s (i + 1)
+    | _ when i = 0 -> false
+    | _ when digit (get (s, i)) -> identifier s (i + 1)
+    | _ -> false
+
+let routes :=
+  | (patterns : [bytes]) : bool -> match patterns with
+    | [] -> true
+    | [first, ..rest] -> match true with
+      | _ when includes rest first -> false
+      | _ when path first true -> routes rest
+      | _ -> false
+
+let includes :=
+  | (items : [bytes]) (s : bytes) : bool -> match items with
+    | [] -> false
+    | [first, ..rest] -> match equal s first with
+      | true  -> true
+      | false -> includes rest s
+
+// Local paths start with ./, worker-first prefixes with / and end in /*.
+let path :=
+  | (s : bytes) (pattern : bool) : bool -> match true with
+    | _ when size s < 2 -> false
+    | _ when pattern -> match get (s, 0) with
+      | 47 -> part s 1 true true
+      | _ -> false
+    | _ when get (s, 0) = 46 -> match get (s, 1) with
+      | 47 -> part s 2 true false
+      | _ -> false
+    | _ -> false
+
+let part :=
+  | (s : bytes) (i : u32) (first pattern : bool) : bool -> match i = size s with
+    | true -> match pattern with
+      | true -> false
+      | false -> match first with
+        | true -> false
+        | false -> true
+    | false -> match get (s, i) with
+      | 42 when first -> match pattern with
+        | true -> i + 1 = size s
+        | false -> false
+      | 47 when first -> false
+      | 47 -> part s (i + 1) true pattern
+      | 46 when first -> false
+      | 46 -> part s (i + 1) false pattern
+      | 45 -> part s (i + 1) false pattern
+      | 95 -> part s (i + 1) false pattern
+      | _ when letter (get (s, i)) -> part s (i + 1) false pattern
+      | _ when digit (get (s, i)) -> part s (i + 1) false pattern
+      | _ -> false
+
+let valid_host :=
+  | (s : bytes) (i n : u32) (single : bool) : bool -> match true with
+    | _ when 253 < size s -> false
+    | _ when 63 < n -> false
+    | _ when i = size s -> match true with
+      | _ when n = 0 -> false
+      | _ when get (s, i - 1) = 45 -> false
+      | _ when single -> true
+      | _ -> n < i
+    | _ -> match get (s, i) with
+      | 46 when single -> false
+      | 46 when n = 0 -> false
+      | 46 when get (s, i - 1) = 45 -> false
+      | 46 -> valid_host s (i + 1) 0 single
+      | 45 when n = 0 -> false
+      | 45 -> valid_host s (i + 1) (n + 1) single
+      | _ when digit (get (s, i)) -> valid_host s (i + 1) (n + 1) single
+      | _ when lower (get (s, i)) -> valid_host s (i + 1) (n + 1) single
+      | _ -> false
+
+let valid_date :=
+  | (s : bytes) : bool -> match true with
+    | _ when size s < 10 -> false
+    | _ when 10 < size s -> false
+    | _ when date_chars s 0 -> (
+      let year := digits s 0 * 100 + digits s 2;
+      let month := digits s 5;
+      let day := digits s 8;
+      match true with
+        | _ when year = 0 -> false
+        | _ when day = 0 -> false
+        | _ -> day < days year month + 1
+    )
+    | _ -> false
+
+let date_chars :=
+  | (s : bytes) (i : u32) : bool -> match i with
+    | 10 -> true
+    | 4 -> match get (s, i) = 45 with
+      | true -> date_chars s 5
+      | false -> false
+    | 7 -> match get (s, i) = 45 with
+      | true -> date_chars s 8
+      | false -> false
+    | _ when digit (get (s, i)) -> date_chars s (i + 1)
+    | _ -> false
+
+let days :=
+  | (year month : u32) : u32 -> match month with
+    | 0 -> 0
+    | 2 when year % 400 = 0 -> 29
+    | 2 when year % 100 = 0 -> 28
+    | 2 when year % 4 = 0 -> 29
+    | 2 -> 28
+    | 4 -> 30
+    | 6 -> 30
+    | 9 -> 30
+    | 11 -> 30
+    | _ when month < 13 -> 31
+    | _ -> 0
+
+let digits :=
+  | (s : bytes) (i : u32) : u32 -> (get (s, i) - 48) * 10 + (get (s, i + 1) - 48)
+
+let digit :=
+  | (c : u32) : bool -> match c < 48 with
+    | true  -> false
+    | false -> c < 58
+
+let letter :=
+  | (c : u32) : bool -> match true with
+    | _ when c < 65 -> false
+    | _ when c < 91 -> true
+    | _ -> lower c
+
+let lower :=
+  | (c : u32) : bool -> match c < 97 with
+    | true  -> false
+    | false -> c < 123

@@ -1,0 +1,97 @@
+// A browser test is an ordinary list. Shared fragments can be passed to
+// functions or generated from a suite's cases. The host owns all effects.
+let {pub} reply := (
+  | ok bytes
+  | status (u32, bytes)
+  | delayed (u32, reply)
+)
+
+let {pub} step := (
+  | visit bytes
+  | fill (bytes, bytes)
+  | press (bytes, bytes)
+  | click bytes
+  | shows (bytes, bytes)
+  | hidden bytes
+  | arrived bytes
+  | snapshot bytes
+  | on_get (bytes, reply)
+  | on_post (bytes, reply)
+)
+
+// Write a compact, length-delimited stream. No escaping rules for selectors,
+// payloads or text. A zero opcode closes the journey.
+let {pub} run :=
+  | (steps : [step]) : u32 -> (
+    let _ := send "LJ1" 0;
+    follow steps
+  )
+
+let follow :=
+  | (steps : [step]) : u32 -> match steps with
+    | [] -> write 0
+    | [head, ..tail] -> (
+      let _ := match head with
+        | visit path          -> one 1 path
+        | fill fields         -> two 2 fields
+        | press fields        -> two 3 fields
+        | click selector      -> one 4 selector
+        | shows fields        -> two 5 fields
+        | hidden selector     -> one 6 selector
+        | arrived path        -> one 7 path
+        | snapshot name       -> one 8 name
+        | on_get (path, res)  -> mock 9 path res
+        | on_post (path, res) -> mock 10 path res;
+      follow tail
+    )
+
+let one :=
+  | (tag : u32) (value : bytes) : u32 -> (
+    let _ := write tag;
+    field value
+  )
+
+let two :=
+  | (tag : u32) (fields : (bytes, bytes)) : u32 -> (
+    let (selector, value) := fields;
+    let _ := one tag selector;
+    field value
+  )
+
+let mock :=
+  | (tag : u32) (path : bytes) (res : reply) : u32 -> (
+    let _ := one tag path;
+    answer res 0
+  )
+
+let answer :=
+  | (res : reply) (delay : u32) : u32 -> match res with
+    | ok text -> response 200 delay text
+    | status (code, text) -> response code delay text
+    | delayed (ms, next) -> match ms < 60001 - delay with
+      | true  -> answer next (delay + ms)
+      | false -> write 256
+
+let response :=
+  | (code delay : u32) (text : bytes) : u32 -> (
+    let _ := half code;
+    let _ := half delay;
+    field text
+  )
+
+let field :=
+  | (value : bytes) : u32 -> (
+    let _ := half (size value);
+    send value 0
+  )
+
+let half :=
+  | (value : u32) : u32 -> (
+    let _ := write (value % 256);
+    write (value / 256)
+  )
+
+let send :=
+  | (value : bytes) (i : u32) : u32 -> match i = size value with
+    | true  -> 0
+    | false -> (let _ := write (get (value, i)); send value (i + 1))

@@ -1,0 +1,300 @@
+// Build the native and Wasm components, then render both editions of the site.
+// Only this build tool uses the host APIs. Its output carries no build runtime.
+let env.deps.driver.native.host.(append_bytes, argv, arg, no_args)
+let env.site.tools.ssg_io.(folder, workspace, scratch, filter, run)
+let env.site.tools.ssg_io.(stop_build, load, save, copy, octet, publish)
+let env.site.tools.ssg_io.(join, unit, program)
+
+let {pub} build_pages :=
+  | (buf : bytes) : u32 -> (
+    let _ := directories ();
+    let _ := compilers ();
+    let _ := native_test "macros";
+    let _ := client buf;
+    let _ := components buf;
+    let _ := fixtures ();
+    let _ := examples buf;
+    let _ := pages false buf;
+    let _ := pages true buf;
+    native_test "assets"
+  )
+
+let directories :=
+  | () : u32 -> (
+    let _ := folder "site/.generated";
+    let _ := folder "site/.work";
+    let _ := folder "site/public/ui";
+    let _ := folder "site/public/ja";
+    let _ := folder "site/public/ja/ui";
+    let _ := folder "site/public/ja/playground";
+    let _ := folder "site/public/playground";
+    let _ := folder "site/public/playground/examples";
+    let _ := folder "site/public/content";
+    let _ := folder "site/public/learn";
+    folder "site/public/ja/learn"
+  )
+
+let compilers :=
+  | () : u32 -> (
+    let _ := program "web" "lyren/compiler/macros/web.lyr";
+    let _ := unit "source" "lyren/std/doc/source.lyr";
+    let _ := unit "markdown" "lyren/std/doc/markdown_main.lyr";
+    let _ := unit "decision" "lyren/std/web/decision.lyr";
+    let _ := stage "markdown";
+    stage "decision"
+  )
+
+let stage :=
+  | (name : bytes) : u32 -> wasm name (append_bytes "site/.generated/" name)
+
+let wasm :=
+  | (name dest : bytes) : u32 ->
+    publish (scratch "wasm1") (scratch (append_bytes name ".b0"))
+      (append_bytes dest ".wasm")
+
+let native_test :=
+  | (name : bytes) : u32 -> (
+    let path := append_bytes "site/tests/" (append_bytes name ".lyr");
+    let _ := join (arg ("--raw", arg (path, no_args)));
+    let _ := filter (scratch "bind") (scratch "joined") (scratch "test.lrp");
+    let _ := run (scratch "link") no_args (scratch "test.lrp") (scratch name) true;
+    run (scratch name) (arg (workspace (), no_args))
+      "/dev/null" (scratch (append_bytes name ".log")) false
+  )
+
+let client :=
+  | (buf : bytes) : u32 -> (
+    let work := workspace ();
+    let source := arg ("lyren/std/web/runtime.lyr", no_args);
+    let _ := join (arg ("--tools", arg (work, source)));
+    let _ := program "client" (scratch "joined");
+    let _ := wasm "client" "site/public/client";
+    let _ := copy "lyren/std/web/client.js" "site/public/client.js" buf;
+    let _ := copy "lyren/std/web/highlight.js"
+      "site/public/playground/highlight.js" buf;
+    let _ := copy "lyren/std/web/canvas.js" "site/public/canvas.js" buf;
+    let _ := copy "lyren/std/shader/webgl.js" "site/public/shader.js" buf;
+    let _ := unit "field" "lyren/std/shader/field.lyr";
+    let _ := save (scratch "input") (octet 0) "" 0;
+    let _ := publish (scratch "field") (scratch "input") "site/public/field.vert";
+    let _ := save (scratch "input") (octet 1) "" 0;
+    publish (scratch "field") (scratch "input") "site/public/field.frag"
+  )
+
+let components :=
+  | (buf : bytes) : u32 -> (
+    let _ := component "home" no_args;
+    let _ := component "play" no_args;
+    let _ := component "shell" no_args;
+    let _ := component "contents" no_args;
+    let _ := component "bindings" no_args;
+    let _ := publish (scratch "bindings") "/dev/null" "site/public/bindings.js";
+    let _ := asset "site_styles" "site/public/site.css";
+    let _ := asset "reader_styles" "site/public/learn.css";
+    let _ := asset "studio_styles" "site/public/playground/editor.css";
+    let _ := asset "vega" "site/public/assets/vega.svg";
+    let _ := asset "worker" "site/worker.js";
+    let ui := widgets 0 buf;
+    let _ := component "showcase" ui;
+    let _ := component "styles" ui;
+    let _ := publish (scratch "styles") "/dev/null" "site/public/ui.css";
+    let _ := stage "contents";
+    let _ := copy "site/.generated/contents.wasm" "site/public/contents.wasm" buf;
+    stage "shell"
+  )
+
+let asset :=
+  | (name dest : bytes) : u32 -> (
+    let _ := component name no_args;
+    publish (scratch name) "/dev/null" dest
+  )
+
+let component :=
+  | (name : bytes) (ui : argv) : u32 -> (
+    let path := append_bytes "site/ui/" (append_bytes name ".lyr");
+    let files := match ui with
+      | no_args -> arg (path, no_args)
+      | arg _   -> arg ("--", arg (path, ui));
+    let _ := join (arg ("--raw", files));
+    let _ := filter (scratch "web") (scratch "joined") (scratch "expanded");
+    let _ := filter (scratch "source") (scratch "expanded") (scratch "ascii");
+    program name (scratch "ascii")
+  )
+
+let widgets :=
+  | (i : u32) (buf : bytes) : argv -> match i with
+    | 7 -> no_args
+    | _ -> (
+      let file := match i with
+        | 0 -> "accordion.lyr"
+        | 1 -> "badge.lyr"
+        | 2 -> "button.lyr"
+        | 3 -> "dialog.lyr"
+        | 4 -> "input.lyr"
+        | 5 -> "switch.lyr"
+        | _ -> "tabs.lyr";
+      let path := append_bytes "lyren/std/web/ui/" file;
+      let _ := copy path (append_bytes "site/public/ui/" file) buf;
+      arg (path, widgets (i + 1) buf)
+    )
+
+let fixtures :=
+  | () : u32 -> (
+    let _ := join (arg ("--raw", arg ("lyren/std/web/native/desktop.lyr", no_args)));
+    let _ := filter (scratch "source") (scratch "joined") (scratch "ascii");
+    let _ := install "desktop" (scratch "ascii");
+    let _ := fixture "demo" "lyren/std/ml/demo.lyr";
+    let _ := fixture "data_probe" "lyren/std/ml/data_probe.lyr";
+    let _ := fixture "ml_spec" "lyren/std/ml/ml_spec.lyr";
+    let _ := fixture "scenario" "lyren/std/web/probe/scenario.lyr";
+    let _ := fixture "pixel_probe" "lyren/std/web/probe/pixel_probe.lyr";
+    let _ := fixture "sql_demo" "lyren/std/sql/demo.lyr";
+    fixture "infra_demo" "lyren/std/infra/demo.lyr"
+  )
+
+let install :=
+  | (name source : bytes) : u32 -> (
+    let image := scratch (append_bytes name ".b0");
+    let _ := filter (scratch "c0_wide") source image;
+    run (scratch "filter") no_args image (append_bytes "site/.work/" name) true
+  )
+
+let fixture :=
+  | (name source : bytes) : u32 -> (
+    let _ := join (arg ("--raw", arg (source, no_args)));
+    let _ := install name (scratch "joined");
+    stage name
+  )
+
+let examples :=
+  | (buf : bytes) : u32 -> (
+    let dest := "site/public/playground/examples/";
+    let _ := copy "site/guide/index.json" (append_bytes dest "index.json") buf;
+    tutorial 0 dest buf
+  )
+
+let tutorial :=
+  | (i : u32) (dest buf : bytes) : u32 -> match i with
+    | 6 -> 0
+    | _ -> (
+      let src := append_bytes "site/guide/examples/" (slug i);
+      let target := append_bytes dest (slug i);
+      let _ := copy (append_bytes src ".in") (append_bytes target ".in") buf;
+      let _ := copy (append_bytes src ".lyr") (append_bytes target ".lyr") buf;
+      tutorial (i + 1) dest buf
+    )
+
+let slug : u32 -> bytes :=
+  | 0 -> "hello"
+  | 1 -> "functions"
+  | 2 -> "guards"
+  | 3 -> "wrappers"
+  | 4 -> "streams"
+  | 5 -> "packets"
+  | 6 -> "reading"
+  | 7 -> "native"
+  | 8 -> "effects"
+  | 9 -> "ownership"
+  | 10 -> "types"
+  | _ -> "boot"
+
+let pages :=
+  | (ja : bool) (buf : bytes) : u32 -> (
+    let _ := invoke "home" (language ja);
+    let _ := page 0 ja "The fabric of computation" "" buf;
+    let _ := invoke "play" (language ja);
+    let _ := page 2 ja "Playground" "playground/" buf;
+    let _ := invoke "showcase" (language ja);
+    let _ := page 3 ja "UI" "ui/" buf;
+    chapters 0 ja buf
+  )
+
+let invoke :=
+  | (name : bytes) (header : u32) : u32 -> (
+    let input := scratch "input";
+    let _ := save input (octet header) "" 0;
+    filter (scratch name) input (scratch "body")
+  )
+
+let language :=
+  | (ja : bool) : u32 -> match ja with
+    | true  -> 1
+    | false -> 0
+
+// Kind, language, two LF-delimited fields and the trusted child bytes.
+let page :=
+  | (kind : u32) (ja : bool) (title route buf : bytes) : u32 -> (
+    let root := match ja with
+      | true  -> "site/public/ja/"
+      | false -> "site/public/";
+    let other := match ja with
+      | true  -> "\n/"
+      | false -> "\n/ja/";
+    let tag := append_bytes (octet kind) (octet (language ja));
+    let path := append_bytes root route;
+    let _ := folder path;
+    let link := append_bytes other (append_bytes route "\n");
+    let frame := append_bytes tag (append_bytes title link);
+    let n := load (scratch "body") buf;
+    let _ := save (scratch "input") frame buf n;
+    publish (scratch "shell") (scratch "input") (append_bytes path "index.html")
+  )
+
+let chapters :=
+  | (i : u32) (ja : bool) (buf : bytes) : u32 -> match i with
+    | 12 -> 0
+    | _ -> (
+      let suffix := match ja with
+        | true  -> ".ja.md"
+        | false -> ".en.md";
+      let file := append_bytes (slug i) suffix;
+      let src := append_bytes "site/guide/" file;
+      let _ := copy src (append_bytes "site/public/content/" file) buf;
+      let _ := filter (scratch "markdown") src (scratch "article");
+      let n := load (scratch "article") buf;
+      let title := heading buf n;
+      let frame := octet (i + 32 * language ja);
+      let _ := save (scratch "input") frame buf n;
+      let _ := filter (scratch "contents") (scratch "input") (scratch "body");
+      let route := append_bytes "learn/" (append_bytes (slug i) "/");
+      let _ := page 1 ja title route buf;
+      chapters (i + 1) ja buf
+    )
+
+// Markdown already escaped this title. Reject markup or missing text before
+// the frame reaches the shell, preserving the entity bytes for both locales.
+let heading :=
+  | (buf : bytes) (n : u32) : bytes -> (
+    let start := match n with
+      | _ when n < 11 -> stop_build "missing title" ""
+      | _ when begins buf 0 "<h1>" 0 -> 4
+      | _ -> stop_build "missing h1" "";
+    let end := title_end buf start n;
+    let title := alloc (end - start);
+    let _ := extract buf start title 0;
+    title
+  )
+
+let title_end :=
+  | (buf : bytes) (i n : u32) : u32 -> match true with
+    | _ when n - i < 6 -> stop_build "unterminated title" ""
+    | _ when get (buf, i) = 10 -> stop_build "multiline title" ""
+    | _ when get (buf, i) = 60 -> match true with
+      | _ when i = 4 -> stop_build "empty title" ""
+      | _ when begins buf i "</h1>\n" 0 -> i
+      | _ -> stop_build "markup in title" ""
+    | _ -> title_end buf (i + 1) n
+
+let begins :=
+  | (buf : bytes) (at : u32) (word : bytes) (i : u32) : bool -> match i with
+    | _ when i = size word -> true
+    | _ when get (buf, at + i) = get (word, i) -> begins buf at word (i + 1)
+    | _ -> false
+
+let extract :=
+  | (buf : bytes) (start : u32) (dest : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size dest -> 0
+    | _ -> (
+      let _ := put (dest, i, get (buf, i + start));
+      extract buf start dest (i + 1)
+    )

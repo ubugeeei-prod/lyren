@@ -1,0 +1,82 @@
+// Small, deterministic validators for bytes. The caller supplies localized
+// messages. A zero result means the complete rule accepted the input.
+let {pub} rule := (
+  | required
+  | minimum u32
+  | maximum u32
+  | slug
+  | email
+)
+
+// Return the first violation, preserving the order of the form's rules.
+let {pub} all :=
+  | (value : bytes) (rules : [rule]) : u32 -> match rules with
+    | [] -> 0
+    | [head, ..rest] -> (
+      let issue := check value head;
+      match issue with
+        | 0 -> all value rest
+        | _ -> issue
+    )
+
+// Succeed if either branch accepts, else return the first branch's reason.
+let {pub} either :=
+  | (value : bytes) (left right : rule) : u32 -> match check value right with
+    | 0 -> 0
+    | _ -> check value left
+
+let {pub} check :=
+  | (value : bytes) (test : rule) : u32 -> match test with
+    | required -> nonblank value 0
+    | minimum n -> reject (size value < n) 2
+    | maximum n -> reject (n < size value) 3
+    | slug -> slug_part value 0 true
+    | email -> mailbox value 0 0 false
+
+let nonblank :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> 1
+    | false -> match 32 < get (s, i) with
+      | true  -> 0
+      | false -> nonblank s (i + 1)
+
+let reject :=
+  | (bad : bool) (code : u32) : u32 -> match bad with
+    | true  -> code
+    | false -> 0
+
+// Lowercase words and digits, separated by single hyphens.
+let slug_part :=
+  | (s : bytes) (i : u32) (first : bool) : u32 -> match i = size s with
+    | true  -> reject first 4
+    | false -> (
+      let c := get (s, i);
+      match c with
+        | 45 when first       -> 4
+        | 45                  -> slug_part s (i + 1) true
+        | _ when c - 97 < 26 -> slug_part s (i + 1) false
+        | _ when c - 48 < 10 -> slug_part s (i + 1) false
+        | _                  -> 4
+    )
+
+// A contact field's basic shape: printable ASCII, one @, and nonempty
+// dot-separated words in the host. This does not verify delivery.
+let mailbox :=
+  | (s : bytes) (i part : u32) (empty : bool) : u32 -> match i = size s with
+    | true -> match part with
+      | 2 -> reject empty 5
+      | _ -> 5
+    | false -> (
+      let c := get (s, i);
+      match c with
+        | 64 when i = 0    -> 5
+        | 64 when empty    -> 5
+        | 64 when part = 0 -> mailbox s (i + 1) 1 true
+        | 64               -> 5
+        | 46 when i = 0    -> 5
+        | 46 when empty    -> 5
+        | 46 when part = 0 -> mailbox s (i + 1) 0 true
+        | 46               -> mailbox s (i + 1) 2 true
+        | _ when c - 33 < 94 -> mailbox s (i + 1) part false
+        | _ -> 5
+    )

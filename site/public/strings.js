@@ -12,7 +12,7 @@ function transform(n,phase,config){let rnd=rng(93874*n);let a=rnd()*tau,b=rnd()*
  let sc=(470+rnd()*140)*(config.z||1), offx=1095+(config.dx||0),offy=470+(config.dy||0);
  return p=>{view(p);rot(p,0,1,-f);return [offx+sc*(p[0]-(cos(f)*(x+a1)+sin(f)*(y+b1))/2),offy+sc*(p[1]-(-sin(f)*(x+a1)+cos(f)*(y+b1))/2),p[2]]}
 }
-function buildGrid(small){
+export function buildGrid(small){
  const lines=[];
  // Store the 4D points once. The view alone changes during the loop.
  for(let [k,l,col] of [[0,0,'#fff0db'],[0,1,'#4a70ff'],[4,0,'#9ab9f3']]){
@@ -56,7 +56,7 @@ function lyra(c,x,y,scale,progress) {
   c.restore()
 }
 
-export function createSky(c,width,height,background) {
+export function createSky(c,width,height,background,gpu,lines) {
   const {min,max} = Math
   const small = width <= 800
   const rnd = rng(33288)
@@ -73,7 +73,6 @@ export function createSky(c,width,height,background) {
     paper.arc(x,y,r,0,tau)
     paper.fill()
   }
-  const lines = buildGrid(small)
   const sx = small ? max(width/1220, .39) : width/1600
   const sy = small ? sx : height/900
   const tx = small ? width*.57 - sx*1080 : 0
@@ -90,32 +89,37 @@ export function createSky(c,width,height,background) {
     const project = transform(11,phase,{r:.065,z:1.09,dy:33,dx:24,dxTilt,dyTilt})
     const [cx,cy] = project([0,0,0,0])
     const basis = Array.from({length:4}, (_,i)=>project([0,1,2,3].map(j=>+(i===j))))
-    const [[a,b,u],[d,e,v],[g,h,w],[k,l,z]] = basis.map(([x,y,q])=>[x-cx,y-cy,q*600])
+    const axes = basis.map(([x,y,q])=>[x-cx,y-cy,q*600])
     const theta = (1-turn)*2.93, s = sin(theta), t = cos(theta)
     const scale = .015 + open*.985
-    c.save()
-    c.translate(tx,ty)
-    c.scale(sx,sy)
-    c.globalCompositeOperation = 'lighter'
-    for (const {col,w:weight,alpha,data:p} of lines) {
-      c.strokeStyle = col
-      c.lineWidth = weight
-      c.globalAlpha = alpha*launch*(.02+.98*scale)
-      c.beginPath()
-      for (let i=0;i<p.length;i+=4) {
-        const X = cx-800+p[i]*a+p[i+1]*d+p[i+2]*g+p[i+3]*k
-        const Y = cy-450+p[i]*b+p[i+1]*e+p[i+2]*h+p[i+3]*l
-        const Z = p[i]*u+p[i+1]*v+p[i+2]*w+p[i+3]*z
-        const depth = Y*s+Z*t
-        const lens = 1/(1+max(-.67,(1-turn)*depth/3200))
-        const x = 800+X*lens*(.2+.8*launch)
-        const y = 450+scale*(Y*t-Z*s)*lens
-        if (i) c.lineTo(x,y)
-        else c.moveTo(x,y)
+    const drawn = gpu?.draw(c,width,height,[sx,sy,tx,ty],axes,
+      [cx-800,cy-450,1-turn,0],[t,s,scale,launch])
+    if (!drawn) {
+      const [[a,b,u],[d,e,v],[g,h,w],[k,l,z]] = axes
+      c.save()
+      c.translate(tx,ty)
+      c.scale(sx,sy)
+      c.globalCompositeOperation = 'lighter'
+      for (const {col,w:weight,alpha,data:p} of lines) {
+        c.strokeStyle = col
+        c.lineWidth = weight
+        c.globalAlpha = alpha*launch*(.02+.98*scale)
+        c.beginPath()
+        for (let i=0;i<p.length;i+=4) {
+          const X = cx-800+p[i]*a+p[i+1]*d+p[i+2]*g+p[i+3]*k
+          const Y = cy-450+p[i]*b+p[i+1]*e+p[i+2]*h+p[i+3]*l
+          const Z = p[i]*u+p[i+1]*v+p[i+2]*w+p[i+3]*z
+          const depth = Y*s+Z*t
+          const lens = 1/(1+max(-.67,(1-turn)*depth/3200))
+          const x = 800+X*lens*(.2+.8*launch)
+          const y = 450+scale*(Y*t-Z*s)*lens
+          if (i) c.lineTo(x,y)
+          else c.moveTo(x,y)
+        }
+        c.stroke()
       }
-      c.stroke()
+      c.restore()
     }
-    c.restore()
     if (small) {
       c.fillStyle = curtain
       c.fillRect(0,0,width,height)

@@ -1,0 +1,85 @@
+// The local site profile fixes the public access policy. Every interpolated
+// field has already passed its ASCII grammar before the first byte is sent.
+let env.package.infra.stack.(resource, worker, assets, custom_domain)
+let env.package.infra.stack.(version_metadata)
+let env.package.infra.stack.(service_name, binding_name, find_name, send)
+let env.package.infra.check.(validate)
+
+let {pub} wrangler :=
+  | (items : [resource]) : u32 -> match size (validate items) with
+    | 0 -> (
+      let _ := entry items;
+      let _ := send "  \"version_metadata\": { \"binding\": \"";
+      let _ := send (find_name items 0);
+      let _ := send "\" },\n";
+      let _ := bundle items;
+      let _ := send "  \"routes\": [\n";
+      let _ := domains items true;
+      send "\n  ]\n}\n"
+    )
+    | _ -> write 256
+
+let entry :=
+  | (items : [resource]) : u32 -> match items with
+    | [] -> write 256
+    | [head, ..tail] -> match head with
+      | worker (app, main, date, _) -> (
+        let _ := send "{\n  \"name\": \"";
+        let _ := send (service_name app);
+        let _ := send "\",\n  \"compatibility_date\": \"";
+        let _ := send date;
+        let _ := send "\",\n  \"workers_dev\": false,\n  \"preview_urls\": false,\n";
+        let _ := send "  \"main\": \"";
+        let _ := send main;
+        send "\",\n"
+      )
+      | version_metadata _ -> entry tail
+      | assets _ -> entry tail
+      | custom_domain _ -> entry tail
+
+let bundle :=
+  | (items : [resource]) : u32 -> match items with
+    | [] -> write 256
+    | [head, ..tail] -> match head with
+      | assets (name, folder, routes) -> (
+        let _ := send "  \"assets\": {\n    \"binding\": \"";
+        let _ := send (binding_name name);
+        let _ := send "\",\n    \"run_worker_first\": [";
+        let _ := patterns routes true;
+        let _ := send "],\n    \"directory\": \"";
+        let _ := send folder;
+        send "\",\n    \"html_handling\": \"auto-trailing-slash\"\n  },\n"
+      )
+      | worker _ -> bundle tail
+      | version_metadata _ -> bundle tail
+      | custom_domain _ -> bundle tail
+
+let patterns :=
+  | (paths : [bytes]) (first : bool) : u32 -> match paths with
+    | [] -> 0
+    | [path, ..rest] -> (
+      let _ := match first with
+        | true -> 0
+        | false -> send ", ";
+      let _ := write 34;
+      let _ := send path;
+      let _ := write 34;
+      patterns rest false
+    )
+
+let domains :=
+  | (items : [resource]) (first : bool) : u32 -> match items with
+    | [] -> 0
+    | [head, ..tail] -> match head with
+      | custom_domain (dns, _) -> (
+        let _ := match first with
+          | true -> 0
+          | false -> send ",\n";
+        let _ := send "    { \"pattern\": \"";
+        let _ := send dns;
+        let _ := send "\", \"custom_domain\": true }";
+        domains tail false
+      )
+      | worker _ -> domains tail first
+      | version_metadata _ -> domains tail first
+      | assets _ -> domains tail first

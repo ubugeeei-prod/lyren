@@ -67,14 +67,16 @@ joins before its own code.
 | [cmp](cmp/README.md) | The order of words and texts |
 | [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words, sorting |
 | [compress](compress/README.md) | DEFLATE, reading |
-| [doc](doc/README.md) | Document trees, search and HTML |
+| [doc](doc/README.md) | Document trees, Markdown, search and HTML |
 | [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text, tables, JSON, and [mail and forms](encoding/mime/README.md) |
 | [examples](examples/README.md) | Programs that use several modules |
 | [flags](flags/README.md) | The options of a command line |
 | [fs](fs/README.md) | Paths as text |
+| [infra](infra/README.md) | Typed resources, local plans and Cloudflare configuration |
 | [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |
 | [iter](iter/README.md) | Traversals, their stages and sinks |
 | [mem](mem/README.md) | Counted sharing |
+| [ml](ml/README.md) | Tensors, preprocessing, dense layers and linear training |
 | [net](net/README.md) | Addresses of the Internet, URLs and [messages and cookies of HTTP](net/http/README.md), without connections |
 | [next](next/README.md) | Modules of the next dialect |
 | [num](num/README.md) | Checked arithmetic, integer division, bits and numerals |
@@ -82,17 +84,19 @@ joins before its own code.
 | [ptr](ptr/README.md) | Addresses, origins, loans and device mappings |
 | [random](random/README.md) | Seeded generators and the entropy protocol |
 | [regex](regex/README.md) | Regular expressions in linear time |
+| [shader](shader/README.md) | GLSL ES stage interfaces and instanced rendering |
+| [sql](sql/README.md) | Typed queries and a SQLite model |
 | [sync](sync/README.md) | Word channels and atomic orders |
 | [text](text/README.md) | UTF-8 validation, borrowed text, copying, finding and splitting, and [Unicode](text/unicode/README.md) |
 | [thread](thread/README.md) | Jobs on worker threads |
 | [time](time/README.md) | Dates of the calendar |
-| [web](web/idl.md) | Bindings of the browser |
+| [web](web/README.md) | Components, signals, navigation, desktop views and browser tests |
 
 Only the `{pub}` names of a library reach the package that depends on
-it. Run `./x std_tests` to check every package. `//std:spec` links the five
+it. Run `./x std_tests` to check the workspace suites. `//std:spec` links the five
 libraries of the [last table](#joined-libraries) and evaluates its named cases.
-The other packages have suites of their own, such as `//std/io:spec`. The
-workspace check task runs all of them.
+The [site tests](../../site/README.md) also exercise the application libraries
+on Linux x86-64 and WebAssembly.
 
 The [plan of the standard library](surface.md) lists every module that the
 library will provide, what exists today and the order of work. The

@@ -1,0 +1,96 @@
+let env.std.ml.fixed.(fixed_abs, fixed_check, fixed_less, fixed_mul, fixed_sub)
+let env.std.ml.tensor.(
+  ml_cols, ml_matmul, ml_matmul_into, ml_rows, ml_same_count, ml_tensor, ml_transpose,
+)
+
+// Each row is a sample. Include a column of ones to fit an intercept.
+// Allocate the transpose and both work buffers once, even for many epochs.
+let {pub} ml_train :=
+  | (x y weights : bytes) (rate epochs : u32) : u32 -> (
+    let xt       := ml_transpose x;
+    let residual := ml_tensor (ml_rows y) (ml_cols y);
+    let gradient := ml_tensor (ml_rows weights) (ml_cols weights);
+    let n        := ml_rows y * ml_cols y;
+    fit x xt y weights residual gradient n rate epochs
+  )
+
+let fit :=
+  | (x xt y w r g : bytes) (n rate left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := ml_matmul_into x w r;
+      let _ := difference r y 8;
+      let _ := ml_matmul_into xt r g;
+      let _ := normalize g n 8;
+      let _ := ml_sgd w g rate;
+      fit x xt y w r g n rate (left - 1)
+    )
+
+let {pub} ml_predict :=
+  | (x weights : bytes) : bytes -> ml_matmul x weights
+
+// MSE = sum of squared residuals / number of outputs. The nonnegative
+// unaveraged sum fits a u32 because at most 4096 terms are accumulated.
+let {pub} ml_mse :=
+  | (prediction target : bytes) : u32 -> (
+    let n := ml_same_count prediction target;
+    squares prediction target 8 0 / n
+  )
+
+let squares :=
+  | (a b : bytes) (i sum : u32) : u32 -> match i = size a with
+    | true  -> sum
+    | false -> (
+      let delta := fixed_sub (get4 (a, i)) (get4 (b, i));
+      squares a b (i + 4) (sum + fixed_mul delta delta)
+    )
+
+// Gradient of the real-valued linear MSE, evaluated in fixed precision.
+// The caller can apply this to a single example or a mini-batch.
+let {pub} ml_gradient :=
+  | (x y weights : bytes) : bytes -> (
+    let r := ml_predict x weights;
+    let n := ml_same_count r y;
+    let _ := difference r y 8;
+    let g := ml_matmul (ml_transpose x) r;
+    let _ := normalize g n 8;
+    g
+  )
+
+let difference :=
+  | (r y : bytes) (i : u32) : u32 -> match i = size r with
+    | true  -> 0
+    | false -> (
+      let _ := put4 (r, i, fixed_sub (get4 (r, i)) (get4 (y, i)));
+      difference r y (i + 4)
+    )
+
+let normalize :=
+  | (g : bytes) (n i : u32) : u32 -> match i = size g with
+    | true  -> 0
+    | false -> (
+      let x := get4 (g, i);
+      let v := fixed_check (fixed_abs x * 2 / n);
+      let _ := match fixed_less x 0 with
+        | true  -> put4 (g, i, 0 - v)
+        | false -> put4 (g, i, v);
+      normalize g n (i + 4)
+    )
+
+// Mutate the caller's parameter buffer. The gradient remains unchanged.
+let {pub} ml_sgd :=
+  | (parameters gradient : bytes) (rate : u32) : u32 -> (
+    let _ := ml_same_count parameters gradient;
+    match rate - 1 < 1000 with
+      | true  -> update parameters gradient rate 8
+      | false -> write 256
+  )
+
+let update :=
+  | (w g : bytes) (rate i : u32) : u32 -> match i = size w with
+    | true  -> 0
+    | false -> (
+      let step := fixed_mul rate (get4 (g, i));
+      let _    := put4 (w, i, fixed_sub (get4 (w, i)) step);
+      update w g rate (i + 4)
+    )
