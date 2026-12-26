@@ -234,7 +234,9 @@ time, and these rules hold for it alone:
 ### What a thread costs
 
 The copy has its price for each task: about 0.3 milliseconds on a server of 2025, and up to
-0.5 more for each MiB that the program has used. So state a number where the tasks compute
+0.5 more for each MiB that the program has used. With
+[`--memory`](program.md) of 256 MiB it takes about 3 milliseconds. That suits a server, whose
+tasks start once, and gives each of its workers as much room. So state a number where the tasks compute
 for longer than that. If the tasks of a function cannot lie in the machine, for example
 since it has too many variables, they all stay, as if the scope had no number.
 

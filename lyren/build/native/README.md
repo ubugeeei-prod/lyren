@@ -158,8 +158,8 @@ let host_memory := 256
 The binder writes the size into the [image](../../bootstrap/b0/README.md#memory). C0 has
 sent each failed check to the first address past 15 MiB, which such a program has, so the
 binder also moves that address and the end of the allocations. Another number is E4 at the
-name, and a value that is no number is E11. A unit with `host_spawn` is E26, since each
-worker copies the whole memory. The system gives a page when the program first touches it.
+name, and a value that is no number is E11. In a unit
+with `host_spawn` each worker has as much, and a spawn looks at all of it. The system gives a page when the program first touches it.
 Linux may refuse to start a program that asks for more than the machine has. On Apple
 silicon a power of two makes the check of an address as long as it is below 15 MiB: it
 tests the bits above the size.

@@ -79,8 +79,9 @@ places that depend on it into the program as numbers, so another size costs no
 instruction.
 
 A program that runs tasks on [other workers](turns.md#tasks-on-other-workers) has 15 MiB,
-and its slots and cells are those of 16. Each worker copies the whole memory, and the
-process of such a program takes no larger one.
+and its slots and cells are those of 16, unless `--memory` asks for a size. Then the byte
+behind `P` is 32 more. A worker copies only the pages in use but has to look at all of
+them, so a task needs about 0.01 milliseconds more to start for each MiB that the program has.
 
 | | 16 MiB | 256 MiB | 1,024 MiB |
 | --- | --- | --- | --- |
