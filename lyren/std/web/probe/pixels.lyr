@@ -1,0 +1,71 @@
+// Two straight-alpha RGBA8 images, one byte per pixel in the result.
+// Return the number changed, or 0xffffffff on invalid arguments. The
+// caller owns three separate regions, including the output mask.
+let {pub} difference :=
+  | (a b mask : bytes) (tolerance : u32) : u32 -> match true with
+    | _ when 255 < tolerance -> 4294967295
+    | _ when size a < size b -> 4294967295
+    | _ when size b < size a -> 4294967295
+    | _ when 0 < size a % 4 -> 4294967295
+    | _ when size mask < size a / 4 -> 4294967295
+    | _ -> compare a b mask (256 * tolerance * tolerance) 0 0
+
+let compare :=
+  | (a b mask : bytes) (limit i count : u32) : u32 ->
+    match i = size a with
+      | true -> count
+      | false -> (
+        let changed := match true with
+          | _ when get4 (a, i) = get4 (b, i) -> false
+          | _ -> visible a b i limit;
+        let delta := match changed with
+          | true  -> 1
+          | false -> 0;
+        let _ := put (mask, i / 4, 255 * delta);
+        compare a b mask limit (i + 4) (count + delta)
+      )
+
+// Composite against black and white. This catches both a translucent
+// white stroke on black and a translucent black stroke on white.
+let visible :=
+  | (a b : bytes) (i limit : u32) : bool -> (
+    let x := get (a, i + 3);
+    let y := get (b, i + 3);
+    match true with
+      | _ when x + y = 510 -> limit < opaque a b i
+      | _ when x + y = 0 -> false
+      | _ when limit < score a b i x y 0 -> true
+      | _ when x = y -> false
+      | _ -> limit < score a b i x y 255
+  )
+
+// Integer approximation to the red, green and blue luma weights.
+// Applying them to squared channel deltas also sees hue changes at
+// constant brightness. The largest possible score is 256 * 255 * 255.
+let opaque :=
+  | (a b : bytes) (i : u32) : u32 -> (
+    let r := square (get (a, i)) (get (b, i));
+    let g := square (get (a, i + 1)) (get (b, i + 1));
+    let k := square (get (a, i + 2)) (get (b, i + 2));
+    54 * r + 183 * g + 19 * k
+  )
+
+let score :=
+  | (a b : bytes) (i x y bg : u32) : u32 -> (
+    let r := channel (get (a, i)) (get (b, i)) x y bg;
+    let g := channel (get (a, i + 1)) (get (b, i + 1)) x y bg;
+    let k := channel (get (a, i + 2)) (get (b, i + 2)) x y bg;
+    54 * r + 183 * g + 19 * k
+  )
+
+let channel :=
+  | (a b x y bg : u32) : u32 -> (
+    let left  := (a * x + bg * (255 - x) + 127) / 255;
+    let right := (b * y + bg * (255 - y) + 127) / 255;
+    square left right
+  )
+
+let square :=
+  | (left right : u32) : u32 -> match left < right with
+    | true  -> (right - left) * (right - left)
+    | false -> (left - right) * (left - right)

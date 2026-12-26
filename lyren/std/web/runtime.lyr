@@ -1,0 +1,140 @@
+// Byte-stream bridge for a wasm1 host. One command per invocation. The host
+// owns closures, URL decoding, network I/O and the DOM.
+let env.std.web.signal
+let env.std.web.router
+let env.std.web.resource
+let env.std.web.validate
+let env.std.web.validate.(required, minimum, maximum, slug, email)
+
+let main :=
+  | () -> match read 0 with
+    | 1 -> flush (signal.graph ()) (octet 0)
+    | 2 -> route (field 0) (field 0)
+    | 3 -> transition (resource.begin (word 0))
+    | 4 -> transition (resource.cancel (word 0))
+    | 5 -> reply (octet 0) (word 0) (word 0) true
+    | 6 -> reply (octet 0) (word 0) (word 0) false
+    | 7 -> validate_field (field 0) (octet 0)
+    | _ -> write 256
+
+// A batch consists of the current read set of each live effect, then the
+// changed sources. Effect handles in the reply index this same snapshot.
+let flush :=
+  | (g : bytes) (count : u32) : u32 -> (
+    let _ := rows g 0 count;
+    let _ := changes g count (octet 0);
+    let _ := write 255;
+    drain g 0 count
+  )
+
+let rows :=
+  | (g : bytes) (i count : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := reads g i (octet 0);
+      rows g (i + 1) count
+    )
+
+let reads :=
+  | (g : bytes) (i left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := signal.watch g i (octet 0);
+      reads g i (left - 1)
+    )
+
+let octet :=
+  | (_ : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> write 256
+      | _          -> x
+  )
+
+let changes :=
+  | (g : bytes) (count left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := signal.change_in g (octet 0) count;
+      changes g count (left - 1)
+    )
+
+let drain :=
+  | (g : bytes) (i count : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := match signal.take g i with
+        | true  -> write i
+        | false -> 0;
+      drain g (i + 1) count
+    )
+
+let route :=
+  | (pattern path : bytes) : u32 -> (
+    let out := alloc (size pattern + size path + 2);
+    let n := router.recognize pattern path out;
+    match n with
+      | 0 -> write 0
+      | _ -> (let _ := write 1; send out 0 (n - 1))
+  )
+
+let send :=
+  | (b : bytes) (i n : u32) : u32 -> match i = n with
+    | true  -> 0
+    | false -> (let _ := write (get (b, i)); send b (i + 1) n)
+
+let field :=
+  | (_ : u32) : bytes -> (
+    let n := octet 0 + 256 * octet 0;
+    match n < 4097 with
+      | true  -> fill (alloc n) 0
+      | false -> (let _ := write 256; "")
+  )
+
+let fill :=
+  | (b : bytes) (at : u32) : bytes -> match at = size b with
+    | true  -> b
+    | false -> (let _ := put (b, at, octet 0); fill b (at + 1))
+
+let transition :=
+  | (state : (u32, u32)) : u32 -> (
+    let (phase, generation) := state;
+    let _ := write phase;
+    let _ := write (generation % 256);
+    let _ := write (generation / 256 % 256);
+    let _ := write (generation / 65536 % 256);
+    write (generation / 16777216)
+  )
+
+let word :=
+  | (_ : u32) : u32 -> (
+    let low := octet 0 + octet 0 * 256;
+    let high := octet 0 + octet 0 * 256;
+    low + high * 65536
+  )
+
+let reply :=
+  | (phase generation ticket : u32) (success : bool) : u32 -> (
+    let (next, accepted) := resource.settle phase generation ticket success;
+    match accepted with
+      | true  -> write next
+      | false -> write 255
+  )
+
+let validate_field :=
+  | (value : bytes) (left : u32) : u32 -> match left with
+    | 0 -> write 0
+    | _ -> (
+      let code := octet 0;
+      let n := octet 0 + 256 * octet 0;
+      let test := match code with
+        | 1 -> required
+        | 2 -> minimum n
+        | 3 -> maximum n
+        | 4 -> slug
+        | _ -> email;
+      let issue := validate.check value test;
+      match issue with
+        | 0 -> validate_field value (left - 1)
+        | _ -> write issue
+    )
