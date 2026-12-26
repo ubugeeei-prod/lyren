@@ -1,43 +1,118 @@
-// Destructors, chapter 26: let drop := | (s : t) -> e is the destructor of the type t.
-// No stage runs one yet, so an owner would end in silence. A declaration that may be
-// one is unsupported, and nobody takes the answer of such a program for the right one.
+// Destructors, chapter 26: beside a type of its module, let drop := | (s : t) -> e is
+// the destructor of the type t. A drop that breaks the contract of one is an error, so
+// that nothing looks like a destructor and is none.
 //
-// It may be one if it has the name drop and one input: a value of a type that the unit
-// declares, a new type, a record or a sum. The row, the result, the module of the type
-// and whether the type copies make no difference, since no chapter says which of them
-// has to be an error. Any other function with this name is an ordinary one: with two
-// inputs, or with a loan, a box, a number or a type parameter.
+// No stage runs a destructor yet, so an owner would end in silence. One that keeps the
+// contract is therefore unsupported, and nobody takes the answer of such a program for
+// the right one. So is one whose type copies for some of its arguments alone, or whose
+// effects only a caller knows, since chapter 26 does not name these.
+//
+// A drop is an ordinary function in a module that declares no type, unless it takes a
+// type of another module. The chapter refuses more than one input too, but the drop of
+// lyren/std/next/list.lyr has two, so one with two is an ordinary function for now.
 //
 // This runs behind all other checks, so a program with an error keeps that verdict.
+
+// A destructor that breaks its contract.
+let rule_destructor := 19
+
 let check_destructors :=
   | (b e : bytes) (index : u32) : u32 -> match true with
     | _ when index = declaration_count e -> 0
     | _ when elaborate_failed e          -> 0
     | _ -> (
-      let name := declaration_name e index;
-      let _    := match drop_word b name with
+      let _ := match drop_word b (declaration_name e index) with
         | false -> 0
-        | true  -> match destroys e (declaration_type e index) with
-          | true  -> unsupported e missing_destructor (node_start b name)
-          | false -> 0;
+        | true  -> check_destructor b e index (declaration_type e index);
       check_destructors b e (index + 1)
     )
 
-// Whether a function, or one of an overload set, takes a declared type alone.
-let destroys :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 10 -> match of_declaration e (type_first e t) with
-        | true  -> opposite (type_kind e (resolve e (type_second e t)) = type_arrow)
-        | false -> false
-      | 12 when destroys e (type_first e t) -> true
-      | 12 when 0 < type_second e t         -> destroys e (type_second e t)
-      | _                                   -> false
+// One broken contract in an overload set is an error, whatever the others are.
+let check_destructor :=
+  | (b e : bytes) (index ty : u32) : u32 -> (
+    let at := node_start b (declaration_name e index);
+    match judge_destructor b e index ty with
+      | 0 -> 0
+      | 1 -> unsupported e missing_destructor at
+      | _ -> reject_rule e rule_destructor at
   )
 
-let of_declaration :=
-  | (e : bytes) (ty : u32) : bool -> match type_kind e (resolve e ty) with
-    | 6  -> true
-    | 43 -> true
-    | _  -> false
+// Zero for an ordinary function, one for a destructor and two for a broken one. An
+// overload set is the worst of its functions.
+let judge_destructor :=
+  | (b e : bytes) (index ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 10 when is_destructor b e index t -> match keeps_contract b e index t with
+        | true  -> 1
+        | false -> 2
+      | 12 -> (
+        let first := judge_destructor b e index (type_first e t);
+        let later := match type_second e t with
+          | 0 -> 0
+          | _ -> judge_destructor b e index (type_second e t);
+        match first < later with
+          | true  -> later
+          | false -> first
+      )
+      | _  -> 0
+  )
+
+// Whether a function has one input and stands where a destructor would.
+let is_destructor :=
+  | (b e : bytes) (index t : u32) : bool -> match true with
+    | _ when type_kind e (resolve e (type_second e t)) = type_arrow -> false
+    | _ when 0 < destroyed_index e (resolve e (type_first e t))     -> true
+    | _ -> declares_type b e (declaration_name e index) 0
+
+// The declaration of a new type, a record or a sum, counted from one, or zero. A layout
+// of a record goes with the record.
+let destroyed_index :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 6  -> type_first  e t + 1
+    | 43 -> type_second e t + 1
+    | 27 -> destroyed_index e (resolve e (type_first e t))
+    | _  -> 0
+
+// Whether the module of a name declares a type, from this declaration on. An alias of
+// another type declares none.
+let declares_type :=
+  | (b e : bytes) (name index : u32) : bool -> match index < declaration_count e with
+    | false -> false
+    | true  -> match declaration_kind e index with
+      | 1 when names_itself b e name index -> true
+      | 6 when names_itself b e name index -> true
+      | _                                  -> declares_type b e name (index + 1)
+
+let names_itself :=
+  | (b e : bytes) (name index : u32) : bool -> match in_module b e name index with
+    | false -> false
+    | true  -> destroyed_index e (declaration_type e index) = index + 1
+
+let in_module :=
+  | (b e : bytes) (name index : u32) : bool ->
+    name_module b (declaration_name e index) = name_module b name
+
+// Whether the input is an owner whose type the same module declares, for all arguments
+// of that type, and the function gives back () and always ends there and then.
+let keeps_contract :=
+  | (b e : bytes) (index t : u32) : bool -> (
+    let input := resolve e (type_first e t);
+    let head  := destroyed_index e input;
+    let row   := type_effects e t;
+    match true with
+      | _ when head = 0                 -> false
+      | _ when copyable e input         -> false
+      | _ when row_has row effect_fail  -> false
+      | _ when row_has row effect_async -> false
+      | _ when row_has row effect_diverge -> false
+      | _ when opposite (in_module b e (declaration_name e index) (head - 1))   -> false
+      | _ when opposite (type_kind e (resolve e (type_second e t)) = type_unit) -> false
+      | _ -> covers_arguments e input
+  )
+
+// Whether each argument of a type is a parameter and no two are the same one.
+let covers_arguments :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 43 when 0 < type_first e t -> distinct_parameters e (type_first e t)
+    | _                          -> true
