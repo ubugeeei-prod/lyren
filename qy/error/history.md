@@ -614,3 +614,35 @@ Next, by their totals: `ungrouped_steps` and `ungrouped_sum` with 4, where the p
 what it expected at a place that is not the mistake, and `untyped_input` with 10, the last
 `unsupported` here. Then `unlisted_effect` and `outer_clause` with 17. The message of the
 first one does not say which effect is missing.
+
+## Round 13, 26 December 2026
+
+The messages of the two worst cases changed. Now the parser
+[reads on](../../lyren/syntax/ungrouped.md) as if the parentheses were there:
+
+```text
+main.lyr:20:23  error[N14] A ; separates steps only in parentheses. Here the line break does, so remove the ;
+main.lyr:2:12  error[N18] The constructors of a type stand in parentheses. Write ( here and ) behind the last one, node (tree, u32, tree)
+```
+
+They had two and four messages before, all about something else. Expected, written down
+before:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| Both cases have 22 or more | 24 and 24, after 4 and 4 |
+| The other 26 keep their mean within 1.0, and none moves by more than 4 | 21.9 after 21.9. None moved by more than 3 |
+| The ten session cases have 19.5 or more, the old ones 22.6 to 23.6 | 20.3 and 23.0 |
+| Each has at least the total of the clear message, less 1.5 | Both have the same |
+| Both repairs of both cases work | They do |
+
+`ungrouped_steps` was repaired once in four tries with the old message, and in this round
+never without one. For `ungrouped_sum` the repairs worked before, too, so only the scores
+tell that its message is better. Two judges doubted that removing the `;` is enough, since
+the clear message asks for parentheses. Both repairs removed it, and the programs ran.
+
+These are two programs. A wider test took one pair of parentheses off
+[1,010 places](../../lyren/syntax/ungrouped.md) in this repository: 113 of them gave a
+single error before, and 1,000 do now.
+
+Next: `untyped_input` with 10, then `outer_clause` with 14 and `unlisted_effect` with 19.
