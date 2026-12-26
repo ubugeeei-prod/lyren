@@ -38,6 +38,10 @@ Each of these changes makes the suite fail:
 - A machine that starts without the tags in front of its slots: tags prints another number.
 - Calls for all elements: placed calls `octet_signed`.
 - A drop that forgets the slot: reuse prints `main failed with oom`.
+- A local arena that takes memory for its name: arenas prints nothing and ends with
+  status 1.
+- Generations of a provider that do not start over: generations breaks the rule that a
+  provider handle must not outlive its provider.
 - A slot from the list that drops nothing: reuse prints the same.
 - A slot from the list that keeps its block: blocks says that the array space is full.
 - A slot from the list that drops its block before it leaves the list: kept prints
