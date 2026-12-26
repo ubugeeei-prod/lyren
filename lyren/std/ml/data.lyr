@@ -1,0 +1,112 @@
+// Fit on training rows only. Keep the two rows of statistics for new batches.
+let env.std.ml.tensor.(ml_tensor, ml_rows, ml_cols, ml_get, ml_set)
+let env.std.ml.fixed.(fixed_less)
+
+let {pub} fit_range :=
+  | (x : bytes) : bytes -> (
+    let bounds := ml_tensor 2 (ml_cols x);
+    let _ := fit_columns x bounds 0;
+    bounds
+  )
+
+let fit_columns :=
+  | (x bounds : bytes) (j : u32) : u32 -> match j = ml_cols x with
+    | true  -> 0
+    | false -> (
+      let first := ml_get (x, 0, j);
+      let (lo, hi) := extremes x j 1 first first;
+      let _ := ml_set (bounds, 0, j, lo);
+      let _ := ml_set (bounds, 1, j, hi);
+      fit_columns x bounds (j + 1)
+    )
+
+let extremes :=
+  | (x : bytes) (j i lo hi : u32) : (u32, u32) -> match i = ml_rows x with
+    | true  -> (lo, hi)
+    | false -> (
+      let v := ml_get (x, i, j);
+      let a := match fixed_less v lo with
+        | true  -> v
+        | false -> lo;
+      let b := match fixed_less hi v with
+        | true  -> v
+        | false -> hi;
+      extremes x j (i + 1) a b
+    )
+
+// Clip to [0,1]. Subtracting in unsigned words preserves the true positive
+// difference even across zero. The widest numerator is 131070 * 1000.
+let {pub} normalize :=
+  | (bounds x : bytes) : bytes -> match true with
+    | _ when ml_rows bounds = 2 -> match ml_cols bounds = ml_cols x with
+      | true  -> (
+        let out := ml_tensor (ml_rows x) (ml_cols x);
+        let _ := rescale bounds x out 0 (ml_cols x);
+        out
+      )
+      | false -> invalid ()
+    | _ -> invalid ()
+
+let rescale :=
+  | (bounds x out : bytes) (i cols : u32) : u32 -> match i = ml_rows x * cols with
+    | true  -> 0
+    | false -> (
+      let j  := i % cols;
+      let lo := ml_get (bounds, 0, j);
+      let hi := ml_get (bounds, 1, j);
+      let v  := ml_get (x, i / cols, j);
+      let y  := match true with
+        | _ when fixed_less hi lo -> write 256
+        | _ when hi = lo          -> 0
+        | _ when fixed_less v lo  -> 0
+        | _ when fixed_less hi v  -> 1000
+        | _                       -> (v - lo) * 1000 / (hi - lo);
+      let _ := ml_set (out, i / cols, j, y);
+      rescale bounds x out (i + 1) cols
+    )
+
+let invalid :=
+  | () : bytes -> (let _ := write 256; "")
+
+// Shuffle row indices once. Apply the same permutation to features and labels.
+let {pub} permutation :=
+  | (n seed : u32) : bytes -> match n - 1 < 4096 with
+    | false -> invalid ()
+    | true  -> (
+      let order := alloc (n * 4);
+      let _ := insert order seed 0 n;
+      order
+    )
+
+// Inside-out Fisher-Yates. Use a reproducible generator for data order.
+let insert :=
+  | (order : bytes) (seed i n : u32) : u32 -> match i = n with
+    | true  -> 0
+    | false -> (
+      let next := seed * 1664525 + 1013904223;
+      let j := (next / 256) % (i + 1);
+      let _ := put4 (order, i * 4, get4 (order, j * 4));
+      let _ := put4 (order, j * 4, i);
+      insert order next (i + 1) n
+    )
+
+let {pub} batch :=
+  | (x order : bytes) (start count : u32) : bytes -> match true with
+    | _ when size order % 4 = 0 -> match true with
+      | _ when size order / 4 < start         -> invalid ()
+      | _ when size order / 4 - start < count -> invalid ()
+      | _ -> (
+        let out := ml_tensor count (ml_cols x);
+        let _ := gather x order out start 0 (ml_cols x);
+        out
+      )
+    | _ -> invalid ()
+
+let gather :=
+  | (x order out : bytes) (at i cols : u32) : u32 -> match i = ml_rows out * cols with
+    | true  -> 0
+    | false -> (
+      let row := get4 (order, (at + i / cols) * 4);
+      let _ := ml_set (out, i / cols, i % cols, ml_get (x, row, i % cols));
+      gather x order out at (i + 1) cols
+    )

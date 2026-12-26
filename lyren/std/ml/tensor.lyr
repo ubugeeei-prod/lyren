@@ -1,0 +1,194 @@
+let env.std.ml.fixed.(fixed_add, fixed_check, fixed_mul, fixed_sub, fixed_valid)
+
+// A tensor owns two shape words followed by a contiguous row-major payload.
+// Stored numbers are signed thousandths. Dimensions are ordinary word counts.
+let {pub} ml_tensor :=
+  | (rows cols : u32) : bytes -> (
+    let n := checked_count rows cols;
+    let t := alloc (8 + n * 4);
+    let _ := put4 (t, 0, rows);
+    let _ := put4 (t, 4, cols);
+    t
+  )
+
+let {pub} ml_get :=
+  | ((t, row, col) : (bytes, u32, u32)) : u32 ->
+    fixed_check (get4 (t, address t row col))
+
+let {pub} ml_set :=
+  | ((t, row, col, x) : (bytes, u32, u32, u32)) : u32 ->
+    put4 (t, address t row col, fixed_check x)
+
+let {pub} ml_add :=
+  | (a b : bytes) : bytes -> combine a b 0
+
+let {pub} ml_sub :=
+  | (a b : bytes) : bytes -> combine a b 1
+
+let {pub} ml_hadamard :=
+  | (a b : bytes) : bytes -> combine a b 2
+
+let {pub} ml_scale :=
+  | (a : bytes) (factor : u32) : bytes -> (
+    let out := ml_tensor (ml_rows a) (ml_cols a);
+    let _   := scale a out factor 8;
+    out
+  )
+
+let {pub} ml_transpose :=
+  | (a : bytes) : bytes -> (
+    let out := ml_tensor (ml_cols a) (ml_rows a);
+    let _   := transpose a out 0 (ml_rows a) (ml_cols a);
+    out
+  )
+
+let {pub} ml_matmul :=
+  | (a b : bytes) : bytes -> (
+    let out := ml_tensor (ml_rows a) (ml_cols b);
+    let _   := ml_matmul_into a b out;
+    out
+  )
+
+// Supply distinct output storage to reuse a buffer between training steps.
+let {pub} ml_matmul_into :=
+  | (a b out : bytes) : u32 -> (
+    let rows  := ml_rows a;
+    let cols  := ml_cols b;
+    let width := ml_cols a;
+    match width = ml_rows b with
+      | false -> write 256
+      | true  -> match ml_rows out = rows with
+        | false -> write 256
+        | true  -> check_columns a b out width cols
+  )
+
+let check_columns :=
+  | (a b out : bytes) (width cols : u32) : u32 -> match ml_cols out = cols with
+    | true  -> products a b out width cols 0
+    | false -> write 256
+
+// Each inner step advances one coordinate of a row and a column.
+let products :=
+  | (a b out : bytes) (width cols i : u32) : u32 -> match 8 + 4 * i = size out with
+    | true  -> 0
+    | false -> (
+      let x := 8 + i / cols * width * 4;
+      let y := 8 + i % cols * 4;
+      let v := dot a b x y (cols * 4) width 0;
+      let _ := put4 (out, 8 + 4 * i, v);
+      products a b out width cols (i + 1)
+    )
+
+let dot :=
+  | (a b : bytes) (x y stride left sum : u32) : u32 -> match left with
+    | 0 -> sum
+    | _ -> (
+      let term := fixed_mul (get4 (a, x)) (get4 (b, y));
+      dot a b (x + 4) (y + stride) stride (left - 1) (fixed_add sum term)
+    )
+
+let transpose :=
+  | (a out : bytes) (i rows cols : u32) : u32 -> match i = rows * cols with
+    | true  -> 0
+    | false -> (
+      let j := i % cols * rows + i / cols;
+      let v := fixed_check (get4 (a, 8 + i * 4));
+      let _ := put4 (out, 8 + j * 4, v);
+      transpose a out (i + 1) rows cols
+    )
+
+let scale :=
+  | (a out : bytes) (factor i : u32) : u32 -> match i = size a with
+    | true  -> 0
+    | false -> (
+      let _ := put4 (out, i, fixed_mul factor (get4 (a, i)));
+      scale a out factor (i + 4)
+    )
+
+let combine :=
+  | (a b : bytes) (op : u32) : bytes -> (
+    let n   := ml_same_count a b;
+    let out := ml_tensor (ml_rows a) (ml_cols a);
+    let _   := pairs a b out op n;
+    out
+  )
+
+let pairs :=
+  | (a b out : bytes) (op n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let i := 4 + n * 4;
+      let x := get4 (a, i);
+      let y := get4 (b, i);
+      let v := match op with
+        | 0 -> fixed_add x y
+        | 1 -> fixed_sub x y
+        | _ -> fixed_mul x y;
+      let _ := put4 (out, i, v);
+      pairs a b out op (n - 1)
+    )
+
+let {pub} ml_same_count :=
+  | (a b : bytes) : u32 -> match ml_rows a = ml_rows b with
+    | false -> write 256
+    | true  -> match ml_cols a = ml_cols b with
+      | true  -> ml_rows a * ml_cols a
+      | false -> write 256
+
+let address :=
+  | (t : bytes) (row col : u32) : u32 -> (
+    let rows := ml_rows t;
+    let cols := ml_cols t;
+    match row < rows with
+      | false -> write 256
+      | true  -> match col < cols with
+        | true  -> 8 + (row * cols + col) * 4
+        | false -> write 256
+  )
+
+let {pub} ml_rows :=
+  | (t : bytes) : u32 -> dimension t 0
+
+let {pub} ml_cols :=
+  | (t : bytes) : u32 -> dimension t 4
+
+let dimension :=
+  | (t : bytes) (offset : u32) : u32 -> match shape t with
+    | true  -> get4 (t, offset)
+    | false -> write 256
+
+// Use this before accepting a serialized tensor. Check lengths before
+// touching the header, then inspect every element including unused rows.
+let {pub} ml_valid :=
+  | (t : bytes) : bool -> match shape t with
+    | true  -> elements t 8
+    | false -> false
+
+let elements :=
+  | (t : bytes) (i : u32) : bool -> match i = size t with
+    | true  -> true
+    | false -> match fixed_valid (get4 (t, i)) with
+      | true  -> elements t (i + 4)
+      | false -> false
+
+let shape :=
+  | (t : bytes) : bool -> match size t < 8 with
+    | true  -> false
+    | false -> (
+      let n := count (get4 (t, 0)) (get4 (t, 4));
+      match n with
+        | 0 -> false
+        | _ -> size t = 8 + n * 4
+    )
+
+let checked_count :=
+  | (rows cols : u32) : u32 -> match count rows cols with
+    | 0 -> write 256
+    | _ -> rows * cols
+
+let count :=
+  | (rows cols : u32) : u32 -> match true with
+    | _ when 4095 < rows - 1    -> 0
+    | _ when 4095 < cols - 1    -> 0
+    | _ when 4096 < rows * cols -> 0
+    | _                         -> rows * cols

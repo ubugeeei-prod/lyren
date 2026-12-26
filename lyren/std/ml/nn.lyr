@@ -1,0 +1,92 @@
+let env.std.ml.fixed.(fixed_add, fixed_less, fixed_mul)
+let env.std.ml.tensor.(ml_cols, ml_get, ml_matmul, ml_rows, ml_tensor)
+
+let activation := (
+  | rectifier u32
+  | hard_tanh
+  | hard_sigmoid
+)
+
+// Affine projection. The bias has one row, shared by every sample.
+let {pub} ml_dense :=
+  | (x weights bias : bytes) : bytes -> (
+    let out  := ml_matmul x weights;
+    let cols := ml_cols out;
+    let _    := match ml_rows bias with
+      | 1 when ml_cols bias = cols -> shift out bias cols 0
+      | _                          -> write 256;
+    out
+  )
+
+let shift :=
+  | (out bias : bytes) (cols i : u32) : u32 -> match 8 + 4 * i = size out with
+    | true  -> 0
+    | false -> (
+      let b := get4 (bias, 8 + i % cols * 4);
+      let p := 8 + i * 4;
+      let _ := put4 (out, p, fixed_add (get4 (out, p)) b);
+      shift out bias cols (i + 1)
+    )
+
+let {pub} ml_relu :=
+  | (x : bytes) : bytes -> activate x (rectifier 0)
+
+let {pub} ml_leaky_relu :=
+  | (x : bytes) (slope : u32) : bytes -> activate x (rectifier (check_slope slope))
+
+let check_slope :=
+  | (slope : u32) : u32 -> match slope < 1001 with
+    | true  -> slope
+    | false -> write 256
+
+let {pub} ml_hard_tanh :=
+  | (x : bytes) : bytes -> activate x hard_tanh
+
+let {pub} ml_hard_sigmoid :=
+  | (x : bytes) : bytes -> activate x hard_sigmoid
+
+let activate :=
+  | (x : bytes) (mode : activation) : bytes -> (
+    let out := ml_tensor (ml_rows x) (ml_cols x);
+    let _   := map_activation x out mode 8;
+    out
+  )
+
+let map_activation :=
+  | (x out : bytes) (mode : activation) (i : u32) : u32 -> match i = size x with
+    | true  -> 0
+    | false -> (
+      let _ := put4 (out, i, point (get4 (x, i)) mode);
+      map_activation x out mode (i + 4)
+    )
+
+let point :=
+  | (x : u32) (mode : activation) : u32 -> match mode with
+    | hard_tanh    -> match true with
+      | _ when fixed_less x (0 - 1000) -> 0 - 1000
+      | _ when fixed_less 1000 x       -> 1000
+      | _                              -> x
+    | hard_sigmoid -> match true with
+      | _ when fixed_less x (0 - 3000) -> 0
+      | _ when fixed_less 3000 x       -> 1000
+      | _                              -> (x + 3000) / 6
+    | rectifier slope -> match fixed_less x 0 with
+      | true  -> fixed_mul x slope
+      | false -> x
+
+// Return the first maximum on ties, including all-negative rows.
+let {pub} ml_argmax :=
+  | (scores : bytes) (row : u32) : u32 -> (
+    let first := ml_get (scores, row, 0);
+    best scores row (ml_cols scores) 1 0 first
+  )
+
+let best :=
+  | (x : bytes) (row n i index peak : u32) : u32 -> match i = n with
+    | true  -> index
+    | false -> (
+      let value := ml_get (x, row, i);
+      match fixed_less peak value with
+        | true  -> best x row n (i + 1) i     value
+        | false -> best x row n (i + 1) index peak
+    )

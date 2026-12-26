@@ -1,0 +1,162 @@
+// An empty input runs the positive suite. Individual rejection probes
+// run in their own instance because arithmetic failures terminate S0.
+let env.std.ml.fixed.(fixed_add, fixed_div, fixed_less, fixed_mul, fixed_sub)
+let env.std.ml.tensor.(
+  ml_add, ml_cols, ml_get, ml_hadamard, ml_matmul, ml_rows, ml_scale, ml_set,
+  ml_sub, ml_tensor, ml_transpose, ml_valid,
+)
+let env.std.ml.nn.(ml_argmax, ml_dense, ml_hard_sigmoid, ml_hard_tanh, ml_leaky_relu,
+  ml_relu)
+let env.std.ml.train.(ml_gradient, ml_mse, ml_predict, ml_sgd, ml_train)
+
+let main :=
+  | () -> match read 0 with
+    | 4294967295 -> positive ()
+    | 1          -> fixed_mul 65535 65535
+    | 2          -> fixed_div 1000 0
+    | 3          -> fixed_add 65535 1
+    | 4          -> fixed_sub (0 - 65535) 1
+    | 5          -> ml_rows (ml_tensor 65536 65536)
+    | 6          -> ml_rows (ml_tensor 4097  1)
+    | 7          -> ml_rows (ml_tensor 0     1)
+    | 8          -> ml_get (ml_tensor 1 1, 0, 1)
+    | 9          -> ml_set (ml_tensor 1 1, 0, 0, 65536)
+    | 10         -> ml_rows (ml_matmul (ml_tensor 1 2) (ml_tensor 1 1))
+    | 11         -> ml_mse (ml_tensor 1 2) (ml_tensor 2 1)
+    | 12         -> ml_sgd (ml_tensor 1 1) (ml_tensor 1 1) 0
+    | 13         -> ml_rows (ml_dense (ml_tensor 1 1) (ml_tensor 1 1) (ml_tensor 2 1))
+    | 14         -> ml_rows (ml_leaky_relu (ml_tensor 1 1) 1001)
+    | 15         -> ml_rows "bad"
+    | 16         -> ml_train (ml_tensor 1 2) (ml_tensor 2 1) (ml_tensor 2 1) 500 1
+    | 17         -> fixed_div 65535 2
+    | 18         -> ml_rows (ml_add (ml_tensor 2 1) (ml_tensor 2 2))
+    | 19         -> ml_argmax (ml_tensor 1 2) 1
+    | 20         -> product_probe ()
+    | _          -> write 256
+
+let positive :=
+  | () : u32 -> (
+    let _ := equal (fixed_add (0 - 2000) 2000) 0;
+    let _ := equal (fixed_mul (0 - 1999) 500) (0 - 999);
+    let _ := equal (fixed_div (0 - 2000) (0 - 3000)) 666;
+    let _ := equal (fixed_sub 0 65535) (0 - 65535);
+    let _ := require (fixed_less (0 - 65535) 65535);
+    let _ := shapes ();
+    let _ := algebra ();
+    let _ := layers ();
+    let _ := descent ();
+    let _ := write 111;
+    let _ := write 107;
+    write 10
+  )
+
+let shapes :=
+  | () : u32 -> (
+    let _ := reject (ml_valid "short");
+    let _ := require (ml_valid (ml_tensor 64 64));
+    let t := ml_tensor 1 1;
+    let _ := put4 (t, 8, 65536);
+    let _ := reject (ml_valid t);
+    let _ := put4 (t, 8, 0);
+    let _ := put4 (t, 4, 2);
+    let _ := reject (ml_valid t);
+    let _ := put4 (t, 0, 4294967295);
+    reject (ml_valid t)
+  )
+
+let algebra :=
+  | () : u32 -> (
+    let a := ml_tensor 1 2;
+    let _ := ml_set (a, 0, 0, 2000);
+    let _ := ml_set (a, 0, 1, 0 - 3000);
+    let t := ml_transpose a;
+    let _ := equal (ml_rows t) 2;
+    let _ := equal (ml_cols t) 1;
+    let _ := equal (ml_get (ml_matmul a t, 0, 0)) 13000;
+    let _ := equal (ml_get (ml_matmul t a, 1, 0)) (0 - 6000);
+    let _ := equal (ml_get (ml_add    a a, 0, 1)) (0 - 6000);
+    let _ := equal (ml_get (ml_sub a a, 0, 1)) 0;
+    let _ := equal (ml_get (ml_hadamard a a, 0, 1)) 9000;
+    equal (ml_get (ml_scale a (0 - 250), 0, 1)) 750
+  )
+
+let layers :=
+  | () : u32 -> (
+    let x := ml_tensor 2 1;
+    let w := ml_tensor 1 2;
+    let b := ml_tensor 1 2;
+    let _ := ml_set (x, 1, 0, 2000);
+    let _ := ml_set (w, 0, 0, 2000);
+    let _ := ml_set (b, 0, 0, 0 - 2000);
+    let _ := ml_set (b, 0, 1, 0 - 2000);
+    let y := ml_dense x w b;
+    let _ := equal (ml_argmax y 0) 0;
+    let _ := equal (ml_get (y, 1, 0)) 2000;
+    let _ := equal (ml_get (ml_relu y, 0, 1)) 0;
+    let _ := equal (ml_get (ml_leaky_relu y 100, 1, 1)) (0 - 200);
+    let _ := equal (ml_get (ml_hard_tanh y, 0, 0)) (0 - 1000);
+    let _ := equal (ml_get (ml_hard_sigmoid y, 1, 0)) 833;
+    let _ := ml_set (b, 0, 1, 0 - 1500);
+    equal (ml_argmax b 0) 1
+  )
+
+// Ten thousand passes on an exact fit also exercise workspace reuse.
+let descent :=
+  | () : u32 -> (
+    let x := ml_tensor 1 1;
+    let y := ml_tensor 1 2;
+    let w := ml_tensor 1 2;
+    let _ := ml_set (x, 0, 0, 1000);
+    let _ := ml_set (y, 0, 0, 0 - 1000);
+    let _ := ml_set (y, 0, 1, 3000);
+    let g := ml_gradient x y w;
+    let _ := equal (ml_get (g, 0, 0)) 1000;
+    let _ := equal (ml_get (g, 0, 1)) (0 - 3000);
+    let _ := ml_sgd w g 1000;
+    let _ := equal (ml_mse (ml_predict x w) y) 0;
+    let _ := ml_train x y w 1000 10000;
+    equal (ml_mse (ml_predict x w) y) 0
+  )
+
+let equal :=
+  | (actual expected : u32) : u32 -> require (actual = expected)
+
+let require :=
+  | (ok : bool) : u32 -> match ok with
+    | true  -> 0
+    | false -> write 256
+
+let reject :=
+  | (ok : bool) : u32 -> match ok with
+    | true  -> write 256
+    | false -> 0
+
+// Differential oracle input: three dimensions and two row-major arrays
+// of signed hundredths with an offset of 128. Return little-endian words.
+let product_probe :=
+  | () : u32 -> (
+    let rows  := read 0;
+    let inner := read 0;
+    let cols  := read 0;
+    let a     := ml_tensor rows  inner;
+    let b     := ml_tensor inner cols;
+    let _     := fill a 8;
+    let _     := fill b 8;
+    emit (ml_matmul a b) 8
+  )
+
+let fill :=
+  | (t : bytes) (i : u32) : u32 -> match i = size t with
+    | true  -> 0
+    | false -> (
+      let v := read 0;
+      let _ := match v < 256 with
+        | true  -> put4 (t, i, (v - 128) * 10)
+        | false -> write 256;
+      fill t (i + 4)
+    )
+
+let emit :=
+  | (t : bytes) (i : u32) : u32 -> match i = size t with
+    | true  -> 0
+    | false -> (let _ := write (get (t, i)); emit t (i + 1))
