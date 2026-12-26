@@ -54,6 +54,7 @@ hold.
 | [system_far](modules/system_far.json), [system_half](modules/system_half.json) | Ranges of system calls in memories that end at 2^32 and at 2^31, with lengths and factors on both sides of 2^31 |
 | [references](modules/references.json) | [References](../../../../coda/graph/references.md) over an edge, as an input and as a result, to a function that takes one, in tail calls that need one frame, and to functions that write, store and trap |
 | [referred](modules/referred.json) | References in front of each pass, see [below](#passes) |
+| [fullest](modules/fullest.json) | The last bytes of the largest memory that the interpreter keeps |
 | [pointed](modules/pointed.json) | A reference that no list of types names |
 | [most](modules/most.json) | A memory of 1 GiB and its last bytes |
 | [top](modules/top.json) | The largest memory, which ends at 2^32: accesses, `copy` and `fill` at its end, at literals around 2^31 and with more values than registers |
