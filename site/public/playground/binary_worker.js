@@ -11,6 +11,7 @@ function translate(module, input, limit) {
 }
 
 async function openBinary({ view, b0, wasm }) {
+  const listing = await tool('listing')
   if (view === 'wasm') {
     if (!wasm) wasm = translate(await tool('backend'), b0, 2097152)
     const module = await WebAssembly.compile(wasm)
@@ -19,14 +20,13 @@ async function openBinary({ view, b0, wasm }) {
     const exports = WebAssembly.Module.exports(module).map(item => item.name)
     const info = ['WebAssembly 1.0', 'import  ' + imports.join(', '),
       'export  ' + exports.join(', ')].join('\n')
-    return { view, data: wasm, info, pages: Math.ceil(wasm.length / 1024) }
+    return { view, data: wasm, info, listing, pages: Math.ceil(wasm.length / 1024) }
   }
 
   const count = (b0.length - 4) / 5
   if (!Number.isInteger(count) || count < 1 || count > 65536) {
     throw new Error('Invalid B0 size')
   }
-  const listing = await tool('listing')
   let data = b0
   if (view === 'asm') {
     data = translate(await tool('native'), b0, 323 + count * 64)
@@ -38,19 +38,17 @@ async function openBinary({ view, b0, wasm }) {
   return { view, data, count, listing, pages: Math.ceil(count / 64) }
 }
 
-function hex(n, width = 8) {
-  return n.toString(16).padStart(width, '0')
+function formatPage(listing, mode, base, bytes) {
+  const input = new Uint8Array(5 + bytes.length)
+  input[0] = mode
+  new DataView(input.buffer).setUint32(1, base, true)
+  input.set(bytes, 5)
+  return decoder.decode(translate(listing, input, 262144))
 }
 
-function hexPage({ data, info }, page) {
+function hexPage({ data, info, listing }, page) {
   const start = page * 1024
-  const end = Math.min(start + 1024, data.length)
-  const lines = [info, '']
-  for (let i = start; i < end; i += 16) {
-    const bytes = data.subarray(i, Math.min(i + 16, end))
-    lines.push(hex(i) + '  ' + Array.from(bytes, byte => hex(byte, 2)).join(' '))
-  }
-  return lines.join('\n')
+  return info + '\n\n' + formatPage(listing, 2, start, data.subarray(start, start + 1024))
 }
 
 function listingPage({ view, data, count, listing }, page) {
@@ -62,11 +60,8 @@ function listingPage({ view, data, count, listing }, page) {
   // Include the prologue on page 1 and the jump on the final page.
   const start = native ? (first ? 320 + 64 * first : 256) : 4 + 5 * first
   const end = native ? (last === count ? data.length : 320 + 64 * last) : 4 + 5 * last
-  const input = new Uint8Array(5 + end - start)
-  input[0] = Number(native)
-  new DataView(input.buffer).setUint32(1, native ? 0x400000 + start : first, true)
-  input.set(data.subarray(start, end), 5)
-  return decoder.decode(translate(listing, input, 262144))
+  return formatPage(listing, Number(native), native ? 0x400000 + start : first,
+    data.subarray(start, end))
 }
 
 self.onmessage = async ({ data }) => {
