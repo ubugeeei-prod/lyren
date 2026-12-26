@@ -1,0 +1,648 @@
+// The bytes of a pool and the loans of its reservations: which pointer reaches which
+// bytes, what a live loan holds back, and what the end of one gives back.
+let env.package.ptr.origin
+let env.package.ptr.origin.(derivation, permission, pointer, refusal)
+let env.package.ptr.origin.(address, offset, derive_refused, derived)
+let env.package.ptr.origin.(exclusive, owned, shared)
+let env.package.ptr.pool
+
+// Three slots of 32 bytes, the first at the address 4096.
+let three_slots :=
+  | (_ : u32) : pool.pool -> pool.create 1 4096 3 32
+
+// The rules that the cases below break.
+let is_foreign   := 1001
+
+let is_dead      := 1002
+
+let is_outside   := 1003
+
+let has_wrapped  := 1004
+
+let is_askew     := 1005
+
+let is_unset     := 1007
+
+let no_owner     := 1008
+
+let no_loan      := 1014
+
+let no_record    := 1015
+
+let is_suspended := 1016
+
+let is_frozen    := 1017
+
+// The address of the reservation after so many others, or why there is none.
+let nth_address :=
+  | (heap : pool.pool) (count length : u32) : u32 -> match pool.reserve heap length with
+    | pool.oversized -> 2000
+    | pool.exhausted -> 2001
+    | pool.reserved owner -> match count with
+      | 0 -> address owner
+      | _ -> nth_address heap (count - 1) length
+
+// Fill the second slot with words 1 to 8 and the others with 91 and 93, then read a
+// word of one of them.
+let word_of_slot :=
+  | (slot distance : u32) : u32 -> (
+    let heap   := three_slots 0;
+    let first  := reserved_in heap 32;
+    let second := reserved_in heap 32;
+    let third  := reserved_in heap 32;
+    let _      := fill heap first  32 91;
+    let _      := fill heap second 32 0;
+    let _      := fill heap third  32 93;
+    match slot with
+      | 0 -> word_at heap first  distance
+      | 1 -> word_at heap second distance
+      | _ -> word_at heap third  distance
+  )
+
+let word_at :=
+  | (heap : pool.pool) (p : pointer) (distance : u32) : u32 ->
+    moved p distance |> pool.load_u32 heap |> loaded_as
+
+// The pointer so many bytes further on.
+let moved :=
+  | (p : pointer) (distance : u32) : pointer -> offset p distance 1 |> given
+
+let given :=
+  | (answer : derivation) : pointer -> match answer with
+    | derived p        -> p
+    | derive_refused _ -> nowhere 0
+
+// A pointer into no pool, which every access refuses.
+let nowhere :=
+  | (_ : u32) : pointer -> pointer (origin.origin (0, 0, 0, 0, 0, shared, 0, 0), 0)
+
+let loaded_as :=
+  | (answer : pool.load) : u32 -> match answer with
+    | pool.loaded word       -> word
+    | pool.load_refused rule -> broken rule
+
+// The number of a broken rule, above every word that these cases use.
+let broken :=
+  | (rule : refusal) : u32 -> match rule with
+    | origin.other_pool         -> 1001
+    | origin.dead_origin        -> 1002
+    | origin.outside_origin     -> 1003
+    | origin.wrapping_range     -> 1004
+    | origin.misaligned         -> 1005
+    | origin.read_only          -> 1006
+    | origin.uninitialized      -> 1007
+    | origin.not_owner          -> 1008
+    | origin.stale_registration -> 1009
+    | origin.other_device       -> 1010
+    | origin.no_register        -> 1011
+    | origin.register_width     -> 1012
+    | origin.register_direction -> 1013
+    | origin.not_loan           -> 1014
+    | origin.loans_exhausted    -> 1015
+    | origin.suspended          -> 1016
+    | origin.frozen             -> 1017
+
+let reserved_in :=
+  | (heap : pool.pool) (length : u32) : pointer -> match pool.reserve heap length with
+    | pool.reserved owner -> owner
+    | pool.oversized      -> nowhere 0
+    | pool.exhausted      -> nowhere 0
+
+// Store a word in each place below a distance, or its number from one on if it is 0.
+let fill :=
+  | (heap : pool.pool) (p : pointer) (distance word : u32) : u32 -> match distance with
+    | 0 -> 0
+    | _ -> (
+      let place := distance - 4;
+      let _     := match word with
+        | 0 -> put_at heap p place (distance / 4)
+        | _ -> put_at heap p place word;
+      fill heap p place word
+    )
+
+let put_at :=
+  | (heap : pool.pool) (p : pointer) (distance word : u32) : u32 ->
+    pool.store_u32 heap (moved p distance) word |> stored_as
+
+let stored_as :=
+  | (answer : pool.store) : u32 -> match answer with
+    | pool.stored             -> 0
+    | pool.store_refused rule -> broken rule
+
+// The bytes 1 to 8 as two words, and a byte or an unaligned word of them.
+let byte_order :=
+  | (distance : u32) : u32 -> (
+    let heap := three_slots 0;
+    let p    := counted_bytes heap;
+    byte_at heap p distance
+  )
+
+let byte_at :=
+  | (heap : pool.pool) (p : pointer) (distance : u32) : u32 ->
+    moved p distance |> pool.load_u8 heap |> loaded_as
+
+let counted_bytes :=
+  | (heap : pool.pool) : pointer -> (
+    let p := reserved_in heap 12;
+    let _ := put_at heap p 0 67305985;
+    let _ := put_at heap p 4 134678021;
+    p
+  )
+
+let unaligned_word :=
+  | (distance : u32) : u32 -> (
+    let heap := three_slots 0;
+    let p    := counted_bytes heap;
+    moved p distance |> pool.load_unaligned_u32 heap |> loaded_as
+  )
+
+// Release the second of three full slots and reserve it again. Read a byte so many
+// bytes after its start, or of a neighbor.
+let byte_after_reuse :=
+  | (slot distance : u32) : u32 -> (
+    let heap   := three_slots 0;
+    let first  := reserved_in heap 32;
+    let second := reserved_in heap 32;
+    let third  := reserved_in heap 32;
+    let _      := fill heap first  32 16843009;
+    let _      := fill heap second 32 16843009;
+    let _      := fill heap third  32 16843009;
+    let _      := pool.release heap second;
+    let again  := reserved_in heap 32;
+    match slot with
+      | 0 -> byte_at heap first distance
+      | 1 -> byte_at heap again distance
+      | _ -> byte_at heap third distance
+  )
+
+// The bytes that accesses touched: four each for a word, one for a byte, and none for
+// what was refused.
+let touched_by :=
+  | (_ : u32) : u32 -> (
+    let heap := three_slots 0;
+    let p    := reserved_in heap 32;
+    let _    := put_at heap p 0 7;
+    let _    := put_at heap p 2 7;
+    let _    := word_at heap p 0;
+    let _    := word_at heap p 8;
+    let _    := byte_at heap p 1;
+    let word := pool.unchecked_load_u32 heap p;
+    pool.touched heap * 10 + word
+  )
+
+// What a reset ends when the first of three reservations was released before.
+let reset_count :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let first := reserved_in heap 32;
+    let _     := reserved_in heap 32;
+    let third := reserved_in heap 32;
+    let _     := put_at heap third 0 7;
+    let _     := pool.release heap first;
+    let ended := pool.reset heap;
+    let dead  := word_at heap third 0;
+    ended * 10000 + dead
+  )
+
+let reserved_after_reset :=
+  | (count : u32) : u32 -> (
+    let heap := three_slots 0;
+    let _    := nth_address heap 2 32;
+    let _    := pool.reset heap;
+    nth_address heap count 32
+  )
+
+let load_forged :=
+  | (owner slot generation low high : u32) (right : permission) (loan lent_at : u32)
+    : u32 ->
+    forged owner slot generation low high right loan lent_at
+      |> pool.load_u32 (lent_pool 0) |> loaded_as
+
+let lent_pool :=
+  | (_ : u32) : pool.pool -> (
+    let heap   := three_slots 0;
+    let _      := reserved_in heap 16;
+    let second := reserved_in heap 16;
+    let _      := fill heap second 16 7;
+    let _      := word_view heap second 0;
+    heap
+  )
+
+// An exclusive view of one word, so many bytes after p.
+let word_view :=
+  | (heap : pool.pool) (p : pointer) (distance : u32) : pointer ->
+    pool.view heap (moved p distance) 1 4 |> given
+
+// An origin that no pool gave out, for the second of two reservations of 16 bytes at
+// 4128, where loan 1 is a live exclusive loan of its first word.
+let forged :=
+  | (owner slot generation low high : u32) (right : permission) (loan lent_at : u32)
+    : pointer -> (
+    let from := origin.origin (
+      owner, slot, generation, low, high, right, loan, lent_at
+    );
+    pointer (from, low)
+  )
+
+let release_forged :=
+  | (low high : u32) (right : permission) (loan : u32) : u32 ->
+    forged 1 1 0 low high right loan 0 |> pool.release (lent_pool 0) |> released_as
+
+let released_as :=
+  | (answer : pool.release_result) : u32 -> match answer with
+    | pool.released             -> 0
+    | pool.release_refused rule -> broken rule
+
+// Load or release through the owner of the second reservation, or a part of it from an
+// address on, by a pointer to another address.
+let load_beside :=
+  | (low location : u32) : u32 ->
+    pointer_to low location |> pool.load_u32 (lent_pool 0) |> loaded_as
+
+let pointer_to :=
+  | (low location : u32) : pointer -> (
+    let from := origin.origin (1, 1, 0, low, 4144, owned, 0, 0);
+    pointer (from, location)
+  )
+
+let release_beside :=
+  | (low location : u32) : u32 ->
+    pointer_to low location |> pool.release (lent_pool 0) |> released_as
+
+// An address that is derived from the owner of 32 bytes at 4096, by itself or as so
+// many elements of a width.
+let derived_at :=
+  | (target : u32) : u32 -> (
+    let owner := reserved_in (three_slots 0) 32;
+    origin.with_address owner target |> address_of
+  )
+
+let address_of :=
+  | (answer : derivation) : u32 -> match answer with
+    | derived p           -> address p
+    | derive_refused rule -> broken rule
+
+let element_at :=
+  | (count width : u32) : u32 -> (
+    let owner := reserved_in (three_slots 0) 32;
+    offset owner count width |> address_of
+  )
+
+// The addresses of two reservations, where the first slot starts at a generation and is
+// released in between.
+let after_generation :=
+  | (generation : u32) : u32 -> (
+    let heap := three_slots 0;
+    let pool.pool (_, _, slots, _, _, _, _) := heap;
+    let _     := put4 (slots, 4, generation);
+    let owner := reserved_in heap 32;
+    let _     := pool.release heap owner;
+    nth_address heap 0 32
+  )
+
+let share_released :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := pool.release heap owner;
+    pool.share heap owner |> address_of
+  )
+
+// Release a reservation through a pointer so many bytes after its start.
+let release_at :=
+  | (distance : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 16;
+    moved owner distance |> pool.release heap |> released_as
+  )
+
+let release_view :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 16;
+    pool.view heap owner 4 4 |> given |> pool.release heap |> released_as
+  )
+
+// The address of a view of so many elements of a width, so many bytes after the start
+// of a reservation of 32 bytes at 4096.
+let view_at :=
+  | (distance count width : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    pool.view heap (moved owner distance) count width |> address_of
+  )
+
+// Load a word of the owner while a word 8 bytes after its start is lent, exclusively
+// or for reading, or store one there.
+let beside_view :=
+  | (distance : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := fill heap owner 32 7;
+    let _     := word_view heap owner 8;
+    word_at heap owner distance
+  )
+
+let beside_share :=
+  | (distance : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := fill heap owner 32 7;
+    let whole := shared_from heap owner;
+    let _     := pool.view heap (moved whole 8) 1 4;
+    let found := word_at heap owner distance;
+    let store := put_at heap owner distance 8;
+    let _     := end_of heap whole;
+    (found * 10000 + store) * 10 + put_at heap owner distance 8
+  )
+
+let shared_from :=
+  | (heap : pool.pool) (p : pointer) : pointer -> pool.share heap p |> given
+
+let end_of :=
+  | (heap : pool.pool) (loan : pointer) : u32 -> pool.end_loan heap loan |> released_as
+
+// A second view of one word beside one 8 bytes after the start.
+let second_view :=
+  | (distance : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := word_view heap owner 8;
+    pool.view heap (moved owner distance) 1 4 |> address_of
+  )
+
+let share_then_view :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := shared_from heap owner;
+    pool.view heap owner 1 4 |> address_of
+  )
+
+let view_then_share :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := word_view heap owner 8;
+    pool.share heap owner |> address_of
+  )
+
+let share_twice :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := put_at heap owner 0 7;
+    let first := shared_from heap owner;
+    let next  := shared_from heap owner;
+    let _     := end_of heap first;
+    word_at heap next 0 * 10000 + put_at heap owner 0 8
+  )
+
+// Three views, each made from the one before it, of 16, 8 and 4 bytes. The first number
+// says which one ends, from 1 on, and the second one through which one to load.
+let nested_load :=
+  | (ended reader : u32) : u32 -> (
+    let heap   := three_slots 0;
+    let owner  := reserved_in heap 32;
+    let _      := fill heap owner 32 7;
+    let outer  := pool.view heap owner  4 4 |> given;
+    let middle := pool.view heap outer  2 4 |> given;
+    let inner  := pool.view heap middle 1 4 |> given;
+    let _      := match ended with
+      | 0 -> 0
+      | 1 -> end_of heap outer
+      | 2 -> end_of heap middle
+      | _ -> end_of heap inner;
+    match reader with
+      | 0 -> word_at heap owner  0
+      | 1 -> word_at heap outer  0
+      | 2 -> word_at heap middle 0
+      | _ -> word_at heap inner  0
+  )
+
+let loans_of_two :=
+  | (_ : u32) : u32 -> (
+    let heap := pool.create 1 4096 2 8;
+    loans_left heap (reserved_in heap 8) 0
+  )
+
+// How many more loans of p the table of its pool takes.
+let loans_left :=
+  | (heap : pool.pool) (p : pointer) (count : u32) : u32 -> match pool.share heap p with
+    | derived _           -> loans_left heap p (count + 1)
+    | derive_refused rule -> count * 10000 + broken rule
+
+// The same after a loan has ended whose child and grandchild stand before it in the
+// table, so one pass over the table does not find both.
+let loans_after_tree :=
+  | (_ : u32) : u32 -> (
+    let heap   := pool.create 1 4096 1 8;
+    let owner  := reserved_in heap 8;
+    let first  := shared_from heap owner;
+    let second := shared_from heap owner;
+    let parent := shared_from heap owner;
+    let _      := end_of heap second;
+    let _      := shared_from heap parent |> replace heap first;
+    let _      := end_of heap parent;
+    loans_left heap owner 0
+  )
+
+// End a loan, whose record a loan of p takes.
+let replace :=
+  | (heap : pool.pool) (loan p : pointer) : u32 -> (
+    let _ := end_of heap loan;
+    shared_from heap p |> address
+  )
+
+// The same after the reservation of a full table was released.
+let loans_after_release :=
+  | (_ : u32) : u32 -> (
+    let heap  := pool.create 1 4096 1 8;
+    let owner := reserved_in heap 8;
+    let _     := loans_left heap owner 0;
+    let _     := pool.release heap owner;
+    loans_left heap (reserved_in heap 8) 0
+  )
+
+// Load through a loan whose record another loan has taken since.
+let reused_record :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := reserved_in heap 32;
+    let _     := put_at heap owner 0 7;
+    let first := shared_from heap owner;
+    let _     := end_of heap first;
+    let _     := shared_from heap owner;
+    word_at heap first 0
+  )
+
+// Load through a loan of the second slot after the first one was released.
+let other_slot_released :=
+  | (_ : u32) : u32 -> (
+    let heap   := three_slots 0;
+    let first  := reserved_in heap 32;
+    let second := reserved_in heap 32;
+    let _      := put_at heap second 0 7;
+    let gone   := shared_from heap first;
+    let kept   := shared_from heap second;
+    let _      := pool.release heap first;
+    word_at heap gone 0 * 10000 + word_at heap kept 0
+  )
+
+let end_owner :=
+  | (_ : u32) : u32 -> (
+    let heap := three_slots 0;
+    reserved_in heap 32 |> end_of heap
+  )
+
+let end_twice :=
+  | (_ : u32) : u32 -> (
+    let heap := three_slots 0;
+    let loan := reserved_in heap 32 |> shared_from heap;
+    let once := end_of heap loan;
+    once + end_of heap loan
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "gives out one slot after the other"
+    | expect (nth_address (three_slots 0) 0 32) to_be 4096
+    | expect (nth_address (three_slots 0) 1 32) to_be 4128
+    | expect (nth_address (three_slots 0) 2 32) to_be 4160
+    | expect (nth_address (three_slots 0) 3 32) to_be 2001
+    | expect (nth_address (three_slots 0) 0 33) to_be 2000
+    | expect (nth_address (pool.create 1 4294967280 1 8) 0 8) to_be 4294967280
+
+  | it "gives out a released slot again until its last generation"
+    | expect (after_generation 0) to_be 4096
+    | expect (after_generation 4294967294) to_be 4096
+    | expect (after_generation 4294967295) to_be 4128
+
+  | it "derives an address only from its range and the end of it"
+    | expect (derived_at 4096) to_be 4096
+    | expect (derived_at 4128) to_be 4128
+    | expect (derived_at 4095) to_be is_outside
+    | expect (derived_at 4129) to_be is_outside
+    | expect (element_at 2 4) to_be 4104
+    | expect (element_at 4 0) to_be 4096
+    | expect (element_at 2147483648 2) to_be has_wrapped
+    | expect (element_at 4294967295 1) to_be has_wrapped
+    | expect (element_at 4294963199 1) to_be is_outside
+
+  | it "keeps the bytes of the slots apart"
+    | expect (word_of_slot 0 28) to_be 91
+    | expect (word_of_slot 1 0)  to_be 1
+    | expect (word_of_slot 1 28) to_be 8
+    | expect (word_of_slot 2 0)  to_be 93
+
+  | it "stores a word with its lowest byte first"
+    | expect (byte_order     0) to_be 1
+    | expect (byte_order     1) to_be 2
+    | expect (byte_order     3) to_be 4
+    | expect (byte_order     4) to_be 5
+    | expect (byte_order     8) to_be is_unset
+    | expect (unaligned_word 0) to_be 67305985
+    | expect (unaligned_word 1) to_be 84148994
+    | expect (unaligned_word 4) to_be 134678021
+    | expect (unaligned_word 5) to_be is_unset
+    | expect (unaligned_word 9) to_be is_outside
+
+  | it "forgets the bytes of a released slot and no others"
+    | expect (byte_after_reuse 0 31) to_be 1
+    | expect (byte_after_reuse 1 0)  to_be is_unset
+    | expect (byte_after_reuse 1 15) to_be is_unset
+    | expect (byte_after_reuse 1 31) to_be is_unset
+    | expect (byte_after_reuse 2 0)  to_be 1
+    | expect (reset_count 0) to_be 21002
+    | expect (reserved_after_reset 2) to_be 4160
+
+  | it "counts the bytes that an access touched"
+    | expect (touched_by 0) to_be 137
+
+  | it "refuses an origin that the pool did not give out"
+    | expect (load_forged 1 1 0 4132 4144 owned 0 0) to_be 7
+    | expect (load_forged 2 1 0 4132 4144 owned 0 0) to_be is_foreign
+    | expect (load_forged 1 3 0 4192 4208 owned 0 0) to_be is_foreign
+    | expect (load_forged 1 2 0 4160 4164 owned 0 0) to_be is_dead
+    | expect (load_forged 1 1 1 4132 4144 owned 0 0) to_be is_dead
+    | expect (load_forged 1 1 0 4124 4144 owned 0 0) to_be is_outside
+    | expect (load_forged 1 1 0 4132 4148 owned 0 0) to_be is_outside
+
+  | it "refuses a loan that the pool did not make"
+    | expect (load_forged 1 1 0 4128 4132 exclusive 1  0) to_be 7
+    | expect (load_forged 1 1 0 4128 4132 exclusive 1  1) to_be is_dead
+    | expect (load_forged 1 1 0 4128 4132 exclusive 2  0) to_be is_dead
+    | expect (load_forged 1 1 0 4128 4132 exclusive 25 0) to_be is_dead
+    | expect (load_forged 1 0 0 4096 4100 exclusive 1  0) to_be is_dead
+
+  | it "releases a reservation only through its whole owner"
+    | expect (release_at   0) to_be 0
+    | expect (release_at   4) to_be no_owner
+    | expect (release_view 0) to_be no_owner
+    | expect (release_forged 4128 4144 owned  0) to_be 0
+    | expect (release_forged 4128 4144 shared 0) to_be no_owner
+    | expect (release_forged 4128 4144 owned  1) to_be no_owner
+    | expect (release_forged 4132 4144 owned  0) to_be no_owner
+    | expect (release_forged 4128 4140 owned  0) to_be no_owner
+    | expect (release_beside 4128 4128) to_be 0
+    | expect (release_beside 4132 4128) to_be no_owner
+    | expect (load_beside    4132 4136) to_be 7
+    | expect (load_beside    4136 4132) to_be is_outside
+    | expect (share_released 0) to_be is_dead
+
+  | it "aligns a view to its elements, up to eight bytes"
+    | expect (view_at 8  1 8)  to_be 4104
+    | expect (view_at 16 1 8)  to_be 4112
+    | expect (view_at 4  1 2)  to_be 4100
+    | expect (view_at 4  1 8)  to_be is_askew
+    | expect (view_at 8  1 16) to_be 4104
+    | expect (view_at 4  1 12) to_be 4100
+    | expect (view_at 2  1 12) to_be is_askew
+    | expect (view_at 2  1 6)  to_be 4098
+    | expect (view_at 1  1 6)  to_be is_askew
+    | expect (view_at 1  1 3)  to_be 4097
+    | expect (view_at 1  5 0)  to_be 4097
+
+  | it "refuses a view that is longer than its lender"
+    | expect (view_at 0  8 4) to_be 4096
+    | expect (view_at 4  8 4) to_be is_outside
+    | expect (view_at 32 0 4) to_be 4128
+    | expect (view_at 0 2147483648 2) to_be has_wrapped
+    | expect (view_at 0 1073741823 4) to_be has_wrapped
+
+  | it "holds back only the bytes that are lent"
+    | expect (beside_view     4)  to_be 7
+    | expect (beside_view     8)  to_be is_suspended
+    | expect (beside_view     12) to_be 7
+    | expect (second_view     4)  to_be 4100
+    | expect (second_view     8)  to_be is_suspended
+    | expect (second_view     12) to_be 4108
+    | expect (beside_share    8)  to_be 710170
+    | expect (beside_share    0)  to_be 710170
+    | expect (share_then_view 0)  to_be is_frozen
+    | expect (view_then_share 0)  to_be is_suspended
+    | expect (share_twice 0) to_be (70000 + is_frozen)
+
+  | it "ends a loan with all that was made from it"
+    | expect (nested_load 0 0) to_be is_suspended
+    | expect (nested_load 0 1) to_be is_suspended
+    | expect (nested_load 0 2) to_be is_suspended
+    | expect (nested_load 0 3) to_be 7
+    | expect (nested_load 3 2) to_be 7
+    | expect (nested_load 3 1) to_be is_suspended
+    | expect (nested_load 2 1) to_be 7
+    | expect (nested_load 2 3) to_be is_dead
+    | expect (nested_load 1 0) to_be 7
+    | expect (nested_load 1 2) to_be is_dead
+    | expect (nested_load 1 3) to_be is_dead
+    | expect (end_owner     0) to_be no_loan
+    | expect (end_twice     0) to_be is_dead
+    | expect (reused_record 0) to_be is_dead
+
+  | it "has eight records of loans for each slot and uses them again"
+    | expect (loans_of_two        0) to_be (160000 + no_record)
+    | expect (loans_after_tree    0) to_be (80000  + no_record)
+    | expect (loans_after_release 0) to_be (80000  + no_record)
+    | expect (other_slot_released 0) to_be 10020007
+)

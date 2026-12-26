@@ -1,8 +1,11 @@
 # Addresses and origins
 
 This package is `//std/ptr`. It separates numeric addresses from access
-authority as [23-provenance.md](../../.x/spec/23-provenance.md) requires. Run
-`lyr test //std/ptr:spec` to check it. Each library uses those above it.
+authority as [23-provenance.md](../../.x/spec/23-provenance.md) requires. Each
+library uses those above it. Three suites check them: `//std/ptr:spec` has an
+example of each rule, `//std/ptr:pool_spec` covers the bytes and loans of a pool
+and origins that it did not give out, and `//std/ptr:device_spec` callbacks and
+registers. No suite reaches the shapes that trap, such as a pool without slots.
 
 | Library | What it holds |
 | --- | --- |

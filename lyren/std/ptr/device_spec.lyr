@@ -1,0 +1,465 @@
+// What foreign code and a device get: loans that a registry keeps for callbacks, and
+// registers that take only accesses of their own width and direction.
+let env.package.ptr.device
+let env.package.ptr.foreign
+let env.package.ptr.origin
+let env.package.ptr.origin.(derivation, pointer, refusal)
+let env.package.ptr.origin.(address, derive_refused, derived, shared)
+let env.package.ptr.pool
+
+// The rules that the cases below break.
+let is_dead       := 1002
+
+let is_read_only  := 1006
+
+let is_stale      := 1009
+
+let other_mapping := 1010
+
+let no_register   := 1011
+
+let has_width     := 1012
+
+let has_way       := 1013
+
+let no_record     := 1015
+
+let is_suspended  := 1016
+
+// Register an owner, or a shared loan of it, and load or store through what the
+// callback gets.
+let through_callback :=
+  | (lender access : u32) : u32 -> (
+    let heap      := three_slots 0;
+    let callbacks := foreign.create_registry 5 2;
+    let owner     := later_owner heap;
+    let given_out := match lender with
+      | 0 -> owner
+      | _ -> later_loan heap owner;
+    let handle := foreign.register callbacks heap given_out |> enrolled_as;
+    match access with
+      | 0 -> callback_word heap callbacks handle
+      | _ -> foreign.callback_loan callbacks handle |> given |> stored_through heap
+  )
+
+let callback_word :=
+  | (heap : pool.pool) (callbacks : foreign.registry) (handle : foreign.registration)
+    : u32 -> match foreign.callback_loan callbacks handle with
+    | derived loan        -> pool.load_u32 heap loan |> loaded_as
+    | derive_refused rule -> broken rule
+
+// The number of a broken rule, above every word that these cases use.
+let broken :=
+  | (rule : refusal) : u32 -> match rule with
+    | origin.other_pool         -> 1001
+    | origin.dead_origin        -> 1002
+    | origin.outside_origin     -> 1003
+    | origin.wrapping_range     -> 1004
+    | origin.misaligned         -> 1005
+    | origin.read_only          -> 1006
+    | origin.uninitialized      -> 1007
+    | origin.not_owner          -> 1008
+    | origin.stale_registration -> 1009
+    | origin.other_device       -> 1010
+    | origin.no_register        -> 1011
+    | origin.register_width     -> 1012
+    | origin.register_direction -> 1013
+    | origin.not_loan           -> 1014
+    | origin.loans_exhausted    -> 1015
+    | origin.suspended          -> 1016
+    | origin.frozen             -> 1017
+
+let loaded_as :=
+  | (answer : pool.load) : u32 -> match answer with
+    | pool.loaded word       -> word
+    | pool.load_refused rule -> broken rule
+
+let enrolled_as :=
+  | (answer : foreign.enrollment) : foreign.registration -> match answer with
+    | foreign.enrolled handle  -> handle
+    | foreign.registry_full    -> foreign.registration (0, 0, 0)
+    | foreign.enroll_refused _ -> foreign.registration (0, 0, 0)
+
+let given :=
+  | (answer : derivation) : pointer -> match answer with
+    | derived p        -> p
+    | derive_refused _ -> nowhere 0
+
+// A pointer into no pool, which every access refuses.
+let nowhere :=
+  | (_ : u32) : pointer -> pointer (origin.origin (0, 0, 0, 0, 0, shared, 0, 0), 0)
+
+// A loan of p after another one has had its record.
+let later_loan :=
+  | (heap : pool.pool) (p : pointer) : pointer -> (
+    let early := pool.share heap p |> given;
+    let _     := pool.end_loan heap early;
+    pool.share heap p |> given
+  )
+
+// The owner of the second slot at its second generation, with 7 in its first word. So
+// no number of its origin is that of another one by chance.
+let later_owner :=
+  | (heap : pool.pool) : pointer -> (
+    let _     := reserved_in heap 32;
+    let early := reserved_in heap 32;
+    let _     := pool.release heap early;
+    let owner := reserved_in heap 32;
+    let _     := pool.store_u32 heap owner 7;
+    owner
+  )
+
+let reserved_in :=
+  | (heap : pool.pool) (length : u32) : pointer -> match pool.reserve heap length with
+    | pool.reserved owner -> owner
+    | pool.oversized      -> nowhere 0
+    | pool.exhausted      -> nowhere 0
+
+// Three slots of 32 bytes, the first at the address 4096.
+let three_slots :=
+  | (_ : u32) : pool.pool -> pool.create 1 4096 3 32
+
+let stored_through :=
+  | (heap : pool.pool) (p : pointer) : u32 -> pool.store_u32 heap p 8 |> stored_as
+
+let stored_as :=
+  | (answer : pool.store) : u32 -> match answer with
+    | pool.stored             -> 0
+    | pool.store_refused rule -> broken rule
+
+// Load through the owner while it is registered, and after the registration ended.
+let owner_after :=
+  | (ended : u32) : u32 -> (
+    let heap      := three_slots 0;
+    let callbacks := foreign.create_registry 5 1;
+    let owner     := later_owner heap;
+    let handle    := foreign.register callbacks heap owner |> enrolled_as;
+    let _         := match ended with
+      | 0 -> 0
+      | _ -> foreign.unregister callbacks heap handle |> released_as;
+    pool.load_u32 heap owner |> loaded_as
+  )
+
+let released_as :=
+  | (answer : pool.release_result) : u32 -> match answer with
+    | pool.released             -> 0
+    | pool.release_refused rule -> broken rule
+
+// Two registrations of two slots, and a third one for which there is no room.
+let two_handles :=
+  | (reader : u32) : u32 -> (
+    let heap      := three_slots 0;
+    let callbacks := foreign.create_registry 5 2;
+    let first     := reserved_in heap 32;
+    let next      := reserved_in heap 32;
+    let _         := pool.store_u32 heap first 7;
+    let _         := pool.store_u32 heap next  9;
+    let one       := foreign.register callbacks heap first |> enrolled_as;
+    let two       := foreign.register callbacks heap next  |> enrolled_as;
+    match reader with
+      | 1 -> callback_word heap callbacks one
+      | 2 -> callback_word heap callbacks two
+      | _ -> foreign.register callbacks heap (reserved_in heap 32) |> enrolled_or
+  )
+
+// 0, or why a registry did not take a pointer: 2000 when it is full.
+let enrolled_or :=
+  | (answer : foreign.enrollment) : u32 -> match answer with
+    | foreign.enrolled _          -> 0
+    | foreign.registry_full       -> 2000
+    | foreign.enroll_refused rule -> broken rule
+
+// Use a handle of the only registration under another number of its registry, slot or
+// generation.
+let forged_handle :=
+  | (registry slot generation : u32) : u32 -> (
+    let heap      := three_slots 0;
+    let callbacks := foreign.create_registry 5 1;
+    let _         := later_owner heap |> foreign.register callbacks heap;
+    foreign.registration (registry, slot, generation) |> callback_word heap callbacks
+  )
+
+// Register the same owner again after the end of its first registration. Read through
+// the first handle or the second one, or end the first one again.
+let registered_again :=
+  | (reader : u32) : u32 -> (
+    let heap      := three_slots 0;
+    let callbacks := foreign.create_registry 5 1;
+    let owner     := later_owner heap;
+    let first     := foreign.register   callbacks heap owner |> enrolled_as;
+    let ended     := foreign.unregister callbacks heap first |> released_as;
+    let second    := foreign.register   callbacks heap owner |> enrolled_as;
+    match reader with
+      | 1 -> callback_word heap callbacks first
+      | 2 -> callback_word heap callbacks second + ended
+      | _ -> foreign.unregister callbacks heap first |> released_as
+  )
+
+let register_released :=
+  | (_ : u32) : u32 -> (
+    let heap  := three_slots 0;
+    let owner := later_owner heap;
+    let _     := pool.release heap owner;
+    foreign.register (foreign.create_registry 5 1) heap owner |> enrolled_or
+  )
+
+// Register an owner while so many loans of it live. Eight are as many as the pool of
+// one slot holds.
+let register_lent :=
+  | (count : u32) : u32 -> (
+    let heap  := pool.create 1 4096 1 8;
+    let owner := reserved_in heap 8;
+    let _     := lend_often heap owner count;
+    let loan  := pool.share heap owner |> derived_from owner;
+    foreign.register (foreign.create_registry 5 1) heap loan |> enrolled_or
+  )
+
+let lend_often :=
+  | (heap : pool.pool) (p : pointer) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := pool.share heap p;
+      lend_often heap p (count - 1)
+    )
+
+let derived_from :=
+  | (other : pointer) (answer : derivation) : pointer -> match answer with
+    | derived p        -> p
+    | derive_refused _ -> other
+
+// Four registers: a word to read and write at 0, a byte to read at 4, two bytes to
+// write at 6 and a word to write at 8. The mapping has 12 bytes.
+let board :=
+  | (_ : u32) : device.mapping -> (
+    let registers := device.create_contract 4;
+    let _         := device.declare_register registers 0 0 4 device.read_write_register;
+    let _         := device.declare_register registers 1 4 1 device.read_register;
+    let _         := device.declare_register registers 2 6 2 device.write_register;
+    let _         := device.declare_register registers 3 8 4 device.write_register;
+    device.map 9 8192 registers |> mapped_or
+  )
+
+let mapped_or :=
+  | (answer : device.mapping_result) : device.mapping -> match answer with
+    | device.mapped m         -> m
+    | device.contract_refused -> device.mapping (alloc 0, alloc 0, alloc 12, 0, 0, 0)
+
+let register_or :=
+  | (from : device.mapping) (pos : u32) : u32 -> match device.register_at from pos with
+    | device.register_refused rule -> broken rule
+    | device.register_derived p    -> (
+      let device.register_pointer (_, _, location) := p;
+      location
+    )
+
+let word_of :=
+  | (from : device.mapping) (pos : u32) : u32 ->
+    register_of from pos |> device.volatile_load_u32 from |> loaded_as
+
+let register_of :=
+  | (from : device.mapping) (pos : u32) : device.register_pointer ->
+    match device.register_at from pos with
+      | device.register_derived p -> p
+      | device.register_refused _ -> device.register_pointer (0, 0, 0)
+
+let byte_of :=
+  | (from : device.mapping) (pos : u32) : u32 ->
+    register_of from pos |> device.volatile_load_u8 from |> loaded_as
+
+let put_word :=
+  | (from : device.mapping) (pos word : u32) : u32 ->
+    device.volatile_store_u32 from (register_of from pos) word |> stored_as
+
+// Store a word, let the device answer in the next four bytes, and load both.
+let both_ways :=
+  | (_ : u32) : u32 -> (
+    let from  := board 0;
+    let _     := put_word from 0 67305985;
+    let _     := device.answer from 4 2053;
+    let found := word_of from 0;
+    match found with
+      | 67305985 -> byte_of from 4 * 100 + device.accesses from
+      | _        -> found
+  )
+
+// How many accesses a device got after two of them were refused.
+let refused_accesses :=
+  | (_ : u32) : u32 -> (
+    let from := board 0;
+    let _    := word_of from 4;
+    let _    := put_word from 4 1;
+    let _    := put_word from 8 1;
+    device.accesses from
+  )
+
+// Load the word at 0 with another number of the mapping, its generation or the
+// address.
+let forged_load :=
+  | (identity generation location : u32) : u32 -> (
+    let from := board 0;
+    let _    := put_word from 0 7;
+    device.register_pointer (identity, generation, location)
+      |> device.volatile_load_u32 from |> loaded_as
+  )
+
+// Whether a device has a contract of two registers: the first one of four bytes at 4,
+// and one of a width at a place.
+let takes :=
+  | (pos width base : u32) : u32 -> (
+    let registers := device.create_contract 2;
+    let _         := device.declare_register registers 0 4 4 device.read_register;
+    let _ := device.declare_register registers 1 pos width device.write_register;
+    device.map 9 base registers |> takes_it
+  )
+
+let takes_it :=
+  | (answer : device.mapping_result) : u32 -> match answer with
+    | device.mapped _         -> 1
+    | device.contract_refused -> 0
+
+// The same with the two registers in the other order.
+let takes_turned :=
+  | (pos width : u32) : u32 -> (
+    let registers := device.create_contract 2;
+    let _ := device.declare_register registers 0 pos width device.write_register;
+    let _ := device.declare_register registers 1 4   4     device.read_register;
+    device.map 9 8192 registers |> takes_it
+  )
+
+// A contract that leaves its second register open.
+let half_declared :=
+  | (_ : u32) : u32 -> (
+    let registers := device.create_contract 2;
+    let _         := device.declare_register registers 0 0 4 device.read_register;
+    device.map 9 8192 registers |> takes_it
+  )
+
+// Unmap a device and map it again, if the second number is not 0. Then load through
+// the pointer from before, or through a new one.
+let remapped_load :=
+  | (reader again : u32) : u32 -> (
+    let from   := board 0;
+    let _      := put_word from 0 7;
+    let before := register_of from 0;
+    let _      := device.unmap from;
+    let _      := match again with
+      | 0 -> 0
+      | _ -> remapped_as (device.remap from);
+    match reader with
+      | 0 -> device.volatile_load_u32 from before |> loaded_as
+      | 1 -> word_of from 0
+      | _ -> register_or from 0
+  )
+
+let remapped_as :=
+  | (answer : device.remap_result) : u32 -> match answer with
+    | device.remapped -> 1
+    | device.retired  -> 2
+
+// Map a device again that is mapped, and one whose last generation has ended.
+let remap_live :=
+  | (_ : u32) : u32 -> (
+    let from   := board 0;
+    let before := register_of from 0;
+    let _      := put_word from 0 7;
+    let again  := device.remap from |> remapped_as;
+    again * 10 + loaded_as (device.volatile_load_u32 from before)
+  )
+
+let remap_last :=
+  | (generation : u32) : u32 -> (
+    let from := board 0;
+    let device.mapping (_, _, state, _, _, _) := from;
+    let _ := put4 (state, 0, generation);
+    let _ := device.unmap from;
+    device.remap from |> remapped_as
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "lends a callback what was registered, with its rights"
+    | expect (through_callback 0 0) to_be 7
+    | expect (through_callback 0 1) to_be 0
+    | expect (through_callback 1 0) to_be 7
+    | expect (through_callback 1 1) to_be is_read_only
+    | expect (owner_after 0) to_be is_suspended
+    | expect (owner_after 1) to_be 7
+
+  | it "keeps each registration in a slot of its own"
+    | expect (two_handles 1) to_be 7
+    | expect (two_handles 2) to_be 9
+    | expect (two_handles 3) to_be 2000
+
+  | it "refuses a handle that is not the current one"
+    | expect (forged_handle 5 0 0) to_be 7
+    | expect (forged_handle 6 0 0) to_be is_stale
+    | expect (forged_handle 5 1 0) to_be is_stale
+    | expect (forged_handle 5 0 1) to_be is_stale
+    | expect (registered_again 1) to_be is_stale
+    | expect (registered_again 2) to_be 7
+    | expect (registered_again 3) to_be is_stale
+
+  | it "registers only what lives and can be lent"
+    | expect (register_released 0) to_be is_dead
+    | expect (register_lent     6) to_be 0
+    | expect (register_lent     7) to_be no_record
+
+  | it "moves the bytes of a register, lowest first"
+    | expect (both_ways 0) to_be 503
+    | expect (refused_accesses 0) to_be 1
+
+  | it "finds a register only at its own place"
+    | expect (register_or (board 0) 0)  to_be 8192
+    | expect (register_or (board 0) 4)  to_be 8196
+    | expect (register_or (board 0) 8)  to_be 8200
+    | expect (register_or (board 0) 5)  to_be no_register
+    | expect (register_or (board 0) 12) to_be no_register
+
+  | it "takes only the width and the direction that a register has"
+    | expect (word_of (board 0) 4) to_be has_width
+    | expect (byte_of (board 0) 0) to_be has_width
+    | expect (word_of (board 0) 8) to_be has_way
+    | expect (byte_of (board 0) 4) to_be 0
+    | expect (put_word (board 0) 8 1) to_be 0
+    | expect (put_word (board 0) 6 1) to_be has_width
+
+  | it "refuses a pointer of another mapping"
+    | expect (forged_load 9 0 8192) to_be 7
+    | expect (forged_load 8 0 8192) to_be other_mapping
+    | expect (forged_load 9 1 8192) to_be is_dead
+    | expect (forged_load 9 0 8193) to_be no_register
+
+  | it "maps only a contract whose registers stand apart and on their width"
+    | expect (takes 0  4 8192) to_be 1
+    | expect (takes 8  4 8192) to_be 1
+    | expect (takes 3  1 8192) to_be 1
+    | expect (takes 4  1 8192) to_be 0
+    | expect (takes 7  1 8192) to_be 0
+    | expect (takes 8  1 8192) to_be 1
+    | expect (takes 2  2 8192) to_be 1
+    | expect (takes 1  2 8192) to_be 0
+    | expect (takes 10 4 8192) to_be 0
+    | expect (takes 9  4 8192) to_be 0
+    | expect (takes 8  3 8192) to_be 0
+    | expect (takes 8  8 8192) to_be 0
+    | expect (takes_turned 3 1) to_be 1
+    | expect (takes_turned 7 1) to_be 0
+    | expect (takes_turned 8 1) to_be 1
+    | expect (half_declared 0) to_be 0
+
+  | it "maps a device only where all of it has an address"
+    | expect (takes 0 4 4294967280) to_be 1
+    | expect (takes 8 4 4294967288) to_be 0
+    | expect (takes 8 4 8196)       to_be 0
+
+  | it "ends every pointer when it unmaps a device"
+    | expect (remapped_load 0 0) to_be is_dead
+    | expect (remapped_load 1 0) to_be other_mapping
+    | expect (remapped_load 2 0) to_be is_dead
+    | expect (remapped_load 0 1) to_be is_dead
+    | expect (remapped_load 1 1) to_be 7
+    | expect (remap_live 0) to_be 17
+    | expect (remap_last 4294967294) to_be 1
+    | expect (remap_last 4294967295) to_be 2
+)
