@@ -1,0 +1,134 @@
+// Elements and rows of an array in an element of a vector are lent to calls, replaced and
+// exchanged, also behind a field and in a record of an inner array. Each index runs once,
+// which q shows, and a call that fails leaves what it wrote. An index past the end writes
+// nothing. Later pushes take the memory that the exchanges gave back before all is read.
+// A vector behind a ref is only read.
+let r := arena 8192
+
+let cell := (ys : array u32 2, m : u32)
+
+let crate := (
+  xs : array u8 5,
+  g : array (array u32 3) 2,
+  cs : array cell 2,
+  b : box u32,
+)
+
+let shelf := (k : u32, ws : vector crate)
+
+let make : u32 -> crate / alloc, fail oom, state :=
+  | n -> crate (
+    xs := [1, 2, 3, 4, 5],
+    g := [[n, n + 1, n + 2], [n + 3, n + 4, n + 5]],
+    cs := [cell (ys := [n, n + 1], m := n), cell (ys := [n + 2, n + 3], m := n)],
+    b := box n,
+  )
+
+let step : mut u32 -> u64 / state :=
+  | q -> (
+    q := q * 2 + 1;
+    1
+  )
+
+let raise : mut u8 -> u8 / state :=
+  | x -> (
+    x := x + 10;
+    x + 0
+  )
+
+let bump : mut (array u32 3) -> u32 / state :=
+  | xs -> (
+    xs[0] := xs[0] + 10;
+    xs[1]
+  )
+
+let lost : mut (array u32 3) -> u32 / fail string, state :=
+  | xs -> (
+    xs[2] := 90;
+    fail "lost"
+  )
+
+let edit : mut cell -> u32 / state :=
+  | c -> (
+    c.ys[1] := 55;
+    c.m := 5;
+    c.ys[0]
+  )
+
+let past : mut (vector crate) -> mut u32 -> u8 / fail bounds, state :=
+  | vs q -> (
+    let old := mem.replace vs[step q].xs[q + 4] 77;
+    old
+  )
+
+let row : ref (array u32 3) -> u32 :=
+  | xs -> xs[0] * 10000 + xs[1] * 100 + xs[2]
+
+let fill : mut (vector crate) -> () / alloc, fail oom, state :=
+  | vs -> (
+    vector.push (make 50) vs;
+    vector.push (make 60) vs;
+    vector.push (make 70) vs;
+  )
+
+let seen : ref (vector crate) -> (u32, u32, u32) / fail bounds, state :=
+  | vs -> (
+    let q := mut 0;
+    let a := vs[step q].g[1][2];
+    let c := row vs[step q].g[0];
+    (q, a, c + vs[0].cs[1].ys[1])
+  )
+
+let lends : mut (vector crate) -> (u32, u32, u8, u32) / fail bounds, state :=
+  | vs -> (
+    let q := mut 0;
+    let a := bump vs[step q].g[1];
+    let c := raise vs[step q].xs[2];
+    let d := edit vs[step q].cs[1];
+    let e := with (attempt string) (lost vs[step q].g[0]);
+    (q, a, c, d)
+  )
+
+let trades : mut shelf -> (u32, u32, u8, u32) / fail bounds, state :=
+  | p -> (
+    let q := mut 0;
+    let w := mut [u32 7, 8, 9];
+    let o := mem.replace p.ws[step q].g[1] [q, 21, 22];
+    mem.swap w p.ws[step q].g[0];
+    mem.swap p.ws[0].g[0] p.ws[0].g[1];
+    let c := mem.replace p.ws[step q].xs[4] 40;
+    let d := mem.replace p.ws[0].cs[0] (cell (ys := [30, 31], m := 32));
+    (q, row o, c, row w + d.ys[1])
+  )
+
+let first : () -> (
+  (u32, u32, u8, u32),
+  result u8 bounds,
+  u32,
+  (u32, u32, u32),
+) / alloc, fail bounds, fail oom,
+  state :=
+  | () -> (
+    let vs := mut (vector.empty_in r ());
+    vector.push (make 1) vs;
+    vector.push (make 4) vs;
+    let a := lends vs;
+    let q := mut 0;
+    let b := with (attempt bounds) (past vs q);
+    fill vs;
+    (a, b, q, seen vs)
+  )
+
+let second : () -> ((u32, u32, u8, u32), u32, u32, u32) / alloc, fail bounds, fail oom,
+  state :=
+  | () -> (
+    let p := mut (shelf (k := 1, ws := vector.empty_in r ()));
+    vector.push (make 1) p.ws;
+    vector.push (make 4) p.ws;
+    let a := trades p;
+    fill p.ws;
+    (a, row p.ws[0].g[0], row p.ws[1].g[0], row p.ws[1].g[1])
+  )
+
+let main :=
+  | () -> (first (), second ())
