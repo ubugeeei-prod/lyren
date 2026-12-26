@@ -209,7 +209,9 @@ This needs the frames of all functions, so it is the last work of a lowerer and 
 one thing it took 52 % of that at most.
 
 An [import](../system/README.md#imports) with the reach `"args"` calls no function of the
-module. It takes a few words for its inputs, and the system has a stack of its own.
+module. It takes a few words for its inputs, and the system has a stack of its own. Nothing
+says how much a [function of C](../system/README.md#functions-of-c) takes, so Linux refuses a
+module that has a `room` and imports one.
 
 Only [Linux](../system/README.md#linux) asks for the bound so far. A module without a `room`
 has none, and its functions look for the end of the stack themselves.
@@ -317,6 +319,7 @@ of the program. The last two also import its
 | [foreign.lyr](foreign.lyr) | What foreign code gets for each input of an import, and what has to hold for a range |
 | [bridgeless.lyr](bridgeless.lyr) | The answers of a processor that cannot call an import yet |
 | [floatless.lyr](floatless.lyr) | Those of one that cannot compute with floats yet |
+| [linkless.lyr](linkless.lyr) | Those of one whose programs go to no linker |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [main.lyr](main.lyr) | The function that a program starts |

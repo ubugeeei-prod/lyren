@@ -1,0 +1,127 @@
+// The functions of linked/callee.c for the model of macOS. They read their inputs where
+// a compiler for C would look for them, and believe what the system promises: a narrow
+// input in a register has the 32 bits of its value, and one on the stack takes only its
+// own bytes. Whatever else a register has can be anything, and so can the upper part of
+// a narrow result.
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.package.compiler.coda.machine.state
+
+// How many calls of coda_next there were.
+let {pub} calls_of_next := 316
+
+// Each name stands behind `coda_`. Two of them need a real stack and a real fault, so
+// no run may call them here.
+let {pub} prefix := 5
+
+let {pub} names : bytes := "sum upper mix seven same next print deep fault tenth "
+
+// Return what x0 has then.
+let {pub} call :=
+  | (m : bytes) (k : u32) : (u32, u32) -> (
+    let pointer := cells.load4 m (state.register state.stack);
+    let _       := on_first_stack pointer;
+    match k with
+      | 0 -> (sum m (address m 0) (address m 0 + address m 1) 0, 0)
+      | 1 -> upper m (address m 0) (address m 0 + low_word m 1)
+      | 2 -> mix m pointer |> as_long
+      | 3 -> seven m 7 0 |> as_long
+      | 4 -> state.value m 1 0
+      | 5 -> (
+        let n := cells.load4 m calls_of_next + 1;
+        let _ := cells.store4 m calls_of_next n;
+        (n, garbage)
+      )
+      | 6 -> show m
+      | 9 -> (2576980377, 1069128089)
+      | _ -> (text.stop "only a real system has this function", 0)
+  )
+
+let garbage := 2779096485
+
+// The program was started with this stack. It is not the one of its functions, which
+// has no room for C.
+let on_first_stack :=
+  | (pointer : u32) : u32 -> match pointer with
+    | _ when 0 < pointer % 16 -> text.stop "a call with a crooked stack"
+    | _ when pointer - state.floor - 16384 < state.top -> 0
+    | _ -> text.stop "C runs on the stack of the program"
+
+let low_word :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let (low, _) := state.value m 1 n;
+    low
+  )
+
+let address :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let (low, high) := state.value m 1 n;
+    match high with
+      | 0 -> low
+      | _ -> text.stop "an input is too wide"
+  )
+
+let sum :=
+  | (m : bytes) (at stop total : u32) : u32 -> match at with
+    | _ when at = stop -> total
+    | _                -> sum m (at + 1) stop (total + get (m, at))
+
+let upper :=
+  | (m : bytes) (at stop : u32) : (u32, u32) -> match at with
+    | _ when at = stop -> (garbage, garbage)
+    | _ -> (
+      let _ := put (m, at, get (m, at) - 32);
+      upper m (at + 1) stop
+    )
+
+// The sums of the runs here fit in 32 bits with a sign.
+let as_long :=
+  | (n : u32) : (u32, u32) -> match n < 2147483648 with
+    | true  -> (n, 0)
+    | false -> (n, 4294967295)
+
+let mix :=
+  | (m : bytes) (pointer : u32) : u32 -> (
+    let first  := low_word m 0 + 2 * low_word m 1 + 3 * low_word m 2;
+    let second := 5 * low_word m 3 + 7 * low_word m 4 + 11 * long_input m 5;
+    let third  := 13 * low_word m 6 + 17 * low_word m 7;
+    let packed := 19 * signed_byte m pointer + 23 * half m (pointer + 2);
+    let more   := 29 * cells.load4 m (pointer + 4) + 31 * signed_half m (pointer + 8);
+    let long   := 37 * cells.load4 m (pointer + 16) + 41 * signed_byte m (pointer + 24);
+    let place  := cells.load4 m (pointer + 32);
+    let last   := 43 * get (m, place + 4) + 47 * cells.load4 m (pointer + 40);
+    first + second + third + packed + more + long + last
+  )
+
+let long_input :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let (low, high)   := state.value m 1 n;
+    let (_, expected) := as_long low;
+    match high with
+      | _ when high = expected -> low
+      | _                      -> text.stop "a long input is not whole"
+  )
+
+let half :=
+  | (m : bytes) (at : u32) : u32 -> cells.load m at
+
+let signed_half :=
+  | (m : bytes) (at : u32) : u32 -> state.signed (cells.load m at) 65536
+
+let signed_byte :=
+  | (m : bytes) (at : u32) : u32 -> state.signed (get (m, at)) 256
+
+let seven :=
+  | (m : bytes) (left total : u32) : u32 -> match left with
+    | 0 -> total
+    | _ -> long_input m (left - 1) + 10 * total |> seven m (left - 1)
+
+let show :=
+  | (m : bytes) : (u32, u32) -> (
+    let _ := write 91;
+    let _ := low_word m 0 |> text.decimal;
+    let _ := write 93;
+    (garbage, garbage)
+  )

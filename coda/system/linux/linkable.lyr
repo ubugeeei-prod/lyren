@@ -1,0 +1,210 @@
+// Print a program for Linux as a part of an executable file, for a linker. It has the
+// code, what the linker has to fill in there, and the symbols: `main`, which the C
+// runtime calls, and one for each import of C. It names no library.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.graph.imports
+
+let env.package.system.addresses
+
+let env.package.system.numbers.(half, long, word)
+
+let env.package.system.relocations
+
+let env.package.system.symbols
+
+let env.package.arch.linked
+
+let env.package.arch.linux
+
+let header_size := 64
+
+// The names of the sections, one behind the other. The code has the end of a name.
+let section_names : bytes :=
+  "\x00.rela.text\x00.note.GNU-stack\x00.symtab\x00.strtab\x00.shstrtab\x00"
+
+let section_count := 7
+
+let {pub} print :=
+  | (b : bytes) (entry stop : u32) : u32 -> (
+    let length  := stop - places.other_code;
+    let table   := header_size + whole length;
+    let known   := table + 24 * relocations.count b;
+    let own     := 3 + symbols_from b imports.first 0;
+    let names   := known + 24 * own;
+    let last    := names + spelling_size b;
+    let headers := last + size section_names |> whole;
+    let _       := header headers;
+    let _       := code b places.other_code stop;
+    let _       := zeros (whole length - length);
+    let _       := rows b 0 (relocations.count b);
+    let _       := own_symbols (entry - places.other_code);
+    let _       := needed b imports.first 6;
+    let _       := text.show "\x00main\x00";
+    let _       := spellings b imports.first;
+    let _       := text.show section_names;
+    let _       := zeros (headers - last - size section_names);
+    let _       := section (0, 0, 0) (0, 0) (0, 0) (0, 0);
+    let _       := section (6, 1, 6) (header_size, length) (0, 0) (16, 0);
+    let _       := section (1, 4, 64) (table, known - table) (4, 1) (8, 24);
+    let _       := section (12, 1, 0) (table, 0) (0, 0) (1, 0);
+    let _       := section (28, 2, 0) (known, names - known) (5, 2) (8, 24);
+    let _       := section (36, 3, 0) (names, last  - names) (0, 0) (1, 0);
+    section (44, 3, 0) (last, size section_names) (0, 0) (1, 0)
+  )
+
+let whole :=
+  | (n : u32) : u32 -> (n + 7) / 8 * 8
+
+// How many imports from this place on are symbols, and more.
+let symbols_from :=
+  | (b : bytes) (at found : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> found
+    | _ when symbols.is_one b at -> symbols_from b (imports.after b at) (found + 1)
+    | _                          -> symbols_from b (imports.after b at) found
+
+// Each name ends with a zero, and there is one in front of the first name.
+let spelling_size :=
+  | (b : bytes) : u32 -> spelling_from b imports.first 6
+
+let spelling_from :=
+  | (b : bytes) (at sum : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> sum
+    | _ -> spelling_from b (imports.after b at) (behind_name b at sum)
+
+let behind_name :=
+  | (b : bytes) (at name : u32) : u32 -> match symbols.is_one b at with
+    | true  -> name + symbols.count b at + 1
+    | false -> name
+
+let header :=
+  | (headers : u32) : u32 -> (
+    let _ := text.show "\x7fELF\x02\x01\x01\x00";
+    let _ := long 0;
+    let _ := half 1;
+    let _ := half linux.machine;
+    let _ := word 1;
+    let _ := long 0;
+    let _ := long 0;
+    let _ := long headers;
+    let _ := word linux.flags;
+    let _ := half header_size;
+    let _ := half 0;
+    let _ := half 0;
+    let _ := half 64;
+    let _ := half section_count;
+    half (section_count - 1)
+  )
+
+let code :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := get (b, at) |> write;
+      code b (at + 1) stop
+    )
+
+let zeros :=
+  | (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 0;
+      zeros (count - 1)
+    )
+
+// The place, the kind and the symbol, and what the linker adds to the symbol. The code
+// itself is symbol 1. A distance counts from behind its four bytes.
+let rows :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let at   := relocations.place b k;
+      let what := relocations.what  b k;
+      let _    := long (at - places.other_code);
+      let _    := match what with
+        | 0 -> (
+          let _ := word linked.place_kind;
+          let _ := word 1;
+          long (cells.load4 b at - addresses.address_of places.other_code)
+        )
+        | _ -> (
+          let _ := word linked.call_kind;
+          let _ := number_of b (what - 1) imports.first 3 |> word;
+          let _ := word (0 - 4);
+          word (0 - 1)
+        );
+      rows b (k + 1) count
+    )
+
+// The symbol of the import with n others in front of it, from this place on.
+let number_of :=
+  | (b : bytes) (n at found : u32) : u32 -> match n with
+    | 0 -> found
+    | _ -> match symbols.is_one b at with
+      | true  -> number_of b (n - 1) (imports.after b at) (found + 1)
+      | false -> number_of b (n - 1) (imports.after b at) found
+
+// No symbol, the code, and `main`. The first two are for this file alone.
+let own_symbols :=
+  | (entry : u32) : u32 -> (
+    let _ := symbol 0 0 0 0;
+    let _ := symbol 0 3 1 0;
+    symbol 1 18 1 entry
+  )
+
+let symbol :=
+  | (name how inside value : u32) : u32 -> (
+    let _ := word name;
+    let _ := write how;
+    let _ := write 0;
+    let _ := half inside;
+    let _ := long value;
+    long 0
+  )
+
+let needed :=
+  | (b : bytes) (at name : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> 0
+    | _ -> (
+      let _ := match symbols.is_one b at with
+        | true  -> symbol name 16 0 0
+        | false -> 0;
+      needed b (imports.after b at) (behind_name b at name)
+    )
+
+let spellings :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> 0
+    | _ -> (
+      let _ := match symbols.is_one b at with
+        | true  -> (
+          let _ := symbols.show b at;
+          write 0
+        )
+        | false -> 0;
+      spellings b (imports.after b at)
+    )
+
+// The name, the kind and the flags of a section, its place and length in the file, two
+// numbers of other sections or symbols, and the sizes of a step and of a row.
+let section :=
+  | (what : (u32, u32, u32)) (place others steps : (u32, u32)) : u32 -> (
+    let (name, kind, flags) := what;
+    let (from, length)      := place;
+    let (other, more)       := others;
+    let (step, row)         := steps;
+    let _ := word name;
+    let _ := word kind;
+    let _ := long flags;
+    let _ := long 0;
+    let _ := long from;
+    let _ := long length;
+    let _ := word other;
+    let _ := word more;
+    let _ := long step;
+    long row
+  )

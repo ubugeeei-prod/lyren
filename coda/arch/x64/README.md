@@ -111,8 +111,8 @@ xmm1, computes with scalar SSE2 and takes its result out again. That costs moves
 choice of registers for floats could save.
 
 - A program starts with `ldmxcsr`. It rounds to nearest, keeps subnormal numbers and faults
-  at nothing, whatever the system had set. Only Linux runs in between, and it gives this
-  register back as it was.
+  at nothing, whatever the system had set. Linux gives this register back as it was. A
+  [function of C](../../system/README.md#functions-of-c) runs with what its runtime had set.
 - The processor hands on the bits of a NaN that goes in, and one that it makes has a sign.
   So a comparison of the result with itself follows, and a NaN becomes the one of the format.
 - `ucomisd` calls two floats equal if one is a NaN. The predicates of `cmpsd` do not.
@@ -242,6 +242,7 @@ the files of the unit.
 | [streams.lyr](streams.lyr) | The buffers for input and output, and what sends bytes and stops. As long as the buffer has a next byte or room for one, no call is needed, see [actions.lyr](actions.lyr) |
 | [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
 | [bridges.lyr](bridges.lyr), [services.lyr](services.lyr) | How a program calls an [import](../../system/README.md#imports), and what a service of the process does |
+| [linked.lyr](linked.lyr) | How a program that a linker completes starts, calls a [function of C](../../system/README.md#functions-of-c) and ends |
 
 [Suite 69](../../../tests/compiler/coda/linux/README.md) starts such programs and
 compares them with the interpreter.

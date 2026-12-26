@@ -41,6 +41,10 @@ let env.package.system.capacity
 
 let env.package.system.bridges
 
+let env.package.system.relocations
+
+let env.package.arch.linked
+
 let env.package.arch.faults
 
 let env.package.arch.streams
@@ -51,8 +55,9 @@ let full_line := ": Out of stack\n"
 // that calls the imports of the module.
 let {pub} exits :=
   | (b : bytes) (to : u32) : u32 -> (
+    let _      := relocations.begin b;
     let _      := cells.store4 b tables.leave to;
-    let broken := calls.choose b calls.exit to |> calls.enter b calls.exit;
+    let broken := leave b to;
     let _      := cells.store4 b tables.broken broken;
     let trap   := status b 1 broken |> streams.routines b;
     let _      := cells.store4 b tables.trap trap;
@@ -61,6 +66,13 @@ let {pub} exits :=
       |> complaints b
       |> bridges.all b
   )
+
+// The end of the process. The C runtime has its own work then, so a program with a
+// linker goes back to it.
+let leave :=
+  | (b : bytes) (to : u32) : u32 -> match relocations.is_linked b with
+    | true  -> linked.leave b to
+    | false -> calls.choose b calls.exit to |> calls.enter b calls.exit
 
 let status :=
   | (b : bytes) (n to : u32) : u32 ->
@@ -97,6 +109,7 @@ let complaints :=
 let complain :=
   | (b : bytes) (line length answer say to : u32) : u32 ->
     encoder.literal b (linux.kept_of 1) (addresses.address_of line) 0 to
+      |> relocations.address b
       |> encoder.literal b (linux.kept_of 2) length 0
       |> encoder.literal b (linux.kept_of 0) answer 0
       |> branches.back b branches.jump say
@@ -112,10 +125,10 @@ let {pub} prepare :=
 let {pub} main :=
   | (b : bytes) (f to : u32) : (u32, u32) -> (
     let (from, behind) := data.table b linux.first_byte to;
-    let entry := faults.handler b behind;
+    let ready := faults.handler b behind;
+    let entry := front b ready;
     let (low, high) := budget.pages_of b |> budget.units_of;
-    let stop := bridges.keep_start b entry
-      |> linux.begin b
+    let stop := begin b ready entry
       |> bring b from behind
       |> faults.watch b
       |> without_signal b
@@ -126,6 +139,18 @@ let {pub} main :=
       |> status b 0;
     (entry, stop)
   )
+
+// The C runtime starts a program that a linker has made, and the program asks for its
+// region itself. Without that it ends at the first place, in front of the entry.
+let front :=
+  | (b : bytes) (to : u32) : u32 -> match relocations.is_linked b with
+    | true  -> linked.give_up b to
+    | false -> to
+
+let begin :=
+  | (b : bytes) (over entry : u32) : u32 -> match relocations.is_linked b with
+    | true  -> linked.begin b over entry
+    | false -> bridges.keep_start b entry |> linux.begin b
 
 // Copy the start data out of the code, if there is any.
 let bring :=

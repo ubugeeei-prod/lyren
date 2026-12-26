@@ -64,6 +64,7 @@ use the same names for the same work.
 | `bridges` | For Linux: the code between a call of an [import](../system/README.md#imports) and the system. A processor without it passes on the names of [bridgeless.lyr](../machine/bridgeless.lyr) and refuses imports |
 | `floats` | [Floats](../graph/floats.md): `must_fit` looks for what the processor cannot do, and `instruction` writes an operation. A processor that knows none yet passes on the names of [floatless.lyr](../machine/floatless.lyr) and refuses the module. [aarch64](aarch64/README.md#floats) and [x86-64](x64/README.md#floats) have them |
 | `services` | For Linux: the [services of the process](../graph/imports.md#services-of-the-process) that `bridges` passes on to, and the step that keeps the place of the arguments |
+| `linked` | For Linux: how a linker completes a program that calls [C](../system/README.md#functions-of-c), what calls such a function, and how the program starts and ends then. A processor without it passes on the names of [linkless.lyr](../machine/linkless.lyr) |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 
 [whole.lyr](../machine/whole.lyr) puts a program together. It takes four names from

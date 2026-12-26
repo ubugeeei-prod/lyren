@@ -14,7 +14,7 @@ build tool. Here is what each one can do.
 | `riscv64_linux` | Programs only | A static program | [List](riscv64_linux.files) |
 | `s390x_linux` | Programs only | A static program | [List](s390x_linux.files) |
 | `thumbv7m_board` | Programs only | An image for the flash of a board | [List](thumbv7m_board.files) |
-| `x64_linux` | Supported | A static program | [List](x64_linux.files) |
+| `x64_linux` | Supported | A static program, or an object file if the module calls [C](../system/README.md#functions-of-c) | [List](x64_linux.files) |
 
 *Supported* means that Lyren builds its own tools there, and that these build them again
 with the same bytes. A target that only runs programs so far has the state

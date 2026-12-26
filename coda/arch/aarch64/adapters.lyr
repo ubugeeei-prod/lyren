@@ -1,0 +1,93 @@
+// The code between a call of an import and a function of C on macOS. A function of the
+// module calls it like any other one.
+//
+// The first eight inputs go into x0 to x7. The others stand on the stack, and each
+// takes only as many bytes as it has there and starts at a multiple of them. So the
+// system of Apple differs here from Linux, where each takes eight.
+//
+// The function of C runs on the stack that the program was started with, below the
+// frame of the entry. Nobody knows how much it takes. That stack has the size that the
+// system chose and a gap at its end, and the one of the program has neither.
+let env.package.machine.foreign
+
+let env.package.graph.imports
+
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.handed
+
+let env.package.system.calls
+
+// Call the import with number n, which stands at this place.
+let {pub} bridge :=
+  | (b : bytes) (n at to : u32) : u32 -> (
+    let seen  := foreign.seen b at;
+    let count := imports.inputs b at;
+    let words := (behind b at 0 count 0 0 + 15) / 16 * 2;
+    handed.open b at count to
+      |> encoder.add_number b 1 bank.spare encoder.stack 0
+      |> encoder.sub_number b 1 encoder.stack 29 (bank.word * (words + 2))
+      |> encoder.store b bank.spare encoder.stack words
+      |> hand b at 0 count 0 0
+      |> calls.enter_import b n
+      |> encoder.load b bank.spare encoder.stack words
+      |> encoder.add_number b 1 encoder.stack bank.spare 0
+      |> given b (foreign.result_of b at)
+      |> handed.close b seen
+  )
+
+let in_registers := 8
+
+// How many bytes the inputs without a register take, if `filled` are full in front of
+// input k and foreign code gets j others before it.
+let behind :=
+  | (b : bytes) (at k count j filled : u32) : u32 -> match k with
+    | _ when k = count -> filled
+    | _ -> (
+      let width := foreign.width_of b at k;
+      match width with
+        | 0 -> behind b at (k + 1) count j filled
+        | _ when j < in_registers -> behind b at (k + 1) count (j + 1) filled
+        | _ -> aligned filled width + width |> behind b at (k + 1) count (j + 1)
+    )
+
+let aligned :=
+  | (n width : u32) : u32 -> (n + width - 1) / width * width
+
+// The word j of what the bridge has kept is the one for this input.
+let hand :=
+  | (b : bytes) (at k count j filled to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let width := foreign.width_of b at k;
+      match width with
+        | 0 -> hand b at (k + 1) count j filled to
+        | _ when j < in_registers ->
+          encoder.load b j bank.spare j to |> hand b at (k + 1) count (j + 1) filled
+        | _ -> (
+          let from := aligned filled width;
+          encoder.load b bank.other bank.spare j to
+            |> store b width (from / width) bank.other
+            |> hand b at (k + 1) count (j + 1) (from + width)
+        )
+    )
+
+// The register comes as a later parameter, since suite 72 takes a constant behind the
+// state in a call of store_half for a place of the state.
+let store :=
+  | (b : bytes) (width k x to : u32) : u32 -> match width with
+    | 1 -> encoder.store_byte    b x encoder.stack k to
+    | 2 -> encoder.store_quarter b x encoder.stack k to
+    | 4 -> encoder.store_half    b x encoder.stack k to
+    | _ -> encoder.store         b x encoder.stack k to
+
+let given :=
+  | (b : bytes) (it : foreign.result) (to : u32) : u32 -> match it with
+    | foreign.complete -> to
+    | foreign.half     -> encoder.lower_half b 0 0 to
+    | foreign.with_sign n  ->
+      encoder.shl_number b 0 0 0 n to |> encoder.shr_s_number b 0 0 0 n
+    | foreign.with_zeros n ->
+      encoder.shl_number b 0 0 0 n to |> encoder.shr_u_number b 0 0 0 n

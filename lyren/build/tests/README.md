@@ -160,7 +160,9 @@ zero, leave a region, call themselves until the stack is full or spend the whole
 budget. A difference names the unit, the program and the input. CI takes the seeds
 1 to 6 on Linux and [on a Mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci). Give
 others at the end. Linux needs no SDK and no linker, so there they stand behind the
-number of jobs. On a Mac:
+number of jobs. On a Mac `check_links` also compiles some
+[functions of C](../../../tests/compiler/coda/linux/README.md#functions-of-c), links them
+with programs of Coda and runs these. To run all of it:
 
 ```sh
 work=$(dirname "$(cat .work/boot-path)") sdk=$(xcrun --sdk macosx --show-sdk-path)

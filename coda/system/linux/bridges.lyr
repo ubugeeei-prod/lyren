@@ -1,8 +1,8 @@
 // The imports of a program for Linux. Each one gets a *bridge*, which is code that a
 // function calls like another function of the module. It takes the inputs where a call
-// leaves them, and asks the system. So only the bridges know what a system call needs,
-// and the number of an import stands in the file before the program starts. A service of
-// the process has a bridge as well, which does the work itself.
+// leaves them, and asks the system or calls a function of C. So only the bridges know
+// what foreign code needs, and each import has its code before the program starts. A
+// service of the process has a bridge as well, which does the work itself.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -23,26 +23,59 @@ let env.package.machine.jumps
 
 let env.package.machine.sizes
 
+let env.package.system.symbols
+
 let env.package.arch.bridges
 
-// Refuse a module with an import from anywhere else, also if nothing calls it.
+let env.package.arch.linked
+
+// Refuse a module with an import from anywhere else, also if nothing calls it. The
+// processor has to know how to call it.
 let {pub} must_bind :=
   | (b : bytes) : u32 -> match imports.count b with
     | 0 -> 0
-    | _ -> match bridges.can_call with
-      | true  -> must_be_known b imports.first (imports.stop b)
-      | false -> imports.must_be_none b
+    | _ -> (
+      let _ := must_fit b imports.first (imports.stop b);
+      match imports.wants_start b with
+        | true  -> must_have_no_symbol b
+        | false -> 0
+    )
 
-let must_be_known :=
+let must_fit :=
   | (b : bytes) (at stop : u32) : u32 -> match at with
     | _ when at = stop -> 0
     | _ -> (
       let kind := imports.origin b at |> cells.load b;
-      match kind with
-        | _ when kind = words.linux -> must_be_known b (imports.after b at) stop
-        | _ when kind = words.start -> must_be_known b (imports.after b at) stop
-        | _                         -> text.stop "unsupported imports"
+      let _    := match kind with
+        | _ when kind = words.linux -> must_be bridges.can_call
+        | _ when kind = words.start -> must_be bridges.can_call
+        | _ when kind = words.c     -> (
+          let _ := must_be linked.can_link;
+          let _ := symbols.must_fit b at;
+          must_have_no_room b
+        )
+        | _                         -> must_be false;
+      must_fit b (imports.after b at) stop
     )
+
+let must_be :=
+  | (known : bool) : u32 -> match known with
+    | true  -> 0
+    | false -> text.stop "unsupported imports"
+
+// The stack of a module with a room has a bound that is shown before the program
+// starts, see machine/bound.lyr. Nothing shows one for a function of C.
+let must_have_no_room :=
+  | (b : bytes) : u32 -> match cells.load4 b places.room with
+    | 0 -> 0
+    | _ -> text.stop "unsupported import without a bound for its stack"
+
+// The services read the arguments where the system leaves them, with their count in front.
+// The C runtime starts a program with symbols, and promises no such place.
+let must_have_no_symbol :=
+  | (b : bytes) : u32 -> match symbols.any b with
+    | true  -> text.stop "unsupported import of a service beside C"
+    | false -> 0
 
 // The first step of a program that asks for its arguments, since the system says only with
 // the stack pointer where they are.
@@ -55,16 +88,21 @@ let {pub} keep_start :=
 let {pub} all :=
   | (b : bytes) (to : u32) : u32 -> (
     let _ := prices.bridges b |> allowance.pay b;
-    from b imports.first (imports.stop b) to
+    from b 0 imports.first (imports.stop b) to
   )
 
 let from :=
-  | (b : bytes) (at stop to : u32) : u32 -> match at with
+  | (b : bytes) (n at stop to : u32) : u32 -> match at with
     | _ when at = stop -> to
     | _ -> (
       let f := cells.load b at;
       let _ := foreign.seen b at |> bridges.words_of |> sizes.note b f;
       jumps.start_function b f 0 to
-        |> bridges.bridge b at (imports.inputs b at)
-        |> from b (imports.after b at) stop
+        |> one b n at
+        |> from b (n + 1) (imports.after b at) stop
     )
+
+let one :=
+  | (b : bytes) (n at to : u32) : u32 -> match symbols.is_one b at with
+    | true  -> linked.bridge b n at to
+    | false -> bridges.bridge b at (imports.inputs b at) to

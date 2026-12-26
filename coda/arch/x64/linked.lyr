@@ -1,0 +1,196 @@
+// A program for Linux that a linker makes, with functions of C beside those of the
+// module. The C runtime starts it and gets the status back, so what C has registered
+// for the end still runs, and its streams are written.
+//
+// The program asks for its own region, at the addresses of layout.lyr. A function of C
+// runs on the stack of the runtime, since nobody knows how much it takes.
+let env.package.graph.words
+
+let env.package.graph.imports
+
+let env.package.machine.foreign
+
+let env.package.machine.widths.(memory_size)
+
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.layout
+
+let env.package.arch.bridges
+
+let env.package.arch.linux
+
+let env.package.arch.floats
+
+let env.package.system.addresses
+
+let env.package.system.calls
+
+let env.package.system.capacity
+
+let env.package.system.relocations
+
+let {pub} can_link := true
+
+// The kinds of a relocation: an address of 32 bits with a sign, and the distance from a
+// call to a function, which can be in a library.
+let {pub} place_kind := 11
+
+let {pub} call_kind  := 4
+
+// Call the import with number n, which stands at this place. What the bridge has kept
+// for C is on the stack of the program, the last input at its lowest word. The place of
+// that goes on the other stack, twice if the number of words there would be odd.
+let {pub} bridge :=
+  | (b : bytes) (n at to : u32) : u32 -> (
+    let seen := foreign.seen b at;
+    let over := match seen < in_registers with
+      | true  -> 0
+      | false -> seen - in_registers;
+    let kept := bridges.open b at (imports.inputs b at) to
+      |> encoder.move b 1 bank.spare encoder.stack
+      |> encoder.load b 1 encoder.stack (encoder.fixed layout.outer_stack)
+      |> encoder.load_control b (encoder.fixed layout.outer_control)
+      |> encoder.push b bank.spare;
+    let even := match over % 2 with
+      | 0 -> encoder.push b bank.spare kept
+      | _ -> kept;
+    others b seen over even
+      |> registers b seen (seen - over)
+      |> encoder.literal b encoder.rax 0 0
+      |> encoder.byte b 232
+      |> encoder.word b 0
+      |> relocations.symbol b n
+      |> floats.begin b
+      |> encoder.load b 1 encoder.stack (encoder.at (encoder.stack, 8 * over))
+      |> encoder.operation_number b words.add 1 encoder.stack (8 * seen)
+      |> given b (foreign.result_of b at)
+      |> encoder.return b
+  )
+
+let in_registers := 6
+
+// The last inputs, the very last one first. Each takes eight bytes.
+let others :=
+  | (b : bytes) (seen left to : u32) : u32 -> match left with
+    | 0 -> to
+    | _ ->
+      encoder.push_from b (encoder.at (bank.spare, 8 * (seen - in_registers - left))) to
+        |> others b seen (left - 1)
+
+let registers :=
+  | (b : bytes) (seen left to : u32) : u32 -> match left with
+    | 0 -> to
+    | _ ->
+      encoder.load b 1 (input_of (left - 1))
+        (encoder.at (bank.spare, 8 * (seen - left))) to
+        |> registers b seen (left - 1)
+
+// A call of the system has another register for the fourth input.
+let input_of :=
+  | (k : u32) : u32 -> match k with
+    | 3 -> encoder.rcx
+    | _ -> linux.input_of k
+
+let given :=
+  | (b : bytes) (it : foreign.result) (to : u32) : u32 -> match it with
+    | foreign.complete     -> to
+    | foreign.half         -> encoder.move b 0 encoder.rax encoder.rax to
+    | foreign.with_sign  n -> shifted b encoder.signed_right n to
+    | foreign.with_zeros n -> shifted b encoder.right n to
+
+let shifted :=
+  | (b : bytes) (way n to : u32) : u32 ->
+    encoder.shift_number b encoder.left 0 encoder.rax n to
+      |> encoder.shift_number b way 0 encoder.rax n
+
+// The way out if the system does not give the region. The entry has kept the registers
+// of its caller on the stack.
+let {pub} give_up :=
+  | (b : bytes) (to : u32) : u32 -> encoder.literal b encoder.rax 1 0 to |> go_back b
+
+// Behind the registers of the caller stands what the entry got.
+let go_back :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.pop b encoder.rsi to
+      |> encoder.pop b 15
+      |> encoder.pop b 14
+      |> encoder.pop b 13
+      |> encoder.pop b 12
+      |> encoder.pop b 5
+      |> encoder.pop b 3
+      |> encoder.return b
+
+// The way out with the status in rdi.
+let {pub} leave :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.load b 1 encoder.stack (encoder.fixed layout.outer_stack) to
+      |> encoder.load_control b (encoder.fixed layout.outer_control)
+      |> encoder.move b 0 encoder.rax encoder.rdi
+      |> go_back b
+
+// The runtime calls this like `main` of C, with the place of the arguments in rsi.
+// Seven words make the stack pointer a multiple of 16. First nobody may use the whole
+// region, so that no library gets a part of it. Then the parts that a program has can
+// be used. An older system takes the address for a wish, so the answer is compared.
+let {pub} begin :=
+  | (b : bytes) (refused to : u32) : u32 -> (
+    let lowest    := capacity.lowest b - below;
+    let or_refuse := encoder.push b 3 to
+      |> encoder.push b 5
+      |> encoder.push b 12
+      |> encoder.push b 13
+      |> encoder.push b 14
+      |> encoder.push b 15
+      |> encoder.push b encoder.rsi
+      |> encoder.literal b encoder.rdi lowest 0
+      |> encoder.literal b encoder.rsi (layout.memory + 65536 - lowest) 1
+      |> encoder.literal b encoder.rdx 0 0
+      |> encoder.literal b 10 only_there 0
+      |> encoder.literal b 8 4294967295 4294967295
+      |> encoder.literal b 9 0 0
+      |> encoder.literal b linux.chosen reserve 0
+      |> calls.ask b
+      |> encoder.compare b 1 encoder.rax encoder.rdi
+      |> branches.back b (branches.jump_if encoder.different) refused;
+    let own := (layout.low_end - capacity.lowest b, 0);
+    use b (capacity.lowest b) own refused or_refuse
+      |> use b layout.memory (memory_size b) refused
+      |> encoder.load b 1 encoder.rax (encoder.at (encoder.stack, 0))
+      |> encoder.load b 1 encoder.rax (encoder.at (encoder.rax, 0))
+      |> encoder.store b 1 encoder.rax (encoder.fixed layout.own_name)
+      |> encoder.store b 1 encoder.stack (encoder.fixed layout.outer_stack)
+      |> encoder.store_control b (encoder.fixed layout.outer_control)
+      |> encoder.literal b encoder.stack layout.numbers 0
+      |> linux.store_number b layout.output layout.output_next
+      |> floats.begin b
+  )
+
+// A gap of 8 MiB below the stack, as a program without a linker has at least 7.
+let below := 8388608
+
+// The calls `mmap` and `mprotect`. The region is private, comes from no file, counts
+// for nothing before it is used, and replaces no other one.
+let reserve        := 9
+
+let protect        := 10
+
+let only_there     := 1064994
+
+let read_and_write := 3
+
+let use :=
+  | (b : bytes) (from : u32) (length : (u32, u32)) (refused to : u32) : u32 -> (
+    let (low, high) := length;
+    encoder.literal b encoder.rdi from 0 to
+      |> encoder.literal b encoder.rsi low high
+      |> encoder.literal b encoder.rdx read_and_write 0
+      |> encoder.literal b linux.chosen protect 0
+      |> calls.ask b
+      |> encoder.compare_zero b 1 encoder.rax
+      |> branches.back b (branches.jump_if encoder.different) refused
+  )

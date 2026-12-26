@@ -1,0 +1,86 @@
+// The imports of a program with the origin `c`, for a system whose file goes to a
+// linker. That one finds each symbol in what else it gets. Nothing here names a
+// library, so a program has only those that whoever links it has chosen.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.imports
+
+let {pub} is_one :=
+  | (b : bytes) (at : u32) : bool -> (
+    let kind := imports.origin b at |> cells.load b;
+    kind = words.c
+  )
+
+let {pub} any :=
+  | (b : bytes) : bool -> any_from b imports.first (imports.stop b)
+
+let any_from :=
+  | (b : bytes) (at stop : u32) : bool -> match at with
+    | _ when at = stop   -> false
+    | _ when is_one b at -> true
+    | _                  -> any_from b (imports.after b at) stop
+
+// Refuse what no bridge can promise. A function that may call back would start the
+// program once more, and not go on in its instance. A float goes through registers that
+// no bridge fills yet.
+let {pub} must_fit :=
+  | (b : bytes) (at : u32) : u32 -> match imports.reach b at with
+    | _ when imports.reach b at = words.all ->
+      text.stop "unsupported import that can call back"
+    | _ when is_main b at -> text.stop "unsupported import of main"
+    | _ when has_float b (imports.row b at 0) (imports.origin b at) ->
+      text.stop "unsupported type"
+    | _ when imports.result b at |> is_float -> text.stop "unsupported type"
+    | _                                      -> 0
+
+// The program defines this symbol itself.
+let is_main :=
+  | (b : bytes) (at : u32) : bool -> match count b at with
+    | 4 when letter b at 0 = 109 -> match letter b at 1 with
+      | 97 when letter b at 2 = 105 -> letter b at 3 = 110
+      | _                           -> false
+    | _                          -> false
+
+let has_float :=
+  | (b : bytes) (at last : u32) : bool -> match at with
+    | _ when at = last -> false
+    | _ when cells.load b at |> is_float -> true
+    | _                                  -> has_float b (at + imports.row_size) last
+
+let is_float :=
+  | (word : u32) : bool -> match word with
+    | _ when word = words.f32 -> true
+    | _                       -> word = words.f64
+
+// The import with this number, counted from 0.
+let {pub} nth :=
+  | (b : bytes) (k : u32) : u32 -> nth_from b k imports.first
+
+let nth_from :=
+  | (b : bytes) (left at : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> imports.after b at |> nth_from b (left - 1)
+
+// How many letters the symbol of an import has.
+let {pub} count :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (imports.origin b at + 2)
+
+let letter :=
+  | (b : bytes) (at i : u32) : u32 -> cells.load b (imports.origin b at + 4 + 2 * i)
+
+let {pub} show :=
+  | (b : bytes) (at : u32) : u32 -> show_from b at 0 (count b at)
+
+let show_from :=
+  | (b : bytes) (at i stop : u32) : u32 -> match i with
+    | _ when i = stop -> 0
+    | _ -> (
+      let _ := letter b at i |> write;
+      show_from b at (i + 1) stop
+    )

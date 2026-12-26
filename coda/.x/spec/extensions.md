@@ -25,7 +25,9 @@ as `unsupported data`. The reader, the verifier and the passes have
 [`imports`](../../graph/imports.md), whose page also names the
 [start services](../../graph/imports.md#services-of-the-process). Programs for Linux on
 x86-64 and aarch64 [bind](../../system/README.md#imports) those with the origins `linux` and
-`start`. The compilers for WebAssembly and WASI call those from `"wasm"`, with the [rules of an
+`start`, and programs for Linux on x86-64 and for macOS leave those with the origin `c` to
+[a linker](../../system/README.md#functions-of-c), without a float or a callback. The
+compilers for WebAssembly and WASI call those from `"wasm"`, with the [rules of an
 instance](../../graph/imports.md#in-webassembly). The interpreter answers `inconclusive
 import`, and each compiler and lowerer `unsupported imports` for an origin that it does not
 take.
