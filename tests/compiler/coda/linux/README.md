@@ -65,8 +65,8 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has an action that no lowerer knows
-yet. Every target has to refuse it with the stated line.
+[refused.txt](refused.txt) changes a program, so that it has an action or start data that no
+lowerer knows yet. Every target has to refuse it with the stated line.
 
 ```text
 NAME | MODULE | REQUEST | END

@@ -44,7 +44,9 @@ actions read or change them. All their operands and results are words of 32
 bits, but for the word of `load64` and `store64`, which has 64.
 
 A module says how many pages of 65,536 bytes its memory has, 16,384 at most. When
-an export is invoked, every byte is 0. An address is read without a sign and
+an export is invoked, every byte is 0 but for those that the [start
+data](../../graph/data.md) of the module names. They have the values from there,
+as often as an export is invoked. An address is read without a sign and
 needs no alignment. `load8` gives the byte there, and `load16`, `load32` and `load64`
 give the word of the two, four or eight bytes from there on, the lowest one first. Above
 fewer than four bytes the word has zeros. `store8` writes the low byte of its second

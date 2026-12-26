@@ -1,0 +1,168 @@
+// The start data of a module. The field `data` has segments `[ADDRESS,HEX]`, whose
+// addresses ascend and whose ranges do not meet. Every other byte starts as 0.
+//
+// A tool that needs the bytes names a place for them before it reads the module. There
+// stand the end of that place and the end of the segments in four bytes each, then the
+// segments: the address, the number of bytes and the bytes. A tool without such a place
+// only checks them. The most that the format allows is more than a tool can keep.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let {pub} keep :=
+  | (b : bytes) : u32 -> keep_at b places.other_data places.other_stop
+
+let {pub} keep_at :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let _ := cells.store4 b places.data at;
+    let _ := cells.store4 b at stop;
+    cells.store4 b (at + 4) (at + 8)
+  )
+
+// The bytes of all segments together, which a module without the field has none of.
+let {pub} total :=
+  | (b : bytes) : u32 -> cells.load4 b places.data_size
+
+// The place of the first segment, and the one behind the last. The end is 0 if the
+// segments took more than their place.
+let {pub} first :=
+  | (b : bytes) : u32 -> cells.load4 b places.data + 8
+
+let {pub} end :=
+  | (b : bytes) : u32 -> cells.load4 b (cells.load4 b places.data + 4)
+
+let {pub} address :=
+  | (b : bytes) (at : u32) : u32 -> cells.load4 b at
+
+// The place of a segment's bytes. The next segment stands right behind them.
+let {pub} content :=
+  | (at : u32) : u32 -> at + 8
+
+let {pub} after :=
+  | (b : bytes) (at : u32) : u32 -> content at + cells.load4 b (at + 4)
+
+// End a tool that has to write segments which it could not keep.
+let {pub} must_fit :=
+  | (b : bytes) : u32 -> match end b with
+    | 0 -> text.stop "unsupported size"
+    | _ -> 0
+
+// End a lowerer, since none of them gives a program its start data yet.
+let {pub} must_be_none :=
+  | (b : bytes) : u32 -> match total b with
+    | 0 -> 0
+    | _ -> text.stop "unsupported data"
+
+// Read the list behind the name of the field.
+let {pub} read_all :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 91;
+    match text.peek b with
+      | 93 -> text.refuse b 8
+      | _  -> segments b 0
+  )
+
+// The next address has to be at least this one.
+let segments :=
+  | (b : bytes) (least : u32) : u32 -> (
+    let _  := text.take b 91;
+    let at := text.amount b;
+    let _  := must b (least < at + 1);
+    let _  := text.take b 44;
+    let n  := segment b at;
+    let _  := must b (at + n < memory_end b + 1);
+    let _  := text.take b 93;
+    match text.after_item b with
+      | text.another  -> segments b (at + n)
+      | text.finished -> 0
+  )
+
+let must :=
+  | (b : bytes) (right : bool) : u32 -> match right with
+    | true  -> 0
+    | false -> text.refuse b 10
+
+// check.lyr refuses data without a memory, so any address will do until then.
+let memory_end :=
+  | (b : bytes) : u32 -> match cells.load b places.memory with
+    | 0 -> 4294967294
+    | _ -> 65536 * cells.load b places.memory
+
+// Read the bytes for an address and return how many there are.
+let segment :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let to := place b;
+    let _  := match text.peek b with
+      | 34 -> 0
+      | _  -> text.refuse b 1;
+    let behind := place_end b |> octets b (content to);
+    let n      := behind - content to;
+    let sum    := total b + n;
+    let _      := match n with
+      | 0 -> text.refuse_after b 1 1
+      | _ -> text.next b (2 * n + 2);
+    let _ := match most < sum with
+      | true  -> text.refuse b 9
+      | false -> cells.store4 b places.data_size sum;
+    let _ := match to with
+      | 0 -> 0
+      | _ -> match place_end b < behind with
+        | true  -> set_end b 0
+        | false -> (
+          let _ := cells.store4 b to at;
+          let _ := cells.store4 b (to + 4) n;
+          set_end b behind
+        );
+    n
+  )
+
+// The most bytes of all segments together.
+let most := 16777216
+
+let set_end :=
+  | (b : bytes) (at : u32) : u32 -> cells.store4 b (cells.load4 b places.data + 4) at
+
+// Where the next segment goes. This is 0 if the tool has no place for them, or none any
+// more.
+let place :=
+  | (b : bytes) : u32 -> match cells.load4 b places.data with
+    | 0 -> 0
+    | _ -> end b
+
+// Bytes are kept in front of this place, which is 0 as well if none are.
+let place_end :=
+  | (b : bytes) : u32 -> match place b with
+    | 0 -> 0
+    | _ -> cells.load4 b places.data |> cells.load4 b
+
+// Read pairs of digits up to the quote, and return the place behind the last byte. This
+// is the only loop that goes over each byte, and what it passes on costs most of its
+// time. So it does not count.
+let octets :=
+  | (b : bytes) (to stop : u32) : u32 -> (
+    let x    := read 0;
+    let high := match x with
+      | _ when x - 48 < 10 -> x - 48
+      | _ when x - 97 < 6  -> x - 87
+      | 34                 -> 16
+      | _                  -> refuse_digit b to 1;
+    match high with
+      | 16 -> to
+      | _  -> (
+        let y   := read 0;
+        let low := match y with
+          | _ when y - 48 < 10 -> y - 48
+          | _ when y - 97 < 6  -> y - 87
+          | _                  -> refuse_digit b to 2;
+        let _ := match to < stop with
+          | true  -> put (b, to, 16 * high + low)
+          | false -> 0;
+        octets b (to + 1) stop
+      )
+  )
+
+let refuse_digit :=
+  | (b : bytes) (to more : u32) : u32 ->
+    text.refuse_after b (2 * (to - content (place b)) + more) 1

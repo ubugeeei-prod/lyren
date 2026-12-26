@@ -3,7 +3,8 @@
 [Contents](README.md) · [Overview](overview.md) · [Instructions](instructions.md) ·
 [Types](types.md) · [Memory](memory.md) · [Machine](machine.md) · [Wasm](wasm.md)
 
-Status: proposed, step F0, and step F3 for threads. No tool reads these forms. The
+Status: proposed, step F0, and step F3 for threads. The [graph
+package](../../graph/data.md) reads `data`, and no tool reads the other forms. The
 instructions stand in the [table for flat
 memory](instructions.md#5-flat-memory-and-other-actions).
 
@@ -54,9 +55,10 @@ of the digits `0` to `9` and `a` to `f`.
 | Refused | |
 | --- | --- |
 | An odd number of digits, another character, an empty string | P1 |
-| A module without `memory` | G7 |
-| A range that leaves the memory, or does not start at or behind the end of the one before | New reason |
+| A module without `memory` | G7, as `G7@data` |
+| A range that leaves the memory, or does not start at or behind the end of the one before | P10 |
 | More than 16,777,216 bytes together | P9 |
+| No segment | P8 |
 
 Data can be overwritten. No form makes it read-only, so a pass may use a start value
 only if no store and no import can reach it.

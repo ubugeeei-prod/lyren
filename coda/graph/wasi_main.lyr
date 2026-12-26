@@ -26,17 +26,24 @@ let env.package.graph.binary
 
 let env.package.graph.wasm
 
+let env.package.graph.segments
+
+let env.package.graph.filled
+
 // Four bytes for the length of each defined function's code (up to 4096
 // module functions plus at most two WASI I/O helpers and `_start`).
-let sizes     := wasm.room
+let sizes := wasm.room
 
+// To read and to write 200 bytes of start data takes less than a unit of work.
 let most_work := 85000
 
 let main :=
   | (_ : u32) -> (
     let b         := alloc (sizes + 4 * 4100);
+    let _         := segments.keep b;
     let _         := reader.module b;
-    let _         := work.within b most_work;
+    let _         := segments.must_fit b;
+    let _         := most_work - segments.total b / 200 |> work.within b;
     let _         := check.module b;
     let shown     := cells.load b places.export_count;
     let main_name := find_main b 0 shown;
@@ -67,7 +74,7 @@ let main :=
     let after_mod := bodies b places.code 0 codes;
     let after_io  := helper_bodies b count reads writes scratch after_mod;
     let data      := start_body b (count + imported) main_fn after_io;
-    let data_end  := data_section b has_io scratch data;
+    let data_end  := scratch_segment b has_io scratch data;
     let _         := write_all "\x00asm\x01\x00\x00\x00" 0;
     let _         := section b 1 types imports;
     let _         := optional_section b 2 imports functions;
@@ -79,7 +86,7 @@ let main :=
     let _         := total b 0 defined (binary.width defined) |> write_number;
     let _         := write_number defined;
     let _         := write_bodies b 0 defined codes;
-    optional_section b 11 data data_end
+    filled.emit b data data_end
   )
 
 let find_main :=
@@ -443,12 +450,11 @@ let start_body :=
   )
 
 // Active data segment initializing the single iovec { buf = scratch + 12, len = 1 }.
-let data_section :=
+let scratch_segment :=
   | (b : bytes) (has_io scratch to : u32) : u32 -> match has_io with
     | 0 -> to
     | _ ->
-      binary.byte b 1 (wasm.checked to)
-        |> binary.byte   b 0
+      binary.byte b 0 (wasm.checked to)
         |> binary.byte   b 65
         |> binary.signed b scratch 0
         |> binary.byte   b 11

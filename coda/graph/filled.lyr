@@ -1,0 +1,71 @@
+// The data section of a WebAssembly module. Its segments are those of the module, and an
+// engine writes them into the memory once, before anything runs. They go from the place
+// where the reader keeps them straight to the output, since they can be longer than all
+// the rest.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.binary
+
+let env.package.graph.segments
+
+// The start of a part is made here. No string of the text is needed any more.
+let spare := places.string
+
+// Write the section if there is a segment. The compiler can have one more of its own,
+// which is complete and stands from `at` to `stop`.
+let {pub} emit :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let own := match stop - at with
+      | 0 -> 0
+      | _ -> 1;
+    let (count, length) := sums b (segments.first b) own (stop - at);
+    match count with
+      | 0 -> 0
+      | _ -> (
+        let _ := binary.byte b 11 spare
+          |> binary.number b (binary.width count + length)
+          |> binary.number b count
+          |> write_range b spare;
+        let _ := write_range b at stop;
+        write_segments b (segments.first b)
+      )
+  )
+
+let sums :=
+  | (b : bytes) (at count length : u32) : (u32, u32) -> match at with
+    | _ when at = segments.end b -> (count, length)
+    | _ -> (
+      let next := segments.after b at;
+      let more := next - segments.content at;
+      sums b next (count + 1) (length + head b at - spare + more)
+    )
+
+// Memory 0, its address as an `i32.const` with an `end`, and the number of bytes.
+// Return the place behind them.
+let head :=
+  | (b : bytes) (at : u32) : u32 ->
+    binary.byte b 0 spare
+      |> binary.byte   b 65
+      |> binary.signed b (segments.address b at) 0
+      |> binary.byte   b 11
+      |> binary.number b (segments.after b at - segments.content at)
+
+let write_segments :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when at = segments.end b -> 0
+    | _ -> (
+      let next := segments.after b at;
+      let _    := head b at |> write_range b spare;
+      let _    := write_range b (segments.content at) next;
+      write_segments b next
+    )
+
+let write_range :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      write_range b (at + 1) stop
+    )

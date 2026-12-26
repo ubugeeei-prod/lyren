@@ -40,6 +40,7 @@ hold.
 | [room](modules/room.json) | What is left of the room for frames |
 | [sends](modules/sends.json) | Bytes for a stream from each end of the memory, behind waiting output and in the middle of units, and a run that ends with a status |
 | [flat](modules/flat.json) | Accesses of two and eight bytes, `copy` and `fill` at each end of the memory, over each other and between other actions |
+| [data](modules/data.json) | Start data at both ends of the memory, two segments that touch, and the zeros around them |
 | [most](modules/most.json) | The largest memory and its last bytes |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
 | [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
@@ -107,6 +108,13 @@ a rule for the single byte: it is the new one where the action writes, and else 
 After a trap all 65,536 are the old ones. Its addresses and counts are drawn, and most lie at
 an end of the memory. The suite also builds it with a copy that overwrites bytes before it
 reads them, and it has to notice that.
+
+Those of [data.txt](data.txt) read the [start
+data](../../../../coda/graph/data.md) of the module [data](modules/data.json) and go
+all of these ways, too. The suite also gives the interpreter the longest segment that it can
+keep and one with a byte more. No lowerer has start data yet, and the tables of refusals for
+[Linux](../linux/README.md), [macOS](../machine/README.md) and a [board](../board/README.md)
+each have a line for it.
 
 [numbers.json](numbers.json) has 532 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
@@ -188,8 +196,8 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
-- Each run of runs.txt, actions.txt, sends.txt and flat.txt that ends has to give the same output
-  again, and to spend the same units. So `fold` has to agree with all 532
+- Each run of runs.txt, actions.txt, sends.txt, flat.txt and data.txt that ends has to give the
+  same output again, and to spend the same units. So `fold` has to agree with all 532
   results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
   operation on a literal, which a rule can change, with the operation on an
@@ -237,8 +245,8 @@ modules](../../../../coda/graph/halves.md) to the module that it reads. A line o
 
 - [split](modules/split.json) has an `i64` in every place where one can stand, and
   [split_halves](modules/split_halves.json) is what has to become of it, checked by hand.
-- Each run of runs.txt, actions.txt, sends.txt and flat.txt that ends has to give the same output
-  and to spend the same units with the new module. So all 532 results of numbers.json count here too.
+- Each run of runs.txt, actions.txt, sends.txt, flat.txt and data.txt that ends has to give the
+  same output and to spend the same units with the new module. So all 532 results of numbers.json count here too.
 - 40 modules of each kind of the next section run in the interpreter, and once more after
   the passes. The tame and the wild ones also run in the engine. A crowded one is more than
   the engine takes, with or without an `i64`.

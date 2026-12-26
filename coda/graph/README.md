@@ -2,14 +2,14 @@
 
 [Extension profiles](../.x/spec/extensions.md) require explicit support.
 
-Wire v1 is the format of [Coda](../README.md): blocks with inputs, branches
-over several cases, calls with several results, tail calls, words of 32 and 64
-bits, and a memory of bytes. The
-[execution rules](../.x/spec/semantics.md#execution) say what a module does.
-This page says which modules are valid and how each other one is refused. No
-tool reads another version. An addition keeps version 1: each valid module does the same,
-and an older tool refuses a new one. It refuses `send`, `stop` and the
-[wide accesses](#actions) with `P8`, and a memory of more than 255 pages with `P9`.
+Wire v1 is the format of [Coda](../README.md): blocks with inputs, branches over several
+cases, calls with several results, tail calls, words of 32 and 64 bits, and a memory of
+bytes. The [execution rules](../.x/spec/semantics.md#execution) say what a module does.
+This page says which modules are valid and how each other one is refused. No tool reads
+another version. An addition keeps version 1: each valid module does the same, and an
+older tool refuses a new one. It refuses `send`, `stop` and the [wide
+accesses](#actions) with `P8`, a memory of more than 255 pages with `P9`, and [start
+data](data.md) with `P4`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -27,11 +27,11 @@ to one. Block 1 is the loop: it has the number that is left and the total.
 
 ## Form
 
-The text is JSON with one closed schema. Fields stand in the order shown, so a
-reader needs no more than one byte of lookahead. All of them have to be there.
-Only `memory` and `room` can be left out, by a module without
-[actions](#actions) that need them. Numbers are integers without fraction or
-exponent. Strings hold no escapes, since no name needs one.
+The text is JSON with one closed schema. Fields stand in the order shown, so a reader
+needs no more than one byte of lookahead. All of them have to be there. Only `memory`
+and `room` can be left out, by a module without [actions](#actions) that need them, and
+[`data`](data.md). Numbers are integers without fraction or exponent. Strings hold no
+escapes, since no name needs one.
 
 - A name matches `^[a-z][a-z_0-9]{0,95}$`. Functions have distinct names.
   Exports are a nonempty list of distinct functions of the module.
@@ -103,23 +103,23 @@ except for the word of `load64` and `store64`. Addresses and counts are read wit
 | `["room"]` | | How many bytes are left |
 | `["stop",a]` | A word | No result. Ends the run with the low byte of a as its status. A producer puts `trap` behind it |
 
-Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
-and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
-Only the interpreter and the [compilers for WebAssembly](#compile-a-module) have `load16`,
-`load64`, `store16`, `store64`, `copy` and `fill` so far. Every lowerer refuses them in the
-same way. A program for a board has no
-`i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of four bytes. The
-six are the first part of the [profile F0](../.x/spec/extensions.md#f0).
+Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have
+`send` and `stop`. Each other lowerer and the compiler refuse them as `unsupported
+instruction`. Only the interpreter and the [compilers for
+WebAssembly](#compile-a-module) have `load16`, `load64`, `store16`, `store64`, `copy`
+and `fill` so far. Every lowerer refuses them in the same way. A program for a board has
+no `i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of four
+bytes. The six are the first part of the [profile F0](../.x/spec/extensions.md#f0).
 
 `copy` and `fill` trap if one of their bytes lies outside of the memory, and then they have
 written nothing. With a count of 0 an address can be the first one behind the memory, as
 for `send`.
 
 A module that loads, stores, copies, fills or sends says how much memory it needs, in
-pages of 65,536 bytes. One with `enter`, `leave` or `room` says how many bytes of room its
-frames have together, from 1 to 2147483647. The fields `memory` and `room` stand
-in this order behind the version. This module has two pages. It adds one to the
-byte at an address and returns the sum.
+pages of 65,536 bytes. One with `enter`, `leave` or `room` says how many bytes of room
+its frames have together, from 1 to 2147483647. The fields `memory` and `room` stand in
+this order behind the version. This module has two pages. It adds one to the byte at an
+address and returns the sum.
 
 ```json
 {"version":1,"memory":2,"exports":["raise"],"functions":[
@@ -145,33 +145,31 @@ without an edge. An unwanted value goes to a block that traps.
 
 ## Nothing is undefined
 
-Every instruction of a valid module has one result or one trap for every
-input. Division traps for a divisor of zero and nowhere else: the smallest
-number divided by -1 is itself with the remainder zero, as
-[integer division](../../lyren/.x/spec/16-division.md) requires. A shift
-takes its count modulo the width, so it has a result for every count. A load or
-a store traps outside of the memory before it changes anything. Inside, every
-byte has a value from the start.
+Every instruction of a valid module has one result or one trap for every input. Division
+traps for a divisor of zero and nowhere else: the smallest number divided by -1 is
+itself with the remainder zero, as [integer
+division](../../lyren/.x/spec/16-division.md) requires. A shift takes its count modulo
+the width, so it has a result for every count. A load or a store traps outside of the
+memory before it changes anything. Inside, every byte has a value from the start, 0 or
+that of the [start data](data.md).
 
-A language can be stricter than the instruction. In Lyren a shift by the
-width or more [fails](../../lyren/.x/spec/30-execution.md#operation-preconditions),
-and so does a division by zero. A lowering from Lyren emits that comparison
-as a `switch` with a failure edge in front of the instruction. It drops both
-only on checked evidence that the input is in range. The [rule for the
-optimizer](../optimizations/rule.md#what-every-instruction-does) says the
-same.
+A language can be stricter than the instruction. In Lyren a shift by the width or more
+[fails](../../lyren/.x/spec/30-execution.md#operation-preconditions), and so does a
+division by zero. A lowering from Lyren emits that comparison as a `switch` with a
+failure edge in front of the instruction. It drops both only on checked evidence that
+the input is in range. The [rule for the
+optimizer](../optimizations/rule.md#what-every-instruction-does) says the same.
 
 There is no flag that promises something about an operation, no value that
 poisons others and no ending that claims it is never reached. The rule also
 [lists](../optimizations/rule.md#what-coda-cannot-say) what has no encoding
 and why.
 
-So a pass may use only what the module shows or what a checked fact says,
-and otherwise it keeps the check. Facts will be lists beside `results` and
-`blocks` that name functions and values by their numbers, so instructions
-need no new form. A reader must be able to check a fact again. It refuses
-a field that it does not know (P4), and so does this one, since no kind of
-fact is defined yet.
+So a pass may use only what the module shows or what a checked fact says, and otherwise
+it keeps the check. Facts will be lists beside `results` and `blocks` that name
+functions and values by their numbers, so instructions need no new form. A reader must
+be able to check a fact again. It refuses a field that it does not know (P4), and so
+does this one, since no kind of fact is defined yet.
 
 A guess, such as one from a profile, is a `switch` that tests it. One edge
 leads to the version for the guess and the other to the ordinary code.
@@ -202,13 +200,15 @@ after `@` counts the bytes before the one at which it stands.
 | P5 | A second function or export of one name, or at the end a name without a function |
 | P6 | More than 128 types or operands in one list |
 | P7 | A block or value number above 65,535 |
-| P8 | An unknown type, instruction or ending |
+| P8 | An unknown type, instruction or ending, or start data without a segment |
 | P9 | A limit of the table below |
+| P10 | A segment of start data that begins before the end of the one before or leaves the memory |
 
-Then the graph is checked, one function after the other. A refusal such
-as `G2@sum.3.1` names the function, the block and the instruction, where
-the ending counts as the instruction after the last one. The offsets of
-the text play no part, so passes can check their own output.
+Then the graph is checked, one function after the other. A refusal such as `G2@sum.3.1`
+names the function, the block and the instruction, where the ending counts as the
+instruction after the last one. The offsets of the text play no part, so passes can
+check their own output. Start data belongs to no function. Without a memory for it the
+refusal is `G7@data`, and it comes first.
 
 | Code | Reason |
 | --- | --- |
@@ -218,16 +218,15 @@ the text play no part, so passes can check their own output.
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function with other results |
-| G7 | A load, a store, a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room |
+| G7 | A load, a store, a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room. Also start data without memory |
 | G9 | More than 16,384 values, or a block with more than 65,535 instructions |
 
-Within a function the targets of all edges come first (G4). After that the
-blocks are checked in order and their instructions in order. For each one
-the number of inputs is compared first, then each operand from left to
-right: its value, then its type. The second operand of a pair must have
-the type of the first. A missing memory or room (G7) comes before the operands.
-The cases of a switch are checked in order, each against the one before it (G5)
-and then as an edge.
+Within a function the targets of all edges come first (G4). After that the blocks are
+checked in order and their instructions in order. For each one the number of inputs is
+compared first, then each operand from left to right: its value, then its type. The
+second operand of a pair must have the type of the first. A missing memory or room (G7)
+comes before the operands. The cases of a switch are checked in order, each against the
+one before it (G5) and then as an edge.
 
 | Limit | |
 | --- | --- |
@@ -240,20 +239,20 @@ and then as an edge.
 | Cells of a function | 240,000 |
 | Cells of a module | 1,200,000 |
 | Pages of memory | 16,384, which is 1 GiB |
+| Bytes of start data | 16,777,216 |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
 the cells of every form. The function in the example takes 45.
 
-A native tool has a
-[budget of instructions](../../lyren/compiler/backends/native/README.md) of
-five billion units for each MiB that it asks for, and ends with status 1 and no
-answer when it has spent them. So each tool first counts the work for a module,
-which is its cells, sixteen more for each block and one for each result of a
-call. The verifier asks for 11 MiB. For more than 1,900,000 it prints
-`unsupported size` and ends with status 1. Checking takes at most 28,000 units
-for each one of these. Only a text with much white space, or with very long
-names in most calls, can still spend the budget. None of this is a verdict
-about a module.
+A native tool has a [budget of
+instructions](../../lyren/compiler/backends/native/README.md) of five billion units for
+each MiB that it asks for, and ends with status 1 and no answer when it has spent them.
+So each tool first counts the work for a module, which is its cells, sixteen more for
+each block and one for each result of a call. The verifier asks for 11 MiB. For more
+than 1,900,000, where 25 bytes of [start data](data.md) count as one, it prints
+`unsupported size` and ends with status 1. Checking takes at most 28,000 units for each
+one of these. Only a text with much white space, or with very long names in most calls,
+can still spend the budget. None of this is a verdict about a module.
 
 The largest tool of this repository is the [generator](../../lyren/generate/README.md).
 In December 2026 its image had 249,693 records. The module took 532,000 cells and
@@ -293,7 +292,7 @@ line such as `spent 40` if the module has spent any units.
 | `stop N` | 0 | The module ended the run with this status |
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
 | `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
-| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 216 pages of memory |
+| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks, more than 216 pages of memory or more [start data](data.md) than fits |
 | `inconclusive stream` | 0 | The module sends to another stream than 1, which is the output. This one takes every byte |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
@@ -343,6 +342,8 @@ Actions and charges add only the WebAssembly sections that a module needs:
   has that name. Each load and store emits the one of its width, such as
   `i32.load16_u` or `i64.store`, with alignment 1 and offset 0. `copy` and
   `fill` emit `memory.copy` and `memory.fill`, which check before they write.
+- [Start data](data.md) becomes a data section with an active segment for each of its
+  own. An engine can have a limit for their number, such as 100,000.
 - `check` tests `i32.eqz` and runs `unreachable` inside an `if`.
 - `read` and `write` import `env.read: () -> i32` and `env.write: (i32) -> ()`
   only when used, shifting every defined function index in calls, tail calls
@@ -374,7 +375,7 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
-| `unsupported size` | The [work](#refusals) for the module is more than 85,000, or its types, imports, memory, globals, exports and code take more than 238,800 bytes |
+| `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 85,000, there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 238,800 bytes |
 
 A WebAssembly engine has its own limit for the depth of calls and for
 memory size. Where the interpreter says `inconclusive room`, an engine
@@ -500,11 +501,11 @@ and no processor could use the flags of the comparison.
 
 ### Size of a request
 
-A request has a price, and 72,000,000 is the most. To read, check and print the
-module costs 31 times its [work](#refusals). Each pass costs 6 to 40 times the
-work of the module at that moment, as `cost` in [passes.lyr](passes.lyr) says. So
-any single pass fits for 1,000,000 units of work, all passes in the first order above
-fit for 202,000 and those of `all` for 171,000.
+A request has a price, and 72,000,000 is the most. To read, check and print the module
+costs 31 times its [work](#refusals), and 3 for each byte of start data. Each pass costs
+6 to 40 times the work of the module at that moment, as `cost` in
+[passes.lyr](passes.lyr) says. So any single pass fits for 1,000,000 units of work, all
+passes in the first order above fit for 202,000 and those of `all` for 171,000.
 
 Passes that change one function without a look at others go over each function together
 if they follow one another, so it is only read, checked and written once. `dead`,
@@ -636,6 +637,7 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [homes.lyr](homes.lyr) | The block and the type of each value |
 | [work.lyr](work.lyr) | How much a tool has to do for a module |
 | [starts.lyr](starts.lyr) | The place and the work of each function |
+| [segments.lyr](segments.lyr), [filled.lyr](filled.lyr) | [Start data](data.md) in a tool, and as a part of a WebAssembly module |
 | [check.lyr](check.lyr) | The rules of the graph |
 | [number.lyr](number.lyr) | What each operation computes |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |

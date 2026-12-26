@@ -7,8 +7,6 @@ The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/RE
 | ID | Setup and observation |
 | --- | --- |
 | F0.01 | 65536 pages, store8 at ffffffff succeeds, store16 there traps without modifying the byte. |
-| F0.03 | Data [[0,"01"],[1,"ff"]] gives load16 65281. Moving the latter to 0 fails validation. |
-| F0.04 | Reject empty, odd or uppercase hex, missing memory and 16777217 decoded bytes. |
 | F0.07 | Two increments in one library give 1 then 2. Reload gives 1. Reentry sees the current value. |
 | F0.08 | Reject an unresolved import before output. A callback through args violates reach. |
 | F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
@@ -32,5 +30,7 @@ Their lines state the bytes as numbers.
 | ID | Setup and observation | Lines |
 | --- | --- | --- |
 | F0.02 | One page, fill at 65536 of length zero succeeds, at 65537 traps. | `fill_nothing_at_end`, `fill_nothing_behind` |
+| F0.03 | Data [[0,"01"],[1,"ff"]] gives load16 65281. Moving the latter to 0 fails validation. | `data_touching` in [data.txt](../../../tests/compiler/coda/graph/data.txt), `data_overlaps` in [cases.txt](../../../tests/compiler/coda/graph/cases.txt) |
+| F0.04 | Reject empty, odd or uppercase hex, missing memory and 16777217 decoded bytes. | `data_none`, `data_no_bytes`, `data_odd`, `data_uppercase`, `data_no_memory` and `data_many` in cases.txt, and `data_most` for 16777216 |
 | F0.05 | Copy three bytes from 0 to 1 in 01020304 gives 01010203. An invalid source preserves all four bytes. | `copy_up_overlapping`, `copy_source_outside`. No run sees the memory behind a trap, so [flat.lyr](../../../tests/compiler/coda/graph/flat.lyr) compares every byte |
 | F0.06 | store64 at 1 of 0102030405060708 hex yields load16 at 1 of 0708 hex. | `long_unaligned` |
