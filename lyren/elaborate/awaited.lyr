@@ -1,0 +1,380 @@
+// An input without a type where nothing in front of it tells one, as x in
+//
+//   let twice := | x -> x * 2
+//
+// The source has to write that type, so the unit is unsupported. A message that only
+// says so leaves the reader to find the type. So the check goes on with an unknown one,
+// and what the uses of the name ask of it goes into the reason. Every later verdict,
+// and otherwise the end of the declaration, refuses the input, see refuse_untold. So
+// nothing that a suggestion below makes up can get a unit accepted.
+let await_type :=
+  | (b e : bytes) (name accepted : u32) : u32 -> (
+    let at := node_start b name;
+    let ty := match accepted with
+      | 0 -> fresh_meta e at
+      | _ -> resolve e accepted;
+    match has_gap e ty with
+      | true  -> keep_awaited b e name ty 0 |> bind_input b e name
+      | false -> (
+        let _ := note_reason e reason_lends ty 0;
+        unsupported e missing_binder_type at
+      )
+  )
+
+// Keep the first such input, which the message is about, and give its type. form is one
+// for a pattern in the place of a name.
+let keep_awaited :=
+  | (b e : bytes) (pattern ty form : u32) : u32 -> (
+    let _ := match true with
+      | _ when elaborate_failed e        -> 0
+      | _ when 0 < load_word e untold_at -> 0
+      | _ -> (
+        let _ := clear_words e untold_at (untold_checks + 4);
+        let _ := store_word e untold_checks (load_word e elaborate_checks);
+        let _ := store_word e untold_name   pattern;
+        let _ := store_word e untold_type   ty;
+        let _ := store_word e untold_form   form;
+        let _ := store_word e untold_lent (new_type e type_ref ty 0 0 nowhere);
+        store_word e untold_at (node_start b pattern + 1)
+      );
+    ty
+  )
+
+// Whether a part of a type is not known yet.
+let has_gap :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when t = 0                      -> false
+      | _ when kind = type_meta           -> true
+      | _ when kind = 50                  -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> false
+      | _ when ascended e (has_gap e (type_first e t)) -> true
+      | _ when holds_second kind          -> has_gap e (type_second e t)
+      | _                                 -> false
+  )
+
+// A pattern in the place of a name tells what it takes, and then the body what the
+// function gives. So the message about one has the type of the whole clause, also where
+// a name in front of it waits already.
+let await_pattern :=
+  | (b e : bytes) (pattern accepted at : u32) : u32 -> (
+    let ty := match accepted with
+      | 0 -> fresh_meta e at
+      | _ -> resolve e accepted;
+    let _ := match true with
+      | _ when node_kind b pattern = tree_assignment ->
+        unsupported e missing_pattern at
+      | _ when beside_awaited b e pattern -> store_word e untold_form 1
+      | _                                 -> keep_awaited b e pattern ty 1;
+    let _ := check_pattern b e pattern ty;
+    ty
+  )
+
+// Whether the input that waits is one of the same clause.
+let beside_awaited :=
+  | (b e : bytes) (pattern : u32) : bool -> (
+    let first := load_word e untold_name;
+    match load_word e untold_at with
+      | 0 -> false
+      | _ -> clause_around b e first (first + 20)
+        = clause_around b e pattern (pattern + 20)
+  )
+
+// The inputs of a clause. Without a type in front of it | some x -> has the inputs some
+// and x, but its writer means one.
+let bind_awaiting :=
+  | (b e : bytes) (pattern result : u32) (goal : clause_goal) : (u32, u32, u32) -> (
+    let (ty, inner, stated) := match holds_payload b e pattern goal with
+      | false -> bind_parameters b e pattern result goal
+      | true  -> (
+        let at     := node_start b pattern;
+        let whole  := first_child b (clause_around b e pattern (pattern + 20));
+        let domain := await_pattern b e whole 0 at;
+        let arrow  := new_type e type_arrow domain result 0 at;
+        (arrow, arrow, 0)
+      );
+    let _ := keep_whole b e pattern ty;
+    (ty, inner, stated)
+  )
+
+// Keep the type of the clause or the product around the input that waits.
+let keep_whole :=
+  | (b e : bytes) (pattern ty : u32) : u32 -> match true with
+    | _ when pattern = 0                               -> 0
+    | _ when load_word e untold_at = 0                 -> 0
+    | _ when 0 < load_word e untold_whole              -> 0
+    | _ when load_word e untold_at < node_start b pattern + 1 -> 0
+    | _ when opposite (beside_awaited b e pattern)     -> 0
+    | _                                                -> store_word e untold_whole ty
+
+let bind_parts :=
+  | (b e : bytes) (tuple accepted at : u32) : u32 -> (
+    let ty := bind_product b e tuple accepted at;
+    let _  := match load_word e untold_form with
+      | 0 -> keep_whole b e tuple ty
+      | _ -> 0;
+    ty
+  )
+
+let holds_payload :=
+  | (b e : bytes) (pattern : u32) (goal : clause_goal) : bool -> (
+    let (accepted, _) := goal_parts e goal;
+    let next          := next_sibling b pattern;
+    match true with
+      | _ when pattern = 0                             -> false
+      | _ when next = 0                                -> false
+      | _ when 0 < accepted                            -> false
+      | _ when 0 < next_sibling b next                 -> false
+      | _ -> match pattern_word b pattern next with
+        | 0 -> carries_payload b e (constructor_named b e pattern)
+        | 2 -> false
+        | 3 -> false
+        | 4 -> false
+        | _ -> true
+  )
+
+// Whether a constructor of the unit, counted from one, takes a payload.
+let carries_payload :=
+  | (b e : bytes) (constructor : u32) : bool -> match constructor with
+    | 0 -> false
+    | _ -> type_kind e (check_declaration b e (constructor - 1)) = type_arrow
+
+// The value of a declaration, and perhaps the verdict on an input in it that still waits
+// for a type. If the function itself takes the input and a part of the type is open now,
+// every type fits there. Otherwise the calls of the function may tell more.
+let elaborate_awaiting :=
+  | (b e : bytes) (index written : u32) : (u32, u32) -> (
+    let (kind, found) := elaborate_declaration b e index written;
+    let value := declaration_value e index;
+    let at    := load_word e untold_at;
+    let name  := load_word e untold_name;
+    let _     := match declaration_type e index with
+      | 0                         -> true
+      | _ when at = 0             -> true
+      | _ when 0 < written        -> true
+      | _ when elaborate_failed e -> true
+      | _                         -> unify e (declaration_type e index) found;
+    let _ := match true with
+      | _ when elaborate_failed e                      -> 0
+      | _ when at < node_start b value + 1             -> 0
+      | _ when node_end b value < at                   -> 0
+      | _ when 0 < load_word e untold_open             -> 0
+      | _ when opposite (leaves_letter e (load_word e untold_type)) -> 0
+      | _ when clause_around b e name (name + 20) = first_child b (unwrapped b value) ->
+        refuse_untold e reason_free
+      | _                                              -> 0;
+    (kind, found)
+  )
+
+// The type of a call that a function makes to itself while an input waits. Nothing of it
+// is known, and what the call passes may tell the type of the input.
+let awaited_use :=
+  | (b e : bytes) (index at : u32) : u32 -> (
+    let value := declaration_value e index;
+    match node_kind b value = tree_clauses with
+      | false -> interface_type b e index at
+      | true  -> match load_word e untold_at with
+        | 0 -> interface_type b e index at
+        | _ -> open_arrows b e (first_child b (first_child b (first_child b value))) at
+  )
+
+let open_arrows :=
+  | (b e : bytes) (pattern at : u32) : u32 -> match pattern with
+    | 0 -> fresh_meta e at
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let codomain := open_arrows b e (next_sibling b pattern) at;
+      new_type e type_arrow (fresh_meta e at) codomain 0 at
+    )
+
+// Whether a part of a type may be any type, and not only one of numbers.
+let leaves_letter :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when t = 0                      -> false
+      | _ when kind = type_meta           -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> false
+      | _ when ascended e (leaves_letter e (type_first e t)) -> true
+      | _ when holds_second kind          -> leaves_letter e (type_second e t)
+      | _                                 -> false
+  )
+
+// The numerals of a declaration take their types where it ends, but a call of the
+// function may still tell the type of an input that waits.
+let close_awaited :=
+  | (b e : bytes) (made : u32) : u32 -> match load_word e untold_at with
+    | 0 -> close_numerals b e made
+    | _ -> 0
+
+// No unit with such an input is accepted, wherever it stands.
+let elaborate_whole :=
+  | (b e : bytes) (root : u32) : u32 -> (
+    let _ := elaborate_unit b e root;
+    match load_word e untold_at with
+      | 0 -> verdict e
+      | _ -> refuse_untold e reason_untold
+  )
+
+// Whether this is an unknown type while an input waits for one.
+let awaits :=
+  | (e : bytes) (ty : u32) : bool -> match load_word e untold_at * ty with
+    | 0 -> false
+    | _ -> type_kind e (resolve e ty) = type_meta
+
+// What a use tells of the type that an input waits for.
+let suggest_type :=
+  | (e : bytes) (ty told : u32) : u32 -> match awaits e ty with
+    | false -> 0
+    | true  -> (
+      let _ := unify e ty told;
+      0
+    )
+
+// An operator takes a number, whose type the other operand may tell.
+let suggest_number :=
+  | (b e : bytes) (node ty : u32) : u32 -> match awaits e ty with
+    | false -> 0
+    | true  -> suggest_type e ty (open_numeral b e node)
+
+// The type of an input that waits, where the uses so far leave more than one.
+let suggest_open :=
+  | (e : bytes) (ty told : u32) : u32 -> match waits_open e ty with
+    | false -> 0
+    | true  -> (
+      let _ := unify e ty told;
+      0
+    )
+
+// Whether this is the type that an input waits for, where it may be more than one yet.
+let waits_open :=
+  | (e : bytes) (ty : u32) : bool -> match awaits e ty with
+    | true  -> true
+    | false -> match load_word e untold_at with
+      | 0 -> false
+      | _ -> (
+        let own := resolve e (load_word e untold_type);
+        match resolve e ty = own with
+          | true  -> is_open e own
+          | false -> false
+      )
+
+// A text shows more than one type and a conversion takes more than one, so neither tells
+// the type, but a call may.
+let leaves_open :=
+  | (e : bytes) (ty : u32) : bool -> match waits_open e ty with
+    | false -> false
+    | true  -> (
+      let _ := store_word e untold_open 1;
+      true
+    )
+
+// The function that is applied takes the argument and gives something.
+let suggest_function :=
+  | (e : bytes) (ty at : u32) : u32 -> match awaits e ty with
+    | false -> 0
+    | true  -> (
+      let arrow := new_type e type_arrow (fresh_meta e at) (fresh_meta e at) 0 at;
+      suggest_type e ty arrow
+    )
+
+// p.x tells the type of p if one record of the unit alone has the field x. Give the type
+// of p.
+let suggest_record :=
+  | (b e : bytes) (ty member : u32) : u32 -> (
+    let held  := lent_type e ty;
+    let found := match awaits e held with
+      | false -> 0
+      | true  -> record_with b e member 0 0;
+    let _ := match found with
+      | 0 -> 0
+      | _ -> (
+        let record := check_declaration b e (found - 1);
+        match type_kind e record = type_nominal with
+          | true  -> (
+            let _ := suggest_type e held record;
+            store_word e untold_borrow 1
+          )
+          | false -> 0
+      );
+    resolve e ty
+  )
+
+// An index reads a slice or an array, and a slice may have any length.
+let suggest_slice :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let held := lent_type e ty;
+    let _    := match awaits e held with
+      | false -> 0
+      | true  -> suggest_type e held (new_type e type_slice (fresh_meta e at) 0 0 at);
+    resolve e ty
+  )
+
+// A call with this input lends it, so a loan is enough there too.
+let lend_awaited :=
+  | (b e : bytes) (argument how : u32) : u32 -> match true with
+    | _ when opposite (how = use_shared)         -> 0
+    | _ when opposite (names_awaited b e argument) -> 0
+    | _ -> (
+      let _ := count_word e untold_reads;
+      let _ := store_word e untold_borrow 1;
+      0
+    )
+
+// Count a use of the name that waits, and one that only reads a field.
+let count_awaited :=
+  | (e : bytes) (index : u32) : u32 -> match awaited_name e (binding_name e index) with
+    | false -> 0
+    | true  -> count_word e untold_uses
+
+let count_reading :=
+  | (b e : bytes) (receiver part how : u32) : u32 -> match true with
+    | _ when opposite (names_awaited b e receiver) -> 0
+    | _ when how = use_shared                      -> count_word e untold_reads
+    | _ when read_whole e part how                 -> count_word e untold_reads
+    | _                                            -> 0
+
+let names_awaited :=
+  | (b e : bytes) (node : u32) : bool -> match load_word e untold_at with
+    | 0 -> false
+    | _ -> match find_local b e (unwrapped b node) with
+      | 0 -> false
+      | _ -> awaited_name e (binding_name e (find_local b e (unwrapped b node) - 1))
+
+let awaited_name :=
+  | (e : bytes) (name : u32) : bool -> match load_word e untold_at with
+    | 0 -> false
+    | _ -> name = load_word e untold_name
+
+let count_word :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let _ := store_word e word (load_word e word + 1);
+    0
+  )
+
+// The one declaration of a record with this field, counted from one, or zero. found is
+// the one so far.
+let record_with :=
+  | (b e : bytes) (member index found : u32) : u32 -> match true with
+    | _ when index = declaration_count e   -> found
+    | _ when opposite (elaborate_step e 0) -> 0
+    | _ -> match declares_field b e index member with
+      | false -> record_with b e member (index + 1) found
+      | true  -> match found with
+        | 0 -> record_with b e member (index + 1) (index + 1)
+        | _ -> 0
+
+let declares_field :=
+  | (b e : bytes) (index member : u32) : bool -> (
+    let value := declaration_value e index;
+    let first := record_elements b value;
+    match true with
+      | _ when first = 0 -> false
+      | _ when labeled_constant b (declaration_name e index) value -> false
+      | _ -> 0 < explicit_field b first member
+  )

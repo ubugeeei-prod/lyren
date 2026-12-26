@@ -174,7 +174,7 @@ the checker never rejects one. If the document
 | Code | Severity | Verdict |
 | --- | --- | --- |
 | N30 | Error | A rule rejects the unit, as in `Expected u32, found string`, or no candidate is chosen, as in `More than one clause fits. Write a type that chooses one` |
-| N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
+| N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported pattern`, or an input [lacks its type](#an-input-without-a-type) |
 | N32 | Warning | A [checker limit](../elaborate/limits.md) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap, or its [two replays](../audit/README.md) of a proof disagree |
 
@@ -236,6 +236,35 @@ which never has a text, needs no other words:
 Not checked yet: unsupported expression. A text shows numbers and texts, and this is a value of type bool
 A text shows numbers and texts, and this is a function, u32 -> u32. An input may be missing
 ```
+
+### An input without a type
+
+Where nothing tells the type of an input, the source has to write it. So N31 names the
+input and what to write in its place, from what the checker
+[found out](../elaborate/awaited.md) about its uses. [awaited.lyr](awaited.lyr) words it:
+
+```text
+Nothing before x tells its type. Write (x : u32), or another type of numbers
+Nothing before x tells its type. Write (x : a), where a stands for any type
+Nothing before a tells its type. Write (a b : ref person)
+Nothing before n tells its type. Write it there, as in (n : u32)
+An input of type ref string has to write it. Write (n : ref string)
+```
+
+Inputs behind it that lack a type too stand in the same line, and those of one type share
+the parentheses. What nothing tells reads `u32`, and `as in` says that this is only an
+example. A type of a module that is imported as a whole keeps the name of the module, as
+in `list.list u32`. Where one type is not enough, since a function calls itself, has
+several clauses or takes a pattern, [signatures.lyr](signatures.lyr) gives the type of the
+whole function:
+
+```text
+A pattern does not tell the type of its input. Write the type of the function, as in let code : colour -> u32 :=
+```
+
+The [transcript](../../tests/next/untyped/transcript.txt) shows each form.
+
+### In the command
 
 `lyr check` shows the same items with the same codes, as errors or
 warnings. Only a missing `)`, `]` or `}` reads differently there, since a line of it
