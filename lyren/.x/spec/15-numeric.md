@@ -94,3 +94,47 @@ integer types and f64, unless the table says less:
 nearest number, and the even one of two. `f64.bytes_le 1.5` is
 `[0, 0, 0, 0, 0, 0, 248, 63]`. The hole of `"${n}"` writes the digits of a number, so no
 function is needed for that.
+
+## Shifts and numeric conversions
+
+After the [count check](30-execution.md#operation-preconditions), right
+shift fills with the sign bit for signed widths and zero otherwise.
+Thus -3 shifted right by one is -2. For logical shift reinterpret the
+bits at the same unsigned width first. Left shift discards high bits and
+fills with zeros at either signedness. Count zero is identity even at
+width one. Never mask an invalid count.
+
+Use the destination's module under `env.std.num`. A bare conversion from
+a typed integer to a float requires exact coverage of the source type
+including exponent range. For p significant bits this permits unsigned
+widths through p and signed widths through p + 1 when the extremes fit.
+A literal is checked directly. Floating widening is direct, preserving
+signed zero and infinities. Numeric NaNs follow the arithmetic rule.
+Use `T.round x` for a possibly inexact integer-to-float or float-to-float
+conversion, nearest with ties to even, once at T, with overflow to the
+signed infinity. No intermediate f64 step.
+
+For an integer destination use `T.trunc`, `T.floor`, `T.ceil` or
+`T.nearest` (ties to even). Round first, then require finiteness and
+range, with `fail out_of_range` on an unresolved check. Both zeros give
+zero. No implicit truncation. A constant known to violate a precondition
+uses the same static rejection as other checked operations.
+
+## Exact numbers at run time
+
+Keep nat and int exact on every backend. Their value semantics permit
+repeated uses. A copy must not duplicate a release duty or require a
+hidden allocation. Borrow immutable digits for reads, transfer at last
+use and account for independent escaping materializations explicitly.
+Represent a bounded value inline when its range supplies a fixed layout.
+Check every intermediate and every live copy, including a result that
+outlives an input. A small final answer alone proves no storage bound.
+
+At runtime infer `alloc, fail oom` wherever construction, arithmetic or
+materialization may request dynamic digits. Use the active provider,
+clean up partial results on failure and never wrap or silently switch
+providers. In a no-allocation context require a proved request-free
+path, including scratch space. Reject a written pure signature if a
+request remains possible. A generic contract cannot be narrowed from
+one small call. Erased arithmetic and mathematical conversion have no
+runtime storage effect. A compiler budget limit establishes no equation.

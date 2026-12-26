@@ -124,6 +124,13 @@ the handling site. A wider expected result cannot choose different tags.
   Exclude local names, addresses, import aliases, hashes and discovery
   order. Publish the ordered injection map with the checked instance.
   A client uses that map across opacity boundaries.
+* Compare prelude heads first, then declared heads, then structural
+  heads. Within the prelude compare canonical family names before
+  parameters. Within declared heads compare defining module paths by
+  component (empty first), then declaration name and defining package
+  identity as a tie breaker. Order structural heads arrow, product, sum,
+  then remaining core heads by canonical name. Transparent aliases retain
+  the original key. Bars group to the right.
 * Reapplying `?` to the captured result requests one failure with that
   sum payload. To keep separate effects, propagate directly or capture
   only one domain. To translate errors, match on the payload and construct
@@ -196,7 +203,7 @@ Check higher-order forwarding and callback invocation separately.
 
 Register delayed cleanup with `let _ := with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](26-destruction.md).
 
-`ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. `mut e` in a value creates a mutable place. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
+`ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. See [explicit mut](#exclusive-arguments-and-explicit-mut) for creation and reborrowing. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
 
 An exclusive loan needs a mutable place: one that `mut e` made, a part of one, or
 what another exclusive loan reaches. What a plain `let`, a declaration, an owned input
@@ -212,6 +219,29 @@ An inferred state effect records an operation, never grants permission.
 Infer regions from use and outlives constraints. Release a borrow at last use. State input-to-result relationships explicitly as `ref {r} a` when the public signature leaves multiple possibilities. Returning one of two references requires a usable common region. Never return a reference to a dead local. A function that lends only `nodes` does not prevent another function from updating separate `errors` when their published access sets establish disjointness. Treat unknown overlap conservatively. Erase region parameters after checking.
 
 Capture only used places. Read-only access can capture a shared borrow. Mutation requires exclusive permission and sequential use. Moving a captured value out makes the closure one-shot, and [chapter 28](28-computation.md#functions) says which inputs take it. Verify the actual invocation bound: a known singleton can accept a one-shot function, a repeated traversal cannot, and an empty traversal still requires legal disposal. A closure, future or suspended continuation must not retain borrows past their regions.
+
+### Exclusive arguments and explicit mut
+
+Determine the capability of a place before loan conflict checking.
+`mut p` reborrows a writable place, including a bare name, a field, an
+element or a range. A conflict is an error and never selects a copy.
+For a value or an immutable binding, `mut e` initializes fresh storage by
+ordinary copy or move. It grants no write access through a shared loan.
+To force an independent number, bind `let n := p.x` then `let q := mut n`.
+A shared projection cannot supply an exclusive loan. A fresh place lives only in its storage scope. Parentheses do not copy.
+
+Propagate an expected exclusive loan inward identically at a call, a
+typed binding and a return. With `id : a -> a`, `bump (id x)` can choose
+a = mut u32 and lend writable x. A fixed u32 result, a numeral or
+`x + 0` cannot supply that loan. Never invent a writable temporary.
+The [temporary rule](26-destruction.md) permits shared loans.
+
+A block forwards the expectation to its final expression. Each reachable
+match arm must supply a compatible live place. Evaluate only the chosen
+arm and write its original location. Until last use exclude conflicts
+with every possible origin unless path evidence excludes that origin.
+Reject an escaping arm-local place. Without a loan expectation the
+ordinary value and move rules still apply.
 
 ### Copying
 
@@ -322,3 +352,66 @@ unknown constructor counts with its argument, as `f u32` may stand for `cell u32
 `join` combines pending work. Capturing each child's failure with `attempt` before joining preserves ordered outcomes. Letting failure escape can cancel siblings. `race` cancels the losers and completes required cleanup before exposing the winner. Preserve sequential versus parallel failure structure, including failed rollback. Do not retry parent cancellation.
 
 `retry 3` counts the first attempt. A timeout outside retry shares one deadline. A timeout inside starts per attempt and is retryable only when the failure policy selects it. Recreate consumed resources inside each attempt. A stream can suspend with retained state and must release it on early abandonment. An infinite definition still needs a separate productivity argument for finite observations. [Structured concurrency](29-concurrency.md) settles recovery, simultaneous events and bounded failure histories.
+
+### Counted owners and synchronization
+
+Use the defining modules under `env.std` and their [general names](18-interfaces.md#one-operation-one-name).
+All state effects below refer to the object's region r. Include the
+selected provider and payload cleanup effects at the sites that run them.
+
+* `rc.new a` and `arc.new a` move a into a strong owner with
+  `alloc, fail oom`. For either family, clone borrows a handle and returns
+  another of the same kind. Downgrade borrows a strong handle and returns
+  its weak counterpart. Upgrade borrows a weak handle and returns an
+  optional strong one. All three change count state and may fail with
+  out_of_range before count overflow, leaving counts unchanged. Once the
+  last strong owner is gone, upgrade gives none. Never resurrect a payload.
+  An arc upgrade races the final release as one atomic decision. Destroy
+  the payload once and retain the control storage until the last weak
+  duty ends. A payload view borrows a live strong owner for sharing.
+  Weak handles inherit the family's transfer limits.
+* `mutex.new a` and `rw_lock.new a` take ownership without a mandatory
+  allocation. A reader-writer lock requires send for transfer and both
+  send and sync for sharing. A shared guard admits shared reads only.
+  One writer excludes every reader and writer. Mutex lock and rw_lock
+  read_lock or write_lock borrow the lock. The waiting variants request
+  `async, state r`. Their try_ counterparts use state r alone and
+  report busy rather than wait. Reject statically evident reentry.
+  Otherwise report reentrant before parking, including read-to-write
+  upgrades. No automatic promotion. A wait ends before a guard exists.
+* Acquisition returns `result (guard a) (lock_error a)`, using
+  `read_guard a` for shared access. Errors are busy on try operations,
+  reentrant or poisoned with an exclusive recovery handle. Never issue
+  recovery under a shared lock. A poisoned reader must retry for exclusive
+  recovery internally after releasing shared access and rechecking poison.
+  Guards and recovery handles are affine, local to the task, never send
+  and cannot cross suspension. Read borrows the guard's payload. Write
+  requires a mutable exclusive guard and returns the previous value.
+  No payload loan outlives the guard. Release once on every exit.
+  `repair check handle` consumes the exclusive handle after edits, runs
+  the declared total invariant check on the payload and returns a Boolean.
+  Only success clears poison before unlock. Follow [recovery](29-concurrency.md#recovery).
+* `channel.new n` returns a sender and one receiver with bounded capacity
+  n and `alloc, fail oom`. Zero requires a rendezvous. No implicit
+  unbounded queue. Sender cloning is explicit. Endpoints move between
+  tasks only for send payloads and transferable storage. `send x tx`
+  and `recv rx` borrow endpoints exclusively with `async, state r`.
+  Send waits for room and returns `result () (a, send_error)`. Receive
+  waits for a value or final sender closure, drains in commit order and
+  returns `option a`. Try variants omit async and distinguish full or
+  empty from closed. Receiver closure returns an uncommitted item with
+  closed. Before commitment cancellation cleans the pending owner's
+  value once. After commitment only the receiving side owns it.
+  Wake waiters at closure. A failed try never publishes. A send publishes
+  to the corresponding receive, not to unrelated payload accesses.
+
+Apply these checks to captures, projections and derived implementations
+after substitution. Raw pointers derive neither send nor sync. Sharing a reference requires
+sync for its referent, even when the reference itself is exclusive.
+An exclusive loan never copies. Disjoint fields can be lent separately.
+An overlapping parent stays suspended until its child loan ends.
+A counter protects its own updates only. Guard handles derive neither
+send nor sync. Mark an exclusive guard dirty before granting access
+that may mutate the protected value. Bind its invariant at construction
+so a recovery caller cannot substitute a weaker check. A scoped task may borrow only until its mandatory join.
+No cancellation path can detach a task with live loans.

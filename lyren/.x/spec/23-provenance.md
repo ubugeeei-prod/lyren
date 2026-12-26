@@ -62,6 +62,57 @@ Unchecked operations require an explicit unsafe boundary and a valid
 external justification. A failed static proof alone does not prove an
 access invalid. Keep known violations distinct from unproved obligations.
 
+## Pointer signatures
+
+A is the unsigned word of the pointer's target address space and D its
+signed counterpart of the same width. In the default space use
+`uint env.target.address_bits` and `int env.target.address_bits`.
+P stands for exactly the same `ptr t` or `ptr_mut t` throughout a row.
+
+| env.std.ptr | Signature |
+| --- | --- |
+| address | `P -> A / address_observation` |
+| offset | `P -> D -> P / fail bounds` |
+| with_address | `P -> A -> P / fail bounds` |
+| map_address | `P -> (A -> A / e) -> P / address_observation, e, fail bounds` |
+| as_const | `ptr_mut t -> ptr t` |
+| read, read_unaligned | `ptr t -> t / unsafe` |
+| write, write_unaligned | `ptr_mut t -> t -> () / unsafe` |
+
+Use the [normal precondition rule](30-execution.md#operation-preconditions)
+for checked derivation. Negative distances are valid. Compute in mathematical
+integers. Include zero displacement and the end marker. Reading an address
+observes this run's placement, never a portable constant. Record the
+observation for replay. A numeric address cannot enter conversion or a
+persistent key as identity. The address observation is a runtime effect,
+even inside an unsafe block. A checked relative offset exposes no address.
+
+Conversion to shared permission is explicit and irreversible. A mutable
+pointer cannot write through an overlapping live loan. Reads require
+copying values. Writes require a valid writable slot and cannot abandon
+a live owner's duty. Use a checked exclusive place and replace to take an
+owner while leaving a replacement. A raw address alone cannot transfer
+that duty. Unaligned variants take copying scalars only and relax only
+alignment. No unsafe operation waives validity or lifetime requirements.
+
+### Device access
+
+`env.std.volatile.read : ptr t -> t / unsafe` and
+`env.std.volatile.write : ptr_mut t -> t -> () / unsafe` require a live
+register mapping. Platform code supplies `mapping t` from a board
+resource or trusted import with region, base, byte extent, alignment,
+integer width, direction and bus order. `mapping.read_port` and
+`mapping.write_port` take that mapping and a byte offset, check the
+complete register under the requested permission and return the
+corresponding scoped pointer or `fail bounds`. Missing permission or
+unsupported width rejects construction. No integer constructor exists.
+
+Require one naturally aligned target transaction of the declared width.
+Preserve each operation once in source order, including unused reads.
+Forbid splitting, combining, widening, speculation and substitution by
+RAM operations. Device barriers follow the device contract. A backend
+without a matching transaction must refuse the program.
+
 ## Three sources
 
 - For tagged values, extract the address, manipulate its bits, then

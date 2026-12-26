@@ -75,6 +75,7 @@ Apply this rule uniformly at every use, including generic bodies.
 
 | Operation | Condition on the evaluated operands | Failure if unresolved |
 | --- | --- | --- |
+| Array, slice or vector range `xs[a..b]` | 0 <= a <= b <= current initialized length | `fail bounds` |
 | Array or slice place `xs[i]` | Nonnegative index below current initialized length | `fail bounds` |
 | [Integer division and remainder](16-division.md), exact rational division | Divisor is nonzero | `fail zero_divisor` |
 | Fixed-width shift | Count is nonnegative and strictly below the bit width | `fail invalid_shift` |
@@ -86,6 +87,10 @@ The value copies and says no more than its type. So `result u32 zero_divisor`
 is the type of `with attempt (div a b)`, a row may name several of them, and no
 handler of one catches another. They are names of the prelude and no keywords, so a
 declaration may hide one.
+
+For a range evaluate base, start and end once in order. Check against the
+current length before starting the result loan. Empty ranges at the end
+are valid. Proved checks disappear. Text follows [its own boundary rules](14-data.md#views-and-evidence).
 
 1. Bind operands once in source order. Generate the condition on those
    values. Use checked [local evidence and deterministic search](13-solver.md#automatic-search),
@@ -117,6 +122,14 @@ parameters, loan validity, exclusive access and lifetime obligations
 remain static. Preserve the contracts of wrapping arithmetic, IEEE
 division and operations that already return failure as data, including
 `slice.get`. Never discharge a memory obligation with an index test.
+
+### Prelude failure values
+
+Use the ordinary singleton constructor `oom ()` for the value of oom,
+and likewise `bounds ()`, `invalid_shift ()`, `out_of_range ()` and
+`zero_divisor ()`. Thus `fail (oom ())` requests `fail oom`.
+A bare type name never changes into a payload by context. Shadowing
+uses ordinary lexical lookup. These unit constructors carry no data.
 
 ### Indexing
 

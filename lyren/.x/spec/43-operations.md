@@ -449,9 +449,9 @@ beside them.
 | mem.release | owned_block[R], mut provider[R] | unit / provider effects |
 | io.flush | mut writer | result unit io_error / writer effects |
 | net.accept | mut listener | result stream net_error / selected provider |
-| sync.send | A, mut sender[A] | result unit (A,send_error) / channel effects |
-| simd.load | ref slice[A,N] | lanes[A,N] with target evidence |
-| simd.store | lanes[A,N], mut slice[A,N] | unit with target evidence |
+| sync.send | A, mut sender[A] | result unit (A,send_error) / async, state r |
+| simd.load | ref slice[A,N] | lanes[A,N] at [element alignment](35-abi.md#portable-lane-access) |
+| simd.store | lanes[A,N], mut slice[A,N] | unit at [element alignment](35-abi.md#portable-lane-access) |
 | math.sum | additive identity and operation, iter[A,E] | A / E and operation effects |
 | proof.decide | decision evidence for P | decision P |
 

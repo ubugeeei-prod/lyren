@@ -11,6 +11,30 @@ nominal identity and eligible signature names for #223 and #66. It also
 specifies checking boundaries for #68 and the closed #67. Track remaining
 work in the open issues. See the [cases](../tests/README.md).
 
+## Implementation questions
+
+The linked chapters determine the expected behavior. A pending case
+identifies a gap in a particular implementation phase. Keep the issue
+open until that behavior has been checked on its required targets.
+
+| Issue | Contract | Cases |
+| --- | --- | --- |
+| [#3105](https://github.com/ubugeeei-prod/lyren/issues/3105) [#3377](https://github.com/ubugeeei-prod/lyren/issues/3377) [#3489](https://github.com/ubugeeei-prod/lyren/issues/3489) | [Exclusive arguments](21-resources.md) | [origins](../tests/ownership/places/origins.lyr) |
+| [#3111](https://github.com/ubugeeei-prod/lyren/issues/3111) | [Shared ownership and workers](21-resources.md) | [handles](../tests/ownership/sharing/handles.lyr), [workers](../tests/ownership/sharing/workers.lyr) |
+| [#3348](https://github.com/ubugeeei-prod/lyren/issues/3348) [#3114](https://github.com/ubugeeei-prod/lyren/issues/3114) | [Initialization and cleanup](26-destruction.md) | [initialization](../tests/ownership/places/initialization.lyr) |
+| [#3349](https://github.com/ubugeeei-prod/lyren/issues/3349) [#3098](https://github.com/ubugeeei-prod/lyren/issues/3098) | [Pointer and device access](23-provenance.md) | [access](../tests/ownership/pointers/access.lyr) |
+| [#3466](https://github.com/ubugeeei-prod/lyren/issues/3466) [#3495](https://github.com/ubugeeei-prod/lyren/issues/3495) | [Text ownership](14-data.md) | [literals](../tests/ownership/text/literals.lyr) |
+| [#3465](https://github.com/ubugeeei-prod/lyren/issues/3465) [#3379](https://github.com/ubugeeei-prod/lyren/issues/3379) | [Stable projections](08-recursion.md) | [measures](../tests/types/stability/measures.lyr), [parts](../tests/types/stability/parts.lyr) |
+| [#3241](https://github.com/ubugeeei-prod/lyren/issues/3241) | [Product declarations](07-defaults.md) | [measures](../tests/types/stability/measures.lyr) |
+| [#3165](https://github.com/ubugeeei-prod/lyren/issues/3165) | [Latent effects](28-computation.md) | [order](../tests/effects/joins/order.lyr) |
+| [#3218](https://github.com/ubugeeei-prod/lyren/issues/3218) | [Failure order](21-resources.md) | [failures](../tests/effects/joins/failures.lyr) |
+| [#3104](https://github.com/ubugeeei-prod/lyren/issues/3104) [#3493](https://github.com/ubugeeei-prod/lyren/issues/3493) | [Failure values and bounds](30-execution.md) | [failures](../tests/effects/joins/failures.lyr) |
+| [#3108](https://github.com/ubugeeei-prod/lyren/issues/3108) [#3116](https://github.com/ubugeeei-prod/lyren/issues/3116) | [Exact integers and shifts](15-numeric.md) | [runtime](../tests/types/arithmetic/runtime.lyr) |
+| [#3115](https://github.com/ubugeeei-prod/lyren/issues/3115) | [Conversions](15-numeric.md) | [conversions](../tests/types/arithmetic/conversions.lyr) |
+| [#3320](https://github.com/ubugeeei-prod/lyren/issues/3320) | [Reference layout](24-layout.md) | [signatures](../tests/abi/boundaries/signatures.lyr) |
+| [#3106](https://github.com/ubugeeei-prod/lyren/issues/3106) [#3107](https://github.com/ubugeeei-prod/lyren/issues/3107) [#3109](https://github.com/ubugeeei-prod/lyren/issues/3109) | [Targets, callbacks and SIMD](35-abi.md) | [signatures](../tests/abi/boundaries/signatures.lyr) |
+| [#3432](https://github.com/ubugeeei-prod/lyren/issues/3432) [#3239](https://github.com/ubugeeei-prod/lyren/issues/3239) | [Bootstrap limits](00-design.md) | [S0](s0/nested-calls.md) |
+
 ## [#223](https://github.com/ubugeeei-prod/lyren/issues/223) Typed clauses and uniform definitions
 
 The [proposal and acceptance cases](04-typed-clauses.md) cover dependent results, proof checking, static overloads and the existing nominal declaration conflict. [S0 revision 7](s0/#uniform-definitions-in-revision-7) implements a restricted, backwards-compatible subset.

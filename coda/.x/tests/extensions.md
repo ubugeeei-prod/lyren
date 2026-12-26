@@ -1,0 +1,27 @@
+# Pending extension scenarios
+
+[Contracts](../spec/extensions.md). Promote each row into the graph runner
+when its profile becomes readable. These rows report no implementation passes.
+
+| ID | Setup and observation |
+| --- | --- |
+| F0.01 | 65536 pages, store8 at ffffffff succeeds, store16 there traps without modifying the byte. |
+| F0.02 | One page, fill at 65536 of length zero succeeds, at 65537 traps. |
+| F0.03 | Data [[0,"01"],[1,"ff"]] gives load16 65281. Moving the latter to 0 fails validation. |
+| F0.04 | Reject empty, odd or uppercase hex, missing memory and 16777217 decoded bytes. |
+| F0.05 | Copy three bytes from 0 to 1 in 01020304 gives 01010203. An invalid source preserves all four bytes. |
+| F0.06 | store64 at 1 of 0102030405060708 hex yields load16 at 1 of 0708 hex. |
+| F0.07 | Two increments in one library give 1 then 2. Reload gives 1. Reentry sees the current value. |
+| F0.08 | Reject an unresolved import before output. A callback through args violates reach. |
+| F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
+| F0.10 | Wasm32 with one reserved page admits 65535 flat pages and declines 65536. |
+| P2.01 | Call an i32 identity by reference with 7 and observe 7. Reject i64 input or a mismatched tail result. |
+| P2.02 | Reject integer zero as a function and a direct internal reference as a C callback. |
+| F1.01 | f32 16777216 plus 1 stays 16777216. Multiplying the least subnormal by 1 preserves it. |
+| F1.02 | f64 0 divided by 0 gives 7ff8000000000000. A raw round trip preserves 7ff8000000000001. |
+| F1.03 | Negative zero equals positive zero. NaN differs from itself. Truncating infinity traps. |
+| F3.01 | A joined worker's write is visible. A second join fails. Failed spawn publishes no worker write. |
+| F3.02 | Reject release loads, acquire stores, relaxed fences and release CAS failure. Misaligned atomic writes trap before mutation. |
+| F3.03 | Release store then matching acquire load publishes prior bytes. Volatile alone cannot justify the same race-free read. |
+| M2.01 | Room 8 permits two nested enter 4 operations. The third traps before any guard access. |
+| M2.02 | A non-tail recursive cycle with enter 0 cannot use a charge-only bound. A balanced tail loop reuses its frame. |

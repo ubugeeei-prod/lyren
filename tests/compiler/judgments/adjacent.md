@@ -178,7 +178,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [shared_range](cases/shared_range.lyr) | shared_sum | So is the 300 of `n + 300`, which meets the octet of another use. |
 | [shared_elements](cases/shared_elements.lyr) | shared_sum | The elements of an array of numerals share their type too. |
 | [shared_declared](cases/shared_declared.lyr) | shared_sum | So do the uses of the declaration `let three := 3`. |
-| [later_effects](cases/later_effects.lyr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
+| [later_effects](cases/later_effects.lyr) | judgments_sort | Current checker regression. Chapter 28 requires joining both latent rows before checking the caller. |
 | [later_joined](cases/later_joined.lyr) | judgments_sort | A first branch that logs fixes a function that may log, and a pure one fits there: the run logs `noisy` once and returns 3. |
 | [pattern_first](cases/pattern_first.lyr) | judgments_guard | `0` matches the arm of 0 and the run returns 7, as the generated code does. |
 | [pattern_rest](cases/pattern_rest.lyr) | judgments_guard | 5 matches no numeral, so the final `_` runs: 9. |

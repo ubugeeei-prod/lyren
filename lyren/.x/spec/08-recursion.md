@@ -72,8 +72,8 @@ let sum : u32 -> u32 -> u32 :=
 The first clause of factorial takes 0, so the second proves `1 ≤ n`. In sum
 the guard proves `i < 101`, and no `u32` below another one wraps when it
 grows by 1. The same facts count as for [a division](16-division.md): clauses
-that took a numeral, a guard that holds and what a failed guard leaves. A `mut` slice may
-be replaced by a longer one between two calls, so its length is no bound. Without
+that took a numeral, a guard that holds and what a failed guard leaves. A possibly replaced
+slice supplies no stable bound. See [stable projections](#stable-projections). Without
 the fact the call has no relation, since `n - 1` at 0 is the largest number of
 an unsigned type.
 
@@ -82,6 +82,29 @@ number that is read again through a loan or a cell gives no relation, since a
 write may lie between the reads. A function that no rule certifies still runs
 with `diverge` in its type. See the
 [everyday programs](../tests/evaluation/programs/numbers.lyr) on numbers.
+
+### Stable projections
+
+Track a measure from entry to each recursive edge, including work before
+the guard, argument evaluation, aliases and earlier calls on that path.
+A field path and a reborrow identify their original place. Forget a fact
+on any path that may invalidate it. At a join retain only common facts.
+
+* A positive constructor part reached through an exclusive loan is
+  strictly smaller at decomposition. A write to it or an ancestor, or
+  an exclusive escape that may rebuild it, kills that relation. Passing
+  the part to this recursive call checks descent before transferring
+  the loan. Reusing it after an earlier such call needs fresh evidence.
+* A vector or slice length is stable through shared or exclusive access
+  when the same path reaches the next entry and no operation may change
+  that length. Element writes and writes to disjoint fields preserve it.
+  Replacement, push, pop, swap of the owner or an unknown exclusive call
+  on an overlapping place kill it. A checked preservation summary can
+  discharge this obligation. Rechecking a guard after growth alone does
+  not bound growth across calls.
+
+A missing edge fact is unknown. Keep the ordinary size-change test on
+the whole recursive group. A different decreasing argument can suffice.
 
 ## Productive observations
 

@@ -187,6 +187,31 @@ requirements on functions through inlining, cloning and LTO. Reject
 unsupported reachable operations before code emission. Repeat the audit
 on imported objects and final code.
 
+### Foreign target arms and callback loans
+
+Use `match env.target.name with` for the static dispatch of rule 5.
+Its subject is the canonical build target as a str, for example
+`"x64_linux"`. Require disjoint literal arms and no runtime guards.
+The target field of each foreign descriptor remains the explicit C
+environment key, such as `"x86_64-linux-none"`. Check compatibility
+with the selected build target and convention. Do not compare the two
+spellings for equality. Validate every descriptor, link only the selected
+one. A missing reachable binding fails before emission. Ordinary matches
+retain their normal coverage rule.
+
+A parenthesized arrow in an input of a foreign signature explicitly
+declares a synchronous callback. Lower that input to a C function pointer
+followed by a context pointer. The thunk takes context first. The nested
+inputs and result must themselves be ABI-safe. Permit a pure row or
+unsafe. No failure, unwind, suspension or host request crosses the boundary.
+Capture by loan for the dynamic extent of this call. The importer vouches
+for same-thread, non-overlapping, zero or more invocations and quiescence
+before return. Require reusable captures and exclude conflicting aliases
+through other inputs. Never store or return the pair. An escaping callback
+requires a separate owning registration and checked quiescence under
+[foreign loans](23-provenance.md#three-sources). A C function taking only
+a code pointer cannot receive this pair.
+
 ### Names of targets
 
 A target of machine code is a processor and a system. They are two choices, and the
@@ -259,3 +284,14 @@ uses the final parameter for a nonnull, writable, aligned, exclusive output
 pointer when a payload exists. On failure leave its bytes untouched.
 Validate these preconditions or require them as explicit unsafe assumptions.
 No pointer metadata, proof or dictionary is added to this signature.
+
+### Portable lane access
+
+`simd.load` and `simd.store` take a complete typed slice of the stated
+extent. Require only element alignment. No separate unaligned operation
+or feature argument is needed. Use a stronger alignment only from a
+checked fact at that access. Preserve lane order, permissions, initialized
+range and bounds, including a short tail. Never overread adjacent storage.
+Scalar lowering is valid. An explicitly instruction-specific operation
+still requires the corresponding `has f` even on a machine that can
+execute the instruction.

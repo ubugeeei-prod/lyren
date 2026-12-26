@@ -145,6 +145,27 @@ it. Rebase by checked offset arithmetic through a known subview. Erase
 proofs and redundant checks after verification. No mandatory revision
 word, scalar index, allocation or UTF-8 rescan accompanies a cut.
 
+### Literal ownership
+
+A text literal with no holes defaults to `str` over immutable program
+storage. This also applies to empty, raw and multiline literals. A known
+`string` expectation at construction instead builds an owner. Binding a
+literal fixes its type before later uses. Never promote a named view to
+an owner implicitly. A hole makes the result a `string`, even for a
+single hole or a folded expression. Preserve the type after folding.
+
+Use `string.copy : str -> string / alloc, fail oom` for independent
+ownership. Copy an owner with `string.copy (string.view s)`. An owned
+literal or interpolation accounts for the same possible construction
+effects. Elide a request only under the ordinary allocation contract.
+
+The standard log operation, text patterns, comparisons and rendering a
+hole read an owner by shared loan. End the loan after the read. A buffered
+logger must consume the bytes or secure its own storage before returning.
+An explicit consuming call inside a hole still consumes. Returning,
+passing by value, capturing by move and extracting a field follow
+[copying](21-resources.md#copying) after generic instantiation.
+
 ### Operations of the prelude
 
 Six operations need no import. They are total and allocate nothing, and the

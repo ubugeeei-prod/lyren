@@ -28,6 +28,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 
 ## Finding work
 
+[Specification decisions and cases](../spec/39-open.md#implementation-questions)
 [finish.md](finish.md) groups cases by what ownership, dependent types and
 effects still have to do, and counts them.
 
@@ -607,10 +608,10 @@ while read -r leaf <&3; do
     printf G | cat - "$work/image" | "$t/next_groups" >> "$work/observed"
     printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
     # lsp_settle may answer before it reads the image, which would break a pipe.
-    printf C | cat - "$work/checked" "$work/image" > "$work/settling"
+    printf Z | cat - "$work/checked" "$work/image" > "$work/settling"
     "$t/lsp_settle" < "$work/settling" > "$work/verdict"
     cat "$work/verdict" >> "$work/observed"
-    if printf 'accepted\n' | cmp -s - "$work/verdict"; then
+    if grep -q '^accepted\($\| \)' "$work/verdict"; then
       printf E | cat - "$work/checked" "$work/image" | "$t/lsp_settle" > "$work/solved"
       : > "$work/answers"
       if test -s "$work/record"; then

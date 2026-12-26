@@ -115,6 +115,24 @@ let retry : (string -> string / (web, e)) -> string -> string / web, log, e
 Such a name is no value and no type. Reject a row that holds itself, also through
 others, and an unbound letter in the declaration, since no function binds it.
 
+### Joining latent effects
+
+With no expected type, solve reachable alternatives together, including
+array elements. For result arrows with identical inputs, modes, binders
+and capture obligations, take the least union of latent rows and recurse
+on results. Preserve row variables and solve inclusion constraints.
+Require equality at arrow inputs and through mutable or invariant
+positions. Never union callbacks in a negative position. Recurse through
+matching immutable products, fixed arrays and covariant option payloads.
+Keep nominal records invariant absent checked variance evidence. This
+introduces no structural subtyping. If no unique representable join
+exists, request a type. A written expectation checks each arm separately.
+
+Selecting a function runs only the selector's effects. Calling it charges
+the joined row. Reordering disjoint arms preserves typing. Do not reorder
+runtime tests or overload candidates. A pure caller cannot invoke the
+result merely because the first arm was pure.
+
 ### Operations
 
 An operation is a function that has a type and no value. A `let` may end after

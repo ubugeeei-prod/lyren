@@ -1,6 +1,7 @@
 # Coda execution and validation
 
 [Wire v1](../../graph/README.md) · [Scenarios](../tests/semantics.jsonl)
+[Extension contracts](extensions.md) · [Pending scenarios](../tests/extensions.md)
 
 This contract is independent of a source language. The
 [form](../../graph/README.md) of a module says which ones are valid. The rules

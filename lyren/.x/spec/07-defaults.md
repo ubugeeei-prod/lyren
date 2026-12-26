@@ -125,3 +125,13 @@ of diagnostic wording. Compare direct and specialized calls after
 erasure, including effect traces and allocations. The [older cases](../../../tests/cases.jsonl) are historical.
 R165 used shorthand. See [explicit fields](../../../tests/compiler/defaults/cases/ordered.lyr)
 and [positional rejection](../../../tests/compiler/defaults/cases/bare_names.lyr).
+
+### Values at module scope
+
+The same expression has the same scope rules in a file and a block.
+An all-initializer product such as `(a := u8 1, b := a)` is a value.
+Its second component looks up an outer a. A label introduces no local.
+To declare a record with defaults, start with a typed field, as in
+`(a : u8 := 1, b := a)`. The initializer of b can then see a.
+An expected nominal record can guide construction of a value but
+cannot change this name lookup. Do not retry a failed value as a type.

@@ -84,3 +84,15 @@ The planned optimizer uses per-function summaries for selective cross-module imp
 - [ThinLTO](https://clang.llvm.org/docs/ThinLTO.html), [MLIR](https://mlir.llvm.org/docs/LangRef/) and [Cranelift](https://cranelift.dev/)
 - [Go modules](https://go.dev/ref/mod) and [Go compatibility](https://go.dev/doc/go1compat)
 - [Unicode normalization](https://www.unicode.org/reports/tr15/) and [text segmentation](https://www.unicode.org/reports/tr29/)
+
+## Implementation limits and language semantics
+
+Keep the current S0 limits of 62 live words in names per function and
+64,512 bytes across frames. They belong to the [bootstrap calling
+convention](s0/nested-calls.md), not to source validity. Report an
+unsupported lowering before emission if a bound cannot be met. Use
+addressable aggregate storage for wide values and an explicit bounded
+traversal stack for deep evaluator walks. Account for both in resource
+summaries. A change to the S0 envelope requires a separate profile and
+matched checker, interpreter and backend tests. Do not silently increase
+a limit on one target.

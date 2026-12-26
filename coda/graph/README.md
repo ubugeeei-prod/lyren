@@ -1,5 +1,7 @@
 # Wire v1
 
+[Extension profiles](../.x/spec/extensions.md) require explicit support.
+
 Wire v1 is the format of [Coda](../README.md): blocks with inputs, branches
 over several cases, calls with several results, tail calls, words of 32 and 64
 bits, and a memory of bytes. The

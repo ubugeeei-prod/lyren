@@ -22,6 +22,23 @@ This transfers buffer to the caller. Destruction of the remaining stream
 closes file once. It never constructs a reference to the incomplete stream.
 Moving file out would leave the destructor unable to close it.
 
+## Declaring a destructor
+
+A module-level `let drop : file -> () / log := | f -> ...` with one
+owned nominal input defines cleanup for that head in its defining module.
+Resolve by head identity, once per type, independently of import order.
+Reject duplicates, foreign heads, copying types, bare type variables,
+borrowed receivers, additional inputs and non-unit results. A generic
+head must cover all its instances uniformly. Local names do not register
+cleanup. A custom destructor cannot make an otherwise copying type move.
+
+Check the body under the ordinary cleanup restrictions, including all
+transitive calls. No escaping failure, divergence or suspension. Charge
+allowed effects on every exit that runs cleanup. Consume the cleanup
+duty before entering the body, then destroy remaining live fields once.
+Do not recursively schedule the same receiver's destructor. A backend
+without this support must stop at the declaration.
+
 ## The checked interface
 
 1. Compute the set of projections that must be live at custom destructor
@@ -159,7 +176,7 @@ let sum : ref list -> u32 :=
    patterns have to cover `t`.
 5. What a shared loan shows does not change while it lives. So a component
    below it is a [strict subterm](08-recursion.md#inductive-computation),
-   and sum ends.
+   and sum ends. For exclusive loans check [stability](08-recursion.md#stable-projections).
 
 The cases stand with [everyday programs](../tests/evaluation/programs/loans.lyr) and
 [what a pattern lends](../tests/ownership/borrows/shown.lyr), also of a
@@ -188,6 +205,19 @@ let compare : ref u32 -> ref u32 -> bool :=
 5. The read ends with the operation, and the result keeps no loan.
 
 The [cases](../tests/inference/operators/loans.lyr) use each of these.
+
+## Initially empty places
+
+`let slot : u32 := mut mem.uninit` reserves a typed local with all
+initialization bits clear. Require an independently known layout.
+This is the sole initializer context for mem.uninit. It provides no
+value to return, pass, capture or store. No unsafe effect is needed.
+Use the regular moved-out state for every projection. A first write
+initializes without dropping old bytes. A replacement observes ordinary
+drop rules. Read or lend only initialized projections. A whole-place
+access requires all required parts on every incoming path. On early
+exit clean up exactly the parts live on that path. An empty place has
+no destructor. Use slots or spare for variable-length construction.
 
 ## Initialization and loans
 
@@ -353,7 +383,7 @@ from an edge of the control flow, never from the body of a callee.
   room for. A use of the whole value uses the loans of each part, and a read
   of `p.left` is a use of p.
 - **Temporaries.** A value that may be copied and has no name, as `n + 1` in
-  `same (n + 1)` or the numeral in `same 1`, is a temporary of the body or
+  `same (n + 1)` or the numeral in `same 1`, is a shared-loan temporary of the body or
   the attempt scope that computes it. A name may keep a loan of it until that
   body or scope ends. Neither the value of the body nor a failure that leaves
   it may, since no storage is extended for a loan. The initializer of a

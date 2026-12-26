@@ -1,0 +1,121 @@
+# Wire extension contracts
+
+[Base execution](semantics.md) · [Pending scenarios](../tests/extensions.md)
+
+[Flat memory and calls](https://github.com/ubugeeei-prod/lyren/issues/3092)
+and [numeric, worker and stack profiles](https://github.com/ubugeeei-prod/lyren/issues/3093)
+extend version 1 additively. These are requirements for future readers.
+Base modules keep their grammar and observations. Infer required support
+from the complete graph before execution. Reject unknown fields and
+operations even in dead code. Report a target limitation separately
+from malformed input. Include required profiles in artifact identity.
+F1 and P2 are independent. Flat F3 needs F0. No profile implies owned
+memory, pointer niches or SIMD.
+
+## F0
+
+Use 1 through 65536 fixed pages of 65536 bytes for a declared memory.
+An initial backend may admit only 16384. Wasm32 subtracts all private
+pages from 65536 before testing capacity. Extend unsigned i32 addresses
+and lengths before adding in at least 64 bits. Test end <= capacity,
+including for zero length. Never narrow the exclusive end.
+
+When present, data is a nonempty array of [address, hex] pairs in
+increasing order with disjoint ranges in declared memory. Hex strings
+contain nonempty lowercase octet pairs, at most 16777216 decoded bytes
+in total. Validate every segment before instantiation. Start from zeros
+and apply data once. Relocations and internal imports belong to the
+linker. Resolve them to final offsets and definitions before validation.
+
+Use the base address and store operand order. load16 zero extends to i32,
+store16 takes the low half of i32. load64 and store64 use i64. Ordinary
+accesses permit unaligned little-endian words. copy(dst,src,n) behaves
+as if it snapshots the source. fill(dst,value,n) repeats the low octet.
+All operands here are i32. Check all ranges before the first write.
+A bounds trap changes no byte. This grants no cross-thread atomicity.
+
+An optional nonempty imports list declares unique function names in the
+ordinary function namespace. Fields in order are name, from, args,
+results and reach. Use exact boundary types and at most one scalar result.
+Resolve all imports before starting. Bind ["linux",n] to the selected
+Linux syscall ABI with up to six integer inputs and a signed i64 result,
+["c",symbol] to a declared target C symbol, ["wasm",module,name] to a
+typed Wasm import including WASI Preview 1, and ["start",service] to
+an explicitly provided process service. Darwin uses declared platform
+stubs or C symbols. Never introduce implicit libc linkage. Require
+"all" for possible callbacks, retention or unknown reach. "args" permits
+only declared argument ranges during the call with no callback. An
+unannotated integer grants no range. Audit these promises at the boundary.
+
+A process receives a fresh instance. Start services expose argc, indexed
+argument byte lengths and checked byte copies without trailing NUL.
+Invalid indices or destinations trap before copying. Process exit consumes
+i32, exposes its low eight bits on POSIX and never resumes. A library
+keeps one instance per load including across callback reentry. C exports
+use target C adapters with matching signatures. Every external entry
+starts with fresh logical room. Bound reentry separately. A trap stops
+the instance and precludes further entry.
+
+## P2
+
+["fn",[inputs],[results]] is a non-null internal function signature.
+["ref",name] names a resolved function. call_ref takes that reference
+and matching inputs, tail_ref also requires the caller's result list.
+Validate signature equality before lowering. No integer casts or unchecked
+table slots. Keep the environment a separate argument. Use typed Wasm
+tables with checked dispatch or native code addresses. A C callback uses
+an explicit ABI thunk with a proven lifetime. Never export an internal
+address as a C function pointer.
+
+## F1
+
+Use binary32 and binary64 with gradual underflow and nearest ties to even.
+Round add, subtract, multiply, divide and square root once at result
+width. No contraction or reassociation. Arithmetic NaNs become 7fc00000
+or 7ff8000000000000. Loads, stores and reinterpretation preserve every bit.
+Signed zeros compare equal. Unordered comparisons are false except
+inequality. Convert integers directly at destination precision. Round
+float to integer in the requested direction then trap on nonfinite or
+out-of-range results. Fallible source operations branch before a trap.
+See [number semantics](../../../lyren/.x/spec/15-numeric.md).
+On x64 use scalar SSE2, on AArch64 scalar FP and on RISC-V the matching
+F or D extension when available. Establish the rounding and subnormal
+mode and restore foreign state at boundaries. Wasm and native backends
+must normalize NaN results explicitly when hardware permits alternatives.
+Use a verified equivalent or decline unsupported targets.
+
+## Flat F3
+
+Spawn a typed entry with transferred arguments and shared instance memory.
+Success publishes preceding actions to the worker and returns one join
+handle. Failure starts no work. Join consumes the handle once and acquires
+all completed worker actions. Retain storage through every join, including
+cancellation. Serialize stream events. Give each worker its own room.
+
+Apply [the memory model](../../../lyren/.x/spec/22-memory.md) to all
+threads including host callbacks. Check bounds and natural alignment
+before atomic access at widths 8, 16, 32 or 64. Loads allow relaxed,
+acquire or seq_cst. Stores allow relaxed, release or seq_cst. Exchange,
+integer add/subtract, bitwise and/or/xor and strong compare-exchange
+allow all five orders including acq_rel. Return the previous word,
+plus success for compare-exchange. Arithmetic wraps at access width.
+Failure is a load, never release or acq_rel, and no stronger than the
+load part of success. Fences forbid relaxed. Preserve modification
+order and synchronization across lowering. Reject or stop on a detected
+race. Never speculate a new conflicting access. Volatile preserves one
+ordered external access at the requested width to an approved mapping.
+It supplies no synchronization.
+
+## M2
+
+Preserve [charge observations](semantics.md#charges), including modular
+leave. For each worker prove a bound on simultaneous physical frames
+after register allocation. Include alignment, spills, outgoing arguments,
+runtime calls and bounded uncharged paths. A charged cycle must reserve
+before growth and keep its charge until unwind. Use a conservative maximum
+bytes per outstanding charge plus fixed overhead, or a tighter checked
+bound. Tail transfers reuse storage. Unbalanced credits, zero-cost
+cycles and callbacks need an independent bound or a checked explicit
+stack. Otherwise decline the lowering before launch. Reserve the bound
+plus separate guard space and probe as required. A failed enter must
+trap before physical growth. No admitted depth may touch the guard.

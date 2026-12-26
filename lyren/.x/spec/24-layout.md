@@ -48,6 +48,22 @@ For native profile 1, guarantee the following representations.
   that niche. Never manufacture authority from an integer. Extra niches
   from pointer alignment require a separate checked target codec.
 
+### Addresses and offsets
+
+The selected target layout determines size, alignment and stride,
+including in a Coda build. For the native 64-bit nonnull profile both
+a thin reference and its option occupy eight bytes. An internal index
+into a lowering arena is private. Materialize the declared representation
+at every observable boundary, including byte views, foreign calls, inline
+array stride and address observations. If this is impossible, stop before
+emission. Do not report native sizes for an observable flat layout.
+
+A target declaring 32-bit flat offsets with four-byte alignment admits
+offset zero. A reference takes four bytes and its ordinary tagged option
+takes eight including padding. A nonzero heap start today proves nothing
+about imports, statics or later mappings. Cache layout queries by target
+contract, independently of the backend selected to implement it.
+
 ## Sums
 
 Remove only alternatives with checked empty payload types. An empty sum
