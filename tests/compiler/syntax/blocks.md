@@ -28,7 +28,9 @@ same source with a `;` at the places of the missing nodes. The last two cases ar
 controls: another error and two fields without a comma keep the first reading.
 
 A fourth run reads [ungrouped.txt](ungrouped.txt), whose steps and constructors lack the
-[parentheses around them](../../../lyren/syntax/ungrouped.md). Its last case is a control.
+[parentheses around them](../../../lyren/syntax/ungrouped.md), and arms of several steps
+that lack their own. Three cases are controls: clauses that lack an arrow, a bar at the
+column of no arm and a bar without an arrow.
 
 The `b` mode of [drawn.lyr](drawn.lyr) draws 120 programs and writes each twice
 from the same draws, once with signs and once with columns, comments and line
