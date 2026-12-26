@@ -30,6 +30,10 @@ several, all lend or all take their input, an argument of
 future of `.await`, which consumes it. A write `p := e` or `p.x := e` lends the
 owner `p`, and so does a use of its part `p.x` that such an input lends. A part that is a
 number, a truth value or a text is copied, unless it goes to an input that may write it.
+An element `p.x[i].y` is such a part, and the walk reads its indices too. The first
+element where the clause is made tells for all, so nothing is told of an empty array or
+vector. `vector.push` consumes what it adds and lends the vector, and the other operations
+on a vector lend it.
 Any other use of a part leaves the use untold. That callee
 must be the one the body calls at run time: no local or capture of the
 maker, no input of the clause value and no pattern of the body before that use
@@ -43,7 +47,8 @@ Any other argument that may show the loan, as `view r` in
 `(| () -> left (view r) h)`, a loan that the call writes in braces and a
 name that a pattern of the body binds leave the use untold. The walk goes past
 a local of the body, as `n` in `(| () -> (let n := size h; n + 1))`,
-unless its name is the owner's, a declaration's or `cell`. It goes past any
+unless its name is a declaration's or `cell`. A local with the owner's name hides it from
+the next statement of its scope on. It goes past any
 other pattern that does not spell the owner, so clauses by pattern, a handler
 and the arms of a `match` may lend an owner or consume it. When one arm consumes
 it, the clause value owns it, whichever arm runs. The walk stops at a
@@ -63,7 +68,9 @@ from uses of the place, so such a clause value is unsupported 5.
 - An owner that every use lends stays with its place, and the capture
   keeps a view of it.
 - When the uses only copy parts of an owner out, the capture keeps a copy of the
-  record without what owns something, so the clause may outlive the owner. That is the
+  record without what owns something, so the clause may outlive the owner. An element of
+  an array counts if every index is a numeral. With any other index, and for an element of
+  a vector, the capture keeps the view, as the checker has it. That copy is the
   copy that chapter 28 asks for where a borrowed capture would escape.
 - An owner that a use consumes moves into an owned capture where the
   value is made: the clause value or the future then owns the handle,

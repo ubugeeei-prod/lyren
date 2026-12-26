@@ -1,0 +1,280 @@
+// MEM.OWN - 21, Usage and lifetime: elements and vectors of an owner that a clause
+// names. The clause is made before its body runs, so the evaluator finds from the text
+// whether it lends the owner, copies a part of it or takes it.
+
+// A clause writes a field of an element of a vector that a record around it has, by an
+// assignment and by a call.
+let element_field_lent := (
+  id := "MEM.OWN.296",
+  source := raw """
+    let spot := (k : u32, b : box u32)
+
+    let bag := (n : u32, xs : vector spot, os : vector u32)
+
+    let r := arena 4096
+
+    let set : mut u32 -> u32 -> () / state :=
+      | n v -> (
+        n := v;
+      )
+
+    let main :=
+      | () -> (
+        let ks := vector.empty_in r ();
+        let p := mut (bag (n := 1, xs := ks, os := vector.empty_in r ()));
+        vector.push (spot (k := 5, b := box 2)) p.xs;
+        vector.push (spot (k := 4, b := box 3)) p.xs;
+        let change :=
+          | (v : u32) -> (
+            p.xs[0].k := p.xs[0].k + v;
+            set p.xs[1].k v;
+          );
+        change 7;
+        change 9;
+        (p.xs[0].k, p.xs[1].k, p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(21, 9, 1)",
+    drops := ("main", "main", "main", "main", "main", "main", "main"),
+    destroys := ("bag", "vector", "spot", "box", "spot", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// A clause takes the old box of an element and puts a new one there.
+let element_box_exchanged := (
+  id := "MEM.OWN.297",
+  source := raw """
+    let spot := (k : u32, b : box u32)
+
+    let bag := (n : u32, xs : vector spot, os : vector u32)
+
+    let r := arena 4096
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let ks := vector.empty_in r ();
+        let p := mut (bag (n := 1, xs := ks, os := vector.empty_in r ()));
+        vector.push (spot (k := 5, b := box 2)) p.xs;
+        vector.push (spot (k := 4, b := box 3)) p.xs;
+        let change :=
+          | (v : u32) -> (
+            let old := mem.replace p.xs[0].b (box v);
+            look old
+          );
+        let a := change 7;
+        let c := change 9;
+        (a, c, look p.xs[0].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 7, 9)",
+    drops := ("main", "main", "main", "main", "main", "main", "main", "main", "main"),
+    destroys := ("box", "box", "bag", "vector", "spot", "box", "spot", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// A clause lends a vector to vector.push, vector.pop and vector.len.
+let vector_grown_in_clause := (
+  id := "MEM.OWN.298",
+  source := raw """
+    let spot := (k : u32, b : box u32)
+
+    let bag := (n : u32, xs : vector spot, os : vector u32)
+
+    let r := arena 4096
+
+    let main :=
+      | () -> (
+        let ks := vector.empty_in r ();
+        let p := mut (bag (n := 1, xs := ks, os := vector.empty_in r ()));
+        vector.push (spot (k := 5, b := box 2)) p.xs;
+        vector.push (spot (k := 4, b := box 3)) p.xs;
+        let grow :=
+          | (v : u32) -> (
+            vector.push v p.os;
+            vector.push (v + 1) p.os;
+            let last := match vector.pop p.os with
+              | (some x) -> x
+              | none -> 0;
+            last * 10 + vector.len p.os
+          );
+        let a := grow 7;
+        let c := grow 9;
+        (a, c, vector.len p.os, p.os[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(81, 102, 2, 9)",
+    drops := ("main", "main", "main", "main", "main", "main", "main"),
+    destroys := ("bag", "vector", "spot", "box", "spot", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// A local of the clause hides the record from the next statement on. What it gets still
+// reads the record.
+let owner_hidden_in_clause := (
+  id := "MEM.OWN.299",
+  source := raw """
+    let spot := (k : u32, b : box u32)
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let s := spot (k := 1, b := box 2);
+        let made :=
+          | (v : u32) -> (
+            let s := spot (k := s.k + v, b := box v);
+            s.k * 10 + look s.b
+          );
+        (made 3, made 4, s.k, look s.b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(43, 54, 1, 2)",
+    drops := ("main", "main", "main", "main", "main", "main"),
+    destroys := ("spot", "box", "spot", "box", "spot", "box"),
+    native := pass,
+  ),
+)
+
+// A clause that leaves takes a copy of the element that it reads at a numeral.
+let copied_element_outlives_owner := (
+  id := "MEM.OWN.300",
+  source := raw """
+    let item := (b : box u32, r : array u32 2)
+
+    let make : () -> (() -> u32) / state, alloc, fail oom :=
+      | () -> (
+        let s := item (b := box 2, r := [3, 4]);
+        (| () -> s.r[1])
+      )
+
+    let main :=
+      | () -> (
+        let f := make ();
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "8",
+    drops := ("make", "make"),
+    destroys := ("item", "box"),
+    native := pass,
+  ),
+)
+
+// An element of a vector is no copy that the clause holds, so it sees what the clause
+// adds.
+let vector_read_in_clause := (
+  id := "MEM.OWN.301",
+  source := raw """
+    let spot := (k : u32, b : box u32)
+
+    let bag := (n : u32, xs : vector spot, os : vector u32)
+
+    let r := arena 4096
+
+    let main :=
+      | () -> (
+        let ks := vector.empty_in r ();
+        let p := mut (bag (n := 1, xs := ks, os := vector.empty_in r ()));
+        vector.push (spot (k := 5, b := box 2)) p.xs;
+        vector.push (spot (k := 4, b := box 3)) p.xs;
+        vector.push 6 p.os;
+        let grow :=
+          | () -> (
+            vector.push (p.os[0] + p.n) p.os;
+            p.os[1] * 10 + vector.len p.os
+          );
+        let a := grow ();
+        let c := grow ();
+        (a, c, p.os[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(72, 73, 7)",
+    drops := ("main", "main", "main", "main", "main", "main", "main"),
+    destroys := ("bag", "vector", "spot", "box", "spot", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// A field in x.y or y := e is no use of a local with its name.
+let field_spells_owner := (
+  id := "MEM.OWN.302",
+  source := raw """
+    let item := (r : box u32, n : u32)
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let r := box 2;
+        let p := item (r := box 3, n := 1);
+        let f := (| (v : u32) -> (
+          let q := item (r := box v, n := look r);
+          look q.r * 100 + look p.r * 10 + q.n
+        ));
+        let a := f 7;
+        (a, look r)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(732, 2)",
+    drops := ("main", "main", "main", "main", "main"),
+    destroys := ("item", "box", "item", "box", "box"),
+    native := pass,
+  ),
+)
