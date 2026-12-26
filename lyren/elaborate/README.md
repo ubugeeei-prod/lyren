@@ -512,9 +512,9 @@ local or declaration named `bytes` hides the word.
 program reads its length, an octet and a part. As the type of a result it may
 hold a loan, like `str`: see [kept loans](loans.md).
 
-No chapter says what these mean, and each is unsupported: a hole in a `bytes`
-literal and a string literal without the word where `bytes` is expected. The
-projection of a text to its octets, `=` and a pattern on `bytes` are missing.
+Text cannot supply `bytes` or a loan of `bytes`. Write `bytes "abc"` for
+literal octets or `str.bytes s` to borrow them. Interpolation in a `bytes`
+literal, equality and patterns on `bytes` remain unsupported.
 [TYP.BYTES](../.x/tests/types/text/bytes.lyr) and
 [TYP.SLICE](../.x/tests/types/slice/lengths.lyr) show each decided case.
 
