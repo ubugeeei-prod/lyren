@@ -61,21 +61,27 @@ let {pub} read_all :=
     let _ := text.take b 91;
     match text.peek b with
       | 93 -> text.refuse b 8
-      | _  -> segments b 0
+      | _  -> segments b nothing
   )
 
-// The next address has to be at least this one.
+// What the segments in front of one take. The last address says it, since the one behind
+// it can be 2^32.
+let taken := (
+  | nothing
+  | up_to u32
+)
+
 let segments :=
-  | (b : bytes) (least : u32) : u32 -> (
+  | (b : bytes) (before : taken) : u32 -> (
     let _  := text.take b 91;
-    let at := text.amount b;
-    let _  := must b (least < at + 1);
+    let at := text.address b;
+    let _  := must b (follows before at);
     let _  := text.take b 44;
     let n  := segment b at;
-    let _  := must b (at + n < memory_end b + 1);
+    let _  := must b (is_inside b at n);
     let _  := text.take b 93;
     match text.after_item b with
-      | text.another  -> segments b (at + n)
+      | text.another  -> up_to (at + n - 1) |> segments b
       | text.finished -> 0
   )
 
@@ -84,11 +90,23 @@ let must :=
     | true  -> 0
     | false -> text.refuse b 10
 
-// check.lyr refuses data without a memory, so any address will do until then.
-let memory_end :=
-  | (b : bytes) : u32 -> match cells.load b places.memory with
-    | 0 -> 4294967294
-    | _ -> 65536 * cells.load b places.memory
+let follows :=
+  | (before : taken) (at : u32) : bool -> match before with
+    | nothing    -> true
+    | up_to last -> last < at
+
+// Whether at least one byte from this address on, and `n` of them, are in the memory. No
+// sum can start again at zero here. check.lyr refuses data without a memory, so any address
+// will do until then, and the last one is then the largest number.
+let is_inside :=
+  | (b : bytes) (at n : u32) : bool -> (
+    let last := 65536 * cells.load4 b places.memory - 1;
+    match last < at with
+      | true  -> false
+      | false -> match last - at < n - 1 with
+        | true  -> false
+        | false -> true
+  )
 
 // Read the bytes for an address and return how many there are.
 let segment :=

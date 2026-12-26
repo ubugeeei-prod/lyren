@@ -241,7 +241,7 @@ one before it (G5) and then as an edge.
 | Cases of a switch | 1,024 |
 | Cells of a function | 240,000 |
 | Cells of a module | 1,200,000 |
-| Pages of memory | 16,384, which is 1 GiB |
+| Pages of memory | 65,536, which is 4 GiB |
 | Bytes of start data | 16,777,216 |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists

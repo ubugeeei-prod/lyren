@@ -71,7 +71,8 @@ no lowerer knows yet. Every target has to refuse it with the stated line.
 Every target has the [actions of flat memory](../../../../coda/graph/README.md#actions). It
 runs the [runs of flat.txt and data.txt](../graph/README.md#runs), and the programs of
 [flat.txt](flat.txt) here, whose units end right before a `copy`, a `fill` or an access that
-would trap.
+would trap. The lines `top_*` run at the end of the largest memory, for which the interpreter has
+no room. The system has to promise a program 4 GiB, of which it touches a few pages.
 
 ```text
 NAME | MODULE | REQUEST | END

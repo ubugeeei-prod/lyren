@@ -230,15 +230,22 @@ let action :=
     | words.sending   -> same_action b at
     | words.stopping  -> same_action b at
 
-// The memory ends far below 2^32. So the address of the high half can only wrap if the
-// low half is outside too, and the load or store of the low one traps then.
+// The address of the high half can only wrap if the low half ends at 2^32 or behind it. In
+// a memory of fewer than 65,536 pages the load or store of the low one traps then. In the
+// largest one the low half can be the last word, and the high one would be at 0.
 let load_halves :=
   | (b : bytes) (at : u32) : u32 -> (
     let address := low_of b (at + 2);
     let bottom  := ink.load32 b address;
-    let up      := ink.literal b 4 |> ink.two b words.add address |> ink.load32 b;
-    set b bottom up
+    let above   := ink.literal b 4 |> ink.two b words.add address;
+    let _       := must_not_wrap b above;
+    ink.load32 b above |> set b bottom
   )
+
+let must_not_wrap :=
+  | (b : bytes) (above : u32) : u32 -> match cells.load4 b places.memory with
+    | 65536 -> ink.check b above
+    | _     -> 0
 
 // A store that traps has written nothing. So a load goes to the high half first, and
 // whatever the stores behind it write is inside.
@@ -246,6 +253,7 @@ let store_halves :=
   | (b : bytes) (at : u32) : u32 -> (
     let address := low_of b (at + 2);
     let above   := ink.literal b 4 |> ink.two b words.add address;
+    let _       := must_not_wrap b above;
     let _       := ink.load32 b above;
     let _       := ink.store32 b address (low_of b (at + 4));
     ink.store32 b above (high_of b (at + 4))

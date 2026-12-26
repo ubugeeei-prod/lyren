@@ -42,11 +42,14 @@ A run takes more [fuel](README.md#run-a-module), since that counts instructions.
 | `shl`, `shr_u`, `shr_s` | A shift by the count modulo 32, then bit 5 of the count chooses whether a half moves to the other one |
 | `wrap` | Nothing. The low half is there already |
 | `extend_u`, `extend_s` | A high half of 0, or of copies of the sign |
-| `load64` | A `load32` for each half, the low one first |
+| `load64` | A `load32` for each half, the low one first. In a memory of 65,536 pages a `check` stands between them |
 | `store64` | A `load32` of the high half, then a `store32` for each. The load traps before anything is written, since a store that traps may change no byte |
 
-The memory ends at 1 GiB. So if the address of a high half goes over 2^32, the low half is
-outside too, and its load or store traps first. A larger memory would need a test here.
+If the address of a high half goes over 2^32, the low half ends at 2^32 or behind it. In a
+memory below 65,536 pages it is outside then, and its load or store traps. In the largest one
+the low half can be the last word. The high one would then be at 0, where a `load32` finds a
+byte. So its address goes through a `check`, which traps for 0. The other three addresses that
+go over 2^32 still trap at the low half.
 
 Products and divisions are functions behind the others, which a module gets if it needs
 them. [helpers.lyr](helpers.lyr) writes them.
