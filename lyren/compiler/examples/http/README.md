@@ -67,10 +67,11 @@ Observed on 26 December 2026 at `ef86996`:
 - **A handler cannot be the store.** Its clauses may not fail, so they cannot allocate,
   and they hold no loan of a cell. A function with an open handler may not wait either.
 - **The seats are counted in the source.** A `fork` may not share the cell, and a `join` has
-  a fixed number of children. A `join` of six seats stops the generator with `Out of fuel`,
-  so there are two of four.
-- **The order of the declarations matters.** With `main` at the top the checker reaches its
-  limit on depth, since each function is read where it is first used.
+  a fixed number of children. A `join` of six seats in `serve` stops the generator
+  with `Out of fuel`. In a function of its own one of eight passes, and one of twelve does not.
+- **A long chain of calls in one file is too deep.** The checker reads a function where it is
+  first used, so with `main` on top it nests them all. The lint wants that order. When
+  connection.lyr and server.lyr were one file, this reached the limit on depth.
 - `fields (..old, keep := false)` is unsupported, so `taken` in message.lyr writes all
   fields of a record again.
 
