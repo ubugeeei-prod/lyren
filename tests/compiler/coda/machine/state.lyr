@@ -1,6 +1,7 @@
 // What the model of the processor knows, in one region: 32 registers of eight
 // bytes, of which the last is the stack pointer, the type and the operands of
-// the last comparison, the inputs, the results and the stack of the caller.
+// the last comparison, 32 registers for floats and how these are rounded, the
+// inputs, the results and the stack of the caller.
 // Behind them a program can have a heap.
 let env.deps.coda.graph.cells
 
@@ -10,15 +11,26 @@ let env.deps.coda.graph.number
 
 let {pub} compared := 256
 
-let {pub} inputs   := 1024
+// The type of a comparison of floats, which leaves flags in the place of the operands.
+let {pub} floating := 3
 
-let {pub} results  := 2048
+let floats         := 512
 
-let {pub} floor    := 4096
+// The caller rounds toward zero, loses subnormal numbers and has one NaN for all. The code
+// has to round in its own way and to give this back.
+let {pub} mode    := 768
 
-let {pub} top      := 270336
+let callers_mode  := 62914560
 
-let {pub} heap     := 1048576
+let {pub} inputs  := 1024
+
+let {pub} results := 2048
+
+let {pub} floor   := 4096
+
+let {pub} top     := 270336
+
+let {pub} heap    := 1048576
 
 // The code of a program stands behind the most that the heap can have, since a program
 // reads its start data there. No store may go there.
@@ -51,6 +63,7 @@ let {pub} fresh :=
     let m := alloc (top + 64 + more);
     let _ := fill m 0 (top / 4);
     let _ := cells.store4 m compared  2;
+    let _ := cells.store4 m mode      callers_mode;
     let _ := cells.store4 m heap_size 0;
     let _ := cells.store4 m code_size 0;
     let _ := set m 0     inputs  0;
@@ -81,11 +94,32 @@ let {pub} spoil :=
 // The caller gets back x18 to x29 and its stack.
 let {pub} restored :=
   | (m : bytes) (n : u32) : u32 -> match n with
-    | 30 -> expect (cells.load4 m (register stack)) top
+    | 30 -> (
+      let _ := rounds_as_caller m;
+      let _ := floats_restored m 8;
+      expect (cells.load4 m (register stack)) top
+    )
     | _  -> (
       let _ := expect (cells.load4 m (register n)) (mark + 2 * n);
       let _ := expect (cells.load4 m (register n + 4)) (mark + 2 * n + 1);
       restored m (n + 1)
+    )
+
+let {pub} rounds_as_caller :=
+  | (m : bytes) : u32 -> match cells.load4 m mode with
+    | _ when cells.load4 m mode = callers_mode -> 0
+    | _ -> text.stop "the caller would round in another way"
+
+// The lower halves of these are kept too: d8 to d15.
+let floats_restored :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 16 -> 0
+    | _  -> (
+      let (low, high) := float m n;
+      let k := (floats + 8 * n) / 4;
+      let _ := expect low (mark + k);
+      let _ := expect high (mark + k + 1);
+      floats_restored m (n + 1)
     )
 
 let expect :=
@@ -148,3 +182,23 @@ let {pub} give :=
   | (m : bytes) (n low high : u32) : u32 -> match n with
     | 31 -> 0
     | _  -> set m n low high
+
+let {pub} float :=
+  | (m : bytes) (n : u32) : (u32, u32) ->
+    (cells.load4 m (floats + 8 * n), cells.load4 m (floats + 8 * n + 4))
+
+let {pub} set_float :=
+  | (m : bytes) (n low high : u32) : u32 -> (
+    let _ := cells.store4 m (floats + 8 * n) low;
+    cells.store4 m (floats + 8 * n + 4) high
+  )
+
+// Forget all floats that a call may change.
+let {pub} spoil_floats :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 32 -> 0
+    | 8  -> spoil_floats m 16
+    | _  -> (
+      let _ := set_float m n (mark - n) mark;
+      spoil_floats m (n + 1)
+    )

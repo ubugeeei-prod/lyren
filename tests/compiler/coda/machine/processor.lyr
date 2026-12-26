@@ -14,6 +14,8 @@ let env.package.compiler.coda.machine.state
 
 let env.package.compiler.coda.machine.memory
 
+let env.package.compiler.coda.machine.scalars
+
 // The number of a `brk`, its place and the steps that are left.
 let {pub} pause := new (u32, u32, u32)
 
@@ -61,6 +63,7 @@ let step :=
     | 6  -> memory.step m w at
     | 12 -> memory.step m w at
     | 14 -> memory.step m w at
+    | 15 -> scalars.step m at w
     | _  -> state.unknown w
 
 let on_number :=
@@ -248,6 +251,7 @@ let branch :=
     | 180 -> near w at (filled m w = 0)
     | 53  -> near w at (0 < filled m w)
     | 181 -> near w at (0 < filled m w)
+    | 213 -> rounding m w at
     | 214 -> back m w
     | _   -> match w / 67108864 with
       | 5  -> at + distance (w % 67108864) 67108864
@@ -256,6 +260,21 @@ let branch :=
         at + distance (w % 67108864) 67108864
       )
       | _  -> state.unknown w
+
+// `msr fpcr, x` and `mrs x, fpcr`.
+let rounding :=
+  | (m : bytes) (w at : u32) : u32 -> (
+    let n := state.target w;
+    let _ := match w - n with
+      | 3575333888 -> (
+        let (low, high) := state.value m 1 n;
+        let _ := state.need high 0;
+        cells.store4 m state.mode low
+      )
+      | 3577431040 -> state.give m n (cells.load4 m state.mode) 0
+      | _          -> state.unknown w;
+    at + 4
+  )
 
 let near :=
   | (w at : u32) (goes : bool) : u32 -> match at with
@@ -267,6 +286,8 @@ let near :=
 let holds :=
   | (m : bytes) (condition : u32) : bool -> (
     let answer := match condition / 2 with
+      | _ when cells.load4 m state.compared = state.floating ->
+        scalars.relation m (condition / 2)
       | 0 -> relation m eq
       | 1 -> 1 - relation m lt_u
       | 4 -> inverted m lt_u
@@ -388,18 +409,19 @@ let sums :=
       | _ -> state.unknown w
   )
 
-// `csinc` takes the first operand, or the second one plus 1.
+// `csinc` takes the first operand, or the second one plus 1. `csel` adds nothing.
 let select :=
   | (m : bytes) (w : u32) : u32 -> (
     let type := state.type_of w;
     let _    := state.need (state.field w 29 2) 0;
-    let _    := state.need (state.field w 10 2) 1;
+    let more := state.field w 10 2;
+    let _    := state.need (more / 2) 0;
     let (al, ah) := state.value m type (state.first  w);
     let (bl, bh) := state.value m type (state.second w);
     match w with
       | _ when holds m (state.field w 12 4) -> state.give m (state.target w) al ah
       | _ -> (
-        let (low, high) := compute add type bl bh 1 0;
+        let (low, high) := compute add type bl bh more 0;
         state.give m (state.target w) low high
       )
   )
