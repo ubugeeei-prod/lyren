@@ -54,6 +54,11 @@ libraries, so it counts its own functions, but never the cases of `env.test`. Th
 files of a suite have probes too and no line in the report. A file that no suite of the
 command links does not appear, so it is missing from the numbers.
 
+A library in the full dialect never counts for a suite in S0. The suite runs what
+[next_module](../modules/README.md) wrote for it, and that has other branches than the
+source. Give the library a suite in [its own dialect](#the-full-dialect), as
+[cmp](../std/cmp/.config.lyr) has one.
+
 ## The full dialect
 
 A suite of [`env.std.testing`](../std/next/testing.md) gives the same report, also next to

@@ -139,7 +139,10 @@ entries out of the first number and the place of its name. The ten
 functions entered most often have one. A file suite names FILE as given.
 A label suite names each file from the workspace root, as in
 `lyren/std/mem/rc.lyr:279:5` for `//std/mem:spec`, since its libraries can come
-from other packages. A call that C0 replaces by a
+from other packages. A library in the full dialect is in the suite as
+[next_module](../modules/README.md) wrote it, so its functions have the names there,
+such as `digit_at74`, and the places of their declarations in the source. A function
+that next_module added has the start of the file. A call that C0 replaces by a
 [copy of the function](../bootstrap/c0/core/calling-convention.md#copies-of-small-functions)
 is no entry. A file suite that imports is refused here, so give its
 label.

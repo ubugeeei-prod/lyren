@@ -85,9 +85,10 @@ let inspect_one :=
     let hint  := "A suite that imports needs its label for this option.";
     let _     := ensure (rows = 0) hint;
     let files := alloc file_entry;
-    let _     := store_word files 0 path;
-    let _     := store_word files 4 16777216;
-    let _     := store_word files 8 1;
+    let _     := store_word files 0  path;
+    let _     := store_word files 4  16777216;
+    let _     := store_word files 8  1;
+    let _     := store_word files 12 0;
     inspect_suite runs path (file_suite_input path) files 0 1
   )
 
@@ -134,7 +135,7 @@ let inspect_plan :=
       | 1 -> 1
       | _ -> 2;
     let files := alloc (file_entry * line_feeds rows 0 (size rows) 0);
-    let _     := list_files dir rows 0 files 0 added;
+    let _     := list_files dir data rows 0 files 0 added;
     let _     := mark_counted rows files target;
     inspect_suite runs target input files 1 module
   )
@@ -175,22 +176,37 @@ let plans_suite :=
     | _  -> false
 
 // Entry k of files is a path from the workspace root, how many lines the file takes
-// in the input and whether it counts for the coverage, from rows in the same order.
-// The lines are its LFs and those that the linker added.
-let file_entry := 12
+// in the input, whether it counts for the coverage and, for a file in the full dialect,
+// its source, from rows in the same order. The lines are its LFs and those that the linker
+// added. The input has a file in the full dialect as next_module wrote it, with other
+// lines than its source.
+let file_entry := 16
 
 let list_files :=
-  | (dir : u32) (b : bytes) (row : u32) (files : bytes) (at added : u32) : u32 ->
+  | (dir data : u32) (b : bytes) (row : u32) (files : bytes) (at added : u32) : u32 ->
     match get (b, row) with
       | 0 -> 0
       | _ -> (
         let path := column b row;
-        let text := buffer (file (join dir path));
-        let _    := store_word files at path;
+        let full := join dir path;
+        let kept := file full;
+        let (linked, source) := match dialect_there full with
+          | in_s0   -> (kept, 0)
+          | in_full -> (written_text data b row, kept);
+        let text := buffer linked;
         let own  := line_feeds text 0 (size text) 0;
+        let _    := store_word files at path;
         let _    := store_word files (at + 4) (own + added);
-        list_files dir b (line_end b row + 1) files (at + file_entry) added
+        let _    := store_word files (at + 12) source;
+        list_files dir data b (line_end b row + 1) files (at + file_entry) added
       )
+
+// What the linker read for the node of a row, whose name is its second field.
+let written_text :=
+  | (data : u32) (b : bytes) (row : u32) : u32 -> (
+    let at := stop b row + 1;
+    linked_source data b at (stop b at + 1 - at)
+  )
 
 // The LFs of text from i up to end, added to n.
 let line_feeds :=
@@ -271,17 +287,76 @@ let place_of :=
     let line := match raw with
       | _ when raw < import -> raw - start
       | _                   -> raw - added - start;
-    let (path, number) := file_line files 0 line;
-    let head := cat path (literal ":") (digits (number + 1));
-    cat head (literal ":") (digits (offset - line_start text 0 raw + 1))
+    let (at, number) := file_line files 0 line;
+    let path   := load_word files at;
+    let source := load_word files (at + 12);
+    match source with
+      | 0 -> place_text path number (offset - line_start text 0 raw)
+      | _ -> (
+        let b     := buffer source;
+        let found := declared_at b text offset;
+        let own   := line_feeds b 0 found 0;
+        place_text path own (found - line_start b 0 own)
+      )
   )
 
-// The file of a line that counts from 0 at the first file, and the line
+// The entry of the file of a line that counts from 0 at the first file, and the line
 // in that file.
 let file_line :=
   | (files : bytes) (at line : u32) : (u32, u32) -> (
     let lines := load_word files (at + 4);
     match line with
-      | _ when line < lines -> (load_word files at, line)
+      | _ when line < lines -> (at, line)
       | _                   -> file_line files (at + file_entry) (line - lines)
   )
+
+// The line and the bytes before the place in it count from 0 here.
+let place_text :=
+  | (path line across : u32) : u32 -> (
+    let head := cat path (literal ":") (digits (line + 1));
+    cat head (literal ":") (digits (across + 1))
+  )
+
+// Where a source in the full dialect declares the name at offset in its written text.
+// next_module puts _at and a number behind some names. What it adds by itself has no
+// declaration, and its place is the start of the file.
+let declared_at :=
+  | (source text : bytes) (start : u32) : u32 -> (
+    let end := word_end text start;
+    let own := declared_from source 0 text start (end - start);
+    match own with
+      | 0 -> declared_from source 0 text start (word_stem text start end - start)
+      | _ -> own
+  )
+
+// The end of the word without _at and its number. A word without them has none.
+let word_stem :=
+  | (b : bytes) (start end : u32) : u32 -> match get (b, end - 1) - 48 < 10 with
+    | true  -> word_stem b start (end - 1)
+    | false -> match equal_chunk b (end - 3) "_at" 0 3 with
+      | true  -> end - 3
+      | false -> start
+
+// The place behind let and its scope where the source has the word of n bytes of text
+// at start, or 0.
+let declared_from :=
+  | (source : bytes) (i : u32) (text : bytes) (start n : u32) : u32 ->
+    match get (source, i) with
+      | 0 -> 0
+      | _ -> (
+        let own := match equal_chunk source i "let {" 0 5 with
+          | true  -> byte_after source (i + 4) 32
+          | false -> i + 4;
+        let found := match equal_chunk source i "let " 0 4 with
+          | true  -> is_same_word source own text start n
+          | false -> false;
+        match found with
+          | true  -> own
+          | false -> declared_from source (line_end source i + 1) text start n
+      )
+
+let is_same_word :=
+  | (source : bytes) (i : u32) (text : bytes) (start n : u32) : bool ->
+    match equal_chunk source i text start n with
+      | true  -> word_end source (i + n) = i + n
+      | false -> false
