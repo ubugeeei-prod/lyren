@@ -132,7 +132,7 @@ let protected_scope :=
           let argument := next_sibling b handler;
           call_function g b ty value (shape_code g ty) argument 0 node
         )
-        | _                     -> protect g b ty value node body false at
+        | _                     -> protect g b ty value node body false false at
   )
 
 // The number n of a handler scope n, or zero.
@@ -241,10 +241,11 @@ let bodiless_scope :=
 // let _ := with h; rest protects the rest of the sequence with h. Naming
 // the handler's input, as in let x := with h;, is not read yet.
 let handled_rest :=
-  | (g b : bytes) (binding pattern value rest at : u32) : (u32, u32) -> match true with
+  | (g b : bytes) (binding pattern value rest : u32) (trailing : bool) (at : u32)
+    : (u32, u32) -> match true with
     | _ when opposite (wildcard_name b pattern) ->
       failed_pair (lacking g lacking_handler at)
-    | _ when stands_for g b value word_unsafe   -> lower_sequence g b rest
+    | _ when stands_for g b value word_unsafe -> lower_sequence g b rest trailing
     | _ -> (
       let (ty, handler) := lower_handler g b value;
       let last := last_sibling b rest;
@@ -252,30 +253,33 @@ let handled_rest :=
         | _ when opposite (ty = type_attempt)       -> 0
         | _ when opposite (discarded_node g = last) -> 0
         | _                                         -> discard_next g binding;
-      protect g b ty handler binding rest true at
+      protect g b ty handler binding rest true trailing at
     )
 
 // What a handler protects: the body of a scope, or with rest the rest of
 // a sequence.
 let lower_protected :=
-  | (g b : bytes) (protected : u32) (rest : bool) : (u32, u32) -> match rest with
-    | true  -> lower_sequence g b protected
-    | false -> lower g b protected
+  | (g b : bytes) (protected : u32) (rest trailing : bool) : (u32, u32) ->
+    match rest with
+      | true  -> lower_sequence g b protected trailing
+      | false -> lower g b protected
 
 let protect :=
-  | (g b : bytes) (ty handler scope body : u32) (rest : bool) (at : u32) : (u32, u32) ->
-    match true with
+  | (g b : bytes) (ty handler scope body : u32) (rest trailing : bool) (at : u32)
+    : (u32, u32) -> match true with
       | _ when generation_failed g -> (0, 0)
-      | _ when ty = type_attempt   -> attempt_within g b scope body rest handler at
-      | _                          -> provide g b handler body rest at
+      | _ when ty = type_attempt   ->
+        attempt_within g b scope body rest trailing handler at
+      | _                          -> provide g b handler body rest trailing at
 
 // alloc p installs p before what it protects and restores the previous
 // provider on every exit.
 let provide :=
-  | (g b : bytes) (handler protected : u32) (rest : bool) (at : u32) : (u32, u32) -> (
+  | (g b : bytes) (handler protected : u32) (rest trailing : bool) (at : u32)
+    : (u32, u32) -> (
     let saved := install_provider g handler at;
     let tasks := part_tasks g;
-    let (ty, operand) := lower_protected g b protected rest;
+    let (ty, operand) := lower_protected g b protected rest trailing;
     let _ := reach_tasks g tasks;
     let _ := restore_provider g saved at;
     (ty, operand)
@@ -300,7 +304,7 @@ let lower_placement :=
       | _ when 0 < next_sibling b body -> failed_pair (lacking g lacking_input at)
       | _ -> (
         let (ty, handler) := alloc_handler g b provider;
-        protect g b ty handler 0 body false at
+        protect g b ty handler 0 body false false at
       )
   )
 
@@ -332,14 +336,15 @@ let restore_provider :=
 
 // What attempt protects runs in a group of its own, which a failure arm
 // inside it ends instead of the function. Its arms undo only what the
-// protected part acquired. So a value from outside that it moves after a step
-// that can fail would have no owner after a failure of that step, and this is
+// protected part acquired. An outer owner moved after every failing step of
+// the attempt stays alive on status 1 and is restored as unwind_perhaps, see
+// restore_attempt in perhaps.lyr; any mixed move between failing steps stays
 // unsupported. The status and the value land in two consecutive variables, and
 // a result that a sequence discards names the first. Any other one is a value, see
 // keep_result. C0 takes the frame words of the group back at its end, so the steps
 // after it reuse its variables.
 let attempt_within :=
-  | (g b : bytes) (scope protected : u32) (rest : bool) (picked at : u32)
+  | (g b : bytes) (scope protected : u32) (rest trailing : bool) (picked at : u32)
     : (u32, u32) -> (
     let given := marked_type g b scope;
     let several := match picked with
@@ -355,7 +360,7 @@ let attempt_within :=
     let before := task_register g 0;
     let mark   := load_word g task_awaited_count;
     let (status, _) := begin_step g at;
-    let (ty, lost) := enclose g b protected rest status;
+    let (ty, lost) := enclose g b protected rest trailing status;
     let raised := raised_types g;
     let flags  := load_word g (generate_failure_base + 4);
     let _      := leave_failures g noted further outer node;
@@ -392,31 +397,41 @@ let attempt_within :=
 // whether an owner from outside moved in it. The variable status reaches what the value
 // does.
 let enclose :=
-  | (g b : bytes) (protected : u32) (rest : bool) (status : u32) : (u32, bool) -> (
-    let floor  := unwind_floor g;
-    let groups := load_word g 40;
-    let flat   := load_word g generate_flat_words;
-    let around := enter_attempt g (unwind_count g);
-    let _      := emit_byte g 40;
+  | (g b : bytes) (protected : u32) (rest trailing : bool) (status : u32)
+    : (u32, bool) -> (
+    let floor       := unwind_floor g;
+    let inner_floor := unwind_count g;
+    let groups      := load_word g 40;
+    let flat        := load_word g generate_flat_words;
+    let outer_given := open_given g 0;
+    let _           := set_given g 8 (local_count g);
+    let prev_left   := given_word g 24;
+    let _           := set_given g 24 0;
+    let around      := enter_attempt g inner_floor;
+    let _           := emit_byte g 40;
     let (reached, past) := enter_wrapper g false status (status + 1);
-    let _      := store_word g 32 (unwind_count g);
+    let _      := store_word g 32 inner_floor;
     let _      := store_word g 40 (groups + 1);
     let tasks  := task_register g 8;
     let _      := set_task_register g 8 (task_register g 0);
-    let (ty, operand) := lower_protected g b protected rest;
-    let _    := set_task_register g 8 tasks;
-    let more := value_region g ty operand;
-    let _    := finish_group g b ty operand (groups + 1);
-    let left := count_entries g 0 (unwind_floor g) 0;
-    let lost := left < enter_attempt g around / 65536;
-    let _    := store_word g 40 groups;
-    let _    := store_word g 32 floor;
-    let _    := store_word g 36 (status + 1);
-    let _    := store_word g generate_flat_words flat;
-    let _    := emit_on_line g 0 ");";
-    let _    := leave_wrapper g false true status (status + 1) reached past;
-    let _    := check_attempt g status (node_start b protected);
-    let _    := set_region g status more;
+    let (ty, operand) := lower_protected g b protected rest trailing;
+    let _     := set_task_register g 8 tasks;
+    let more  := value_region g ty operand;
+    let _     := finish_group g b ty operand (groups + 1);
+    let left  := count_entries g 0 inner_floor 0;
+    let noted := enter_attempt g around;
+    let gone  := left_since g inner_floor prev_left;
+    let _     := store_word g 40 groups;
+    let _     := store_word g 32 floor;
+    let _     := store_word g 36 (status + 1);
+    let _     := store_word g generate_flat_words flat;
+    let _     := emit_on_line g 0 ");";
+    let _     := leave_wrapper g false true status (status + 1) reached past;
+    let _     := check_attempt g status (node_start b protected);
+    let _     := set_region g status more;
+    let lost  := restore_attempt g inner_floor noted left status
+      (node_start b protected) gone;
+    let _     := close_given g outer_given;
     (ty, lost)
   )
 

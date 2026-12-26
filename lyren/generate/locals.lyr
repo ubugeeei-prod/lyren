@@ -6,12 +6,12 @@
 // An owned local is on the unwind stack while it lives. What the sequence still holds
 // at its end is dropped there, after its value is computed, the newest first.
 let lower_sequence :=
-  | (g b : bytes) (first : u32) : (u32, u32) -> (
+  | (g b : bytes) (first : u32) (trailing : bool) : (u32, u32) -> (
     let place := take_tail g first;
     let mark  := local_count g;
     let entry := unwind_count g;
     let start := levels_taken g;
-    let (ty, operand) := lower_steps g b first place entry start;
+    let (ty, operand) := lower_steps g b first place entry start trailing;
     let _ := drop_down g (unwind_count g) entry (node_start b first);
     let _ := store_word g 20 mark;
     let _ := store_word g 28 entry;
@@ -44,9 +44,9 @@ let drop_each :=
 
 // Each element is bound or discarded in turn, and the last one is the value of the
 // sequence, whose entries on the unwind stack lie above entry. It began at start
-// levels of its function. A binding at the end leaves unit.
+// levels of its function. A binding or trailing semicolon at the end leaves unit.
 let lower_steps :=
-  | (g b : bytes) (element place entry start : u32) : (u32, u32) -> (
+  | (g b : bytes) (element place entry start : u32) (trailing : bool) : (u32, u32) -> (
     let rest := next_sibling b element;
     let at   := node_start b element;
     match true with
@@ -54,21 +54,25 @@ let lower_steps :=
       | _ when fills_function g b element place start -> match place with
         | 1 -> (
           let taken := turn_page g b element;
-          lower_steps g b element 1 entry taken
+          lower_steps g b element 1 entry taken trailing
         )
-        | _ -> lower_apart g b element place entry
-      | _ when nests_rest g b element -> nested_binding g b element rest
-      | _ when rest = 0 -> match node_kind b element = tree_binding with
-        | false -> lower g b element
-        | true  -> (
+        | _ -> lower_apart g b element place entry trailing
+      | _ when nests_rest g b element -> nested_binding g b element rest trailing
+      | _ when rest = 0 -> match true with
+        | _ when node_kind b element = tree_binding -> (
           let _ := bind_element g b element 0;
           (type_unit, 0)
         )
+        | _ when trailing -> (
+          let _ := discard_element g b element;
+          (type_unit, 0)
+        )
+        | _ -> lower g b element
       | _ -> (
         let _ := match node_kind b element = tree_binding with
           | true  -> bind_element g b element rest
           | false -> discard_element g b element;
-        lower_steps g b rest place entry start
+        lower_steps g b rest place entry start trailing
       )
   )
 
@@ -119,11 +123,11 @@ let arena_within :=
 
 // The rest of the sequence stands inside such a scope, one level deeper.
 let nested_binding :=
-  | (g b : bytes) (binding rest : u32) : (u32, u32) ->
+  | (g b : bytes) (binding rest : u32) (trailing : bool) : (u32, u32) ->
     match generation_descend g (node_start b binding) with
       | false -> (0, 0)
       | true  -> (
-        let (ty, operand) := open_scope g b binding rest;
+        let (ty, operand) := open_scope g b binding rest trailing;
         let _ := generation_ascend g 0;
         (ty, operand)
       )
@@ -131,7 +135,7 @@ let nested_binding :=
 // let a := arena n; opens a local provider, and let _ := with h; hands the rest of the
 // sequence to a handler. A type before with h is not read yet.
 let open_scope :=
-  | (g b : bytes) (binding rest : u32) : (u32, u32) -> (
+  | (g b : bytes) (binding rest : u32) (trailing : bool) : (u32, u32) -> (
     let patterns := first_child b binding;
     let pattern  := first_child b patterns;
     let after    := next_sibling b patterns;
@@ -144,9 +148,9 @@ let open_scope :=
       | _ when rest = 0 -> not_lowered g at
       | _ when node_kind b after = tree_signature   -> not_lowered g at
       | _ when node_detail b binding = binding_with ->
-        handled_rest g b binding pattern after rest at
+        handled_rest g b binding pattern after rest trailing at
       | _ when opposite (node_kind b pattern = tree_name) -> not_lowered g at
-      | _ -> open_local g b pattern arena kind rest
+      | _ -> open_local g b pattern arena kind rest trailing
   )
 
 // let x := e; binds one name or the wildcard, let x : t := e; does so with the type t,
