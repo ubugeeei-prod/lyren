@@ -156,7 +156,7 @@ let {super} leave :=
 // after rollback with zero clearing overhead.
 let {super} shared :=
   | (b : bytes) (kind x y z : u32) : u32 -> match size b with
-    | 3936904 -> (
+    | 3953292 -> (
       let p    := load32 b 20;
       let top  := load32 b 3900016;
       let h    := (kind * 2654435761 + x) * 2246822519 + y * 3266489917 + z;
@@ -218,7 +218,7 @@ let {super} node :=
 // expressions. A record can end exactly here.
 let {super} blocks :=
   | (b : bytes) : u32 -> match size b with
-    | 3936904 -> 3896760
+    | 3953292 -> 3896760
     | _       -> size b - 7376
 
 // The last module that closed, or zero. It names the one before it, see modules.lyr.
@@ -263,16 +263,16 @@ let {super} brief :=
 let {pub} buckets :=
   | (b : bytes) : u32 -> data_size b - 4096
 
-// The byte length of the arena without its hash-consing table.
+// The byte length of the arena without its hash-consing and memo tables.
 let {super} data_size :=
   | (b : bytes) : u32 -> match size b with
-    | 3936904 -> 3904136
+    | 3953292 -> 3904136
     | _       -> size b
 
 // A program chooses the room of its checker. All need four MiB of memory for this one
-// (including the 32 KiB hash-consing table behind the buckets) but the reporter of
+// (including the 32 KiB hash-consing table and 16 KiB memo tables) but the reporter of
 // goals, which is also a WebAssembly module and has one MiB.
-let {pub} wide : u32    := 3936904
+let {pub} wide : u32    := 3953292
 
 let {super} narrow : u32   := 964136
 
@@ -311,3 +311,233 @@ let {super} zero_inferred :=
 // Most checking errors point at the start of the node that failed.
 let {super} reject_at :=
   | (b : bytes) (reason p : u32) -> reject b reason (at_pos b p)
+
+// Closed-term kernel memo tables behind the 32 KiB hash-consing table in wide
+// arenas: 1,024 derive slots (12 B each at 3936904..3949192), 512 formation
+// slots (8 B each at 3949192..3953288), and a generation word at 3953288.
+let {super} memo_begin :=
+  | (b : bytes) : u32 -> match size b with
+    | 3953292 -> (
+      let next := load32 b 3953288 + 1;
+      match true with
+        | _ when load32 b 52 = 5242880 -> (
+          let _ := clear_memo b 3936904 3953288;
+          store32 b 3953288 1
+        )
+        | _ when next < 5242880 -> store32 b 3953288 next
+        | _ -> (
+          let _ := clear_memo b 3936904 3953288;
+          store32 b 3953288 1
+        )
+    )
+    | _ -> 0
+
+let clear_memo :=
+  | (b : bytes) (at end : u32) : u32 -> match at = end with
+    | true  -> 0
+    | false -> (
+      let _ := store32 b at 0;
+      clear_memo b (at + 4) end
+    )
+
+// Return 0 when term is closed and memoable in [base, perm), 1 to skip memo
+// and keep scope, or a shorter effective scope.
+let {super} memo_scope :=
+  | (b : bytes) (scope kind term : u32) : u32 -> match worth_memo kind with
+    | false -> 1
+    | true  -> match in_perm b term with
+      | false -> 1
+      | true  -> relevant_scope b scope term
+
+// Only non-trivial terms benefit from closed-term memoization. Skip O(1)
+// leaf rules (variables, numerals, universes, bools, nat, usage, sums,
+// constructors, and already-verified opaque definitions).
+let worth_memo :=
+  | (k : u32) : bool -> match k with
+    | 34 -> false
+    | 35 -> false
+    | 49 -> false
+    | 50 -> false
+    | 67 -> false
+    | _  -> 9 < k
+
+// Strip scope bindings strictly newer than term when prepare_evidence
+// confirmed child-before-parent order (byte 25 = 0) and term is in
+// [base, perm).
+let {super} relevant_scope :=
+  | (b : bytes) (scope term : u32) : u32 -> match scope with
+    | 0 -> 0
+    | _ when term < first b scope -> match get (b, 25) with
+      | 0 -> relevant_scope b (third b scope) term
+      | _ -> scope
+    | _ -> scope
+
+let {super} memo_derive_get :=
+  | (b : bytes) (term : u32) : u32 -> match size b with
+    | 3953292 -> (
+      let slot  := 3936904 + (term * 2654435761) % 1024 * 12;
+      let stamp := load32 b (slot + 8);
+      let ok    := match stamp = load32 b 3953288 with
+        | true  -> true
+        | false -> stamp = load32 b 52;
+      match ok with
+        | true  -> match load32 b slot = term with
+          | true  -> load32 b (slot + 4)
+          | false -> 0
+        | false -> 0
+    )
+    | _ -> 0
+
+// Encode constant universes type k (k < 10^9) as 10^9 + k so freshly
+// allocated sort records can be reused across rounds. Permanent results
+// (< perm) keep the current recheck generation; scratch results keep the
+// current round (slot 52, always >= 5,242,880 > gen).
+let {super} memo_derive_save :=
+  | (b : bytes) (term res : u32) : u32 -> match failed b with
+    | true  -> 0
+    | false -> match res with
+      | 0 -> 0
+      | _ when in_perm b res -> memo_derive_put b term res (load32 b 3953288)
+      | _ -> memo_derive_const b term res
+
+let memo_derive_const :=
+  | (b : bytes) (term res : u32) : u32 -> match get (b, res) with
+    | 3 -> (
+      let rank := first b res;
+      match get (b, rank) with
+        | 15 when first b rank = 0 -> match second b rank < 1000000000 with
+          | true  -> memo_derive_put b term (1000000000 + second b rank)
+              (load32 b 3953288)
+          | false -> memo_derive_put b term res (load32 b 52)
+        | _ -> memo_derive_put b term res (load32 b 52)
+    )
+    | _ -> memo_derive_put b term res (load32 b 52)
+
+// Return true when term lies in the immutable [base, perm) region of the
+// current recheck_from call.
+let in_perm :=
+  | (b : bytes) (term : u32) : bool -> match size b with
+    | 3953292 -> (
+      let perm := load32 b 44;
+      let top  := load32 b 3900016;
+      match perm with
+        | 0 -> false
+        | _ -> term - top < perm - top
+    )
+    | _ -> false
+
+let memo_derive_put :=
+  | (b : bytes) (term val stamp : u32) : u32 -> match size b with
+    | 3953292 -> (
+      let slot := 3936904 + (term * 2654435761) % 1024 * 12;
+      let _    := store32 b slot term;
+      let _    := store32 b (slot + 4) val;
+      store32 b (slot + 8) stamp
+    )
+    | _ -> 0
+
+let {super} memo_form_get :=
+  | (b : bytes) (term : u32) : bool -> match size b with
+    | 3953292 -> (
+      let slot := 3949192 + (term * 2654435761) % 512 * 8;
+      match load32 b (slot + 4) = load32 b 3953288 with
+        | true  -> load32 b slot = term
+        | false -> false
+    )
+    | _ -> false
+
+let {super} memo_form_put :=
+  | (b : bytes) (term : u32) : u32 -> match size b with
+    | 3953292 -> (
+      let slot := 3949192 + (term * 2654435761) % 512 * 8;
+      let _    := store32 b slot term;
+      store32 b (slot + 4) (load32 b 3953288)
+    )
+    | _ -> 0
+
+// A list or an obligation can go on with a younger record.
+let {super} check_list :=
+  | (b : bytes) (at : u32) : u32 -> check_fields b at 3 (load32 b 20 - 65620)
+
+// The first fields of a record must each name a record, so that the walk of
+// prepare_evidence has seen all that a rule can read. Zero names nothing. One
+// or two is the end of a chain of levels or a demand. The parts of a term
+// belong in the room below it, since substitution leaves a term alone that is
+// older than the key it replaces. If one lies above, byte 25 stops that
+// shortcut. Substitution does not look into an entry (19).
+let {super} check_fields :=
+  | (b : bytes) (at count room : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let field := load32 b (at + 4 + 4 * count);
+      let slot  := field - 65620;
+      match slot % 20 with
+        | 0 when slot < room -> check_fields b at (count - 1) room
+        | 0 when slot < load32 b 20 - 65620 -> (
+          let _ := match get (b, field) with
+            | 19 -> 0
+            | _  -> put (b, 25, 1);
+          check_fields b at (count - 1) room
+        )
+        | _ when field < 3 -> check_fields b at (count - 1) room
+        | _                -> reject b 38 0
+    )
+
+// How many fields of a term or an entry name others. The next one can hold a
+// cache (10), a number (15, 29) or the index of a component (48). No rule
+// reads the lists of the parser and the elaborator (9, 14, 21, 52, 60, 62).
+let {super} field_count : u32 -> u32 :=
+  | 3  -> 1
+  | 9  -> 0
+  | 10 -> 2
+  | 14 -> 0
+  | 15 -> 1
+  | 21 -> 0
+  | 26 -> 0
+  | 29 -> 2
+  | 48 -> 1
+  | 52 -> 0
+  | 60 -> 0
+  | 62 -> 0
+  | _  -> 3
+
+// The library faces.lyr reads no tags and takes a key and an endpoint for one
+// number. So the lists that a point (65), a cell (55), an atom (54) and the face of a
+// path (64) or a transport (76) name must be what they stand for, also in a type that
+// no rule derives. Each part is older than the whole, so every list ends. The ends of
+// a path (66) must be ends: a clause that converts to them by eta has other fields.
+let {super} check_dimension :=
+  | (b : bytes) (at kind : u32) : u32 -> (
+    let _ := check_fields b at 3 (at - 65620);
+    let x := first b at;
+    let y := second b at;
+    let z := third b at;
+    match kind with
+      | _ when failed b -> 0
+      | 54 when 1 < y   -> reject b 38 0
+      | 54              -> check_part b at z 54
+      | 55 -> (
+        let _ := check_part b at x 54;
+        check_part b at y 55
+      )
+      | 64 -> check_part b at y 55
+      | 76 -> check_part b at y 55
+      | 77 -> check_part b at y 78
+      | 78 -> check_part b at z 61
+      | 84 -> check_part b at z 61
+      | 61 -> (
+        let _ := check_part b at x 55;
+        check_part b at z 61
+      )
+      | _  -> (
+        let _ := check_part b at y 66;
+        check_part b at z 55
+      )
+  )
+
+let check_part :=
+  | (b : bytes) (at part kind : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ when at < part + 1        -> reject b 38 0
+    | _ when get (b, part) = kind   -> 0
+    | _                           -> reject b 38 0

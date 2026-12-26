@@ -8,7 +8,7 @@ let env.package.dependent.kernel_glue
 let env.package.dependent.kernel_paths
 let env.package.dependent.kernel_sums.(derive_constructor, derive_induction, verify_sum)
 let env.package.dependent.substitution
-let env.package.dependent.substitution.(apply, instance)
+let env.package.dependent.substitution.(apply, instance, opened)
 let env.package.dependent.syntax.(fits_word)
 let env.package.dependent.terms
 let env.package.dependent.terms.(universe)
@@ -30,7 +30,11 @@ let {super} first_round := 5242880
 let {super} recheck_from :=
   | (b : bytes) (start : u32) : u32 -> (
     let head := prepare_evidence b start (arena.load32 b 20) 0;
-    verify_chain b head
+    let _    := arena.memo_begin b;
+    let _    := store32 b 44 (arena.load32 b 20);
+    let res  := verify_chain b head;
+    let _    := store32 b 44 0;
+    res
   )
 
 let verify_chain :=
@@ -117,9 +121,11 @@ let {super} verify_value :=
       | 17 when tag_of b value = 12 -> verify_schema b scope value claim
       | _ -> (
         let actual := derive b scope value;
-        match substitution.convertible b actual claim with
-          | true  -> 0
-          | false -> invalid_evidence b
+        match true with
+          | _ when actual = 0     -> invalid_evidence b
+          | _ when actual = claim -> 0
+          | _ when substitution.convertible b actual claim -> 0
+          | _ -> invalid_evidence b
       );
     arena.leave b result
   )
@@ -142,9 +148,29 @@ let verify_schema :=
 
 let {super} derive :=
   | (b : bytes) (scope term : u32) : u32 -> (
-    let _ := arena.enter b;
-    arena.leave b (derive_step b scope term)
+    let _    := arena.enter b;
+    let mode := arena.memo_scope b scope (tag_of b term) term;
+    let res  := match mode with
+      | 0 -> derive_closed b term
+      | 1 -> derive_step b scope term
+      | _ -> derive_step b mode term;
+    arena.leave b res
   )
+
+let derive_closed :=
+  | (b : bytes) (term : u32) : u32 -> match failed b with
+    | true  -> 0
+    | false -> (
+      let hit := arena.memo_derive_get b term;
+      match hit with
+        | 0 -> (
+          let res := derive_step b 0 term;
+          let _   := arena.memo_derive_save b term res;
+          res
+        )
+        | _ when hit < 1000000000 -> hit
+        | _ -> universe b (terms.level b 0 (hit - 1000000000))
+    )
 
 let derive_step :=
   | (b : bytes) (scope term : u32) : u32 ->
@@ -204,8 +230,20 @@ let derive_step :=
 let {super} assumption :=
   | (b : bytes) (scope key : u32) : u32 -> match scope with
     | 0 -> 0
-    | _ when first b scope = key -> second b scope
-    | _                          -> assumption b (third b scope) key
+    | _ when arena.load32 b (scope + 8) = key -> arena.load32 b (scope + 12)
+    | _ -> (
+      let s1 := arena.load32 b (scope + 16);
+      match s1 with
+        | 0 -> 0
+        | _ when arena.load32 b (s1 + 8) = key -> arena.load32 b (s1 + 12)
+        | _ -> (
+          let s2 := arena.load32 b (s1 + 16);
+          match s2 with
+            | 0 -> 0
+            | _ when arena.load32 b (s2 + 8) = key -> arena.load32 b (s2 + 12)
+            | _ -> assumption b (arena.load32 b (s2 + 16)) key
+        )
+    )
 
 let {super} invalid_evidence :=
   | (b : bytes) : u32 -> arena.reject b 38 (arena.load32 b 48)
@@ -229,46 +267,64 @@ let verify_rank :=
     arena.leave b result
   )
 
-// Two paths through a shared tree may reach the same node. A new scope
-// gets a fresh cache key even when the parameter names coincide. The empty
-// scope has key zero, which no index shares. A variable has no assumption
-// there, so only a sum or a constructor can head a closed application. A
-// lambda heads none, since its application would not be normal.
+// Walk a curried spine lazily, accumulating pending substitutions so
+// intermediate binders are not rebound; materialize once at the end.
 let derive_shared :=
   | (b : bytes) (scope term : u32) : u32 ->
-    match tag_of b (first b term) with
-      | 12 -> invalid_evidence b
-      | _  -> derive_neutral b scope term
+    match substitution.cached_application b term scope with
+      | 0 -> (
+        let (ty, env) := derive_spine b scope term;
+        substitution.save_application b term scope (opened b env ty)
+      )
+      | _ -> substitution.cached_application b term scope
 
-let derive_neutral :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let prior := substitution.cached_application b term scope;
-    match prior with
-      | 0 -> substitution.save_application b term scope (derive_call b scope term)
-      | _ -> prior
+let derive_spine :=
+  | (b : bytes) (scope term : u32) : (u32, u32) -> (
+    let _    := arena.enter b;
+    let head := first b term;
+    let base := match tag_of b head with
+      | _ when failed b -> (0, 0)
+      | 12 -> (invalid_evidence b, 0)
+      | 10 -> match substitution.cached_application b head scope with
+        | 0 -> derive_spine b scope head
+        | _ -> (substitution.cached_application b head scope, 0)
+      | _  -> (derive b scope head, 0);
+    let res  := apply_spine b scope base (second b term);
+    let _    := arena.leave b 0;
+    match failed b with
+      | true  -> (0, 0)
+      | false -> res
   )
 
-// Normal applications have neutral heads. Only a Pi can consume a
-// value, and its result may depend on the actual argument. A declared sum
-// and its constructors can also take levels.
-let derive_call :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let head := first b term;
-    let arg  := second b term;
-    let ty   := derive b scope head;
+let apply_spine :=
+  | (b : bytes) (scope : u32) ((ty, env) : (u32, u32)) (arg : u32) : (u32, u32) ->
     match tag_of b ty with
-      | 17 -> (
-        let rank := verify_rank b scope arg;
-        instance b ty rank
-      )
+      | _ when failed b -> (0, 0)
+      | 17 -> step_spine b (first b ty) (verify_rank b scope arg) env (third b ty)
       | 11 -> (
         let actual := derive b scope arg;
-        match substitution.convertible b actual (second b ty) with
-          | false -> invalid_evidence b
-          | true  -> instance b ty arg
+        let dom    := opened b env (second b ty);
+        match true with
+          | _ when actual = 0    -> (invalid_evidence b, 0)
+          | _ when actual = dom  -> step_spine b (first b ty) arg env (third b ty)
+          | _ when substitution.convertible b actual dom ->
+            step_spine b (first b ty) arg env (third b ty)
+          | _                    -> (invalid_evidence b, 0)
       )
-      | _  -> invalid_evidence b
-  )
+      | _ when env = 0 -> (invalid_evidence b, 0)
+      | _              -> apply_spine b scope (opened b env ty, 0) arg
+
+let step_spine :=
+  | (b : bytes) (key arg env body : u32) : (u32, u32) -> match tag_of b body with
+    | _ when failed b              -> (0, 0)
+    | 1 when body = key            -> (arg, 0)
+    | 1                            -> (body, env)
+    | 2                            -> (body, 0)
+    | _ when tag_of b body - 5 < 4 -> (body, 0)
+    | _ when body < key -> match get (b, 25) with
+      | 0 -> (body, env)
+      | _ -> (body, node b 25 0 key arg env)
+    | _                            -> (body, node b 25 0 key arg env)
 
 // A function type or a pair type lives in the maximum of the universes of
 // its domain and of its codomain at a variable of that domain (spec 11).
@@ -312,13 +368,37 @@ let verify_formation :=
     let result := match kind with
       | _ when failed b -> 0
       | _ when terms.primitive_type kind -> 0
-      | 11 -> (
-        let inner := binder_scope b scope term;
-        verify_formation b inner (third b term)
-      )
-      | _  -> sort_rank b (derive_step b scope term);
+      | _ -> verify_form_dispatch b scope kind term;
     arena.leave b result
   )
+
+let verify_form_dispatch :=
+  | (b : bytes) (scope kind term : u32) : u32 -> (
+    let mode := arena.memo_scope b scope kind term;
+    match mode with
+      | 0 -> verify_form_closed b kind term
+      | 1 -> verify_form_step b scope kind term
+      | _ -> verify_form_step b mode kind term
+  )
+
+let verify_form_closed :=
+  | (b : bytes) (kind term : u32) : u32 -> match arena.memo_form_get b term with
+    | true  -> 0
+    | false -> (
+      let r := verify_form_step b 0 kind term;
+      let _ := match failed b with
+        | true  -> 0
+        | false -> arena.memo_form_put b term;
+      r
+    )
+
+let verify_form_step :=
+  | (b : bytes) (scope kind term : u32) : u32 -> match kind with
+    | 11 -> (
+      let inner := binder_scope b scope term;
+      verify_formation b inner (third b term)
+    )
+    | _  -> sort_rank b (derive_step b scope term)
 
 // Pairing (spec 12). The components do not determine the fiber, so a pair
 // carries its type (x : a, b x), which must be well formed. The first
@@ -523,13 +603,13 @@ let prepare_evidence :=
         | _ when 0 < get (b, at + 1) - kind -> arena.reject b 38 0
         | 32 when next = 0 -> arena.reject b 38 0
         | 32 -> (
-          let _ := check_list b at;
+          let _ := arena.check_list b at;
           let _ := store32 b (at + 4) (arena.at_pos b next);
           let _ := store32 b (next + 4) at;
           prepare_evidence b start at next
         )
         | _  -> (
-          let _ := check_list b at;
+          let _ := arena.check_list b at;
           let _ := match kind with
             | 67 -> put (b, at + 2, 0)
             | _  -> 0;
@@ -543,110 +623,23 @@ let prepare_evidence :=
 let prepare_term :=
   | (b : bytes) (at kind : u32) : u32 -> match kind with
     | _ when 0 < arena.obligation kind -> arena.reject b 38 0
-    | 2  -> check_fields b (at + 4) 1 (at - 65620)
+    | 2  -> arena.check_fields b (at + 4) 1 (at - 65620)
     | 10 -> (
       let _ := store32 b (at + 16) 0;
-      check_fields b at 2 (at - 65620)
+      arena.check_fields b at 2 (at - 65620)
     )
-    | 18 -> check_list b at
+    | 18 -> arena.check_list b at
     | 50 -> (
       let _ := put (b, at + 2, 0);
-      check_list b at
+      arena.check_list b at
     )
-    | 54 -> check_dimension b at kind
-    | 55 -> check_dimension b at kind
-    | 64 -> check_dimension b at kind
-    | 65 -> check_dimension b at kind
-    | 76 -> check_dimension b at kind
-    | 77 -> check_dimension b at kind
-    | 78 -> check_dimension b at kind
-    | 61 -> check_dimension b at kind
-    | 84 -> check_dimension b at kind
-    | _  -> check_fields b at (field_count kind) (at - 65620)
-
-// The library faces.lyr reads no tags and takes a key and an endpoint for one
-// number. So the lists that a point (65), a cell (55), an atom (54) and the face of a
-// path (64) or a transport (76) name must be what they stand for, also in a type that
-// no rule derives. Each part is older than the whole, so every list ends. The ends of
-// a path (66) must be ends: a clause that converts to them by eta has other fields.
-let check_dimension :=
-  | (b : bytes) (at kind : u32) : u32 -> (
-    let _ := check_fields b at 3 (at - 65620);
-    let x := first b at;
-    let y := second b at;
-    let z := third b at;
-    match kind with
-      | _ when failed b -> 0
-      | 54 when 1 < y   -> arena.reject b 38 0
-      | 54              -> check_part b at z 54
-      | 55 -> (
-        let _ := check_part b at x 54;
-        check_part b at y 55
-      )
-      | 64 -> check_part b at y 55
-      | 76 -> check_part b at y 55
-      | 77 -> check_part b at y 78
-      | 78 -> check_part b at z 61
-      | 84 -> check_part b at z 61
-      | 61 -> (
-        let _ := check_part b at x 55;
-        check_part b at z 61
-      )
-      | _  -> (
-        let _ := check_part b at y 66;
-        check_part b at z 55
-      )
-  )
-
-let check_part :=
-  | (b : bytes) (at part kind : u32) : u32 -> match part with
-    | 0 -> 0
-    | _ when at < part + 1        -> arena.reject b 38 0
-    | _ when tag_of b part = kind -> 0
-    | _                           -> arena.reject b 38 0
-
-// The first fields of a record must each name a record, so that the walk of
-// prepare_evidence has seen all that a rule can read. Zero names nothing. One
-// or two is the end of a chain of levels or a demand. The parts of a term
-// belong in the room below it, since substitution leaves a term alone that is
-// older than the key it replaces. If one lies above, byte 25 stops that
-// shortcut. Substitution does not look into an entry (19).
-let check_fields :=
-  | (b : bytes) (at count room : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let field := arena.load32 b (at + 4 + 4 * count);
-      let slot  := field - 65620;
-      match slot % 20 with
-        | 0 when slot < room -> check_fields b at (count - 1) room
-        | 0 when slot < arena.load32 b 20 - 65620 -> (
-          let _ := match get (b, field) with
-            | 19 -> 0
-            | _  -> put (b, 25, 1);
-          check_fields b at (count - 1) room
-        )
-        | _ when field < 3 -> check_fields b at (count - 1) room
-        | _                -> arena.reject b 38 0
-    )
-
-// A list or an obligation can go on with a younger record.
-let check_list :=
-  | (b : bytes) (at : u32) : u32 -> check_fields b at 3 (arena.load32 b 20 - 65620)
-
-// How many fields of a term or an entry name others. The next one can hold a
-// cache (10), a number (15, 29) or the index of a component (48). No rule
-// reads the lists of the parser and the elaborator (9, 14, 21, 52, 60, 62).
-let field_count : u32 -> u32 :=
-  | 3  -> 1
-  | 9  -> 0
-  | 10 -> 2
-  | 14 -> 0
-  | 15 -> 1
-  | 21 -> 0
-  | 26 -> 0
-  | 29 -> 2
-  | 48 -> 1
-  | 52 -> 0
-  | 60 -> 0
-  | 62 -> 0
-  | _  -> 3
+    | 54 -> arena.check_dimension b at kind
+    | 55 -> arena.check_dimension b at kind
+    | 64 -> arena.check_dimension b at kind
+    | 65 -> arena.check_dimension b at kind
+    | 76 -> arena.check_dimension b at kind
+    | 77 -> arena.check_dimension b at kind
+    | 78 -> arena.check_dimension b at kind
+    | 61 -> arena.check_dimension b at kind
+    | 84 -> arena.check_dimension b at kind
+    | _  -> arena.check_fields b at (arena.field_count kind) (at - 65620)
