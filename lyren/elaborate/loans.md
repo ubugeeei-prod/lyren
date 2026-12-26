@@ -351,6 +351,11 @@ field or a call has only the type of this use, which may no longer tell two
 type parameters apart, so a call of it keeps the loans of each argument
 whose type fits its result.
 
+A pattern on a [field behind a loan](../.x/tests/ownership/borrows/lent_fields.lyr), as
+in `match d.p with` for `d : mut outer`, reads the field where it is. A name for a part
+that copies holds a copy, so an arm may write the field. A name for any other part would
+be a loan of it and is `unsupported pattern`.
+
 [MEM.BORROW](../.x/tests/ownership/borrows/locals.lyr) shows each case, with
 the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [paths](../.x/tests/ownership/borrows/paths.lyr), the

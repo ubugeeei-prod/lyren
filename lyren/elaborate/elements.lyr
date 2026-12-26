@@ -3,14 +3,37 @@
 // collection. So a match or a let that takes xs[i] apart reads it in place, and its
 // names may stand only for parts that copy. Any other use by value would move the
 // element, or a part of it, and is an ownership error.
+//
+// A field behind a loan is read in place too, since by chapter 26 a loan never permits
+// moving a field out. There a name for a part that does not copy would be a loan of it,
+// which is unsupported. A field of an owned local moves instead, see field_moves.lyr.
 
 // The use of an element by the patterns that take it apart, beside those of
 // ownership.lyr. It reads the place as a use by value does.
 let use_inspect := 4
 
-// One while patterns read such an element. The word lies behind those of arena.lyr that
-// end with elaborate_told.
+// One while patterns read such an element, and two for a field behind a loan. The word
+// lies behind those of arena.lyr that end with elaborate_told.
 let elaborate_kept := 107184
+
+// Whether patterns read what a path selects where it is.
+let reads_in_place :=
+  | (b e : bytes) (node : u32) : bool -> match reads_element b e node with
+    | true  -> true
+    | false -> reads_lent b e node
+
+// Whether a path selects a field from what a name lends, itself or in a field.
+let reads_lent :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let whole := lent_node b e node;
+    let found := named_local b e (projected_place b e whole);
+    match true with
+      | _ when opposite (projects b whole) -> false
+      | _ when found = 0                   -> false
+      | _ when type_kind e (resolve e (binding_type e (found - 1))) - type_ref < 2 ->
+        true
+      | _ -> selects_loan b e whole
+  )
 
 // Whether a path selects an element, or a part of one, from what a name holds.
 let reads_element :=
@@ -31,7 +54,7 @@ let passes_element :=
       | _ -> passes_element b e (first_child b whole)
   )
 
-// The subject of patterns that is such an element. keep_element asks for each pattern
+// The subject of patterns that is read in place. keep_element asks for each pattern
 // whether it leaves the element whole.
 let look_into :=
   | (b e : bytes) (node : u32) : u32 -> (
@@ -39,7 +62,8 @@ let look_into :=
     let kept := match true with
       | _ when elaborate_failed e -> 0
       | _ when copyable e ty      -> 0
-      | _                         -> 1;
+      | _ when reads_element b e node -> 1
+      | _                         -> 2;
     let _ := store_word e elaborate_kept kept;
     ty
   )
@@ -52,21 +76,13 @@ let keep_element :=
     | _ when opposite (index < binding_count e) -> 0
     | _ -> (
       let ty := binding_type e index;
-      let _  := match true with
-        | _ when opposite (copyable e ty) -> leaves_place e ty at
-        | _ when shares_array e ty        -> unsupported e missing_pattern at
-        | _                               -> 0;
+      let _  := match copyable e ty with
+        | true  -> 0
+        | false -> match load_word e elaborate_kept with
+          | 1 -> leaves_place e ty at
+          | _ -> unsupported e missing_pattern at;
       keep_element e (index + 1) at
     )
-
-// Whether native code would share an array with the element that such a name reads: the
-// blocks of the array go back with the element, while the name lives on. What a type
-// parameter stands for may hold one too.
-let shares_array :=
-  | (e : bytes) (ty : u32) : bool -> match true with
-    | _ when keeps_array e ty               -> true
-    | _ when holds_kind e ty type_parameter -> true
-    | _                                     -> holds_kind e ty type_applied
 
 // Whether a use by value may read a part of this type in place.
 let read_whole :=
