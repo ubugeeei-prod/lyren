@@ -403,7 +403,7 @@ value. Status 1 means it failed and already dropped what it held.
   [copied_parts.lyr](copied_parts.lyr). Each path that it spells is one of its 8 values.
   An element that is no number, bool, text, option or tuple without an owner is
   unsupported `expression`. A clause that writes an element holds the loan and reads the
-  others through it.
+  others through it. So does one that reads an element of a vector.
 - **Arrows.** A function meets an arrow where one is written: at an input, a
   result or a binding. It is typed there, whether anything calls it or not, and
   the two tell each other what their type parameters stand for. In
