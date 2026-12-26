@@ -43,16 +43,22 @@ let ask_mutable :=
 
 // Chapter 21 never invents a place for a value, so a mut input takes none. A call may
 // still lend what its argument names, and nothing here follows that for the range
-// (id xs)[0..2] or where its head hides the type, as (pick x) 3.
+// (id xs)[0..2] or where its head hides the type, as (pick x) 3. A call of fail gives
+// nothing at all.
 let refuse_temporary :=
   | (b e : bytes) (node : u32) : u32 -> (
     let at    := node_start b node;
     let lends := match passes_letter b e node with
       | true  -> true
       | false -> hides_letter b e node;
+    let gives := match node_kind b node with
+      | 7 -> opposite (prelude_head b e (first_child b node) word_fail)
+      | _ -> true;
     match lends with
       | true  -> unsupported e missing_expression at
-      | false -> reject_because e reason_nowhere 0 rule_ownership at
+      | false -> match gives with
+        | true  -> reject_because e reason_nowhere 0 rule_ownership at
+        | false -> 0
   )
 
 // The type of what a mut input gets. By chapter 21 the loan that the input expects goes
@@ -61,9 +67,10 @@ let refuse_temporary :=
 let synth_lent :=
   | (b e : bytes) (loan argument how : u32) : u32 -> (
     let inner  := unwrapped b argument;
-    let inward := match how = use_exclusive with
-      | true  -> passes_letter b e inner
-      | false -> false;
+    let inward := match true with
+      | _ when opposite (how = use_exclusive) -> false
+      | _ when chooses_place b inner          -> true
+      | _                                     -> passes_letter b e inner;
     match inward with
       | false -> synth b e argument how
       | true  -> match check_against b e argument loan how with
@@ -107,8 +114,8 @@ let hides_letter :=
       | _                -> kind = type_candidate
   )
 
-// A match or a block gives the value of the place that it ends with, so a write through
-// a loan of that value would be lost. No chapter says whether it lends the place instead.
+// A match or a block, which passes the expected loan on to what it ends with. The word
+// mut in front of one expects none yet.
 let chooses_place :=
   | (b : bytes) (node : u32) : bool -> match node_kind b node with
     | 10 -> true
@@ -187,6 +194,77 @@ let synth_mut_place :=
         let callee := lending_type e (node_start b argument);
         (callee, apply_call b e head callee argument 0)
       )
+
+// Whether a use of type mut t gets no loan from what node gives: node is a value, or a
+// place of a local with no loan on the way. Anything else has a type that tells.
+let ends_lent :=
+  | (b e : bytes) (node kind : u32) : bool -> match true with
+    | _ when opposite (kind = type_mut)    -> false
+    | _ when node_kind b node = tree_apply -> gives_value b e node
+    | _ -> match type_kind e (loan_behind b e node (selected_type b e node)) with
+      | 8  -> false
+      | 9  -> false
+      | 11 -> false
+      | 28 -> false
+      | _  -> true
+
+let gives_value :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let result := stated_result b e node;
+    match type_kind e (resolve e result) with
+      | _ when result = 0 -> match hides_letter b e node with
+        | true  -> false
+        | false -> opposite (prelude_head b e (first_child b node) word_mut)
+      | 8  -> false
+      | 9  -> false
+      | 11 -> false
+      | 28 -> false
+      | 42 -> false
+      | _  -> true
+  )
+
+// Such a node where it is no argument: after a typed name, as a result, and at the end of
+// an arm or of a block. A place that may change is lent as by mut p, and anything else is
+// refused. The type of the loan is noted for the place, so no backend copies it.
+let check_lent :=
+  | (b e : bytes) (node expected : u32) : bool -> (
+    let ty := mut_place_type b e node;
+    let _  := mark_type e (unwrapped b node) ty;
+    meets_expected e expected ty
+  )
+
+// The type of mut p for a place p that nothing calls, with the steps of a call around it
+// as synth_apply takes them. Its loans are those that p gives. In a tuple the next
+// component would read as one more argument.
+let mut_place_type :=
+  | (b e : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> (
+      let at     := node_start b node;
+      let around := open_call e;
+      let duty   := lay_aside e;
+      let duties := open_duties e;
+      let base   := load_word e 64;
+      let top    := load_word e 60;
+      let rows   := loan_count e;
+      let _      := store_word e 64 top;
+      let (callee, loan) := synth_mut_place b e node node;
+      let _ := match elaborate_failed e with
+        | true  -> 0
+        | false -> (
+          let _ := pass_call b e node node rows callee loan 0;
+          end_value e rows held_by_value true
+        );
+      let owing := match take_up e duty with
+        | 0 -> 0
+        | _ -> duty_open;
+      let _     := put (e, carried_duty, newer duty owing);
+      let _     := close_duties e duties loan at;
+      let given := given_region b e callee node loan;
+      let _     := settle_rows e given top at;
+      let _     := store_word e 64 base;
+      leave_call b e node given around
+    )
+    | _ -> unsupported e missing_expression (node_start b node)
 
 let lending_type :=
   | (e : bytes) (at : u32) : u32 -> (

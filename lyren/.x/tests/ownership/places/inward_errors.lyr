@@ -1,0 +1,257 @@
+// MEM.PLACE - 21, Exclusive arguments and explicit mut: ends of an arm or of a block that
+// cannot take the expected loan, and uses that conflict with a place it may lend.
+
+// Every arm needs a place that may change, also one that never runs.
+let fixed_arm := (
+  id := "MEM.PLACE.093",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let y := u32 2;
+        let _ := bump (match true with | true -> x | false -> y);
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 8, text := "y"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+let number_arm := (
+  id := "MEM.PLACE.094",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let _ := bump (match true with | true -> x | false -> 3);
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 7, text := "3"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// A call that states a number gives a new value.
+let call_arm := (
+  id := "MEM.PLACE.095",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let four : () -> u32 := | () -> 4
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let _ := bump (match true with | true -> x | false -> four ());
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 9, text := "four ()"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+let value_block := (
+  id := "MEM.PLACE.096",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let main :=
+      | () -> (
+        bump (let z := u32 1; z + 0)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 6, text := "z + 0"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+let typed_value := (
+  id := "MEM.PLACE.097",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := u32 1;
+        let q : mut u32 := x;
+        q := 5;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 4, text := "x;"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// The match may lend y, whichever arm runs, so y is not free for b.
+let other_origin := (
+  id := "MEM.PLACE.098",
+  source := raw """
+    let two : mut u32 -> mut u32 -> u32 / state :=
+      | a b -> (a := 5; b + 0)
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let y := mut (u32 2);
+        two (match true with | true -> x | false -> y) y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "y) y"),
+    message := "The two inputs could have one place.",
+  ),
+)
+
+let typed_origin := (
+  id := "MEM.PLACE.099",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let y := mut (u32 2);
+        let q : mut u32 := match true with | true -> x | false -> y;
+        y := 7;
+        q := 3;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "y := 7"),
+    message := "The earlier exclusive loan remains live.",
+  ),
+)
+
+let typed_read := (
+  id := "MEM.PLACE.100",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q : mut u32 := (let k := u32 1; x);
+        let n := x + 0;
+        q := 3;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "x"),
+    message := "The earlier exclusive loan remains live.",
+  ),
+)
+
+let moved_owner := (
+  id := "MEM.PLACE.101",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (box (u32 1));
+        let q : mut (box u32) := x;
+        let z := x;
+        q := box 5;
+        match z with | box a -> a
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "x"),
+    message := "The earlier exclusive loan remains live.",
+  ),
+)
+
+// The place ends with the block, before the call could write it.
+let block_local := (
+  id := "MEM.PLACE.102",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let main :=
+      | () -> (
+        bump (let z := mut (u32 1); z)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 6, text := "z)"),
+    message := "The loan outlives the place.",
+  ),
+)
+
+let arm_local := (
+  id := "MEM.PLACE.103",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q : mut u32 := match true with
+          | true  -> x
+          | false -> (
+            let z := mut (u32 1);
+            z
+          );
+        q := 9;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 8, text := "z"),
+    message := "The loan outlives the place.",
+  ),
+)

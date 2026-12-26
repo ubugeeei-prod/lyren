@@ -623,8 +623,8 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and th
   copy too, since a copy made earlier or later could otherwise see the write.
 - What lies behind an exclusive loan may be lent on. A new value has no place, so for
   a `mut` input it is an ownership error. With `id : a -> a` the loan goes inward, and
-  `set (id x) 7` lends `x`. A match or a block only reads the place that it ends with, so
-  `set (match b with | true -> x | false -> y) 7` is unsupported unless it is a loan.
+  `set (id x) 7` lends `x`. So it does into a block and each arm of a match, whose loan
+  may be of any arm's place. `let q : mut u32 := x;` lends `x` too, but no tuple does yet.
 - The value may be a number, a truth value, a text, a product, a record, a sum, an
   option, a result, a cell, a box, an atomic cell, an owner of a nominal type, an
   array, a vector or a [function](updates.md#functions-in-a-place). It may hold no loan,
