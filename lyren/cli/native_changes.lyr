@@ -1,0 +1,191 @@
+// Decide with a native program what the evaluator of the full dialect could not tell of
+// a changed suite. It nests 120 evaluations, and a program that gets further than that
+// may still end. lyr test alone runs a native program, so this one says what a user
+// would see. It costs the generator and the linker, so only these changes get one.
+//
+// A program that never ends stops at its budget, which it has from the linker, see
+// lyren/compiler/backends/native/process_table.lyr. The suite as it is has to pass with
+// half of that. A change stays unclear if the generator refuses the program. It also
+// does if the program may ask the host, for nobody has read what a changed one does to
+// a file.
+
+// The budget of the suite as it is, in billions of records. A changed one has twice as
+// much and spends that in about a second. A suite that ends in the evaluator does not
+// come near to it: a turn of a short loop takes a few thousand.
+let suite_budget : u32 := 50
+
+// How the program of a changed suite ended.
+let native_end := (
+  | passed_early
+  | failed_early
+  | spent_budget
+  | not_run
+)
+
+// The letters of the lanes, see tried_source, of which N asks for a native program.
+// Give each of these results its letter.
+let decide_natively :=
+  | (trial : changed_suite) (targets results : bytes) (count lanes : u32) : u32 ->
+    match trial with
+      | in_image _   -> 0
+      | in_program _ -> 0
+      | in_source (source, _) -> (
+        let places := alloc (count * 4);
+        let asked  := asked_natively results places count 0 0;
+        let _      := keep_letters results places (literal "L") asked;
+        match asked with
+          | 0 -> 0
+          | _ -> match end_natively source suite_budget with
+            | failed_early -> 0
+            | spent_budget -> 0
+            | not_run      -> 0
+            | passed_early -> (
+              let chosen := chosen_rows targets places (alloc (asked * 4)) 0;
+              let work   := mutants (in_program source);
+              let plans  := alloc (asked * 4);
+              let (found, _) := run_lanes work chosen plans asked lanes;
+              take_letters results places found asked
+            )
+      )
+
+// Collect the places of the results with N and return how many there are.
+let asked_natively :=
+  | (results places : bytes) (count i asked : u32) : u32 -> match count - i with
+    | 0 -> asked
+    | _ -> match record_byte (load_word results (i * result_size + 4)) 0 with
+      | 78 -> (
+        let _ := store_word places (asked * 4) (i * result_size + 4);
+        asked_natively results places count (i + 1) (asked + 1)
+      )
+      | _  -> asked_natively results places count (i + 1) asked
+
+let keep_letters :=
+  | (results places : bytes) (letter left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word results (load_word places (left * 4 - 4)) letter;
+      keep_letters results places letter (left - 1)
+    )
+
+let chosen_rows :=
+  | (targets places chosen : bytes) (at : u32) : bytes -> match size chosen - at with
+    | 0 -> chosen
+    | _ -> (
+      let i := load_word places at / result_size;
+      let _ := store_word chosen at (load_word targets (i * 4));
+      chosen_rows targets places chosen (at + 4)
+    )
+
+let take_letters :=
+  | (results places found : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let i      := left - 1;
+      let letter := load_word found (i * result_size + 4);
+      let _      := store_word results (load_word places (i * 4)) letter;
+      take_letters results places found i
+    )
+
+let letter_natively :=
+  | (source : u32) : u32 -> match end_natively source (2 * suite_budget) with
+    | passed_early -> literal "S"
+    | failed_early -> literal "K"
+    | spent_budget -> literal "T"
+    | not_run      -> literal "L"
+
+let end_natively :=
+  | (source billions : u32) : native_end -> match checked_change source with
+    | no_unit -> not_run
+    | is_checked unit -> (
+      let code := generated_text unit |> linked_early billions;
+      match code with
+        | 0 -> not_run
+        | _ -> run_early code
+    )
+
+// The S0 text of the program, or 0 if the generator refuses it.
+let generated_text :=
+  | (unit : accepted) : u32 -> (
+    let plain := plain_image unit;
+    let table := match plain with
+      | 0 -> 0
+      | _ -> ask "next_collect" "" [plain] |> given_by;
+    match table with
+      | 0 -> 0
+      | _ -> (
+        let input := [memory_text usual_memory, plain, table, solution unit];
+        ask "next_generate" "P" input |> given_by
+      )
+  )
+
+let given_by :=
+  | (end : filter_end) : u32 -> match end with
+    | finished output -> output
+    | stopped _       -> 0
+
+// As valued_image has it, with nothing shown.
+let plain_image :=
+  | (unit : accepted) : u32 -> (
+    let accepted (image, _, _, _) := unit;
+    match staged unit with
+      | false -> image
+      | true  -> (
+        let answer := ask "next_run" "K" [image, solution unit] |> given_by;
+        match answer with
+          | 0 -> 0
+          | _ when starts answer "LTI4" -> answer
+          | _                           -> 0
+      )
+  )
+
+let linked_early :=
+  | (billions text : u32) : u32 -> match text with
+    | 0 -> 0
+    | _ when asks_outside text -> 0
+    | _ -> (
+      let unit  := append (joined_runtime text) text;
+      let bound := run_image (tool "bind") unit |> end_of |> given_by;
+      let limit := alloc 4;
+      let _     := store_word limit 0 billions;
+      match bound with
+        | 0 -> 0
+        | _ -> (
+          let image := cat (literal "LRF0") (literal limit) bound;
+          run_image (tool "link") image |> end_of |> given_by
+        )
+    )
+
+// The generator says so in the second line of the text.
+let asks_outside :=
+  | (text : u32) : bool -> (
+    let b := buffer (clipped text 256);
+    equal_chunk b (line_end b 0 + 1) "// It asks the host.\n" 0 21
+  )
+
+// Nobody reads what the program writes to stdout, which can be long. Without a budget
+// left it says so in the last line of stderr.
+let run_early :=
+  | (code : u32) : native_end -> (
+    let program := prepared_process code;
+    let src     := input_fd (literal "");
+    let dst     := io_result (host_open (1, 0, "/dev/null\x00"));
+    let err     := io_result (host_memfd "error\x00");
+    let status  := io_result (host_wait (start_onto program src dst err));
+    let _       := io_result (host_close src);
+    let _       := io_result (host_close dst);
+    let _       := close_prepared program;
+    match status with
+      | 0 -> passed_early
+      | _ -> (
+        let said := read_fd err;
+        let last := " billion steps\n";
+        match length said < size last with
+          | true  -> failed_early
+          | false -> (
+            let tail := slice said (length said - size last) (length said);
+            match is tail last with
+              | true  -> spent_budget
+              | false -> failed_early
+          )
+      )
+  )

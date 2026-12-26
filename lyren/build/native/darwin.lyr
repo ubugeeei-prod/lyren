@@ -42,8 +42,15 @@ let shared_file :=
 let ready_program := new (bytes, u32)
 
 let prepared :=
-  | (object : u32) : ready_program -> (
-    let head   := loader_words (length object) (hash_start object);
+  | (object : u32) : ready_program -> loaded_object object 1
+
+// The object of link, which has buffers of its own and calls write for a whole one.
+let prepared_process :=
+  | (object : u32) : ready_program -> loaded_object object 0
+
+let loaded_object :=
+  | (object buffers : u32) : ready_program -> (
+    let head   := loader_words (length object) (hash_start object) buffers;
     let loader := sibling_path (literal "lyr-run\x00program");
     ready_program (buffer loader, append head object)
   )
@@ -57,10 +64,17 @@ let run_prepared :=
   | (program : ready_program) (src : u32) : u32 -> run_streams program src 2
 
 let run_streams :=
-  | (ready_program (loader, text) : ready_program) (src err : u32) : u32 -> (
+  | (program : ready_program) (src err : u32) : u32 -> (
+    let dst := io_result (host_memfd "output\x00");
+    let pid := start_onto program src dst err;
+    filter_reply pid dst
+  )
+
+// Start a program whose streams are all given, and return its process.
+let start_onto :=
+  | (ready_program (loader, text) : ready_program) (src dst err : u32) : u32 -> (
     let code := input_fd text;
-    let dst  := io_result (host_memfd "output\x00");
-    let pid  := io_result (host_fork  0);
+    let pid  := io_result (host_fork 0);
     match pid with
       | 0 -> (
         let _ := io_result (host_dup (code, 3));
@@ -68,20 +82,21 @@ let run_streams :=
       )
       | _ -> (
         let _ := io_result (host_close code);
-        filter_reply pid dst
+        pid
       )
   )
 
-// The loader refuses an object of another length or digest. The last word
-// says that the program has its streams to itself: it reads a file that only
-// this process holds, and nobody reads its output before it has ended.
+// The loader refuses an object of another length or digest. With 1 as the last word it
+// puts buffers behind each read and write of a byte. That needs a program that has its
+// streams to itself: it reads a file that only this process holds, and nobody reads its
+// output before it has ended.
 let loader_words :=
-  | (n : u32) ((x, y) : (u32, u32)) : u32 -> (
+  | (n : u32) ((x, y) : (u32, u32)) (buffers : u32) : u32 -> (
     let b := alloc 16;
     let _ := store_word b 0  n;
     let _ := store_word b 4  x;
     let _ := store_word b 8  y;
-    let _ := store_word b 12 1;
+    let _ := store_word b 12 buffers;
     literal b
   )
 

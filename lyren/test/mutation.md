@@ -47,8 +47,9 @@ without a change, so a survivor is no failure.
 - `endless N` counts changes with which a run came to no end. They are noticed.
 - `untaken N` counts changes in branches that no suite takes. They count as not noticed,
   but have no row, since `--coverage` names their branches.
-- `unclear N` counts changes with which the evaluator of the full dialect came to a limit
-  that tells nothing. They are left out of `file` and `mutants`.
+- `unclear N` counts changes of a suite in the full dialect that neither the evaluator nor
+  a [native program](#the-full-dialect) could decide. They are left out of `file` and
+  `mutants`.
 - `rejected N` counts changes that do not compile. They are left out in the same way.
 - `mutants N of M` has the sums of the files.
 
@@ -94,11 +95,26 @@ them:
 | a number, `true` or `false`, a condition | as in S0 |
 | a step before `;` whose value nobody takes | nothing happens |
 
-The [evaluator](../interpret/README.md) runs every change. With a wrong sign a recursion
-often gets deeper instead of longer, and then it comes to the limit of 120 nested
-evaluations. A program that ends can do that too, so such a change is `unclear`. A run is
-`endless` when it takes 2,000,000 steps and the suite without a change took less than half
-of them.
+The [evaluator](../interpret/README.md) runs every change. A run is `endless` when it takes
+2,000,000 steps and the suite without a change took less than half of them.
+
+With a wrong sign a recursion often gets deeper instead of longer, and then it comes to
+the limit of 120 nested evaluations. A program that ends can do that too, and a longer
+suite can come to the limit on steps. Such a change runs once more, as the
+[native program](../generate/program.md) that `lyr test` alone would start:
+
+- It survives if that program ends with 0, and every other end is a case that noticed it.
+  A full call stack is one, since `lyr test` alone fails with it too.
+- It is `endless` if the program spends a budget of 100 billion
+  [records](../bootstrap/b0/README.md), which takes about a second. The suite without a
+  change has to pass with half of them.
+- It stays `unclear` if no native program can be built, or if the program may ask the
+  [host](../std/next/host.md) for something or wait for a time. Nobody has read what a
+  changed program would write to a file, so it never starts. This holds for all of a
+  suite that has such an operation in its reach, even where no case comes to it.
+
+[full/limits.lyr](../../tests/coverage/full/limits.lyr) has a change of each kind, and
+[full/asks.lyr](../../tests/coverage/full/asks.lyr) a suite that could write a file.
 
 ## How it works
 
@@ -110,16 +126,17 @@ earlier suite noticed them. The driver puts each into the unit, compiles that wi
 runs it. `--jobs N` says how many of these runs go on at once, and does not change the
 report. For the full dialect [next_changes.lyr](../compiler/inspect/next_changes.lyr) lists
 the changes of the joined source, and the driver runs the checks and the evaluator again
-for each.
+for each. Then [native_changes.lyr](../cli/native_changes.lyr) decides those that the
+evaluator could not.
 
 - A run in S0 ends at the first expectation that fails.
 - Each arm that a run in S0 takes is counted. A run is endless when it takes more than twice as
   many as the suite without a change, and a million on top.
 
-A change costs a compilation and a run of the suite. `//std/cmp:spec` with its 65 changes
-takes a quarter of a second. All 46 suites of this repository with 19,472 changes take 3
-minutes and 40 seconds on four processors, most of it for the long suites of `std/regex`
-and `std/text/unicode`.
+A change costs a compilation and a run of the suite, and one that needs a native program
+30 ms more. `//std/cmp:spec` with its 65 changes takes a quarter of a second. All 46
+suites of this repository with 19,472 changes take 3 minutes and 40 seconds on four
+processors, most of it for the long suites of `std/regex` and `std/text/unicode`.
 
 ## Limits
 

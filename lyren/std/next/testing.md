@@ -68,7 +68,7 @@ ones, [none.lyr](../../../tests/next/testing/none.lyr) has no case, and
 `lyr test --coverage` shows which [branches](../../test/coverage.md#the-full-dialect) of
 the code under test no case takes, and `lyr test --mutate` which
 [changes](../../test/mutation.md#the-full-dialect) of it no case notices. Both run the
-suite in the evaluator.
+suite in the evaluator. A change that comes to a limit there gets a native program.
 
 ## Not yet
 
