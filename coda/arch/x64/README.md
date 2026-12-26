@@ -86,7 +86,7 @@ progress of a long computation.
 | --- | --- |
 | rax, rcx, rdx, r8, r9, r10, rsi, rdi | Values, and the inputs and results of calls in this order. A call may change them all |
 | rbx, rbp, r12, r13 | Values that live across a call. A function restores those that it uses |
-| r11 | Free for the lowerer inside of one operation |
+| r11, xmm0, xmm1 | Free for the lowerer inside of one operation |
 | r14, r15 | The room and the units that are left |
 
 An operand can also be in its slot or, as a literal, in the instruction. So no
@@ -100,6 +100,26 @@ the word.
 
 An i32 has zeros above it in every register and slot. So an operation that takes the
 result of `extend_u` takes the word itself, see [zeros.lyr](zeros.lyr).
+
+## Floats
+
+A [float](../../graph/floats.md) is its bits, in a register or slot of the table above, and an
+`f32` has zeros above it. So the choice of registers, moves, calls, frames and the
+[bound of the stack](../../machine/README.md#the-bound-of-the-stack) are those of words, and
+nothing on the way can change a bit of a NaN. An operation brings the bits into xmm0 and
+xmm1, computes with scalar SSE2 and takes its result out again. That costs moves which a
+choice of registers for floats could save.
+
+- A program starts with `ldmxcsr`. It rounds to nearest, keeps subnormal numbers and faults
+  at nothing, whatever the system had set. Only Linux runs in between, and it gives this
+  register back as it was.
+- The processor hands on the bits of a NaN that goes in, and one that it makes has a sign.
+  So a comparison of the result with itself follows, and a NaN becomes the one of the format.
+- `ucomisd` calls two floats equal if one is a NaN. The predicates of `cmpsd` do not.
+- `cvttsd2si` has one answer, the smallest number, for all that does not fit. So the
+  conversions to words compare again before they trap.
+- There is no conversion of an unsigned word of 64 bits. If its highest bit is set, half of
+  the number is converted and doubled, with the lost bit kept for the rounding.
 
 ## Memory
 
@@ -213,6 +233,7 @@ the files of the unit.
 | [zeros.lyr](zeros.lyr) | Operations that read a word where a longer one is asked for |
 | [moves.lyr](moves.lyr) | Moves that happen at once |
 | [compute.lyr](compute.lyr) | Operations and comparisons |
+| [floats.lyr](floats.lyr) | The same for floats |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
 | [streaks.lyr](streaks.lyr) | Several bytes in a row: which instructions belong together, and which of them are left out |
 | [bursts.lyr](bursts.lyr) | The code for them |

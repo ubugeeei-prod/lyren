@@ -47,6 +47,7 @@ hold.
 | [imports](modules/imports.json) | An import of each origin, with each type at the boundary |
 | [floats](modules/floats.json) | Each [operation on floats](../../../../coda/graph/floats.md) with each type. The bits of a NaN through memory, an edge and a call, a sum over a loop, and endless loops of the operations that take long |
 | [made](modules/made.json) | Floats that no list of types and no literal names |
+| [rounded](modules/rounded.json) | Rounding, subnormal numbers and each source of a NaN, checked by the module itself, conversions to words at their ends, and a conversion right where the units end |
 | [system](modules/system.json) | System calls of Linux with each type at the boundary, ranges at the end of the memory, and calls between other actions |
 | [callbacks](modules/callbacks.json) | A system call with the reach `"all"`, without a `room` |
 | [system_far](modules/system_far.json), [system_half](modules/system_half.json) | Ranges of system calls in memories that end at 2^32 and at 2^31, with lengths and factors on both sides of 2^31 |
@@ -315,8 +316,8 @@ modules](../../../../coda/graph/halves.md) to the module that it reads. A line o
 
 ## Generated modules
 
-[grow.lyr](grow.lyr) writes a random module and a request for it. It takes a
-kind and a seed, and the same two always give the same module. Every run
+[grow.lyr](grow.lyr) writes a random module and a request for it, with the numbers of
+[drawn.lyr](drawn.lyr). It takes a kind and a seed, and the same two always give the same module. Every run
 of such a module ends, since each block that a loop can come back to takes
 one from a budget. The last function of a module is a small leaf, so that
 `inline` has calls to replace. The interpreter and the compiled code have to
@@ -327,6 +328,7 @@ may not add a step to any of them.
 | --- | --- |
 | `tame` | Each has one entry, so the compiler has to support the module |
 | `wild` | An edge may lead to any segment, so some modules are unsupported |
+| `real` | As in a tame one, but with floats, their conversions and calls that pass them. The [programs for Linux](../linux/README.md) use it |
 | `crowded` | As in a tame one, but many more values live at once, also across calls. A function has up to 30 inputs and 20 results. [Suite 55](../machine/README.md) uses it |
 
 To look for faults with more seeds, build `grow`, `run`, `compile`, `optimize`

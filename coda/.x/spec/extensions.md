@@ -97,8 +97,8 @@ gives a reference are invalid. No tool compiles one yet: the compilers and lower
 
 The reader, the verifier, the interpreter and the passes have [these
 floats](../../graph/floats.md), with a conversion to words only toward zero. So have the
-compilers for [WebAssembly and WASI](../../graph/floats.md#in-webassembly). The lowerers answer
-`unsupported type` or `unsupported instruction`.
+compilers for [WebAssembly and WASI](../../graph/floats.md#in-webassembly) and the lowerer
+`x64_linux`. All other lowerers answer `unsupported type` or `unsupported instruction`.
 
 Use binary32 and binary64 with gradual underflow and nearest ties to even.
 Round add, subtract, multiply, divide and square root once at result

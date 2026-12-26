@@ -9,15 +9,17 @@
 // that something is left. A call gives half of the budget to a later
 // function. The last one is a leaf: one block without a call.
 //
+// `real` is as crowded, and its values can also be floats. Those are operands of every
+// operation on floats, and inputs and results of functions and blocks as any other value.
+//
 // A sum goes along every path. Each block mixes a value into it, and it is
 // the first result, so a run that takes another path gives another answer.
 //
 // The functions of a module have the same results. A function is block 0,
 // its segments, and a block that returns its inputs. A segment is one
 // block, or one with two sides below it, which may meet in a fourth.
-// Numbers of four bytes in the state.
-
-let random    := 0
+//
+// The helpers of drawn.lyr stand in front. Numbers of four bytes in the state.
 
 let way       := 4
 
@@ -31,8 +33,8 @@ let budget    := 20
 
 let fresh     := 24
 
-// A list of types is its length and a byte for each, 0 for i32 and 1 for
-// i64.
+// A list of types is its length and a byte for each: 0 for i32, 1 for i64, 2 for f32 and
+// 3 for f64.
 let results := 32
 
 let main :=
@@ -66,15 +68,6 @@ let number :=
     | _ when x - 48 < 10 -> number (read 0) (n * 10 + x - 48)
     | _                  -> n
 
-let store :=
-  | (b : bytes) (at x : u32) : u32 -> (
-    let _ := put (b, at, x % 256);
-    let _ := put (b, at + 1, x / 256   % 256);
-    let _ := put (b, at + 2, x / 65536 % 256);
-    let _ := put (b, at + 3, x / 16777216);
-    x
-  )
-
 // How many there are of something: fewer than the first number, or than the
 // second one in a crowded module.
 let some :=
@@ -82,27 +75,21 @@ let some :=
     | tame    -> pick b few
     | wild    -> pick b few
     | crowded -> pick b many
+    | real    -> pick b many
 
 let kind := (
   | tame
   | wild
   | crowded
+  | real
 )
 
 let kind_of :=
   | (b : bytes) : kind -> match load b way with
     | 119 -> wild
     | 99  -> crowded
+    | 114 -> real
     | _   -> tame
-
-let pick :=
-  | (b : bytes) (n : u32) : u32 ->
-    store b random (load b random * 1664525 + 1013904223) / 65536 % n
-
-let load :=
-  | (b : bytes) (at : u32) : u32 ->
-    get (b, at) + get (b, at + 1) * 256 + get (b, at + 2) * 65536
-      + get (b, at + 3) * 16777216
 
 let types :=
   | (b : bytes) (list count : u32) : u32 -> (
@@ -114,9 +101,16 @@ let types_from :=
   | (b : bytes) (at count : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let _ := put (b, at, pick b 2);
+      let _ := put (b, at, any_type b);
       types_from b (at + 1) (count - 1)
     )
+
+let any_type :=
+  | (b : bytes) : u32 -> match kind_of b with
+    | tame    -> pick b 2
+    | wild    -> pick b 2
+    | crowded -> pick b 2
+    | real    -> pick b 4
 
 // The first input is the budget.
 let signatures :=
@@ -135,25 +129,17 @@ let inputs :=
   | (b : bytes) (list k : u32) : u32 -> match k with
     | _ when k = get (b, list) -> 0
     | _ -> (
-      let _ := write 32;
-      let _ := word b |> signed;
-      let _ := match get (b, list + 1 + k) with
+      let type := get (b, list + 1 + k);
+      let _    := write 32;
+      let _    := low_word b type |> signed;
+      let _    := match type % 2 with
         | 0 -> 0
         | _ -> (
           let _ := write 32;
-          word b |> signed
+          high_word b type |> signed
         );
       inputs b list (k + 1)
     )
-
-// Small numbers are the likely ones, since they decide branches and make
-// operations that a pass can drop.
-let word :=
-  | (b : bytes) : u32 -> match pick b 8 with
-    | 0 -> pick b 65536 * 65536 + pick b 65536
-    | 1 -> 2147483648
-    | 2 -> 4294967295
-    | _ -> pick b 5
 
 let functions_from :=
   | (b : bytes) (f count : u32) : u32 -> (
@@ -200,11 +186,6 @@ let separate :=
     | 0 -> 0
     | _ -> write 44
 
-let type_name :=
-  | (type : u32) : u32 -> match type with
-    | 0 -> show "\"i32\""
-    | _ -> show "\"i64\""
-
 // Choose the forms of all segments, so that an edge can lead forward.
 // Return the number of the last block.
 let plan :=
@@ -248,7 +229,15 @@ let first_block :=
     let _ := constant b 0 0 0;
     let _ := constant b 0 1 0 |> store b ones;
     let _ := constant b 1 1 0;
-    constant b 0 31 0 |> store b sum
+    let _ := constant b 0 31 0 |> store b sum;
+    match kind_of b with
+      | tame    -> 0
+      | wild    -> 0
+      | crowded -> 0
+      | real    -> (
+        let _ := low_word b 2 |> constant_float b 2;
+        low_word b 3 |> constant_float b 3
+      )
   )
 
 // Start a block with these inputs.
@@ -292,7 +281,7 @@ let constant :=
     let _ := type_name type;
     let _ := write 44;
     let _ := signed low;
-    let _ := match type with
+    let _ := match type % 2 with
       | 0 -> 0
       | _ -> (
         let _ := write 44;
@@ -367,12 +356,20 @@ let instructions :=
     | 0 -> 0
     | _ -> (
       let _ := match pick b 8 with
+        | _ when is_floating b -> pick b 16 |> on_floats b
         | 0 -> word b |> constant b (pick b 2) (word b)
         | 1 -> convert b (pick b 3)
         | 2 when f < load b functions -> call b f
         | _                           -> pick b 17 + 1 |> compute b (pick b 2);
       instructions b f (count - 1)
     )
+
+let is_floating :=
+  | (b : bytes) : bool -> match kind_of b with
+    | tame    -> false
+    | wild    -> false
+    | crowded -> false
+    | real    -> pick b 2 = 0
 
 let convert :=
   | (b : bytes) (k : u32) : u32 -> (
@@ -556,6 +553,7 @@ let target :=
   | (b : bytes) (k many : u32) : u32 -> match kind_of b with
     | tame    -> pick b 4 |> tame_target b k many
     | crowded -> pick b 4 |> tame_target b k many
+    | real    -> pick b 4 |> tame_target b k many
     | wild    -> pick b many
 
 let tame_target :=

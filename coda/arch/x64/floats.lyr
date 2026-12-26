@@ -1,0 +1,252 @@
+// Floats on x86-64. A value of type f32 or f64 is its bits in a spot like that of any other
+// value, with zeros above an f32. So moves, slots, calls and the bound of the stack know
+// nothing of floats, and nothing on the way can change a bit of a NaN. An instruction
+// brings the bits into xmm0 and xmm1 and takes its result out again, so no float lives in
+// such a register, and no call has to save one.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.kinds
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.layout
+
+let env.package.arch.debts
+
+let env.package.arch.values
+
+// Every module with floats has code here, but one with a reference has none yet.
+let {pub} must_fit :=
+  | (b : bytes) : u32 -> kinds.must_have_no_references b
+
+// Round to the nearest number and a tie to the even one, keep subnormal numbers, and let no
+// operation fault. A program starts with this. Linux keeps it over its calls.
+let {pub} begin :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let place := encoder.fixed layout.aside;
+    encoder.store_number b 0 8064 place to |> encoder.load_control b place
+  )
+
+// Only a conversion to a word can do something if nobody reads its result.
+let {pub} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> (
+    let op := code.operation b at |> words.floating_of;
+    match tables.spot b v with
+      | 0 -> match op with
+        | words.to_u      -> compute b op at v to
+        | words.to_s      -> compute b op at v to
+        | words.fadd      -> to
+        | words.fsub      -> to
+        | words.fmul      -> to
+        | words.fdiv      -> to
+        | words.fsqrt     -> to
+        | words.feq       -> to
+        | words.flt       -> to
+        | words.fle       -> to
+        | words.bits      -> to
+        | words.from_bits -> to
+        | words.from_u    -> to
+        | words.from_s    -> to
+        | words.widen     -> to
+        | words.narrow    -> to
+      | _ -> compute b op at v to
+  )
+
+// The types of the encoder: 1 for 64 bits.
+let compute :=
+  | (b : bytes) (op : words.floating) (at v to : u32) : u32 -> (
+    let d    := values.target b v;
+    let x    := cells.load b (at + 2);
+    let from := code.input_type  b at % 2;
+    let type := code.result_type b at % 2;
+    let done := match op with
+      | words.fadd  -> arithmetic b encoder.float_add at type d to
+      | words.fsub  -> arithmetic b encoder.float_sub at type d to
+      | words.fmul  -> arithmetic b encoder.float_mul at type d to
+      | words.fdiv  -> arithmetic b encoder.float_div at type d to
+      | words.fsqrt -> (
+        let (it, next) := operand b type x first to;
+        encoder.compute_float b encoder.root type first it next |> result b type d
+      )
+      | words.feq   -> relation b encoder.float_equal   at from d to
+      | words.flt   -> relation b encoder.float_less    at from d to
+      | words.fle   -> relation b encoder.float_at_most at from d to
+      | words.bits  -> values.bring b x d to
+      | words.from_bits -> values.bring b x d to
+      | words.from_u    -> match from with
+        | 0 -> converted b type 1 d x to
+        | _ -> from_wide b type d x to
+      | words.from_s    -> converted b type from d x to
+      | words.widen     -> resized b from d x to
+      | words.narrow    -> resized b from d x to
+      | words.to_u -> match type with
+        | 0 -> narrow_word b from false d x to
+        | _ -> unsigned_word b from d x to
+      | words.to_s -> match type with
+        | 0 -> narrow_word b from true d x to
+        | _ -> signed_word b from d x to;
+    values.keep b v d done
+  )
+
+// The numbers of xmm0 and xmm1.
+let first  := 0
+
+let second := 1
+
+let spare  := encoder.register bank.spare
+
+// Find a float where an instruction for floats can read it: in its slot, or in the given
+// float register.
+let operand :=
+  | (b : bytes) (type v given to : u32) : (encoder.place, u32) -> match v with
+    | _ when constants.is_known b v -> (
+      encoder.register given,
+      values.literal b v bank.spare to |> encoder.load_float b type given spare
+    )
+    | _ -> match values.register b v with
+      | 16 -> (values.place b v, to)
+      | _  -> (
+        encoder.register given,
+        encoder.load_float b type given (values.place b v) to
+      )
+
+// Bring a float into a float register.
+let bring :=
+  | (b : bytes) (type v given to : u32) : u32 -> match v with
+    | _ when constants.is_known b v ->
+      values.literal b v bank.spare to |> encoder.load_float b type given spare
+    | _ -> encoder.load_float b type given (values.place b v) to
+
+let arithmetic :=
+  | (b : bytes) (op at type d to : u32) : u32 -> (
+    let then := bring b type (cells.load b (at + 2)) first to;
+    let (it, next) := operand b type (cells.load b (at + 4)) second then;
+    encoder.compute_float b op type first it next |> result b type d
+  )
+
+// Take the result out of xmm0. The processor hands on the bits of a NaN that goes in and
+// makes one with a sign itself, so each NaN gets the bits that the format states.
+let result :=
+  | (b : bytes) (type d to : u32) : u32 -> (
+    let number := encoder.float_bits b type d first to
+      |> encoder.compare_floats b type first first
+      |> encoder.skip_if b (encoder.opposite encoder.unordered);
+    let next := match type with
+      | 0 -> encoder.literal b d 2143289344 0 number
+      | _ -> encoder.literal b d 0 2146959360 number;
+    encoder.land b number next
+  )
+
+let relation :=
+  | (b : bytes) (which at type d to : u32) : u32 -> (
+    let then := bring b type (cells.load b (at + 2)) first to;
+    let (it, next) := operand b type (cells.load b (at + 4)) second then;
+    encoder.relate_floats b which type first it next
+      |> encoder.float_bits b 0 d first
+      |> encoder.operation_number b words.and 0 d 1
+  )
+
+let resized :=
+  | (b : bytes) (from d x to : u32) : u32 -> (
+    let (it, next) := operand b from x first to;
+    encoder.other_width b from first it next |> result b (1 - from) d
+  )
+
+// The nearest float to a word with a sign. An i32 without one is a positive number of 64
+// bits, since it has zeros above it.
+let converted :=
+  | (b : bytes) (type wide d x to : u32) : u32 -> (
+    let (it, next) := values.anywhere b x bank.spare to;
+    encoder.clear_float b first next
+      |> encoder.float_of b type wide first it
+      |> encoder.float_bits b type d first
+  )
+
+// The processor takes a word of 64 bits for one with a sign. If the highest bit is set,
+// half of the number becomes a float, which is then doubled. The bit that the half loses
+// stays as a one at the end, and so the half is rounded as the whole number would be.
+let from_wide :=
+  | (b : bytes) (type d x to : u32) : u32 -> (
+    let small := values.bring b x bank.spare to
+      |> encoder.clear_float b first
+      |> encoder.compare_zero b 1 bank.spare
+      |> encoder.skip_if b encoder.negative;
+    let large := encoder.float_of b type 1 first spare small |> encoder.skip b;
+    let even  := encoder.land b small large
+      |> encoder.shift_number b encoder.right 1 bank.spare 1
+      |> encoder.skip_if b (encoder.opposite encoder.carry);
+    let done := encoder.operation_number b words.or 1 bank.spare 1 even
+      |> encoder.land b even
+      |> encoder.float_of b type 1 first spare
+      |> encoder.compute_float b encoder.float_add type first (encoder.register first);
+    encoder.land b large done |> encoder.float_bits b type d first
+  )
+
+// The number has to be the same if only its lower half stays, with its sign or with zeros
+// above it. What does not even fit into 64 bits has a zero there and is not zero.
+let narrow_word :=
+  | (b : bytes) (from : u32) (has_sign : bool) (d x to : u32) : u32 -> (
+    let whole := encoder.fixed layout.aside;
+    let next  := bring b from x first to
+      |> encoder.word_of b from bank.spare first
+      |> encoder.store b 1 bank.spare whole;
+    let half := match has_sign with
+      | true  -> encoder.with_sign b bank.spare spare next
+      | false -> encoder.move b 0 bank.spare bank.spare next;
+    encoder.compare_with b 1 bank.spare whole half
+      |> trap_if b encoder.different
+      |> encoder.move b 0 d bank.spare
+  )
+
+// The smallest number can be right, or it says that the float does not fit. It is right if
+// it is the float again. A smaller float with the same number does not exist.
+let signed_word :=
+  | (b : bytes) (from d x to : u32) : u32 -> (
+    let right := bring b from x first to
+      |> encoder.word_of b from bank.spare first
+      |> encoder.compare_number b 1 bank.spare 1
+      |> encoder.skip_if b encoder.no_overflow;
+    encoder.float_of b from 1 second spare right
+      |> encoder.compare_floats b from first second
+      |> trap_if b encoder.different
+      |> trap_if b encoder.unordered
+      |> encoder.land b right
+      |> values.move b d bank.spare
+  )
+
+// A float from 2^63 on loses so much first, and its word gets the highest bit back. If
+// there still is no positive number, the float was below zero, too large or a NaN.
+let unsigned_word :=
+  | (b : bytes) (from d x to : u32) : u32 -> (
+    let right := bring b from x first to
+      |> encoder.word_of b from bank.spare first
+      |> encoder.compare_zero b 1 bank.spare
+      |> encoder.skip_if b (encoder.opposite encoder.negative);
+    let bias := match from with
+      | 0 -> encoder.literal b bank.spare 1593835520 0 right
+      | _ -> encoder.literal b bank.spare 0 1138753536 right;
+    encoder.load_float b from second spare bias
+      |> encoder.compute_float b encoder.float_sub from first (encoder.register second)
+      |> encoder.word_of b from bank.spare first
+      |> encoder.compare_zero b 1 bank.spare
+      |> trap_if b encoder.negative
+      |> encoder.set_bit b bank.spare 63
+      |> encoder.land b right
+      |> values.move b d bank.spare
+  )
+
+let trap_if :=
+  | (b : bytes) (condition to : u32) : u32 ->
+    debts.trap b (branches.jump_if condition) to

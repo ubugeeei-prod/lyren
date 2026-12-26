@@ -271,21 +271,27 @@ let {pub} sum_number :=
   | (b : bytes) (type d x n to : u32) : u32 -> on_place b 141 type d (at (x, n)) to
 
 // The conditions after a comparison of x and y.
-let {pub} equal     := 4
+let {pub} equal       := 4
 
-let {pub} different := 5
+let {pub} different   := 5
 
-let {pub} below     := 2
+let {pub} below       := 2
 
-let {pub} not_below := 3
+let {pub} not_below   := 3
 
-let {pub} above     := 7
+let {pub} above       := 7
 
-let {pub} less      := 12
+let {pub} less        := 12
 
-let {pub} greater   := 15
+let {pub} greater     := 15
 
-let {pub} at_most   := 14
+let {pub} at_most     := 14
+
+let {pub} no_overflow := 1
+
+let {pub} carry       := 2
+
+let {pub} negative    := 8
 
 // The condition for the same operands in the other order.
 let {pub} mirrored :=
@@ -410,3 +416,93 @@ let {pub} land :=
       to
     )
     | false -> text.stop "unsupported size"
+
+// The instructions of SSE2 on one float, which stands in the lowest bits of a register
+// from xmm0 to xmm7. A type of 1 means 64 bits here, too. A byte in front of the
+// instruction says which float it is about, or that it is about a whole register.
+let of_scalar :=
+  | (type : u32) : u32 -> 243 - type
+
+let whole := 102
+
+let on_float :=
+  | (b : bytes) (prefix op wide r : u32) (it : place) (to : u32) : u32 ->
+    byte b prefix to |> on_place b (long + op) wide r it
+
+// `movd x, y` and `movq x, y` take the bits of another register, and `movss` and `movsd`
+// those of a place in the memory. All of them clear the rest of xmm x.
+let {pub} load_float :=
+  | (b : bytes) (type x : u32) (it : place) (to : u32) : u32 -> match it with
+    | register _ -> on_float b whole 110 type x it to
+    | at _       -> on_float b (of_scalar type) 16 0 x it to
+    | fixed _    -> on_float b (of_scalar type) 16 0 x it to
+
+// `movd d, x`, which clears the upper half of d, and `movq d, x`.
+let {pub} float_bits :=
+  | (b : bytes) (type d x to : u32) : u32 ->
+    on_float b whole 126 type x (register d) to
+
+// The operations on two floats, and the root of the second one. The operand can be a
+// float register, which has a number as any other one.
+let {pub} root      := 81
+
+let {pub} float_add := 88
+
+let {pub} float_mul := 89
+
+let {pub} float_sub := 92
+
+let {pub} float_div := 94
+
+let {pub} compute_float :=
+  | (b : bytes) (op type x : u32) (it : place) (to : u32) : u32 ->
+    on_float b (of_scalar type) op 0 x it to
+
+// `cvtss2sd x, y`, and `cvtsd2ss x, y` for a type of 1.
+let {pub} other_width :=
+  | (b : bytes) (type x : u32) (it : place) (to : u32) : u32 ->
+    on_float b (of_scalar type) 90 0 x it to
+
+// `cmpss x, y, relation` fills x with ones or zeros. None of these three relations holds
+// for a NaN.
+let {pub} float_equal   := 0
+
+let {pub} float_less    := 1
+
+let {pub} float_at_most := 2
+
+let {pub} relate_floats :=
+  | (b : bytes) (relation type x : u32) (it : place) (to : u32) : u32 ->
+    on_float b (of_scalar type) 194 0 x it to |> byte b relation
+
+// `ucomiss x, y` sets the flags for `equal`, and `unordered` if one of them is a NaN.
+let {pub} unordered := 10
+
+let {pub} compare_floats :=
+  | (b : bytes) (type x y to : u32) : u32 -> match type with
+    | 0 -> on_two b (long + 46) 0 x y to
+    | _ -> on_float b whole 46 0 x (register y) to
+
+// `xorps x, x` makes a zero. An instruction that writes only the lowest bits of x does not
+// have to wait for the old ones then.
+let {pub} clear_float :=
+  | (b : bytes) (x to : u32) : u32 -> on_two b (long + 87) 0 x x to
+
+// `cvtsi2ss x, [place]` for a word with a sign of 32 bits, or of 64 if it is wide.
+let {pub} float_of :=
+  | (b : bytes) (type wide x : u32) (it : place) (to : u32) : u32 ->
+    on_float b (of_scalar type) 42 wide x it to
+
+// `cvttss2si d, x` gives 64 bits, and drops the fraction. It gives the smallest number for
+// a NaN and for everything that does not fit.
+let {pub} word_of :=
+  | (b : bytes) (type d x to : u32) : u32 ->
+    on_float b (of_scalar type) 44 1 d (register x) to
+
+// `ldmxcsr [place]` says how floats are rounded.
+let {pub} load_control :=
+  | (b : bytes) (it : place) (to : u32) : u32 -> on_place b (long + 174) 0 2 it to
+
+// `bts x, #n` sets bit n of 64.
+let {pub} set_bit :=
+  | (b : bytes) (x n to : u32) : u32 -> on_two b (long + 186) 1 5 x to |> byte b n
