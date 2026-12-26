@@ -62,7 +62,7 @@ use the same names for the same work.
 | `ranges` | The [routines](../machine/README.md#ranges-of-the-memory) for `copy` and `fill`, and where their operands come. riscv64, loongarch64 and ppc64le pass on the [shared ones](../machine/ranges.lyr) |
 | `linux`, `macos`, `board` | What this system has to know about the processor. For Linux that includes `bring`, which copies the [start data](../system/README.md#start-data). A processor without such a file has no programs for the system |
 | `bridges` | For Linux: the code between a call of an [import](../system/README.md#imports) and the system. A processor without it passes on the names of [bridgeless.lyr](../machine/bridgeless.lyr) and refuses imports |
-| `floats` | [Floats](../graph/floats.md): `must_fit` looks for what the processor cannot do, and `instruction` writes an operation. A processor that knows none yet passes on the names of [floatless.lyr](../machine/floatless.lyr) and refuses the module. Only [x86-64](x64/README.md#floats) has them |
+| `floats` | [Floats](../graph/floats.md): `must_fit` looks for what the processor cannot do, and `instruction` writes an operation. A processor that knows none yet passes on the names of [floatless.lyr](../machine/floatless.lyr) and refuses the module. [aarch64](aarch64/README.md#floats) and [x86-64](x64/README.md#floats) have them |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 
 [whole.lyr](../machine/whole.lyr) puts a program together. It takes four names from
@@ -132,8 +132,8 @@ which only x86-64 has, gets rdi, rsi, rdx and the stack pointer. It takes everyt
 from the context that rdx points to. A program starts no thread, and its handler never
 returns.
 
-Nothing there changes how the processor rounds. So a program with
-[floats](x64/README.md#floats) sets that once, where it starts.
+Nothing there changes how the processor rounds. So a program for a
+processor with `floats` sets that once, where it starts.
 
 QEMU leaves more registers alone than Linux does. So a program that relies on one of them
 still runs there and fails on a real machine. The [suite](../../tests/compiler/coda/linux/README.md#a-strange-system)

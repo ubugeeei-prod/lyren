@@ -46,6 +46,7 @@ hold.
 | [ranges](modules/ranges.json) | `copy` and `fill` of words and single bytes, up, down and at both ends of the memory, with all registers in use, and the wide accesses with values in registers, in slots and as literals |
 | [imports](modules/imports.json) | An import of each origin, with each type at the boundary |
 | [floats](modules/floats.json) | Each [operation on floats](../../../../coda/graph/floats.md) with each type. The bits of a NaN through memory, an edge and a call, a sum over a loop, and endless loops of the operations that take long |
+| [scalars](modules/scalars.json) | Floats at the boundary of an export for C, beside words, without an action |
 | [made](modules/made.json) | Floats that no list of types and no literal names |
 | [rounded](modules/rounded.json) | Rounding, subnormal numbers and each source of a NaN, checked by the module itself, conversions to words at their ends, and a conversion right where the units end |
 | [system](modules/system.json) | System calls of Linux with each type at the boundary, ranges at the end of the memory, and calls between other actions |
@@ -140,8 +141,8 @@ to notice it. The results come from the same exact arithmetic
 as those of floats.json below. Requests and answers give a float as its bits. `not_fused`
 rounds a product to the number that the sum behind it takes away, so a fused operation would
 leave a rest there. In `ruled` another order of the sums rounds elsewhere. The tables of
-refusals for the compilers, for `narrow` and for [Linux](../linux/README.md),
-[macOS](../machine/README.md) and a [board](../board/README.md) have a line for a type and
+refusals for the compilers, for `narrow`, for a [board](../board/README.md) and for the
+processors of [Linux](../linux/README.md) that know no floats have a line for a type and
 one for an operation.
 
 Those of [references.txt](references.txt) call through

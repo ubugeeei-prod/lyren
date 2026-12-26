@@ -258,11 +258,11 @@ let check_left_out :=
     let module := run_filter path (literal "r70");
     let dead   := append (literal "write dead\n") module;
     let less   := run_filter (under coda "optimize") dead;
-    let _      := gives coda "some inputs\n"             module module;
-    let _      := gives coda "some inputs inputs\n"      module module;
+    let _      := gives coda "some inputs\n" module module;
+    let _      := gives coda "some inputs inputs\n" module module;
     let _      := gives coda "some inputs inputs dead\n" module less;
-    let _      := stops coda "write inputs\n"            module "unsupported size";
-    let _      := stops coda "some inputs nothing\n"     module "unknown pass";
+    let _      := stops coda "write inputs\n" module "unsupported size";
+    let _      := stops coda "some inputs nothing\n" module "unknown pass";
     stops coda "some inputs\n" (append module module) "P"
   )
 
@@ -278,8 +278,58 @@ let gives :=
 let stops :=
   | (coda : u32) (request : bytes) (module : u32) (reason : bytes) : u32 ->
     match improved coda "limits" (append (literal request) module) with
-      | given _          -> fail "Coda has to refuse this request.\n"
+      | given _ -> fail "Coda has to refuse this request.\n"
       | refused (_, why) -> (
         let start := slice why 0 (size reason);
         ensure (is start reason) "Coda refuses this for another reason.\n"
       )
+
+// A program computes the reference rows of floats on this machine, and compares the results
+// with those of the table itself, before and after the passes. No tool of the package has
+// floats, so nothing else here starts such code. On a Mac only this does.
+let check_floats :=
+  | (at : place) : u32 -> (
+    let place (tools := tools, ..) := at;
+    let unit   := literal "tests/compiler/coda/graph/float_rows.lyr";
+    let writer := compile_filter tools "float_rows" unit;
+    let path   := direct_program at (literal "float_rows") writer;
+    let _      := check_rows at path "tests/compiler/coda/graph/floats.json";
+    check_rows at path "tests/compiler/coda/graph/conversions.json"
+  )
+
+let check_rows :=
+  | (at : place) (writer : u32) (table : bytes) : u32 -> (
+    let place (coda := coda, ..) := at;
+    let module := literal table |> file |> run_filter writer;
+    let _      := rows_agree at module;
+    match improved coda "float_rows" (append (literal "all\n") module) with
+      | given better           -> rows_agree at better
+      | refused (program, why) -> refuses_rows program why
+  )
+
+let refuses_rows :=
+  | (program : bytes) (why : u32) : u32 -> (
+    let _ := refusal_line "float_rows" program why;
+    fail "Coda refused a program with floats.\n"
+  )
+
+// The program gets the number 0, which asks for all rows that do not trap. It writes the
+// number of each wrong one.
+let rows_agree :=
+  | (at : place) (module : u32) : u32 -> (
+    let place (coda := coda, kind := kind, ..) := at;
+    let made := match kind with
+      | linux      -> program_of coda module
+      | mac (_, _) -> object_of coda module;
+    match made with
+      | refused (program, why) -> refuses_rows program why
+      | given code -> (
+        let name := literal "float_rows";
+        let path := match kind with
+          | linux      -> keep_program (native_dir at) name code
+          | mac (_, _) -> link_object at (native_dir at) name code;
+        let status := filter_status path (literal "\x00\x00");
+        let _      := ensure (status = 0) "A program with floats failed.\n";
+        ensure (length (stream 1) = 0) "A row of floats has another result.\n"
+      )
+  )

@@ -59,7 +59,8 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
-an assembler: Apple clang 17.0.0, and GNU as 2.42 for the five others. GNU as also gave
+an assembler: Apple clang 17.0.0, and GNU as 2.42 for the five others. GNU as 2.38 gave the
+codes for floats on aarch64 and x86-64, and GNU as also gave
 those of the accesses of two bytes, of the loads and stores with an address in a register
 and of `rep movsb` and `rep stosb`. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
@@ -163,6 +164,12 @@ and [memory.lyr](memory.lyr) the loads and stores. The arithmetic is that of the
 interpreter, whose results [suite 3](../graph/README.md#runs) compares with
 Python.
 
+[scalars.lyr](scalars.lyr) has the instructions for floats. The caller of the model rounds
+toward zero, loses subnormal numbers and has one NaN for all. The model stops if the code
+computes with a float before it has set its own way, and if it returns or calls a function of
+the system without giving that back. It hands on the bits of a NaN, as the processor does,
+and stops at a conversion to a word that does not have the number.
+
 The model stops at any word that it does not know, and at a load or store
 outside of the inputs, the results, the stack in use and the memory that the
 program asked for. Registers and the stack start with odd numbers. At the end
@@ -181,7 +188,7 @@ is that of the interpreter, but without fuel.
   module of more than 65,536 instructions, with calls from both ends of it to one
   function.
 - Modules of [grow.lyr](../graph/README.md#generated-modules) run in the
-  interpreter and on the model, 40 of each kind. The crowded ones have more than
+  interpreter and on the model, 40 of each kind, also of the kind with floats. The crowded ones have more than
   100 values in slots at once.
 
 ## Object files

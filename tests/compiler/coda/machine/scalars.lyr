@@ -1,0 +1,247 @@
+// The part of the model of aarch64 that computes with floats. As in processor.lyr a word
+// is taken apart as the manual says. The arithmetic is that of the interpreter, whose
+// results suite 3 compares with those of exact fractions.
+//
+// Two things differ from the interpreter, since the processor does them. It hands on the
+// bits of a NaN that goes in. And it takes the nearest word where a float has none, which
+// no lowered code may ask for, so the model stops there.
+let env.deps.coda.graph.words
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.deps.coda.graph.number
+
+let env.deps.coda.graph.floats
+
+let env.package.compiler.coda.machine.state
+
+// Nothing may compute before the code has set how it rounds.
+let {pub} step :=
+  | (m : bytes) (at w : u32) : u32 -> (
+    let _ := match cells.load4 m state.mode with
+      | 0 -> 0
+      | _ -> text.stop "floats that round in the way of the caller";
+    let _ := state.need (state.field w 24 5) 30;
+    let _ := state.need (state.field w 29 2 + 2 * state.field w 23 1) 0;
+    let _ := state.need (state.field w 21 1) 1;
+    let _ := match state.field w 10 6 with
+      | 0 -> between m w
+      | _ -> (
+        let _ := state.need (state.type_of w) 0;
+        match state.field w 10 6 with
+          | 8 -> compare m w
+          | _ when state.field w 10 5 = 16 -> on_one m w
+          | _ when state.field w 10 2 = 2  -> on_two m w
+          | _                              -> state.unknown w
+      );
+    at + 4
+  )
+
+// Moves and conversions between the two kinds of registers.
+let between :=
+  | (m : bytes) (w : u32) : u32 -> (
+    let wide := state.type_of w;
+    let type := kind w;
+    let n    := state.first  w;
+    let d    := state.target w;
+    match state.field w 16 5 with
+      | 2  -> to_float m words.from_s wide type n d
+      | 3  -> to_float m words.from_u wide type n d
+      | 6  -> (
+        let _ := state.need wide (type - 2);
+        let (low, high) := value m type n;
+        state.give m d low high
+      )
+      | 7  -> (
+        let _ := state.need wide (type - 2);
+        let (low, high) := state.value m wide n;
+        state.set_float m d low high
+      )
+      | 24 -> to_word m words.to_s type wide n d
+      | 25 -> to_word m words.to_u type wide n d
+      | _  -> state.unknown w
+  )
+
+let value :=
+  | (m : bytes) (type n : u32) : (u32, u32) -> (
+    let (low, high) := state.float m n;
+    match type with
+      | 2 -> (low, 0)
+      | _ -> (low, high)
+  )
+
+// The type of the floats in a word, as words.lyr counts it.
+let kind :=
+  | (w : u32) : u32 -> 2 + state.field w 22 1
+
+let to_float :=
+  | (m : bytes) (op : words.floating) (wide type n d : u32) : u32 -> (
+    let (al, ah)    := state.value m wide n;
+    let (low, high) := compute op wide type al ah 0 0;
+    state.set_float m d low high
+  )
+
+let compute :=
+  | (op : words.floating) (from to al ah bl bh : u32) : (u32, u32) -> (
+    let (it, low, high) := floats.compute op from to al ah bl bh;
+    match it with
+      | number.defined -> (low, high)
+      | number.trapped -> (text.stop "a float without a word", 0)
+  )
+
+let to_word :=
+  | (m : bytes) (op : words.floating) (type wide n d : u32) : u32 -> (
+    let (al, ah)    := value m type n;
+    let (low, high) := compute op type wide al ah 0 0;
+    state.give m d low high
+  )
+
+let on_one :=
+  | (m : bytes) (w : u32) : u32 -> (
+    let type := kind w;
+    let (al, ah)    := state.first w |> value m type;
+    let (low, high) := match state.field w 15 6 with
+      | 2  -> opposite type al ah
+      | 3  -> (
+        let (rl, rh) := compute words.fsqrt type type al ah 0 0;
+        kept type al ah al ah rl rh
+      )
+      | 4  -> narrowed w al ah
+      | 5  -> widened w al ah
+      | 11 -> whole type al ah
+      | _  -> (state.unknown w, 0);
+    state.set_float m (state.target w) low high
+  )
+
+let opposite :=
+  | (type low high : u32) : (u32, u32) -> match type with
+    | 2 -> (low + 2147483648, 0)
+    | _ -> (low, high + 2147483648)
+
+// The highest bits of the fraction of a NaN go on into the other type.
+let narrowed :=
+  | (w al ah : u32) : (u32, u32) -> (
+    let _ := state.need (kind w) 3;
+    match is_nan 3 al ah with
+      | false -> compute words.narrow 3 2 al ah 0 0
+      | true  -> (
+        let sign := ah / 2147483648 * 2147483648;
+        (sign + 2143289344 + ah % 524288 * 8 + al / 536870912, 0)
+      )
+  )
+
+let widened :=
+  | (w al ah : u32) : (u32, u32) -> (
+    let _ := state.need (kind w) 2;
+    match is_nan 2 al ah with
+      | false -> compute words.widen 2 3 al ah 0 0
+      | true  -> (
+        let sign := al / 2147483648 * 2147483648;
+        (al % 8 * 536870912, sign + 2146959360 + al % 4194304 / 8)
+      )
+  )
+
+// Drop the bits of the fraction that are below 1. A float whose exponent says that it has
+// none stays, and so does one that is not finite.
+let whole :=
+  | (type low high : u32) : (u32, u32) -> match type with
+    | 2 -> (
+      let e := low / 8388608 % 256;
+      match e with
+        | _ when e < 127 -> (low / 2147483648 * 2147483648, 0)
+        | _ when e < 150 -> (cleared low (150 - e), 0)
+        | _              -> (low, 0)
+    )
+    | _ -> (
+      let e := high / 1048576 % 2048;
+      match e with
+        | _ when e < 1023 -> (0, high / 2147483648 * 2147483648)
+        | _ when e < 1044 -> (0, cleared high (1043 - e))
+        | _ when e < 1075 -> (cleared low (1075 - e), high)
+        | _               -> (low, high)
+    )
+
+let cleared :=
+  | (n count : u32) : u32 -> n - n % number.power count
+
+let on_two :=
+  | (m : bytes) (w : u32) : u32 -> (
+    let type := kind w;
+    let (al, ah) := state.first  w |> value m type;
+    let (bl, bh) := state.second w |> value m type;
+    let op := match state.field w 12 4 with
+      | 0 -> words.fmul
+      | 1 -> words.fdiv
+      | 2 -> words.fadd
+      | 3 -> words.fsub
+      | _ -> (
+        let _ := state.unknown w;
+        words.fadd
+      );
+    let (rl, rh)    := compute op type type al ah bl bh;
+    let (low, high) := kept type al ah bl bh rl rh;
+    state.set_float m (state.target w) low high
+  )
+
+// If an input is a NaN, the result has its bits, and the highest one of its fraction.
+let kept :=
+  | (type al ah bl bh low high : u32) : (u32, u32) -> match true with
+    | _ when is_nan type al ah -> quiet type al ah
+    | _ when is_nan type bl bh -> quiet type bl bh
+    | _                        -> (low, high)
+
+let is_nan :=
+  | (type low high : u32) : bool -> match type with
+    | 2 -> 4278190080 < 2 * low
+    | _ -> match 2 * high with
+      | 4292870144 -> 0 < low
+      | _          -> 4292870144 < 2 * high
+
+let quiet :=
+  | (type low high : u32) : (u32, u32) -> match type with
+    | 2 -> match low / 4194304 % 2 with
+      | 0 -> (low + 4194304, 0)
+      | _ -> (low, 0)
+    | _ -> match high / 524288 % 2 with
+      | 0 -> (low, high + 524288)
+      | _ -> (low, high)
+
+// Four flags, from the highest one on: below, equal, not below, and one of both is a NaN.
+let compare :=
+  | (m : bytes) (w : u32) : u32 -> (
+    let type := kind w;
+    let (al, ah) := state.first w |> value m type;
+    let (bl, bh) := match state.target w with
+      | 0 -> state.second w |> value m type
+      | 8 -> (state.need (state.second w) 0, 0)
+      | _ -> (state.unknown w, 0);
+    let (equal, _) := compute words.feq type 0 al ah bl bh;
+    let (below, _) := compute words.flt type 0 al ah bl bh;
+    let (above, _) := compute words.flt type 0 bl bh al ah;
+    let _ := cells.store4 m state.compared state.floating;
+    let _ := cells.store4 m (state.compared + 4) below;
+    let _ := cells.store4 m (state.compared + 8) equal;
+    let _ := cells.store4 m (state.compared + 12) (1 - below);
+    cells.store4 m (state.compared + 16) (1 - below - equal - above)
+  )
+
+// What a condition says about the four flags. An odd condition is the opposite of the one
+// before it, so there is one answer for both.
+let {pub} relation :=
+  | (m : bytes) (pair : u32) : u32 -> (
+    let below     := cells.load4 m (state.compared + 4);
+    let equal     := cells.load4 m (state.compared + 8);
+    let not_below := cells.load4 m (state.compared + 12);
+    let unordered := cells.load4 m (state.compared + 16);
+    match pair with
+      | 0 -> equal
+      | 1 -> not_below
+      | 2 -> below
+      | 3 -> unordered
+      | 4 -> not_below * (1 - equal)
+      | 5 -> 1 - below - unordered
+      | 6 -> (1 - below - unordered) * (1 - equal)
+      | _ -> state.unknown pair
+  )

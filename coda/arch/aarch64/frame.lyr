@@ -4,7 +4,10 @@
 // has the lowest place that the stack may reach. The entry keeps x29 and x30
 // in the first two words and x19 to x28 of its caller behind them.
 //
-// The words from 14 on pass the values that have no register, from a call to
+// Word 14 has how the caller rounds floats, since the functions round in their own way. A
+// function of the system gets it back while it runs.
+//
+// The words from 16 on pass the values that have no register, from a call to
 // the function, from a return to the caller, and between the entry and both.
 // They are full only for a moment: the code fills them right before a call, a
 // tail call or a return, and the code that goes on empties them first. So one
@@ -27,6 +30,8 @@ let env.package.arch.steps
 
 let {pub} limit := 13
 
+let rounding    := 14
+
 // Open and close the frame of an entry.
 let {pub} open :=
   | (b : bytes) (to : u32) : u32 -> (
@@ -37,11 +42,15 @@ let {pub} open :=
     encoder.push_two b 29 30 steps.own_words next
       |> callers b saving
       |> encoder.add_number b 1 29 encoder.stack 0
+      |> encoder.mode b bank.spare
+      |> encoder.store b bank.spare 29 rounding
+      |> round b
   )
 
 let {pub} close :=
   | (b : bytes) (to : u32) : u32 -> (
-    let next := encoder.add_number b 1 encoder.stack 29 0 to
+    let next := round_as_caller b to
+      |> encoder.add_number b 1 encoder.stack 29 0
       |> callers b restoring
       |> encoder.pop_two b 29 30 steps.own_words;
     match cells.load b tables.passed_words with
@@ -50,6 +59,15 @@ let {pub} close :=
         encoder.add_number b 1 encoder.stack encoder.stack (sizes.passed_bytes b) next
           |> encoder.return b
   )
+
+// Round to the nearest number and a tie to the even one, keep subnormal numbers, and let no
+// operation fault. All bits that say something else are zero for that.
+let {pub} round :=
+  | (b : bytes) (to : u32) : u32 -> encoder.set_mode b 31 to
+
+let {pub} round_as_caller :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.load b bank.spare 29 rounding to |> encoder.set_mode b bank.spare
 
 // Only a function with a call can take part in endless recursion, so only
 // such a one looks whether there is room.

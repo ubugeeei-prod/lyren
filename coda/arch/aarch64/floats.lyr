@@ -1,1 +1,175 @@
-let {pub} env.package.machine.floatless.(instruction, must_fit)
+// Floats on aarch64. A value of type f32 or f64 is its bits in a spot like that of any
+// other value, with zeros above an f32. So moves, slots, calls and the bound of the stack
+// know nothing of floats, and nothing on the way can change a bit of a NaN. An instruction
+// brings the bits into d0 and d1 and takes its result out again. No float lives in such a
+// register, so no call has to save one, and an entry changes none that its caller keeps.
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.kinds
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+// Every module with floats has code here, but one with a reference has none yet.
+let {pub} must_fit :=
+  | (b : bytes) : u32 -> kinds.must_have_no_references b
+
+// Only a conversion to a word can do something if nobody reads its result.
+let {pub} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> (
+    let op := code.operation b at |> words.floating_of;
+    match tables.spot b v with
+      | 0 -> match op with
+        | words.to_u      -> compute b op at v to
+        | words.to_s      -> compute b op at v to
+        | words.fadd      -> to
+        | words.fsub      -> to
+        | words.fmul      -> to
+        | words.fdiv      -> to
+        | words.fsqrt     -> to
+        | words.feq       -> to
+        | words.flt       -> to
+        | words.fle       -> to
+        | words.bits      -> to
+        | words.from_bits -> to
+        | words.from_u    -> to
+        | words.from_s    -> to
+        | words.widen     -> to
+        | words.narrow    -> to
+      | _ -> compute b op at v to
+  )
+
+// The types of the encoder: 1 for 64 bits.
+let compute :=
+  | (b : bytes) (op : words.floating) (at v to : u32) : u32 -> (
+    let d    := bring.target b v;
+    let from := code.input_type  b at % 2;
+    let type := code.result_type b at % 2;
+    let done := match op with
+      | words.fadd  -> arithmetic b encoder.float_add at type d to
+      | words.fsub  -> arithmetic b encoder.float_sub at type d to
+      | words.fmul  -> arithmetic b encoder.float_mul at type d to
+      | words.fdiv  -> arithmetic b encoder.float_div at type d to
+      | words.fsqrt ->
+        input b type at to |> encoder.root b type first first |> result b type d
+      | words.feq   -> relation b encoder.equal     at from d to
+      | words.flt   -> relation b encoder.negative  at from d to
+      | words.fle   -> relation b encoder.not_above at from d to
+      | words.bits  -> same b at d to
+      | words.from_bits -> same b at d to
+      | words.from_u    -> converted b encoder.unsigned at from type d to
+      | words.from_s    -> converted b encoder.signed   at from type d to
+      | words.widen     -> resized b at from type d to
+      | words.narrow    -> resized b at from type d to
+      | words.to_u ->
+        input b from at to
+          |> encoder.whole b from first first
+          |> below_limit b from (type + 1) encoder.unsigned
+          |> encoder.compare_float_zero b from first
+          |> trap_if b encoder.negative
+          |> encoder.word_of b encoder.unsigned from type d first
+      | words.to_s ->
+        input b from at to
+          |> encoder.whole b from first first
+          |> below_limit b from (type + 1) encoder.signed
+          |> encoder.negate b from second second
+          |> encoder.compare_floats b from first second
+          |> trap_if b encoder.negative
+          |> encoder.word_of b encoder.signed from type d first;
+    bring.keep b v d done
+  )
+
+// The numbers of d0 and d1.
+let first  := 0
+
+let second := 1
+
+// Bring the first operand into d0, and both into d0 and d1.
+let input :=
+  | (b : bytes) (type at to : u32) : u32 -> (
+    let (x, next) := bring.operand b (at + 2) bank.spare to;
+    encoder.load_float b type first x next
+  )
+
+let inputs :=
+  | (b : bytes) (type at to : u32) : u32 -> (
+    let then := input b type at to;
+    let (y, next) := bring.operand b (at + 4) bank.spare then;
+    encoder.load_float b type second y next
+  )
+
+let arithmetic :=
+  | (b : bytes) (op at type d to : u32) : u32 ->
+    inputs b type at to
+      |> encoder.compute_float b op type first first second
+      |> result b type d
+
+// Take the result out of d0. The processor hands on the bits of a NaN that goes in, so
+// each NaN gets the bits that the format states. Only a NaN is not equal to itself, and
+// then the comparison sets the flag for an overflow.
+let result :=
+  | (b : bytes) (type d to : u32) : u32 -> (
+    let next := encoder.float_bits b type d first to
+      |> encoder.compare_floats b type first first;
+    let nan := match type with
+      | 0 -> encoder.literal b bank.other 2143289344 0 next
+      | _ -> encoder.literal b bank.other 0 2146959360 next;
+    encoder.choose b d d bank.other encoder.no_overflow nan
+  )
+
+// Each of the three conditions says no if one of the floats is a NaN.
+let relation :=
+  | (b : bytes) (condition at type d to : u32) : u32 ->
+    inputs b type at to
+      |> encoder.compare_floats b type first second
+      |> encoder.set_if b d condition
+
+let same :=
+  | (b : bytes) (at d to : u32) : u32 -> (
+    let (x, next) := bring.operand b (at + 2) bank.spare to;
+    match x with
+      | _ when x = d -> next
+      | _            -> encoder.move b d x next
+  )
+
+// The nearest float to a word. No word is a NaN.
+let converted :=
+  | (b : bytes) (way at wide type d to : u32) : u32 -> (
+    let (x, next) := bring.operand b (at + 2) bank.spare to;
+    encoder.float_of b way type wide first x next |> encoder.float_bits b type d first
+  )
+
+let resized :=
+  | (b : bytes) (at from type d to : u32) : u32 ->
+    input b from at to
+      |> encoder.other_width b from first first
+      |> result b type d
+
+// Trap unless the number in d0 is below the first one that the word does not have, which
+// is a power of two and stays in d1. The word has 32 bits for each of `count`. A NaN is not
+// below it. The processor would take the nearest word instead.
+let below_limit :=
+  | (b : bytes) (from count way to : u32) : u32 -> (
+    let exponent := 32 * count - way;
+    let next     := match from with
+      | 0 -> encoder.literal b bank.spare (8388608 * (127 + exponent)) 0 to
+      | _ -> encoder.literal b bank.spare 0 (1048576 * (1023 + exponent)) to;
+    encoder.load_float b from second bank.spare next
+      |> encoder.compare_floats b from first second
+      |> trap_if b encoder.not_negative
+  )
+
+let trap_if :=
+  | (b : bytes) (condition to : u32) : u32 ->
+    jumps.to_known b (branches.jump_if condition) tables.trap to

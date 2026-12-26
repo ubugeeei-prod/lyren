@@ -5,8 +5,9 @@
 The types `f32` and `f64` are binary32 and binary64 of IEEE 754. A value of one is any
 pattern of 32 or 64 bits, every NaN included. This is the profile
 [F1](../.x/spec/extensions.md#f1) as far as the package has it. The verifier, the
-interpreter, the passes, the [compilers for WebAssembly](#in-webassembly) and the lowerer
-for [x86-64](../arch/x64/README.md#floats) know floats.
+interpreter, the passes, the [compilers for WebAssembly](#in-webassembly) and the lowerers
+for [x86-64](../arch/x64/README.md#floats) and [aarch64](../arch/aarch64/README.md#floats)
+know floats.
 
 ```json
 {"version":1,"exports":["mean"],"functions":[
@@ -110,7 +111,7 @@ module that needs them passes `bits`.
 
 | Tool | Answer |
 | --- | --- |
-| `x64_linux` | A program that computes what the interpreter says, also each bit of a NaN |
+| `x64_linux`, `aarch64_linux`, `aarch64_macos`, `exports` | Code that computes what the interpreter says, also each bit of a NaN |
 | `narrow` and every other lowerer for a processor | `unsupported type` for a module that names `f32` or `f64` in a list of types or a literal, or `unsupported instruction` for an operation on floats, whichever comes first |
 
 Those of the last row ask [kinds.lyr](kinds.lyr) once, behind the verifier. It reads every function, also one

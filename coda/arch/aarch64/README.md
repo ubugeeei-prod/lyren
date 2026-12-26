@@ -38,6 +38,24 @@ An i32 in a register has zeros above it. An instruction that writes 32 bits
 clears the rest, so `extend_u` only needs a move, and none if both values share
 a register.
 
+## Floats
+
+A [float](../../graph/floats.md) is its bits, in a register or slot for words, and an `f32`
+has zeros above it. So the choice of registers, moves, calls and frames are those of words,
+and nothing on the way can change a bit of a NaN. An operation brings the bits into d0 and
+d1, computes there and takes its result out again. No register for floats that a caller
+keeps is changed. That costs moves which a choice of registers for floats could save.
+
+- `fpcr` says how the processor rounds, whether it keeps subnormal numbers and whether an
+  operation may fault. A program for Linux sets it to zero where it starts. For macOS an
+  entry and a program keep the one of their caller in their [frame](frame.lyr) and give it
+  back. A function of the system runs with that one too.
+- The processor hands on the bits of a NaN that goes in. So a comparison of the result with
+  itself follows, and a NaN becomes the one of the format.
+- `fcvtzu` and `fcvtzs` take the nearest word if the float has none. So the number without
+  its fraction is compared with both ends of the word before, and a NaN is not below the
+  upper one.
+
 ## Calls and frames
 
 The first 15 inputs and results stand in x0, x1 and so on. The others go
@@ -56,7 +74,7 @@ An exported function has an [entry](entry.lyr) with the type
 
 | Answer | Meaning |
 | --- | --- |
-| 0 | The function returned, and its results are written with zeros above an i32 |
+| 0 | The function returned, and its results are written with zeros above an i32 or an f32. A [float](#floats) is its bits |
 | 1 | The function reached a trap |
 | 2 | A call found no room, since the stack may grow by 256 KiB. The interpreter calls this `inconclusive room`, not a trap |
 
@@ -104,9 +122,8 @@ This prints `0 5050`. The answers of the tool are those for the
 [spots](../../machine/README.md#print-the-spots), with an object file in the place of the
 lines. `unsupported instruction` means that the module has an
 [action](../../graph/README.md#actions), since C brings no memory, streams or units for it,
-or an operation on [floats](../../graph/floats.md) or
-[references](../../graph/references.md). The file is written last, so a refused module
-leaves no part of one.
+or an operation on [references](../../graph/references.md). The file is written last, so a
+refused module leaves no part of one.
 
 ## Programs
 
@@ -292,6 +309,7 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [steps.lyr](steps.lyr) | One step of a value between registers, slots and literals |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [operations.lyr](operations.lyr) | Operations, conversions and comparisons on registers |
+| [floats.lyr](floats.lyr) | Operations on floats |
 | [access.lyr](access.lyr) | Loads and stores, and the test of an address |
 | [charges.lyr](charges.lyr) | Units and room |
 | [lower.lyr](lower.lyr) | The names of the [shared lowerer](../../machine/README.md#registers-only) |

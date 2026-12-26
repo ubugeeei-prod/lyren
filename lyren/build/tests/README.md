@@ -145,6 +145,9 @@ In December 2026 no line stands there. A module that is too large for one pass g
 [without it](../native_darwin.md#a-pass-that-is-too-much), and a line of the output says
 so. `check_left_out` tries this with a module of the
 [writer of limits](../../../tests/compiler/coda/graph/limits.lyr).
+`check_floats` runs the reference rows of
+[floats](../../../coda/graph/floats.md) as programs of this machine, since no filter has
+floats.
 
 Then [coda_native.lyr](coda_native.lyr) compares each program of Coda with one that
 is made without it: on a Mac by the binder and the process linker, and on Linux by
