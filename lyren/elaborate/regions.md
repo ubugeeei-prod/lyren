@@ -84,6 +84,9 @@ unsupported `region`, also in some correct programs:
 - A function writes to a place that it takes through a `mut` input or a `ref` to a cell,
   or a partial application keeps such a loan. The place may hold a box from any provider
   after that, also where the function gets boxes of one provider alone.
+- Two providers that are inputs share a type, as `(r, s)` and `(s, r)` in two arms, or
+  `some r` and `some s`. A value of that type may be another provider than the type says,
+  so no call takes it.
 - A match gives one of two functions that keep different arenas.
 - `cell.replace` gives a box or a vector back. It may lie in any arena that serves the
   cell or the new contents.
