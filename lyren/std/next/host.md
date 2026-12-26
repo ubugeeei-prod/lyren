@@ -84,8 +84,8 @@ variable or a program that has one is an error and starts nothing.
 [fed.lyr](../../../tests/next/host/fed.lyr) and
 [named.lyr](../../../tests/next/host/named.lyr) show them all.
 
-The two with a path open the file before the program starts, so a file that is not there
-is `missing` and nothing runs. What goes to a file need not be a text, and `output` then
+The two with a path open the file before the program starts. If the input, or the
+directory of the output, is not there, that is `missing` and nothing runs. What goes to a file need not be a text, and `output` then
 has an empty `text`. If two of them name an input or an output, the last one counts.
 [filed.lyr](../../../tests/next/host/filed.lyr) shows it.
 

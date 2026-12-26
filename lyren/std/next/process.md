@@ -34,7 +34,7 @@ value (ok 0, ok 0)
 | `pipe_output commands` | The same, and also takes the output of the last one | `$(a \| b \| c)` |
 | `within time command` | As `output`, but kills the program once it took so long and gives `none` | `timeout` |
 | `sleep time` | Waits so long. A time is a `duration` of [`env.std.time`](time.md) | `sleep` |
-| `spread most count act` | Calls `act` with each number below `count`, at most `most` calls at a time | `xargs -P` |
+| `spread most count act` | Calls `act` with each number below `count`, at most `most` calls at a time, where 0 counts as 1 | `xargs -P` |
 
 Errors are those of [`env.std.host`](host.md).
 
@@ -69,5 +69,4 @@ let goal : u32 -> () / async, process, fail u32 :=
 
 The functions need a native program or a [recorded run](../../interpret/record.md), which
 has one answer for each program. The tests in
-[tests/next/process](../../../tests/next/process/) show them all, and
-[site/build.lyr](../../../site/build.lyr) builds a site with them.
+[tests/next/process](../../../tests/next/process/) show them all.

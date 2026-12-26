@@ -78,7 +78,7 @@ The first input of `run_command` is a sum of these:
 | 8 | The input is a file, and the text starts with its path and a NUL |
 | 16 | The output becomes a file, whose path and a NUL come next in the text |
 | 32 | The program is killed if the task that waits for it is given up |
-| 64 | The output goes to the `run_command` that starts next |
+| 64 | The output goes to the `run_command` that starts next, and to nobody if that has no 128 |
 | 128 | The input is the output of the `run_command` that started last, or nothing if that has none to give |
 
 The words follow behind the input and the paths. Only an operation with `async` takes the

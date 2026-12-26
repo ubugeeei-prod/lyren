@@ -102,12 +102,13 @@ If the request is given up, the program runs on, and nobody reads its output or 
 status. A command can ask for its [end](../elaborate/host.md#how-a-program-starts)
 instead. Then the driver kills the program and takes it from the system, but not what the
 program itself has started. The kill is one more program, `kill` of `/bin/sh`, since the
-runtime has no call for a signal to another process.
+runtime has no call for a signal to another process. If the system can start no shell, as
+without a free descriptor, the program runs on.
 
 A command can also hand its output to the next one. The driver makes a pipe between the
 two, and the request keeps its reading end until the next command starts. So both have to
-start one right after the other, as the first two children of a `join` do. An end that no
-command takes closes with the request.
+start one right after the other, as the first two children of a `join` do. If the next one
+does not ask for the end, the driver closes it. It also closes with the request.
 
 A program that does not start completes its request at once with the error.
 

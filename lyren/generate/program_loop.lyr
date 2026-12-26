@@ -38,9 +38,7 @@ let runs_later := 256
 let driver_command :=
   | (m : bytes) (request how count text : u32) : u32 -> (
     let _     := block_put m request 9 0;
-    let given := match how / 128 % 2 with
-      | 0 -> 0
-      | _ -> output_before m (block_word m request 4);
+    let given := output_before how (take_output m (block_word m request 4));
     let (tag, child, file) := match true with
       | _ when host_failed given -> (1, 0 - given, 0)
       | _ when how < runs_later  ->
@@ -71,15 +69,26 @@ let driver_command :=
 // What the command before writes, from now on for this one alone. If there is none, or
 // it did not start, that is nothing.
 let output_before :=
-  | (m : bytes) (before : u32) : u32 -> match before with
-    | 0 -> host_memfd "input\x00"
-    | _ -> match block_word m before 5 with
-      | 1 when 1 < block_word m before 9 -> (
-        let word := block_word m before 9;
-        let _    := block_put  m before 9 (word % 2);
+  | (how taken : u32) : u32 -> match how / 128 % 2 with
+    | 0 -> (
+      let _ := close_file taken;
+      0
+    )
+    | _ when taken = 0 -> host_memfd "input\x00"
+    | _                -> taken
+
+// At most one request keeps such an end, since the next command that starts takes it or
+// has it closed. So no later one can get it.
+let take_output :=
+  | (m : bytes) (request : u32) : u32 -> match request with
+    | 0 -> 0
+    | _ -> match block_word m request 5 with
+      | 1 when 1 < block_word m request 9 -> (
+        let word := block_word m request 9;
+        let _    := block_put  m request 9 (word % 2);
         word / 2
       )
-      | _ -> host_memfd "input\x00"
+      | _ -> take_output m (block_word m request 4)
 
 // The program holds the writing end of a pipe, so the reading end tells when it and all
 // that it started have ended. Its output goes to a file without a name, which takes
@@ -178,7 +187,8 @@ let driver_cancel :=
       )
   )
 
-// There is no call for it, so a shell sends the signal, which no program can hold up.
+// There is no call for it, so a shell sends the signal, which no program can hold up. If
+// the system can start no shell, the program runs on, as one without the bit does.
 // Until the wait the number belongs to this program and to no later one.
 let end_program :=
   | (m : bytes) (child : u32) : u32 -> (
