@@ -96,8 +96,11 @@ aarch64 do not have. So suite 51 asks only the interpreter, also after the passe
 with halves, and [suite 69](../linux/README.md) starts them as programs.
 
 Those of [flat.txt](flat.txt) have it too, for the module [flat](modules/flat.json) with
-`load16`, `load64`, `store16`, `store64`, `copy` and `fill`. Only the interpreter runs them so
-far, as they are, after the passes and with halves. [flat.lyr](flat.lyr) holds each write to
+`load16`, `load64`, `store16`, `store64`, `copy` and `fill`. The interpreter and the engine
+run them. Each run is also wrapped as a program for WASI, whose scratch page lies right behind
+the memory, so a range that leaves the memory has to trap there without the help of the
+engine. The suite builds that compiler with a limit one byte too far, and the engine has to
+notice it. No lowerer for a processor has them yet. [flat.lyr](flat.lyr) holds each write to
 a rule for the single byte: it is the new one where the action writes, and else the old one.
 After a trap all 65,536 are the old ones. Its addresses and counts are drawn, and most lie at
 an end of the memory. The suite also builds it with a copy that overwrites bytes before it

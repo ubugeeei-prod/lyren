@@ -15,7 +15,8 @@ memory, pointer niches or SIMD.
 ## F0
 
 The [graph package](../../graph/README.md#actions) reads, verifies and runs the six actions
-below. No lowerer has them yet, and nothing reads `data`, `imports` or a memory of more than
+below, and its compilers for WebAssembly and WASI translate them. No lowerer for a processor
+has them yet, and nothing reads `data`, `imports` or a memory of more than
 16384 pages.
 
 Use 1 through 65536 fixed pages of 65536 bytes for a declared memory.
