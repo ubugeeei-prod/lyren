@@ -80,10 +80,13 @@ let parse_step :=
     let whole  := parse_element b;
     let errors := step_errors b whole (repairs b - count);
     let line   := match true with
-      | _ when errors = 0      -> 0
-      | _ when syntax_failed b -> 0
-      | _ when reread_ends b (cursor b - from) -> 0
-      | _ -> line_below b (token_start b from) (from + 1) (cursor b) 0;
+      | _ when errors = 0         -> 0
+      | _ when syntax_failed b    -> 0
+      | _ when reread_ends b from -> 0
+      | _ -> (
+        let start := token_start b from;
+        line_below b (block_line b start start 0) (from + 1) (cursor b) 0
+      );
     match line with
       | 0 -> whole
       | _ -> parse_apart b before opens whole line (count + errors)
@@ -101,29 +104,36 @@ let step_errors :=
       | _  -> held
 
 // Steps with errors that stand in each other are read again more often with each level. So
-// a unit has four times its tokens to read again and some more if it is small, and the
-// work stays linear.
+// a unit may read twice its own size again and some more if it is small, and the work
+// stays linear. A long string or a long run of spaces is one token or none, so the size
+// counts bytes too.
 let reread_ends :=
-  | (b : bytes) (tokens : u32) : bool -> (
-    let all := load_word b step_reread + tokens * 2;
-    let _   := store_word b step_reread all;
-    token_count b * 4 + 4096 < all
+  | (b : bytes) (from : u32) : bool -> (
+    let tokens := cursor b - from;
+    let length := cursor_start b - token_start b from;
+    let all    := load_word b step_reread + read_size tokens length;
+    let _      := store_word b step_reread all;
+    read_size (token_count b) (source_length b) + 4096 < all
   )
 
+let read_size :=
+  | (tokens length : u32) : u32 -> tokens * 2 + length / 4
+
 // The first token from i up to stop that starts a line at the column of a step and stands
-// in no group of it, or zero.
+// in no group of it, or zero. Declarations start at the first column.
 let line_below :=
-  | (b : bytes) (start i stop depth : u32) : u32 -> match i < stop with
+  | (b : bytes) (column i stop depth : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
       let kind := token_kind b i;
       let here := match true with
-        | _ when 0 < depth -> false
+        | _ when 0 < depth  -> false
+        | _ when column < 2 -> false
         | _ when opposite (starts_step kind) -> false
-        | _                                  -> starts_below b start (token_start b i);
+        | _ -> column = block_line b (token_start b i) (token_start b i) 0;
       match here with
         | true  -> i
-        | false -> line_below b start (i + 1) stop (depth_after kind depth)
+        | false -> line_below b column (i + 1) stop (depth_after kind depth)
     )
 
 let depth_after :=
