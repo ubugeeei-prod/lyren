@@ -10,6 +10,7 @@ M follows L in ASCII. Change just the first number, then run the code. Does the 
 let main :=
   | () -> (
     let _ := write 76;
+          // ^?
     write 10
   )
 

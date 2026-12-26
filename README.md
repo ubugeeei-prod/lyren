@@ -1,24 +1,30 @@
 # Lyren
 
 <p align="center">
-  <img src="site/public/assets/strings.jpg" width="544"
+  <img src="site/public/assets/strings.jpg" width="660"
        alt="Lyren — The fabric of computation. Ivory and blue strings frame the stars of Lyra.">
 </p>
 
-Lyren is a functional language for low-latency systems programming and
-machine-checked proofs. You write a parser once, borrow its input, let the compiler
-prove that every read stays in bounds, and get a tight native loop without a garbage
-collector.
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="lyren/compiler/examples/README.md">Examples</a> ·
+  <a href="site/README.md">Web Playground</a> ·
+  <a href="https://github.com/ubugeeei-prod/lyren/releases">Nightlies</a> ·
+  <a href="lyren/.x/spec/README.md">Specification</a> ·
+  <a href=".github/START_HERE.md">Contribute</a>
+</p>
 
-> **Pre-alpha.** The compiler builds itself, and small programs run natively. Syntax,
-> semantics and file formats still change without notice.
+**Lyren is a functional systems language.** Borrow the bytes of a packet, prove
+that the next read is in bounds, and compile the parser to native code.
+The same language design reaches from bit shifts to proofs about programs.
 
-[Get started](#get-started) · [Examples](lyren/compiler/examples/README.md) ·
-[Specification](lyren/.x/spec/README.md) · [Contribute](.github/START_HERE.md)
+> **Pre-alpha.** Small programs run today. The full language, the dependent
+> checker and the self-hosting bootstrap still have [different entry points](#what-works-today).
 
 ## A first look
 
-The first two bytes of a packet hold its length:
+The packet declares a length of 300 in its first two bytes. Give the parser the
+whole header, then lend it just one byte.
 
 ```lyren
 let main :=
@@ -42,14 +48,21 @@ the frame has 300 bytes
 the packet is too short
 ```
 
-- **Nothing is copied.** `packet[0..4]` lends the bytes, and `ref` says so in the type.
-- **No read is checked at run time.** The guard `2 ≤ slice.len xs` proves both.
-- **A missing proof is no crash.** With `1 ≤ slice.len xs` the compiler does not build
-  the program and points at `xs[1]`.
+The guard proves both reads safe on the first branch. The second branch
+handles the short slice. Both slices borrow the original array.
 
-This is [frames.lyr](lyren/compiler/examples/next/frames.lyr). Each idea below has an
-[example](lyren/compiler/examples/README.md) to run and a twin with one mistake, which
-the compiler refuses.
+Weaken the guard by one and the compiler points to the second read.
+
+```diff
+- | xs when 2 ≤ slice.len xs -> some ((u16 xs[0] << 8) | u16 xs[1])
++ | xs when 1 ≤ slice.len xs -> some ((u16 xs[0] << 8) | u16 xs[1])
+```
+
+> `error[N30]` Nothing shows that the index 1 is below the length of xs.
+
+[Run the parser](lyren/compiler/examples/next/frames.lyr) ·
+[Read the rejected version](lyren/compiler/examples/next/reject/frames.lyr) ·
+[See the compiler output](lyren/compiler/examples/next/transcript.txt)
 
 [Syntax](#one-shape-for-every-case) · [Effects](#effects-in-the-type) ·
 [Memory](#memory-without-a-collector) · [Types and proofs](#types-are-statements) ·
@@ -57,27 +70,27 @@ the compiler refuses.
 
 ## One shape for every case
 
-```lyren
-let coin := (
-  | copper
-  | silver
-  | gold
-)
+Two tasks square their arguments. Both are started before either result is
+awaited. The enclosing scope owns their lifetimes.
 
-let worth : coin -> u32 :=
-  | copper -> 1
-  | silver -> 20
-  | gold   -> 400
+```lyren
+let main :=
+  | () -> with scope (
+    let left  := fork (future (work "left"  3));
+    let right := fork (future (work "right" 4));
+    left.await + right.await
+  )
+
+let work : string -> u32 -> u32 / log :=
+  | name n ->
+    log "${name} works"
+    n * n
 ```
 
-- **One sign for every case.** A line that starts with `|` is a case of a type, a
-  function, a `match` or a handler of effects.
-- **One way to define.** Types, functions, constants and proofs all read
-  `let name : type := value`.
-- **Top to bottom.** `main` comes first and what it uses follows, in any order.
-- **Few parentheses.** Functions take their inputs one by one, and `some 4 |> map grow`
-  reads in the order in which it runs.
-- **Nobody aligns by hand.** `lyr fmt` lines up arrows, labels and `:=`.
+[This program](lyren/compiler/examples/next/tasks.lyr) returns **25**.
+The `|` that introduced the two cases of `length` also introduces function
+bodies, variants of a type and the cases of an effect handler. The type
+of `work` says exactly which effect the caller must account for.
 
 ## Effects in the type
 
@@ -114,6 +127,16 @@ native program. [Operations and handlers](lyren/elaborate/handlers.md) has the l
 
 ## Memory without a collector
 
+Here the compiler builds a four-entry Gray code table. Only the four values
+`[0, 1, 3, 2]` need to survive into the program.
+
+```lyren
+let codes : array u32 4 := comptime [gray 0, gray 1, gray 2, gray 3]
+
+let gray : u32 -> u32 :=
+  | n -> n ^ (n >> 1)
+```
+
 - **One owner.** A value goes away where its owner ends, in a fixed order. There is no
   garbage collector and no reference count. A loan reads or changes the value
   meanwhile, and [using it after a move](lyren/compiler/examples/next/reject/owners.lyr)
@@ -133,30 +156,39 @@ optimizations with LLVM, MLIR, V8, JavaScriptCore, Cranelift and Zig.
 
 ## Types are statements
 
-A type can say more than how many bytes a value has. By the correspondence of Curry and
-Howard it is a statement, and a program of that type is the proof:
+A vector counts its elements in its type. Concatenate two vectors in both
+orders. The implementation computes a length of `(m + n) + (n + m)`.
+The result type promises `2 * (n + m)`. The dependent checker verifies
+that they agree for every pair of lengths.
 
-| Statement | Type | Proof |
-| --- | --- | --- |
-| p and q | `(p, q)` | A pair of both proofs |
-| p or q | a sum with two cases | One of the cases |
-| If p, then q | `p -> q` | A function |
-| P holds for every n | `∀ (n : nat) -> P n` | A function that takes n |
-| P holds for some n | `(n : nat, P n)` | A number and a proof about it |
-| x is y | `x = y` | `refl`, if both compute to the same |
+<p align="center">
+  <img src="site/vectors.svg" width="720"
+       alt="The pair 7, 8 and the singleton 9 become the six elements 7, 8, 9, 9, 7, 8.">
+</p>
 
 ```lyren
-// From "p and q" follows "q and p".
-let and_swap :=
-  | {p q : type 0} (h : (p, q)) : (q, p) -> (h.1, h.0)
+let doubled :=
+  | {a : type 0} {m : nat} (xs : vec a m) {n : nat} (ys : vec a n)
+    : vec a (2 * (n + m)) -> append (append xs ys) (append ys xs)
 
-// Some number is its own double.
-let own_double : (n : nat, 2 * n = n) := (0, refl)
+let pair : vec u32 2 := cons (7, cons (8, nil))
+
+let one : vec u32 1 := cons (9, nil)
+
+let six : vec u32 6 := doubled pair one
 ```
 
-- **Dependent types.** A type may name a value. If `xs : vec a m` and `ys : vec a n`,
-  then [append](lyren/compiler/examples/dependent/numbers.lyr) gives a `vec a (m + n)`,
-  so a wrong length is a type error.
+Change the final `6` to `5` and the declaration fails to type-check.
+[Read the vector definition and proof](lyren/compiler/examples/dependent/numbers.lyr) ·
+[See the diagram source](site/ui/vector.lyr)
+
+The same checker accepts a polynomial identity by normalization.
+
+```lyren
+let square :=
+  | (m n : nat) : (m + n) * (m + n) = m * m + 2 * m * n + n * n -> refl
+```
+
 - **Universes.** A type is a value, so it has a type: `u32 : type 0`, `type 0 : type 1`
   and so on. One [`twice`](lyren/compiler/examples/dependent/levels.lyr) over a level `u`
   repeats a function on numbers and one on types.
@@ -167,8 +199,8 @@ let own_double : (n : nat, 2 * n = n) := (0, refl)
 - **Nothing left at run time.** Proofs, levels and types [leave no
   code](lyren/compiler/dependent/polymorphism.md).
 
-The snippet is from [logic.lyr](lyren/compiler/examples/dependent/logic.lyr). This checker
-is still a [part of its own](#what-works-today): it does not check the programs above yet.
+These examples use the [dependent checker](#what-works-today). For propositions
+as types, start with [logic.lyr](lyren/compiler/examples/dependent/logic.lyr).
 
 ## Lyren builds Lyren
 
@@ -200,6 +232,10 @@ Measured on 25 December 2026 on an Apple M5 Pro that had other work to do.
 - **Small programs.** `frames` above is a native program of 85 KB.
 
 ## Get started
+
+[Linux x86-64 nightlies](https://github.com/ubugeeei-prod/lyren/releases) use
+`nightly-YYYY-MM-DD.N`. The [release guide](.x/nightly/README.md) explains
+how to verify a download, try the examples and identify the exact commit.
 
 Use a checkout that you trust, since a build runs its tasks without a sandbox.
 
@@ -246,7 +282,12 @@ The language arrives in three parts, which are still separate:
 | --- | --- | --- |
 | The [language of the design](lyren/build/next.md), as above | `lyr new`, or `dialect := full` in a [package](lyren/build/next.md#dialects) | Checks, runs and compiles small programs. It says `Not checked yet` about the rest. |
 | [Dependent types and proofs](lyren/compiler/dependent/README.md) | `check --dependent` | Checks proofs, also with cubical paths. It is not joined with the part above yet. |
-| [S0](lyren/.x/spec/s0/README.md), a small subset | `dialect := s0` | The compiler and its tools are written in it and rebuild themselves. |
+| [S0](lyren/.x/spec/s0/README.md), a small subset | `dialect := s0` | Bootstraps the compiler and runs in the browser editor. |
+
+The [template queue](lyren/compiler/macros/queue/slots.lyr),
+[reactive graph](lyren/std/reactive/signal.lyr), [cache policy](lyren/std/web/policy/cache.lyr)
+and [animation curves](site/core/motion.lyr) use the full dialect. The build
+lowers these modules to the bootstrap representation before native and Wasm emission.
 
 [Coverage](.x/coverage.md) counts the rules that have tests, and
 [Start here](.github/START_HERE.md) lists what is missing.

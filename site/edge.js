@@ -14,7 +14,10 @@ export function guideWorker(modules, chapters, options) {
       const locale = path[1] ? 'ja' : 'en'
       const slug = path[2]
       const file = slug + '.' + locale + '.md'
-      const key = url.origin + '/.isr/' + env.VERSION.id + '/' + file
+      const version = env.VERSION?.id
+      if (url.origin !== 'https://lyren.cc' || typeof version !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,80}$/.test(version)) return env.ASSETS.fetch(request)
+      const key = url.origin + '/.isr/' + version + '/' + file
       async function render() {
         // Optional, operator-controlled KV. Never use a request-supplied URL.
         let source = await env.CONTENT?.get(file, 'arrayBuffer')
@@ -35,13 +38,16 @@ export function guideWorker(modules, chapters, options) {
           'Cache-Control': 'no-cache',
           'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
             "worker-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; " +
-            "base-uri 'none'; frame-ancestors 'none'",
+            "base-uri 'none'; connect-src 'self'; form-action 'none'; " +
+            "frame-src 'none'; frame-ancestors 'none'",
+          'Cross-Origin-Resource-Policy': 'same-origin',
+          'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
           'Referrer-Policy': 'no-referrer',
           'X-Content-Type-Options': 'nosniff',
           'X-Lyren-Cache': state
         } })
-      } catch (error) {
-        console.warn('Serving static chapter', error.message)
+      } catch {
+        console.warn('Serving static chapter')
         return env.ASSETS.fetch(request)
       }
     }

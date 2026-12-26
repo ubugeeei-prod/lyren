@@ -2,6 +2,10 @@
 // followed by trusted std.doc.markdown output. The browser reuses this catalog
 // with commands 64 and 65 to filter the existing links, without replacing them.
 let env.std.web.server.(web_raw, web_text)
+let env.site.ui.wire.(receive, validate_text)
+let env.site.ui.catalog.(slug)
+let env.site.ui.lyra.(lyra)
+let env.site.ui.examples.(highlight)
 
 let main :=
   | () -> (
@@ -18,9 +22,13 @@ let page :=
   | (current : u32) (ja : bool) : u32 -> (
     let body := alloc 196608;
     let end := receive body 0;
+    let _ := validate_text body 0 end;
+    let _ := match begins body 0 end "<h1>" 0 with
+      | true  -> title_end body 4 end
+      | false -> write 256;
     let _ := navigation current ja;
     let _ := template """<article>""";
-    let _ := article body end ja;
+    let _ := article body end ja (current < 6);
     let _ := match current < 6 with
       | true  -> companion ja
       | false -> 0;
@@ -29,14 +37,67 @@ let page :=
     outline body 0 end ja false
   )
 
-let receive :=
-  | (buf : bytes) (i : u32) : u32 -> (
-    let c := read 0;
-    match c with
-      | 4294967295 -> i
-      | _ when i = size buf -> write 256
-      | _ -> (let _ := put (buf, i, c); receive buf (i + 1))
+// This private slot accepts only std.doc.markdown output. Check the plain
+// title and the ranges used for the editor and TOC before emitting any HTML.
+let title_end :=
+  | (s : bytes) (i end : u32) : u32 -> match true with
+    | _ when end - i < 6 -> write 256
+    | _ when 256 < i - 4 -> write 256
+    | _ when get (s, i) < 32 -> write 256
+    | _ when get (s, i) = 127 -> write 256
+    | _ when get (s, i) = 62 -> write 256
+    | _ when get (s, i) = 60 -> match i with
+      | 4 -> write 256
+      | _ when begins s i end "</h1>\n" 0 -> regions s (i + 6) end ""
+      | _ -> write 256
+    | _ -> title_end s (i + 1) end
+
+// A region has one identifier and one matching closer. Markdown can put
+// inline tags in the label, but never another region inside that label.
+let regions :=
+  | (s : bytes) (i end : u32) (closer : bytes) : u32 -> (
+    let at := find s i end "<";
+    let h2 := "<h2 id=\"";
+    let play := "<button type=\"button\" data-play=\"";
+    match at with
+      | _ when at = end -> match size closer with
+        | 0 -> end
+        | _ -> write 256
+      | _ when begins s at end h2 0 -> (
+        let next := identifier s (at + size h2) end closer;
+        regions s next end "</h2>"
+      )
+      | _ when begins s at end play 0 -> (
+        let next := identifier s (at + size play) end closer;
+        regions s next end "</button>"
+      )
+      | _ -> (
+        let stop := required s at end ">";
+        let _ := match find s (at + 1) stop "<" = stop with
+          | true  -> 0
+          | false -> write 256;
+        match size closer with
+          | 0 -> regions s (stop + 1) end closer
+          | _ when begins s at end closer 0 -> regions s (stop + 1) end ""
+          | _ -> regions s (stop + 1) end closer
+      )
   )
+
+let identifier :=
+  | (s : bytes) (i end : u32) (closer : bytes) : u32 -> match true with
+    | _ when 0 < size closer -> write 256
+    | _ when i = end -> write 256
+    | _ when get (s, i) - 97 < 26 -> name_end s (i + 1) end
+    | _ -> write 256
+
+let name_end :=
+  | (s : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end -> write 256
+    | _ when get (s, i) - 97 < 26 -> name_end s (i + 1) end
+    | _ when get (s, i) - 48 < 10 -> name_end s (i + 1) end
+    | _ when get (s, i) = 45 -> name_end s (i + 1) end
+    | _ when begins s i end "\">" 0 -> i + 2
+    | _ -> write 256
 
 let navigation :=
   | (current : u32) (ja : bool) : u32 -> (
@@ -44,10 +105,10 @@ let navigation :=
     let prompt := local ja "Search chapters" "章のタイトルを検索";
     let empty := local ja "No matching chapters" "一致する章はありません";
     let tutorial := local ja "S0 tutorial" "S0 チュートリアル";
-    let guide := local ja "Language guide" "言語ガイド";
+    let guide := local ja "Language guide" "言語解説";
     let _ := template """
       <nav class="contents" aria-label="{{label}}">
-        <input type="search" class="learn-search" hidden
+        <input type="search" class="learn-search" maxlength="128" hidden
           aria-label="{{prompt}}" placeholder="{{prompt}}" autocomplete="off">
         <div class="learn-chapters">
           <b>{{tutorial}}</b>
@@ -81,20 +142,6 @@ let entries :=
       entries (i + 1) end current ja
     )
 
-let slug : u32 -> bytes :=
-  | 0 -> "hello"
-  | 1 -> "functions"
-  | 2 -> "guards"
-  | 3 -> "wrappers"
-  | 4 -> "streams"
-  | 5 -> "packets"
-  | 6 -> "reading"
-  | 7 -> "native"
-  | 8 -> "effects"
-  | 9 -> "ownership"
-  | 10 -> "types"
-  | _ -> "boot"
-
 let title :=
   | (i : u32) (ja : bool) : bytes -> match i with
     | 0 -> local ja "A single byte" "1 バイトを出力する"
@@ -110,26 +157,49 @@ let title :=
     | 10 -> local ja "Dependent types" "依存型と証明"
     | _ -> local ja "Build from source" "ソースからビルドする"
 
-// Only decorate an actual :::play directive. In particular, a replacement
-// article from the edge store may have no sample, headings or controls.
+// Resolve each slot once in the original Markdown output. A replacement
+// chapter can omit either directive or put the hint after the example.
 let article :=
-  | (body : bytes) (end : u32) (ja : bool) : u32 -> (
+  | (body : bytes) (end : u32) (ja tutorial : bool) : u32 -> (
+    let hint := match tutorial with
+      | true  -> hint_slot body end
+      | false -> end;
     let play := find body 0 end "<button type=\"button\" data-play=\"";
-    let _ := emit body 0 play;
+    let _ := chunk body 0 play hint;
     match play = end with
       | true -> 0
       | false -> (
-        let stop := find body play end "</button>";
+        let stop := required body play end "</button>";
         let _ := editor ja;
-        let _ := emit body play (stop + 9);
-        let _ := result ja;
-        emit body (stop + 9) end
+        let _ := highlight body play (stop + 9);
+        let _ := result ja tutorial;
+        chunk body (stop + 9) end hint
       )
   )
 
+let hint_slot :=
+  | (body : bytes) (end : u32) : u32 -> (
+    let marker := "<details class=\"hint\"><summary>";
+    let at := find body 0 end marker;
+    match at with
+      | _ when at = end -> end
+      | _ when begins body (at + size marker) end "<span>" 0 -> at + size marker
+      | _ -> end
+  )
+
+let chunk :=
+  | (body : bytes) (start end hint : u32) : u32 -> match true with
+    | _ when hint < start -> highlight body start end
+    | _ when hint < end -> (
+      let _ := highlight body start hint;
+      let _ := lyra ();
+      highlight body hint end
+    )
+    | _ -> highlight body start end
+
 let editor :=
   | (ja : bool) : u32 -> (
-    let source := local ja "Lyren S0 program" "Lyren S0 プログラム";
+    let source := local ja "Lyren S0 program" "Lyren S0 のソースコード";
     let input := local ja "Standard input" "標準入力";
     let run := local ja "Run" "実行";
     let edit := local ja "Edit" "編集";
@@ -154,7 +224,7 @@ let editor :=
   )
 
 let result :=
-  | (ja : bool) : u32 -> (
+  | (ja tutorial : bool) : u32 -> (
     let timeout := local ja
       "Execution exceeded 10 seconds." "実行時間が 10 秒を超えました。";
     let retry := local ja "Retry" "再試行";
@@ -164,13 +234,19 @@ let result :=
     let stopped := local ja "The worker stopped." "ワーカーが停止しました。";
     let output := local ja "Standard output" "標準出力";
     let empty := local ja "(empty)" "（空）";
-    template """
+    let _ := template """
       </div>
       <div class="learn-result" role="status" aria-live="polite" hidden
         data-timeout="{{timeout}}" data-retry="{{retry}}" data-failed="{{failed}}"
         data-running="{{running}}" data-compiling="{{compiling}}"
         data-stopped="{{stopped}}" data-output="{{output}}" data-empty="{{empty}}">
-        <span></span><pre></pre>
+        <span></span>
+    """;
+    let _ := match tutorial with
+      | true  -> lyra ()
+      | false -> 0;
+    template """
+        <pre></pre>
       </div>
     """
   )
@@ -178,7 +254,7 @@ let result :=
 let companion :=
   | (ja : bool) : u32 -> (
     let path := local ja "/ui/#lyra" "/ja/ui/#lyra";
-    let label := local ja "Meet Lyra" "リラのこと";
+    let label := local ja "Meet Lyra" "リラに会いに行く";
     template """
       <a class="lyra-link" href="{{path}}">
         <img src="/assets/lyra.webp" alt="" loading="lazy">{{label}} &rarr;
@@ -189,22 +265,40 @@ let companion :=
 let pagination :=
   | (current : u32) (ja : bool) : u32 -> (
     let root := local ja "/learn/" "/ja/learn/";
-    let _ := template """<div class="pagination">""";
+    let nav := local ja "Chapter navigation" "章の移動";
+    let previous := local ja "Previous" "前へ";
+    let forward := local ja "Next" "次へ";
+    let _ := template """<nav class="pagination" aria-label="{{nav}}">""";
     let _ := match current with
       | 0 -> 0
       | _ -> (
         let prev := slug (current - 1);
         let label := title (current - 1) ja;
-        template """<a href="{{root}}{{prev}}/" rel="prev">&larr; {{label}}</a>"""
+        template """
+          <a href="{{root}}{{prev}}/" rel="prev">
+            <span>&larr; {{previous}}</span>{{label}}
+          </a>
+        """
       );
     let _ := match current with
-      | 11 -> 0
+      | 11 -> (
+        let playground := local ja "/playground/" "/ja/playground/";
+        template """
+          <a href="{{playground}}">
+            <span>{{forward}} &rarr;</span>Playground
+          </a>
+        """
+      )
       | _ -> (
         let next := slug (current + 1);
         let label := title (current + 1) ja;
-        template """<a href="{{root}}{{next}}/" rel="next">{{label}} &rarr;</a>"""
+        template """
+          <a href="{{root}}{{next}}/" rel="next">
+            <span>{{forward}} &rarr;</span>{{label}}
+          </a>
+        """
       );
-    template """</div>"""
+    template """</nav>"""
   )
 
 // Markdown emits validated IDs and escaped text. Strip nested inline tags,
@@ -218,8 +312,8 @@ let outline :=
         | false -> 0
       | false -> (
         let id := start + 8;
-        let stop := find body id end "\">";
-        let close := find body (stop + 2) end "</h2>";
+        let stop := required body id end "\">";
+        let close := required body (stop + 2) end "</h2>";
         let _ := match opened with
           | true -> 0
           | false -> (
@@ -238,16 +332,26 @@ let outline :=
       )
   )
 
+let required :=
+  | (s : bytes) (i end : u32) (word : bytes) : u32 -> (
+    let at := find s i end word;
+    match at = end with
+      | true  -> write 256
+      | false -> at
+  )
+
 let find :=
   | (s : bytes) (i end : u32) (word : bytes) : u32 -> match true with
-    | _ when end < i + size word -> end
-    | _ when starts s i word 0 -> i
+    | _ when end < i -> end
+    | _ when end - i < size word -> end
+    | _ when begins s i end word 0 -> i
     | _ -> find s (i + 1) end word
 
-let starts :=
-  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match true with
+let begins :=
+  | (s : bytes) (i end : u32) (word : bytes) (j : u32) : bool -> match true with
     | _ when j = size word -> true
-    | _ when get (s, i + j) = get (word, j) -> starts s i word (j + 1)
+    | _ when i + j = end -> false
+    | _ when get (s, i + j) = get (word, j) -> begins s i end word (j + 1)
     | _ -> false
 
 let emit :=
@@ -259,15 +363,17 @@ let plain :=
   | (s : bytes) (i end : u32) : u32 -> match i < end with
     | false -> 0
     | true -> match get (s, i) with
-      | 60 -> plain s (find s i end ">" + 1) end
+      | 60 -> plain s (required s i end ">" + 1) end
       | _  -> (let _ := write (get (s, i)); plain s (i + 1) end)
 
 // Return one visibility byte per DOM row, including the two section labels
-// and the empty result. A query longer than any catalog entry cannot match.
+// and the empty result. Allow room for NFKC expansion of the 128 input units.
+// A query longer than any catalog entry cannot match. Consume it in full.
 let search :=
   | (ja : bool) : u32 -> (
-    let query := alloc 128;
-    let n := query_length query 0;
+    let query := alloc 12288;
+    let n := receive query 0;
+    let _ := validate_text query 0 n;
     let rows := alloc 12;
     let tutorial := group rows ja query n 0 6;
     let guide := group rows ja query n 6 12;
@@ -275,21 +381,6 @@ let search :=
       | 0 -> write 1
       | _ -> write 0
   )
-
-let query_length :=
-  | (s : bytes) (i : u32) : u32 -> match i = size s with
-    | true -> i
-    | false -> (
-      let c := read 0;
-      match c with
-      | 4294967295 -> i
-        | _ -> (let _ := put (s, i, fold c); query_length s (i + 1))
-    )
-
-let fold :=
-  | (c : u32) : u32 -> match c - 65 < 26 with
-    | true  -> c + 32
-    | false -> c
 
 let group :=
   | (rows : bytes) (ja : bool) (query : bytes) (n i end : u32) : u32 -> (
@@ -323,7 +414,12 @@ let includes :=
         | _ when at < size label -> get (label, at)
         | _ when at = size label -> 32
         | _ -> get (name, at - size label - 1);
-      match fold c = get (query, j) with
+      match fold c = fold (get (query, j)) with
         | true  -> includes label name query n i (j + 1)
         | false -> includes label name query n (i + 1) 0
     )
+
+let fold :=
+  | (c : u32) : u32 -> match c - 65 < 26 with
+    | true  -> c + 32
+    | false -> c

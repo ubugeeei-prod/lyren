@@ -6,6 +6,7 @@ Start with a boolean and print a plus or a minus. One function chooses a number.
 
 ```lyren
 let signal :=
+ // ^?
   | (true  : bool) : u32 -> 43
   | (false : bool) : u32 -> 45
 ```

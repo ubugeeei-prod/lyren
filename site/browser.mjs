@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { runJourney } from '../lyren/std/web/probe/adapter.js'
-import { comparePixels } from '../lyren/std/web/probe/compare.js'
+import { runJourney } from '../lyren/std/probe/adapter.js'
+import { comparePixels } from '../lyren/std/probe/compare.js'
 
 const site = dirname(fileURLToPath(import.meta.url))
 const generated = process.env.LYREN_GENERATED || join(site, '.generated')

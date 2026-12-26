@@ -1,0 +1,138 @@
+// Run the native lowering of the same client image shipped to browsers.
+// A rejection must terminate with status one and emit no partial response.
+let env.memory := 4
+
+let env.site.tests.frame_io.(expect_frame)
+let env.deps.driver.native.host.(append_bytes, copy_into, transfer)
+
+let main :=
+  | () -> (
+    let _ := invalid "empty" "";
+    let _ := invalid "reserved" "\x00";
+    let _ := invalid "unknown" "\x08";
+    let _ := invalid "reply tag" "\xff";
+    let _ := effects ();
+    let _ := routes ();
+    let _ := requests ();
+    let _ := forms ();
+    let _ := transfer false 1 "Browser protocol passed.\n" 0;
+    0
+  )
+
+let effects :=
+  | () : u32 -> (
+    let _ := sample "no effects" "\x01\x00\x00" "\xff";
+    let _ := sample "effect indices"
+      "\x01\x03\x02\x01\xfe\x00\x01\x01\x02\xfe\x01" "\xff\x00\x02";
+    let _ := invalid "read handle" "\x01\x01\x01\xff\x00";
+    let _ := invalid "change handle" "\x01\x00\x01\xff";
+    // 255 effects read all 255 signals. Every signal changes. The largest
+    // legal batch is 65,538 bytes, so a u16 frame length would truncate it.
+    let all := handles (alloc 256) 0;
+    let frame := alloc 65538;
+    let _ := copy_into frame 0 "\x01\xff" 0;
+    let _ := repeat frame 2 all;
+    run "full graph" frame (size frame) 0 all
+  )
+
+let handles :=
+  | (set : bytes) (i : u32) : bytes -> match i with
+    | 255 -> (let _ := put (set, 0, 255); set)
+    | _ -> (
+      let _ := put (set, i + 1, i);
+      handles set (i + 1)
+    )
+
+let routes :=
+  | () : u32 -> (
+    let _ := sample "root" "\x02\x01\x00/\x01\x00/" "\x01";
+    let _ := sample "miss" "\x02\x02\x00/a\x02\x00/b" "\x00";
+    let _ := sample "UTF-8 path" "\x02\x06\x00/:name\x04\x00/\xe7\x90\xb4"
+      "\x01name\x00\xe7\x90\xb4\x00";
+    let _ := invalid "NUL in pattern" "\x02\x02\x00/\x00\x01\x00/";
+    let _ := invalid "NUL in path" "\x02\x01\x00/\x02\x00/\x00";
+    let _ := invalid "bad UTF-8" "\x02\x01\x00/\x02\x00/\xc2";
+    let path := alloc 4098;
+    let _ := copy_into path 0 "\x00\x10/" 0;
+    let _ := repeat path 3 "a";
+    let frame := append_bytes "\x02" (append_bytes path path);
+    let _ := run "full route" frame (size frame) 0 "\x01";
+    let longer := alloc 4099;
+    let _ := copy_into longer 0 "\x01\x10/" 0;
+    let _ := repeat longer 3 "a";
+    invalid "oversized pattern" (append_bytes "\x02" (append_bytes longer path))
+  )
+
+let requests :=
+  | () : u32 -> (
+    let _ := sample "begin" "\x03\xff\xff\x34\x12" "\x01\x00\x00\x35\x12";
+    let _ := sample "cancel" "\x04\xff\xff\xff\xff" "\x00\x00\x00\x00\x00";
+    let ticket := "\x01\x34\x56\x78";
+    let pair := append_bytes ticket ticket;
+    let _ := sample "ready" (append_bytes "\x05\x01" pair) "\x02";
+    let _ := sample "failure" (append_bytes "\x06\x01" pair) "\x03";
+    let _ := sample "stale" "\x05\x01\x01\x00\x00\x00\x02\x00\x00\x00" "\xff";
+    let _ := valid "idle" (append_bytes "\x05\x00" pair) "\xff";
+    let _ := valid "already ready" (append_bytes "\x06\x02" pair) "\xff";
+    let _ := valid "already failed" (append_bytes "\x05\x03" pair) "\xff";
+    invalid "unknown phase" (append_bytes "\x06\x04" pair)
+  )
+
+let forms :=
+  | () : u32 -> (
+    let _ := sample "no rules" "\x07\x00\x00\x00" "\x00";
+    let _ := sample "first error" "\x07\x00\x00\x02\x01\x01\x00\x02\x05\x00" "\x01";
+    let _ := valid "minimum" "\x07\x01\x00a\x01\x02\xff\xff" "\x02";
+    let _ := valid "maximum" "\x07\x01\x00a\x01\x03\x00\x00" "\x03";
+    let _ := valid "slug" "\x07\x01\x00A\x01\x04\x01\x00" "\x04";
+    let _ := valid "email" "\x07\x01\x00a\x01\x05\x01\x00" "\x05";
+    let _ := valid "NUL in text" "\x07\x03\x00a\x00b\x01\x02\x03\x00" "\x00";
+    let _ := invalid "empty rule" "\x07\x00\x00\x01\x00\x01\x00";
+    let _ := invalid "unknown rule" "\x07\x00\x00\x01\x06\x01\x00";
+    let _ := invalid "disabled rule" "\x07\x00\x00\x01\x01\x00\x00";
+    let _ := invalid "slug operand" "\x07\x00\x00\x01\x04\x01\x01";
+    let _ := invalid "email operand" "\x07\x00\x00\x01\x05\x02\x00";
+    let _ := invalid "invalid after issue" "\x07\x00\x00\x02\x01\x01\x00\xff\x01\x00";
+    let _ := invalid "overlong UTF-8" "\x07\x02\x00\xc0\x80\x00";
+    let value := alloc 4097;
+    let _ := repeat value 0 "a";
+    let _ := invalid "oversized field"
+      (append_bytes "\x07\x01\x10" (append_bytes value "\x00"));
+    let frame := alloc (3 + 4096 + 1 + 3 * 255);
+    let _ := copy_into frame 0 "\x07\x00\x10" 0;
+    let _ := copy_into frame 3 value 0;
+    let _ := put (frame, 4099, 255);
+    let _ := repeat frame 4100 "\x01\x01\x00";
+    valid "full value and rule list" frame "\x00"
+  )
+
+let repeat :=
+  | (dst : bytes) (at : u32) (unit : bytes) : u32 -> match at = size dst with
+    | true  -> at
+    | false -> repeat dst (copy_into dst at unit 0) unit
+
+// For each opcode, also reject every shorter prefix and a trailing byte.
+let sample :=
+  | (label frame expected : bytes) : u32 -> (
+    let _ := valid label frame expected;
+    let _ := prefixes label frame 0;
+    invalid label (append_bytes frame "\x00")
+  )
+
+let valid :=
+  | (label frame expected : bytes) : u32 -> run label frame (size frame) 0 expected
+
+let prefixes :=
+  | (label frame : bytes) (n : u32) : u32 -> match n = size frame with
+    | true -> 0
+    | false -> (
+      let _ := run label frame n 1 "";
+      prefixes label frame (n + 1)
+    )
+
+let invalid :=
+  | (label frame : bytes) : u32 -> run label frame (size frame) 1 ""
+
+let run :=
+  | (label frame : bytes) (n code : u32) (expected : bytes) : u32 ->
+    expect_frame "client" label frame n code expected

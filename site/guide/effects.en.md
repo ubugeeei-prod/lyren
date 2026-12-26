@@ -8,6 +8,7 @@ A function can ask its caller for a value. In the full dialect, the type records
 let rate : () -> u32 / rate
 
 let total : u32 -> u32 / rate :=
+ // ^?
   | net -> net + div (net * rate ()) 100
 ```
 
@@ -17,6 +18,7 @@ The input to `total` is a price. The result is a number. The part after the slas
 
 ```lyren
 let taxed : u32 -> (() -> a / (rate, e)) -> a / e :=
+ // ^?
   | percent -> (
     | (rate () k) -> k percent
     | x           -> x

@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import {
   readJourney, decodeJourney, createMocks, runJourney
-} from '../../lyren/std/web/probe/adapter.js'
+} from '../../lyren/std/probe/adapter.js'
 
 const origin = 'https://lyren.test'
 const wasm = readFileSync(resolve(process.env.LYREN_GENERATED || 'site/.generated', 'scenario.wasm'))

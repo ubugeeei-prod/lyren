@@ -10,6 +10,7 @@ Start with `signal true`. Follow the matching clause and see which character the
 let main :=
   | () -> (
     let _ := write (signal true);
+                 // ^?
     let _ := write (signal false);
     write 10
   )

@@ -15,6 +15,7 @@ let result := (
 let main :=
   | () -> (
     let _ := match first_two () with
+                // ^?
       | complete n -> write n
       | missing    -> write 63;
     write 10

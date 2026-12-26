@@ -27,9 +27,11 @@ expands the UI sources and renders both languages. Generated files in
 `site/public` are served directly. Server Wasm modules stay in `site/.generated`
 and local test fixtures in `site/.work`.
 
-The build runs the native [macro tests](tests/macros.lyr) before rendering
-and [asset tests](tests/assets.lyr) after all 30 pages are written. Run the
-Node command above for the browser adapters, Worker and Wasm tests.
+The build runs [macro tests](tests/macros.lyr), [client protocol
+tests](tests/protocol.lyr), [rendering and cache frame tests](tests/frames.lyr)
+and [asset checks](tests/assets.lyr). The [markup linter](../lyren/std/doc/markup.md)
+checks all 30 rendered pages. Run the Node command above for the browser
+adapters, Worker and Wasm tests.
 
 For the Playground toolchain alone, run `bash site/build_wasm.sh`. It
 updates `public/playground/wasm/` and the compiler examples without rebuilding
@@ -44,6 +46,16 @@ The [Markdown dialect](../lyren/std/doc/README.md) includes runnable examples,
 expandable hints, answers and citations. Keep the example files in `guide/examples/` in sync.
 The site suite checks the printed program against its executable source.
 
+For a type note place `// ^?` on its own line with the caret under an
+identifier on the previous line. Use spaces and count UTF-8 bytes. See
+[functions](guide/functions.en.md). Hover, focus or tap an underlined name
+to inspect it. The [renderer](ui/examples.lyr) keeps type labels outside
+the copied program. It highlights Lyren fences up to 4 KiB. In the first
+two fences per article, a marker enables the Playground symbol index.
+An annotation shows the best available signature, including explicit
+types in full-language examples. Unresolved names get no label.
+Keep the chapter links in [catalog order](ui/catalog.lyr).
+
 ## Implementation
 
 - [The shell](ui/shell.lyr), [the home page](ui/home.lyr) and the editor
@@ -51,19 +63,24 @@ The site suite checks the printed program against its executable source.
   and uses the standard [source adapter](../lyren/std/doc/source.lyr) before C0.
   The bootstrap compiler still reads ASCII. Page kind and locale select the output.
 - [The web library](../lyren/std/web/README.md) provides server components,
-  direct DOM bindings, validators, routing and cancellable data requests.
+  direct DOM bindings and routing. The [reactive graph](../lyren/std/reactive/README.md)
+  owns request generations. [Validation](../lyren/std/text/validate.lyr)
+  also runs independently of the DOM.
   [The gallery](ui/showcase.lyr) renders seven copyable components and
   [its stylesheet](ui/styles.lyr). The reader preserves static links. On
   supported clients, changing chapters replaces the reader and disposes
   its effects, listeners and worker.
 - Keep the chapter order in [the catalog](guide/index.json),
-  [contents](ui/contents.lyr) and [the static generator](tools/ssg.lyr) in sync.
+  and [its Lyren representation](ui/catalog.lyr) in sync. The reader, shell
+  and static generator use that single slug table.
   [The Worker](ui/worker.lyr) uses the same Markdown, contents and shell modules
   for the 24 localized chapters. [Server tests](tests/server.mjs) check
   byte equality between both renderers and exercise cache transitions.
-- The [optional browser suite](../lyren/std/web/probe/journeys.md) runs a
+  The [wire contracts](../lyren/std/web/protocol.md) list private component
+  inputs, lengths, failure modes and the public browser operations.
+- The [optional browser suite](../lyren/std/probe/journeys.md) runs a
   Lyren journey through Playwright, mocks a failed tutorial request and
-  compares screenshots with Lyren. See [native views](../lyren/std/web/native/README.md)
+  compares screenshots with Lyren. See [native views](../lyren/std/native/README.md)
   for the Linux desktop launcher.
 - [The build](tools/build.lyr) packages C0, wasm1, the Linux native backend,
   formatter, linter, locator, diagnostics, listing, motion, symbols and tokens.
@@ -104,7 +121,7 @@ site/.work/infra_demo </dev/null | cmp - site/wrangler.jsonc
 
 The `lyren-cc` Worker is scoped to the apex `lyren.cc`. Static assets are
 served directly. The two chapter path families run through the Worker first.
-It caches public HTML per deployment, locale and chapter in the local
+On the production origin it caches public HTML per deployment, locale and chapter in the local
 Cloudflare data center. Responses remain fresh for 60 seconds. A later
 request can receive a cached page while the Worker regenerates it. Once
 the page reaches 24 hours it is regenerated synchronously. A failed render

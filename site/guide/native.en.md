@@ -8,6 +8,7 @@ The caller lends part of an array. The type `ref (slice u8)` lets the function r
 
 ```lyren
 let length : ref (slice u8) -> option u16 :=
+ // ^?
   | xs when 2 ≤ slice.len xs -> some ((u16 xs[0] << 8) | u16 xs[1])
   | _                        -> none
 ```

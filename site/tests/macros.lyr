@@ -25,7 +25,9 @@ let main :=
       | _ when host_error n -> fail "missing build directory"
       | _ -> (
         let server := load "lyren/std/web/server.lyr";
+        let _ := scopes work server;
         let _ := pages work server;
+        let _ := controls work server;
         let _ := whitespace work;
         let _ := indentation work server;
         let _ := transparent work;
@@ -33,6 +35,38 @@ let main :=
         let _ := transfer false 1 "Web macros passed.\n" 0;
         0
       )
+  )
+
+let scopes :=
+  | (work server : bytes) : u32 -> (
+    let _ := unchanged work "style (\"title\", \"body\")";
+    let _ := unchanged work "style (\"not a selector\")";
+    let _ := check work render
+      (program "style (\" #x,  .ly-Title2,ly-code \", \"\"\"a {}\"\"\")" server)
+      "@scope (#x, .ly-Title2, ly-code) {a {}}";
+    let nested := append_bytes "style (\".ly-button\", \"\"\"\n    :scope {\n"
+      "      color: red;\n\n      &:hover { color: blue; }\n    }\n  \"\"\")";
+    let expected := append_bytes "@scope (.ly-button) {\n  :scope {\n    color: red;\n"
+      "\n    &:hover { color: blue; }\n  }\n}\n";
+    let _ := check work render (program nested server) expected;
+    let _ := check work render
+      (program "style (\"#lyra\", indent := 0, \"\"\"\n  h2 {}\n\"\"\")" server)
+      "@scope (#lyra) {\n  h2 {}\n}\n";
+    let _ := check work render
+      (program "style (\"header\", indent := keep, \"\"\"\n a {}\n\"\"\")" server)
+      "@scope (header) {\n a {}\n}";
+    let _ := check work reject "style (\"\", \"\"\"x\"\"\")"
+      "expected scope name@8\n";
+    let _ := check work reject "style (\"#0\", \"\"\"x\"\"\")"
+      "expected scope name@9\n";
+    let _ := check work reject "style (\".x,\", \"\"\"x\"\"\")"
+      "expected scope name@11\n";
+    let _ := check work reject "style (\".a,,#b\", \"\"\"x\"\"\")"
+      "expected scope name@11\n";
+    let _ := check work reject "style (\"main > .x\", \"\"\"x\"\"\")"
+      "invalid scope selector@13\n";
+    check work reject "style (\"#x) {\", \"\"\"x\"\"\")"
+      "invalid scope selector@10\n"
   )
 
 let pages :=
@@ -66,7 +100,7 @@ let pages :=
       "div {\n  color:red\n}";
     let _ := check work render
       (program "style (card, \"\"\"\n  h2 {color:red}\n\"\"\")" server)
-      "@scope (.card) {h2 {color:red}}";
+      "@scope (.card) {\n  h2 {color:red}\n}\n";
     let pre := append_bytes "(let x := \"<a>\\n    b\"; "
       "template \"\"\"\n    <pre>\n      {{x}}\n    </pre>\n  \"\"\")";
     let _ := check work render (program pre server)
@@ -78,6 +112,75 @@ let pages :=
     check work render
       "let main := | () -> write (get (\"\"\"\n    {{L}}\n  \"\"\", 2))"
       "L"
+  )
+
+let controls :=
+  | (work server : bytes) : u32 -> (
+    let source := load "site/tests/controls.lyr";
+    let html := append_bytes "<h2>A&amp;B</h2>\n<ul>\n"
+      "  <li>\n    &lt;\n    <i>&amp;&gt;</i>\n  </li>\n";
+    let rows := append_bytes html "  <li>\n    long\n    <i></i>\n  </li>\n</ul>\n";
+    let css := append_bytes "@scope (.list) {\n  .item-0 {\n    order: 0;\n  }\n"
+      "  .item-4294967295 {\n    order: 4294967295;\n  }\n}\n";
+    let _ := check work render (link source server) (append_bytes rows css);
+    let _ := check work render
+      (program "template \"\"\"{{{{each}}{{each [] with | x -> x}}\"\"\"" server)
+      "{{each}}";
+    // A pad of 64 plus the start-of-line marker used to collide with keep.
+    let start := append_bytes "template (indent := 64, \"\"\"\n"
+      "  {{each [\"a\", \"b\"] with | x -> template \"\"\"\n";
+    let loop := append_bytes start "    {{x}}\n    -\n  \"\"\"}}\n\"\"\")";
+    let gap := repeated 32 64;
+    let tail := append_bytes gap "-";
+    let a := append_bytes gap (append_bytes "a\n" tail);
+    let b := append_bytes gap (append_bytes "b\n" tail);
+    let _ := check work render (program loop server)
+      (append_bytes a (append_bytes "\n" b));
+    let _ := nesting work;
+    control_errors work
+  )
+
+// Check the filter's own limit separately from C0's expression depth.
+let nesting :=
+  | (work : bytes) : u32 -> (
+    let start := "{{match true with | _ -> template \"\"\"";
+    let end := "\"\"\"}}";
+    let allowed := surround start "x" end 32;
+    let expected := surround
+      "(let _ := web_raw \"\"; let _ := match true with | _ -> "
+      "(let _ := web_raw \"x\"; 0)"
+      "; let _ := web_raw \"\"; 0)" 32;
+    let _ := check work expand (surround "template \"\"\"" allowed "\"\"\"" 1) expected;
+    let overflow := surround start allowed end 1;
+    check work reject (surround "template \"\"\"" overflow "\"\"\"" 1)
+      "fragment nesting exceeds 32@1233\n"
+  )
+
+let surround :=
+  | (start body end : bytes) (n : u32) : bytes -> match n with
+    | 0 -> body
+    | _ -> surround start (append_bytes start (append_bytes body end)) end (n - 1)
+
+let control_errors :=
+  | (work : bytes) : u32 -> (
+    let _ := check work reject "template \"\"\"{{match x with x}}\"\"\""
+      "expected |@27\n";
+    let _ := check work reject "template \"\"\"{{match x with | _ x}}\"\"\""
+      "incomplete clause@32\n";
+    let _ := check work reject "template \"\"\"{{match true with | _ -> }}\"\"\""
+      "expected arm result@37\n";
+    let _ := check work reject "template \"\"\"{{each xs with | 1 -> x}}\"\"\""
+      "expected each binding@29\n";
+    let _ := check work reject "template \"\"\"{{each xs with | x => x}}\"\"\""
+      "expected ->@31\n";
+    let _ := check work reject "template \"\"\"{{each xs with | (x) -> x}}\"\"\""
+      "expected item type@33\n";
+    let _ := check work reject "template \"\"\"{{each xs with | n -> }}\"\"\""
+      "expected arm result@34\n";
+    let _ := check work reject "style \"\"\"{{match x with | _ -> css}}\"\"\""
+      "expected static style arm@31\n";
+    check work reject "style \"\"\"{{each xs with | n -> style \"\"\"{{k}}\"\"\"}}\"\"\""
+      "expected numeric item@42\n"
   )
 
 // Compare the generated literals as source bytes, before C0 decodes them.

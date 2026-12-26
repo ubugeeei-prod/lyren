@@ -53,7 +53,7 @@ function renderTypes() {
     out.append(back)
     caption(t('Occurrences', '出現箇所') + ' · ' + refs.length)
   } else {
-    caption(t('Inferred types · select a name to jump', '推定した型 · 選択すると定義に移動します'))
+    caption(t('Inferred types · select a name to jump', '推論された型 · 名前を選ぶと定義に移動します'))
   }
   const rows = refs || state.symbols.filter(r => r.start === r.definition)
   const code = source.value
@@ -249,7 +249,7 @@ const inputs = {
   frames:'5:hello,5:lyren,\n12:cut short,', postfix:'3 4 + 2 *\n10 2 - 4 /\n7 0 /\n1 +\n2 3\n'
 }
 const examples = {
-  uppercase:t('Uppercase','大文字へ変換'), count:t('Word count','単語数を数える'),
+  uppercase:t('Uppercase','大文字に変換'), count:t('Word count','単語を数える'),
   frames:t('Framed input','フレームの読み取り'), clauses:t('Clauses','パターンと節'),
   identifiers:t('Identifiers','識別子'), postfix:t('Postfix calculator','逆ポーランド記法の電卓'),
   tree:t('Tree','木構造'), example:t('Byte output','バイト出力'), unknown:t('Unknown name · error','未定義の名前 · エラー')

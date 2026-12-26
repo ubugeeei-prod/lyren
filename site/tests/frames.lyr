@@ -1,0 +1,177 @@
+// Native fixtures for the page, reader and cache policy byte protocols.
+let env.memory := 8
+
+let env.site.tests.frame_io.(run_frame, expect_frame)
+let env.site.tools.ssg_io.(stop_build)
+let env.deps.driver.native.host.(append_bytes, copy_into, transfer)
+
+let main :=
+  | () -> (
+    let buf := alloc 262144;
+    let _ := shell buf;
+    let _ := policy ();
+    let _ := contents buf;
+    let _ := search ();
+    let _ := transfer false 1 "Page, reader and cache frames passed.\n" 0;
+    0
+  )
+
+let shell :=
+  | (buf : bytes) : u32 -> (
+    let _ := html buf "shell" "escaped title" "\x00\x00A &amp; B\n/ja/\nx"
+      "<title>A &amp; B &middot; Lyren</title>";
+    let _ := html buf "shell" "guide" "\x01\x01\xe7\x90\xb4\n/learn/boot/\nx"
+      "href=\"/learn/boot/\" lang=\"en\"";
+    let _ := html buf "shell" "play" "\x02\x00Play\n/ja/playground/\nx"
+      "class=\"studio\">x</main>";
+    let _ := html buf "shell" "gallery" "\x03\x01UI\n/ui/\nx"
+      "class=\"showcase\">x</main>";
+    let _ := reject "shell" "no frame" "";
+    let _ := reject "shell" "unknown kind" "\x04\x00A\n/ja/\nx";
+    let _ := reject "shell" "unknown locale" "\x00\x02A\n/ja/\nx";
+    let _ := reject "shell" "empty title" "\x00\x00\n/ja/\nx";
+    let _ := reject "shell" "bad title" "\x00\x00\xc2\n/ja/\nx";
+    let _ := reject "shell" "title markup" "\x00\x00<b>\n/ja/\nx";
+    let _ := reject "shell" "title control" "\x00\x00A\tB\n/ja/\nx";
+    let _ := reject "shell" "title EOF" "\x00\x00A";
+    let _ := reject "shell" "path EOF" "\x00\x00A\n/ja/";
+    let _ := reject "shell" "empty path" "\x00\x00A\n\nx";
+    let _ := reject "shell" "same language" "\x00\x00A\n/\nx";
+    let _ := reject "shell" "wrong section" "\x02\x00A\n/ja/ui/\nx";
+    let _ := reject "shell" "unknown chapter" "\x01\x00A\n/ja/learn/a/\nx";
+    let _ := reject "shell" "missing slash" "\x01\x01A\n/learn/types\nx";
+    let _ := reject "shell" "extra segment" "\x01\x01A\n/learn/types/x/\nx";
+    let _ := reject "shell" "empty body" "\x00\x00A\n/ja/\n";
+    let _ := reject "shell" "NUL body" "\x00\x00A\n/ja/\na\x00b";
+    let _ := reject "shell" "bad body" "\x00\x00A\n/ja/\n\xe7\x90";
+    let title := padded "\x00\x00" 256;
+    let head := append_bytes title "\n/ja/\n";
+    let full := padded head 245760;
+    let _ := html buf "shell" "max title and body" full "a</main><script";
+    let _ := reject "shell" "long title" (append_bytes title "a\n/ja/\nx");
+    reject "shell" "long body" (append_bytes full "a")
+  )
+
+let policy :=
+  | () : u32 -> (
+    let windows := "\x02\x00\x00\x00\x06\x00\x00\x00";
+    let age := "\x01\x00\x00\x00";
+    let frame := append_bytes age windows;
+    let _ := exact "decision" "fresh" frame "\x00";
+    let _ := cutoff "\x02\x00\x00\x00" windows "\x01";
+    let _ := cutoff "\x05\x00\x00\x00" windows "\x01";
+    let _ := cutoff "\x06\x00\x00\x00" windows "\x02";
+    let _ := cutoff "\xff\xff\xff\xff" windows "\x02";
+    let _ := cutoff age "\x01\x00\x00\x00\x01\x00\x00\x00" "\x02";
+    let _ := cutoff age "\x00\x00\x00\x00\x00\x01\x00\x00" "\x01";
+    let _ := cutoff "\xff\x00\x00\x00" "\x00\x01\x00\x00\x00\x01\x00\x00" "\x00";
+    let _ := cutoff "\xff\xff\xff\x7f" "\x00\x00\x00\x80\xff\xff\xff\xff" "\x00";
+    let _ := reject "decision" "zero lifetime" (alloc 12);
+    let _ := reject "decision" "reversed window"
+      (append_bytes age "\x02\x00\x00\x00\x01\x00\x00\x00");
+    let _ := short frame 0;
+    reject "decision" "extra byte" (append_bytes frame "\x00")
+  )
+
+let cutoff :=
+  | (age windows expected : bytes) : u32 ->
+    exact "decision" "cache cutoff" (append_bytes age windows) expected
+
+let short :=
+  | (frame : bytes) (n : u32) : u32 -> match n = size frame with
+    | true -> 0
+    | false -> (
+      let _ := expect_frame "decision" "short policy" frame n 1 "";
+      short frame (n + 1)
+    )
+
+let contents :=
+  | (buf : bytes) : u32 -> (
+    let base := "\x00<h1>A</h1>\n";
+    let _ := html buf "contents" "minimal" base "<article><h1>A</h1>";
+    let _ := html buf "contents" "last chapter" "\x2b<h1>\xe7\x90\xb4</h1>\n"
+      "/ja/learn/boot/\" aria-current=\"page\"";
+    let heading := "<h2 id=\"a-1\">A <code>B</code></h2>\n";
+    let _ := html buf "contents" "TOC" (append_bytes base heading)
+      "<a href=\"#a-1\">A B</a>";
+    let play := "<button type=\"button\" data-play=\"hello\">Run";
+    let example := append_bytes play "</button>\n";
+    let _ := html buf "contents" "editor" (append_bytes base example)
+      "<textarea class=\"learn-code\"";
+    let _ := reject "contents" "empty" "";
+    let _ := reject "contents" "missing body" "\x00";
+    let _ := reject "contents" "unknown chapter" "\x0c<h1>A</h1>\n";
+    let _ := reject "contents" "unknown ja chapter" "\x2c<h1>A</h1>\n";
+    let _ := reject "contents" "unknown query" "\x42";
+    let _ := reject "contents" "missing title" "\x01<p>A</p>\n";
+    let _ := reject "contents" "empty heading" "\x01<h1></h1>\n";
+    let _ := reject "contents" "title LF" "\x01<h1>A</h1>";
+    let _ := reject "contents" "inline title" "\x01<h1><b>A</b></h1>\n";
+    let _ := reject "contents" "NUL" (append_bytes base "\x00");
+    let _ := reject "contents" "bad article" (append_bytes base "\xc2");
+    let _ := reject "contents" "broken id" (append_bytes base "<h2 id=\"a");
+    let _ := reject "contents" "empty id" (append_bytes base "<h2 id=\"\">A</h2>");
+    let _ := reject "contents" "unclosed h2" (append_bytes base "<h2 id=\"a\">A");
+    let _ := reject "contents" "broken tag"
+      (append_bytes base "<h2 id=\"a\"><b</h2>");
+    let _ := reject "contents" "unclosed play" (append_bytes base play);
+    let _ := reject "contents" "nested editor"
+      (append_bytes base (append_bytes play example));
+    let full := padded base (196609 - size base);
+    let _ := html buf "contents" "full article" full "a<a class=\"lyra-link\"";
+    reject "contents" "long article" (append_bytes full "a")
+  )
+
+let search :=
+  | () : u32 -> (
+    let on := "\x01\x01\x01\x01\x01\x01\x01";
+    let off := alloc 7;
+    let all := append_bytes on (append_bytes on "\x00");
+    let none := append_bytes off (append_bytes off "\x01");
+    let first := append_bytes "\x01\x01\x00\x00\x00\x00\x00" off;
+    let last := append_bytes off "\x01\x00\x00\x00\x00\x00\x01\x00";
+    let _ := exact "contents" "empty search" "\x40" all;
+    let _ := exact "contents" "case fold" "\x40HELLO" (append_bytes first "\x00");
+    let _ := exact "contents" "last slug" "\x41boot" last;
+    let _ := exact "contents" "Japanese title" "\x41\xe3\x83\x93\xe3\x83\xab\xe3\x83\x89"
+      last;
+    let _ := reject "contents" "NUL search" "\x41\x00";
+    let _ := reject "contents" "malformed search" "\x41\xe6\xa7";
+    let full := padded "\x40" 12288;
+    let _ := exact "contents" "full search" full none;
+    reject "contents" "long search" (append_bytes full "a")
+  )
+
+let padded :=
+  | (head : bytes) (n : u32) : bytes -> (
+    let buf := alloc (size head + n);
+    let at := copy_into buf 0 head 0;
+    fill buf at
+  )
+
+let fill :=
+  | (buf : bytes) (i : u32) : bytes -> match i = size buf with
+    | true -> buf
+    | false -> (let _ := put (buf, i, 97); fill buf (i + 1))
+
+let reject :=
+  | (image label frame : bytes) : u32 -> expect_frame image label frame (size frame) 1 ""
+
+let exact :=
+  | (image label frame expected : bytes) : u32 ->
+    expect_frame image label frame (size frame) 0 expected
+
+let html :=
+  | (buf image label frame expected : bytes) : u32 -> (
+    let n := run_frame image label frame (size frame) 0 buf;
+    match contains buf 0 n expected 0 with
+      | true  -> 0
+      | false -> stop_build "missing HTML" label
+  )
+
+let contains :=
+  | (buf : bytes) (at end : u32) (part : bytes) (i : u32) : bool -> match true with
+    | _ when i = size part -> true
+    | _ when end < at + size part -> false
+    | _ when get (buf, at + i) = get (part, i) -> contains buf at end part (i + 1)
+    | _ -> contains buf (at + 1) end part 0

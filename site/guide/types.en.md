@@ -6,6 +6,7 @@ A type can refer to a value. Lyren’s separate dependent checker uses that rela
 
 ```lyren
 let own_double : (n : nat, 2 * n = n) := (0, refl)
+ // ^?
 ```
 
 The first component names a natural number `n`. The type of the second component depends on that choice. Choose zero and the remaining goal is `2 * 0 = 0`. Both sides compute to zero, so `refl` works.
@@ -18,6 +19,7 @@ Try `(1, refl)` on paper. The second component would need to establish `2 = 1`. 
 let pair : vec u32 2 := cons (7, cons (8, nil))
 let one  : vec u32 1 := cons (9, nil)
 let six  : vec u32 6 := doubled pair one
+ // ^?
 ```
 
 This excerpt uses the definitions in `numbers.lyr`. The function `doubled` joins the two vectors in both orders and appends the results. Its length is `2 * (n + m)`. For lengths 2 and 1, that expression reduces to 6. A declaration promising 5 cannot pass.

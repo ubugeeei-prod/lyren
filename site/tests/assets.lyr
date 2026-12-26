@@ -5,6 +5,8 @@ let env.memory := 12
 let env.site.tools.ssg_io.(load, save, filter, scratch, octet, stop_build)
 let env.deps.driver.native.host.(append_bytes, equal_prefix, open_file, host_error)
 let env.deps.driver.native.host.(compare_files, transfer)
+let env.deps.driver.native.host.(arg, no_args, spawn, wait_process)
+let env.deps.driver.native.host.(exited, signaled, failed)
 let env.deps.compiler.backends.native.file_process.(host_entries)
 let env.deps.compiler.backends.native.host_process.(host_close)
 
@@ -12,8 +14,12 @@ let components := ["accordion", "badge", "button", "dialog", "input", "switch", 
 
 let main :=
   | () -> (
+    let _ := filter (scratch "vector") "/dev/null" (scratch "vectors.svg");
+    let _ := require (compare_files (scratch "vectors.svg") "site/vectors.svg" = 0)
+      "README vector diagram";
     let _ := desktop false;
     let _ := desktop true;
+    let _ := layout_cases 0;
     let _ := rejected ["", "x.js", "//x.js", "/../", "/.hidden.html", "/%2e/a.js",
       "/a\\b.js", "/_headers", "/a\x00b.txt", "/code.sh", long_path ()];
     let _ := expect (resolve "/ja/playground/?example=hello")
@@ -25,6 +31,7 @@ let main :=
     let index := file path;
     let _ := edition index false;
     let _ := edition index true;
+    let _ := reversed_slots ();
     let _ := shaders ();
     let _ := samples components (file "site/public/ui.css");
     let _ := data ();
@@ -32,6 +39,28 @@ let main :=
     let _ := transfer false 1 "Native and published assets passed.\n" 0;
     0
   )
+
+// The control case must render. Each malformed layout must stop before
+// writing a widget. A crash or an unavailable executable fails the suite.
+let layout_cases :=
+  | (i : u32) : u32 -> match i with
+    | 15 -> 0
+    | _ -> (
+      let input := scratch "layout.in";
+      let out := scratch "layout.out";
+      let _ := save input (octet i) "" 0;
+      let command := arg (scratch "layout_spec", no_args);
+      let pid := spawn command input out (scratch "layout.err") false;
+      let expected := match i with
+        | 0 -> 0
+        | _ -> 1;
+      let _ := match wait_process pid with
+        | exited n    -> require (n = expected) "native layout status"
+        | signaled _  -> stop_build "native layout crashed" ""
+        | failed _    -> stop_build "could not run native layout" "";
+      let _ := expect (file out) "";
+      layout_cases (i + 1)
+    )
 
 // Independent wire check. Every byte is consumed, including container
 // boundaries, empty action payloads, all button labels and the single view.
@@ -177,6 +206,7 @@ let chapters :=
         let _ := contains html "https://github.com/ubugeeei-prod/lyren/";
         let left := neighbor html ja prev "prev" 0;
         let _ := neighbor html ja next "next" left;
+        let _ := footer html ja n;
         let section := quoted index start "\"section\":\"";
         let _ := match n < 6 with
           | true -> (
@@ -185,6 +215,7 @@ let chapters :=
           )
           | false -> (
             let _ := expect section "guide";
+            let _ := require (find html 0 "<svg class=\"lyra\"" = size html) slug;
             require (find html 0 "<details class=\"hint\">" = size html) slug
           );
         chapters index end ja slug (n + 1)
@@ -207,6 +238,28 @@ let neighbor :=
       )
   )
 
+let footer :=
+  | (html : bytes) (ja : bool) (n : u32) : u32 -> (
+    let at := after html 0 "<nav class=\"pagination\"";
+    let previous := local ja "Previous" "\xe5\x89\x8d\xe3\x81\xb8";
+    let next := local ja "Next" "\xe6\xac\xa1\xe3\x81\xb8";
+    let left := wrap "<span>&larr; " previous "</span>";
+    let right := wrap "<span>" next " &rarr;</span>";
+    let start := match n with
+      | 0 -> (let _ := require (find html at left = size html) left; at)
+      | _ -> after html at left;
+    let end := after html start right;
+    let _ := require (end < find html at "</nav>") right;
+    match n with
+      | 11 -> (
+        let path := local ja "/playground/" "/ja/playground/";
+        let link := after html start (wrap "<a href=\"" path "\">");
+        let _ := require (link < end) path;
+        require (starts html end "Playground") path
+      )
+      | _ -> 0
+  )
+
 let tutorial :=
   | (html slug : bytes) (ja : bool) : u32 -> (
     let path := wrap "site/public/playground/examples/" slug ".lyr";
@@ -214,9 +267,35 @@ let tutorial :=
     let md := file (wrap "site/guide/" slug suffix);
     let _ := hint html md slug;
     let first := after html 0 "<code class=\"language-lyren\">";
+    let _ := syntax html first;
     let play := after html first (wrap "data-play=\"" slug "\"");
-    let _ := after html play "<details><summary>";
+    let result := after html play "<div class=\"learn-result\"";
+    let caption := after html result "<span></span>";
+    let last := mascot html caption;
+    let _ := require (find html last "<svg class=\"lyra\"" = size html) slug;
+    let _ := after html last "<details><summary>";
     code html first (file path) 0
+  )
+
+// Each tutorial must contain a highlighted keyword, a keyboard-accessible
+// type and an inlay with a nonempty type beside the original source marker.
+let syntax :=
+  | (html : bytes) (first : u32) : u32 -> (
+    let end := find html first "</code>";
+    let keyword := find html first "<span class=\"t1\">let</span>";
+    let _ := require (keyword < end) "keyword highlight";
+    let typed := after html first "<span class=\"typed\"";
+    let stop := find html typed ">";
+    let _ := require (find html typed "tabindex=\"0\"" < stop) "focusable type";
+    let _ := require (find html typed "aria-label=\"" < stop) "spoken type";
+    let _ := require (find html typed "data-type=\"" < stop) "identifier type";
+    let marker := after html first "<span class=\"t5\">// ^?</span>";
+    let inlay := after html marker "<span class=\"inlay\"";
+    let value := after html inlay "data-type=\"";
+    let close := find html value "\"";
+    let _ := require (typed < end) "typed sample";
+    let _ := require (value < close) "empty type";
+    require (close < end) "inlay outside sample"
   )
 
 // One localized prompt between the introduction and the executable sample.
@@ -233,18 +312,60 @@ let hint :=
     let at := after html 0 marker;
     let _ := require (intro < at) slug;
     let _ := require (find html at marker = size html) slug;
-    let prompt := wrap "<summary><span>" title "</span></summary><p>";
-    let _ := require (starts html at prompt) slug;
-    let body := at + size prompt;
+    let _ := require (starts html at "<summary>") slug;
+    let first := mascot html (at + size "<summary>");
+    let prompt := wrap "<span>" title "</span></summary><p>";
+    let _ := require (starts html first prompt) slug;
+    let body := first + size prompt;
     let close := find html body "</p></details>";
     let _ := require (body < close) slug;
     require (close < find html 0 "<pre>") slug
   )
 
+let mascot :=
+  | (html : bytes) (at : u32) : u32 -> (
+    let tag := "<svg class=\"lyra\" viewBox=\"0 0 240 240\" aria-hidden=\"true\"";
+    let _ := require (starts html at tag) "inline Lyra";
+    let end := after html at "</svg>";
+    let _ := require (find html at "<path" < end) "Lyra paths";
+    let _ := require (end < find html at " id=\"") "duplicate mascot ID";
+    let _ := require (end < find html at "<image") "embedded mascot bitmap";
+    end
+  )
+
+// A replacement chapter can put its example before two hints. Decorate
+// only the first real hint, without affecting the generic Markdown writer.
+let reversed_slots :=
+  | () : u32 -> (
+    let input := scratch "hints.in";
+    let out := scratch "hints.out";
+    let example := "# A\n\n:::play hello\nRun\n:::\n\n";
+    let hints := ":::hint First\nOne\n:::\n\n:::hint Second\nTwo\n:::\n";
+    let _ := save input example hints (size hints);
+    let _ := filter (scratch "markdown") input out;
+    let body := file out;
+    let marker := "<svg class=\"lyra\"";
+    let _ := require (find body 0 marker = size body) "generic Markdown";
+    let _ := save input (octet 0) body (size body);
+    let _ := filter (scratch "contents") input out;
+    let buf := alloc 65536;
+    let html := slice buf 0 (load out buf);
+    let result := after html 0 "<span></span>";
+    let caption := mascot html result;
+    let first := after html caption "<summary>";
+    let label := mascot html first;
+    let _ := require (starts html label "<span>First</span>") "first hint";
+    let _ := after html label "<summary><span>Second</span>";
+    require (find html label marker = size html) "second hint"
+  )
+
+// Syntax spans add no bytes to the learner's copied or executed program.
 let code :=
-  | (html : bytes) (at : u32) (src : bytes) (i : u32) : u32 -> match i = size src with
-    | true  -> require (starts html at "</code>") "sample length"
-    | false -> (
+  | (html : bytes) (at : u32) (src : bytes) (i : u32) : u32 -> match true with
+    | _ when starts html at "<span " -> code html (after html at ">") src i
+    | _ when starts html at "</span>" -> code html (at + 7) src i
+    | _ when i = size src -> require (starts html at "</code>") "sample length"
+    | _ -> (
       let c := get (src, i);
       let escaped := match c with
         | 38 -> "&amp;"
@@ -258,7 +379,9 @@ let code :=
 let page :=
   | (ja : bool) (route : bytes) : bytes -> (
     let root := local ja "site/public/" "site/public/ja/";
-    let html := file (wrap root route "index.html");
+    let buf := alloc 65536;
+    let n := load (wrap root route "index.html") buf;
+    let html := slice buf 0 n;
     let _ := contains html (local ja "<html lang=\"en\">" "<html lang=\"ja\">");
     let _ := links html "href=\"/" 0;
     let _ := links html "src=\"/" 0;
@@ -318,6 +441,9 @@ let gallery :=
     let _ := contains html "src=\"/ui.js\"";
     let _ := contains html "role=\"switch\"";
     let _ := contains html "method=\"dialog\"";
+    let at := after html 0 "<div class=\"lyra-cel\">";
+    let end := mascot html at;
+    let _ := require (find html end "<svg class=\"lyra\"" = size html) "gallery Lyra";
     let _ := contains html "&lt;span class=&quot;ly-badge&quot;&gt;";
     let _ := references html " id=\"" 0 true;
     let _ := references html "aria-controls=\"" 0 false;
@@ -359,15 +485,18 @@ let samples :=
       let _ := require (compare_files src copy = 0) copy;
       let source := file src;
       let _ := contains source "template ";
-      let start := after source 0 "style \"\"\"\n";
-      let end := find source start "\n  \"\"\"";
+      let roots := quoted source 0 "style (\"";
+      let start := after source 0 (wrap "style (\"" roots "\", \"\"\"\n");
+      let end := find source start "\n  \"\"\")";
       let _ := require (end < size source) src;
       let out := alloc (size source);
       let n := unindent source start end out 0 true;
-      let _ := contains css (slice out 0 n);
+      let header := wrap "@scope (" roots ") {\n";
+      let _ := contains css (wrap header (slice out 0 n) "\n}\n");
       samples rest css
     )
 
+// The component's four-space margin becomes two spaces inside @scope.
 let unindent :=
   | (src : bytes) (i end : u32) (out : bytes) (n : u32) (first : bool) : u32 ->
     match i with
@@ -376,7 +505,7 @@ let unindent :=
         let from := match first with
           | false -> i
           | true  -> match starts src i "    " with
-            | true  -> i + 4
+            | true  -> i + 2
             | false -> i;
         let c := get (src, from);
         let _ := put (out, n, c);

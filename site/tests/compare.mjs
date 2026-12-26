@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { comparePixels } from '../../lyren/std/web/probe/compare.js'
+import { comparePixels } from '../../lyren/std/probe/compare.js'
 
 const bytes = readFileSync(resolve(process.env.LYREN_GENERATED || 'site/.generated',
   'pixel_probe.wasm'))

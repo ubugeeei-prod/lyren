@@ -9,6 +9,7 @@ Byte 46 means a dot and 35 means #. Predict the output by replacing only the dot
 ```lyren
 let main :=
   | () -> scan 0
+       // ^?
 
 let scan :=
   | (count : u32) : u32 -> (

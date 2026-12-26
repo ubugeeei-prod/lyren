@@ -10,6 +10,7 @@ The end of the stream is 4294967295. Look for the branch that handles it before 
 let main :=
   | () -> (
     let _ := write (classify (read 0));
+                 // ^?
     write 10
   )
 

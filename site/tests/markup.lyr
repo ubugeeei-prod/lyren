@@ -1,0 +1,262 @@
+// Exercise the same checker against deliberately broken documents and every
+// rendered page. Directory traversal also catches pages outside the catalog.
+let env.memory := 14
+
+let env.std.doc.markup.(lint_markup, markup_message)
+let env.site.tools.ssg_io.(load, stop_build, octet)
+let env.deps.driver.native.host.(append_bytes, transfer, host_error, open_file)
+let env.deps.compiler.backends.native.file_process.(host_entries)
+let env.deps.compiler.backends.native.host_process.(host_close)
+let env.deps.compiler.backends.native.process.(process_exit)
+
+let main :=
+  | () -> (
+    let _ := fixtures ();
+    let _ := sequences 4 "";
+    let doc := "<html lang='en'><title>T</title><main><h1>H</h1></main></html>";
+    let _ := prefixes doc 0;
+    let count := walk "site/public/" (alloc 131072);
+    match count with
+      | 0 -> stop_build "no rendered pages" "site/public"
+      | _ -> (
+        let _ := transfer false 1 (digits count) 0;
+        let _ := transfer false 1 " rendered pages passed markup checks.\n" 0;
+        0
+      )
+  )
+
+let fixtures :=
+  | () : u32 -> (
+    let _ := sample 0 "<button aria-label='Menu'><span></span></button>";
+    let _ := sample 0 "<label><input checked type=checkbox>Option</label>";
+    let _ := sample 0 "<input id='n'><label for='n'><b>Name</b></label>";
+    let _ := sample 0 "<textarea aria-label='Body'></textarea><img alt=''>";
+    let _ := sample 0 "<!-- <img> --><BUTTON><img alt='Send'></BUTTON>";
+    let _ := sample 0 "<button data-tip='>'>OK</button><br><hr/>";
+    let _ := sample 0 "<SCRIPT>let x = 1 < 2</SCRIPT>";
+    let _ := sample 0 "<textarea aria-label='Code'><img></textarea>";
+    let _ := sample 0 "<a href=/>Top</a><input type=HIDDEN>";
+    let _ := sample 0 "<svg><title>Orbit</title><path d='M0 0'/></svg>";
+    let _ := sample 0 (append_bytes "<label>A<input id='a'></label>"
+      "<label>B<input id='b'></label><output for='a b'></output>");
+    let _ := sample 0 "<a href='#empty'>Jump</a><div id='empty'></div>";
+    let _ := sample 0 "<svg><g><path d='M0 0'/></g></svg>";
+    let _ := sample 0 (append_bytes "<dialog aria-labelledby='a b'></dialog>"
+      "<p id='a'>Help</p><span id='b'></span>");
+    invalid ()
+  )
+
+let invalid :=
+  | () : u32 -> (
+    let _ := sample 1 "<>";
+    let _ := sample 1 "<42>bad</42>";
+    let _ := sample 2 "<div><p></div></p>";
+    let _ := sample 4 "<img alt='oops>";
+    let _ := sample 5 "<p id='a' ID='b'></p>";
+    let _ := sample 6 "<div id='two words'></div>";
+    let _ := sample 7 "<a id='t'></a><b id='t'></b>";
+    let _ := sample 8 "<p aria-describedby='ok missing' id='ok'></p>";
+    let _ := sample 8 "<a href='#missing'>Intro</a>";
+    let _ := sample 8 "<label for='missing'>Value</label>";
+    let _ := sample 9 "<h1>Extra</h1>";
+    let _ := sample 11 "<img src='logo.svg'>";
+    let _ := sample 12 "<textarea placeholder='Body'></textarea>";
+    let _ := sample 12 "<textarea type='hidden'></textarea>";
+    let _ := sample 12 "<label> <input> </label>";
+    let _ := sample 13 "<button><span aria-hidden='true'>+</span></button>";
+    let _ := sample 13 "<a href='/'><img alt=''></a>";
+    let _ := sample 14 "<dialog><h2>Settings</h2></dialog>";
+    let _ := sample 15 "<p id='p'>Text</p><label for='p'>Name</label>";
+    let _ := sample 15 "<input id='h' type='HIDDEN'><label for='h'>H</label>";
+    let _ := sample 16 "<span id='a'></span><input aria-labelledby='a'>";
+    let _ := sample 17 "<!-- forgot the end";
+    let _ := sample 18 "<div/>";
+    let _ := sample 19 (append_bytes "<button popovertarget='one two'>Open</button>"
+      "<div id='one'></div><div id='two'></div>");
+    let _ := fixture 3 "<html lang='en'>";
+    let _ := fixture 10 "<html lang=' '></html>";
+    offset_check ()
+  )
+
+let offset_check :=
+  | () : u32 -> (
+    let html := "<p>\n\xe7\x90\xb4<img>\n</p>";
+    let (code, offset) := lint_markup html;
+    let _ := match code with
+      | 11 -> 0
+      | _  -> stop_build "wrong markup diagnostic" (markup_message code);
+    let (line, column) := location html offset 0 1 1;
+    match line with
+      | 2 when column = 2 -> match offset with
+        | 7 -> 0
+        | _ -> stop_build "wrong markup offset" (digits offset)
+      | _ -> stop_build "wrong markup location" (digits line)
+  )
+
+// The empty word, two single pairs, four concatenations and four nestings
+// are the complete balanced language up to four tokens over two tag names.
+let sequences :=
+  | (left : u32) (body : bytes) : u32 -> (
+    let accepted := listed body [
+      "", "<b></b>", "<i></i>",
+      "<b></b><b></b>", "<b></b><i></i>", "<i></i><b></b>", "<i></i><i></i>",
+      "<b><b></b></b>", "<b><i></i></b>", "<i><b></b></i>", "<i><i></i></i>",
+    ];
+    let _ := match accepted with
+      | true  -> sample 0 body
+      | false -> sample 2 body;
+    match left with
+      | 0 -> 0
+      | _ -> (
+        let _ := sequences (left - 1) (append_bytes body "<b>");
+        let _ := sequences (left - 1) (append_bytes body "<i>");
+        let _ := sequences (left - 1) (append_bytes body "</b>");
+        sequences (left - 1) (append_bytes body "</i>")
+      )
+  )
+
+let listed :=
+  | (body : bytes) (valid_words : [bytes]) : bool -> match valid_words with
+    | [] -> false
+    | [word, ..rest] -> match size word = size body with
+      | false -> listed body rest
+      | true -> match ends_in body word 0 with
+        | true  -> true
+        | false -> listed body rest
+
+let prefixes :=
+  | (html : bytes) (n : u32) : u32 -> match n = size html with
+    | true  -> fixture 0 html
+    | false -> (
+      let part := slice html 0 n;
+      let (code, offset) := lint_markup part;
+      match code with
+        | 0 -> stop_build "accepted truncated markup" part
+        | _ when n < offset -> stop_build "diagnostic outside input" part
+        | _ -> prefixes html (n + 1)
+    )
+
+let sample :=
+  | (expected : u32) (body : bytes) : u32 -> (
+    let open := "<html lang='en'><title>T</title><main><h1>H</h1>";
+    fixture expected (append_bytes open (append_bytes body "</main></html>"))
+  )
+
+let fixture :=
+  | (expected : u32) (html : bytes) : u32 -> (
+    let (code, offset) := lint_markup html;
+    match expected = code with
+      | true -> 0
+      | false -> (
+        let _ := transfer false 2 html 0;
+        let _ := transfer false 2 "\nexpected: " 0;
+        let _ := transfer false 2 (markup_message expected) 0;
+        let _ := transfer false 2 "\n" 0;
+        diagnostic "markup fixture" html offset code
+      )
+  )
+
+let walk :=
+  | (dir page : bytes) : u32 -> (
+    let fd := valid (open_file dir 65536 0) dir;
+    let count := entries dir page fd (alloc 8192) 0;
+    let _ := valid (host_close fd) dir;
+    count
+  )
+
+let entries :=
+  | (dir page : bytes) (fd : u32) (buf : bytes) (count : u32) : u32 -> (
+    let n := valid (host_entries (fd, 0, size buf, buf)) dir;
+    match n with
+      | 0 -> count
+      | _ -> (
+        let add := records dir page buf 0 n (get (buf, 0));
+        entries dir page fd buf (count + add)
+      )
+  )
+
+let records :=
+  | (dir page buf : bytes) (i n offset : u32) : u32 -> match i = n with
+    | true  -> 0
+    | false -> (
+      let len  := get (buf, i + 16) + get (buf, i + 17) * 256;
+      let kind := get (buf, i + offset - 1);
+      let at   := i + offset;
+      let end  := nul buf at;
+      let path := append_bytes dir (slice buf at end);
+      let add := match get (buf, at) with
+        | 46 -> 0
+        | _ when kind = 4 -> walk (append_bytes path "/") page
+        | _ when kind = 8 -> check path page
+        | _ -> stop_build "unexpected directory entry" path;
+      add + records dir page buf (i + len) n offset
+    )
+
+let check :=
+  | (path page : bytes) : u32 -> match ends_in path ".html" 0 with
+    | false -> 0
+    | true -> (
+      let html := slice page 0 (load path page);
+      let (rule, offset) := lint_markup html;
+      match rule with
+        | 0 -> 1
+        | _ -> diagnostic path html offset rule
+    )
+
+let ends_in :=
+  | (path suffix : bytes) (i : u32) : bool -> match true with
+    | _ when size path < size suffix -> false
+    | _ when i = size suffix -> true
+    | _ when get (path, size path - size suffix + i) = get (suffix, i) ->
+      ends_in path suffix (i + 1)
+    | _ -> false
+
+let valid :=
+  | (result : u32) (path : bytes) : u32 -> match host_error result with
+    | true -> stop_build "cannot read directory" path
+    | false -> result
+
+let nul :=
+  | (buf : bytes) (i : u32) : u32 -> match get (buf, i) with
+    | 0 -> i
+    | _ -> nul buf (i + 1)
+
+let slice :=
+  | (s : bytes) (start end : u32) : bytes -> copy s start (alloc (end - start)) 0
+
+let copy :=
+  | (s : bytes) (start : u32) (out : bytes) (i : u32) : bytes ->
+    match i = size out with
+      | true  -> out
+      | false -> (
+        let _ := put (out, i, get (s, start + i));
+        copy s start out (i + 1)
+      )
+
+let diagnostic :=
+  | (path html : bytes) (offset code : u32) : u32 -> (
+    let (line, column) := location html offset 0 1 1;
+    let _ := transfer false 2 path 0;
+    let _ := transfer false 2 ":" 0;
+    let _ := transfer false 2 (digits line) 0;
+    let _ := transfer false 2 ":" 0;
+    let _ := transfer false 2 (digits column) 0;
+    let _ := transfer false 2 " " 0;
+    let _ := transfer false 2 (markup_message code) 0;
+    let _ := transfer false 2 "\n" 0;
+    process_exit 1
+  )
+
+// Count Unicode scalars so Japanese text does not skew the column.
+let location :=
+  | (s : bytes) (end i line column : u32) : (u32, u32) -> match i = end with
+    | true  -> (line, column)
+    | false -> match get (s, i) with
+      | 10 -> location s end (i + 1) (line + 1) 1
+      | _ when get (s, i) - 128 < 64 -> location s end (i + 1) line column
+      | _ -> location s end (i + 1) line (column + 1)
+
+let digits :=
+  | (n : u32) : bytes -> match n < 10 with
+    | true  -> octet (48 + n)
+    | false -> append_bytes (digits (n / 10)) (octet (48 + n % 10))
