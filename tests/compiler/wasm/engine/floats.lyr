@@ -1,0 +1,531 @@
+// Floats of the engine, computed with words and one bit at a time. The Coda interpreter
+// goes other ways, so an error in one of the two shows as a difference.
+//
+// A finite float is a sign and M * 2^E. M has 64 bits in two halves, and the exponent
+// stands as the word E + 4096, which never goes below 0. The type of a float is its tag,
+// 125 for f32 and 124 for f64. The high half of an f32 is 0.
+//
+// The standard lets an engine choose the sign of a NaN that an operation makes, and more of
+// its bits. This one always sets the sign. So a compiler that promises one certain NaN and
+// does not see to it gives another one here.
+let env.package.compiler.wasm.engine.stack
+let env.package.compiler.wasm.engine.state.(flag, negate, trap)
+let env.package.compiler.wasm.engine.wide
+
+// The opcodes on floats that `numeric` runs. Three comparisons and seven operations of each
+// type are missing.
+let {super} knows :=
+  | (op : u32) : bool -> match true with
+    | _ when op - 91 < 5   -> op % 2 = 1
+    | _ when op - 97 < 5   -> op % 2 = 1
+    | _ when op - 145 < 5  -> true
+    | _ when op - 159 < 5  -> true
+    | _ when op - 168 < 4  -> true
+    | _ when op - 174 < 18 -> true
+    | _                    -> false
+
+let {super} numeric :=
+  | (vm : bytes) (op : u32) : u32 -> match true with
+    | _ when op < 97  -> compare vm 125 (op - 91)
+    | _ when op < 102 -> compare vm 124 (op - 97)
+    | _ when op = 145 -> root_of vm 125
+    | _ when op < 150 -> arithmetic vm 125 (op - 146)
+    | _ when op = 159 -> root_of vm 124
+    | _ when op < 164 -> arithmetic vm 124 (op - 160)
+    | _ when op < 172 -> truncate vm 127 (op - 168)
+    | _ when op < 178 -> truncate vm 126 (op - 174)
+    | _ when op < 182 -> convert vm 125 (op - 178)
+    | _ when op = 182 -> resize vm 124 125
+    | _ when op < 187 -> convert vm 124 (op - 183)
+    | _ when op = 187 -> resize vm 125 124
+    | _ when op = 188 -> relabel vm 125 127
+    | _ when op = 189 -> relabel vm 124 126
+    | _ when op = 190 -> relabel vm 127 125
+    | _               -> relabel vm 126 124
+
+// eq is 0, lt is 2 and le is 4. None of them holds for a NaN.
+let compare :=
+  | (vm : bytes) (tag relation : u32) : u32 -> (
+    let (bl, bh)           := stack.pop vm tag;
+    let (al, ah)           := stack.pop vm tag;
+    let (left, s, _, _, _)  := parts tag al ah;
+    let (right, t, _, _, _) := parts tag bl bh;
+    let ordered := match left with
+      | nan      -> false
+      | infinite -> is_number right
+      | zero     -> is_number right
+      | finite   -> is_number right;
+    let holds := match true with
+      | _ when negate ordered           -> 0
+      | _ when is_equal tag al ah bl bh -> flag (relation % 4 = 0)
+      | _ when relation = 0             -> 0
+      | _ when s < t -> 0
+      | _ when t < s -> 1
+      | _ when s = 0 -> flag (wide.less64 al ah bl bh)
+      | _            -> flag (wide.less64 bl bh al ah);
+    stack.push vm 127 holds 0
+  )
+
+let class := (
+  | nan
+  | infinite
+  | zero
+  | finite
+)
+
+// The class of a float, its sign, its exponent and the halves of M.
+let parts :=
+  | (tag low high : u32) : (class, u32, u32, u32, u32) -> match tag with
+    | 125 -> (
+      let field := low / 8388608 % 256;
+      let rest  := low % 8388608;
+      let sign  := wide.top_bit low;
+      match field with
+        | 255 -> (special rest 0, sign, 0, 0, 0)
+        | 0   -> (small rest 0, sign, least tag, rest, 0)
+        | _   -> (finite, sign, least tag + field - 1, rest + 8388608, 0)
+    )
+    | _   -> (
+      let field := high / 1048576 % 2048;
+      let rest  := high % 1048576;
+      let sign  := wide.top_bit high;
+      match field with
+        | 2047 -> (special low rest, sign, 0, 0, 0)
+        | 0    -> (small low rest, sign, least tag, low, rest)
+        | _    -> (finite, sign, least tag + field - 1, low, rest + 1048576)
+    )
+
+let special :=
+  | (low high : u32) : class -> match is_zero low high with
+    | true  -> infinite
+    | false -> nan
+
+let small :=
+  | (low high : u32) : class -> match is_zero low high with
+    | true  -> zero
+    | false -> finite
+
+let is_zero :=
+  | (low high : u32) : bool -> match low with
+    | 0 -> high = 0
+    | _ -> false
+
+// The exponent of a subnormal number, whose M counts the least one: -149 or -1074.
+let least :=
+  | (tag : u32) : u32 -> match tag with
+    | 125 -> 3947
+    | _   -> 3022
+
+let is_number :=
+  | (kind : class) : bool -> match kind with
+    | nan      -> false
+    | infinite -> true
+    | zero     -> true
+    | finite   -> true
+
+// Equal bits, or two zeros. The bits of a zero are its sign alone, which doubling drops.
+let is_equal :=
+  | (tag al ah bl bh : u32) : bool -> match is_zero (al - bl) (ah - bh) with
+    | true  -> true
+    | false -> match tag with
+      | 125 -> is_zero (al * 2) (bl * 2)
+      | _ when is_zero al (ah * 2) -> is_zero bl (bh * 2)
+      | _                          -> false
+
+let root_of :=
+  | (vm : bytes) (tag : u32) : u32 -> (
+    let (low, high)          := stack.pop vm tag;
+    let (kind, s, e, xl, xh) := parts tag low high;
+    match kind with
+      | nan  -> push_nan vm tag
+      | zero -> push_zero vm tag s
+      | infinite -> match s with
+        | 0 -> push_infinite vm tag 0
+        | _ -> push_nan vm tag
+      | finite   -> match s with
+        | 0 -> push_root vm tag e xl xh
+        | _ -> push_nan vm tag
+  )
+
+let push_nan :=
+  | (vm : bytes) (tag : u32) : u32 -> match tag with
+    | 125 -> stack.push vm tag 4290772992 0
+    | _   -> stack.push vm tag 0 4294443008
+
+let push_zero :=
+  | (vm : bytes) (tag sign : u32) : u32 -> match tag with
+    | 125 -> stack.push vm tag (sign * 2147483648) 0
+    | _   -> stack.push vm tag 0 (sign * 2147483648)
+
+let push_infinite :=
+  | (vm : bytes) (tag sign : u32) : u32 -> match tag with
+    | 125 -> stack.push vm tag (sign * 2147483648 + 2139095040) 0
+    | _   -> stack.push vm tag 0 (sign * 2147483648 + 2146435072)
+
+// Half of an even exponent is that of the root.
+let push_root :=
+  | (vm : bytes) (tag e xl xh : u32) : u32 -> (
+    let (f, ml, mh) := raised e xl xh;
+    let (g, nl, nh) := match f % 2 with
+      | 0 -> (f, ml, mh)
+      | _ -> (
+        let (double, double_high) := wide.shift64 0 ml mh 1;
+        (f - 1, double, double_high)
+      );
+    let (low, high, rest) := root_bits nl nh 0 0 0 0 56;
+    push_nearest vm tag 0 (g / 2 + 2024) low high rest
+  )
+
+// The same number with bit 62 as the first one of M, which is not 0.
+let raised :=
+  | (e low high : u32) : (u32, u32, u32) -> match high with
+    | _ when high < 1073741824 -> (
+      let (double, double_high) := wide.shift64 0 low high 1;
+      raised (e - 1) double double_high
+    )
+    | _                        -> (e, low, high)
+
+// So many bits of the root of a number whose first two bits are at the top. Each takes two
+// bits of the number, with zeros behind them. Twice the root and 1 is what the next bit
+// costs.
+let root_bits :=
+  | (ml mh rl rh low high left : u32) : (u32, u32, u32) -> match left with
+    | 0 -> match is_zero rl rh with
+      | true  -> (low, high, 0)
+      | false -> (low, high, 1)
+    | _ -> (
+      let (after, after_high) := wide.shift64 0 ml mh 2;
+      let (four, four_high)   := wide.shift64 0 rl rh 2;
+      let taken := four + mh / 1073741824;
+      let (cost, cost_high) := wide.shift64 0 low high 2;
+      let (next, next_high) := wide.shift64 0 low high 1;
+      match wide.less64 taken four_high (cost + 1) cost_high with
+        | true  -> root_bits after after_high taken four_high next next_high (left - 1)
+        | false -> (
+          let (rest, rest_high) := wide.subtract64 taken four_high (cost + 1) cost_high;
+          root_bits after after_high rest rest_high (next + 1) next_high (left - 1)
+        )
+    )
+
+// Push the float that is nearest to an exact number, and of two the one whose last bit is
+// 0. REST is not 0 if the number is a little larger than M * 2^E. Then M has more bits than
+// a float. M is not 0.
+let push_nearest :=
+  | (vm : bytes) (tag sign exponent low high rest : u32) : u32 ->
+    fit vm tag sign exponent low high 0 rest
+
+// Move M until it has the 24 or 53 bits of a float, or fewer at the least exponent. HALF is
+// the bit that left M last, and REST counts the ones behind it.
+let fit :=
+  | (vm : bytes) (tag sign exponent low high half rest : u32) : u32 -> (
+    let first  := leading tag low high;
+    let behind := half + rest;
+    match true with
+      | _ when exponent < least tag -> fit_less vm tag sign exponent low high behind
+      | _ when 1 < first            -> fit_less vm tag sign exponent low high behind
+      | _ when exponent = least tag -> finish vm tag sign exponent low high half rest
+      | _ when first = 1            -> finish vm tag sign exponent low high half rest
+      | _ -> (
+        let (double, double_high) := wide.shift64 0 low high 1;
+        fit vm tag sign (exponent - 1) double double_high 0 0
+      )
+  )
+
+let fit_less :=
+  | (vm : bytes) (tag sign exponent low high rest : u32) : u32 -> (
+    let (less, less_high) := wide.shift64 2 low high 1;
+    fit vm tag sign (exponent + 1) less less_high (low % 2) rest
+  )
+
+// M from the place of a float's first bit on, so 1 if M is as long as it has to be. More is
+// more than 1.
+let leading :=
+  | (tag low high : u32) : u32 -> match tag with
+    | 125 when 0 < high -> 2
+    | 125               -> low / 8388608
+    | _                 -> high / 1048576
+
+// The bits of M and the exponent are one number. So rounding up carries into the exponent,
+// and from the largest float to infinity.
+let finish :=
+  | (vm : bytes) (tag sign exponent low high half rest : u32) : u32 -> (
+    let up := match half with
+      | 0 -> 0
+      | _ when 0 < rest + low % 2 -> 1
+      | _                         -> 0;
+    let field := exponent - least tag;
+    match tag with
+      | 125 when 253 < field -> push_infinite vm tag sign
+      | 125 -> stack.push vm tag (sign * 2147483648 + field * 8388608 + low + up) 0
+      | _ when 2045 < field -> push_infinite vm tag sign
+      | _ -> (
+        let (sum, sum_high) := wide.add64 low high up 0;
+        stack.push vm tag sum (sign * 2147483648 + field * 1048576 + sum_high)
+      )
+  )
+
+// add, sub, mul and div in opcode order.
+let arithmetic :=
+  | (vm : bytes) (tag op : u32) : u32 -> (
+    let (bl, bh) := stack.pop vm tag;
+    let (al, ah) := stack.pop vm tag;
+    match op with
+      | 0 -> add vm tag al ah bl bh
+      | 1 -> match tag with
+        | 125 -> add vm tag al ah (bl + 2147483648) bh
+        | _   -> add vm tag al ah bl (bh + 2147483648)
+      | 2 -> multiply vm tag al ah bl bh
+      | _ -> divide vm tag al ah bl bh
+  )
+
+let add :=
+  | (vm : bytes) (tag al ah bl bh : u32) : u32 -> (
+    let (left, s, e, xl, xh)  := parts tag al ah;
+    let (right, t, f, yl, yh) := parts tag bl bh;
+    match left with
+      | nan -> push_nan vm tag
+      | infinite -> match right with
+        | nan -> push_nan vm tag
+        | infinite -> match s + t with
+          | 1 -> push_nan vm tag
+          | _ -> push_infinite vm tag s
+        | zero     -> push_infinite vm tag s
+        | finite   -> push_infinite vm tag s
+      | zero     -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_infinite vm tag t
+        | zero     -> push_zero vm tag (s * t)
+        | finite   -> stack.push vm tag bl bh
+      | finite   -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_infinite vm tag t
+        | zero     -> stack.push vm tag al ah
+        | finite -> match e < f with
+          | true  -> (
+            let (exponent, ml, mh, nl, nh) := align f yl yh e xl xh;
+            push_sum vm tag exponent t ml mh s nl nh
+          )
+          | false -> (
+            let (exponent, ml, mh, nl, nh) := align e xl xh f yl yh;
+            push_sum vm tag exponent s ml mh t nl nh
+          )
+  )
+
+// Give both numbers one exponent. The first has the larger one, and moves up as far as bit
+// 62. Then the second moves down, and its last bit stays 1 once it has lost a 1. That is ten
+// bits or more behind the last one that counts.
+let align :=
+  | (e xl xh f yl yh : u32) : (u32, u32, u32, u32, u32) -> match e with
+    | _ when e = f -> (e, xl, xh, yl, yh)
+    | _ when xh < 1073741824 -> (
+      let (double, double_high) := wide.shift64 0 xl xh 1;
+      align (e - 1) double double_high f yl yh
+    )
+    | _ -> (
+      let (less, less_high) := wide.shift64 2 yl yh 1;
+      let kept := match less % 2 with
+        | 0 -> less + yl % 2
+        | _ -> less;
+      align e xl xh (f + 1) kept less_high
+    )
+
+let push_sum :=
+  | (vm : bytes) (tag e s xl xh t yl yh : u32) : u32 -> match true with
+    | _ when s = t -> (
+      let (low, high) := wide.add64 xl xh yl yh;
+      push_nearest vm tag s e low high 0
+    )
+    | _ when wide.less64 xl xh yl yh -> (
+      let (low, high) := wide.subtract64 yl yh xl xh;
+      push_nearest vm tag t e low high 0
+    )
+    | _ when wide.less64 yl yh xl xh -> (
+      let (low, high) := wide.subtract64 xl xh yl yh;
+      push_nearest vm tag s e low high 0
+    )
+    | _                              -> push_zero vm tag 0
+
+let multiply :=
+  | (vm : bytes) (tag al ah bl bh : u32) : u32 -> (
+    let (left, s, e, xl, xh)  := parts tag al ah;
+    let (right, t, f, yl, yh) := parts tag bl bh;
+    let sign := (s + t) % 2;
+    match left with
+      | nan -> push_nan vm tag
+      | infinite -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_infinite vm tag sign
+        | zero     -> push_nan vm tag
+        | finite   -> push_infinite vm tag sign
+      | zero     -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_nan vm tag
+        | zero     -> push_zero vm tag sign
+        | finite   -> push_zero vm tag sign
+      | finite   -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_infinite vm tag sign
+        | zero     -> push_zero     vm tag sign
+        | finite -> (
+          let (g, ml, mh)       := raised e xl xh;
+          let (h, nl, nh)       := raised f yl yh;
+          let (low, high, rest) := product ml mh nl nh 0 0 0;
+          push_nearest vm tag sign (g + h + 63 - 4096) low high rest
+        )
+  )
+
+// The product without its lowest 63 bits, one for each bit of the second factor. REST
+// counts the ones among them.
+let product :=
+  | (al ah bl bh low high rest : u32) : (u32, u32, u32) -> match is_zero bl bh with
+    | true  -> (low, high, rest)
+    | false -> (
+      let (sum, sum_high) := match bl % 2 with
+        | 0 -> (low, high)
+        | _ -> wide.add64 low high al ah;
+      let (next, next_high) := wide.shift64 2 sum sum_high 1;
+      let (half, half_high) := wide.shift64 2 bl bh 1;
+      product al ah half half_high next next_high (rest + sum % 2)
+    )
+
+let divide :=
+  | (vm : bytes) (tag al ah bl bh : u32) : u32 -> (
+    let (left, s, e, xl, xh)  := parts tag al ah;
+    let (right, t, f, yl, yh) := parts tag bl bh;
+    let sign := (s + t) % 2;
+    match left with
+      | nan -> push_nan vm tag
+      | infinite -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_nan vm tag
+        | zero     -> push_infinite vm tag sign
+        | finite   -> push_infinite vm tag sign
+      | zero     -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_zero vm tag sign
+        | zero     -> push_nan vm tag
+        | finite   -> push_zero vm tag sign
+      | finite   -> match right with
+        | nan      -> push_nan vm tag
+        | infinite -> push_zero     vm tag sign
+        | zero     -> push_infinite vm tag sign
+        | finite -> (
+          let (g, ml, mh)       := raised e xl xh;
+          let (h, nl, nh)       := raised f yl yh;
+          let (low, high, rest) := quotient ml mh nl nh 0 0 60;
+          push_nearest vm tag sign (g + 4096 - h - 59) low high rest
+        )
+  )
+
+// So many bits of a quotient below 2, the first one for 1. The dividend becomes the rest.
+let quotient :=
+  | (al ah bl bh low high left : u32) : (u32, u32, u32) -> match left with
+    | 0 -> match is_zero al ah with
+      | true  -> (low, high, 0)
+      | false -> (low, high, 1)
+    | _ -> (
+      let (next, next_high) := wide.shift64 0 low high 1;
+      match wide.less64 al ah bl bh with
+        | true  -> (
+          let (double, double_high) := wide.shift64 0 al ah 1;
+          quotient double double_high bl bh next next_high (left - 1)
+        )
+        | false -> (
+          let (rest, rest_high)     := wide.subtract64 al ah bl bh;
+          let (double, double_high) := wide.shift64 0 rest rest_high 1;
+          quotient double double_high bl bh (next + 1) next_high (left - 1)
+        )
+    )
+
+// Drop the fraction and trap if the type of the result has no such number. The operations
+// are signed f32, unsigned f32, signed f64 and unsigned f64 in opcode order.
+let truncate :=
+  | (vm : bytes) (to op : u32) : u32 -> (
+    let tag := 125 - op / 2;
+    let (low, high)          := stack.pop vm tag;
+    let (kind, s, e, xl, xh) := parts tag low high;
+    match kind with
+      | nan      -> trap vm
+      | infinite -> trap vm
+      | zero     -> stack.push vm to 0 0
+      | finite -> (
+        let (lost, amount, amount_high) := whole e xl xh;
+        match lost with
+          | 1 -> trap vm
+          | _ -> match is_within to (op % 2) s amount amount_high with
+            | true  -> push_integer vm to s amount amount_high
+            | false -> trap vm
+      )
+  )
+
+// The number without its fraction, behind a 1 if that has more than 64 bits.
+let whole :=
+  | (e low high : u32) : (u32, u32, u32) -> match true with
+    | _ when is_zero low high -> (0, 0,   0)
+    | _ when e = 4096         -> (0, low, high)
+    | _ when e < 4096 -> (
+      let (less, less_high) := wide.shift64 2 low high 1;
+      whole (e + 1) less less_high
+    )
+    | _ when 0 < wide.top_bit high -> (1, 0, 0)
+    | _ -> (
+      let (double, double_high) := wide.shift64 0 low high 1;
+      whole (e - 1) double double_high
+    )
+
+// Below zero a signed type has one number more, and an unsigned one has none.
+let is_within :=
+  | (to unsigned sign low high : u32) : bool -> match unsigned with
+    | 1 when sign = 1   -> is_zero low high
+    | 1 when to   = 127 -> high = 0
+    | 1                 -> true
+    | _ when to = 127   -> wide.less64 low high (2147483648 + sign) 0
+    | _                 -> wide.less64 low high sign 2147483648
+
+let push_integer :=
+  | (vm : bytes) (to sign low high : u32) : u32 -> match sign with
+    | 0               -> stack.push vm to low high
+    | _ when to = 127 -> stack.push vm to (0 - low) 0
+    | _ -> (
+      let (other, other_high) := wide.negate64 low high;
+      stack.push vm to other other_high
+    )
+
+// Round an integer. The conversions are signed i32, unsigned i32, signed i64 and unsigned
+// i64 in opcode order.
+let convert :=
+  | (vm : bytes) (tag op : u32) : u32 -> (
+    let (low, high) := match op / 2 with
+      | 0 -> stack.pop vm 127
+      | _ -> stack.pop vm 126;
+    let sign := match op with
+      | 0 -> wide.top_bit low
+      | 2 -> wide.top_bit high
+      | _ -> 0;
+    let (amount, amount_high) := match sign with
+      | 0             -> (low, high)
+      | _ when op = 0 -> (0 - low, 0)
+      | _             -> wide.negate64 low high;
+    match is_zero low high with
+      | true  -> push_zero vm tag 0
+      | false -> push_nearest vm tag sign 4096 amount amount_high 0
+  )
+
+// f64.promote_f32 and f32.demote_f64.
+let resize :=
+  | (vm : bytes) (from to : u32) : u32 -> (
+    let (low, high)          := stack.pop vm from;
+    let (kind, s, e, xl, xh) := parts from low high;
+    match kind with
+      | nan      -> push_nan vm to
+      | infinite -> push_infinite vm to s
+      | zero     -> push_zero     vm to s
+      | finite   -> push_nearest vm to s e xl xh 0
+  )
+
+// Give the bits on top of the stack another type.
+let relabel :=
+  | (vm : bytes) (from to : u32) : u32 -> (
+    let (low, high) := stack.pop vm from;
+    stack.push vm to low high
+  )

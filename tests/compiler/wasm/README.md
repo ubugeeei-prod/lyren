@@ -140,23 +140,30 @@ where a helper starts.
 
 The engine is [engine.lyr](engine/engine.lyr) with the modules beside it. It
 shares no code with the emitters and knows nothing about B0 or Coda. It decodes
-MVP modules with i32 and i64 code, one table, one memory, mutable globals and
+MVP modules with code for all four types, one table, one memory, mutable globals and
 the env or WASI Preview 1 byte imports, then calls the `run` or `_start`
 export. `proc_exit` ends a run like a return. The module `host` is for tests of imports:
-`same` and `wide` give back their `i32` or `i64`, and `back` calls the export `back`, which
+`same`, `wide`, `single` and `double` give back their `i32`, `i64`, `f32` or `f64`, and `back`
+calls the export `back`, which
 gives an `i32`. Beyond the MVP it knows functions with several results, `return_call`,
 `memory.copy`, `memory.fill`, `i32.extend8_s` and `i32.extend16_s`. Decoding checks every body before
 anything runs: each opcode is one the engine executes, immediates end
 inside the body, blocks nest, and indices of locals, globals, functions
-and types exist. `else`, `br_table`, blocks with a type, rotations, floats and
-the other MVP opcodes are refused rather than guessed.
+and types exist. `else`, `br_table`, blocks with a type, rotations, `ne`,
+`gt`, `ge`, `abs`, `neg`, `ceil`, `floor`, `trunc`, `nearest`, `min`, `max` and `copysign` of
+floats, their loads and stores, and the other MVP opcodes are refused rather than guessed.
+
+[floats.lyr](engine/floats.lyr) computes floats with words. A NaN that an operation makes has
+its sign set there, so its bits are `ffc00000` or `fff8000000000000`. The standard permits
+this and other choices, and a compiler that promises one NaN has to see to it.
 
 Its input is the module size in decimal, LF, the module, then the guest's
 standard input. It writes the guest's output, then one outcome letter,
 ten decimal digits counting executed instructions and LF, and halts.
 A size line such as `72 main -4` invokes the named export with these
 inputs instead, and an H line is then followed by a line with its results.
-An i64 is written as two signed numbers, its low and its high half. A `*` in front of an
+An i64 is written as two signed numbers, its low and its high half. A float is written as
+its bits, like the word of the same width. A `*` in front of an
 export without inputs runs it twice in one instance, and the lines tell the second end. The
 [suites of Coda](../coda/README.md) use this form.
 

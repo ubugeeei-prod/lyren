@@ -2,7 +2,7 @@
 let env.package.compiler.wasm.engine.layout
 let env.package.compiler.wasm.engine.state
 let env.package.compiler.wasm.engine.state.(half_at, word_at, set_half, set_word)
-let env.package.compiler.wasm.engine.state.(invalid, stop)
+let env.package.compiler.wasm.engine.state.(invalid, stop, negate)
 
 // What an instruction finds on top of the current call's values: the slot
 // that also takes its result, or no operands of the type it needs.
@@ -24,19 +24,23 @@ let {super} push32 :=
       )
   )
 
-// The value stack holds a type tag, then the low and high words. An i32
-// slot keeps only its tag and low word. Tags: 127 i32, 126 i64.
+// The value stack holds a type tag, then the low and high words. The slot of
+// an i32 or an f32 keeps only its tag and low word. Tags: 127 i32, 126 i64,
+// 125 f32, 124 f64.
 let {super} value_at :=
   | (index : u32) : u32 -> layout.values_at + index * 9
 
 let {super} push64 :=
-  | (vm : bytes) (low high : u32) : u32 -> (
+  | (vm : bytes) (low high : u32) : u32 -> push vm 126 low high
+
+let {super} push :=
+  | (vm : bytes) (tag low high : u32) : u32 -> (
     let count := half_at vm layout.values;
     match count with
       | 4096 -> stop vm state.limit
       | _    -> (
         let at := value_at count;
-        let _  := put (vm, at, 126);
+        let _  := put (vm, at, tag);
         let _  := set_word vm (at + 1) low;
         let _  := set_word vm (at + 5) high;
         set_half vm layout.values (count + 1)
@@ -65,12 +69,20 @@ let {super} pop_slot :=
   )
 
 let {super} pop64 :=
-  | (vm : bytes) : (u32, u32) -> (
+  | (vm : bytes) : (u32, u32) -> pop vm 126
+
+// Both words of a value with this tag. The high one is 0 if the type has none.
+let {super} pop :=
+  | (vm : bytes) (tag : u32) : (u32, u32) -> (
     let at := pop_slot vm;
     match get (vm, at) with
-      | 126 -> (word_at vm (at + 1), word_at vm (at + 5))
-      | _   -> (invalid vm, 0)
+      | _ when negate (get (vm, at) = tag) -> (invalid vm, 0)
+      | _ when has_high tag                -> (word_at vm (at + 1), word_at vm (at + 5))
+      | _                                  -> (word_at vm (at + 1), 0)
   )
+
+let {super} has_high :=
+  | (tag : u32) : bool -> tag % 2 = 0
 
 // The lower slot of the top two values when both have the tag.
 let {super} top_pair :=
@@ -79,11 +91,12 @@ let {super} top_pair :=
     let lower := value_at (count - 2);
     match count with
       | _ when count < half_at vm layout.operands + 2 -> no_operands
-      | _ when get (vm, lower) + get (vm, lower + 9) = tag + tag -> (
+      | _ when negate (get (vm, lower) = tag)         -> no_operands
+      | _ when get (vm, lower + 9) = tag -> (
         let _ := set_half vm layout.values (count - 1);
         operands_at lower
       )
-      | _                                                        -> no_operands
+      | _                                -> no_operands
   )
 
 // The top slot when it has the tag.
@@ -108,15 +121,15 @@ let {super} push_copy :=
       )
   )
 
-// Copy a value's tag and low word, and the high word of an i64.
+// Copy a value's tag and low word, and the high word if its type has one.
 let {super} copy_value :=
   | (vm : bytes) (source target : u32) : u32 -> (
     let tag := get (vm, source);
     let _   := put (vm, target, tag);
     let _   := set_word vm (target + 1) (word_at vm (source + 1));
-    match tag with
-      | 127 -> 0
-      | _   -> set_word vm (target + 5) (word_at vm (source + 5))
+    match has_high tag with
+      | true  -> set_word vm (target + 5) (word_at vm (source + 5))
+      | false -> 0
   )
 
 // Assignments keep the type of their destination.
