@@ -16,7 +16,8 @@ is no longer a blind reader. Never score a message or mend a program yourself, a
 tell a judge which messages the compiler wrote.
 
 1. Decide what this round is about. It changes the rubric or the messages of the compiler,
-   not both, or nobody can tell which one moved the scores.
+   not both, or nobody can tell which one moved the scores. New cases get a round of their
+   own. They come from [recorded mistakes](../../../qy/error/README.md#record-real-mistakes).
 2. Collect the packets, start all judges at once and, if a message or a case is new, the
    repairers too. Give each one only its own packet.
 3. Write the report and compare it with the last row of the history.
