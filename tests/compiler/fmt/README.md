@@ -40,7 +40,7 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 10,920 groups `(a)` on one line, three tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
 | Dialect | [sample.in](sample.in) in a workspace that names no dialect, and `lyr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
-| Arguments | `--dialect` after the file, no file, an extra argument, `--dialect` with `--blocks` | `lyr: Expected lyr fmt [--dialect full\|s0\|--blocks] [--write\|--check] FILE.` |
+| Arguments | `--dialect` after the file, no file, an extra argument, `--dialect` with `--blocks` | The lines in the [transcript of wrong command lines](../../usage/transcript.txt) |
 | Missing file | A path that does not exist, in both dialects, then an empty file | `lyr: Missing source file PATH`, then nothing |
 | S0 | The first seven [S0 layout fixtures](../tooling/layout/) | Their `.out` files |
 | S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, in S0 | [bodies.out](bodies.out), the same again, and CRLF |

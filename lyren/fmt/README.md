@@ -5,8 +5,8 @@ There is one formatter for S0 and one for the full dialect. The dialect never co
 from the contents of the file: the [package of the file](../build/next.md#dialects)
 names it, or `--dialect full` or `--dialect s0` before the file.
 `lyr fmt --blocks FILE` lays out S0 source and writes its sequences in
-[blocks](blocks.md). An option after the file, no file or another argument fails with
-`Expected lyr fmt [--dialect full|s0|--blocks] [--write|--check] FILE.` A FILE that
+[blocks](blocks.md). An option after the file, no file or a second one fails and says
+which argument is wrong or missing. A FILE that
 does not exist fails before any filter runs, with status 1, nothing on stdout and its
 path on stderr. An empty file formats to nothing.
 

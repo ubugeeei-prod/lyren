@@ -165,7 +165,8 @@ let workspace :=
     let end      := match tail with
       | _ when trailing -> tail + 1
       | _               -> tail;
-    let _    := ensure (option end = 0) "Unexpected workspace option.\n";
+    let _    := known_flag cmd flag;
+    let _    := nothing_at end;
     let lock := match end with
       | _ when leading  -> frozen
       | _ when trailing -> frozen
@@ -175,25 +176,23 @@ let workspace :=
       | writable -> 0;
     let result := match cmd with
       | _ when matches cmd "pkg"   -> (
-        let _ := ensure (flag = 0) "Expected only --frozen after pkg action.\n";
+        let _ := match target with
+          | _ when matches target "list"   -> 0
+          | _ when matches target "lock"   -> 0
+          | _ when matches target "verify" -> 0
+          | _                              -> unexpected target;
         packages dir graph target lock
       )
       | _ when matches cmd "tasks" -> (
         let request := append (lf 0) source;
         out (invoke ("tasks", request, config_path dir, source))
       )
-      | _ when matches cmd "run"   -> (
-        let usage := "Expected --dry-run, --explain or --jobs N.";
-        let _     := match flag with
-          | _ when runs_steps flag          -> 0
-          | _ when matches flag "--explain" -> 0
-          | _                               -> ensure (matches flag "--dry-run") usage;
+      | _ when matches cmd "run"   ->
         tasks dir source inputs (asked_task target) flag (lanes_option offset)
-      )
       | _ when matches cmd "build" -> (
         let mode := match flag with
           | 0 -> literal "dev"
-          | _ -> profile_arg flag (offset + 1);
+          | _ -> profile_name (offset + 1);
         match target with
           | 0 -> build_all inputs source mode (lanes_option 2)
           | _ -> (
@@ -202,12 +201,12 @@ let workspace :=
           )
       )
       | _ when matches cmd "plan"  -> (
-        let _ := ensure (target = 0) "Expected lyr plan without arguments.\n";
+        let _ := nothing_at 2;
         out (execute ("plan", append (literal "@plan\n") graph))
       )
       | _ when matches cmd "lint"  ->
         lint_workspace dir graph whole_command (own_turns from_machine)
-      | _                          -> fail "Unknown command. Try lyr --help.\n";
+      | _                          -> no_command cmd;
 
     // A dry run, an explanation and every command but run and build leave the
     // cache alone.
@@ -219,6 +218,26 @@ let workspace :=
       | _                          -> 0;
     result
   )
+
+let profile_name :=
+  | (i : u32) : u32 -> match length (option i) with
+    | 0 -> wants "a NAME after --profile"
+    | _ -> option i
+
+// Only lyr run and lyr build take an option here. lyr tasks ignores what follows.
+let known_flag :=
+  | (cmd flag : u32) : u32 -> match flag with
+    | 0 -> 0
+    | _ when matches cmd "tasks" -> 0
+    | _ when matches cmd "run"   -> match flag with
+      | _ when runs_steps flag          -> 0
+      | _ when matches flag "--explain" -> 0
+      | _ when matches flag "--dry-run" -> 0
+      | _                               -> unexpected flag
+    | _ when matches cmd "build" -> match flag with
+      | _ when matches flag "--profile" -> 0
+      | _                               -> unexpected flag
+    | _                          -> unexpected flag
 
 // The tasks of the workspace around the current directory, and the graph
 // that every request of this command plans against.
