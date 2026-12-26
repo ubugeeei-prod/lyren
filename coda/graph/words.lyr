@@ -1,6 +1,6 @@
 // The words of the format. A word's number is its place in the list, and
 // the operations and the ends of a block come first, so the graph stores
-// these numbers. Entries take eleven bytes and NUL fills them up.
+// these numbers. Entries take fourteen bytes and NUL fills them up.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -9,67 +9,75 @@ let {pub} first_comparison := 14
 
 let {pub} room             := 30
 
-let {pub} first_type       := 65
+let {pub} first_type       := 70
 
-let {pub} i32              := 65
+let {pub} i32              := 70
 
-let {pub} i64              := 66
+let {pub} i64              := 71
 
-let {pub} f32              := 67
+let {pub} f32              := 72
 
-let {pub} f64              := 68
+let {pub} f64              := 73
 
-let {pub} version          := 69
+let {pub} version          := 74
 
-let {pub} memory           := 70
+let {pub} memory           := 75
 
-let {pub} exports          := 71
+let {pub} exports          := 76
 
-let {pub} functions        := 72
+let {pub} functions        := 77
 
-let {pub} name             := 73
+let {pub} name             := 78
 
-let {pub} results          := 74
+let {pub} results          := 79
 
-let {pub} blocks           := 75
+let {pub} blocks           := 80
 
-let {pub} args             := 76
+let {pub} args             := 81
 
-let {pub} body             := 77
+let {pub} body             := 82
 
-let {pub} end              := 78
+let {pub} end              := 83
 
-let {pub} data             := 79
+let {pub} data             := 84
 
-let {pub} imports          := 80
+let {pub} imports          := 85
 
-let {pub} from             := 81
+let {pub} from             := 86
 
-let {pub} reach            := 82
+let {pub} reach            := 87
 
-let {pub} linux            := 83
+let {pub} linux            := 88
 
-let {pub} c                := 84
+let {pub} c                := 89
 
-let {pub} wasm             := 85
+let {pub} wasm             := 90
 
-let {pub} all              := 86
+let {pub} all              := 91
 
-let {pub} flat             := 87
+let {pub} flat             := 92
 
-let {pub} hidden           := 88
+let {pub} hidden           := 93
 
-let {pub} arg              := 89
+let {pub} arg              := 94
 
-let {pub} r                := 90
+let {pub} r                := 95
 
-let {pub} rw               := 91
+let {pub} rw               := 96
 
-let {pub} first_narrow     := 92
+let {pub} first_narrow     := 97
 
-let {pub} fn               := 96
+let {pub} fn               := 101
 
-let width := 11
+let {pub} i8               := 102
+
+let {pub} i16              := 103
+
+let {pub} first_order      := 104
+
+let {pub} xchg             := 109
+
+let width := 14
 
 // An operation on two words of one type.
 let {pub} arithmetic := (
@@ -328,7 +336,24 @@ let {pub} given_type :=
     | 41 -> 1
     | _  -> 0
 
-// Whether an action can change bytes of the memory.
+// How many values an atomic form takes, and how many it defines. A compare-and-swap gives
+// the old word and whether it has written.
+let {pub} atomic_taken :=
+  | (op : u32) : u32 -> match op with
+    | 65 -> 1
+    | 68 -> 3
+    | 69 -> 0
+    | _  -> 2
+
+let {pub} atomic_given :=
+  | (op : u32) : u32 -> match op with
+    | 65 -> 1
+    | 67 -> 1
+    | 68 -> 2
+    | _  -> 0
+
+// Whether an operation can change bytes of the memory. No word passes an atomic form or a
+// fence either, since another thread can write in between.
 let {pub} writes_memory :=
   | (op : u32) : bool -> match op with
     | 33 -> true
@@ -337,7 +362,7 @@ let {pub} writes_memory :=
     | 43 -> true
     | 44 -> true
     | 45 -> true
-    | _  -> false
+    | _  -> op - 65 < 5
 
 // What becomes of the number that a charge names: it is paid in units, or it
 // takes bytes of the room for frames or gives them back.
@@ -370,6 +395,7 @@ let {pub} statement_of :=
     | 36             -> its_room
     | 37             -> its_room
     | 38             -> its_memory
+    | 69             -> nothing
     | _ when 39 < op -> its_memory
     | _              -> nothing
 
@@ -405,6 +431,7 @@ let {pub} form := (
   | on_floats
   | referring
   | calling_ref
+  | atomic
   | formless
 )
 
@@ -421,7 +448,8 @@ let {pub} form_of :=
     | _ when op < 62 -> on_floats
     | 62             -> referring
     | 63             -> calling_ref
-    | _              -> formless
+    | _ when op - 65 < 5 -> atomic
+    | _                  -> formless
 
 // Write the table once, since each byte literal takes new storage. A word
 // is found by the hash that text.lyr takes of a string, through a table with
@@ -435,9 +463,11 @@ let {pub} install :=
       |> spread b "load16 load64 store16 store64 copy fill " 0 0 0
       |> spread b "fadd fsub fmul fdiv fsqrt feq flt fle bits from_bits " 0 0 0
       |> spread b "from_u from_s widen narrow to_u to_s ref call_ref tail_ref " 0 0 0
+      |> spread b "atomic_load atomic_store atomic_rmw atomic_cas fence " 0 0 0
       |> spread b "i32 i64 f32 f64 version memory exports functions name results " 0 0 0
       |> spread b "blocks args body end data imports from reach linux c " 0 0 0
       |> spread b "wasm all flat hidden arg r rw s8 s16 u8 u16 fn " 0 0 0
+      |> spread b "i8 i16 relaxed acquire release acq_rel seq_cst xchg " 0 0 0
       |> measured b 0
 
 // Give each word that a space ends its entry. Return the next number.
@@ -481,6 +511,7 @@ let fixed_length :=
     | on_floats   -> 2 + 2 * taken op
     | referring   -> 6
     | calling_ref -> 0
+    | atomic      -> 4 + 2 * atomic_taken op
     | formless    -> 0
 
 let entry :=

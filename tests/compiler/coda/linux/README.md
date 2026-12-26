@@ -65,8 +65,8 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has an import of C or a reference,
-which no lowerer knows yet. Every target has to refuse it with the stated line.
+[refused.txt](refused.txt) changes a program, so that it has an import of C, a reference or
+an atomic form, which no lowerer knows yet. Every target has to refuse it with the stated line.
 
 The file of a target says whether it `computes` with
 [floats](../../../../coda/graph/floats.md). A target that does not has to refuse the programs

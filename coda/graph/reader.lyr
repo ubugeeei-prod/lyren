@@ -16,6 +16,8 @@ let env.package.graph.boundary
 
 let env.package.graph.signatures
 
+let env.package.graph.orders
+
 let env.package.graph.types
 
 let env.package.graph.parts.(append, append_word, bounded, field, named, next_field)
@@ -275,7 +277,12 @@ let instruction :=
         text.take b 93
       )
       | words.calling_ref -> through b op
-      | words.formless    -> text.refuse b 8
+      | words.atomic   -> (
+        let _ := atomic b op;
+        let _ := words.atomic_taken op |> operands b;
+        text.take b 93
+      )
+      | words.formless -> text.refuse b 8
   )
 
 // A call through a reference, whose signature check.lyr finds.
@@ -285,6 +292,61 @@ let through :=
     let _ := operand b;
     let _ := append b 0;
     inputs b
+  )
+
+// The names that an atomic form has in front of its values. A read-modify-write starts
+// with what it computes, and a compare-and-swap has a second order.
+let atomic :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let computes := match op with
+      | 67 -> computed b
+      | _  -> 0;
+    let width := match op with
+      | 69 -> 0
+      | _  -> width_name b;
+    let how     := order_name b;
+    let failure := match op with
+      | 68 -> order_name b
+      | _  -> 0;
+    let terms := orders.pack width how failure computes;
+    let _     := append b (op + 256 * orders.type terms);
+    append b terms
+  )
+
+let word_of :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 44;
+    let _ := text.string b;
+    words.find b
+  )
+
+let computed :=
+  | (b : bytes) : u32 -> (
+    let word := word_of b;
+    match word with
+      | _ when word = words.xchg -> 0
+      | 0 -> text.refuse b 8
+      | _ when orders.can_compute word -> word
+      | _                              -> text.refuse b 8
+  )
+
+let width_name :=
+  | (b : bytes) : u32 -> (
+    let word := word_of b;
+    match word with
+      | _ when word = words.i8  -> 0
+      | _ when word = words.i16 -> 1
+      | _ when word = words.i32 -> 2
+      | _ when word = words.i64 -> 3
+      | _                       -> text.refuse b 8
+  )
+
+let order_name :=
+  | (b : bytes) : u32 -> (
+    let word := word_of b;
+    match word - words.first_order < 5 with
+      | true  -> word - words.first_order
+      | false -> text.refuse b 8
   )
 
 // An operation on floats that names the type of its result.

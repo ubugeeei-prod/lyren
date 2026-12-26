@@ -8,8 +8,10 @@
 // actions of flat.txt that write to a rule for each byte. The runs of data.txt read start
 // data and go the same ways, and the interpreter also gets the most that it can keep.
 // Those of floats.txt compute with floats and go the same ways as those of flat.txt.
-// Those of references.txt call through references, which the compiler refuses. The
-// interpreter has no host, so the modules of host.txt run in the engine only.
+// Those of references.txt call through references, which the compiler refuses. So it does
+// those of atomics.txt with atomic forms and fences, and atomics.lyr holds their writes to
+// a rule for each byte. The interpreter has no host, so the modules of host.txt run in the
+// engine only.
 //
 // The engine has no room for the largest memory. So for a range of an import there, the
 // suite reads the code instead: each one has to compare its end with 2^32.
@@ -49,6 +51,7 @@ let main :=
     let _    := show "the last bytes of the largest memory can be read\n";
     let _    := in_child dir "flat" ruled;
     let _ := show "180 writes changed the right bytes, and a wrong copy was noticed\n";
+    let _    := atomic_runs dir;
     let wasi := every_line dir (graph_file "wasi.txt") wasi_checked;
     let _    := report wasi " WASI runs got their answers\n";
     let host := every_line dir (graph_file "host.txt") hosted;
@@ -63,6 +66,14 @@ let main :=
     show "every scenario has a line in a table\n"
   )
 
+let atomic_runs :=
+  | (dir : bytes) : u32 -> (
+    let atom := every_line dir (graph_file "atomics.txt") evaluated;
+    let _    := report atom " runs with atomic forms got their answers\n";
+    let _    := in_child dir "atomics" atomic_ruled;
+    show "the rule for 192 atomic writes held, and it caught a wrong check\n"
+  )
+
 let task := (
   | built
   | evaluated
@@ -71,6 +82,7 @@ let task := (
   | held
   | acted
   | ruled
+  | atomic_ruled
   | wasi_checked
   | hosted
   | far_ranged
@@ -89,6 +101,7 @@ let answer_line :=
     | held         -> hold_line dir line
     | acted        -> act_line dir line
     | ruled        -> bytes_agree dir
+    | atomic_ruled -> words_agree dir
     | wasi_checked -> compiled_line dir "wasi"    line
     | hosted       -> compiled_line dir "compile" line
     | far_ranged   -> largest_ranges dir
@@ -202,6 +215,18 @@ let bytes_agree :=
     let wrong := compile dir unit "wrong_flat";
     let found := append_bytes dir "found";
     run dir wrong (graph_file "flat.txt") found 1
+  )
+
+// A check that lets each address pass writes a word that is not aligned.
+let words_agree :=
+  | (dir : bytes) : u32 -> (
+    let _     := build_tool dir (graph_file "atomics.lyr") "atomics";
+    let _     := observe dir (append_bytes dir "atomics") (alloc 0) 0 (alloc 0);
+    let old   := "match x % extent with";
+    let unit  := write_edited dir "atomics.lyr" old "match x % 1 with" "wrong_atomics";
+    let wrong := compile dir unit "wrong_atomics";
+    let found := append_bytes dir "found";
+    run dir wrong (graph_file "atomics.txt") found 1
   )
 
 // A refusal of the interpreter exits with 1. An answer exits with 0, also

@@ -8,7 +8,6 @@ The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/RE
 | --- | --- |
 | F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
 | F3.01 | A joined worker's write is visible. A second join fails. Failed spawn publishes no worker write. |
-| F3.02 | Reject release loads, acquire stores, relaxed fences and release CAS failure. Misaligned atomic writes trap before mutation. |
 | F3.03 | Release store then matching acquire load publishes prior bytes. Volatile alone cannot justify the same race-free read. |
 | M2.01 | Room 8 permits two nested enter 4 operations. The third traps before any guard access. |
 | M2.02 | A non-tail recursive cycle with enter 0 cannot use a charge-only bound. A balanced tail loop reuses its frame. |
@@ -36,3 +35,4 @@ Their lines state the bytes as numbers.
 | F1.03 | Negative zero equals positive zero. NaN differs from itself. Truncating infinity traps. | `feq_f32_zeros`, `feq_f32_nan`, `to_u_f32_i32_infinite` and `to_s_f32_i32_infinite` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt), and the same with f64 and i64 |
 | P2.01 | Call an i32 identity by reference with 7 and observe 7. Reject i64 input or a mismatched tail result. | `ref_identity` in [references.txt](../../../tests/compiler/coda/graph/references.txt). `ref_i64_input`, `ref_tail_other_results` and `ref_tail_other_type` in [cases.txt](../../../tests/compiler/coda/graph/cases.txt) |
 | P2.02 | Reject integer zero as a function and a direct internal reference as a C callback. | `ref_zero`, `ref_long_zero` and `ref_tail_zero` in [cases.txt](../../../tests/compiler/coda/graph/cases.txt). `ref_as_callback` for the input of a C function, and `ref_exported_input` and `ref_exported_result` for an export |
+| F3.02 | Reject release loads, acquire stores, relaxed fences and release CAS failure. Misaligned atomic writes trap before mutation. | `order_load_release`, `order_store_acquire`, `order_fence_relaxed` and the lines `order_cas_*_release` in [atomic_cases.txt](../../../tests/compiler/coda/graph/atomic_cases.txt). `atomic_store_i16_uneven` and the same with the other forms and widths in [atomics.txt](../../../tests/compiler/coda/graph/atomics.txt). No run there sees the memory behind a trap, so [atomics.lyr](../../../tests/compiler/coda/graph/atomics.lyr) compares every byte |
