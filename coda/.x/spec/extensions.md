@@ -15,10 +15,10 @@ memory, pointer niches or SIMD.
 ## F0
 
 The [graph package](../../graph/README.md#actions) reads, verifies and runs the six actions
-below, and its compilers for WebAssembly and WASI translate them. The lowerers for
-[x86-64](../../arch/x64/README.md#wide-accesses-and-ranges) and
-[aarch64](../../arch/aarch64/README.md#wide-accesses-and-ranges) have them as well, and
-the other five refuse them. The tools of the package have [`data`](../../graph/data.md), up
+below, and its compilers for WebAssembly and WASI translate them. Each
+[lowerer](../../machine/README.md#ranges-of-the-memory) has them as well, but the one for the
+Cortex-M3 needs [narrow](../../graph/halves.md) to write `load64` and `store64` with
+narrower accesses first. The tools of the package have [`data`](../../graph/data.md), up
 to a limit of each that reports no verdict, and each lowerer refuses it as `unsupported
 data`. Nothing reads `imports` or a memory of more than 16384 pages.
 

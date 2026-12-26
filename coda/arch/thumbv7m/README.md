@@ -69,6 +69,11 @@ also take the opposite of a number, or the bits that a number does not have, see
 Nothing is added to it before that, since the sum could start again at zero. Then the
 instruction itself adds r6. A word may stand at any address.
 
+[ranges.lyr](ranges.lyr) has the [routines](../../machine/README.md#ranges-of-the-memory) for
+`copy` and `fill`, which go on in words of four bytes. A sum has no more than 32 bits here,
+so they compare the count with the bytes that follow the address. The count waits in the
+state, since only two registers are free for operands.
+
 ## Stack
 
 A Cortex-M3 has no page that faults below the stack. So the test of a function has to be

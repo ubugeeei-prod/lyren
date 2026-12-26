@@ -105,11 +105,11 @@ except for the word of `load64` and `store64`. Addresses and counts are read wit
 
 Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
 and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
-The interpreter, the [compilers for WebAssembly](#compile-a-module) and the lowerers for
-x86-64 and [aarch64](../arch/aarch64/README.md) have `load16`, `load64`, `store16`,
-`store64`, `copy` and `fill`. The other lowerers refuse them in the same way. A program for
-a board has no `i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of
-four bytes. The six are the first part of the
+The interpreter, the [compilers for WebAssembly](#compile-a-module) and all
+[lowerers](../machine/README.md#ranges-of-the-memory) have `load16`, `load64`, `store16`,
+`store64`, `copy` and `fill`. A program for a board has no `i64`, and
+[narrow](halves.md) writes `load64` and `store64` with accesses of four bytes. The six are
+the first part of the
 [profile F0](../.x/spec/extensions.md#f0).
 
 `copy` and `fill` trap if one of their bytes lies outside of the memory, and then they have

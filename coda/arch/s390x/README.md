@@ -10,8 +10,9 @@ vectors and no numbers with a point. The functions come from the
 This processor has the highest byte of a number first, and a module always has the lowest
 byte of a word first. Four places know about that:
 
-- A load or a store of a word in the [memory](#memory) of a program turns its bytes around,
-  in the same instruction.
+- A load or a store of two, four or eight bytes in the [memory](#memory) of a program turns
+  them around, in the same instruction. `copy` and `fill` do not, since they store a word as
+  they loaded it, or one with the same byte at all places.
 - What the lowerer keeps for itself, such as a slot, has the order of the processor.
 - The [encoder](encoder.lyr) writes an instruction with its highest byte first.
 - `first_byte` in [linux.lyr](linux.lyr) says how the
@@ -64,6 +65,10 @@ There is a shorter one that gets 64 KiB far, which this directory does not use y
 [access.lyr](access.lyr) compares an address with the end of the memory, for the lower half
 of its register and without a sign. Nothing is added to it before that, since the sum could
 start again at zero. Then the instruction itself adds r13. A word may stand at any address.
+
+[ranges.lyr](ranges.lyr) has the [routines](../../machine/README.md#ranges-of-the-memory) for
+`copy` and `fill`. Only r0 and r1 are free for operands, so the count waits in a word of the
+program.
 
 The numbers of a program and the words for values without a register stand in front of the
 memory, close enough for an instruction to hold the distance, see [steps.lyr](steps.lyr).

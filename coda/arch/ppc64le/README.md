@@ -55,7 +55,8 @@ which gets 32 MiB far.
 
 [access.lyr](access.lyr) compares an address with the end of the memory, for the lower half
 of its register and without a sign. Then the instruction itself adds r31. A word may stand
-at any address.
+at any address. `ld` and `std` hold only a multiple of four, so an access of eight bytes at
+any other literal address takes it from a register.
 
 ## Programs
 

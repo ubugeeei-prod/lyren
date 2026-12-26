@@ -246,6 +246,24 @@ A processor adds its `encoder`, its `access`, its `distances`, which say how a b
 its distance, and `linux` with the facts for the file. Its `bank` also names the registers
 that a call of the system uses and those that it changes.
 
+## Ranges of the memory
+
+`load16`, `load64`, `store16` and `store64` are loads and stores of another
+[width](widths.lyr), and the module `access` of a processor writes them all.
+
+`copy` and `fill` call a routine that stands once behind the code of a program with a
+memory. Its operands go to the registers that the module `ranges` names. If the processor
+has only two for them, `keep_count` puts the count into a word of the program first. The
+routine changes only the registers that are free for the lowerer anyway, so no value moves.
+
+It compares the ends of all ranges before it writes the first byte, so a trap changes none.
+Then it goes on in words, and at the end in single bytes. `copy` starts with the last bytes
+if the target starts inside of the source, so the result is that of a snapshot.
+
+riscv64, loongarch64 and ppc64le have three such registers and share
+[ranges.lyr](ranges.lyr). aarch64, s390x and the Cortex-M3 have files of their own, and
+[x86-64](../arch/x64/README.md#wide-accesses-and-ranges) has instructions for both.
+
 ## Files
 
 Each file is a [module](../../lyren/build/packages.md#modules) of the package
@@ -277,7 +295,7 @@ of the program. The last two also import its
 | [compute.lyr](compute.lyr) | Operations, conversions and comparisons |
 | [widths.lyr](widths.lyr) | How many bytes an access takes |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
-| [flatless.lyr](flatless.lyr) | The refusal of `load16`, `load64`, `store16`, `store64`, `copy` and `fill`, for a processor without code for them |
+| [ranges.lyr](ranges.lyr) | The [routines](#ranges-of-the-memory) for `copy` and `fill` of riscv64, loongarch64 and ppc64le |
 | [lower.lyr](lower.lyr) | One function: its blocks, calls and edges |
 | [turns.lyr](turns.lyr) | The functions of a module, as many as a run can pay for |
 | [prices.lyr](prices.lyr), [allowance.lyr](allowance.lyr) | What the work costs, and what a run still has |
