@@ -121,7 +121,7 @@ let process_symbols :=
 // Every exit calls flush at 340 from 120 and ends at 784. LRP5 first joins
 // its workers.
 let process_entry :=
-  | (mib start exit : u32) -> (
+  | (mib billions start exit : u32) -> (
     let _ := raw "\xfd\x7b\xb7\xa9\xfd\x03\x00\x91";
     let _ := raw "\xf3\x53\x01\xa9\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xf9\x6b\x04\xa9";
 
@@ -143,7 +143,7 @@ let process_entry :=
     let _ := raw "\x1f\x04\x00\xb1\xa0\x15\x00\x54\x0a\x00\x00\x14";
 
     // 92: load the fuel, then go to the first lowered instruction.
-    let _ := load_fuel mib;
+    let _ := load_fuel billions;
     let _ := branch 335544320 104 start;
 
     // 108: trap. 116: Halt. Even reject's write 256 must flush stderr.
@@ -304,7 +304,7 @@ let process_control :=
   )
 
 let process_report :=
-  | (mib : u32) -> (
+  | (billions : u32) -> (
     // 776: no memory or no signal. x22 is not loaded yet, so say nothing.
     let _ := raw "\x34\x00\x80\x52";
     let _ := branch 335544320 780 240;
@@ -314,12 +314,12 @@ let process_report :=
     let _ := raw "\x16\xef\xff\xb6\x00\x00\x00\x94\xe0\x0f\x1f\xf8\x40\x00\x80\x52";
     let _ := raw "\x81\x00\x00\x10\x00\x00\x00\x94\xff\x43\x00\x91";
     let _ := branch 335544320 812 240;
-    fuel_line mib
+    fuel_line billions
   )
 
 let process_runtime :=
-  | (mib start exit : u32) -> (
-    let _        := process_entry mib start exit;
+  | (mib billions start exit : u32) -> (
+    let _        := process_entry mib billions start exit;
     let buffered := start = host_start;
     let _        := process_streams buffered;
     let _        := process_refill  buffered;
@@ -328,7 +328,7 @@ let process_runtime :=
     let _        := process_arg_is mib;
     let _        := process_open    0;
     let _        := process_control 0;
-    process_report mib
+    process_report billions
   )
 
 let process_target :=
@@ -468,11 +468,14 @@ let emit_host :=
   )
 
 // An image with more than 15 MiB differs from any other one in its fourth byte only. A
-// worker copies all of the memory, so a program with workers has no more than 15.
+// worker copies all of the memory, so a program with workers has no more than 15. It
+// has no budget of its own either.
 let count_wide :=
-  | (image : bytes) (end slots : u32) : u32 -> (
+  | (image : bytes) (end slots budget : u32) : u32 -> (
     let power := get (image, 3);
     match slots with
+      | 25 when 0 < budget    -> write 256
+      | 45 when 0 < budget    -> write 256
       | _ when 6 < power - 24 -> count image end
       | 25 -> write 256
       | _  -> (
@@ -485,16 +488,19 @@ let count_wide :=
 
 let main :=
   | (_ : u32) -> (
-    let tag   := read_table (alloc 4) 0;
-    let slots := process_slots (load_word tag 0);
+    let (tag, budget) := read_head 0;
+    let slots := process_slots tag;
     let table := read_table (alloc (slots * 4)) 0;
     let (image, end) := read_image 0;
-    let n       := count_wide image end slots;
-    let t       := alloc table_size;
-    let offsets := alloc (4 * (2 * n + 48));
-    let codes   := alloc n;
-    let _       := prepare_image image t offsets codes;
-    let mib     := memory_mib (get (image, 3));
+    let n        := count_wide image end slots budget;
+    let t        := alloc table_size;
+    let offsets  := alloc (4 * (2 * n + 48));
+    let codes    := alloc n;
+    let _        := prepare_image image t offsets codes;
+    let mib      := memory_mib (get (image, 3));
+    let billions := match budget with
+      | 0 -> 5 * mib
+      | _ -> budget;
     let host    := host_entry mib slots;
     let _       := bind_process image offsets n table host 0;
     let exit    := exit_path host slots;
@@ -507,7 +513,7 @@ let main :=
     let strings := (used + 7) / 8 * 8;
     let calls   := 12 + load_word host 4;
     let _       := header (length + padding) calls (imports + 2) strings;
-    let _       := process_runtime mib start exit;
+    let _       := process_runtime mib billions start exit;
     let _       := emit_host host;
     let _       := lower image t offsets 0 n start;
     let _       := zeros padding;

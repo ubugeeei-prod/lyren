@@ -619,11 +619,13 @@ let linux_program :=
   )
 
 // An image with more than 15 MiB differs from any other one in its fourth byte only.
-// A worker copies all of the memory, so a program with workers has no more than 15.
+// A worker copies all of the memory, so a program with workers has no more than 15. It
+// has no budget of its own either.
 let linux_valid :=
-  | (image : bytes) (len threads : u32) : bool -> (
+  | (image : bytes) (len threads budget : u32) : bool -> (
     let power := get (image, 3);
     match threads with
+      | 1 when 0 < budget     -> false
       | 0 when power - 24 < 7 -> (
         let _     := put (image, 3, 15);
         let valid := elf_valid image len;
@@ -635,8 +637,8 @@ let linux_valid :=
 
 let main : u32 -> u32 :=
   | _ -> (
-    let tag   := read_table (alloc 4) 0;
-    let slots := process_slots (elf_read_word tag 0);
+    let (tag, budget) := read_head 0;
+    let slots := process_slots tag;
     let table := read_table (alloc (slots * 4)) 0;
     let image := alloc code_room;
     let len   := elf_read_image image 0;
@@ -646,7 +648,9 @@ let main : u32 -> u32 :=
       | 45 -> (1, 50)
       | _  -> (0, 3 + slots);
     let _ := put (image, code_threads, threads);
-    match linux_valid image len threads with
+    let _ := put (image, code_budget, budget % 256);
+    let _ := put (image, code_budget + 1, budget / 256);
+    match linux_valid image len threads budget with
       | true  -> (
         let count := (len - 4) / 5;
         let _     := linux_bind image table count 0;

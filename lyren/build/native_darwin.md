@@ -251,6 +251,18 @@ separate from these process tests.
 | LRPD | 41 | LRPC and `tree_process.lyr` |
 | LRPE | 45 | LRPD and all of `thread_process.lyr` |
 
+### A budget
+
+The memory of a program says [how long it may run](../bootstrap/b0/README.md#memory). A
+trusted tool that starts a program which may never end puts eight bytes in front of the
+tag, for both linkers: `LRF0` and a little-endian u32, the budget in billions of
+instructions from 1 to 5,120. The program is the same apart from that number and the one
+in its message. [process_table.lyr](../compiler/backends/native/process_table.lyr) reads
+them. The linkers refuse a budget for LRP5 and LRPE, since each worker has the one of its
+memory. [Mutation tests](../test/mutation.md#the-full-dialect) stop changed programs so.
+
+### Extra routines
+
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
 LRP2 and later use single-byte B0 streams. A Read leaves the next byte
@@ -617,8 +629,10 @@ which calls the program from memory.
   before it reads more input, and after the program has ended, also with a trap.
   A signal that ends the program drops what the buffer holds.
   If a write fails, the status is 1. This needs streams that nobody else uses
-  before the program ends. The driver always asks for it, since each program
-  gets its input as a file of its own and leaves its output in another one.
+  before the program ends. The driver asks for it, since each of these programs
+  gets its input as a file of its own and leaves its output in another one. The
+  changed programs of a [mutation test](../test/mutation.md#the-full-dialect)
+  have the last word 0, for `link` gives them buffers of their own.
 - The program gets NAME as its name and has its arguments, its environment,
   its streams and its exit status to itself. A signal ends it as it ends a
   linked program. Only `proc_pidpath` tells the difference, since the file of

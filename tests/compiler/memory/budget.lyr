@@ -2,45 +2,81 @@
 // All sizes share the buffer for the file. Only a linker takes more than 15 MiB.
 let check_budgets :=
   | (dir file : bytes) (mib : u32) : u32 -> match mib with
-    | 2048 -> 0
+    | 2048 -> check_own_budgets dir file
     | _ when mib < 16 -> (
       let image := append_bytes dir "budget.b0";
       let exe   := append_bytes dir "budget";
       let _     := save image (sized_image mib 1);
       let _     := build dir (append_bytes dir "lower3") image exe;
-      let _     := expect_budget exe file mib;
-      let _     := expect_linked_budget dir file mib;
+      let _     := expect_budget exe file (5 * mib);
+      let _     := expect_linked_budget dir file (5 * mib) (slice_image mib 2 1 0 0);
       check_budgets dir file (mib + 1)
     )
     | _ -> (
-      let _ := expect_linked_budget dir file mib;
+      let _ := expect_linked_budget dir file (5 * mib) (slice_image mib 2 1 0 0);
       check_budgets dir file (mib * 2)
     )
 
+// A head in front of the table gives another budget, whatever the memory is. The linker
+// refuses one of 0 or above the largest that a memory gives, and any for workers.
+let check_own_budgets :=
+  | (dir file : bytes) : u32 -> (
+    let _ := own_budget dir file 15   1;
+    let _ := own_budget dir file 1    75;
+    let _ := own_budget dir file 256  255;
+    let _ := own_budget dir file 16   256;
+    let _ := own_budget dir file 1024 100;
+    let _ := own_budget dir file 1    5120;
+    let _ := refuse_head dir (budgeted 0    (slice_image 1 2 1 0 0));
+    let _ := refuse_head dir (budgeted 5121 (slice_image 1 2 1 0 0));
+    let _ := refuse_head dir (budgeted 1 (budgeted 1 (slice_image 1 2 1 0 0)));
+    let _ := refuse_head dir (budgeted 1 "");
+    refuse_head dir (budgeted 1 (slice_image 1 23 1 0 0))
+  )
+
+let own_budget :=
+  | (dir file : bytes) (mib budget : u32) : u32 ->
+    expect_linked_budget dir file budget (budgeted budget (slice_image mib 2 1 0 0))
+
+let budgeted :=
+  | (budget : u32) (table : bytes) : bytes -> (
+    let head := append_bytes "LRF0" "\x00\x00\x00\x00";
+    let _    := put (head, 4, budget % 256);
+    let _    := put (head, 5, budget / 256);
+    append_bytes head table
+  )
+
+let refuse_head :=
+  | (dir table : bytes) : u32 -> (
+    let path := append_bytes dir "head.lrp";
+    let _    := save path table;
+    observe_file dir "./link" path 1 ""
+  )
+
 let expect_linked_budget :=
-  | (dir file : bytes) (mib : u32) : u32 -> (
+  | (dir file : bytes) (budget : u32) (image : bytes) : u32 -> (
     let table := append_bytes dir "budget.lrp";
-    let _     := save table (slice_image mib 2 1 0 0);
-    expect_budget (linked dir table "budget") file mib
+    let _     := save table image;
+    expect_budget (linked dir table "budget") file budget
   )
 
 let expect_budget :=
-  | (exe file : bytes) (mib : u32) : u32 -> (
+  | (exe file : bytes) (budget : u32) : u32 -> (
     let _    := checked (read_file exe file) exe;
-    let name := append_bytes "budget in MiB " (digits mib);
+    let name := append_bytes "budget in billions " (digits budget);
     let (low, high) := loaded_budget file;
-    let (rest, top) := five_billions mib;
+    let (rest, top) := billions budget 0 0;
     let _ := require (low = rest) name;
     require (high = top) name
   )
 
 // The low and the high word, with the sum counted up as on paper.
-let five_billions :=
-  | 0 -> (0, 0)
-  | (mib : u32) : (u32, u32) -> (
-    let (low, high) := five_billions (mib - 1);
-    let sum := low + 705032704;
-    match sum < low with
-      | true  -> (sum, high + 2)
-      | false -> (sum, high + 1)
-  )
+let billions :=
+  | (n low high : u32) : (u32, u32) -> match n with
+    | 0 -> (low, high)
+    | _ -> (
+      let sum := low + 1000000000;
+      match sum < low with
+        | true  -> billions (n - 1) sum (high + 1)
+        | false -> billions (n - 1) sum high
+    )

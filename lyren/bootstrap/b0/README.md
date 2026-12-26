@@ -37,7 +37,8 @@ below the number of bytes. A tool refuses an image with a number that it does
 not support, as it refuses any other malformed image.
 
 A program with more memory usually has more to do, so its budget grows too.
-The backends below stop it after five billion instructions for each MiB.
+The backends below stop it after five billion instructions for each MiB. The process
+linkers also take [another budget](../../build/native_darwin.md#a-budget).
 
 | Tools | Supported |
 | --- | --- |
