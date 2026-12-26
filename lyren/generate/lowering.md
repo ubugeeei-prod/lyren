@@ -581,7 +581,7 @@ value. Status 1 means it failed and already dropped what it held.
   in [conversions.lyr](conversions.lyr). A function that gives a `mut t` back returns
   these numbers, and its caller writes there or reads what the place holds. An element
   `xs[i]` that such a call takes or gives is the [place of its words](lent_parts.lyr) in
-  the block of `xs`. Unsupported is one of less than a word, as a `u8`.
+  the block of `xs`, or that of [its bytes](small_places.lyr) for a `u8` and the like.
   A `ptr_mut t` is one number, and a guard proves nothing about such a local. An access
   that the [evaluator](../interpret/pointers.md) ends as invalid is not found here.
   Unsupported are a pointer to anything but a named number or bool, one in a
