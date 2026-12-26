@@ -276,6 +276,10 @@ takes one or two bytes of its block, also in a slice, a table, `stack.array` and
   [elements.lyr](elements.lyr) decides, and
   [runtime_elements.lyr](runtime_elements.lyr) has the operations.
 - **Signs.** The word of a negative number repeats its sign, so a load restores it.
+- **Loans.** A loan that a function gives back, as `pick a` of type `mut {r} u8`, is the
+  number of a byte or of a half word. The number also says the width and the sign, see
+  [small_places.lyr](small_places.lyr), so the callee writes there as to any other place.
+  Only a program with such a loan pays for the question.
 - **Cost.** 100,000 `u8` take 100,000 bytes, where they took 400,000. A loop that adds
   the elements of a slice, a guard on its index included, takes 1,441 steps of the fuel
   for each `u8`, 1,618 for a `u16` and 1,614 for a `u32`.
