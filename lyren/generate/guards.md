@@ -35,6 +35,10 @@ lacks one. A text in a pattern, as in `name "lyr"`, is a guard here too.
   what lies there, and the clause that wins may write it. A numeral for such
   an input beside a clause that names it, as in `| 0 i -> …` and `| n i -> …`, is
   unsupported `expression`.
+- **Values that copy.** A guard may use an array, or a value whose owners are all
+  arrays, by value: `| q when head q = 0 -> …` gives `head` a copy, and the arm still has
+  the value. Where a loan gives the subject, `q` is a loan as well. A match on an array
+  itself takes no guard yet, which is unsupported `expression`.
 - **What a guard may do.** It may call any function that is pure, also one that calls
   itself, and so may the operand of `decide_bool`. It may not log, request memory, make
   or write a cell, build a text, divide by anything but a numeral or call a function that

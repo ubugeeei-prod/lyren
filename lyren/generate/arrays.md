@@ -49,21 +49,26 @@ let main :=
   open. [told.lyr](told.lyr) reads it. Where a part is a function, a loan or a type
   of the storage, as a box, the first element that leaves nothing open tells the type
   of all, as it does for elements without parts.
-- **Copying.** An array copies if its elements do
-  ([chapter 21](../.x/spec/21-resources.md#copying)), and no write to one copy shows in
-  the other. A use by value takes the block itself if it is the last use: the result of
-  the function, or where nothing else in the function names the array but elements read
-  or written before. An element in the same call as the use counts as a name, as the call
+- **Copying.** An array copies if its elements do ([chapter
+  21](../.x/spec/21-resources.md#copying)), and no write to one copy shows in the other.
+  A use by value takes the block itself if it is the last use: the result of the
+  function, or where nothing else in the function names the array but elements read or
+  written before. An element in the same call as the use counts as a name, as the call
   may lend it. Any other use makes a block with `block_copy`. A function value that uses
   an array by value owns a copy, and a use of that function, as a call, copies what it
   owns. [moves.lyr](moves.lyr) decides which it is. If the function also writes the
   array, it borrows it instead, and each use by value there makes a copy, see
-  `copies_lent` in [lending.lyr](lending.lyr). An option, a tuple, a result, a
-  sum or a record with an array in it copies as well. It moves where the use is surely
-  the last one: nothing behind it names the value, and no other local in scope may lead
-  into it. Any other use by value copies its words and the blocks of its arrays, see
-  [value_copies.lyr](value_copies.lyr). A sum of the unit with an array lies in a slot.
-  Nothing copies that yet, so such a use is unsupported.
+  `copies_lent` in [lending.lyr](lending.lyr). A clause that reads a field by value, as
+  in `total p.xs`, holds a copy of the field alone, so it may outlive `p`. An element of
+  an array of arrays, as `m[1]`, is still unsupported there. An option, a tuple, a
+  result, a sum or a record with an array in it copies as well. It moves where the use
+  is surely the last one: nothing behind it names the value, and no other local in scope
+  may lead into it. Any other use by value copies its words and the blocks of its
+  arrays, see [value_copies.lyr](value_copies.lyr). A sum of the unit with an array lies
+  in a slot. Its copy is a call of a helper, one for each such sum, as in `copy_u2 m
+  v6`. The helper gives a constructor with a payload a slot and blocks of its own. A
+  match on a local that is named later copies the sum only if an arm names an owner in
+  it. Any other match reads it where it is.
 - **Names of a literal.** The words of the elements take names of the generated function
   until the block has them. A literal with six of them or more, the block's included,
   gives them back and keeps one for its handle, so later values can have them. The cost
