@@ -1,7 +1,8 @@
 # Order
 
-[cmp.lyr](cmp.lyr) is the module `env.std.cmp`. It compares two words or two
-texts, as `memcmp`, `strcmp` and Go's `cmp` do.
+[cmp.lyr](cmp.lyr) is the module `env.std.cmp`, written in the full dialect
+(`dialect := full`). It compares two words or two texts, as `memcmp`, `strcmp`
+and Go's `cmp` do.
 
 | Function | Answer |
 | --- | --- |

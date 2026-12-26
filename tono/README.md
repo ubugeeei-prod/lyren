@@ -3,9 +3,8 @@
 **Pre-alpha.** A standalone, proof-producing solver for the
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
-network, libc or global allocator. Two small modules of the standard library,
-[cmp](../lyren/std/cmp/README.md) and
-[num.bits](../lyren/std/num/README.md#bits-of-a-word), are all that it takes
+network, libc or global allocator. One small module of the standard library,
+[num.bits](../lyren/std/num/README.md#bits-of-a-word), is all that it takes
 from outside. Every word of state lives in regions the caller owns: an arena of
 at least 156,032 bytes, the command stream and the output region. Exhaustion is
 reported as a failure code. The library itself never allocates.
