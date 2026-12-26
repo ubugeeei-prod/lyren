@@ -17,6 +17,8 @@ let env.deps.coda.graph.reader
 
 let env.deps.coda.graph.code
 
+let env.deps.coda.graph.words
+
 let env.deps.coda.graph.request
 
 let module_text := places.other_code
@@ -107,20 +109,25 @@ let function :=
   )
 
 // Define the operands. An i64 is made of its halves, since the interpreter and
-// the lowerer read a literal of 64 bits with the same functions.
+// the lowerer read a literal of 64 bits with the same functions. A float is made of its
+// bits.
 let prepared :=
   | (b : bytes) (at stop k : u32) : u32 -> match at with
     | _ when at = stop -> k
     | _ -> (
       let from := inputs + 8 * k;
       let low  := cells.load4 b from |> constant b;
-      let v    := match cells.load b at with
-        | 0 -> low
-        | _ -> (
+      let type := cells.load b at;
+      let word := match words.is_wide type with
+        | false -> low
+        | true  -> (
           let high := cells.load4 b (from + 4) |> constant b |> single b "extend_u";
           let far  := constant b 32 |> single b "extend_u";
           pair b "shl" high far |> pair b "or" (single b "extend_u" low)
         );
+      let v := match words.is_float type with
+        | true  -> single b "from_bits" word
+        | false -> word;
       let _ := cells.store b (operands + 2 * k) v;
       prepared b (at + 2) stop (k + 1)
     )
@@ -190,13 +197,17 @@ let show_results :=
   | (b : bytes) (at stop v : u32) : u32 -> match at with
     | _ when at = stop -> 0
     | _ -> (
-      let _ := write 44;
-      let _ := match cells.load b at with
-        | 0 -> four b v
-        | _ -> (
-          let low  := single b "wrap" v;
+      let _    := write 44;
+      let type := cells.load b at;
+      let word := match words.is_float type with
+        | true  -> single b "bits" v
+        | false -> v;
+      let _ := match words.is_wide type with
+        | false -> four b word
+        | true  -> (
+          let low  := single b "wrap" word;
           let far  := constant b 32 |> single b "extend_u";
-          let high := pair b "shr_u" v far |> single b "wrap";
+          let high := pair b "shr_u" word far |> single b "wrap";
           let _    := four b low;
           let _    := write 44;
           four b high

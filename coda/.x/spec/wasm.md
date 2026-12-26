@@ -20,8 +20,9 @@ main, `wasi_main.lyr` currently emits `_start` before `memory` and returns `-1` 
 `fd_read` errors, and `compile_main.lyr` omits the `memory` export on collision rather
 than refusing `_start`/`__coda_trap_code` collisions; §3, §6, and §8 state the target
 alpha contract.) Both call [imports](../../graph/imports.md#in-webassembly) from `"wasm"`,
-and repeat the entry of one that the compiler adds as well. All other rules there stay as
-they are. The rest of this page adds F0 (`data`, start services, `ref`/`call_ref`), F1 (`f32`/`f64`), F2 (`slot`/`alloc`),
+and repeat the entry of one that the compiler adds as well. Both compile
+[floats](../../graph/floats.md#in-webassembly), but for `fma` and `fmuladd`, and apply the NaN
+rule to each result. All other rules there stay as they are. The rest of this page adds F0 (`data`, start services, `ref`/`call_ref`), F1 (`fma`/`fmuladd`), F2 (`slot`/`alloc`),
 F3 (`atomics`/`threads`), and F5 (`v128`).
 
 ## 2. Targets

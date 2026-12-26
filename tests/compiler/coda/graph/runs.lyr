@@ -7,14 +7,14 @@
 // as WASI programs, whose memory has a page behind that of the module. flat.lyr holds the
 // actions of flat.txt that write to a rule for each byte. The runs of data.txt read start
 // data and go the same ways, and the interpreter also gets the most that it can keep.
-// Those of floats.txt compute with floats and those of references.txt call through
-// references, which the compiler refuses. The interpreter has no host, so the modules of
-// host.txt run in the engine only.
+// Those of floats.txt compute with floats and go the same ways as those of flat.txt.
+// Those of references.txt call through references, which the compiler refuses. The
+// interpreter has no host, so the modules of host.txt run in the engine only.
 //
 // The engine has no room for the largest memory. So for a range of an import there, the
 // suite reads the code instead: each one has to compare its end with 2^32.
 //
-// Two compilers with a mistake show that the engine notices one. At last the
+// Three compilers with a mistake show that the engine notices one. At last the
 // suite looks for a line for every scenario of coda/.x/tests/semantics.jsonl.
 let main :=
   | (_ : u32) -> (
@@ -37,6 +37,8 @@ let main :=
     let _    := show "both end the same way as WASI programs\n";
     let real := every_line dir (graph_file "floats.txt") evaluated;
     let _    := report real " runs with floats got their answers\n";
+    let _    := every_line dir (graph_file "floats.txt") wrapped;
+    let _    := show "they end the same way as WASI programs\n";
     let refs := every_line dir (graph_file "references.txt") evaluated;
     let _    := report refs " runs with references got their answers\n";
     let _    := in_child dir "A341248 | return" held;
@@ -52,7 +54,8 @@ let main :=
     let _    := show "imports of the largest memory compare their ends with 2^32\n";
     let _    := in_child dir "wrong_compiler" controlled;
     let _    := in_child dir "wrong_check"    unchecked;
-    let _    := show "two wrong compilers were noticed\n";
+    let _    := in_child dir "wrong_nan"      nan_kept;
+    let _    := show "three wrong compilers were noticed\n";
     let _    := in_child dir "scenarios" searched;
     show "every scenario has a line in a table\n"
   )
@@ -69,6 +72,7 @@ let task := (
   | far_ranged
   | controlled
   | unchecked
+  | nan_kept
   | searched
 )
 
@@ -85,6 +89,7 @@ let answer_line :=
     | far_ranged   -> largest_ranges dir
     | controlled   -> control dir
     | unchecked    -> control_check dir
+    | nan_kept     -> control_nan   dir
     | searched     -> scenarios_known 0
 
 let build_tools :=
@@ -143,9 +148,12 @@ let wrap_line :=
       )
   )
 
+// A program cannot say how many units it spent, so an answer with a `;` has no such way.
 let is_compared :=
   | (fuel answer : bytes) : bool -> match get (answer, 0) |> kind_of with
-    | ended   -> find fuel 47 0 = size fuel
+    | ended   -> match find answer 59 0 - size answer with
+      | 0 -> find fuel 47 0 = size fuel
+      | _ -> false
     | stopped -> false
     | refused -> false
 
@@ -293,6 +301,19 @@ let control_check :=
     let wrong := compile_wide dir unit "wrong_wasi";
     let _     := run dir wrong input (case_file dir) 0;
     must_answer dir "0 _start < Z" "ZAB\nreturn\n"
+  )
+
+// Let the compiler keep the NaN that the engine makes, whose sign is set.
+let control_nan :=
+  | (dir : bytes) : u32 -> (
+    let input := module_path dir "floats";
+    let _     := compiled dir input;
+    let _     := must_answer dir "0 fdiv_f32 0 0" "return 2143289344\n";
+    let old   := "one_nan b to value done";
+    let unit  := write_edited dir "compile.lyr" old "set_local b value done" "wrong";
+    let wrong := compile_wide dir unit "wrong";
+    let _     := run dir wrong input (case_file dir) 0;
+    must_answer dir "0 fdiv_f32 0 0" "return -4194304\n"
   )
 
 // The lines of pending.txt say what the other scenarios wait for.
