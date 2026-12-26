@@ -1,6 +1,6 @@
 // The words of the format. A word's number is its place in the list, and
 // the operations and the ends of a block come first, so the graph stores
-// these numbers. Entries take ten bytes and NUL fills them up.
+// these numbers. Entries take eleven bytes and NUL fills them up.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -9,61 +9,65 @@ let {pub} first_comparison := 14
 
 let {pub} room             := 30
 
-let {pub} first_type       := 46
+let {pub} first_type       := 62
 
-let {pub} i32              := 46
+let {pub} i32              := 62
 
-let {pub} i64              := 47
+let {pub} i64              := 63
 
-let {pub} version          := 48
+let {pub} f32              := 64
 
-let {pub} memory           := 49
+let {pub} f64              := 65
 
-let {pub} exports          := 50
+let {pub} version          := 66
 
-let {pub} functions        := 51
+let {pub} memory           := 67
 
-let {pub} name             := 52
+let {pub} exports          := 68
 
-let {pub} results          := 53
+let {pub} functions        := 69
 
-let {pub} blocks           := 54
+let {pub} name             := 70
 
-let {pub} args             := 55
+let {pub} results          := 71
 
-let {pub} body             := 56
+let {pub} blocks           := 72
 
-let {pub} end              := 57
+let {pub} args             := 73
 
-let {pub} data             := 58
+let {pub} body             := 74
 
-let {pub} imports          := 59
+let {pub} end              := 75
 
-let {pub} from             := 60
+let {pub} data             := 76
 
-let {pub} reach            := 61
+let {pub} imports          := 77
 
-let {pub} linux            := 62
+let {pub} from             := 78
 
-let {pub} c                := 63
+let {pub} reach            := 79
 
-let {pub} wasm             := 64
+let {pub} linux            := 80
 
-let {pub} all              := 65
+let {pub} c                := 81
 
-let {pub} flat             := 66
+let {pub} wasm             := 82
 
-let {pub} hidden           := 67
+let {pub} all              := 83
 
-let {pub} arg              := 68
+let {pub} flat             := 84
 
-let {pub} r                := 69
+let {pub} hidden           := 85
 
-let {pub} rw               := 70
+let {pub} arg              := 86
 
-let {pub} first_narrow     := 71
+let {pub} r                := 87
 
-let width := 10
+let {pub} rw               := 88
+
+let {pub} first_narrow     := 89
+
+let width := 11
 
 // An operation on two words of one type.
 let {pub} arithmetic := (
@@ -119,7 +123,7 @@ let {pub} conversion_of :=
     | 19 -> extend_u
     | _  -> extend_s
 
-// An operation on floats. floats.lyr computes them, and no module can have one yet.
+// An operation on floats, which floats.lyr computes.
 let {pub} floating := (
   | fadd
   | fsub
@@ -139,16 +143,103 @@ let {pub} floating := (
   | to_s
 )
 
+let {pub} floating_of :=
+  | (op : u32) : floating -> match op with
+    | 46 -> fadd
+    | 47 -> fsub
+    | 48 -> fmul
+    | 49 -> fdiv
+    | 50 -> fsqrt
+    | 51 -> feq
+    | 52 -> flt
+    | 53 -> fle
+    | 54 -> bits
+    | 55 -> from_bits
+    | 56 -> from_u
+    | 57 -> from_s
+    | 58 -> widen
+    | 59 -> narrow
+    | 60 -> to_u
+    | _  -> to_s
+
+// Whether an operation on floats names the type of its result, a float for from_u and
+// from_s and a word for to_u and to_s.
+let {pub} states_type :=
+  | (op : u32) : bool -> match op with
+    | 56 -> true
+    | 57 -> true
+    | 60 -> true
+    | 61 -> true
+    | _  -> false
+
+let {pub} can_state :=
+  | (op type : u32) : bool -> match op with
+    | _ when op < 58 -> is_float type
+    | _              -> type < 2
+
+// Whether an operation on floats takes inputs of a type, and which type it then gives.
+// Only a comparison and those that state it give another one than the type says.
+let {pub} accepts :=
+  | (op type : u32) : bool -> match floating_of op with
+    | fadd      -> is_float type
+    | fsub      -> is_float type
+    | fmul      -> is_float type
+    | fdiv      -> is_float type
+    | fsqrt     -> is_float type
+    | feq       -> is_float type
+    | flt       -> is_float type
+    | fle       -> is_float type
+    | bits      -> is_float type
+    | from_bits -> type < 2
+    | from_u    -> type < 2
+    | from_s    -> type < 2
+    | widen     -> type = 2
+    | narrow    -> type = 3
+    | to_u      -> is_float type
+    | to_s      -> is_float type
+
+// The type of the result, also for an input that the operation does not take. The verifier
+// goes on after a refusal, so this has to be a type then, too.
+let {pub} floating_type :=
+  | (op type stated : u32) : u32 -> match floating_of op with
+    | fadd      -> type
+    | fsub      -> type
+    | fmul      -> type
+    | fdiv      -> type
+    | fsqrt     -> type
+    | feq       -> 0
+    | flt       -> 0
+    | fle       -> 0
+    | bits      -> type % 2
+    | from_bits -> type % 2 + 2
+    | from_u    -> stated
+    | from_s    -> stated
+    | widen     -> 3
+    | narrow    -> 2
+    | to_u      -> stated
+    | to_s      -> stated
+
+// Whether an operation on floats traps for some inputs.
+let {pub} can_miss :=
+  | (op : u32) : bool -> op - 60 < 2
+
 // A list, an instruction and the table of homes keep a type as a number, which is its
-// place behind first_type. Whether two types are equal takes only these numbers. This
-// says whether a word of the type has a high half, which a literal has in two more cells.
+// place behind first_type: i32, i64, f32 and f64. Whether two types are equal takes only
+// these numbers. This says whether a value of the type has a high half, which a literal
+// has in two more cells.
 let {pub} is_wide :=
-  | (type : u32) : bool -> type = 1
+  | (type : u32) : bool -> match type with
+    | 1 -> true
+    | 3 -> true
+    | _ -> false
+
+let {pub} is_float :=
+  | (type : u32) : bool -> type - 2 < 2
 
 // Whether a word names a type of values, or a narrower number at the boundary to foreign
 // code: s8, s16, u8 or u16.
 let {pub} is_type :=
-  | (word : u32) : bool -> word - first_type < 2
+  | (word : u32) : bool -> word - first_type < 4
 
 let {pub} is_narrow :=
   | (word : u32) : bool -> word - first_narrow < 4
@@ -198,19 +289,22 @@ let {pub} action_of :=
     | 44 -> copying
     | _  -> filling
 
-// How many values an action takes, and how many it defines.
+// How many values an action or an operation on floats takes, and how many an action
+// defines.
 let {pub} taken :=
   | (op : u32) : u32 -> match op with
-    | 29 -> 0
-    | 30 -> 0
-    | 33 -> 2
-    | 34 -> 2
-    | 38 -> 3
-    | 42 -> 2
-    | 43 -> 2
-    | 44 -> 3
-    | 45 -> 3
-    | _  -> 1
+    | 29                 -> 0
+    | 30                 -> 0
+    | 33                 -> 2
+    | 34                 -> 2
+    | 38                 -> 3
+    | 42                 -> 2
+    | 43                 -> 2
+    | 44                 -> 3
+    | 45                 -> 3
+    | _ when op - 46 < 4 -> 2
+    | _ when op - 51 < 3 -> 2
+    | _                  -> 1
 
 let {pub} given :=
   | (op : u32) : u32 -> match op with
@@ -304,6 +398,7 @@ let {pub} form := (
   | calling
   | acting
   | charging
+  | on_floats
   | formless
 )
 
@@ -317,6 +412,7 @@ let {pub} form_of :=
     | _ when op < 35 -> acting
     | _ when op < 38 -> charging
     | _ when op < 46 -> acting
+    | _ when op < 62 -> on_floats
     | _              -> formless
 
 // Write the table once, since each byte literal takes new storage. A word
@@ -329,7 +425,9 @@ let {pub} install :=
       |> spread b "call return jump switch tail trap load8 load32 read room " 0 0 0
       |> spread b "check write store8 store32 spend enter leave send stop " 0 0 0
       |> spread b "load16 load64 store16 store64 copy fill " 0 0 0
-      |> spread b "i32 i64 version memory exports functions name results " 0 0 0
+      |> spread b "fadd fsub fmul fdiv fsqrt feq flt fle bits from_bits " 0 0 0
+      |> spread b "from_u from_s widen narrow to_u to_s " 0 0 0
+      |> spread b "i32 i64 f32 f64 version memory exports functions name results " 0 0 0
       |> spread b "blocks args body end data imports from reach linux c " 0 0 0
       |> spread b "wasm all flat hidden arg r rw s8 s16 u8 u16 " 0 0 0
       |> measured b 0
@@ -366,13 +464,14 @@ let {pub} length :=
 
 let fixed_length :=
   | (op : u32) : u32 -> match form_of op with
-    | literal  -> 0
-    | pair     -> 6
-    | single   -> 4
-    | calling  -> 0
-    | acting   -> 2 + 2 * taken op
-    | charging -> 6
-    | formless -> 0
+    | literal   -> 0
+    | pair      -> 6
+    | single    -> 4
+    | calling   -> 0
+    | acting    -> 2 + 2 * taken op
+    | charging  -> 6
+    | on_floats -> 2 + 2 * taken op
+    | formless  -> 0
 
 let entry :=
   | (n : u32) : u32 -> places.vocabulary + n * width

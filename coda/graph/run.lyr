@@ -18,6 +18,8 @@ let env.package.graph.imports
 
 let env.package.graph.number
 
+let env.package.graph.floats
+
 let env.package.graph.state
 
 let {pub} outcome := (
@@ -162,6 +164,26 @@ let extra :=
     | words.lt_u  -> 0
     | words.lt_s  -> 0
 
+// The same for an operation on floats. A quotient and a root get one bit after the other.
+let on_floats_more :=
+  | (op : u32) : u32 -> match words.floating_of op with
+    | words.fadd      -> 2
+    | words.fsub      -> 2
+    | words.fmul      -> 2
+    | words.fdiv      -> 8
+    | words.fsqrt     -> 8
+    | words.feq       -> 1
+    | words.flt       -> 1
+    | words.fle       -> 1
+    | words.bits      -> 0
+    | words.from_bits -> 0
+    | words.from_u    -> 1
+    | words.from_s    -> 1
+    | words.widen     -> 1
+    | words.narrow    -> 1
+    | words.to_u      -> 1
+    | words.to_s      -> 1
+
 // One transition. at is the instruction and next the value that it
 // defines.
 let step :=
@@ -233,7 +255,24 @@ let step :=
           | state.paid      -> step b (fuel - 1) frame (at + 6) next
           | state.exhausted -> exhausted
           | state.crowded   -> trapped
-        | words.formless -> (
+        | words.on_floats -> (
+          let last  := code.after b at;
+          let left  := cells.load b (at + 2) |> value frame;
+          let right := cells.load b (last - 2) |> value frame;
+          let (end, low, high) := floats.compute (words.floating_of op)
+            (code.input_type b at) (code.result_type b at)
+            (cells.load4 b left)  (cells.load4 b (left  + 4))
+            (cells.load4 b right) (cells.load4 b (right + 4));
+          match end with
+            | number.trapped -> trapped
+            | number.defined -> (
+              let to := value frame next;
+              let _  := cells.store4 b to low;
+              let _  := cells.store4 b (to + 4) high;
+              step b (on_floats_more op |> pay b fuel) frame last (next + 1)
+            )
+        )
+        | words.formless  -> (
           let (end, to, start, first, more) := ending b frame op at;
           match to with
             | 0 -> end

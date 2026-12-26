@@ -104,7 +104,7 @@ This prints `0 5050`. The answers of the tool are those for the
 [spots](../../machine/README.md#print-the-spots), with an object file in the place of the lines.
 `unsupported instruction` means that the module has an
 [action](../../graph/README.md#actions), since C brings no memory, streams or units
-for it. The file is written last, so a refused module leaves no part of one.
+for it, or an operation on [floats](../../graph/floats.md). The file is written last, so a refused module leaves no part of one.
 
 ## Programs
 
