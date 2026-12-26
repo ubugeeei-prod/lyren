@@ -112,6 +112,8 @@ let main :=
   `s[1]` [reads](#loads-and-stores) the element with the place `v2 + 1` of the block
   `v1`. Making one copies no element. It passes and returns as other values of three
   words do, and it copies. `ref (slice t n)` is the same value.
+- **Parts.** `p.xs[a..b]`, `g[i][a..b]` and `cs[i].xs[a..b]` select from the array in its
+  place, so an index on the way runs once, before `a` and `b`.
 - **Lifetime.** A slice owns nothing, so no drop goes with it. The checker proves that
   its array neither moves nor ends while something uses the slice, and the generator
   relies on that. In a test the machine finds a use that comes too late.

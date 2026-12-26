@@ -1,0 +1,105 @@
+// A range of a part: p.xs[a..b], g[i][a..b] and cs[i].xs[a..b]. The array lies in a place
+// of a local, or in what the local lends, so the slice keeps that part borrowed as a ref
+// of it would, see demands.lyr. Numeral bounds borrow the elements between them and leave
+// the others alone, as for an array that is a local itself.
+
+// Whether the operand of a range is a part.
+let parts_range :=
+  | (b e : bytes) (operand : u32) : bool -> (
+    let whole := lent_node b e operand;
+    match projects b whole with
+      | true  -> opposite (selects_range b whole)
+      | false -> false
+  )
+
+// Whether each step on the way to a part stays in what the local holds, or in what it
+// lends itself. The elements of a vector and what a part lends are left out.
+let steps_inside :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let whole    := lent_node b e node;
+    let receiver := lent_node b e (first_child b whole);
+    let held     := selected_type b e receiver;
+    let kind     := type_kind e (lent_type e held);
+    match true with
+      | _ when selects_range b whole         -> false
+      | _ when kind = type_vector            -> false
+      | _ when opposite (projects b receiver) -> node_kind b receiver = tree_name
+      | _ when lends_anything e held         -> false
+      | _ when opposite (elaborate_step e 0) -> false
+      | _                                    -> steps_inside b e receiver
+  )
+
+// What a range of a part asks of it: an array of a local whose elements hold no loan, and
+// no packed record around it, where an element may lie at any byte.
+let part_ranged :=
+  | (b e : bytes) (operand owner found use at : u32) : u32 -> match true with
+    | _ when elaborate_failed e                 -> 0
+    | _ when owner = 0                          -> unsupported e missing_expression at
+    | _ when opposite (steps_inside b e operand) -> unsupported e missing_expression at
+    | _ when opposite (loan_free e found)       -> unsupported e missing_region at
+    | _ when load_word e elaborate_packed_place = unwrapped b operand ->
+      unsupported e missing_expression at
+    | _ when use = use_shared   -> 0
+    | _ when crowded b e operand -> unsupported e missing_region at
+    | _ -> (
+      let _ := check_written e found at;
+      ask_mutable b e operand found
+    )
+
+// The span of the elements between two bounds of the array in a part. The array shares its
+// numbers evenly among the elements, see spans.lyr, so the range has those from its first
+// element up to its last one. An empty range touches nothing.
+let ranged_span :=
+  | (b e : bytes) (node : u32) (named : elements) : elements -> (
+    let operand := lent_node b e (first_child b node);
+    let around  := span_of b e operand;
+    let count   := stated_extent e (lent_type e (selected_type b e operand)) - 1;
+    let before  := indices_before b e node;
+    let elements (low, high, _) := named;
+    match true with
+      | _ when high < low + 1 -> elements (0, 0, 0)
+      | _ when count < high   -> around
+      | _ -> spanning (nth_part around before low count)
+        (nth_part around before (high - 1) count)
+  )
+
+// From the start of one part up to the end of another one.
+let spanning :=
+  | (lower upper : elements) : elements -> (
+    let elements (first, _, low) := lower;
+    let elements (_, last, high) := upper;
+    elements (first, last, low % 65536 + high / 65536 * 65536)
+  )
+
+// The slice borrows the part of the local, counted from one. A clause that runs later
+// holds that loan too, since its slice may not lead into a copy.
+let lend_ranged :=
+  | (b e : bytes) (node owner : u32) (named : elements) (use at : u32) : u32 -> (
+    let index := owner - 1;
+    let part  := ranged_span b e node named;
+    let later := match index < capture_floor e with
+      | true  -> opposite (shared_loan e (binding_type e index))
+      | false -> false;
+    let _ := match later with
+      | false -> 0
+      | true  -> match use = use_exclusive with
+        | true  -> 0
+        | false -> (
+          let _ := note_crossing e index use at;
+          lend_elements e owner part held_by_capture loan_taken
+        );
+    lend_range e index part use at
+  )
+
+// The region of a slice of a part is that of the last loan on the way to it, also where
+// that has none yet, since a write then has a state. Without a loan it stands for the
+// local that the part lies in.
+let part_region :=
+  | (b e : bytes) (node owner : u32) : u32 -> (
+    let behind := loan_before b e node;
+    match type_kind e behind with
+      | 8  -> region_behind e behind
+      | 9  -> region_behind e behind
+      | 28 -> region_behind e behind
+      | _  -> owner
+  )
