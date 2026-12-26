@@ -14,6 +14,8 @@ evaluator say of them.
 | lent_rows | A call takes a row of a field as a `mut` input. One fails while another waits for its argument, and one fails after a write. | `heap 0` and `value (err bounds, 4, ok 2, (9, 2, 8), (9, 5, 8))` |
 | lent_traded | An input lends a row of its field on and replaces another, and two rows swap. | `heap 0` and `value ((9, 9, 8), [8, 4], 9, (6, 7, 5, 9))` |
 | lent_row_held | A function value would keep a row that it borrowed. | unsupported input at `bump` |
+| lent_wide | Calls change an element of 18 words and a field of 17 words. One fails after its write, and one while the element waits. | `heap 0` and `value ((ok 210, 100, 7, 224), (err "nine", 9, 126), (err "zero", 100, 117), (1, 65, 65, 5))` |
+| lent_wide_held | Calls change an element of 17 words of a vector and of an array in a field, and one of 16 words. The elements beside them keep their words. | `heap 0` and `value (((101, 116, 7, 223), (7, 223, 101, 116)), (1, 101, 116, 7, 223, 5), (1, 7, 122, 201, 215, 5))` |
 | lent_made | A list made for a recursive call. The caller drops it after the call. | `heap+N heap-N`, then `value 8` |
 | lent_box | `box list` as an input, a result, a written type and a loan. | `value 12` |
 | lent_after | A list made for a loan beside an owned argument. | unsupported expression at `(cons (2, nil))` |
