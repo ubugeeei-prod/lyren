@@ -2,7 +2,7 @@
 // itself is returned verbatim. Rebuild neutral applications through apply
 // because substituting a function can expose a new beta redex.
 let env.package.dependent.arena
-let env.package.dependent.arena.(first, node, second, tag_of, third)
+let env.package.dependent.arena.(first, node, second, shared, tag_of, third)
 let env.package.dependent.arithmetic
 let env.package.dependent.composition
 let env.package.dependent.composition.(side)
@@ -180,17 +180,39 @@ let {super} save_application :=
       result
     )
 
+// Semantic applications (tag 10) are hash-consed in a direct-mapped table
+// behind the global buckets of wide arenas. Checking live bytes in
+// [base, cursor) prevents stale hits after rollback with zero clearing.
+// Mutable cache words (+4, +16) are ignored on lookup.
 let {super} apply :=
-  | (b : bytes) (head arg : u32) : u32 -> match tag_of b head with
-    | 12 -> instance b head arg
-    | _  -> node b 10 0 head arg 0
+  | (b : bytes) (head arg : u32) : u32 -> match true with
+    | _ when tag_of b head = 12  -> instance b head arg
+    | _ when size b = arena.wide -> (
+      let p    := arena.load32 b 20;
+      let top  := arena.load32 b 3900016;
+      let slot := 3904136 + (head * 2654435761 + arg) % 8192 * 4;
+      let cand := arena.load32 b slot;
+      let hit  := match true with
+        | _ when cand - top < p - top -> match get (b, cand) with
+          | 10 when arena.load32 b (cand + 8) = head ->
+            arena.load32 b (cand + 12) = arg
+          | _                                        -> false
+        | _                           -> false;
+      match hit with
+        | true  -> cand
+        | false -> (
+          let _ := arena.store32 b slot p;
+          node b 10 0 head arg 0
+        )
+    )
+    | _                          -> node b 10 0 head arg 0
 
 // A path type or refl substitutes its carrier and endpoints, and a pair
 // its components and type. The fields that refl leaves out are the null
 // record, which stays zero.
 let subst_fields :=
   | (b : bytes) (env term : u32) : u32 ->
-    node b (tag_of b term) 0
+    shared b (tag_of b term)
       (subst b env (first b term))
       (subst b env (second b term))
       (subst b env (third b term))
@@ -210,7 +232,7 @@ let subst_points :=
     match faces.everywhere b face with
       | true  -> (
         let start := node b 25 0 i 0 env;
-        node b 36 0 0 (subst b start (third b term)) 0
+        shared b 36 0 (subst b start (third b term)) 0
       )
       | false -> (
         let key   := node b 1 0 0 0 (third b i);
@@ -262,18 +284,18 @@ let {super} point :=
     | 36           -> second b path
     | _ when r = 0 -> first b ends
     | _ when first b r = 0 -> second b ends
-    | _                    -> node b 65 0 path ends r
+    | _                    -> shared b 65 path ends r
 
 // The ends of a path of type ty.
 let {super} ends_of :=
-  | (b : bytes) (ty : u32) : u32 -> node b 66 0 (second b ty) (third b ty) 0
+  | (b : bytes) (ty : u32) : u32 -> shared b 66 (second b ty) (third b ty) 0
 
 // Path induction is its method on refl and a transport on a path by its points.
 let {super} eliminate :=
   | (b : bytes) (motive method proof : u32) : u32 -> match tag_of b proof with
     | 36 when third b proof = 0 -> method
     | 64 -> transport.moved_method b motive method proof
-    | _  -> node b 39 0 motive method proof
+    | _  -> shared b 39 motive method proof
 
 // A projection computes on a pair alone, where it is that component.
 let {super} project :=
@@ -281,7 +303,7 @@ let {super} project :=
     | 47 -> match index with
       | 0 -> first b pair
       | _ -> second b pair
-    | _  -> node b 48 0 pair index 0
+    | _  -> shared b 48 pair index 0
 
 // Freshen under every binder, including remaining level parameters.
 // Even two uses of the same partially applied definition stay independent.
