@@ -1,6 +1,6 @@
 # Quality of compile errors
 
-Agents score what `lyr check` says about 30 programs with one mistake each. Ten of the
+Agents score what `lyr check` says about 30 programs with one mistake each. Nine of the
 mistakes come from recorded sessions, where agents wrote programs and had to repair them.
 The scores say which messages to improve first. They are only worth something if the
 [rubric](rubric.md) is, so each round also measures the rubric, and the report says what
@@ -148,6 +148,10 @@ A message has other readers. Search for its text before you change it, since
 [transcripts](../../tests/next/transcript.txt) and the tests of the editor quote it.
 The clear message of a case shows one good answer and is no specification.
 
+Once the compiler accepts the broken program of a case, that case has done its work and
+`collect` stops at it. Remove its directory and keep its rows below [repairs](repairs/):
+a report leaves out what was tried with cases that its round lacks.
+
 ## Add a case
 
 Make a directory below [cases](cases/) with three files:
@@ -198,9 +202,9 @@ the recorded one.
 
 - The judges and repairers are language models. They stand in for people and were not
   compared with any.
-- One author, an AI, wrote 20 of the programs, all causes, both written messages and the
+- One author, an AI, wrote 21 of the programs, all causes, both written messages and the
   rubric. The held cases limit how much a change can fit to what its author has seen, but
-  they come from the same hand. The ten programs from sessions are by other agents, who
+  they come from the same hand. The nine programs from sessions are by other agents, who
   are language models too. No case comes from a person.
 - The writers read this repository, which is where they learned the language. Somebody who
   knows only another language makes other mistakes.
