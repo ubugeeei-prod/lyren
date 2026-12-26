@@ -436,7 +436,7 @@ one type and the same forms of `sub` and `mul`, `ieee.equal` and `bits.equal`
 on two numbers of one floating type, [`fma`](rules.md) on three, `bits.u32`, `bits.u64`, `bits.f32` and
 `bits.f64`, which join a number and its bits, the storage words `box` and
 `box.init : a -> box a / alloc, fail oom`, `arena : u32 -> provider` and `alloc`,
-which makes a handler of a provider, the types `oom`, `zero_divisor`, `bounds`,
+which makes a handler of a provider, the types and constructors `oom`, `zero_divisor`, `bounds`,
 `invalid_shift` and `out_of_range` of [what these fail with](effects.md), the members of `ptr`, see the [rules](rules.md), the failure
 handler `attempt` and the boundary `unsafe`. The integer types are
 `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`,
