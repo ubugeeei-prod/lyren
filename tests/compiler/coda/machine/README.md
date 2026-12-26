@@ -192,6 +192,8 @@ on the model.
 NAME | MODULE | EXPORT RESULTS HALF... | ANSWER
 ```
 
+An answer that starts with `unsupported` is what the lowerer says in place of a file.
+
 The file knows no types, so the request has the number of results and both
 halves of each input. ANSWER is what the entry returned, and after a 0 both
 halves of each result. [file.lyr](file.lyr) reads the file as its format says

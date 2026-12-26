@@ -64,6 +64,7 @@ calls.
 
 The tool verifies the module first, and prints the same lines as the
 [verifier](README.md#refusals) for one that is not valid. It verifies the new module too,
-before it prints anything of it. A module with more than 700,000 units of work is an
-`unsupported size`, and so is one that would pass a limit of the format, such as a function
+before it prints anything of it. A module with more than 700,000 units of work,
+of which 40 bytes of [start data](data.md) count as one, is an `unsupported
+size`. So is one with more start data than the tool can keep, and one that would pass a limit of the format, such as a function
 with more than 64 inputs of 64 bits.
