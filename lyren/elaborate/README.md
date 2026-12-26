@@ -140,7 +140,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     of their fields and the unit operation that a `default` call runs.
     [record_literals.lyr](record_literals.lyr) constructs one from
     `(x := 1, y := 2)` where its type is [expected](products.md#expected-records),
-    [field_moves.lyr](field_moves.lyr) moves a field out of a local and
+    [field_moves.lyr](field_moves.lyr) follows which fields left a local and
     [demands.lyr](demands.lyr) lends one where a loan is needed. [foreign.lyr](foreign.lyr)
     types a function whose body is [foreign](bindings.md#foreign-functions).
 37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
@@ -635,8 +635,8 @@ hold a loan or a function, the obligation `sync`, written future types, a kept `
 a scope, a task in any value but a product, the regions of providers,
 `let _ := with defer e;`, randomness, usage annotations, linear values in parts, captures and awaits, [destructors](declarations.md#destructors),
 updates of [products with labels](products.md) that no
-record declares, positional and spread record arguments, a use of the other fields
-of a local once one moved out of it, the leading-dot projection function `.name`, labeled or
+record declares, positional and spread record arguments, a move out of a
+local while another field of it is lent, the leading-dot projection function `.name`, labeled or
 `lazy` payloads, a record with parameters that holds one of its
 own type, a loan or a cell by its declaration, selections inside an import list,
 a selected name in a pattern that is no constructor, scopes beyond one module

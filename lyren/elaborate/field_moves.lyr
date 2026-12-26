@@ -1,34 +1,201 @@
 // A field that moves out of a local, chapter 26: let o := p.out; takes that field and
-// leaves the others. The local counts as moved from there on. Which of its fields are
-// left is not followed yet, so a later use of another one is unsupported, while a use of
-// the whole or of the same field finds it moved and is an ownership error.
+// leaves the others. So the local has moved from there on, see flow.lyr, but a byte
+// beside its state tells which of its fields went on some path to the code being checked.
+// A use of another field finds that there, and a write to one that went gives it back.
 
-// For each binding three words: that of its name, counted from one, while a field of it
-// has moved, and the first and the last number of what went, as span_of gives them for a
-// path of fields, or two zeros if this is not known. A binding that takes the place of
+// The fields that went: a bit for each of the first six that the binding has a row for,
+// then one for any other and one for the whole. Zero stands for the whole, too.
+let parted_other := 64
+
+let parted_whole := 128
+
+let parted_limit := 6
+
+// Up to six pairs of words for each binding: the first and the last number of a field that
+// moved on some path, as span_of gives them, or two zeros. A row stays when a path ends,
+// since the bits alone say what moved on another one.
+// Four of the rows stand together and two in a table behind facts.lyr.
+let parted_base := 67120
+
+let parted_late := 88000
+
+// The name whose rows these are, counted from one. A binding that takes the place of
 // another one has another name.
-let parted_base := 59688
+let parted_names := 59688
 
 let parted_row :=
-  | (index : u32) : u32 -> parted_base + index * 12
+  | (index slot : u32) : u32 -> match slot < 4 with
+    | true  -> parted_base + index * 32 + slot * 8
+    | false -> parted_late + index * 16 + (slot - 4) * 8
 
+let parted_fields :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let mask := get (e, parted_marks + index);
+    match mask with
+      | 0 -> parted_whole
+      | _ -> mask
+  )
+
+// Whether a name that moved still has some of its fields.
 let is_parted :=
-  | (e : bytes) (index : u32) : bool ->
-    load_word e (parted_row index) = binding_name e index + 1
+  | (e : bytes) (index : u32) : bool -> parted_fields e index < parted_whole
 
-// Two moves on different paths leave open which field a third use finds.
-let note_parted :=
-  | (e : bytes) (index : u32) (part : elements) (told : bool) : u32 -> (
+let own_rows :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let name := binding_name e index + 1;
+    match load_word e (parted_names + index * 4) = name with
+      | true  -> 0
+      | false -> (
+        let _ := store_word e (parted_names + index * 4) name;
+        let _ := clear_words e (parted_row index 0) (parted_row index 0 + 32);
+        clear_words e (parted_row index 4) (parted_row index 4 + 16)
+      )
+  )
+
+// The bit of a field in the row that it has or gets.
+let parted_bit :=
+  | (e : bytes) (index : u32) (part : elements) (slot bit : u32) : u32 -> (
     let elements (first, last, _) := part;
-    let known := match is_parted e index with
-      | true  -> false
-      | false -> told;
-    let _ := store_word e (parted_row index) (binding_name e index + 1);
-    let (low, high) := match known with
-      | true  -> (first, last)
-      | false -> (0, 0);
-    let _ := store_word e (parted_row index + 4) low;
-    store_word e (parted_row index + 8) high
+    let row := parted_row index slot;
+    match true with
+      | _ when slot = parted_limit      -> parted_other
+      | _ when load_word e (row + 4) = 0 -> (
+        let _ := store_word e row first;
+        let _ := store_word e (row + 4) last;
+        bit
+      )
+      | _ when load_word e row = first -> match load_word e (row + 4) = last with
+        | true  -> bit
+        | false -> parted_bit e index part (slot + 1) (bit * 2)
+      | _ -> parted_bit e index part (slot + 1) (bit * 2)
+  )
+
+// The field goes, beside those in the mask before. told says that its numbers are those of
+// no other field.
+let note_parted :=
+  | (e : bytes) (index before : u32) (part : elements) (told : bool) : u32 -> (
+    let _   := own_rows e index;
+    let bit := match told with
+      | true  -> parted_bit e index part 0 1
+      | false -> parted_other;
+    put (e, parted_marks + index, with_flag before bit)
+  )
+
+let row_part :=
+  | (e : bytes) (index slot : u32) : elements -> (
+    let row := parted_row index slot;
+    elements (load_word e row, load_word e (row + 4), whole_fields)
+  )
+
+// What a use of a part of a name that moved finds.
+let part_state := (
+  | part_there
+  | part_gone
+  | part_unknown
+)
+
+// What a body captured may have moved before the body runs, so nothing is told there.
+let find_part :=
+  | (e : bytes) (index : u32) (part : elements) : part_state -> (
+    let mask := parted_fields e index;
+    match true with
+      | _ when parted_whole < mask + 1     -> part_gone
+      | _ when meets_row e index part mask 0 -> part_gone
+      | _ when index < capture_floor e     -> part_unknown
+      | _ when mask_has mask parted_other  -> part_unknown
+      | _                                  -> part_there
+  )
+
+let meets_row :=
+  | (e : bytes) (index : u32) (part : elements) (mask slot : u32) : bool ->
+    match true with
+      | _ when slot = parted_limit -> false
+      | _ when mask % 2 = 0 -> meets_row e index part (mask / 2) (slot + 1)
+      | _ when overlap part (row_part e index slot) -> true
+      | _ -> meets_row e index part (mask / 2) (slot + 1)
+
+let lost_part :=
+  | (e : bytes) (index : u32) (part : elements) : bool ->
+    match binding_moved e index with
+      | false -> false
+      | true  -> match find_part e index part with
+        | part_there   -> false
+        | part_gone    -> true
+        | part_unknown -> true
+
+// A write to a field gives that back, and what was left of it before is dropped. If all
+// of a name is there again, it did not move. A part of a field that went, and a field of
+// a name that went as a whole, would leave more to follow, so they are unsupported.
+let fill_part :=
+  | (b e : bytes) (index place at : u32) : u32 -> match binding_moved e index with
+    | false -> 0
+    | true  -> (
+      let part := span_of b e place;
+      let mask := parted_fields e index;
+      let left := match crowded b e place with
+        | true  -> mask
+        | false -> rows_outside e index part mask 0 1;
+      match true with
+        | _ when elaborate_failed e        -> 0
+        | _ when parted_whole < mask + 1   -> unsupported e missing_expression at
+        | _ when index < capture_floor e   -> unsupported e missing_expression at
+        | _ when left = 0                  -> hold_again e index
+        | _ -> (
+          let _ := put (e, parted_marks + index, left);
+          match lost_part e index part with
+            | true  -> unsupported e missing_expression at
+            | false -> 0
+        )
+    )
+
+// Which type a write to a field asks for does not depend on what is there. So the name
+// counts as whole until that is known, see write_place.
+let hide_parted :=
+  | (e : bytes) (index : u32) : bool -> (
+    let state  := name_state e index;
+    let hidden := match mask_has state state_moved with
+      | true  -> is_parted e index
+      | false -> false;
+    let _ := match hidden with
+      | true  -> put (e, binding_row index + 8, state - state_moved)
+      | false -> 0;
+    hidden
+  )
+
+let show_parted :=
+  | (e : bytes) (index : u32) (hidden : bool) : u32 -> match hidden with
+    | true  -> (
+      let state := with_flag (name_state e index) state_moved;
+      put (e, binding_row index + 8, state)
+    )
+    | false -> 0
+
+// The mask without the fields that lie in a part.
+let rows_outside :=
+  | (e : bytes) (index : u32) (part : elements) (mask slot bit : u32) : u32 ->
+    match true with
+      | _ when slot = parted_limit                   -> mask
+      | _ when opposite (mask_has mask bit)          ->
+        rows_outside e index part mask (slot + 1) (bit * 2)
+      | _ when lies_inside (row_part e index slot) part ->
+        rows_outside e index part (mask - bit) (slot + 1) (bit * 2)
+      | _ -> rows_outside e index part mask (slot + 1) (bit * 2)
+
+let lies_inside :=
+  | (inner outer : elements) : bool -> (
+    let elements (first, last, _)    := inner;
+    let elements (low, high, fields) := outer;
+    match true with
+      | _ when opposite (fields = whole_fields) -> false
+      | _ when first < low                      -> false
+      | _                                       -> opposite (high < last)
+  )
+
+// The name has all that it had before it moved.
+let hold_again :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let there := without_flag (name_state e index) state_moved;
+    put (e, binding_row index + 8, without_flag there state_kept)
   )
 
 // Whether a use by value of p.x or p.x.y moves the field out of a local that has it, and
@@ -74,34 +241,24 @@ let move_field :=
       | _ when holds_kind e ty type_parameter -> unsupported e missing_expression at
       | _ when holds_kind e ty type_applied   -> unsupported e missing_expression at
       | _ -> (
-        let part := span_of b e node;
+        let part   := span_of b e node;
+        let before := match binding_moved e index with
+          | true  -> parted_fields e index
+          | false -> 0;
         let _    := use_elements e index part claiming at;
         let _    := use_place e index perhaps_taking at;
         let _    := note_move e index;
         let _    := mark_moved e index;
-        let _ := note_parted e index part (opposite (crowded b e node));
+        let _ := note_parted e index before part (opposite (crowded b e node));
         let _ := defer b e (takes_field (unwrapped b node)) 0;
         ty
       )
   )
 
-// A use of a name that moved. The whole and the field that went are surely gone.
+// A use of a name or a part of it that is gone, or perhaps is.
 let used_after_move :=
-  | (e : bytes) (index : u32) (part : elements) (at : u32) : u32 -> (
-    let first := load_word e (parted_row index + 4);
-    let last  := load_word e (parted_row index + 8);
-    let went  := elements (first, last, whole_fields);
-    match is_parted e index with
-      | false -> moved_again e index at
-      | true  -> match true with
-        | _ when last = 0 -> unsupported e missing_expression at
-        | _ when overlap part went -> moved_again e index at
-        | _ -> unsupported e missing_expression at
-  )
-
-// Whether a field of the local, counted from one, moved. A write to that field would
-// give the local all of its fields again, which nothing here follows yet.
-let lost_part :=
-  | (e : bytes) (owner : u32) : bool -> match binding_moved e (owner - 1) with
-    | true  -> is_parted e (owner - 1)
-    | false -> false
+  | (e : bytes) (index : u32) (part : elements) (at : u32) : u32 ->
+    match find_part e index part with
+      | part_there   -> 0
+      | part_gone    -> moved_again e index at
+      | part_unknown -> unsupported e missing_expression at

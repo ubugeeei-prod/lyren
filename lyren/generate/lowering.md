@@ -164,6 +164,7 @@ value. Status 1 means it failed and already dropped what it held.
   has proved who owns the record and that nothing changes it while it is lent, so a
   record of plain fields has no drop and `ref point` takes a copy of the words. Where the
   checker says that `p.x` moves, `p` gives up its value and its other fields drop there.
+  If `p` is used elsewhere, [its words have records](owners.md#fields-that-move).
 - **Types of their own.** `let port := new u16` has an entry with its declaration and
   one part without a label. So `port 80` is `80`, and only what a program prints
   tells it from one. A pattern `port n` reads the same words as `n`, and so does

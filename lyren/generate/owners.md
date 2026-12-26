@@ -148,6 +148,24 @@ functions 2,048. Then `region_shared` marks what they reach. One owner may reach
 so if it leaves an arena of that set, the program is unsupported and not rejected. No
 owner reaches more, so a cell that reaches the whole set takes any of them.
 
+## Fields that move
+
+Where the checker says that `p.x` moves and `p` is named elsewhere in its scope, the words
+of `p` have records of their own from the start, as those of a place that `x := e;` writes
+do, see [field_moves.lyr](field_moves.lyr). The move leaves the records of `p.x` empty. So
+
+- the other fields stay, and may be read, lent, written or moved
+- `p.x := e;` fills the empty records again
+- each arm of a match may move another field, and the end of `p` drops what is there then
+
+The last move of a field takes the whole of `p` along, so nothing of `p` is left to drop
+behind a call in the last place. If only some arms move a field, `p` stays until the end of
+its scope, and a call there nests, as it does for a whole value that one arm moves.
+
+This holds for a field that is a box, a sum, a cell, a vector or a product of these. An
+array of an owner or a function takes the whole of `p` along instead, as it does where
+nothing else names `p`. The other fields end there, and a later use of one is unsupported.
+
 ## Not yet
 
 A write after a move of a value that has an array or a function in it,

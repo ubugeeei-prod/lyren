@@ -71,7 +71,8 @@ frame ends, in reverse order of acquisition, and a view never does.
   was dropped, as a loan of a temporary its callee dropped, is invalid 5.
   A field that holds a resource gives a loan in the same way, as `p.file` for a
   result `ref handle`. One that [moves](../elaborate/rules.md) out of a local leaves the
-  record, which drops the other fields when it ends.
+  record, which drops the other fields when it ends. A write fills the field again and
+  drops nothing then. In a unit that names `ptr.from_mut` such a write is unsupported 1.
   No other value keeps a loan: a field, an option, a cell's contents, a
   representation or `main`'s value that would is unsupported 3.
 - A clause value runs in a frame of its own, like a declared function,
