@@ -43,6 +43,12 @@ lyr=$(cat .work/boot-path)
 
 The second example tries `shred novel + shred novel`. N30 points at the second use. If the operation only needs a page count and callers should keep the book, choose a borrowed parameter such as `ref book`. These examples require the local full dialect. S0 has different storage rules.
 
+## Mark the last use {#order}
+
+Imagine calling `title novel`, `shred novel` and `title novel` in that order. Check each parameter for `ref`. The first read leaves ownership with the caller. The second call consumes the book. Even borrowing it for the third call now fails.
+
+When the operation really consumes the book, finish the reads first. If all you need is the page count, design a function that borrows the book to read it. Decide by asking whether the caller still needs the book afterward.
+
 ## Sources {#section-4}
 
 :::sources

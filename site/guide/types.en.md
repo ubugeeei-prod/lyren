@@ -35,6 +35,12 @@ lyr=$(cat .work/boot-path)
 
 Run the commands from the repository root after boot. The first two succeed silently. The last file contains the failed proof for 1. The dependent checker is separate from the full dialect’s ordinary checking path and the browser S0 compiler.
 
+## Reduce the expression in the type {#reduce}
+
+For `doubled pair one`, one concatenation has length `2 + 1` and the reverse has length `1 + 2`. Joining them gives 6. Swapping the inputs preserves the length but changes the first element from 7 to 9.
+
+Predict the type of `doubled pair pair` next. Reduce `2 * (2 + 2)` to get `vec u32 8`. A proof of length alone still leaves the order of the elements open.
+
 ## Sources {#section-4}
 
 :::sources

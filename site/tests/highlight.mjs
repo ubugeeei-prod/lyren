@@ -48,7 +48,7 @@ test('only changed lines are scanned and old worker replies cannot paint replace
 })
 
 test('UTF-16 ranges include both surrogate units and preserve keyword boundaries', () => {
-  const text = 'let a := "琴🎼" // hi\r\nu32 let_more'
+  const text = 'let a := "琴𠮷" // hi\r\nu32 let_more'
   const kinds = tokenize(wasm, text)
   assert.equal(kinds.length, text.length)
   assert.deepEqual([...kinds.slice(0, 4)], [1, 1, 1, 0])
@@ -68,7 +68,7 @@ test('incremental matches whole-file after 512 seeded Unicode insertions and del
   }
   let text = 'let r := "quote\\\n// test\n'
   const index = new LineIndex()
-  const inserts = ['😀', '\r\n', '\n', '\n\n', '"', 'let', ' // ', 'λ', '漢',
+  const inserts = ['𠮷', '\r\n', '\n', '\n\n', '"', 'let', ' // ', 'λ', '漢',
     '\\', 'true', ' ', 'b', '\udc00', '\ud800', '1', '', '->', 'u32', '\0']
   for (let i = 0; i < 512; i++) {
     const from = random(text.length + 1)
@@ -164,7 +164,7 @@ test('Playground edits retain untouched DOM and recover from the plain-text fall
   requests.shift()()
   const first = marks.children[0], third = marks.children[2]
   edit('let a := 1\n// 琴\nlet c := 3\n')
-  edit('let a := 1\n// 🎼\nlet c := 3\n')
+  edit('let a := 1\n// 𠮷\nlet c := 3\n')
   while (requests.length) requests.shift()()
   assert.equal(marks.textContent, source.value + '\u200b')
   assert.equal(first, marks.children[0])

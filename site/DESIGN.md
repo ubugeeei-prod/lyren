@@ -28,6 +28,14 @@ to the last third of the cover.
 
 ## Reading and writing
 
+Keep reader copy and controls free of emoji. Use full-width commas (，) and
+periods (．) in Japanese prose. Preserve the punctuation of program input,
+source code and literal output. Set the cover tagline upright.
+
+In the reader, use a near-black ground, warm paper text and a small gold
+star in the chapter gutter. Reserve gold for orientation and execution.
+Keep the glyph separate from the chapter title so search sees only text.
+
 | Use | Token | Value |
 | --- | --- | --- |
 | Sky and editor ground | night | #0b101d |
@@ -37,7 +45,7 @@ to the last third of the cover.
 | Editorial rules | line | #cccfcf |
 | Inspector values | light | #adc5ff |
 
-Use Bodoni Moda regular and italic for the wordmark, English display type
+Use upright Bodoni Moda for the wordmark, English display type
 and the cover line. IBM Plex Sans and the platform Japanese face carry the
 article text. DM Mono keeps the gutter, code and assembly addresses aligned.
 The font licenses live alongside the binaries in [fonts](public/fonts/).

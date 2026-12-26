@@ -53,6 +53,18 @@ Pass `loud` to `play` and check the program. Then undo that edit and lower only 
 The wrong wrapper triggers E11. With the original call and volume 63 the result is `A-`. A wrapper separates roles. It still admits any `u32`, including numbers too large for a byte.
 :::
 
+## Test the threshold in the output {#boundary}
+
+Keep `note` at 65 and change only `loud` to 63, 64 and 65 in turn. Expect `A-`, `A+` and `A+`. The guard `n < 64` excludes 64 itself, so the sign changes between 63 and 64.
+
+Now hold the volume at 64 and try `pitch 66`. Only the first character changes to `B`. You can identify which value controls each character.
+
+## What does the type guarantee? {#limits}
+
+The expression `pitch 256` keeps pitch and volume distinct. It still reaches `write 256` inside `play` and traps. A wrapper around `u32` separates roles while preserving the underlying range.
+
+For external data, check `n < 256` before constructing a pitch and decide what to return on failure. [Partial input](/learn/packets/) shows how to give failure its own result.
+
 ## Sources {#section-4}
 
 :::sources

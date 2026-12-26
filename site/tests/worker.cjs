@@ -84,11 +84,11 @@ test('unknown name and invalid source point at the original UTF-16 text', async 
   const { code, line, column, start, end } = reply.diagnostics[0]
   assert.deepEqual([code, line, column], ['E19', 7, 25])
   assert.equal(source.slice(start, end), 'total')
-  const bad = 'let n := 10\r\n// 🐝\n'
+  const bad = 'let n := 10\r\n// 𠮷\n'
   const result = await ask('check', bad)
   const where = result.diagnostics[0]
   assert.equal(where.code, 'E2')
-  assert.equal(bad.slice(where.start, where.end), '🐝')
+  assert.equal(bad.slice(where.start, where.end), '𠮷')
 })
 
 test('the formatter stabilizes and the linter reports a missing blank', async () => {

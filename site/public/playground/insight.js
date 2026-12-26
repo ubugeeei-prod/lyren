@@ -243,7 +243,7 @@ export function connect({ onEdit, onRun, onUses, notify }) {
     dismiss()
     if (references && row && row.kind !== 'unknown') onUses(uses(row))
     else if (row && row.definition >= 0) jump(row.definition, row.definition + row.name.length)
-    else notify(ja ? 'このファイルに定義がありません。' : 'No definition in this file.')
+    else notify(ja ? 'このファイルに定義がありません．' : 'No definition in this file.')
   }
 
   $('definition').onclick = () => navigate(current(), false)
@@ -356,7 +356,7 @@ export function connect({ onEdit, onRun, onUses, notify }) {
     }
     for (const word of words) if (word.startsWith(prefix) && !found.has(word)) found.set(word, '')
     if (!rows.length) awaitingSymbols = pos
-    if (!found.size) return notify(ja ? '補完候補がありません。' : 'No completions.')
+    if (!found.size) return notify(ja ? '補完候補がありません．' : 'No completions.')
     menuAt = pos
     menu.replaceChildren()
     for (const [name, type] of found) {

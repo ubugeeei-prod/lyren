@@ -63,6 +63,20 @@ Run with just `A` and no trailing newline. Repeat with `A` followed by a newline
 Without a newline the second read sees the end of input and you get `?`. With a newline the second byte is 10. The larger of 65 and 10 is 65, so you get `A`. Try extending `result` with an `empty` case to distinguish zero bytes from one.
 :::
 
+## Work backwards from the output {#cases}
+
+Try `AZ`, `ZA`, `ZZ` and `AZ!` with no trailing newline. All four produce `Z`. The program takes the larger of the first two bytes, so neither their order nor the trailing `!` affects the result.
+
+Compare `?` with `??` next. The first input gives `missing` and the second gives `complete 63`. Both print `?`. The result type preserves information that the display discards.
+
+## Final exercise — distinguish a short record {#project}
+
+Keep `first_two` and `larger` intact. Print a leading `+` only on success. Write down the expected output for `A`, `AZ` and `??` before changing the program.
+
+Replace the expression after `complete n` with `(let _ := write 43; write n)`. Expect `?`, `+Z` and `+?` respectively. Leave the final newline outside the match because both cases need it.
+
+Continue to [Borrowed slices](/learn/native/) to check for two available bytes before reading either one.
+
 ## Sources {#section-4}
 
 :::sources

@@ -45,6 +45,18 @@ Try `/`, `0`, `9` and `:` separately. Now swap the two guarded lines and try `/`
 The original answers are `?`, `D`, `D` and `?`. The slash has value 47, so the swapped test `47 < 58` accepts it too early. Restore the lower bound first.
 :::
 
+## What does the zero in read mean? {#read}
+
+Enter `7A` as standard input. Each `read 0` takes the next byte and advances the input by one. S0 ignores the value of the argument. The zero specifies neither an index nor a byte count.
+
+Insert `let _ := read 0;` just before the first write. The extra read consumes `7`, so the next read gets `A`. The output changes from `D` to `?`.
+
+## Tell an empty stream from a blank line {#empty}
+
+Remove the extra read and clear the input completely. When no byte remains, `read` returns `4294967295`, the largest `u32`. This is the end-of-file marker, or EOF. The first case prints `-`.
+
+Now enter just a newline. Its value is 10, so `10 < 48` succeeds and you get `?`. This experiment distinguishes two inputs that can look identical in the editor.
+
 ## Sources {#section-4}
 
 :::sources

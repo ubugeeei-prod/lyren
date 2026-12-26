@@ -65,7 +65,7 @@ function renderTypes() {
     const text = refs ? code.slice(starts[line], starts[line + 1]).trim() : r.type
     row(r, r.name, text, String(line + 1).padStart(2, '0'))
   }
-  if (!rows.length) caption(state.symbolError || t('No definitions indexed.', '定義が見つかりません。'))
+  if (!rows.length) caption(state.symbolError || t('No definitions indexed.', '定義が見つかりません．'))
 }
 function panel(view = state.view) {
   state.view = view
@@ -77,14 +77,14 @@ function panel(view = state.view) {
   if (view === 'output') {
     if (state.output === null) {
       caption(state.running ? t('Running…', '実行中…') :
-        t('Run to see standard output.   ⌘ / Ctrl + Enter', 'Run で実行すると、ここに標準出力が表示されます。'))
+        t('Run to see standard output.   ⌘ / Ctrl + Enter', 'Run で実行すると，ここに標準出力が表示されます．'))
     } else {
       caption(t('Standard output','標準出力') + ' · ' + state.written + ' B')
       out.append(element('pre','stdout',state.output))
     }
     if (state.failure) out.append(element('p','warn',state.failure))
   } else if (view === 'errors') {
-    if (!state.problems.length) caption(state.failure || t('No problems reported.', '検出された問題はありません。'))
+    if (!state.problems.length) caption(state.failure || t('No problems reported.', '検出された問題はありません．'))
     for (const p of state.problems) row(p, p.code, p.message, p.line + ':' + p.column)
   } else {
     showBinary(view, state.artifact)
@@ -124,9 +124,9 @@ function request(action, slot = 'main') {
     try {
       jobs.set(slot, () => finish(null))
       worker = new Worker('/playground/worker.js')
-      timer = setTimeout(() => fail(t('Timed out after 10 seconds.', '10 秒で処理を停止しました。')), 10000)
+      timer = setTimeout(() => fail(t('Timed out after 10 seconds.', '10 秒で処理を停止しました．')), 10000)
       worker.onmessage = e => finish(e.data)
-      worker.onerror = worker.onmessageerror = () => fail(t('Worker failed.', 'ワーカーを起動できませんでした。'))
+      worker.onerror = worker.onmessageerror = () => fail(t('Worker failed.', 'ワーカーを起動できませんでした．'))
       worker.postMessage({action, source:source.value, input:action === 'run' ? stdin.value : ''})
     } catch (error) { fail(String(error)) }
   })
@@ -184,7 +184,7 @@ async function act(action) {
     state.written = result.written
   }
   if (action === 'format' && result.ok) {
-    if (result.output === source.value) return notify(t('Already formatted.', '整形済みです。'))
+    if (result.output === source.value) return notify(t('Already formatted.', '整形済みです．'))
     const position = source.selectionStart
     source.setRangeText(result.output, 0, source.value.length, 'start')
     source.setSelectionRange(position,position)
@@ -262,7 +262,7 @@ function group(title, items) {
 }
 async function file(name) {
   const response = await fetch('/playground/examples/' + name)
-  if (!response.ok) throw Error(t('Could not load example.', 'サンプルを読み込めません。'))
+  if (!response.ok) throw Error(t('Could not load example.', 'サンプルを読み込めません．'))
   return response.text()
 }
 const params = new URLSearchParams(location.hash.slice(1))
@@ -312,7 +312,7 @@ group(t('Examples','サンプル'),Object.entries(examples))
 try {
   const items = await (await fetch('/playground/examples/index.json')).json()
   group(t('Tutorial','チュートリアル'),items.filter(i => i.section === 'tutorial').map(i => [i.slug,i[lang]]))
-} catch { notify(t('Tutorial unavailable.','チュートリアルを読み込めません。'),true) }
+} catch { notify(t('Tutorial unavailable.','チュートリアルを読み込めません．'),true) }
 if (params.has('code')) {
   example.append(new Option(t('Shared program','共有されたプログラム'),'shared'))
   choose('shared')

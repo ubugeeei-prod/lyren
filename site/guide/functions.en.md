@@ -43,6 +43,18 @@ Change both calls to pass `false`. Then replace the first argument with `1` and 
 Two false inputs give `--`. Check reports E55. A decimal literal such as `1` has type `u32` in S0. There is no implicit conversion to `bool`. Use a comparison such as `signal (1 = 1)` instead.
 :::
 
+## Substitute one call at a time {#substitute}
+
+Replace only the expression inside the parentheses of `write (signal true)` with `43`. Run again and compare the first character. Substitute `45` for `signal false` too. The program now looks like the first lesson.
+
+Restore both calls and change only the result of the `true` clause in `signal` to `65`. The output becomes `A-`. You changed how a character is chosen while leaving both output operations alone.
+
+## Exercise — use a result twice {#predict}
+
+Insert `let mark := signal false;` before the first write. Replace each of the first two bindings with `let _ := write mark;`. How many calls to `signal` happen? How many marks appear?
+
+Binding `mark` evaluates `signal` once. Two writes use that result, so you see `--` before the newline. [Next](/learn/guards/), use input to make the choice.
+
 ## Sources {#section-4}
 
 :::sources
