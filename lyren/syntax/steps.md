@@ -28,7 +28,9 @@ recovered
 - A line further right goes on with its step, a line at the first column may start a
   declaration, and a minus goes on with the step above it.
 - An error of another kind in the step stays, since the second reading has it as well.
-  Then the step keeps its first reading, as in `let x := g (1 + )` above `h x`.
+  A step keeps its first reading unless the second has fewer errors, so it does in
+  `let x := g (1 + )` above `h x;`. Without that `;` the first reading also lacks what the
+  `let` scopes over, and the second one stays.
 
 Steps with errors that stand in each other are read again more often with each level.
 So a unit may read about twice its own size again, and a small one some more. Behind
