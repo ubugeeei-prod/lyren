@@ -1,0 +1,224 @@
+// Time the programs of this directory: report LYR DIR RUNS [OTHERS [NAME...]] builds the
+// ones with these names, or all, below DIR and prints a row for each. OTHERS is a folder
+// with the same programs in go, rust and moonbit. The time runs from the start of a
+// process to its end. Each round runs every program once and starts with another one, and
+// the first round does not count.
+let main :=
+  | (_ : u32) : u32 -> (
+    let _    := initialize_driver 0;
+    let lyr  := arg 1;
+    let dir  := arg 2;
+    let runs := number (buffer (arg 3)) 0;
+    let _    := ensure (0 < runs) "Expected LYR DIR RUNS [OTHERS [NAME...]].\n";
+    let moon := build_moon dir;
+    let _    := out (literal "| Program | Lyren | Go | Rust | MoonBit |\n");
+    let _    := out (literal "| --- | ---: | ---: | ---: | ---: |\n");
+    match arg 5 with
+      | 0 -> all_rows (lyr, dir, moon) runs 0
+      | _ -> named_rows (lyr, dir, moon) runs 5
+  )
+
+let program_count := 4
+
+let all_rows :=
+  | (tools : (u32, u32, u32)) (runs i : u32) : u32 -> match i with
+    | _ when i = program_count -> 0
+    | _ -> (
+      let _ := print_row tools runs (literal (program_name i));
+      all_rows tools runs (i + 1)
+    )
+
+let program_name :=
+  | (i : u32) : bytes -> match i with
+    | 0 -> "sort"
+    | 1 -> "stable"
+    | 2 -> "search"
+    | _ -> "sweep"
+
+let named_rows :=
+  | (tools : (u32, u32, u32)) (runs i : u32) : u32 -> match arg i with
+    | 0 -> 0
+    | _ -> (
+      let _ := print_row tools runs (arg i);
+      named_rows tools runs (i + 1)
+    )
+
+let number :=
+  | (b : bytes) (i : u32) : u32 -> number_from b i 0
+
+let number_from :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit with
+      | _ when digit < 10 -> number_from b (i + 1) (n * 10 + digit)
+      | _                 -> n
+  )
+
+// The languages in the order of the columns. A row of the table has the path of the
+// program, or zero without its compiler, and then the times in ascending order.
+let language_count := 4
+
+let print_row :=
+  | (lyr : u32, dir : u32, moon : u32) (runs name : u32) : u32 -> (
+    let stride := 4 + 4 * runs;
+    let table  := alloc (stride * language_count);
+    let _      := store_word table 0 (build_lyren lyr dir name);
+    let _      := store_word table stride (build_go dir name);
+    let _      := store_word table (2 * stride) (build_rust   dir  name);
+    let _      := store_word table (3 * stride) (moon_program moon name);
+    let want   := first_line (answer (load_word table 0));
+    let _      := rounds table stride want runs 0;
+    let cells  := cat (cell table stride 0) (cell table stride 1)
+      (append (cell table stride 2) (cell table stride 3));
+    out (cat (literal "| `") (append name (literal "` |")) (append cells (lf 0)))
+  )
+
+let build_lyren :=
+  | (lyr dir name : u32) : u32 -> (
+    let path  := cat dir (literal "/lyren-") name;
+    let build := append lyr (literal "\tbuild\t--dialect\tfull\t");
+    let text  := cat (literal ".x/bench/std/") name (literal ".lyr");
+    let _     := built (append (cat build text (literal "\t--out\t")) path) 0;
+    path
+  )
+
+let build_go :=
+  | (dir name : u32) : u32 -> (
+    let path  := cat dir (literal "/go-") name;
+    let build := literal "env\tGOTOOLCHAIN=local\tgo\tbuild\t-trimpath\t-o\t";
+    build_other build path "/go/" name ".go"
+  )
+
+let build_rust :=
+  | (dir name : u32) : u32 -> (
+    let path  := cat dir (literal "/rust-") name;
+    let build := literal "rustc\t--edition=2021\t-O\t-o\t";
+    build_other build path "/rust/" name ".rs"
+  )
+
+// Return the path of a program from the folder of the others, or 0.
+let build_other :=
+  | (build path : u32) (folder : bytes) (name : u32) (ending : bytes) : u32 ->
+    match others 0 with
+      | 0 -> 0
+      | _ -> (
+        let text := cat (append (others 0) (literal folder)) name (literal ending);
+        match built (cat build (append path (literal "\t")) text) 0 with
+          | true  -> path
+          | false -> 0
+      )
+
+// The folder with the other languages, or 0.
+let others :=
+  | (_ : u32) : u32 -> arg 4
+
+let build_moon :=
+  | (dir : u32) : u32 -> (
+    let path  := append dir (literal "/moonbit");
+    let build := literal "moon\tbuild\t--target\tnative\t--release\t--target-dir\t";
+    match others 0 with
+      | 0 -> 0
+      | _ -> (
+        let sources := append (others 0) (literal "/moonbit");
+        match built (append build path) sources with
+          | true  -> append path (literal "/native/release/build/")
+          | false -> 0
+      )
+  )
+
+let moon_program :=
+  | (moon name : u32) : u32 -> match moon with
+    | 0 -> 0
+    | _ -> cat moon name (cat (literal "/") name (literal ".exe"))
+
+// Whether there is such a compiler. One that fails ends the report.
+let built :=
+  | (command dir : u32) : bool -> (
+    let status := capture_in command 0 dir;
+    match status with
+      | 0   -> true
+      | 127 -> (
+        let _ := log (cat (literal "Skipped: ") command (lf 0));
+        false
+      )
+      | _   -> (
+        let _ := log (stream 1);
+        let _ := log (stream 2);
+        let _ := log (append command (lf 0));
+        let _ := fail "A program does not build.\n";
+        false
+      )
+  )
+
+let answer :=
+  | (path : u32) : u32 -> (
+    let status := capture_in path 0 0;
+    let _      := ensure (status = 0) "A program failed.\n";
+    stream 1
+  )
+
+let first_line :=
+  | (text : u32) : u32 -> slice text 0 (line_end (buffer text) 0)
+
+let rounds :=
+  | (table : bytes) (stride want runs i : u32) : u32 -> match i with
+    | _ when runs < i -> 0
+    | _ -> (
+      let _ := round table stride want i 0;
+      rounds table stride want runs (i + 1)
+    )
+
+let round :=
+  | (table : bytes) (stride want i j : u32) : u32 -> match j with
+    | _ when j = language_count -> 0
+    | _ -> (
+      let row  := stride * ((i + j) % language_count);
+      let path := load_word table row;
+      let _    := match path with
+        | 0 -> 0
+        | _ -> keep_time table row i (timed path want);
+      round table stride want i (j + 1)
+    )
+
+let timed :=
+  | (path want : u32) : u32 -> (
+    let (start, ns) := host_monotonic 0;
+    let output := answer path;
+    let (stop, end) := host_monotonic 0;
+    let _ := ensure (same (first_line output) want) "Two programs differ.\n";
+    let _ := ensure (stop - start < 3600) "A program took an hour.\n";
+    (stop - start) * 1000000 + end / 1000 - ns / 1000
+  )
+
+// Put the time of round i among those before it, which are in order.
+let keep_time :=
+  | (table : bytes) (row i us : u32) : u32 -> (
+    let at := row + 4 * i;
+    match i with
+      | 0 -> 0
+      | 1 -> store_word table at us
+      | _ when load_word table (at - 4) < us -> store_word table at us
+      | _ -> (
+        let _ := store_word table at (load_word table (at - 4));
+        keep_time table row (i - 1) us
+      )
+  )
+
+// The shortest time in milliseconds and the one in the middle.
+let cell :=
+  | (table : bytes) (stride language : u32) : u32 -> (
+    let row  := stride * language;
+    let runs := stride / 4 - 1;
+    match load_word table row with
+      | 0 -> literal " |"
+      | _ -> (
+        let least  := milliseconds (load_word table (row + 4));
+        let middle := milliseconds (load_word table (row + 4 * (runs / 2 + 1)));
+        cat (append (literal " ") least) (append (literal " (") middle)
+          (literal ") |")
+      )
+  )
+
+let milliseconds :=
+  | (us : u32) : u32 ->
+    cat (digits (us / 1000)) (literal ".") (digits (us / 100 % 10))
