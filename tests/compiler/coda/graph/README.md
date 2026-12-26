@@ -50,6 +50,9 @@ hold.
 | [system](modules/system.json) | System calls of Linux with each type at the boundary, ranges at the end of the memory, and calls between other actions |
 | [callbacks](modules/callbacks.json) | A system call with the reach `"all"`, without a `room` |
 | [system_far](modules/system_far.json), [system_half](modules/system_half.json) | Ranges of system calls in memories that end at 2^32 and at 2^31, with lengths and factors on both sides of 2^31 |
+| [references](modules/references.json) | [References](../../../../coda/graph/references.md) over an edge, as an input and as a result, to a function that takes one, in tail calls that need one frame, and to functions that write, store and trap |
+| [referred](modules/referred.json) | References in front of each pass, see [below](#passes) |
+| [pointed](modules/pointed.json) | A reference that no list of types names |
 | [most](modules/most.json) | A memory of 1 GiB and its last bytes |
 | [top](modules/top.json) | The largest memory, which ends at 2^32: accesses, `copy` and `fill` at its end, at literals around 2^31 and with more values than registers |
 | [top_long](modules/top_long.json) | A word of 64 bits in the largest memory |
@@ -138,6 +141,11 @@ leave a rest there. In `ruled` another order of the sums rounds elsewhere. The t
 refusals for the compilers, for `narrow` and for [Linux](../linux/README.md),
 [macOS](../machine/README.md) and a [board](../board/README.md) have a line for a type and
 one for an operation.
+
+Those of [references.txt](references.txt) call through
+[references](../../../../coda/graph/references.md) and have the same five parts. The answers
+were worked out by hand, and `ref_identity_fuel` and `ref_identity_less_fuel` show what such a
+call costs. The tables of refusals have a line for a type and one for an operation here, too.
 
 The interpreter cannot call an [import](../../../../coda/graph/imports.md). The lines
 `import_unresolved` and `import_uncalled` of runs.txt show that it says so before the module
@@ -236,15 +244,16 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [embedded](modules/embedded.json), [embedded_calls](modules/embedded_calls.json) | Functions of several blocks in the place of calls: twice in one block, with several results, a tail call, a call and a trap. One that turns, calls itself, never returns or weighs one too much stays |
 | [foreign](modules/foreign.json), [foreign_local](modules/foreign_local.json) | Calls of an import that nobody reads, that repeat and that get one number stay as they are, and so does an import that nothing calls. In the second module `peek` is an ordinary function, and the same passes change each of these calls |
 | [inexact](modules/inexact.json), [inexact_less](modules/inexact_less.json) | With floats, only two equal operations with the same order of operands become one, and an unused one goes unless it can trap. x + 0, x * 1, x - x, x / x, sums in another order, sums of literals and a root in a loop stay, and charges do not join over a conversion that can trap |
+| [referred](modules/referred.json), [referred_less](modules/referred_less.json) | A call through a reference stays where nobody reads it and where it repeats, and nothing is known about the memory or joined over it. A function with a `ref` to it stays with all its inputs, although each call by name gives one number. In the line `references_direct` that call is by name as well, and `given` takes the inputs |
 | [halted](modules/halted.json), [halted_less](modules/halted_less.json) | Nothing stands behind a check that always fails and behind a call to a function that never comes back, also through other calls and a tail call. A function that returns on one path does, and so may one that calls itself for ever |
 | [handed](modules/handed.json), [handed_less](modules/handed_less.json) | Numbers that every call gives, through chains, two recursions and the memory. Inputs that swap, that change on the way or that get the other half of an `i64` stay. The lines `handed_*` each break one condition for the load |
 
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
-- Each run of runs.txt, actions.txt, sends.txt, flat.txt, data.txt and floats.txt that ends has
-  to give the same output again, and to spend the same units. So `fold` has to agree with all 532
-  results of numbers.json.
+- Each run of runs.txt, actions.txt, sends.txt, flat.txt, data.txt, floats.txt and
+  references.txt that ends has to give the same output again, and to spend the same units.
+  So `fold` has to agree with all 532 results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
   operation on a literal, which a rule can change, with the operation on an
   input of the same value. It goes through all 8-bit numbers x, with eight

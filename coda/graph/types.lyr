@@ -1,0 +1,86 @@
+// Read the type of a value: a word, a float or the signature of a reference. The lists
+// of a signature wait in a table that is free until the check of the first function,
+// one behind the other, since each of them can have more signatures inside.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.signatures
+
+let env.package.graph.parts.(bounded)
+
+// How many signatures can stand in each other.
+let deepest := 16
+
+// The dominators have their table here too. In front of it stand the tables for an import,
+// see boundary.lyr. Two lists for each depth take less than 16 KiB.
+let free := places.nodes + 16384
+
+// Return the number of the type.
+let {pub} value :=
+  | (b : bytes) : u32 -> value_in b free 0
+
+// The same for a type that has a name of its own.
+let {pub} named :=
+  | (b : bytes) : u32 -> (
+    let _    := text.string b;
+    let word := words.find b;
+    match words.is_type word with
+      | true  -> word - words.first_type
+      | false -> text.refuse b 8
+  )
+
+// Nothing stands from a place on.
+let value_in :=
+  | (b : bytes) (at depth : u32) : u32 -> match text.peek b with
+    | 91 -> signature b at depth
+    | _  -> named b
+
+let signature :=
+  | (b : bytes) (at depth : u32) : u32 -> (
+    let _ := match depth with
+      | _ when depth = deepest -> text.refuse b 9
+      | _                      -> text.take   b 91;
+    let _ := text.string b;
+    let _ := match words.find b with
+      | _ when words.find b = words.fn -> text.take   b 44
+      | _                              -> text.refuse b 8;
+    let back := list b at (depth + 1);
+    let _    := text.take b 44;
+    let _    := list b back (depth + 1);
+    let _    := text.take b 93;
+    let type := signatures.intern b at back;
+    match type with
+      | 0 -> text.refuse b 9
+      | _ -> type
+  )
+
+// Return the place behind the list.
+let list :=
+  | (b : bytes) (at depth : u32) : u32 -> (
+    let _ := text.take b 91;
+    match text.peek b with
+      | 93 -> (
+        let _ := text.take b 93;
+        let _ := cells.store b at 0;
+        at + 2
+      )
+      | _  -> items b at 0 depth
+  )
+
+let items :=
+  | (b : bytes) (at count depth : u32) : u32 -> (
+    let _  := bounded b count;
+    let to := at + 2 + 2 * count;
+    let _  := value_in b to depth |> cells.store b to;
+    match text.after_item b with
+      | text.another  -> items b at (count + 1) depth
+      | text.finished -> (
+        let _ := cells.store b at (count + 1);
+        to + 2
+      )
+  )

@@ -20,10 +20,13 @@ let env.package.graph.homes
 
 let env.package.graph.imports
 
+let env.package.graph.signatures
+
 let {pub} module :=
   | (b : bytes) : u32 -> (
     let _ := data b;
     let _ := foreign b;
+    let _ := exports b;
     functions b (imports.stop b)
   )
 
@@ -51,6 +54,43 @@ let foreign_from :=
         let _ := cells.load b at |> names.print b;
         text.stop ""
       )
+
+// Nobody outside of the module can make a reference or use one. The refusal names the
+// export.
+let {pub} exports :=
+  | (b : bytes) : u32 -> cells.load b places.export_count |> exports_from b 0
+
+let exports_from :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let at    := names.exported b k |> names.code b;
+      let given := code.inputs  b at |> has_reference b;
+      let back  := code.results b at |> has_reference b;
+      let _     := match given with
+        | true  -> crossing b k
+        | false -> match back with
+          | true  -> crossing b k
+          | false -> 0;
+      exports_from b (k + 1) count
+    )
+
+let crossing :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let _ := text.show "G10@exports.";
+    let _ := names.exported b k |> names.print b;
+    text.stop ""
+  )
+
+let has_reference :=
+  | (b : bytes) (list : u32) : bool ->
+    has_reference_from b (list + 2) (code.after_list b list)
+
+let has_reference_from :=
+  | (b : bytes) (at stop : u32) : bool -> match at with
+    | _ when at = stop -> false
+    | _ when cells.load b at |> signatures.is_one -> true
+    | _                                           -> has_reference_from b (at + 2) stop
 
 let functions :=
   | (b : bytes) (at : u32) : u32 -> match at with
@@ -272,8 +312,56 @@ let instruction :=
         let _ := has_stated b op;
         values
       )
-      | words.on_floats -> on_floats b n at values
-      | words.formless  -> values
+      | words.on_floats   -> on_floats b n at values
+      | words.referring   -> refer b n at values
+      | words.calling_ref -> (
+        let type := called b n at values;
+        match type with
+          | 0 -> values
+          | _ -> (
+            let _ := expect_list b n values (signatures.inputs b type) (at + 6);
+            define_list b n (signatures.results b type) values
+          )
+      )
+      | words.formless    -> values
+  )
+
+// A reference has the signature of the function that it names. Foreign code has another
+// convention, so it gets none.
+let refer :=
+  | (b : bytes) (n at values : u32) : u32 -> (
+    let target := callee b at;
+    let _      := match code.is_import b target with
+      | true  -> refuse b 10
+      | false -> 0;
+    let type := cells.load b (at + 2) |> signature_of b target;
+    let _    := match type with
+      | 0 -> refuse b 9
+      | _ -> 0;
+    let _ := cells.store b (at + 4) type;
+    define b n type values
+  )
+
+let signature_of :=
+  | (b : bytes) (target n : u32) : u32 -> match signatures.kept b n with
+    | 0 -> (
+      let type := signatures.intern b (code.inputs b target) (code.results b target);
+      let _    := signatures.keep b n type;
+      type
+    )
+    | _ -> signatures.kept b n
+
+// The signature of the reference that a call or an ending takes, or 0 if there is none.
+// It stays with the operation, so that nobody needs the types of the values for it.
+let called :=
+  | (b : bytes) (n at values : u32) : u32 -> (
+    let type := seen b n values (at + 2);
+    let _    := signatures.is_one type |> must b;
+    let kept := match refused b with
+      | 0 -> type
+      | _ -> 0;
+    let _ := cells.store b (at + 4) kept;
+    kept
   )
 
 let must :=
@@ -331,13 +419,13 @@ let ending :=
   | (b : bytes) (owner n at values : u32) : u32 -> (
     let results := code.results b owner;
     match code.finish b at with
-      | words.return  -> expect_list b n values results (at + 2)
-      | words.jump    -> edge b n values (at + 2)
-      | words.switch  -> (
+      | words.return   -> expect_list b n values results (at + 2)
+      | words.jump     -> edge b n values (at + 2)
+      | words.switch   -> (
         let _ := expect b n values 0 (at + 2);
         cases b n values 0 (at + 6) (cells.load b (at + 4))
       )
-      | words.tail    -> (
+      | words.tail     -> (
         let target := callee b at;
         let _      := expect_list b n values (code.inputs b target) (at + 4);
         let given  := code.results b target;
@@ -346,8 +434,20 @@ let ending :=
           | _ when same_list b given results (code.after_list b given) -> 0
           | _                                                          -> refuse b 6
       )
-      | words.trap    -> 0
-      | words.endless -> 0
+      | words.trap     -> 0
+      | words.tail_ref -> (
+        let type := called b n at values;
+        match type with
+          | 0 -> 0
+          | _ -> (
+            let _     := expect_list b n values (signatures.inputs b type) (at + 6);
+            let given := signatures.results b type;
+            match same_list b given results (code.after_list b given) with
+              | true  -> 0
+              | false -> refuse b 6
+          )
+      )
+      | words.endless  -> 0
   )
 
 let edge :=

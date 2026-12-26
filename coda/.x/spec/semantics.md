@@ -24,6 +24,8 @@ one of the following steps.
   it, then starts the callee in its first block. The results of the callee
   become values of the caller in their order. A call of an [import](../../graph/imports.md)
   runs foreign code in its place.
+* A `ref` defines a [reference](../../graph/references.md) to its function. A call or a tail
+  call through a reference is one of that function.
 * A return takes its operands and leaves the frame. The outermost return
   finishes the run with them.
 * A tail call takes its operands, leaves the frame and starts the callee in

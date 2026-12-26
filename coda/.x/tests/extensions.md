@@ -7,8 +7,6 @@ The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/RE
 | ID | Setup and observation |
 | --- | --- |
 | F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
-| P2.01 | Call an i32 identity by reference with 7 and observe 7. Reject i64 input or a mismatched tail result. |
-| P2.02 | Reject integer zero as a function and a direct internal reference as a C callback. |
 | F3.01 | A joined worker's write is visible. A second join fails. Failed spawn publishes no worker write. |
 | F3.02 | Reject release loads, acquire stores, relaxed fences and release CAS failure. Misaligned atomic writes trap before mutation. |
 | F3.03 | Release store then matching acquire load publishes prior bytes. Volatile alone cannot justify the same race-free read. |
@@ -36,3 +34,5 @@ Their lines state the bytes as numbers.
 | F1.01 | f32 16777216 plus 1 stays 16777216. Multiplying the least subnormal by 1 preserves it. | `fadd_f32` and `least_stays` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt). `fmul_f64` has the least f64 |
 | F1.02 | f64 0 divided by 0 gives 7ff8000000000000. A raw round trip preserves 7ff8000000000001. | `fdiv_f64` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt), and `raw_quiet` through memory, an edge and a return. `raw_signalling` has a NaN whose highest fraction bit is 0 |
 | F1.03 | Negative zero equals positive zero. NaN differs from itself. Truncating infinity traps. | `feq_f32_zeros`, `feq_f32_nan`, `to_u_f32_i32_infinite` and `to_s_f32_i32_infinite` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt), and the same with f64 and i64 |
+| P2.01 | Call an i32 identity by reference with 7 and observe 7. Reject i64 input or a mismatched tail result. | `ref_identity` in [references.txt](../../../tests/compiler/coda/graph/references.txt). `ref_i64_input`, `ref_tail_other_results` and `ref_tail_other_type` in [cases.txt](../../../tests/compiler/coda/graph/cases.txt) |
+| P2.02 | Reject integer zero as a function and a direct internal reference as a C callback. | `ref_zero`, `ref_long_zero` and `ref_tail_zero` in [cases.txt](../../../tests/compiler/coda/graph/cases.txt). `ref_as_callback` for the input of a C function, and `ref_exported_input` and `ref_exported_result` for an export |

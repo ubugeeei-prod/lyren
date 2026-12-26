@@ -4,12 +4,12 @@
 
 Wire v1 is the format of [Coda](../README.md): blocks with inputs, branches over several
 cases, calls with several results, tail calls, words of 32 and 64 bits, and a memory of
-bytes. The [execution rules](../.x/spec/semantics.md#execution) say what a module does.
-This page says which modules are valid and how each other one is refused. No tool reads
-another version. An addition keeps version 1: each valid module does the same, and an
-older tool refuses a new one. It refuses `send`, `stop`, the [wide accesses](#actions) and
-[floats](floats.md) with `P8`, a memory of more than 255 pages with `P9`, and [start
-data](data.md) and [imports](imports.md) with `P4`.
+bytes. The [execution rules](../.x/spec/semantics.md#execution) say what a module does. This
+page says which modules are valid and how each other one is refused. No tool reads another
+version. An addition keeps version 1: each valid module does the same, and an older tool
+refuses a new one. It refuses `send`, `stop`, the [wide accesses](#actions),
+[floats](floats.md) and [references](references.md) with `P8`, a memory of more than 255
+pages with `P9`, and [start data](data.md) and [imports](imports.md) with `P4`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -38,9 +38,10 @@ escapes, since no name needs one.
 - A function has a list of result types and at least one block. Its inputs
   are the inputs of block 0, which no edge may lead to.
 - A block has a list of input types, a list of instructions and an ending.
-- A type is `i32` or `i64`, a word of 32 or 64 bits, or a [float](floats.md), `f32`
-  or `f64`. No instruction has a signed or an unsigned type. The operations that differ
-  say which they mean. Narrower numbers live in an `i32`.
+- A type is `i32` or `i64`, a word of 32 or 64 bits, a [float](floats.md), `f32` or `f64`,
+  or the signature of a [reference](references.md), `["fn",[inputs],[results]]`. No
+  instruction has a signed or an unsigned type. The operations that differ say which they
+  mean. Narrower numbers live in an `i32`.
 
 ### Values
 
@@ -73,6 +74,8 @@ computed whenever it is used.
 | `["extend_u",a]`, `extend_s` | An `i32` | The same unsigned or signed number as an `i64` |
 | `fadd`, `feq`, `to_s` and thirteen more | | The [operations on floats](floats.md) |
 | `["call",f,a...]` | The inputs of f, which can be an [import](imports.md) | The results of f |
+| `["ref",f]` | | A [reference](references.md) to the function f |
+| `["call_ref",r,a...]` | A reference and the inputs of its function | The results of its function |
 
 An `i64` is written as two halves because a JSON reader that keeps
 numbers in doubles would round it.
@@ -139,6 +142,7 @@ address and returns the sum.
 | `["jump",[block,a...]]` | Continue in the block with these inputs |
 | `["switch",a,[[n,block,a...]...],[block,a...]]` | Compare the `i32` a with each n and take that edge, or the last edge if none is equal |
 | `["tail",f,a...]` | Leave the function and call f in its place, which has the same results |
+| `["tail_ref",r,a...]` | The same through a [reference](references.md) r |
 | `["trap"]` | Stop the run |
 
 A switch has at least one case, and its cases ascend as signed numbers, so
@@ -203,7 +207,7 @@ after `@` counts the bytes before the one at which it stands.
 | P6 | More than 128 types or operands in one list |
 | P7 | A block or value number above 65,535 |
 | P8 | An unknown type, instruction or ending, or an empty list of start data or of imports |
-| P9 | A limit of the table below |
+| P9 | A limit of the table below, or one for [signatures](references.md#limits) |
 | P10 | A segment of start data that begins before the end of the one before or leaves the memory |
 | P11 to P13 | A result, a length or a system call that an [import](imports.md#refusals) cannot have |
 
@@ -211,7 +215,8 @@ Then the graph is checked, one function after the other. A refusal such as `G2@s
 names the function, the block and the instruction, where the ending counts as the
 instruction after the last one. The offsets of the text play no part, so passes can
 check their own output. Start data belongs to no function. Without a memory for it the
-refusal is `G7@data`, and it comes first. [Imports](imports.md#refusals) follow.
+refusal is `G7@data`, and it comes first. [Imports](imports.md#refusals) and then
+[exports with a reference](references.md#refusals) follow.
 
 | Code | Reason |
 | --- | --- |
@@ -220,9 +225,10 @@ refusal is `G7@data`, and it comes first. [Imports](imports.md#refusals) follow.
 | G3 | A return, an edge or a call has another number of inputs |
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
-| G6 | A tail call to a function with other results, or to an import |
+| G6 | A tail call to a function or a reference with other results, or to an import |
 | G7 | A load, a store, a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room. Also start data without memory |
-| G9 | More than 16,384 values, or a block with more than 65,535 instructions |
+| G9 | More than 16,384 values, a block with more than 65,535 instructions, or a reference with one [signature](references.md#limits) too many |
+| G10 | A [reference](references.md#refusals) to an import, or in the inputs or results of an export |
 
 Within a function the targets of all edges come first (G4). After that the blocks are
 checked in order and their instructions in order. For each one the number of inputs is
@@ -251,7 +257,8 @@ A native tool has a [budget of
 instructions](../../lyren/compiler/backends/native/README.md) of five billion units for
 each MiB that it asks for, and ends with status 1 and no answer when it has spent them.
 So each tool first counts the work for a module, which is its cells, sixteen more for
-each block and each import, and one for each result of a call. The verifier asks for 11 MiB. For more
+each block and each import, and one for each result of a call.
+[Signatures](references.md#limits) count too. The verifier asks for 11 MiB. For more
 than 1,900,000, where 25 bytes of [start data](data.md) count as one, it prints
 `unsupported size` and ends with status 1. Checking takes at most 28,000 units for each
 one of these. Only a text with much white space, or with very long names in most calls,
@@ -318,7 +325,7 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 | A division of `i64` words | 9 |
 | An operation on floats | [1 to 8](floats.md#in-the-interpreter) |
 | An edge or a tail call | 1, and 1 for each value that it passes |
-| A call or a return | 1, and 1 for every two values |
+| A call or a return | 1, and 1 for every two values. The same for a call through a [reference](references.md) |
 | `send` | 1, and 1 for each byte |
 | `copy`, `fill` | 1, and 1 for every 32 bytes, or a part of 32 |
 | A switch | As its edge, and 1 for every five cases, or a part of five, that it passes over after the first |
@@ -382,7 +389,7 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported imports` | The module has an [import](imports.md) that does not come from `"wasm"` |
-| `unsupported type`, `unsupported instruction` | The module has [floats](floats.md#the-other-tools) |
+| `unsupported type`, `unsupported instruction` | The module has [floats](floats.md#the-other-tools) or [references](references.md#the-other-tools) |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
 | `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
 
@@ -525,12 +532,12 @@ These passes change how functions call each other.
 
 | Pass | What it does | Rows of the plan |
 | --- | --- | --- |
-| `inline` | Writes a function in the place of each call to it, if it has one block, at most 32 instructions, no call and a `return` | [I1](../optimizations/program.md) |
-| `given` | Drops an input of a function if every call gives it the same number. The function gets a literal instead | [I3](../optimizations/program.md) |
+| `inline` | Writes a function in the place of each call to it, if it has one block, at most 32 instructions, no call, also none through a reference, and a `return` | [I1](../optimizations/program.md) |
+| `given` | Drops an input of a function if every call gives it the same number and it has no [reference](references.md#in-the-passes). The function gets a literal instead | [I3](../optimizations/program.md) |
 | `embed` | Writes a function with up to eight blocks in the place of each call to it, if it weighs at most 20. That is one for each block and for each instruction other than a literal or a charge. It may call others, but not itself, and no edge may lead back | [I1](../optimizations/program.md) |
 | `loop` | Makes a tail call of a function to itself a jump, if that pays. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
 | `halt` | Ends a block with a `trap` behind a check of the literal 0 and behind a call to a function that never comes back | [C2](../optimizations/values.md), [I6](../optimizations/program.md) |
-| `uncalled` | Leaves out the functions that no export reaches through calls | [I7](../optimizations/program.md) |
+| `uncalled` | Leaves out the functions that no export reaches through calls and [references](references.md#in-the-passes) | [I7](../optimizations/program.md) |
 
 `inline` takes the bodies as they were before the pass, so another round is
 needed for a function that became a leaf by it. A leaf calls nothing, so
@@ -621,6 +628,7 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [names.lyr](names.lyr) | Functions by name |
 | [reader.lyr](reader.lyr), [parts.lyr](parts.lyr) | The text of a module into cells, and pieces that its imports take too |
 | [imports.lyr](imports.lyr), [boundary.lyr](boundary.lyr) | [Imports](imports.md) in the cells, and how they are read |
+| [types.lyr](types.lyr), [signatures.lyr](signatures.lyr) | The text of a type, and the number of each signature of a [reference](references.md) |
 | [code.lyr](code.lyr) | Steps through the cells |
 | [dominators.lyr](dominators.lyr) | The block above each one, found in nearly linear time |
 | [flow.lyr](flow.lyr) | Blocks, their order and which ones dominate others. A small function has a quicker search for that |
@@ -630,7 +638,7 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [segments.lyr](segments.lyr), [filled.lyr](filled.lyr) | [Start data](data.md) in a tool, and as a part of a WebAssembly module |
 | [check.lyr](check.lyr) | The rules of the graph |
 | [number.lyr](number.lyr), [floats.lyr](floats.lyr) | What each operation computes, and the same for [floats](floats.md) |
-| [kinds.lyr](kinds.lyr) | Whether a module has only words, for the tools that know no floats |
+| [kinds.lyr](kinds.lyr) | Whether a module has only words, for the tools that know no floats and no references |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
 | [state.lyr](state.lyr) | The memory, the budget and the room of a run, and what each action does to them |
@@ -645,7 +653,7 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [interface.lyr](interface.lyr) | The inputs of all functions, and which of them go |
 | [shorter.lyr](shorter.lyr) | Tests that need fewer instructions, and literals that stand in their way |
 | [pen.lyr](pen.lyr) | The space for new code |
-| [rewrite.lyr](rewrite.lyr) | The function written again with that |
+| [rewrite.lyr](rewrite.lyr), [graft.lyr](graft.lyr) | The function written again with that, and a function in the place of a call to it |
 | [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [pure.lyr](pure.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr), [charges.lyr](charges.lyr), [loads.lyr](loads.lyr), [hoist.lyr](hoist.lyr) | The passes on one function |
 | [summary.lyr](summary.lyr) | Whole-module function summaries: actions, traps and divergence |
 | [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [halt.lyr](halt.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |

@@ -40,8 +40,8 @@ let brought_by :=
 let saved_by :=
   | (weight : u32) : u32 -> brought_by weight + 4
 
-// The weight of each function by its name, and whether an export or a tail call needs it
-// in any case.
+// The weight of each function by its name, and whether an export, a tail call or a
+// reference needs it in any case.
 let weights := places.notes + 8 * most + 8
 
 let needed  := weights + places.name_room
@@ -93,12 +93,13 @@ let measure_blocks :=
     | _ -> (
       let last := code.after_list b at |> measure_body b;
       let _    := match code.finish b last with
-        | words.tail    -> put (b, needed + cells.load b (last + 2), 1)
-        | words.return  -> 0
-        | words.jump    -> 0
-        | words.switch  -> 0
-        | words.trap    -> 0
-        | words.endless -> 0;
+        | words.tail     -> put (b, needed + cells.load b (last + 2), 1)
+        | words.return   -> 0
+        | words.jump     -> 0
+        | words.switch   -> 0
+        | words.trap     -> 0
+        | words.tail_ref -> 0
+        | words.endless  -> 0;
       measure_blocks b (code.after_ending b last) (left - 1)
     )
 
@@ -106,14 +107,19 @@ let measure_body :=
   | (b : bytes) (at : u32) : u32 -> (
     let next := code.after b at;
     match code.form b at with
-      | words.on_floats -> measure_body b next
-      | words.formless  -> at
-      | words.literal   -> measure_body b next
-      | words.pair      -> measure_body b next
-      | words.single    -> measure_body b next
-      | words.acting    -> measure_body b next
-      | words.charging  -> measure_body b next
-      | words.calling -> (
+      | words.on_floats   -> measure_body b next
+      | words.referring   -> (
+        let _ := put (b, needed + cells.load b (at + 2), 1);
+        measure_body b next
+      )
+      | words.calling_ref -> measure_body b next
+      | words.formless    -> at
+      | words.literal     -> measure_body b next
+      | words.pair     -> measure_body b next
+      | words.single   -> measure_body b next
+      | words.acting   -> measure_body b next
+      | words.charging -> measure_body b next
+      | words.calling  -> (
         let f     := cells.load b (at + 2);
         let entry := get (b, weights + f) |> brought_by;
         let _     := match names.mark b f with
@@ -216,13 +222,15 @@ let weigh :=
     | _ -> (
       let next := code.after b at;
       match code.form b at with
-        | words.on_floats -> weigh b f next (weight + 1) (length + 1)
-        | words.formless  -> (at, weight, length)
-        | words.literal   -> weigh b f next weight (length + 1)
-        | words.charging  -> weigh b f next weight (length + 1)
-        | words.pair      -> weigh b f next (weight + 1) (length + 1)
-        | words.single    -> weigh b f next (weight + 1) (length + 1)
-        | words.acting    -> weigh b f next (weight + 1) (length + 1)
+        | words.on_floats   -> weigh b f next (weight + 1) (length + 1)
+        | words.referring   -> weigh b f next (weight + 1) (length + 1)
+        | words.calling_ref -> weigh b f next (weight + 1) (length + 1)
+        | words.formless    -> (at, weight, length)
+        | words.literal     -> weigh b f next weight (length + 1)
+        | words.charging    -> weigh b f next weight (length + 1)
+        | words.pair        -> weigh b f next (weight + 1) (length + 1)
+        | words.single      -> weigh b f next (weight + 1) (length + 1)
+        | words.acting      -> weigh b f next (weight + 1) (length + 1)
         | words.calling -> match cells.load b (at + 2) with
           | _ when cells.load b (at + 2) = f -> (at, most + 1, length)
           | _                                -> weigh b f next (weight + 1) (length + 1)
@@ -237,17 +245,18 @@ let way := (
 
 let way_on :=
   | (b : bytes) (f at n : u32) : way -> match code.finish b at with
-    | words.return  -> out
-    | words.tail    -> match cells.load b (at + 2) with
+    | words.return   -> out
+    | words.tail     -> match cells.load b (at + 2) with
       | _ when cells.load b (at + 2) = f -> back
       | _                                -> out
-    | words.trap    -> nowhere
-    | words.endless -> back
-    | words.jump    -> (
+    | words.trap     -> nowhere
+    | words.tail_ref -> out
+    | words.endless  -> back
+    | words.jump     -> (
       let (edge, left) := code.first_edge b at;
       forward b edge left n
     )
-    | words.switch  -> (
+    | words.switch   -> (
       let (edge, left) := code.first_edge b at;
       forward b edge left n
     )

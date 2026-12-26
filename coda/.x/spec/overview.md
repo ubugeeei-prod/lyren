@@ -43,7 +43,7 @@ C0 compiles today.
 
 | Part | In main | Proposed |
 | --- | --- | --- |
-| Format, verifier, interpreter | Words, calls, flat memory, input and output, charges (`coda/graph`) | [Floats](../../graph/floats.md) are read and interpreted. References, owned memory, atomics, vectors |
+| Format, verifier, interpreter | Words, calls, flat memory, input and output, charges (`coda/graph`) | [Floats](../../graph/floats.md) and [references](../../graph/references.md) are read and interpreted. Owned memory, atomics, vectors |
 | Passes | Sixteen (`fold`, `ranges`, `dead`, `share`, `pure`/`summary`, `inputs`, `line`, `charges`, `loads`, `hoist`, `given`, `inline`, `embed`, `loop`, `uncalled`, `halt`) | Passes that use tokens, loops/vectors, with [checks](verification.md) |
 | Wasm | Flat memory, all Wire v1 actions and charges (`compile`), start data, `"wasm"` imports, WASI Preview 1 commands (`compile_wasi`, wired into `lyr build` `wasip1`) | [F0 start services/`ref`, floats, atomics, owned memory, vectors](wasm.md) |
 | Native | Seven targets (`x64_linux`, `aarch64_macos`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux`) across `coda/{machine,system,arch,targets}`, plus `thumbv7m` instruction encoder/branches | [F0–F5 forms, C ABI, stack charges, and further targets](machine.md) |
@@ -249,8 +249,7 @@ final panic-free Lyren lowering replaces safe checks with failure edges and emit
 the contraction decision (`15-numeric.md`). Atomic access to a `ptr` waits for F4 shapes
 and protocols.
 
-The order of work still lacks owned memory in the native lowering, and references in the
-reader and verifier.
+The order of work still lacks owned memory and references in the native lowering.
 
 ## 11. Open questions
 

@@ -12,21 +12,28 @@
 //   action     operation  value...               as many as it takes
 //   spend      operation  low  high
 //   on floats  operation  value...               one or two
+//   ref        operation  name  signature
+//   call_ref   operation  value  signature  LIST of values
 //
 //   return     operation  LIST of values
 //   jump       operation  EDGE
 //   switch     operation  value  count  (low  high  EDGE)...  EDGE
 //   tail       operation  name  LIST of values
 //   trap       operation
+//   tail_ref   operation  value  signature  LIST of values
 //   EDGE       block  LIST of values
 //
-// The upper byte of an operation's cell has the type of its inputs. An operation on floats
-// has the type of its result there too, times sixteen.
+// The upper byte of an operation's cell has the type of its inputs. An operation on
+// floats has the type of its result there too, times sixteen. The number of a signature
+// takes more than a byte, so it has a cell of its own. The reader leaves 0 there, and
+// check.lyr writes the type of the reference.
 let env.package.graph.cells
 
 let env.package.graph.words
 
 let env.package.graph.names
+
+let env.package.graph.signatures
 
 let {pub} operation :=
   | (b : bytes) (at : u32) : u32 -> get (b, at)
@@ -40,6 +47,10 @@ let {pub} input_type :=
 
 let {pub} result_type :=
   | (b : bytes) (at : u32) : u32 -> type b at / 16
+
+// The signature of a reference that is made here or called.
+let {pub} signature :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (at + 4)
 
 // The high half of the literal that stands here, or 0 if its type has none.
 let {pub} high :=
@@ -89,6 +100,7 @@ let after_more :=
       | true  -> at + 10
       | false -> at + 6
     | 21 -> after_list b (at + 4)
+    | 63 -> after_list b (at + 6)
     | _  -> at
 
 // How many values an instruction defines.
@@ -101,8 +113,10 @@ let {pub} defined :=
       cells.load b (at + 2) |> names.code b |> results b |> cells.load b
     | words.acting   -> operation b at |> words.given
     | words.charging -> 0
-    | words.on_floats -> 1
-    | words.formless  -> 0
+    | words.on_floats   -> 1
+    | words.referring   -> 1
+    | words.calling_ref -> signature b at |> signatures.results b |> cells.load b
+    | words.formless    -> 0
 
 // The ending of the block whose instruction stands here.
 let {pub} ending :=
@@ -115,12 +129,13 @@ let {pub} ending :=
 
 let {pub} after_ending :=
   | (b : bytes) (at : u32) : u32 -> match finish b at with
-    | words.return  -> after_list b (at + 2)
-    | words.jump    -> after_edge b (at + 2)
-    | words.switch  -> after_cases b (at + 6) (cells.load b (at + 4))
-    | words.tail    -> after_list b (at + 4)
-    | words.trap    -> at + 2
-    | words.endless -> at
+    | words.return   -> after_list b (at + 2)
+    | words.jump     -> after_edge b (at + 2)
+    | words.switch   -> after_cases b (at + 6) (cells.load b (at + 4))
+    | words.tail     -> after_list b (at + 4)
+    | words.trap     -> at + 2
+    | words.tail_ref -> after_list b (at + 6)
+    | words.endless  -> at
 
 let after_cases :=
   | (b : bytes) (at left : u32) : u32 -> match left with
@@ -131,12 +146,13 @@ let after_cases :=
 // with it. The last edge of a switch has no literal in front.
 let {pub} first_edge :=
   | (b : bytes) (at : u32) : (u32, u32) -> match finish b at with
-    | words.return  -> (0, 0)
-    | words.jump    -> (at + 2, 1)
-    | words.switch  -> (at + 10, cells.load b (at + 4) + 1)
-    | words.tail    -> (0, 0)
-    | words.trap    -> (0, 0)
-    | words.endless -> (0, 0)
+    | words.return   -> (0, 0)
+    | words.jump     -> (at + 2, 1)
+    | words.switch   -> (at + 10, cells.load b (at + 4) + 1)
+    | words.tail     -> (0, 0)
+    | words.trap     -> (0, 0)
+    | words.tail_ref -> (0, 0)
+    | words.endless  -> (0, 0)
 
 let {pub} next_edge :=
   | (b : bytes) (at left : u32) : (u32, u32) -> match left with
