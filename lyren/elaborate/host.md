@@ -24,7 +24,7 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `put_file` | `string -> bytes -> result () u32 / fs.write` | The bytes become the whole file, which is new or loses what it held |
 | `put_text` | `string -> string -> result () u32 / fs.write` | The same for a text |
 | `run_program` | `u32 -> string -> result u32 u32 / process` | Runs a program to its end and gives its status |
-| `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / process` | Runs a program as `run_program` does. In the first input 1 passes the environment on, 2 more takes what the program writes to its output, which is empty otherwise, and 4 more gives the program an input |
+| `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / process` | Runs a program as `run_program` does. In the first input 1 passes the environment on, 2 more takes what the program writes to its output, which is empty otherwise, and more gives the program an input or files, see [below](#how-a-program-starts) |
 | `take_time` | `() -> (u32, u32) / clock` | Seconds and nanoseconds of a clock that never goes back |
 | `take_random` | `u32 -> result bytes u32 / random` | As many bytes that nobody can guess |
 | `take_text` | `string -> result string u32 / fs.read` | The text of a file, or `err 84` if it is no UTF-8 |
@@ -58,8 +58,6 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 - `run_program` gets its words in one text, the path first, each with a NUL behind
   it, and the number of the words. If the text holds another number of them, a word
   has a NUL inside, and the answer is `err 22`.
-- With an input, the text of `run_command` starts with its length in decimal, a NUL
-  and the input itself. The words follow. A length that does not fit is `err 22`.
 - Any other function without a value is an [operation of the unit](handlers.md),
   whose row names it and which needs a handler.
 
@@ -67,6 +65,27 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 [chapter 30](../.x/spec/30-execution.md#program-entry) says. `check_entry` of
 [host.lyr](host.lyr) refuses a `main` whose row has `unsafe`, see
 [EFF.HOST.011](../.x/tests/effects/host/operations.lyr).
+
+## How a program starts
+
+The first input of `run_command` is a sum of these:
+
+| | What it asks for |
+| --- | --- |
+| 1 | The program gets the environment of this one |
+| 2 | The answer has the output of the program, which is not shown |
+| 4 | The text starts with the input of the program: its length in decimal, a NUL and the input |
+| 8 | The input is a file, and the text starts with its path and a NUL |
+| 16 | The output becomes a file, whose path and a NUL come next in the text |
+| 32 | The program is killed if the task that waits for it is given up |
+| 64 | The output goes to the `run_command` that starts next |
+| 128 | The input is the output of the `run_command` that started last, or nothing if that has none to give |
+
+The words follow behind the input and the paths. Only an operation with `async` takes the
+last three. A program has one of 4, 8 and 128 at most, and one of 2, 16 and 64. Any other
+sum is `err 22`, and so are a length that does not fit and a path with a NUL, before a
+file is opened. A program should use [`env.std.host`](../std/next/host.md) and
+[`env.std.process`](../std/next/process.md) instead, which make the sum and the text.
 
 ## Connections
 

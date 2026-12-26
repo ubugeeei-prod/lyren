@@ -1,0 +1,68 @@
+// Programs that feed each other, as | of a shell does.
+let env.std.host.(command, finished, io_error, program, reason, tool)
+let env.std.host.(with_argument, with_input, with_input_from, with_output_to)
+let env.std.list.(cons, list, nil)
+let env.std.process
+
+let sh : string -> command :=
+  | script ->
+    tool "sh"
+      |> with_argument "-c"
+      |> with_argument script
+
+let shown : result finished io_error -> string :=
+  | ok ended  -> "${ended.status} [${ended.text}]"
+  | err cause -> reason cause
+
+let two :
+  command -> command ->
+    result finished io_error / async, process, diverge, alloc, fail oom :=
+  | first second -> process.pipe_output (cons (first, cons (second, nil)))
+
+// All three run at the same time, and the last one that failed gives the status.
+let three :=
+  | () -> (
+    let last := cons (sh "cat; echo c", nil);
+    process.pipe_output (cons (sh "echo b; echo a; exit 3", cons (tool "sort", last)))
+  )
+
+// The first one never ends by itself.
+let endless :=
+  | () -> two (tool "yes") (tool "head" |> with_argument "-2")
+
+// What did not start writes nothing. The error is still the answer.
+let absent :=
+  | () -> two (program "/bin/absent") (tool "cat")
+
+// One input and one output are all that a program has.
+let twice :=
+  | () -> two (sh "echo a" |> with_output_to "/dev/null") (tool "cat")
+
+// The octet 255 is no text, and goes through all the same.
+let files :=
+  | (path : string) -> (
+    let made :=
+      sh "cat; printf '\\377'"
+        |> with_input "ab"
+        |> with_output_to path;
+    let _ := process.run made;
+    shown (counted path)
+  )
+
+let counted :=
+  | (path : string) ->
+    two (tool "wc" |> with_input_from path) (sh "awk '{ print $3 }'; rm ${path}")
+
+let missing :=
+  | () -> process.output (tool "cat" |> with_input_from "/absent/file")
+
+let main :=
+  | () -> (
+    log (shown (three   ()));
+    log (shown (endless ()));
+    log (shown (absent  ()));
+    log (shown (twice   ()));
+    log (files "/tmp/lyren-process-lines");
+    log (shown (missing ()));
+    log (shown (process.pipe_output nil))
+  )
