@@ -228,7 +228,9 @@ let check_guarded :=
       );
     let _ := match check_against b e body result use_consume with
       | true  -> 0
-      | false -> reject_rule e rule_type (node_start b body);
+      | false -> match next with
+        | next_clause -> reject_rule e rule_type (node_start b body)
+        | next_arm _  -> refuse_alternative e (node_start b body);
     let _ := store_word e elaborate_evidence known;
     let _ := store_word e elaborate_floor    floor;
     body
@@ -266,7 +268,7 @@ let fail_guard :=
 // instead of running out of native fuel.
 let check_arms :=
   | (b e : bytes) (clause subject result snapshot end held after paths : u32)
-    (open : bool) : u32 ->
+    (unknown : u32) : u32 ->
     match clause with
       | 0 -> paths
       | _ when node_start b clause < after ->
@@ -285,9 +287,9 @@ let check_arms :=
           | true  -> unsupported e missing_pattern (node_start b slot)
           | false -> 0;
         let _    := name_arm e mark (binding_count e);
-        let join := match open with
-          | true  -> type_kind e (resolve e result) = type_future
-          | false -> false;
+        let join := match unknown with
+          | 0 -> false
+          | _ -> type_kind e (resolve e result) = type_future;
         let arm  := match join with
           | true  -> fresh_meta e at
           | false -> result;
@@ -309,8 +311,10 @@ let check_arms :=
         let _    := end_value e base held_by_arm (opposite (loan_free e result));
         let _    := end_arm_tasks e base;
         let more := end_path e snapshot end paths;
-        check_arms b e (next_sibling b clause) subject result snapshot end held
-          (node_start b clause + 1) more open
+        let next := next_sibling b clause;
+        let _    := join_later e unknown next at;
+        check_arms b e next subject result snapshot end held
+          (node_start b clause + 1) more unknown
       )
 
 let join_future_arm :=
@@ -429,9 +433,11 @@ let check_match :=
     match snapshot with
       | 0 -> 0
       | _ -> (
-        let state := enter_arms b e subject_node subject;
-        let open  := type_kind e (resolve e result) = type_meta;
-        let paths := check_arms b e first subject result snapshot end held 0 0 open;
+        let state   := enter_arms b e subject_node subject;
+        let unknown := joined_unknown e result;
+        let paths   :=
+          check_arms b e first subject result snapshot end held 0 0 unknown;
+        let _ := close_joined e unknown at;
         let _     := leave_arms e state;
         let _     := put (e, matched_duty, outer);
         let _     := store_word e elaborate_kept kept;
