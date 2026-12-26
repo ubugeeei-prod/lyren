@@ -86,7 +86,9 @@ its number for the next one. Each number counts its generations, and a
 provider's handle is its number plus `machine_provider_limit` times its
 generation, so a handle that outlived its provider faults instead of reaching
 the one that took its number. The generations of a number start over once a word
-has no room for the next one, after 16,777,215 in a program. A loop that opens one arena per step therefore
+has no room for the next one, after 16,777,215 in a program. So the check misses
+a handle that is used after exactly 16,777,216 more openings of its number. The
+generator refuses a local provider that leaves its scope before that. A loop that opens one arena per step therefore
 runs as long as it likes, while at most 15 providers, declared and
 local, are open at once. A reserved slot is filled once or returned,
 and one left reserved at the end is a fault too.
