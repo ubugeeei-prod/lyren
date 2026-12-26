@@ -44,7 +44,10 @@ let main :=
   last module of a unit has no header, so its first line may say
   `let env.package := env.deps.kit`.
 - `env.builtin` stands for the prelude, whose words stay in scope without
-  an import.
+  an import. A module may have the name of one, as `env.std.vector` has. Then
+  `vector.push` is still the operation of the prelude, unless the module declares a
+  `push`, and any other name behind the dot is one of the module. Only the module
+  of the library has this, so `env.demo.vector` hides the word.
 
 - `let env.std.sized.(len)` gives the [general `len`](slices.md#general-length), unless
   a closed module of the unit has that path. Nothing else of `env.std.sized` is read
