@@ -1,23 +1,47 @@
 #!/usr/bin/env bash
-# Render either language from the same templates. Only trusted, locally built
-# programs supply HTML or metadata. Nothing in the editor uses this pipeline.
+# Render the same server components to native programs and wasm1.
 set -euo pipefail
 host=$1
 out=site/public
+edge=site/.generated
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$out"/{ja/playground,playground/examples}
-program() {
-    {
-        cat "$1.in"
-        if [[ $2 = article ]]; then cat site/ui/article.lyr.in; fi
-    } | "$work/encode" | "$host/c0" > "$work/unit" || { cat "$work/unit" >&2; exit 1; }
-    "$host/filter" < "$work/unit" > "$work/$2"
-    chmod 700 "$work/$2"
+web=lyren/std/web
+mkdir -p "$out"/{ja/playground,playground/examples,ja/ui,ui,content} "$edge" site/.work
+
+unit() {
+    "$host/c0_wide" > "$work/$1.b0" || { cat "$work/$1.b0" >&2; exit 1; }
+    "$host/filter" < "$work/$1.b0" > "$work/$1"
+    chmod 700 "$work/$1"
 }
-"$host/c0" < site/ui/encode.lyr | "$host/filter" > "$work/encode"
-chmod 700 "$work/encode"
-for page in home shell play contents; do program "site/ui/$page.lyr" "$page"; done
+
+wasm() {
+    "$host/wasm1" < "$work/$1.b0" > "$2.wasm"
+    test -s "$2.wasm"
+}
+
+unit web < lyren/compiler/macros/web.lyr
+bash .x/join.sh --raw lyren/std/doc/source.lyr | unit source
+bash .x/join.sh --raw lyren/std/doc/markdown_main.lyr | unit markdown
+bash .x/join.sh --raw "$web/decision.lyr" | unit decision
+bash .x/join.sh --tools "$host" "$web/runtime.lyr" | unit client
+wasm client "$out/client"
+cp "$web/client.js" "$out/"
+cp "$web/highlight.js" "$out/playground/"
+bash .x/join.sh --raw "$web/native/desktop.lyr" | "$work/source" | unit desktop
+install -m 700 "$work/desktop" site/.work/desktop
+for page in home shell play contents; do
+    bash .x/join.sh --raw "site/ui/$page.lyr" |
+        "$work/web" | "$work/source" | unit "$page"
+done
+for page in showcase styles; do
+    bash .x/join.sh --raw -- "site/ui/$page.lyr" "$web"/ui/*.lyr |
+        "$work/web" | "$work/source" | unit "$page"
+done
+"$work/styles" > "$out/ui.css"
+cp "$web"/ui/*.lyr "$out/ui/"
+for page in shell contents markdown decision; do wasm "$page" "$edge/$page"; done
+
 slugs=(hello functions guards wrappers streams packets reading native effects ownership types boot)
 byte() { printf '%b' "\\$(printf '%03o' "$1")"; }
 page() {
@@ -29,13 +53,14 @@ for lang in 0 1; do
     if ((lang)); then locale=ja dir=$out/ja other=; fi
     byte "$lang" | "$work/home" | page 0 'The fabric of computation' ''
     byte "$lang" | "$work/play" | page 2 Playground 'playground/'
+    byte "$lang" | "$work/showcase" | page 3 'UI' 'ui/'
     for i in "${!slugs[@]}"; do
         name=${slugs[i]}
-        program "site/guide/$name.$locale.lyr" article
-        { byte "$lang"; byte "$lang"; } > "$work/locale"
-        "$work/article" < "$work/locale" > "$work/body"
-        title=$(sed -n 's/^<h1>\(.*\)<\/h1>$/\1/p' "$work/body")
+        file="$name.$locale.md"
+        "$work/markdown" < "site/guide/$file" > "$work/body"
+        title=$(sed -n '1s|^<h1>\([^<]*\)</h1>$|\1|p' "$work/body")
         test -n "$title"
+        cp "site/guide/$file" "$out/content/$file"
         mkdir -p "$dir/learn/$name"
         { byte $((i + lang * 32)); cat "$work/body"; } |
             "$work/contents" | page 1 "$title" "learn/$name/"
@@ -43,3 +68,23 @@ for lang in 0 1; do
 done
 cp site/guide/examples/*.{lyr,in} "$out/playground/examples/"
 cp site/guide/index.json "$out/playground/examples/"
+
+# Generate the WebGL stages once. No shader compiler ships to the client.
+bash .x/join.sh --raw lyren/std/shader/field.lyr | unit field
+byte 0 | "$work/field" > "$out/field.vert"
+byte 1 | "$work/field" > "$out/field.frag"
+cp lyren/std/shader/webgl.js "$out/shader.js"
+cp "$web/canvas.js" "$out/"
+
+# These fixtures live outside public. Check native and wasm1 on identical data.
+for file in lyren/std/ml/{demo,data_probe,ml_spec} "$web"/probe/{scenario,pixel_probe} \
+            lyren/std/{sql,infra}/demo; do
+    name=${file##*/}
+    case "$file" in
+        lyren/std/sql/demo) name=sql_demo ;;
+        lyren/std/infra/demo) name=infra_demo ;;
+    esac
+    bash .x/join.sh --raw "$file.lyr" | unit "$name"
+    install -m 700 "$work/$name" "site/.work/$name"
+    wasm "$name" "$edge/$name"
+done

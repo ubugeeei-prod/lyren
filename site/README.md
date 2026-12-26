@@ -2,13 +2,13 @@
 
 The site is served from the origin root. English starts at `/`, Japanese at
 `/ja/`. The first chapter is at `/ja/learn/hello/`, the guide at
-`/ja/learn/reading/`, and the editor at `/ja/playground/`. Change the
+`/ja/learn/reading/`, the editor at `/ja/playground/` and components at `/ja/ui/`. Change the
 language from any page to keep the current chapter or buffer.
 
 ## Build from this checkout
 
 From the repository root on a trusted Linux x86-64 machine with Bash, GNU
-coreutils and procfs, run the following. The optional tests use Node 22+
+coreutils and procfs, run the following. The tests use Python 3 and Node 22.14+
 and compare Linux listings to GNU objdump when available.
 
 ```sh
@@ -19,20 +19,40 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory site/public
 
 Open <http://127.0.0.1:8787/ja/>. Serve over HTTP for ES modules and workers.
 The build checks the existing Linux seed, rebuilds the host filter, and
-compiles the browser tools and articles from the same checkout. It uses
-temporary host binaries, leaving the developer's installed driver alone.
+compiles the browser tools, server components, and local fixtures from the
+same checkout. Test binaries stay in `site/.work` and server modules in
+`site/.generated`. Only public browser assets and static output go into
+`site/public`. There is no browser dependency in the default test run.
+
+## Edit an article
+
+Start with [hello.en.md](guide/hello.en.md) or [hello.ja.md](guide/hello.ja.md).
+Use one plain level-one title and explicit stable IDs for linked subheadings.
+The [Markdown dialect](../lyren/std/doc/README.md) includes runnable examples,
+answers and citations. Keep the example files in `guide/examples/` in sync.
+The site suite checks the printed program against its executable source.
 
 ## Implementation
 
-- `ui/` and `guide/` hold the S0 page programs. UTF-8 stays readable in
-  `.lyr.in` literals. The trusted build passes these through `ui/encode.lyr`
-  to encode high bytes as S0 escapes. Each chapter links with the shared
-  article functions. The language byte is passed once for each localized
-  control, launch and answer. The shell and navigation run as S0 programs.
-- `guide/index.json`, `ui/contents.lyr.in` and `pages.sh` share the same
-  reading order. Keep both languages and the test fixtures in
-  `guide/examples/` together. The tests compare the printed code with the
-  actual editor input and check both languages' links.
+- [The shell](ui/shell.lyr), [the home page](ui/home.lyr) and the editor
+  are UTF-8 Lyren sources. The build expands [web expressions](../lyren/compiler/macros/web.md)
+  and uses the standard [source adapter](../lyren/std/doc/source.lyr) before C0.
+  The bootstrap compiler still reads ASCII. Page kind and locale select the output.
+- [The web library](../lyren/std/web/README.md) provides server components,
+  direct DOM bindings, validators, routing and cancellable data requests.
+  [The gallery](ui/showcase.lyr) renders seven copyable components and
+  [its stylesheet](ui/styles.lyr). The reader preserves static links. On
+  supported clients, changing chapters replaces the reader and disposes
+  its effects, listeners and worker.
+- Keep the chapter order in `guide/index.json`, `ui/contents.lyr` and
+  `pages.sh` together. The native renderer writes all 30 static pages.
+  [The Worker](worker.js) uses the same Markdown, contents and shell modules
+  for the 24 localized chapters. [Server tests](tests/server.mjs) check
+  byte equality between both renderers and exercise cache transitions.
+- The [optional browser suite](../lyren/std/web/probe/journeys.md) runs a
+  Lyren journey through Playwright, mocks a failed tutorial request and
+  compares screenshots with Lyren. See [native views](../lyren/std/web/native/README.md)
+  for the Linux desktop launcher.
 - `build_wasm.sh` packages C0, wasm1, the Linux native backend, formatter,
   linter, locator, diagnostics and the S0 programs in `tools/`. JavaScript
   handles browser APIs, graphics, DOM events, file downloads and worker
@@ -58,8 +78,29 @@ temporary host binaries, leaving the developer's installed driver alone.
 
 ## Deploy to Cloudflare
 
-The checked-in [Wrangler configuration](wrangler.jsonc) targets a static
-assets Worker named `lyren-cc`, with only the apex `lyren.cc` configured.
+The [infrastructure example](../lyren/std/infra/demo.lyr) emits the checked-in
+[Wrangler configuration](wrangler.jsonc). Compare the two after a build.
+
+```sh
+site/.work/infra_demo </dev/null | cmp - site/wrangler.jsonc
+```
+
+The `lyren-cc` Worker is scoped to the apex `lyren.cc`. Static assets are
+served directly. The two chapter path families run through the Worker first.
+It caches public HTML per deployment, locale and chapter in the local
+Cloudflare data center. Responses remain fresh for 60 seconds. A later
+request can receive a cached page while the Worker regenerates it. Once
+the page reaches 24 hours it is regenerated synchronously. A failed render
+falls back to the static copy. A failed background job preserves the old
+entry. Concurrent work is coalesced within one isolate.
+
+By default the Worker reads the deployed Markdown in `public/content`.
+To publish a revision independently, bind an operator-managed KV namespace
+as `CONTENT` with UTF-8 values keyed by filenames such as `hello.ja.md`.
+Only existing catalog entries are read. Missing keys use bundled content.
+The checked-in configuration needs no KV account IDs. Edits to slugs,
+navigation labels or runnable examples still require a rebuild.
+
 Verify the active zone and any existing origin before deployment. Do not
 replace an unrelated DNS record. From the repository root, after building,
 an authenticated operator can run the following.
@@ -68,11 +109,10 @@ an authenticated operator can run the following.
 npx wrangler@4 deploy --config site/wrangler.jsonc
 ```
 
-For a prebuilt distribution containing `public/` and `wrangler.jsonc`, run
-the command from inside that directory with `--config wrangler.jsonc`.
-The release omits the repository and build tools. It needs no server-side
-compiler. After publishing, verify both home pages, run the first tutorial
-and open the x86-64 listing in the editor.
+Deploy from this checkout with the generated modules present. After
+publishing, verify both languages, the first interactive tutorial and the
+x86-64 listing. Inspect the `X-Lyren-Cache` response header on chapter URLs.
 
-[Cloudflare static assets](https://developers.cloudflare.com/workers/static-assets/) ·
+[Worker routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/) ·
+[Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) ·
 [Custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)

@@ -1,3 +1,5 @@
+import {annotation} from './canvas.js'
+
 // Four exploded plates. A camera projects (x, y, height) orthographically.
 // Artwork stays in plate coordinates while the viewpoint and spacing change.
 export function setupLayers(track) {
@@ -6,6 +8,8 @@ export function setupLayers(track) {
   if (!canvas || stages.length !== 4) return () => {}
   const ctx = canvas.getContext('2d')
   if (!ctx) return () => {}
+  const caption = document.querySelector('#plate-caption')
+  annotation(document.querySelector('#plate-name'),caption)
   const paper = '#f5f3eb'
   const { sin, cos, PI, min, max } = Math
   const clamp = (x, lo, hi) => min(hi, max(lo, x))
@@ -252,6 +256,7 @@ export function setupLayers(track) {
   }
   function select(index) {
     active = index
+    caption.textContent = '0' + (index+1) + ' / ' + stages[index].querySelector('summary').textContent
     initial = weights.slice()
     progress = paused || motion.matches ? 1 : 0
     if (progress === 1) weights = stages.map((_, i) => +(i === active))

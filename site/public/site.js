@@ -14,9 +14,17 @@ document.addEventListener('keydown', e => {
 document.addEventListener('click',e => {
   if(!e.target.closest('.mast')) toggle(false)
 })
-const path = location.pathname
-let active = path.includes('/playground/') ? 2 :
-  path.includes('/learn/') ? (/\/(reading|native|effects|types|ownership|boot)\//.test(path) ? 1 : 0) : -1
-primary.children[active]?.setAttribute('aria-current','page')
-const alternate = document.querySelector('.lang')
-alternate.href += location.search + location.hash
+
+export function currentPage() {
+  toggle(false)
+  const path = location.pathname
+  const active = path.includes('/playground/') ? 2 :
+    path.includes('/learn/') ? (/\/(reading|native|effects|types|ownership|boot)\//.test(path) ? 1 : 0) : -1
+  primary.querySelector('[aria-current]')?.removeAttribute('aria-current')
+  primary.children[active]?.setAttribute('aria-current','page')
+  const alternate = document.querySelector('.lang')
+  alternate.search = location.search
+  alternate.hash = location.hash
+}
+currentPage()
+window.addEventListener('hashchange', currentPage)

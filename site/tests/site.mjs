@@ -10,7 +10,7 @@ const decode = body => body.replaceAll('&lt;', '<').replaceAll('&gt;', '>').repl
 for (const locale of ['en','ja']) {
   const prefix = locale === 'ja' ? 'ja/' : ''
   test(locale + ' site links, navigation order and executable tutorial source', () => {
-    const urls = ['', 'playground/', ...chapters.map(({slug}) => 'learn/' + slug + '/')]
+    const urls = ['', 'playground/', ...chapters.map(({slug}) => 'learn/' + slug + '/'), 'ui/']
     for (const route of urls) {
       const page = html(prefix + route + 'index.html')
       assert.ok(page.includes('<html lang="' + locale + '">'))

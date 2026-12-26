@@ -1,8 +1,8 @@
-// Browser bindings for the static articles produced by the S0 guide units.
-;(() => {
-  'use strict'
-  const reader = document.querySelector('.reader')
-  if (!reader) return
+import { currentPage } from './site.js'
+import { createClient } from './client.js'
+
+function mount(reader, app, lifetime) {
+  const { signal } = lifetime
   const article = reader.querySelector('article')
   const nav = reader.querySelector('.contents')
   const ja = document.documentElement.lang.startsWith('ja') || location.pathname.startsWith('/ja/')
@@ -27,8 +27,9 @@
     nav.prepend(search)
     nav.append(empty)
     const normalize = text => text.normalize('NFKC').toLocaleLowerCase().trim()
+    const query = app?.signal('')
     function filter() {
-      const needle = normalize(search.value)
+      const needle = query ? query.get() : normalize(search.value)
       let group
       let matches = 0
       for (const row of rows) {
@@ -46,12 +47,14 @@
       }
       empty.hidden = matches > 0
     }
-    search.addEventListener('input', filter)
+    const update = () => query ? query.set(normalize(search.value)) : filter()
+    app?.effect(filter)
+    search.addEventListener('input', update)
     search.addEventListener('keydown', event => {
       if (event.isComposing) return
       if (event.key === 'Escape') {
         search.value = ''
-        filter()
+        update()
       } else if (event.key === 'Enter') {
         event.preventDefault()
         nav.querySelector('a:not([hidden])')?.click()
@@ -91,12 +94,16 @@
     function refresh() {
       if (!queued) {
         queued = true
-        requestAnimationFrame(activeHeading)
+        requestAnimationFrame(() => { if (!signal.aborted) activeHeading() })
       }
     }
-    window.addEventListener('scroll', refresh, { passive: true })
-    window.addEventListener('resize', refresh)
-    if ('ResizeObserver' in window) new ResizeObserver(refresh).observe(article)
+    window.addEventListener('scroll', refresh, { passive: true, signal })
+    window.addEventListener('resize', refresh, {signal})
+    if ('ResizeObserver' in window) {
+      const size = new ResizeObserver(refresh)
+      size.observe(article)
+      signal.addEventListener('abort', () => size.disconnect())
+    }
     activeHeading()
   }
 
@@ -125,11 +132,18 @@
   pre.after(code,inputLabel)
   const loadInput = async () => {
     const file = '/playground/examples/' + encodeURIComponent(slug) + '.in'
-    const response = await fetch(file)
+    const response = await fetch(file, { signal })
     if (!response.ok) throw Error(local('Cannot load example input.', '入力例を読み込めません。'))
     return response.text()
   }
   let original
+  lifetime.dirty = () => !code.hidden && (code.value !== source || stdin.value !== original)
+  window.addEventListener('beforeunload', event => {
+    if (lifetime.dirty()) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+  }, {signal})
   edit.addEventListener('click', async () => {
     if (code.hidden) {
       edit.disabled = true
@@ -225,5 +239,55 @@
       fail(error.message)
     }
   })
-  window.addEventListener('pagehide', () => stop?.())
-})()
+  window.addEventListener('pagehide', () => stop?.(), {signal})
+  signal.addEventListener('abort', () => stop?.())
+}
+
+const app = await createClient().catch(() => null)
+let reader = document.querySelector('.reader')
+let session
+function attach() {
+  const lifetime = new AbortController()
+  const release = app ? app.scope(() => mount(reader, app, lifetime)) : mount(reader, null, lifetime)
+  session = {
+    dirty: () => lifetime.dirty?.() ?? false,
+    stop() { lifetime.abort(); release?.() }
+  }
+}
+attach()
+if (app) {
+  const lang = document.documentElement.lang
+  const prefix = lang === 'ja' ? '/ja' : ''
+  app.navigate({
+    pattern: prefix + '/learn/:slug/',
+    allow: url => !session.dirty() && url.pathname.endsWith('/'),
+    async load(url, signal) {
+      const response = await fetch(url, {signal, redirect:'error'})
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
+        throw Error('Missing chapter')
+      }
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html')
+      const next = page.querySelector('main.reader')
+      const other = page.querySelector('a.lang')?.getAttribute('href')
+      if (!next || !next.querySelector('article h1') || !other ||
+          page.documentElement.lang !== lang) throw Error('Expected a chapter')
+      return {next, title:page.title, other}
+    },
+    render({next,title,other}, url) {
+      // Edits made during a slow fetch must go through the native leave prompt.
+      if (session.dirty()) throw Error('Editor changed during navigation')
+      session.stop()
+      reader.replaceWith(next)
+      reader = next
+      document.title = title
+      document.querySelector('a.lang').href = other
+      currentPage()
+      attach()
+      const target = document.getElementById(url.hash.slice(1)) || reader.querySelector('h1')
+      target.tabIndex = -1
+      target.focus({preventScroll:true})
+      if (url.hash) target.scrollIntoView()
+      else scrollTo(0,0)
+    }
+  })
+}

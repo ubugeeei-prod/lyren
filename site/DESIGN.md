@@ -14,6 +14,11 @@ The branch indices are (0, 0), (0, 1), and (4, 0). In
 A perspective projection unfolds into the same view as the printed cover.
 The geometry takes inspiration from string theory. The motion is artistic.
 
+On WebGL 2 the [shader stages](../lyren/std/shader/field.lyr) share the same
+projection as [the 2D path](public/strings.js). Both consume the same cached
+four-dimensional points. Keep the assembly diagram caption readable as HTML
+when [HTML in Canvas](https://github.com/WICG/html-in-canvas) is unavailable.
+
 The five tracks in [motion.lyr](tools/motion.lyr) govern the aperture,
 camera, title, launch and plate separation. The intro lasts 3.2 seconds
 once per session. The default orbit takes 24 seconds. Escape skips the

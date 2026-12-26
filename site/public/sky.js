@@ -1,6 +1,17 @@
 import {moduleFor,run} from './abi.js'
 import {setupLayers} from './layers.js'
-import {createSky} from './strings.js'
+import {createSky,buildGrid} from './strings.js'
+import {ribbons} from './shader.js'
+
+async function field() {
+  const source = async url => {
+    const response = await fetch(url)
+    if (!response.ok) throw Error('Missing shader')
+    return response.text()
+  }
+  const [vs,fs] = await Promise.all([source('/field.vert'),source('/field.frag')])
+  return ribbons(document.createElement('canvas'),vs,fs)
+}
 
 const $ = id => document.getElementById(id)
 const sky = $('sky')
@@ -25,10 +36,12 @@ function tracks(bytes) {
 }
 
 async function start() {
+  const ready = field().catch(() => null)
   const sample = tracks(run(await moduleFor('motion'),new Uint8Array(),1010))
   const setLayersPaused = setupLayers((index,t) => index+sample(t,4))
   const context = sky.getContext('2d',{alpha:false})
   if (!context) return
+  let gpu = null, lastGrid = null
   let time = seen || motion.matches || scrollY > 0 ? 3200 : 0
   let visible = true, paused = motion.matches, last = 0, frame = 0
   let targetX = 0, targetY = 0, x = 0, y = 0, paint
@@ -71,7 +84,12 @@ async function start() {
     plate.width = sky.width = Math.round(w*ratio)
     plate.height = sky.height = Math.round(h*ratio)
     context.setTransform(ratio,0,0,ratio,0,0)
-    paint = createSky(context,w,h,plate)
+    const compact = w <= 800
+    if (lastGrid?.compact !== compact) {
+      lastGrid = {compact, lines:buildGrid(compact)}
+      gpu?.upload(lastGrid.lines)
+    }
+    paint = createSky(context,w,h,plate,gpu,lastGrid.lines)
     render()
   }
   function setPaused(value) {
@@ -112,6 +130,12 @@ async function start() {
   })
   document.addEventListener('visibilitychange',() => { last=0; schedule() })
   resize()
+  ready.then(device => {
+    if (!device) return
+    if (lastGrid) device.upload(lastGrid.lines)
+    gpu = device
+    resize()
+  })
   setPaused(paused)
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting

@@ -65,7 +65,7 @@ first_image "$work/native" "$work/c0"
 for name in locate lint format native; do
     site_wasm "$name"
 done
-for file in site/tools/*.lyr; do
+for file in site/tools/*.lyr lyren/std/web/tokens.lyr; do
     name=$(basename "$file" .lyr)
     cp "$file" "$work/$name.lyr"
     first_image "$work/$name" "$work/c0"
@@ -81,7 +81,7 @@ cp lyren/playground/examples/{uppercase,count,frames,clauses,identifiers}.lyr \
 
 if [[ -n ${1:-} ]]; then
     mkdir -p "$1"
-    install -m 700 "$work"/{c0,c0_wide,filter,wasm1} "$1/"
+    install -m 700 "$work"/{c0,c0_wide,filter,wasm1,lsp_parse,lsp_check,lsp_settle,next_groups,next_module} "$1/"
     install -m 700 "$linux_seed" "$1/seed"
 fi
 dest=site/public/playground
