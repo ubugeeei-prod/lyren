@@ -122,18 +122,44 @@ let with_capture :=
   )
 
 // The type of what an attempt at this place catches of several failures, for the other
-// tools too, or an unknown.
+// tools too, or an unknown. When the result is kept and two distinct payloads may
+// coincide under instantiation (chapter 21), reject as an unstable failure set.
 let several_caught :=
-  | (b e : bytes) (payloads at : u32) : u32 -> (
+  | (b e : bytes) (payloads at keep_at : u32) : u32 -> (
     let first := resolve e (payload_at e payloads);
     let (place, _, _) := capture_key e first;
     let made := match place with
       | 0 -> 0
       | _ -> captured_sum b e (more_payloads e payloads) first at;
-    match made with
-      | 0 -> fresh_meta e at
+    let unstable := match true with
+      | _ when 0 < made                -> false
+      | _ when keep_at = 0             -> false
+      | _ when open_payload e payloads -> false
+      | _                              -> payloads_coincide e payloads;
+    match true with
+      | _ when unstable -> reject_rule e rule_effect (keep_at - 1)
+      | _ when made = 0 -> fresh_meta e at
       | _ -> (
         let _ := defer b e (captures_failures at) made;
         made
       )
   )
+
+let payloads_coincide :=
+  | (e : bytes) (payloads : u32) : bool -> match payloads with
+    | 0 -> false
+    | _ -> match meets_later e (payload_at e payloads) (more_payloads e payloads) with
+      | true  -> true
+      | false -> payloads_coincide e (more_payloads e payloads)
+
+let meets_later :=
+  | (e : bytes) (payload others : u32) : bool -> match others with
+    | 0 -> false
+    | _ -> (
+      let other := payload_at e others;
+      match true with
+        | _ when same_type e payload other ->
+          meets_later e payload (more_payloads e others)
+        | _ when may_meet e open_when_used payload other -> true
+        | _ -> meets_later e payload (more_payloads e others)
+    )

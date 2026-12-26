@@ -79,12 +79,43 @@ let check_contents :=
   )
 
 // cell.replace moves its value into the cell, as cell.set does, see writes.lyr. The old
-// contents may lie in any arena that serves the cell. A copy lies in none.
+// contents lie in the cell's own arena when it is exact, or else in any arena that
+// serves the cell. A copy lies in none.
 let place_contents :=
   | (b e : bytes) (head ty at : u32) : u32 -> match swaps_cell b head with
     | false -> ty
     | true  -> (
-      let given := load_word e region_given;
-      let _     := check_move b e (next_sibling b head);
-      marked b e ty (loosened given) at
+      let target := next_sibling b head;
+      let old    := cell_arena b e target;
+      let given  := load_word e region_given;
+      let _      := check_move b e target;
+      match old with
+        | 0 -> marked b e ty (loosened given) at
+        | _ -> (
+          let held := held_storage e ty;
+          let keep := match type_kind e held = type_box with
+            | true  -> type_second e held = current_region e
+            | false -> false;
+          match true with
+            | _ when held = 0 -> marked b e ty old at
+            | _ when keep     -> ty
+            | _ ->
+              under_options e ty (with_region e held (region_of e old 0 at) at) at
+        )
     )
+
+let cell_arena :=
+  | (b e : bytes) (target : u32) : u32 -> (
+    let place := projected_place b e (unwrapped b target);
+    let found := find_local b e place;
+    let ty    := match found with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (found - 1));
+    let word := match true with
+      | _ when ty = 0 -> 0
+      | _ when opposite (type_kind e ty = type_cell) -> 0
+      | _ -> arena_of e (type_first e ty) % arena_kept;
+    match mask_has word arena_loose with
+      | true  -> 0
+      | false -> word
+  )

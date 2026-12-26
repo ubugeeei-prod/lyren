@@ -132,14 +132,69 @@ let solve :=
 
 // A type that outlives the rows from first on, as the function that a
 // partial application gives or the type of a name, takes in what they hold.
+// Local bindings whose open effect variables were solved here settle too.
 let settle_rows :=
   | (e : bytes) (ty first at : u32) : u32 -> match load_word e 60 - first with
     | 0 -> 0
     | _ -> (
       let _ := next_walk e;
       let _ := settle_effects e ty 0 at;
+      let _ := next_walk e;
+      let _ := settle_bindings e (scope_floor e) first at;
       let _ := answer_letters e first;
       store_word e 60 first
+    )
+
+let settle_bindings :=
+  | (e : bytes) (i first at : u32) : u32 -> match i < binding_count e with
+    | false -> 0
+    | true  -> (
+      let _ := settle_binding_effects e (binding_type e i) first at;
+      settle_bindings e (i + 1) first at
+    )
+
+let settle_binding_effects :=
+  | (e : bytes) (ty first at : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match kind with
+      | 11 when waits e t -> settle_binding_effects e (type_second e t) first at
+      | _ when opposite (holds_part kind) -> 0
+      | _ when walked e ty                -> 0
+      | _ when opposite (walk_into e at)  -> 0
+      | _ -> (
+        let _ := keep_walked e ty 0;
+        let _ := ascend_by e 2 (settle_binding_effects e (type_first e t) first at);
+        let word := latent_effects e t;
+        let _ := match has_solved_name e (names_of word) first with
+          | false -> 0
+          | true  -> store_word e (t + 12) (solved_effects e word first);
+        match holds_second kind with
+          | true  -> settle_binding_effects e (type_second e t) first at
+          | false -> 0
+      )
+  )
+
+let has_solved_name :=
+  | (e : bytes) (names first : u32) : bool -> match names with
+    | 0 -> false
+    | _ when 0 < find_solution e (first_name e names) first -> true
+    | _ -> has_solved_name e (later_names e names) first
+
+let solved_effects :=
+  | (e : bytes) (word first : u32) : u32 ->
+    solved_names e (names_of word) first (untold_effects e word)
+
+let solved_names :=
+  | (e : bytes) (names first made : u32) : u32 -> match names with
+    | 0 -> made
+    | _ -> (
+      let name  := first_name e names;
+      let found := find_solution e name first;
+      let own   := match found with
+        | 0 -> name_effects name
+        | _ -> load_word e (found + 4);
+      solved_names e (later_names e names) first (merge_words e made own)
     )
 
 // The records with a variable belong to this use, see used_effects, so they
@@ -307,18 +362,18 @@ let arena_mark :=
 // unsafe for the unsafe boundary. attempt gives a result type; the unsafe
 // boundary keeps the body's own type.
 let scope_within :=
-  | (b e : bytes) (body : protected) (how expected at effect : u32) : u32 -> (
+  | (b e : bytes) (body : protected) (how expected at effect keep_at : u32) : u32 -> (
     let marker := arena_mark e;
     let saved  := body_effects e;
     let _      := restore_effects e marker;
     let ty     := scope_body b e body how expected;
-    handled_scope b e marker saved ty at effect
+    handled_scope b e marker saved ty at effect keep_at
   )
 
 // The type that a scope gives, whose body has the type ty and left its effects
 // in the word of the computation after marker, once those of saved are back.
 let handled_scope :=
-  | (b e : bytes) (marker saved ty at effect : u32) : u32 -> (
+  | (b e : bytes) (marker saved ty at effect keep_at : u32) : u32 -> (
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
     let handled := handled_effects e latent effect at;
@@ -331,7 +386,10 @@ let handled_scope :=
         match handled with
           | _ when effect = effect_unsafe -> ty
           | _ when 0 < task_scope e ty    -> unsupported e missing_region at
-          | _ -> new_type e type_result ty (caught_type b e latent effect at) 0 at
+          | _ -> (
+            let err := caught_type b e latent effect at keep_at;
+            new_type e type_result ty err 0 at
+          )
       )
   )
 
@@ -363,7 +421,7 @@ let scope_body :=
 // reaches the enclosing computation.
 let unsafe_within :=
   | (b e : bytes) (body : protected) (how expected at : u32) : u32 ->
-    scope_within b e body how expected at effect_unsafe
+    scope_within b e body how expected at effect_unsafe 0
 
 // The handler of let _ := with h; which protects the rest of its sequence as with h
 // (rest) does, chapter 28, or zero for any other element. What ran before it keeps
@@ -426,7 +484,10 @@ let attempt_within :=
     let marker := arena_mark e;
     let saved  := body_effects e;
     let _      := restore_effects e marker;
-    let kept   := attempted_body b e caught body value at;
+    let keep_at := match how = use_discard with
+      | true  -> 0
+      | false -> node_start b handler + 1;
+    let kept   := attempted_body b e caught body value at keep_at;
     let left   := body_effects e - marker;
     let _      := restore_effects e saved;
     let ty     := close_attempt b e kept at tried;

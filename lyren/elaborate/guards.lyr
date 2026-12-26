@@ -264,7 +264,8 @@ let fail_guard :=
 // image holds, end as an unsupported tree at the first arm met again
 // instead of running out of native fuel.
 let check_arms :=
-  | (b e : bytes) (clause subject result snapshot end held after paths : u32) : u32 ->
+  | (b e : bytes) (clause subject result snapshot end held after paths : u32)
+    (open : bool) : u32 ->
     match clause with
       | 0 -> paths
       | _ when node_start b clause < after ->
@@ -283,7 +284,16 @@ let check_arms :=
           | true  -> unsupported e missing_pattern (node_start b slot)
           | false -> 0;
         let _    := name_arm e mark (binding_count e);
-        let body := check_guarded b e slot result (next_arm (snapshot, end, held));
+        let join := match open with
+          | true  -> type_kind e (resolve e result) = type_future
+          | false -> false;
+        let arm  := match join with
+          | true  -> fresh_meta e at
+          | false -> result;
+        let body := check_guarded b e slot arm (next_arm (snapshot, end, held));
+        let _    := match join with
+          | true  -> join_future_arm e result arm (node_start b body)
+          | false -> 0;
         let _    := forget_lost e held base;
         let _    := leave_inputs b e mark 0;
         let _    := leave_bindings e result mark at;
@@ -299,8 +309,29 @@ let check_arms :=
         let _    := end_arm_tasks e base;
         let more := end_path e snapshot end paths;
         check_arms b e (next_sibling b clause) subject result snapshot end held
-          (node_start b clause + 1) more
+          (node_start b clause + 1) more open
       )
+
+let join_future_arm :=
+  | (e : bytes) (result arm at : u32) : u32 -> (
+    let left  := resolve e result;
+    let right := resolve e arm;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e right = type_future) ->
+        match unify e result right with
+          | true  -> 0
+          | false -> reject_rule e rule_type at
+      | _ when opposite (unify e (type_first e left) (type_first e right)) ->
+        reject_rule e rule_type at
+      | _ when hides_arena e left right -> 0
+      | _ -> (
+        let effects := merge_words e (type_effects e left) (type_effects e right);
+        let joined  := new_type e (noted_word e left) (type_first e left)
+          (type_second e left) effects at;
+        store_word e (result + 4) joined
+      )
+  )
 
 // The pattern of an arm against the subject, whose loans start at row held.
 let match_subject :=
@@ -388,7 +419,8 @@ let check_match :=
       | 0 -> 0
       | _ -> (
         let state := enter_arms b e subject_node subject;
-        let paths := check_arms b e first subject result snapshot end held 0 0;
+        let open  := type_kind e (resolve e result) = type_meta;
+        let paths := check_arms b e first subject result snapshot end held 0 0 open;
         let _     := leave_arms e state;
         let _     := put (e, matched_duty, outer);
         let _     := store_word e elaborate_kept kept;

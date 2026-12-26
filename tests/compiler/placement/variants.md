@@ -17,7 +17,7 @@ of them. No program but variant_listed requests a slot.
 | variant_twice | Two calls take the same one. | `value 12` |
 | variant_listed | A list holds them in the words of its slots and in a block. | `heap+N` four times, then `value 1030` |
 | variant_broad | A sum of 16 words stays in a slot. | `heap 0`, then `value 7` |
-| variant_cell | `cell (circle 3)`. | unsupported expression at `circle` |
+| variant_cell | `cell (circle 3)`. | `heap 0`, then `value 1` |
 
 The checker accepts them all. Their runs give the same values, and `failed` with the
-same value for variant_fails. variant_cell gives 1 there.
+same value for variant_fails.
