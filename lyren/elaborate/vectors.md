@@ -43,7 +43,11 @@ let main :=
   for the index type of the target. `xs[i]` gives an element by value where its
   type copies and lends it anywhere else. A loan of an element, or of a part of
   one, is a loan of `xs`, so a push or a write while it lives is an ownership
-  error.
+  error. A `match` or a `let` pattern on an element that does not copy, or on a
+  part of one, reads it in place, see [elements.lyr](elements.lyr). Its names may
+  stand for parts that copy. A name for any other part, `let p := xs[0]` and a call
+  that takes `xs[0]` would move it out of the vector, an ownership error. Where a
+  type parameter leaves that open they are unsupported.
 - **Writing.** `xs[i] := e;` in a sequence replaces an element. It lends `xs`
   exclusively before the index runs, so `i` and `e` may read `xs` and not change
   it. Only an exchange of elements or of parts of them may stand in `e`, as in

@@ -9,7 +9,8 @@ is selected before `i` runs, and an index that is not below the length raises
 share one type, so a numeral beside `f32 1.5` rounds to that format. A report
 spells an array as its literal, `value [7, 5, 12]`. An element that is a loan or holds
 a future is unsupported. For one that owns something see
-[below](#elements-that-own-something).
+[below](#elements-that-own-something). A pattern of a `match` or a `let` sees such an
+element as it sees what a loan shows, so the element stays.
 
 ## Writes to an element
 

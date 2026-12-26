@@ -1,0 +1,191 @@
+// MEM.OWN - 21, Usage and lifetime: patterns on an element that owns something. By
+// chapter 21 indexing for inspection moves nothing out of a live collection, so such a
+// pattern may name only parts that copy.
+
+// A let and a match read an element that owns something where it is, so it can be read
+// again.
+let element_taken_apart := (
+  id := "MEM.OWN.312",
+  source := raw """
+    let r := arena 4000
+
+    let label := new u32
+
+    let patch := (at : u32, to : label, b : box u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, to := label (n + 1), b := box (n + 2))
+
+    let main :=
+      | () -> (
+        let xs : vector patch := mut (vector.empty_in r ());
+        vector.push (make 1) xs;
+        let (at := a, to := label n, b := box m) := xs[0];
+        let c := match xs[0] with
+          | (at := 9, to := _, b := _) -> 0
+          | (at := _, to := _, b := box k) -> k;
+        (a, n, m, c)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2, 3, 3)",
+    drops := ("main", "main", "main", "main"),
+    destroys := ("patch", "box", "label", "vector"),
+    native := pass,
+  ),
+)
+
+// What the names stand for was copied, so the vector may grow and the element may go.
+let element_changed_after := (
+  id := "MEM.OWN.313",
+  source := raw """
+    let r := arena 4000
+
+    let label := new u32
+
+    let patch := (at : u32, to : label, b : box u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, to := label (n + 1), b := box (n + 2))
+
+    let main :=
+      | () -> (
+        let xs : vector patch := mut (vector.empty_in r ());
+        vector.push (make 1) xs;
+        let (at := a, to := label n, b := box m) := xs[0];
+        vector.push (make 5) xs;
+        xs[0] := make 7;
+        let label k := xs[1].to;
+        (a, n, m, k, xs[0].at)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2, 3, 6, 7)",
+    drops := (
+      "main", "main", "main", "main", "main", "main", "main", "main", "main", "main"
+    ),
+    destroys := (
+      "patch", "box", "label", "patch", "box", "label", "patch", "box", "label",
+      "vector"
+    ),
+    native := pass,
+  ),
+)
+
+// Elements that are an option of a box, a tuple with one and a sum with one.
+let element_of_sum := (
+  id := "MEM.OWN.314",
+  source := raw """
+    let r := arena 4000
+
+    let kind := (
+      | plain
+      | held (box u32)
+    )
+
+    let main :=
+      | () -> (
+        let os : vector (option (box u32)) := mut (vector.empty_in r ());
+        let ts : vector (u32, box u32)     := mut (vector.empty_in r ());
+        let ks : vector kind               := mut (vector.empty_in r ());
+        vector.push (some (box 4)) os;
+        vector.push (5, box 6) ts;
+        vector.push (held (box 7)) ks;
+        let a := match os[0] with
+          | some (box n) -> n
+          | none         -> 0;
+        let (c, box d) := ts[0];
+        let k := match ks[0] with
+          | held (box n) -> n
+          | plain        -> 0;
+        (a, c, d, k)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(4, 5, 6, 7)",
+    drops := ("main", "main", "main", "main", "main", "main"),
+    destroys := ("box", "vector", "box", "vector", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// A let of the whole element would leave a hole in the vector.
+let element_moved_by_let := (
+  id := "MEM.OWN.315",
+  source := raw """
+    let r := arena 4000
+
+    let label := new u32
+
+    let patch := (at : u32, to : label, b : box u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, to := label (n + 1), b := box (n + 2))
+
+    let main :=
+      | () -> (
+        let xs : vector patch := mut (vector.empty_in r ());
+        vector.push (make 1) xs;
+        let p := xs[0];
+        let n := p.at;
+        (n, xs[0].at)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_copy,
+    at := (line := 14, text := "xs[0];"),
+    message := "A vector keeps its element, which does not copy.",
+  ),
+)
+
+// So would a name for a part that moves, though its type was made from a number.
+let part_moved_by_name := (
+  id := "MEM.OWN.316",
+  source := raw """
+    let r := arena 4000
+
+    let label := new u32
+
+    let patch := (at : u32, to : label, b : box u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, to := label (n + 1), b := box (n + 2))
+
+    let main :=
+      | () -> (
+        let xs : vector patch := mut (vector.empty_in r ());
+        vector.push (make 1) xs;
+        let (at := n, to := t, b := _) := xs[0];
+        (n, xs[0].at)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_copy,
+    at := (line := 14, text := "(at := n"),
+    message := "t would take the label out of the element.",
+  ),
+)
