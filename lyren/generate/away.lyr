@@ -7,8 +7,9 @@
 //   - it changes no place that it captures and does not own, which the checker tells too,
 //   - its result is one of plain words, which name nothing in the memory, or of texts,
 //     whose octets come back in a file, see program_away.lyr,
-//   - it never pauses. Nobody can stop a thread from outside, so a task that sleeps there
-//     would hold up the end of a scope that gives it up. At home it needs no thread.
+//   - it never pauses, or it has connections. A task that only sleeps needs no thread. One
+//     with connections has a loop on its worker. What it says cannot be said again, so
+//     such a task never runs twice, and it leaves only if no declared arena could make it.
 //
 // All other tasks stay, and so does any task whose scope has no number. The body of a
 // scope runs on the worker of the parent in any case.
@@ -20,6 +21,7 @@
 //   2   its scope, whose word 5 says how many workers it may still ask for
 //   3   how many further words the result has
 //   4   which words of the result are texts, a bit for each from the lowest on
+//   5   1 if the task has connections, so that it may start only once
 //
 // At its first turn the task goes to a worker of its own if there is one to have, and
 // else it starts at home. Here it then waits for a request as for any other, see
@@ -42,16 +44,48 @@ let asks_workers :=
 
 // Whether the task that runs a future of type known may leave. head is the name fork.
 let may_leave :=
-  | (g b : bytes) (head known at : u32) : bool -> match true with
+  | (g b : bytes) (head argument known at : u32) : bool -> match true with
     | _ when generation_failed g                 -> false
     | _ when load_word g generate_call_rooms = 0 -> false
     | _ when 0 < pause_register g home_register  -> false
     | _ when pause_register g away_register = 0  -> false
     | _ when opposite (node_kind b head = tree_name) -> false
     | _ when node_height b head < 128                -> false
-    | _ when may_pause g (shape_code g known - 1)    -> false
-    | _ when opposite (all_cross g known 0)          -> false
-    | _ -> comes_back g (function_type g b (shape_code g known - 1) at)
+    | _ when talks b argument -> match may_talk g known with
+      | true  -> may_come_back g b known at
+      | false -> false
+    | _ when may_pause g (shape_code g known - 1) -> false
+    | _                                           -> may_come_back g b known at
+
+let may_come_back :=
+  | (g b : bytes) (known at : u32) : bool -> match all_cross g known 0 with
+    | false -> false
+    | true  -> comes_back g (function_type g b (shape_code g known - 1) at)
+
+// Whether the checker found that the task has connections. argument is that of the fork.
+let talks :=
+  | (b : bytes) (argument : u32) : bool ->
+    127 < node_height b (first_child b (unwrapped b argument))
+
+// Which functions pause, and which name a declared arena, is not known while they get
+// their types. A captured vector may grow in such an arena too.
+let may_talk :=
+  | (g : bytes) (known : u32) : bool -> match generation_quiet g with
+    | true  -> true
+    | false -> (
+      let flags := pause_flags g (shape_code g known - 1);
+      match mask_has flags names_arena with
+        | true  -> false
+        | false -> match mask_has flags pause_gives with
+          | true  -> without_vector g known 0
+          | false -> false
+    )
+
+let without_vector :=
+  | (g : bytes) (ty i : u32) : bool -> match true with
+    | _ when i = part_count g ty          -> true
+    | _ when is_vector (part_type g ty i) -> false
+    | _                                   -> without_vector g ty (i + 1)
 
 let all_cross :=
   | (g : bytes) (ty i : u32) : bool -> match true with
@@ -189,7 +223,7 @@ let note_ran :=
 
 // The frame of a task that may leave, around the one that starts it.
 let wrap_frame :=
-  | (g : bytes) (frame given : u32) : u32 -> (
+  | (g : bytes) (frame given : u32) (once : bool) : u32 -> (
     let _ := emit_text     g "(away_frame m ";
     let _ := emit_variable g frame;
     let _ := emit_byte     g 32;
@@ -198,7 +232,9 @@ let wrap_frame :=
     let _ := emit_decimal g (further_words given);
     let _ := emit_byte    g 32;
     let _ := emit_decimal g (text_words g given);
-    emit_byte g 41
+    match once with
+      | true  -> emit_text g " 1)"
+      | false -> emit_text g " 0)"
   )
 
 let emit_away_point :=
@@ -213,36 +249,50 @@ let emit_away_runtime :=
     | false -> 0
     | true  -> (
       let _ := emit_text g "\nlet away_frame :=\n";
-      let _ := emit_text g "  | (m : bytes) (child scope further texts : u32) ";
+      let _ := emit_text g "  | (m : bytes) (child scope further texts once : u32) ";
       let _ := emit_text g ": u32 -> (\n";
-      let _ := emit_text g "    let frame := block_new m 5;\n";
+      let _ := emit_text g "    let frame := block_new m 6;\n";
       let _ := emit_text g "    let _     := block_put m frame 0 16386;\n";
       let _ := emit_text g "    let _     := block_put m frame 1 child;\n";
       let _ := emit_text g "    let _     := block_put m frame 2 scope;\n";
       let _ := emit_text g "    let _     := block_put m frame 3 further;\n";
       let _ := emit_text g "    let _     := block_put m frame 4 texts;\n";
+      let _ := emit_text g "    let _     := block_put m frame 5 once;\n";
       let _ := emit_text g "    frame\n  )\n\nlet away_turn :=\n";
       let _ := emit_text g "  | (m : bytes) (f w : u32) : (u32, u32) -> (\n";
       let _ := emit_text g "    let scope   := block_word m f 2;\n";
       let _ := emit_text g "    let further := block_word m f 3;\n";
       let _ := emit_text g "    let texts   := block_word m f 4;\n";
+      let _ := emit_text g "    let once    := block_word m f 5;\n";
       let _ := emit_text g "    let child   := frame_child m f;\n";
       let _ := emit_text g "    let spare   := match w with\n";
-      let _ := emit_text g "      | 0 -> away_spare m scope\n      | _ -> 0;\n";
+      let _ := emit_text g "      | 0 -> away_spare m scope once\n      | _ -> 0;\n";
       let _ := emit_text g "    match spare with\n      | 0 -> resume m child w\n";
-      let _ := emit_text g "      | _ -> away_start m child scope further texts\n";
+      let _ := emit_text g "      | _ -> away_start m child scope further texts once\n";
       let _ := emit_text g "  )\n\n";
       let _ := emit_text g "let away_start :=\n";
-      let _ := emit_text g "  | (m : bytes) (child scope further texts : u32)";
+      let _ := emit_text g "  | (m : bytes) (child scope further texts once : u32)";
       let _ := emit_text g " : (u32, u32) -> (\n";
       let _ := emit_text g "    let request := loop_submit m 0 0;\n";
       let _ := emit_text g "    let held    := word_at m 24;\n";
       let _ := emit_text g "    match away_spawn m request child scope further texts ";
-      let _ := emit_text g "with\n";
+      let _ := emit_text g "once with\n";
       let _ := emit_text g "      | 0 -> (\n";
-      let _ := emit_text g "        let (_, value) := resume m child 0;\n";
+      let _ := emit_text g "        let (status, first) := resume m child 0;\n";
+      let _ := emit_text g "        let value := away_alone m request status first;\n";
       let _ := emit_text g "        away_end m value further texts held\n      )\n";
       let _ := emit_text g "      | 1 -> (3, request)\n      | _ -> (\n";
       let _ := emit_text g "        let _ := loop_drop m request;\n";
       emit_text g "        resume m child 0\n      )\n  )\n"
     )
+
+// What the runtime of a program does before it ends early. One without other workers asks
+// nothing of the system here, so its program can still go through Coda.
+let emit_workers_end :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet workers_end :=\n  | (";
+    match asks_workers g with
+      | false -> emit_text g "_ : bytes) : u32 -> 0\n"
+      | true  ->
+        emit_text g "m : bytes) : u32 -> stop_workers m (word_at m machine_loop_base)\n"
+  )
