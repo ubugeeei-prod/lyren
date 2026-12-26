@@ -33,7 +33,7 @@ function index(source) {
 // UTF-16 editor positions must survive a supplementary character and CRLF.
 // Initializers are outside the new binding, even in incomplete source.
 const sample = [
-  '// 🎼 let y := 21',
+  '// 𠮷 let y := 21',
   'let first :=',
   '  | (x : u32) -> (',
   '    let y := second x;',

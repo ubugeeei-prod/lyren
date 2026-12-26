@@ -38,6 +38,18 @@ Replace `write 76` with just `76`. Predict what will stay on the screen. Then ma
 Only the line break survives. Restore `write 76` and insert `let _ := write 121;` before the last expression. The lowercase y has byte value 121.
 :::
 
+## Find three values on the screen {#first-run}
+
+Open the example in Playground and run it unchanged. Find the `L` in the output, the `76` in the source and the `10` returned by the final expression. That third value never appears as a printed number.
+
+`write 76` sends one byte. To display the number `76`, send the characters `7` and `6` in order. Replace the first binding with `let _ := write 55;` and insert `let _ := write 54;` immediately after it. Keep the final newline and run again.
+
+## Find the output limit {#byte-limit}
+
+Temporarily replace the last expression with `write 256`. The value fits in an S0 `u32`, but one output byte can only hold 0 through 255. The expression has the right type and still traps at runtime. Restore `write 10` and check that the program finishes again.
+
+In [Functions and cases](/learn/functions/), a function chooses which byte to send.
+
 ## Sources {#section-4}
 
 :::sources

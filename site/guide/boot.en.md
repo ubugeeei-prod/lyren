@@ -30,6 +30,14 @@ The evaluator prints the two messages and the return value of `main`. The native
 
 The compiler is pre-alpha. Use the checkout’s own examples and driver together. The full dialect can report an unsupported feature even when it appears in the specification. Browser tutorials here use S0 revision 7.
 
+## Locate a failing stage {#diagnose}
+
+First check that the driver named in `.work/boot-path` and the examples come from the same revision. Run `check` to isolate type checking. Once that succeeds, evaluate with `exec`. Compare the native executable last.
+
+If `check` stops, inspect the dialect and the first diagnostic. If evaluation succeeds but the executable behaves differently, use identical inputs and record standard output and the return value separately.
+
+Continue to [Borrowed slices](/learn/native/). A one-character change to the guard in the example you just built reveals which fact allowed the read.
+
 ## Sources {#section-4}
 
 :::sources

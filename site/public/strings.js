@@ -60,7 +60,9 @@ export function createSky(c,width,height,background,gpu,lines) {
   const {min,max} = Math
   const small = width <= 800
   const rnd = rng(33288)
-  const paper = background.getContext('2d')
+  // Rasterize the static stars once on the CPU. Some GPU paths fill the
+  // inverse of subpixel arcs, washing out every subsequent frame.
+  const paper = background.getContext('2d', {willReadFrequently: true})
   paper.fillStyle = '#0b101d'
   paper.fillRect(0,0,background.width,background.height)
   const ratio = background.width / width

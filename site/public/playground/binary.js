@@ -36,7 +36,7 @@ function fail(job, message) {
 function request(job, index, open) {
   if (!job || session !== job || job.timer) return
   busy(ja ? 'コードを読み込み中…' : 'Loading code…')
-  job.timer = setTimeout(() => fail(job, ja ? '表示がタイムアウトしました。'
+  job.timer = setTimeout(() => fail(job, ja ? '表示がタイムアウトしました．'
     : 'Listing timed out.'), 10000)
   job.worker.postMessage({ page: index, ...open })
 }
@@ -92,7 +92,7 @@ function showPage(job, reply) {
 export function showBinary(view, artifact) {
   hideBinary()
   if (!artifact?.b0) {
-    out.textContent = ja ? 'Run でプログラムをビルドしてください。'
+    out.textContent = ja ? 'Run でプログラムをビルドしてください．'
       : 'Run a complete program to inspect its generated code.'
     return
   }
@@ -103,7 +103,7 @@ export function showBinary(view, artifact) {
     const job = { worker, view, b0 }
     session = job
     worker.onmessage = event => showPage(job, event.data)
-    worker.onerror = () => fail(job, ja ? '表示に失敗しました。' : 'Listing failed.')
+    worker.onerror = () => fail(job, ja ? '表示に失敗しました．' : 'Listing failed.')
     page.replaceChildren()
     bar.hidden = false
     request(job, index, { view, b0, wasm: view === 'wasm' ? wasm : undefined })
