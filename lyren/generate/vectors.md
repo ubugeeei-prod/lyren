@@ -77,7 +77,11 @@ value (2, 2, 7, 11)
   a local, see `names_held_array`. No element is copied. Finding the word runs the
   index, so `named_place` gives no place for such a path and only the read or the write
   itself looks for it. `v[i].ys[j] := e;` finds the block of `ys` once, before `e`,
-  since `e` can neither move the element nor replace its arrays.
+  since `e` can neither move the element nor replace its arrays. `inc v[i].ys[j]`,
+  `mem.replace` and `mem.swap` of such an element or of a row `v[i].g[j]` find it in the
+  same way. The questions about the path, as `held_element` and `inside_array`, take its
+  type and run no index. An element of a vector behind a `ref` is only read, so there the
+  path is no place, see `vector_changes`.
 - **Lending a field.** `f p.xs` for a `mut` input hands on the word of the vector that the
   field has now, as for a `ref` one. The buffer may move while f pushes, but the block
   behind the word stays, so nothing is copied back. An f that writes the whole vector, as
