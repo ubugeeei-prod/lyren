@@ -6,6 +6,10 @@ let env.package.cmp.(same)
 
 let env.package.compress.deflate
 
+let env.package.compress.inflate
+
+let env.package.compress.low
+
 let env.package.encoding.base64
 
 let env.package.encoding.hex
@@ -48,6 +52,28 @@ let farthest :=
       "FIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsHo/f8A",
     ]
 
+// The bytes from 0 to 19 have codes, and so do two others.
+let low_bytes := "0580870900300083baf7ee85feff44303f23"
+
+// 286 codes for lengths and 30 for distances, the most that there can be.
+let most_codes := "eddd01010000008090adfd3fd1118e8801"
+
+// Zeros that go past the last length of a symbol. They end with the data, or the data
+// ends in the number of the last ones.
+let too_many_zeros := "3a71f2d4e93367cf010a800b010000000040fefe"
+
+let zeros_cut      := "3a711250005c080000000000f23706"
+
+let first_cut      := "3a71f2d469400170210000000000e8"
+
+let two_stored     := "000200fdff6162010100feff63"
+
+// Eight copies of 258 bytes, each of which takes 13 bits, and the same in front of a
+// distance that has a code but no meaning.
+let copies         := "05a360148c8251300a46c12818"
+
+let copies_and_end := "05a360148c8251300a46c128003e000000"
+
 let from_hex :=
   | (text : bytes) : bytes -> match hex.decode text with
     | hex.means data -> data
@@ -59,14 +85,29 @@ let from_base64 :=
       | base64.means data -> data
       | base64.wrong _    -> "no base64 text"
 
+let gives :=
+  | (wanted text : bytes) : u32 -> told text |> is wanted
+
 let told :=
   | (text : bytes) : deflate.decoded -> from_hex text |> deflate.decode 99
 
 let is :=
   | (wanted : bytes) (answer : deflate.decoded) : u32 ->
-    match shown answer |> same wanted with
-      | true  -> 1
-      | false -> 0
+    shown answer |> same wanted |> as_number
+
+let explains :=
+  | (wanted : bytes) (what : deflate.flaw) : u32 ->
+    deflate.explain what |> same wanted |> as_number
+
+let as_number :=
+  | (answer : bool) : u32 -> match answer with
+    | true  -> 1
+    | false -> 0
+
+let size_of :=
+  | (answer : deflate.decoded) : u32 -> match answer with
+    | deflate.means data -> size data
+    | deflate.wrong _    -> 0
 
 // What a stream means in one text, with the place of the damage.
 let shown :=
@@ -89,6 +130,49 @@ let sum_of :=
   | (answer : deflate.decoded) : u32 -> match answer with
     | deflate.means data -> crc32.of (crc32.prepare 0) data
     | deflate.wrong _    -> 0
+
+// One byte and 128 such copies, 33025 bytes, and then that distance.
+let too_far :=
+  | (_ : u32) : bytes ->
+    from_hex (copy.concat ["4b1c", copy.repeat 15 copies, copies_and_end])
+
+// Unpack a stream from an index of the data into a region of so many bytes, from the
+// index 3 on. It says where both end and what the region has behind that index.
+let unpacked :=
+  | (room start : u32) (text : bytes) : bytes -> (
+    let region := alloc room;
+    match from_hex text |> stream_from start (inflate.write_to region) with
+      | inflate.failed reason -> deflate.wrong reason |> shown
+      | inflate.ended (packed := stop, unpacked := count) ->
+        copy.concat [
+          digits.decimal stop, " ", digits.decimal count, " ",
+          copy.slice 3 count region,
+        ]
+  )
+
+let stream_from :=
+  | (start : u32) (goal : inflate.target) (data : bytes) : inflate.progress ->
+    inflate.stream (inflate.prepare 0) goal 3 data start
+
+// The bits of a few bytes from an index on.
+let bits_at :=
+  | (data : bytes) (bit : u32) : u32 -> (
+    let room := alloc 64 |> low.prepare;
+    low.load room data bit
+  )
+
+// Three values of 24, 3 and 4 bits: the index behind them, or the bits that they make.
+let three_values :=
+  | (part : u32) : u32 -> (
+    let room   := alloc 64 |> low.prepare;
+    let region := alloc 8;
+    let stop   := low.store room region 11259375 24 0
+      |> low.store room region 5 3
+      |> low.store room region 2 4;
+    match part with
+      | 0 -> stop
+      | _ -> low.load room region 0
+  )
 
 // A plus and the text 0 1 2 and so on, up to a stop.
 let counted :=
@@ -142,9 +226,9 @@ env.test (
     | expect (deflate.decode 999 (numbers 0) |> is (counted 60)) to_be 1
 
   | it "reads codes of one bit and of fifteen"
-    | expect (told "05c0010500000000a0ffaf03" |> is "+") to_be 1
-    | expect (told "0dc0010100000082a0adf87f44a11b" |> is "+abbbb") to_be 1
-    | expect (told long |> is "+abcdefghijklmno") to_be 1
+    | expect (gives "+" "05c0010500000000a0ffaf03") to_be 1
+    | expect (gives "+abbbb" "0dc0010100000082a0adf87f44a11b") to_be 1
+    | expect (gives "+abcdefghijklmno" long) to_be 1
 
   | it "copies from 32768 bytes back"
     | expect (deflate.decode 33026 (farthest 0) |> sum_of) to_be 1969552505
@@ -168,10 +252,87 @@ env.test (
     | expect (changed (crc32.prepare 0) (numbers  0)    0 0) to_be 2790329654
     | expect (changed (crc32.prepare 0) (from_hex long) 0 0) to_be 1983121228
 
+  | it "reads headers and codes that end with the data"
+    | expect (gives "+\xc8\xc9\xca\xcb\xcc\xcd" "3b71f2d4e9336701") to_be 1
+    | expect (gives "+\xc8\xc9\xcaab" "3a71f214200200fdff6162") to_be 1
+    | expect (gives "+"    "010000ffff") to_be 1
+    | expect (gives "+abc" two_stored)   to_be 1
+    | expect (deflate.decode 259 (from_hex most_codes) |> size_of) to_be 259
+
+  | it "reads codes for the bytes below 20"
+    | expect (gives "+\x00\x00\x00" "05c0010500000000a0feaf0e02") to_be 1
+    | expect (gives "+\x00\x13\x07a" low_bytes) to_be 1
+
+  | it "repeats a length and zeros between the letters"
+    | expect (gives "+aia" "05c0b10900000080a05b1bfbff01e900") to_be 1
+    | expect (gives "+ala" "05c0b10900000080a05bdbfb7f960e")   to_be 1
+    | expect (gives "+aha" "05c0870900000800a05bdbfd7f81c407") to_be 1
+
+  | it "unpacks from an index of the data to one of a region"
+    | expect (unpacked 9 2 "00004b4c024100" |> same "7 9 ababab" |> as_number) to_be 1
+    | expect (unpacked 8 2 "00004b4c024100" |> same "too large"  |> as_number) to_be 1
+    | expect (unpacked 4 2 "00004b4c024100" |> same "too large"  |> as_number) to_be 1
+    | expect (unpacked 9 2 "00004b044100"   |> same "damaged 4"  |> as_number) to_be 1
+
+  | it "takes the bits behind the data as 0"
+    | expect (bits_at "\x01\x02\x03"         0)  to_be 197121
+    | expect (bits_at "\x01\x02\x03"         4)  to_be 12320
+    | expect (bits_at "\x01\x02\x03\x04\x05" 8)  to_be 84148994
+    | expect (bits_at "\x01\x02\x03\x04\x05" 16) to_be 328707
+    | expect (bits_at "\x01\x02\x03"         24) to_be 0
+
+  | it "puts values one behind the other"
+    | expect (three_values 0) to_be 31
+    | expect (three_values 1) to_be 363580911
+
+  | it "names each reason"
+    | expect (explains "the packed bytes end too early" deflate.cut) to_be 1
+    | expect (explains "the packed bytes are damaged" (deflate.damaged 5)) to_be 1
+    | expect (explains "the data is larger than the limit" deflate.too_large) to_be 1
+
+  | it "says cut where the rest could make it good"
+    // Within a distance, a length, and the number of a repetition.
+    | expect (gives "cut" "4b3c7112f8") to_be 1
+    | expect (gives "cut" "3b71f2d4e93367cf01c5") to_be 1
+    | expect (gives "cut" "4dc0b10900000080a05bfdff89d6e0") to_be 1
+    | expect (gives "cut" "6dc0010900000080a0adfe3fd181e0") to_be 1
+    | expect (gives "cut" zeros_cut) to_be 1
+    | expect (gives "cut" first_cut) to_be 1
+    // Within the three numbers of codes, where the first one is too large.
+    | expect (gives "cut" "3a71f2d4e93380fa") to_be 1
+    | expect (deflate.decode 2 (from_hex two_stored) |> is "too large") to_be 1
+
   | it "says where the damage is"
     | expect (deflate.decode 99 "\x03\x00\x00" |> is "damaged 2") to_be 1
     | expect (deflate.decode 99 "\x07" |> is "damaged 0") to_be 1
     | expect (deflate.decode 99 "\x01\x01\x00\xfe\xfea" |> is "damaged 1") to_be 1
+    // The kind of a block, the last one at the end of the data.
+    | expect (gives "damaged 3" "4a4c021c")   to_be 1
+    | expect (gives "damaged 4" "3a71f214e0") to_be 1
+    // Bits that no byte and no distance has.
+    | expect (gives "damaged 12" "02140007140000000080febf4e")   to_be 1
+    | expect (gives "damaged 13" "0dc0010900000080a0adfd3f9100") to_be 1
+    // The symbols 286 and 287 for a length and 30 for a distance.
+    | expect (gives "damaged 7" "3b71f2d4e933630000") to_be 1
+    | expect (gives "damaged 7" "3b71f2d4e933e30000") to_be 1
+    | expect (gives "damaged 2" "3b017c") to_be 1
+    | expect (deflate.decode 40000 (too_far 0) |> is "damaged 210") to_be 1
+    // A copy from before the start.
+    | expect (gives "damaged 8" "3b71f2d4e933678117000000") to_be 1
+    | expect (gives "damaged 8" "3b71f2d4e9336781e2") to_be 1
+    // 287 lengths, 31 distances and a wrong code for the lengths.
+    | expect (gives "damaged 7" "3a71f2d4e933807a00") to_be 1
+    | expect (gives "damaged 7" "3a71f2d4e93380020f") to_be 1
+    | expect (gives "damaged 6" "021480d9b66d")       to_be 1
+    | expect (gives "damaged 6" "3a0128000004fe")     to_be 1
+    // Repetitions past the last symbol and before the first one.
+    | expect (gives "damaged 19" too_many_zeros) to_be 1
+    | expect (gives "damaged 10" "021400170200000000800e") to_be 1
+    // No code for the end, bits left over, and too many codes.
+    | expect (gives "damaged 13" "021400070200000000405af9af00")   to_be 1
+    | expect (gives "damaged 13" "021400061400000000da5aff4704")   to_be 1
+    | expect (gives "damaged 14" "02140007140000000080b6d6ff1101") to_be 1
+    | expect (gives "damaged 14" "02140407040000000042b6fa7f4201") to_be 1
 
   | it "refuses what zlib refuses"
     // A bit that no distance has.
