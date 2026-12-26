@@ -23,6 +23,8 @@ let env.package.graph.names
 
 let env.package.graph.code
 
+let env.package.graph.signatures
+
 let env.package.graph.imports
 
 let env.package.graph.flow
@@ -100,19 +102,24 @@ let {pub} left_by :=
 // Choose for each function what it leaves. All its ends have to agree on that, and a
 // function that ends with a jump to another one leaves what that one does. So those
 // form groups. `main` leaves nothing, and neither does an import, which nothing ends
-// with. So its number stays 0.
+// with. So its number stays 0. A caller through a reference does not know which function it
+// calls, so one with a reference to it leaves nothing either.
 let {pub} choose :=
   | (b : bytes) (main : u32) : u32 -> (
     let first := imports.stop b;
     let _     := each b alone first;
     let _     := names.set_mark b main 0;
-    let _     := each b joined  first;
-    let _     := each b guessed first;
+    let _     := match signatures.has_any b with
+      | true  -> each b named first
+      | false -> 0;
+    let _ := each b joined  first;
+    let _ := each b guessed first;
     each b agreed first
   )
 
 let step := (
   | alone
+  | named
   | joined
   | guessed
   | agreed
@@ -129,6 +136,11 @@ let each :=
           let _ := names.set_mark   b f unknown;
           flow.survey b at
         )
+        | named   -> (
+          let end := flow.survey b at;
+          let _   := code.blocks b at |> cells.load b |> all_named b 0;
+          end
+        )
         | joined  -> (
           let end := flow.survey b at;
           let _   := code.blocks b at |> cells.load b |> join b f 0;
@@ -144,6 +156,24 @@ let each :=
           flow.survey b at
         );
       each b what next
+    )
+
+let all_named :=
+  | (b : bytes) (n count : u32) : u32 -> match n with
+    | _ when n = count -> 0
+    | _ -> (
+      let _ := flow.start b n |> code.after_list b |> named_from b (flow.ending b n);
+      all_named b (n + 1) count
+    )
+
+let named_from :=
+  | (b : bytes) (last at : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let _ := match code.operation b at = words.making with
+        | true  -> names.set_mark b (cells.load b (at + 2)) 0
+        | false -> 0;
+      code.after b at |> named_from b last
     )
 
 let known :=
@@ -177,7 +207,7 @@ let join :=
         | words.jump     -> 0
         | words.switch   -> 0
         | words.trap     -> 0
-        | words.tail_ref -> 0
+        | words.tail_ref -> names.set_mark b (group b f) 0
         | words.endless  -> 0;
       join b f (n + 1) count
     )
@@ -277,7 +307,7 @@ let behind :=
     | words.calling     -> cells.load b (at + 2) |> left_by b |> known
     | words.on_floats   -> n
     | words.referring   -> n
-    | words.calling_ref -> n
+    | words.calling_ref -> 0
     | words.atomic      -> n
     | words.formless    -> n
     | words.charging -> match code.operation b at |> words.charge_of with

@@ -1,0 +1,65 @@
+// References on x86-64. One is the address of its function, in a spot like that of any other
+// value. A call goes there. The verifier has made sure that it comes from a `ref`, so nothing
+// looks at it before.
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.jumps
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.layout
+
+let env.package.arch.values
+
+let {pub} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> to
+    | _ -> (
+      let d := values.target b v;
+      cells.load b (at + 2)
+        |> address b d to
+        |> values.keep b v d
+    )
+
+let address :=
+  | (b : bytes) (d to f : u32) : u32 -> jumps.to_function b (branches.address d) f to
+
+// Where a call or a jump finds its reference once the values that it passes are in their
+// places. Those only change the first registers and r11. A call finds it in its own spot if
+// that is none of them.
+let {pub} for_call :=
+  | (b : bytes) (at to : u32) : (encoder.place, u32) -> (
+    let v := cells.load b (at + 2);
+    match is_passed b at v with
+      | true  -> aside b v to
+      | false -> (values.place b v, to)
+  )
+
+// The frame is gone before a jump, and the function has given back the registers that live
+// across a call.
+let {pub} for_jump :=
+  | (b : bytes) (at to : u32) : (encoder.place, u32) -> (
+    let v := cells.load b (at + 2);
+    match bank.last_free < tables.spot b v with
+      | true  -> aside b v to
+      | false -> for_call b at to
+  )
+
+// Whether one of the values that go to a register gets that of the reference.
+let is_passed :=
+  | (b : bytes) (at v : u32) : bool -> match tables.spot b v with
+    | _ when bank.passing < tables.spot b v -> false
+    | _ -> tables.spot b v < cells.load b (at + 6) + 1
+
+let aside :=
+  | (b : bytes) (v to : u32) : (encoder.place, u32) -> (
+    let place := encoder.fixed layout.aside;
+    let (x, next) := values.in_register b v bank.spare to;
+    (place, encoder.store b 1 x place next)
+  )

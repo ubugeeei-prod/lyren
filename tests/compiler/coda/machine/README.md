@@ -60,7 +60,7 @@ REQUEST | ASSEMBLY | CODE
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
 an assembler: Apple clang 17.0.0, and GNU as 2.42 for the five others. GNU as 2.38 gave the
-codes for floats on aarch64 and x86-64, and GNU as 2.42 those of the others. It also gave
+codes for floats and for calls through an address on aarch64 and x86-64, and GNU as 2.42 those of the others. It also gave
 those of the accesses of two bytes, of the loads and stores with an address in a register
 and of `rep movsb` and `rep stosb`. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
@@ -201,7 +201,9 @@ on the model.
 NAME | MODULE | EXPORT RESULTS HALF... | ANSWER
 ```
 
-An answer that starts with `unsupported` is what the lowerer says in place of a file.
+An answer that starts with `unsupported` is what the lowerer says in place of a file. The line
+`ref_called` calls through a [reference](../../../../coda/graph/references.md), so its address has to
+be right without a relocation.
 
 The file knows no types, so the request has the number of results and both
 halves of each input. ANSWER is what the entry returned, and after a 0 both

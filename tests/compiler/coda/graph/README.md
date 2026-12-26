@@ -59,6 +59,9 @@ hold.
 | [fullest](modules/fullest.json) | The last bytes of the largest memory that the interpreter keeps |
 | [ordered](modules/ordered.json) | Atomic forms and fences in front of each pass, see [below](#passes) |
 | [pointed](modules/pointed.json) | A reference that no list of types names |
+| [through](modules/through.json) | A reference that is used twice, over a call and in blocks below its own |
+| [indirect](modules/indirect.json) | Calls through references right where the units or the room end, with inputs in other places and on the stack, and cycles of them whose charges show no bound |
+| [called](modules/called.json) | The same kinds of calls as a [program of this machine](../../../../lyren/build/tests/README.md) |
 | [most](modules/most.json) | A memory of 1 GiB and its last bytes |
 | [top](modules/top.json) | The largest memory, which ends at 2^32: accesses, `copy` and `fill` at its end, at literals around 2^31 and with more values than registers |
 | [top_long](modules/top_long.json) | A word of 64 bits in the largest memory |

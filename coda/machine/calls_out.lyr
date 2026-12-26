@@ -7,6 +7,12 @@
 //
 // A call takes at least the six bytes of an entry, and more cells stand in front of the
 // first one than the end of the list takes. So no call is overwritten before it is read.
+//
+// A call through a reference can go to each function that has the signature and that a `ref`
+// names. The signature stands for all of them: it has a number behind those of the
+// functions, and a list of its own with a tail call to each. So it takes nothing itself, and
+// a way through it is as deep as the deepest of these functions. Only a `ref` that can run
+// counts, since a reference comes from nowhere else.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -20,6 +26,8 @@ let env.package.graph.text
 let env.package.graph.imports
 
 let env.package.graph.code
+
+let env.package.graph.signatures
 
 let env.package.graph.flow
 
@@ -40,21 +48,43 @@ let {pub} collect :=
   | (b : bytes) (main : u32) : bool -> (
     let _ := cells.store4 b tables.balanced 1;
     let _ := cells.store4 b tables.waiting  0;
-    let _ := cells.clear b (tables.reach 0) (names.count b |> tables.reach);
+    let _ := cells.clear b (tables.reach 0) (rows b |> tables.reach);
+    let _ := cells.clear b tables.first_named tables.list_places;
     let _ := expect b main;
     let _ := functions b;
+    let _ := signatures.number b |> write_lists b 0 tables.named_lists;
     cells.load4 b tables.balanced = 1
   )
 
+// How many functions and signatures there are.
+let {pub} rows :=
+  | (b : bytes) : u32 -> names.count b + signatures.number b
+
+// Where the list of one of them starts.
+let {pub} list_of :=
+  | (b : bytes) (f : u32) : u32 -> match f < names.count b with
+    | true  -> names.code b f
+    | false -> cells.load4 b (tables.list_places + 4 * (f - names.count b))
+
+// Only a function takes some of the stack.
+let {pub} frame :=
+  | (b : bytes) (f : u32) : u32 -> match f < names.count b with
+    | true  -> names.frame b f
+    | false -> 0
+
 let {pub} is_reached :=
-  | (b : bytes) (f : u32) : bool -> cells.load b (tables.reach f + 12) = 1
+  | (b : bytes) (f : u32) : bool -> cells.load b (tables.reach f |> reached) = 1
+
+// In the row of a function or a signature.
+let reached :=
+  | (row : u32) : u32 -> row + 12
 
 // Put a function on the list of those to look at, unless it was there before.
 let expect :=
   | (b : bytes) (f : u32) : u32 -> match is_reached b f with
     | true  -> 0
     | false -> (
-      let _     := cells.store b (tables.reach f + 12) 1;
+      let _     := cells.store b (tables.reach f |> reached) 1;
       let count := cells.load4 b tables.waiting;
       let _     := cells.store b (tables.queue + 2 * count) f;
       cells.store4 b tables.waiting (count + 1)
@@ -219,20 +249,33 @@ let write_blocks :=
 let write_block :=
   | (b : bytes) (at taken to : u32) : u32 -> match code.form b at with
     | words.on_floats   -> write_block b (code.after b at) taken to
-    | words.referring   -> write_block b (code.after b at) taken to
-    | words.calling_ref -> write_block b (code.after b at) taken to
-    | words.atomic      -> write_block b (code.after b at) taken to
+    | words.referring   -> (
+      let _ := code.signature b at - signatures.first |> name b (cells.load b (at + 2));
+      write_block b (code.after b at) taken to
+    )
+    | words.calling_ref -> (
+      let following := code.after b at;
+      let next      := signature_of b at |> add_entry b keeps taken to;
+      write_block b following taken next
+    )
+    | words.atomic   -> write_block b (code.after b at) taken to
     | words.formless -> match code.finish b at with
-      | words.tail     -> add_entry b reuses (cells.load b (at + 2)) 0 to
+      | words.tail     -> (
+        let f := cells.load b (at + 2);
+        let _ := expect b f;
+        add_entry b reuses 0 to f
+      )
       | words.return   -> to
       | words.jump     -> to
       | words.switch   -> to
       | words.trap     -> to
-      | words.tail_ref -> to
+      | words.tail_ref -> signature_of b at |> add_entry b reuses 0 to
       | words.endless  -> to
     | words.calling  -> (
       let following := code.after b at;
-      let next      := add_entry b keeps (cells.load b (at + 2)) taken to;
+      let f         := cells.load b (at + 2);
+      let _         := expect b f;
+      let next      := add_entry b keeps taken to f;
       write_block b following taken next
     )
     | words.charging -> (
@@ -244,9 +287,13 @@ let write_block :=
     | words.single   -> write_block b (code.after b at) taken to
     | words.acting   -> write_block b (code.after b at) taken to
 
+// The number that stands for the signature of a call.
+let signature_of :=
+  | (b : bytes) (at : u32) : u32 ->
+    names.count b + code.signature b at - signatures.first
+
 let add_entry :=
-  | (b : bytes) (it : way) (f taken to : u32) : u32 -> (
-    let _   := expect b f;
+  | (b : bytes) (it : way) (taken to f : u32) : u32 -> (
     let bit := match it with
       | keeps  -> 0
       | reuses -> 1;
@@ -254,6 +301,48 @@ let add_entry :=
     let _ := cells.store4 b (to + 2) taken;
     to + entry_size
   )
+
+// A `ref` can run here. The functions of signature s form a chain. Each cell of it has the
+// number of a function plus one, or `chain_end` behind the last one.
+let chain_end := 65535
+
+let name :=
+  | (b : bytes) (f s : u32) : u32 -> (
+    let next   := tables.next_named  + 2 * f;
+    let first  := tables.first_named + 2 * s;
+    let others := cells.load b first;
+    match cells.load b next with
+      | 0 -> (
+        let _ := match others with
+          | 0 -> cells.store b next chain_end
+          | _ -> cells.store b next others;
+        let _ := cells.store b first (f + 1);
+        expect b f
+      )
+      | _ -> 0
+  )
+
+// Write the list of each signature. The search starts at each of them as well, since a call
+// with a charge does not lead it there.
+let write_lists :=
+  | (b : bytes) (s to stop : u32) : u32 -> match s with
+    | _ when s = stop -> to
+    | _ -> (
+      let _    := cells.store4 b (tables.list_places + 4 * s) to;
+      let _    := cells.store b (names.count b + s |> tables.reach |> reached) 1;
+      let next := cells.load b (tables.first_named + 2 * s) |> write_chain b to;
+      let _    := cells.store b next 65535;
+      write_lists b (s + 1) (next + 2) stop
+    )
+
+let write_chain :=
+  | (b : bytes) (to n : u32) : u32 -> match n with
+    | 0 -> to
+    | _ when n = chain_end -> to
+    | _ -> (
+      let next := n - 1 |> add_entry b reuses 0 to;
+      cells.load b (tables.next_named + 2 * (n - 1)) |> write_chain b next
+    )
 
 // Read the list. Its end is the place of the last cell.
 let {pub} is_end :=

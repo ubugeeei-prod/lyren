@@ -94,8 +94,9 @@ address as a C function pointer.
 The reader, the verifier, the interpreter and the passes have these
 [references](../../graph/references.md). A `ref` to an import and an export that takes or
 gives a reference are invalid. The compilers for
-[WebAssembly and WASI](../../graph/references.md#in-webassembly) translate them with a table.
-The lowerers answer `unsupported type` or `unsupported instruction`.
+[WebAssembly and WASI](../../graph/references.md#in-webassembly) translate them with a table,
+and the lowerers for [x86-64 and aarch64](../../graph/references.md#on-a-processor) with code
+addresses. The other lowerers answer `unsupported type` or `unsupported instruction`.
 
 ## F1
 

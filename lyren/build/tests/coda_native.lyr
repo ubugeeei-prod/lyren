@@ -316,23 +316,55 @@ let refuses_rows :=
 // The program gets the number 0, which asks for all rows that do not trap. It writes the
 // number of each wrong one.
 let rows_agree :=
-  | (at : place) (module : u32) : u32 -> (
+  | (at : place) (module : u32) : u32 -> match made_here at "float_rows" module with
+    | refused (program, why) -> refuses_rows program why
+    | given path -> (
+      let status := filter_status path (literal "\x00\x00");
+      let _      := ensure (status = 0) "A program with floats failed.\n";
+      ensure (length (stream 1) = 0) "A row of floats has another result.\n"
+    )
+
+// A program for this machine, as the path to it.
+let made_here :=
+  | (at : place) (name : bytes) (module : u32) : step -> (
     let place (coda := coda, kind := kind, ..) := at;
     let made := match kind with
       | linux      -> program_of coda module
       | mac (_, _) -> object_of coda module;
     match made with
-      | refused (program, why) -> refuses_rows program why
-      | given code -> (
-        let name := literal "float_rows";
-        let path := match kind with
-          | linux      -> keep_program (native_dir at) name code
-          | mac (_, _) -> link_object at (native_dir at) name code;
-        let status := filter_status path (literal "\x00\x00");
-        let _      := ensure (status = 0) "A program with floats failed.\n";
-        ensure (length (stream 1) = 0) "A row of floats has another result.\n"
-      )
+      | refused why -> refused why
+      | given code  -> match kind with
+        | linux      -> given (keep_program (native_dir at) (literal name) code)
+        | mac (_, _) -> given (link_object at (native_dir at) (literal name) code)
   )
+
+// No filter has references to functions either. The module calls through them with inputs
+// in registers and on the stack, in a loop of tail calls and in a recursion that pays for
+// its stack.
+let check_references :=
+  | (at : place) : u32 -> (
+    let place (coda := coda, ..) := at;
+    let module := literal "tests/compiler/coda/graph/modules/called.json" |> file;
+    let _      := calls_agree at module;
+    match improved coda "called" (append (literal "all\n") module) with
+      | given better           -> calls_agree at better
+      | refused (program, why) -> refuses_calls program why
+  )
+
+let refuses_calls :=
+  | (program : bytes) (why : u32) : u32 -> (
+    let _ := refusal_line "called" program why;
+    fail "Coda refused a program with references.\n"
+  )
+
+let calls_agree :=
+  | (at : place) (module : u32) : u32 -> match made_here at "called" module with
+    | refused (program, why) -> refuses_calls program why
+    | given path -> (
+      let status := filter_status path 0;
+      let _      := ensure (status = 0) "A program with references failed.\n";
+      ensure (is (stream 1) "CBABDBFACE") "A call through a reference went wrong.\n"
+    )
 
 // Programs with imports of C on a Mac. The compiler of the system makes the functions,
 // and the usual linker joins them with the object of Coda. The rows and the module are
