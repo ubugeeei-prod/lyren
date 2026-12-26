@@ -169,8 +169,8 @@ input that has ended is not asked again.
 
 ### Wide accesses and ranges
 
-[flat.lyr](flat.lyr) has the accesses of two and eight bytes. They add 1 and 7 to the
-address before the comparison, and need no aligned address.
+[access.lyr](access.lyr) has the accesses of two and eight bytes as well. They add 1 and 7 to
+the address before the comparison, and need no aligned address.
 
 `copy` and `fill` have a [routine](ranges.lyr) each. It takes its operands in x15 to x17 and
 changes no other register, so no value has to move. The routine compares the ends of all
@@ -291,7 +291,6 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [operations.lyr](operations.lyr) | Operations, conversions and comparisons on registers |
 | [access.lyr](access.lyr) | Loads and stores, and the test of an address |
-| [flat.lyr](flat.lyr) | Accesses of two and eight bytes, and the calls that copy and fill |
 | [charges.lyr](charges.lyr) | Units and room |
 | [lower.lyr](lower.lyr) | The names of the [shared lowerer](../../machine/README.md#registers-only) |
 | [streams.lyr](streams.lyr) | The buffers for input and output |

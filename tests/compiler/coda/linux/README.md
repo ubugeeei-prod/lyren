@@ -68,11 +68,10 @@ The other targets have to [refuse](../machine/README.md) the module.
 [refused.txt](refused.txt) changes a program, so that it has start data, which no lowerer
 knows yet. Every target has to refuse it with the stated line.
 
-x86-64 and aarch64 have the [actions of flat memory](../../../../coda/graph/README.md#actions).
-They run the [runs of flat.txt](../graph/README.md#runs), and the programs of
+Every target has the [actions of flat memory](../../../../coda/graph/README.md#actions). It
+runs the [runs of flat.txt](../graph/README.md#runs), and the programs of
 [flat.txt](flat.txt) here, whose units end right before a `copy`, a `fill` or an access that
-would trap. The other targets have to refuse each of these actions, and the lines of
-[flatless.txt](flatless.txt) have the form of those in refused.txt.
+would trap.
 
 ```text
 NAME | MODULE | REQUEST | END

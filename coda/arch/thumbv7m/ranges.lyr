@@ -1,0 +1,163 @@
+// The routines that copy and fill a range of the memory. Both compare the ends of their
+// ranges before they write the first byte. An address and a count together can be more than
+// 32 bits hold, so nothing is added before the comparison. All registers but r5 and r12 are
+// the same afterwards.
+//
+// All branches go back, and a name of a part is the place behind the code of the part before
+// it.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.steps
+
+// Where the operands come: the first address of the target, and that of the source or the
+// byte for all places. There is no third register, so the count goes to a word of the state
+// before the others come.
+let {pub} target := bank.spare
+
+let {pub} source := bank.other
+
+let {pub} count  := bank.spare
+
+let {pub} keep_count :=
+  | (b : bytes) (to : u32) : u32 -> encoder.store b count bank.entry steps.aside to
+
+let {pub} routines :=
+  | (b : bytes) (to : u32) : u32 -> match cells.load b places.memory with
+    | 0 -> to
+    | _ -> copy b to |> fill b
+
+// Most instructions are shorter for r0 to r3, so the operands move there. A fill has its
+// bytes in the place of the source.
+let onto      := 0
+
+let from      := 1
+
+let remaining := 2
+
+let some      := 3
+
+let all       := 15
+
+// What one step does with some bytes: copy them and go up, go down and copy them, or write
+// them and go up.
+let step := (
+  | upward
+  | downward
+  | filling
+)
+
+// The result is as if all bytes were read before the first one is written. If the target
+// starts inside of the source, the last bytes go first.
+let copy :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let start := finish b to;
+    let (backward, there) := passes b downward to start;
+    let (forward,  entry) := passes b upward   to there;
+    let _ := cells.store4 b tables.copy entry;
+    save b entry
+      |> inside b onto
+      |> inside b from
+      |> add b onto bank.memory
+      |> add b from bank.memory
+      |> encoder.operation b words.sub some onto from
+      |> encoder.compare b some remaining
+      |> branches.back b (branches.jump_if encoder.not_below) forward
+      |> add b onto remaining
+      |> add b from remaining
+      |> branches.back b branches.jump backward
+  )
+
+// The value first gets its lowest byte at all four places.
+let fill :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let start := finish b to;
+    let (forward, entry) := passes b filling to start;
+    let _ := cells.store4 b tables.fill entry;
+    save b entry
+      |> inside b onto
+      |> add b onto bank.memory
+      |> encoder.keep_bits b from from 8
+      |> encoder.literal b some 16843009
+      |> encoder.operation b words.mul from from some
+      |> branches.back b branches.jump forward
+  )
+
+// Go on in words as long as there are four bytes, then in single ones, and leave when none is
+// remaining. The first result is where that starts.
+let passes :=
+  | (b : bytes) (way : step) (done to : u32) : (u32, u32) -> (
+    let rest := one_step b way 1 to;
+    let word := encoder.compare_bits b remaining 0 rest
+      |> branches.back b (branches.jump_if encoder.equal) done
+      |> branches.back b branches.jump to;
+    let more := one_step b way 4 word;
+    let next := encoder.compare_bits b remaining 4 more
+      |> branches.back b (branches.jump_if encoder.not_below) word
+      |> branches.back b branches.jump rest;
+    (more, next)
+  )
+
+let one_step :=
+  | (b : bytes) (way : step) (n to : u32) : u32 -> match way with
+    | upward   ->
+      load b n to
+        |> store b some n
+        |> encoder.add_number b from from n
+        |> encoder.add_number b onto onto n
+        |> encoder.sub_number b remaining remaining n
+    | downward ->
+      encoder.sub_number b from from n to
+        |> encoder.sub_number b onto onto n
+        |> load b n
+        |> store b some n
+        |> encoder.sub_number b remaining remaining n
+    | filling  ->
+      store b from n to
+        |> encoder.add_number b onto onto n
+        |> encoder.sub_number b remaining remaining n
+
+let load :=
+  | (b : bytes) (n to : u32) : u32 -> match n with
+    | 1 -> encoder.load_byte b some from 0 to
+    | _ -> encoder.load b some from 0 to
+
+let store :=
+  | (b : bytes) (x n to : u32) : u32 -> match n with
+    | 1 -> encoder.store_byte b x onto 0 to
+    | _ -> encoder.store b x onto 0 to
+
+let add :=
+  | (b : bytes) (x y to : u32) : u32 -> encoder.operation b words.add x x y to
+
+let save :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.push b all to
+      |> encoder.move b onto target
+      |> encoder.move b from source
+      |> encoder.load b remaining bank.entry steps.aside
+
+let finish :=
+  | (b : bytes) (to : u32) : u32 -> encoder.pop b all to |> encoder.return b
+
+// Trap if the address is behind the memory, or if fewer bytes than the count follow it.
+let inside :=
+  | (b : bytes) (x to : u32) : u32 ->
+    encoder.literal b some (65536 * cells.load b places.memory) to
+      |> encoder.take b some some x
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.trap
+      |> encoder.compare b some remaining
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.trap

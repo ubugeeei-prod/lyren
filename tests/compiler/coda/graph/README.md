@@ -104,7 +104,7 @@ Those of [flat.txt](flat.txt) have it too, for the module [flat](modules/flat.js
 run them. Each run is also wrapped as a program for WASI, whose scratch page lies right behind
 the memory, so a range that leaves the memory has to trap there without the help of the
 engine. The suite builds that compiler with a limit one byte too far, and the engine has to
-notice it. No lowerer for a processor has them yet. [flat.lyr](flat.lyr) holds each write to
+notice it. [flat.lyr](flat.lyr) holds each write to
 a rule for the single byte: it is the new one where the action writes, and else the old one.
 After a trap all 65,536 are the old ones. Its addresses and counts are drawn, and most lie at
 an end of the memory. The suite also builds it with a copy that overwrites bytes before it
