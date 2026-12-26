@@ -1,0 +1,62 @@
+// A local that let x := mut e; made and that a call lends exclusively, where the use does
+// not show it: the input has the type of a letter, as in id x, or the loan goes into
+// another value, as in some x. The checker names such uses, see lend_to_letter there.
+
+// Whether an owned local is lent to a letter or into another value, which the checker
+// tells. A name that holds a loan already passes that on as any use of it does.
+let lends_name :=
+  | (b v : bytes) (place : u32) : bool -> match node_kind b place = tree_name with
+    | false -> false
+    | true  -> match demands_loan v place with
+      | false -> false
+      | true  -> (
+        let found := local_use b v place;
+        match found with
+          | 0 -> false
+          | _ -> run_binding_state v (found - 1) = held_owner
+      )
+
+// The loan of such a local, which holds this value. If the unit writes no whole place,
+// nobody can tell it from the value.
+let lend_name :=
+  | (b v : bytes) (name value : u32) : u32 -> (
+    let at := node_start b name;
+    match true with
+      | _ when run_halted v                         -> 0
+      | _ when value_kind v value = value_loan      -> value
+      | _ when run_marked v mark_pointers           -> lacking v lacking_loan at
+      | _ when whole_array v value                  -> lent_array v value at
+      | _ when opposite (run_marked v mark_updates) -> value
+      | _ when bears_resource v value               -> exclusive_node v value at
+      | _ when opposite (writable v value)          -> lacking v lacking_loan at
+      | _ -> lend_part b v name reads_writes value
+  )
+
+// What some, ok or another word of the prelude takes. If nothing writes a local there, a
+// loan of an owner would drop with the value around it, so that is unsupported.
+let evaluate_payload :=
+  | (b v : bytes) (argument : u32) : u32 -> (
+    let place := inside_parentheses b argument;
+    match lends_name b v place with
+      | false -> evaluate b v argument take_consume
+      | true  -> (
+        let lent := evaluate b v place take_loan |> lend_name b v place;
+        match true with
+          | _ when run_halted v          -> 0
+          | _ when bears_resource v lent -> lacking v lacking_loan (node_start b place)
+          | _                            -> lent
+      )
+  )
+
+// The value of an argument in a unit that may write a place or lends one to a letter.
+let given_place :=
+  | (b v : bytes) (pattern argument mode state : u32) : u32 -> (
+    let place := inside_parentheses b argument;
+    let moves := state = held_owner;
+    match true with
+      | _ when passes_element b v pattern argument state ->
+        pass_element b v (read_place b v argument)
+      | _ when opposite moves                  -> evaluate b v argument mode
+      | _ when opposite (lends_name b v place) -> evaluate b v argument mode
+      | _ -> evaluate b v place take_loan |> lend_name b v place
+  )
