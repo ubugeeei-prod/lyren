@@ -464,7 +464,8 @@ let length_open :=
 // xs[i] := e; is a call that lends xs alone, then runs the index, its check and
 // e, and stores. So e may read xs, and any other exclusive use of it conflicts.
 // The write has the state that a push has. xs may be a field, as in p.xs[i] := e;, and
-// e may then write any other field of p. root is the name that this path starts with. See
+// e may then write any other field of p. It may also exchange elements, see start_call.
+// root is the name that this path starts with. See
 // assign_element.
 let store_element :=
   | (b e : bytes) (node operand root held : u32) : u32 -> (
@@ -481,16 +482,21 @@ let store_element :=
     let _       := match lend_input b e domain operand use_exclusive with
       | true  -> 0
       | false -> reject_rule e rule_type at;
-    let lent := end_argument b e callee operand 0 1 base;
-    let _    := check_bounds b e (unwrapped b target) index held;
-    let _    := match elaborate_failed e with
+    let lent    := end_argument b e callee operand 0 1 base;
+    let row     := reserve_vector b e target lent;
+    let _       := check_bounds b e (unwrapped b target) index held;
+    let written := enter_write b e target root;
+    let _       := match elaborate_failed e with
       | true  -> 0
       | false -> checked_as b e value element;
+    let _ := store_write e written;
     let _ := match elaborate_failed e with
       | true  -> 0
       | false -> check_move b e operand;
     let _ := close_call e around;
-    let _ := end_loans e lent (prim type_unit);
+    let _ := match row with
+      | 0 -> end_loans e lent (prim type_unit)
+      | _ -> claim_vector e (row - 1) (lent - 1) (node_start b operand);
     let _ := end_value e base held_by_value false;
     let _ := keeps_element e element at;
     let _ := match selects_part b operand with
