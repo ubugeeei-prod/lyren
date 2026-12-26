@@ -14,8 +14,11 @@ work in the open issues. See the [cases](../tests/README.md).
 ## Implementation questions
 
 The linked chapters determine the expected behavior. A pending case
-identifies a gap in a particular implementation phase. Keep the issue
-open until that behavior has been checked on its required targets.
+identifies a gap in a particular implementation phase. Close a design
+question once the contract and observations answer it. Link both in
+the resolution. Track target support through the pending cases and
+implementation issues. When an issue explicitly requires execution,
+keep it open until that evidence is available.
 
 | Issue | Contract | Cases |
 | --- | --- | --- |
