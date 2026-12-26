@@ -585,8 +585,7 @@ have the rules for [guards and patterns](guards.md) and for
   may be lent shared again or copied: moving it and lending it
   exclusively are rejected. What an exclusive loan or a pointer may write
   agrees in its effects both ways, so a local that holds a pure function
-  fits no `mut (u32 -> u32 / log)`: the call could leave one that logs. An
-  argument that is no name is a new value and may take that type at once, as
+  fits no `mut (u32 -> u32 / log)`: the call could leave one that logs, as
   [EFF.ROW](../.x/tests/effects/rows/places.lyr) shows. An exclusive loan
   takes effect as its call starts, so a shared loan to another argument of
   the same call conflicts with it, as in `append stream stream` for a `mut`
@@ -621,8 +620,9 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and th
 - What a plain `let`, a declaration, an owned input or a name of a pattern binds is
   never lent exclusively, an ownership error at that place. It holds for values that
   copy too, since a copy made earlier or later could otherwise see the write.
-- What lies behind an exclusive loan may be lent on. A new value, as what a call gives,
-  is a place of its own. A match or a block only reads the place that it ends with, so
+- What lies behind an exclusive loan may be lent on. A new value has no place, so for
+  a `mut` input it is an ownership error. With `id : a -> a` the loan goes inward, and
+  `set (id x) 7` lends `x`. A match or a block only reads the place that it ends with, so
   `set (match b with | true -> x | false -> y) 7` is unsupported unless it is a loan.
 - The value may be a number, a truth value, a text, a product, a record, a sum, an
   option, a result, a cell, a box, an atomic cell, an owner of a nominal type, an
