@@ -59,6 +59,7 @@ use the same names for the same work.
 | `frame` | The part of the stack that a function uses, and values that are passed without a register |
 | `lower` | The functions. This can be the [shared lowerer](#with-the-shared-lowerer) |
 | `streams` | The buffers for input and output |
+| `flat` | For all but x86-64: `load16`, `load64`, `store16`, `store64`, `copy` and `fill`, which [actions.lyr](../machine/actions.lyr) calls. A processor without code for them passes on [flatless.lyr](../machine/flatless.lyr), which refuses each one |
 | `linux`, `macos`, `board` | What this system has to know about the processor. A processor without such a file has no programs for the system |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 

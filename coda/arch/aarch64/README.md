@@ -167,6 +167,17 @@ change no other register than x15 to x17, so a value can stay in x0 to x14. The
 output goes out before the program waits for more input, and at the end. An
 input that has ended is not asked again.
 
+### Wide accesses and ranges
+
+[flat.lyr](flat.lyr) has the accesses of two and eight bytes. They add 1 and 7 to the
+address before the comparison, and need no aligned address.
+
+`copy` and `fill` have a [routine](ranges.lyr) each. It takes its operands in x15 to x17 and
+changes no other register, so no value has to move. The routine compares the ends of all
+ranges in 64 bits before it writes the first byte. Then it goes on in words of eight bytes,
+and at the end in single ones. `copy` starts with the last bytes if the target starts
+inside of the source, so the result is that of a snapshot.
+
 ### Units and room
 
 The units are in x27 and the room is in x26. `spend` and `enter` subtract and
@@ -280,9 +291,11 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [operations.lyr](operations.lyr) | Operations, conversions and comparisons on registers |
 | [access.lyr](access.lyr) | Loads and stores, and the test of an address |
+| [flat.lyr](flat.lyr) | Accesses of two and eight bytes, and the calls that copy and fill |
 | [charges.lyr](charges.lyr) | Units and room |
 | [lower.lyr](lower.lyr) | The names of the [shared lowerer](../../machine/README.md#registers-only) |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
+| [ranges.lyr](ranges.lyr) | The routines that copy and fill a range of the memory |
 | [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |

@@ -103,13 +103,14 @@ except for the word of `load64` and `store64`. Addresses and counts are read wit
 | `["room"]` | | How many bytes are left |
 | `["stop",a]` | A word | No result. Ends the run with the low byte of a as its status. A producer puts `trap` behind it |
 
-Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have
-`send` and `stop`. Each other lowerer and the compiler refuse them as `unsupported
-instruction`. Only the interpreter and the [compilers for
-WebAssembly](#compile-a-module) have `load16`, `load64`, `store16`, `store64`, `copy`
-and `fill` so far. Every lowerer refuses them in the same way. A program for a board has
-no `i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of four
-bytes. The six are the first part of the [profile F0](../.x/spec/extensions.md#f0).
+Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
+and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
+The interpreter, the [compilers for WebAssembly](#compile-a-module) and the lowerers for
+x86-64 and [aarch64](../arch/aarch64/README.md) have `load16`, `load64`, `store16`,
+`store64`, `copy` and `fill`. The other lowerers refuse them in the same way. A program for
+a board has no `i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of
+four bytes. The six are the first part of the
+[profile F0](../.x/spec/extensions.md#f0).
 
 `copy` and `fill` trap if one of their bytes lies outside of the memory, and then they have
 written nothing. With a count of 0 an address can be the first one behind the memory, as

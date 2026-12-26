@@ -50,28 +50,39 @@ let {pub} store :=
 // In a store register 31 is a zero.
 let {pub} stored :=
   | (b : bytes) (v to : u32) : (u32, u32) -> match v with
-    | _ when constants.is_known b v -> match constants.low b v with
-      | 0 -> (31, to)
-      | _ -> bring.value b v bank.other to
-    | _                             -> bring.value b v bank.other to
+    | _ when is_zero b v -> (31, to)
+    | _                  -> bring.value b v bank.other to
+
+let is_zero :=
+  | (b : bytes) (v : u32) : bool -> match constants.is_known b v with
+    | false -> false
+    | true  -> match constants.is_nonzero b v with
+      | true  -> false
+      | false -> true
 
 // Find the address of an access, and trap if one of its bytes is outside of
 // the memory.
 let {pub} reach :=
-  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) -> match v with
-    | _ when constants.is_known b v -> fixed b (constants.low b v) many to
+  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) ->
+    find b v (beyond many) to
+
+// The same for an access whose last byte is so far from the first one. That is one less than
+// a power of two.
+let {pub} find :=
+  | (b : bytes) (v far to : u32) : (place, u32) -> match v with
+    | _ when constants.is_known b v -> fixed b (constants.low b v) far to
     | _ -> (
       let (x, next) := bring.value b v bank.spare to;
-      (register x, inside b x many next)
+      (register x, inside b x far next)
     )
 
 let fixed :=
-  | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
+  | (b : bytes) (n far to : u32) : (place, u32) -> (
     let next := match n with
-      | _ when n < memory_size b - beyond many -> to
-      | _ -> jumps.to_known b branches.jump tables.trap to;
+      | _ when n < memory_size b - far -> to
+      | _                              -> jumps.to_known b branches.jump tables.trap to;
     match n with
-      | _ when n < 4096 -> match n % (1 + beyond many) with
+      | _ when n < 4096 -> match n % (1 + far) with
         | 0 -> (number n, next)
         | _ -> anywhere b n next
       | _               -> anywhere b n next
@@ -81,26 +92,26 @@ let anywhere :=
   | (b : bytes) (n to : u32) : (place, u32) ->
     (register bank.spare, encoder.literal b bank.spare n 0 to)
 
-let memory_size :=
+let {pub} memory_size :=
   | (b : bytes) : u32 -> 65536 * cells.load b places.memory
 
 // A comparison holds up to 4,095 pages of 4096 bytes, which 255 pages of a module are.
 // The end of a larger memory is in a register.
 let inside :=
-  | (b : bytes) (x : u32) (many : width) (to : u32) : u32 -> (
+  | (b : bytes) (x far to : u32) : u32 -> (
     let pages := 16 * cells.load b places.memory;
     let next  := match pages < 4096 with
-      | true  -> below_number b x many (encoder.pages + pages) to
+      | true  -> below_number b x far (encoder.pages + pages) to
       | false ->
-        encoder.literal b bank.other (memory_size b - beyond many) 0 to
+        encoder.literal b bank.other (memory_size b - far) 0 to
           |> encoder.compare b 1 x bank.other;
     jumps.to_known b (branches.jump_if encoder.not_below) tables.trap next
   )
 
 // The sum has 64 bits, so the last byte of a word is never at 0 again.
 let below_number :=
-  | (b : bytes) (x : u32) (many : width) (limit to : u32) : u32 -> match many with
-    | one  -> encoder.compare_number b 1 x limit to
-    | four ->
-      encoder.add_number b 1 bank.other x 3 to
+  | (b : bytes) (x far limit to : u32) : u32 -> match far with
+    | 0 -> encoder.compare_number b 1 x limit to
+    | _ ->
+      encoder.add_number b 1 bank.other x far to
         |> encoder.compare_number b 1 bank.other limit

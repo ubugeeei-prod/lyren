@@ -29,6 +29,10 @@ functions and the parameters of all callers, until a constant stands first in th
 What is added behind it only leads through a table. `size b - 16` in a function is a register at
 the end of the state with the name of the function.
 
+Only the name tells the search what an access is. So do not give one of these names to a
+function that does something else. The search would take the number of a register for a
+place.
+
 Many modules have a constant with the same name, as `memory` is a register in one and a
 place in another one. [links.lyr](links.lyr) reads the imports of each file and gives a
 name the module that it has there. In a file without imports any declaration can be

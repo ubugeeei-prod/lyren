@@ -59,7 +59,9 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
-an assembler: Apple clang 17.0.0, and GNU as 2.42 for the five others. The suite needs no
+an assembler: Apple clang 17.0.0, and GNU as 2.42 for the five others. GNU as also gave
+those of the accesses of two bytes, of the loads and stores with an address in a register
+and of `rep movsb` and `rep stosb`. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
 difference:
 
