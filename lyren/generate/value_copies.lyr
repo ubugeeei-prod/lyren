@@ -55,15 +55,27 @@ let constructor_after :=
     | _ when constructs g index sum       -> index
     | _                                   -> constructor_after g sum (index + 1)
 
-// Whether a value is a row of words, from the part at an index on, that copied_word copies.
+// Whether a value is a row of words, from the part at an index on, that copied_word
+// copies. A sum that holds itself is not, which the depth tells.
 let words_copy :=
-  | (g : bytes) (ty index : u32) : bool -> match true with
-    | _ when opposite (owned ty)             -> true
-    | _ when is_array ty                     -> true
-    | _ when opposite (in_line ty)           -> false
-    | _ when index = part_count g ty         -> true
-    | _ when words_copy g (part_type g ty index) 0 -> words_copy g ty (index + 1)
-    | _                                      -> false
+  | (g : bytes) (ty index left : u32) : bool -> match true with
+    | _ when opposite (owned ty)   -> true
+    | _ when is_array ty           -> true
+    | _ when left = 0              -> false
+    | _ when sum_kind ty           ->
+      slots_copy g ty (constructor_after g (sum_index g ty) (sum_index g ty)) left
+    | _ when opposite (in_line ty) -> false
+    | _ when index = part_count g ty -> true
+    | _ when words_copy g (part_type g ty index) 0 (left - 1) ->
+      words_copy g ty (index + 1) left
+    | _ -> false
+
+let slots_copy :=
+  | (g : bytes) (ty index left : u32) : bool -> match true with
+    | _ when opposite (constructs g index (sum_index g ty)) -> true
+    | _ when opposite (words_copy g (declared_field g index 1) 0 (left - 1)) -> false
+    | _ when opposite (words_copy g (declared_field g index 2) 0 (left - 1)) -> false
+    | _ -> slots_copy g ty (index + 1) left
 
 // Whether nothing reads the value after this use. A statement before the one with the
 // use has ended. What it found may still lead into the value only through a local, so
@@ -178,7 +190,7 @@ let copy_part :=
   | (g b : bytes) (ty operand at : u32) : (u32, u32) -> match true with
     | _ when opposite (owned ty)                 -> (ty, operand)
     | _ when opposite (arrays_own g b ty 0 0 32) -> not_lowered g at
-    | _ when opposite (words_copy g ty 0)        -> not_lowered g at
+    | _ when opposite (words_copy g ty 0 32)        -> not_lowered g at
     | _                                          -> copy_value g b ty operand at
 
 // The words of the copy wait and then stand as one value, see values.lyr. A word that
@@ -222,7 +234,13 @@ let emit_copied :=
       let _      := emit_decimal  g extent;
       emit_byte g 41
     )
-    | _ when sum_kind ty   -> lacking g lacking_expression at
+    | _ when sum_kind ty   -> (
+      let _ := emit_byte    g 40;
+      let _ := call_helper  g helper_copy (sum_index g ty);
+      let _ := emit_text    g " m ";
+      let _ := emit_operand g b operand;
+      emit_byte g 41
+    )
     | _ when is_product ty -> (
       let part  := part_type g ty index;
       let width := words_of part;
@@ -248,3 +266,135 @@ let emit_carried :=
       | true  -> emit_copied g b own 0 (operand + 1) (i - 1) at
       | false -> emit_byte g 48
   )
+
+// The body of the helper that copies a sum. Its input v0 is the slot. A constructor
+// without a payload is a number and copies as it is. Any other one gets a slot of its
+// own. Its fields are v1 and v2, and the numbers from v3 on are those of its blocks.
+let emit_copier :=
+  | (g b : bytes) (sum : u32) : u32 -> (
+    let _ := emit_text g "m : bytes) (v0 : u32) : u32 -> match slot_tag m v0 with\n";
+    let _ := emit_slot_copies g b sum (constructor_after g sum sum);
+    emit_text g "    | _ -> v0\n"
+  )
+
+let emit_slot_copies :=
+  | (g b : bytes) (sum index : u32) : u32 -> match constructs g index sum with
+    | false -> 0
+    | true  -> (
+      let _ := match nullary g index with
+        | true  -> 0
+        | false -> emit_slot_copy g b index;
+      emit_slot_copies g b sum (index + 1)
+    )
+
+let emit_slot_copy :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let meaning := declared_meaning g index;
+    let first   := declared_field   g index 1;
+    let second  := declared_field   g index 2;
+    let fits    := fields_fit first second;
+    let behind  := payload_words first + 4;
+    let _       := emit_text    g "    | ";
+    let _       := emit_decimal g (constructor_tag meaning);
+    let _       := emit_text    g " -> (\n      let v1 := slot_first m v0;";
+    let _       := emit_text    g "\n      let v2 := slot_second m v0;";
+    let _       := emit_owner_copy g b first  1 3;
+    let _       := emit_owner_copy g b second 2 behind;
+    let _       := emit_text    g "\n      slot_hold m ";
+    let _       := emit_decimal g (constructor_layout meaning);
+    let _       := emit_byte    g 32;
+    let _       := emit_decimal g (constructor_tag meaning);
+    let used    := match fits with
+      | true  -> payload_words first
+      | false -> 1;
+    let _       := emit_field_copy g b first fits 1 3 0;
+    let _       := emit_field_copy g b second fits (used + 1) behind 0;
+    let left    := match fits with
+      | true  -> payload_limit - used - payload_words second
+      | false -> 0;
+    let _       := emit_payload g b 0 0 left;
+    emit_text g "\n    )\n"
+  )
+
+// The block of a field with owners of its own, see stage_owner: a copy of it, in which
+// copies of what the owners name take their places. The number of the type stays.
+let emit_owner_copy :=
+  | (g b : bytes) (ty field block : u32) : u32 -> match own_block ty with
+    | false -> 0
+    | true  -> (
+      let _ := emit_text     g "\n      let ";
+      let _ := emit_variable g block;
+      let _ := emit_text     g " := ";
+      let _ := emit_block_copy g field (words_of ty + 1);
+      let _ := emit_byte     g 59;
+      let _ := emit_owner_words g ty block 0;
+      emit_owner_puts g b ty block 0
+    )
+
+let emit_owner_words :=
+  | (g : bytes) (ty block i : u32) : u32 -> match i = words_of ty with
+    | true  -> 0
+    | false -> (
+      let _ := match reaches_owner g ty 0 i with
+        | false -> 0
+        | true  -> (
+          let _ := emit_text     g "\n      let ";
+          let _ := emit_variable g (block + 1 + i);
+          let _ := emit_text     g " := block_word m ";
+          let _ := emit_variable g block;
+          let _ := emit_byte     g 32;
+          let _ := emit_decimal  g (i + 1);
+          emit_byte g 59
+        );
+      emit_owner_words g ty block (i + 1)
+    )
+
+let emit_owner_puts :=
+  | (g b : bytes) (ty block i : u32) : u32 -> match i = words_of ty with
+    | true  -> 0
+    | false -> (
+      let _ := match reaches_owner g ty 0 i with
+        | false -> 0
+        | true  -> (
+          let _ := emit_text     g "\n      let _ := block_put m ";
+          let _ := emit_variable g block;
+          let _ := emit_byte     g 32;
+          let _ := emit_decimal  g (i + 1);
+          let _ := emit_byte     g 32;
+          let _ := emit_copied   g b ty 0 (block + 1) i 0;
+          emit_byte g 59
+        );
+      emit_owner_puts g b ty block (i + 1)
+    )
+
+let emit_block_copy :=
+  | (g : bytes) (block words : u32) : u32 -> (
+    let _ := emit_text     g "(block_copy m ";
+    let _ := emit_variable g block;
+    let _ := emit_byte     g 32;
+    let _ := emit_decimal  g (words * 4);
+    emit_byte g 41
+  )
+
+// What the new slot holds for a field, whose words in the old one start at word. Where
+// the fields do not fit, each of them has one word of the slot.
+let emit_field_copy :=
+  | (g b : bytes) (ty : u32) (fits : bool) (word block i : u32) : u32 -> match true with
+    | _ when own_block ty -> (
+      let _ := emit_byte g 32;
+      emit_variable g block
+    )
+    | _ when fits         -> match i = payload_words ty with
+      | true  -> 0
+      | false -> (
+        let _ := emit_byte   g 32;
+        let _ := emit_copied g b ty 0 word i 0;
+        emit_field_copy g b ty fits word block (i + 1)
+      )
+    | _ -> (
+      let _ := emit_byte g 32;
+      match payload_words ty with
+        | 0 -> emit_byte g 48
+        | 1 -> emit_copied g b ty 0 word 0 0
+        | _ -> emit_block_copy g word (payload_words ty)
+    )
