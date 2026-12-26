@@ -429,7 +429,7 @@ A grammar is introduced explicitly in a lexical scope and subject to ordinary vi
 ### Declaring operator groups
 
 Full dialect. Use ordinary definitions for group identity and operation.
-The prelude supplies precedence, operator and the descriptor values.
+The prelude supplies precedence, operator, mixfix and the descriptor values.
 They introduce no reserved words. Recognize their resolved origins in
 a declaration header. Do not run user code to discover grammar.
 
@@ -469,6 +469,26 @@ An occurrence elaborates to ordinary application after grouping.
 A partial application, a pipeline and a direct call select the same
 dictionary for the same inputs. The descriptor has no runtime payload.
 See [group cases](../tests/inference/operators/groups.lyr).
+
+### Mixfix declarations
+
+```lyren
+let band := precedence (above := sum, below := product, associativity := nonassoc)
+let (_ ∈ _ to _) := mixfix band contains
+```
+
+Start with a hole, a fresh infix symbol and a hole. Append one or more
+pairs of a literal identifier and a hole. The symbol identifies one
+pattern in scope. Each middle hole ends at its continuation word at the
+same nesting depth. Apply the group's precedence to the outer operands.
+The words introduce no names outside the pattern. Reject missing parts
+and competing interpretations.
+
+Read `x ∈ low to high` as `contains x low high`. Supply the inputs in
+source order. The whole parenthesized pattern names the same target,
+including all its overloads. Select a clause only after grouping.
+See the [implementation notes](../../elaborate/notation.md) for the
+current limits and an executable example with a typed macro.
 
 ### Operators as functions
 

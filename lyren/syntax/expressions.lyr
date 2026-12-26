@@ -201,7 +201,7 @@ let comparison :=
 // an operator of its own power to the loop that called it.
 let right_floor :=
   | (kind power : u32) : u32 -> match kind with
-    | _ when kind = token_power -> power
+    | _ when kind = token_power -> 128 + power
     | _                         -> power + 1
 
 // A link of a chain holds one comparison and its right operand.
@@ -427,6 +427,70 @@ let parse_operand :=
       | _                         -> parse_missing b missing_operand
   )
 
+// A full unit can introduce a private token for an operator. Its low six
+// bits give the group. The lexer never issues one. The table lives in the
+// parse scratch space before syntax_node_base and holds the transitive
+// relation. Equal groups consult only their own associativity.
+let fixity_cell :=
+  | (above below : u32) : u32 -> 132000 + above * 64 + below
+
+let fixity_take :=
+  | (b : bytes) (kind power floor : u32) : bool -> match true with
+    | _ when kind < 128 -> match true with
+      | _ when power = 0   -> false
+      | _ when floor < 128 -> opposite (power < floor)
+      | _ when floor = 140 -> power = 12
+      | _ -> fixity_order b power (floor - 128)
+    | _ when floor = 0 -> true
+    | _ when floor < 128 -> fixity_order b (kind - 128) (floor - 1)
+    | _ -> fixity_order b (kind - 128) (floor - 128)
+
+let fixity_order :=
+  | (b : bytes) (here parent : u32) : bool -> match true with
+    | _ when here = parent -> match get (b, fixity_cell here here) with
+      | 2 -> false
+      | 3 -> true
+      | _ -> fixity_conflict b
+    | _ when get (b, fixity_cell here parent) = 1 -> true
+    | _ when get (b, fixity_cell parent here) = 1 -> false
+    | _ -> fixity_conflict b
+
+let fixity_conflict :=
+  | (b : bytes) : bool -> (
+    let _ := count_repair b (cursor_start b);
+    false
+  )
+
+// A continuation token stops the middle hole. Each argument is linked
+// once, in order. The operation is a reference to the module's binding
+// of the glyph, with the span of its use, even under a local shadow.
+let parse_operation :=
+  | (b : bytes) (mode kind left : u32) : u32 -> (
+    let start := cursor_start b;
+    let end   := token_end b (cursor b);
+    let more  := get (b, token_row (cursor b) + 1);
+    let head  := new_node b tree_name token_name start end;
+    let _     := cursor_skip b;
+    let _     := link_after b head left;
+    let _     := parse_operation_inputs b mode kind left more;
+    let node  := new_node b tree_apply 0 (node_start b left) (cursor_after b);
+    adopt b node head
+  )
+
+let parse_operation_inputs :=
+  | (b : bytes) (mode kind last more : u32) : u32 -> match more with
+    | 0 -> link_after b last (parse_infix b mode kind)
+    | _ -> (
+      let middle := parse_infix b mode 0;
+      let _      := link_after b last middle;
+      match cursor_kind b with
+        | 127 -> (
+          let _ := cursor_skip b;
+          parse_operation_inputs b mode kind middle (more - 1)
+        )
+        | _ -> count_repair b (cursor_start b)
+    )
+
 // Test for a bar that stops the clause body before consulting precedence.
 let parse_infix_rest :=
   | (b : bytes) (mode floor left : u32) : u32 -> (
@@ -434,8 +498,10 @@ let parse_infix_rest :=
     let power := binding_power kind;
     match kind with
       | 124 when stops_at_bar mode -> left
-      | _ when power = 0           -> left
-      | _ when power < floor       -> left
+      | _ when opposite (fixity_take b kind power floor) -> left
+      | _ when 127 < kind -> match step b (cursor_start b) with
+        | false -> left
+        | true  -> parse_infix_rest b mode floor (parse_operation b mode kind left)
       | _ when chained b kind left -> left
       | _ when step b (cursor_start b) -> (
         let start   := cursor_start b;

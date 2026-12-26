@@ -10,24 +10,13 @@ rules.
 [lyr check](../build/next.md) runs
 the filters below on a file or on several that it joins.
 
-The checker does not parse. The parse filter writes a tree image that the
-checker loads, so its unit carries only the parser's arena. Build the parse filter from the ten
-parser sources `arena.lyr`, `tokens.lyr`, `reorder.lyr`, `lexer.lyr`, `names.lyr`,
-`blocks.lyr`, `kinds.lyr`, `expressions.lyr`, `groups.lyr` and
-`clauses.lyr`, then
-[integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and
-[link.lyr](link.lyr), which link the [modules](modules.md) of a unit,
-[columns.lyr](columns.lyr) and [arms.lyr](arms.lyr), which make
-[clauses by pattern](declarations.md) one clause,
-[scopes.lyr](scopes.lyr), which makes `let _ := with h;` a scope,
-[stages.lyr](stages.lyr), which marks `comptime`,
-[operations.lyr](operations.lyr), which lets an [operation](host.md) call the host,
-[bodies.lyr](bodies.lyr), [handlers.lyr](handlers.lyr),
-[misplaced.lyr](misplaced.lyr), [rests.lyr](rests.lyr) and [afters.lyr](afters.lyr),
-which make calls of the [handlers of a unit](handlers.md),
-[leaves.lyr](leaves.lyr) for what every reader asks of names and numbers,
-[text_arms.lyr](text_arms.lyr), which asks for a [text in a
-pattern](guards.md#text-patterns) in the guard, and [parse.lyr](parse.lyr).
+The parse filter builds a tree image for the checker. The files in
+[parse.files](parse.files) give the source order. The filter reads
+[notation and typed macros](notation.md), links [modules](modules.md),
+joins [clauses by pattern](declarations.md) and resolves scopes,
+`comptime`, [operations](host.md) and [handlers](handlers.md).
+It also moves [text patterns](guards.md#text-patterns) into guards.
+
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
