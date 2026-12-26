@@ -1,0 +1,93 @@
+// An element of a vector that owns nothing but arrays copies where a value is asked: into
+// a local, an argument, a result, an arm and another element. A later write to
+// the element does not reach the copy. The elements are records, tuples and options,
+// and one vector is a field.
+let r := arena 4096
+
+let crate := (tag : u8, xs : array u32 3)
+
+let shelf := (n : u32, vs : vector crate)
+
+let make : u32 -> crate :=
+  | n -> crate (tag := 1, xs := [n, n + 1, n + 2])
+
+let look : ref crate -> u32 :=
+  | c -> c.xs[0] * 100 + c.xs[2]
+
+let take : crate -> u32 :=
+  | c -> c.xs[0] * 100 + c.xs[2]
+
+let set : mut crate -> () / state :=
+  | c -> (c.xs[2] := 7;)
+
+let from : ref (vector crate) -> crate / fail bounds :=
+  | v -> v[1]
+
+let two : () -> vector crate / alloc, fail oom, state :=
+  | () -> (
+    let vs := mut (vector.empty_in r ());
+    vector.push (make 1) vs;
+    vector.push (make 2) vs;
+    vs
+  )
+
+let named : () -> (u32, u32, u32, u32, u32)
+  / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let vs := mut (two ());
+    let c  := vs[1];
+    set vs[1];
+    let d := from vs;
+    vs[1] := make 5;
+    let e := match vs[1] with
+      | x -> x;
+    let k := take vs[1];
+    mem.swap vs[0] vs[1];
+    set vs[0];
+    (look c, look d, look e, k, look vs[0])
+  )
+
+let moved : () -> (u32, u32, u32, u32)
+  / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let vs := mut (two ());
+    let c  := vs[1];
+    vector.push vs[0] vs;
+    vs[0] := vs[1];
+    let o := vector.pop vs;
+    vector.push (make 8) vs;
+    set vs[2];
+    let b := match o with
+      | some x -> take x
+      | none   -> 0;
+    (look c, b, look vs[0], look vs[2])
+  )
+
+let inside : () -> (u32, u32, u32)
+  / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let p := mut (shelf (n := 1, vs := two ()));
+    let c := p.vs[1];
+    set p.vs[1];
+    (look c, look p.vs[1], p.n)
+  )
+
+let others : () -> (u32, u32)
+  / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let ts : vector (u32, array u32 3) := mut (vector.empty_in r ());
+    let os : vector (option (array u32 3)) := mut (vector.empty_in r ());
+    vector.push (1, [1, 2, 3]) ts;
+    vector.push (some [4, 5, 6]) os;
+    let (_, t) := ts[0];
+    let o      := os[0];
+    ts[0] := (2, [0, 0, 0]);
+    os[0] := none;
+    let k := match o with
+      | some x -> x[1]
+      | none   -> 0;
+    (t[1], k)
+  )
+
+let main :=
+  | () -> (named (), moved (), inside (), others ())

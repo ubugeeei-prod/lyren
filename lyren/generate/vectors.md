@@ -54,6 +54,9 @@ value (2, 2, 7, 11)
   At the last levels of a function and in a test one call does all of this.
   The loan of a tuple, a record, an option or a result with owners is a copy of the
   words in its block, see [their loans](owners.md#loans).
+  One that owns nothing but arrays is lent only where a loan is expected or a field or an
+  index reads on. Anywhere else it copies with its arrays, so a later write to `xs[i]`
+  does not reach the copy, see `element_value`.
 - **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
   option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
@@ -120,6 +123,8 @@ local provider is a fault while a vector that it serves lives, see
 ## Not yet
 
 - A view of elements that own something, since no slice reads them.
+- A sum with an array in it as an element that is read by value or matched, since its slot
+  has no copy yet.
 - An element that is a vector, an array, a loan or a function, and a vector in a
   cell.
 - What a pattern names behind `xs[i]` cannot move, since the vector keeps the element.

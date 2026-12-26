@@ -33,6 +33,9 @@ say of them. The expected events and values come from the rules of
 | vector_steps | Functions as elements. The buffer moves two of them, a refused push gives one back and a pop another. | `r![4]`, then `value (42, ok 20, 35, 1)` |
 | vector_parts | `xs[i].b := e;` drops the old box once the new one stands there, `f xs[0].b` lends the box alone, and two elements are lent to one call, which swaps their boxes. | `heap+7`, `heap-4`, `heap+9`, `heap-2`, `value (4, 7, 9)` |
 | vector_parts_failing | A callee writes the box of the element that it got and fails after that. The element has the new box, which goes with the vector. | `heap+9`, `heap-2`, `heap-9`, `fail bounds` |
+| vector_copied | Elements with arrays copy into locals, arguments, a result, an arm, an option and another element, also from a field, a tuple and an option. Later writes, an exchange, a pop and pushes do not reach the copies. | each `r+` has its `r-`, `heap 0` and `value ((204, 207, 507, 507, 507), (204, 103, 204, 807), (204, 207, 1), (2, 5))` |
+| vector_copied_clause | A clause copies such an element and writes it after that, and another one gives a copy. The evaluator has no such capture yet, so the value comes from the rules. | `heap 0` and `value (205, 103, 107, 207)` |
+| vector_copied_sum | An element that is a sum with an array is read by value. Its slot has no copy yet. | unsupported expression at `vs` |
 | vector_part_late | A failure of `e` in `xs[0].b := e;` leaves the old box. | `log e runs` twice, `heap-2`, `fail bounds` |
 | vector_part_past | The index of `xs[i].n := e;` is past the end, so `e` never runs. | `heap-2`, `fail bounds`, no log |
 | box_wide | Boxes of a `u64`, a bool, a `u8` and an `option u32`, which a slot holds in its two words. Each event shows the first one. | `r+2`, `r+1`, `r+7`, `r+2`, `r-2`, `r-7`, `r-1`, `r-2` |
