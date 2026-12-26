@@ -18,6 +18,8 @@ let env.package.arch.forms
 
 let env.package.machine.witness
 
+let env.package.machine.widths.(eight, four, one, two, width, is_inside)
+
 let env.package.arch.encoder
 
 let env.package.arch.branches
@@ -125,14 +127,6 @@ let is_in_register :=
     | true  -> false
     | false -> values.register b v < 16
 
-// How many bytes an access takes.
-let width := (
-  | one
-  | two
-  | four
-  | eight
-)
-
 // The access has to happen even if nobody reads the result, since it can trap.
 let load :=
   | (b : bytes) (at v : u32) (many : width) (to : u32) : u32 -> (
@@ -190,12 +184,12 @@ let store_register :=
       | eight -> encoder.store b 1 x target to
 
 // The value is in the frame or a long literal, so it needs the register of the lowerer. If
-// the address is in the frame as well, rax helps out.
+// the address needs it as well, rax helps out.
 let store_brought :=
   | (b : bytes) (at v : u32) (many : width) (to : u32) : u32 -> (
     let place := cells.load b (at + 2);
     match place with
-      | _ when is_in_slot b place -> (
+      | _ when takes_spare b place -> (
         let ready := encoder.store b 1 encoder.rax (encoder.fixed layout.aside) to
           |> values.bring b v encoder.rax;
         let (target, next) := reach b place many ready;
@@ -209,9 +203,10 @@ let store_brought :=
       )
   )
 
-let is_in_slot :=
+// Whether the address needs the register of the lowerer.
+let takes_spare :=
   | (b : bytes) (v : u32) : bool -> match constants.is_known b v with
-    | true  -> false
+    | true  -> constants.low b v |> is_far
     | false -> values.register b v = 16
 
 // Find the address of an access. The system stops one that is outside of the memory
@@ -228,18 +223,19 @@ let reach :=
 
 let fixed :=
   | (b : bytes) (n : u32) (many : width) (to : u32) : (encoder.place, u32) ->
-    match n with
-      | _ when n < 65536 * cells.load b places.memory - beyond many ->
-        (encoder.fixed (layout.memory + n), to)
-      | _ -> (encoder.fixed layout.memory, debts.trap b branches.jump to)
+    match is_inside b n many with
+      | false -> (encoder.fixed layout.memory, debts.trap b branches.jump to)
+      | true  -> match is_far n with
+        | false -> (encoder.fixed (layout.memory + n), to)
+        | true  -> (
+          encoder.at (bank.spare, layout.memory),
+          encoder.literal b bank.spare n 0 to
+        )
 
-// How far the last byte is from the first.
-let beyond :=
-  | (many : width) : u32 -> match many with
-    | one   -> 0
-    | two   -> 1
-    | four  -> 3
-    | eight -> 7
+// An instruction holds an address of 32 bits with a sign. One of 2^31 or more needs a
+// register, which has zeros above the number.
+let is_far :=
+  | (n : u32) : bool -> 2147483647 - layout.memory < n
 
 // A check right behind its comparison only needs the flags.
 let check :=

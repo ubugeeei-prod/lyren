@@ -1,7 +1,8 @@
 // The test in front of an access. An address is an i32 with copies of its sign above it,
-// so one of 2^31 or more has ones there. Without a sign it is above every end, and the
-// others are what they were. Nothing is added before the comparison, since the sum could
-// start again at zero.
+// so one of 2^31 or more has ones there. Without a sign it is above every end up to 2^31,
+// and the others are what they were. A larger memory has such addresses, so they first get
+// zeros above them. Nothing is added before the comparison, since the sum could start again
+// at zero.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -16,27 +17,33 @@ let env.package.arch.branches
 
 let env.package.machine.jumps
 
-let env.package.machine.widths.(beyond, width)
+let env.package.arch.steps
 
-// The first address at which such an access is not inside any more.
-let end_for :=
-  | (b : bytes) (many : width) : u32 -> (
-    let pages := cells.load b places.memory;
-    match pages with
-      | 0 -> 0
-      | _ -> 65536 * pages - beyond many
-  )
+let env.package.machine.widths.(end_for, is_inside, width)
 
-// Trap if one byte of an access is outside of the memory, for the address in x. This
-// changes the second free register.
+// Trap if one byte of an access is outside of the memory, for the address in x. Return the
+// register that has the address as a number of 64 bits from here on. This can be the first
+// free register, and the second one changes.
 let {pub} inside :=
-  | (b : bytes) (x : u32) (many : width) (to : u32) : u32 -> (
-    let w := branches.jump_if branches.below x bank.other |> branches.unless;
-    encoder.literal b bank.other (end_for b many) 0 to |> jumps.to_known b w tables.trap
+  | (b : bytes) (x : u32) (many : width) (to : u32) : (u32, u32) -> (
+    let (address, next) := without_sign b x to;
+    let (low, high) := end_for b many;
+    let w      := branches.jump_if branches.below address bank.other |> branches.unless;
+    let behind := encoder.literal b bank.other low high next
+      |> jumps.to_known b w tables.trap;
+    (address, behind)
   )
+
+// 32,768 pages end at 2^31.
+let without_sign :=
+  | (b : bytes) (x to : u32) : (u32, u32) ->
+    match cells.load4 b places.memory < 32769 with
+      | true  -> (x, to)
+      | false -> (bank.spare, steps.lowest b bank.spare x 32 to)
 
 // The same for an address that is known. Then only a trap has code.
 let {pub} known_inside :=
-  | (b : bytes) (n : u32) (many : width) (to : u32) : u32 -> match n with
-    | _ when n < end_for b many -> to
-    | _                         -> jumps.to_known b branches.jump tables.trap to
+  | (b : bytes) (n : u32) (many : width) (to : u32) : u32 ->
+    match is_inside b n many with
+      | true  -> to
+      | false -> jumps.to_known b branches.jump tables.trap to

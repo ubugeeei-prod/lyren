@@ -234,8 +234,9 @@ the same names in the directory of the processor pass their names on.
   other one takes one or two instructions for its result.
 - A division by zero gives some number and is a trap in Coda, so there is a test in front
   of it.
-- An address is compared without a sign, so one of 2 GiB or more is always outside.
-  Nothing is added to it before that, since the sum could start again at zero.
+- An address is compared without a sign, so one of 2 GiB or more is always outside of a
+  memory up to that size. For a larger one the address first gets zeros above it. Nothing is
+  added to it before the comparison, since the sum could start again at zero.
 - The units are taken away first, and then the rest is compared with zero. The room for
   frames is compared first.
 - Beyond the reach of a branch with a condition the opposite branch goes around a jump.
@@ -249,7 +250,8 @@ that a call of the system uses and those that it changes.
 ## Ranges of the memory
 
 `load16`, `load64`, `store16` and `store64` are loads and stores of another
-[width](widths.lyr), and the module `access` of a processor writes them all.
+[width](widths.lyr), and the module `access` of a processor writes them all. The memory can end
+at 2^32, which no `u32` holds, so [widths.lyr](widths.lyr) gives each end in two halves.
 
 `copy` and `fill` call a routine that stands once behind the code of a program with a
 memory. Its operands go to the registers that the module `ranges` names. If the processor

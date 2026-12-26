@@ -27,6 +27,8 @@ let env.package.arch.steps
 
 let env.package.arch.frame
 
+let env.package.machine.widths.(memory_size)
+
 // Where the operands come: the first address of the target, and that of the source or the
 // byte for all places. There is no third register, so the count goes to a word of the
 // program before the others come.
@@ -40,7 +42,7 @@ let {pub} keep_count :=
   | (b : bytes) (to : u32) : u32 -> encoder.store b count bank.memory steps.divisor to
 
 let {pub} routines :=
-  | (b : bytes) (to : u32) : u32 -> match cells.load b places.memory with
+  | (b : bytes) (to : u32) : u32 -> match cells.load4 b places.memory with
     | 0 -> to
     | _ -> copy b to |> fill b
 
@@ -157,10 +159,20 @@ let finish :=
       |> encoder.return b
 
 // Trap if the bytes from this address on are not all in the memory. The upper half of an
-// operand can have anything.
+// operand can have anything. A comparison holds a size below 2^32. For the largest memory
+// the number of bytes behind the address is compared, and no address is behind the end.
 let inside :=
-  | (b : bytes) (x to : u32) : u32 ->
-    encoder.lower_half b x x to
-      |> encoder.operation b words.add 1 some x remaining
-      |> encoder.compare_number_unsigned b 1 some (65536 * cells.load b places.memory)
-      |> jumps.to_known b (branches.jump_if encoder.more) tables.trap
+  | (b : bytes) (x to : u32) : u32 -> (
+    let next := encoder.lower_half b x x to;
+    let (low, high) := memory_size b;
+    match high with
+      | 0 ->
+        encoder.operation b words.add 1 some x remaining next
+          |> encoder.compare_number_unsigned b 1 some low
+          |> jumps.to_known b (branches.jump_if encoder.more) tables.trap
+      | _ ->
+        encoder.literal b some low high next
+          |> encoder.operation b words.sub 1 some some x
+          |> encoder.compare_unsigned b 1 some remaining
+          |> jumps.to_known b (branches.jump_if encoder.less) tables.trap
+  )

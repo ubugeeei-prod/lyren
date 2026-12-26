@@ -109,7 +109,8 @@ for it. So the code compares no address and no stack pointer. An access outside 
 the memory faults, and [linux.lyr](linux.lyr) has a handler on a second stack that
 ends the program as a trap. A fault below the stack means that it is full, which only a
 module without a [room](../../system/README.md#linux) can reach. An
-access at a literal address is decided when the program is lowered.
+access at a literal address is decided when the program is lowered. An instruction holds an
+address below 2^31, so a literal behind that goes through a register.
 
 ## Wide accesses and ranges
 

@@ -47,7 +47,10 @@ hold.
 | [imports](modules/imports.json) | An import of each origin, with each type at the boundary |
 | [floats](modules/floats.json) | Each [operation on floats](../../../../coda/graph/floats.md) with each type. The bits of a NaN through memory, an edge and a call, a sum over a loop, and endless loops of the operations that take long |
 | [made](modules/made.json) | Floats that no list of types and no literal names |
-| [most](modules/most.json) | The largest memory and its last bytes |
+| [most](modules/most.json) | A memory of 1 GiB and its last bytes |
+| [top](modules/top.json) | The largest memory, which ends at 2^32: accesses, `copy` and `fill` at its end, at literals around 2^31 and with more values than registers |
+| [top_long](modules/top_long.json) | A word of 64 bits in the largest memory |
+| [top_data](modules/top_data.json), [top_send](modules/top_send.json) | Start data on both sides of 2^31 and up to the last byte of the largest memory, and that byte for a stream |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
 | [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
 | [nested](modules/nested.json) | Two calls that fill the room, tail calls in a circle, and cycles of calls whose charges show no bound |
@@ -178,8 +181,8 @@ to show that the engine notices it.
 (`//coda/graph:compile_wasi`) in the same engine: standalone WASI Preview 1 modules
 with `read`, `write`, `memory` (including out-of-bounds traps at the extra
 scratch page `M * 65536`), `room`, `spend`, loops and preserved exports, as
-well as refusals for missing or ill-typed `main` and `"memory"` export
-collisions.
+well as refusals for missing or ill-typed `main`, for `"memory"` export
+collisions and for a memory that leaves no page for the scratch bytes.
 
 ## Passes
 

@@ -1,9 +1,5 @@
 // How s390x gets to the memory of a program. An address is a number that the instruction
 // holds, or a register that it adds to r13.
-let env.package.graph.places
-
-let env.package.graph.cells
-
 let env.package.arch.bank
 
 let env.package.machine.tables
@@ -18,7 +14,9 @@ let env.package.machine.jumps
 
 let env.package.machine.bring
 
-let env.package.machine.widths.(beyond, eight, four, one, two, width)
+let env.package.machine.widths.(eight, four, one, two, width)
+
+let env.package.machine.widths.(end_for, is_inside)
 
 // Where an access goes: to a number that the instruction holds, or to the sum of r13 and a
 // register.
@@ -65,27 +63,28 @@ let {pub} reach :=
     | _ when constants.is_known b v -> fixed b (constants.low b v) many to
     | _ -> (
       let (x, then) := bring.value b v bank.spare to;
-      let next := encoder.compare_number_unsigned b 0 x (end_for b many) then
-        |> jumps.to_known b (branches.jump_if encoder.not_less) tables.trap
-        |> encoder.lower_half b bank.spare x;
+      let next := inside b x many then |> encoder.lower_half b bank.spare x;
       (register bank.spare, next)
     )
 
+// The comparison has 32 bits, as the address does. It needs no other end, since every
+// address is inside if that is 2^32.
+let inside :=
+  | (b : bytes) (x : u32) (many : width) (to : u32) : u32 -> (
+    let (low, high) := end_for b many;
+    match high with
+      | 0 ->
+        encoder.compare_number_unsigned b 0 x low to
+          |> jumps.to_known b (branches.jump_if encoder.not_less) tables.trap
+      | _ -> to
+  )
+
 let fixed :=
   | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
-    let next := match n with
-      | _ when n < end_for b many -> to
-      | _                         -> jumps.to_known b branches.jump tables.trap to;
+    let next := match is_inside b n many with
+      | true  -> to
+      | false -> jumps.to_known b branches.jump tables.trap to;
     match n with
       | _ when n < 524288 -> (number n, next)
       | _ -> (register bank.spare, encoder.literal b bank.spare n 0 next)
-  )
-
-// The first address at which such an access is not inside any more.
-let end_for :=
-  | (b : bytes) (many : width) : u32 -> (
-    let pages := cells.load b places.memory;
-    match pages with
-      | 0 -> 0
-      | _ -> 65536 * pages - beyond many
   )

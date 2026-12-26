@@ -44,7 +44,7 @@ A run has a memory, an input, an output, a budget and room for frames. Only
 actions read or change them. All their operands and results are words of 32
 bits, but for the word of `load64` and `store64`, which has 64.
 
-A module says how many pages of 65,536 bytes its memory has, 16,384 at most. When
+A module says how many pages of 65,536 bytes its memory has, 65,536 at most. When
 an export is invoked, every byte is 0 but for those that the [start
 data](../../graph/data.md) of the module names. They have the values from there,
 as often as an export is invoked. An address is read without a sign and

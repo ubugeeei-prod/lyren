@@ -20,6 +20,8 @@ let env.package.machine.bring
 
 let env.package.machine.widths.(beyond, eight, four, one, two, width)
 
+let env.package.machine.widths.(end_for, is_inside)
+
 // Where an access goes: to a number that the instruction holds, or to the
 // sum of x28 and a register.
 let {pub} place := (
@@ -75,26 +77,20 @@ let is_zero :=
 // Find the address of an access, and trap if one of its bytes is outside of
 // the memory.
 let {pub} reach :=
-  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) ->
-    find b v (beyond many) to
-
-// The same for an access whose last byte is so far from the first one. That is one less than
-// a power of two.
-let find :=
-  | (b : bytes) (v far to : u32) : (place, u32) -> match v with
-    | _ when constants.is_known b v -> fixed b (constants.low b v) far to
+  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) -> match v with
+    | _ when constants.is_known b v -> fixed b (constants.low b v) many to
     | _ -> (
       let (x, next) := bring.value b v bank.spare to;
-      (register x, inside b x far next)
+      (register x, inside b x many next)
     )
 
 let fixed :=
-  | (b : bytes) (n far to : u32) : (place, u32) -> (
-    let next := match n with
-      | _ when n < memory_size b - far -> to
-      | _                              -> jumps.to_known b branches.jump tables.trap to;
+  | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
+    let next := match is_inside b n many with
+      | true  -> to
+      | false -> jumps.to_known b branches.jump tables.trap to;
     match n with
-      | _ when n < 4096 -> match n % (1 + far) with
+      | _ when n < 4096 -> match n % (1 + beyond many) with
         | 0 -> (number n, next)
         | _ -> anywhere b n next
       | _               -> anywhere b n next
@@ -104,19 +100,18 @@ let anywhere :=
   | (b : bytes) (n to : u32) : (place, u32) ->
     (register bank.spare, encoder.literal b bank.spare n 0 to)
 
-let {pub} memory_size :=
-  | (b : bytes) : u32 -> 65536 * cells.load b places.memory
-
 // A comparison holds up to 4,095 pages of 4096 bytes, which 255 pages of a module are.
 // The end of a larger memory is in a register.
 let inside :=
-  | (b : bytes) (x far to : u32) : u32 -> (
-    let pages := 16 * cells.load b places.memory;
+  | (b : bytes) (x : u32) (many : width) (to : u32) : u32 -> (
+    let pages := 16 * cells.load4 b places.memory;
     let next  := match pages < 4096 with
-      | true  -> below_number b x far (encoder.pages + pages) to
-      | false ->
-        encoder.literal b bank.other (memory_size b - far) 0 to
-          |> encoder.compare b 1 x bank.other;
+      | true  -> below_number b x (beyond many) (encoder.pages + pages) to
+      | false -> (
+        let (low, high) := end_for b many;
+        encoder.literal b bank.other low high to
+          |> encoder.compare b 1 x bank.other
+      );
     jumps.to_known b (branches.jump_if encoder.not_below) tables.trap next
   )
 
