@@ -1,0 +1,140 @@
+// References in WebAssembly. A reference is an i32, the place of its function in the only
+// table of the module. The table has each function that a `ref` names once, in the order of
+// the text. Nobody else writes to it and no export shows it, so each place that a run can
+// have holds a function with the signature that its call states.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.signatures
+
+let env.package.graph.binary
+
+let env.package.graph.binary.(get_local)
+
+// The number of entries and the number of the first signature's type. Then two bytes for
+// each name, which are 0 without a `ref` to it and else its place plus one, and two for
+// the function at each place. The tables of one function end in front of them.
+let count      := places.signatures - 4 - 4 * places.name_room
+
+let first_type := count + 2
+
+let place_of   := count + 4
+
+let functions  := place_of + 2 * places.name_room
+
+// The type of a value: 127 for i32 and for a reference, 126 for i64, 125 for f32 and 124
+// for f64.
+let {pub} value_type :=
+  | (type : u32) : u32 -> match signatures.is_one type with
+    | true  -> 127
+    | false -> 127 - type
+
+// Note that a `ref` names function `name`, before `enter` sees any function.
+let {pub} want :=
+  | (b : bytes) (name : u32) : u32 -> cells.store b (place_of + 2 * name) 1
+
+// Give the function with this name and number a place if a `ref` names it.
+let {pub} enter :=
+  | (b : bytes) (name n : u32) : u32 -> match cells.load b (place_of + 2 * name) with
+    | 0 -> 0
+    | _ -> (
+      let place := cells.load b count;
+      let _     := cells.store b (functions + 2 * place) n;
+      let _     := cells.store b count (place + 1);
+      cells.store b (place_of + 2 * name) (place + 1)
+    )
+
+// A type for each signature. The first of them gets this number.
+let {pub} types :=
+  | (b : bytes) (number to : u32) : u32 -> (
+    let _ := cells.store b first_type number;
+    types_from b signatures.first (signatures.first + signatures.number b) to
+  )
+
+let types_from :=
+  | (b : bytes) (type stop to : u32) : u32 -> match type with
+    | _ when type = stop -> to
+    | _ ->
+      function_type b (signatures.inputs b type) (signatures.results b type) to
+        |> types_from b (type + 1) stop
+
+// The type of a function with these lists of inputs and results.
+let {pub} function_type :=
+  | (b : bytes) (inputs results to : u32) : u32 ->
+    binary.byte b 96 to |> list b inputs |> list b results
+
+let list :=
+  | (b : bytes) (at to : u32) : u32 ->
+    binary.number b (cells.load b at) to |> values b (at + 2) (code.after_list b at)
+
+let values :=
+  | (b : bytes) (at stop to : u32) : u32 -> match at with
+    | _ when at = stop -> to
+    | _ -> binary.byte b (cells.load b at |> value_type) to |> values b (at + 2) stop
+
+// The table section. A call through a reference needs a table also in a module without a
+// `ref`, where nothing can reach that call.
+let {pub} section :=
+  | (b : bytes) (to : u32) : u32 -> match signatures.has_any b with
+    | false -> to
+    | true  -> (
+      let entries := cells.load b count;
+      binary.byte b 1 to
+        |> binary.byte   b 112
+        |> binary.byte   b 1
+        |> binary.number b entries
+        |> binary.number b entries
+    )
+
+// The element section: one active segment that fills the whole table.
+let {pub} elements :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let entries := cells.load b count;
+    match entries with
+      | 0 -> to
+      | _ ->
+        binary.byte b 1 to
+          |> binary.byte   b 0
+          |> binary.byte   b 65
+          |> binary.byte   b 0
+          |> binary.byte   b 11
+          |> binary.number b entries
+          |> functions_from b 0 entries
+  )
+
+let functions_from :=
+  | (b : bytes) (place stop to : u32) : u32 -> match place with
+    | _ when place = stop -> to
+    | _ ->
+      binary.number b (cells.load b (functions + 2 * place)) to
+        |> functions_from b (place + 1) stop
+
+// `i32.const` with the place of the function that the `ref` at `at` names.
+let {pub} reference :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let name := cells.load b (at + 2);
+    binary.byte b 65 to
+      |> binary.signed b (cells.load b (place_of + 2 * name) - 1) 0
+  )
+
+// `call_indirect`, or `return_call_indirect` for a call that takes the place of its
+// caller, through the reference of the form at `at`. Its inputs are on the stack.
+let {pub} call :=
+  | (b : bytes) (at to : u32) : u32 -> through b 17 at to
+
+let {pub} tail_call :=
+  | (b : bytes) (at to : u32) : u32 -> through b 19 at to
+
+let through :=
+  | (b : bytes) (op at to : u32) : u32 -> (
+    let type := code.signature b at - signatures.first + cells.load b first_type;
+    get_local b (cells.load b (at + 2)) to
+      |> binary.byte   b op
+      |> binary.number b type
+      |> binary.byte   b 0
+  )

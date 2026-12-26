@@ -8,12 +8,28 @@ let env.package.compiler.wasm.engine.state
 let env.package.compiler.wasm.engine.state.(half_at, word_at, set_half, set_word)
 let env.package.compiler.wasm.engine.state.(invalid, stop, stopped, trap, negate)
 
-// return_call puts the arguments in place of the frame and leaves the
-// call record, whose callee is now the new function. Its results have to
-// be those of the function that it replaces. Decoding refused imports.
+// return_call, whose callee is no import. Decoding refused those.
 let {super} tail :=
   | (vm : bytes) (at : u32) : u32 -> (
     let (callee, _) := leb.immediate vm at 0 1;
+    replace vm callee
+  )
+
+// return_call_indirect. The table can have an import, which is refused here.
+let {super} tail_indirect :=
+  | (vm : bytes) (at : u32) : u32 -> (
+    let (expected, _) := leb.immediate vm at 0 1;
+    let entry := checked_entry vm expected;
+    match entry with
+      | 0 -> 0
+      | _ when entry < word_at vm layout.imports + 1 -> invalid vm
+      | _                                            -> replace vm (entry - 1)
+  )
+
+// Put the arguments in place of the frame and leave the call record, whose callee is now
+// the new function. Its results have to be those of the function that it replaces.
+let replace :=
+  | (vm : bytes) (callee : u32) : u32 -> (
     let type_index := function_word vm callee 0;
     let params     := type_byte vm type_index 0;
     let count      := half_at vm layout.values;
@@ -330,11 +346,19 @@ let save_caller :=
     set_word vm (at + 20) callee
   )
 
-// A table entry is a function index plus one. Zero is a null entry. The
-// callee's type must equal the expected type.
 let {super} indirect :=
   | (vm : bytes) (at : u32) : u32 -> (
     let (expected, after_type) := leb.immediate vm at 0 1;
+    let entry := checked_entry vm expected;
+    match entry with
+      | 0 -> 0
+      | _ -> invoke vm (entry - 1) (after_type + 1)
+  )
+
+// The table entry that the top of the stack names. It is a function index plus one, and
+// zero is a null entry. The callee's type must equal the expected type. A trap gives zero.
+let checked_entry :=
+  | (vm : bytes) (expected : u32) : u32 -> (
     let slot  := stack.pop32 vm;
     let entry := match slot with
       | _ when slot < word_at vm layout.table ->
@@ -343,7 +367,6 @@ let {super} indirect :=
     match entry with
       | _ when stopped vm -> 0
       | 0                 -> trap vm
-      | _ when same_fields vm expected (function_word vm (entry - 1) 0) 0 32 ->
-        invoke vm (entry - 1) (after_type + 1)
+      | _ when same_fields vm expected (function_word vm (entry - 1) 0) 0 32 -> entry
       | _                                                                    -> trap vm
   )

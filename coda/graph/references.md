@@ -4,8 +4,8 @@
 
 A reference is a value that stands for a function of the module. A call through it does not
 say which function runs. This is the profile [P2](../.x/spec/extensions.md#p2) as far as the
-package has it. The verifier, the interpreter and the passes know references. Nothing
-compiles them yet.
+package has it. The verifier, the interpreter, the passes and the compilers for
+[WebAssembly and WASI](#in-webassembly) know references. No lowerer for a processor does.
 
 ```json
 {"version":1,"exports":["main"],"functions":[
@@ -108,11 +108,33 @@ a reference can do anything that a function can do.
 `fold` does not make a `call_ref` of a known `ref` into a call yet. That is the row I10 of the
 [plan](../.x/spec/optimization.md).
 
+## In WebAssembly
+
+`compile` and `compile_wasi` make a reference an `i32`: the place of its function in a table.
+The module gets one table of `funcref` that has each function with a `ref` once, in the order
+of the text, and an element segment that fills it. [table.lyr](table.lyr) writes both.
+
+| Form | Instructions |
+| --- | --- |
+| `ref` | `i32.const` with the place |
+| `call_ref` | The inputs, the reference, `call_indirect` |
+| `tail_ref` | The inputs, the reference, `return_call_indirect`, so a loop of tail calls takes one frame |
+
+Each signature has a type behind those of the functions and imports. In it a signature is
+an `i32` as well, so two of them can be the same type for an engine. That is no gap, since the
+check has compared the signatures before. An engine compares the type at each call and looks
+whether the place is in the table. Both always hold, so no code around a call asks for them.
+
+No other code writes to the table, no export shows it, and an export neither takes nor gives a
+reference. So a host cannot make one from a number. A module that has a signature but no `ref`
+gets an empty table, since `call_indirect` is not valid without one. Nothing can reach that
+call.
+
 ## The other tools
 
 | Tool | Answer |
 | --- | --- |
-| `compile`, `compile_wasi`, `narrow` and every lowerer for a processor | `unsupported type` for a module that names a signature in a list of types, or `unsupported instruction` for `ref`, `call_ref` and `tail_ref`, whichever comes first |
+| `narrow` and every lowerer for a processor | `unsupported type` for a module that names a signature in a list of types, or `unsupported instruction` for `ref`, `call_ref` and `tail_ref`, whichever comes first |
 
 [kinds.lyr](kinds.lyr) gives this answer as it does for
 [floats](floats.md#the-other-tools), also for a function that nothing calls.
@@ -136,12 +158,10 @@ The reader leaves 0 in that cell, and [check.lyr](check.lyr) writes the signatur
 reference there. Behind the check `code.signature` has it, so a tool needs no types of values
 for it. In front of the check it is 0.
 
-Whoever teaches a compiler or a lowerer references drops the question to `kinds.lyr` there and
+Whoever teaches a lowerer references drops the question to `kinds.lyr` there and
 gives the forms `words.referring` and `words.calling_ref` and the ending `words.tail_ref` an
 answer.
 
-- WebAssembly needs a table with each function that a `ref` names, `call_indirect` and
-  `return_call_indirect`, and a type for each signature behind those of the functions.
 - A processor takes the address of the code. The moves for the inputs must not overwrite it
   before the jump. [operands.lyr](../machine/operands.lyr) gives the inputs of these forms
   but not the reference, which has to live up to the call like each of them.

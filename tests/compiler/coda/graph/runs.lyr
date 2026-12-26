@@ -8,15 +8,14 @@
 // actions of flat.txt that write to a rule for each byte. The runs of data.txt read start
 // data and go the same ways, and the interpreter also gets the most that it can keep.
 // Those of floats.txt compute with floats and go the same ways as those of flat.txt.
-// Those of references.txt call through references, which the compiler refuses. So it does
-// those of atomics.txt with atomic forms and fences, and atomics.lyr holds their writes to
-// a rule for each byte. The interpreter has no host, so the modules of host.txt run in the
-// engine only.
+// So do those of references.txt, which call through references. The compiler refuses the
+// atomic forms and fences of atomics.txt, and atomics.lyr holds their writes to a rule for
+// each byte. The interpreter has no host, so the modules of host.txt run in the engine only.
 //
 // The engine has no room for the largest memory. So for a range of an import there, the
 // suite reads the code instead: each one has to compare its end with 2^32.
 //
-// Three compilers with a mistake show that the engine notices one. At last the
+// Four compilers with a mistake show that the engine notices one. At last the
 // suite looks for a line for every scenario of coda/.x/tests/semantics.jsonl.
 let main :=
   | (_ : u32) -> (
@@ -39,10 +38,11 @@ let main :=
     let _    := show "both end the same way as WASI programs\n";
     let real := every_line dir (graph_file "floats.txt") evaluated;
     let _    := report real " runs with floats got their answers\n";
-    let _    := every_line dir (graph_file "floats.txt") wrapped;
-    let _    := show "they end the same way as WASI programs\n";
     let refs := every_line dir (graph_file "references.txt") evaluated;
     let _    := report refs " runs with references got their answers\n";
+    let _    := every_line dir (graph_file "floats.txt")     wrapped;
+    let _    := every_line dir (graph_file "references.txt") wrapped;
+    let _    := show "both end the same way as WASI programs\n";
     let _    := in_child dir "A341248 | return" held;
     let _    := in_child dir "A341249 | inconclusive room" held;
     let _    := show "the interpreter kept as much start data as it has room for\n";
@@ -61,7 +61,8 @@ let main :=
     let _    := in_child dir "wrong_compiler" controlled;
     let _    := in_child dir "wrong_check"    unchecked;
     let _    := in_child dir "wrong_nan"      nan_kept;
-    let _    := show "three wrong compilers were noticed\n";
+    let _    := in_child dir "wrong_tail"     tail_kept;
+    let _    := show "four wrong compilers were noticed\n";
     let _    := in_child dir "scenarios" searched;
     show "every scenario has a line in a table\n"
   )
@@ -89,6 +90,7 @@ let task := (
   | controlled
   | unchecked
   | nan_kept
+  | tail_kept
   | searched
 )
 
@@ -108,6 +110,7 @@ let answer_line :=
     | controlled   -> control dir
     | unchecked    -> control_check dir
     | nan_kept     -> control_nan   dir
+    | tail_kept    -> control_tail  dir
     | searched     -> scenarios_known 0
 
 let build_tools :=
@@ -155,7 +158,7 @@ let wrap_line :=
   | (dir line : bytes) : u32 -> (
     let request := part line 2;
     let fuel    := slice request 0 (find request 32 0);
-    match part line 3 |> is_compared fuel with
+    match part line 3 |> is_compared line fuel with
       | false -> 0
       | true  -> (
         let module := run_as_program dir (part line 1) request;
@@ -167,9 +170,11 @@ let wrap_line :=
   )
 
 // A program cannot say how many units it spent, so an answer with a `;` has no such way.
+// Neither has a run that the engine does not end, whose line has a fifth part.
 let is_compared :=
-  | (fuel answer : bytes) : bool -> match get (answer, 0) |> kind_of with
+  | (line fuel answer : bytes) : bool -> match get (answer, 0) |> kind_of with
     | ended   -> match find answer 59 0 - size answer with
+      | 0 when has_fifth line answer -> false
       | 0 -> find fuel 47 0 = size fuel
       | _ -> false
     | stopped -> false
@@ -344,6 +349,20 @@ let control_nan :=
     let wrong := compile_wide dir unit "wrong";
     let _     := run dir wrong input (case_file dir) 0;
     must_answer dir "0 fdiv_f32 0 0" "return -4194304\n"
+  )
+
+// Let the compiler keep the caller at a tail call through a reference. The engine has room
+// for 256 calls.
+let control_tail :=
+  | (dir : bytes) : u32 -> (
+    let input := module_path dir "references";
+    let _     := compiled dir input;
+    let _     := must_answer dir "0 counted 300" "return 300\n";
+    let unit := write_edited dir "compile.lyr" "through b 19 at to" "through b 17 at to"
+      "wrong";
+    let wrong := compile_wide dir unit "wrong";
+    let _     := run dir wrong input (case_file dir) 0;
+    must_answer dir "0 counted 300" "limit\n"
   )
 
 // The lines of pending.txt say what the other scenarios wait for.

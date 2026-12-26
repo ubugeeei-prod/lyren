@@ -347,7 +347,7 @@ Every value has a local of its own, and an edge sets the inputs of its target af
 has read all its operands. A signed division has code around it, since WebAssembly traps
 where the smallest number is divided by -1 and Coda does not. So has an operation on
 floats that can [make a NaN](floats.md#in-webassembly). All other operations have an
-instruction that does the same.
+instruction that does the same. [References](references.md#in-webassembly) need a table.
 
 Actions and charges add only the WebAssembly sections that a module needs:
 
@@ -391,10 +391,10 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported imports` | The module has an [import](imports.md) that does not come from `"wasm"` |
-| `unsupported type`, `unsupported instruction` | The module has [references](references.md#the-other-tools) or [atomic forms](atomics.md#the-other-tools) |
+| `unsupported type`, `unsupported instruction` | The module has [atomic forms](atomics.md#the-other-tools) |
 | `unsupported instruction` | The module uses `send` or `stop` |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
-| `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
+| `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, table, memory, globals, exports and code take more than 1,048,576 bytes |
 
 A WebAssembly engine has its own limit for the depth of calls and for memory size. Where
 the interpreter says `inconclusive room`, an engine traps or stops at another depth.
@@ -645,7 +645,7 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [run.lyr](run.lyr) | The interpreter |
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
 | [binary.lyr](binary.lyr) | Numbers in the binary format |
-| [wasm.lyr](wasm.lyr), [real_ops.lyr](real_ops.lyr) | One function as WebAssembly, and its operations on floats |
+| [wasm.lyr](wasm.lyr), [real_ops.lyr](real_ops.lyr), [table.lyr](table.lyr) | One function as WebAssembly, its operations on floats, and its [references](references.md#in-webassembly) with their table |
 | [host_call.lyr](host_call.lyr), [host_type.lyr](host_type.lyr), [preview1.lyr](preview1.lyr) | [Imports in WebAssembly](imports.md#in-webassembly): a call, their types and entries, and the functions of WASI Preview 1 |
 | [library.lyr](library.lyr) | What an export does around its function if the module has imports |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
