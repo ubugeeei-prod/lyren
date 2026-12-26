@@ -117,6 +117,8 @@ The programs beside the scenarios of the [replay](README.md).
 | [decided_witness](cases/decided_witness.lyr) | decided | `decide`, whose value holds a witness, is unsupported, never an unknown name. |
 | [path_value](cases/path_value.lyr) | decided | An equality bound as a value is a type: unsupported. |
 | [path_mixed](cases/path_mixed.lyr) | path_value | After a truth value an equality on the right of `∧` is a type error. |
+| [path_matched](cases/path_matched.lyr) | decided | A match of an equality with `true` and `false` takes it for a truth value: a type error. |
+| [path_result](cases/path_result.lyr) | path_matched | So is an equality as the result of a function to `bool`. |
 | [decided_joined](cases/decided_joined.lyr) | decided | `decide_bool` of a disjunction and a negation of equalities runs to `true`. |
 | [decided_mixed](cases/decided_mixed.lyr) | decided_joined | An order of integers beside an equality is a proposition, too: `true`. |
 | [float_order_beside](cases/float_order_beside.lyr) | decided_mixed | An order of floating numbers beside one is unsupported: no chapter calls it a proposition. |

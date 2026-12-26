@@ -185,7 +185,11 @@ The message of N30 comes from one of three places, and the first that has words 
    the checker noted, with the types or the names that belong to it, as in
    `Nothing here has the name heigth. A similar name is height`. If a module of the unit
    gives the name, [imported.lyr](imported.lyr) writes the import instead, as in
-   `Nothing here has the name cons. Import it with let env.std.list.(cons)`. Of a type
+   `Nothing here has the name cons. Import it with let env.std.list.(cons)`. Behind
+   `let env.std.list` the name `list` is that of the module, so for the type it says
+   `Here list names the module alone. Import the list in it with let env.std.list.(list)`.
+   For `a = b` where a bool is needed it gives the decision to write, as in
+   `This = is a condition for a guard and gives no bool. Write decide_bool (a = b)`. Of a type
    that lacks a field [names.lyr](names.lyr) names the similar one or all that the type
    has, as in `The type box has no field height. Its fields are width and depth. Use one
    of them or add height to the type`. Of a proof that a place lacks
