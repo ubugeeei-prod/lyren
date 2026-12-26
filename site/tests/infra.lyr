@@ -1,0 +1,67 @@
+// assets.lyr checks the current manifest, plans and diagnostics byte for
+// byte. Also check the structure of the earlier stack used in the migration.
+let env.site.tests.wasm_fixture.(fixture, open_fixture, compare, returns, rejects)
+let env.site.tools.ssg_io.(octet, stop_build)
+let env.std.encoding.json
+let env.std.cmp.(same)
+
+let {pub} check :=
+  | () : u32 -> (
+    let demo := open_fixture "infra_demo";
+    let default := compare demo "" returns;
+    let _ := match same default (compare demo (octet 0) returns) with
+      | true  -> 0
+      | false -> stop_build "unexpected default stack" "infra_demo";
+    modes demo 1
+  )
+
+let modes :=
+  | (demo : fixture) (mode : u32) : u32 -> match mode with
+    | 16 -> 0
+    | _ -> (
+      let input := octet mode;
+      let expected := match mode with
+        | 6 -> rejects
+        | _ -> returns;
+      let output := compare demo input expected;
+      let _ := match mode with
+        | 5 -> previous output
+        | _ -> 0;
+      modes demo (mode + 1)
+    )
+
+let previous :=
+  | (manifest : bytes) : u32 -> match json.parse manifest with
+    | json.wrong _ -> stop_build "invalid previous manifest" "infra_demo"
+    | json.parsed doc -> (
+      let _ := expect doc "/compatibility_date" "2024-02-29";
+      let _ := expect doc "/routes/0/pattern" "preview.example";
+      single_pattern doc "/assets/run_worker_first"
+    )
+
+let single_pattern :=
+  | (doc : json.document) (path : bytes) : u32 -> (
+    let array := required doc path;
+    match json.is_array doc array with
+      | false -> stop_build "expected array" path
+      | true -> (
+        let (first, end) := json.inside doc array;
+        match true with
+          | _ when first = end -> stop_build "missing pattern" path
+          | _ when json.after doc first < end -> stop_build "extra pattern" path
+          | _ when json.is "/learn/*" doc first -> 0
+          | _ -> stop_build "unexpected pattern" path
+      )
+  )
+
+let required :=
+  | (doc : json.document) (path : bytes) : u32 ->
+    match json.find path doc json.root with
+      | json.missing -> stop_build "missing field" path
+      | json.found row -> row
+
+let expect :=
+  | (doc : json.document) (path value : bytes) : u32 ->
+    match json.is value doc (required doc path) with
+      | true  -> 0
+      | false -> stop_build "unexpected previous stack field" path

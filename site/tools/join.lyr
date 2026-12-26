@@ -1,0 +1,97 @@
+// One native process per unit gives each join a fresh arena. The site
+// build supplies a private directory for all intermediate files.
+let env.memory := 15
+
+let main :=
+  | () -> match argc 0 with
+    | _ when argc 0 < 4 -> stop_build "expected DIR (--raw | --full) FILE..." ""
+    | _ when arg_is (2, "--raw")  -> resolve false
+    | _ when arg_is (2, "--full") -> resolve true
+    | _                           -> stop_build "unknown join mode" ""
+
+let inputs :=
+  | (i : u32) : argv -> match i with
+    | _ when i = argc 0 -> no_args
+    | _ -> (
+      let (n, path) := argument i;
+      let _ := check n "argument";
+      arg (path, inputs (i + 1))
+    )
+
+let resolve :=
+  | (full : bool) : u32 -> (
+    let buf   := alloc 262144;
+    let roots := read_members (read_source buf ".config.lyr") 0;
+    let files := expand buf (inputs 3) no_args 0;
+    let names := given roots files no_args false;
+    let (closed, opened, modular) :=
+      order roots buf files names no_sources no_sources false;
+    let header  := memory_of opened;
+    let request := match size header with
+      | 0 -> memory_of closed
+      | _ -> header;
+    let _ := match size request with
+      | 0 -> 0
+      | _ -> (let _ := emit_text request; write 10);
+    let work := match full with
+      | true  -> alloc 4194304
+      | false -> alloc 0;
+    let _ := render closed modular modular buf work;
+    render opened modular false buf work
+  )
+
+let render :=
+  | (files : sources) (modular close : bool) (buf work : bytes) : u32 ->
+    match files with
+      | no_sources -> 0
+      | unit_source (path, owner, name, s, more) -> (
+        let _    := render more modular close buf work;
+        let text := match size work with
+          | 0 -> s
+          | _ when is_full buf path -> lower_module path s work
+          | _                       -> s;
+        let _ := write_lines text owner 0 modular true false outside;
+        match close with
+          | false -> 0
+          | true  -> (
+            let _ := emit_text "\nlet env.module := env.";
+            let _ := emit_text name;
+            emit_text "\n\n"
+          )
+      )
+
+// The writer consumes the marked image followed by the original parse tree.
+// Both verdict filters must explicitly accept before the writer runs.
+let lower_module :=
+  | (path s work : bytes) : bytes -> (
+    let input  := scratch "request";
+    let tree   := scratch "tree";
+    let marked := scratch "marked";
+    let output := scratch "module";
+    let _      := save input "I" s (size s);
+    let _      := filter (scratch "lsp_parse") input tree;
+    let n      := load tree work;
+    let _      := save input "W" work n;
+    let _      := accept "next_groups" path input output;
+    let _      := save input "M" work n;
+    let _      := filter (scratch "lsp_check") input marked;
+    let marks  := read_source work marked;
+    let count  := load tree work;
+    let _      := save input (append_bytes "W" marks) work count;
+    let _      := accept "lsp_settle" path input output;
+    let _      := save input marks work count;
+    let _      := filter (scratch "next_module") input output;
+    read_source work output
+  )
+
+let accept :=
+  | (tool path input output : bytes) : u32 -> (
+    let _       := filter (scratch tool) input output;
+    let verdict := read_source (alloc 65536) output;
+    match starts verdict 0 "accepted" with
+      | true  -> 0
+      | false -> (
+        let _ := transfer false 2 verdict 0;
+        stop_build (append_bytes tool " refused") path
+      )
+  )

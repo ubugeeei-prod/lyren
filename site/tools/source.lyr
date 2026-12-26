@@ -1,0 +1,175 @@
+// The memory request may be the last line of the last file (lsp_settle).
+// Find it before writing a byte of the unit.
+let memory_line :=
+  | (s : bytes) (i : u32) : bytes -> match i with
+    | _ when size s < i + 1 -> ""
+    | _ -> (
+      let end := find_byte s i (size s) 10;
+      match starts s i "let env.memory :=" with
+        | true  -> span s i end
+        | false -> memory_line s (end + 1)
+    )
+
+let memory_of :=
+  | (files : sources) : bytes -> match files with
+    | no_sources -> ""
+    | unit_source (_, _, _, s, more) -> (
+      let line := memory_line s 0;
+      match size line with
+        | 0 -> memory_of more
+        | _ -> line
+    )
+
+let emit_range :=
+  | (s : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := write (get (s, i));
+      emit_range s (i + 1) end
+    )
+
+let emit_text :=
+  | (s : bytes) : u32 -> emit_range s 0 (size s)
+
+// A comment line inside a template is data. Keep the width of each
+// delimiter and whether its body permits interpolation.
+let strings := (
+  | outside
+  | inside (u32, bool, strings)
+)
+
+let quote_end :=
+  | (s : bytes) (at end : u32) : u32 -> match at with
+    | _ when at = end         -> at
+    | _ when get (s, at) = 34 -> quote_end s (at + 1) end
+    | _                       -> at
+
+let quote_start :=
+  | (s : bytes) (at end : u32) : u32 -> match end with
+    | _ when at = end              -> end
+    | _ when get (s, end - 1) = 34 -> quote_start s at (end - 1)
+    | _                            -> end
+
+let closes :=
+  | (s : bytes) (at end : u32) : bool -> match at with
+    | _ when at = end -> true
+    | _ -> match get (s, at) with
+      | 9   -> true
+      | 32  -> true
+      | 41  -> true
+      | 44  -> true
+      | 59  -> true
+      | 93  -> true
+      | 125 -> true
+      | _   -> false
+
+let in_code :=
+  | (s : bytes) (i end : u32) (quoted : bool) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> match get (s, i) with
+      | 34 -> match quoted with
+        | true  -> in_code s (i + 1) end false
+        | false -> in_code s (i + 1) end true
+      | 92 when i + 1 < end     -> in_code s (i + 2) end quoted
+      | 47 when starts s i "//" -> match quoted with
+        | true  -> in_code s (i + 2) end quoted
+        | false -> false
+      | _                       -> in_code s (i + 1) end quoted
+
+let hole :=
+  | (s : bytes) (i end : u32) (active : bool) : bool -> match i with
+    | _ when i = end -> active
+    | _ -> match get (s, i) with
+      | 125                 -> hole s (i + 1) end false
+      | 92 when i + 1 < end -> hole s (i + 2) end active
+      | 36 when starts s i "${" -> hole s (i + 2) end true
+      | _                       -> hole s (i + 1) end active
+
+let raw_before :=
+  | (s : bytes) (at end : u32) : bool -> match end with
+    | _ when end < at + 3          -> false
+    | _ when get (s, end - 1) = 32 -> raw_before s at (end - 1)
+    | _ when get (s, end - 1) = 9  -> raw_before s at (end - 1)
+    | _                            -> starts s (end - 3) "raw"
+
+let opening :=
+  | (s : bytes) (at end : u32) (state : strings) (resume : bool) : strings -> (
+    let start := quote_start s at end;
+    match start with
+      | _ when end < start + 3 -> state
+      | _ -> (
+        let opens := match state with
+          | outside -> in_code s at start false
+          | inside (_, raw, _) -> match raw with
+            | true  -> false
+            | false -> hole s at start resume;
+        match opens with
+          | false -> state
+          | true  -> inside (end - start, raw_before s at start, state)
+      )
+  )
+
+let delimiters :=
+  | (s : bytes) (at end : u32) (state : strings) : strings -> match state with
+    | outside -> opening s at end state false
+    | inside (width, _, rest) -> (
+      let next := quote_end s at end;
+      match next - at = width with
+        | true  -> match closes s next end with
+          | true  -> opening s next end rest true
+          | false -> state
+        | false -> opening s at end state false
+    )
+
+let comment_only :=
+  | (s : bytes) (at : u32) (state : strings) : bool -> match state with
+    | outside  -> starts s at "//"
+    | inside _ -> false
+
+// A legacy import lists names, possibly on several lines. In a modular
+// unit C0 binds the names itself, after package has been made absolute.
+let import_line :=
+  | (s owner : bytes) (i at end : u32) (modular : bool) : bool -> match modular with
+    | false -> match starts s (import_end s at end) ".(" with
+      | true  -> find_byte s i end 41 = end
+      | false -> (
+        let _ := stop_build "module import in a flat unit" (span s i end);
+        false
+      )
+    | true  -> (
+      let _ := match keyword s at "package" with
+        | false -> emit_range s i end
+        | true  -> (
+          let _ := emit_range s i at;
+          let _ := emit_text owner;
+          emit_range s (at + 7) end
+        );
+      false
+    )
+
+let write_lines :=
+  | (s owner : bytes) (i : u32) (modular top listed : bool)
+    (state : strings) : u32 -> match i with
+      | _ when size s < i + 1 -> 0
+      | _ -> (
+        let end  := find_byte s i (size s) 10;
+        let at   := skip_space s i end;
+        let skip := comment_only s at state;
+        let (head, more) := match i with
+          | _ when skip   -> (top, listed)
+          | _ when listed -> (top, find_byte s i end 41 = end)
+          | _ when starts s i "let env.memory :=" -> (top, false)
+          | _ when starts s i "let " -> (
+            let start := imports_at s i end;
+            match start with
+              | 0          -> (let _ := emit_range s i end; (false, false))
+              | _ when top -> (true, import_line s owner i start end modular)
+              | _          -> (let _ := emit_range s i end; (top, false))
+          )
+          | _                        -> (let _ := emit_range s i end; (top, false));
+        let _    := write 10;
+        let next := match skip with
+          | true  -> state
+          | false -> delimiters s at end state;
+        write_lines s owner (end + 1) modular head more next
+      )

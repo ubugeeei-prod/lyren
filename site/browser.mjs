@@ -136,6 +136,11 @@ async function main() {
       origin: origin ?? 'http://127.0.0.1:' + server.address().port,
       snapshot
     })
+    const reader = await readFile(join(generated, 'reader_journey.wasm'))
+    const journey = await runJourney(page, reader, {
+      origin: origin ?? 'http://127.0.0.1:' + server.address().port
+    })
+    console.log(JSON.stringify(journey))
     await context.close()
     if (failures.length) throw Error(failures.join('\n'))
     if (record) {

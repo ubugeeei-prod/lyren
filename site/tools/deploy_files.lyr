@@ -1,0 +1,75 @@
+// Check the output of a fresh trusted build, from the repository root.
+// The operator report stays empty if any check fails.
+let env.deps.driver.native.host.(append_bytes, compare_files, equal_prefix)
+let env.deps.driver.native.host.(open_file, host_error, transfer)
+let env.deps.compiler.backends.native.host_process.(host_close)
+let env.site.tools.ssg_io.(scratch, filter, stop_build)
+let env.site.tools.deploy.(check, production, describe)
+let env.std.infra.site.(desired)
+
+let {pub} preflight :=
+  | () : u32 -> (
+    let project := production ();
+    let items := desired ();
+    let reason := check project items;
+    let _ := match size reason with
+      | 0 -> 0
+      | _ -> stop_build "deployment rejected" reason;
+    let rendered := scratch "deploy.jsonc";
+    let _ := filter "site/.work/infra_demo" "/dev/null" rendered;
+    let _ := match compare_files rendered "site/wrangler.jsonc" with
+      | 0 -> 0
+      | _ -> stop_build "configuration differs or is unreadable" "site/wrangler.jsonc";
+    let _ := present "site/worker.js" "";
+    let _ := modules ["markdown", "contents", "shell", "decision"];
+    let _ := edition "site/public/" "en";
+    let _ := edition "site/public/ja/" "ja";
+    describe project items
+  )
+
+let {pub} wasm_header := "\x00asm\x01\x00\x00\x00"
+
+let modules :=
+  | (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let path := append_bytes "site/.generated/" (append_bytes name ".wasm");
+      let _ := present path wasm_header;
+      modules rest
+    )
+
+let edition :=
+  | (base lang : bytes) : u32 -> (
+    let _ := present (append_bytes base "index.html") "";
+    let _ := present (append_bytes base "learn/hello/index.html") "";
+    let _ := present (append_bytes base "playground/index.html") "";
+    present (append_bytes "site/public/content/hello." (append_bytes lang ".md")) ""
+  )
+
+let present :=
+  | (path magic : bytes) : u32 -> (
+    let issue := file_issue path magic;
+    match size issue with
+      | 0 -> 0
+      | _ -> stop_build issue path
+  )
+
+// Read one byte past the magic so a header alone cannot pass.
+let {pub} file_issue :=
+  | (path magic : bytes) : bytes -> (
+    let fd := open_file path 0 0;
+    match host_error fd with
+      | true -> "cannot open deployment input"
+      | false -> (
+        let buf := alloc (size magic + 1);
+        let n := transfer true fd buf 0;
+        match host_close fd with
+          | 0 -> match n with
+            | _ when host_error n -> "cannot read deployment input"
+            | _ when n = size buf -> match equal_prefix buf magic (size magic) with
+              | true  -> ""
+              | false -> "bad deployment header"
+            | _ -> "short deployment input"
+          | _ -> "cannot close deployment input"
+      )
+  )

@@ -1,0 +1,39 @@
+// Compile the resolver from a fixed list. No dependency discovery is needed
+// until the resolver itself is ready. The same four tools build the site.
+let env.deps.driver.native.host.(append_bytes, open_file, transfer, no_args)
+let env.deps.compiler.backends.native.host_process.(host_close)
+let env.site.tools.ssg_io.(scratch, filter, run, load, drain, check)
+
+let {pub} assemble_resolver :=
+  | () : u32 -> (
+    let flat := scratch "resolver.src";
+    let fd := open_file flat 577 384;
+    let _ := check fd flat;
+    let buf := alloc 262144;
+    let _ := files fd buf "lyren/compiler/backends/native/" [
+      "process.lyr", "host_process.lyr", "report_process.lyr", "file_process.lyr",
+    ];
+    let _ := files fd buf "lyren/build/native/" ["host.lyr"];
+    let _ := files fd buf "site/tools/" [
+      "ssg_io.lyr", "paths.lyr", "resolve.lyr", "source.lyr", "join.lyr",
+    ];
+    let _ := check (host_close fd) flat;
+    let image := scratch "compact.b0";
+    let _ := filter (scratch "c0") "site/tools/compact.lyr" image;
+    let _ := run (scratch "filter") no_args image (scratch "compact") true;
+    let _ := filter (scratch "compact") flat (scratch "resolver.lyr");
+    let table := scratch "resolver.lrp";
+    let _ := filter (scratch "bind") (scratch "resolver.lyr") table;
+    run (scratch "link") no_args table (scratch "join") true
+  )
+
+let files :=
+  | (fd : u32) (buf root : bytes) (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let path := append_bytes root name;
+      let n := load path buf;
+      let _ := drain fd buf 0 n path;
+      let _ := check (transfer false fd "\n" 0) path;
+      files fd buf root rest
+    )

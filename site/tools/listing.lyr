@@ -1,28 +1,46 @@
-// Read a page produced by this site's Linux backend or a page of B0.
-// Header: mode byte (0 for B0, 1 for x64), base address in little endian.
-// Pages are bounded to 8 KiB, plus the longest read at the edge.
+// A mode byte, a little-endian base address and at most 8 KiB of data.
+// The last few bytes of storage allow reads across an instruction boundary.
+let env.std.io.input.(fill_part, all, more)
+let env.std.io.print.(text, decimal)
+
 let main :=
   | (_ : u32) : u32 -> (
-    let mode := read 0;
-    let buf := alloc 8208;
-    let n := fill buf 0;
-    match n < 4 with
-      | true -> write 256
-      | false -> walk buf (get4 (buf, 0)) mode 4 n
+    let buf := alloc 8209;
+    match fill_part buf 0 8197 with
+      | more _ -> write 256
+      | all n -> page buf n
   )
 
-let fill :=
-  | (buf : bytes) (i : u32) : u32 -> (
-    let byte := read 0;
-    match byte with
-    | 4294967295 -> i
-    | _ when i = 8196 -> write 256
-    | _ -> (
-      let _ := put (buf, i, byte);
-      fill buf (i + 1)
+let page :=
+  | (buf : bytes) (n : u32) : u32 -> match n < 5 with
+    | true -> write 256
+    | false -> (
+      let base := get4 (buf, 1);
+      match get (buf, 0) with
+        | 0 -> walk buf base 0 5 n
+        | 1 -> walk buf base 1 5 n
+        | 2 -> dump buf base 5 n
+        | _ -> write 256
     )
 
-  )
+// A final short row contains exactly the bytes that belong to this page.
+let dump :=
+  | (buf : bytes) (base i n : u32) : u32 -> match i with
+    | _ when i = n -> 0
+    | _ -> (
+      let offset := i - 5;
+      let _ := match offset % 16 with
+        | 0 -> (
+          let _ := match offset with
+            | 0 -> 0
+            | _ -> write 10;
+          let _ := hex (base + offset) 8;
+          text "  "
+        )
+        | _ -> write 32;
+      let _ := hex (get (buf, i)) 2;
+      dump buf base (i + 1) n
+    )
 
 let walk :=
   | (buf : bytes) (base mode i n : u32) : u32 -> match i < n with
@@ -32,7 +50,7 @@ let walk :=
       match mode with
         | 0 when n - i < 5 -> write 256
         | 0 -> (
-          let _ := number base;
+          let _ := decimal base;
           let _ := text "    ";
           let _ := text (mnemonic op);
           let _ := match op with
@@ -78,7 +96,7 @@ let mnemonic : u32 -> bytes :=
   | _ -> "?"
 
 let argument :=
-  | (n : u32) : u32 -> (let _ := write 32; number n)
+  | (n : u32) : u32 -> (let _ := write 32; decimal n)
 
 // Only the forms emitted by linux_x64.lyr. Skip padding outside instructions.
 // The full ELF download preserves the header and the untouched machine code.
@@ -201,17 +219,6 @@ let immediate :=
 let plain :=
   | (s : bytes) (w : u32) : u32 -> (let _ := text s; w)
 
-let text :=
-  | (s : bytes) : u32 -> emit s 0
-
-let emit :=
-  | (s : bytes) (i : u32) : u32 -> match i = size s with
-    | true -> 0
-    | false -> (
-      let _ := write (get (s, i));
-      emit s (i + 1)
-    )
-
 let hex :=
   | (n places : u32) : u32 -> match places with
     | 0 -> 0
@@ -219,11 +226,3 @@ let hex :=
       let _ := hex (n / 16) (places - 1);
       write (get ("0123456789abcdef", n % 16))
     )
-
-let number :=
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true -> 0
-      | false -> number (n / 10);
-    write (48 + n % 10)
-  )

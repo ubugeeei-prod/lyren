@@ -1,0 +1,145 @@
+// Native image of the browser policy. "reader" is also the name of the
+// wasm1 unit under playground/wasm. Keep the executable and suite distinct.
+let env.memory := 4
+
+let env.site.tests.frame_io.(expect_frame)
+let env.deps.driver.native.host.(transfer, append_bytes)
+
+let main :=
+  | () -> (
+    let _ := search ();
+    let _ := outline ();
+    let _ := navigation ();
+    let _ := editor ();
+    let _ := jobs ();
+    let _ := reject "unknown command" "?";
+    let _ := reject "empty request" "";
+    let _ := transfer false 1 "Reader policy passed.\n" 0;
+    0
+  )
+
+let check :=
+  | (label frame expected : bytes) : u32 ->
+    expect_frame "reader" label frame (size frame) 0 expected
+
+let reject :=
+  | (label frame : bytes) : u32 ->
+    expect_frame "reader" label frame (size frame) 1 ""
+
+let search :=
+  | () : u32 -> (
+    let _ := check "English" "L\x00" "64 /learn/:slug/";
+    let _ := check "Japanese" "L\x01" "65 /ja/learn/:slug/";
+    let _ := check "escape" "K\x00\x01\x00" "clear";
+    let _ := check "enter" "K\x00\x00\x01" "first";
+    let _ := check "IME escape" "K\x01\x01\x00" "";
+    let _ := check "IME enter" "K\x01\x00\x01" "";
+    let _ := check "tab" "K\x00\x00\x00" "";
+    let _ := check "fits" (geometry "S\x01" [32, 32, 24]) "";
+    let _ := check "reveal" (geometry "S\x01" [256, 32, 24]) "12";
+    let _ := check "query" (geometry "S\x00" [256, 32, 24]) "0";
+    let _ := check "clamp" (geometry "S\x01" [256, 32, 8]) "0";
+    let _ := reject "bad flag" "L\x02";
+    let _ := reject "short key" "K\x00\x01";
+    reject "trailing key" "K\x00\x00\x01\x00"
+  )
+
+let geometry :=
+  | (header : bytes) (words : [u32]) : bytes -> match words with
+    | [] -> header
+    | [n, ..rest] -> (
+      let field := alloc 4;
+      let _ := put4 (field, 0, n);
+      geometry (append_bytes header field) rest
+    )
+
+// Header words are anchor count, previous selection, scrollY, bottom, height.
+// The second heading is at 145px, the last at 146px.
+let outline :=
+  | () : u32 -> (
+    let _ := check "inclusive threshold"
+      (geometry "H" [3, 0, 1, 253, 256, 0, 145, 146]) "2";
+    let _ := check "two pixels from bottom"
+      (geometry "H" [3, 2, 1, 254, 256, 0, 145, 146]) "3";
+    let _ := check "short page at top"
+      (geometry "H" [2, 0, 0, 255, 255, 147, 148]) "1";
+    let _ := check "unchanged" (geometry "H" [1, 1, 0, 255, 255, 147]) "";
+    let _ := check "unmatched anchors" (geometry "H" [2, 0, 0, 255, 255, 147]) "";
+    let _ := check "no headings" (geometry "H" [0, 0, 0, 255, 255]) "";
+    let header := geometry "H" [1, 0, 0, 255, 255];
+    reject "partial coordinate" (append_bytes header "\x93")
+  )
+
+let navigation :=
+  | () : u32 -> (
+    let _ := check "allow" "A\x00\x01" "load";
+    let _ := check "dirty leave" "A\x01\x01" "";
+    let _ := check "no slash" "A\x00\x00" "";
+    let _ := check "parse" "P\x01\x01" "parse";
+    let _ := check "bad status" "P\x00\x01" "";
+    let _ := check "wrong mime" "P\x01\x00" "";
+    let _ := check "article" "V\x01\x01\x01" "chapter";
+    let _ := check "missing h1" "V\x00\x01\x01" "";
+    let _ := check "missing translation" "V\x01\x00\x01" "";
+    let _ := check "wrong language" "V\x01\x01\x00" "";
+    let _ := check "edited during fetch" "F\x01\x01\x01" "";
+    let _ := check "fragment" "F\x00\x01\x01" "target scroll";
+    let _ := check "missing id" "F\x00\x01\x00" "title scroll";
+    check "no hash" "F\x00\x00\x00" "title top"
+  )
+
+let editor :=
+  | () : u32 -> (
+    let _ := check "spare row" "Rone\ntwo" "3";
+    let _ := check "row limit" "R\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nx" "21";
+    let _ := check "open" "EVe\x00\x01" "O lock:edit fetch";
+    let _ := check "load" "EOl\x00\x00" "E unlock open:reset";
+    let _ := check "edit unavailable" "EOf\x00\x00" "V unlock error:edit:message";
+    let _ := check "hidden" "DV\x01\x01" "";
+    let _ := check "clean" "DE\x00\x00" "";
+    let _ := check "changed code" "DE\x01\x00" "dirty";
+    let _ := check "changed stdin during run" "DT\x00\x01" "dirty";
+    let _ := check "input" "EEi\x01\x00" "E hide";
+    let _ := check "clean reset" "EEe\x00\x00" "V restore hide";
+    let _ := check "confirm" "EEe\x00\x01" "E confirm";
+    let _ := check "reset" "EEd\x01\x00" "V restore hide";
+    let _ := check "share" "EEp\x00\x00" "E share";
+    let _ := check "example" "EVp\x00\x00" "V example";
+    let _ := reject "bad phase" "E?e\x00\x00";
+    let _ := reject "bad event" "EV?\x00\x00";
+    reject "extra event" "EVr\x00\x00x"
+  )
+
+let jobs :=
+  | () : u32 -> (
+    let _ := check "example run" "EVr\x00\x00"
+      "R lock timer:10000 button:running info:compiling fetch";
+    let _ := check "run during edit" "EOr\x00\x00"
+      "Q lock timer:10000 button:running info:compiling";
+    let _ := check "shared fetch" "EQl\x00\x00" "T open:reset run";
+    let _ := check "shared timeout" "EQt\x00\x00"
+      "V unlock button:retry error:failed:timeout";
+    let _ := check "cancel edit" "EOc\x00\x00" "V unlock";
+    let _ := check "run after fetch" "ERl\x00\x00" "R run";
+    let _ := check "reject duplicate" "ERr\x00\x00" "R";
+    let _ := check "retry" "ERf\x00\x00" "V unlock button:retry error:failed:message";
+    let _ := check "custom run" "EEr\x01\x01"
+      "T lock timer:10000 button:running info:compiling run";
+    let _ := check "timeout" "ETt\x00\x00" "E unlock button:retry error:failed:timeout";
+    let _ := check "stopped" "ERw\x00\x00" "V unlock button:retry error:failed:stopped";
+    let _ := check "issue" "WT\x00\x00\x01"
+      "E unlock button:retry error:failed:diagnostic";
+    let location := geometry "I" [21, 256];
+    let _ := check "diagnostic" (append_bytes location "E1\x00bad")
+      "E1  21:256  bad";
+    let _ := check "no code or text" (append_bytes location "\x00") "21:256";
+    let _ := reject "missing separator" (append_bytes location "E1");
+    let _ := check "empty" "WR\x01\x00\x00" "V unlock button:initial info:output:empty";
+    let _ := check "output" "WT\x01\x01\x00"
+      "E unlock button:initial info:output:stdout";
+    let _ := check "no issue" "WR\x00\x00\x00"
+      "V unlock button:retry error:failed:message";
+    let _ := check "cancel" "ETc\x00\x00" "E unlock button:initial";
+    let _ := check "late input" "EVl\x00\x00" "V";
+    check "late result" "WE\x01\x01\x00" "E"
+  )

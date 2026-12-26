@@ -1,0 +1,94 @@
+// Each input starts a fresh native process and a fresh Wasm instance.
+// The engine reads a decimal byte count, LF, the module and the guest input.
+let env.site.tools.ssg_io.(scratch, load, save, stop_build)
+let env.deps.driver.native.host.(arg, no_args, spawn, wait_process)
+let env.deps.driver.native.host.(exited, signaled, failed, equal_prefix)
+let env.std.num.digits
+let env.std.text.copy
+
+let {pub} fixture := new (name : bytes, request : bytes)
+
+let {pub} outcome := (
+  | returns
+  | rejects
+)
+
+let {pub} open_fixture :=
+  | (name : bytes) : fixture -> (
+    let buf := alloc 262144;
+    let path := copy.concat ["site/.generated/", name, ".wasm"];
+    let n := load path buf;
+    let request := copy.concat [digits.decimal n, "\n", copy.take n buf];
+    fixture (name := name, request := request)
+  )
+
+let {pub} compare :=
+  | (fixture (name := name, request := request) : fixture)
+    (input : bytes) (expected : outcome) : bytes -> (
+    let label := match size input with
+      | 0 -> copy.append name " EOF"
+      | _ -> copy.concat [name, " mode ", digits.decimal (get (input, 0))];
+    let status := match expected with
+      | returns -> 0
+      | rejects -> 1;
+    let native := invoke (copy.append "site/.work/" name) label "" input status;
+    let wasm := invoke (scratch "probe_engine") label request input 0;
+    let _ := check_outcome label wasm expected;
+    let _ := match size wasm = size native + 12 with
+      | true -> match equal_prefix native wasm (size native) with
+        | true  -> 0
+        | false -> stop_build "different Wasm bytes" label
+      | false -> stop_build "different Wasm output size" label;
+    let _ := match expected with
+      | returns -> 0
+      | rejects -> match size native with
+        | 0 -> 0
+        | _ -> stop_build "partial output on rejection" label;
+    native
+  )
+
+let invoke :=
+  | (path label header input : bytes) (status : u32) : bytes -> (
+    let src := scratch "probe.in";
+    let out := scratch "probe.out";
+    let err := scratch "probe.err";
+    let _ := save src header input (size input);
+    let pid := spawn (arg (path, no_args)) src out err false;
+    let _ := match wait_process pid with
+      | failed _ -> stop_build "cannot start" path
+      | signaled _ -> stop_build "interrupted" path
+      | exited code -> match code = status with
+        | true  -> 0
+        | false -> stop_build (copy.append "unexpected exit from " path) label;
+    let _ := match load err (alloc 4096) with
+      | 0 -> 0
+      | _ -> stop_build (copy.append "unexpected stderr from " path) label;
+    let buf := alloc 4096;
+    copy.take (load out buf) buf
+  )
+
+// The final twelve bytes are H/T/U/L, ten decimal digits and LF. A limit
+// or an unsupported module can never stand in for a guest trap.
+let check_outcome :=
+  | (label output : bytes) (expected : outcome) : u32 -> (
+    let n := size output;
+    let at := match n < 12 with
+      | true  -> stop_build "missing Wasm outcome" label
+      | false -> n - 12;
+    let (_, end) := digits.decimal_span output (at + 1);
+    let _ := match end with
+      | _ when end = n - 1 -> match get (output, end) with
+        | 10 -> 0
+        | _  -> stop_build "malformed Wasm outcome" label
+      | _ -> stop_build "malformed Wasm step count" label;
+    match get (output, at) with
+      | 72 -> match expected with
+        | returns -> 0
+        | rejects -> stop_build "Wasm accepted invalid input" label
+      | 84 -> match expected with
+        | returns -> stop_build "unexpected Wasm trap" label
+        | rejects -> 0
+      | 76 -> stop_build "Wasm engine limit" label
+      | 85 -> stop_build "unsupported Wasm module" label
+      | _  -> stop_build "unknown Wasm outcome" label
+  )

@@ -1,0 +1,155 @@
+// The site build retains this driver for the Node WebAssembly host.
+let env.memory := 8
+
+let env.site.tests.sql_wire.(word, sized, request, reject, inspect, invalid)
+let env.site.tests.sql_wire.(statement, span, column_types, refused_frame, accepted)
+let env.site.tests.sqlite.(connection, database, finish, execute, query)
+let env.site.tests.sqlite.(require, expect, contains)
+let env.site.tests.sql_history.(install, migrate, applied, refused, ddl_error)
+let env.site.tests.sql_projects.(project, lookup, changed, modify)
+let env.site.tools.ssg_io.(stop_build)
+let env.deps.driver.native.host.(transfer)
+let env.std.text.copy.(take, drop, concat, replace)
+let env.std.text.scan.(until)
+
+let main :=
+  | () -> (
+    let plan := request "migrations" "\x00";
+    let cut := until 0 plan 5 + 1;
+    let first := take cut plan;
+    let second := drop cut plan;
+    let _ := require (size (inspect plan) = 18) "two migration descriptors";
+    let _ := descriptors first second;
+    let _ := crud plan;
+    let _ := migrations plan first second;
+    let _ := strict plan;
+    let _ := column_types ();
+    let _ := transfer false 1 "SQLite, native and Wasm SQL tests passed.\n" 0;
+    0
+  )
+
+let maximum := 4294967295
+
+let insert :=
+  | (id : u32) (title : bytes) : bytes ->
+    request "insert" (concat ["\x01", project id title 1])
+
+let descriptors :=
+  | (first second : bytes) : u32 -> (
+    let title := "\xe5\x85\x89\x00?";
+    let plan := insert maximum title;
+    let records := inspect plan;
+    let _ := require (size records = 36) "four descriptors";
+    let _ := expect "SQL span" (span plan records 0) (statement plan);
+    let _ := require (get4 (records, 10) = maximum) "unsigned id";
+    let _ := expect "title span" (span plan records 18) title;
+    let _ := require (get4 (records, 28) = 1) "flag";
+    let _ := invalid "empty plan" "";
+    let _ := invalid "read verb" "SUPDATE t\x00\x00";
+    let _ := invalid "write verb" "DSELECT 1\x00\x00";
+    let _ := invalid "text overflow" "SSELECT 1\x00\x02\xff\xff\xff\xff\x00";
+    let _ := invalid "non-ASCII statement" "SSELECT \xff\x00\x00";
+    let _ := invalid "flag" "SSELECT 1\x00\x03\x02\x00";
+    let _ := invalid "short integer" "SSELECT 1\x00\x01\x00";
+    let _ := invalid "after end" "SSELECT 1\x00\x00x";
+    let _ := invalid "mixed plans" (concat [first, plan]);
+    let _ := invalid "truncated migration" (concat [first, shorter second]);
+    let _ := invalid "truncated insert" (shorter plan);
+    let _ := reject "oversized plan" (concat ["\x08", word 1048577]);
+    reject "short plan" (concat ["\x08", word (size plan + 1), plan])
+  )
+
+let shorter :=
+  | (s : bytes) : bytes -> take (size s - 1) s
+
+let crud :=
+  | (plan : bytes) : u32 -> (
+    let title := "Vega's \xe5\x85\x89\x00?\n";
+    let id := word maximum;
+    let add := insert maximum title;
+    let _ := expect "separate placeholders" (statement add)
+      "INSERT INTO \"projects\" (\"id\", \"name\", \"active\") VALUES (?, ?, ?)";
+    let find := request "lookup" (concat ["\x02", id]);
+    let rename := request "rename" (concat ["\x04", id, sized "Orbit"]);
+    let list := request "list" (concat ["\x03", word 1]);
+    let archive := request "archive" (concat ["\x05", id]);
+    let remove := request "delete" (concat ["\x06", id]);
+    let db := database ();
+    let _ := install db plan 2;
+    let _ := install db plan 0;
+    let _ := execute db ["BEGIN"];
+    let _ := changed db add 1;
+    let row := lookup db find;
+    let _ := expect "stored project" row (project maximum title 1);
+    let _ := changed db rename 1;
+    let _ := expect "rename" (lookup db list) (project maximum "Orbit" 1);
+    let _ := changed db (insert 1 "First") 1;
+    let _ := expect "order and limit" (lookup db list) (project 1 "First" 1);
+    let _ := changed db archive 1;
+    let _ := changed db archive 0;
+    let _ := expect "archived row" (lookup db find) (project maximum "Orbit" 0);
+    let _ := changed db remove 1;
+    let _ := expect "deleted row" (lookup db find) "";
+    let _ := execute db ["COMMIT"];
+    let _ := finish db 0;
+    let rendered := request "render stored row" (concat ["\x07", row]);
+    expect "decoded row" rendered (concat ["+", title])
+  )
+
+let migrations :=
+  | (plan first second : bytes) : u32 -> (
+    let db := database ();
+    let _ := refusal db second "invalid plan";
+    let _ := refusal db (concat [first, first]) "invalid plan";
+    let missing := replace "\"projects\"" "\"missing\"" second;
+    let _ := match migrate db (concat [first, missing]) with
+      | applied _ -> stop_build "accepted missing table" ""
+      | refused reason -> stop_build "expected SQLite DDL failure" reason
+      | ddl_error error -> (
+        let _ := require (contains error "no such table") "second DDL failure";
+        require (contains error "missing") "missing table name"
+      );
+    let schema := query db ["SELECT", "name", "FROM", "sqlite_schema"];
+    let _ := expect "rolled back schema" schema "";
+    let _ := install db first 1;
+    let _ := install db plan 1;
+    let _ := refusal db first "downgrade";
+    let _ := refusal db (replace "projects_active_id" "other" plan) "changed";
+    let _ := execute db ["DROP", "INDEX", "projects_active_id"];
+    let _ := refusal db plan "drift";
+    let _ := execute db ["BEGIN"];
+    let _ := refusal db plan "nested";
+    let _ := execute db ["ROLLBACK"];
+    finish db 1
+  )
+
+let refusal :=
+  | (db : connection) (plan reason : bytes) : u32 -> match migrate db plan with
+    | applied _ -> stop_build "accepted migration" reason
+    | refused actual -> expect reason actual reason
+    | ddl_error error -> stop_build "unexpected SQLite error" error
+
+let strict :=
+  | (plan : bytes) : u32 -> (
+    let id := word 1;
+    let add := insert 1 "Test";
+    let _ := reject "zero limit" (concat ["\x03", word 0]);
+    let _ := reject "large limit" (concat ["\x03", word 257]);
+    let _ := reject "long name" (concat ["\x04", id, word 65537]);
+    let _ := reject "invalid flag" (concat ["\x01", id, sized "Test", "\x02"]);
+    let _ := reject "short id" "\x02\x01";
+    let _ := reject "trailing id" (concat ["\x00", id]);
+    let db := database ();
+    let _ := install db plan 2;
+    let _ := refused_frame "missing terminator" (modify db (shorter add));
+    let _ := refused_frame "trailing binding" (modify db (concat [add, "x"]));
+    let bad := concat [take (size add - 2) add, "\x03\x00"];
+    let _ := refused_frame "bad boolean" (modify db bad);
+    let _ := changed db add 1;
+    let error := accepted "duplicate insert" (modify db add);
+    let _ := require (contains error "UNIQUE constraint failed: projects.id")
+      "duplicate primary key";
+    let rows := query db ["SELECT", "count(*)", "FROM", "projects"];
+    let _ := expect "count after duplicate" rows "1\n";
+    finish db 1
+  )

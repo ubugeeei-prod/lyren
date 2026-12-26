@@ -1,0 +1,153 @@
+// A private in-memory SQLite connection per scenario. Keep the same process
+// through errors so a later query can observe rollback and caller ownership.
+let env.deps.compiler.backends.native.host_process.(host_pipe, host_fork, host_dup)
+let env.deps.compiler.backends.native.host_process.(host_exec, host_read, host_close)
+let env.deps.compiler.backends.native.signal_process.(host_signal)
+let env.deps.compiler.backends.native.poll_process.(host_poll)
+let env.deps.driver.native.host.(arg, no_args, argv_size, pack_argv)
+let env.deps.driver.native.host.(transfer)
+let env.deps.driver.native.host.(wait_process, exited, signaled, failed)
+let env.site.tools.ssg_io.(check, stop_build)
+let env.std.cmp.(same, common)
+let env.std.text.copy.(concat, join, take, slice)
+let env.std.text.find.(is_at, first, found, missing)
+let env.std.text.split.(once, parted, whole)
+let env.std.num.digits.(decimal)
+let env.std.encoding.hex.(encode, decode, means, wrong)
+
+let {pub} connection := new (u32, u32, u32)
+
+let {pub} unhex :=
+  | (field : bytes) : bytes -> match decode field with
+    | means value -> value
+    | wrong _ -> (let _ := stop_build "bad SQLite hex" field; "")
+
+let {pub} fields :=
+  | (row : bytes) : (bytes, bytes, bytes) -> match once "|" row with
+    | whole -> bad_row row
+    | parted (before := a, after := rest) -> match once "|" rest with
+      | whole -> bad_row row
+      | parted (before := b, after := c) -> (a, b, c)
+
+let bad_row :=
+  | (row : bytes) : (bytes, bytes, bytes) ->
+    (let _ := stop_build "bad SQLite row" row; ("", "", ""))
+
+let {pub} require :=
+  | (ok : bool) (label : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> stop_build "SQL check failed" label
+
+let {pub} expect :=
+  | (label actual expected : bytes) : u32 -> match same actual expected with
+    | true  -> 0
+    | false -> (
+      let i := common actual expected;
+      stop_build label (concat [
+        "at byte ", decimal i, ", expected ", preview expected i,
+        ", got ", preview actual i,
+      ])
+    )
+
+let preview :=
+  | (s : bytes) (i : u32) : bytes -> match i = size s with
+    | true  -> "EOF"
+    | false -> encode (slice i (i + 16) s)
+
+let {pub} contains :=
+  | (s part : bytes) : bool -> match first part s with
+    | found _ -> true
+    | missing -> false
+
+let {pub} database :=
+  | () : connection -> (
+    let (input, send) := host_pipe 0;
+    let (recv, output) := host_pipe 0;
+    let _ := check input "SQLite input";
+    let _ := check recv "SQLite output";
+    let pid := check (host_fork 0) "SQLite process";
+    let _ := match pid with
+      | 0 -> (
+        let _ := check (host_dup (input, 0)) "SQLite stdin";
+        let _ := check (host_dup (output, 1)) "SQLite stdout";
+        let _ := check (host_dup (output, 2)) "SQLite diagnostics";
+        let args := arg ("-init", arg ("/dev/null", arg (":memory:", no_args)));
+        let cmd := arg ("/usr/bin/sqlite3", arg ("-batch", args));
+        let _ := host_exec (pack_argv cmd (alloc (argv_size cmd 0)) 0);
+        stop_build "cannot start" "/usr/bin/sqlite3"
+      )
+      | _ -> 0;
+    let _ := check (host_close input) "SQLite reader";
+    let _ := check (host_close output) "SQLite writer";
+    connection (pid, send, recv)
+  )
+
+// Batch mode continues after an error but reports failure on exit.
+let {pub} finish :=
+  | (connection (pid, send, recv) : connection) (status : u32) : u32 -> (
+    let _ := check (host_close send) "SQLite input";
+    let _ := check (host_close recv) "SQLite output";
+    match wait_process pid with
+      | exited code -> require (code = status) "SQLite exit"
+      | signaled _ -> stop_build "SQLite signal" ""
+      | failed _ -> stop_build "SQLite wait" ""
+  )
+
+// One request at a time. Rows use only integers and hex, so the terminator
+// cannot collide with data. SQLite diagnostics arrive on the same pipe.
+let exchange :=
+  | (connection (_, send, recv) : connection) (line : bytes) : bytes -> (
+    let _ := require (size line < 8192) "SQLite request length";
+    let request := concat [line, "\n.print !\n"];
+    let _ := check (transfer false send request 0) "SQLite request";
+    let poll := alloc 8;
+    let _ := put4 (poll, 0, recv);
+    let _ := put (poll, 4, 1);
+    response recv poll (alloc 8192) 0
+  )
+
+let response :=
+  | (fd : u32) (poll buf : bytes) (at : u32) : bytes -> (
+    let _ := require (at < size buf) "SQLite response length";
+    let _ := require (host_poll (10000, poll) = 1) "SQLite response timeout";
+    let n := check (host_read (fd, at, size buf - at, buf)) "SQLite read";
+    let _ := require (0 < n) "incomplete SQLite response";
+    let end := at + n;
+    match true with
+      | _ when end < 2 -> response fd poll buf end
+      | _ when is_at "!\n" buf (end - 2) -> take (end - 2) buf
+      | _ -> response fd poll buf end
+  )
+
+let {pub} query :=
+  | (db : connection) (tokens : [bytes]) : bytes ->
+    exchange db (concat [join " " tokens, ";"])
+
+let {pub} execute :=
+  | (db : connection) (tokens : [bytes]) : u32 ->
+    silent "SQLite statement" (query db tokens)
+
+let silent :=
+  | (label result : bytes) : u32 -> match size result with
+    | 0 -> 0
+    | _ -> stop_build label result
+
+let {pub} parameters :=
+  | (db : connection) : u32 ->
+    silent "clear bindings" (exchange db ".parameter clear")
+
+let {pub} bind_value :=
+  | (db : connection) (index : u32) (value : bytes) : u32 -> (
+    let name := concat ["?", decimal index];
+    let line := join " " [".parameter", "set", name, value];
+    silent "bind parameter" (exchange db line)
+  )
+
+// Only hex digits cross the line protocol. Cast the blob while setting the
+// parameter so SQLite binds TEXT, including bytes after an embedded zero.
+let {pub} bind_text :=
+  | (db : connection) (index : u32) (text : bytes) : u32 -> (
+    let blob := concat ["X'", encode text, "'"];
+    let value := concat ["\"CAST(", blob, " AS TEXT)\""];
+    bind_value db index value
+  )

@@ -1,4 +1,4 @@
-// The standard first stage supplies c0, filter, bind and link. This process
+// The site first stage supplies c0, filter, bind and link. This process
 // owns both build plans. The optional --wasm mode leaves the pages alone.
 let env.memory := 12
 
@@ -6,20 +6,22 @@ let env.deps.compiler.backends.native.process.(argc, arg_is)
 let env.deps.compiler.backends.native.file_process.(host_make_folder, host_set_mode)
 let env.deps.driver.native.host.(argument, append_bytes, host_error)
 let env.deps.driver.native.host.(argv, arg, no_args)
-let env.site.tools.ssg_io.(scratch, workspace, folder, stop_build)
+let env.site.tools.ssg_io.(scratch, folder, stop_build)
 let env.site.tools.ssg_io.(filter, run, publish, copy, unit, join)
 let env.site.tools.ssg.(build_pages)
+let env.site.tools.first.(assemble_resolver)
 
 let main :=
   | () -> match argc 0 with
     | 2 -> build true
     | 3 when arg_is (2, "--wasm") -> build false
     | 4 when arg_is (2, "--wasm") -> build false
-    | _ -> stop_build "usage: bash site/build.sh [--wasm [tools]]" ""
+    | _ -> stop_build "usage: site DIR [--wasm [tools]]" ""
 
 let build :=
   | (site : bool) : u32 -> (
     let buf := alloc 4194304;
+    let _ := assemble_resolver ();
     let _ := bootstrap ();
     let _ := playground buf;
     match site with
@@ -72,8 +74,7 @@ let lower :=
 
 let full :=
   | (name : bytes) (files : [bytes]) : u32 -> (
-    let work := workspace ();
-    let _ := join (arg ("--tools", arg (work, paths "" files)));
+    let _ := join (arg ("--full", paths "" files));
     image "c0_wide" name (scratch "joined")
   )
 
@@ -90,8 +91,12 @@ let playground :=
       "linux_x64.lyr", "lower_entry.lyr",
     ]));
     let _ := image "c0" "native" (scratch "joined");
-    let _ := image "c0" "listing" "site/tools/listing.lyr";
-    let _ := full "motion" ["site/tools/motion.lyr"];
+    let _ := full "reader" ["site/tools/reader.lyr"];
+    let _ := full "actions" ["site/tools/actions.lyr"];
+    let _ := lower "reader" "reader";
+    let _ := lower "actions" "actions_filter";
+    let _ := full "listing" ["site/tools/listing.lyr"];
+    let _ := lower "listing" "listing";
     let _ := join (arg ("--raw", arg ("site/tools/symbols.lyr", no_args)));
     let _ := image "c0" "symbols" (scratch "joined");
     let _ := image "c0" "tokens" "lyren/std/web/tokens.lyr";
@@ -100,7 +105,7 @@ let playground :=
     let _ := publish (scratch "codes") "/dev/null" (scratch "codes.txt");
     let modules := [
       "compiler", "backend", "locate", "lint", "format", "native",
-      "listing", "motion", "symbols", "tokens",
+      "reader", "actions", "listing", "symbols", "tokens",
     ];
     let _ := generate modules;
     examples modules buf
@@ -162,7 +167,7 @@ let optional_tools :=
           ] path buf
         )
     )
-    | _ -> stop_build "usage: bash site/build_wasm.sh [tools]" ""
+    | _ -> stop_build "usage: site DIR --wasm [tools]" ""
 
 // Make parents of an explicit --wasm destination. The private copy of
 // the path ends with slash and NUL. Each prefix is passed to mkdir once.

@@ -1,0 +1,67 @@
+// Read the fixed sources of the resolver on stdin. These
+// bootstrap units share one scope, have only single-line imports of names
+// and contain no multiline strings. Halve indentation to fit the binder in
+// C0, keeping the order of block columns. Emit the memory request first.
+let main :=
+  | () -> (
+    let b := alloc 262144;
+    let n := ingest b 0;
+    let _ := header b 0 n;
+    lines b 0 n
+  )
+
+let ingest :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> i
+      | _ -> (
+        let _ := put (b, i, x);
+        ingest b (i + 1)
+      )
+  )
+
+let end_of_line :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n           -> i
+    | _ when get (b, i) = 10 -> i
+    | _                      -> end_of_line b (i + 1) n
+
+let begins :=
+  | (b : bytes) (at : u32) (s : bytes) (i : u32) : bool -> match i with
+    | _ when i = size s -> true
+    | _ when get (b, at + i) = get (s, i) -> begins b at s (i + 1)
+    | _                                   -> false
+
+let header :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when n < i + 1 -> 0
+    | _ when begins b i "let env.memory :=" 0 -> emit b i (end_of_line b i n)
+    | _                                       -> header b (end_of_line b i n + 1) n
+
+let indent :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 32 -> indent b (i + 1)
+    | _  -> i
+
+let lines :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when n < i + 1 -> 0
+    | _ -> (
+      let start := indent b i;
+      let end   := end_of_line b start n;
+      let _     := match start with
+        | _ when start = end                 -> 0
+        | _ when begins b start "//" 0       -> 0
+        | _ when begins b start "let env." 0 -> 0
+        | _                                  -> emit b (i + (start - i) / 2) end;
+      lines b (end + 1) n
+    )
+
+let emit :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> write 10
+    | _ -> (
+      let _ := write (get (b, i));
+      emit b (i + 1) end
+    )

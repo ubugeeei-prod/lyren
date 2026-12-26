@@ -1,0 +1,128 @@
+// Each request reaches both images. Native rejection can leave partial
+// descriptors on stdout. Discard them and require a real Wasm trap.
+let env.site.tests.sqlite.(require, expect)
+let env.site.tools.ssg_io.(scratch, check, save, load, stop_build)
+let env.deps.driver.native.host.(argument, arg, no_args, argv, spawn, wait_process)
+let env.deps.driver.native.host.(exited, failed, signaled)
+let env.std.text.copy.(take, slice, concat)
+let env.std.text.find.(is_at)
+let env.std.text.scan.(until)
+
+let {pub} response := (
+  | reply bytes
+  | rejected
+)
+
+let option :=
+  | (i : u32) : bytes -> (
+    let (n, value) := argument i;
+    let _ := check n "SQL test argument";
+    let _ := require (0 < n) "SQL test argument";
+    value
+  )
+
+let invoke :=
+  | (cmd : argv) (label : bytes) : u32 -> (
+    let log := scratch "sql.err";
+    let pid := spawn cmd (scratch "sql.in") (scratch "sql.out") log false;
+    let code := match wait_process pid with
+      | exited status -> status
+      | signaled _ -> stop_build "signal" label
+      | failed _ -> stop_build "cannot start" label;
+    let buf := alloc 4096;
+    let n := load log buf;
+    match n with
+      | 0 -> code
+      | _ -> stop_build label (take n buf)
+  )
+
+let output :=
+  | () : bytes -> (
+    let buf := alloc 4096;
+    take (load (scratch "sql.out") buf) buf
+  )
+
+let replay :=
+  | (label frame : bytes) : response -> (
+    let site := option 2;
+    let native := arg (concat [site, "/.work/sql_demo"], no_args);
+    let module := concat [site, "/.generated/sql_demo.wasm"];
+    let wasm := arg (option 3, arg (option 4, arg (module, no_args)));
+    let _ := save (scratch "sql.in") "" frame (size frame);
+    match invoke native label with
+      | 1 -> (
+        let _ := require (invoke wasm label = 70) (concat ["Wasm trap ", label]);
+        rejected
+      )
+      | 0 -> (
+        let result := output ();
+        let _ := require (invoke wasm label = 0) (concat ["Wasm ", label]);
+        let _ := expect (concat ["Wasm bytes ", label]) (output ()) result;
+        reply result
+      )
+      | _ -> (let _ := stop_build "unexpected native exit" label; rejected)
+  )
+
+let {pub} accepted :=
+  | (label : bytes) (result : response) : bytes -> match result with
+    | reply data -> data
+    | rejected -> (let _ := stop_build "unexpected rejection" label; "")
+
+let {pub} refused_frame :=
+  | (label : bytes) (result : response) : u32 -> match result with
+    | reply _ -> stop_build "accepted invalid frame" label
+    | rejected -> 0
+
+let {pub} request :=
+  | (label frame : bytes) : bytes -> accepted label (replay label frame)
+
+let {pub} reject :=
+  | (label frame : bytes) : u32 -> refused_frame label (replay label frame)
+
+let {pub} word :=
+  | (n : u32) : bytes -> (let b := alloc 4; let _ := put4 (b, 0, n); b)
+
+let {pub} sized :=
+  | (s : bytes) : bytes -> concat [word (size s), s]
+
+let {pub} decode_plan :=
+  | (plan : bytes) : response -> replay "inspect" (concat ["\x08", sized plan])
+
+let {pub} inspect :=
+  | (plan : bytes) : bytes -> accepted "inspect" (decode_plan plan)
+
+let {pub} invalid :=
+  | (label plan : bytes) : u32 -> refused_frame label (decode_plan plan)
+
+let {pub} span :=
+  | (plan records : bytes) (i : u32) : bytes -> (
+    let at := get4 (records, i + 1);
+    let n := get4 (records, i + 5);
+    let _ := require (at < size plan) "descriptor start";
+    let _ := require (n < size plan - at) "descriptor width";
+    slice at (at + n) plan
+  )
+
+let {pub} statement :=
+  | (plan : bytes) : bytes -> slice 1 (until 0 plan 1) plan
+
+let {pub} column_types :=
+  | () : u32 -> (
+    let buf := alloc 16384;
+    let query := take (load "lyren/std/sql/query.lyr" buf) buf;
+    let _ := compile query "numeric" 0;
+    compile query "logical" 1
+  )
+
+let compile :=
+  | (query name : bytes) (status : u32) : u32 -> (
+    let source := concat [
+      "let main := | () -> (let _ := number (", name, " \"active\", 7); 0)\n\n",
+    ];
+    let _ := save (scratch "sql.in") source query (size query);
+    let c0 := concat [option 2, "/.work/host/c0"];
+    let _ := require (invoke (arg (c0, no_args)) name = status) name;
+    match status with
+      | 0 -> 0
+      | _ -> require (is_at "E11@" (output ()) 0) "logical column diagnostic"
+  )

@@ -1,0 +1,185 @@
+// The browser carries one phase byte between calls. Source, stdin, the original
+// example and asynchronous handles stay in the page. Only comparisons cross
+// this boundary. The two running states remember which editor to return to.
+let env.std.io.print.(text)
+
+let phase := (
+  | reading
+  | opening bool
+  | editing
+  | executing bool
+)
+
+let event := (
+  | edit
+  | discard
+  | changed
+  | play
+  | start
+  | loaded
+  | failure bytes
+  | cancel
+)
+
+let decode_phase :=
+  | (b : u32) : phase -> match b with
+    | 86 -> reading
+    | 79 -> opening false
+    | 81 -> opening true
+    | 69 -> editing
+    | 82 -> executing false
+    | 84 -> executing true
+    | _ -> (let _ := write 256; reading)
+
+let encode_phase : phase -> bytes :=
+  | reading -> "V"
+  | opening queued -> match queued with
+    | true -> "Q"
+    | false -> "O"
+  | editing -> "E"
+  | executing edited -> match edited with
+    | false -> "R"
+    | true -> "T"
+
+let decode_event :=
+  | (b : u32) : event -> match b with
+    | 101 -> edit                 // e
+    | 100 -> discard              // d, affirmative confirmation
+    | 105 -> changed              // i
+    | 112 -> play                 // p
+    | 114 -> start                // r
+    | 108 -> loaded               // l
+    | 102 -> failure "message"    // f, fetch or worker exception
+    | 116 -> failure "timeout"    // t
+    | 119 -> failure "stopped"    // w
+    | 99 -> cancel                // c
+    | _ -> (let _ := write 256; cancel)
+
+let custom : phase -> bool :=
+  | editing -> true
+  | executing edited -> edited
+  | reading -> false
+  | opening _ -> false
+
+let {pub} dirty :=
+  | (state : u32) (source input : bool) : bool -> match custom (decode_phase state) with
+    | false -> false
+    | true -> match source with
+      | true -> true
+      | false -> input
+
+let idle : bool -> phase :=
+  | true -> editing
+  | false -> reading
+
+// The response starts with the next phase. Each following field names a
+// browser operation with optional label keys. Labels come from the server's
+// localized controls. Neither input nor worker text is an operation.
+let reply :=
+  | (next : phase) (effects : bytes) : u32 -> (
+    let _ := text (encode_phase next);
+    text effects
+  )
+
+let {pub} transition :=
+  | (state action : u32) (source input : bool) : u32 -> (
+    let current := decode_phase state;
+    match decode_event action with
+      | edit -> toggle current (dirty state source input)
+      | discard -> editing_only current " restore hide" reading
+      | changed -> editing_only current " hide" editing
+      | play -> match custom current with
+        | true -> reply current " share"
+        | false -> reply current " example"
+      | start -> begin current
+      | loaded -> ready current
+      | failure reason -> complete current " button:retry error:failed:" reason
+      | cancel -> stop current
+  )
+
+// Report only the first diagnostic. A successful empty output uses the
+// localized placeholder even when the worker returned the empty string.
+let {pub} worker_reply :=
+  | (state : u32) (ok has_output diagnostic : bool) : u32 -> (
+    let current := decode_phase state;
+    match ok with
+      | true -> (
+        let value := match has_output with
+          | true -> "stdout"
+          | false -> "empty";
+        complete current " button:initial info:output:" value
+      )
+      | false -> (
+        let value := match diagnostic with
+          | true -> "diagnostic"
+          | false -> "message";
+        complete current " button:retry error:failed:" value
+      )
+  )
+
+let toggle :=
+  | (current : phase) (modified : bool) : u32 -> match current with
+    | reading -> reply (opening false) " lock:edit fetch"
+    | opening _ -> reply current ""
+    | executing _ -> reply current ""
+    | editing -> match modified with
+      | true -> reply current " confirm"
+      | false -> reply reading " restore hide"
+
+let editing_only :=
+  | (current : phase) (effects : bytes) (next : phase) : u32 -> match current with
+    | reading -> reply current ""
+    | opening _ -> reply current ""
+    | executing _ -> reply current ""
+    | editing -> reply next effects
+
+// Run remains available during Edit's input fetch. Share that fetch, keep
+// the deadline measured from Run and return to the open editor afterwards.
+let begin : phase -> u32 :=
+  | reading -> launch (executing false) " fetch"
+  | editing -> launch (executing true) " run"
+  | opening queued -> match queued with
+    | true -> reply (opening true) ""
+    | false -> launch (opening true) ""
+  | executing edited -> reply (executing edited) ""
+
+let launch :=
+  | (next : phase) (effect : bytes) : u32 -> (
+    let _ := reply next " lock timer:10000 button:running info:compiling";
+    text effect
+  )
+
+let ready :=
+  | (current : phase) : u32 -> match current with
+    | reading -> reply current ""
+    | editing -> reply current ""
+    | opening queued -> match queued with
+      | false -> reply editing " unlock open:reset"
+      | true -> reply (executing true) " open:reset run"
+    | executing edited -> match edited with
+      | true -> reply current ""
+      | false -> reply current " run"
+
+let complete :=
+  | (current : phase) (effects value : bytes) : u32 -> match current with
+    | reading -> reply current ""
+    | editing -> reply current ""
+    | opening queued -> match queued with
+      | false -> reply reading " unlock error:edit:message"
+      | true -> finished reading effects value
+    | executing edited -> finished (idle edited) effects value
+
+let finished :=
+  | (next : phase) (effects value : bytes) : u32 -> (
+    let _ := reply next " unlock";
+    let _ := text effects;
+    text value
+  )
+
+let stop : phase -> u32 :=
+  | reading -> reply reading ""
+  | editing -> reply editing ""
+  | opening queued -> match queued with
+    | true -> reply reading " unlock button:initial"
+    | false -> reply reading " unlock"
+  | executing edited -> reply (idle edited) " unlock button:initial"

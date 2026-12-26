@@ -1,0 +1,49 @@
+// Build a private instance of the repository's Wasm interpreter. The
+// compiler suite keeps its own 200,000-step limit and original executable.
+let env.memory := 8
+
+let env.site.tests.dataset
+let env.site.tests.infra
+let env.site.tools.ssg_io.(join, scratch, filter, run, load, save, stop_build)
+let env.deps.driver.native.host.(arg, no_args)
+let env.std.num.digits
+let env.std.text.copy
+let env.std.text.find
+
+let main :=
+  | () -> (
+    let _ := build_engine ();
+    let _ := dataset.check ();
+    infra.check ()
+  )
+
+// The migration plan takes about 4.9 million guest instructions.
+let guest_millions := 8
+
+let build_engine :=
+  | () : u32 -> (
+    let engine := "tests/compiler/wasm/engine/engine.lyr";
+    let process := "lyren/compiler/backends/native/process.lyr";
+    let files := arg (engine, arg (process, no_args));
+    let _ := join (arg ("--raw", arg ("--", files)));
+    let buf := alloc 262144;
+    let source := copy.take (load (scratch "joined") buf) buf;
+    let limit := "\nlet step_budget := 200000\n";
+    let _ := match find.count limit source with
+      | 1 -> 0
+      | _ -> stop_build "check the interpreter step budget in" engine;
+    let steps := digits.decimal (guest_millions * 1000000);
+    let configured := copy.replace limit
+      (copy.concat ["\nlet step_budget := ", steps, "\n"]) source;
+    let unit := scratch "probe_engine.lyr";
+    let table := scratch "probe_engine.lrp";
+    let _ := save unit "let env.memory := 8\n" configured (size configured);
+    let _ := filter (scratch "bind") unit table;
+    // LRF0 counts billions of B0 instructions. The engine estimates
+    // 20,000 per guest instruction, or 20 billion per million.
+    let header := copy.append "LRF0" (alloc 4);
+    let _ := put4 (header, 4, guest_millions * 20);
+    let n := load table buf;
+    let _ := save table header buf n;
+    run (scratch "link") no_args table (scratch "probe_engine") true
+  )

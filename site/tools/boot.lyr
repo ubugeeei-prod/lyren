@@ -1,0 +1,39 @@
+// Trusted Linux x86-64 checkout. Hand the terminal and exit status directly
+// to the site builder. Keep the private stages for inspection and replay.
+let env.memory := 8
+
+let env.deps.compiler.backends.native.process.(argc, arg_is)
+let env.deps.compiler.backends.native.host_process.(host_exec)
+let env.deps.driver.native.host.(argv, arg, no_args, argument, argv_size, pack_argv)
+let env.site.tools.ssg_io.(workspace, scratch, stop_build, check)
+let env.site.tools.boot_inputs.(fresh_workspace, stage_inputs)
+let env.site.tools.boot_stage.(linux_tools, site_driver)
+
+let main :=
+  | () -> match argc 0 with
+    | 2 -> boot false no_args
+    | 3 when arg_is (2, "--prepare") -> boot true no_args
+    | 3 when arg_is (2, "--wasm") -> boot false (arg ("--wasm", no_args))
+    | 4 when arg_is (2, "--wasm") -> (
+      let (n, path) := argument 3;
+      let _ := check n "tool directory";
+      boot false (arg ("--wasm", arg (path, no_args)))
+    )
+    | _ -> stop_build "usage: site-boot NEW_DIR [--prepare | --wasm [tools]]" ""
+
+let boot :=
+  | (prepare : bool) (options : argv) : u32 -> (
+    let _ := fresh_workspace ();
+    let _ := stage_inputs "/usr/bin/sha256sum";
+    let _ := linux_tools ();
+    let _ := site_driver ();
+    match prepare with
+      | true  -> 0
+      | false -> (
+        let exe := scratch "site";
+        let args := arg (exe, arg (workspace (), options));
+        let n := check (argv_size args 0) "site arguments";
+        let _ := host_exec (pack_argv args (alloc n) 0);
+        stop_build "cannot start" exe
+      )
+  )

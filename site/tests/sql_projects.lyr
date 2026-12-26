@@ -1,0 +1,78 @@
+// Bind only descriptors from a successful inspection of these exact bytes.
+let env.site.tests.sql_wire.(inspect, span, word, sized, decode_plan)
+let env.site.tests.sql_wire.(response, reply, rejected, accepted)
+let env.site.tests.sqlite.(fields, unhex)
+let env.site.tests.sqlite.(connection, query, parameters, require, expect)
+let env.site.tests.sqlite.(bind_value, bind_text)
+let env.site.tools.ssg_io.(octet, stop_build)
+let env.std.text.copy.(concat)
+let env.std.text.find.(count)
+let env.std.text.split.(lines)
+let env.std.num.digits.(decimal, parse_decimal, spells, no_digit, too_large)
+
+let prepare :=
+  | (db : connection) (plan records : bytes) (mode : u32) : bytes -> (
+    let _ := require (get (records, 0) = mode) "statement mode";
+    let sql := span plan records 0;
+    let _ := require (size records = 9 + count "?" sql * 9) "placeholder count";
+    let _ := parameters db;
+    let _ := bindings db plan records 9;
+    sql
+  )
+
+let bindings :=
+  | (db : connection) (plan records : bytes) (i : u32) : u32 ->
+    match i = size records with
+      | true  -> 0
+      | false -> (
+        let _ := match get (records, i) with
+          | 1 -> bind_value db (i / 9) (decimal (get4 (records, i + 1)))
+          | 2 -> bind_text db (i / 9) (span plan records i)
+          | _ -> stop_build "bad binding descriptor" "";
+        bindings db plan records (i + 9)
+      )
+
+let {pub} modify :=
+  | (db : connection) (plan : bytes) : response -> match decode_plan plan with
+    | rejected -> rejected
+    | reply records -> reply (query db [prepare db plan records 68])
+
+let {pub} changed :=
+  | (db : connection) (plan : bytes) (n : u32) : u32 -> (
+    let _ := expect "write" (accepted "write" (modify db plan)) "";
+    let actual := query db ["SELECT", "changes()"];
+    expect "affected rows" actual (concat [decimal n, "\n"])
+  )
+
+// Name the columns by position. The unmodified inner SELECT owns the
+// projection, order and limit. Hex protects NUL and LF on the way back.
+let {pub} lookup :=
+  | (db : connection) (plan : bytes) : bytes -> (
+    let sql := prepare db plan (inspect plan) 83;
+    let result := query db [
+      "WITH", "rows(id,", "name,", "active)", "AS", "(", sql, ")",
+      "SELECT", "id,", "hex(name),", "active", "FROM", "rows",
+    ];
+    match lines result with
+      | [] -> ""
+      | [row, ..rest] -> (
+        let _ := match rest with
+          | [] -> 0
+          | [_, .._] -> stop_build "expected at most one project" result;
+        let (id, title, active) := fields row;
+        project (number id) (unhex title) (number active)
+      )
+  )
+
+let number :=
+  | (s : bytes) : u32 -> match parse_decimal s with
+    | spells (word := n, stop := _) -> n
+    | no_digit _ -> stop_build "expected SQLite integer" s
+    | too_large _ -> stop_build "SQLite integer overflow" s
+
+let {pub} project :=
+  | (id : u32) (title : bytes) (active : u32) : bytes -> (
+    let _ := require (size title < 65537) "project name length";
+    let _ := require (active < 2) "project active flag";
+    concat [word id, sized title, octet active]
+  )

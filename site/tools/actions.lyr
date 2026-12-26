@@ -1,0 +1,201 @@
+// One step of a playground job per invocation. The host keeps the buffers
+// and compiled modules. Only this filter selects tools and continuations.
+// Each frame starts with a step, a failure bit and two little-endian u32s.
+// Start carries source and stdin byte counts, then the exact action name.
+// A tool returns its byte count and zero. Only compiler errors and successful
+// lint reports need the actual bytes. See actions_diagnostics for batches.
+
+let env.std.cmp.(same)
+let env.std.io.input.(fill, all, more)
+let env.std.io.print.(text, decimal)
+let env.std.text.copy.(take)
+let env.site.tools.actions_diagnostics.(warnings, rejection, located)
+
+let action := (
+  | format
+  | symbols
+  | lint
+  | check
+  | compile
+  | run
+  | unknown
+)
+
+let main :=
+  | () -> (
+    let header := alloc 10;
+    let _ := receive header 0;
+    let step := get (header, 0);
+    let failed := get (header, 1);
+    let n := get4 (header, 2);
+    let m := get4 (header, 6);
+    match failed with
+      | _ when 1 < failed -> write 256
+      | _ when step = 0 -> start failed n m
+      | _ when step < 10 -> resume step (failed = 1) n m
+      | _ when step < 13 -> located step (failed = 1) n m
+      | _ -> write 256
+  )
+
+let receive :=
+  | (buf : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size buf -> 0
+    | _ -> (
+      let byte := read 0;
+      match byte with
+        | 4294967295 -> write 256
+        | _ -> (
+          let _ := put (buf, at, byte);
+          receive buf (at + 1)
+        )
+    )
+
+let start :=
+  | (failed source stdin : u32) : u32 -> match failed with
+    | 0 when 81919 < source -> text "{\"fail\":\"Source limit is 81,919 bytes\"}"
+    | 0 when 65536 < stdin -> text "{\"fail\":\"Input limit is 65,536 bytes\"}"
+    | 0 -> (
+      let name := alloc 7;
+      match fill name with
+        | all n -> begin (identify (take n name))
+        | more _ -> begin unknown
+    )
+    | _ -> write 256
+
+let identify :=
+  | (name : bytes) : action -> match true with
+    | _ when same name "format"  -> format
+    | _ when same name "symbols" -> symbols
+    | _ when same name "lint"    -> lint
+    | _ when same name "check"   -> check
+    | _ when same name "compile" -> compile
+    | _ when same name "run"     -> run
+    | _ -> unknown
+
+let begin :=
+  | (job : action) : u32 -> match job with
+    | format  -> source_tool "format" 262144 1
+    | symbols -> source_tool "symbols" 262144 2
+    | lint    -> source_tool "lint" 65536 3
+    | check   -> compiler 4
+    | compile -> compiler 5
+    | run     -> compiler 6
+    | unknown -> text "{\"fail\":\"Unknown action\"}"
+
+let source_tool :=
+  | (name : bytes) (limit next : u32) : u32 -> (
+    let _ := text "{\"tool\":\"";
+    let _ := text name;
+    let _ := text "\",\"input\":\"source\",\"limit\":";
+    let _ := decimal limit;
+    let _ := match next with
+      | 3 -> text ",\"capture\":0"
+      | _ -> 0;
+    continue_at next
+  )
+
+let compiler :=
+  | (next : u32) : u32 -> (
+    let _ := text "{\"tool\":\"compiler\",\"input\":\"source\",\"save\":\"b0\"";
+    let _ := text ",\"limit\":327684,\"capture\":1";
+    continue_at next
+  )
+
+let continue_at :=
+  | (next : u32) : u32 -> (
+    let _ := text ",\"next\":";
+    let _ := decimal next;
+    write 125
+  )
+
+// Capture is the failure bit for which the host must return the bytes.
+// All other continuations consume metadata only, even for a 2 MiB module.
+let resume :=
+  | (step : u32) (failed : bool) (n reserved : u32) : u32 -> (
+    let _ := match reserved with
+      | 0 -> 0
+      | _ -> write 256;
+    match step with
+      | 3 when failed -> (let _ := end_frame (); failure "lint failed: ")
+      | 3 -> warnings (payload n 65536)
+      | 4 when failed -> rejection false (payload n 327684)
+      | 5 when failed -> rejection false (payload n 327684)
+      | 6 when failed -> rejection true (payload n 327684)
+      | _ -> (let _ := end_frame (); completed step failed n)
+  )
+
+let payload :=
+  | (n limit : u32) : bytes -> match n with
+    | _ when limit < n -> (let _ := write 256; "")
+    | _ -> (
+      let buf := alloc n;
+      let _ := receive buf 0;
+      let _ := end_frame ();
+      buf
+    )
+
+let end_frame :=
+  | () : u32 -> match read 0 with
+    | 4294967295 -> 0
+    | _ -> write 256
+
+let completed :=
+  | (step : u32) (failed : bool) (n : u32) : u32 -> match step with
+    | 1 when failed -> failure "format failed: "
+    | 2 when failed -> failure "symbols failed: "
+    | 1 -> success "[\"output\"]"
+    | 2 -> success "[\"output\"]"
+    | 4 -> success "[\"b0\"]"
+    | 5 -> backend 7
+    | 6 -> backend 8
+    | 7 when failed -> failure "WebAssembly backend: "
+    | 8 when failed -> failure "WebAssembly backend: "
+    | 7 -> (
+      let _ := text "{\"compile\":\"wasm\",";
+      attachments "[\"b0\",\"wasm\"]"
+    )
+    | 8 -> (
+      let _ := text "{\"compile\":\"wasm\",\"input\":\"stdin\",";
+      text "\"limit\":65536,\"next\":9}"
+    )
+    | 9 -> executed failed n
+    | _ -> write 256
+
+let failure :=
+  | (prefix : bytes) : u32 -> (
+    let _ := text "{\"detail\":true,\"fail\":\"";
+    let _ := text prefix;
+    text "\"}"
+  )
+
+let backend :=
+  | (next : u32) : u32 -> (
+    let _ := text "{\"tool\":\"backend\",\"input\":\"b0\",";
+    let _ := text "\"save\":\"wasm\",\"limit\":2097152";
+    continue_at next
+  )
+
+let success :=
+  | (names : bytes) : u32 -> (let _ := write 123; attachments names)
+
+let attachments :=
+  | (names : bytes) : u32 -> (
+    let _ := text "\"reply\":{\"ok\":true,\"diagnostics\":[],\"output\":\"\"},";
+    let _ := text "\"attach\":";
+    let _ := text names;
+    write 125
+  )
+
+// A trap retains the program images and any output written before it.
+let executed :=
+  | (failed : bool) (n : u32) : u32 -> match n with
+    | _ when 65536 < n -> write 256
+    | _ -> (
+      let _ := text "{\"reply\":{\"ok\":";
+      let _ := match failed with
+        | true  -> text "false"
+        | false -> text "true";
+      let _ := text ",\"diagnostics\":[],\"written\":";
+      let _ := decimal n;
+      text "},\"attach\":[\"b0\",\"wasm\",\"output\",\"error\"]}"
+    )

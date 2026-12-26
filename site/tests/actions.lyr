@@ -1,0 +1,192 @@
+// Replay the worker protocol against a native lowering of actions.b0.
+// The expected commands below also fix which buffers each tool may read.
+let env.memory := 4
+
+let env.site.tests.frame_io.(expect_frame)
+let env.deps.driver.native.host.(append_bytes, copy_into, transfer)
+
+let main :=
+  | () -> (
+    let _ := requests ();
+    let _ := tools ();
+    let _ := compilation ();
+    let _ := warnings ();
+    let _ := diagnostics ();
+    let _ := malformed ();
+    let _ := transfer false 1 "Playground actions passed.\n" 0;
+    0
+  )
+
+let frame :=
+  | (step failed n m : u32) (body : bytes) : bytes -> (
+    let buf := alloc (10 + size body);
+    let _ := put (buf, 0, step);
+    let _ := put (buf, 1, failed);
+    let _ := put4 (buf, 2, n);
+    let _ := put4 (buf, 6, m);
+    let _ := copy_into buf 10 body 0;
+    buf
+  )
+
+let expect :=
+  | (label input expected : bytes) : u32 ->
+    expect_frame "actions_filter" label input (size input) 0 expected
+
+let invalid :=
+  | (label input : bytes) : u32 ->
+    expect_frame "actions_filter" label input (size input) 1 ""
+
+let requests :=
+  | () : u32 -> (
+    let unknown := "{\"fail\":\"Unknown action\"}";
+    let _ := expect "unknown" (frame 0 0 0 0 "../tool") unknown;
+    let _ := expect "empty" (frame 0 0 0 0 "") unknown;
+    let _ := expect "trailing NUL" (frame 0 0 0 0 "run\x00") unknown;
+    let _ := expect "long action" (frame 0 0 0 0 "compileX") unknown;
+    let source := "{\"fail\":\"Source limit is 81,919 bytes\"}";
+    let stdin := "{\"fail\":\"Input limit is 65,536 bytes\"}";
+    let _ := expect "source first" (frame 0 0 81920 65537 "run") source;
+    let _ := expect "input before dispatch" (frame 0 0 81919 65537 "") stdin;
+    let prefix := "{\"tool\":\"compiler\",\"input\":\"source\",\"save\":\"b0\",";
+    let base := append_bytes prefix "\"limit\":327684,\"capture\":1,\"next\":";
+    let _ := expect "check" (frame 0 0 0 0 "check") (append_bytes base "4}");
+    let _ := expect "compile" (frame 0 0 0 0 "compile") (append_bytes base "5}");
+    expect "run at both limits" (frame 0 0 81919 65536 "run") (append_bytes base "6}")
+  )
+
+let tools :=
+  | () : u32 -> (
+    let _ := expect "format" (frame 0 0 1 0 "format")
+      "{\"tool\":\"format\",\"input\":\"source\",\"limit\":262144,\"next\":1}";
+    let _ := expect "symbols" (frame 0 0 1 0 "symbols")
+      "{\"tool\":\"symbols\",\"input\":\"source\",\"limit\":262144,\"next\":2}";
+    let _ := expect "lint" (frame 0 0 1 0 "lint")
+      (append_bytes "{\"tool\":\"lint\",\"input\":\"source\",\"limit\":65536,"
+        "\"capture\":0,\"next\":3}");
+    let reply := "{\"reply\":{\"ok\":true,\"diagnostics\":[],\"output\":\"\"},";
+    let output := append_bytes reply "\"attach\":[\"output\"]}";
+    let _ := expect "formatted" (frame 1 0 262144 0 "") output;
+    let _ := expect "indexed" (frame 2 0 0 0 "") output;
+    let _ := expect "formatter trap" (frame 1 1 5 0 "")
+      "{\"detail\":true,\"fail\":\"format failed: \"}";
+    let _ := expect "symbols trap" (frame 2 1 1 0 "")
+      "{\"detail\":true,\"fail\":\"symbols failed: \"}";
+    expect "lint trap" (frame 3 1 5 0 "")
+      "{\"detail\":true,\"fail\":\"lint failed: \"}"
+  )
+
+let compilation :=
+  | () : u32 -> (
+    let reply := "{\"reply\":{\"ok\":true,\"diagnostics\":[],\"output\":\"\"},";
+    let _ := expect "check stops at B0" (frame 4 0 327684 0 "")
+      (append_bytes reply "\"attach\":[\"b0\"]}");
+    let prefix := "{\"tool\":\"backend\",\"input\":\"b0\",\"save\":\"wasm\",";
+    let base := append_bytes prefix "\"limit\":2097152,\"next\":";
+    let _ := expect "lower only" (frame 5 0 9 0 "") (append_bytes base "7}");
+    let _ := expect "lower to run" (frame 6 0 9 0 "") (append_bytes base "8}");
+    let failure := "{\"detail\":true,\"fail\":\"WebAssembly backend: \"}";
+    let _ := expect "compile trap" (frame 7 1 8 0 "") failure;
+    let _ := expect "run backend trap" (frame 8 1 8 0 "") failure;
+    let validated := "{\"compile\":\"wasm\",\"reply\":{\"ok\":true,";
+    let _ := expect "validate without running" (frame 7 0 2097152 0 "")
+      (append_bytes validated
+        "\"diagnostics\":[],\"output\":\"\"},\"attach\":[\"b0\",\"wasm\"]}");
+    let _ := expect "execute only on run" (frame 8 0 55 0 "")
+      "{\"compile\":\"wasm\",\"input\":\"stdin\",\"limit\":65536,\"next\":9}";
+    let attach := "\"attach\":[\"b0\",\"wasm\",\"output\",\"error\"]}";
+    let _ := expect "empty output" (frame 9 0 0 0 "")
+      (append_bytes "{\"reply\":{\"ok\":true,\"diagnostics\":[],\"written\":0},"
+        attach);
+    expect "trap keeps output" (frame 9 1 65536 0 "")
+      (append_bytes "{\"reply\":{\"ok\":false,\"diagnostics\":[],\"written\":65536},"
+        attach)
+  )
+
+let locator :=
+  | () : bytes -> append_bytes
+    "{\"tool\":\"locate\",\"input\":\"source\",\"limit\":256,"
+    "\"asset\":\"codes.txt\",\"next\":"
+
+let warnings :=
+  | () : u32 -> (
+    let clean := append_bytes "{\"reply\":{\"ok\":true,\"output\":\"\","
+      "\"diagnostics\":[],\"total\":0}}";
+    let _ := expect "clean" (frame 3 0 0 0 "") clean;
+    let _ := expect "blank lines" (frame 3 0 2 0 "\n\n") clean;
+    let lines := "\nL4@2:1\n\nL6@3:4";
+    let batch := append_bytes (locator ()) "10,\"total\":2,\"prefixes\":";
+    let _ := expect "unterminated last" (frame 3 0 (size lines) 0 lines)
+      (append_bytes batch "[\"L4@2:1\\n\",\"L6@3:4\\n\"]}");
+    // The last two lines change the total but must not be located.
+    let report := append_bytes (repeat "L4@2:1\n" 100) "\nL5@1:1\nL6@8:3\n";
+    let start := append_bytes (locator ()) "10,\"total\":102,\"prefixes\":[";
+    let items := append_bytes (repeat "\"L4@2:1\\n\"," 99) "\"L4@2:1\\n\"]}";
+    let _ := expect "first hundred" (frame 3 0 (size report) 0 report)
+      (append_bytes start items);
+    expect "maximum lint bytes" (frame 3 0 65536 0 (repeat "\n" 65536)) clean
+  )
+
+let repeat :=
+  | (piece : bytes) (count : u32) : bytes -> (
+    let buf := alloc (size piece * count);
+    let _ := fill buf piece 0;
+    buf
+  )
+
+let fill :=
+  | (buf piece : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size buf -> 0
+    | _ -> fill buf piece (copy_into buf at piece 0)
+
+let diagnostics :=
+  | () : u32 -> (
+    let suffix := ",\"total\":1,\"prefixes\":[\"E22@0\\n\"]}";
+    let fragment := append_bytes (locator ()) (append_bytes "11" suffix);
+    let required := append_bytes (locator ()) (append_bytes "12" suffix);
+    let _ := expect "check issue" (frame 4 1 6 0 "E22@0\n") fragment;
+    let _ := expect "compile issue" (frame 5 1 6 0 "E22@0\n") fragment;
+    let _ := expect "run issue" (frame 6 1 6 0 "E22@0\n") required;
+    let location := "{\"code\":\"E22\",\"offset\":0}\n";
+    let _ := expect "valid fragment" (frame 11 0 1 0 location)
+      "{\"reply\":{\"ok\":true,\"output\":\"\",\"diagnostics\":[],\"fragment\":true}}";
+    let table := "E2\tWrong\tPrefix\nE22\tMissing\tUse \"main\".\n";
+    let marked := append_bytes table location;
+    let error := "{\"reply\":{\"ok\":false,\"output\":\"\",\"error\":";
+    let message := "\"Missing. Use \\\"main\\\".\"";
+    let first := append_bytes error (append_bytes message ",\"diagnostics\":[");
+    let issue := "{\"code\":\"E22\",\"offset\":0,\"message\":";
+    let last := append_bytes issue (append_bytes message "}]}}");
+    let _ := expect "require main" (frame 12 0 1 (size table) marked)
+      (append_bytes first last);
+    let unknown := "{\"code\":\"E99\"}\n";
+    let _ := expect "unknown code" (frame 11 0 1 0 unknown)
+      (append_bytes error
+        "\"E99\",\"diagnostics\":[{\"code\":\"E99\",\"message\":\"E99\"}]}}");
+    let list := "{\"code\":\"L4\",\"start\":5,\"end\":9}\n{\"code\":\"L9\"}\n";
+    let codes := "L4\tBlank\tSeparate.\n";
+    let ok := "{\"reply\":{\"ok\":true,\"output\":\"\",\"total\":2,\"diagnostics\":[";
+    let one := append_bytes "{\"code\":\"L4\",\"start\":5,\"end\":9,"
+      "\"message\":\"Blank. Separate.\"},";
+    let two := "{\"code\":\"L9\",\"message\":\"L9\"}]}}";
+    expect "keep ranges and order" (frame 10 0 2 (size codes) (append_bytes codes list))
+      (append_bytes ok (append_bytes one two))
+  )
+
+let malformed :=
+  | () : u32 -> (
+    let bad := "{\"fail\":\"Unrecognized compiler diagnostic\"}";
+    let _ := expect "locator trap" (frame 11 1 1 0 "") bad;
+    let _ := expect "invalid JSON" (frame 12 0 1 0 "{") bad;
+    let _ := expect "missing code" (frame 11 0 1 0 "{}\n") bad;
+    let _ := expect "partial batch" (frame 10 0 2 0 "{\"code\":\"L1\"}\n") bad;
+    let _ := invalid "short header" (alloc 9);
+    let _ := invalid "unexpected step" (frame 13 0 1 0 "");
+    let _ := invalid "failure bit" (frame 1 2 0 0 "");
+    let _ := invalid "reserved" (frame 1 0 0 1 "");
+    let _ := invalid "extra byte" (frame 5 0 1 0 "x");
+    let _ := invalid "short report" (frame 3 0 2 0 "x");
+    let _ := invalid "extra report" (frame 3 0 1 0 "xx");
+    let _ := invalid "oversize lint" (frame 3 0 65537 0 "");
+    let _ := invalid "oversize run" (frame 9 0 65537 0 "");
+    invalid "short table" (frame 10 0 1 7 "abc")
+  )

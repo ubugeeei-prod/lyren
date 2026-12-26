@@ -1,0 +1,123 @@
+// Workers Builds settings live outside Wrangler. Keep the Git connection
+// separate from the resources the Worker can see at run time.
+let env.std.infra.stack.(service, service_name, binding_name, resource, equal)
+let env.std.infra.stack.(worker, version_metadata, assets, custom_domain, send)
+let env.std.infra.check.(validate)
+
+let {pub} source := (
+  | github (bytes, bytes, bool)
+)
+
+let {pub} authorization := (
+  | generated
+  | supplied
+)
+
+let {pub} project := (
+  | builds (source, service, bytes, authorization)
+)
+
+let {pub} production :=
+  | () : project -> builds (
+    github ("ubugeeei-prod/lyren", "main", false),
+    service "lyren-cc", "/site/", generated
+  )
+
+// Both commands start in site/. The native Linux entry is an integration
+// requirement. See DEPLOY.md before enabling this connection.
+let {pub} build_command := "env -C .. ./site-boot .work/site-host"
+
+let {pub} deploy_command := "wrangler deploy --config wrangler.jsonc"
+
+// Generic validation checks references, paths, dates and uniqueness. A valid
+// stack can still publish another hostname or bypass a chapter renderer.
+let {pub} check :=
+  | (target : project) (items : [resource]) : bytes -> (
+    let issue := validate items;
+    match size issue with
+      | 0 -> connection target items
+      | _ -> issue
+  )
+
+let connection :=
+  | (target : project) (items : [resource]) : bytes -> match target with
+    | builds (origin, app, root, auth) -> match auth with
+      | supplied -> "custom build token"
+      | generated -> match origin with
+        | github (repo, branch, previews) -> match true with
+          | _ when previews -> "preview builds enabled"
+          | _ when different repo "ubugeeei-prod/lyren" -> "wrong repository"
+          | _ when different branch "main" -> "wrong branch"
+          | _ when different root "/site/" -> "wrong build root"
+          | _ when different (service_name app) "lyren-cc" -> "wrong project"
+          | _ -> resources items app
+
+let resources :=
+  | (items : [resource]) (app : service) : bytes -> match items with
+    | [] -> ""
+    | [item, ..rest] -> (
+      let issue := match item with
+        | worker (name, entry, _, _) -> match true with
+          | _ when different (service_name name) (service_name app) ->
+            "worker name mismatch"
+          | _ when equal entry "./worker.js" -> ""
+          | _ -> "wrong worker entry"
+        | version_metadata key -> match equal (binding_name key) "VERSION" with
+          | true  -> ""
+          | false -> "wrong version binding"
+        | assets (key, path, routes) -> match true with
+          | _ when different (binding_name key) "ASSETS" -> "wrong asset binding"
+          | _ when different path "./public" -> "wrong asset directory"
+          | _ when chapter_paths routes ["/learn/*", "/ja/learn/*"] -> ""
+          | _ -> "wrong worker-first paths"
+        | custom_domain (host, _) -> match equal host "lyren.cc" with
+          | true  -> ""
+          | false -> "unexpected custom domain";
+      match size issue with
+        | 0 -> resources rest app
+        | _ -> issue
+    )
+
+let chapter_paths :=
+  | (paths expected : [bytes]) : bool -> match paths with
+    | [] -> match expected with
+      | [] -> true
+      | [_, .._] -> false
+    | [path, ..rest] -> match expected with
+      | [] -> false
+      | [prefix, ..more] -> match equal path prefix with
+        | true  -> chapter_paths rest more
+        | false -> false
+
+// Emit an operator checklist only after checking the whole declaration.
+// No value in this report is a credential or an instruction to a child.
+let {pub} describe :=
+  | (target : project) (items : [resource]) : u32 ->
+    match size (check target items) with
+      | 0 -> match target with
+        | builds (origin, app, root, _) -> match origin with
+          | github (repo, branch, _) -> (
+            let _ := line "GitHub" repo;
+            let _ := line "Worker" (service_name app);
+            let _ := line "Production branch" branch;
+            let _ := line "Preview builds" "off";
+            let _ := line "Root directory" root;
+            let _ := line "API token" "Create new token";
+            let _ := line "Build variable" "SKIP_DEPENDENCY_INSTALL=1";
+            let _ := line "Build command" build_command;
+            line "Deploy command" deploy_command
+          )
+      | _ -> write 256
+
+let line :=
+  | (key value : bytes) : u32 -> (
+    let _ := send key;
+    let _ := send " = ";
+    let _ := send value;
+    write 10
+  )
+
+let different :=
+  | (a b : bytes) : bool -> match equal a b with
+    | true  -> false
+    | false -> true

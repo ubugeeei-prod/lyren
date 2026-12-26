@@ -1,0 +1,154 @@
+// Run on Linux with just NEW_DIR. On Apple silicon supply a trusted native
+// tool directory as well. Never execute a cross-built ELF on the Mac.
+let env.memory := 12
+
+let env.deps.compiler.backends.native.process.(argc, process_exit)
+let env.deps.compiler.backends.native.host_process.(host_fork, host_close)
+let env.deps.compiler.backends.native.file_process.(host_set_mode)
+let env.deps.driver.native.host.(argument, arg, no_args, append_bytes, transfer)
+let env.deps.driver.native.host.(compare_files, equal_prefix, redirect, open_file)
+let env.deps.driver.native.host.(wait_process, exited, signaled, failed)
+let env.site.tools.ssg_io.(workspace, scratch, stop_build, check, load)
+let env.site.tools.ssg_io.(copy, save, filter, join)
+let env.site.tools.boot_inputs.(fresh_workspace, stage_inputs, verify_digest)
+let env.site.tools.boot_stage.(linux_tools, lower_image, filter_image, process_images)
+let env.site.tools.boot_stage.(executable_from, site_driver)
+
+let main :=
+  | () -> match argc 0 with
+    | 2 -> replay "/usr/bin/sha256sum" ""
+    | 3 -> (
+      let (n, tools) := argument 2;
+      let _ := check n "Darwin tools";
+      replay "/sbin/sha256sum" (append_bytes tools "/")
+    )
+    | _ -> stop_build "usage: boot-test NEW_DIR [DARWIN_TOOLS]" ""
+
+let replay :=
+  | (provider tools : bytes) : u32 -> (
+    let _ := fresh_workspace ();
+    let _ := refusals provider;
+    let _ := stage_inputs provider;
+    let linker := match size tools with
+      | 0 -> (let _ := linux_tools (); scratch "link")
+      | _ -> cross tools;
+    let _ := same (scratch "lower.b0") "tests/bootstrap/lower.b0";
+    let _ := site_driver ();
+    let _ := executable_from linker "site.lrp" "site-linux";
+    let _ := elf "site-linux";
+    let _ := join (arg ("--raw", arg ("site/tools/boot.lyr", no_args)));
+    let _ := filter (scratch "bind") (scratch "joined") (scratch "boot.lrp");
+    let _ := executable_from linker "boot.lrp" "site-boot";
+    let _ := elf "site-boot";
+    let _ := transfer false 1 "Site bootstrap replay passed.\n" 0;
+    0
+  )
+
+let failure := (
+  | changed_input (bytes, bytes, bytes)
+  | reused_directory
+)
+
+let refusals :=
+  | (provider : bytes) : u32 -> (
+    let path := scratch "probe";
+    let hash := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let _ := save path "abc" "" 0;
+    let _ := verify_digest provider path hash;
+    let _ := save path "abd" "" 0;
+    let _ := reject (changed_input (provider, path, hash))
+      "ssg: bootstrap checksum mismatch " path;
+    reject reused_directory "ssg: expected a new private directory " (workspace ())
+  )
+
+let reject :=
+  | (probe : failure) (reason subject : bytes) : u32 -> (
+    let log := scratch "refusal";
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := check (redirect log 2 384) log;
+        let _ := match probe with
+          | changed_input (provider, path, hash) -> verify_digest provider path hash
+          | reused_directory -> fresh_workspace ();
+        process_exit 0
+      )
+      | _ -> match wait_process pid with
+        | exited code -> match code with
+          | 1 -> diagnostic_is log (append_bytes reason (append_bytes subject "\n"))
+          | _ -> stop_build "expected bootstrap rejection" log
+        | signaled _ -> stop_build "bootstrap interrupted" log
+        | failed _   -> stop_build "cannot run bootstrap check" log
+  )
+
+let diagnostic_is :=
+  | (log expected : bytes) : u32 -> (
+    let buf := alloc 8192;
+    let n := load log buf;
+    match n = size expected with
+      | false -> stop_build "wrong diagnostic length" log
+      | true  -> match equal_prefix buf expected n with
+        | true  -> 0
+        | false -> stop_build "wrong rejection diagnostic" log
+  )
+
+// Lower the same B0 inputs to Mach-O for execution here. Build the Linux
+// lowerer, filter and process linker as host programs to inspect their ELF.
+let cross :=
+  | (tools : bytes) : bytes -> (
+    let native := append_bytes tools "filter";
+    let _ := executable_from native "compiler.b0" "seeded";
+    let _ := lower_image ();
+    let _ := executable_from native "lower.b0" "lower";
+    let _ := executable_from native "compiler.b0" "early";
+    let _ := filter_image native;
+    let _ := executable_from (scratch "lower") "filter.b0" "filter0-linux";
+    let _ := elf "filter0-linux";
+    let _ := executable_from native "filter.b0" "linux-filter";
+    let _ := executable_from native "compiler.b0" "c0";
+    let _ := process_images ();
+    let _ := linux_program "filter" "filter";
+    let _ := linux_program "compiler" "c0";
+    let _ := linux_program "bind" "bind";
+    let _ := linux_program "link" "link";
+    let _ := executable_from native "bind.b0" "bind";
+    let _ := executable_from native "link.b0" "linux-link";
+    let buf := alloc 4194304;
+    let _ := install tools "filter" buf;
+    let _ := install tools "link" buf;
+    scratch "linux-link"
+  )
+
+let linux_program :=
+  | (image name : bytes) : u32 -> (
+    let output := append_bytes name "-linux";
+    let _ := executable_from (scratch "linux-filter") (append_bytes image ".b0") output;
+    elf output
+  )
+
+let install :=
+  | (tools name buf : bytes) : u32 -> (
+    let path := scratch name;
+    let _ := copy (append_bytes tools name) path buf;
+    check (host_set_mode (448, append_bytes path (alloc 1))) path
+  )
+
+let same :=
+  | (path reference : bytes) : u32 -> match compare_files path reference with
+    | 0 -> 0
+    | _ -> stop_build "unexpected bootstrap output" path
+
+let elf :=
+  | (name : bytes) : u32 -> (
+    let path := scratch name;
+    let ident := "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+    let header := append_bytes ident "\x02\x00>\x00";
+    let buf := alloc 64;
+    let fd := check (open_file path 0 0) path;
+    let n := check (transfer true fd buf 0) path;
+    let _ := check (host_close fd) path;
+    match n with
+      | _ when n < 64 -> stop_build "short ELF" path
+      | _ when equal_prefix buf header (size header) -> 0
+      | _ -> stop_build "expected Linux x86-64 ELF" path
+  )

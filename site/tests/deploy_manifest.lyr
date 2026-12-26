@@ -1,0 +1,76 @@
+// Check the serialized policy independently of the infra renderer. The
+// checked-in JSONC file belongs to the strict JSON subset emitted by infra.
+let env.std.encoding.json
+let env.std.io.input
+let env.std.text.copy
+let env.std.infra.stack.(send)
+
+let rule := (
+  | disabled
+  | enabled
+  | list
+  | absent
+  | text bytes
+)
+
+let main :=
+  | () -> (
+    let buf := alloc 4096;
+    match input.fill buf with
+      | input.more _ -> send "too large"
+      | input.all n -> match json.parse (copy.take n buf) with
+        | json.wrong _ -> send "invalid JSON"
+        | json.parsed doc -> verify doc [
+          ("/workers_dev", disabled),
+          ("/preview_urls", disabled),
+          ("/routes", list),
+          ("/routes/0/custom_domain", enabled),
+          ("/routes/0/pattern", text "lyren.cc"),
+          ("/routes/1", absent),
+          ("/name", text "lyren-cc"),
+          ("/main", text "./worker.js"),
+          ("/compatibility_date", text "2026-12-01"),
+          ("/version_metadata/binding", text "VERSION"),
+          ("/assets/binding", text "ASSETS"),
+          ("/assets/directory", text "./public"),
+          ("/assets/html_handling", text "auto-trailing-slash"),
+          ("/assets/run_worker_first", list),
+          ("/assets/run_worker_first/0", text "/learn/*"),
+          ("/assets/run_worker_first/1", text "/ja/learn/*"),
+          ("/assets/run_worker_first/2", absent),
+          ("/build", absent),
+        ]
+  )
+
+let verify :=
+  | (doc : json.document) (rules : [(bytes, rule)]) : u32 -> match rules with
+    | [] -> send "ok"
+    | [pair, ..rest] -> (
+      let (path, expected) := pair;
+      match accepts doc (json.find path doc json.root) expected with
+        | true  -> verify doc rest
+        | false -> send path
+    )
+
+let accepts :=
+  | (doc : json.document) (place : json.place) (expected : rule) : bool ->
+    match place with
+      | json.missing -> match expected with
+        | absent -> true
+        | disabled -> false
+        | enabled -> false
+        | list -> false
+        | text _ -> false
+      | json.found row -> match expected with
+        | disabled -> match json.kind_of doc row with
+          | json.no -> true
+          | json.object -> false
+          | json.array -> false
+          | json.string -> false
+          | json.number -> false
+          | json.yes -> false
+          | json.null -> false
+        | enabled -> json.is_true doc row
+        | list -> json.is_array doc row
+        | absent -> false
+        | text value -> json.is value doc row

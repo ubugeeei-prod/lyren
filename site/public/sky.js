@@ -1,4 +1,3 @@
-import {moduleFor,run} from './abi.js'
 import {setupLayers} from './layers.js'
 import {createSky,buildGrid} from './strings.js'
 import {ribbons} from './shader.js'
@@ -37,7 +36,11 @@ function tracks(bytes) {
 
 async function start() {
   const ready = field().catch(() => null)
-  const sample = tracks(run(await moduleFor('motion'),new Uint8Array(),1010))
+  const response = await fetch('/content/motion.bin')
+  if (!response.ok) throw Error('Missing motion tracks')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (bytes.length !== 1010) throw Error('Invalid motion tracks')
+  const sample = tracks(bytes)
   const setLayersPaused = setupLayers((index,t) => index+sample(t,4))
   const context = sky.getContext('2d',{alpha:false})
   if (!context) return
@@ -144,7 +147,7 @@ async function start() {
   }).observe(sky)
   new ResizeObserver(resize).observe(sky)
 }
-// A failed Wasm fetch or unsupported canvas leaves the static cover and links.
+// A failed table fetch or unsupported canvas leaves the static cover and links.
 start().catch(() => {
   sky.hidden = true
   title.removeAttribute('style')

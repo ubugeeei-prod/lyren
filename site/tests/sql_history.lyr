@@ -1,0 +1,111 @@
+// Keep the migration policy in Lyren. The database stores the ordered
+// declarations and the schema as it stood after each successful step.
+let env.site.tests.sqlite.(connection, query, execute, parameters, bind_text)
+let env.site.tests.sqlite.(bind_value, require, contains, fields, unhex)
+let env.site.tests.sql_wire.(decode_plan, reply, rejected, span)
+let env.site.tools.ssg_io.(stop_build)
+let env.std.cmp.(same)
+let env.std.text.split.(lines)
+let env.std.num.digits.(decimal)
+
+let {pub} migration := (
+  | applied u32
+  | refused bytes
+  | ddl_error bytes
+)
+
+let {pub} install :=
+  | (db : connection) (plan : bytes) (count : u32) : u32 ->
+    match migrate db plan with
+      | applied n -> require (n = count) "newly installed versions"
+      | ddl_error message -> stop_build "migration failed" message
+      | refused reason -> stop_build "unexpected migration rejection" reason
+
+let {pub} migrate :=
+  | (db : connection) (plan : bytes) : migration -> match decode_plan plan with
+    | rejected -> refused "invalid plan"
+    | reply records -> transaction db plan records
+
+let transaction :=
+  | (db : connection) (plan records : bytes) : migration -> (
+    let _ := require (0 < size records) "empty migration";
+    let result := query db ["BEGIN", "IMMEDIATE"];
+    match size result with
+      | 0 -> (
+        let _ := history db;
+        let rows := query db [
+          "SELECT", "version,", "hex(ddl),", "hex(snapshot)",
+          "FROM", "lyren_history", "ORDER", "BY", "version",
+        ];
+        let outcome := prefix db plan records (lines rows) 0 "";
+        let _ := match outcome with
+          | applied _ -> execute db ["COMMIT"]
+          | refused _ -> execute db ["ROLLBACK"]
+          | ddl_error _ -> execute db ["ROLLBACK"];
+        outcome
+      )
+      | _ -> (
+        let _ := require (contains result "within a transaction") "begin immediate";
+        refused "nested"
+      )
+  )
+
+let history :=
+  | (db : connection) : u32 -> execute db [
+    "CREATE", "TABLE", "IF", "NOT", "EXISTS", "lyren_history", "(",
+    "version", "INTEGER", "PRIMARY", "KEY,",
+    "ddl", "TEXT", "NOT", "NULL,",
+    "snapshot", "TEXT", "NOT", "NULL", ")", "STRICT",
+  ]
+
+// Hex fields preserve separators, whitespace and line breaks in schema text.
+let snapshot :=
+  | (db : connection) : bytes -> (
+    let rows := query db [
+      "SELECT", "hex(type),", "hex(name),", "hex(tbl_name),", "hex(sql)",
+      "FROM", "sqlite_schema", "WHERE", "sql", "IS", "NOT", "NULL",
+      "AND", "name", "NOT", "GLOB", "'sqlite_*'", "ORDER", "BY", "type,", "name",
+    ];
+    let _ := require (contains rows "|") "schema snapshot";
+    rows
+  )
+
+let prefix :=
+  | (db : connection) (plan records : bytes) (rows : [bytes]) (i : u32)
+    (previous : bytes) : migration -> match rows with
+      | [] -> match i with
+        | 0 -> append_steps db plan records i 0
+        | _ when same previous (snapshot db) -> append_steps db plan records i 0
+        | _ -> refused "drift"
+      | [row, ..rest] -> (
+        let (version, ddl, schema) := fields row;
+        match true with
+          | _ when i = size records -> refused "downgrade"
+          | _ when same version (decimal (i / 9 + 1)) ->
+            match same (unhex ddl) (span plan records i) with
+              | false -> refused "changed"
+              | true  -> prefix db plan records rest (i + 9) (unhex schema)
+          | _ -> refused "version"
+      )
+
+let append_steps :=
+  | (db : connection) (plan records : bytes) (i count : u32) : migration ->
+    match i = size records with
+      | true  -> applied count
+      | false -> (
+        let _ := require (get (records, i) = 77) "migration descriptor";
+        let ddl := span plan records i;
+        let result := query db [ddl];
+        match size result with
+          | 0 -> (
+            let _ := parameters db;
+            let _ := bind_value db 1 (decimal (i / 9 + 1));
+            let _ := bind_text db 2 ddl;
+            let _ := bind_text db 3 (snapshot db);
+            let _ := execute db [
+              "INSERT", "INTO", "lyren_history", "VALUES", "(?,", "?,", "?)",
+            ];
+            append_steps db plan records (i + 9) (count + 1)
+          )
+          | _ -> ddl_error result
+      )

@@ -7,36 +7,81 @@ language from any page to keep the current chapter or buffer.
 
 ## Build from this checkout
 
-From the repository root on a trusted Linux x86-64 machine with Bash, GNU
-coreutils and procfs, run the following. The tests use Python 3 and Node 22.14+
-and compare Linux listings to GNU objdump when available.
+Run [site-boot](tools/boot.lyr) from the repository root on a trusted
+Linux x86-64 host. These commands assume a previously compiled launcher
+on PATH. See [the cold start guide](BOOT.md) for the trust boundary. The launcher requires a fresh directory for each invocation.
 
-```sh
-bash site/build.sh
-node --test site/tests/*.cjs site/tests/*.mjs
-python3 -m http.server 8787 --bind 127.0.0.1 --directory site/public
+```text
+site-boot .work/site-host
 ```
 
-Open <http://127.0.0.1:8787/ja/>. Serve over HTTP for ES modules and workers.
-The default tests run without a browser.
+For the compiler tools and examples alone use
+`site-boot .work/play-host --wasm`. Add `--prepare` instead of `--wasm`
+to stop after preparing the native tools and site driver.
 
-[The launcher](build.sh) verifies the Linux seed and uses the repository's
-[first stage](../.x/first_stage.sh) to compile the [Lyren build](tools/build.lyr).
-It builds the Playground tools, then the [static generator](tools/ssg.lyr)
-expands the UI sources and renders both languages. Generated files in
-`site/public` are served directly. Server Wasm modules stay in `site/.generated`
-and local test fixtures in `site/.work`.
+[The build](tools/build.lyr) packages the Playground tools, then
+[the generator](tools/ssg.lyr) renders both languages. Serve
+`site/public` at the HTTP origin root for modules and workers. Keep
+`site/.generated` and `site/.work` outside the public directory.
 
-The build runs [macro tests](tests/macros.lyr), [client protocol
+The build runs [resolver tests](tests/resolution.lyr), [macro tests](tests/macros.lyr), [client protocol
 tests](tests/protocol.lyr), [rendering and cache frame tests](tests/frames.lyr)
 and [asset checks](tests/assets.lyr). The [markup linter](../lyren/std/doc/markup.md)
-checks all 30 rendered pages. Run the Node command above for the browser
-adapters, Worker and Wasm tests.
+checks all 30 rendered pages. Run `node --test site/tests/*.cjs site/tests/*.mjs` for the browser
+adapters, Worker and Wasm tests. Use Node 22.14+ and SQLite 3.37+
+at `/usr/bin/sqlite3`. The [dataset](tests/dataset.lyr) and
+[infrastructure](tests/infra.lyr) suites run inside the native build.
+[Their driver](tests/probes.lyr) compares native results and interpreted
+Wasm, including malformed inputs and traps.
 
-For the Playground toolchain alone, run `bash site/build_wasm.sh`. It
-updates `public/playground/wasm/` and the compiler examples without rebuilding
-the pages. Pass an optional directory to retain the Linux host tools, for
-example `bash site/build_wasm.sh .work/playground-tools`.
+## Test the SQL plans
+
+After the site build, run `node --test site/tests/sql.mjs` from the repository
+root. The [Node bridge](tests/sql.mjs) launches `site/.work/sql` and supplies
+a fresh WebAssembly instance for each request. The [Lyren suite](tests/sql.lyr)
+owns the cases, SQLite sessions and assertions. The build joins it with
+`--full` to lower the standard library dependencies before binding and linking.
+
+- [Frame checks](tests/sql_wire.lyr) compare native and Wasm output byte for
+  byte. Native exit 1 must pair with a Wasm runtime trap. Discard all partial
+  output on rejection, including descriptors preceding a malformed binding.
+- [SQLite sessions](tests/sqlite.lyr) keep one in-memory database open per
+  scenario. Only trusted plans from [the demo](../lyren/std/sql/demo.lyr)
+  enter the CLI. [Project operations](tests/sql_projects.lyr) bind the indexed
+  values separately. Hex transport preserves text through NUL and line breaks
+  in both directions. The row returned by SQLite goes back to the demo.
+- [Migration checks](tests/sql_history.lyr) compare the ordered DDL prefix and
+  latest schema snapshot inside a write transaction. The suite checks rollback
+  and caller-owned transactions on the same connection that saw the failure.
+
+Each run keeps its last request, output and diagnostics in a private
+`site/.work/sql-*` directory. To use a separate build, point `LYREN_SITE` at
+its site directory. The tests read the C0 type-checking fixture from the
+current checkout.
+
+## Resolve a site unit
+
+Once the site process has its native compiler, filter, binder and linker,
+[the first step](tools/first.lyr) builds a resolver from a fixed source
+list. The [compactor](tools/compact.lyr) reads the flat unit before import
+discovery is available. It accepts single-line named imports and strings.
+Keep that unit under 256 KiB.
+
+[The resolver](tools/join.lyr) runs in a fresh process for each unit. It
+reads literal workspace members and the nearest dialect declaration in
+[paths](tools/paths.lyr). [Resolution](tools/resolve.lyr) expands nested
+file lists in order and visits imports before their users. Files after
+the separator share the last module. [Emission](tools/source.lyr) puts
+the memory declaration first and keeps comments inside multiline strings.
+Full modules also go through the parser, grouping, checking, settling
+and lowering tools. Discard partial output on any error.
+
+For example, the formatter takes three explicit files and their imports.
+An absent import stops the build before the formatter is published.
+Check the first reported path and the nearest package declaration.
+This resolver handles trusted site sources with one workspace member per
+line, up to 32 nested lists and 256 KiB per source or configuration file.
+It does not select variants or development packages.
 
 ## Edit an article
 
@@ -83,7 +128,10 @@ Keep the chapter links in [catalog order](ui/catalog.lyr).
   compares screenshots with Lyren. See [native views](../lyren/std/native/README.md)
   for the Linux desktop launcher.
 - [The build](tools/build.lyr) packages C0, wasm1, the Linux native backend,
-  formatter, linter, locator, diagnostics, listing, motion, symbols and tokens.
+  formatter, linter, locator, diagnostics, listing, symbols and tokens.
+  The native [motion generator](tools/motion.lyr) writes a 1010-byte
+  table to `public/content/motion.bin`. [The track test](tests/motion_spec.lyr)
+  checks endpoints, range and monotonicity for all five channels.
   [Language switching](ui/bindings.lyr) uses the [browser library](../lyren/std/web/browser.lyr)
   to generate `public/bindings.js`. JavaScript handles browser APIs, graphics,
   DOM events, file downloads and worker lifetime. See [the visual system](DESIGN.md).
@@ -115,9 +163,8 @@ checks that the bindings used by [the handler](edge.js) match the declaration
 and generates `site/worker.js` from [the entry module](ui/worker.lyr).
 Compare the configuration after a build.
 
-```sh
-site/.work/infra_demo </dev/null | cmp - site/wrangler.jsonc
-```
+[Deployment checks](tests/deploy.lyr) compare the generated configuration
+with the checked-in manifest on every complete build.
 
 The `lyren-cc` Worker is scoped to the apex `lyren.cc`. Static assets are
 served directly. The two chapter path families run through the Worker first.
@@ -135,24 +182,9 @@ Only existing catalog entries are read. Missing keys use bundled content.
 The checked-in configuration needs no KV account IDs. Edits to slugs,
 navigation labels or runnable examples still require a rebuild.
 
-The [deployment workflow](../.github/workflows/lyren-cc.yml) runs after
-checks succeed for the tip of main. Set `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` in Actions secrets for the production account.
-Scope the [Workers token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
-to that account and the lyren.cc zone. If either secret is missing,
-the publish job is skipped. Use Run workflow on main after configuring
-the account to retry without making another commit. Only the deployment
-step receives the credentials.
-
-Verify the active zone and any existing origin before deployment. Do not
-replace an unrelated DNS record. From the repository root, after building,
-an authenticated operator can run the following.
-
-```sh
-npx wrangler@4 deploy --config site/wrangler.jsonc
-```
-
-Deploy from this checkout with the generated modules present. After
+The GitHub App connects main to Workers Builds. See the
+[deployment notes](DEPLOY.md) for the build environment and credentials.
+After
 publishing, verify both languages, the first interactive tutorial and the
 x86-64 listing. Inspect the `X-Lyren-Cache` response header on chapter URLs.
 

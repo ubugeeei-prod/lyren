@@ -1,0 +1,184 @@
+// Ask the existing Lyren locator to place short reply lines against the
+// original UTF-8 source. Only the first 100 warnings need locations, but
+// the total includes every nonempty line, even an unterminated last one.
+let env.std.cmp.(same, smaller)
+let env.std.io.input.(fill, all, more)
+let env.std.io.print.(text, part, decimal)
+let env.std.encoding.json
+let env.std.encoding.json.strings
+let env.std.text.copy.(concat, slice)
+let env.std.text.find.(is_slice)
+let env.std.text.scan.(line_end, next_line, until)
+
+let {pub} warnings :=
+  | (lines : bytes) : u32 -> (
+    let total := count lines 0 0;
+    match total with
+      | 0 -> (
+        let _ := text "{\"reply\":{\"ok\":true,\"output\":\"\",";
+        text "\"diagnostics\":[],\"total\":0}}"
+      )
+      | _ -> (
+        let _ := batch 10 total;
+        let _ := prefixes lines 0 0;
+        text "]}"
+      )
+  )
+
+let count :=
+  | (lines : bytes) (at n : u32) : u32 -> match true with
+    | _ when size lines < at + 1 -> n
+    | _ when get (lines, at) = 10 -> count lines (at + 1) n
+    | _ -> count lines (next_line lines at) (n + 1)
+
+let prefixes :=
+  | (lines : bytes) (at n : u32) : u32 -> match n with
+    | 100 -> 0
+    | _ when size lines < at + 1 -> 0
+    | _ when get (lines, at) = 10 -> prefixes lines (at + 1) n
+    | _ -> (
+      let stop := line_end lines at;
+      let _ := match n with
+        | 0 -> 0
+        | _ -> write 44;
+      let _ := strings.print (concat [slice at stop lines, "\n"]);
+      prefixes lines (stop + 1) (n + 1)
+    )
+
+let {pub} rejection :=
+  | (running : bool) (line : bytes) : u32 -> match size line with
+    | _ when 82000 < size line -> unrecognized ()
+    | _ -> (
+      let next := match running with
+        | true  -> 12
+        | false -> 11;
+      let _ := batch next 1;
+      let _ := strings.print line;
+      text "]}"
+    )
+
+let batch :=
+  | (next total : u32) : u32 -> (
+    let _ := text "{\"tool\":\"locate\",\"input\":\"source\",\"limit\":256,";
+    let _ := text "\"asset\":\"codes.txt\",\"next\":";
+    let _ := decimal next;
+    let _ := text ",\"total\":";
+    let _ := decimal total;
+    text ",\"prefixes\":["
+  )
+
+let unrecognized :=
+  | () : u32 -> text "{\"fail\":\"Unrecognized compiler diagnostic\"}"
+
+// Batch frames carry the total, the byte length of codes.txt, that file
+// and the concatenated JSON lines from locate. No partial batch is usable.
+let {pub} located :=
+  | (step : u32) (failed : bool) (total length : u32) : u32 -> match total with
+    | 0 -> write 256
+    | _ when 65536 < total -> write 256
+    | _ when 65536 < length -> write 256
+    | _ when failed -> unrecognized ()
+    | _ -> (
+      let buf := alloc (length + 256 * smaller 100 total);
+      match fill buf with
+        | more _ -> write 256
+        | all n -> decode step total buf length n
+    )
+
+let decode :=
+  | (step total : u32) (buf : bytes) (length n : u32) : u32 -> match n < length with
+    | true -> write 256
+    | false -> (
+      let table := slice 0 length buf;
+      let lines := slice length n buf;
+      match json.parse_lines lines with
+        | json.wrong _ -> unrecognized ()
+        | json.parsed doc -> finish step total table lines doc
+    )
+
+let finish :=
+  | (step total : u32) (table lines : bytes) (doc : json.document) : u32 -> (
+    let (first, end) := json.inside doc json.root;
+    match valid doc first end (smaller total 100) with
+      | true -> match step with
+        | 10 -> (
+          let _ := text "{\"reply\":{\"ok\":true,\"output\":\"\",\"total\":";
+          let _ := decimal total;
+          let _ := text ",\"diagnostics\":[";
+          issues doc table lines first end
+        )
+        | _ when total = 1 -> problem step doc table lines first
+        | _ -> write 256
+      | false -> unrecognized ()
+  )
+
+let valid :=
+  | (doc : json.document) (at end left : u32) : bool -> match left with
+    | 0 -> at = end
+    | _ when at = end -> false
+    | _ -> match json.member "code" doc at with
+      | json.missing -> false
+      | json.found field -> match json.is_string doc field with
+        | false -> false
+        | true  -> valid doc (json.after doc at) end (left - 1)
+
+let code_of :=
+  | (doc : json.document) (at : u32) : bytes -> match json.member "code" doc at with
+    | json.missing -> ""
+    | json.found field -> json.text_of doc field
+
+// C0 checks the whole unit before looking for main. Only Run requires it.
+let problem :=
+  | (step : u32) (doc : json.document) (table lines : bytes) (at : u32) : u32 -> (
+    let code := code_of doc at;
+    match step with
+      | 11 when same code "E22" -> (
+        let _ := text "{\"reply\":{\"ok\":true,\"output\":\"\",\"diagnostics\":[],";
+        text "\"fragment\":true}}"
+      )
+      | _ -> (
+        let message := lookup code table 0;
+        let _ := text "{\"reply\":{\"ok\":false,\"output\":\"\",\"error\":";
+        let _ := strings.print message;
+        let _ := text ",\"diagnostics\":[";
+        let _ := issue doc lines at message;
+        text "]}}"
+      )
+  )
+
+let issues :=
+  | (doc : json.document) (table lines : bytes) (at end : u32) : u32 -> (
+    let _ := issue doc lines at (lookup (code_of doc at) table 0);
+    let next := json.after doc at;
+    match next with
+      | _ when next = end -> text "]}}"
+      | _ -> (let _ := write 44; issues doc table lines next end)
+  )
+
+// Retain the locator's exact object fields and append one escaped string.
+let issue :=
+  | (doc : json.document) (lines : bytes) (at : u32) (message : bytes) : u32 -> (
+    let (start, stop) := json.source_of doc at;
+    let _ := part lines start (stop - 1);
+    let _ := text ",\"message\":";
+    let _ := strings.print message;
+    write 125
+  )
+
+let lookup :=
+  | (code table : bytes) (at : u32) : bytes -> match true with
+    | _ when at = size table -> code
+    | _ -> (
+      let end := line_end table at;
+      let tab := until 9 table at;
+      match true with
+        | _ when end < tab + 1 -> lookup code table (next_line table at)
+        | _ when is_slice code table at tab -> (
+          let hint := until 9 table (tab + 1);
+          match true with
+            | _ when hint = tab + 1 -> code
+            | _ when end < hint + 1 -> code
+            | _ -> concat [slice (tab + 1) hint table, ". ", slice (hint + 1) end table]
+        )
+        | _ -> lookup code table (next_line table at)
+    )

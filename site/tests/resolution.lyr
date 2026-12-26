@@ -1,0 +1,54 @@
+// Check the resolver as a child, including its stdout and exit status.
+let env.site.tools.ssg_io.(workspace, scratch, join, save, load, folder, stop_build)
+let env.deps.driver.native.host.(argv, arg, no_args, append_bytes, compare_files)
+let env.deps.driver.native.host.(spawn, wait_process, exited, failed, signaled)
+
+let main :=
+  | () -> (
+    let input   := "lyren/build/tests/join/comments.in";
+    let _       := join (arg ("--raw", arg (input, no_args)));
+    let _       := expect "lyren/build/tests/join/comments.out";
+    let first   := fixture "one.lyr" "// comment\nlet one := 1\n";
+    let last    := fixture "two.lyr" "let env.memory := 2\nlet two := one";
+    let nested  := fixture "inner.files" (append_bytes "--\n" first);
+    let files   := append_bytes nested (append_bytes "\n" last);
+    let list    := fixture "outer.files" (append_bytes "// ordered\n" files);
+    let _       := join (arg ("--raw", arg (list, no_args)));
+    let text    := "let env.memory := 2\n\nlet one := 1\n\nlet two := one\n";
+    let _       := expect (fixture "expected" text);
+    let _       := refuse "--raw" (arg (first, arg (first, no_args)));
+    let missing := fixture "missing.files" "site/tests/no_such_source.lyr";
+    let _       := refuse "--raw" (arg (missing, no_args));
+    let _       := folder (scratch "invalid");
+    let _ := fixture "invalid/.config.lyr" "let project := package (dialect := full,)";
+    let bad := fixture "invalid/bad.lyr" "let {pub} bad : u32 := true\n";
+    refuse "--full" (arg (bad, no_args))
+  )
+
+let fixture :=
+  | (name text : bytes) : bytes -> (
+    let path := scratch name;
+    let _    := save path "" text (size text);
+    path
+  )
+
+let expect :=
+  | (path : bytes) : u32 -> match compare_files (scratch "joined") path with
+    | 0 -> 0
+    | _ -> stop_build "unexpected joined source" path
+
+let refuse :=
+  | (mode : bytes) (files : argv) : u32 -> (
+    let args    := arg (workspace (), arg (mode, files));
+    let command := arg (scratch "join", args);
+    let log     := scratch "refusal.log";
+    let pid     := spawn command "/dev/null" (scratch "refusal.out") log false;
+    match wait_process pid with
+      | failed _    -> stop_build "cannot start resolver" mode
+      | signaled _  -> stop_build "resolver interrupted"  mode
+      | exited code -> match code with
+        | 1 -> match load log (alloc 4096) with
+          | 0 -> stop_build "missing resolver diagnostic" mode
+          | _ -> 0
+        | _ -> stop_build "expected resolver rejection" mode
+  )

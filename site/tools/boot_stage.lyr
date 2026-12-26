@@ -1,0 +1,119 @@
+// Fixed S0 units before the site resolver can follow imports. Each generation
+// has a different output path so no running executable is ever truncated.
+let env.deps.compiler.backends.native.host_process.(host_close)
+let env.deps.driver.native.host.(append_bytes, open_file, transfer, compare_files)
+let env.deps.driver.native.host.(arg, no_args)
+let env.site.tools.ssg_io.(scratch, run, filter, join, check, load, drain, stop_build)
+let env.site.tools.first.(assemble_resolver)
+
+let {pub} linux_tools :=
+  | () : u32 -> (
+    let seed := scratch "seed";
+    let _ := executable_from seed "compiler.b0" "seeded";
+    let _ := lower_image ();
+    let _ := executable_from seed "lower.b0" "lower0";
+    let _ := executable_from (scratch "lower0") "lower.b0" "lower";
+    let lower := scratch "lower";
+    let _ := executable_from lower "compiler.b0" "early";
+    let _ := filter_image lower;
+    let _ := executable_from lower "filter.b0" "filter0";
+    let _ := executable_from (scratch "filter0") "filter.b0" "filter";
+    let fast := scratch "filter";
+    let _ := executable_from fast "compiler.b0" "c0";
+    let _ := process_images ();
+    let _ := executable_from fast "bind.b0" "bind";
+    executable_from fast "link.b0" "link"
+  )
+
+let {pub} executable_from :=
+  | (tool input output : bytes) : u32 ->
+    run tool no_args (scratch input) (scratch output) true
+
+// The seed accepts the plain lowerer. The buffered one requests more
+// memory and must wait until the plain lowerer can translate its image.
+let {pub} lower_image :=
+  | () : u32 -> (
+    let source := scratch "lower.lyr";
+    let _ := native_unit source ["linux_x64.lyr", "lower_entry.lyr"];
+    filter (scratch "seeded") source (scratch "lower.b0")
+  )
+
+let native_unit :=
+  | (path : bytes) (names : [bytes]) : u32 -> (
+    let fd := open_file path 577 384;
+    let _ := check fd path;
+    let _ := append_sources fd (alloc 262144) "lyren/compiler/backends/native/" names;
+    check (host_close fd) path
+  )
+
+let append_sources :=
+  | (fd : u32) (buf root : bytes) (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let path := append_bytes root name;
+      let n := load path buf;
+      let _ := drain fd buf 0 n path;
+      let _ := check (transfer false fd "\n" 0) path;
+      append_sources fd buf root rest
+    )
+
+// The compactor moves the memory request to the front and halves indentation
+// without changing block order. These fixed sources have no multiline strings.
+let {pub} filter_image :=
+  | (lower : bytes) : u32 -> (
+    let early := scratch "early";
+    let _ := filter early "site/tools/compact.lyr" (scratch "dense.b0");
+    let _ := executable_from lower "dense.b0" "dense";
+    let _ := native_unit (scratch "filter.src") [
+      "linux_x64.lyr", "linux_code.lyr", "linux_records.lyr", "linux_segments.lyr",
+      "filter_entry.lyr",
+    ];
+    compile_dense early "filter"
+  )
+
+let compile_dense :=
+  | (compiler name : bytes) : u32 -> (
+    let source := scratch (append_bytes name ".src");
+    let unit := scratch (append_bytes name ".lyr");
+    let _ := filter (scratch "dense") source unit;
+    filter compiler unit (scratch (append_bytes name ".b0"))
+  )
+
+let {pub} process_images :=
+  | () : u32 -> (
+    let compiler := scratch "c0";
+    let _ := core_unit "rebuilt" "lyren/bootstrap/c0/core/b0_entry.lyr";
+    let _ := compile_dense compiler "rebuilt";
+    let _ := match compare_files (scratch "compiler.b0") (scratch "rebuilt.b0") with
+      | 0 -> 0
+      | _ -> stop_build "C0 differs from the pinned image" (scratch "rebuilt.b0");
+    let _ := core_unit "bind" "lyren/compiler/backends/native/process_entry.lyr";
+    let _ := compile_dense compiler "bind";
+    let _ := native_unit (scratch "link.src") [
+      "process_table.lyr", "linux_x64.lyr", "linux_code.lyr", "linux_records.lyr",
+      "linux_segments.lyr", "linux_threads.lyr", "linux_files.lyr", "linux_process.lyr",
+    ];
+    compile_dense compiler "link"
+  )
+
+let core_unit :=
+  | (name entry : bytes) : u32 -> (
+    let path := scratch (append_bytes name ".src");
+    let fd := open_file path 577 384;
+    let _ := check fd path;
+    let buf := alloc 262144;
+    let _ := append_sources fd buf "lyren/bootstrap/c0/core/" [
+      "layout.lyr", "lexer.lyr", "modules.lyr", "image.lyr", "signatures.lyr",
+      "expressions.lyr", "variants.lyr", "emit.lyr", "clauses.lyr",
+    ];
+    let _ := append_sources fd buf "" [entry];
+    check (host_close fd) path
+  )
+
+let {pub} site_driver :=
+  | () : u32 -> (
+    let _ := assemble_resolver ();
+    let _ := join (arg ("--raw", arg ("site/tools/build.lyr", no_args)));
+    let _ := filter (scratch "bind") (scratch "joined") (scratch "site.lrp");
+    executable_from (scratch "link") "site.lrp" "site"
+  )

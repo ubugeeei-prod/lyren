@@ -1,0 +1,136 @@
+// Run after fixtures, the Worker and both language editions have been built.
+let env.memory := 4
+
+let env.site.tools.deploy.(project, builds, github, generated, supplied)
+let env.site.tools.deploy.(production, check, build_command, deploy_command)
+let env.site.tools.deploy_files.(preflight, file_issue, wasm_header)
+let env.site.tools.ssg_io.(stop_build, load, save)
+let env.site.tools.ssg_io.(join, scratch, program)
+let env.deps.driver.native.host.(arg, no_args)
+let env.site.tests.frame_io.(expect_frame)
+let env.std.infra.site.(desired)
+let env.std.infra.stack.(resource, service, binding, worker, version_metadata)
+let env.std.infra.stack.(assets, custom_domain, equal)
+let env.std.infra.check.(validate)
+
+let main :=
+  | () -> (
+    let _ := connections ();
+    let _ := stacks ();
+    let _ := manifest ();
+    let _ := artifacts ();
+    preflight ()
+  )
+
+let connections :=
+  | () : u32 -> (
+    let app := service "lyren-cc";
+    let source := github ("ubugeeei-prod/lyren", "main", false);
+    let other := github ("example/lyren", "main", false);
+    let branch := github ("ubugeeei-prod/lyren", "topic", false);
+    let previews := github ("ubugeeei-prod/lyren", "main", true);
+    let _ := expect (production ()) (desired ()) "";
+    let _ := reject (builds (source, app, "/", generated)) "wrong build root";
+    let _ := reject (builds (source, app, "/site/", supplied)) "custom build token";
+    let _ := reject (builds (other, app, "/site/", generated)) "wrong repository";
+    let _ := reject (builds (branch, app, "/site/", generated)) "wrong branch";
+    let _ := reject (builds (previews, app, "/site/", generated))
+      "preview builds enabled";
+    let _ := reject (builds (source, service "other", "/site/", generated))
+      "wrong project";
+    let _ := same build_command "env -C .. ./site-boot .work/site-host";
+    same deploy_command "wrangler deploy --config wrangler.jsonc"
+  )
+
+let reject :=
+  | (target : project) (issue : bytes) : u32 -> expect target (desired ()) issue
+
+let stacks :=
+  | () : u32 -> (
+    let app := service "lyren-cc";
+    let version := binding "VERSION";
+    let files := binding "ASSETS";
+    let needs := [files, version];
+    let entry := worker (app, "./worker.js", "2026-12-01", needs);
+    let meta := version_metadata version;
+    let paths := ["/learn/*", "/ja/learn/*"];
+    let bundle := assets (files, "./public", paths);
+    let domain := custom_domain ("lyren.cc", app);
+    let other := custom_domain ("preview.example", app);
+    let _ := valid [domain, bundle, meta, entry] "";
+    let _ := valid [domain, bundle, meta, entry, other] "unexpected custom domain";
+    let _ := valid [other, entry, meta, bundle] "unexpected custom domain";
+    let _ := valid [domain, entry, meta, assets (files, "./guide", paths)]
+      "wrong asset directory";
+    let _ := valid [domain, entry, meta, assets (files, "./public", ["/learn/*"])]
+      "wrong worker-first paths";
+    let extra := ["/learn/*", "/ja/learn/*", "/playground/*"];
+    let _ := valid [domain, entry, meta, assets (files, "./public", extra)]
+      "wrong worker-first paths";
+    let _ := valid [domain, entry, meta, assets (files, "./public", ["/ja/*"])]
+      "wrong worker-first paths";
+    let edge := worker (app, "./edge.js", "2026-12-01", needs);
+    let _ := valid [domain, bundle, meta, edge]
+      "wrong worker entry";
+    let alias := service "other";
+    let _ := valid [custom_domain ("lyren.cc", alias), bundle, meta,
+      worker (alias, "./worker.js", "2026-12-01", needs)] "worker name mismatch";
+    let key := binding "RENAMED";
+    let _ := valid [domain, bundle, version_metadata key,
+      worker (app, "./worker.js", "2026-12-01", [files, key])] "wrong version binding";
+    let _ := valid [domain, assets (key, "./public", paths), meta,
+      worker (app, "./worker.js", "2026-12-01", [version, key])] "wrong asset binding";
+    let _ := expect (production ()) [entry, bundle, meta] "missing custom domain";
+    expect (production ()) [domain, bundle, entry, meta, domain] "duplicate resource"
+  )
+
+// A negative production control must first pass the general infra rules.
+let valid :=
+  | (items : [resource]) (issue : bytes) : u32 -> (
+    let _ := same (validate items) "";
+    expect (production ()) items issue
+  )
+
+let expect :=
+  | (target : project) (items : [resource]) (issue : bytes) : u32 ->
+    same (check target items) issue
+
+let same :=
+  | (actual expected : bytes) : u32 -> match equal actual expected with
+    | true  -> 0
+    | false -> stop_build "unexpected deployment result" actual
+
+// The standard JSON reader imports full dialect modules. Lower it separately
+// so the native test entry can still use the builder's raw process binder.
+let manifest :=
+  | () : u32 -> (
+    let path := "site/tests/deploy_manifest.lyr";
+    let _ := join (arg ("--full", arg (path, no_args)));
+    let _ := program "deploy_manifest" (scratch "joined");
+    let buf := alloc 4096;
+    let n := load "site/wrangler.jsonc" buf;
+    let _ := expect_frame "deploy_manifest" "wrangler.jsonc" buf n 0 "ok";
+    let _ := sample "{" "invalid JSON";
+    let _ := sample "{}" "/workers_dev";
+    let _ := sample "{\"workers_dev\":\"false\"}" "/workers_dev";
+    let _ := sample "{\"workers_dev\":false,\"preview_urls\":true}" "/preview_urls";
+    let _ := sample "{\"workers_dev\":false,\"preview_urls\":false}" "/routes";
+    expect_frame "deploy_manifest" "oversize" (alloc 4097) 4097 0 "too large"
+  )
+
+let sample :=
+  | (input issue : bytes) : u32 ->
+    expect_frame "deploy_manifest" issue input (size input) 0 issue
+
+let artifacts :=
+  | () : u32 -> (
+    let path := scratch "deploy.probe";
+    let _ := save path "" "" 0;
+    let _ := same (file_issue path "") "short deployment input";
+    let _ := save path "\x00asm\x01\x00\x00\x00" "" 0;
+    let _ := same (file_issue path wasm_header) "short deployment input";
+    let _ := save path "\x00asm\x02\x00\x00\x00\x00" "" 0;
+    let _ := same (file_issue path wasm_header) "bad deployment header";
+    let _ := save path "\x00asm\x01\x00\x00\x00\x00" "" 0;
+    same (file_issue path wasm_header) ""
+  )

@@ -1,0 +1,54 @@
+// The launcher pins both inputs independently of the checkout's manifest.
+// Hash the private copies that will actually be used by the first stage.
+let env.deps.compiler.backends.native.file_process.(host_make_folder, host_set_mode)
+let env.deps.driver.native.host.(append_bytes, equal_prefix)
+let env.site.tools.ssg_io.(workspace, scratch, stop_build, check, folder)
+let env.site.tools.ssg_io.(load, copy, filter)
+
+let {pub} fresh_workspace :=
+  | () : u32 -> (
+    let path := workspace ();
+    let _ := match get (path, 0) with
+      | 45 -> stop_build "expected a directory before options" path
+      | _  -> 0;
+    let _ := folder ".work";
+    match host_make_folder (448, append_bytes path (alloc 1)) with
+      | 0 -> 0
+      | _ -> stop_build "expected a new private directory" path
+  )
+
+let {pub} stage_inputs :=
+  | (sha256sum : bytes) : u32 -> (
+    let seed := "fa0a689f60ea20c48c5abb93a3dfa3a2e777f14f6ea3b7ec5cbde6c00746c50c";
+    let core := "e9516b46e145ddade23beb196f886db6db7a757f8225542b782239edb2235d3e";
+    let first := append_bytes seed "  linux0.static\n";
+    let last := append_bytes core "  ../../c0/core/compiler.b0\n";
+    let manifest := "lyren/bootstrap/b0/native/linux.sha256";
+    let _ := expect_file manifest (append_bytes first last) manifest;
+    let buf := alloc 262144;
+    let exe := scratch "seed";
+    let image := scratch "compiler.b0";
+    let _ := copy "lyren/bootstrap/b0/native/linux0.static" exe buf;
+    let _ := copy "lyren/bootstrap/c0/core/compiler.b0" image buf;
+    let _ := verify_digest sha256sum exe seed;
+    let _ := verify_digest sha256sum image core;
+    check (host_set_mode (448, append_bytes exe (alloc 1))) exe
+  )
+
+let {pub} verify_digest :=
+  | (sha256sum path expected : bytes) : u32 -> (
+    let out := scratch "digest";
+    let _ := filter sha256sum path out;
+    expect_file out (append_bytes expected "  -\n") path
+  )
+
+let expect_file :=
+  | (path expected subject : bytes) : u32 -> (
+    let buf := alloc 512;
+    let n := load path buf;
+    match n with
+      | _ when n = size expected -> match equal_prefix buf expected n with
+        | true  -> 0
+        | false -> stop_build "bootstrap checksum mismatch" subject
+      | _ -> stop_build "invalid bootstrap checksum record" subject
+  )

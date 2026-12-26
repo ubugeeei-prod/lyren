@@ -1,0 +1,195 @@
+// One private wasm1 request per DOM event. Flags are bytes, geometry uses
+// little-endian u32 CSS pixels. Empty replies leave the DOM unchanged.
+// The page supplies normalized search text to the existing contents renderer.
+let env.site.tools.reader_state.(transition, dirty, worker_reply)
+let env.std.io.input.(fill, all, more)
+let env.std.io.print.(text, decimal, part)
+
+let main :=
+  | () -> match octet () with
+    | 76 -> locale (flag ())                           // L
+    | 75 -> key (flag ()) (flag ()) (flag ())           // K
+    | 83 -> strip (flag ()) (word ()) (word ()) (word ()) // S
+    | 72 -> headings (word ()) (word ()) (word ()) (word ()) (word ()) // H
+    | 65 -> allow (flag ()) (flag ())                  // A
+    | 80 -> response (flag ()) (flag ())               // P
+    | 86 -> chapter (flag ()) (flag ()) (flag ())      // V
+    | 70 -> focus (flag ()) (flag ()) (flag ())        // F
+    | 82 -> rows 2                                     // R
+    | 68 -> unsaved (octet ()) (flag ()) (flag ())     // D
+    | 73 -> diagnostic (word ()) (word ())             // I
+    | 87 -> worker (octet ()) (flag ()) (flag ()) (flag ()) // W
+    | 69 -> editor (octet ()) (octet ()) (flag ()) (flag ()) // E
+    | _ -> write 256
+
+let octet :=
+  | () : u32 -> (
+    let b := read 0;
+    match b < 256 with
+      | true -> b
+      | false -> write 256
+  )
+
+let flag :=
+  | () : bool -> match octet () with
+    | 0 -> false
+    | 1 -> true
+    | _ -> (let _ := write 256; false)
+
+let word :=
+  | () : u32 -> complete_word (octet ())
+
+let complete_word :=
+  | (a : u32) : u32 -> (
+    let b := octet ();
+    let c := octet ();
+    a + b * 256 + c * 65536 + octet () * 16777216
+  )
+
+let finish :=
+  | () : u32 -> match read 0 with
+    | 4294967295 -> 0
+    | _ -> write 256
+
+let reply :=
+  | (value : bytes) : u32 -> (let _ := finish (); text value)
+
+let locale : bool -> u32 :=
+  | true -> reply "65 /ja/learn/:slug/"
+  | false -> reply "64 /learn/:slug/"
+
+let key :=
+  | (composing escape enter : bool) : u32 -> match true with
+    | _ when composing -> reply ""
+    | _ when escape -> reply "clear"
+    | _ when enter -> reply "first"
+    | _ -> reply ""
+
+// Reveal the active chapter only when the query is empty and the strip
+// overflows. An absent current link has offset zero.
+let strip :=
+  | (empty : bool) (width viewport offset : u32) : u32 -> (
+    let _ := finish ();
+    match true with
+      | _ when width < viewport -> 0
+      | _ when width = viewport -> 0
+      | _ when empty -> match offset < 12 with
+        | true -> decimal 0
+        | false -> decimal (offset - 12)
+      | _ -> decimal 0
+  )
+
+// The host rounds tops up and the viewport bottom down, preserving both
+// fractional inequalities. Use one-based indices so zero means no selection.
+let headings :=
+  | (links previous scroll bottom height : u32) : u32 -> (
+    let (count, active) := scan 0 1;
+    match true with
+      | _ when count = 0 -> 0
+      | _ when count = links -> (
+        let current := match scroll with
+          | 0 -> active
+          | _ when height < 2 -> count
+          | _ when bottom < height - 2 -> active
+          | _ -> count;
+        match current = previous with
+          | true -> 0
+          | false -> decimal current
+      )
+      | _ -> 0
+  )
+
+let scan :=
+  | (count active : u32) : (u32, u32) -> (
+    let low := read 0;
+    match low with
+      | 4294967295 -> (count, active)
+      | _ -> match complete_word low < 146 with
+        | true -> scan (count + 1) (count + 1)
+        | false -> scan (count + 1) active
+  )
+
+let allow :=
+  | (changed slash : bool) : u32 -> match true with
+    | _ when changed -> reply ""
+    | _ when slash -> reply "load"
+    | _ -> reply ""
+
+let response :=
+  | (ok html : bool) : u32 -> match ok with
+    | false -> reply ""
+    | true -> match html with
+      | true -> reply "parse"
+      | false -> reply ""
+
+let chapter :=
+  | (title translation language : bool) : u32 -> match title with
+    | false -> reply ""
+    | true -> match translation with
+      | false -> reply ""
+      | true -> match language with
+        | true -> reply "chapter"
+        | false -> reply ""
+
+// Recheck pending edits at commit time. A missing fragment still focuses
+// and scrolls to the title, while a bare chapter starts at the page top.
+let focus :=
+  | (changed fragment found : bool) : u32 -> match true with
+    | _ when changed -> reply ""
+    | _ when fragment -> match found with
+      | true -> reply "target scroll"
+      | false -> reply "title scroll"
+    | _ -> reply "title top"
+
+// Count LF in the trimEnd-normalized example plus a spare editing row.
+let rows :=
+  | (n : u32) : u32 -> match read 0 with
+    | 4294967295 -> decimal n
+    | 10 when n < 21 -> rows (n + 1)
+    | _ -> rows n
+
+let unsaved :=
+  | (state : u32) (source input : bool) : u32 -> match dirty state source input with
+    | true -> reply "dirty"
+    | false -> reply ""
+
+// A compiler issue has two coordinates, its code, a NUL and the message.
+// Keep the diagnostic separate from the editor effects, even if its text
+// happens to contain one of their names.
+let diagnostic :=
+  | (line column : u32) : u32 -> (
+    let data := alloc 65536;
+    match fill data with
+      | more _ -> write 256
+      | all n -> (
+        let split := separator data 0 n;
+        let _ := match split with
+          | 0 -> 0
+          | _ -> (let _ := part data 0 split; text "  ");
+        let _ := decimal line;
+        let _ := write 58;
+        let _ := decimal column;
+        match split + 1 = n with
+          | true -> 0
+          | false -> (let _ := text "  "; part data (split + 1) n)
+      )
+  )
+
+let separator :=
+  | (data : bytes) (i n : u32) : u32 -> match i = n with
+    | true -> write 256
+    | false -> match get (data, i) with
+      | 0 -> i
+      | _ -> separator data (i + 1) n
+
+let worker :=
+  | (state : u32) (ok has_output has_issue : bool) : u32 -> (
+    let _ := finish ();
+    worker_reply state ok has_output has_issue
+  )
+
+let editor :=
+  | (state action : u32) (source input : bool) : u32 -> (
+    let _ := finish ();
+    transition state action source input
+  )

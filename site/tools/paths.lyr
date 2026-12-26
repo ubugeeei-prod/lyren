@@ -1,0 +1,221 @@
+// The site resolver is a flat bootstrap unit with native/host.lyr and
+// ssg_io.lyr. Read the workspace's literal member rows once per invocation.
+let members := (
+  | no_members
+  | member (bytes, bytes, members)
+)
+
+let same :=
+  | (a b : bytes) : bool -> match size a with
+    | _ when size a = size b -> equal_prefix a b (size a)
+    | _                      -> false
+
+let starts :=
+  | (s : bytes) (at : u32) (word : bytes) : bool -> match size s with
+    | _ when size s < at + size word -> false
+    | _                              -> matches_at s at word 0
+
+let matches_at :=
+  | (s : bytes) (at : u32) (word : bytes) (i : u32) : bool -> match i with
+    | _ when i = size word -> true
+    | _ when get (s, at + i) = get (word, i) -> matches_at s at word (i + 1)
+    | _                                      -> false
+
+let find_byte :=
+  | (s : bytes) (i end x : u32) : u32 -> match i with
+    | _ when i = end        -> i
+    | _ when get (s, i) = x -> i
+    | _                     -> find_byte s (i + 1) end x
+
+let previous :=
+  | (s : bytes) (end x : u32) : u32 -> match end with
+    | 0 -> 0
+    | _ when get (s, end - 1) = x -> end
+    | _                           -> previous s (end - 1) x
+
+let skip_space :=
+  | (s : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> i
+    | _ -> match get (s, i) with
+      | 32 -> skip_space s (i + 1) end
+      | 9  -> skip_space s (i + 1) end
+      | _  -> i
+
+let span :=
+  | (s : bytes) (i end : u32) : bytes -> (
+    let b := alloc (end - i);
+    let _ := move_bytes b 0 s i end;
+    b
+  )
+
+let move_bytes :=
+  | (b : bytes) (at : u32) (s : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> at
+    | _ -> (
+      let _ := put (b, at, get (s, i));
+      move_bytes b (at + 1) s (i + 1) end
+    )
+
+let read_source :=
+  | (buf path : bytes) : bytes -> span buf 0 (load path buf)
+
+let field :=
+  | (s : bytes) (i end : u32) (key : bytes) : bytes -> match i with
+    | _ when end < i + size key -> (
+      let _ := stop_build "invalid workspace member" (span s 0 end);
+      ""
+    )
+    | _ when starts s i key     -> (
+      let at := i + size key;
+      span s at (find_byte s at end 34)
+    )
+    | _                         -> field s (i + 1) end key
+
+let read_members :=
+  | (s : bytes) (i : u32) : members -> match i with
+    | _ when size s < i + 1 -> no_members
+    | _ -> (
+      let end := find_byte s i (size s) 10;
+      let at  := skip_space s i end;
+      match starts s at "member " with
+        | false -> read_members s (end + 1)
+        | true  -> (
+          let name  := field s at end "name := \"";
+          let path  := field s at end "path := \"";
+          let owner := match same name "std" with
+            | true  -> name
+            | false -> append_bytes "deps." name;
+          member (owner, path, read_members s (end + 1))
+        )
+    )
+
+let replace_byte :=
+  | (b : bytes) (i x y : u32) : bytes -> match i with
+    | _ when i = size b -> b
+    | _ -> (
+      let _ := match get (b, i) with
+        | _ when get (b, i) = x -> put (b, i, y)
+        | _                     -> 0;
+      replace_byte b (i + 1) x y
+    )
+
+let below :=
+  | (path root : bytes) (sep : u32) : bool -> match size path with
+    | _ when size root < size path -> match get (path, size root) with
+      | _ when get (path, size root) = sep -> equal_prefix path root (size root)
+      | _                                  -> false
+    | _                            -> false
+
+// A directory's root source repeats its last component, as in cmp/cmp.lyr.
+let locate :=
+  | (roots : members) (path : bytes) : (bytes, bytes) -> (
+    let base := previous path (size path) 47;
+    let end  := find_byte path base (size path) 46;
+    let (owner, full) := qualified roots (span path 0 end);
+    let last := previous full (size full) 46;
+    match last with
+      | 0 -> (owner, full)
+      | _ -> (
+        let parent := previous full (last - 1) 46;
+        let leaf   := span full last (size full);
+        match parent with
+          | 0 -> (owner, full)
+          | _ when same leaf (span full parent (last - 1)) ->
+            (owner, span full 0 (last - 1))
+          | _                                              -> (owner, full)
+      )
+  )
+
+let qualified :=
+  | (roots : members) (path : bytes) : (bytes, bytes) -> match roots with
+    | no_members -> (
+      let owner := span path 0 (find_byte path 0 (size path) 47);
+      (owner, replace_byte path 0 47 46)
+    )
+    | member (owner, root, more) -> match below path root 47 with
+      | false -> qualified more path
+      | true  -> (
+        let rest := span path (size root) (size path);
+        (owner, append_bytes owner (replace_byte rest 0 47 46))
+      )
+
+let module_path :=
+  | (roots : members) (name : bytes) : bytes -> match roots with
+    | no_members -> replace_byte (span name 0 (size name)) 0 46 47
+    | member (owner, root, more) -> match below name owner 46 with
+      | true  -> (
+        let rest := span name (size owner) (size name);
+        append_bytes root (replace_byte rest 0 46 47)
+      )
+      | false -> match same name owner with
+        | true  -> root
+        | false -> module_path more name
+
+let package_name :=
+  | (roots : members) (name : bytes) : bool -> match roots with
+    | no_members -> false
+    | member (owner, _, more) -> match same owner name with
+      | true  -> true
+      | false -> package_name more name
+
+let source_path :=
+  | (roots : members) (name : bytes) : bytes -> (
+    let stem := module_path roots name;
+    let path := append_bytes stem ".lyr";
+    let fd   := match package_name roots name with
+      | true  -> 0 - 2
+      | false -> open_file path 0 0;
+    match fd with
+      | _ when fd = 0 - 2    -> (
+        let leaf := span name (previous name (size name) 46) (size name);
+        append_bytes stem (append_bytes "/" (append_bytes leaf ".lyr"))
+      )
+      | _ when host_error fd -> (let _ := stop_build "cannot open" path; "")
+      | _                    -> (let _ := check (host_close fd) path; path)
+  )
+
+// The nearest explicit dialect wins. The root and unmarked units use S0.
+let is_full :=
+  | (buf path : bytes) : bool -> (
+    let at   := previous path (size path) 47;
+    let dir  := span path 0 at;
+    let file := append_bytes dir ".config.lyr";
+    let n    := read_file file buf;
+    let mode := match n with
+      | _ when n = 0 - 2    -> 0
+      | _ when host_error n -> stop_build "cannot read" file
+      | _                   -> dialect (span buf 0 n) 0 n;
+    match mode with
+      | 0 when 0 < at -> is_full buf (span dir 0 (at - 1))
+      | _             -> mode = 2
+  )
+
+let keyword :=
+  | (s : bytes) (i : u32) (word : bytes) : bool -> match starts s i word with
+    | false -> false
+    | true  -> match i + size word = size s with
+      | true  -> true
+      | false -> match get (s, i + size word) with
+        | 95 -> false
+        | _ when get (s, i + size word) - 97 < 26 -> false
+        | _ when get (s, i + size word) - 48 < 10 -> false
+        | _                                       -> true
+
+let dialect :=
+  | (s : bytes) (i n : u32) : u32 -> match true with
+    | _ when n < i + 7 -> 0
+    | _ -> match get (s, i) with
+      | 47 when starts s i "//" -> dialect s (find_byte s i n 10 + 1) n
+      | 100 when keyword s i "dialect" -> (
+        let a := skip_space s (i + 7) n;
+        let b := match n < a + 2 with
+          | true  -> n
+          | false -> skip_space s (a + 2) n;
+        match starts s a ":=" with
+          | false -> dialect s (i + 7) n
+          | true  -> match b with
+            | _ when keyword s b "full" -> 2
+            | _ when keyword s b "s0"   -> 1
+            | _                         -> dialect s (i + 7) n
+      )
+      | _                              -> dialect s (i + 1) n
