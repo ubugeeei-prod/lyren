@@ -29,6 +29,7 @@ header of its module, and a program imports it by that path.
 | [net/tcp.lyr](net/tcp.lyr) | `env.std.net.tcp`, see [connections over TCP](tcp.md) |
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [algebra.lyr](algebra.lyr) | `env.std.algebra`, see [monoids](algebra.md) |
+| [iter.lyr](iter.lyr) | `env.std.iter`, see [fold consumers](iter.md) |
 | [num/f64.lyr](num/f64.lyr) | `env.std.num.f64`, see [floating numbers](#floating-numbers) |
 | [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
 | [num/rational.lyr](num/rational.lyr) and [num/decimal.lyr](num/decimal.lyr) | `env.std.num.rational` and `env.std.num.decimal`, see [exact numbers](exact.md) |

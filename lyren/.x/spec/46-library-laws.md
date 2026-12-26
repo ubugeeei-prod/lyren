@@ -175,7 +175,39 @@ explicit terms. Recheck each against the dependent checker.
 | PRF.UTIL.005 | flip is involutive and curry and uncurry cancel pointwise |
 | PRF.UTIL.006 | on projects both operands and preserves the operation at identity |
 | PRF.UTIL.007 | A pure trace model of tap records the observation and returns the input |
+| PRF.UTIL.008 | Both projections associate |
+| PRF.UTIL.009 | Two pure mapping steps fuse in input order |
+| PRF.UTIL.010 | First and last cannot be equated for arbitrary inputs |
 
 The trace model imposes no runtime representation for a trace. Proving
 that the concrete tap issues exactly one borrow and releases it on all
 exits requires the effect and ownership semantics as well.
+
+## Fold consumers
+
+Assume a source that visits each owned input once in order and returns the
+final accumulator. On normal completion, reduce_with on n items invokes join
+exactly max(0, n - 1) times. The accumulator after an empty prefix is none.
+The first input establishes some x. Each subsequent input y replaces some x
+by some (join x y). Induction on the prefix gives left association even
+for subtraction. Preserve the effect order and the source's cleanup on exit.
+
+For mapping f step, substitute f x for the input of step. Substitution twice
+gives g (f x). For filtering p step, borrow x for p once. End that borrow
+before passing x to step or dropping x and keeping the accumulator. Neither
+adapter needs storage proportional to input length. Preserve moves, drops
+and observable effects in any fusion.
+
+For a total preorder, ordered compares once and exchanges only a descending
+pair. Its projections select the first minimum and last maximum. Applying
+each selector to the prefix result and the next item preserves this
+invariant, proving the tie rule of min_by and max_by. Equivalent keys alone
+give no path between payloads.
+
+The optional lift has none as both units. In any triple containing none,
+both associations delete the absent operands and keep the remaining order.
+For three present operands the obligation is precisely associativity of
+the supplied operation. The first and last projections satisfy it by
+reduction. An arbitrary supplied function still needs evidence before
+regrouping. The checked terms above cover pure models. Connecting them
+to the executable modules remains a separate refinement obligation.
