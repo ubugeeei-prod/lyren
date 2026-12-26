@@ -2,8 +2,7 @@
 
 This directory writes programs for [Linux](../../system/README.md#linux) on s390x, the
 64-bit processors of IBM Z. The code needs a z13 from 2015 or a later one. It uses no
-vectors and no numbers with a point. The functions come from the
-[shared lowerer](../../machine/README.md#registers-only).
+vectors. The functions come from the [shared lowerer](../../machine/README.md#registers-only).
 
 ## The order of bytes
 
@@ -59,6 +58,21 @@ more than one instruction in these cases:
 A comparison leaves its answer in the condition code for the branch behind it, or for an
 instruction that writes 1. Each [branch](branches.lyr) has six bytes and gets 4 GiB far.
 There is a shorter one that gets 64 KiB far, which this directory does not use yet.
+
+## Floats
+
+A [float](../../graph/floats.md) is its bits in a register or slot for words, with anything
+above an `f32`. The [shared file](../../machine/floats.lyr) brings operands into f0 and f2
+and takes the result out again, and [scalars.lyr](scalars.lyr) has the steps. The
+instructions are those for binary floats. The processor has others for its older format.
+
+- A program sets the control register with `sfpc` where it starts. It rounds to the nearest
+  number then, and no operation faults. The processor always keeps subnormal numbers.
+- A float register has an `f32` in its upper half. So its bits move there by a shift.
+- The processor hands on the bits of a NaN that goes in. So a comparison of the result with
+  itself follows, and `locgr` takes the NaN of the format instead.
+- A conversion to a word leaves the fourth condition code if the word does not have the
+  number, also for a NaN. The branch to the trap looks at that.
 
 ## Memory
 

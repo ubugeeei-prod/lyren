@@ -1,0 +1,82 @@
+// The steps of coda/machine/floats.lyr on s390x. A float register has an f32 in its upper
+// half, and a register for words in the lower one, with anything above it.
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.tables
+
+// The two float registers. A call may change both.
+let {pub} first  := 0
+
+let {pub} second := 2
+
+// Whether a word has a sign.
+let {pub} unsigned := 0
+
+let {pub} signed   := 1
+
+// Round to the nearest number and a tie to the even one, and let no operation fault. The
+// processor always keeps subnormal numbers. A program starts with this, and Linux keeps it
+// over its calls.
+let {pub} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.literal b bank.spare 0 0 to |> encoder.set_mode b bank.spare
+
+let {pub} load :=
+  | (b : bytes) (type f x to : u32) : u32 -> match type with
+    | 0 -> encoder.shift b words.shl 1 bank.spare x 0 32 to
+      |> encoder.load_float b f bank.spare
+    | _ -> encoder.load_float b f x to
+
+let {pub} compute :=
+  | (b : bytes) (op type to : u32) : u32 ->
+    encoder.compute_float b op type first second to
+
+let {pub} root :=
+  | (b : bytes) (type to : u32) : u32 -> encoder.root b type first first to
+
+// The processor hands on the bits of a NaN that goes in, so each NaN gets those that the
+// format states. Only a NaN has no order with itself.
+let {pub} result :=
+  | (b : bytes) (type d to : u32) : u32 -> (
+    let next := encoder.compare_floats b type first first to |> take b type d;
+    let nan  := match type with
+      | 0 -> encoder.literal b bank.other 2143289344 0 next
+      | _ -> encoder.literal b bank.other 0 2146959360 next;
+    encoder.take_if b encoder.unordered d bank.other nan
+  )
+
+// Take the bits of a number. The condition code stays as it is.
+let {pub} take :=
+  | (b : bytes) (type d to : u32) : u32 -> (
+    let next := encoder.float_bits b d first to;
+    match type with
+      | 0 -> encoder.shift b words.shr_u 1 d d 0 32 next
+      | _ -> next
+  )
+
+let {pub} relate :=
+  | (b : bytes) (which type d to : u32) : u32 ->
+    encoder.compare_floats b type first second to
+      |> encoder.literal b d 0 0
+      |> encoder.one_if b d which
+
+let {pub} resize :=
+  | (b : bytes) (from to : u32) : u32 -> encoder.other_width b from first first to
+
+let {pub} float_of :=
+  | (b : bytes) (way type wide x to : u32) : u32 ->
+    encoder.float_of b way type wide first x to
+
+// The processor says itself whether the word has the number.
+let {pub} word_of :=
+  | (b : bytes) (way from type d to : u32) : u32 ->
+    encoder.word_of b way from type d first to
+      |> jumps.to_known b (branches.jump_if encoder.unordered) tables.trap
