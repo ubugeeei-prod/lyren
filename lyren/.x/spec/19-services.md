@@ -2,6 +2,7 @@
 
 [18 · Modules, layout and access](18-interfaces.md) · [Contents](README.md) · [20 · Standard library operation index](20-std-crosswalk.md)
 
+[Evidence requirements](46-library-laws.md) apply to every exported operation.
 The [operation inventory](20-std-crosswalk.md) assigns a design
 disposition to every row. Provided requires a primitive operation or
 evidence from the origin. Derived is implemented from smaller contracts.

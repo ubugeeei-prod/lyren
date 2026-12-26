@@ -144,6 +144,8 @@ more calls after a pass, and its result would depend on the optimizer.
 
 ## Memory
 
+See [owned state edges and verifier obligations](ownership.md) for F2.
+
 The memory of a module is one row of bytes that every function can reach. A
 later version knows who owns which bytes. This section lists what it requires.
 

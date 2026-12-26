@@ -560,13 +560,12 @@ Reject it even if all callers currently pass constants.
    Reject a use that would discard an outstanding linear obligation,
    bypass destruction or extend a loan. Recheck the residual program.
 
-Proof irrelevance concerns paths between inhabitants of a proposition.
-It grants no runtime permission. A proof used only to discharge a bound
-can disappear. A path driving a nontrivial transport can determine a
-retained result. For example, transporting true along the universe path
-for Boolean negation produces false. Never erase a path solely because
-it is called a proof. Keep computation when no validated replacement
-exists.
+Proof irrelevance grants no runtime permission. Evidence of bounds can
+disappear. Transporting true along the universe path for Boolean negation
+produces false. Keep the computation unless a replacement is checked.
+Reject `transport p true` for arbitrary erased `p : bool = bool`.
+Identity transport still respects [ownership](27-transport.md). Compare
+[erased inputs](../tests/types/erasure/evidence.lyr) in telescope order.
 
 ### Published contracts
 

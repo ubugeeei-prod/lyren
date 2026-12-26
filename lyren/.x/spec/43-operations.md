@@ -223,9 +223,8 @@ implements a stage-specific subset.
 
 ## Functions
 
-These functions fit others together. None of them inspects a value.
-[Chapter 2](02-language.md#curried-calls-and-product-adapters) says what curry
-captures and in which order uncurry applies.
+See [pair operations](46-library-laws.md#pairs) and the
+[curry and uncurry rules](02-language.md#curried-calls-and-product-adapters).
 
 | Path | Inputs | Result |
 | --- | --- | --- |

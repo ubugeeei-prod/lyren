@@ -58,11 +58,23 @@ an explicit traversal or another checked transfer contract.
 
 ## Finite representation and costs
 
-For the default materialized representation of a directly recursive sum,
-use a unique owning handle to a tagged payload. Recursive child positions
-hold handles. In a group of mutually recursive sums each payload position whose
-type leads back into the group holds one too, so no member is special. Existing
-explicit indirection already breaks a cycle.
+Compute size dependencies after substitution and alias expansion. Follow
+inline fields through products, options, sums and nonempty arrays. Stop at
+an existing handle, reference or function signature. The size of a callable
+does not depend on the size of its answer. Compute its captured environment
+separately, checking actual stored fields, escape, loans and effects.
+An unsized capture cannot be hidden behind a signature.
+
+Only a cycle of remaining inline edges requires implicit handles. In each
+such strongly connected component, represent every participating recursive
+sum by a unique owning handle to a tagged payload. Internal child fields
+then store handles. Reject residual infinite layout. If all paths back
+cross an existing indirection, the sum stays inline. Thus for
+`let step := (| more (u32 -> step) | done u32)`, constructing `done 4`
+requests no slot. Storing an already constructed function adds no request
+either. Constructing its environment or invoking it has its own costs.
+Check strict positivity on the original type, including arrow inputs,
+before this analysis. See [function edges](../tests/types/layout/functions.lyr).
 No implicit reference counting, tracing, deep copying or user-written box
 is required. This layout does not imply positivity or termination.
 

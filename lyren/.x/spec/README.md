@@ -85,6 +85,7 @@ For the bootstrap compiler, go directly to the [S0 revision 7 contract](s0/).
 - [43 · Standard operation families](43-operations.md)
 - [44 · Resolution and distribution](44-packages.md)
 - [45 · Inspection, debugging and profiling](45-inspection.md)
+- [46 · Standard library evidence and derived operations](46-library-laws.md)
 - [Coda execution and validation](../../../coda/.x/spec/semantics.md)
 
 ## How to use a contract

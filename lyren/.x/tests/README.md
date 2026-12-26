@@ -1,21 +1,14 @@
 # Conformance by behavior
 
-Start with the [task loop](../../../.agents/skills/lyren-conformance/SKILL.md).
-The [specification](../spec/README.md) owns the rules. A case
-owns its input and expected observations. Replay owns the measured result.
-A phase's status records the adapter coverage required at this revision. A
-claimed pass must be reproduced. A pending phase needs an adapter and one
-that a case leaves out is inapplicable, so neither earns a pass.
+Follow the [task loop](../../../.agents/skills/lyren-conformance/SKILL.md).
+The [specification](../spec/README.md) owns rules. Cases own observations.
+Replay must reproduce every pass. Pending and absent phases earn no credit.
 
 ## Where to add a case
 
-Use one numbered product per behavior under `<domain>/<family>/`.
-Keep multiline input and structured expectations together. Put executable
-adapters in [the runner directory](../runner/). The [specification](../spec/)
-defines the rule. Link to it from the family index below, and put the
-shard's path at its alphabetical place in
-[shards.txt](../runner/shards.txt), which lists every shard that the document
-runner replays. No total has to change: the runner counts the cases.
+Keep one numbered product per behavior in `<domain>/<family>/`. Register
+each shard below and in [shards.txt](../runner/shards.txt) alphabetically.
+Keep adapters in [the runner directory](../runner/). Totals are computed.
 
 This index covers selected syntax, inference, checking, effect and
 resource rules. Older fixtures and JSONL manifests still feed other
@@ -28,12 +21,15 @@ as covered. Cases from tests/cases keep their IDs and observations as
 
 ## Finding work
 
-[Specification decisions and cases](../spec/39-open.md#implementation-questions)
-[finish.md](finish.md) groups cases by what ownership, dependent types and
-effects still have to do, and counts them.
+[Decisions](../spec/39-open.md#implementation-questions) · [Remaining work](finish.md)
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| INF.DICT | [Implicit bindings](../spec/18-interfaces.md#implicit-bindings) | [Selection](inference/evidence/selection.lyr) |
+| INF.GROUP | [Precedence](../spec/02-language.md#declaring-operator-groups) | [Groups](inference/operators/groups.lyr) |
+| TYP.INDIRECT | [Layout](../spec/25-placement.md#finite-representation-and-costs) | [Function edges](types/layout/functions.lyr) |
+| LIB.DERIVE | [Derived operations](../spec/46-library-laws.md) | [Utilities](library/derived.lyr) |
+| PRF.UTIL | [Function laws](../spec/46-library-laws.md#function-proof-coverage) | [Proofs](evidence/functions/utilities.lyr) |
 | RUN.EGC | [Grapheme model](models.md#grapheme-model) | [Edges](operations/unicode/edges.lyr), [Hangul](operations/unicode/hangul.lyr), [Joining](operations/unicode/joining.lyr), [Emoji](operations/unicode/emoji.lyr), [Flags](operations/unicode/flags.lyr), [Contexts](operations/unicode/contexts.lyr) |
 | INF.TEXT | [Text operations](../spec/14-data.md#text-operations) | [Units](operations/unicode/units.lyr), [Clusters](operations/unicode/clusters.lyr), [Comparison](operations/unicode/comparison.lyr), [Canonical](operations/unicode/canonical.lyr), [Ranges](operations/unicode/ranges.lyr), [Proofs](operations/unicode/proofs.lyr), [Domains](operations/unicode/domains.lyr) |
 | RUN.LAW | [Operator models](models.md#operator-models) | [Rotate](inference/operators/rotate.lyr), [Swap](inference/operators/swap.lyr), [Empty](inference/operators/empty.lyr), [Merge](inference/operators/merge.lyr), [Evidence](inference/operators/evidence.lyr) |
@@ -178,7 +174,9 @@ expression checked in a context that has no syntax yet, such as a linear
 owner already in scope, names it as `environment := linear` before its
 source, and the shard's comments define it, as for INF.USE. No adapter
 supplies an environment, so no checker sees that source either, but the
-replay still parses it.
+replay still parses it. With `environment := syntax_scope` the parser reports
+complete or recovered for a pending unit with scoped declarations. Neither earns
+credit. Remove the environment once the declaration grammar is available.
 
 A case that shows a [rule](../spec/38-rules.md) of the specification names it
 after its ID and `legacy`, as `law := "R131"` in RUN.NUM.711 and 721. An
@@ -290,7 +288,7 @@ if the two counts differ. The
 compares trees and checks models. A recovered source's first missing node
 must lie just after the text of its finding, past spaces and tabs at
 most. An error token prints no offset, so a recovery without a missing
-node reports its location unchecked. Every check input must parse
+node reports its location unchecked. Outside syntax_scope each check input must parse
 completely, with `target` declared once at its `context` unless the
 check covers the unit. Each request runs once per shard in a fresh
 process. A shard holds at most 65,535 bytes and each decoded string
@@ -612,7 +610,7 @@ while read -r leaf <&3; do
     printf Z | cat - "$work/checked" "$work/image" > "$work/settling"
     "$t/lsp_settle" < "$work/settling" > "$work/verdict"
     cat "$work/verdict" >> "$work/observed"
-    if grep -q '^accepted\($\| \)' "$work/verdict"; then
+    if grep -Eq '^accepted($| |, zero )' "$work/verdict"; then
       printf E | cat - "$work/checked" "$work/image" | "$t/lsp_settle" > "$work/solved"
       : > "$work/answers"
       if test -s "$work/record"; then

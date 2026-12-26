@@ -107,13 +107,17 @@ value 7
 
 ## Functions
 
-A stage of a pipeline is a function. These eight make one from the functions
+A stage of a pipeline is a function. These functions make one from the functions
 that a program has. [Chapter 43](../../.x/spec/43-operations.md#functions) has the
 signatures and the laws.
 
 | Function | Answer |
 | --- | --- |
 | `same` | Its input |
+| `map_first f` | (f x, y) |
+| `map_second g` | (x, g y) |
+| `bimap f g` | (f x, g y), left to right |
+| `swap` | (y, x) |
 | `constant x` | `x`, whatever its input is |
 | `compose g f` | `g (f x)` for the input `x` |
 | `flip f` | `f` with its first two inputs in the other order |

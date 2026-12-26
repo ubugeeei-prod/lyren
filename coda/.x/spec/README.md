@@ -15,6 +15,7 @@ Start with the [overview](overview.md). Then read what your work needs.
 | [Instructions](instructions.md) | What does each form do, and when is it refused? |
 | [Types](types.md) | What can a module contain? How is data laid out? Which limits hold? |
 | [Memory](memory.md) | Who may access which bytes? What do threads, devices and the stack need? |
+| [F2 verification](ownership.md) | Which obligations survive a rewrite of state edges? |
 | [Host](host.md) | How does a program get start data, files, C functions and threads? |
 | [Vectors](vectors.md) | How do vectors and tests for processor features work? |
 | [Verification](verification.md) | What is a run? What do the verifier and a pass have to show? |

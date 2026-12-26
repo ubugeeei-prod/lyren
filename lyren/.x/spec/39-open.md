@@ -37,6 +37,11 @@ keep it open until that evidence is available.
 | [#3320](https://github.com/ubugeeei-prod/lyren/issues/3320) | [Reference layout](24-layout.md) | [signatures](../tests/abi/boundaries/signatures.lyr) |
 | [#3106](https://github.com/ubugeeei-prod/lyren/issues/3106) [#3107](https://github.com/ubugeeei-prod/lyren/issues/3107) [#3109](https://github.com/ubugeeei-prod/lyren/issues/3109) | [Targets, callbacks and SIMD](35-abi.md) | [signatures](../tests/abi/boundaries/signatures.lyr) |
 | [#3432](https://github.com/ubugeeei-prod/lyren/issues/3432) [#3239](https://github.com/ubugeeei-prod/lyren/issues/3239) | [Bootstrap limits](00-design.md) | [S0](s0/nested-calls.md) |
+| [#72](https://github.com/ubugeeei-prod/lyren/issues/72) | [Implicit bindings](18-interfaces.md#implicit-bindings) | [Selection](../tests/inference/evidence/selection.lyr) |
+| [#77](https://github.com/ubugeeei-prod/lyren/issues/77) | [Operator groups](02-language.md#declaring-operator-groups) | [Precedence](../tests/inference/operators/groups.lyr) |
+| [#69](https://github.com/ubugeeei-prod/lyren/issues/69) | [Size dependencies](25-placement.md#finite-representation-and-costs) | [Functions](../tests/types/layout/functions.lyr) |
+| [#3298](https://github.com/ubugeeei-prod/lyren/issues/3298) | [Relevance](10-elaboration.md#inferred-erasure-and-explicit-zero) | [Erasure](../tests/types/erasure/evidence.lyr) |
+| [#3297](https://github.com/ubugeeei-prod/lyren/issues/3297) | [Owned state](../../../coda/.x/spec/ownership.md) | [Verifier scenarios](../../../coda/.x/tests/ownership.md) |
 
 ## [#223](https://github.com/ubugeeei-prod/lyren/issues/223) Typed clauses and uniform definitions
 

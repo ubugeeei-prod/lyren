@@ -426,6 +426,50 @@ Precedence is a directed acyclic relation. Use transitive reachability. Reject c
 
 A grammar is introduced explicitly in a lexical scope and subject to ordinary visibility. Without that introduction, a word is an ordinary name. A parser consumes only the delimited fragments and embedded expressions it receives. Declarative and procedural entry points preserve hole order and binding structure up to bound-name renaming. Introduced temporaries are hygienic. Free references must resolve with legitimate input bindings. Recheck the expanded term, preserve nested origin maps, and never execute generated runtime code merely to show an expansion. Completion is optional. Reject attempted reads past the delimiter, forbidden compile-time effects and ambiguous trees. Reparse dependents of changed grammars and re-expand dependents of observed configuration. See [#77](https://github.com/ubugeeei-prod/lyren/issues/77).
 
+### Declaring operator groups
+
+Full dialect. Use ordinary definitions for group identity and operation.
+The prelude supplies precedence, operator and the descriptor values.
+They introduce no reserved words. Recognize their resolved origins in
+a declaration header. Do not run user code to discover grammar.
+
+```lyren
+let {public} middle :=
+  precedence (above := sum, below := product, associativity := left)
+
+let {public} (_⊗_) := operator middle tensor_product
+```
+
+For these declarations sum names the additive group and product the
+multiplicative group. Resolve group names in the declaration scope.
+The descriptors left, right and nonassoc allow left grouping, right
+grouping or a single occurrence. Each bound names a group, a product
+of groups or () for no constraint. Require literal descriptor fields
+in this order. Every new group lies below application and above the
+pipeline. Preserve built-in precedence. Reject any cycle or added
+ordering between previously unrelated imported groups. Two definitions
+between the same bounds are distinct, incomparable groups. Sharing a
+group requires the same definition or an alias. Unrelated operators
+require grouping only where their relative order affects the tree.
+
+Collect visible module headers before grouping expressions. A local
+declaration affects only subsequent expressions in its block. Explicit
+selection of an operator brings its group identity and transitive edges
+without introducing the group's name. A diamond preserves identity.
+Reject competing visible definitions of one spelling. Overload the
+underlying function instead. Import order cannot change a tree.
+Require a fresh infix token with two holes for this constructor.
+Reserved syntax, built-in tokens, comment delimiters and their normalized
+spellings cannot be claimed. Preserve clause bar boundaries. Recover an
+unfinished definition at the next declaration boundary. Invalidate
+affected parses on a changed spelling or precedence graph, and only
+semantic clients on a changed implementation with the same grammar.
+
+An occurrence elaborates to ordinary application after grouping.
+A partial application, a pipeline and a direct call select the same
+dictionary for the same inputs. The descriptor has no runtime payload.
+See [group cases](../tests/inference/operators/groups.lyr).
+
 ### Operators as functions
 
 Use the same application and [selection](42-inference.md) rules for

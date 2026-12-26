@@ -188,8 +188,65 @@ let payload : ref (slice u8) -> index :=
 `len` answers in constant time. A function that counts one item after another is called
 `size`, as that of a linked list.
 
-How a module marks its canonical dictionary is open in
-[#72](https://github.com/ubugeeei-prod/lyren/issues/72).
+### Implicit bindings
+
+In the full dialect, the same typed braces that request an implicit
+argument introduce evidence at a definition. No new keyword is needed.
+
+```lyren
+let {public} ticket := new u32
+
+let {public} score := | t -> (run : t -> u32,)
+
+let {public} read : {d : score t} -> t -> u32 :=
+  | x -> d.run x
+
+let {public} {points : score ticket} :=
+  (run := (| (ticket n) -> n),)
+
+let bonus : score ticket := (run := (| _ -> u32 9),)
+
+let a := read (ticket 2)
+let b := read {d := bonus} (ticket 2)
+```
+
+Here a is 2 and b is 9. The colon at the top level inside braces
+distinguishes a typed binder from a scope path. Require one name, a
+complete protocol application and one initializer. An optional scope
+comes first at module level. Never treat an untyped scope as a binder.
+Keep the name available as an ordinary value. Plain typed definitions
+remain explicit even if only one such value exists.
+
+A protocol is a named family of obligations such as sized. Preserve its
+defining identity through aliases. Check the record against that family
+before reducing it to fields. A structurally similar record does not
+register for a second family. A module-level implicit binding registers
+the canonical entry for the key above, subject to ownership and access.
+A hidden entry does not authorize outside use. Require public evidence
+to have a public signature. Re-export preserves the key and origin.
+Resolve through the visible defining interface without searching imports.
+Importing a value by name creates no second candidate.
+
+Inside a block the binder supplies lexical evidence from the end of
+its initializer to the end of the block. A function's implicit parameters
+participate in the same lexical tier. Two distinct applicable lexical
+values require explicit selection, even across nested scopes. Lexical
+evidence never registers a global instance. A named alternate such as
+a product monoid can always be passed explicitly. Keep sum and product
+explicit when neither is canonical. No priority from their names.
+
+Resolve prerequisites recursively on strictly smaller normalized keys
+or checked well-founded measures. Reject cycles, unresolved overlap and
+unjustified recursive search. Block on unknown input heads. Check law
+fields against these exact methods. Implicit search may not construct an
+owner, run initialization effects or duplicate an affine capture. Require
+reusable evidence with a pure, total initializer. Runtime configuration
+and consuming policies travel as explicit arguments. Resolve statically
+known methods to direct calls. Erase unused fields and proofs only under
+[the relevance rules](10-elaboration.md#inferred-erasure-and-explicit-zero).
+Include selected origins and negative lookups in incremental dependencies.
+See [selection cases](../tests/inference/evidence/selection.lyr) and
+[derived operations](46-library-laws.md).
 
 ## Interface contracts
 
