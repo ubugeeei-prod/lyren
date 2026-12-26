@@ -1,0 +1,141 @@
+// The laws of chapter 46 on every length from 0 to 40, with two kinds of numbers and
+// with many. Each law gives two vectors, which have to be alike.
+let env.std.cmp.(ordering, words)
+let env.std.vector
+let env.std.vector.(found, gap)
+
+let r := arena 4000000
+
+let main :=
+  | () -> (
+    let few  := lengths 2  0 0;
+    let many := lengths 50 0 few;
+    log "${many} of 656 laws are broken"
+  )
+
+let lengths : u32 -> u32 -> u32 -> u32 / log, alloc, state, diverge :=
+  | kinds n broken when n < 41 -> (
+    let turned := turns kinds n broken;
+    let kept   := keeps kinds n turned;
+    let sorted := sorts kinds n kept;
+    lengths kinds (n + 1) sorted
+  )
+  | _ _ broken -> broken
+
+// The first items of a vector are xs and the last ones ys.
+let turns : u32 -> u32 -> u32 -> u32 / log, alloc, state, diverge :=
+  | kinds n broken -> (
+    let xs  := made kinds 1 n;
+    let two := mut (made kinds 1 n);
+    vector.reverse two;
+    vector.reverse two;
+    let twice := law "reverse" n (alike two xs) broken;
+    let both  := mut (made kinds 1 n);
+    fill kinds 2 (n >> 1) both;
+    vector.rotate n both;
+    let other := mut (made kinds 2 (n >> 1));
+    fill kinds 1 n other;
+    law "rotate" n (alike both other) twice
+  )
+
+let keeps : u32 -> u32 -> u32 -> u32 / log, alloc, state, diverge :=
+  | kinds n broken -> (
+    let both := mut (made kinds 1 n);
+    fill kinds 2 n both;
+    vector.retain odd both;
+    let xs := mut (made kinds 1 n);
+    vector.retain odd xs;
+    let ys := mut (made kinds 2 n);
+    vector.retain odd ys;
+    let parts := mut (vector.empty_in r ());
+    copy 0 xs parts;
+    copy 0 ys parts;
+    let split := law "retain of parts" n (alike both parts) broken;
+    vector.retain odd parts;
+    law "retain again" n (alike both parts) split
+  )
+
+let sorts : u32 -> u32 -> u32 -> u32 / log, alloc, state, diverge :=
+  | kinds n broken -> (
+    let xs := mut (made kinds 1 n);
+    vector.sort rising xs;
+    let ordered := law "sort" n (vector.is_sorted rising xs) broken;
+    let again   := mut (vector.empty_in r ());
+    copy 0 xs again;
+    vector.sort rising again;
+    let twice := law "sort again" n (alike again xs) ordered;
+    let quick := mut (made kinds 1 n);
+    vector.sort_unstable rising quick;
+    // Equal numbers cannot be told apart, so both sorts give the same.
+    let same := law "sort_unstable" n (alike quick xs) twice;
+    law "search" n (searched 0 (kinds + 1) xs) same
+  )
+
+// Each number up to one that is not there is found first, or fits into its gap.
+let searched : u32 -> u32 -> ref (vector u32) -> bool / diverge :=
+  | x end xs when x < end -> (
+    let less  := vector.look (| (n : u32) (y : ref u32) -> n + one_below y x) 0 xs;
+    let there := vector.any (| (y : ref u32) -> decide_bool (y = x)) xs;
+    let told  := match vector.search rising x xs with
+      | found i -> (there, decide_bool (i = less))
+      | gap i   -> (opposite there, decide_bool (i = less));
+    match told with
+      | (true, true) -> searched (x + 1) end xs
+      | _            -> false
+  )
+  | _ _ _ -> true
+
+let one_below : ref u32 -> u32 -> u32 :=
+  | y x when y < x -> 1
+  | _ _            -> 0
+
+let opposite : bool -> bool :=
+  | true  -> false
+  | false -> true
+
+let law : string -> u32 -> bool -> u32 -> u32 / log :=
+  | _ _ true broken     -> broken
+  | name n false broken -> (
+    log "${name} of ${n} items";
+    broken + 1
+  )
+
+let made : u32 -> u32 -> u32 -> vector u32 / alloc, state, diverge :=
+  | kinds seed n -> (
+    let xs := mut (vector.empty_in r ());
+    fill kinds seed n xs;
+    xs
+  )
+
+let fill : u32 -> u32 -> u32 -> mut (vector u32) -> () / alloc, state, diverge :=
+  | kinds seed n xs when 0 < n ∧ 0 < kinds -> (
+    vector.push (rem (seed >> 7) kinds) xs;
+    fill kinds (seed * 1664525 + 1013904223) (n - 1) xs
+  )
+  | _ _ _ _ -> ()
+
+let copy : u32 -> ref (vector u32) -> mut (vector u32) -> () / alloc, state, diverge :=
+  | i xs ys when i < vector.len xs -> (
+    vector.push xs[i] ys;
+    copy (i + 1) xs ys
+  )
+  | _ _ _ -> ()
+
+let alike : ref (vector u32) -> ref (vector u32) -> bool / diverge :=
+  | xs ys -> match decide_bool (vector.len xs = vector.len ys) with
+    | true  -> alike_from 0 xs ys
+    | false -> false
+
+let alike_from : u32 -> ref (vector u32) -> ref (vector u32) -> bool / diverge :=
+  | i xs ys when i < vector.len xs ∧ i < vector.len ys -> (
+    match decide_bool (xs[i] = ys[i]) with
+      | true  -> alike_from (i + 1) xs ys
+      | false -> false
+  )
+  | _ _ _ -> true
+
+let odd : ref u32 -> bool :=
+  | x -> 0 < rem x 2
+
+let rising : ref u32 -> ref u32 -> ordering :=
+  | x y -> words (u32 x) (u32 y)

@@ -1,0 +1,607 @@
+// env.std.vector: work on the items of a vector where they lie, see vector.md.
+//
+// The operations of the prelude, as vector.push and vector.len, keep their names beside
+// these. Nothing here takes storage: items change places through mem.swap, so each one
+// stays in the vector until a function drops it or gives it back. Each index has a
+// guard, so an order that contradicts itself gives items in a wrong order, no failure.
+let env.std.cmp.(greater, less, ordering)
+
+// A loan of the item behind the first n, or none.
+let {pub} at : u32 -> ref (vector a) -> option (ref a) :=
+  | n xs when n < vector.len xs -> some xs[n]
+  | _ _ -> none
+
+let {pub} first : ref (vector a) -> option (ref a) :=
+  | xs when 0 < vector.len xs -> some xs[0]
+  | _                         -> none
+
+let {pub} last : ref (vector a) -> option (ref a) :=
+  | xs when 0 < vector.len xs -> some xs[vector.len xs - 1]
+  | _                         -> none
+
+// Take in a loan of each item, the first item first.
+let {pub} look : (b -> ref a -> b / e) -> b -> ref (vector a) -> b / diverge, e :=
+  | step start xs -> looked step start xs 0
+
+let looked : (b -> ref a -> b / e) -> b -> ref (vector a) -> u32 -> b / diverge, e :=
+  | step so_far xs i when i < vector.len xs ->
+    looked step (step so_far xs[i]) xs (i + 1)
+  | _ so_far _ _ -> so_far
+
+let {pub} each : (ref a -> () / e) -> ref (vector a) -> () / diverge, e :=
+  | act xs -> visited act xs 0
+
+let visited : (ref a -> () / e) -> ref (vector a) -> u32 -> () / diverge, e :=
+  | act xs i when i < vector.len xs -> (
+    act xs[i];
+    visited act xs (i + 1)
+  )
+  | _ _ _ -> ()
+
+// The place of the first item that passes.
+let {pub} position : (ref a -> bool / e) -> ref (vector a) -> option u32 / diverge, e :=
+  | test xs -> position_from test xs 0
+
+let position_from :
+  (ref a -> bool / e) -> ref (vector a) -> u32 -> option u32 / diverge, e :=
+  | test xs i when i < vector.len xs -> (
+    match test xs[i] with
+      | true  -> some i
+      | false -> position_from test xs (i + 1)
+  )
+  | _ _ _ -> none
+
+let {pub} any : (ref a -> bool / e) -> ref (vector a) -> bool / diverge, e :=
+  | test xs -> match position test xs with
+    | some _ -> true
+    | none   -> false
+
+let {pub} all : (ref a -> bool / e) -> ref (vector a) -> bool / diverge, e :=
+  | test xs -> passing test xs 0
+
+let passing : (ref a -> bool / e) -> ref (vector a) -> u32 -> bool / diverge, e :=
+  | test xs i when i < vector.len xs -> (
+    match test xs[i] with
+      | true  -> passing test xs (i + 1)
+      | false -> false
+  )
+  | _ _ _ -> true
+
+// The place of the least item, the first one of several.
+let {pub} least :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> option u32 / diverge, e :=
+  | order xs when 0 < vector.len xs -> some (least_of order xs 0 1)
+  | _ _ -> none
+
+let least_of :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order xs best i when i < vector.len xs -> (
+    match before order xs i best with
+      | true  -> least_of order xs i    (i + 1)
+      | false -> least_of order xs best (i + 1)
+  )
+  | _ _ best _ -> best
+
+// Whether the item at i comes before the one at j.
+let before :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> bool / e :=
+  | order xs i j when i < vector.len xs ∧ j < vector.len xs -> (
+    match order xs[i] xs[j] with
+      | less -> true
+      | _    -> false
+  )
+  | _ _ _ _ -> false
+
+let {pub} is_sorted :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> bool / diverge, e :=
+  | order xs -> rising order xs 1
+
+let rising :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> bool / diverge, e :=
+  | order xs i when i < vector.len xs -> (
+    match before order xs i (i - 1) with
+      | true  -> false
+      | false -> rising order xs (i + 1)
+  )
+  | _ _ _ -> true
+
+// How many items pass, where those that do stand before those that do not.
+let {pub} bound : (ref a -> bool / e) -> ref (vector a) -> u32 / diverge, e :=
+  | test xs -> bound_in test xs 0 (vector.len xs)
+
+let bound_in :
+  (ref a -> bool / e) -> ref (vector a) -> u32 -> u32 -> u32 / diverge, e :=
+  | test xs from to when from < to -> (
+    let middle := from + (to - from >> 1);
+    match holds test xs middle with
+      | true  -> bound_in test xs (middle + 1) to
+      | false -> bound_in test xs from middle
+  )
+  | _ _ from _ -> from
+
+let holds : (ref a -> bool / e) -> ref (vector a) -> u32 -> bool / e :=
+  | test xs i when i < vector.len xs -> test xs[i]
+  | _ _ _ -> false
+
+// Where an item is that an order finds equal, the first one of several, or where it
+// would go.
+let {pub} place := (
+  | found u32
+  | gap   u32
+)
+
+let {pub} search :
+  (ref a -> ref a -> ordering / e) -> ref a -> ref (vector a) -> place / diverge, e :=
+  | order x xs -> (
+    let i := first_from order x xs 0 (vector.len xs);
+    match matches order x xs i with
+      | true  -> found i
+      | false -> gap i
+  )
+
+let first_from :
+  (ref a -> ref a -> ordering / e) -> ref a -> ref (vector a) -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order x xs from to when from < to -> (
+    let middle := from + (to - from >> 1);
+    match precedes order x xs middle with
+      | true  -> first_from order x xs (middle + 1) to
+      | false -> first_from order x xs from middle
+  )
+  | _ _ _ from _ -> from
+
+let precedes :
+  (ref a -> ref a -> ordering / e) -> ref a -> ref (vector a) -> u32 -> bool / e :=
+  | order x xs i when i < vector.len xs -> (
+    match order xs[i] x with
+      | less -> true
+      | _    -> false
+  )
+  | _ _ _ _ -> false
+
+let matches :
+  (ref a -> ref a -> ordering / e) -> ref a -> ref (vector a) -> u32 -> bool / e :=
+  | order x xs i when i < vector.len xs -> (
+    match order xs[i] x with
+      | less    -> false
+      | greater -> false
+      | _       -> true
+  )
+  | _ _ _ _ -> false
+
+// Let the items at two places trade them. Nothing happens where one has no item.
+let {pub} swap : u32 -> u32 -> mut (vector a) -> () / state :=
+  | i j xs when i < j ∧ j < vector.len xs -> mem.swap xs[i] xs[j]
+  | i j xs when j < i ∧ i < vector.len xs -> mem.swap xs[j] xs[i]
+  | _ _ _ -> ()
+
+let {pub} reverse : mut (vector a) -> () / state, diverge :=
+  | xs -> mirrored xs 0 (vector.len xs)
+
+// The items from i up to j, without the one at j, in the other direction.
+let mirrored : mut (vector a) -> u32 -> u32 -> () / state, diverge :=
+  | xs i j when i < j -> (
+    swap i (j - 1) xs;
+    mirrored xs (i + 1) (j - 1)
+  )
+  | _ _ _ -> ()
+
+// Bring the item behind the first n to the front, and those n behind the others.
+let {pub} rotate : u32 -> mut (vector a) -> () / state, diverge :=
+  | n xs -> (
+    let size := vector.len xs;
+    match n < size with
+      | true  -> turned xs 0 n size
+      | false -> ()
+  )
+
+// The items from m up to b come before those from a up to m.
+let turned : mut (vector a) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | xs a m b when a < m ∧ m < b -> turned_by xs m (m - a) (b - m)
+  | _ _ _ _ -> ()
+
+// The i items before m and the j behind the ones that stand where they belong. The
+// shorter part trades places with as many of the longer one until both are of a size.
+let turned_by : mut (vector a) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | xs m i j when j < i -> (
+    traded xs (m - i) m j;
+    turned_by xs m (i - j) j
+  )
+  | xs m i j when i < j -> (
+    traded xs (m - i) (m + j - i) i;
+    turned_by xs m i (j - i)
+  )
+  | xs m i _ -> traded xs (m - i) m i
+
+let traded : mut (vector a) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | _ _ _ 0  -> ()
+  | xs i j n -> (
+    swap i j xs;
+    traded xs (i + 1) (j + 1) (n - 1)
+  )
+
+// Drop the items behind the first n, the last one first.
+let {pub} truncate : u32 -> mut (vector a) -> () / state, diverge :=
+  | n xs when n < vector.len xs -> (
+    let _ := vector.pop xs;
+    truncate n xs
+  )
+  | _ _ -> ()
+
+// Keep the items that pass, in their order.
+let {pub} retain : (ref a -> bool / e) -> mut (vector a) -> () / state, diverge, e :=
+  | test xs -> kept test xs 0 0
+
+// The first n items stay, and those from i on are not looked at yet.
+let kept :
+  (ref a -> bool / e) -> mut (vector a) -> u32 -> u32 -> () / state, diverge, e :=
+  | test xs n i when i < vector.len xs -> (
+    match holds test xs i with
+      | true  -> (
+        swap n i xs;
+        kept test xs (n + 1) (i + 1)
+      )
+      | false -> kept test xs n (i + 1)
+  )
+  | _ xs n _ -> truncate n xs
+
+// Of neighbors that are the same keep the first.
+let {pub} dedup :
+  (ref a -> ref a -> bool / e) -> mut (vector a) -> () / state, diverge, e :=
+  | same xs -> distinct same xs 1 1
+
+let distinct :
+  (ref a -> ref a -> bool / e) -> mut (vector a) -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | same xs n i when i < vector.len xs -> (
+    match alike same xs (n - 1) i with
+      | true  -> distinct same xs n (i + 1)
+      | false -> (
+        swap n i xs;
+        distinct same xs (n + 1) (i + 1)
+      )
+  )
+  | _ xs n _ -> truncate n xs
+
+let alike : (ref a -> ref a -> bool / e) -> ref (vector a) -> u32 -> u32 -> bool / e :=
+  | same xs i j when i < vector.len xs ∧ j < vector.len xs -> same xs[i] xs[j]
+  | _ _ _ _ -> false
+
+// Take the item behind the first n out. The others keep their order.
+let {pub} remove : u32 -> mut (vector a) -> option a / state, diverge :=
+  | n xs when n < vector.len xs -> (
+    let size := vector.len xs;
+    raised_to xs n size;
+    vector.pop xs
+  )
+  | _ _ -> none
+
+let raised_to : mut (vector a) -> u32 -> u32 -> () / state, diverge :=
+  | xs i size when i + 1 < size -> (
+    swap i (i + 1) xs;
+    raised_to xs (i + 1) size
+  )
+  | _ _ _ -> ()
+
+// The same at once, where the last item takes the place.
+let {pub} swap_remove : u32 -> mut (vector a) -> option a / state :=
+  | n xs when n < vector.len xs -> (
+    let size := vector.len xs;
+    swap n (size - 1) xs;
+    vector.pop xs
+  )
+  | _ _ -> none
+
+// The items from the first in the order to the last. Two that it finds equal may trade
+// places. Items in order stay, and those in the opposite one turn round. Any other
+// range is parted around an item from its middle, a short one takes in its items one
+// after another, and one that was parted badly too often becomes a heap.
+let {pub} sort_unstable :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> () / state, diverge, e :=
+  | order xs -> match falling order xs 1 with
+    | true  -> reverse xs
+    | false -> (
+      match is_sorted order xs with
+        | true  -> ()
+        | false -> (
+          let size := vector.len xs;
+          ranged order xs 0 size (2 * digits_of size 0)
+        )
+    )
+
+// Whether each item from i on comes before its neighbor on the left.
+let falling :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> bool / diverge, e :=
+  | order xs i when i < vector.len xs -> (
+    match before order xs i (i - 1) with
+      | true  -> falling order xs (i + 1)
+      | false -> false
+  )
+  | _ _ _ -> true
+
+// How many digits a number has in base two, and n more.
+let digits_of : u32 -> u32 -> u32 / diverge :=
+  | 0 n -> n
+  | x n -> digits_of (x >> 1) (n + 1)
+
+let ranged :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs from to _ when to - from < 13 -> inserted order xs from to (from + 1)
+  | order xs from to 0     -> heaped order xs from (to - from) (to - from >> 1)
+  | order xs from to parts -> (
+    swap from (pivot order xs from (to - from)) xs;
+    let cut := parted order xs from (from + 1) (to - 1);
+    swap from cut xs;
+    match cut - from < to - cut with
+      | true  -> (
+        ranged order xs from cut (parts - 1);
+        ranged order xs (cut + 1) to (parts - 1)
+      )
+      | false -> (
+        ranged order xs (cut + 1) to (parts - 1);
+        ranged order xs from cut (parts - 1)
+      )
+  )
+
+// Take the items from i up to the end into the sorted ones before them.
+let inserted :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs from to i when i < to -> (
+    sunk order xs from i;
+    inserted order xs from to (i + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let sunk :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs from i when from < i -> (
+    match before order xs i (i - 1) with
+      | true  -> (
+        swap (i - 1) i xs;
+        sunk order xs from (i - 1)
+      )
+      | false -> ()
+  )
+  | _ _ _ _ -> ()
+
+// The place of an item that is likely to come in the middle of size items behind the
+// first from ones: the middle one of three, or for many items that of three such. The
+// first one may be the least or the greatest of an earlier part, so it is not asked.
+let pivot :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 / e :=
+  | order xs from size when size < 50 ->
+    middle order xs (from + 1) (from + (size >> 1)) (from + size - 1)
+  | order xs from size -> (
+    let step := size >> 3;
+    let half := from + (size >> 1);
+    let last := from + size - 1;
+    let low  := middle order xs (from + 1) (from + 1 + step) (from + 1 + 2 * step);
+    let mid  := middle order xs (half - step) half (half + step);
+    let high := middle order xs (last - 2 * step) (last - step) last;
+    middle order xs low mid high
+  )
+
+let middle :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 -> u32 / e :=
+  | order xs a b c -> match before order xs b a with
+    | true  -> between order xs b c a
+    | false -> between order xs a c b
+
+// The place in the middle where low does not come after high.
+let between :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 -> u32 / e :=
+  | order xs low x high -> match before order xs x low with
+    | true  -> low
+    | false -> (
+      match before order xs x high with
+        | true  -> x
+        | false -> high
+    )
+
+// Items from i up to j with the one at j are not looked at yet. Those before i do not
+// come after the item at the front, and those behind j do not come before it. The last
+// of the first ones is the place for the front.
+let parted :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    u32 / state, diverge, e :=
+  | order xs from i j -> (
+    let low  := forward order xs from i j;
+    let high := backward order xs from low j;
+    match low < high with
+      | true  -> (
+        swap low high xs;
+        parted order xs from (low + 1) (high - 1)
+      )
+      | false -> low - 1
+  )
+
+let forward :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order xs front i j when i ≤ j -> (
+    match before order xs i front with
+      | true  -> forward order xs front (i + 1) j
+      | false -> i
+  )
+  | _ _ _ i _ -> i
+
+let backward :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order xs front i j when i ≤ j -> (
+    match before order xs front j with
+      | true  -> backward order xs front i (j - 1)
+      | false -> j
+  )
+  | _ _ _ _ j -> j
+
+// Build a heap of size items behind the first from ones, whose root comes last in the
+// order, and then take the root out until no item is left. The first i ones are not in
+// the heap yet.
+let heaped :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs from size 0 -> emptied order xs from size
+  | order xs from size i -> (
+    settled order xs from size (i - 1);
+    heaped order xs from size (i - 1)
+  )
+
+let emptied :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs from size when 1 < size -> (
+    swap from (from + size - 1) xs;
+    settled order xs from (size - 1) 0;
+    emptied order xs from (size - 1)
+  )
+  | _ _ _ _ -> ()
+
+// Let the item at i go down in the heap to where no child comes after it.
+let settled :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs from size i when i < size >> 1 -> (
+    let child := greater_child order xs from size (2 * i + 1);
+    match before order xs (from + i) (from + child) with
+      | true  -> (
+        swap (from + i) (from + child) xs;
+        settled order xs from size child
+      )
+      | false -> ()
+  )
+  | _ _ _ _ _ -> ()
+
+let greater_child :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 -> u32 / e :=
+  | order xs from size left when left + 1 < size -> (
+    match before order xs (from + left) (from + left + 1) with
+      | true  -> left + 1
+      | false -> left
+  )
+  | _ _ _ _ left -> left
+
+// The same, and two items that the order finds equal keep their places to one another.
+// Runs of twenty items are sorted, and then two neighbors become one until a single run
+// is left. That takes no storage, so it moves items more often than sort_unstable.
+let {pub} sort :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> () / state, diverge, e :=
+  | order xs -> (
+    let size := vector.len xs;
+    runs order xs size 0;
+    joined order xs size 20
+  )
+
+let runs :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs size from when 20 < size - from -> (
+    inserted order xs from (from + 20) (from + 1);
+    runs order xs size (from + 20)
+  )
+  | order xs size from -> inserted order xs from size (from + 1)
+
+let joined :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs size run when run < size -> (
+    pairs_joined order xs size run 0;
+    match run < size - run with
+      | true  -> joined order xs size (2 * run)
+      | false -> ()
+  )
+  | _ _ _ _ -> ()
+
+let pairs_joined :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs size run from when run < size - from -> (
+    let middle := from + run;
+    match run < size - middle with
+      | true  -> (
+        merged order xs from middle (middle + run);
+        pairs_joined order xs size run (middle + run)
+      )
+      | false -> merged order xs from middle size
+  )
+  | _ _ _ _ _ -> ()
+
+// Two sorted runs, from a up to m and from there up to b, become one. The items around
+// the middle that stand on the wrong side trade places, which leaves two smaller pairs
+// of runs. This is SymMerge of Kim and Kutzner, 2004.
+let merged :
+  (ref a -> ref a -> ordering / e) -> mut (vector a) -> u32 -> u32 -> u32 ->
+    () / state, diverge, e :=
+  | order xs a m b when m - a = 1 -> (
+    let i := after_run order xs a m b;
+    raised_to xs a i
+  )
+  | order xs a m b when b - m = 1 -> (
+    let i := before_run order xs m a m;
+    lowered_to xs i m
+  )
+  | order xs a m b -> (
+    let middle := a + (b - a >> 1);
+    let both   := middle + m;
+    let start  := match middle < m with
+      | true  -> mirror_of order xs (both - 1) (both - b) middle
+      | false -> mirror_of order xs (both - 1) a m;
+    let end := both - start;
+    turned xs start m end;
+    match a < start ∧ start < middle with
+      | true  -> merged order xs a start middle
+      | false -> ();
+    match middle < end ∧ end < b with
+      | true  -> merged order xs middle end b
+      | false -> ()
+  )
+
+// The first place from i up to j whose item does not come before the one at x.
+let after_run :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order xs x i j when i < j -> (
+    let half := i + (j - i >> 1);
+    match before order xs half x with
+      | true  -> after_run order xs x (half + 1) j
+      | false -> after_run order xs x i half
+  )
+  | _ _ _ i _ -> i
+
+// The first place from i up to j whose item comes after the one at x.
+let before_run :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order xs x i j when i < j -> (
+    let half := i + (j - i >> 1);
+    match before order xs x half with
+      | true  -> before_run order xs x i half
+      | false -> before_run order xs x (half + 1) j
+  )
+  | _ _ _ i _ -> i
+
+let lowered_to : mut (vector a) -> u32 -> u32 -> () / state, diverge :=
+  | xs to i when to < i -> (
+    swap (i - 1) i xs;
+    lowered_to xs to (i - 1)
+  )
+  | _ _ _ -> ()
+
+// The first place from i up to j whose item comes after the one that stands as far
+// before the end of both runs.
+let mirror_of :
+  (ref a -> ref a -> ordering / e) -> ref (vector a) -> u32 -> u32 -> u32 ->
+    u32 / diverge, e :=
+  | order xs last i j when i < j -> (
+    let half := i + (j - i >> 1);
+    match before order xs (last - half) half with
+      | true  -> mirror_of order xs last i half
+      | false -> mirror_of order xs last (half + 1) j
+  )
+  | _ _ _ i _ -> i
+
+let env.module := env.std.vector
