@@ -1,0 +1,576 @@
+// Check generated HTML with explicit closing tags. Never repair markup like a
+// browser. Each element keeps its opening offset and a single byte of name
+// evidence shared with descendant controls when it is a wrapping label.
+let attribute := (
+  | field (u32, bytes, bytes)
+)
+
+let element := (
+  | node (u32, bytes, [attribute], bytes, bytes)
+)
+
+// A zero rule means success. Otherwise return the rule and zero-based UTF-8
+// byte offset. Syntax is checked before resolving forward references.
+let {pub} lint_markup :=
+  | (html : bytes) : (u32, u32) -> (
+    let (rule, offset, nodes) := scan html 0 [] [];
+    match rule with
+      | 0 -> inspect nodes (index nodes []) (alloc 4)
+      | _ -> (rule, offset)
+  )
+
+let {pub} markup_message : u32 -> bytes :=
+  | 0  -> ""
+  | 1  -> "HTML01 expected a tag name or a complete tag"
+  | 2  -> "HTML02 close the innermost open element first"
+  | 3  -> "HTML03 unclosed element"
+  | 4  -> "HTML04 malformed attribute or unterminated value"
+  | 5  -> "HTML05 duplicate attribute"
+  | 6  -> "HTML06 use a nonempty id without whitespace"
+  | 7  -> "HTML07 duplicate id"
+  | 8  -> "HTML08 missing local fragment or ID reference"
+  | 9  -> "HTML09 expected one html, title, main and h1 per document"
+  | 10 -> "A11Y01 set the page language on html"
+  | 11 -> "A11Y02 supply alt, using an empty value for a decorative image"
+  | 12 -> "A11Y03 name this control with a label, aria-label or aria-labelledby"
+  | 13 -> "A11Y04 supply accessible text or a nonempty accessible name"
+  | 14 -> "A11Y05 name this dialog with aria-label or aria-labelledby"
+  | 15 -> "A11Y06 label for must identify a labelable control"
+  | 16 -> "A11Y07 aria-labelledby must reference some nonblank text"
+  | 17 -> "HTML10 unterminated comment or declaration"
+  | 18 -> "HTML11 only void elements and foreign content may self-close"
+  | _  -> "HTML12 expected a single ID reference"
+
+let scan :=
+  | (s : bytes) (i : u32) (stack nodes : [element]) : (u32, u32, [element]) ->
+    match at s i with
+      | 256 -> match stack with
+        | [] -> (0, 0, nodes)
+        | [top, .._] -> match top with
+          | node (start, _, _, _, _) -> (3, start, nodes)
+      | 60 when prefix s i "<!--" -> (
+        let end := until s (i + 4) "-->";
+        match end = size s with
+          | true  -> (17, i, nodes)
+          | false -> scan s (end + 3) stack nodes
+      )
+      | 60 when prefix s i "<!" -> (
+        let end := seek s i 62;
+        match end = size s with
+          | true  -> (17, i, nodes)
+          | false -> scan s (end + 1) stack nodes
+      )
+      | 60 when at s (i + 1) = 47 -> closing s i stack nodes
+      | 60 -> opening s i stack nodes
+      | _ -> (
+        let end := seek s i 60;
+        let _ := match space s i < end with
+          | true  -> mark stack
+          | false -> 0;
+        scan s end stack nodes
+      )
+
+let closing :=
+  | (s : bytes) (i : u32) (stack nodes : [element]) : (u32, u32, [element]) ->
+    match stack with
+      | [] -> (2, i, nodes)
+      | [top, ..rest] -> match top with
+        | node (_, tag, fields, text, _) -> (
+          let start := i + 2;
+          let end := name_end s start;
+          let close := space s end;
+          match at s close with
+            | 62 when same tag (slice s start end true) -> (
+              let _ := inherit_name rest tag fields text;
+              scan s (close + 1) rest nodes
+            )
+            | 62 -> (2, i, nodes)
+            | _ -> (1, i, nodes)
+        )
+
+let opening :=
+  | (s : bytes) (i : u32) (stack nodes : [element]) : (u32, u32, [element]) -> (
+    let end := name_end s (i + 1);
+    let tag := slice s (i + 1) end true;
+    let (rule, next, fields, slash) := attributes s end [];
+    match true with
+      | _ when size tag = 0 -> (1, i, nodes)
+      | _ when 25 < lower (at s (i + 1)) - 97 -> (1, i, nodes)
+      | _ when 0 < rule -> (rule, next, nodes)
+      | _ -> (
+        let text := alloc 1;
+        let outer := match member tag ["input", "select", "textarea"] with
+          | true  -> wrapping stack (value fields "id")
+          | false -> "";
+        let item := node (i, tag, fields, text, outer);
+        let entry := match same tag "title" with
+          | true -> match foreign stack with
+            | true  -> node (i, "svg:title", fields, text, outer)
+            | false -> item
+          | false -> item;
+        let all := [entry, ..nodes];
+        match true with
+          | _ when void tag -> (
+            let _ := inherit_name stack tag fields text;
+            scan s next stack all
+          )
+          | _ when slash -> match foreign [item, ..stack] with
+            | true  -> scan s next stack all
+            | false -> (18, i, nodes)
+          | _ -> (
+            let start := content_start s next tag text;
+            scan s start [item, ..stack] all
+          )
+      )
+  )
+
+let void :=
+  | (tag : bytes) : bool -> member tag [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+  ]
+
+let foreign :=
+  | (stack : [element]) : bool -> match stack with
+    | [] -> false
+    | [head, ..rest] -> match head with
+      | node (_, tag, _, _, _) -> match member tag ["svg", "math"] with
+        | true  -> true
+        | false -> foreign rest
+
+// The text of a tutorial's textarea can contain markup examples. Keep it
+// opaque to the scanner, just like the contents of a script or stylesheet.
+let content_start :=
+  | (s : bytes) (next : u32) (tag text : bytes) : u32 ->
+    match member tag ["script", "style", "textarea", "title"] with
+      | false -> next
+      | true -> (
+        let end := raw_end s next tag;
+        let _ := match space s next < end with
+          | true  -> put (text, 0, 1)
+          | false -> 0;
+        end
+      )
+
+let raw_end :=
+  | (s : bytes) (i : u32) (tag : bytes) : u32 -> (
+    let start := until s i "</";
+    match start = size s with
+      | true -> start
+      | false -> (
+        let end := name_end s (start + 2);
+        match at s (space s end) with
+          | 62 when same tag (slice s (start + 2) end true) -> start
+          | _ -> raw_end s end tag
+      )
+  )
+
+// Only a slash read between attributes closes a foreign element. A slash
+// inside an unquoted value such as href=/ is part of that value.
+let attributes :=
+  | (s : bytes) (i : u32) (fields : [attribute])
+    : (u32, u32, [attribute], bool) -> (
+    let start := space s i;
+    match at s start with
+      | 62 -> (0, start + 1, fields, false)
+      | 47 when at s (start + 1) = 62 -> (0, start + 2, fields, true)
+      | 256 -> (1, start, fields, false)
+      | _ when i = start -> (4, start, fields, false)
+      | _ -> (
+        let end := name_end s start;
+        let key := slice s start end true;
+        let eq := space s end;
+        match true with
+          | _ when end = start -> (4, start, fields, false)
+          | _ when has fields key -> (5, start, fields, false)
+          | _ when at s eq = 61 -> (
+            let from := space s (eq + 1);
+            let (next, data) := attribute_value s from;
+            match next = from with
+              | true -> (4, from, fields, false)
+              | false -> attributes s next [field (start, key, data), ..fields]
+          )
+          | _ -> attributes s end [field (start, key, ""), ..fields]
+      )
+  )
+
+let attribute_value :=
+  | (s : bytes) (i : u32) : (u32, bytes) -> (
+    let c := at s i;
+    match true with
+      | _ when c = 34 -> quoted s i c
+      | _ when c = 39 -> quoted s i c
+      | _ -> (
+        let end := bare_end s i;
+        (end, slice s i end false)
+      )
+  )
+
+let quoted :=
+  | (s : bytes) (i c : u32) : (u32, bytes) -> (
+    let end := seek s (i + 1) c;
+    match end = size s with
+      | true  -> (i, "")
+      | false -> (end + 1, slice s (i + 1) end false)
+  )
+
+let bare_end :=
+  | (s : bytes) (i : u32) : u32 -> match at s i with
+    | 256 -> i
+    | 62 -> i
+    | 60 -> i
+    | 61 -> i
+    | 34 -> i
+    | 39 -> i
+    | 96 -> i
+    | _ when at s i < 33 -> i
+    | _ -> bare_end s (i + 1)
+
+let name_end :=
+  | (s : bytes) (i : u32) : u32 -> match at s i with
+    | 45 -> name_end s (i + 1)
+    | 58 -> name_end s (i + 1)
+    | 95 -> name_end s (i + 1)
+    | _ when at s i - 48 < 10 -> name_end s (i + 1)
+    | _ when lower (at s i) - 97 < 26 -> name_end s (i + 1)
+    | _ -> i
+
+// Names may come from text nodes or the alternative text of descendants.
+// Decorative descendants and hidden text do not name the containing control.
+let inherit_name :=
+  | (stack : [element]) (tag : bytes) (fields : [attribute]) (text : bytes) : u32 ->
+    match true with
+      | _ when has fields "hidden" -> 0
+      | _ when same (value fields "aria-hidden") "true" -> 0
+      | _ when member tag ["script", "style", "template", "textarea", "select"] -> 0
+      | _ when named fields text -> mark stack
+      | _ -> 0
+
+let mark :=
+  | (stack : [element]) : u32 -> match stack with
+    | [] -> 0
+    | [top, .._] -> match top with
+      | node (_, _, _, text, _) -> put (text, 0, 1)
+
+let wrapping :=
+  | (stack : [element]) (id : bytes) : bytes -> match stack with
+    | [] -> ""
+    | [top, ..rest] -> match top with
+      | node (_, tag, fields, text, _) -> match same tag "label" with
+        | false -> wrapping rest id
+        | true -> wrapped_name fields id text
+
+let wrapped_name :=
+  | (fields : [attribute]) (id text : bytes) : bytes -> match true with
+    | _ when same (value fields "for") id -> text
+    | _ when has fields "for" -> ""
+    | _ -> text
+
+let named :=
+  | (fields : [attribute]) (text : bytes) : bool -> match true with
+    | _ when get (text, 0) = 1 -> true
+    | _ when nonblank (value fields "alt") -> true
+    | _ -> nonblank (value fields "aria-label")
+
+// Only elements with ids and explicit labels participate in reference lookups.
+let index :=
+  | (items keys : [element]) : [element] -> match items with
+    | [] -> keys
+    | [head, ..rest] -> match head with
+      | node (_, tag, fields, _, _) -> match true with
+        | _ when has fields "id" -> index rest [head, ..keys]
+        | _ when same tag "label" -> index rest [head, ..keys]
+        | _ -> index rest keys
+
+let inspect :=
+  | (items keys : [element]) (counts : bytes) : (u32, u32) -> match items with
+    | [] -> match true with
+      | _ when get (counts, 0) = 0 -> (9, 0)
+      | _ when get (counts, 1) = 0 -> (9, 0)
+      | _ when get (counts, 2) = 0 -> (9, 0)
+      | _ when get (counts, 3) = 0 -> (9, 0)
+      | _ -> (0, 0)
+    | [head, ..rest] -> match head with
+      | node (_, tag, fields, _, _) -> (
+        let (rule, offset) := references tag fields keys;
+        match rule with
+          | 0 -> check_node head keys counts rest
+          | _ -> (rule, offset)
+      )
+
+let check_node :=
+  | (item : element) (keys : [element]) (counts : bytes) (rest : [element])
+    : (u32, u32) -> match item with
+    | node (start, tag, fields, text, outer) -> (
+      let code := check tag fields text outer start keys counts;
+      match code with
+        | 0 -> inspect rest keys counts
+        | _ -> (code, start)
+    )
+
+let check :=
+  | (tag : bytes) (fields : [attribute]) (text outer : bytes) (start : u32)
+    (keys : [element]) (counts : bytes) : u32 -> (
+    let id := value fields "id";
+    let name := match nonblank (value fields "aria-labelledby") with
+      | true  -> true
+      | false -> nonblank (value fields "aria-label");
+    match true with
+      | _ when both (has fields "id") (size id = 0) -> 6
+      | _ when token_end id 0 < size id -> 6
+      | _ when duplicate keys start id -> 7
+      | _ when same tag "html" -> match nonblank (value fields "lang") with
+        | false -> 10
+        | true -> once counts 0
+      | _ when same tag "main" -> once counts 1
+      | _ when same tag "title" -> match get (text, 0) with
+        | 0 -> 13
+        | _ -> once counts 2
+      | _ when same tag "h1" -> match name with
+        | true -> once counts 3
+        | false -> match get (text, 0) with
+          | 0 -> 13
+          | _ -> once counts 3
+      | _ when same tag "img" -> match has fields "alt" with
+        | true -> 0
+        | false -> 11
+      | _ when name -> 0
+      | _ when same tag "dialog" -> 14
+      | _ when member tag ["input", "select", "textarea"] ->
+        control tag fields outer keys id
+      | _ when get (text, 0) = 1 -> 0
+      | _ when member tag ["button", "summary", "legend"] -> 13
+      | _ when both (same tag "a") (has fields "href") -> 13
+      | _ -> 0
+  )
+
+let once :=
+  | (counts : bytes) (i : u32) : u32 -> match get (counts, i) with
+    | 0 -> (let _ := put (counts, i, 1); 0)
+    | _ -> 9
+
+let duplicate :=
+  | (keys : [element]) (start : u32) (id : bytes) : bool -> match keys with
+    | [] -> false
+    | [first, ..rest] -> match first with
+      | node (pos, _, attrs, _, _) -> match true with
+        | _ when size id = 0 -> false
+        | _ when start < pos -> false
+        | _ when start = pos -> false
+        | _ when same id (value attrs "id") -> true
+        | _ -> duplicate rest start id
+
+let control :=
+  | (tag : bytes) (fields : [attribute]) (outer : bytes) (keys : [element])
+    (id : bytes) : u32 -> (
+    let kind := input_type tag fields;
+    match true with
+      | _ when member kind ["hidden", "submit", "reset"] -> 0
+      | _ when both (same kind "button") (nonblank (value fields "value")) -> 0
+      | _ when both (same kind "image") (nonblank (value fields "alt")) -> 0
+      | _ when at outer 0 = 1 -> 0
+      | _ when size id = 0 -> 12
+      | _ when labelled keys id -> 0
+      | _ -> 12
+  )
+
+let input_type :=
+  | (tag : bytes) (fields : [attribute]) : bytes -> match same tag "input" with
+    | false -> ""
+    | true -> (
+      let kind := value fields "type";
+      slice kind 0 (size kind) true
+    )
+
+let labelled :=
+  | (keys : [element]) (id : bytes) : bool -> match keys with
+    | [] -> false
+    | [first, ..rest] -> match first with
+      | node (_, tag, fields, text, _) -> match true with
+        | _ when both (same tag "label") (same id (value fields "for")) ->
+          get (text, 0) = 1
+        | _ -> labelled rest id
+
+let references :=
+  | (tag : bytes) (fields : [attribute]) (keys : [element])
+    : (u32, u32) -> match fields with
+    | [] -> (0, 0)
+    | [head, ..rest] -> match head with
+      | field (pos, key, data) -> (
+        let result := match true with
+          | _ when both (same key "href") (local_link data) -> fragment keys data
+          | _ when single tag key -> single_target keys key data
+          | _ when member key ["for", "popovertarget", "commandfor",
+              "aria-controls", "aria-describedby", "aria-labelledby",
+              "aria-owns", "aria-details", "aria-errormessage", "aria-activedescendant"]
+            -> targets keys data 0 key false
+          | _ -> 0;
+        match result with
+          | 0 -> references tag rest keys
+          | _ -> (result, pos)
+      )
+
+let single :=
+  | (tag key : bytes) : bool -> match same key "for" with
+    | true  -> same tag "label"
+    | false -> member key ["popovertarget", "commandfor", "aria-activedescendant"]
+
+let single_target :=
+  | (keys : [element]) (key data : bytes) : u32 ->
+    match token_end data 0 < size data with
+      | true  -> 19
+      | false -> targets keys data 0 key false
+
+let fragment :=
+  | (keys : [element]) (data : bytes) : u32 ->
+    match resolve keys (slice data 1 (size data) false) false with
+      | 8 -> 8
+      | _ -> 0
+
+let targets :=
+  | (keys : [element]) (data : bytes) (i : u32) (key : bytes) (found : bool)
+    : u32 -> (
+    let start := space data i;
+    let end := token_end data start;
+    match true with
+      | _ when both (i = 0) (start = size data) -> 8
+      | _ when start = size data -> match found with
+        | true -> 0
+        | false -> match same key "aria-labelledby" with
+          | true -> 16
+          | false -> 0
+      | _ -> (
+        let id := slice data start end false;
+        let result := resolve keys id (same key "for");
+        match result with
+          | 0 -> targets keys data end key true
+          | 16 -> targets keys data end key found
+          | _ -> result
+      )
+  )
+
+let resolve :=
+  | (keys : [element]) (id : bytes) (label : bool) : u32 -> match keys with
+    | [] -> 8
+    | [first, ..rest] -> match first with
+      | node (_, tag, fields, text, _) -> match same id (value fields "id") with
+        | false -> resolve rest id label
+        | true -> target tag fields text label
+
+let target :=
+  | (tag : bytes) (fields : [attribute]) (text : bytes) (label : bool) : u32 ->
+    match true with
+      | _ when label -> label_target tag fields
+      | _ when named fields text -> 0
+      | _ -> 16
+
+let label_target :=
+  | (tag : bytes) (fields : [attribute]) : u32 ->
+    match true with
+      | _ when same (input_type tag fields) "hidden" -> 15
+      | _ when member tag ["button", "input", "meter", "output",
+          "progress", "select", "textarea"] -> 0
+      | _ -> 15
+
+let has :=
+  | (fields : [attribute]) (key : bytes) : bool -> match fields with
+    | [] -> false
+    | [head, ..rest] -> match head with
+      | field (_, name, _) -> match same name key with
+        | true  -> true
+        | false -> has rest key
+
+let value :=
+  | (fields : [attribute]) (key : bytes) : bytes -> match fields with
+    | [] -> ""
+    | [head, ..rest] -> match head with
+      | field (_, name, data) -> match same name key with
+        | true  -> data
+        | false -> value rest key
+
+let nonblank :=
+  | (s : bytes) : bool -> space s 0 < size s
+
+let space :=
+  | (s : bytes) (i : u32) : u32 -> match at s i with
+    | _ when at s i < 33 -> space s (i + 1)
+    | _             -> i
+
+let token_end :=
+  | (s : bytes) (i : u32) : u32 -> match at s i with
+    | 256 -> i
+    | _ when at s i < 33 -> i
+    | _ -> token_end s (i + 1)
+
+let member :=
+  | (key : bytes) (words : [bytes]) : bool -> match words with
+    | [] -> false
+    | [first, ..rest] -> match same first key with
+      | true  -> true
+      | false -> member key rest
+
+let same :=
+  | (a b : bytes) : bool -> match size a = size b with
+    | true  -> equal_at a 0 b 0
+    | false -> false
+
+let prefix :=
+  | (s : bytes) (i : u32) (word : bytes) : bool -> match size s - i < size word with
+    | true  -> false
+    | false -> equal_at s i word 0
+
+let equal_at :=
+  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool ->
+    match j = size word with
+      | true -> true
+      | false -> match get (s, i + j) = get (word, j) with
+        | true -> equal_at s i word (j + 1)
+        | false -> false
+
+let until :=
+  | (s : bytes) (i : u32) (word : bytes) : u32 -> match i = size s with
+    | true -> i
+    | false -> match prefix s i word with
+      | true  -> i
+      | false -> until s (i + 1) word
+
+let seek :=
+  | (s : bytes) (i c : u32) : u32 -> match at s i with
+    | 256 -> i
+    | _ when at s i = c -> i
+    | _ -> seek s (i + 1) c
+
+let at :=
+  | (s : bytes) (i : u32) : u32 -> match i < size s with
+    | true  -> get (s, i)
+    | false -> 256
+
+let slice :=
+  | (s : bytes) (i end : u32) (fold : bool) : bytes ->
+    copy s i (alloc (end - i)) 0 fold
+
+let copy :=
+  | (s : bytes) (i : u32) (out : bytes) (j : u32) (fold : bool) : bytes ->
+    match size out = j with
+      | true -> out
+      | false -> (
+        let c := get (s, i + j);
+        let value_byte := match fold with
+          | true  -> lower c
+          | false -> c;
+        let _ := put (out, j, value_byte);
+        copy s i out (j + 1) fold
+      )
+
+let lower :=
+  | (c : u32) : u32 -> match c - 65 < 26 with
+    | true  -> c + 32
+    | false -> c
+
+let both :=
+  | (a b : bool) : bool -> match a with
+    | true  -> b
+    | false -> false
+
+let local_link :=
+  | (data : bytes) : bool -> both (at data 0 = 35) (1 < size data)

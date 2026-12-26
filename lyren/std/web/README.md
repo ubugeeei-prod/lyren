@@ -47,7 +47,9 @@ validation, disposal, limits and the incremental highlighter.
 ## Components on the server
 
 A server component is a Lyren function with a byte stream as its output.
-`web_slot ()` forwards a trusted, already rendered child from standard input.
+A [private slot](../../../site/ui/shell.lyr) receives a rendered child from
+the build or Worker. The [wire reader](../../../site/ui/wire.lyr) checks the
+complete frame before the shell writes its first tag.
 The [document renderer](../doc/markdown.lyr) escapes article content.
 [Contents](../../../site/ui/contents.lyr) wraps the article in navigation.
 [The shell](../../../site/ui/shell.lyr) selects assets and the page language.
@@ -59,7 +61,9 @@ The [static builder](../../../site/tools/ssg.lyr) runs Linux executables. The
 [edge entry generator](../../../site/ui/worker.lyr) links the corresponding
 Wasm modules to the [request handler](../../../site/edge.js) and the chapter
 catalog. [The host](server.js) runs one instance per component call, with
-bounded output. Cache decisions are taken by [server.lyr](server.lyr).
+bounded output. The [cache policy](policy/cache.lyr) is written in full Lyren
+and [decision.lyr](decision.lyr) reads its fixed-size request.
+See [protocols and trust boundaries](protocol.md).
 The [integration test](../../../site/tests/server.mjs) compares the two
 paths byte for byte in both languages.
 
@@ -67,12 +71,15 @@ paths byte for byte in both languages.
 
 | Task | Start here |
 | --- | --- |
+| Check rendered HTML and accessibility | [Markup diagnostics](../doc/markup.md) |
+| Track dependencies and cancel requests | [Reactive primitives](../reactive/README.md) |
+| Validate UTF-8 form data | [Text rules](../text/validate.lyr) |
 | Copy a component with its own stylesheet | [UI sources](ui/README.md) |
-| Build a desktop window from typed views | [Linux host](native/README.md) |
+| Build a desktop window from typed views | [Linux host](../native/README.md) |
 | Draw HTML annotations on a canvas | [Progressive adapter](canvas.js) |
 | Compile a pair of GPU stages | [Shader library](../shader/README.md) |
-| Reproduce a failed request and a retry | [Browser journeys](probe/journeys.md) |
-| Compare straight-alpha images | [Pixel differences](probe/pixels.md) |
+| Reproduce a failed request and a retry | [Browser journeys](../probe/journeys.md) |
+| Compare straight-alpha images | [Pixel differences](../probe/pixels.md) |
 | Generate native web bindings | [Web IDL](idl.md) |
 
 From the repository root, run `bash site/build.sh` then

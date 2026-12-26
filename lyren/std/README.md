@@ -67,7 +67,7 @@ joins before its own code.
 | [cmp](cmp/README.md) | The order of words and texts |
 | [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words, sorting |
 | [compress](compress/README.md) | DEFLATE, reading |
-| [doc](doc/README.md) | Document trees, Markdown, search and HTML |
+| [doc](doc/README.md) | Document trees, Markdown, search, HTML and [markup checks](doc/markup.md) |
 | [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text, tables, JSON, and [mail and forms](encoding/mime/README.md) |
 | [examples](examples/README.md) | Programs that use several modules |
 | [flags](flags/README.md) | The options of a command line |
@@ -77,12 +77,15 @@ joins before its own code.
 | [iter](iter/README.md) | Traversals, their stages and sinks |
 | [mem](mem/README.md) | Counted sharing |
 | [ml](ml/README.md) | Tensors, preprocessing, dense layers and linear training |
+| [native](native/README.md) | Typed window layouts, native widgets and the desktop host |
 | [net](net/README.md) | Addresses of the Internet, URLs and [messages and cookies of HTTP](net/http/README.md), without connections |
-| [next](next/README.md) | Modules of the next dialect |
+| [Lyren modules](next/README.md) | Standard modules written in the full language |
 | [num](num/README.md) | Checked arithmetic, integer division, bits and numerals |
-| [proof](proof/README.md) | Proofs about paths, for the dependent checker |
+| [probe](probe/journeys.md) | Browser journeys, request fixtures and [pixel comparison](probe/pixels.md) |
+| [proof](proof/README.md) | Laws checked by the dependent checker |
 | [ptr](ptr/README.md) | Addresses, origins, loans and device mappings |
 | [random](random/README.md) | Seeded generators and the entropy protocol |
+| [reactive](reactive/README.md) | Signal dependencies and request lifetimes |
 | [regex](regex/README.md) | Regular expressions in linear time |
 | [shader](shader/README.md) | GLSL ES stage interfaces and instanced rendering |
 | [sql](sql/README.md) | Typed queries and a SQLite model |
@@ -90,7 +93,7 @@ joins before its own code.
 | [text](text/README.md) | UTF-8 validation, borrowed text, copying, finding and splitting, and [Unicode](text/unicode/README.md) |
 | [thread](thread/README.md) | Jobs on worker threads |
 | [time](time/README.md) | Dates of the calendar |
-| [web](web/README.md) | Components, signals, navigation, desktop views and browser tests |
+| [web](web/README.md) | HTML components, routing, browser bindings and edge rendering |
 
 Only the `{pub}` names of a library reach the package that depends on
 it. Run `./x std_tests` to check the workspace suites. `//std:spec` links the five

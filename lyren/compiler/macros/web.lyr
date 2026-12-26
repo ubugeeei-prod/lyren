@@ -3,7 +3,7 @@
 let main :=
   | () -> (
     let source := alloc 122890;
-    let out    := alloc 122884;
+    let out    := alloc output_size;
     let _      := ingest source 0;
     let _      := expand source out 0;
     flush out 4 (get4 (out, 0) + 4)
@@ -32,7 +32,7 @@ let expand :=
   | (s out : bytes) (i : u32) : u32 -> (
     let c := get (s, i);
     match c with
-      | 0 -> 0
+      | 0 -> finish_unit s out 0
       | 34 when triple s i -> (
         let pos := render s out i plain false;
         expand s out pos
@@ -43,6 +43,11 @@ let expand :=
           | 47 when get (s, i + 1) = 47 -> skip s (i + 2) false
           | _ when initial c            -> identifier s (i + 1)
           | _                           -> i + 1;
+        let _ := match keyword s i end "let" with
+          | true -> match prefix s (space s end) "env.module" 10 with
+            | true  -> finish_unit s out 0
+            | false -> 0
+          | false -> 0;
         let (kind, open) := match true with
           | _ when keyword s i end "template" -> (markup, body s end false)
           | _ when keyword s i end "style"    -> (stylesheet, body s end true)
@@ -91,7 +96,8 @@ let prefix :=
 
 // A named indent belongs just before the literal. In particular, the
 // comma in style (indent, ...) still identifies a class named indent.
-let keep_indent := 65
+// An inherited margin can exceed the explicit 64-space option.
+let keep_indent := 4294967295
 
 let body :=
   | (s : bytes) (pos : u32) (css : bool) : u32 -> (
@@ -119,18 +125,57 @@ let argument :=
         | _  -> false
     | _ -> false
 
+// Recognize a macro only once its second argument is present. Ordinary
+// calls such as style ("title") must not be parsed as CSS selectors.
 let scoped :=
-  | (s : bytes) (open at : u32) : u32 -> match initial (get (s, at)) with
-    | false -> 0
-    | true  -> (
-      let comma := space s (identifier s at);
-      match get (s, comma) with
-        | 44 when argument s (space s (comma + 1)) -> open
-        | _                                        -> 0
-    )
+  | (s : bytes) (open at : u32) : u32 -> (
+    let c := get (s, at);
+    let end := match c with
+      | 34 -> skip s (at + 1) true
+      | _ when initial c -> identifier s at
+      | _ -> at;
+    let comma := space s end;
+    match get (s, comma) with
+      | _ when end = at -> 0
+      | 44 when argument s (space s (comma + 1)) -> open
+      | _ -> 0
+  )
 
-// A CSS scope is a single class. The browser's native scope rule handles
-// grouped selectors, nested rules and combinators without rewriting them.
+// Quoted roots are lists of simple selectors. Only validated names enter
+// the output string. The browser handles nesting inside the rule body.
+let scope_list :=
+  | (s out : bytes) (i : u32) : u32 -> (
+    let start := indent s i 122879;
+    let name := match get (s, start) with
+      | 35 -> start + 1
+      | 46 -> start + 1
+      | _  -> start;
+    let end := match scope_initial (get (s, name)) with
+      | true  -> scope_name s (name + 1)
+      | false -> reject "expected scope name" name;
+    let _ := copy s out start end;
+    let next := indent s end 122879;
+    match get (s, next) with
+      | 34 -> next + 1
+      | 44 -> (let _ := append out ", "; scope_list s out (next + 1))
+      | _  -> reject "invalid scope selector" next
+  )
+
+let scope_initial :=
+  | (c : u32) : bool -> match initial c with
+    | true  -> true
+    | false -> c - 65 < 26
+
+let scope_name :=
+  | (s : bytes) (i : u32) : u32 -> (
+    let c := get (s, i);
+    match c with
+      | 45                     -> scope_name s (i + 1)
+      | _ when scope_initial c -> scope_name s (i + 1)
+      | _ when c - 48 < 10     -> scope_name s (i + 1)
+      | _                      -> i
+  )
+
 let render :=
   | (s out : bytes) (at : u32) (kind : form) (grouped : bool) : u32 -> (
     let stream := match kind with
@@ -144,10 +189,16 @@ let render :=
     let pos := match unscoped with
       | true  -> at
       | false -> (
-        let end := identifier s at;
-        let _   := append out "@scope (.";
-        let _   := copy s out at end;
-        let _   := append out ") {";
+        let _ := append out "@scope (";
+        let end := match get (s, at) with
+          | 34 -> scope_list s out (at + 1)
+          | _  -> (
+            let end := identifier s at;
+            let _   := byte out 46;
+            let _   := copy s out at end;
+            end
+          );
+        let _ := append out ") {";
         space s (space s end + 1)
       );
     let (start, pad) := options s pos;
@@ -155,15 +206,30 @@ let render :=
     let (width, last) := match pad with
       | _ when pad = keep_indent -> (0, 0)
       | _ when first = start     -> (0, 0)
-      | _                        -> margin s start 0 0;
+      | _                        -> margin s start 0 0 stream;
     let from := match width with
       | 0 -> start
       | _ -> indent s first width;
-    let _    := padding s out from pad;
-    let stop := literal s out from kind width last pad;
-    let _    := match unscoped with
-      | true  -> 0
-      | false -> byte out 125;
+    // A dedented block sits one level inside @scope. Inline strings and
+    // callers choosing a nonzero indent or keep retain their exact layout.
+    let block := match width with
+      | 0 -> false
+      | _ when unscoped -> false
+      | _ -> pad = 0;
+    let depth := match block with
+      | true  -> (let _ := escape out 10; 2)
+      | false -> pad;
+    let _    := padding s out from depth;
+    let inherited := get4 (out, fragment_indent);
+    let rest := match true with
+      | _ when inherited = 0 -> depth
+      | _ when width = 0 -> depth
+      | _ -> inherited - 1;
+    let stop := literal s out from kind width last rest;
+    let _    := match true with
+      | _ when unscoped -> 0
+      | _ when block -> append out "\\n}\\n"
+      | _ -> byte out 125;
     let _ := match stream with
       | false -> byte out 34
       | true  -> append out "\"; 0)";
@@ -244,23 +310,23 @@ let spaces :=
 // for diagnostics, and never inspect the runtime bytes that fill a hole.
 // Return the common width and the break just before the closing line.
 let margin :=
-  | (s : bytes) (at base width : u32) : (u32, u32) -> (
+  | (s : bytes) (at base width : u32) (stream : bool) : (u32, u32) -> (
     let line := next_line s at;
     let text := indent s line 122879;
-    let end  := line_end s text;
+    let end  := line_end s text stream;
     match get (s, end) with
       | 0                  -> (0, 0)
       | 34 when width = 0  -> (0, 0)
       | 34 when text = end -> (width, at)
       | 34                 -> (0, 0)
-      | _ when text = end  -> margin s end base width
+      | _ when text = end  -> margin s end base width stream
       | _ when line = text -> (0, 0)
-      | _ when base = 0    -> margin s end line (text - line)
+      | _ when base = 0    -> margin s end line (text - line) stream
       | _ -> (
         let n := common s base line width 0;
         match n with
           | 0 -> (0, 0)
-          | _ -> margin s end base n
+          | _ -> margin s end base n stream
       )
   )
 
@@ -278,13 +344,14 @@ let indent :=
     | _               -> i
 
 let line_end :=
-  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+  | (s : bytes) (i : u32) (stream : bool) : u32 -> match get (s, i) with
     | 0                           -> i
     | 10                          -> i
     | 13 when get (s, i + 1) = 10 -> i
-    | 34 when six s i             -> line_end s (i + 6)
+    | 34 when six s i             -> line_end s (i + 6) stream
     | 34 when closing s i         -> i
-    | _                           -> line_end s (i + 1)
+    | 123 when stream -> line_end s (skip_form s i 0) stream
+    | _               -> line_end s (i + 1) stream
 
 let six :=
   | (s : bytes) (i : u32) : bool -> prefix s i "\"\"\"\"\"\"" 6
@@ -318,24 +385,32 @@ let literal :=
       | 123 when get (s, i + 1) = 123 -> (
         let end := match kind with
           | plain      -> (let _ := append out "{{"; i + 2)
-          | markup     -> hole s out i false
-          | stylesheet -> hole s out i true;
+          | markup     -> hole s out i false width pad
+          | stylesheet -> hole s out i true width pad;
         literal s out end kind width last pad
       )
       | _ -> (let _ := escape out c; literal s out (i + 1) kind width last pad)
   )
 
-// A hole supplies one name, never an arbitrary source expression. C0
-// resolves its binding and checks the bytes argument at the use site.
+// Ordinary text stays escaped. Only a loop's numeric binding can be
+// substituted directly into CSS. Control clauses have their own parser.
 let hole :=
-  | (s out : bytes) (i : u32) (css : bool) : u32 -> (
+  | (s out : bytes) (i : u32) (css : bool) (width pad : u32) : u32 -> (
     let start := space s (i + 2);
     match get (s, start) with
       | 123 when get (s, start + 1) = 123 -> (
         let _ := append out "{{";
         start + 2
       )
-      | _ when css -> reject "style must be static" i
+      | _ when control s start -> (
+        let inherited := get4 (out, fragment_indent);
+        let base := indentation s i width pad;
+        let _ := put4 (out, fragment_indent, base);
+        let end := insert_form s out start css;
+        let _ := put4 (out, fragment_indent, inherited);
+        end
+      )
+      | _ when css -> css_value s out i start
       | _ when initial (get (s, start)) -> (
         let end   := identifier s start;
         let close := space s end;

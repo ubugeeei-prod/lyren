@@ -1,13 +1,15 @@
 # Reactive web clients
 
-The S0 sources in this package have four responsibilities.
+The client combines four Lyren modules.
 
 - `signal` builds a dependency graph and coalesces notifications.
 - `router` matches complete segments and writes bounded parameter pairs.
 - `resource` gives a request one chance to settle, only during its generation.
 - `validate` checks field data and combines rules.
 
-`runtime.lyr` adapts these modules to the [wasm1 byte streams](../../playground/README.md).
+[The reactive core](../reactive/README.md) uses the full Lyren dialect.
+[`runtime.lyr`](runtime.lyr) allocates the graph and adapts the modules to
+the [wasm1 byte streams](../../playground/README.md).
 `client.js` holds handles to DOM nodes, JavaScript values, closures and requests.
 It snapshots the current read sets and changed sources for each turn. The Lyren
 scheduler decides which effects to dispatch. A host using S0 directly can retain
@@ -116,9 +118,9 @@ small form can associate its submit control with two sources. Only the first
 `take` after either field changes returns true.
 
 ```lyr
-let env.std.web.signal
-let env.std.web.validate
-let env.std.web.validate.(required, minimum, maximum, slug)
+let env.std.reactive.signal
+let env.std.text.validate
+let env.std.text.validate.(required, minimum, maximum, slug)
 
 let {pub} project_name :=
   | (value : bytes) : u32 ->
@@ -126,7 +128,7 @@ let {pub} project_name :=
 
 let {pub} form :=
   | () : bytes -> (
-    let graph := signal.graph ();
+    let graph := alloc signal.graph_size;
     let _ := signal.watch graph 0 0;
     let _ := signal.watch graph 0 1;
     graph

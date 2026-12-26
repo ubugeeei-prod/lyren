@@ -1,63 +1,196 @@
 // Byte-stream bridge for a wasm1 host. One command per invocation. The host
 // owns closures, URL decoding, network I/O and the DOM.
-let env.std.web.signal
+let env.std.reactive.signal
 let env.std.web.router
-let env.std.web.resource
-let env.std.web.validate
-let env.std.web.validate.(required, minimum, maximum, slug, email)
+let env.std.reactive.resource
+let env.std.text.validate
+let env.std.text.validate.(rule, required, minimum, maximum, slug, email)
+let env.std.text.utf8.(utf8_valid_prefix)
+
+// The only effects during decoding are reads and writes to private input
+// buffers. In particular a short frame cannot partially update the graph.
+let command := (
+  | schedule ([bytes], bytes)
+  | recognize (bytes, bytes)
+  | begin u32
+  | cancel u32
+  | settle (u32, u32, u32, bool)
+  | check (bytes, [rule])
+  | malformed
+)
 
 let main :=
-  | () -> match read 0 with
-    | 1 -> flush (signal.graph ()) (octet 0)
-    | 2 -> route (field 0) (field 0)
-    | 3 -> transition (resource.begin (word 0))
-    | 4 -> transition (resource.cancel (word 0))
-    | 5 -> reply (octet 0) (word 0) (word 0) true
-    | 6 -> reply (octet 0) (word 0) (word 0) false
-    | 7 -> validate_field (field 0) (octet 0)
-    | _ -> write 256
+  | () -> (
+    let frame := decode (octet ());
+    match read 0 with
+      | 4294967295 -> execute frame
+      | _ -> write 256
+  )
 
-// A batch consists of the current read set of each live effect, then the
-// changed sources. Effect handles in the reply index this same snapshot.
+let decode :=
+  | (code : u32) : command -> match code with
+    | 1 -> (
+      let rows := snapshot (octet ());
+      schedule (rows, handles ())
+    )
+    | 2 -> (
+      let pattern := field true;
+      recognize (pattern, field true)
+    )
+    | 3 -> begin (word ())
+    | 4 -> cancel (word ())
+    | 5 -> completion true
+    | 6 -> completion false
+    | 7 -> (
+      let value := field false;
+      check (value, rules (octet ()))
+    )
+    | _ -> malformed
+
+// Counts range through 255. A handle of 255 is reserved for the reply tag.
+let snapshot :=
+  | (count : u32) : [bytes] -> match count with
+    | 0 -> []
+    | _ -> (
+      let row := handles ();
+      [row, ..snapshot (count - 1)]
+    )
+
+let handles :=
+  | () : bytes -> sources (alloc (octet ())) 0
+
+let sources :=
+  | (b : bytes) (i : u32) : bytes -> match i = size b with
+    | true  -> b
+    | false -> (
+      let id := octet ();
+      let _ := require (id < 255);
+      let _ := put (b, i, id);
+      sources b (i + 1)
+    )
+
+// Only route fields use NUL separators in the response. Form data may
+// contain U+0000. Both come from the host's UTF-8 encoder.
+let field :=
+  | (path : bool) : bytes -> (
+    let n := short ();
+    let _ := require (n < 4097);
+    let b := alloc n;
+    let _ := fill b 0 path;
+    let _ := require (utf8_valid_prefix b = n);
+    b
+  )
+
+let fill :=
+  | (b : bytes) (i : u32) (path : bool) : u32 -> match i = size b with
+    | true  -> 0
+    | false -> (
+      let c := octet ();
+      let _ := match path with
+        | true  -> require (0 < c)
+        | false -> 0;
+      let _ := put (b, i, c);
+      fill b (i + 1) path
+    )
+
+let completion :=
+  | (success : bool) : command -> (
+    let phase := octet ();
+    let _ := require (phase < 4);
+    let generation := word ();
+    settle (phase, generation, word (), success)
+  )
+
+// Decode every rule before testing the value. Even if the first rule
+// will fail, a malformed later rule must never look like a form error.
+let rules :=
+  | (left : u32) : [rule] -> match left with
+    | 0 -> []
+    | _ -> (
+      let code := octet ();
+      let arg := short ();
+      match code with
+        | 1 when arg = 1 -> [required, ..rules (left - 1)]
+        | 2 -> [minimum arg, ..rules (left - 1)]
+        | 3 -> [maximum arg, ..rules (left - 1)]
+        | 4 when arg = 1 -> [slug, ..rules (left - 1)]
+        | 5 when arg = 1 -> [email, ..rules (left - 1)]
+        | _ -> (let _ := write 256; [])
+    )
+
+let word :=
+  | () : u32 -> (
+    let low := short ();
+    low + short () * 65536
+  )
+
+let short :=
+  | () : u32 -> (
+    let low := octet ();
+    low + octet () * 256
+  )
+
+// The byte ABI traps on write 256, with no output byte. An EOF in the
+// middle of a field and any other non-octet are both invalid.
+let octet :=
+  | () : u32 -> (
+    let x := read 0;
+    match x < 256 with
+      | true  -> x
+      | false -> write 256
+  )
+
+let require :=
+  | (ok : bool) : u32 -> match ok with
+    | true  -> 0
+    | false -> write 256
+
+let execute :=
+  | (frame : command) : u32 -> match frame with
+    | schedule (rows, changed) -> flush rows changed
+    | recognize (pattern, path) -> route pattern path
+    | begin generation -> transition (resource.begin generation)
+    | cancel generation -> transition (resource.cancel generation)
+    | settle (phase, generation, ticket, success) ->
+      reply phase generation ticket success
+    | check (value, tests) -> write (validate.all value tests)
+    | malformed -> write 256
+
+// The reply indexes the same snapshot whose reads were checked above.
 let flush :=
-  | (g : bytes) (count : u32) : u32 -> (
-    let _ := rows g 0 count;
-    let _ := changes g count (octet 0);
+  | (rows : [bytes]) (changed : bytes) : u32 -> (
+    let g := alloc signal.graph_size;
+    let count := connect g 0 rows;
+    let _ := changes g count changed 0;
     let _ := write 255;
     drain g 0 count
   )
 
-let rows :=
-  | (g : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
-      let _ := reads g i (octet 0);
-      rows g (i + 1) count
+let connect :=
+  | (g : bytes) (i : u32) (rows : [bytes]) : u32 -> match rows with
+    | [] -> i
+    | [row, ..rest] -> (
+      let _ := reads g i row 0;
+      connect g (i + 1) rest
     )
 
 let reads :=
-  | (g : bytes) (i left : u32) : u32 -> match left with
-    | 0 -> 0
-    | _ -> (
-      let _ := signal.watch g i (octet 0);
-      reads g i (left - 1)
-    )
-
-let octet :=
-  | (_ : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295 -> write 256
-      | _          -> x
-  )
+  | (g : bytes) (effect : u32) (row : bytes) (i : u32) : u32 ->
+    match i = size row with
+      | true  -> 0
+      | false -> (
+        let _ := signal.watch g effect (get (row, i));
+        reads g effect row (i + 1)
+      )
 
 let changes :=
-  | (g : bytes) (count left : u32) : u32 -> match left with
-    | 0 -> 0
-    | _ -> (
-      let _ := signal.change_in g (octet 0) count;
-      changes g count (left - 1)
-    )
+  | (g : bytes) (count : u32) (changed : bytes) (i : u32) : u32 ->
+    match i = size changed with
+      | true  -> 0
+      | false -> (
+        let _ := signal.change_in g (get (changed, i)) count;
+        changes g count changed (i + 1)
+      )
 
 let drain :=
   | (g : bytes) (i count : u32) : u32 -> match i = count with
@@ -83,19 +216,6 @@ let send :=
     | true  -> 0
     | false -> (let _ := write (get (b, i)); send b (i + 1) n)
 
-let field :=
-  | (_ : u32) : bytes -> (
-    let n := octet 0 + 256 * octet 0;
-    match n < 4097 with
-      | true  -> fill (alloc n) 0
-      | false -> (let _ := write 256; "")
-  )
-
-let fill :=
-  | (b : bytes) (at : u32) : bytes -> match at = size b with
-    | true  -> b
-    | false -> (let _ := put (b, at, octet 0); fill b (at + 1))
-
 let transition :=
   | (state : (u32, u32)) : u32 -> (
     let (phase, generation) := state;
@@ -106,13 +226,6 @@ let transition :=
     write (generation / 16777216)
   )
 
-let word :=
-  | (_ : u32) : u32 -> (
-    let low := octet 0 + octet 0 * 256;
-    let high := octet 0 + octet 0 * 256;
-    low + high * 65536
-  )
-
 let reply :=
   | (phase generation ticket : u32) (success : bool) : u32 -> (
     let (next, accepted) := resource.settle phase generation ticket success;
@@ -120,21 +233,3 @@ let reply :=
       | true  -> write next
       | false -> write 255
   )
-
-let validate_field :=
-  | (value : bytes) (left : u32) : u32 -> match left with
-    | 0 -> write 0
-    | _ -> (
-      let code := octet 0;
-      let n := octet 0 + 256 * octet 0;
-      let test := match code with
-        | 1 -> required
-        | 2 -> minimum n
-        | 3 -> maximum n
-        | 4 -> slug
-        | _ -> email;
-      let issue := validate.check value test;
-      match issue with
-        | 0 -> validate_field value (left - 1)
-        | _ -> write issue
-    )

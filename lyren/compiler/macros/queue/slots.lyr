@@ -1,0 +1,58 @@
+// The queue lives after the Web filter's output and four bookkeeping words.
+// Both filters use the same layout. Keep arithmetic in the checked module.
+let {pub} queue_step := (
+  | invalid_queue
+  | queue_end
+  | queue_entry (key_at : u32, indent_at : u32, next : u32)
+)
+
+// The tail reserves against capacity. The head reads up to the live tail,
+// which can grow while nested each fragments are emitted.
+let {pub} queue_slot : u32 -> u32 -> queue_step :=
+  | used limit when 122880 < limit ∨ limit < used -> invalid_queue
+  | used limit when rem used 8 < 1 ∧ rem limit 8 < 1 -> (
+    match used < limit with
+      | true -> queue_entry (
+        key_at := 122896 + used,
+        indent_at := 122896 + used + 4,
+        next := used + 8
+      )
+      | false -> queue_end
+  )
+  | _ _ -> invalid_queue
+
+let {pub} queue_key : u32 -> bool -> option u32 :=
+  | at css when at < 122880 -> (match css with
+    | true  -> some (at * 2 + 1)
+    | false -> some (at * 2))
+  | _ _ -> none
+
+let {pub} queue_origin := (
+  | invalid_key
+  | fragment_at (offset : u32, css : bool)
+)
+
+let {pub} unpack_key : u32 -> queue_origin :=
+  | key when key < 245760 ->
+    fragment_at (offset := div key 2, css := decide_bool (rem key 2 = 1))
+  | _ -> invalid_key
+
+// Inline fragments and verbatim strings use zero. A block column is one
+// based so a top-level line remains distinguishable from an inline hole.
+let {pub} indentation : ref (slice u8) -> u32 -> u32 -> u32 -> u32 :=
+  | _ _ 0 _ -> 0
+  | source at width pad -> match checked.add pad 1 with
+    | none       -> 0
+    | some first -> column source at width first
+
+let column : ref (slice u8) -> u32 -> u32 -> u32 -> u32 :=
+  | _ 0 _ _ -> 0
+  | _ _ _ 0 -> 0
+  | source at width n when at - 1 < slice.len source -> (
+    match source[at - 1] with
+      | 10 when width < n -> n - width
+      | 32 -> column source (at - 1) width (n + 1)
+      | 9  -> column source (at - 1) width (n + 1)
+      | _  -> 0
+  )
+  | _ _ _ _ -> 0

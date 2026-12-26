@@ -1,8 +1,19 @@
 # Native line documents
 
-The editor fragment recognizes one `let name = value` declaration per line. See
-the [native runs](tests/README.md) for the Mac build, input fixtures and Linux
-binding order. The library needs no host calls.
+Keep this small grammar as a **test fixture for incremental edits**.
+A line holds one `let name = value` declaration. This lets a test change
+one line and check precisely which identities, offsets and bindings the
+next revision reuses. The [suite](spec.lyr) also checks that the old
+revision stays readable after a repair. The [replay driver](../../.x/replay.lyr)
+uses the [matrix](tests/matrix.lyr) to compare runs of the native tools.
+
+For a Lyren source file, use the [syntax trees](../syntax/README.md) and
+the [language server](../lsp/README.md). The line grammar cannot decide
+whether a program is valid. Keep new language syntax and editor diagnostics
+in those tools so that the test fixture stays small and independent.
+
+See the [native runs](tests/README.md) for the Mac build, input fixtures and
+Linux binding order. The library needs no host calls.
 
 Each file is a module that imports what it takes from the others and from the
 [standard library](../std/README.md). They stand here in the order of their

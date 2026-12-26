@@ -8,7 +8,7 @@ Only the input endpoint is intercepted. The example program runs in its real
 compiler worker.
 
 ```lyr
-let env.std.web.probe.journey.(
+let env.std.probe.journey.(
   run, visit, click, shows, snapshot, on_get, status, delayed, ok
 )
 
@@ -68,7 +68,7 @@ its handler on both success and failure.
 
 ```js
 import { readFile, writeFile } from 'node:fs/promises'
-import { runJourney } from './lyren/std/web/probe/adapter.js'
+import { runJourney } from './lyren/std/probe/adapter.js'
 
 async function verify(page) {
   const wasm = await readFile('site/.generated/scenario.wasm')
@@ -92,7 +92,7 @@ service worker is needed. Unmatched requests reject unless the caller supplies
 a fallback. A custom sleep function can advance a test clock.
 
 ```js
-import { createMocks } from './lyren/std/web/probe/adapter.js'
+import { createMocks } from './lyren/std/probe/adapter.js'
 
 const api = createMocks({ origin: 'https://example.test' })
 api.on('GET', '/version', { status: 200, body: 'S0', delay: 5 })
@@ -115,7 +115,7 @@ Run `bash site/build.sh` from the checkout root. The default Node tests have no
 browser requirement. `node --test site/tests/compare.mjs` exercises the tiled
 comparison with synthetic RGBA buffers and the actual Wasm probe.
 
-The [optional runner](../../../../site/browser.mjs) uses Playwright and pngjs.
+The [optional runner](../../../site/browser.mjs) uses Playwright and pngjs.
 Chromium is unavailable in the default test environment. Install these tools
 in an isolated directory on a machine with browser access. The runner resolves
 them with Node's `createRequire`. They stay outside the published site.

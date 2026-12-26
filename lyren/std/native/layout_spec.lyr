@@ -1,0 +1,131 @@
+// Check the intermediate view before serialisation. The desktop asset tests
+// exercise the filter itself and the exact GTK wire format in both locales.
+let env.package.native.stream.(buffer, markup, literal, decimal_text, same, require)
+let env.package.native.stream.(field)
+let env.package.native.layout.(layout, destination)
+let env.package.native.widgets.(view, row, column, expand, inset)
+let env.package.native.widgets.(button, label, web_view)
+
+let main :=
+  | () -> (
+    let code := read 0;
+    match code with
+      | 4294967295 -> accepted ()
+      | 11 -> capacity 16379
+      | 12 -> literal (buffer ()) "\x00"
+      | 13 -> markup (buffer ()) "\x1f"
+      | 14 -> literal (buffer ()) "\xff"
+      | _ -> malformed code
+  )
+
+let accepted :=
+  | () : u32 -> (
+    let _ := capacity 16378;
+    let b := buffer ();
+    let _ := markup b "@scope (.bar) { :scope { display: flex; gap: ";
+    let _ := decimal_text b 19;
+    let _ := markup b "px; ";
+    let _ := markup b "> .mark { padding: 2px; flex: 1; } } }";
+    let _ := markup b "<div class=\"bar\"><span class=\"mark\">a";
+    let _ := literal b "</span><a href=\"/\">&";
+    let _ := markup b "b</span><iframe src=\"";
+    let _ := literal b "/ja/";
+    let _ := markup b "ui/\"></iframe></div>";
+    let _ := require (verify (layout b) 0 = 5);
+    let _ := require (destination "/");
+    let _ := require (destination "/ja/learn/hello/");
+    reject ["", "a", "//host", "/../", "/path?q", "/%00", "/x\" onload=\"", "/x\\y"]
+  )
+
+// A five-byte frame header and the '<' delimiter leave 16378 text bytes.
+// Quotes and '<' bytes inside the frame exercise overlapping compaction.
+let capacity :=
+  | (n : u32) : u32 -> (
+    let b := buffer ();
+    let text := alloc n;
+    let _ := fill text 0;
+    let _ := literal b text;
+    let _ := markup b "<";
+    require (same (field b 60) text)
+  )
+
+let fill :=
+  | (text : bytes) (i : u32) : u32 -> match i = size text with
+    | true -> 0
+    | false -> (
+      let c := match i % 2 with
+        | 0 -> 34
+        | _ -> 60;
+      let _ := put (text, i, c);
+      fill text (i + 1)
+    )
+
+let verify :=
+  | (item : view) (step : u32) : u32 -> match item with
+    | row (gap, children) -> (
+      let _ := require (step = 0);
+      let _ := require (gap = 19);
+      visit children 1
+    )
+    | expand padded -> (let _ := require (step = 1); verify padded 2)
+    | inset (n, child) -> (
+      let _ := require (step = 2);
+      let _ := require (n = 2);
+      verify child 3
+    )
+    | label text -> (
+      let _ := require (step = 3);
+      let _ := require (same text "a</span><a href=\"/\">&b");
+      4
+    )
+    | web_view url -> (
+      let _ := require (step = 4);
+      let _ := require (same url "/ja/ui/");
+      5
+    )
+    | column _ -> write 256
+    | button _ -> write 256
+
+let visit :=
+  | (items : [view]) (step : u32) : u32 -> match items with
+    | [] -> step
+    | [first, ..rest] -> visit rest (verify first step)
+
+let reject :=
+  | (paths : [bytes]) : u32 -> match paths with
+    | [] -> 0
+    | [path, ..rest] -> match destination path with
+      | true  -> write 256
+      | false -> reject rest
+
+// Each case runs in its own process. The harness requires an ordinary
+// failure exit with no partial widget output.
+let malformed :=
+  | (code : u32) : u32 -> (
+    let b := buffer ();
+    let _ := markup b "@scope (.bar) { :scope { display: flex;";
+    let _ := match code with
+      | 1 -> markup b "color: red;"
+      | 2 -> markup b "gap: 65536px;"
+      | 3 -> markup b "> .item {} > .item {}"
+      | _ -> 0;
+    let _ := markup b "} } <div class=\"bar\">";
+    let _ := match code with
+      | 4 -> markup b "<div class=\"unknown\"></div>"
+      | 5 -> markup b "<script></script>"
+      | 6 -> markup b "<button data-action=\"other\">Go</button>"
+      | 7 -> markup b "<iframe src=\"/\"></iframe>"
+      | 8 -> literal b "<span>untrusted</span>"
+      | 9 -> (
+        let _ := markup b "<a href=\"";
+        let _ := literal b "/\" data-action=\"reload";
+        markup b "\">go</a>"
+      )
+      | _ -> 0;
+    let _ := match code with
+      | 10 -> 0
+      | _ -> markup b "<iframe src=\"/\"></iframe>";
+    let _ := markup b "</div>";
+    let _ := layout b;
+    0
+  )

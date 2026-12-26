@@ -1,0 +1,245 @@
+// A scoped flex layout describes how to assemble native widgets. The fields
+// record class, flex display, column direction, gap, padding, grow and rules
+// for the immediate children.
+let env.package.native.stream.(expect, field, name, name_byte, pixels, attributes)
+let env.package.native.stream.(require, same, space, take)
+let env.package.native.widgets.(action, view, row, column, expand, inset)
+let env.package.native.widgets.(label, button, web_view)
+let env.package.native.widgets.(visit, back, forward, reload)
+
+let rule := (
+  | box (bytes, bool, bool, u32, u32, bool, [rule])
+)
+
+// A scope has one root. Nested child selectors are resolved against that
+// parent only. A class in a sibling subtree cannot influence this layout.
+let {pub} layout :=
+  | (b : bytes) : view -> (
+    let _ := expect b "@scope";
+    let _ := expect b "(";
+    let _ := expect b ".";
+    let root := name b;
+    let _ := expect b ")";
+    let _ := expect b "{";
+    let _ := expect b ":scope";
+    let root_rule := declarations b root 0;
+    let _ := expect b "}";
+    let _ := expect b "<div";
+    let _ := require (same (class_name b) root);
+    let seen_web_view := alloc 1;
+    let tree := group b seen_web_view root_rule;
+    let _ := require (space b = 0);
+    let _ := require (get (seen_web_view, 0) = 1);
+    tree
+  )
+
+let declarations :=
+  | (b key : bytes) (depth : u32) : rule -> (
+    let _ := require (depth < 32);
+    let _ := expect b "{";
+    properties b key depth false false 0 0 false
+  )
+
+let properties :=
+  | (b key : bytes) (depth : u32) (flex vertical : bool) (gap pad : u32) (grow : bool)
+    : rule -> match true with
+    | _ when take b "display" -> (
+      let _ := expect b ":";
+      let _ := expect b "flex";
+      let _ := expect b ";";
+      properties b key depth true vertical gap pad grow
+    )
+    | _ when take b "flex-direction" -> (
+      let _ := expect b ":";
+      let is_column := match take b "column" with
+        | true  -> true
+        | false -> (let _ := expect b "row"; false);
+      let _ := expect b ";";
+      properties b key depth flex is_column gap pad grow
+    )
+    | _ when take b "gap" -> (
+      let n := length b;
+      properties b key depth flex vertical n pad grow
+    )
+    | _ when take b "padding" -> (
+      let n := length b;
+      properties b key depth flex vertical gap n grow
+    )
+    | _ when take b "flex" -> (
+      let _ := require (0 < depth);
+      let _ := expect b ":";
+      let _ := expect b "1";
+      let _ := expect b ";";
+      properties b key depth flex vertical gap pad true
+    )
+    | _ -> (
+      let nested := selectors b (depth + 1);
+      let _ := expect b "}";
+      box (key, flex, vertical, gap, pad, grow, nested)
+    )
+
+let length :=
+  | (b : bytes) : u32 -> (
+    let _ := expect b ":";
+    let n := pixels b;
+    let _ := expect b ";";
+    n
+  )
+
+let selectors :=
+  | (b : bytes) (depth : u32) : [rule] -> match take b ">" with
+    | false -> []
+    | true  -> (
+      let _ := expect b ".";
+      let key := name b;
+      let item := declarations b key depth;
+      let rest := selectors b depth;
+      let _ := require (unique rest key);
+      [item, ..rest]
+    )
+
+let unique :=
+  | (rules : [rule]) (key : bytes) : bool -> match rules with
+    | [] -> true
+    | [first, ..rest] -> match first with
+      | box (k, _, _, _, _, _, _) -> match same k key with
+        | true  -> false
+        | false -> unique rest key
+
+let class_name :=
+  | (b : bytes) : bytes -> (
+    let _ := attributes b;
+    match take b "class=\"" with
+      | false -> ""
+      | true -> (
+        let key := name b;
+        let _ := expect b "\"";
+        let _ := attributes b;
+        key
+      )
+  )
+
+let group :=
+  | (b seen_web_view : bytes) (spec : rule) : view -> match spec with
+    | box (_, flex, vertical, gap, pad, grow, nested) -> (
+      let _ := require flex;
+      let _ := expect b ">";
+      let children := items b seen_web_view nested;
+      let container := match vertical with
+        | true  -> column (gap, children)
+        | false -> row (gap, children);
+      decorate container pad grow
+    )
+
+let decorate :=
+  | (item : view) (pad : u32) (grow : bool) : view -> (
+    let padded := match pad with
+      | 0 -> item
+      | _ -> inset (pad, item);
+    match grow with
+      | true  -> expand padded
+      | false -> padded
+  )
+
+let items :=
+  | (b seen_web_view : bytes) (rules : [rule]) : [view] ->
+    match take b "</div>" with
+      | true -> []
+      | false -> (
+        let child := match take b "<div" with
+          | true  -> group b seen_web_view (select rules (class_name b))
+          | false -> leaf b seen_web_view rules;
+        [child, ..items b seen_web_view rules]
+      )
+
+let select :=
+  | (rules : [rule]) (key : bytes) : rule -> match rules with
+    | [] -> (
+      let _ := require (size key = 0);
+      box ("", false, false, 0, 0, false, [])
+    )
+    | [first, ..rest] -> match first with
+      | box (k, _, _, _, _, _, _) -> match same k key with
+        | true  -> first
+        | false -> select rest key
+
+let leaf :=
+  | (b seen_web_view : bytes) (rules : [rule]) : view -> (
+    let _ := expect b "<";
+    let tag := name b;
+    let spec := select rules (class_name b);
+    let item := match true with
+      | _ when same tag "span" -> label (caption b "</span>")
+      | _ when same tag "button" -> (
+        let act := command b;
+        button (caption b "</button>", act)
+      )
+      | _ when same tag "a" -> (
+        let target := address b "href=\"";
+        button (caption b "</a>", visit target)
+      )
+      | _ -> (
+        let _ := require (same tag "iframe");
+        let _ := require (get (seen_web_view, 0) = 0);
+        let _ := put (seen_web_view, 0, 1);
+        let target := address b "src=\"";
+        let _ := expect b "></iframe>";
+        web_view target
+      );
+    match spec with
+      | box (_, flex, vertical, gap, pad, grow, nested) -> (
+        let _ := require (gap = 0);
+        let _ := match flex with
+          | true  -> write 256
+          | false -> 0;
+        let _ := match vertical with
+          | true  -> write 256
+          | false -> 0;
+        let _ := match nested with
+          | [] -> 0
+          | [_, .._] -> write 256;
+        decorate item pad grow
+      )
+  )
+
+let caption :=
+  | (b end : bytes) : bytes -> (
+    let _ := expect b ">";
+    let text := field b 60;
+    let _ := expect b end;
+    text
+  )
+
+let command :=
+  | (b : bytes) : action -> (
+    let _ := expect b "data-action=\"";
+    match true with
+      | _ when take b "back\""    -> back
+      | _ when take b "forward\"" -> forward
+      | _ -> (let _ := expect b "reload\""; reload)
+  )
+
+let address :=
+  | (b attribute : bytes) : bytes -> (
+    let _ := expect b attribute;
+    let path := field b 34;
+    let _ := expect b "\"";
+    let _ := require (destination path);
+    path
+  )
+
+let {pub} destination :=
+  | (path : bytes) : bool -> match true with
+    | _ when size path = 0 -> false
+    | _ when 513 < size path -> false
+    | _ when get (path, 0) = 47 -> local_path path 1
+    | _ -> false
+
+let local_path :=
+  | (path : bytes) (i : u32) : bool -> match i = size path with
+    | true  -> true
+    | false -> match get (path, i) with
+      | 47 when get (path, i - 1) = 47 -> false
+      | 47 -> local_path path (i + 1)
+      | _ when name_byte (get (path, i)) -> local_path path (i + 1)
+      | _ -> false

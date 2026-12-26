@@ -63,4 +63,4 @@ counts and concatenate masks in original order. No overlap is required.
 
 [Canvas ImageData](https://html.spec.whatwg.org/multipage/canvas.html#imagedata)
 · [Simple alpha compositing](https://www.w3.org/TR/compositing-1/#simplealphacompositing)
-· [Test vectors](../../../../site/tests/pixels.mjs)
+· [Test vectors](../../../site/tests/pixels.mjs)

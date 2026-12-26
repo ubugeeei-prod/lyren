@@ -1,0 +1,68 @@
+// One row per effect, with one dependency byte per source and a pending flag.
+let {pub} capacity : u32 := 255
+
+let stride : u32 := capacity + 1
+
+// The host supplies a zeroed buffer of capacity * stride bytes.
+let {pub} graph_size : u32 := 65280
+
+// A read registers its source under the effect currently evaluating.
+let {pub} watch : mut (slice u8 graph_size) -> u32 -> u32 -> u32 / state :=
+  | g effect source when effect < capacity ∧ source < capacity ->
+    store g (effect * stride + source) 1
+  | _ _ _ -> 0
+
+let store : mut (slice u8 graph_size) -> u32 -> u8 -> u32 / state :=
+  | g i value when i < graph_size -> (
+    g[i] := value;
+    0
+  )
+  | _ _ _ -> 0
+
+// Clear the old read set and any pending work before rerunning or disposing.
+let {pub} forget : mut (slice u8 graph_size) -> u32 -> u32 / state :=
+  | g effect when effect < capacity -> clear_row g (effect * stride) stride
+  | _ _ -> 0
+
+let clear_row : mut (slice u8 graph_size) -> u32 -> u32 -> u32 / state :=
+  | g row left when 0 < left -> (
+    let _ := store g (row + left - 1) 0;
+    clear_row g row (left - 1)
+  )
+  | _ _ _ -> 0
+
+let {pub} change : mut (slice u8 graph_size) -> u32 -> u32 / state :=
+  | g source -> change_in g source capacity
+
+// Compact hosts can limit the scan to rows [0, count).
+let {pub} change_in : mut (slice u8 graph_size) -> u32 -> u32 -> u32 / state :=
+  | g source count when source < capacity ∧ count ≤ capacity ->
+    invalidate g source count
+  | _ _ _ -> 0
+
+let invalidate : mut (slice u8 graph_size) -> u32 -> u32 -> u32 / state :=
+  | g source left when 0 < left -> (
+    let row := (left - 1) * stride;
+    let _ := match marked g (row + source) with
+      | true  -> store g (row + capacity) 1
+      | false -> 0;
+    invalidate g source (left - 1)
+  )
+  | _ _ _ -> 0
+
+let marked : ref (slice u8 graph_size) -> u32 -> bool :=
+  | g i when i < graph_size -> decide_bool (g[i] = 1)
+  | _ _ -> false
+
+// A batch of writes sets the same flag. Only the first take consumes it.
+let {pub} take : mut (slice u8 graph_size) -> u32 -> bool / state :=
+  | g effect when effect < capacity -> (
+    let flag := effect * stride + capacity;
+    match marked g flag with
+      | true -> (
+        let _ := store g flag 0;
+        true
+      )
+      | false -> false
+  )
+  | _ _ -> false

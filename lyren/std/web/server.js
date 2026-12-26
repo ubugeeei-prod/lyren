@@ -29,8 +29,8 @@ export function documentPage({ markdown, contents, shell }) {
   const reader = component(contents)
   const frame = component(shell)
   return (input, { index, locale, slug }) => {
-    if (!Number.isInteger(index) || index < 0 || index >= 32 ||
-        !['ja','en'].includes(locale) || !/^[a-z0-9-]+$/.test(slug)) {
+    if (!Number.isInteger(index) || index < 0 || index >= 12 ||
+        !['ja','en'].includes(locale) || typeof slug !== 'string' || !/^[a-z0-9-]{1,64}$/.test(slug)) {
       throw Error('Invalid chapter')
     }
     const japanese = locale === 'ja'
@@ -40,6 +40,30 @@ export function documentPage({ markdown, contents, shell }) {
     const other = (japanese ? '' : '/ja') + '/learn/' + slug + '/'
     const child = reader([index + (japanese ? 32 : 0)], body)
     return decode.decode(frame([1, Number(japanese)], title, '\n', other, '\n', child))
+  }
+}
+
+// The Cache API may return a streamed body without a Content-Length.
+async function cachedPage(response) {
+  const reader = response.body?.getReader()
+  if (!reader) return null
+  const bytes = new Uint8Array(262144)
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return decode.decode(bytes.subarray(0, size))
+      if (value.length > bytes.length - size) {
+        reader.cancel().catch(() => {})
+        return null
+      }
+      bytes.set(value, size)
+      size += value.length
+    }
+  } catch {
+    return null
+  } finally {
+    reader.releaseLock()
   }
 }
 
@@ -54,13 +78,16 @@ export function createISR({ decision, fresh = 60, until = 86400, now = Date.now 
     const bytes = new Uint8Array(12)
     const words = new DataView(bytes.buffer)
     for (const [i, n] of [age, fresh, until].entries()) words.setUint32(4*i, n, true)
-    return action(bytes)[0]
+    const [mode] = action(bytes)
+    return mode === 0 || mode === 1 ? mode : 2
   }
 
   function regenerate(key, cache, render) {
     if (!pending.has(key)) {
       const job = Promise.resolve().then(render).then(async html => {
-        if (typeof html !== 'string' || !html) throw Error('Empty page')
+        if (typeof html !== 'string' || !html || encode.encode(html).length > 262144) {
+          throw Error('Invalid page')
+        }
         const headers = {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'public, max-age=' + until,
@@ -78,14 +105,18 @@ export function createISR({ decision, fresh = 60, until = 86400, now = Date.now 
   return async ({ key, cache, waitUntil, render }) => {
     let hit
     try { hit = await cache.match(key) } catch { /* Regenerate below. */ }
-    if (hit?.ok && hit.headers.has('x-lyren-time')) {
-      const age = Math.floor((now() - Number(hit.headers.get('x-lyren-time'))) / 1000)
+    const stamp = hit?.headers.get('x-lyren-time')
+    if (hit?.status === 200 && /^(0|[1-9][0-9]{0,15})$/.test(stamp) &&
+        Number.isSafeInteger(Number(stamp)) &&
+        hit.headers.get('content-type') === 'text/html; charset=utf-8') {
+      const age = Math.floor((now() - Number(stamp)) / 1000)
       const mode = age >= 0 && age <= 0xffffffff ? status(age) : 2
       if (mode < 2) {
-        const html = await hit.text()
+        const html = await cachedPage(hit)
+        if (!html) return { html: await regenerate(key, cache, render), state: 'miss' }
         if (mode === 1) {
-          waitUntil(regenerate(key, cache, render).catch(error => {
-            console.warn('Page revalidation failed', error.message)
+          waitUntil(regenerate(key, cache, render).catch(() => {
+            console.warn('Page revalidation failed')
           }))
         }
         return { html, state: mode === 0 ? 'hit' : 'stale' }

@@ -1,0 +1,183 @@
+// The web filter calls markup for source and literal for holes. Keep holes
+// length-delimited until a label or a URL consumes them. Their bytes can
+// never form a tag, an action name, a selector or a closing quote.
+let env.std.text.utf8.(utf8_valid_prefix)
+
+// Two u32 cursors precede the payload. Leave the last byte zero so the
+// scanner can stop at the end even when the payload is exactly 16 KiB.
+let payload_start := 8
+
+let payload_limit := 16384
+
+let frame_size := 5
+
+let {pub} buffer :=
+  | () : bytes -> (
+    let b := alloc (payload_start + payload_limit + 1);
+    let _ := put4 (b, 0, payload_start);
+    let _ := put4 (b, 4, payload_start);
+    b
+  )
+
+let {pub} require :=
+  | (ok : bool) : u32 -> match ok with
+    | true  -> 0
+    | false -> write 256
+
+let {pub} markup :=
+  | (b text : bytes) : u32 -> append b text false
+
+let {pub} literal :=
+  | (b text : bytes) : u32 -> append b text true
+
+// The only unframed interpolation allowed by style is an unsigned decimal.
+let {pub} decimal_text :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal_text b (n / 10);
+    let i := get4 (b, 4);
+    let _ := require (i + 1 < size b);
+    let _ := put (b, i, 48 + n % 10);
+    put4 (b, 4, i + 1)
+  )
+
+let append :=
+  | (b text : bytes) (hole : bool) : u32 -> (
+    let start := get4 (b, 4);
+    let i := match hole with
+      | true  -> start + frame_size
+      | false -> start;
+    let _ := require (i < size b);
+    let _ := require (size text < size b - i);
+    let _ := require (utf8_valid_prefix text = size text);
+    let _ := match hole with
+      | false -> 0
+      | true  -> (let _ := put (b, start, 31); put4 (b, start + 1, size text));
+    let _ := copy text 0 b i (size text);
+    put4 (b, 4, i + size text)
+  )
+
+let copy :=
+  | (src : bytes) (i : u32) (out : bytes) (j n : u32) : u32 -> match n with
+    | 0 -> j
+    | _ -> match get (src, i) with
+      | 0  -> write 256
+      | 31 -> write 256
+      | _  -> (
+        let _ := put (out, j, get (src, i));
+        copy src (i + 1) out (j + 1) (n - 1)
+      )
+
+let {pub} same :=
+  | (a b : bytes) : bool -> match size a = size b with
+    | true  -> prefix a 0 b 0
+    | false -> false
+
+let prefix :=
+  | (b : bytes) (start : u32) (word : bytes) (i : u32) : bool -> match true with
+    | _ when i = size word -> true
+    | _ when get (b, start + i) = get (word, i) -> prefix b start word (i + 1)
+    | _ -> false
+
+let {pub} space :=
+  | (b : bytes) : u32 -> skip b (get4 (b, 0))
+
+let skip :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 9  -> skip b (i + 1)
+    | 10 -> skip b (i + 1)
+    | 13 -> skip b (i + 1)
+    | 32 -> skip b (i + 1)
+    | _  -> (let _ := put4 (b, 0, i); get (b, i))
+
+let {pub} take :=
+  | (b word : bytes) : bool -> (
+    let _ := space b;
+    let i := get4 (b, 0);
+    match prefix b i word 0 with
+      | true  -> (let _ := put4 (b, 0, i + size word); true)
+      | false -> false
+  )
+
+let {pub} expect :=
+  | (b word : bytes) : u32 -> require (take b word)
+
+let {pub} attributes :=
+  | (b : bytes) : u32 -> (
+    let i := get4 (b, 0);
+    match space b with
+      | 62 -> 0
+      | _  -> require (i < get4 (b, 0))
+  )
+
+let {pub} name :=
+  | (b : bytes) : bytes -> (
+    let i := get4 (b, 0);
+    let _ := require (9 < get (b, i) - 48);
+    let end := name_end b i;
+    let _ := require (i < end);
+    let _ := put4 (b, 0, end);
+    slice b i end
+  )
+
+let slice :=
+  | (b : bytes) (start end : u32) : bytes -> (
+    let out := alloc (end - start);
+    let _ := copy b start out 0 (size out);
+    out
+  )
+
+let name_end :=
+  | (b : bytes) (i : u32) : u32 -> match name_byte (get (b, i)) with
+    | true  -> name_end b (i + 1)
+    | false -> i
+
+let {pub} name_byte :=
+  | (c : u32) : bool -> match c with
+    | 45 -> true
+    | 95 -> true
+    | _ when c - 97 < 26 -> true
+    | _ when c - 65 < 26 -> true
+    | _ -> c - 48 < 10
+
+let {pub} pixels :=
+  | (b : bytes) : u32 -> (
+    let _ := require (space b - 48 < 10);
+    let n := decimal b (get4 (b, 0)) 0;
+    let _ := expect b "px";
+    n
+  )
+
+let decimal :=
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) - 48 < 10 with
+    | true -> (
+      let next := n * 10 + get (b, i) - 48;
+      let _ := require (next < 65536);
+      decimal b (i + 1) next
+    )
+    | false -> (let _ := put4 (b, 0, i); n)
+
+// Compact the already consumed part in place, stripping only the frames.
+// A quote or '<' inside a hole stays an ordinary UTF-8 byte.
+let {pub} field :=
+  | (b : bytes) (delimiter : u32) : bytes -> (
+    let at := get4 (b, 0);
+    let end := collect b delimiter at at;
+    slice b at end
+  )
+
+let collect :=
+  | (b : bytes) (delimiter i j : u32) : u32 -> match get (b, i) with
+    | 0 -> write 256
+    | _ when get (b, i) = delimiter -> (let _ := put4 (b, 0, i); j)
+    | 31 -> (
+      let payload := i + frame_size;
+      let limit := get4 (b, 4);
+      let _ := require (payload < limit + 1);
+      let n := get4 (b, i + 1);
+      let _ := require (n < limit - payload + 1);
+      let end := copy b payload b j n;
+      collect b delimiter (payload + n) end
+    )
+    | _ -> (let _ := put (b, j, get (b, i)); collect b delimiter (i + 1) (j + 1))

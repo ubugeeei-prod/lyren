@@ -57,7 +57,7 @@ tab bodies stay visible.
 ## Validation
 
 The [gallery](../../../../site/ui/showcase.lyr) pairs each
-[validation rule](../validate.lyr) with its localized message. Put the
+[validation rule](../../text/validate.lyr) with its localized message. Put the
 field and its validation declaration in the same form. For example,
 the gallery's `validation` writer accepts the following ordered rules.
 

@@ -1,98 +1,80 @@
 # Web expressions
 
-[web.lyr](web.lyr) is an opt-in source filter for trusted S0 pages. It runs
-before the [private template filter](README.md). No change to C0 is required.
-Triple double quotes delimit a multiline string. Ordinary quoted strings,
-comments and declarations pass through unchanged.
+A `template` writes HTML, a `style` writes CSS and a standalone triple-quoted
+string produces a byte string. Both writers return zero. A page and its
+stylesheet usually have separate entry points, as in the
+[component gallery](../../std/web/ui/README.md).
 
-[card.lyr](card.lyr) is a complete component example. Build it with
-the Linux x86-64 host tools produced by the site's bootstrap.
+~~~lyren
+let menu :=
+  | (title : bytes) (links : [(bytes, bytes)]) : u32 -> template """
+    <nav>
+      <h2>{{title}}</h2>
+      {{each links with
+        | ((path, label) : (bytes, bytes)) -> template """
+          <a href="{{path}}">{{label}}</a>
+        """
+      }}
+    </nav>
+  """
+
+let menu_css :=
+  | () : u32 -> style ("nav", """
+    :scope {
+      display: grid;
+      gap: 1rem;
+
+      > a {
+        color: inherit;
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+  """)
+~~~
+
+## Build a writer
+
+Run `bash site/build.sh` once from the repository root on Linux x86-64.
+The [builder](../../../site/tools/build.lyr) retains the host binaries in
+`site/.work/host`. The following commands build the streaming filter and
+render [a card](card.lyr).
 
 ~~~sh
+set -eo pipefail
 host=site/.work/host
 mkdir -p .work
-"$host/c0" < lyren/compiler/macros/web.lyr | "$host/filter" > .work/web
+bash .x/join.sh --tools "$host" lyren/compiler/macros/web.files |
+  "$host/c0_wide" | "$host/filter" > .work/web
 chmod 700 .work/web
 cat lyren/compiler/macros/card.lyr lyren/std/web/server.lyr |
   .work/web | "$host/c0" | "$host/filter" > .work/card
 chmod 700 .work/card
 .work/card
-# The full site build runs the native macro suite in site/tests/macros.lyr.
 ~~~
 
-~~~lyren
-let heading :=
-  | (title : bytes) : u32 -> template """
-    <header>
-      <h2>{{title}}</h2>
-    </header>
-  """
+Use the complete [manifest](web.files). The join step checks and lowers
+[queue/slots.lyr](queue/slots.lyr) from full Lyren. The [scanner](web.lyr)
+and [clause emitter](web_control.lyr) still use S0 and generate S0 source.
+The [site generator](../../../site/tools/ssg.lyr) also runs the
+[UTF-8 adapter](../../std/doc/source.lyr) after expansion and before C0.
 
-let styles :=
-  | () : u32 -> style (card, """
-    h2 { color: navy }
-  """)
-~~~
+## Strings and indentation
 
-Both expressions write to the current byte stream and return zero. Render
-styles into a separate stylesheet. The example wraps the rule in
-`@scope (.card) {…}`. Use `style """h2 { color: navy }"""` for unscoped CSS.
-Scope names follow S0 identifier spelling. CSS is static and trusted.
+`"""…"""` and `dedent """…"""` produce the same `bytes` value at compile
+time, with literal braces. Backslashes are ordinary content. Six consecutive
+quotes encode three quotes. Single and paired quotes inside a body need no
+escaping. In a template or style, write `{{{{` for two literal opening braces.
 
-* Write six consecutive double quotes to include three literal double quotes.
-  Single and paired quotes inside the body need no escaping. In HTML and CSS,
-  write `{{{{` for two literal opening braces.
-* HTML holes accept a single caller name. The generated call to
-  [web_text](../../std/web/server.lyr) requires bytes. C0 checks every
-  argument when compiling the residual source. Use holes for text or
-  quoted, inert attribute values. Do not put them in script, style, event
-  handlers, tag names, or unquoted attributes. Validate URL schemes separately.
-* The caller supplies trusted `web_raw` and `web_text` bindings. To combine
-  with private templates, feed web output to the private filter, then C0.
-  Its existing 32,768-byte expansion bound applies. The site's UTF-8
-  adapter belongs after web expansion and before ASCII-only readers.
-* The filter bounds input and staged output separately at 122,879 bytes.
-  A failure writes a diagnostic ending in an offset and exits nonzero.
-  Discard stdout on failure. Offsets count original bytes from zero except
-  output overflow, which reports the output limit. C0 diagnostics refer
-  to the generated source. The source adapter can impose a smaller bound.
-
-See [the component collection](../../std/web/ui/README.md) for a complete
-page and separate CSS entry point.
-
-## Multiline strings
-
-A standalone triple-quoted string produces ordinary `bytes` at compile time.
-Braces stay literal and no stream bindings are needed. The explicit form
-`dedent """…"""` has the same meaning. The following value contains one
-newline and two spaces before the second line.
-
-~~~lyren
-let example :=
-  | () : bytes -> """
-    let main :=
-      | () -> write 76
-  """
-~~~
-
-The same rule applies to `template`, `style` and scoped styles. Start the
-body with LF or CRLF and put the closing delimiter on its own line. When all
-nonblank lines share a nonempty prefix of spaces or tabs, the filter removes
-the first and final line breaks and strips the longest shared prefix from
-each line. A blank line loses up to that many spaces or tabs. Interior line
-breaks, relative indentation and trailing spaces survive. Place an extra
-empty line before the closing delimiter for a final LF.
-
-Tabs and spaces compare byte for byte. Single-line, flush-left, blank-only
-and mixed blocks without a common prefix keep their original whitespace.
-
-## Control the output indent
-
-Pass `indent` immediately before the string. A decimal integer from 0 to 64
-adds that many spaces to each nonblank source line after the shared prefix
-is removed. Zero is the default. With `indent := keep` the filter preserves
-all source whitespace, including the first and final line breaks and any
-spaces before the closing delimiter.
+For automatic dedent, start with LF or CRLF and put the closing delimiter on
+its own line. The filter strips the first and last line breaks and the
+longest nonempty prefix of spaces and tabs shared by nonblank lines. Tabs
+compare byte for byte. Blank lines lose up to that many whitespace bytes.
+Interior line breaks and trailing spaces survive. Leave one extra empty line
+for a final newline. Single-line strings and blocks without a shared margin
+retain their whitespace.
 
 ~~~lyren
 let item :=
@@ -102,29 +84,105 @@ let item :=
     </li>
   """)
 
-let rules :=
-  | () : u32 -> style (card, indent := 2, """
-    h2 { color: navy }
-  """)
-
 let source :=
   | () : bytes -> dedent (indent := keep, """
     verbatim
   """)
 ~~~
 
-For `title` equal to `Lyren & Vega`, the item writes these three lines.
+Place `indent` immediately before the string. An integer from 0 through 64
+adds that many spaces to each nonblank source line after dedent. Zero is
+the default. `keep` preserves even the outer breaks and closing indentation.
+A runtime value is written once at the hole. Its own newlines receive no
+extra spaces.
 
-~~~html
-  <li>
-    Lyren &amp; Vega
-  </li>
+## Match and each
+
+A `match` uses Lyren patterns and guards. HTML arms can return a byte
+expression or a nested template. The filter locates the clauses and C0
+checks the residual patterns, expressions and types.
+
+~~~lyren
+let status :=
+  | (ready : bool) (message : bytes) : u32 -> template """
+    {{match true with
+      | _ when ready -> template """<b>{{message}}</b>"""
+      | _ -> "Waiting"
+    }}
+  """
 ~~~
 
-The four spaces before the title come from the template. A newline inside
-`title` receives no extra spaces. The value still goes through `web_text`.
-The stylesheet prefixes rules inside the scope. A class named `indent`
-remains valid in `style (indent, """h2 {}""")`.
+An `each` takes a list and one binding. A bare name binds `bytes` in HTML
+and `u32` in CSS. Annotate the binding for products as in `menu`. The body
+can also be a `match`. Each helper is a separate tail-recursive function
+in its declaring module. Pass local data through the list items, since the
+helper does not capture local variables. An empty list writes nothing.
 
-The [native macro tests](../../../site/tests/macros.lyr) check the expanded
-bytes, rendered output, whitespace boundaries and diagnostic offsets.
+When a control begins a dedented line after only spaces or tabs, its nested
+multiline fragments inherit that column. A block loop separates successive
+items with LF and that indentation. Inline loops concatenate their results.
+A hole such as `{{each}}` still refers to the caller's variable.
+
+## Scope and CSS
+
+An unqualified `style """…"""` emits global CSS. A bare scope name such as
+`style (card, """…""")` selects `.card`. A quoted scope accepts a comma-separated
+list of simple roots such as `"header, #boot, .ly-Title2"`. Each name starts
+with an ASCII letter or underscore, followed by letters, digits, underscores
+or hyphens. The filter checks the roots and emits a native CSS `@scope`.
+Use `:scope` for the root. The browser resolves nested selectors and media
+rules inside the block.
+
+A dedented scope with zero pad gets an extra two spaces inside the wrapper.
+For an explicit pad, use `style (card, indent := 4, """…""")`.
+A CSS arm can select a static quoted string or a nested `style`. Only the
+current numeric item may interpolate into a stylesheet. It writes unsigned
+decimal digits.
+
+~~~lyren
+let delays :=
+  | () : u32 -> style (card, """
+    {{each [1, 2, 3] with
+      | i -> style """
+        :scope > span:nth-child({{i}}) {
+          animation-delay: calc({{i}} * 60ms);
+        }
+      """
+    }}
+  """)
+~~~
+
+## Writer ABI and safety
+
+Use trusted template and style sources. The
+[server](../../std/web/server.lyr) supplies `web_raw : bytes -> u32` for
+static content, `web_text : bytes -> u32` for escaped text and
+`web_number : u32 -> u32` for numeric CSS. A plain HTML hole takes a single
+name. Byte-valued arms and holes escape HTML text and quoted inert
+attributes. Check URL schemes separately. Keep untrusted values out of
+scripts, styles, event handlers, element names and unquoted attributes.
+
+Build [web_native.files](web_native.files) with the same join command for
+buffered writers. As in [desktop.lyr](../../std/native/desktop.lyr), create
+`buf` and bind `web_raw` to `markup buf` and `web_text` to `literal buf`.
+Generated loops receive `buf` explicitly and bind `decimal_text buf` for CSS.
+The [native stream](../../std/native/stream.lyr) frames literal values
+separately from trusted markup.
+
+## Limits and tests
+
+The filter accepts up to 122,879 input bytes and stages at most 122,879
+output bytes. NUL is reserved. A clause can nest 32 fragments. Later stages
+have independent limits, including C0 expression depth and the site's
+81,919-byte ASCII adapter output. On rejection, discard stdout. It contains
+a reason and a zero-based source byte offset after `@`. Expansion overflow
+reports the output limit. C0 diagnostics refer to generated source.
+
+A queued loop stores two words, the source offset doubled plus its mode
+(HTML 0, CSS 1) and the one-based column (zero for inline). The queue holds
+15,360 entries and drains before a module boundary or end of input. Its
+tail can grow during emission of nested loops. The
+[arithmetic proofs](../../std/proof/web.lyr) cover key recovery, slot bounds
+and column arithmetic. The [macro tests](../../../site/tests/macros.lyr)
+exercise the real filter and compiled output, including
+[nested loops and guarded selection](../../../site/tests/controls.lyr).
