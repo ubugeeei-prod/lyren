@@ -68,6 +68,10 @@ value (2, 2, 7, 11)
   element. The checker keeps the buffer and the length as they are until then. `xs` may
   be a field here, and in a write and an exchange.
   [lent_elements.lyr](lent_elements.lyr) does it.
+- **Lending a field.** `f p.xs` for a `mut` input hands on the word of the vector that the
+  field has now, as for a `ref` one. The buffer may move while f pushes, but the block
+  behind the word stays, so nothing is copied back. An f that writes the whole vector, as
+  `xs := e;`, takes the place of the word instead.
 - **Exchanges.** `mem.swap v[i] v[j]` and `mem.replace v[i] e` check each index against
   the length and then read and write the words in the buffer, as for an array. For an
   element with owners, and for a field as `v[i].b`, the words have places in the block of
