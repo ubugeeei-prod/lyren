@@ -2,6 +2,7 @@
 
 [Contracts](../spec/extensions.md). Promote each row into the graph runner
 when its profile becomes readable. These rows report no implementation passes.
+The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/README.md).
 
 | ID | Setup and observation |
 | --- | --- |

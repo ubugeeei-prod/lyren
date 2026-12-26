@@ -107,7 +107,8 @@ The parts of a program have [fixed addresses](layout.lyr). Nothing is below the
 stack, and nothing for 4 GiB behind the start of the memory unless the module asks
 for it. So the code compares no address and no stack pointer. An access outside of
 the memory faults, and [linux.lyr](linux.lyr) has a handler on a second stack that
-ends the program as a trap. A fault below the stack means that it is full. An
+ends the program as a trap. A fault below the stack means that it is full, which only a
+module without a [room](../../system/README.md#linux) can reach. An
 access at a literal address is decided when the program is lowered.
 
 ## Units

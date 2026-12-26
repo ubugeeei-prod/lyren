@@ -1,0 +1,59 @@
+// How large the stack of a program for Linux is. It ends at a fixed address and grows
+// down, so everything behind it stays where it is. A module that counts the room for its
+// frames gets as much as bound.lyr finds for its functions, or it becomes no program.
+// Any other module gets 8 MiB, and the code finds out when they are full.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.machine.tables
+
+let env.package.machine.prices
+
+let env.package.machine.allowance
+
+let env.package.machine.bound
+
+let env.package.system.addresses
+
+let usual := 8388608
+
+// So much is left when the functions find no more room. The routines for the streams and
+// the ways out need less than 1 KiB of it, and no single frame is larger than 2 KiB.
+let spare := 32768
+
+let most  := addresses.stack_end - addresses.lowest_stack
+
+// Choose the size once every function has its code and main is known. This is work, so
+// it can have to wait for the next run.
+let {pub} choose :=
+  | (b : bytes) (so_far : allowance.progress) (main : u32) : allowance.answer ->
+    match cells.load4 b places.room with
+    | 0 -> keep b usual
+    | _ -> (
+      let cost := prices.module b prices.choosing;
+      match allowance.function b so_far cost with
+        | allowance.later -> allowance.later
+        | allowance.now   -> (
+          let needed := bound.of b main (most - spare);
+          needed + spare |> whole_parts |> keep b
+        )
+    )
+
+let keep :=
+  | (b : bytes) (n : u32) : allowance.answer -> (
+    let _ := cells.store4 b tables.stack n;
+    allowance.now
+  )
+
+// Each part of a program starts at a multiple of the largest page of a system.
+let whole_parts :=
+  | (n : u32) : u32 -> (n + 65535) / 65536 * 65536
+
+// Where the stack ends at the bottom. Nothing is below it.
+let {pub} lowest :=
+  | (b : bytes) : u32 -> addresses.stack_end - cells.load4 b tables.stack
+
+// The lowest place that a function may reach which calls another one.
+let {pub} limit :=
+  | (b : bytes) : u32 -> lowest b + spare

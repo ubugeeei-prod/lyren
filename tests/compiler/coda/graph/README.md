@@ -43,6 +43,8 @@ hold.
 | [most](modules/most.json) | The largest memory and its last bytes |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
 | [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
+| [nested](modules/nested.json) | Two calls that fill the room, tail calls in a circle, and cycles of calls whose charges show no bound |
+| [wide](modules/wide.json) | More calls than a stack of 8 MiB holds, and all of them have room |
 | [charges](modules/charges.json) | Units and room in each size that an instruction of aarch64 can hold, and those that it cannot |
 | [places](modules/places.json) | Addresses that are literals, checks behind a comparison, and a routine for a byte with all registers in use |
 | [spent](modules/spent.json), [pages](modules/pages.json) | All units of a program, with no memory and with 17 pages |

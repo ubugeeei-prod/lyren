@@ -1,0 +1,290 @@
+// How deep the stack of a program can get, from the frames that the functions have at
+// last and from the charges of the module. The module admits only calls whose charges fit
+// into its room, so a program that charges for each cycle of calls has a bound.
+//
+// The deepest way through calls without a charge is the *stretch* of the function where
+// it starts, with the frame of that function. There is none if such calls form a cycle.
+// A tail call adds nothing, since the other function takes the place of the frame. So a
+// cycle of tail calls alone does no harm.
+//
+// The stack is the stretch of `main` and one more for each call whose charge is held.
+// All of these charges together are at most the room. So at most
+//
+//   stretch of main + the largest (stretch of the callee / charge of the call) * room
+//
+// bytes are in use at once. If the calls of a module form no cycle at all, the deepest
+// way through all of them is the bound, whatever the charges say.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.graph.names
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.calls_out
+
+// The most bytes that the frames of a run take together, or a refusal if nothing shows
+// that they are at most so many. This takes the place of the module and of the tables
+// for one function, so every function must have its code.
+let {pub} of :=
+  | (b : bytes) (main most : u32) : u32 -> (
+    let even := calls_out.collect b main;
+    match stretches b every_call with
+      | true  -> stretch b main |> must_fit most
+      | false -> match even with
+        | false -> text.stop "unsupported recursion with an uneven charge"
+        | true  -> match stretches b free_call with
+          | false -> text.stop "unsupported recursion without a charge"
+          | true  -> (
+            let first := stretch b main |> must_fit most;
+            first + held b 0 0 (most - first)
+          )
+  )
+
+let must_fit :=
+  | (most n : u32) : u32 -> match most < n with
+    | true  -> text.stop "unsupported size of the stack"
+    | false -> n
+
+// Which calls make a way longer.
+let kind := (
+  | every_call
+  | free_call
+)
+
+let is_followed :=
+  | (b : bytes) (which : kind) (at : u32) : bool -> match which with
+    | every_call -> true
+    | free_call  -> calls_out.amount b at = 0
+
+// Find the stretch of each function that `main` reaches. The answer is false if one of
+// them has none. Functions that call each other in a cycle are a *group*. This is the
+// search of Tarjan, which completes a group once it knows all groups that this one calls.
+let stretches :=
+  | (b : bytes) (which : kind) : bool -> (
+    let _ := cells.store4 b tables.numbered     0;
+    let _ := cells.store4 b tables.member_count 0;
+    let _ := names.count b |> restart b 0;
+    names.count b |> each_group b which 0
+  )
+
+let restart :=
+  | (b : bytes) (f count : u32) : u32 -> match f with
+    | _ when f = count -> 0
+    | _ -> (
+      let _ := set_number b f 0;
+      restart b (f + 1) count
+    )
+
+let each_group :=
+  | (b : bytes) (which : kind) (f count : u32) : bool -> match f with
+    | _ when f = count -> true
+    | _ when number b f = 0 -> match calls_out.is_reached b f with
+      | false -> each_group b which (f + 1) count
+      | true  -> (
+        let _ := open b 0 f;
+        match search b which 1 with
+          | false -> false
+          | true  -> each_group b which (f + 1) count
+      )
+    | _                     -> each_group b which (f + 1) count
+
+// A step of the search has a function and the next of its calls. The function gets the
+// next number, and it waits among the members until its group is complete.
+let open :=
+  | (b : bytes) (depth f : u32) : u32 -> (
+    let n     := cells.load4 b tables.numbered + 1;
+    let count := cells.load4 b tables.member_count;
+    let at    := tables.steps + 8 * depth;
+    let _     := cells.store4 b tables.numbered n;
+    let _     := set_number  b f n;
+    let _     := set_lowest  b f n;
+    let _     := set_waiting b f 1;
+    let _     := cells.store b (tables.members + 2 * count) f;
+    let _     := cells.store4 b tables.member_count (count + 1);
+    let _     := cells.store4 b at f;
+    names.code b f |> cells.store4 b (at + 4)
+  )
+
+let search :=
+  | (b : bytes) (which : kind) (depth : u32) : bool -> match depth with
+    | 0 -> true
+    | _ -> (
+      let step := tables.steps + 8 * (depth - 1);
+      let f    := cells.load4 b step;
+      let at   := cells.load4 b (step + 4);
+      match calls_out.is_end b at with
+        | true  -> match close b which depth f with
+          | false -> false
+          | true  -> search b which (depth - 1)
+        | false -> (
+          let _ := cells.store4 b (step + 4) (at + calls_out.entry_size);
+          match is_followed b which at with
+            | false -> search b which depth
+            | true  -> calls_out.target b at |> look_at b depth f |> search b which
+        )
+    )
+
+// Follow a call from f to g. Return how many steps are open now.
+let look_at :=
+  | (b : bytes) (depth f g : u32) : u32 -> match number b g with
+    | 0 -> (
+      let _ := open b depth g;
+      depth + 1
+    )
+    | _ -> (
+      let _ := match is_waiting b g with
+        | true  -> number b g |> lower b f
+        | false -> 0;
+      depth
+    )
+
+let lower :=
+  | (b : bytes) (f n : u32) : u32 -> match n < lowest b f with
+    | true  -> set_lowest b f n
+    | false -> 0
+
+// All calls of f are known. It completes a group if none of its members has a way to a
+// function in front of f.
+let close :=
+  | (b : bytes) (which : kind) (depth f : u32) : bool -> match lowest b f with
+    | _ when lowest b f = number b f -> (
+      let count := cells.load4 b tables.member_count;
+      let found := deepest b which f count 0;
+      match found with
+        | _ when found = endless -> false
+        | _ -> (
+          let _ := complete b f found count;
+          true
+        )
+    )
+    | _ -> (
+      let over := cells.load4 b (tables.steps + 8 * (depth - 2));
+      let _    := lowest b f |> lower b over;
+      true
+    )
+
+let endless := 4294967295
+
+let member :=
+  | (b : bytes) (k : u32) : u32 -> cells.load b (tables.members + 2 * k)
+
+// The deepest way from any of the members, of which f is the first one. All of them get
+// it, since a tail call can lead from each to every other one.
+let deepest :=
+  | (b : bytes) (which : kind) (f count most : u32) : u32 -> (
+    let g    := member b (count - 1);
+    let at   := names.code b g;
+    let own  := frame b g;
+    let more := larger most own |> through b which at own;
+    match g with
+      | _ when g = f -> more
+      | _            -> deepest b which f (count - 1) more
+  )
+
+let through :=
+  | (b : bytes) (which : kind) (at own most : u32) : u32 ->
+    match calls_out.is_end b at with
+    | true  -> most
+    | false -> (
+      let next := match is_followed b which at with
+        | false -> most
+        | true  -> behind b at own |> larger most;
+      through b which (at + calls_out.entry_size) own next
+    )
+
+// A call that stays in the group can happen again and again.
+let behind :=
+  | (b : bytes) (at own : u32) : u32 -> (
+    let g := calls_out.target b at;
+    match calls_out.way_of b at with
+      | calls_out.keeps  -> match is_waiting b g with
+        | true  -> endless
+        | false -> own + stretch b g
+      | calls_out.reuses -> match is_waiting b g with
+        | true  -> 0
+        | false -> stretch b g
+  )
+
+let larger :=
+  | (a c : u32) : u32 -> match a < c with
+    | true  -> c
+    | false -> a
+
+let complete :=
+  | (b : bytes) (f found count : u32) : u32 -> (
+    let g := member b (count - 1);
+    let _ := set_stretch b g found;
+    let _ := set_waiting b g 0;
+    match g with
+      | _ when g = f -> cells.store4 b tables.member_count (count - 1)
+      | _            -> complete b f found (count - 1)
+  )
+
+// What the calls with a charge can add in all. The room divided by a charge is rounded
+// up, so no way with different charges gets beyond the largest product.
+let held :=
+  | (b : bytes) (f sum most : u32) : u32 -> match f with
+    | _ when f = names.count b -> sum
+    | _ -> match calls_out.is_reached b f with
+      | false -> held b (f + 1) sum most
+      | true  -> (
+        let more := names.code b f |> held_from b sum most;
+        held b (f + 1) more most
+      )
+
+let held_from :=
+  | (b : bytes) (sum most at : u32) : u32 -> match calls_out.is_end b at with
+    | true  -> sum
+    | false -> (
+      let charge := calls_out.amount b at;
+      let next   := match charge with
+        | 0 -> sum
+        | _ -> (
+          let own := calls_out.target b at |> stretch b;
+          repeated b charge most own |> larger sum
+        );
+      held_from b next most (at + calls_out.entry_size)
+    )
+
+// A function without a call can have no frame at all.
+let repeated :=
+  | (b : bytes) (charge most own : u32) : u32 -> (
+    let count := (cells.load4 b places.room - 1) / charge + 1;
+    match own with
+      | 0 -> 0
+      | _ when most / own < count -> must_fit 0 1
+      | _                         -> count * own
+  )
+
+let frame :=
+  | (b : bytes) (f : u32) : u32 -> bank.word * names.frame b f
+
+let number :=
+  | (b : bytes) (f : u32) : u32 -> cells.load4 b (tables.reach f)
+
+let set_number :=
+  | (b : bytes) (f n : u32) : u32 -> cells.store4 b (tables.reach f) n
+
+let lowest :=
+  | (b : bytes) (f : u32) : u32 -> cells.load4 b (tables.reach f + 4)
+
+let set_lowest :=
+  | (b : bytes) (f n : u32) : u32 -> cells.store4 b (tables.reach f + 4) n
+
+let stretch :=
+  | (b : bytes) (f : u32) : u32 -> cells.load4 b (tables.reach f + 8)
+
+let set_stretch :=
+  | (b : bytes) (f n : u32) : u32 -> cells.store4 b (tables.reach f + 8) n
+
+let is_waiting :=
+  | (b : bytes) (f : u32) : bool -> cells.load b (tables.reach f + 14) = 1
+
+let set_waiting :=
+  | (b : bytes) (f n : u32) : u32 -> cells.store b (tables.reach f + 14) n

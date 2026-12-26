@@ -23,6 +23,7 @@ built.
 | | `choose` | Write which call comes next, in front of its inputs |
 | | `enter` | Write the call. Its answer is zero or less if it failed |
 | `start` | `exits` | Write the [ways out](#how-a-program-ends) that all functions share |
+| | `prepare` | Find what the end of the program needs to know about all functions, or say that this has to wait for the next run |
 | | `main` | Write what runs first, and return its place and the one after the code |
 | `object` | `program` | Print the file |
 
@@ -53,6 +54,13 @@ A program needs no library and no loader. It makes four or six
 [calls of the system](linux/calls.lyr), whose numbers the module `linux` of the processor
 has. All its [addresses](linux/addresses.lyr) are fixed, and the layout of the processor
 divides the region that the system gives. An answer below zero is an error.
+
+The stack ends at a fixed address and grows down. [capacity.lyr](linux/capacity.lyr) says how
+far. A module with a `room` gets [as much as its calls can take](../machine/README.md#the-bound-of-the-stack)
+and 32 KiB for the routines of the streams and the ways out. It gets no program if nothing
+shows a bound, or if that is more than 247 MiB. So the stack of such a program is never full. Any
+other module gets 8 MiB and finds out when they are full. Below the stack at least 7 MiB of
+addresses do not exist.
 
 The numbers in the header of the file have the [order](order.lyr) of the processor, the
 lowest byte first or the highest one.
