@@ -36,7 +36,8 @@ jump_behind | turns | record 289 12 268 | unsupported record 289
 
 `record` has the place, the operation and the operand of a record, `byte` the
 offset and the value of a byte, and `size` cuts the image. `table` writes a table of
-imports in front, with a number and the first record for two of them.
+imports in front, with a number and the first record for two of them. The image of
+[meets.lyr](programs/meets.lyr) is too much as it is, so its line changes nothing.
 
 A line of [processes.txt](processes.txt) gives [asks.lyr](programs/asks.lyr) such a table.
 Two of its functions become [imports](../../../../coda/lift/README.md#processes) this way:

@@ -49,7 +49,6 @@ narrow it down to an input.
 | `W...` | The [witness](../../machine/README.md#witness) refused the spots |
 | `unsupported exports` | The module has another export than `main`, or `main` has inputs or results |
 | `unsupported size` | The code does not fit into its space, or a function passes more than 488 values |
-| `unsupported number of debts` | A function would need more than 64 [stubs](#units) |
 
 ## Programs of lyr build
 
@@ -65,15 +64,15 @@ lyr build //tono:solver --profile release
 
 [optimize.lyr](../../../lyren/build/optimize.lyr) runs the three tools of the
 package. If one of them refuses the image, `lower` makes the program, and a line
-says why. Here a list with 200 numbers needs more
+says why. Here a list with 1,100 numbers needs more
 [words of the stack](../../lift/README.md#answers) than the lifter follows:
 
 ```text
-   Plain  //app:main  lift unsupported record 375
-   Built  /home/user/demo/.work/release/app/main  42755 bytes
+   Plain  //app:main  lift unsupported record 1273
+   Built  /home/user/demo/.work/release/app/main  221763 bytes
 ```
 
-With `lyr --ai` it is `{"plain":"lift unsupported record 375"}`.
+With `lyr --ai` it is `{"plain":"lift unsupported record 1273"}`.
 
 The program computes the same as one of `lower`, which calls the system for each
 byte of output. Here the bytes wait until the program reads more input, ends or has
@@ -158,7 +157,9 @@ callers know.
 
 Nobody can see the difference. Output waits for the payment. A trap with an open
 debt goes over a stub that pays first, and if the units are not there, the run had
-ended before the trap. An access has no branch, so a table behind the code says
+ended before the trap. A function has room for the stubs of 64 debts behind its code. A
+trap with a further one has its stub right behind the check, and the branch of a check
+that holds leads over it. An access has no branch, so a table behind the code says
 which debt holds from which address on, and the handler looks it up.
 
 ## Bytes for a stream

@@ -373,15 +373,31 @@ let {pub} trap :=
     | 0 -> jumps.to_known b branch tables.trap to
     | _ -> (
       let k := find b (now b) (cells.load4 b trap_count) 0;
-      jumps.branch b branch (traps + 8 * k + 4) to
+      match k with
+        | _ when k = most_traps -> trap_here b branch to
+        | _                     -> jumps.branch b branch (traps + 8 * k + 4) to
     )
+
+// Without room for another debt, the code that knows it stands right here, and the
+// opposite branch leads over it.
+let trap_here :=
+  | (b : bytes) (branch to : u32) : u32 -> match branch with
+    | _ when branch = branches.jump -> leave_owing b (now b) to
+    | _ -> (
+      let over := branches.wait b (branches.unless branch) 0 to;
+      let next := leave_owing b (now b) over;
+      let _    := branches.aim b (over - 4) next;
+      next
+    )
+
+let leave_owing :=
+  | (b : bytes) (n to : u32) : u32 ->
+    encoder.literal b bank.spare n 0 to |> jumps.to_known b branches.jump tables.owing
 
 let find :=
   | (b : bytes) (n count k : u32) : u32 -> match k with
+    | _ when k = most_traps -> k
     | _ when k = count -> (
-      let _ := match k with
-        | _ when k = most_traps -> text.stop "unsupported number of debts"
-        | _                     -> 0;
       let _ := cells.store4 b (traps + 8 * k) n;
       let _ := cells.store4 b (traps + 8 * k + 4) 0;
       let _ := cells.store4 b trap_count (count + 1);
@@ -400,8 +416,7 @@ let close_from :=
     | _ -> (
       let n := cells.load4 b (traps + 8 * k);
       jumps.settle b (traps + 8 * k + 4) to
-        |> encoder.literal b bank.spare n 0
-        |> jumps.to_known b branches.jump tables.owing
+        |> leave_owing b n
         |> close_from b count (k + 1)
     )
 
