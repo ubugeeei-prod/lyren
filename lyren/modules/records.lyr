@@ -39,26 +39,70 @@ let say_given :=
 let label_of :=
   | (b e : bytes) (field : u32) : u32 -> field_name b (field_element e field)
 
-// The label of a field: its name, unless S0 cannot read that.
+// The label of a field: its name, unless S0 cannot read that. Encode unreadable
+// labels deterministically from their bytes so labeled products match across uses.
 let say_label :=
   | (b o : bytes) (name : u32) : u32 -> match readable b name with
     | true  -> say_spelled b o name
-    | false -> say_made o "field" name
+    | false -> (
+      let _ := say o "field_";
+      let _ := say_label_bytes b o (node_start b name) (node_end b name);
+      say o "_at0"
+    )
 
-// value.field opens the record: S0 has no other way to read one field.
+let say_label_bytes :=
+  | (b o : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let c := source_byte b i;
+      let _ := match c with
+        | 95                 -> say o "__"
+        | _ when c - 97 < 26 -> put_byte o c
+        | _ when c - 48 < 10 -> put_byte o c
+        | _ -> (
+          let _ := put_byte o 95;
+          let _ := say_number o c;
+          put_byte o 95
+        );
+      say_label_bytes b o (i + 1) stop
+    )
+
+// value.field opens the record or labeled product: S0 has no other way to read one field.
 let say_field :=
   | (b e o : bytes) (node at : u32) : u32 -> (
     let base  := first_child b node;
     let label := next_sibling b base;
     let t     := node_type b e base;
-    let field := field_spelled b e label (fields_of e t);
-    match field with
+    match type_kind e t with
+      | 44 when 0 < component_label e t -> say_product_field b e o node base label t at
+      | _ -> (
+        let field := field_spelled b e label (fields_of e t);
+        match field with
+          | 0 -> unsupported e missing_expression at
+          | _ -> (
+            let _ := say o "(let ";
+            let _ := say_named b e o (declaration_name e (type_first e t)) at;
+            let _ := say o " (";
+            let _ := say_label b o (label_of b e field);
+            let _ := say o " := ";
+            let _ := say_made o "field" node;
+            let _ := say o ", ..) := ";
+            let _ := say_expression b e o base;
+            let _ := say o "; ";
+            let _ := say_made o "field" node;
+            put_byte o 41
+          )
+      )
+  )
+
+let say_product_field :=
+  | (b e o : bytes) (node base label t at : u32) : u32 -> (
+    let part := part_spelled b e label t;
+    match part with
       | 0 -> unsupported e missing_expression at
       | _ -> (
-        let _ := say o "(let ";
-        let _ := say_named b e o (declaration_name e (type_first e t)) at;
-        let _ := say o " (";
-        let _ := say_label b o (label_of b e field);
+        let _ := say o "(let (";
+        let _ := say_label b o (component_label e part);
         let _ := say o " := ";
         let _ := say_made o "field" node;
         let _ := say o ", ..) := ";
@@ -68,6 +112,12 @@ let say_field :=
         put_byte o 41
       )
   )
+
+let part_spelled :=
+  | (b e : bytes) (name part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ when same_name b name (component_label e part) -> part
+    | _ -> part_spelled b e name (type_second e part)
 
 // The field of a record that a name spells, or zero.
 let field_spelled :=

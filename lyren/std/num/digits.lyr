@@ -1,7 +1,12 @@
 // Numerals of words: the digits that spell a word, and the word that the
-// digits of a text spell. The digits above 9 are the letters a to f, which
-// are small when written and of either case when read.
-let env.package.text.scan
+// digits of a text spell. The pure word and slice-reading operations live in
+// env.std.num.words (full dialect); this module passes them on and provides
+// the allocating and in-place byte-spelling functions.
+let {public} env.package.num.words.(
+  decimal_at, decimal_span, digit, digit_value, hex_value, mark, no_digit,
+  numeral, other, parse_binary, parse_decimal, parse_hexadecimal, places,
+  read_binary, read_decimal, read_hexadecimal, spells, symbol, too_large, value,
+)
 
 // Spell a word without zeros in front.
 let {public} binary      := spelled 2
@@ -12,12 +17,6 @@ let {public} hexadecimal := spelled 16
 
 let spelled :=
   | (base word : u32) : bytes -> fixed base (places 1 base word) word
-
-// How many digits a word needs, counted from 1.
-let places :=
-  | (sum base word : u32) : u32 -> match word with
-    | _ when word < base -> sum
-    | _                  -> places (sum + 1) base (word / base)
 
 // Spell the last digits of a word, as many as the first input says. A word
 // that needs fewer gets zeros in front.
@@ -60,114 +59,3 @@ let fill :=
       let _ := put (text, stop - 1, symbol (word % base));
       fill base text start (stop - 1) (word / base)
     )
-
-// The character of a digit below 16.
-let {public} symbol :=
-  | (number : u32) : u32 -> match number with
-    | _ when number < 10 -> 48 + number
-    | _                  -> 87 + number
-
-// A character of a text, which can be a digit.
-let {public} mark := (
-  | digit u32
-  | other
-)
-
-// The digit below 16 that a character stands for.
-let {public} value :=
-  | (code : u32) : mark -> match true with
-    | _ when code - 48 < 10 -> digit (code - 48)
-    | _ when code - 97 < 6  -> digit (code - 87)
-    | _ when code - 65 < 6  -> digit (code - 55)
-    | _                     -> other
-
-// What a text spells: a word and the index after its last digit, no digit
-// at an index that needs one, or a number that no word holds, again with the
-// index after its last digit.
-let {public} numeral := (
-  | spells    (word : u32, stop : u32)
-  | no_digit  u32
-  | too_large u32
-)
-
-// Read the longest numeral that starts at an index.
-let {public} read_decimal :=
-  | (text : bytes) (at : u32) : numeral -> (
-    let stop := scan.past_digits text at;
-    match at with
-      | _ when at = stop -> no_digit at
-      | _                -> decimal_until text stop at 0
-  )
-
-let decimal_until :=
-  | (text : bytes) (stop at word : u32) : numeral -> match at with
-    | _ when at = stop -> spells (word := word, stop := stop)
-    | _ -> (
-      let next := get (text, at) - 48;
-      match word with
-        | _ when (4294967295 - next) / 10 < word -> too_large stop
-        | _ -> decimal_until text stop (at + 1) (word * 10 + next)
-    )
-
-let {public} read_binary      := numeral_at 2
-
-let {public} read_hexadecimal := numeral_at 16
-
-let numeral_at :=
-  | (base : u32) (text : bytes) (at : u32) : numeral ->
-    match digit_at base text at with
-      | digit first -> extended base text (at + 1) first
-      | other       -> no_digit at
-
-let extended :=
-  | (base : u32) (text : bytes) (at word : u32) : numeral ->
-    match digit_at base text at with
-      | other -> spells (word := word, stop := at)
-      | digit next -> match word with
-        | _ when (4294967295 - next) / base < word ->
-          too_large (digits_end base text at)
-        | _ -> extended base text (at + 1) (word * base + next)
-
-let digits_end :=
-  | (base : u32) (text : bytes) (at : u32) : u32 ->
-    match digit_at base text at with
-      | digit _ -> digits_end base text (at + 1)
-      | other   -> at
-
-let digit_at :=
-  | (base : u32) (text : bytes) (at : u32) : mark -> match at with
-    | _ when at < size text -> match value (get (text, at)) with
-      | other -> other
-      | digit number -> match number with
-        | _ when number < base -> digit number
-        | _                    -> other
-    | _                     -> other
-
-// What the digits from an index on spell, modulo 2^32. No digit spells 0. It
-// is for a text whose numerals are known to fit, such as the output of
-// another tool, and scan.past_digits has the index after them.
-let {public} decimal_at :=
-  | (text : bytes) (at : u32) : u32 -> decimal_from text at 0
-
-let decimal_from :=
-  | (text : bytes) (at word : u32) : u32 -> match at with
-    | _ when at < size text -> match true with
-      | _ when get (text, at) - 48 < 10 ->
-        decimal_from text (at + 1) (word * 10 + get (text, at) - 48)
-      | _                               -> word
-    | _                     -> word
-
-// Read a text that is one numeral from end to end.
-let {public} parse_binary      := parse 2
-
-let {public} parse_decimal     := parse 10
-
-let {public} parse_hexadecimal := parse 16
-
-let parse :=
-  | (base : u32) (text : bytes) : numeral -> (
-    let stop := digits_end base text 0;
-    match stop with
-      | _ when stop = size text -> numeral_at base text 0
-      | _                       -> no_digit stop
-  )
