@@ -428,7 +428,7 @@ supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `str.bytes`, `str.from_utf8` and `string.view` on [texts](../.x/spec/14-data.md#operations-of-the-prelude),
 `atomic.new`, `atomic.load` and
 the other operations on [atomic cells](atomics.md),
-`log : string -> () / log`, `fail : a -> b / fail a`, which raises its
+`log : string -> () / log`, of which a call only reads the text, `fail : a -> b / fail a`, which raises its
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
 `f32 : f32 -> f32` and `f64 : f64 -> f64`, `checked.add`, `overflowing.add` and `saturating.add` on two integers of

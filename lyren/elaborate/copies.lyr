@@ -22,17 +22,17 @@ let has_part_duty :=
       | true  -> true
       | false -> has_duty e (type_second e t)
 
-// Scalars, shared loans, texts, ranges of octets and functions copy, but for a function
+// Scalars, shared loans, a str, ranges of octets and functions copy, but for a function
 // that a call may consume, see calls.lyr. An option, 7, a result, 33, a product, 44, a
 // sum, 43, and a record copy when all their parts do. So does an explicit layout of a
 // record, 27.
 //
-// These never copy: a type of its own, as handle in let handle := new u32, an exclusive
-// loan, 9, a future, 14, and a task, 51, which have one owner, a cell, 15 or 52, whose
-// copy would split its state, a box and a vector, 29 and 30, which own their storage, a
-// linear value, 58, and a type parameter, 42, or an application of one, 48, which may
-// stand for any of them. An unsolved type, 11, is not known to copy. Nor does an
-// alloc_error, 56, whose alternatives no chapter gives.
+// These never copy: a string, 3, which owns its text, a type of its own, as handle in
+// let handle := new u32, an exclusive loan, 9, a future, 14, and a task, 51, which have
+// one owner, a cell, 15 or 52, whose copy would split its state, a box and a vector, 29
+// and 30, which own their storage, a linear value, 58, and a type parameter, 42, or an
+// application of one, 48, which may stand for any of them. An unsolved type, 11, is not
+// known to copy. Nor does an alloc_error, 56, whose alternatives no chapter gives.
 //
 // An array, 46, of values that copy copies too, wherever it stands in a value. A write
 // changes it in place, so each copy has elements of its own, see copies_shared.
@@ -40,6 +40,7 @@ let copyable :=
   | (e : bytes) (t : u32) : bool -> (
     let r := resolve e t;
     match type_kind e r with
+      | 3  -> false
       | 7  -> copyable e (type_first e r)
       | 27 -> copyable e (type_first e r)
       | 10 when walks_plainly e -> opposite (limited e r)
@@ -57,10 +58,10 @@ let copyable :=
       | 56                -> false
       | 58                -> false
       | 33                -> parts_copy e r
-      | 44                -> product_copies e r
+      | 44                -> parts_copy e r
       | 6 when branch e 0  -> ascended e (record_copies e (fields_of e r))
       | 43 when branch e 0 -> ascended e (sum_copies e r)
-      | 46 when branch e 0 -> ascended e (part_copies e (type_first e r))
+      | 46 when branch e 0 -> ascended e (copyable e (type_first e r))
       | 6  -> false
       | 43 -> false
       | 46 -> false
@@ -126,28 +127,8 @@ let payloads_keep_array :=
       | _               -> payloads_keep_array e t next
   )
 
-// Whether a part of a result, a record or a sum copies. A string owns its text, so it
-// moves in one of these. Alone, in a product and in an option it still copies, which
-// chapter 21 does not allow: the modules that use one twice have to change first.
-let part_copies :=
-  | (e : bytes) (t : u32) : bool -> (
-    let r := resolve e t;
-    match type_kind e r with
-      | 3  -> false
-      | 7  -> part_copies e (type_first e r)
-      | 44 -> parts_copy e r
-      | _  -> copyable e r
-  )
-
 // The two parts of a result, or a component of a product and what follows it.
 let parts_copy :=
-  | (e : bytes) (t : u32) : bool -> match branch e 0 with
-    | false -> false
-    | true  -> match ascended e (part_copies e (type_first e t)) with
-      | true  -> part_copies e (type_second e t)
-      | false -> false
-
-let product_copies :=
   | (e : bytes) (t : u32) : bool -> match branch e 0 with
     | false -> false
     | true  -> match ascended e (copyable e (type_first e t)) with
@@ -164,7 +145,7 @@ let record_copies :=
 let fields_copy :=
   | (e : bytes) (field : u32) : bool -> match field with
     | 0 -> true
-    | _ -> match part_copies e (field_type e field) with
+    | _ -> match copyable e (field_type e field) with
       | true  -> fields_copy e (next_field e field)
       | false -> false
 
@@ -184,7 +165,7 @@ let payloads_copy :=
     let payload := payload_type e constructor t nowhere;
     let copies  := match payload with
       | 0 -> true
-      | _ -> part_copies e payload;
+      | _ -> copyable e payload;
     let next := later_constructor e (type_second e t) constructor;
     match true with
       | _ when opposite copies -> false

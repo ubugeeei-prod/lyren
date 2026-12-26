@@ -20,34 +20,34 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `take_input` | `() -> result (option bytes) u32 / io` | The next bytes of the standard input, or `none` at its end |
 | `take_file` | `string -> result bytes u32 / fs.read` | All bytes of a file |
 | `give_bytes` | `u32 -> bytes -> result () u32 / io` | Writes the bytes to a stream: 1 is the output, 2 the error stream |
-| `give_text` | `u32 -> string -> result () u32 / io` | The same for a text |
-| `put_file` | `string -> bytes -> result () u32 / fs.write` | The bytes become the whole file, which is new or loses what it held |
-| `put_text` | `string -> string -> result () u32 / fs.write` | The same for a text |
-| `run_program` | `u32 -> string -> result u32 u32 / process` | Runs a program to its end and gives its status |
-| `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / process` | Runs a program as `run_program` does. In the first input 1 passes the environment on, 2 more takes what the program writes to its output, which is empty otherwise, and 4 more gives the program an input |
+| `give_text` | `u32 -> ref string -> result () u32 / io` | The same for a text |
+| `put_file` | `ref string -> bytes -> result () u32 / fs.write` | The bytes become the whole file, which is new or loses what it held |
+| `put_text` | `ref string -> ref string -> result () u32 / fs.write` | The same for a text |
+| `run_program` | `u32 -> ref string -> result u32 u32 / process` | Runs a program to its end and gives its status |
+| `run_command` | `u32 -> u32 -> ref string -> result (u32, string) u32 / process` | Runs a program as `run_program` does. In the first input 1 passes the environment on, 2 more takes what the program writes to its output, which is empty otherwise, and 4 more gives the program an input |
 | `take_time` | `() -> (u32, u32) / clock` | Seconds and nanoseconds of a clock that never goes back |
 | `take_random` | `u32 -> result bytes u32 / random` | As many bytes that nobody can guess |
-| `take_text` | `string -> result string u32 / fs.read` | The text of a file, or `err 84` if it is no UTF-8 |
-| `take_facts` | `u32 -> string -> result (u32, u32, u32, u32, u32, u32) u32 / fs.read` | The mode, the nanoseconds of the last change, the size and the seconds of that change. The last two are two words each, the low one first. A first input of 1 goes along a link and 0 does not |
-| `take_names` | `string -> result string u32 / fs.read` | What a directory holds: for each name a letter for its kind, the name and a NUL. The letters are `f`, `d`, `l` for a link, `o` for anything else and `?` if the file system does not say |
-| `take_link` | `string -> result string u32 / fs.read` | The text that a link keeps |
+| `take_text` | `ref string -> result string u32 / fs.read` | The text of a file, or `err 84` if it is no UTF-8 |
+| `take_facts` | `u32 -> ref string -> result (u32, u32, u32, u32, u32, u32) u32 / fs.read` | The mode, the nanoseconds of the last change, the size and the seconds of that change. The last two are two words each, the low one first. A first input of 1 goes along a link and 0 does not |
+| `take_names` | `ref string -> result string u32 / fs.read` | What a directory holds: for each name a letter for its kind, the name and a NUL. The letters are `f`, `d`, `l` for a link, `o` for anything else and `?` if the file system does not say |
+| `take_link` | `ref string -> result string u32 / fs.read` | The text that a link keeps |
 | `take_folder` | `() -> result string u32 / fs.read` | The directory in which the program runs |
-| `make_folder` | `u32 -> string -> result () u32 / fs.write` | Makes a directory with this mode |
-| `set_mode` | `u32 -> string -> result () u32 / fs.write` | Gives what stands at the path this mode |
-| `drop_file` | `string -> result () u32 / fs.write` | Removes a file or a link |
-| `drop_folder` | `string -> result () u32 / fs.write` | Removes an empty directory |
-| `drop_tree` | `string -> result () u32 / fs.read, fs.write` | Removes a directory and all that is in it. It opens each directory below the one that holds it and goes along no link, so another program cannot lead it elsewhere |
-| `move_path` | `string -> string -> result () u32 / fs.write` | Gives a file or a directory another path |
-| `link_path` | `string -> string -> result () u32 / fs.write` | Gives a file a second path |
-| `point_path` | `string -> string -> result () u32 / fs.write` | Makes a link with the first text at the second path |
-| `save_text` | `u32 -> string -> string -> result () u32 / fs.write` | The text becomes the file, goes to its end or becomes a new file: 0, 1 or 2 |
-| `save_bytes` | `u32 -> string -> bytes -> result () u32 / fs.write` | The same for bytes |
-| `copy_path` | `string -> string -> result () u32 / fs.read, fs.write` | The second path gets the bytes and the mode of the first |
+| `make_folder` | `u32 -> ref string -> result () u32 / fs.write` | Makes a directory with this mode |
+| `set_mode` | `u32 -> ref string -> result () u32 / fs.write` | Gives what stands at the path this mode |
+| `drop_file` | `ref string -> result () u32 / fs.write` | Removes a file or a link |
+| `drop_folder` | `ref string -> result () u32 / fs.write` | Removes an empty directory |
+| `drop_tree` | `ref string -> result () u32 / fs.read, fs.write` | Removes a directory and all that is in it. It opens each directory below the one that holds it and goes along no link, so another program cannot lead it elsewhere |
+| `move_path` | `ref string -> ref string -> result () u32 / fs.write` | Gives a file or a directory another path |
+| `link_path` | `ref string -> ref string -> result () u32 / fs.write` | Gives a file a second path |
+| `point_path` | `ref string -> ref string -> result () u32 / fs.write` | Makes a link with the first text at the second path |
+| `save_text` | `u32 -> ref string -> ref string -> result () u32 / fs.write` | The text becomes the file, goes to its end or becomes a new file: 0, 1 or 2 |
+| `save_bytes` | `u32 -> ref string -> bytes -> result () u32 / fs.write` | The same for bytes |
+| `copy_path` | `ref string -> ref string -> result () u32 / fs.read, fs.write` | The second path gets the bytes and the mode of the first |
 | `give_turn` | `() -> () / async` | The other tasks of the scope run before the caller goes on, see [turns](../interpret/ownership.md#turns-of-tasks) |
 | `pass_time` | `u32 -> u32 -> () / async` | The caller goes on once so many seconds and nanoseconds have passed, and the other tasks run until then, see [times](../generate/turns.md#tasks-that-wait-for-the-host) |
-| `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / async, process` | The same as above, and the other tasks run until the program ends, see [programs](../generate/turns.md#programs-beside-the-tasks) |
+| `run_command` | `u32 -> u32 -> ref string -> result (u32, string) u32 / async, process` | The same as above, and the other tasks run until the program ends, see [programs](../generate/turns.md#programs-beside-the-tasks) |
 | `take_file` | `string -> result bytes u32 / async, fs.read` | The same as above, and the other tasks run until the file is read, see [files](../generate/turns.md#files-beside-the-tasks) |
-| `take_text` | `string -> result string u32 / async, fs.read` | The same for the text of a file |
+| `take_text` | `ref string -> result string u32 / async, fs.read` | The same for the text of a file |
 | `open_port`, `read_port`, `drop_peer`, `take_peer`, `call_peer`, `hear_peer`, `tell_peer` | See [connections](#connections) | Connections over TCP |
 
 - An `err` holds the number that the system gives the error.
@@ -75,11 +75,11 @@ A port and a connection are numbers, which the system gives. A program should us
 
 | Operation | Type | Answer |
 | --- | --- | --- |
-| `open_port` | `string -> u32 -> result u32 u32 / net` | Listens at an address and a port, where 0 stands for a free one |
+| `open_port` | `ref string -> u32 -> result u32 u32 / net` | Listens at an address and a port, where 0 stands for a free one |
 | `read_port` | `u32 -> result u32 u32 / net` | The number of the port at which a listener is |
 | `drop_peer` | `u32 -> result () u32 / net` | Closes a listener or a connection. Any other descriptor stays open and is an error |
 | `take_peer` | `u32 -> result u32 u32 / async, net` | The next caller of a listener |
-| `call_peer` | `string -> u32 -> result u32 u32 / async, net` | A connection to an address and a port |
+| `call_peer` | `ref string -> u32 -> result u32 u32 / async, net` | A connection to an address and a port |
 | `hear_peer` | `u32 -> u32 -> result bytes u32 / async, net` | The next bytes, at most as many as the second input says and at most 65,536. None mean that the other end sends no more. Who wants 0 has none at once |
 | `tell_peer` | `u32 -> bytes -> result u32 u32 / async, net` | How many of the bytes the system took. 0 means that there was no room and now there is |
 

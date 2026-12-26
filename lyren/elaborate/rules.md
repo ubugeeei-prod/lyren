@@ -553,23 +553,21 @@ have the rules for [guards and patterns](guards.md) and for
   entry that only passes on a function that takes the default is
   rejected when the type comes first, and accepted when the function
   does, since the entry then lacks the function's `diverge`.
-- **Ownership.** [copies.lyr](copies.lyr) tells what copies. A record, a sum, a
-  result, an option and a product copy when all their parts do, and a value of a `new`
-  type, an exclusive loan and an unsolved type never do. An array copies
-  if its elements do, wherever it stands. A `string` still copies unless a record, a sum
-  or a result holds it. A consuming use moves the place, and
-  any later use of it is rejected, unless its type was unsolved and turned
-  out to copy. While the type is unsolved, a use that needs a copy is
-  unsupported. A `ref` input lends its argument, a
-  `mut` input lends it exclusively and a call lends the function. An
-  exclusive loan given to a `ref` input is reborrowed for reading, unless
-  the input takes that loan whole, as `ref (mut t)` does, and a shared
-  loan given to a `mut` input is a type error. A match owns its
-  subject. Arms are alternatives: each starts from the moved states
-  before the match, and afterwards a place counts as moved if any arm
-  moved it. A declared value can be lent but never moved out.
-  [MEM.OWN](../.x/tests/ownership/owners/uses.lyr) shows the moves and
-  the loans below.
+- **Ownership.** [copies.lyr](copies.lyr) tells what copies. A record, a sum, a result,
+  an option and a product copy when all their parts do, and a value of a `new` type, an
+  exclusive loan and an unsolved type never do. An array copies if its elements do,
+  wherever it stands. A `string` owns its text and moves, while `log`, an operation of
+  the host, a hole of a text, `=` and an order only read it, and a `str` copies. A
+  consuming use moves the place, and any later use of it is rejected, unless its type
+  was unsolved and turned out to copy. While the type is unsolved, a use that needs a
+  copy is unsupported. A `ref` input lends its argument, a `mut` input lends it
+  exclusively and a call lends the function. An exclusive loan given to a `ref` input is
+  reborrowed for reading, unless the input takes that loan whole, as `ref (mut t)` does,
+  and a shared loan given to a `mut` input is a type error. A match owns its subject.
+  Arms are alternatives: each starts from the moved states before the match, and
+  afterwards a place counts as moved if any arm moved it. A declared value can be lent
+  but never moved out. [MEM.OWN](../.x/tests/ownership/owners/uses.lyr) shows the moves
+  and the loans below.
 - **Borrow-checking boundary.** The call checks below cover a fragment of
   the [target algorithm](../.x/spec/26-destruction.md#borrow-checking).
   They follow loans forward through one clause, by place and not by field:

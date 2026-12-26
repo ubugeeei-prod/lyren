@@ -9,6 +9,7 @@ let operation_type :=
     let word := prim type_u32;
     let text := prim type_string;
     let unit := prim type_unit;
+    let lent := lent_text e at;
     match asked_operation code with
       | op_none     -> 0
       | op_argument -> request_type e word (option_type e text at) host_io at
@@ -21,36 +22,36 @@ let operation_type :=
         request_type e text whole host_fs_read at
       )
       | op_give_bytes  -> passed_type e word (stream_type e (byte_type e at) at) at
-      | op_give_text   -> passed_type e word (stream_type e text at) at
+      | op_give_text    -> passed_type e word (stream_type e lent at) at
       | op_put_file    -> saved_type e (byte_type e at) at
-      | op_put_text    -> saved_type e text at
+      | op_put_text     -> saved_type e lent at
       | op_run_program -> (
         let status := number_result e word at;
-        passed_type e word (request_type e text status host_process at) at
+        passed_type e word (request_type e lent status host_process at) at
       )
       | op_take_time   -> request_type e unit (words_type e 2 at) host_clock at
       | op_take_random -> (
         let drawn := number_result e (byte_type e at) at;
         request_type e word drawn host_random at
       )
-      | op_take_text   -> read_type e text at
+      | op_take_text    -> read_type e lent at
       | op_take_facts  -> (
         let facts := number_result e (words_type e 6 at) at;
-        passed_type e word (request_type e text facts host_fs_read at) at
+        passed_type e word (request_type e lent facts host_fs_read at) at
       )
-      | op_take_names  -> read_type e text at
-      | op_take_link   -> read_type e text at
+      | op_take_names   -> read_type e lent at
+      | op_take_link    -> read_type e lent at
       | op_take_folder -> read_type e unit at
       | op_make_folder -> passed_type e word (changed_type e at) at
       | op_set_mode    -> passed_type e word (changed_type e at) at
       | op_drop_file   -> changed_type e at
       | op_drop_folder -> changed_type e at
-      | op_move_path   -> saved_type e text at
-      | op_link_path   -> saved_type e text at
-      | op_point_path  -> saved_type e text at
-      | op_save_text   -> passed_type e word (saved_type e text at) at
+      | op_move_path    -> saved_type e lent at
+      | op_link_path    -> saved_type e lent at
+      | op_point_path   -> saved_type e lent at
+      | op_save_text    -> passed_type e word (saved_type e lent at) at
       | op_save_bytes  -> passed_type e word (saved_type e (byte_type e at) at) at
-      | op_copy_path    -> passed_type e text (both_ways_type e at) at
+      | op_copy_path    -> passed_type e lent (both_ways_type e at) at
       | op_drop_tree    -> both_ways_type e at
       | op_give_turn   -> new_type e type_arrow unit unit effect_async at
       | op_pass_time   -> (
@@ -64,19 +65,19 @@ let operation_type :=
       | op_run_command -> command_type e (request_of host_process) at
       | op_pass_file   -> (
         let whole := number_result e (byte_type e at) at;
-        waiting_read_type e whole at
+        waiting_read_type e text whole at
       )
-      | op_pass_text   -> waiting_read_type e (number_result e text at) at
+      | op_pass_text   -> waiting_read_type e lent (number_result e text at) at
       | op_open_port   -> (
         let port := number_result e word at;
-        passed_type e text (request_type e word port host_net at) at
+        passed_type e lent (request_type e word port host_net at) at
       )
       | op_read_port   -> request_type e word (number_result e word at) host_net at
       | op_drop_peer   -> request_type e word (number_result e unit at) host_net at
       | op_take_peer   -> peer_type e word (number_result e word at) at
       | op_call_peer   -> (
         let last := peer_type e word (number_result e word at) at;
-        passed_type e text last at
+        passed_type e lent last at
       )
       | op_hear_peer   -> (
         let heard := number_result e (byte_type e at) at;
@@ -88,6 +89,12 @@ let operation_type :=
       )
   )
 
+// An operation only reads the texts that it is given, so it takes a loan of each. One
+// that gives bytes takes the path itself, since the bytes would else count as a loan of
+// it.
+let lent_text :=
+  | (e : bytes) (at : u32) : u32 -> new_type e type_ref (prim type_string) 0 0 at
+
 let command_type :=
   | (e : bytes) (row at : u32) : u32 -> (
     let text   := prim type_string;
@@ -95,15 +102,15 @@ let command_type :=
     let output := new_type e type_product text 0 0 at;
     let ended  := new_type e type_product word output 0 at;
     let answer := number_result e ended at;
-    let last   := new_type e type_arrow text answer row at;
+    let last   := new_type e type_arrow (lent_text e at) answer row at;
     passed_type e word (passed_type e word last at) at
   )
 
 // The type of an operation that reads a file while the other tasks run.
 let waiting_read_type :=
-  | (e : bytes) (whole at : u32) : u32 -> (
+  | (e : bytes) (input whole at : u32) : u32 -> (
     let row := merge_words e effect_async (request_of host_fs_read);
-    new_type e type_arrow (prim type_string) whole row at
+    new_type e type_arrow input whole row at
   )
 
 // The type of the last input of an operation that waits for another program.
@@ -139,14 +146,14 @@ let saved_type :=
   | (e : bytes) (data at : u32) : u32 -> (
     let done := number_result e (prim type_unit) at;
     let last := request_type e data done host_fs_write at;
-    passed_type e (prim type_string) last at
+    passed_type e (lent_text e at) last at
   )
 
 // The type of an operation that changes what stands at a path.
 let changed_type :=
   | (e : bytes) (at : u32) : u32 -> (
     let done := number_result e (prim type_unit) at;
-    request_type e (prim type_string) done host_fs_write at
+    request_type e (lent_text e at) done host_fs_write at
   )
 
 // The type of the last input of an operation that reads the file system to change it:
@@ -155,7 +162,7 @@ let both_ways_type :=
   | (e : bytes) (at : u32) : u32 -> (
     let done := number_result e (prim type_unit) at;
     let row  := merge_words e (request_of host_fs_read) (request_of host_fs_write);
-    new_type e type_arrow (prim type_string) done row at
+    new_type e type_arrow (lent_text e at) done row at
   )
 
 // So many numbers in a row.

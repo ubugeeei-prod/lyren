@@ -46,7 +46,7 @@ The program has the streams of this one. Its environment is empty unless
 `with_environment` passes that of this program on:
 
 ```lyren
-let listed : string -> result u8 io_error / process :=
+let listed : ref string -> result u8 io_error / process :=
   | dir -> program "/bin/ls" |> with_argument "-l" |> with_argument dir |> run
 ```
 
@@ -71,7 +71,7 @@ More of these functions change a command before it runs:
 | `with_input text` | The text as its whole input, instead of the input of this program |
 
 ```lyren
-let sorted : string -> result finished io_error / process :=
+let sorted : ref string -> result finished io_error / process :=
   | text -> tool "sort" |> with_variable "LC_ALL" "C" |> with_input text |> output
 ```
 
