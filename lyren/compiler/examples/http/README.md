@@ -55,9 +55,6 @@ Observed on 26 December 2026 at `ef86996`:
 - **The program ends.** Nothing gives back a text that was built. After about 140,000
   answers of `/` the server stops with `the text space is full` and status 3. With
   `lyr build --memory 1024` it is 559,000.
-- **A local arena costs a few bytes for good.** Each opening keeps a copy of its name in
-  the memory behind the machine. A loop that opens `arena 10` ends after about 398,000 rounds
-  with status 1 and no message. So `input.lyr` opens one only for a request in pieces.
 - **`tcp.accept` takes no handler with `state`.** That is unsupported `sync` for any function
   that waits and takes another one. So a seat asks the operations of the host itself, and
   the promise that a connection is closed is gone.
