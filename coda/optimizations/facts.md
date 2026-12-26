@@ -142,7 +142,7 @@ effect `fail bounds`.
 | | |
 | --- | --- |
 | Fact | An interval for a value at this point, such as 0 ≤ n < 1000. |
-| Today | The checker types the guard and [`checked.add`](../../lyren/elaborate/rules.md). It keeps no range. In Coda, the pass [`ranges`](../graph/README.md#bounds-of-numbers) finds intervals inside one function and drops the test of a sum that cannot wrap. |
+| Today | The checker types the guard and [`checked.add`](../../lyren/elaborate/rules.md). It keeps no range. In Coda, the pass [`ranges`](../graph/bounds.md) finds intervals inside one function and drops the test of a sum that cannot wrap. |
 | Missing | Intervals of inputs, results and loops, and lemmas for products and other nonlinear terms. |
 | In Coda | The verifier recomputes intervals from constants, widths and dominating branches. Only a lemma needs a certificate. |
 | Recheck | The same computation in the verifier. |
