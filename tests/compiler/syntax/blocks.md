@@ -27,6 +27,9 @@ A third run reads [steps.txt](steps.txt), whose steps lack the
 same source with a `;` at the places of the missing nodes. The last two cases are
 controls: another error and two fields without a comma keep the first reading.
 
+A fourth run reads [ungrouped.txt](ungrouped.txt), whose steps and constructors lack the
+[parentheses around them](../../../lyren/syntax/ungrouped.md). Its last case is a control.
+
 The `b` mode of [drawn.lyr](drawn.lyr) draws 120 programs and writes each twice
 from the same draws, once with signs and once with columns, comments and line
 breaks at random places. A bar, a pipe and a body start no line further left

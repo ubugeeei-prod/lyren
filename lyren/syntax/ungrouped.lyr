@@ -1,0 +1,321 @@
+// Steps and constructors that lack the parentheses around them. blocks.lyr asks the
+// first part of this file about each token: a ; in no parentheses separates no steps, but
+// what stands behind it is most likely the next one, so the blocks around it go on. The
+// parser asks the second part, which leaves one error for each place to mend.
+
+// What the ninth byte of an entry says besides that its parenthesis is there: the step
+// is a let, or the block opened inside a line and its column is not known yet.
+let drawn_plain  := 1
+
+let drawn_binds  := 2
+
+let drawn_inline := 3
+
+// Add a token of the source. A ; may be none that separates, and a let inside the line of
+// its arrow opens a block there.
+let block_read :=
+  | (b : bytes) (kind start end : u32) : u32 -> match kind with
+    | 59 when block_loosens b start -> block_add b token_loose start end 0
+    | _ -> (
+      let _ := match kind with
+        | 5 when block_starts_inline b start -> block_inline b (token_count b)
+        | _ when after_loose b               -> block_resume b kind start
+        | _                                  -> 0;
+      block_token b kind start end
+    )
+
+// Whether a ; stands in no parentheses, or ends a let in a block, whose value would lack
+// the steps behind it. The blocks inside that let end.
+let block_loosens :=
+  | (b : bytes) (start : u32) : bool -> (
+    let entry  := load_word b block_innermost;
+    let holder := block_holder b entry;
+    match holder with
+      | 0 -> false
+      | _ when 0 < load_word b block_armed      -> false
+      | _ when head_clause < block_head b entry -> false
+      | _ -> (
+        let _ := store_word b block_reached start;
+        let _ := block_close b holder;
+        true
+      )
+  )
+
+let block_holder :=
+  | (b : bytes) (entry : u32) : u32 -> match block_column b entry with
+    | 0 -> match entry with
+      | _ when entry = syntax_node_base -> load_word b block_innermost
+      | _                               -> 0
+    | _ when block_binds b entry -> entry
+    | _                          -> block_holder b (entry - block_entry_size)
+
+let block_binds :=
+  | (b : bytes) (entry : u32) : bool -> (
+    let drawn := get (b, entry + 8);
+    match drawn with
+      | 0 -> false
+      | _ -> drawn % 2 = 0
+  )
+
+let block_is_inline :=
+  | (b : bytes) (entry : u32) : bool -> drawn_binds < get (b, entry + 8)
+
+// A let starts a step of the block or the group.
+let block_set_local :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let drawn := get (b, entry + 8);
+    let _     := match drawn % 2 with
+      | 1 -> put (b, entry + 8, drawn + 1)
+      | _ -> 0;
+    block_set_head b entry head_binding
+  )
+
+let block_drop_local :=
+  | (b : bytes) (entry : u32) : u32 -> match block_binds b entry with
+    | true  -> put (b, entry + 8, get (b, entry + 8) - 1)
+    | false -> 0
+
+let block_starts_inline :=
+  | (b : bytes) (start : u32) : bool -> match load_word b block_armed with
+    | 0 -> false
+    | _ -> block_line b start start 0 = 0
+
+let after_loose :=
+  | (b : bytes) : bool -> match token_count b with
+    | 0 -> false
+    | _ -> token_kind b (token_count b - 1) = token_loose
+
+// Open a block whose first token, in row i, stands behind an arrow or a := on the same
+// line. Until a later line sets its column, that is the least one that a line of it has.
+let block_inline :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let around := load_word b block_innermost;
+    let entry  := around + block_entry_size;
+    let bars   := block_bars b around;
+    let column := match bars with
+      | 0 -> block_column b around + 1
+      | _ -> bars;
+    let _ := block_push b entry column;
+    let _ := store_word b (entry + 4) i;
+    let _ := block_draw b entry;
+    put (b, entry + 8, drawn_inline)
+  )
+
+// The first token behind a ; that separates nothing. A line at the column of a step or
+// further left needs no help, and a bar or a closing sign goes on. Any other token starts
+// a step here.
+let block_resume :=
+  | (b : bytes) (kind start : u32) : u32 -> (
+    let entry := load_word b block_innermost;
+    let line  := block_line b start start 0;
+    match line with
+      | _ when block_continues kind -> 0
+      | _ when block_tab < line     -> 0
+      | 0 -> (
+        let _ := block_reopens b entry kind;
+        block_part b
+      )
+      | _ when line < block_column b entry + 2 -> 0
+      | _ when block_reopens b entry kind      -> 0
+      | _ when block_is_inline b entry         -> 0
+      | _                                      -> block_part b
+  )
+
+let block_part :=
+  | (b : bytes) : u32 -> (
+    let entry := load_word b block_innermost;
+    match block_column b entry with
+      | 0 -> 0
+      | _ -> block_next b entry
+  )
+
+// Whether the step before the ; is the body of a clause or a value that starts inside a
+// line. It becomes the first step of a block. A let on the line of a declaration is the
+// next declaration.
+let block_reopens :=
+  | (b : bytes) (entry kind : u32) : bool -> match block_binds b entry with
+    | true  -> false
+    | false -> (
+      let i := block_body b (token_count b - 1) 0;
+      match i with
+        | 0 -> false
+        | _ when kind = token_let -> match token_kind b (i - 1) with
+          | 9 when entry = syntax_node_base -> false
+          | _                               -> 0 < block_inline b i
+        | _                       -> 0 < block_inline b i
+    )
+
+// The token behind the nearest arrow or := in front of row i that stands on its line, or
+// zero. Groups are skipped, and a separator or an open group ends the search.
+let block_body :=
+  | (b : bytes) (i depth : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let kind := token_kind b (i - 1);
+      match kind with
+        | 25               -> block_body b (i - 1) (depth + 1)
+        | 41               -> block_body b (i - 1) (depth + 1)
+        | 93               -> block_body b (i - 1) (depth + 1)
+        | 125              -> block_body b (i - 1) (depth + 1)
+        | 40               -> block_body_outside b i depth
+        | 91               -> block_body_outside b i depth
+        | 123              -> block_body_outside b i depth
+        | _ when 0 < depth -> block_body b (i - 1) depth
+        | 5                -> 0
+        | 9                -> block_body_at b i
+        | 10               -> block_body_at b i
+        | 26               -> 0
+        | 59               -> 0
+        | _                -> block_body b (i - 1) depth
+    )
+
+let block_body_outside :=
+  | (b : bytes) (i depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> block_body b (i - 1) (depth - 1)
+
+let block_body_at :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let start := token_start b i;
+    match block_line b start start 0 with
+      | 0 -> i
+      | _ -> 0
+  )
+
+// Whether a line of a block that opened inside a line sets the column of its steps: one
+// behind a ;, or one no further right than the first step.
+let block_settles :=
+  | (b : bytes) (entry column : u32) : bool -> match block_is_inline b entry with
+    | false -> false
+    | true  -> (
+      let first := token_start b (load_word b (entry + 4) + 1);
+      match true with
+        | _ when after_loose b -> block_settle b entry column
+        | _ when column < block_across b first 0 + 1 -> block_settle b entry column
+        | _                                          -> false
+    )
+
+let block_settle :=
+  | (b : bytes) (entry column : u32) : bool -> (
+    let _ := store_word b entry column;
+    let _ := put (b, entry + 8, get (b, entry + 8) - 2);
+    true
+  )
+
+// How many bytes of its line stand in front of i, as far as a margin counts.
+let block_across :=
+  | (b : bytes) (i count : u32) : u32 -> match i with
+    | 0 -> count
+    | _ when count = margin_unknown -> count
+    | _ -> match source_byte b (i - 1) with
+      | 10 -> count
+      | _  -> block_across b (i - 1) (count + 1)
+
+// Whether a bar inside a line ends the block that opened there, as in
+// | 0 -> f x; g x | _ -> h x. In the value of a let it is an operator.
+let block_yields_bar :=
+  | (b : bytes) (entry : u32) : bool -> get (b, entry + 8) = drawn_inline
+
+// The parenthesis of a block that opened inside a line is missing in the source.
+let lacks_open :=
+  | (b : bytes) : bool -> match hidden b (cursor b) with
+    | false -> false
+    | true  -> 0 < block_body_at b (cursor b + 1)
+
+// Put the missing parenthesis in front of the steps of a block, whose separators need no
+// error of their own then. Without it the first ; that separates nothing has the error.
+// A let alone lacks its steps and says so.
+let mend_steps :=
+  | (b : bytes) (absent : bool) (start first : u32) : u32 ->
+    match node_kind b first with
+      | 10 -> (
+        let _ := settle_loose b (first_child b first) absent;
+        match absent with
+          | false -> first
+          | true  -> (
+            let _    := count_repair b start;
+            let open := new_node b tree_missing missing_open start start;
+            let _    := link_after b open first;
+            open
+          )
+      )
+      | _  -> first
+
+// An error that another one explains has the fact 1.
+let settle_loose :=
+  | (b : bytes) (node : u32) (told : bool) : u32 -> match node with
+    | 0 -> 0
+    | _ when is_loose b node -> (
+      let _ := match told with
+        | true  -> put (b, node + 3, 1)
+        | false -> 0;
+      settle_loose b (next_sibling b node) true
+    )
+    | _                      -> settle_loose b (next_sibling b node) told
+
+let is_loose :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 4 -> node_detail b node = token_loose
+    | _ -> false
+
+// A ; behind a body or a value that ends there, so that no group is around to hold it.
+let parse_loose :=
+  | (b : bytes) (last : u32) : u32 -> match cursor_kind b with
+    | 26 when loose_ends b -> parse_loose b (link_after b last (error_leaf b))
+    | _                    -> last
+
+let loose_ends :=
+  | (b : bytes) : bool -> match token_kind b (cursor b + 1) with
+    | 41 -> opposite (hidden b (cursor b + 1))
+    | 59 -> opposite (hidden b (cursor b + 1))
+    | _  -> true
+
+// Whether the bars behind the := of a declaration are the constructors of a type: each
+// one has a name behind it and none an arrow. The type of the name is absent or type.
+let lacks_sum_open :=
+  | (b : bytes) (signature : u32) : bool -> match cursor_kind b with
+    | 124 when names_type b signature -> bars_name b (cursor b) 0
+    | _                               -> false
+
+let names_type :=
+  | (b : bytes) (signature : u32) : bool -> match signature with
+    | 0 -> true
+    | _ -> ends_in_type b (first_child b signature)
+
+let ends_in_type :=
+  | (b : bytes) (ty : u32) : bool -> match node_kind b ty with
+    | 1 -> match node_end b ty - node_start b ty with
+      | 4 -> load_word b (syntax_source_base + node_start b ty) = type_letters
+      | _ -> false
+    | 6 -> ends_in_type b (next_sibling b (first_child b ty))
+    | 7 -> ends_in_type b (first_child b ty)
+    | _ -> false
+
+// The bytes of type as a word.
+let type_letters := 1701869940
+
+let bars_name :=
+  | (b : bytes) (i depth : u32) : bool -> (
+    let kind := token_kind b i;
+    match true with
+      | _ when ends_declaration b i -> true
+      | _ when 0 < depth            -> bars_name b (i + 1) (depth_after kind depth)
+      | _ -> match kind with
+        | 8   -> false
+        | 9   -> false
+        | 10  -> false
+        | 124 -> match token_kind b (i + 1) with
+          | 1 -> bars_name b (i + 1) depth
+          | _ -> false
+        | _   -> bars_name b (i + 1) (depth_after kind depth)
+  )
+
+let parse_bare_sum :=
+  | (b : bytes) : u32 -> match enter b (cursor_start b) with
+    | no_deeper -> 0
+    | entered   -> (
+      let start := cursor_start b;
+      let first := parse_alternative b;
+      let _     := parse_more_alternatives b first;
+      leave b (adopt b (new_node b tree_sum 0 start (cursor_after b)) first)
+    )
