@@ -27,7 +27,7 @@ expands the UI sources and renders both languages. Generated files in
 `site/public` are served directly. Server Wasm modules stay in `site/.generated`
 and local test fixtures in `site/.work`.
 
-The build runs [macro tests](tests/macros.lyr), [client protocol
+The build runs [resolver tests](tests/resolution.lyr), [macro tests](tests/macros.lyr), [client protocol
 tests](tests/protocol.lyr), [rendering and cache frame tests](tests/frames.lyr)
 and [asset checks](tests/assets.lyr). The [markup linter](../lyren/std/doc/markup.md)
 checks all 30 rendered pages. Run the Node command above for the browser
@@ -37,6 +37,30 @@ For the Playground toolchain alone, run `bash site/build_wasm.sh`. It
 updates `public/playground/wasm/` and the compiler examples without rebuilding
 the pages. Pass an optional directory to retain the Linux host tools, for
 example `bash site/build_wasm.sh .work/playground-tools`.
+
+## Resolve a site unit
+
+Once the site process has its native compiler, filter, binder and linker,
+[the first step](tools/first.lyr) builds a resolver from a fixed source
+list. The [compactor](tools/compact.lyr) reads the flat unit before import
+discovery is available. It accepts single-line named imports and strings.
+Keep that unit under 256 KiB.
+
+[The resolver](tools/join.lyr) runs in a fresh process for each unit. It
+reads literal workspace members and the nearest dialect declaration in
+[paths](tools/paths.lyr). [Resolution](tools/resolve.lyr) expands nested
+file lists in order and visits imports before their users. Files after
+the separator share the last module. [Emission](tools/source.lyr) puts
+the memory declaration first and keeps comments inside multiline strings.
+Full modules also go through the parser, grouping, checking, settling
+and lowering tools. Discard partial output on any error.
+
+For example, the formatter takes three explicit files and their imports.
+An absent import stops the build before the formatter is published.
+Check the first reported path and the nearest package declaration.
+This resolver handles trusted site sources with one workspace member per
+line, up to 32 nested lists and 256 KiB per source or configuration file.
+It does not select variants or development packages.
 
 ## Edit an article
 

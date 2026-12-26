@@ -1,0 +1,150 @@
+// Expand lists before following imports. Explicit inputs keep their positions,
+// even when a different file imports one by name.
+let expand :=
+  | (buf : bytes) (files tail : argv) (depth : u32) : argv -> match files with
+    | no_args -> tail
+    | arg (path, more) -> (
+      let rest := expand buf more tail depth;
+      match size path with
+        | _ when size path < 6 -> arg (path, rest)
+        | _ when starts path (size path - 6) ".files" -> (
+          let _ := match depth with
+            | 32 -> stop_build "too many nested lists" path
+            | _  -> 0;
+          let rows := list_rows (read_source buf path) 0;
+          expand buf rows rest (depth + 1)
+        )
+        | _                                           -> arg (path, rest)
+    )
+
+let list_rows :=
+  | (s : bytes) (i : u32) : argv -> match i with
+    | _ when size s < i + 1 -> no_args
+    | _ -> (
+      let end := find_byte s i (size s) 10;
+      match end with
+        | _ when i = end         -> list_rows s (end + 1)
+        | _ when starts s i "//" -> list_rows s (end + 1)
+        | _                      -> arg (span s i end, list_rows s (end + 1))
+    )
+
+let includes :=
+  | (names : argv) (name : bytes) : bool -> match names with
+    | no_args -> false
+    | arg (first, more) -> match same first name with
+      | true  -> true
+      | false -> includes more name
+
+let given :=
+  | (roots : members) (files names : argv) (opened : bool) : argv ->
+    match files with
+      | no_args -> names
+      | arg (path, more) -> match same path "--" with
+        | true  -> given roots more names true
+        | false -> (
+          let (_, name) := locate roots path;
+          let _ := match opened with
+            | true  -> 0
+            | false -> match includes names name with
+              | true  -> stop_build "duplicate module" name
+              | false -> 0;
+          given roots more (arg (name, names)) opened
+        )
+
+// Keep the module and its original bytes together. Each source is read once.
+// Dependencies go on the reversed list as soon as their own imports are done.
+let sources := (
+  | no_sources
+  | unit_source (bytes, bytes, bytes, bytes, sources)
+)
+
+let imports_at :=
+  | (s : bytes) (i end : u32) : u32 -> (
+    let at := match starts s i "let {" with
+      | true  -> find_byte s (i + 5) end 125 + 2
+      | false -> i + 4;
+    match starts s at "env." with
+      | true  -> at + 4
+      | false -> 0
+  )
+
+let import_end :=
+  | (s : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> i
+    | _ -> match get (s, i) with
+      | 46 when starts s i ".(" -> i
+      | 46 -> import_end s (i + 1) end
+      | 95 -> import_end s (i + 1) end
+      | _ when get (s, i) - 97 < 26 -> import_end s (i + 1) end
+      | _ when get (s, i) - 48 < 10 -> import_end s (i + 1) end
+      | _                           -> i
+
+let imported :=
+  | (s owner : bytes) (at end : u32) : bytes -> (
+    let stop := import_end s at end;
+    match keyword s at "package" with
+      | true  -> append_bytes owner (span s (at + 7) stop)
+      | false -> span s at stop
+  )
+
+let follow :=
+  | (roots : members) (buf s owner : bytes) (i : u32) (known : argv)
+    (done : sources) : (argv, sources, bool) -> match i with
+      | _ when size s < i + 1 -> (known, done, false)
+      | _ -> (
+        let end := find_byte s i (size s) 10;
+        match i with
+          | _ when starts s i "let env.memory :=" ->
+            follow roots buf s owner (end + 1) known done
+          | _ when starts s i "let " -> (
+            let at := imports_at s i end;
+            match at with
+              | 0 -> (known, done, false)
+              | _ -> (
+                let name := imported s owner at end;
+                let (seen, before) := dependency roots buf name known done;
+                let (all, after, _) := follow roots buf s owner (end + 1) seen before;
+                (all, after, true)
+              )
+          )
+          | _                        -> follow roots buf s owner (end + 1) known done
+      )
+
+let dependency :=
+  | (roots : members) (buf name : bytes) (known : argv) (done : sources)
+    : (argv, sources) -> match includes known name with
+      | true  -> (known, done)
+      | false -> (
+        let path := source_path roots name;
+        let (owner, _) := locate roots path;
+        let s    := read_source buf path;
+        let seen := arg (name, known);
+        let (all, before, _) := follow roots buf s owner 0 seen done;
+        (all, unit_source (path, owner, name, s, before))
+      )
+
+// Everything after -- forms one open module. Visit all its imports before
+// emitting any of its files. Without -- the last file selects the dialect
+// of the join: module headers or a single legacy scope.
+let order :=
+  | (roots : members) (buf : bytes) (files known : argv) (done pending : sources)
+    (opened : bool) : (sources, sources, bool) -> match files with
+      | no_args -> (done, pending, opened)
+      | arg (path, more) -> match same path "--" with
+        | true  -> order roots buf more known done pending true
+        | false -> (
+          let (owner, name) := locate roots path;
+          let s := read_source buf path;
+          let (seen, before, modular) := follow roots buf s owner 0 known done;
+          match opened with
+            | true  -> (
+              let next := unit_source (path, owner, name, s, pending);
+              order roots buf more seen before next true
+            )
+            | false -> (
+              let next := unit_source (path, owner, name, s, before);
+              match more with
+                | no_args -> (next, pending, modular)
+                | arg _   -> order roots buf more seen next pending false
+            )
+        )
