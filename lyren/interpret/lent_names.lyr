@@ -32,6 +32,72 @@ let lend_name :=
       | _ -> lend_part b v name reads_writes value
   )
 
+// Whether e in mut e is a place that the checker found to be one that may change. Then
+// mut e is a loan of it, and else a value for a new place. Where the checker told
+// nothing, see lends_unasked.
+let lends_place :=
+  | (b v : bytes) (argument : u32) : bool -> (
+    let place := inside_parentheses b argument;
+    match node_kind b place with
+      | 1  -> demands_loan v place
+      | 26 -> demands_loan v place
+      | 30 -> demands_loan v place
+      | _  -> false
+  )
+
+// Whether mut e may be such a loan where the checker told nothing. Then a copy would lose
+// what is written through it. A name that holds no value of its own may stand for one.
+let lends_unasked :=
+  | (b v : bytes) (argument : u32) : bool -> match run_marked v mark_untold with
+    | false -> false
+    | true  -> (
+      let root  := place_start b argument;
+      let found := match node_kind b root = tree_name with
+        | true  -> local_use b v root
+        | false -> 0;
+      match found with
+        | 0 -> false
+        | _ -> match run_binding_state v (found - 1) = held_owner with
+          | true  -> 0 < get (v, run_binding_row (found - 1) + 9)
+          | false -> true
+    )
+
+// The name that a path of fields and elements starts with, or what stands there instead.
+let place_start :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let place := inside_parentheses b node;
+    match node_kind b place with
+      | 26 -> place_start b (first_child b place)
+      | 30 -> place_start b (first_child b place)
+      | _  -> place
+  )
+
+let names_mut_place :=
+  | (b v : bytes) (head argument : u32) : bool -> match true with
+    | _ when argument = 0                -> false
+    | _ when 0 < next_sibling b argument -> false
+    | _ when opposite (word_code b head = word_mut) -> false
+    | _ when local_place b v head            -> false
+    | _ when 0 < lookup_declaration b v head -> false
+    | _                                      -> lends_place b v argument
+
+// A use of an owner that only lends it gives the owner itself. What this gives may get a
+// name, which would drop it once more, so it says that it is a loan.
+let evaluate_place :=
+  | (b v : bytes) (argument : u32) : u32 -> (
+    let place := inside_parentheses b argument;
+    let found := evaluate b v place take_loan;
+    let value := match lends_name b v place with
+      | true  -> lend_name b v place found
+      | false -> found;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when value_kind v value = value_loan -> value
+      | _ when bears_resource v value ->
+        plain_value v value_loan value (node_start b place)
+      | _                             -> value
+  )
+
 // What some, ok or another word of the prelude takes. If nothing writes a local there, a
 // loan of an owner would drop with the value around it, so that is unsupported.
 let evaluate_payload :=

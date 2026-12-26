@@ -128,15 +128,73 @@ let initial_value :=
       | _ when given = 0                -> (written, 0)
       | _ when 0 < next_sibling b given -> (written, 0)
       | _ when opposite (prelude_head b e head word_mut) -> (written, 0)
-      | _ when asks_for_part b made -> (written, 0)
-      | _                           -> (made, place_mutable)
+      | _ -> match operand_place b e made with
+        | mutable_place  -> (written, 0)
+        | unstated       -> (written, 0)
+        | fixed_place    -> (made, place_mutable)
+        | read_only_loan -> (made, place_mutable)
   )
 
-let asks_for_part :=
-  | (b : bytes) (node : u32) : bool -> match node_kind b node with
-    | 26 -> true
-    | 30 -> true
-    | _  -> false
+// What mut e finds in e. By chapter 21 it lends a place that may change, and gives a
+// value or a place that never does a new place of its own. A place that is lent already is
+// one too, so mut e is a conflict there and no copy. The type of a part tells what lies
+// on the way to it. No row tells that of a component, as p.0, or of a part of what a call
+// gives.
+let operand_place :=
+  | (b e : bytes) (node : u32) : place_access -> (
+    let whole := lent_node b e node;
+    let place := projected_place b e whole;
+    let found := match node_kind b place with
+      | 1 -> find_local b e place
+      | _ -> 0;
+    let part := projects b whole;
+    let ty   := match found with
+      | 0 -> 0
+      | _ -> selected_type b e whole;
+    match type_kind e (loan_behind b e whole ty) with
+      | _ when selects_range b whole -> unstated
+      | _ when found = 0 -> match part with
+        | true  -> unstated
+        | false -> fixed_place
+      | _ when ty = 0    -> unstated
+      | 8  -> read_only_loan
+      | 9  -> mutable_place
+      | 11 -> unstated
+      | 28 -> read_only_loan
+      | _ when is_mutable e found -> mutable_place
+      | _                         -> fixed_place
+  )
+
+// Whether a call is mut p for a place that may change, so it lends p.
+let explicit_place :=
+  | (b e : bytes) (head argument : u32) : bool -> match true with
+    | _ when argument = 0                -> false
+    | _ when 0 < next_sibling b argument -> false
+    | _ when opposite (prelude_head b e head word_mut) -> false
+    | _ -> match operand_place b e argument with
+      | mutable_place  -> true
+      | fixed_place    -> false
+      | read_only_loan -> false
+      | unstated       -> false
+
+// Such a mut p is a call of a -> a that has to give a loan, as id p is where the use
+// asks for one. So its loans, its rows and what they conflict with are those of id p.
+let synth_mut_place :=
+  | (b e : bytes) (head argument : u32) : (u32, u32) ->
+    match selects_range b argument with
+      | true  -> (0, synth_exclusive b e argument)
+      | false -> (
+        let callee := lending_type e (node_start b argument);
+        (callee, apply_call b e head callee argument 0)
+      )
+
+let lending_type :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let loan := new_type e type_mut (fresh_meta e at) (fresh_region e) 0 at;
+    let same := fresh_meta e at;
+    let _    := unify e same loan;
+    new_type e type_arrow same same 0 at
+  )
 
 // Give a new local its bit. A write through an exclusive loan of x may store another
 // value of its type. Nothing follows the loans of that value yet, so x may hold none.

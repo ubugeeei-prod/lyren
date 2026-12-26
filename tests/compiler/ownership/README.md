@@ -22,19 +22,19 @@ let work :=
     let h3 := view h1;
     let h4 := future (size h3);
     let h5 := | () -> h4.await + size h2;
-    let h6 := grab h0;
+    let h6 := mut h0;
     3
   )
 ```
 
 `main` calls `work` with an owner, an exclusive loan and a shared one. Each step binds
-the next name: a new owner, a loan of a name or of a loan, another name, an option, a
-pair or a cell with an owner, a function, a partial application, a future, a match with
-two arms, an attempt that may fail, a sequence with an owner of its own, or a scope with
-a task. Each owner has a type of its own, so the line of the evaluator tells which one
-was destroyed. An owner, or an option, a pair or a cell with one, stands in a mutable
-place, so a later step may lend it exclusively. [functions.lyr](functions.lyr) has the
-functions that a program calls.
+the next name: a new owner, a loan of a name or of a loan by a call or by `mut h`,
+another name, an option, a pair or a cell with an owner, a function, a partial
+application, a future, a match with two arms, an attempt that may fail, a sequence with
+an owner of its own, or a scope with a task. Each owner has a type of its own, so the
+line of the evaluator tells which one was destroyed. An owner, or an option, a pair or a
+cell with one, stands in a mutable place, so a later step may lend it exclusively.
+[functions.lyr](functions.lyr) has the functions that a program calls.
 
 A step that breaks a rule goes away again three times out of four. Else the program ends
 with it. So accepted programs get long, and a refused one breaks its rule at the end.

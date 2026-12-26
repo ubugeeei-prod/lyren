@@ -611,8 +611,9 @@ What it asks of effects, handlers and failures stands in [effects.md](effects.md
 ## Mutable places
 
 `let x := mut e;` takes the value of `e` and makes `x` a place that may change, as
-[chapter 21](../.x/spec/21-resources.md) asks of every exclusive loan. `mut y` copies
-`y` or moves its owner, so an owned input `h` gets such a place by `let h := mut h;`.
+[chapter 21](../.x/spec/21-resources.md) asks of every exclusive loan. A plain `y`
+is copied or moved there, so an owned input `h` gets such a place by `let h := mut h;`.
+If `e` is a place that may change, `mut e` lends it anywhere, so `mut p.x` is a loan.
 [places.lyr](places.lyr) asks the question for every way to such a loan: an argument
 of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and the
 [writes](updates.md) `x := e;` and `p.y := e;`.
@@ -628,10 +629,9 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, `xs[i] := e;` and th
   option, a result, a cell, a box, an atomic cell, an owner of a nominal type, an
   array, a vector or a [function](updates.md#functions-in-a-place). It may hold no loan,
   for a write could store another one there, which nothing follows yet.
-- Unsupported are a place for a future, a task, a provider or a value of a
-  type parameter, `mut p.x` and `mut xs[0]`, which could ask for a loan of the part,
-  and an exclusive loan of a field. `ptr.write` through `ptr.from_mut x` changes a
-  number or a truth value, and other types only pass the checker.
+- Unsupported are a place for a future, a task, a provider or a value of a type
+  parameter, and `mut p.0`. `ptr.write` through `ptr.from_mut x` changes a number or
+  a truth value, and other types only pass the checker.
 
 `tests/soundness/ownership/place_*` shows each type with and without `mut`.
 

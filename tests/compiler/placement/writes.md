@@ -25,7 +25,8 @@ evaluator say of them.
 | write_reader | A shared slice for a `mut (slice u32 2)`. | rejected type at `s` |
 | write_unproved | `a[i] := 1` where nothing bounds `i`, so the program checks it. | `value 1` |
 | write_closed | A clause value that writes through a loan that it captured. | unsupported input at `s` |
-| write_place | `mut xs[0]`, which could ask for a loan of the element. | unsupported name at `mut` |
+| write_place | `mut xs[0]` of an array that a plain `let` bound gives a new place with a copy of the element. | `value 1` |
+| write_lent | `mut x` of a mutable place lends `x`, and without the answers of the checker the generator cannot tell. | unsupported name at `mut` |
 
 The checker accepts write_elements, kinds, loans, failure and loop. The first, the third
 and the fourth run there and give the same values, the same log and the same failure.
@@ -34,5 +35,5 @@ these two values come from the rules. write_records, write_undone, write_swapped
 write_fields, write_beside, write_arrays and write_captured pass the checker and the
 evaluator gives the same values. The checker gives the same verdicts as the generator,
 at the same offsets, for the rejected programs. It accepts write_unproved, whose clause
-without a result gets `fail bounds` from its body, and leaves the last two unsupported
-as well.
+without a result gets `fail bounds` from its body, write_place and write_lent, which
+gives 5. It leaves write_closed unsupported as well.
