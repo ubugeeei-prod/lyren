@@ -1,0 +1,117 @@
+// What an atomic form states beside its values: how wide it is, how it orders the other
+// accesses, and what a read-modify-write computes. These terms share one cell.
+//
+//   bits 0, 1    the width: i8, i16, i32 or i64
+//   bits 2 to 4  the order
+//   bits 5 to 7  the order of a compare-and-swap that finds another word
+//   bits 8 on    the number of the operation, or 0 for xchg
+let {pub} order := (
+  | relaxed
+  | acquire
+  | release
+  | acq_rel
+  | seq_cst
+)
+
+let {pub} pack :=
+  | (wide how failure op : u32) : u32 ->
+    wide + 4 * how + 32 * failure + 256 * op
+
+let {pub} width :=
+  | (terms : u32) : u32 -> terms % 4
+
+let {pub} order_number :=
+  | (terms : u32) : u32 -> terms / 4 % 8
+
+let {pub} failure_number :=
+  | (terms : u32) : u32 -> terms / 32 % 8
+
+let {pub} operation :=
+  | (terms : u32) : u32 -> terms / 256
+
+// The bytes that an access touches. Its address is a multiple of them.
+let {pub} extent :=
+  | (terms : u32) : u32 -> match width terms with
+    | 0 -> 1
+    | 1 -> 2
+    | 2 -> 4
+    | _ -> 8
+
+// The type of the word: only i64 has a wide one.
+let {pub} type :=
+  | (terms : u32) : u32 -> width terms / 3
+
+// What a read-modify-write can compute: xchg, which has no number among the operations on
+// two words, add, sub, and, or and xor.
+let {pub} can_compute :=
+  | (op : u32) : bool -> match op with
+    | 0  -> true
+    | 1  -> true
+    | 2  -> true
+    | 8  -> true
+    | 9  -> true
+    | 10 -> true
+    | _  -> false
+
+// Whether an operation permits the orders that it states.
+let {pub} permits :=
+  | (op terms : u32) : bool -> (
+    let how := order_number terms |> order_of;
+    match op with
+      | 65 -> can_load  how
+      | 66 -> can_store how
+      | 67 -> true
+      | 68 -> failure_number terms |> order_of |> can_fail how
+      | _  -> can_fence how
+  )
+
+let order_of :=
+  | (n : u32) : order -> match n with
+    | 0 -> relaxed
+    | 1 -> acquire
+    | 2 -> release
+    | 3 -> acq_rel
+    | _ -> seq_cst
+
+let can_load :=
+  | (how : order) : bool -> match how with
+    | relaxed -> true
+    | acquire -> true
+    | release -> false
+    | acq_rel -> false
+    | seq_cst -> true
+
+let can_store :=
+  | (how : order) : bool -> match how with
+    | relaxed -> true
+    | acquire -> false
+    | release -> true
+    | acq_rel -> false
+    | seq_cst -> true
+
+let can_fence :=
+  | (how : order) : bool -> match how with
+    | relaxed -> false
+    | acquire -> true
+    | release -> true
+    | acq_rel -> true
+    | seq_cst -> true
+
+// A failure only reads, and no stronger than a success does.
+let can_fail :=
+  | (success failure : order) : bool -> match failure with
+    | relaxed -> true
+    | release -> false
+    | acq_rel -> false
+    | seq_cst -> match success with
+      | relaxed -> false
+      | acquire -> false
+      | release -> false
+      | acq_rel -> false
+      | seq_cst -> true
+    | acquire -> match success with
+      | relaxed -> false
+      | acquire -> true
+      | release -> false
+      | acq_rel -> true
+      | seq_cst -> true

@@ -8,8 +8,9 @@ bytes. The [execution rules](../.x/spec/semantics.md#execution) say what a modul
 page says which modules are valid and how each other one is refused. No tool reads another
 version. An addition keeps version 1: each valid module does the same, and an older tool
 refuses a new one. It refuses `send`, `stop`, the [wide accesses](#actions),
-[floats](floats.md) and [references](references.md) with `P8`, a memory of more than 255
-pages with `P9`, and [start data](data.md) and [imports](imports.md) with `P4`.
+[floats](floats.md), [references](references.md) and [atomic forms](atomics.md) with `P8`, a
+memory of more than 255 pages with `P9`, and [start data](data.md) and
+[imports](imports.md) with `P4`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -106,15 +107,15 @@ except for the word of `load64` and `store64`. Addresses and counts are read wit
 | `["leave",n]` | | No result. Gives n bytes back |
 | `["room"]` | | How many bytes are left |
 | `["stop",a]` | A word | No result. Ends the run with the low byte of a as its status. A producer puts `trap` behind it |
+| `atomic_load`, `atomic_store`, `atomic_rmw`, `atomic_cas`, `fence` | | The [atomic forms](atomics.md) |
 
-Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
-and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
-The interpreter, the [compilers for WebAssembly](#compile-a-module) and all
-[lowerers](../machine/README.md#ranges-of-the-memory) have `load16`, `load64`, `store16`,
-`store64`, `copy` and `fill`. A program for a board has no `i64`, and
-[narrow](halves.md) writes `load64` and `store64` with accesses of four bytes. The six are
-the first part of the
-[profile F0](../.x/spec/extensions.md#f0).
+Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have
+`send` and `stop`. Each other lowerer and the compiler refuse them as `unsupported
+instruction`. The interpreter, the [compilers for WebAssembly](#compile-a-module) and
+all [lowerers](../machine/README.md#ranges-of-the-memory) have `load16`, `load64`,
+`store16`, `store64`, `copy` and `fill`. A program for a board has no `i64`, and
+[narrow](halves.md) writes `load64` and `store64` with accesses of four bytes. The six
+are the first part of the [profile F0](../.x/spec/extensions.md#f0).
 
 `copy` and `fill` trap if one of their bytes lies outside of the memory, and then they have
 written nothing. With a count of 0 an address can be the first one behind the memory, as
@@ -226,9 +227,10 @@ refusal is `G7@data`, and it comes first. [Imports](imports.md#refusals) and the
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function or a reference with other results, or to an import |
-| G7 | A load, a store, a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room. Also start data without memory |
+| G7 | A load, a store, an [atomic form](atomics.md#refusals), a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room. Also start data without memory |
 | G9 | More than 16,384 values, a block with more than 65,535 instructions, or a reference with one [signature](references.md#limits) too many |
 | G10 | A [reference](references.md#refusals) to an import, or in the inputs or results of an export |
+| G11 | An [order](atomics.md#orders) that an atomic form does not permit. This comes before a missing memory |
 
 Within a function the targets of all edges come first (G4). After that the blocks are
 checked in order and their instructions in order. For each one the number of inputs is
@@ -321,7 +323,7 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 | Transition | Steps |
 | --- | --- |
 | Most of them | 1 |
-| `and`, `or`, `xor` | 2 for `i32` and 3 for `i64` |
+| `and`, `or`, `xor` | 2 for `i32` and 3 for `i64`. The same in an [`atomic_rmw`](atomics.md) |
 | A division of `i64` words | 9 |
 | An operation on floats | [1 to 8](floats.md#in-the-interpreter) |
 | An edge or a tail call | 1, and 1 for each value that it passes |
@@ -389,14 +391,13 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported imports` | The module has an [import](imports.md) that does not come from `"wasm"` |
-| `unsupported type`, `unsupported instruction` | The module has [references](references.md#the-other-tools) |
+| `unsupported type`, `unsupported instruction` | The module has [references](references.md#the-other-tools) or [atomic forms](atomics.md#the-other-tools) |
 | `unsupported instruction` | The module uses `send` or `stop` |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
 | `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
 
-A WebAssembly engine has its own limit for the depth of calls and for
-memory size. Where the interpreter says `inconclusive room`, an engine
-traps or stops at another depth.
+A WebAssembly engine has its own limit for the depth of calls and for memory size. Where
+the interpreter says `inconclusive room`, an engine traps or stops at another depth.
 
 [wasi_main.lyr](wasi_main.lyr) (`//coda/graph:compile_wasi`) compiles a module
 with an exported `main : () -> ()` to a standalone WASI Preview 1 command
@@ -435,15 +436,13 @@ then the passes in their order. With `report` it prints what they did. With
 
 Every pass also leaves out the blocks that no path reaches any more (C2).
 
-A pass [finds out](stand.lyr) which value or literal can stand for each value
-and which values are needed. [rewrite.lyr](rewrite.lyr) then writes the
-function again, and the verifier checks the new code. If it refuses that
-code, the function stays as it was. The report names the refusal, as in
-`dead main refused G1@main.0.0`. So a mistake in a pass can never make a
-module invalid. It can still make a valid module that computes something
-else. Only a
-[comparison of runs](../../tests/compiler/coda/graph/README.md#passes) finds
-that.
+A pass [finds out](stand.lyr) which value or literal can stand for each value and which
+values are needed. [rewrite.lyr](rewrite.lyr) then writes the function again, and the
+verifier checks the new code. If it refuses that code, the function stays as it was. The
+report names the refusal, as in `dead main refused G1@main.0.0`. So a mistake in a pass
+can never make a module invalid. It can still make a valid module that computes
+something else. Only a [comparison of
+runs](../../tests/compiler/coda/graph/README.md#passes) finds that.
 
 - A division stays unless its divisor is a literal other than zero, since it
   may trap. `x / x` is not 1.
@@ -638,10 +637,11 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [segments.lyr](segments.lyr), [filled.lyr](filled.lyr) | [Start data](data.md) in a tool, and as a part of a WebAssembly module |
 | [check.lyr](check.lyr) | The rules of the graph |
 | [number.lyr](number.lyr), [floats.lyr](floats.lyr) | What each operation computes, and the same for [floats](floats.md) |
-| [kinds.lyr](kinds.lyr) | Whether a module has only words, for the tools that know no floats and no references |
+| [kinds.lyr](kinds.lyr) | Whether a module has only words, for the tools that know no floats, no references and no atomic forms |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
 | [state.lyr](state.lyr) | The memory, the budget and the room of a run, and what each action does to them |
+| [orders.lyr](orders.lyr), [atomics.lyr](atomics.lyr) | Which orders an [atomic form](atomics.md) permits, and what it does in a run |
 | [run.lyr](run.lyr) | The interpreter |
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
 | [binary.lyr](binary.lyr) | Numbers in the binary format |

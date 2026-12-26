@@ -1,0 +1,167 @@
+// Hold the atomic writes of coda/graph/atomics.lyr to a rule for each byte. After a
+// store, an exchange or a compare-and-swap that found its word, the bytes of the width
+// are the new ones, and all others are the old ones. After any other compare-and-swap and
+// after a trap all are the old ones. An address traps if it is no multiple of the width
+// or if the word leaves the memory. Print the number of each round that differs, and end
+// with status 1 if there was one.
+let env.memory := 12
+
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.deps.coda.graph.orders
+
+let env.deps.coda.graph.number
+
+let env.deps.coda.graph.state
+
+let env.deps.coda.graph.atomics
+
+let extent := 65536
+
+// Each of the four widths and four operations meets twelve addresses.
+let rounds := 192
+
+let main :=
+  | (_ : u32) -> (
+    let b   := alloc (state.memory + extent);
+    let old := alloc extent;
+    let _   := cells.store4 b places.memory 1;
+    match round b old 0 0 with
+      | 0 -> 0
+      | _ -> write 256
+  )
+
+// Return how many rounds differ.
+let round :=
+  | (b old : bytes) (k wrong : u32) : u32 -> match k with
+    | _ when k = rounds -> wrong
+    | _ -> (
+      let _     := begin b old k 0;
+      let width := k % 4;
+      let op    := k / 4 % 4 |> op_of;
+      let x     := k / 16 |> address;
+      let n     := bytes_of width;
+      let terms := orders.pack width 4 0 0;
+      let y     := match k / 4 % 4 with
+        | 2 -> word old x
+        | _ -> 305419896 + k;
+      let yh := match k / 4 % 4 with
+        | 2 -> word old (x + 4)
+        | _ -> 2596069104 - k;
+      let z  := 19088743 * (k + 1);
+      let zh := 4275878552 - k;
+      let (end, low, _, wrote) := atomics.act b op terms x y yh z zh;
+      let right := match end with
+        | number.trapped -> match is_right x n with
+          | true  -> false
+          | false -> agrees b old 0 0 0 0 0
+        | number.defined -> match is_right x n with
+          | false -> false
+          | true  -> match k / 4 % 4 with
+            | 0 -> agrees b old x n y yh 0
+            | 1 -> gave old x n low (agrees b old x n y yh 0)
+            | 2 -> match wrote with
+              | 1 -> gave old x n low (agrees b old x n z zh 0)
+              | _ -> false
+            | _ -> match wrote with
+              | 0 -> gave old x n low (agrees b old 0 0 0 0 0)
+              | _ -> false;
+      let more := match right with
+        | true  -> 0
+        | false -> (
+          let _ := text.decimal k;
+          let _ := write 10;
+          1
+        );
+      round b old (k + 1) (wrong + more)
+    )
+
+// A store, an exchange, and a compare-and-swap with the word that is there and with
+// another one.
+let op_of : u32 -> u32 :=
+  | 0 -> 66
+  | 1 -> 67
+  | _ -> 68
+
+let bytes_of : u32 -> u32 :=
+  | 0 -> 1
+  | 1 -> 2
+  | 2 -> 4
+  | _ -> 8
+
+let address : u32 -> u32 :=
+  | 0  -> 0
+  | 1  -> 1
+  | 2  -> 2
+  | 3  -> 4
+  | 4  -> 40
+  | 5  -> 65528
+  | 6  -> 65532
+  | 7  -> 65534
+  | 8  -> 65535
+  | 9  -> 65536
+  | 10 -> 4294967288
+  | _  -> 4294967295
+
+let begin :=
+  | (b old : bytes) (seed i : u32) : u32 -> match i with
+    | _ when i = extent -> 0
+    | _ -> (
+      let x := (i * 167 + i / 256 + seed) % 256;
+      let _ := put (b, state.memory + i, x);
+      let _ := put (old, i, x);
+      begin b old seed (i + 1)
+    )
+
+let is_right :=
+  | (x n : u32) : bool -> match x % n with
+    | 0 -> x < extent
+    | _ -> false
+
+// Four bytes, the lowest first. Those outside of the memory are 0.
+let word :=
+  | (old : bytes) (at : u32) : u32 ->
+    octet old at + 256 * octet old (at + 1) + 65536 * octet old (at + 2)
+      + 16777216 * octet old (at + 3)
+
+let octet :=
+  | (old : bytes) (at : u32) : u32 -> match at < extent with
+    | true  -> get (old, at)
+    | false -> 0
+
+// Whether the low half of the old word came back, with zeros above a narrow one.
+let gave :=
+  | (old : bytes) (x n low : u32) (others : bool) : bool -> (
+    let wanted := match n with
+      | 1 -> octet old x
+      | 2 -> octet old x + 256 * octet old (x + 1)
+      | _ -> word old x;
+    match low = wanted with
+      | true  -> others
+      | false -> false
+  )
+
+// Whether n bytes from x on are those of a word and all others the old ones.
+let agrees :=
+  | (b old : bytes) (x n low high i : u32) : bool -> match i with
+    | _ when i = extent -> true
+    | _ -> (
+      let k      := i - x;
+      let wanted := match k < n with
+        | false -> get (old, i)
+        | true  -> match k < 4 with
+          | true  -> byte_of low k
+          | false -> byte_of high (k - 4);
+      match get (b, state.memory + i) = wanted with
+        | true  -> agrees b old x n low high (i + 1)
+        | false -> false
+    )
+
+let byte_of :=
+  | (n k : u32) : u32 -> match k with
+    | 0 -> n % 256
+    | _ -> byte_of (n / 256) (k - 1)

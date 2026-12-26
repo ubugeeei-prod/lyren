@@ -138,6 +138,10 @@ race. Never speculate a new conflicting access. Volatile preserves one
 ordered external access at the requested width to an approved mapping.
 It supplies no synchronization.
 
+The [atomic forms](../../graph/atomics.md) and the fence are read, checked, interpreted and
+kept by all passes. No compiler has them yet. Spawn, join and volatile access are not read,
+and neither are a minimum and a maximum, which this list does not have.
+
 ## M2
 
 Preserve [charge observations](semantics.md#charges), including modular

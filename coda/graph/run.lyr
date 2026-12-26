@@ -22,6 +22,10 @@ let env.package.graph.floats
 
 let env.package.graph.state
 
+let env.package.graph.orders
+
+let env.package.graph.atomics
+
 let {pub} outcome := (
   | returned
   | trapped
@@ -267,6 +271,22 @@ let step :=
               step b (on_floats_more op |> pay b fuel) frame last (next + 1)
             )
         )
+        | words.atomic    -> (
+          let count := words.atomic_taken op;
+          let terms := code.terms b at;
+          let list  := at + 2;
+          let (end, low, high, wrote) := atomics.act b op terms
+            (operand b frame list 0 count)
+            (operand b frame list 1 count) (high_half b frame list 1 count)
+            (operand b frame list 2 count) (high_half b frame list 2 count);
+          match end with
+            | number.trapped -> trapped
+            | number.defined -> (
+              let left := atomic_more op terms |> pay b fuel;
+              define_atomic b op frame next low high wrote
+              |> step b left frame (list + 2 + 2 * count)
+            )
+        )
         | words.formless  -> (
           let (end, to, start, first, more) := ending b frame op at;
           match to with
@@ -274,6 +294,33 @@ let step :=
             | _ -> step b (pay b fuel more) to start first
         )
     )
+
+// A read-modify-write counts for as many more as the operation that it does.
+let atomic_more :=
+  | (op terms : u32) : u32 -> match op with
+    | 67 -> match orders.operation terms with
+      | 0 -> 0
+      | _ -> extra (orders.operation terms) (orders.type terms)
+    | _  -> 0
+
+let define_atomic :=
+  | (b : bytes) (op frame next low high wrote : u32) : u32 -> (
+    let to    := value frame next;
+    let count := words.atomic_given op;
+    let _     := match count with
+      | 0 -> 0
+      | _ -> (
+        let _ := cells.store4 b to low;
+        cells.store4 b (to + 4) high
+      );
+    let _ := match count with
+      | 2 -> (
+        let _ := cells.store4 b (to + 8) wrote;
+        cells.store4 b (to + 12) 0
+      )
+      | _ -> 0;
+    next + count
+  )
 
 // Call function n with the inputs of a list, behind which the caller goes on. next is
 // the value that takes the first result.
@@ -325,6 +372,14 @@ let operand :=
   | (b : bytes) (frame at k count : u32) : u32 -> match k with
     | _ when k < count ->
       cells.load b (at + 2 + 2 * k) |> value frame |> cells.load4 b
+    | _                -> 0
+
+let high_half :=
+  | (b : bytes) (frame at k count : u32) : u32 -> match k with
+    | _ when k < count -> (
+      let place := cells.load b (at + 2 + 2 * k) |> value frame;
+      cells.load4 b (place + 4)
+    )
     | _                -> 0
 
 // The high half of the second operand if the action takes an i64 there, or 0.

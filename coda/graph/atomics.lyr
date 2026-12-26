@@ -1,0 +1,85 @@
+// What an atomic form does in a run. The interpreter has one thread, so each access is
+// whole and comes after the one before it, whatever orders it states, and a fence has
+// nothing to do.
+let env.package.graph.cells
+
+let env.package.graph.orders
+
+let env.package.graph.number
+
+let env.package.graph.state
+
+// The address is x. The words y and z have two halves each. Return the halves of the old
+// word, and 1 if a compare-and-swap has written. The address is looked at first, so a
+// trap has changed nothing.
+let {pub} act :=
+  | (b : bytes) (op terms x y yh z zh : u32) : (number.outcome, u32, u32, u32) ->
+    match op with
+      | 69 -> (number.defined, 0, 0, 0)
+      | _  -> (
+        let extent := orders.extent terms;
+        match x % extent with
+          | 0 when state.holds b x extent ->
+            access b op terms (state.memory + x) y yh z zh
+          | _ -> (number.trapped, 0, 0, 0)
+      )
+
+let access :=
+  | (b : bytes) (op terms at y yh z zh : u32) : (number.outcome, u32, u32, u32) -> (
+    let extent := orders.extent terms;
+    let (low, high) := load b at extent;
+    match op with
+      | 65 -> (number.defined, low, high, 0)
+      | 66 -> (
+        let _ := store b at extent y yh;
+        (number.defined, 0, 0, 0)
+      )
+      | 67 -> (
+        let (new, top) := compute terms low high y yh;
+        let _ := store b at extent new top;
+        (number.defined, low, high, 0)
+      )
+      | _  -> match is_same extent low high y yh with
+        | false -> (number.defined, low, high, 0)
+        | true  -> (
+          let _ := store b at extent z zh;
+          (number.defined, low, high, 1)
+        )
+  )
+
+// A narrow word has zeros above.
+let load :=
+  | (b : bytes) (at extent : u32) : (u32, u32) -> match extent with
+    | 1 -> (get (b, at), 0)
+    | 2 -> (state.half  b at, 0)
+    | 4 -> (cells.load4 b at, 0)
+    | _ -> (cells.load4 b at, cells.load4 b (at + 4))
+
+let store :=
+  | (b : bytes) (at extent low high : u32) : u32 -> match extent with
+    | 1 -> put (b, at, low % 256)
+    | 2 -> cells.store b at (low % 65536)
+    | 4 -> cells.store4 b at low
+    | _ -> (
+      let _ := cells.store4 b at low;
+      cells.store4 b (at + 4) high
+    )
+
+let compute :=
+  | (terms low high y yh : u32) : (u32, u32) -> match orders.operation terms with
+    | 0 -> (y, yh)
+    | _ -> (
+      let op := orders.operation terms;
+      let (_, new, top) := number.pair op (orders.type terms) low high y yh;
+      (new, top)
+    )
+
+// Only the bits of the width count.
+let is_same :=
+  | (extent low high y yh : u32) : bool -> match extent with
+    | 1 -> low = y % 256
+    | 2 -> low = y % 65536
+    | 4 -> low = y
+    | _ -> match low = y with
+      | true  -> high = yh
+      | false -> false
