@@ -43,7 +43,8 @@ Errors are those of [`env.std.host`](host.md).
   runs on, as `sleep` in `sh -c "sleep 9; echo"`.
 - **The status of a pipe** is that of the last program in it that did not end with 0, as
   with `pipefail`. One that writes on after its reader has ended gets a signal, so
-  `yes | head` gives 141. If a program does not start, the others still run, with nothing
+  `yes | head` gives 141, or an error of its own where this program was started with that
+  signal ignored. If a program does not start, the others still run, with nothing
   to read, and the pipe gives the error.
 - **A pipe has one way in and one way out.** Only the first program may have an input of
   its own, and only the last one a file for its output. Any other is an error.
