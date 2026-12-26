@@ -11,12 +11,16 @@
 // A space after the size asks for another export: its name, then a space
 // and a signed i32 for each input, or two for the low and high halves of
 // an i64. An H line is then followed by a line with the results in the
-// same form.
+// same form. A `*` in front of the name runs the export twice in one instance, and the
+// lines tell how the second run ended. Such an export has no inputs.
 //
 //   H  the export returned
 //   T  the guest trapped
 //   U  unsupported or invalid input, module or instruction
 //   L  an engine limit, including the instruction budget
+//
+// The module `host` is for tests of imports: `same` and `wide` give back their input, and
+// `back` calls the export of that name.
 //
 // Output written before the outcome stays in place in every case.
 let env.package.compiler.wasm.engine.calls
@@ -40,9 +44,12 @@ let main :=
     let _      := match get (vm, layout.stop) with
       | 0 -> decode vm
       | _ -> 0;
-    let steps := match get (vm, layout.stop) with
+    let first := match get (vm, layout.stop) with
       | 0 -> run_entry vm
       | _ -> 0;
+    let steps := match get (vm, layout.again) with
+      | 0 -> first
+      | _ -> run_again vm first;
     let outcome := get (vm, layout.stop);
     let _       := write outcome;
     let _       := decimal_digits steps 1000000000;
@@ -51,6 +58,22 @@ let main :=
       | 0 -> entry_results vm
       | _ -> 0
   )
+
+// Run the entry once more in the same instance, after a trap too.
+let run_again :=
+  | (vm : bytes) (first : u32) : u32 -> match get (vm, layout.stop) with
+    | _ when get (vm, layout.stop) = state.limit       -> first
+    | _ when get (vm, layout.stop) = state.unsupported -> first
+    | _ -> (
+      let _ := put (vm, layout.stop, 0);
+      let _ := set_half vm layout.values       0;
+      let _ := set_half vm layout.operands     0;
+      let _ := set_half vm layout.frame        0;
+      let _ := set_half vm layout.controls     0;
+      let _ := set_half vm layout.control_base 0;
+      let _ := set_half vm layout.depth        0;
+      run_entry vm
+    )
 
 // Read the decimal module size: one to seven digits. LF ends the request
 // and a space starts the export that it names.
@@ -73,6 +96,10 @@ let entry_name :=
       | 32 -> (
         let _ := set_word vm layout.name length;
         entry_inputs vm
+      )
+      | 42 when length = 0 -> (
+        let _ := put (vm, layout.again, 1);
+        entry_name vm 0
       )
       | _ when length = layout.name_room -> invalid vm
       | _ when x - 33 < 94 -> (
