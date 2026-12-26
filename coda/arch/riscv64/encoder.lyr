@@ -155,11 +155,14 @@ let halved :=
     | _ when high < 2147483648 -> high / n
     | _                        -> high / n + (0 - 2147483648 / n * 2)
 
-// The zeros at its end come from the shift as well.
+// The zeros at its end come from the shift as well. An f64 often has a whole half of them,
+// so that goes at once. The number is not zero, so this comes to an end.
 let raised :=
-  | (b : bytes) (d low high k to : u32) : u32 -> match low % 2 with
-    | 0 -> raised b d (joined low high 2) (halved high 2) (k + 1) to
-    | _ -> literal b d low high to |> shift_left b 1 d d k
+  | (b : bytes) (d low high k to : u32) : u32 -> match low with
+    | 0 -> raised b d high (0 - high / 2147483648) (k + 32) to
+    | _ -> match low % 2 with
+      | 0 -> raised b d (joined low high 2) (halved high 2) (k + 1) to
+      | _ -> literal b d low high to |> shift_left b 1 d d k
 
 // `ld d, n(x)` and `sd`. A half is an i32, which gets copies of its sign. A quarter has two
 // bytes, and zeros above them.
@@ -205,3 +208,64 @@ let {pub} go_to :=
 // `auipc d, n` adds n times 4096 to its own place.
 let {pub} place_above :=
   | (b : bytes) (d n to : u32) : u32 -> word b (23 + 128 * d + 4096 * n) to
+
+// Floats, from the extensions F and D. A float register is a number from 0 to 31 too, and
+// a type of 1 means f64. An instruction that can round says itself how: to the nearest
+// number and a tie to the even one, or toward zero for a word. So the mode of the
+// processor does not matter.
+let floating :=
+  | (b : bytes) (op type d x y to : u32) : u32 ->
+    word b (on_three (op + 33554432 * type) d x y) to
+
+// `fmv.w.x d, x` and `fmv.x.w d, x` move the bits from and to a register for words. An f32
+// gets copies of its highest bit above it there.
+let {pub} load_float :=
+  | (b : bytes) (type d x to : u32) : u32 -> floating b 4026531923 type d x 0 to
+
+let {pub} float_bits :=
+  | (b : bytes) (type d x to : u32) : u32 -> floating b 3758096467 type d x 0 to
+
+let {pub} float_add := 83
+
+let {pub} float_sub := 134217811
+
+let {pub} float_mul := 268435539
+
+let {pub} float_div := 402653267
+
+// `fadd.s d, x, y` and so on.
+let {pub} compute_float :=
+  | (b : bytes) (op type d x y to : u32) : u32 -> floating b op type d x y to
+
+let {pub} root :=
+  | (b : bytes) (type d x to : u32) : u32 -> floating b 1476395091 type d x 0 to
+
+let {pub} float_equal   := 2684362835
+
+let {pub} float_less    := 2684358739
+
+let {pub} float_at_most := 2684354643
+
+// `feq.s d, x, y` and so on leave 1 or 0 in a register for words, and 0 for a NaN.
+let {pub} relate_floats :=
+  | (b : bytes) (which type d x y to : u32) : u32 -> floating b which type d x y to
+
+// `fcvt.d.s d, x` or `fcvt.s.d d, x` from this type to the other one.
+let {pub} other_width :=
+  | (b : bytes) (from d x to : u32) : u32 -> match from with
+    | 0 -> floating b 1107296339 0 d x 0 to
+    | _ -> floating b 1074790483 0 d x 0 to
+
+// The kinds of words: with a sign or without one, and wide or not.
+let kind_of :=
+  | (way wide : u32) : u32 -> 2 * wide + 1 - way
+
+// `fcvt.s.w d, x` and so on make a float of a word.
+let {pub} float_of :=
+  | (b : bytes) (way type wide d x to : u32) : u32 ->
+    floating b 3489661011 type d x (kind_of way wide) to
+
+// `fcvt.w.s d, x` and so on go the other way, toward zero.
+let {pub} word_of :=
+  | (b : bytes) (way type wide d x to : u32) : u32 ->
+    floating b 3221229651 type d x (kind_of way wide) to
