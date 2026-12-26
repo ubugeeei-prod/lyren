@@ -135,6 +135,15 @@ Only existing catalog entries are read. Missing keys use bundled content.
 The checked-in configuration needs no KV account IDs. Edits to slugs,
 navigation labels or runnable examples still require a rebuild.
 
+The [deployment workflow](../.github/workflows/lyren-cc.yml) runs after
+checks succeed for the tip of main. Set `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` in Actions secrets for the production account.
+Scope the [Workers token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
+to that account and the lyren.cc zone. If either secret is missing,
+the publish job is skipped. Use Run workflow on main after configuring
+the account to retry without making another commit. Only the deployment
+step receives the credentials.
+
 Verify the active zone and any existing origin before deployment. Do not
 replace an unrelated DNS record. From the repository root, after building,
 an authenticated operator can run the following.
