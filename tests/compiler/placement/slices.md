@@ -10,6 +10,7 @@ evaluator say of them.
 | slice_kinds | Slices of elements of two and four words and of a signed number. | `value ((4294967298, 18446744073709551615), (3, "c", true), -2)` |
 | slice_passed | Slices as inputs and results, one whose length is hidden, in a clause value and in a future. | `value (3722, 307, 4000, 6)` |
 | slice_order | What is selected, the bounds and the index run once and in this order. | `log 1` to `log 5`, `log pick`, `log 6`, then `value (24, 50)` |
+| slice_parts | Ranges of an array in a field, a row and an element. An index on the way and a bound that change a number run once and in order. Exclusive ranges write in place, two at a time, and a call that fails leaves what it wrote. | `value ((57, 67, 45, 78), (3, 34, 35, 97, 8))` |
 | slice_failure | A call fails while a slice lends the array of its caller. | `fail zero_divisor` |
 | slice_loop | 100,000 turns that pass a slice on. | `value 250000` |
 | slice_hidden | An index of a `slice u32` that nothing bounds, so the program checks it. | `value 4` |

@@ -1,0 +1,237 @@
+// A range of an array that a field, a row or an element holds is a slice of that array.
+let part_range := (
+  id := "TYP.SLICE.107",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let ends : slice u32 -> u32 / fail bounds :=
+      | s -> s[0] * 10 + s[1]
+
+    let main :=
+      | () -> with (attempt bounds) (
+        let p  := crate (tag := 1, cells := [1, 2, 3, 4]);
+        let g  := [[u32 1, 2, 3], [4, 5, 6]];
+        let cs := [crate (tag := 1, cells := [1, 2, 3, 4]), p];
+        (ends p.cells[2..4], ends g[1][0..2], ends cs[0].cells[1..3])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "ok (34, 45, 23)",
+    native := pass,
+  ),
+)
+
+// A mut range writes the array where it lies. A row beside it keeps its elements.
+let part_written := (
+  id := "TYP.SLICE.108",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let put : mut (slice u32) -> u32 -> () / fail bounds, state :=
+      | s n -> (s[0] := n;)
+
+    let main :=
+      | () -> with (attempt bounds) (
+        let p := mut (crate (tag := 1, cells := [1, 2, 3, 4]));
+        let g := mut [[u32 1, 2, 3], [4, 5, 6]];
+        put (mut p.cells[1..3]) 9;
+        put g[1][2..3] 8;
+        let s := mut p.cells[2..4];
+        s[1] := s[0] + 4;
+        (p.cells[1], p.cells[3], g[0][2], g[1][2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "ok (9, 7, 3, 8)",
+    native := pass,
+  ),
+)
+
+// Numeral bounds borrow the elements between them. The others may be written, and two
+// ranges that share none may both be exclusive.
+let part_beside := (
+  id := "TYP.SLICE.109",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let main :=
+      | () -> (
+        let p := mut (crate (tag := 1, cells := [1, 2, 3, 4]));
+        let s := mut p.cells[0..2];
+        let t := mut p.cells[2..4];
+        s[0] := 5;
+        p.tag := 2;
+        t[1] := s[0] + 1;
+        let r := p.cells[1..3];
+        p.cells[3] := 9;
+        let n := r[1];
+        let u := mut p.cells[1..3];
+        p.cells[0] := 7;
+        u[0] := 4;
+        (n, p.cells[1], p.cells[0], p.cells[3])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 4, 7, 9)",
+    native := pass,
+  ),
+)
+
+// The write of an element of a range that is still in use is refused.
+let part_overlap := (
+  id := "TYP.SLICE.110",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let main :=
+      | () -> (
+        let p := mut (crate (tag := 1, cells := [1, 2, 3, 4]));
+        let s := p.cells[1..3];
+        p.cells[2] := 9;
+        s[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "p.cells[2] := 9;"),
+    message := "s still lends the element that is written.",
+  ),
+)
+
+// So is a write of the row that the range lies in.
+let part_replaced := (
+  id := "TYP.SLICE.111",
+  source := raw """
+    let main :=
+      | () -> (
+        let g := mut [[u32 1, 2, 3], [4, 5, 6]];
+        let s := g[1][0..1];
+        g[1] := [7, 8, 9];
+        s[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "g[1] := [7, 8, 9];"),
+    message := "s still lends an element of the row that is written.",
+  ),
+)
+
+// Two exclusive ranges may not share an element.
+let part_twice := (
+  id := "TYP.SLICE.112",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let main :=
+      | () -> (
+        let p := mut (crate (tag := 1, cells := [1, 2, 3, 4]));
+        let s := mut p.cells[0..2];
+        let t := mut p.cells[1..3];
+        s[0] := 5;
+        t[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "p.cells[1..3]"),
+    message := "p.cells[1] is lent exclusively to s.",
+  ),
+)
+
+// An exclusive range needs a place that may change.
+let part_fixed := (
+  id := "TYP.SLICE.113",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let put : mut (slice u32) -> u32 -> () / fail bounds, state :=
+      | s n -> (s[0] := n;)
+
+    let main :=
+      | () -> with (attempt bounds) (
+        let p := crate (tag := 1, cells := [1, 2, 3, 4]);
+        put (mut p.cells[1..3]) 9;
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 9, text := "p.cells[1..3]"),
+    message := "p never changes.",
+  ),
+)
+
+// The length of the array in the field bounds the range.
+let part_past := (
+  id := "TYP.SLICE.114",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let main :=
+      | () -> (
+        let p := crate (tag := 1, cells := [1, 2, 3, 4]);
+        let s := p.cells[1..5];
+        s[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "5];"),
+    message := "p.cells has 4 elements.",
+  ),
+)
+
+// The slice may not outlive the local that holds the array.
+let part_escapes := (
+  id := "TYP.SLICE.115",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 4)
+
+    let leak : () -> slice u32 2 :=
+      | () -> (
+        let p := crate (tag := 1, cells := [1, 2, 3, 4]);
+        p.cells[0..2]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 6, text := "p.cells[0..2]"),
+    message := "p ends with the call.",
+  ),
+)

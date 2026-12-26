@@ -104,6 +104,11 @@ chapter 26 lets unknown indices overlap. A slice of a slice holds the loan of
 the first one too, so `mut a[0..1]` of `a := mut xs[1..3]` keeps `xs[2]`
 borrowed.
 
+A range of an array in a field, a row or an element, as `p.xs[a..b]`, `g[1][a..b]` or
+`cs[1].xs[a..b]`, borrows that part of the local in the same way. So `p.xs[3]` and `p.n`
+stay free beside `p.xs[1..3]`, and `g[1] := e;` is refused while a slice of `g[1]` is in
+use. An exclusive one behind three indices is unsupported `region`, as for a `mut` input.
+
 `mut xs[a..b]` takes effect where it stands. A range that a `mut` input takes
 without the word is reserved until its call starts, so the later arguments may
 still read the elements, but none may keep a loan of them into the call.
@@ -134,7 +139,8 @@ Each of these is unsupported.
 - An array where a slice is expected, since
   [chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
   until user views exist, and a slice where a result states a `ref` of one.
-- A range of a field, of a text or of an array without a name,
+- A range of an array in an element of a vector, of one behind a loan in a field, of one
+  in a packed record, of a text or of an array without a name,
   `slice.split_at` and `xs[a..b] := e`.
 - A slice of a local that a call puts into a cell, as `cell.set c ys[0..2]`,
   see [what a call stores](loans.md#what-a-call-stores). The evaluator runs no
