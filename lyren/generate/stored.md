@@ -50,7 +50,7 @@ in places of one arrow are such a choice.
   [dispatch.lyr](dispatch.lyr) writes it.
 - What a call may request, fail with and reach is what any function of the dispatcher
   does. New ones turn up while the unit is typed, so its functions are lowered again
-  until nothing changes, as in a [recursive group](recursion.lyr).
+  until nothing changes, as in a [recursive group](passes.lyr).
 - A function may put itself in a place and call it from there.
 - The arms of a match may give a place different functions, also where the result of a
   function may not.

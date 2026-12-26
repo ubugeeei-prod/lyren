@@ -13,15 +13,12 @@
 //
 // Two tables hold a word for each declaration: the leader it was joined
 // to, and the function whose call had it typed, each as its index plus
-// one, or zero. The word after them is 1 once a function called another
-// one that was still being typed.
+// one, or zero.
 let group_joined :=
   | (index : u32) : u32 -> generate_group_base + index * 4
 
 let group_caller :=
   | (index : u32) : u32 -> generate_group_base + 1024 + index * 4
-
-let group_pending := 74240
 
 let group_leader :=
   | (g : bytes) (index : u32) : u32 -> (
@@ -55,7 +52,7 @@ let join_chain :=
 // | (n : u32) -> body, the type is not known yet and the call unsupported.
 // Which function an arrow stands for is what an earlier pass found.
 // Register 96 tells a call of the function itself, which settle repeats,
-// from one of another function, which settle_unit repeats.
+// from one of another function, which settle_unit repeats, see passes.lyr.
 let recursive_type :=
   | (g b : bytes) (index at : u32) : u32 -> (
     let (_, slot, _) := code_parts b (declared_value g index);
@@ -64,7 +61,7 @@ let recursive_type :=
     let _       := enter_row g outer;
     let _       := match load_word g 92 = index + 1 with
       | true  -> store_word g 96 1
-      | false -> store_word g group_pending 1;
+      | false -> 0;
     let found := declared_meaning g index;
     let known := match is_arrow written with
       | true  -> is_function found
@@ -74,48 +71,6 @@ let recursive_type :=
       | _ when known       -> found
       | _                  -> written
   )
-
-// A function that called one still being typed read what was known of it so
-// far: the first requests, the regions of its result, whether it has an effect and
-// which function the result is. So lower every function again without output until none
-// of them changes. The regions only grow, a first request only moves forward and an
-// effect stays, so a few passes do.
-let settle_unit :=
-  | (g b : bytes) (passes : u32) : u32 -> (
-    let changed := settle_functions g b 0 0;
-    match true with
-      | _ when generation_failed g -> 0
-      | _ when changed = 0         -> 0
-      | _ when passes = 40         -> exceeded g exceeded_steps 0
-      | _                          -> settle_unit g b (passes + 1)
-  )
-
-let settle_functions :=
-  | (g b : bytes) (index changed : u32) : u32 -> match index < declared_count g with
-    | false -> changed
-    | true  -> match declared_kind g index = kind_function with
-      | false -> settle_functions g b (index + 1) changed
-      | true  -> (
-        let found    := declared_meaning g index;
-        let requests := declared_field g index 1;
-        let served   := declared_field g index 2;
-        let regions  := declared_field g index 3;
-        let state    := declared_state g index;
-        let places   := spread_word g 0;
-        let (raised, reasons) := recorded_failures g index;
-        let ty   := lower_function g b index;
-        let same := match true with
-          | _ when opposite (found = ty) -> false
-          | _ when opposite (requests = declared_field g index 1)  -> false
-          | _ when opposite (served = declared_field g index 2)    -> false
-          | _ when opposite (state = declared_state g index)       -> false
-          | _ when opposite (same_failures g index raised reasons) -> false
-          | _ when opposite (places = spread_word g 0)             -> false
-          | _ -> regions = declared_field g index 3;
-        match same with
-          | true  -> settle_functions g b (index + 1) changed
-          | false -> settle_functions g b (index + 1) 1
-      )
 
 // The members of a leader's group from a declaration on, up to stop.
 let group_members :=
@@ -438,7 +393,7 @@ let reach_callees :=
   | (g : bytes) (caller index : u32) : u32 -> match index < declared_count g with
     | false -> 0
     | true  -> (
-      let called := get (g, call_mark caller index);
+      let called := get (g, call_mark caller index) % called_read;
       let known  := get (g, call_mark index  index);
       let _      := match called with
         | 0 -> 0

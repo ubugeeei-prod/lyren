@@ -1,0 +1,157 @@
+// The passes over the functions of a unit. Each function is lowered without output
+// until what is known of it no longer changes. A function is lowered again only if
+// something that it read of another one has changed since.
+//
+// These are what the lowering of a function reads that the lowering of another one
+// wrote:
+//
+//   its declaration   the type of its result, the first requests that it leaves to its
+//                     caller and serves itself, the regions of its result, and its state,
+//                     which says whether it is being lowered, may call itself or has an
+//                     effect
+//   result_places.lyr the regions of each word of its result
+//   failures.lyr      what it raises and may fail with
+//   dispatch.lyr      the arms of a dispatcher
+//
+// The reader asks for them with typed_result or note_call, and both note the read here.
+// Types, instances with their rows, shapes, literals and texts are shared too, but an
+// entry never changes once it is made. The owners that clauses take and the parts that
+// begin early change only between two runs, see taken.lyr. Pauses are known after the
+// passes, see settle_pauses. A limit that was met ends the run.
+//
+// A read is a bit beside those of the calls, see call_mark. The next one says that what
+// was read is no longer true, or was read before it was known.
+let called_read  := 8
+
+let called_stale := 16
+
+// The function that is being lowered asks what is known of index. It repeats itself
+// where it calls itself, see settle.
+let note_read :=
+  | (g : bytes) (index : u32) : u32 -> match load_word g 92 with
+    | 0 -> 0
+    | _ when load_word g 92 = index + 1 -> 0
+    | _ -> match being_lowered g index with
+      | true  -> mark_stale g (load_word g 92 - 1) index
+      | false -> mark_read  g (load_word g 92 - 1) index
+
+let mark_read :=
+  | (g : bytes) (reader index : u32) : u32 ->
+    add_mark g (call_mark reader index) called_read
+
+let mark_stale :=
+  | (g : bytes) (reader index : u32) : u32 ->
+    add_mark g (call_mark reader index) called_stale
+
+let add_mark :=
+  | (g : bytes) (mark bit : u32) : u32 -> match mask_has (get (g, mark)) bit with
+    | true  -> 0
+    | false -> put (g, mark, get (g, mark) + bit)
+
+// What index read is read anew.
+let forget_reads :=
+  | (g : bytes) (reader index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let mark := call_mark reader index;
+      let _    := put (g, mark, get (g, mark) % called_read);
+      forget_reads g reader (index + 1)
+    )
+
+// What is known of index has changed.
+let tell_readers :=
+  | (g : bytes) (index reader : u32) : u32 -> match reader < declared_count g with
+    | false -> 0
+    | true  -> (
+      let _ := match mask_has (get (g, call_mark reader index)) called_read with
+        | true  -> mark_stale g reader index
+        | false -> 0;
+      tell_readers g index (reader + 1)
+    )
+
+let read_stale :=
+  | (g : bytes) (reader index : u32) : bool -> match index < declared_count g with
+    | false -> false
+    | true  -> match mask_has (get (g, call_mark reader index)) called_stale with
+      | true  -> true
+      | false -> read_stale g reader (index + 1)
+
+// Lower a function once more. Return whether all that is known of it stays, or else
+// tell those that read it.
+let lower_again :=
+  | (g b : bytes) (index : u32) : bool -> (
+    let found    := declared_meaning g index;
+    let requests := declared_field g index 1;
+    let served   := declared_field g index 2;
+    let regions  := declared_field g index 3;
+    let state    := declared_state g index;
+    let places   := spread_word g 0;
+    let (raised, reasons) := recorded_failures g index;
+    let _    := forget_reads g index 0;
+    let ty   := lower_function g b index;
+    let same := match true with
+      | _ when opposite (found = ty) -> false
+      | _ when opposite (requests = declared_field g index 1)  -> false
+      | _ when opposite (served = declared_field g index 2)    -> false
+      | _ when opposite (state = declared_state g index)       -> false
+      | _ when opposite (same_failures g index raised reasons) -> false
+      | _ when opposite (places = spread_word g 0)             -> false
+      | _ -> regions = declared_field g index 3;
+    let _ := match same with
+      | true  -> 0
+      | false -> tell_readers g index 0;
+    same
+  )
+
+// Each pass of a function that calls itself reads, at those calls, the
+// first requests and the result's regions that the previous pass found, and
+// which function the result is where an arrow is written.
+// Lower it again until they stop changing, counting this pass in passes.
+// A first request changes once and regions only grow, so a few settle.
+let settle :=
+  | (g b : bytes) (index passes : u32) : u32 -> (
+    let same := lower_again g b index;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when same                -> declared_meaning g index
+      | _ when passes = 40         ->
+        exceeded g exceeded_steps (node_start b (declared_name g index))
+      | _                          -> settle g b index (passes + 1)
+  )
+
+// A function that called one still being typed read what was known of it so far. So
+// lower those functions again, then those that read what this changes, until nothing
+// does. The regions only grow, a first request only moves forward and an effect stays,
+// so a few passes do.
+let settle_unit :=
+  | (g b : bytes) (passes : u32) : u32 -> (
+    let changed := settle_functions g b 0 0;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when changed = 0         -> 0
+      | _ when passes = 40         -> exceeded g exceeded_steps 0
+      | _                          -> settle_unit g b (passes + 1)
+  )
+
+// Return how many functions this pass lowered. One that calls itself, see
+// recursive_type, is lowered once more if anything changed.
+let settle_functions :=
+  | (g b : bytes) (index changed : u32) : u32 -> (
+    let stale := match true with
+      | _ when index = declared_count g -> false
+      | _ when generation_failed g      -> false
+      | _ when declared_kind g index = kind_function -> read_stale g index 0
+      | _ -> false;
+    match true with
+      | _ when index = declared_count g -> changed
+      | _ when stale -> (
+        let _ := store_word g 96 0;
+        let _ := match lower_again g b index with
+          | true  -> 0
+          | false -> match load_word g 96 with
+            | 0 -> 0
+            | _ -> mark_stale g index index;
+        settle_functions g b (index + 1) (changed + 1)
+      )
+      | _ -> settle_functions g b (index + 1) changed
+  )

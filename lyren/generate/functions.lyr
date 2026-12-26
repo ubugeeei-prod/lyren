@@ -12,10 +12,14 @@ let function_type :=
 // The same for a function that is not called but arrives where an arrow is
 // written.
 let typed_result :=
-  | (g b : bytes) (index at : u32) : u32 -> match declared_state g index with
-    | 0                            -> type_function g b index
-    | _ when being_lowered g index -> recursive_type g b index at
-    | _                            -> declared_meaning g index
+  | (g b : bytes) (index at : u32) : u32 -> (
+    let ty := match declared_state g index with
+      | 0                            -> type_function g b index
+      | _ when being_lowered g index -> recursive_type g b index at
+      | _                            -> declared_meaning g index;
+    let _ := note_read g index;
+    ty
+  )
 
 // A callee typed on its first call nests inside its caller, so the
 // nesting is bounded with a limit verdict.
@@ -41,37 +45,6 @@ let type_function :=
         let _ := store_word g 44 quiet;
         typed
       )
-  )
-
-// Each pass of a function that calls itself reads, at those calls, the
-// first requests and the result's regions that the previous pass found, and
-// which function the result is where an arrow is written.
-// Lower it again until they stop changing, counting this pass in passes.
-// A first request changes once and regions only grow, so a few settle.
-let settle :=
-  | (g b : bytes) (index passes : u32) : u32 -> (
-    let found    := declared_meaning g index;
-    let requests := declared_field g index 1;
-    let served   := declared_field g index 2;
-    let regions  := declared_field g index 3;
-    let state    := declared_state g index;
-    let places   := spread_word g 0;
-    let (raised, reasons) := recorded_failures g index;
-    let ty   := lower_function g b index;
-    let at   := node_start b (declared_name g index);
-    let same := match true with
-      | _ when opposite (found = ty) -> false
-      | _ when opposite (requests = declared_field g index 1)  -> false
-      | _ when opposite (served = declared_field g index 2)    -> false
-      | _ when opposite (state = declared_state g index)       -> false
-      | _ when opposite (same_failures g index raised reasons) -> false
-      | _ when opposite (places = spread_word g 0)             -> false
-      | _ -> regions = declared_field g index 3;
-    match true with
-      | _ when generation_failed g -> 0
-      | _ when same                -> ty
-      | _ when passes = 40         -> exceeded g exceeded_steps at
-      | _                          -> settle g b index (passes + 1)
   )
 
 // What a function raises is its own, so the registers of failures.lyr start anew too,
@@ -568,13 +541,9 @@ let lower_loaded :=
     let _ := type_ranked g b;
     let _ := tell_stages g b 0;
     let _ := type_functions g b 0;
-    let _ := match load_word g group_pending with
-      | 0 -> 0
-      | _ -> (
-        let _ := store_word g 44 1;
-        let _ := settle_unit g b 0;
-        store_word g 44 0
-      );
+    let _ := store_word g 44 1;
+    let _ := settle_unit g b 0;
+    let _ := store_word g 44 0;
     let _ := forget_stale g b (unit_count g);
     let _ := match generation_failed g with
       | true  -> 0
