@@ -100,8 +100,8 @@ five cells for each input, one for its type and one for each letter of its origi
 ## In WebAssembly
 
 An import `["wasm",module,name]` becomes an entry of the import section with these two
-names. Its type has an `i64` for each `i64` and an `i32` for everything else, without the
-hidden inputs. The entries stand behind those for `read` and `write`, in the order of the
+names. Its type has an `i64`, `f32` or `f64` for each of these and an `i32` for everything else,
+without the hidden inputs. The entries stand behind those for `read` and `write`, in the order of the
 text, and an import that nothing calls has one too. WebAssembly permits two entries with one
 name, so a module can import `env.read` and also use `read`.
 

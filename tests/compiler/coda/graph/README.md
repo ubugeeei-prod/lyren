@@ -132,9 +132,10 @@ keep and one with a byte more. The programs for [Linux](../linux/README.md) and
 [macOS](../machine/README.md) have start data as well, and the one for a
 [board](../board/README.md) is refused.
 
-Those of [floats.txt](floats.txt) compute with [floats](../../../../coda/graph/floats.md). The
-interpreter runs them, also after the passes. The fifth part of each line has the refusal of
-the compiler, and goes once it knows floats. The results come from the same exact arithmetic
+Those of [floats.txt](floats.txt) compute with [floats](../../../../coda/graph/floats.md). They
+go the ways of flat.txt, also after the passes. The engine sets the sign of each NaN that it
+makes, as the standard permits, and the suite builds a compiler that keeps that NaN and has
+to notice it. The results come from the same exact arithmetic
 as those of floats.json below. Requests and answers give a float as its bits. `not_fused`
 rounds a product to the number that the sum behind it takes away, so a fused operation would
 leave a rest there. In `ruled` another order of the sums rounds elsewhere. The tables of
@@ -156,7 +157,8 @@ engine gives them the [module `host`](../../wasm/README.md#execution-in-the-refe
 whose functions give an input back or call the export `back`. A `*` in front of an export
 runs it twice in one instance, and the answer is that of the second run. The module
 [library](modules/library.json) holds the rules of an instance, [host](modules/host.json) the
-types and [spans](modules/spans.json) both sides of the end of a range. The engine has no
+types of words, [host_floats](modules/host_floats.json) those of floats and
+[spans](modules/spans.json) both sides of the end of a range. The engine has no
 host that goes on after a trap of an export, so no line shows that the call around it ends.
 
 [numbers.json](numbers.json) has 532 results of the operations. They come

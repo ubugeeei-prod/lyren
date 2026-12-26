@@ -1,0 +1,101 @@
+// Operations on floats in WebAssembly. Each has an instruction that does the same, but for
+// the NaN that arithmetic makes: an engine may choose its sign and its lower bits, and Coda
+// has one. So the result is compared with itself, and what differs becomes that NaN.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.binary
+
+let env.package.graph.binary.(get_local, set_local)
+
+// `f32.const` or `f64.const` with the bits of the literal that stands at PLACE.
+let {pub} literal :=
+  | (b : bytes) (place at : u32) : u32 ->
+    constant b (code.type b place) (cells.load4 b (place + 2)) (code.high b place) at
+
+let constant :=
+  | (b : bytes) (type low high at : u32) : u32 -> (
+    let next := binary.byte b (65 + type) at |> four_bytes b low;
+    match words.is_wide type with
+      | true  -> four_bytes b high next
+      | false -> next
+  )
+
+let four_bytes :=
+  | (b : bytes) (n at : u32) : u32 -> (
+    let _ := cells.store4 b at n;
+    at + 4
+  )
+
+// The operation at PLACE, whose result goes to the local VALUE.
+let {pub} operation :=
+  | (b : bytes) (place value at : u32) : u32 -> (
+    let op    := code.operation   b place;
+    let from  := code.input_type  b place;
+    let to    := code.result_type b place;
+    let first := get_local b (cells.load b (place + 2)) at;
+    let all   := match words.taken op with
+      | 1 -> first
+      | _ -> get_local b (cells.load b (place + 4)) first;
+    let done := binary.byte b (instruction op from to) all;
+    match makes_nan op with
+      | true  -> one_nan b to value done
+      | false -> set_local b value done
+  )
+
+// A type is a number: 0 for i32, 1 for i64, 2 for f32 and 3 for f64.
+let instruction :=
+  | (op from to : u32) : u32 -> match words.floating_of op with
+    | words.fadd      -> 118 + 14 * to
+    | words.fsub      -> 119 + 14 * to
+    | words.fmul      -> 120 + 14 * to
+    | words.fdiv      -> 121 + 14 * to
+    | words.fsqrt     -> 117 + 14 * to
+    | words.feq       -> 79 + 6 * from
+    | words.flt       -> 81 + 6 * from
+    | words.fle       -> 83 + 6 * from
+    | words.bits      -> 186 + from
+    | words.from_bits -> 190 + from
+    | words.from_s    -> 168 + 5 * to + 2 * from
+    | words.from_u    -> 169 + 5 * to + 2 * from
+    | words.widen     -> 187
+    | words.narrow    -> 182
+    | words.to_s      -> 164 + 6 * to + 2 * from
+    | words.to_u      -> 165 + 6 * to + 2 * from
+
+let makes_nan :=
+  | (op : u32) : bool -> match words.floating_of op with
+    | words.fadd      -> true
+    | words.fsub      -> true
+    | words.fmul      -> true
+    | words.fdiv      -> true
+    | words.fsqrt     -> true
+    | words.feq       -> false
+    | words.flt       -> false
+    | words.fle       -> false
+    | words.bits      -> false
+    | words.from_bits -> false
+    | words.from_s    -> false
+    | words.from_u    -> false
+    | words.widen     -> true
+    | words.narrow    -> true
+    | words.to_s      -> false
+    | words.to_u      -> false
+
+// Set the local to the float on the stack, or to the NaN of Coda if that is one. Only a NaN
+// differs from itself.
+let one_nan :=
+  | (b : bytes) (type value at : u32) : u32 -> (
+    let kept := binary.byte b 34 at |> binary.number b value;
+    let nan  := match words.is_wide type with
+      | true  -> constant b type 0 2146959360 kept
+      | false -> constant b type 2143289344 0 kept;
+    get_local b value nan
+      |> get_local   b value
+      |> binary.byte b (79 + 6 * type)
+      |> binary.byte b 27
+      |> set_local   b value
+  )
