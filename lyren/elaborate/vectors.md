@@ -47,7 +47,9 @@ let main :=
   part of one, reads it in place, see [elements.lyr](elements.lyr). Its names may
   stand for parts that copy. A name for any other part, `let p := xs[0]` and a call
   that takes `xs[0]` would move it out of the vector, an ownership error. Where a
-  type parameter leaves that open they are unsupported.
+  type parameter leaves that open they are unsupported. So is a name for an array, or
+  for a part that holds one, until native code copies its blocks: a write or a pop gives
+  them back. `xs[0].a` reads the field and copies it.
 - **Writing.** `xs[i] := e;` in a sequence replaces an element. It lends `xs`
   exclusively before the index runs, so `i` and `e` may read `xs` and not change
   it. Only an exchange of elements or of parts of them may stand in `e`, as in
