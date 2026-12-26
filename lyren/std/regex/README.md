@@ -93,8 +93,9 @@ expression such as `(a|b)*a(a|b){12}` has too many.
 These are forms of the package `regexp` of Go, and the answers are the same too, also
 for the groups. A character is a Unicode scalar, and so is a byte that is no UTF-8. Go
 reads some more, which `parse` refuses here: numbers of base 8, `\p{Greek}`,
-`[[:^alpha:]]`, `[[:word:]]`, `(?U)` and `\Q` to `\E`, for which there is `escape`. The
-`(?i)` of Go also knows the two cases of `é`, and this one does not.
+`[[:^alpha:]]`, `[[:word:]]`, `[a[:]` with no name behind the `[:`, `(?U)` and `\Q` to
+`\E`, for which there is `escape`. The `(?i)` of Go also knows the two cases of `é`, and
+this one does not.
 
 ## Looks and references
 

@@ -72,6 +72,11 @@ let looks := [
   row ("(?<=\xc3\xa9)b", "\xc3\xa9b", "2-3 ;"),
   row ("(?=a(?=b)b)a", "ab", "0-1 ;"),
   row ("(?<=(?=(a|ab))ab)c", "abc", "2-3 0-1 ;"),
+  row ("(?=(?!a)b|a)\\w", "cab", "1-2 ;2-3 ;"),
+  row ("(?<=(?<!b)a|ba)c", "bac", "2-3 ;"),
+  row ("(?!(?!a)b|a)\\w",  "abc", "2-3 ;"),
+  row ("(?=(?=a(?!b))a|ab)a", "ab aa", "0-1 ;3-4 ;4-5 ;"),
+  row ("(?s:.)(?=.)", "\n\na", "1-2 ;"),
 ]
 
 // A look finds its body once. The search never comes back into it, but it does come
@@ -81,6 +86,7 @@ let comings_back := [
   row ("a*(?=(?:b|a))ab", "aab",     "0-3 ;"),
   row ("(?:(?=(a))ab|ac)", "ac",     "0-2 _ ;"),
   row ("(a)??(a)??(?=(?:b|)*)\\1b", "aab", "0-3 0-1 _ ;"),
+  row ("(?:(a)|(a))(?=(?:x|)*a)\\2b", "aab", "0-3 _ 0-1 ;"),
 ]
 
 // The body of a negative look has no match, so its groups take no part, as in Node.
@@ -101,6 +107,8 @@ let references := [
   row ("(a)(?i)\\1", "aAAa", "0-2 0-1 ;"),
   row ("(a)(b)?\\2", "ab", ""),
   row ("((a)b)\\2\\1", "abaab", "0-5 0-2 0-1 ;"),
+  row ("((a)\\2)b", "aab", "0-3 0-2 0-1 ;"),
+  row ("((a)(b)\\3\\2)\\1", "abbaabba", "0-8 0-4 0-1 1-2 ;"),
   row ("(\\w)(\\w)\\2\\1", "xabbay", "1-5 1-2 2-3 ;"),
 ]
 
@@ -165,6 +173,8 @@ let left_without :=
         | backtrack.too_few_steps -> 9999
         | backtrack.hits all      -> regex.put_in [] all text |> size
 
+let many_steps := copy.append (copy.repeat 200 "b") (copy.repeat 1100 "a")
+
 let whole :=
   | (words text : bytes) : bytes -> match backtrack.parse words with
     | backtrack.wrong  _ -> "wrong"
@@ -193,6 +203,12 @@ let refusal :=
       | regex.nothing_to_repeat -> 9000
       | regex.wrong_count       -> 9000
       | regex.only_by_trying    -> 9000
+
+// An expression of 38,000 words of code and so many more. With the end behind it 40,000
+// are the most.
+let long :=
+  | (count : u32) : bytes ->
+    copy.append (copy.repeat 19 "a{1000}") (copy.repeat count "(?s:.)")
 
 // What the group with a name has found, from an index on.
 let named :=
@@ -233,6 +249,7 @@ env.test (
     | expect (ends 0 "" "") to_be 2
     | expect (ends 500  "(a{100})\\1{10}" (copy.repeat 1100 "a")) to_be 2
     | expect (ends 2000 "(a{100})\\1{10}" (copy.repeat 1100 "a")) to_be 0
+    | expect (ends 2000 "b{200}(a{100})\\1{10}" many_steps) to_be 0
     | expect (found_in 60 "a" (copy.repeat 40 "a") |> is "too few steps") to_be 1
 
   | it "leaves nothing behind when it has no step left"
@@ -249,12 +266,15 @@ env.test (
     | expect (whole "(a|a)*b" (copy.repeat 40 "a") |> is "too few steps") to_be 1
 
   | it "says where an expression is wrong"
-    | expect (refusal "\\1(a)")  to_be 100
-    | expect (refusal "(a\\1)")  to_be 102
-    | expect (refusal "(a)\\2")  to_be 103
-    | expect (refusal "a\\k<x>") to_be 101
-    | expect (refusal "a\\k")    to_be 501
-    | expect (refusal "a(?=b")   to_be 301
-    | expect (refusal "a(?<b")   to_be 401
+    | expect (refusal "\\1(a)")    to_be 100
+    | expect (refusal "(a\\1)")    to_be 102
+    | expect (refusal "(a)\\2")    to_be 103
+    | expect (refusal "a\\k<x>")   to_be 101
+    | expect (refusal "(a)\\k<x>") to_be 103
+    | expect (refusal "a\\k")      to_be 501
+    | expect (refusal "a(?=b")     to_be 301
+    | expect (refusal "a(?<b")     to_be 401
     | expect (refusal "((a{1000}){1000}){1000}") to_be 200
+    | expect (refusal (long 1999)) to_be 9999
+    | expect (refusal (long 2000)) to_be 200
 )
