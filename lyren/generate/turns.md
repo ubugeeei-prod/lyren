@@ -130,6 +130,11 @@ tries again at the turn of the task, and waits once more if another task was fas
 two tasks can wait for callers of one port. A given-up request took no caller and no
 bytes, and the next task that asks gets them.
 
+Of the tasks of a worker that want a caller of one port, only one waits for the system.
+The others stand in line, and the first hands the wait on once it has its caller or is
+given up. So a caller wakes one task of each worker, not all of them, and a worker is less
+likely to take several callers that come at once.
+
 `epoll` takes a descriptor once, but one task may read a connection while another one
 writes to it. So each wait has a copy of the descriptor, which goes with the request.
 

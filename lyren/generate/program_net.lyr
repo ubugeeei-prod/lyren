@@ -231,20 +231,71 @@ let driver_ready :=
     ready = 1
   )
 
+// Of the tasks that want a caller of one port, one waits for the system. If all did, each
+// caller would wake them all, and one worker of several would take every caller that comes
+// at the same moment. Word 6 of the others is this. Once the first one has its caller or
+// is given up, it hands the wait on.
+let waits_in_line := 4294967295
+
+let wait_caller :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let port        := block_word m request 7;
+    let (served, _) := first_in_line m (word_at m machine_loop_base) port 0;
+    match served with
+      | true  -> (
+        let _ := block_put m request 6 waits_in_line;
+        0
+      )
+      | false -> wait_ready m request
+  )
+
+// Whether a request waits for the system at this port, and the oldest one in line.
+let first_in_line :=
+  | (m : bytes) (request port found : u32) : (bool, u32) -> match request with
+    | 0 -> (false, found)
+    | _ -> (
+      let next  := block_word m request 4;
+      let waits := match true with
+        | _ when 0 < block_word m request 7 - port -> 0
+        | _ when block_word m request 5 = 4        -> block_word m request 6
+        | _                                        -> 0;
+      match waits with
+        | 0          -> first_in_line m next port found
+        | 4294967295 -> first_in_line m next port request
+        | _          -> (true, found)
+    )
+
+let hand_on :=
+  | (m : bytes) (port : u32) : u32 -> (
+    let (served, next) := first_in_line m (word_at m machine_loop_base) port 0;
+    match next with
+      | _ when served -> 0
+      | 0             -> 0
+      | _             -> (
+        let _ := block_put m next 6 0;
+        wait_ready m next
+      )
+  )
+
 // The new connection takes neither of the two marks of the port.
 let take_caller :=
   | (m : bytes) (request : u32) : u32 -> (
-    let caller := host_socket (86, block_word m request 7, 0, 0, "");
+    let port   := block_word m request 7;
+    let caller := host_socket (86, port, 0, 0, "");
     match 0 - caller with
-      | 11  -> wait_ready m request
-      | 35  -> wait_ready m request
+      | 11  -> wait_caller m request
+      | 35  -> wait_caller m request
       | 53  -> take_caller m request
       | 103 -> take_caller m request
-      | _ when host_failed caller -> settle_net m request caller
+      | _ when host_failed caller -> (
+        let _ := settle_net m request caller;
+        1 + 0 * hand_on m port
+      )
       | _ -> (
         let _ := host_socket (144, caller, 2, 1,    "");
         let _ := host_socket (144, caller, 4, 2048, "");
-        settle_net m request caller
+        let _ := settle_net m request caller;
+        1 + 0 * hand_on m port
       )
   )
 
@@ -277,9 +328,14 @@ let finish_net :=
 let cancel_net :=
   | (m : bytes) (request : u32) : u32 -> (
     let _ := match block_word m request 6 with
-      | 0 -> 0
-      | _ -> end_wait m request;
+      | 0          -> 0
+      | 4294967295 -> 0
+      | _          -> end_wait m request;
     match block_word m request 5 with
+      | 4 -> (
+        let _ := block_put m request 5 8;
+        hand_on m (block_word m request 7)
+      )
       | 5 -> host_close (block_word m request 7)
       | _ -> 0
   )
