@@ -1,0 +1,198 @@
+// Alternatives that nothing gives a type, chapter 28: the arms of a match and the
+// elements of an array. Functions with the same inputs join to one that has the effects
+// of each, so the order of the alternatives decides nothing.
+//
+// The first alternative gives the shape. Before the next one, each arrow in it whose
+// row may grow gets a letter in place of the row, as a use of a function has for its
+// effect parameters, and the row stands as the first thing found for that letter. A
+// later alternative adds its effects, and the last one settles them, see effects.lyr.
+// This goes into the result of an arrow, a product, an array and an option. Anywhere
+// else, as in an input, a cell or a declared type, rows stay as they are.
+
+// The binder that a letter of such a row names, which is no type.
+let joined_binder := 1
+
+let is_joined :=
+  | (e : bytes) (name : u32) : bool -> match is_row name with
+    | false -> false
+    | true  -> type_first e (name * 16) = joined_binder
+
+// Where the rows of the letter start on the stack: with those of the call being
+// checked, or anywhere for one that alternatives around that call add to.
+let solution_base :=
+  | (e : bytes) (name : u32) : u32 -> match is_joined e name with
+    | true  -> elaborate_solution_base
+    | false -> load_word e 64
+
+// Whether the row of an arrow is one that alternatives add to. Then no input of theirs
+// may differ, since what calls the result passes one to any of them.
+let joins_rows :=
+  | (e : bytes) (arrow : u32) : bool -> is_joined e (names_of (type_effects e arrow))
+
+// Whether an input of the expected arrow, the left one, fits what the other one takes.
+let inputs_agree :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let wanted := type_first e left;
+    let taken  := type_first e right;
+    match unify e taken wanted with
+      | false -> false
+      | true  -> match joins_rows e left with
+        | true  -> unify e wanted taken
+        | false -> true
+  )
+
+// Let the rows of the alternatives so far grow for a later one. unknown is what stood
+// for the type of all of them, or zero where that was known.
+let join_later :=
+  | (e : bytes) (unknown later at : u32) : u32 -> match true with
+    | _ when unknown = 0        -> 0
+    | _ when later = 0          -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let found  := resolve e unknown;
+      let joined := open_rows e found at;
+      match joined - found with
+        | 0 -> 0
+        | _ -> store_word e (unknown + 4) joined
+    )
+
+// The unknown that stands for the type of alternatives, or zero where it is known.
+let joined_unknown :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t = type_meta with
+      | true  -> t
+      | false -> 0
+  )
+
+// The type with a letter for each such row, or the same one if it has none.
+let open_rows :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 10 -> open_arrow e t at
+      | 7  -> open_parts e t at
+      | 44 -> open_parts e t at
+      | 46 -> open_parts e t at
+      | _  -> t
+  )
+
+// An option and an array have one part and a product has two.
+let open_parts :=
+  | (e : bytes) (t at : u32) : u32 -> match walk_into e at with
+    | false -> t
+    | true  -> (
+      let first  := resolve e (type_first e t);
+      let left   := open_rows e first at;
+      let second := type_second e t;
+      let right  := match type_kind e t with
+        | 44 -> open_rows e second at
+        | _  -> second;
+      let old := match type_kind e t with
+        | 44 -> resolve e second
+        | _  -> second;
+      let made := match true with
+        | _ when opposite (left = first) -> remade e t left right at
+        | _ when opposite (right = old)  -> remade e t left right at
+        | _                              -> t;
+      ascend_by e 2 made
+    )
+
+let remade :=
+  | (e : bytes) (t first second at : u32) : u32 ->
+    new_type e (noted_word e t) first second (type_effects e t) at
+
+// A call copies the letter in a walk, see renewed.
+let open_arrow :=
+  | (e : bytes) (t at : u32) : u32 -> match true with
+    | _ when joins_rows e t            -> t
+    | _ when opposite (walk_into e at) -> t
+    | _ -> (
+      let _      := begin_walk e;
+      let result := open_rows e (type_second e t) at;
+      let letter := new_type e type_effect_variable joined_binder 0 0 at / 16;
+      let row    := letter_effects letter;
+      let made   := new_type e (noted_word e t) (type_first e t) result row at;
+      let _      := copy_arrow_erasure e t made 0 at;
+      let _      := solve e letter (type_effects e t);
+      ascend_by e 2 made
+    )
+
+// The last alternative is checked, so the rows have all their effects.
+let close_joined :=
+  | (e : bytes) (unknown at : u32) : u32 -> match true with
+    | _ when unknown = 0        -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> store_word e (unknown + 4) (closed_rows e (resolve e unknown) at)
+
+// The type with the effects found so far in place of each such letter. An unknown in a
+// later alternative, as in that of a local, takes this one: its values go where the
+// alternatives go, and a row that grows admits them still. So no value has a type with
+// such a letter, and no call runs one. The copy that a call makes of the type expected
+// of it has letters that nothing opened here, and they stay.
+let closed_rows :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 7  -> closed_parts e t at
+      | 44 -> closed_parts e t at
+      | 46 -> closed_parts e t at
+      | 10 when joins_rows e t -> closed_parts e t at
+      | _                      -> t
+  )
+
+let closed_parts :=
+  | (e : bytes) (t at : u32) : u32 -> match walk_into e at with
+    | false -> t
+    | true  -> (
+      let kind  := type_kind e t;
+      let first := match kind with
+        | 10 -> type_first e t
+        | _  -> closed_rows e (type_first e t) at;
+      let second := match kind with
+        | 46 -> type_second e t
+        | 7  -> type_second e t
+        | _  -> closed_rows e (type_second e t) at;
+      let word := type_effects e t;
+      let row  := match kind with
+        | 10 -> found_row e word
+        | _  -> word;
+      let kept := match true with
+        | _ when opposite (row = word) -> false
+        | _ when opposite (resolve e (type_first e t) = resolve e first) -> false
+        | _ when kind = 44 -> resolve e (type_second e t) = second
+        | _                -> true;
+      let made := match kept with
+        | true  -> t
+        | false -> new_type e (noted_word e t) first second row at;
+      let _ := match kind with
+        | 10 when opposite kept -> copy_arrow_erasure e t made 0 at
+        | _                     -> 0;
+      ascend_by e 2 made
+    )
+
+let found_row :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let row := find_solution e (names_of word) elaborate_solution_base;
+    match row with
+      | 0 -> word
+      | _ -> load_word e (row + 4)
+  )
+
+// An alternative does not fit the type of all of them. Where it would with more effects
+// in the rows that alternatives add to, a written row is what refuses it, as with the
+// signature of a declaration. An input that differs is a type error.
+let refuse_alternative :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let reason := load_word e noted_reason;
+    let wanted := load_word e noted_first;
+    let found  := load_word e noted_second;
+    match true with
+      | _ when elaborate_failed e                 -> reject_rule e rule_type at
+      | _ when opposite (reason = reason_expects) -> reject_rule e rule_type at
+      | _ when unify e (open_rows e wanted at) found -> (
+        let _ := note_reason e reason_row wanted found;
+        reject_rule e rule_effect at
+      )
+      | _                                            -> refuse_type e wanted found at
+  )

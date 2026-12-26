@@ -71,10 +71,20 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   never generalizes what can be written. So such a use is unsupported until the
   local states its type, as `let held : cell (u32 -> u32 / log) := cell (make 1)`
   does.
-- **Alternatives.** The first arm of a match and the first element of an array give the
-  type of the others, unless one is written. So `[loud, calm]` holds functions that may
-  log, and `[calm, loud]` is a type error at `loud`. This is a gap against
-  [latent effect joins](../.x/spec/28-computation.md#joining-latent-effects).
+- **Alternatives.** The arms of a match and the elements of an array share the shape of
+  the first one, unless a type is written. The rows of its functions grow with every
+  later one, as [latent effect joins](../.x/spec/28-computation.md#joining-latent-effects)
+  ask, so `[calm, loud]` and `[loud, calm]` both hold functions that may log. That
+  reaches the result of an arrow, a product, an array and an option, see
+  [joins.lyr](joins.lyr). The inputs of such functions have to be the same, so a
+  function that takes `u8 -> u8` and one that takes `u8 -> u8 / log` are a type error in
+  either order. Where a written row leaves out an effect of an arm or an element, that
+  is an effect error there. An argument that has too many effects stays a type error.
+  The first alternative still fixes every other type around a function, as a box, a
+  cell, a future in an array, `result` and a sum. A local whose type is open, as after
+  `let n := none`, takes the effects of the alternatives before it, so in
+  `[some loud, n]` calling what `n` holds logs. See
+  [EFF.JOIN](../.x/tests/effects/joins/parts.lyr).
 - **Handlers.** `with h (e)` evaluates the handler `h` once, then checks
   `e` as a computation of its own, as
   [handler values](../.x/spec/28-computation.md#handler-values) asks.
