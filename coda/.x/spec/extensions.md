@@ -19,8 +19,9 @@ below, and its compilers for WebAssembly and WASI translate them. Each
 [lowerer](../../machine/README.md#ranges-of-the-memory) has them as well, but the one for the
 Cortex-M3 needs [narrow](../../graph/halves.md) to write `load64` and `store64` with
 narrower accesses first. The tools of the package have [`data`](../../graph/data.md), up
-to a limit of each that reports no verdict, and each lowerer refuses it as `unsupported
-data`. Nothing reads `imports` or a memory of more than 16384 pages.
+to a limit of each that reports no verdict. So do programs for
+[Linux and macOS](../../system/README.md#start-data), and the lowerer for a board refuses it
+as `unsupported data`. Nothing reads `imports` or a memory of more than 16384 pages.
 
 Use 1 through 65536 fixed pages of 65536 bytes for a declared memory.
 An initial backend may admit only 16384. Wasm32 subtracts all private

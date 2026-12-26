@@ -48,6 +48,21 @@ the system ends it like most programs. A program has 312,500,000 units for each 
 memory, and at least those of 16 pages. These are the units that a program of C0 has
 with as much memory, see [budget.lyr](../machine/budget.lyr).
 
+## Start data
+
+A program brings the [start data](../graph/data.md) of its module along in a table, which
+[data.lyr](data.lyr) writes right in front of the place where the program starts. The first
+thing that the program does with its memory is to copy the table there. This costs no
+units. The memory itself is no part of the file, since segments can be a gigabyte apart.
+
+The table has *runs*: an address and a number of bytes, in eight bytes each, and then the
+bytes. Both numbers are multiples of eight, so a program can copy eight bytes at a time.
+Segments with less than 24 bytes between them share a run, with zeros where no segment is.
+The code and the table have 4,000,000 bytes together, and more is an `unsupported size`.
+
+The module `linux` of a processor has the loop in `bring`, and macOS takes that of
+[aarch64](../arch/aarch64/start_data.lyr). A program for a [board](#a-board) has none yet.
+
 ## Linux
 
 A program needs no library and no loader. It makes four or six

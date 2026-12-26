@@ -65,17 +65,18 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has start data, which no lowerer
-knows yet. Every target has to refuse it with the stated line.
-
 Every target has the [actions of flat memory](../../../../coda/graph/README.md#actions). It
-runs the [runs of flat.txt](../graph/README.md#runs), and the programs of
+runs the [runs of flat.txt and data.txt](../graph/README.md#runs), and the programs of
 [flat.txt](flat.txt) here, whose units end right before a `copy`, a `fill` or an access that
 would trap.
 
 ```text
 NAME | MODULE | REQUEST | END
 ```
+
+Every target has the lines of programs.txt with
+[start data](../../../../coda/system/README.md#start-data), from the module
+[scattered](../graph/modules/scattered.json) and from two of limits.lyr with much of it.
 
 ## A strange system
 

@@ -141,7 +141,7 @@ the program. That has the same bytes however many runs it took.
 | `PLACE` | How many cells the lowered functions have. If that is all of them, only the end is left |
 | `CODE` | How many bytes of code there are |
 | `TABLE` | How many bytes the [debts](../arch/x64/README.md#units) of x86-64 take |
-| `MODULE` | A number for the module |
+| `MODULE` | A number for the module and its [start data](../graph/data.md) |
 | `BYTES` | The code and what the lowerer knows, see [rest.lyr](rest.lyr) |
 
 The first run can have `[TURN]` behind its module. A run always lowers one function, so

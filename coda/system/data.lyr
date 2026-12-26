@@ -1,0 +1,98 @@
+// The start data of a module as its program brings it along. A table stands in the code,
+// in front of the place where the program starts, and the program copies it into the
+// memory before main runs. A file that has the memory as it starts would be simpler. But
+// it needs every byte up to the last segment, and that can be a gigabyte.
+//
+// The table has runs. A run has two numbers of eight bytes, the address where it goes and
+// how many bytes it has, and then these bytes. Both numbers are multiples of eight, and
+// the memory ends at one, so a program can move eight bytes at a time and never leaves the
+// memory. What a run has beyond the segments is zero, as the memory is.
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.graph.segments
+
+let env.package.machine.tables
+
+let env.package.system.order
+
+// Write the table behind the code. Return where it starts, at a multiple of eight, and
+// the place behind it. Both are the given place if the module has no start data.
+let {pub} table :=
+  | (b : bytes) (it : order.order) (to : u32) : (u32, u32) ->
+    match segments.total b with
+      | 0 -> (to, to)
+      | _ -> (
+        let from := zeros b to (whole to);
+        (from, segments.first b |> runs b it from)
+      )
+
+let whole :=
+  | (n : u32) : u32 -> (n + 7) / 8 * 8
+
+let zeros :=
+  | (b : bytes) (to stop : u32) : u32 -> match to with
+    | _ when to = stop -> to
+    | _ -> (
+      let _ := put (b, to, 0);
+      zeros b (to + 1) stop
+    )
+
+// The runs from the segment at this place on.
+let runs :=
+  | (b : bytes) (it : order.order) (to at : u32) : u32 -> match at with
+    | _ when at = segments.end b -> to
+    | _ -> (
+      let address := segments.address b at / 8 * 8;
+      let start   := to + 16;
+      let (next, last) := run b (start - address) start at;
+      let stop := zeros b last (whole last);
+      let _    := number b it address to;
+      let _    := number b it (stop - start) (to + 8);
+      runs b it stop next
+    )
+
+// Two segments that are this close share a run, since another one takes sixteen bytes. So
+// no two runs have a part of the same eight bytes.
+let close := 24
+
+// Write segments up to one that is not close. The byte for an address stands `far` behind
+// it. Return the place of the next segment, and the one behind the last byte.
+let run :=
+  | (b : bytes) (far to at : u32) : (u32, u32) -> match at with
+    | _ when at = segments.end b -> (at, to)
+    | _ -> (
+      let from := segments.address b at + far;
+      match from - to < close with
+        | false -> (at, to)
+        | true  -> (
+          let next := segments.after b at;
+          let body := segments.content at;
+          let _    := must_fit b (from + next - body);
+          let _    := zeros b to from;
+          let stop := cells.copy b body next from;
+          run b far stop next
+        )
+    )
+
+// The zeros behind a run and the numbers of the next one fit as well.
+let must_fit :=
+  | (b : bytes) (stop : u32) : u32 ->
+    match stop + 2 * close < cells.load4 b tables.table_start with
+      | true  -> 0
+      | false -> text.stop "unsupported size"
+
+let number :=
+  | (b : bytes) (it : order.order) (n to : u32) : u32 -> match it with
+    | order.lowest  -> (
+      let _ := cells.store4 b to n;
+      cells.store4 b (to + 4) 0
+    )
+    | order.highest -> (
+      let _ := cells.store4 b to 0;
+      let _ := put (b, to + 4, n / 16777216);
+      let _ := put (b, to + 5, n / 65536 % 256);
+      let _ := put (b, to + 6, n / 256   % 256);
+      put (b, to + 7, n % 256)
+    )

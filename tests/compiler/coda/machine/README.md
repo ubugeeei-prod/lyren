@@ -250,10 +250,14 @@ line for the user is no answer.
 - The [programs of the lifter](../lift/README.md) go from C0 over the lifter and
   the passes to the model.
 
+The model has the code in its memory as well, since a program reads its
+[start data](../../../../coda/system/README.md#start-data) there. It stops at a store to it.
+
 [turns.lyr](../turns.lyr) lowers each module once more with one function in
 [each run](../../../../coda/machine/README.md#several-runs). The last answer has to be
 the object file that a single run writes. [rests.txt](rests.txt) states what the lowerer
-says to a changed rest.
+says to a changed rest. It also has to refuse the rest of a module that differs in its start
+data alone.
 
 ```text
 NAME | MODULE | REQUEST | ANSWER
