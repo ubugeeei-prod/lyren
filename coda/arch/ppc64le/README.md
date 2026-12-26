@@ -2,7 +2,7 @@
 
 This directory writes programs for [Linux](../../system/README.md#linux) on ppc64le, the
 64-bit processors of IBM Power with the lowest byte of a number first. The code needs a
-POWER8 from 2014 or a later one. It uses no vectors and no numbers with a point.
+POWER8 from 2014 or a later one. It uses no vectors.
 
 The functions come from the [shared lowerer](../../machine/README.md#registers-only). The
 branches, the frames and the streams are [shared](../../machine/README.md#without-flags)
@@ -50,6 +50,24 @@ value, `isel` chooses between 1 and 0.
 
 A branch with a condition gets 32 KiB far. Beyond that the opposite one goes around a jump,
 which gets 32 MiB far.
+
+## Floats
+
+A [float](../../graph/floats.md) is its bits in a register or slot for words, with anything
+above an `f32`. The [shared file](../../machine/floats.lyr) brings operands into f0 and f1
+and takes the result out again, and [scalars.lyr](scalars.lyr) has the steps.
+
+- A program sets `fpscr` to zero where it starts. It rounds to the nearest number then,
+  keeps subnormal numbers, and no operation faults.
+- A float register has every number as an f64. So the bits of an `f32` go through
+  `xscvspdpn` and `xscvdpspn`, which leave a NaN alone. An instruction for `f32` rounds once
+  to that width.
+- The processor hands on the bits of a NaN that goes in. So a comparison of the result with
+  itself follows, and `isel` takes the NaN of the format instead.
+- After a comparison with a NaN none of the flags for less, more and equal is set. "At most"
+  would be "not more", so `cror` joins the flags for less and equal first.
+- A conversion to a word takes the nearest one if the float has none. So the float is
+  compared with the [numbers right outside](../../machine/limits.lyr) of the word before.
 
 ## Memory
 
