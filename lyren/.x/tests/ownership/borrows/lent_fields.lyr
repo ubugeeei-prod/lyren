@@ -1,0 +1,198 @@
+// MEM.BORROW - chapter 26, Patterns through a loan. A pattern on a field behind a loan
+// reads the field in place. The names stand for parts that copy. Each source is a whole
+// unit.
+
+// A match reads a field behind a shared loan where it is. The owner keeps it, and the
+// match may run again.
+let field_read := (
+  id := "MEM.BORROW.395",
+  source := raw """
+    let patch := (at : u32, b : box u32, a : array u32 2)
+
+    let outer := (p : patch, k : u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2), a := [n, n + 1])
+
+    let f : ref outer -> u32 :=
+      | d -> match d.p with
+        | (at := n, b := box m, a := _) when 3 < n -> m
+        | (at := n, b := box m, a := q)            -> n + m + q[1]
+
+    let main :=
+      | () -> (
+        let x := mut (outer (p := make 1, k := 7));
+        let a := (f x, f x);
+        (a, x.p.at, x.p.a[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((6, 6), 1, 1)",
+    native := pass,
+  ),
+)
+
+// What the names stand for was copied, also an array, so the field may be replaced and
+// written while they are used.
+let field_read_then_written := (
+  id := "MEM.BORROW.396",
+  source := raw """
+    let patch := (at : u32, b : box u32, a : array u32 2)
+
+    let outer := (p : patch, k : u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2), a := [n, n + 1])
+
+    let f : mut outer -> (u32, u32, u32) / state, alloc, fail oom :=
+      | d -> (
+        let (at := n, b := box m, a := q) := d.p;
+        d.p := make 9;
+        d.p.a[0] := 70;
+        (n, m, q[0])
+      )
+
+    let main :=
+      | () -> (
+        let x := mut (outer (p := make 1, k := 7));
+        let a := f x;
+        (a, x.p.at, x.p.a[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((1, 3, 1), 9, 70)",
+    native := pass,
+  ),
+)
+
+// An arm may write the field that the match read.
+let arm_writes_field := (
+  id := "MEM.BORROW.397",
+  source := raw """
+    let patch := (at : u32, b : box u32, a : array u32 2)
+
+    let outer := (p : patch, k : u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2), a := [n, n + 1])
+
+    let f : mut outer -> (u32, u32) / state :=
+      | d -> match d.p with
+        | (at := n, b := box m, a := q) when q[0] = 1 -> (
+          d.p.a[0] := 8;
+          d.p.at := 5;
+          (q[0], n + m)
+        )
+        | _ -> (0, 0)
+
+    let main :=
+      | () -> (
+        let x := mut (outer (p := make 1, k := 7));
+        let a := f x;
+        (a, x.p.at, x.p.a[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((1, 4), 5, 8)",
+    native := pass,
+  ),
+)
+
+// The match reads the field, so no exclusive loan of a part of it may live.
+let field_read_beside_loan := (
+  id := "MEM.BORROW.398",
+  source := raw """
+    let patch := (at : u32, b : box u32, a : array u32 2)
+
+    let outer := (p : patch, k : u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2), a := [n, n + 1])
+
+    let first : mut outer -> mut u32 :=
+      | d -> d.p.at
+
+    let set : mut u32 -> u32 -> () / state :=
+      | n v -> (
+        n := v;
+      )
+
+    let f : mut outer -> u32 / state :=
+      | d -> (
+        let k := first d;
+        let a := match d.p with
+          | (at := n, b := box m, a := _) -> n + m;
+        set k 9;
+        a
+      )
+
+    let main :=
+      | () -> (
+        let x := mut (outer (p := make 1, k := 7));
+        let a := f x;
+        (a, x.p.at, x.p.a[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "d.p with"),
+    message := "The match reads d.p while set may still write it through k.",
+  ),
+)
+
+// A clause that reads the field lends it for as long as the clause is used.
+let field_written_under_clause := (
+  id := "MEM.BORROW.399",
+  source := raw """
+    let patch := (at : u32, b : box u32, a : array u32 2)
+
+    let outer := (p : patch, k : u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2), a := [n, n + 1])
+
+    let f : mut outer -> u32 / state, alloc, fail oom :=
+      | d -> (
+        let g := (| () -> match d.p with
+          | (at := n, b := box m, a := _) -> n + m);
+        d.p := make 9;
+        g ()
+      )
+
+    let main :=
+      | () -> (
+        let x := mut (outer (p := make 1, k := 7));
+        let a := f x;
+        (a, x.p.at, x.p.a[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "d.p := make 9"),
+    message := "The write would replace the field that g reads later.",
+  ),
+)

@@ -60,7 +60,7 @@ value (2, 2, 7, 11)
   A pattern takes an element with other owners apart where it is. A name for an array in
   it, or for a part that owns nothing but arrays, gets a copy too, which goes with the
   arm or the sequence, see `copy_names`. A guard and the names for other parts cost
-  nothing, and `_` neither.
+  nothing, and `_` neither. A field behind a loan is taken apart in the same way.
 - **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
   option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves

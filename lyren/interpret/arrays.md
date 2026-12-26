@@ -12,6 +12,7 @@ a future is unsupported. For one that owns something see
 [below](#elements-that-own-something). A pattern of a `match` or a `let` sees such an
 element as it sees what a loan shows, so the element stays. Its names were read by value:
 in a unit that writes, `copy_names` copies what they stand for once the arm is chosen.
+A field behind a loan is shown in the same way.
 
 ## Writes to an element
 

@@ -163,7 +163,8 @@ let sum : ref list -> u32 :=
 
 The cases stand with [everyday programs](../tests/evaluation/programs/loans.lyr) and
 [what a pattern lends](../tests/ownership/borrows/shown.lyr), also of a
-[record](../tests/ownership/borrows/opened.lyr).
+[record](../tests/ownership/borrows/opened.lyr) and a
+[field](../tests/ownership/borrows/lent_fields.lyr).
 
 ### Numbers behind a loan
 
