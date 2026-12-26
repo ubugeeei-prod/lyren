@@ -1,0 +1,186 @@
+// A write to one element of an array in an element of a vector leaves the rest of it, the
+// other elements and a copy taken before. The right side may read the vector. The path may
+// start at a field and pass a record in the element.
+let part_stored := (
+  id := "MEM.OWN.352",
+  source := raw """
+    let crate := (n : u32, xs : array u32 3)
+
+    let make : u32 -> crate :=
+      | n -> crate (n := n, xs := [n, n + 1, n + 2])
+
+    let deep := (c : crate, k : u32)
+
+    let shelf := (n : u32, ws : vector deep)
+
+    let look : ref crate -> u32 :=
+      | c -> c.xs[0] * 100 + c.xs[1] * 10 + c.xs[2]
+
+    let main :=
+      | () -> (
+        let r := arena 2000;
+        let vs := mut (vector.empty_in r ());
+        let p  := mut (shelf (n := 1, ws := vector.empty_in r ()));
+        vector.push (make 1) vs;
+        vector.push (make 2) vs;
+        vector.push (deep (c := make 5, k := 6)) p.ws;
+        let c := vs[1];
+        vs[1].xs[0] := vs[0].xs[2] + vs[1].xs[2];
+        p.ws[0].c.xs[2] := vs[1].xs[0] + 2;
+        vector.push (make 3) vs;
+        (look c, look vs[0], look vs[1], look vs[2], look p.ws[0].c, p.ws[0].k)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(234, 123, 734, 345, 569, 6)",
+    drops := ("main", "main", "main"),
+    destroys := ("shelf", "vector", "vector"),
+    native := pass,
+  ),
+)
+
+// Such an element may be an array itself. The new row is a copy, so a later write to the
+// local that it came from does not reach it.
+let row_stored := (
+  id := "MEM.OWN.353",
+  source := raw """
+    let grid := (n : u32, g : array (array u32 2) 2)
+
+    let main :=
+      | () -> (
+        let r  := arena 2000;
+        let vs := mut (vector.empty_in r ());
+        let xs := mut [u32 7, 8];
+        vector.push (grid (n := 1, g := [[1, 2], [3, 4]])) vs;
+        vs[0].g[1] := xs;
+        xs[0] := 9;
+        (vs[0].g[0][1], vs[0].g[1][0], vs[0].g[1][1], xs[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 7, 8, 9)",
+    drops := ("main",),
+    destroys := ("vector",),
+    native := pass,
+  ),
+)
+
+// The index into the vector is checked before the right side runs, and a failure of either
+// leaves the array as it was.
+let part_failed := (
+  id := "MEM.OWN.354",
+  source := raw """
+    let crate := (n : u32, xs : array u32 3)
+
+    let make : u32 -> crate :=
+      | n -> crate (n := n, xs := [n, n + 1, n + 2])
+
+    let count : mut u32 -> u32 -> u32 / fail string, state :=
+      | n k -> (
+        n := n + 1;
+        match k with
+          | 0 -> fail "zero"
+          | _ -> k
+      )
+
+    let put : mut (vector crate) -> mut u32 -> u64 -> u32
+      -> () / fail bounds, fail string, state :=
+      | vs n i k -> (vs[i].xs[1] := count n k;)
+
+    let main :=
+      | () -> (
+        let r  := arena 2000;
+        let vs := mut (vector.empty_in r ());
+        let n  := mut 0;
+        vector.push (make 1) vs;
+        let a := with (attempt bounds) (with (attempt string) (put vs n 1 8));
+        let b := with (attempt bounds) (with (attempt string) (put vs n 0 0));
+        let kept := vs[0].xs[1];
+        let c := with (attempt bounds) (with (attempt string) (put vs n 0 9));
+        (a, b, c, n, kept, vs[0].xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err bounds, ok (err \"zero\"), ok (ok ()), 2, 2, 9)",
+    drops := ("main",),
+    destroys := ("vector",),
+    native := pass,
+  ),
+)
+
+// The write lends the place until it is done, so the right side may not push.
+let part_grown := (
+  id := "MEM.OWN.355",
+  source := raw """
+    let crate := (n : u32, xs : array u32 3)
+
+    let make : u32 -> crate :=
+      | n -> crate (n := n, xs := [n, n + 1, n + 2])
+
+    let main :=
+      | () -> (
+        let r  := arena 2000;
+        let vs := mut (vector.empty_in r ());
+        vector.push (make 1) vs;
+        vs[0].xs[1] := (vector.push (make 2) vs; 5);
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "vs; 5);"),
+    message := "The write of vs[0].xs[1] has lent vs until it is done.",
+  ),
+)
+
+// A shared loan of the element with a later use blocks the write.
+let part_lent := (
+  id := "MEM.OWN.356",
+  source := raw """
+    let crate := (n : u32, xs : array u32 3)
+
+    let make : u32 -> crate :=
+      | n -> crate (n := n, xs := [n, n + 1, n + 2])
+
+    let same : ref crate -> ref crate :=
+      | c -> c
+
+    let main :=
+      | () -> (
+        let r  := arena 2000;
+        let vs := mut (vector.empty_in r ());
+        vector.push (make 1) vs;
+        let c := same vs[0];
+        vs[0].xs[1] := 5;
+        c.n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 15, text := "vs[0].xs[1] := 5;"),
+    message := "The local c still holds a loan of vs[0].",
+  ),
+)

@@ -49,6 +49,7 @@ may move an owner. The copy has the same resource, and the place has another one
 then on, so each drops once. `x := e;` does the same where either value is an owner, and
 drops the copy after the write. A vector and a cell are such owners as a box is. A field
 may own something only before or only after the write. All this goes for `v[i]` and
-`v[i].y` in a vector, too. Unsupported are a whole array behind such a call for the
-first two, and all three in a unit that names pointers. A `ref` input that takes the loan
-of an owner from a call only views it, and the owner stays with its place.
+`v[i].y` in a vector, too, and `x := e;` also for `v[i].ys[j]`. Unsupported are a whole
+array behind such a call for the first two, and all three in a unit that names pointers.
+A `ref` input that takes the loan of an owner from a call only views it, and the owner
+stays with its place.

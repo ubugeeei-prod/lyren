@@ -45,6 +45,11 @@ error, and one of any other name an ownership error.
   same field. `e` may exchange elements and parts of them, also the same field, as in
   `xs[i].y := mem.replace xs[i].y e;`, since that changes no length and moves no element.
   An exchange of `xs` itself, and one in a function value, is an ownership error there.
+- `v[i].ys[j] := e;` writes one element of an array in an element of a vector `v` and
+  lends that place in the same way. Behind two indices `e` may exchange nothing of `v`,
+  which is an ownership error, as it might replace `ys`. `v[i].g[j][k] := e;` is
+  unsupported `region`, since the checker does not tell places behind three indices
+  apart for a loan. `v[i].g[j] := e;` writes the whole row.
 - The old value of an owner drops once, after `e` has run, so a failure of `e` leaves it
   in place. The new one moves in. It may not lie in an arena that ends before the place,
   also where a callee writes it, as for [`mem.replace`](#replacing-and-swapping).
