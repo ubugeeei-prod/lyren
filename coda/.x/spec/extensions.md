@@ -81,6 +81,10 @@ address as a C function pointer.
 
 ## F1
 
+The reader, the verifier, the interpreter and the passes have [these
+floats](../../graph/floats.md), with a conversion to words only toward zero. No tool compiles
+one yet: the compilers and lowerers answer `unsupported type` or `unsupported instruction`.
+
 Use binary32 and binary64 with gradual underflow and nearest ties to even.
 Round add, subtract, multiply, divide and square root once at result
 width. No contraction or reassociation. Arithmetic NaNs become 7fc00000

@@ -42,6 +42,7 @@ The start services of the [contract](../.x/spec/extensions.md#f0) have no form y
 | Type | Value in Coda | Foreign code gets |
 | --- | --- | --- |
 | `"i32"`, `"i64"` | The same | The word |
+| `"f32"`, `"f64"` | The same [float](floats.md) | All of its bits, for `c` and `wasm` only |
 | `"s8"`, `"s16"`, `"u8"`, `"u16"` | An `i32` | The low bits, extended by their sign or by zeros. A result is extended before Coda sees it |
 | `["flat",mode,length]` | An `i32`, the address where the range starts | The range. It may read one with the mode `"r"`, and also write one with `"rw"` |
 | `"hidden"`, `["hidden","i64"]` | An `i32`, an `i64` | Nothing. Such an input serves as a length |
@@ -72,7 +73,7 @@ that is wrong, and one about a length or a system call behind the list that show
 | P9 | A symbol, or a name for WebAssembly, with more than 4,096 letters |
 | P11 | More than one result, or a range or a hidden type as the result |
 | P12 | A length that names no input, a narrow one or a range, or a factor of 0 |
-| P13 | A system call with more than six inputs that are not hidden, or with another result than one `i64` |
+| P13 | A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64` |
 | G6 | A tail call to an import. Foreign code has another convention, so call it and return |
 | G7 | A range in a module without memory. The refusal names the import, as in `G7@imports.write_out`, and comes before those of the functions |
 

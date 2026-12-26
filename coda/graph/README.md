@@ -7,8 +7,8 @@ cases, calls with several results, tail calls, words of 32 and 64 bits, and a me
 bytes. The [execution rules](../.x/spec/semantics.md#execution) say what a module does.
 This page says which modules are valid and how each other one is refused. No tool reads
 another version. An addition keeps version 1: each valid module does the same, and an
-older tool refuses a new one. It refuses `send`, `stop` and the [wide
-accesses](#actions) with `P8`, a memory of more than 255 pages with `P9`, and [start
+older tool refuses a new one. It refuses `send`, `stop`, the [wide accesses](#actions) and
+[floats](floats.md) with `P8`, a memory of more than 255 pages with `P9`, and [start
 data](data.md) and [imports](imports.md) with `P4`.
 
 ```json
@@ -38,9 +38,9 @@ escapes, since no name needs one.
 - A function has a list of result types and at least one block. Its inputs
   are the inputs of block 0, which no edge may lead to.
 - A block has a list of input types, a list of instructions and an ending.
-- A type is `i32` or `i64`: a word of 32 or 64 bits. No instruction has a
-  signed or an unsigned type. The operations that differ say which they mean.
-  Narrower numbers live in an `i32`.
+- A type is `i32` or `i64`, a word of 32 or 64 bits, or a [float](floats.md), `f32`
+  or `f64`. No instruction has a signed or an unsigned type. The operations that differ
+  say which they mean. Narrower numbers live in an `i32`.
 
 ### Values
 
@@ -71,6 +71,7 @@ computed whenever it is used.
 | `["eq",a,b]`, `ne`, `lt_u`, `lt_s` | Two words of one type | 1 or 0 as an `i32` |
 | `["wrap",a]` | An `i64` | Its low half as an `i32` |
 | `["extend_u",a]`, `extend_s` | An `i32` | The same unsigned or signed number as an `i64` |
+| `fadd`, `feq`, `to_s` and thirteen more | | The [operations on floats](floats.md) |
 | `["call",f,a...]` | The inputs of f, which can be an [import](imports.md) | The results of f |
 
 An `i64` is written as two halves because a JSON reader that keeps
@@ -315,6 +316,7 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 | Most of them | 1 |
 | `and`, `or`, `xor` | 2 for `i32` and 3 for `i64` |
 | A division of `i64` words | 9 |
+| An operation on floats | [1 to 8](floats.md#in-the-interpreter) |
 | An edge or a tail call | 1, and 1 for each value that it passes |
 | A call or a return | 1, and 1 for every two values |
 | `send` | 1, and 1 for each byte |
@@ -378,6 +380,7 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported imports` | The module has [imports](imports.md) |
+| `unsupported type`, `unsupported instruction` | The module has [floats](floats.md#the-other-tools) |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
 | `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
 
@@ -623,7 +626,8 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [starts.lyr](starts.lyr) | The place and the work of each function |
 | [segments.lyr](segments.lyr), [filled.lyr](filled.lyr) | [Start data](data.md) in a tool, and as a part of a WebAssembly module |
 | [check.lyr](check.lyr) | The rules of the graph |
-| [number.lyr](number.lyr), [floats.lyr](floats.lyr) | What each operation computes, and the same for floats, which no module has yet |
+| [number.lyr](number.lyr), [floats.lyr](floats.lyr) | What each operation computes, and the same for [floats](floats.md) |
+| [kinds.lyr](kinds.lyr) | Whether a module has only words, for the tools that know no floats |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
 | [state.lyr](state.lyr) | The memory, the budget and the room of a run, and what each action does to them |

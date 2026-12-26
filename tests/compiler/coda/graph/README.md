@@ -45,6 +45,8 @@ hold.
 | [unread](modules/unread.json) | Start data in a module without a load |
 | [ranges](modules/ranges.json) | `copy` and `fill` of words and single bytes, up, down and at both ends of the memory, with all registers in use, and the wide accesses with values in registers, in slots and as literals |
 | [imports](modules/imports.json) | An import of each origin, with each type at the boundary |
+| [floats](modules/floats.json) | Each [operation on floats](../../../../coda/graph/floats.md) with each type. The bits of a NaN through memory, an edge and a call, a sum over a loop, and endless loops of the operations that take long |
+| [made](modules/made.json) | Floats that no list of types and no literal names |
 | [most](modules/most.json) | The largest memory and its last bytes |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
 | [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
@@ -121,6 +123,16 @@ keep and one with a byte more. The programs for [Linux](../linux/README.md) and
 [macOS](../machine/README.md) have start data as well, and the one for a
 [board](../board/README.md) is refused.
 
+Those of [floats.txt](floats.txt) compute with [floats](../../../../coda/graph/floats.md). The
+interpreter runs them, also after the passes. The fifth part of each line has the refusal of
+the compiler, and goes once it knows floats. The results come from the same exact arithmetic
+as those of floats.json below. Requests and answers give a float as its bits. `not_fused`
+rounds a product to the number that the sum behind it takes away, so a fused operation would
+leave a rest there. In `ruled` another order of the sums rounds elsewhere. The tables of
+refusals for the compilers, for `narrow` and for [Linux](../linux/README.md),
+[macOS](../machine/README.md) and a [board](../board/README.md) have a line for a type and
+one for an operation.
+
 The interpreter cannot call an [import](../../../../coda/graph/imports.md). The lines
 `import_unresolved` and `import_uncalled` of runs.txt show that it says so before the module
 writes anything. The compilers and all lowerers have a line in their tables of refusals.
@@ -134,8 +146,8 @@ row that the program has to name.
 
 [floats.json](floats.json) has 464 results of the arithmetic on
 [binary32 and binary64](../../../../coda/graph/floats.lyr), and
-[conversions.json](conversions.json) has 336 between those and words. No module can have a
-float yet. The results come from a program in Python that computes with integers and
+[conversions.json](conversions.json) has 336 between those and words. The
+results come from a program in Python that computes with integers and
 fractions only, so no float of a processor has a part in them. They cover ties, the
 subnormal numbers, both ends of each exponent, signed zeros, NaNs with other bits, and the
 last number on each side that a word can hold. [floats.lyr](floats.lyr) computes each row,
@@ -209,14 +221,15 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [series](modules/series.json), [series_loop](modules/series_loop.json) | The tail call of `series` becomes a jump, since two of its five inputs change. That of `ramp` stays, with two of four |
 | [embedded](modules/embedded.json), [embedded_calls](modules/embedded_calls.json) | Functions of several blocks in the place of calls: twice in one block, with several results, a tail call, a call and a trap. One that turns, calls itself, never returns or weighs one too much stays |
 | [foreign](modules/foreign.json), [foreign_local](modules/foreign_local.json) | Calls of an import that nobody reads, that repeat and that get one number stay as they are, and so does an import that nothing calls. In the second module `peek` is an ordinary function, and the same passes change each of these calls |
+| [inexact](modules/inexact.json), [inexact_less](modules/inexact_less.json) | With floats, only two equal operations with the same order of operands become one, and an unused one goes unless it can trap. x + 0, x * 1, x - x, x / x, sums in another order, sums of literals and a root in a loop stay, and charges do not join over a conversion that can trap |
 | [halted](modules/halted.json), [halted_less](modules/halted_less.json) | Nothing stands behind a check that always fails and behind a call to a function that never comes back, also through other calls and a tail call. A function that returns on one path does, and so may one that calls itself for ever |
 | [handed](modules/handed.json), [handed_less](modules/handed_less.json) | Numbers that every call gives, through chains, two recursions and the memory. Inputs that swap, that change on the way or that get the other half of an `i64` stay. The lines `handed_*` each break one condition for the load |
 
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
-- Each run of runs.txt, actions.txt, sends.txt, flat.txt and data.txt that ends has to give the
-  same output again, and to spend the same units. So `fold` has to agree with all 532
+- Each run of runs.txt, actions.txt, sends.txt, flat.txt, data.txt and floats.txt that ends has
+  to give the same output again, and to spend the same units. So `fold` has to agree with all 532
   results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
   operation on a literal, which a rule can change, with the operation on an

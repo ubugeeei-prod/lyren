@@ -13,9 +13,6 @@ The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/RE
 | F0.10 | Wasm32 with one reserved page admits 65535 flat pages and declines 65536. |
 | P2.01 | Call an i32 identity by reference with 7 and observe 7. Reject i64 input or a mismatched tail result. |
 | P2.02 | Reject integer zero as a function and a direct internal reference as a C callback. |
-| F1.01 | f32 16777216 plus 1 stays 16777216. Multiplying the least subnormal by 1 preserves it. |
-| F1.02 | f64 0 divided by 0 gives 7ff8000000000000. A raw round trip preserves 7ff8000000000001. |
-| F1.03 | Negative zero equals positive zero. NaN differs from itself. Truncating infinity traps. |
 | F3.01 | A joined worker's write is visible. A second join fails. Failed spawn publishes no worker write. |
 | F3.02 | Reject release loads, acquire stores, relaxed fences and release CAS failure. Misaligned atomic writes trap before mutation. |
 | F3.03 | Release store then matching acquire load publishes prior bytes. Volatile alone cannot justify the same race-free read. |
@@ -36,3 +33,6 @@ Their lines state the bytes as numbers.
 | F0.05 | Copy three bytes from 0 to 1 in 01020304 gives 01010203. An invalid source preserves all four bytes. | `copy_up_overlapping`, `copy_source_outside`. No run sees the memory behind a trap, so [flat.lyr](../../../tests/compiler/coda/graph/flat.lyr) compares every byte |
 | F0.06 | store64 at 1 of 0102030405060708 hex yields load16 at 1 of 0708 hex. | `long_unaligned` |
 | F0.08 | Reject an unresolved import before output. | `import_unresolved` in [runs.txt](../../../tests/compiler/coda/graph/runs.txt), whose module would write a byte first, and `import_uncalled` |
+| F1.01 | f32 16777216 plus 1 stays 16777216. Multiplying the least subnormal by 1 preserves it. | `fadd_f32` and `least_stays` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt). `fmul_f64` has the least f64 |
+| F1.02 | f64 0 divided by 0 gives 7ff8000000000000. A raw round trip preserves 7ff8000000000001. | `fdiv_f64` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt), and `raw_quiet` through memory, an edge and a return. `raw_signalling` has a NaN whose highest fraction bit is 0 |
+| F1.03 | Negative zero equals positive zero. NaN differs from itself. Truncating infinity traps. | `feq_f32_zeros`, `feq_f32_nan`, `to_u_f32_i32_infinite` and `to_s_f32_i32_infinite` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt), and the same with f64 and i64 |

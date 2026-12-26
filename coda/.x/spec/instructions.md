@@ -9,8 +9,9 @@ It replaces chapters 05 to 08, 10 and 36. The forms of step F5 are in
 
 The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
 whose text decides. F0 to F3 and P2 are steps of the
-[order of work](overview.md#7-order-of-work). No tool reads those forms yet and
-upstream answers P8.
+[order of work](overview.md#7-order-of-work). The graph package reads the
+[floats](../../graph/floats.md) without `fma` and `fmuladd`, and only the interpreter runs
+them. No tool reads the other forms yet and upstream answers P8.
 
 ## 1. Rules for all of them
 

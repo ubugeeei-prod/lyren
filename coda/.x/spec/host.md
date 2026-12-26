@@ -5,7 +5,7 @@
 
 Status: proposed, step F0, and step F3 for threads. The graph package reads
 [`data`](../../graph/data.md) and [`imports`](../../graph/imports.md) without `choose`,
-floats, `start` and owned memory. No tool reads the other forms. The
+`start` and owned memory. No tool reads the other forms. The
 instructions stand in the [table for flat
 memory](instructions.md#5-flat-memory-and-other-actions).
 

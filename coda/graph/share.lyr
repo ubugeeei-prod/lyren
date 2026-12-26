@@ -1,7 +1,8 @@
 // Compute equal things once. An instruction with the operation and the
 // operands of an earlier one gives way to it if that one's block dominates
 // its own. This holds for a division too, since it only comes after the
-// earlier one if that did not trap. A call is never shared.
+// earlier one if that did not trap. A call is never shared. An operation on floats has one
+// result for all bits of its inputs, so it is shared too, with the operands in their order.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -75,13 +76,14 @@ let instructions :=
     | _ when at = last -> found
     | _ -> (
       let more := match code.form b at with
-        | words.literal  -> literal_hash b at |> value b n at v
-        | words.pair     -> pair_hash b at |> value b n at v
-        | words.single   -> operand b (at + 2) |> value b n at v
-        | words.calling  -> 0
-        | words.acting   -> 0
-        | words.charging -> 0
-        | words.formless -> 0;
+        | words.literal   -> literal_hash b at |> value b n at v
+        | words.pair      -> pair_hash b at |> value b n at v
+        | words.single    -> operand b (at + 2) |> value b n at v
+        | words.calling   -> 0
+        | words.acting    -> 0
+        | words.charging  -> 0
+        | words.on_floats -> value_hash b at |> value b n at v
+        | words.formless  -> 0;
       instructions b n (code.after b at) last (v + code.defined b at) (found + more)
     )
 
@@ -92,6 +94,12 @@ let pair_hash :=
   | (b : bytes) (at : u32) : u32 -> (
     let (x, y) := operands b at;
     x * 31 + y
+  )
+
+let value_hash :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let last := code.after b at - 2;
+    operand b (at + 2) * 31 + operand b last
   )
 
 // The value that stands for an operand.
@@ -170,13 +178,14 @@ let earlier :=
 let is_equal :=
   | (b : bytes) (at there : u32) : bool -> match at with
     | _ when cells.load b at = cells.load b there -> match code.form b at with
-      | words.literal  -> same_cells b (at + 2) (code.after b at) (there + 2)
-      | words.pair     -> same_operands b at there
-      | words.single   -> operand b (at + 2) = operand b (there + 2)
-      | words.calling  -> false
-      | words.acting   -> false
-      | words.charging -> false
-      | words.formless -> false
+      | words.literal   -> same_cells b (at + 2) (code.after b at) (there + 2)
+      | words.pair      -> same_operands b at there
+      | words.single    -> operand b (at + 2) = operand b (there + 2)
+      | words.calling   -> false
+      | words.acting    -> false
+      | words.charging  -> false
+      | words.on_floats -> same_values b (at + 2) (code.after b at) (there + 2)
+      | words.formless  -> false
     | _                                           -> false
 
 let same_operands :=
@@ -187,6 +196,13 @@ let same_operands :=
       | _ when x = v -> y = w
       | _            -> false
   )
+
+let same_values :=
+  | (b : bytes) (at stop there : u32) : bool -> match at with
+    | _ when at = stop -> true
+    | _ when operand b at = operand b there ->
+      same_values b (at + 2) stop (there + 2)
+    | _                                     -> false
 
 let same_cells :=
   | (b : bytes) (at stop there : u32) : bool -> match at with
