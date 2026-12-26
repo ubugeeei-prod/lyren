@@ -71,6 +71,10 @@ let result_size : u32 := 16
 
 let lane_size : u32 := 28
 
+// How much the targets of a lane add to its records before the next one gets new ones.
+// All handles lie below 2 GiB, and a command can have thousands of targets.
+let lane_growth : u32 := 33554432
+
 // Return the results and how many targets are shown, all but for a build or a
 // step that failed. No manifest is shown.
 let run_lanes :=
@@ -176,15 +180,27 @@ let startable :=
 // one after the other and only add to its files. A target may start programs that
 // write to them at the same time.
 let open_lane :=
-  | (state : bytes) (at base : u32) : u32 -> match load_word state (at + 24) with
-    | 0 -> (
-      let records := io_result (host_memfd "records\x00");
-      let _       := transfer (data_fd 0) 0 records 0 base;
-      let _       := store_word state (at + 8)  (shared_file "output\x00");
-      let _       := store_word state (at + 16) (shared_file "messages\x00");
-      store_word state (at + 24) records
-    )
-    | _ -> 0
+  | (state : bytes) (at base : u32) : u32 -> (
+    let records := load_word state (at + 24);
+    match records with
+      | 0 -> (
+        let _ := store_word state (at + 8)  (shared_file "output\x00");
+        let _ := store_word state (at + 16) (shared_file "messages\x00");
+        store_word state (at + 24) (records_up_to base)
+      )
+      | _ when extent records < base + lane_growth -> 0
+      | _ -> (
+        let _ := io_result (host_close records);
+        store_word state (at + 24) (records_up_to base)
+      )
+  )
+
+let records_up_to :=
+  | (base : u32) : u32 -> (
+    let records := io_result (host_memfd "records\x00");
+    let _       := transfer (data_fd 0) 0 records 0 base;
+    records
+  )
 
 // Close the files of all lanes. In a lane its own records stay open.
 let close_lanes :=
@@ -255,7 +271,7 @@ let in_one_file :=
     | layouts _   -> false
     | steps _     -> false
     | manifests _ -> false
-    | mutants _   -> true
+    | mutants _   -> false
 
 // Steps and what they split off share one pool.
 let start_turn :=

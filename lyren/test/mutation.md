@@ -145,3 +145,5 @@ processors, most of it for the long suites of `std/regex` and `std/text/unicode`
 - An S0 suite that writes or reads does so for each change. It has no other effects.
 - Under `LYREN_TEST_CASE` only the chosen cases of S0 suites run.
 - A command takes at most 65,536 changes.
+- If the run of a change fails for another reason, for example because no memory is left,
+  there is no report. The command ends with 1 and the messages of that run.

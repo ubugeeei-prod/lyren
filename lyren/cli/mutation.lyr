@@ -86,6 +86,7 @@ let try_changes :=
     let count   := list_changes offered rows targets 0 0;
     let plans   := alloc (count * 4);
     let (results, _) := run_lanes (mutants trial) targets plans count lanes;
+    let _  := all_tried results count;
     let _  := decide_natively trial targets results count lanes;
     let fd := io_result (host_memfd "changes\x00");
     let _  := write_results rows results fd 0 0;
@@ -102,6 +103,26 @@ let list_changes :=
         list_changes offered rows targets (end + 1) (count + 1)
       )
       | _   -> list_changes offered rows targets (line_end rows i + 1) count
+
+// A run that ends without a letter says nothing about its change, so there is no report
+// then. Its messages say why.
+let all_tried :=
+  | (results : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let row := (left - 1) * result_size;
+      match ending_of (load_word results row) with
+        | target_passed   -> all_tried results (left - 1)
+        | still_running   -> not_tried results row
+        | target_failed   -> not_tried results row
+        | target_killed _ -> not_tried results row
+    )
+
+let not_tried :=
+  | (results : bytes) (row : u32) : u32 -> (
+    let _ := log (load_word results (row + 8));
+    fail "A changed suite could not run."
+  )
 
 // A row is a result already or gets the letter that the run of its change left.
 let write_results :=

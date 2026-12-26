@@ -18,6 +18,8 @@ let main : u32 -> u32 :=
     let _   := replay_transcript (arg 1) "tests/lanes";
     let _   := replay_transcript (arg 1) "tests/coverage";
     let _   := lcov_report dir (arg 1);
+    let _   := long_mutation dir (arg 1);
+    let _   := stopped_mutation dir (arg 1);
     let _   := replay_transcript (arg 1) "lyren/std/examples";
     let _   := replay_transcript (arg 1) "lyren/compiler/examples/next";
     replay_transcript (arg 1) "lyren/compiler/examples/dependent"
@@ -90,6 +92,50 @@ let lcov_report :=
     let _     := command suite (cat driver args place);
     let right := same (file place) (file (literal "tests/coverage/shapes.info"));
     ensure right "lyr test --lcov wrote another report.\n"
+  )
+
+// The run of each change writes 2 MB into the files of its lane. A handle ends at 2 GiB,
+// so a lane goes on with new files after a while. Here no file may have more than 90 MB,
+// or 45 MB where the shell counts in half of a KiB, and all 60 changes have one lane.
+let long_mutation :=
+  | (dir driver : u32) : u32 -> (
+    let text  := doubled (literal "0123456789");
+    let head  := literal ": bytes := \"";
+    let one   := cat (append (literal "let one ") head) text (literal "\"\n\n");
+    let two   := cat (append (literal "let two ") head) text (literal "\"\n\n");
+    let ones  := literal " + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1";
+    let sum   := literal "let sum :=\n  | (x : u32) : u32 -> x";
+    let rows  := cat (append sum ones) (append ones ones) (literal "\n\nenv.test (\n");
+    let names := literal "  let env.test.(expect, to_be);\n\n  | it \"adds\"\n";
+    let first := literal "    | expect (sum 2) to_be 32\n";
+    let last  := literal "    | expect (size one + size two) to_be 81920\n)\n";
+    let cases := cat names first last;
+    let start := literal "let env.memory := 4\n\n";
+    let _ := save (join dir (literal "long.lyr")) (cat (cat start one two) rows cases);
+    let shell := literal "/bin/sh\t-c\tulimit -f 90000 && exec \"$0\" \"$@\"\t";
+    let args  := literal "\ttest\t--mutate\t--jobs\t1\t--dialect\ts0\tlong.lyr";
+    let shown := command dir (cat shell driver args);
+    ensure (contains (buffer shown) 0 "mutants 60 of 60 (100%)\n") "Lost changes.\n"
+  )
+
+// If the run of a change comes to no end of its own, nobody knows what became of the
+// change. Then there is no report, and the messages of the run say why.
+let stopped_mutation :=
+  | (dir driver : u32) : u32 -> (
+    let read_first := literal "x=$(dd bs=1 count=1 2>/dev/null)\\n";
+    let refuse     := literal "[ \"$x\" = l ] && exit 1\\n";
+    let hand_on    := literal "{ echo \"$x\" | tr -d \"\\\\n\"; cat; } | \"${0}s\"\\n";
+    let script     := cat read_first refuse hand_on;
+    let _          := command dir (other_filter "cover" script driver);
+    let mute       := join dir (literal "mute/lyr");
+    let args       := literal "\ttest\t--mutate\t--dialect\ts0\tshapes.lyr";
+    let code       := capture_in (append mute args) 0 (literal "tests/coverage");
+    let _          := ensure (code = 1) "Wrong status without the end of a run.\n";
+    let _          := match contains (buffer (stream 1)) 0 "mutants " with
+      | true  -> fail "A report without the end of a run.\n"
+      | false -> 0;
+    let said := contains (buffer (stream 2)) 0 "A changed suite could not run.\n";
+    ensure said "A run without an end has no message.\n"
   )
 
 let names_place :=
@@ -261,18 +307,27 @@ let passed_over :=
   )
 
 // A filter of Coda that ends without a refusal has an error. The generator and the
-// linker must not hide it. Another identity keeps the programs of the right filter out.
+// linker must not hide it.
 let broken_filter :=
   | (dir driver : u32) (filter leaf : bytes) (status : u32) (want : bytes) : u32 -> (
-    let tool  := literal filter;
-    let place := literal "tools=$(dirname \"$(readlink -f \"$0\")\") && ";
-    let clean := literal "rm -rf mute && cp -R \"$tools\" mute && ";
-    let mute  := cat (literal "printf '#!/bin/sh\\nexit 1\\n' > mute/") tool
-      (literal " && ");
-    let known := cat (literal "cp mute/lint.id mute/") tool (literal ".id\t");
-    let shell := cat (literal "/bin/sh\t-c\t") place (cat clean mute known);
-    let _     := command dir (append shell driver);
+    let _     := command dir (other_filter filter (literal "exit 1\\n") driver);
     let build := join dir (literal "mute/lyr\tbuild\t--dialect\tfull\t");
     let said  := check_result dir (append build (literal leaf)) status;
     ensure (contains (buffer said) 0 want) "A build hides a broken filter.\n"
+  )
+
+// Copy the tools beside the driver into mute and put a script in the place of a filter,
+// which has an s behind its name there. The script is a format of printf. Another
+// identity keeps the results of the right filter out.
+let other_filter :=
+  | (filter : bytes) (script driver : u32) : u32 -> (
+    let tool  := literal filter;
+    let place := literal "tools=$(dirname \"$(readlink -f \"$0\")\") && ";
+    let clean := literal "rm -rf mute && cp -R \"$tools\" mute && mv mute/";
+    let moved := cat clean tool (cat (literal " mute/") tool (literal "s && "));
+    let mute  := cat (literal "printf '#!/bin/sh\\n")  script (literal "' > mute/");
+    let ready := cat (literal " && chmod 700 mute/")   tool   (literal " && ");
+    let known := cat (literal "cp mute/lint.id mute/") tool   (literal ".id\t");
+    let shell := cat (literal "/bin/sh\t-c\t") place moved;
+    cat (append shell mute) (cat tool ready known) driver
   )
