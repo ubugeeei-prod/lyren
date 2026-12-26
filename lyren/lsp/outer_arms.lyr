@@ -1,0 +1,259 @@
+// A match without parentheses takes each bar on the lines below it. So the next clause of
+// the function around it, or the next arm of a match around it, is one more of its arms:
+//
+//   | 0 b -> match b with
+//     | true  -> 1
+//     | false -> 2
+//   | _ _ -> 3
+//
+// Its bar starts further left than those arms, which is the error N17 of the parser. The
+// path to that error has the clauses around it. The one that this line goes on with has
+// its bar at the same column, or as many inputs. The outermost match inside of that
+// clause is the one that lacks its parentheses.
+
+// Whether an error is the bar of a line too far left among the arms of a match that
+// stands in a clause, with no brackets between the two.
+let follows_match :=
+  | (out b : bytes) (depth : u32) : bool -> match depth with
+    | 0 -> false
+    | 1 -> false
+    | _ -> match node_kind b (on_path out (depth - 2)) with
+      | 17 -> inside_clause out b (depth - 2)
+      | _  -> false
+
+let inside_clause :=
+  | (out b : bytes) (depth : u32) : bool -> match depth with
+    | 0 -> false
+    | _ -> (
+      let node := on_path out (depth - 1);
+      match node_kind b node with
+        | 13 -> true
+        | _ when walled b node -> false
+        | _ -> inside_clause out b (depth - 1)
+    )
+
+// Whether a node has brackets, inside of which no line meets the lists around them. The
+// parentheses around a block are not in the source.
+let walled :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 8  -> source_byte b (node_start b node) = 40
+    | 29 -> true
+    | 30 -> true
+    | 35 -> true
+    | _  -> false
+
+// Write the message for such a bar. The column is the first one that the arms allow. A
+// match without an arm above the bar has this one, unless it is sure to be a clause.
+let put_outer :=
+  | (out b : bytes) (node depth column : u32) : u32 -> (
+    let first  := first_child b (on_path out (depth - 1));
+    let inputs := inputs_of b (patterns_of b (first_child b node)) 0;
+    let bar    := (own_column b node, inputs);
+    let (level, open) := match surely_many b (first_child b node) with
+      | 0 when first = node -> (0, 0)
+      | _                   -> clause_around out b depth bar;
+    match level with
+      | 0 when first = node           -> put_further out "each of them" column
+      | 0 when own_column b first = 0 -> put_further out "this one"     column
+      | 0 -> (
+        let _ := put_text out "This arm starts left of the first one of its match" 0;
+        let _ := put_text out ". Start it at column " 0;
+        put_decimal out column
+      )
+      | _ -> put_unended out b (settled_level out b level bar) (on_path out open) depth
+  )
+
+// The first pattern of a clause.
+let patterns_of :=
+  | (b : bytes) (clause : u32) : u32 -> first_child b (first_child b clause)
+
+// The inputs of a clause that has several for sure, or zero. A name in front may be a
+// constructor with what it holds, as in | some n -> n, which is one input.
+let surely_many :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let pattern := patterns_of b clause;
+    let inputs  := inputs_of b pattern 0;
+    match node_kind b pattern with
+      | _ when inputs < 2 -> 0
+      | 1 when opposite (source_byte b (node_start b pattern) = 95) -> 0
+      | _                 -> inputs
+  )
+
+// How many inputs patterns take. One in braces is implicit, and (a b : u32) are two.
+let inputs_of :=
+  | (b : bytes) (pattern n : u32) : u32 -> (
+    let typed := first_child b pattern;
+    let named := first_child b typed;
+    match true with
+      | _ when pattern = 0                        -> n
+      | _ when node_with b pattern tree_group 123 ->
+        inputs_of b (next_sibling b pattern) n
+      | _ when opposite (node_kind b typed = tree_ascription) ->
+        inputs_of b (next_sibling b pattern) (n + 1)
+      | _ when node_kind b named = tree_apply ->
+        inputs_of b (next_sibling b pattern) (inputs_from b (first_child b named) n)
+      | _ -> inputs_of b (next_sibling b pattern) (n + 1)
+  )
+
+// Where on the path the clause stands that a bar goes on with, and the outermost match
+// inside of it, or zeros. The column of the bar tells first.
+let clause_around :=
+  | (out b : bytes) (depth : u32) (bar : (u32, u32)) : (u32, u32) -> (
+    let (level, open) := climb_to out b (depth - 3) (depth - 2) bar true;
+    match level with
+      | 0 -> climb_to out b (depth - 3) (depth - 2) bar false
+      | _ -> (level, open)
+  )
+
+let climb_to :=
+  | (out b : bytes) (level open : u32) (bar : (u32, u32)) (aligned : bool)
+    : (u32, u32) -> (
+    let node := on_path out level;
+    match node_kind b node with
+      | _ when level = 0     -> (0, 0)
+      | _ when walled b node -> (0, 0)
+      | 13 when goes_on out b level bar aligned -> (level, open)
+      | 17 -> climb_to out b (level - 1) level bar aligned
+      | _  -> climb_to out b (level - 1) open  bar aligned
+  )
+
+// Whether a bar may start the next clause behind one on the path. One input is too few
+// for a function that takes several.
+let goes_on :=
+  | (out b : bytes) (level : u32) (bar : (u32, u32)) (aligned : bool) : bool -> (
+    let (column, inputs) := bar;
+    let clause  := on_path out level;
+    let outside := on_path out (level - 1);
+    let several := several_inputs out b level;
+    let own     := match node_kind b outside with
+      | 4  -> own_column b outside = column
+      | 12 -> has_column b (first_child b outside) column
+      | _  -> false;
+    match several with
+      | 0 -> match aligned with
+        | true  -> own
+        | false -> own_column b clause = 0
+      | _ -> match aligned with
+        | false -> several = inputs
+        | true  -> match inputs with
+          | 1 -> false
+          | _ -> own
+  )
+
+// How many inputs a function takes, given where one of its clauses stands on the path. It
+// is zero for one input, for a match, and if neither a type nor a clause tells.
+let several_inputs :=
+  | (out b : bytes) (level : u32) : u32 -> (
+    let holder := holder_of out b level;
+    let kind   := match holder with
+      | 0 -> 0
+      | _ -> node_kind b holder;
+    let part := match kind with
+      | 18 -> typed_part b (first_child b holder)
+      | 22 -> typed_part b (first_child b holder)
+      | _  -> 0;
+    let typed := match part with
+      | 0 -> 0
+      | _ -> inputs_declared b part;
+    match typed with
+      | _ when kind = 17 -> 0
+      | 0 -> several_written b (first_child b (on_path out (level - 1)))
+      | 1 -> 0
+      | _ -> typed
+  )
+
+// The node that has the list of the clause at this level of the path, or zero at the top.
+// For a clause that stands too far left itself, that is the match with its list.
+let holder_of :=
+  | (out b : bytes) (level : u32) : u32 -> match level with
+    | 0 -> 0
+    | 1 -> 0
+    | _ -> match node_kind b (on_path out (level - 1)) with
+      | 4 when 2 < level -> on_path out (level - 3)
+      | _                -> on_path out (level - 2)
+
+// The part of a declaration that has its type.
+let typed_part :=
+  | (b : bytes) (part : u32) : u32 -> match node_kind b part with
+    | _ when part = 0 -> 0
+    | 19              -> part
+    | 12              -> part
+    | _               -> typed_part b (next_sibling b part)
+
+let several_written :=
+  | (b : bytes) (clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> match surely_many b clause with
+      | 0 -> several_written b (next_sibling b clause)
+      | _ -> surely_many b clause
+
+// A clause that is too far left itself stands in a match, too. Then the one that it goes
+// on with tells whose clause both are.
+let settled_level :=
+  | (out b : bytes) (level : u32) (bar : (u32, u32)) : u32 ->
+    match node_kind b (on_path out (level - 1)) with
+      | 4 -> (
+        let (outer, _) := climb_to out b (level - 2) 0 bar true;
+        match outer with
+          | 0 -> level
+          | _ -> settled_level out b outer bar
+      )
+      | _ -> level
+
+// The match at open has the arm inside of it. The unit may have the files that this one
+// imports in front, so its text tells which match that is and no line does.
+let put_unended :=
+  | (out b : bytes) (level open depth : u32) : u32 -> (
+    let _ := put_text out "This " 0;
+    let _ := put_holder out b level;
+    let _ := match on_path out (depth - 2) = open with
+      | true  -> put_text out " reads as an arm of "     0
+      | false -> put_text out " reads as an arm inside " 0;
+    let _ := match brief b open with
+      | true  -> put_head out b open
+      | false -> put_text out "the match above" 0;
+    let _ := put_text out ", since no parentheses end it" 0;
+    put_text out ". Write ( in front of that match and ) above this line" 0
+  )
+
+// What the clause at this level of the path is one of, as in: clause of f
+let put_holder :=
+  | (out b : bytes) (level : u32) : u32 -> (
+    let holder := holder_of out b level;
+    let name := match node_kind b holder with
+      | _ when holder = 0 -> 0
+      | 18                -> declared_name b holder
+      | 22                -> first_child b (first_child b holder)
+      | _                 -> 0;
+    match node_kind b holder with
+      | _ when 0 < name -> (
+        let _ := put_text out "clause of " 0;
+        put_source out b (node_start b name) (node_end b name)
+      )
+      | _ when holder = 0     -> put_text out "clause" 0
+      | 17 when brief b holder -> (
+        let _ := put_text out "arm of " 0;
+        put_head out b holder
+      )
+      | 17 -> put_text out "arm of the outer match" 0
+      | _  -> put_text out "clause" 0
+  )
+
+// Whether the message shows a match up to its with.
+let brief :=
+  | (b : bytes) (node : u32) : bool ->
+    fits_line b (node_start b node) (node_end b (first_child b node)) 48
+
+let put_head :=
+  | (out b : bytes) (node : u32) : u32 ->
+    put_steps out b (node_start b node) (node_end b (first_child b node))
+
+let put_further :=
+  | (out what : bytes) (column : u32) : u32 -> (
+    let _ := put_text out "The arms of a match without parentheses stand further " 0;
+    let _ := put_text out "right than the | in front of it. Start " 0;
+    let _ := put_text out what          0;
+    let _ := put_text out " at column " 0;
+    let _ := put_decimal out column;
+    put_text out " or further right" 0
+  )

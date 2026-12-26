@@ -1,4 +1,4 @@
-# Steps and constructors without their parentheses
+# Steps, constructors and matches without their parentheses
 
 A `;` separates steps in parentheses alone, and the constructors of a type stand in
 parentheses. Whoever forgot the pair used to read about something else. The first `;`
@@ -73,3 +73,38 @@ and 8 have a single update that lacks its parentheses, which N14 says. Two are a
 and 24 tell of something else, half of them at the `;` behind an update.
 
 [ungrouped.txt](../../tests/compiler/syntax/ungrouped.txt) holds the cases.
+
+## Clauses behind a match
+
+A `match` without parentheses takes each bar on the lines below it. So the next clause of
+a function is one more arm if the clause above it is such a `match`:
+
+```text
+$ printf 'Tlet f :=\n  | 0 b -> match b with\n    | _ -> 1\n  | _ _ -> 2' | syntax
+recovered
+(unit (let f (clauses (clause (0 b) (match b (clauses (clause (_) 1) (error | (clause (_ _) 2))))))))
+```
+
+The error is the bar, which starts further left than the arms. Its message used to give
+their column first, and moving the clause there never helped. Now
+[outer_arms.lyr](../lsp/outer_arms.lyr) of the language server says whose clause it is:
+`This clause of f reads as an arm of match b, since no parentheses end it. Write ( in front
+of that match and ) above this line`.
+
+- The bar goes on with the list around the `match` whose bars have its column, or else with
+  a function that takes as many inputs. One pattern is no clause of a function with several
+  inputs. The written type counts them, or a clause that cannot be a constructor with what
+  it holds, as `some n` can.
+- With several matches inside of each other the outermost one below that list needs the
+  parentheses. A `match` on several lines or over 48 bytes is `the match above`.
+- If the first arm of a `match` starts no further right than the bar in front of it, all of
+  its arms have to move. The message says so and gives the column.
+- The message has no line number: a unit has the files that it imports in front.
+
+There are 41 places in this repository where the parentheses of such a `match` can go away
+and leave this error. Each message was followed to the letter there, and in 1,200 small
+programs that lost all such pairs, one after the other. The checker accepts the 41 and
+1,191 of the programs again. The other 9 pass the 32 levels of the parser, since each
+clause is one level further in, and tell only of that.
+
+[outer.lyr](../../tests/next/groups/outer.lyr) holds the forms.
