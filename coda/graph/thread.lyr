@@ -1,0 +1,346 @@
+// Jump threading (C5 in coda/optimizations/values.md).
+//
+// A producer often makes 1 or 0 of a condition, meets the other case in one block and
+// tests the number there. The jumps to that block know the number, so each can go where
+// the test leads. What stands on the way is copied in front of the jump: charges,
+// literals and operations that cannot trap. The block goes once no edge leads to it.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.number
+
+let env.package.graph.homes
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+let env.package.graph.fold
+
+let env.package.graph.hoist
+
+// The most edges that one jump follows, and the most instructions of a block on the way.
+let most_edges  := 12
+
+let most_copied := 6
+
+// One byte for each block that no jump may go through, and one for each value that
+// another block uses. They lie behind the tables of stand.lyr.
+let shut   := stand.thread_stop
+
+let shared := shut + places.block_room
+
+// The next free edge.
+let used := shared + places.value_room
+
+// Return how many jumps go further.
+let {pub} function :=
+  | (b : bytes) (reached count values : u32) : u32 -> (
+    let _ := cells.clear b shut   (shut   + count  + count  % 2);
+    let _ := cells.clear b shared (shared + values + values % 2);
+    let _ := cells.clear b stand.thread_head (stand.thread_head + 2 * count);
+    let _ := cells.clear b stand.hoist_head  (stand.hoist_head  + 2 * count);
+    let _ := cells.clear b stand.hoist_dest  (stand.hoist_dest  + 2 * values);
+    let _ := cells.store4 b used 0;
+    let _ := look b reached 0;
+    follow b reached 0 0
+  )
+
+// Find the blocks that have to stay in the way: the entry, the header of a loop, one with
+// anything else to do, and one with a value that is used behind it. A literal can move to
+// the entry instead.
+let look :=
+  | (b : bytes) (reached k : u32) : u32 -> match k with
+    | _ when k = reached -> close b 0
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let at   := flow.start b n |> code.after_list b;
+      let last := flow.ending b n;
+      let much := instructions b n at last 0;
+      let _    := match most_copied < much with
+        | true  -> close b n
+        | false -> 0;
+      let _ := ending b n last;
+      look b reached (k + 1)
+    )
+
+let close :=
+  | (b : bytes) (n : u32) : u32 -> put (b, shut + n, 1)
+
+// Look at what a block does, and return how many copies that takes.
+let instructions :=
+  | (b : bytes) (n at last count : u32) : u32 -> match at with
+    | _ when at = last -> count
+    | _ -> (
+      let next  := code.after b at;
+      let whole := most_copied + 1;
+      let more  := match code.form b at with
+        | words.literal  -> 1
+        | words.charging -> 1
+        | words.pair     -> (
+          let _ := use_all b n (at + 2) next;
+          match code.operation b at - 4 < 4 with
+            | true  -> whole
+            | false -> 1
+        )
+        | words.single   -> (
+          let _ := use_all b n (at + 2) next;
+          1
+        )
+        | words.on_floats -> (
+          let _ := use_all b n (at + 2) next;
+          whole
+        )
+        | words.acting    -> (
+          let _ := use_all b n (at + 2) next;
+          whole
+        )
+        | words.calling   -> (
+          let _ := use_list b n (at + 4);
+          whole
+        )
+        | words.referring -> whole
+        | words.calling_ref -> (
+          let _ := use b n (at + 2);
+          let _ := use_list b n (at + 6);
+          whole
+        )
+        | words.atomic   -> (
+          let _ := use_all b n (at + 4) next;
+          whole
+        )
+        | words.formless -> whole;
+      instructions b n next last (count + more)
+    )
+
+let ending :=
+  | (b : bytes) (n at : u32) : u32 -> (
+    let (way, left) := code.first_edge b at;
+    let _ := edges b n way left;
+    match code.finish b at with
+      | words.return   -> use_list b n (at + 2)
+      | words.switch   -> use b n (at + 2)
+      | words.tail     -> use_list b n (at + 4)
+      | words.tail_ref -> (
+        let _ := use b n (at + 2);
+        use_list b n (at + 6)
+      )
+      | words.jump     -> 0
+      | words.trap     -> 0
+      | words.endless  -> 0
+  )
+
+let edges :=
+  | (b : bytes) (n way left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let t := cells.load b way;
+      let _ := match flow.dominates b t n with
+        | true  -> close b t
+        | false -> 0;
+      let _ := use_list b n (way + 2);
+      let (following, rest) := code.next_edge b way left;
+      edges b n following rest
+    )
+
+let use_list :=
+  | (b : bytes) (n list : u32) : u32 ->
+    use_all b n (list + 2) (code.after_list b list)
+
+let use_all :=
+  | (b : bytes) (n at last : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let _ := use b n at;
+      use_all b n (at + 2) last
+    )
+
+let use :=
+  | (b : bytes) (n at : u32) : u32 -> (
+    let v    := cells.load b at;
+    let home := homes.block b v;
+    match v with
+      | _ when home = n -> 0
+      | _ -> match stand.resolve b v |> stand.meaning_of with
+        | stand.known       -> put (b, shared + v, 1)
+        | stand.other_value -> close b home
+  )
+
+let follow :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n := flow.nth b reached k;
+      let (way, left) := stand.edges b n;
+      let more := match left with
+        | 1 -> thread b n way
+        | _ -> 0;
+      follow b reached (k + 1) (found + more)
+    )
+
+let edge :=
+  | (b : bytes) (k : u32) : u32 -> cells.load4 b (stand.thread_edges + 4 * k)
+
+let set_edge :=
+  | (b : bytes) (k to : u32) : u32 -> cells.store4 b (stand.thread_edges + 4 * k) to
+
+// Write down the edges that lead on from a block, up to the last one that a test decides.
+let thread :=
+  | (b : bytes) (n way : u32) : u32 -> (
+    let first := cells.load4 b used;
+    match first with
+      | _ when stand.thread_room < first + most_edges + 1 -> 0
+      | _ -> (
+        let _     := set_edge b first way;
+        let count := grow b n first 1 0;
+        match count with
+          | 0 -> 0
+          | _ -> (
+            let _ := stand.mark_threads b;
+            let _ := set_edge b (first + count) 0;
+            let _ := cells.store4 b used (first + count + 1);
+            let _ := cells.store b (stand.thread_head + 2 * n) (first + 1);
+            let _ := edge b (first + count - 1) |> stand.set_way b n;
+            let _ := keep_literals b first (count - 1);
+            1
+          )
+      )
+  )
+
+// There are `length` edges so far. Return how many of them are worth it.
+let grow :=
+  | (b : bytes) (n first length best : u32) : u32 -> (
+    let t := edge b (first + length - 1) |> cells.load b;
+    match t with
+      | _ when length = most_edges   -> best
+      | _ when t = n                 -> best
+      | _ when get (b, shut + t) = 1 -> best
+      | _ when was_met b t first (first + length - 1) -> best
+      | _ -> (
+        let at     := flow.ending b t;
+        let on     := first + length;
+        let tested := match code.finish b at with
+          | words.switch   -> taken b at first on
+          | words.jump     -> 0
+          | words.return   -> 0
+          | words.tail     -> 0
+          | words.tail_ref -> 0
+          | words.trap     -> 0
+          | words.endless  -> 0;
+        match code.finish b at with
+          | words.jump     -> (
+            let _ := set_edge b on (at + 2);
+            grow b n first (length + 1) best
+          )
+          | words.switch   -> match tested with
+            | 0 -> best
+            | _ -> (
+              let _ := set_edge b on tested;
+              grow b n first (length + 1) (length + 1)
+            )
+          | words.return   -> best
+          | words.tail     -> best
+          | words.tail_ref -> best
+          | words.trap     -> best
+          | words.endless  -> best
+      )
+  )
+
+let was_met :=
+  | (b : bytes) (t k stop : u32) : bool -> match k with
+    | _ when k = stop -> false
+    | _ when cells.load b (edge b k) = t -> true
+    | _                                  -> was_met b t (k + 1) stop
+
+// The edge that a switch takes behind the edges from `first` up to `stop`, or 0.
+let taken :=
+  | (b : bytes) (at first stop : u32) : u32 ->
+    match cells.load b (at + 2) |> value_of b first stop with
+      | unclear -> 0
+      | exactly (low, _) ->
+        fold.chosen b (at + 6) (cells.load b (at + 4)) low
+
+let number_there := (
+  | unclear
+  | exactly (u32, u32)
+)
+
+// What a value is in the block that these edges lead to.
+let value_of :=
+  | (b : bytes) (first stop v : u32) : number_there -> (
+    let x := stand.resolve b v;
+    match stand.meaning_of x with
+      | stand.known -> exactly (stand.low b x, stand.high b x)
+      | stand.other_value -> match first with
+        | _ when first = stop -> unclear
+        | _ -> (
+          let way := edge b (stop - 1);
+          let t   := cells.load b way;
+          let at  := stand.definition b x;
+          match at with
+            | _ when opposite (homes.block b x = t) -> unclear
+            | 0 -> cells.load b (way + 4 + 2 * (x - flow.first_value b t))
+              |> value_of b first (stop - 1)
+            | _ -> computed b first stop at
+        )
+  )
+
+let opposite :=
+  | (x : bool) : bool -> match x with
+    | true  -> false
+    | false -> true
+
+let computed :=
+  | (b : bytes) (first stop at : u32) : number_there -> match code.form b at with
+    | words.pair     -> match cells.load b (at + 2) |> value_of b first stop with
+      | unclear -> unclear
+      | exactly (low, high) -> match cells.load b (at + 4) |> value_of b first stop with
+        | unclear -> unclear
+        | exactly (less, more) -> (
+          let op := code.operation b at;
+          let (_, x, y) := number.pair op (code.type b at) low high less more;
+          exactly (x, y)
+        )
+    | words.single   -> match cells.load b (at + 2) |> value_of b first stop with
+      | unclear          -> unclear
+      | exactly (low, _) -> number.single (code.operation b at) low |> exactly
+    | words.literal  -> unclear
+    | words.calling  -> unclear
+    | words.acting   -> unclear
+    | words.charging -> unclear
+    | words.on_floats   -> unclear
+    | words.referring   -> unclear
+    | words.calling_ref -> unclear
+    | words.atomic      -> unclear
+    | words.formless    -> unclear
+
+// A block that is left out does not define its literals for the others any more, so
+// those move to the entry.
+let keep_literals :=
+  | (b : bytes) (k left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let t    := edge b k |> cells.load b;
+      let list := flow.start b t;
+      let v    := flow.first_value b t + cells.load b list;
+      let _    := keep_from b (code.after_list b list) (flow.ending b t) v;
+      keep_literals b (k + 1) (left - 1)
+    )
+
+let keep_from :=
+  | (b : bytes) (at last v : u32) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let count := code.defined b at;
+      let _     := match count with
+        | 0 -> 0
+        | _ when get (b, shared + v) = 0 -> 0
+        | _ when 0 < cells.load b (stand.hoist_dest + 2 * v) -> 0
+        | _                                                  -> hoist.append b v 0;
+      keep_from b (code.after b at) last (v + count)
+    )
