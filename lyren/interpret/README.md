@@ -83,6 +83,7 @@ join these files in this order.
     [array_copies.lyr](array_copies.lyr) copies them,
     [stored_arrays.lyr](stored_arrays.lyr) keeps `stack.array` in a sparse
     16-way trie, unless they are the loans of [array_loans.lyr](array_loans.lyr).
+    [lent_names.lyr](lent_names.lyr) lends a local to a letter or into an option.
 23. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
 24. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input

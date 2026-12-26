@@ -263,7 +263,7 @@ the program has to check that the number fits. The name `fork` is among them if 
 may run on a copy of the memory, see [tasks.lyr](tasks.lyr), and so is each `p.x` that
 [moves out of p](rules.md). Then come the fields and elements that a value lends
 exclusively because a type demands it, as the result `mut {r} u32` of `| p -> p.y` does,
-and each name that passes on the loan it holds, as `k` in `let j := k;`, and a zero.
+each name that passes on its loan or is lent to a letter, as `x` in `id x`, and a zero.
 Then comes what each use of a declaration gave its inputs `{n : nat}`, four words each,
 and a zero: where the name of the use starts and the name node of `n`, then the name
 node of an input of the declaration around the use and how often it is taken. One row
