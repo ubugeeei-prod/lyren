@@ -181,22 +181,30 @@ let coda_decode_frag :=
   )
 
 // Store `len` bytes from `out[8..8+len)` into flat memory starting at `base`.
-// Packs 4 bytes per store32 and emits store8 for the remaining 0..3 bytes.
+// Packs 8 bytes per store64, then 4 in a store32, and the last 0..3 bytes in store8.
 let coda_store_lit_bytes :=
-  | (e f out : bytes) (base i len at : u32) : u32 -> match i < len with
-    | false -> 0
-    | true  -> match i + 3 < len with
-      | true  -> (
-        let w := coda_pack_u32 out (8 + i);
-        let p := heap_addr_at e f base i at;
-        let _ := emit_store32 e f p (emit_const32 e f w at) at;
-        coda_store_lit_bytes e f out base (i + 4) len at
-      )
-      | false -> (
-        let p := heap_addr_at e f base i at;
-        let _ := emit_store8 e f p (emit_const32 e f (get (out, 8 + i)) at) at;
-        coda_store_lit_bytes e f out base (i + 1) len at
-      )
+  | (e f out : bytes) (base i len at : u32) : u32 -> match len - i with
+    | 0 -> 0
+    | _ -> (
+      let p     := heap_addr_at e f base i at;
+      let width := match true with
+        | _ when 7 < len - i -> (
+          let low  := coda_pack_u32 out (8  + i);
+          let high := coda_pack_u32 out (12 + i);
+          let _    := emit_store64 e f p (emit_const64 e f low high at) at;
+          8
+        )
+        | _ when 3 < len - i -> (
+          let word := coda_pack_u32 out (8 + i);
+          let _    := emit_store32 e f p (emit_const32 e f word at) at;
+          4
+        )
+        | _ -> (
+          let _ := emit_store8 e f p (emit_const32 e f (get (out, 8 + i)) at) at;
+          1
+        );
+      coda_store_lit_bytes e f out base (i + width) len at
+    )
 
 let coda_pack_u32 :=
   | (out : bytes) (at : u32) : u32 ->
