@@ -1,0 +1,521 @@
+// An input whose type nothing in front of it tells, see lyren/elaborate/awaited.lyr.
+// The words of its reasons are
+//
+//   untold	number	number -> string -> bool    the uses tell this type, in this clause
+//   free	_	_ -> bool    every type fits, and nothing else is wrong
+//   lends	ref string    the type is known, but the source has to write it
+//   shape	option u32 -> u32    a pattern stands where a name could wait for its type
+//
+// The last type of the first two is that of the clause or the product around the input.
+// The inputs behind it need their types too, so the message has them all. A type may have
+// parts that no use tells: _ for any and number for one of those. Then the message shows
+// one that fits.
+
+// Say what to write at the input, and return whether the reason is one of these.
+let awaited_text :=
+  | (out b text : bytes) (offset : u32) (reason : (u32, u32)) : bool -> (
+    let (start, end)    := reason;
+    let word            := told_part text start end 0;
+    let first           := told_part text start end 1;
+    let whole           := told_part text start end 2;
+    let (parent, input) := input_at b offset syntax_node_base;
+    match true with
+      | _ when start = end -> false
+      | _ when part_is text word "shape" -> (
+        let _ := signature_text out b text offset true (first, first);
+        true
+      )
+      | _ when input = 0                 -> false
+      | _ when opposite (has_part first) -> match told_type text word with
+        | false -> false
+        | true  -> (
+          let _ := put_text out "Nothing before " 0;
+          let _ := put_source out b (node_start b input) (node_end b input);
+          let _ := put_text out " tells its type. " 0;
+          let _ := put_text out "Write the type behind it, as in (x : u32)" 0;
+          true
+        )
+      | _ when part_is text word "lends" -> (
+        let _ := put_text out "An input of type " 0;
+        let _ := put_part out text first;
+        let _ := put_text out " has to write it. Write (" 0;
+        let _ := put_name out b input;
+        let _ := put_text out " : " 0;
+        let _ := put_part out text first;
+        let _ := put_byte out 41;
+        true
+      )
+      | _ when opposite (told_type text word) -> false
+      | _ when needs_signature b parent whole -> (
+        let _ := signature_text out b text offset false (first, whole);
+        true
+      )
+      | _ when operates b parent offset -> (
+        let _ := section_text out b text parent (first, whole);
+        true
+      )
+      | _ -> (
+        let free := part_is text word "free";
+        let _    := untold_text out b text free parent input (first, whole);
+        true
+      )
+  )
+
+let told_type :=
+  | (text : bytes) (word : (u32, u32)) : bool -> match part_is text word "free" with
+    | true  -> true
+    | false -> part_is text word "untold"
+
+// The patterns of a clause or the parts of a product that start with this offset at one
+// of them, and that one.
+let input_at :=
+  | (b : bytes) (offset node : u32) : (u32, u32) -> match node with
+    | _ when node = load_word b 20 -> (0, 0)
+    | _ -> (
+      let found := match node_kind b node with
+        | 9  -> part_at b (first_child b node) offset
+        | 14 -> part_at b (first_child b node) offset
+        | _  -> 0;
+      match found with
+        | 0 -> input_at b offset (node + 20)
+        | _ -> (node, found)
+    )
+
+let part_at :=
+  | (b : bytes) (part offset : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ when node_start b (input_place b part) = offset -> part
+    | _ -> part_at b (next_sibling b part) offset
+
+let untold_text :=
+  | (out b text : bytes) (free : bool) (parent input : u32)
+    (told : ((u32, u32), (u32, u32))) : u32 -> (
+    let (own, whole) := told;
+    let listed  := node_kind b parent = 9;
+    let others  := types_behind b text (first_child b parent) input
+      (parts_inside whole listed) listed;
+    let types   := (own, others);
+    let gaps    := count_typed b text input types listed "_";
+    let numbers := count_typed b text input types listed "number";
+    let letter  := match free with
+      | true  -> gaps = 1
+      | false -> false;
+    let _ := put_text out "Nothing before " 0;
+    let _ := put_source out b (node_start b input) (node_end b input);
+    let _ := put_text out " tells its type. Write " 0;
+    let fits := match letter with
+      | true  -> (0, 0)
+      | false -> number_word text own others;
+    let _ := match true with
+      | _ when letter   -> 0
+      | _ when 0 < gaps -> put_text out "it there, as in " 0
+      | _               -> 0;
+    let _ := match listed with
+      | false -> put_inputs_typed out b text input types fits
+      | true  -> put_parts_typed out b text (first_child b parent) input types fits;
+    match true with
+      | _ when letter      -> put_text out ", where a stands for any type" 0
+      | _ when 0 < gaps    -> 0
+      | _ when 0 < numbers -> put_text out ", or another type of numbers" 0
+      | _                  -> 0
+  )
+
+// The types of the parts of a product stand in parentheses.
+let parts_inside :=
+  | (whole : (u32, u32)) (listed : bool) : (u32, u32) -> (
+    let (from, stop) := whole;
+    match true with
+      | _ when opposite listed -> whole
+      | _ when from = stop     -> whole
+      | _                      -> (from + 1, stop - 1)
+  )
+
+// The types of the inputs behind this one, from those of all that start with node.
+let types_behind :=
+  | (b text : bytes) (node input : u32) (whole : (u32, u32)) (listed : bool)
+    : (u32, u32) -> (
+    let (_, stop) := whole;
+    let end       := type_end text whole listed 0;
+    let rest      := type_start text end stop listed;
+    match true with
+      | _ when node = 0     -> (stop, stop)
+      | _ when node = input -> (rest, stop)
+      | _ when node_with b node tree_group 123 ->
+        types_behind b text (next_sibling b node) input whole listed
+      | _ -> types_behind b text (next_sibling b node) input (rest, stop) listed
+  )
+
+// Where the first of several types ends: at the comma or the arrow outside of its
+// parentheses.
+let type_end :=
+  | (text : bytes) (types : (u32, u32)) (listed : bool) (depth : u32) : u32 -> (
+    let (i, stop) := types;
+    let next      := (i + 1, stop);
+    let c         := match i < stop with
+      | true  -> get (text, i)
+      | false -> 0;
+    match c with
+      | 0  -> stop
+      | 40 -> type_end text next listed (depth + 1)
+      | 91 -> type_end text next listed (depth + 1)
+      | 41 when 0 < depth -> type_end text next listed (depth - 1)
+      | 93 when 0 < depth -> type_end text next listed (depth - 1)
+      | 44 when depth = 0 -> match listed with
+        | true  -> i
+        | false -> type_end text next listed depth
+      | 32 when depth = 0 -> match arrow_at text i stop with
+        | false -> type_end text next listed depth
+        | true  -> match listed with
+          | true  -> type_end text next listed depth
+          | false -> i
+      | _ -> type_end text next listed depth
+  )
+
+let arrow_at :=
+  | (text : bytes) (i stop : u32) : bool -> match stop < i + 4 with
+    | true  -> false
+    | false -> same_from text " -> " i 0
+
+// Where the type behind one that ends here starts.
+let type_start :=
+  | (text : bytes) (end stop : u32) (listed : bool) : u32 -> match end = stop with
+    | true  -> stop
+    | false -> match listed with
+      | true  -> end + 2
+      | false -> end + 4
+
+// How often a word is in the types of the inputs that the message shows.
+let count_typed :=
+  | (b text : bytes) (input : u32) (types : ((u32, u32), (u32, u32))) (listed : bool)
+    (word : bytes) : u32 -> (
+    let (own, others) := types;
+    let next          := next_untyped b input others;
+    let rest          := match next with
+      | 0 -> 0
+      | _ -> count_typed b text next (next_types text own others listed) listed word;
+    count_words text own word + rest
+  )
+
+// The input behind this one if that is a name alone too and its type is known here, or
+// zero.
+let next_untyped :=
+  | (b : bytes) (input : u32) (others : (u32, u32)) : u32 -> (
+    let next := next_sibling b input;
+    match true with
+      | _ when next = 0                                  -> 0
+      | _ when opposite (has_part others)                -> 0
+      | _ when 0 < input_type b next                     -> 0
+      | _ when opposite (node_kind b (input_place b next) = 1) -> 0
+      | _                                                -> next
+  )
+
+// The type of the next input and the types behind that. If a loan is enough for this one,
+// then also for the next one of the same type, as in | a b -> a.age < b.age.
+let next_types :=
+  | (text : bytes) (own others : (u32, u32)) (listed : bool)
+    : ((u32, u32), (u32, u32)) -> (
+    let (from, stop) := others;
+    let end          := type_end text others listed 0;
+    let next         := match lends_alike text own (from, end) with
+      | true  -> own
+      | false -> (from, end);
+    (next, (type_start text end stop listed, stop))
+  )
+
+let lends_alike :=
+  | (text : bytes) (own next : (u32, u32)) : bool -> (
+    let (start, end) := own;
+    let (from, stop) := next;
+    let inner := match true with
+      | _ when end - start = stop - from + 4 -> start + 4
+      | _ when end - start = stop - from + 6 -> start + 5
+      | _                                    -> 0;
+    match true with
+      | _ when inner = 0                              -> false
+      | _ when from = stop                            -> false
+      | _ when opposite (part_starts text own "ref ") -> false
+      | _ -> same_part text inner from stop
+  )
+
+// A type of numbers that these name already, or no part of the text.
+let number_word :=
+  | (text : bytes) (own others : (u32, u32)) : (u32, u32) -> (
+    let found := first_number text own;
+    match has_part found with
+      | true  -> found
+      | false -> first_number text others
+  )
+
+let first_number :=
+  | (text : bytes) (types : (u32, u32)) : (u32, u32) -> (
+    let (from, stop) := types;
+    let end := type_word_end text from stop;
+    let c   := match end < from + 2 with
+      | true  -> 0
+      | false -> get (text, from);
+    let digit := match c with
+      | 0 -> false
+      | _ -> get (text, from + 1) - 48 < 10;
+    match true with
+      | _ when from = stop        -> types
+      | _ when end = from         -> first_number text (from + 1, stop)
+      | _ when opposite digit     -> first_number text (end, stop)
+      | _ when c = 102            -> (from, end)
+      | _ when c = 105            -> (from, end)
+      | _ when c = 117            -> (from, end)
+      | _                         -> first_number text (end, stop)
+  )
+
+// Inputs beside each other: (a b : u32) (name : string). Those with one type share the
+// parentheses.
+let put_inputs_typed :=
+  | (out b text : bytes) (input : u32) (types : ((u32, u32), (u32, u32)))
+    (fits : (u32, u32)) : u32 -> (
+    let _    := put_byte out 40;
+    let (last, own, others) := put_same_typed out b text input types;
+    let _    := put_text out " : " 0;
+    let _    := put_fitting out b text own fits;
+    let _    := put_byte out 41;
+    let next := next_untyped b last others;
+    match next with
+      | 0 -> 0
+      | _ -> (
+        let _ := put_byte out 32;
+        put_inputs_typed out b text next (next_types text own others false) fits
+      )
+  )
+
+// Write the names of the inputs with the type of this one, and give the last of them.
+let put_same_typed :=
+  | (out b text : bytes) (input : u32) (types : ((u32, u32), (u32, u32)))
+    : (u32, (u32, u32), (u32, u32)) -> (
+    let (own, others) := types;
+    let _             := put_name out b input;
+    let next          := next_untyped b input others;
+    let (ty, rest)    := next_types text own others false;
+    match true with
+      | _ when next = 0                  -> (input, own, others)
+      | _ when 0 < count_gaps text own   -> (input, own, others)
+      | _ when told_apart text own ty    -> (input, own, others)
+      | _ -> (
+        let _ := put_byte out 32;
+        put_same_typed out b text next (ty, rest)
+      )
+  )
+
+// Parts of a product: (x : u32, y : string), or x : u32 for one of several.
+let put_parts_typed :=
+  | (out b text : bytes) (first input : u32) (types : ((u32, u32), (u32, u32)))
+    (fits : (u32, u32)) : u32 -> (
+    let all := match first = input with
+      | true  -> behind_parts b text input types = 0
+      | false -> false;
+    let _ := match all with
+      | true  -> put_byte out 40
+      | false -> 0;
+    let _ := put_parts out b text input types fits;
+    match all with
+      | true  -> put_byte out 41
+      | false -> 0
+  )
+
+// What follows the last part that the message shows.
+let behind_parts :=
+  | (b text : bytes) (input : u32) (types : ((u32, u32), (u32, u32))) : u32 -> (
+    let (own, others) := types;
+    let next        := next_untyped b input others;
+    match next with
+      | 0 -> next_sibling b input
+      | _ -> behind_parts b text next (next_types text own others true)
+  )
+
+let put_parts :=
+  | (out b text : bytes) (input : u32) (types : ((u32, u32), (u32, u32)))
+    (fits : (u32, u32)) : u32 -> (
+    let (own, others) := types;
+    let _    := put_name out b input;
+    let _    := put_text out " : " 0;
+    let _    := put_fitting out b text own fits;
+    let next := next_untyped b input others;
+    match next with
+      | 0 -> 0
+      | _ -> (
+        let _ := put_text out ", " 0;
+        put_parts out b text next (next_types text own others true) fits
+      )
+  )
+
+// Whether these are the inputs of an operator in parentheses, as (_ + _), whose body
+// holds them.
+let operates :=
+  | (b : bytes) (patterns offset : u32) : bool -> match node_kind b patterns with
+    | 14 -> node_start b (last_sibling b patterns) < offset + 1
+    | _  -> false
+
+// An operator has no place for a type, so it becomes a function with names.
+let section_text :=
+  | (out b text : bytes) (patterns : u32) (types : ((u32, u32), (u32, u32))) : u32 -> (
+    let (ty, _) := types;
+    let first := first_child b patterns;
+    let body  := last_sibling b patterns;
+    let _     := put_text out "Nothing before this operator tells its types. " 0;
+    let _     := put_text out "Write a function with names, as in (| (a" 0;
+    let _     := match next_sibling b first with
+      | 0 -> 0
+      | _ -> put_text out " b" 0;
+    let _ := put_text out " : " 0;
+    let _ := put_fitting out b text ty (first_number text ty);
+    let _ := put_text out ") -> " 0;
+    let _ := put_named out b (node_start b body) (node_end b body) 97;
+    put_byte out 41
+  )
+
+// The text of an operator with the letters from this one on in place of each _.
+let put_named :=
+  | (out b : bytes) (i stop letter : u32) : u32 -> match i with
+    | _ when i = stop -> 0
+    | _ when source_byte b i = 95 -> (
+      let _ := put_byte out letter;
+      put_named out b (i + 1) stop (letter + 1)
+    )
+    | _ -> (
+      let _ := put_byte out (source_byte b i);
+      put_named out b (i + 1) stop letter
+    )
+
+// The name of an input without the parentheses that may stand around it.
+let put_name :=
+  | (out b : bytes) (input : u32) : u32 -> (
+    let name := input_place b input;
+    put_source out b (node_start b name) (node_end b name)
+  )
+
+// A type with one that fits in the place of each part that nothing tells: the letter a
+// if fits starts at zero, and otherwise the type of numbers there or u32.
+let put_fitting :=
+  | (out b text : bytes) (ty fits : (u32, u32)) : u32 -> (
+    let (from, stop) := ty;
+    let (least, _)   := fits;
+    let end    := type_word_end text from stop;
+    let word   := (from, end);
+    let number := part_is text word "number";
+    match true with
+      | _ when from = stop -> 0
+      | _ when end = from  -> (
+        let _ := put_byte out (get (text, from));
+        put_fitting out b text (from + 1, stop) fits
+      )
+      | _ -> (
+        let _ := match true with
+          | _ when number -> match has_part fits with
+            | true  -> put_part out text fits
+            | false -> put_text out "u32" 0
+          | _ when opposite (part_is text word "_") -> put_named_type out b text word
+          | _ when least = 0 -> put_byte out 97
+          | _                -> put_text out "u32" 0;
+        put_fitting out b text (end, stop) fits
+      )
+  )
+
+// A type of a module that the file imports as a whole, as let env.std.list does, has the
+// name of the module in front: list.list.
+let put_named_type :=
+  | (out b text : bytes) (word : (u32, u32)) : u32 -> (
+    let path := module_of b text word syntax_node_base false;
+    let _    := match path with
+      | 0 -> 0
+      | _ -> (
+        let end := node_end b path;
+        let _   := put_source out b (segment_start b (node_start b path) end) end;
+        put_byte out 46
+      );
+    put_part out text word
+  )
+
+// Where the last name of a path starts.
+let segment_start :=
+  | (b : bytes) (start i : u32) : u32 -> match true with
+    | _ when i = start                -> i
+    | _ when source_byte b (i - 1) = 46 -> i
+    | _                               -> segment_start b start (i - 1)
+
+// The path in the header of a module that declares this type for others and that the file
+// at the end imports, or zero. import_from walks the same way.
+let module_of :=
+  | (b text : bytes) (word : (u32, u32)) (node : u32) (found : bool) : u32 ->
+    match true with
+      | _ when opposite (tree_record b node)    -> 0
+      | _ when opposite (node_kind b node = 18) ->
+        module_of b text word (node + 20) found
+      | _ -> (
+        let path  := module_named b node;
+        let given := match path with
+          | 0 -> false
+          | _ when found -> imports_path b path syntax_node_base false
+          | _ -> false;
+        match true with
+          | _ when given    -> path
+          | _ when 0 < path -> module_of b text word (node + 20) false
+          | _ when found    -> module_of b text word (node + 20) true
+          | _               ->
+            module_of b text word (node + 20) (gives_type b text node word)
+      )
+
+let gives_type :=
+  | (b text : bytes) (declaration : u32) (word : (u32, u32)) : bool -> (
+    let (from, stop) := word;
+    let scope := first_child b declaration;
+    let name  := next_sibling b scope;
+    match true with
+      | _ when opposite (spelled_as b scope "{pub}")                  -> false
+      | _ when name = 0                                               -> false
+      | _ when opposite (node_end b name - node_start b name = stop - from) -> false
+      | _ -> same_word b text (node_start b name) from stop
+  )
+
+// Whether the file at the end has a declaration that is only this path.
+let imports_path :=
+  | (b : bytes) (path node : u32) (found : bool) : bool -> match true with
+    | _ when opposite (tree_record b node)    -> found
+    | _ when opposite (node_kind b node = 18) -> imports_path b path (node + 20) found
+    | _ when 0 < module_named b node          -> imports_path b path (node + 20) false
+    | _ when found                            -> imports_path b path (node + 20) true
+    | _ -> (
+      let written := first_child b node;
+      let alone   := next_sibling b written = 0;
+      let same    := match alone with
+        | true  -> names b written (node_start b path, node_end b path)
+        | false -> false;
+      imports_path b path (node + 20) same
+    )
+
+let count_gaps :=
+  | (text : bytes) (ty : (u32, u32)) : u32 -> count_words text ty "_"
+
+let count_words :=
+  | (text : bytes) (ty : (u32, u32)) (word : bytes) : u32 -> (
+    let (from, stop) := ty;
+    let end := type_word_end text from stop;
+    match true with
+      | _ when from = stop -> 0
+      | _ when end = from  -> count_words text (from + 1, stop) word
+      | _ when part_is text (from, end) word ->
+        1 + count_words text (end, stop) word
+      | _                  -> count_words text (end, stop) word
+  )
+
+// Where the letters, digits, dots and underscores from i on end.
+let type_word_end :=
+  | (text : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i = stop -> stop
+    | _ -> (
+      let c := get (text, i);
+      match true with
+        | _ when c = 46      -> type_word_end text (i + 1) stop
+        | _ when c = 95      -> type_word_end text (i + 1) stop
+        | _ when c - 48 < 10 -> type_word_end text (i + 1) stop
+        | _ when c - 65 < 26 -> type_word_end text (i + 1) stop
+        | _ when c - 97 < 26 -> type_word_end text (i + 1) stop
+        | _ when 127 < c     -> type_word_end text (i + 1) stop
+        | _                  -> i
+    )

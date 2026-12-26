@@ -1,0 +1,140 @@
+// The type of a whole function where the type of one input is not enough, or where a
+// pattern stands that has no place for one: let f : option u32 -> u32 :=. awaited.lyr
+// chooses between the two.
+
+// Whether one input with a type does not help: each clause of a function would need its
+// own, and a function that calls itself needs its whole type.
+let needs_signature :=
+  | (b : bytes) (parent : u32) (whole : (u32, u32)) : bool -> (
+    let (name, value) := match node_kind b parent with
+      | 14 -> function_of b parent syntax_node_base
+      | _  -> (0, 0);
+    match true with
+      | _ when name = 0                                -> false
+      | _ when opposite (has_part whole)               -> false
+      | _ when 0 < next_sibling b (first_child b value) -> true
+      | _ -> names_again b name (node_start b value) (node_end b value) syntax_node_base
+  )
+
+// Whether a name stands once more between two offsets.
+let names_again :=
+  | (b : bytes) (name start end node : u32) : bool -> match true with
+    | _ when node = load_word b 20 -> false
+    | _ when names_within b name start end node -> true
+    | _ -> names_again b name start end (node + 20)
+
+let names_within :=
+  | (b : bytes) (name start end node : u32) : bool -> match node_kind b node with
+    | 1 when node_start b node < start          -> false
+    | 1 when end < node_end b node              -> false
+    | 1 when node_start b node = node_end b node -> false
+    | 1 when source_byte b (node_start b node - 1) = 46 -> false
+    | 1 -> names b node (node_start b name, node_end b name)
+    | _ -> false
+
+// pattern tells whether the place has a pattern, and not a name. The first type is that
+// of the input and the second that of the function.
+let signature_text :=
+  | (out b text : bytes) (offset : u32) (pattern : bool)
+    (types : ((u32, u32), (u32, u32))) : u32 -> (
+    let (own, whole) := types;
+    let patterns := patterns_around b offset syntax_node_base;
+    let (name, value) := match patterns with
+      | 0 -> (0, 0)
+      | _ -> function_of b patterns syntax_node_base;
+    match name with
+      | 0 -> (
+        let _ := put_text out "A function without a name takes no pattern here yet. " 0;
+        put_text out "Take a name and match it: | x -> match x with" 0
+      )
+      | _ -> (
+        let told := match has_part whole with
+          | true  -> count_gaps text whole + count_words text whole "number" = 0
+          | false -> false;
+        let _ := match pattern with
+          | true  -> put_text out "A pattern does not tell the type of its input" 0
+          | false -> (
+            let _ := put_text out "Nothing before " 0;
+            let _ := put_source out b offset (name_stop b offset);
+            put_text out " tells its type" 0
+          );
+        let _ := put_text out ". Write the type of the function" 0;
+        let _ := match told with
+          | true  -> put_text out ": let " 0
+          | false -> put_text out ", as in let " 0;
+        let _ := match source_byte b (node_start b name - 2) with
+          | 125 -> put_text out "{pub} " 0
+          | _   -> 0;
+        let _ := put_name out b name;
+        let _ := put_text out " : " 0;
+        let _ := match has_part whole with
+          | true  -> put_whole out b text own whole (first_number text whole)
+          | false ->
+            put_guessed out b (first_child b (first_child b (first_child b value)));
+        put_text out " :=" 0
+      )
+  )
+
+// The type of a function, with a loan for each input that the first one's uses only read.
+let put_whole :=
+  | (out b text : bytes) (own whole fits : (u32, u32)) : u32 -> (
+    let (_, stop) := whole;
+    let end       := type_end text whole false 0;
+    match end = stop with
+      | true  -> put_fitting out b text whole fits
+      | false -> (
+        let (ty, rest) := next_types text own whole false;
+        let _          := put_fitting out b text ty fits;
+        let _          := put_text out " -> " 0;
+        put_whole out b text ty rest fits
+      )
+  )
+
+// A type for each input where nothing is known of the function.
+let put_guessed :=
+  | (out b : bytes) (input : u32) : u32 -> match input with
+    | 0 -> put_text out "u32" 0
+    | _ -> (
+      let _ := put_text out "u32 -> " 0;
+      put_guessed out b (next_sibling b input)
+    )
+
+// The innermost patterns of a clause around an offset. The parser makes a node after
+// those below it.
+let patterns_around :=
+  | (b : bytes) (offset node : u32) : u32 -> match node with
+    | _ when node = load_word b 20               -> 0
+    | _ when opposite (node_kind b node = 14)    -> patterns_around b offset (node + 20)
+    | _ when offset < node_start b node          -> patterns_around b offset (node + 20)
+    | _ when opposite (offset < node_end b node) -> patterns_around b offset (node + 20)
+    | _                                          -> node
+
+// The name that a let gives to the function with these patterns, and the function, or
+// zeros.
+let function_of :=
+  | (b : bytes) (patterns node : u32) : (u32, u32) -> match node with
+    | _ when node = load_word b 20 -> (0, 0)
+    | _ -> (
+      let first := first_child b node;
+      let name  := match node_kind b node with
+        | 18 -> declared_name b node
+        | 22 -> first_child b first
+        | _  -> 0;
+      let value := match name with
+        | 0 -> 0
+        | _ -> last_sibling b first;
+      let owns := match value with
+        | 0 -> false
+        | _ when node_kind b value = 12 ->
+          clause_with b (first_child b value) patterns
+        | _ -> false;
+      match owns with
+        | true  -> (name, value)
+        | false -> function_of b patterns (node + 20)
+    )
+
+let clause_with :=
+  | (b : bytes) (clause patterns : u32) : bool -> match clause with
+    | 0 -> false
+    | _ when first_child b clause = patterns -> true
+    | _ -> clause_with b (next_sibling b clause) patterns
