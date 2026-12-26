@@ -385,6 +385,8 @@ let dependency_order :=
       dependency_order dir planner graph (i + 1)
     )
 
+let unread := "The planner cannot read this graph of the workspace.\n"
+
 let profiles :=
   | (dir : bytes) : u32 -> (
     let plan  := append_bytes dir "plan";
@@ -398,9 +400,14 @@ let profiles :=
 
     let suite := append_bytes "//std:spec\twasm1\n" graph;
 
-    let _   := observe dir plan bad   1 "E6\n";
-    let _   := observe dir plan lib   1 "E5\n";
-    let _   := observe dir plan suite 1 "E6\n";
+    let has    := "dev, release, wasm1, wasip1, wasip2, wasip3, llvm_ir.\n";
+    let known  := append_bytes "No profile is named unknown. The workspace has " has;
+    let suited := "A suite such as //std:spec builds only with the backend ";
+    let only   := append_bytes suited "b0 or native.\n";
+
+    let _   := observe dir plan bad   1 known;
+    let _   := observe dir plan lib   1 unread;
+    let _   := observe dir plan suite 1 only;
     let src := append_bytes "//compiler:example\twasip1\n" graph;
 
     let out    := tool_result dir plan src;
@@ -437,7 +444,8 @@ let directories :=
     let rows  := concat base left (append_bytes right entry);
     let _     := observe dir plan (replace request "package\tapp\n" named) 0 rows;
     let wrong := "package\tapp\nvariants\t.x/arch\n";
-    let _     := observe dir plan (replace request "package\tapp\n" wrong) 1 "E7\n";
+    let found := "No path can enter a .x directory, as in .x/arch\n";
+    let _     := observe dir plan (replace request "package\tapp\n" wrong) 1 found;
     nested_directories dir plan
   )
 
@@ -452,12 +460,13 @@ let nested_directories :=
     let rows  := "\x00p/arch/x/a.lyr\t1\t1\t^os\t^arch\t%p:arch/x/a.lyr\n";
     let _     := observe dir plan (concat front next last) 0 rows;
     let same  := append_bytes last "variants\tarch\n";
-    let _     := observe dir plan (concat front next same) 1 "E5\n";
+    let wrong := "No directory of variants can lie in another one, as in ";
+    let _     := observe dir plan (concat front next same) 1 (concat wrong "arch" "\n");
     let below := append_bytes next "variants\tx/y\n";
-    let _     := observe dir plan (concat front below last) 1 "E5\n";
+    let _     := observe dir plan (concat front below last) 1 (concat wrong "x/y" "\n");
     let near  := replace front "variants\tarch\n" "variants\tarch/x/a\n";
     let above := append_bytes next "variants\tx\n";
-    let _     := observe dir plan (concat near above last) 1 "E5\n";
+    let _     := observe dir plan (concat near above last) 1 (concat wrong "x" "\n");
     let apart := append_bytes next "variants\tx/b\n";
     let all := "\x00p/arch/x/a.lyr\t1\t1\t^arch/x/b\t^os\t^arch/x/a\t%p:arch/x/a.lyr\n";
     observe dir plan (concat near apart last) 0 all
@@ -480,8 +489,10 @@ let several :=
     let answers := concat (append_bytes "B\n" plain) base (append_bytes linked plain);
     let _       := observe dir plan input 0 answers;
     let unknown := replace input "!//shared:base\n" "!//shared:none\n";
-    let _       := observe dir plan unknown 1 "E2\n";
-    let _       := observe dir plan (append_bytes "@plan\n" last) 1 "E1\n";
+    let lists   := "`lyr plan` lists all targets.\n";
+    let missing := append_bytes "Package //shared has no target none. " lists;
+    let _       := observe dir plan unknown 1 missing;
+    let _       := observe dir plan (append_bytes "@plan\n" last) 1 unread;
     let fast    := "profile\tfast\tx64_linux_optimized\n";
     let mac     := "profile\tmac\taarch64_macos_optimized\n";
     let here    := "profile\there\tnative_optimized\n";
@@ -497,48 +508,6 @@ let several :=
     observe dir plan asked 0 coda
   )
 
-// Product paths reject dot segments (E1) and any .x segment (E7), even
-// one the path would leave again. The first offending segment decides. A
-// source has one variant part at most (E1).
-// A target that depends on itself is a cycle (E4) before its edge to a
-// binary matters. Only an acyclic edge to a binary is E5.
-let edge :=
-  | 0  -> ("src/app",  "./app",       "E1\n")
-  | 1  -> ("src/app",  "lib/../app",  "E1\n")
-  | 2  -> ("main.lyr", "../main.lyr", "E1\n")
-  | 3  -> ("main.lyr", "/main.lyr",   "E1\n")
-  | 4  -> ("main.lyr", "main.linux.arm64.lyr", "E1\n")
-  | 5  -> ("//app:run",     "//app:missing",  "E2\n")
-  | 6  -> ("//shared:base", "//missing:base", "E2\n")
-  | 7  -> ("unused\tunused.lyr", "right\tunused.lyr", "E3\n")
-  | 8  -> ("//app:left", "//app:run", "E4\n")
-  | 9  -> ("src/app",  "src/app/.x",  "E7\n")
-  | 10 -> ("src/app",  ".x/../app",   "E7\n")
-  | 11 -> ("main.lyr", ".x/main.lyr", "E7\n")
-  | 12 -> ("main.lyr", ".X/main.lyr", "E7\n")
-  | _  -> (
-    "depends\tleft\t//shared:base\n",
-    "depends\tleft\t//shared:base\ndepends\tunused\t//app:run\n",
-    "E5\n"
-  )
-
-// Cycles are found before edge kinds are checked, so a cycle through
-// the binary is reported as a cycle.
-let graph_errors :=
-  | (dir plan src : bytes) (i : u32) : u32 -> match i with
-    | 14 -> (
-      let cycle := append_bytes src "depends\tbase\t//app:left\n";
-
-      let _       := observe dir plan cycle 1 "E4\n";
-      let through := append_bytes src "depends\tbase\t//app:run\n";
-
-      observe dir plan through 1 "E4\n"
-    )
-    | _  -> (
-      let _ := mutation dir plan src (edge i);
-      graph_errors dir plan src (i + 1)
-    )
-
 let diamond :=
   | (dir : bytes) : u32 -> (
     let plan  := append_bytes dir "plan";
@@ -553,16 +522,17 @@ let diamond :=
     let libraries     := "lib/base.lyr\nsrc/app/left.lyr\nsrc/app/right.lyr\n";
     let similar_order := append_bytes libraries "src/app/.xy/a.x/.x.lyr\n";
     let _             := observe dir plan similar 0 similar_order;
-    graph_errors dir plan graph 0
+    refuses_each dir plan graph refusals
   )
 
-// The planner reads 524,286 bytes and answers E9 to one more. Short rows need the most
-// memory, since it compares each of them with every kind of row.
+// The planner reads 524,286 bytes and not one more. Short rows need the most memory,
+// since it compares each of them with every kind of row.
 let longest :=
   | (dir : bytes) : u32 -> (
     let plan := append_bytes dir "plan";
     let _    := observe dir plan (short_rows 524286) 0 "d/a.lyr\n";
-    observe dir plan (short_rows 524287) 1 "E9\n"
+    let most := "A graph of a workspace can have 524286 bytes at most.\n";
+    observe dir plan (short_rows 524287) 1 most
   )
 
 // A graph of this many bytes. The last row takes what the others leave.

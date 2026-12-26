@@ -29,8 +29,8 @@ Dependencies appear before their consumers in declaration order. The linker
 puts the files of a unit in the [order of their imports](packages.md#modules).
 A shared target appears once. A library can be planned independently.
 Only libraries can be imported. The walk looks for cycles before any edge
-kind is checked, so a cycle through a binary is reported as a cycle (E4).
-Every acyclic edge to a non-library, reachable or not, is then E5. The
+kind is checked, so a cycle through a binary is reported as a cycle.
+Every acyclic edge to a non-library, reachable or not, is refused after that. The
 planner accepts up to 524,286 input bytes including the label. Names are
 case sensitive. Empty path segments, backslashes, absolute paths and dot
 segments are invalid. Only a member path may be exactly `.`, which a
@@ -107,17 +107,26 @@ no generator. `lyr plan` takes no arguments and publishes no cache entry.
 because a lock covers sources only.
 
 A generator's output may neither leave its package nor enter `.x`, like a
-source. A dependency on a generator is E5. Building one is E8, because no
-product can consume a generated file yet.
+source. A dependency on a generator is refused like one on a binary. Building one is
+refused too, because no product can consume a generated file yet.
 
-| Diagnostic | Meaning |
+## When there is no plan
+
+The planner then writes one line for a person and stops with a trap. `lyr` shows this
+line behind `lyr: `, and in the field `message` under `--ai`. All of them are in
+[reports.lyr](plan/reports.lyr), and
+[a table of them](../../tests/compiler/workspace/refusals.lyr) is a test.
+
+| Mistake | Line |
 | --- | --- |
-| E1 | Malformed record, label or path |
-| E2 | Missing member or target |
-| E3 | Duplicate member name or target within a package |
-| E4 | Cycle reachable from the requested target |
-| E5 | Non-library dependency, unsupported library build protocol or profile, or a directory of variants in another one |
-| E6 | Unknown profile or output format |
-| E7 | Member or source path enters a development scope |
-| E8 | The requested target is a generator |
-| E9 | The request and the graph have more bytes than the planner reads |
+| A label is wrong | `Not a label: app:run. Write //PACKAGE:TARGET.` |
+| A request names what is not there | ``Package //app has no target rum. `lyr plan` lists all targets.`` or ``No package is named //nom. `lyr plan` lists all targets.`` |
+| A dependency names what is not there | `//app:run needs //shared:none, but package //shared has no such target.` |
+| Two have one name | `More than one target is named //app:run.` |
+| A target needs itself | `//app:left needs itself: //app:left -> //shared:base -> //app:left` |
+| A dependency is no library | `//app:left needs //app:run, which is not a library.` |
+| A profile is unknown or does not fit | `No profile is named fast. The workspace has dev, release.` or `A library such as //shared:base builds only with the backend b0.` |
+| A path leaves its package or enters a development scope | `No path can enter a .x directory, as in .x/main.lyr` |
+| A directory of variants lies in another one | `No directory of variants can lie in another one, as in x/y` |
+| The requested target is a generator | `No command builds a generated file yet, such as //app:gen` |
+| The request and the graph have more bytes than the planner reads | `A graph of a workspace can have 524286 bytes at most.` |

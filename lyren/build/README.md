@@ -109,7 +109,8 @@ module was building [when it stopped](../compiler/build/README.md#when-a-program
 
 The [planner](plan.md) resolves labels, edges and paths without file
 access. `lyr plan` prints one row per target of the workspace or package,
-dependencies first, and builds nothing. Planner errors are E1 to E8.
+dependencies first, and builds nothing. What the planner refuses it
+[names in one line](plan.md#when-there-is-no-plan).
 
 ## Build a binary
 

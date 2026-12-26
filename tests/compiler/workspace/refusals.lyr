@@ -1,0 +1,126 @@
+// What the planner says about each mistake in the graph of the diamond. Its three texts
+// are what stands there, what takes its place and the answer.
+let refusals := [
+  // The request.
+  (
+    "//app:run", "//app:missing",
+    "Package //app has no target missing. `lyr plan` lists all targets.\n"
+  ),
+  (
+    "//app:run", "//app/web:run",
+    "No package is named //app/web. `lyr plan` lists all targets.\n"
+  ),
+  ("//app:run", "app:run",   "Not a label: app:run. Write //PACKAGE:TARGET.\n"),
+  ("//app:run", "/app:run",  "Not a label: /app:run. Write //PACKAGE:TARGET.\n"),
+  ("//app:run", ".0app:run", "Not a label: .0app:run. Write //PACKAGE:TARGET.\n"),
+  ("//app:run", "//app",     "Not a label: //app. Write //PACKAGE:TARGET.\n"),
+  ("//app:run", "//app:",    "Not a label: //app:. Write //PACKAGE:TARGET.\n"),
+  ("//app:run", "//:run",    "Not a label: //:run. Write //PACKAGE:TARGET.\n"),
+  ("//app:run", "//app: ",   "No label, name or path can have a space.\n"),
+  (
+    "//app:run", "//app:r\xc3\xbcn",
+    "Only printable ASCII characters can stand in a label or a path.\n"
+  ),
+  (
+    "//app:run", "//app:run\tfast",
+    "No profile is named fast. The workspace has none.\n"
+  ),
+  (
+    "//app:run\nworkspace\n", "//app:run\tdev\nworkspace\nprofile\tdev\triscv\n",
+    "No backend is named riscv.\n"
+  ),
+  (
+    "//app:run\nworkspace\n",
+    "//app:run\tdev\nworkspace\nprofile\tdev\tb0\nprofile\tdev\tb0\n",
+    "More than one profile is named dev.\n"
+  ),
+  (
+    "//app:run\nworkspace\n",
+    "!//shared:base\tmac\nworkspace\nprofile\tmac\tnative\n",
+    "A library such as //shared:base builds only with the backend b0.\n"
+  ),
+  (
+    "binary\trun\tmain.lyr", "generate\trun\tmain.lyr\ttool\t1\t",
+    "No command builds a generated file yet, such as //app:run\n"
+  ),
+
+  // Names and edges. Cycles are found before edge kinds are checked, so a cycle
+  // through the binary is reported as a cycle.
+  (
+    "unused\tunused.lyr", "right\tunused.lyr",
+    "More than one target is named //app:right.\n"
+  ),
+  (
+    "member\tshared", "member\tapp",
+    "More than one package is named //app.\n"
+  ),
+  (
+    "//shared:base", "//missing:base",
+    "//app:left needs //missing:base, but no package is named //missing.\n"
+  ),
+  (
+    "//shared:base", "//shared:none",
+    "//app:left needs //shared:none, but package //shared has no such target.\n"
+  ),
+  (
+    "//app:left", "//app:run",
+    "//app:run needs itself: //app:run -> //app:run\n"
+  ),
+  (
+    "base.lyr\n", "base.lyr\ndepends\tbase\t//app:left\n",
+    "//app:left needs itself: //app:left -> //shared:base -> //app:left\n"
+  ),
+  (
+    "base.lyr\n", "base.lyr\ndepends\tbase\t//app:run\n",
+    "//app:run needs itself: //app:run -> //app:left -> //shared:base -> //app:run\n"
+  ),
+  (
+    "depends\tleft\t//shared:base\n",
+    "depends\tleft\t//shared:base\ndepends\tunused\t//app:run\n",
+    "//app:unused needs //app:run, which is not a library.\n"
+  ),
+
+  // Product paths have neither dot segments nor a .x segment, even one that the path
+  // would leave again. The first of them decides. A source has one variant part at
+  // most.
+  ("src/app",  "./app",      "No part of a path can be empty, . or .., as in ./app\n"),
+  (
+    "src/app", "src//app",
+    "No part of a path can be empty, . or .., as in src//app\n"
+  ),
+  (
+    "src/app", "lib/../app",
+    "No part of a path can be empty, . or .., as in lib/../app\n"
+  ),
+  (
+    "main.lyr", "../main.lyr",
+    "No part of a path can be empty, . or .., as in ../main.lyr\n"
+  ),
+  (
+    "main.lyr", "/main.lyr",
+    "No part of a path can be empty, . or .., as in /main.lyr\n"
+  ),
+  (
+    "main.lyr", "main.linux.arm64.lyr",
+    "A source is NAME.lyr or NAME.VARIANT.lyr, not main.linux.arm64.lyr\n"
+  ),
+  ("main.lyr", "a\\main.lyr", "No path can have a backslash, as in a\\main.lyr\n"),
+  ("src/app",  "src/app/.x",  "No path can enter a .x directory, as in src/app/.x\n"),
+  ("src/app",  ".x/../app",   "No path can enter a .x directory, as in .x/../app\n"),
+  ("main.lyr", ".x/main.lyr", "No path can enter a .x directory, as in .x/main.lyr\n"),
+  ("main.lyr", ".X/main.lyr", "No path can enter a .x directory, as in .X/main.lyr\n"),
+
+  // A row that lyr never writes.
+  (
+    "binary\trun", "program\trun",
+    "The planner cannot read this graph of the workspace.\n"
+  ),
+]
+
+let refuses_each :=
+  | (dir plan graph : bytes) (rows : [(bytes, bytes, bytes)]) : u32 -> match rows with
+    | [] -> 0
+    | [row, ..rest] -> (
+      let _ := mutation dir plan graph row;
+      refuses_each dir plan graph rest
+    )

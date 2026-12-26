@@ -350,4 +350,4 @@ in front only finds a damaged file. Any edit evaluates and plans again.
   evaluating host as the target.
 - The prelude and the module share C0's limit of 122,879 bytes.
 - A generated target declares no inputs, no target can depend on it and
-  the planner refuses to build one (E8).
+  the planner refuses to build one.

@@ -1,11 +1,16 @@
 // The input starts at byte 1. Every row is referenced by its byte offset. Parallel
 // tables hold the owning member, DFS state and ordered results. A failed check prints
-// E<code> and stops.
+// one line and stops, see plan/reports.lyr.
 //
 // The tables for a graph of graph_room bytes take 9.5 MiB. Each word that a row is
 // compared with takes its length again, which is less than 5 MiB for the shortest rows.
 let env.memory := 15
 
+let env.package.plan.reports.(check, has_space, label_of, malformed, odd_byte, too_long)
+let env.package.plan.reports.(circle, generated, library_mode, missing)
+let env.package.plan.reports.(no_backend, no_label, no_library, no_path, no_profile)
+let env.package.plan.reports.(backslash, hidden, leaves, many_dots, suite_mode, twice)
+let env.package.plan.reports.(two_profiles)
 let env.package.plan.units
 let env.package.plan.variants
 let env.package.targets.(aarch64_macos, target_name, x64_linux)
@@ -45,39 +50,29 @@ let result_table := 2621440
 let link_table := 4718592
 
 // The tag of a row and the state of a target, a byte each.
-let tag_table    := 8912896
+let tag_table           := 8912896
 
-let state_table  := 9437184
+let {super} state_table := 9437184
 
-let last_profile := 9961472
+let last_profile        := 9961472
 
-let rich_mark    := 9961476
+let rich_mark           := 9961476
 
 let ingest :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := read 0;
-    let _ := check (i < graph_room) 9;
+    let _ := check (i < graph_room) too_long;
     match x with
-      | 4294967295 -> check (get (b, i - 1) = 10) 1
+      | 4294967295 -> check (get (b, i - 1) = 10) malformed
       | _ -> (
         let _ := match x with
           | 9  -> 0
           | 10 -> 0
-          | _  -> check (x - 32 < 95) 1;
+          | _  -> check (x - 32 < 95) odd_byte;
         let _ := put (b, i, x);
         ingest b (i + 1)
       )
   )
-
-let {super} check :=
-  | (ok : bool) (code : u32) : u32 -> match ok with
-    | true  -> 0
-    | false -> (
-      let _ := write 69;
-      let _ := write (code + 48);
-      let _ := write 10;
-      write 256
-    )
 
 let graph_start :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
@@ -97,7 +92,7 @@ let index_rows :=
   | (b : bytes) (i scope : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | _ when root_row b i -> (
-      let root := check (scope = 0) 1;
+      let root := check (scope = 0) malformed;
       index_rows b (i + 10) 0
     )
     | _ -> (
@@ -116,14 +111,14 @@ let index_rows :=
         | 3 -> line (b, after) - 1
         | 9 -> line (b, stop b (value b last)) - 1
         | _ -> after;
-      let count  := check (get (b, delimiter) = 10) 1;
+      let count  := check (get (b, delimiter) = 10) malformed;
       let active := match t with
         | 4 -> locate b 0 name
         | 2 -> 0
         | _ -> scope;
       let known := match t with
-        | _ when t < 4 -> check (active = 0) 1
-        | _            -> check (0 < active) 2;
+        | _ when t < 4 -> check (active = 0) malformed
+        | _            -> check (0 < active) malformed;
       let _ := match t with
         | 3  -> add_profile b i
         | 4  -> variants.inherit b active name
@@ -166,13 +161,13 @@ let tag :=
     | _ when matches b p "variants" 0 -> 8
     | _ when matches b p "generate" 0 -> 9
     | _ when matches b p "dialect" 0  -> 10
-    | _                               -> check false 1
+    | _                               -> check false malformed
 
 let {super} field :=
   | (b : bytes) (p : u32) : u32 -> (
     let end      := stop b p;
-    let tab      := check (get (b, end) = 9) 1;
-    let nonempty := check (32 < get (b, end + 1)) 1;
+    let tab      := check (get (b, end) = 9) malformed;
+    let nonempty := check (32 < get (b, end + 1)) malformed;
     end + 1
   )
 
@@ -180,7 +175,7 @@ let {super} field :=
 // arguments of a program do, and those are copied whole.
 let stop :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 32 -> check false 1
+    | 32 -> check false has_space
     | _ when get (b, i) < 32 -> i
     | _                      -> stop b (i + 1)
 
@@ -189,11 +184,15 @@ let {super} value :=
 
 let locate :=
   | (b : bytes) (scope name : u32) : u32 -> (
-    let node  := name_node b scope name false;
-    let found := load b (place_slot node);
-    let known := check (0 < found) 2;
+    let found := named b scope name;
+    let known := check (0 < found) malformed;
     found
   )
+
+// The row with a name in a scope, or 0.
+let named :=
+  | (b : bytes) (scope name : u32) : u32 ->
+    load b (place_slot (name_node b scope name false))
 
 // Each sibling list contains at most one node per printable byte.
 let {super} name_node :=
@@ -259,7 +258,7 @@ let member_path :=
 
 let {super} path :=
   | (b : bytes) (i start : u32) : u32 -> match get (b, i) with
-    | 92 -> check false 1
+    | 92 -> no_path b i backslash
     | 47 -> (
       let _ := segment b start i;
       path b (i + 1) (i + 1)
@@ -267,33 +266,24 @@ let {super} path :=
     | _ when get (b, i) < 32 -> segment b start i
     | _                      -> path b (i + 1) start
 
+// A .x segment opens a development scope that no product path may enter. Reject .X as
+// well: it names the same directory on a case-insensitive host, and a plan must not
+// depend on the file system of the host that evaluates it. A source is NAME.lyr or
+// NAME.VARIANT.lyr, so it has no third dot.
 let segment :=
-  | (b : bytes) (start end : u32) : u32 -> (
-    let _    := check (start < end) 1;
-    let code := segment_code b start (end - start);
-    check (code = 0) code
-  )
-
-// A dot segment is malformed (E1). A .x segment opens a development scope
-// that no product path may enter (E7). Reject .X as well: it names the
-// same directory on a case-insensitive host, and a plan must not depend
-// on the file system of the host that evaluates it. A source is NAME.lyr or
-// NAME.VARIANT.lyr, so one with a third dot is malformed as well.
-let segment_code :=
-  | (b : bytes) (start n : u32) : u32 -> match get (b, start) with
-    | 46 -> match n with
-      | 1 -> 1
-      | 2 -> match get (b, start + 1) with
-        | 46  -> 1
-        | 88  -> 7
-        | 120 -> 7
-        | _   -> 0
-      | _ -> 0
-    | _ when matches b (start + n - 4) ".lyr" 0 ->
-      match start with
-        | _ when dots b start (start + n) 0 < 3 -> 0
-        | _                                     -> 1
-    | _                                         -> 0
+  | (b : bytes) (start end : u32) : u32 -> match end - start with
+    | 0 -> no_path b start leaves
+    | 1 when get (b, start) = 46 -> no_path b start leaves
+    | 2 when get (b, start) = 46 -> match get (b, start + 1) with
+      | 46  -> no_path b start leaves
+      | 88  -> no_path b start hidden
+      | 120 -> no_path b start hidden
+      | _   -> 0
+    | _ when get (b, start) = 46 -> 0
+    | _ when matches b (end - 4) ".lyr" 0 -> match dots b start end 0 < 3 with
+      | true  -> 0
+      | false -> no_path b start many_dots
+    | _                                   -> 0
 
 let dots :=
   | (b : bytes) (i end n : u32) : u32 -> match i with
@@ -306,7 +296,9 @@ let bind_name :=
   | (b : bytes) (scope name row : u32) : u32 -> (
     let node   := name_node b scope name true;
     let slot   := place_slot node;
-    let unique := check (load b slot = 0) 3;
+    let unique := match load b slot with
+      | 0 -> 0
+      | _ -> twice b scope name;
     store b slot row
   )
 
@@ -332,7 +324,7 @@ let read_profiles :=
       let mode := match get (b, stop b i) with
         | 9 -> (
           let name := field b i;
-          let _    := check (get (b, stop b name) = 10) 1;
+          let _    := check (get (b, stop b name) = 10) malformed;
           select_profile b (fields (b, 0)) name 0
         )
         | _ -> 0;
@@ -343,12 +335,13 @@ let read_profiles :=
 // The place of the mode in the row of the profile with a name.
 let select_profile :=
   | (b : bytes) (i name found : u32) : u32 -> match i with
-    | 0 -> (
-      let _ := check (0 < found) 6;
-      found
-    )
+    | 0 -> match found with
+      | 0 -> no_profile b name
+      | _ -> found
     | _ when identical b (field b i) name -> (
-      let _    := check (found = 0) 3;
+      let _ := match found with
+        | 0 -> 0
+        | _ -> two_profiles b name;
       let mode := value b i;
       let _    := mode_at b mode;
       select_profile b (fields (b, i)) name mode
@@ -381,7 +374,7 @@ let mode_at :=
     | _ when matches b mode (target_name x64_linux) 0 -> match get (b, stop b mode) with
       | 9 -> 68
       | _ -> 69
-    | _                                               -> check false 6
+    | _                                               -> no_backend b mode
 
 // Eight bytes per row. Targets store their first and last depends row. Each of
 // those stores its successor and the row of its library. Append in input order,
@@ -396,7 +389,7 @@ let link :=
       let edge := match kind (b, i) with
         | 7 -> (
           let source := locate b (owner (b, i)) (field b i);
-          link_field b source i (resolve b (value b i))
+          link_field b source i (resolve b (value b i) i)
         )
         | _ -> 0;
       link (b, line (b, i))
@@ -420,24 +413,31 @@ let link_field :=
     store b (place_slot i) dest
   )
 
+// The target of the label at p, which a depends row has, or a request without one.
 let resolve :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let slash  := check (get (b, p) = 47) 1;
-    let prefix := check (get (b, p + 1) = 47) 1;
-    let colon  := split b (p + 2);
-    let member := locate b 0 (p + 2);
-    locate b member (stop b (p + 2) + 1)
+  | (b : bytes) (p row : u32) : u32 -> (
+    let slashes := match get (b, p) with
+      | 47 when get (b, p + 1) = 47 -> 0
+      | _                           -> no_label b p;
+    let colon  := split b p (p + 2);
+    let member := named b 0 (p + 2);
+    let target := match member with
+      | 0 -> 0
+      | _ -> named b member (colon + 1);
+    match target with
+      | 0 -> missing b p member row
+      | _ -> target
   )
 
-// Cut //member:target at the colon so both halves end like names.
+// Cut //member:target at the colon so both halves end like names. Neither is empty.
 let split :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x     := get (b, i);
-    let valid := check (32 < x) 1;
-    match x with
-      | 58 -> put (b, i, 0)
-      | _  -> split b (i + 1)
-  )
+  | (b : bytes) (p i : u32) : u32 -> match get (b, i) with
+    | 58 when p + 2 < i -> match 32 < get (b, i + 1) with
+      | true  -> (let _ := put (b, i, 0); i)
+      | false -> no_label b p
+    | 58 -> no_label b p
+    | _ when get (b, i) < 33 -> no_label b p
+    | _                      -> split b p (i + 1)
 
 // One row per target, dependencies first: kind, label and the path in its
 // package, then a generator's tool, version and arguments. Nothing in a
@@ -449,11 +449,7 @@ let plan_rows :=
       let node := planned b i;
       let _    := output b node;
       let _    := write 9;
-      let _    := write 47;
-      let _    := write 47;
-      let _    := output b (field b (owner (b, node)));
-      let _    := write 58;
-      let _    := output b (field b node);
+      let _    := label_of b node;
       let _    := write 9;
       let _    := output b (value b node);
       let _    := rest (b, stop b (value b node));
@@ -478,8 +474,8 @@ let rest :=
 
 let every_target :=
   | (b : bytes) (start : u32) (generators : bool) : u32 -> (
-    let _     := check (load b (place_slot 1) = 0) 1;
-    let _     := check (line (b, 1) = start) 1;
+    let _     := check (load b (place_slot 1) = 0) malformed;
+    let _     := check (line (b, 1) = start) malformed;
     let count := visit_all b start 0 generators;
     let _     := library_edges b start;
     count
@@ -507,9 +503,9 @@ let visit :=
     let slot  := state_table + node;
     let state := get (b, slot);
     match state with
+      | 1 -> circle b node
       | 2 -> n
       | _ -> (
-        let acyclic  := check (state = 0) 4;
         let visiting := put (b, slot, 1);
         let count    := dependencies b (fields (b, node)) node n;
         let done     := put (b, slot, 2);
@@ -519,29 +515,33 @@ let visit :=
   )
 
 // Check edge kinds only after the cycle search. A cycle through a binary
-// is then reported as a cycle (E4) rather than as a non-library edge (E5).
+// is then reported as a cycle rather than as a non-library edge.
 // Every depends row is checked, reachable or not, as before.
 let library_edges :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ -> (
       let valid := match kind (b, i) with
-        | 7 -> check (kind (b, load b (place_slot i)) = 5) 5
+        | 7 -> match kind (b, load b (place_slot i)) with
+          | 5 -> 0
+          | _ -> no_library b i
         | _ -> 0;
       library_edges b (line (b, i))
     )
 
 // Plans take the place of the names. So every target is found before the first
 // plan, and a request keeps it where a row keeps its member. Building a
-// generator's output is not supported yet (E8).
+// generator's output is not supported yet.
 let find_targets :=
   | (b : bytes) (start i : u32) : u32 -> match start - i with
     | 0 -> 0
     | _ -> (
       let row := match get (b, i) with
-        | 33 -> resolve b (i + 1)
-        | _  -> resolve b i;
-      let _ := check (kind (b, row) < 9) 8;
+        | 33 -> resolve b (i + 1) 0
+        | _  -> resolve b i 0;
+      let _ := match kind (b, row) < 9 with
+        | true  -> 0
+        | false -> generated b row;
       let _ := store b (owner_table + i * 4) row;
       find_targets b start (line (b, i))
     )
@@ -578,8 +578,10 @@ let emit_mode :=
     let mode := mode_at b name;
     match kind (b, root) with
       | 5 -> (
-        let _ := check rich 5;
-        let _ := check (mode = 66) 5;
+        let _ := check rich malformed;
+        let _ := match mode with
+          | 66 -> 0
+          | _  -> library_mode b root;
         let _ := write 76;
         write 10
       )
@@ -587,10 +589,10 @@ let emit_mode :=
         // D carries the linker's program and arguments. Only the workspace CLI
         // can run it.
         let _ := match mode with
-          | 68 -> check rich 6
+          | 68 -> check rich malformed
           | _  -> 0;
         let _ := match root with
-          | _ when matches b root "suite" 0 -> suite_selector mode rich
+          | _ when matches b root "suite" 0 -> suite_selector b root mode rich
           | _                               -> write mode;
         let end := stop b name;
         let _   := match get (b, end) with
@@ -603,12 +605,12 @@ let emit_mode :=
 // Rich native plans retain both the host selector and the suite marker. No suite
 // goes through Coda.
 let suite_selector :=
-  | (mode : u32) (rich : bool) : u32 -> match mode with
+  | (b : bytes) (root mode : u32) (rich : bool) : u32 -> match mode with
     | 66           -> write 84
     | 78 when rich -> (let _ := write 78; write 84)
     | 78           -> write 84
-    | 80           -> suite_selector 78 rich
-    | _            -> check false 6
+    | 80           -> suite_selector b root 78 rich
+    | _            -> suite_mode b root
 
 let api_marker :=
   | (b : bytes) : u32 -> (

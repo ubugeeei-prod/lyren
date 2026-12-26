@@ -1,0 +1,217 @@
+// What a person reads if there is no plan. It is one line, and then the run traps, so
+// nothing counts that it wrote before. The driver shows the line as it is. But its
+// diagnostics filter takes a line that starts with B, C, E, L or T and has an @ for a
+// report of the compiler. Labels come from the command line, so no line starts so.
+let env.package.plan.(field, fields, load, output, owner, place_slot, state_table)
+
+let {super} check :=
+  | (ok : bool) (why : mistake) : u32 -> match ok with
+    | true  -> 0
+    | false -> stop_with (say (sentence why))
+
+// Mistakes that name no part of the input. lyr writes the rows itself, so only a label
+// with a tab or a line feed leads to the first one.
+let {super} mistake := (
+  | malformed
+  | too_long
+  | odd_byte
+  | has_space
+)
+
+let sentence :=
+  | (why : mistake) : bytes -> match why with
+    | malformed -> "The planner cannot read this graph of the workspace."
+    | too_long  -> "A graph of a workspace can have 524286 bytes at most."
+    | odd_byte  -> "Only printable ASCII characters can stand in a label or a path."
+    | has_space -> "No label, name or path can have a space."
+
+// End the line and the run.
+let stop_with :=
+  | (_ : u32) : u32 -> (
+    let _ := write 10;
+    write 256
+  )
+
+let say :=
+  | (text : bytes) : u32 -> say_from text 0
+
+let say_from :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> 0
+    | _                    -> (let _ := write (get (text, i)); say_from text (i + 1))
+
+let {super} no_label :=
+  | (b : bytes) (i : u32) : u32 ->
+    refuse b "Not a label: " i ". Write //PACKAGE:TARGET."
+
+// The text of the input at i between two others.
+let refuse :=
+  | (b : bytes) (before : bytes) (i : u32) (after : bytes) : u32 -> (
+    let _ := say before;
+    let _ := output b i;
+    say after |> stop_with
+  )
+
+// The label at i is cut at its colon. A depends row has it, or 0 for a request. Without
+// a member there is no such package.
+let {super} missing :=
+  | (b : bytes) (i member row : u32) : u32 -> match row with
+    | 0 -> (
+      let _ := match member with
+        | 0 -> (let _ := say "No package is named "; output b i)
+        | _ -> (
+          let _ := say "Package ";
+          let _ := output b i;
+          let _ := say " has no target ";
+          behind_colon b i
+        );
+      say ". `lyr plan` lists all targets." |> stop_with
+    )
+    | _ -> (
+      let _ := label_of b row;
+      let _ := say " needs ";
+      let _ := output b i;
+      let _ := write 58;
+      let _ := behind_colon b i;
+      match member with
+        | 0 -> refuse b ", but no package is named " i "."
+        | _ -> refuse b ", but package " i " has no such target."
+    )
+
+// The label of a target, or of the one that a depends row belongs to.
+let {super} label_of :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let _ := package_of b row;
+    let _ := write 58;
+    output b (field b row)
+  )
+
+let package_of :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let _ := say "//";
+    output b (field b (owner (b, row)))
+  )
+
+let behind_colon :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> output b (i + 1)
+    | _ -> behind_colon b (i + 1)
+
+// Members have no scope. That of a target is its member.
+let {super} twice :=
+  | (b : bytes) (scope name : u32) : u32 -> match scope with
+    | 0 -> refuse b "More than one package is named //" name "."
+    | _ -> (
+      let _ := say "More than one target is named //";
+      let _ := output b (field b scope);
+      refuse b ":" name "."
+    )
+
+let {super} no_profile :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let _ := say "No profile is named ";
+    let _ := output b name;
+    let _ := match fields (b, 0) with
+      | 0 -> say ". The workspace has none"
+      | _ -> (let _ := say ". The workspace has "; profiles b (fields (b, 0)));
+    say "." |> stop_with
+  )
+
+let profiles :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let _ := output b (field b i);
+    match fields (b, i) with
+      | 0 -> 0
+      | _ -> (let _ := say ", "; profiles b (fields (b, i)))
+  )
+
+let {super} two_profiles :=
+  | (b : bytes) (name : u32) : u32 ->
+    refuse b "More than one profile is named " name "."
+
+let {super} no_backend :=
+  | (b : bytes) (mode : u32) : u32 -> refuse b "No backend is named " mode "."
+
+let {super} no_path :=
+  | (b : bytes) (i : u32) (why : flaw) : u32 -> (
+    let start := field_start b i;
+    match why with
+      | leaves    -> refuse b "No part of a path can be empty, . or .., as in " start ""
+      | many_dots -> refuse b "A source is NAME.lyr or NAME.VARIANT.lyr, not "  start ""
+      | hidden    -> refuse b "No path can enter a .x directory, as in "        start ""
+      | backslash -> refuse b "No path can have a backslash, as in " start ""
+  )
+
+// What is wrong with a part of a path.
+let {super} flaw := (
+  | leaves
+  | many_dots
+  | hidden
+  | backslash
+)
+
+let field_start :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i - 1) with
+    | 9 -> i
+    | _ -> field_start b (i - 1)
+
+let {super} nested_variants :=
+  | (b : bytes) (place : u32) : u32 ->
+    refuse b "No directory of variants can lie in another one, as in " place ""
+
+// The targets that wait for each other have the state 1. Of one of them, the first
+// dependency with that state is the next.
+let {super} circle :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let _ := label_of b node;
+    let _ := say " needs itself: ";
+    let _ := label_of b node;
+    around b node node |> stop_with
+  )
+
+let around :=
+  | (b : bytes) (node first : u32) : u32 -> (
+    let next := waiting b (fields (b, node));
+    let _    := say " -> ";
+    let _    := label_of b next;
+    match next with
+      | _ when next = first -> 0
+      | _                   -> around b next first
+  )
+
+let waiting :=
+  | (b : bytes) (edge : u32) : u32 -> (
+    let node := load b (place_slot edge);
+    match get (b, state_table + node) with
+      | 1 -> node
+      | _ -> waiting b (fields (b, edge))
+  )
+
+let {super} no_library :=
+  | (b : bytes) (edge : u32) : u32 -> (
+    let _ := label_of b edge;
+    let _ := say " needs ";
+    let _ := label_of b (load b (place_slot edge));
+    say ", which is not a library." |> stop_with
+  )
+
+let {super} library_mode :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let _ := say "A library such as ";
+    let _ := label_of b node;
+    say " builds only with the backend b0." |> stop_with
+  )
+
+let {super} suite_mode :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let _ := say "A suite such as ";
+    let _ := label_of b node;
+    say " builds only with the backend b0 or native." |> stop_with
+  )
+
+let {super} generated :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let _ := say "No command builds a generated file yet, such as ";
+    let _ := label_of b node;
+    stop_with 0
+  )
