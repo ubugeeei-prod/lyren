@@ -1,0 +1,96 @@
+// The services of a process on Linux, as the code between a call and its return. The inputs
+// come in x0, x1 and x2, and the result goes into x0. A call may change these, and x15, x16
+// and x17 belong to the lowerer. imports.md says what each service does.
+let env.package.graph.words
+
+let env.package.machine.tables
+
+let env.package.machine.foreign
+
+let env.package.machine.jumps
+
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.layout
+
+// The system leaves the count of the arguments at the stack pointer. Keep that place before
+// the program takes its own stack.
+let {pub} keep_arguments :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.add_number b 1 bank.other encoder.stack 0 to
+      |> encoder.literal b bank.spare layout.arguments 0
+      |> encoder.store b bank.other bank.spare 0
+
+// The place of an argument, how many bytes it has, and one of them.
+let from   := bank.spare
+
+let length := bank.other
+
+let one    := 15
+
+let {pub} serve :=
+  | (b : bytes) (it : foreign.service) (to : u32) : u32 -> match it with
+    | foreign.argc     ->
+      load_place b to |> encoder.load_half b 0 from 0 |> encoder.return b
+    | foreign.arg_size ->
+      find b to |> measure b |> encoder.move b 0 length |> encoder.return b
+    | foreign.arg_copy -> copy b to
+    | foreign.exit     -> leave b to
+
+let load_place :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.literal b from layout.arguments 0 to |> encoder.load b from from 0
+
+// Find the argument whose number is in x0, or trap. The places of all arguments stand
+// behind their count.
+let find :=
+  | (b : bytes) (to : u32) : u32 ->
+    load_place b to
+      |> encoder.load b length from 0
+      |> encoder.compare b 0 0 length
+      |> jumps.to_known b (branches.jump_if encoder.not_below) tables.trap
+      |> encoder.shl_number b 1 length 0 3
+      |> encoder.add b 1 from from length
+      |> encoder.load b from from 1
+
+// Count the bytes in front of the zero that ends an argument.
+let measure :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let again := encoder.move b length from to;
+    encoder.load_next b one length again
+      |> branches.back b (branches.jump_if_zero 0 one |> branches.unless) again
+      |> encoder.operation b words.sub 1 length length from
+      |> encoder.sub_number b 1 length length 1
+  )
+
+// The target in x1 is in the memory. An argument with fewer bytes than x2 says is a trap
+// before the first one is written. The last byte goes first.
+let copy :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let start := find b to
+      |> measure b
+      |> encoder.compare b 0 length 2
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.trap
+      |> encoder.add b 1 1 1 bank.memory;
+    let empty := branches.jump_if_zero 1 2;
+    let again := branches.wait b empty 0 start;
+    let done  := encoder.sub_number b 1 2 2 1 again
+      |> encoder.load_byte_at  b one from 2
+      |> encoder.store_byte_at b one 1    2
+      |> branches.back b (branches.unless empty) again;
+    let _ := branches.aim b (again - 4) done;
+    encoder.return b done
+  )
+
+// Write the output that waits and end the process. The routine for the output changes x0,
+// so it waits on the stack. The system passes on the lowest eight bits of the status.
+let leave :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.push_two b 0 1 2 to
+      |> jumps.to_known b branches.call tables.flush
+      |> encoder.pop_two b 0 1 2
+      |> jumps.to_known b branches.jump tables.leave

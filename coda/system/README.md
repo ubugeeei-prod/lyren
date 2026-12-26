@@ -67,13 +67,13 @@ The module `linux` of a processor has the loop in `bring`, and macOS takes that 
 ## Imports
 
 A program for Linux on x86-64 or aarch64 can call the [imports](../graph/imports.md) with
-the origin `["linux",n]`. The number is that of the target, and Coda does not look it up:
-`write` is 1 on x86-64 and 64 on aarch64. A module with another origin, or with any import
-on another target, gets no program but the line `unsupported imports`.
+the origins `["linux",n]` and `["start",service]`. The number is that of the target, and Coda
+does not look it up: `write` is 1 on x86-64 and 64 on aarch64. A module with another origin,
+or with any import on another target, gets no program but the line `unsupported imports`.
 
 Each import gets a *bridge* behind the ways out, which [bridges.lyr](linux/bridges.lyr)
 writes. A function calls it like any other one, so no lowerer knows an import in a call. The
-bridge does this:
+bridge to a system call does this:
 
 1. It tests each range. The length and the end are exact numbers of 64 bits, so neither can
    start again at zero. If one range is not in the memory, the program traps, and the system
@@ -87,6 +87,13 @@ bridge does this:
 The units that a function owes are paid before the call. The call itself costs none, and it
 counts nothing from the room. [foreign.lyr](../machine/foreign.lyr) has what does not depend
 on the processor.
+
+The bridge to a [service of the process](../graph/imports.md#services-of-the-process) tests its
+range in the same way and does the work itself, in `services.lyr` of the processor. The system
+puts the arguments on the first stack. So a program with such an import first keeps the
+place of that stack, in the word `arguments` of its layout, and any other one stays as it was.
+`arg_size` and `arg_copy` look for the zero behind the argument in each call. `exit` writes the
+output that waits and takes the [way out](#how-a-program-ends) of all ends.
 
 The program has read more of its input than `read` has given out, so a system call that reads
 stdin gets only what is behind that. A system call that writes to a closed pipe answers

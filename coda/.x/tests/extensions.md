@@ -6,7 +6,6 @@ The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/RE
 
 | ID | Setup and observation |
 | --- | --- |
-| F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
 | F3.01 | A joined worker's write is visible. A second join fails. Failed spawn publishes no worker write. |
 | F3.03 | Release store then matching acquire load publishes prior bytes. Volatile alone cannot justify the same race-free read. |
 | M2.01 | Room 8 permits two nested enter 4 operations. The third traps before any guard access. |
@@ -29,6 +28,7 @@ Their lines state the bytes as numbers.
 | F0.07 | Two increments in one library give 1 then 2. Reload gives 1. Reentry sees the current value. | `library_step`, `library_second_call`, `library_reload` and `library_reentry` in [host.txt](../../../tests/compiler/coda/graph/host.txt), for WebAssembly |
 | F0.08 | A callback through args violates reach. | `library_reach_args` in host.txt |
 | F0.08 | Reject an unresolved import before output. | `import_unresolved` in [runs.txt](../../../tests/compiler/coda/graph/runs.txt), whose module would write a byte first, and `import_uncalled` |
+| F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. | `exit_low_bits`, and `bad_index_preserves`, `bad_length_preserves` and `bad_target_preserves` in the [programs for Linux](../../../tests/compiler/coda/linux/imports.txt). A second process shares the memory and reads it behind the trap |
 | F0.10 | Wasm32 with one reserved page admits 65535 flat pages and declines 65536. | `wasi_pages_most` and `wasi_pages_many` in [wasi.txt](../../../tests/compiler/coda/graph/wasi.txt) |
 | F1.01 | f32 16777216 plus 1 stays 16777216. Multiplying the least subnormal by 1 preserves it. | `fadd_f32` and `least_stays` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt). `fmul_f64` has the least f64 |
 | F1.02 | f64 0 divided by 0 gives 7ff8000000000000. A raw round trip preserves 7ff8000000000001. | `fdiv_f64` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt), and `raw_quiet` through memory, an edge and a return. `raw_signalling` has a NaN whose highest fraction bit is 0. In WebAssembly the [engine](../../../tests/compiler/wasm/README.md#execution-in-the-reference-engine) makes another NaN, which the compiled code has to replace |

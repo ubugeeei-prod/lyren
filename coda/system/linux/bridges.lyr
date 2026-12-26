@@ -1,7 +1,8 @@
 // The imports of a program for Linux. Each one gets a *bridge*, which is code that a
 // function calls like another function of the module. It takes the inputs where a call
 // leaves them, and asks the system. So only the bridges know what a system call needs,
-// and the number of an import stands in the file before the program starts.
+// and the number of an import stands in the file before the program starts. A service of
+// the process has a bridge as well, which does the work itself.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -24,20 +25,31 @@ let env.package.machine.sizes
 
 let env.package.arch.bridges
 
-// Refuse a module with an import that is no system call, also if nothing calls it.
+// Refuse a module with an import from anywhere else, also if nothing calls it.
 let {pub} must_bind :=
   | (b : bytes) : u32 -> match imports.count b with
     | 0 -> 0
     | _ -> match bridges.can_call with
-      | true  -> must_ask_linux b imports.first (imports.stop b)
+      | true  -> must_be_known b imports.first (imports.stop b)
       | false -> imports.must_be_none b
 
-let must_ask_linux :=
+let must_be_known :=
   | (b : bytes) (at stop : u32) : u32 -> match at with
     | _ when at = stop -> 0
-    | _ when cells.load b (imports.origin b at) = words.linux ->
-      must_ask_linux b (imports.after b at) stop
-    | _ -> text.stop "unsupported imports"
+    | _ -> (
+      let kind := imports.origin b at |> cells.load b;
+      match kind with
+        | _ when kind = words.linux -> must_be_known b (imports.after b at) stop
+        | _ when kind = words.start -> must_be_known b (imports.after b at) stop
+        | _                         -> text.stop "unsupported imports"
+    )
+
+// The first step of a program that asks for its arguments, since the system says only with
+// the stack pointer where they are.
+let {pub} keep_start :=
+  | (b : bytes) (to : u32) : u32 -> match imports.wants_start b with
+    | true  -> bridges.keep_arguments b to
+    | false -> to
 
 // Write all bridges. The way out for a trap has its place already.
 let {pub} all :=

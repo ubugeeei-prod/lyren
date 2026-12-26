@@ -318,6 +318,6 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [ranges.lyr](ranges.lyr) | The routines that copy and fill a range of the memory |
 | [start_data.lyr](start_data.lyr) | The loop that copies the [start data](../../system/README.md#start-data) into the memory |
 | [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
-| [bridges.lyr](bridges.lyr) | How a program for Linux calls an [import](../../system/README.md#imports) |
+| [bridges.lyr](bridges.lyr), [services.lyr](services.lyr) | How a program for Linux calls an [import](../../system/README.md#imports), and what a service of the process does |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |
