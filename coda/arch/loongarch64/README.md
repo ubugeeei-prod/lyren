@@ -5,8 +5,8 @@ It has what this processor does its own way. The rest is
 [shared](../../machine/README.md#without-flags) with the other processors that have no
 flags.
 
-The base is the one of processors for desktops and servers, without numbers with a point
-and without vectors. These processors load and store a word at
+The base is the one of processors for desktops and servers, with [floats](#floats) and
+without vectors. These processors load and store a word at
 [any address](#memory).
 
 ## Registers
@@ -36,6 +36,24 @@ with those of an assembler.
 
 A branch with a condition gets 128 KiB far, and a jump or a call 128 MiB. That is more
 than the code of any module.
+
+## Floats
+
+A [float](../../graph/floats.md) is its bits in a register or slot for words, and an `f32`
+has copies of its highest bit above it, like an i32. The [shared
+file](../../machine/floats.lyr) brings operands into f0 and f1 and takes the result out
+again, and [scalars.lyr](scalars.lyr) has the steps.
+
+- A program sets `fcsr0` to zero where it starts. It rounds to the nearest number then, and
+  no operation faults. The processor always keeps subnormal numbers.
+- The processor hands on the bits of a NaN that goes in. So a comparison of the result with
+  itself follows, and `fsel` takes the NaN of the format instead.
+- A conversion to a word takes some word if the float has none. So the float is compared
+  with the [numbers right outside](../../machine/limits.lyr) of the word before.
+- There is no conversion from or to a word without a sign. An i32 without one is a positive
+  number of 64 bits. If an i64 has its highest bit, half of it becomes a float that is
+  doubled, with the lost bit kept for the rounding. A float from 2^63 on loses so much
+  before the conversion.
 
 ## Memory
 
