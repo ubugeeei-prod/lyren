@@ -1,0 +1,51 @@
+// A seat of the server and a client in one program. The race ends with the client,
+// since the seat never does.
+let env.package.examples.http.connection.(seat)
+let env.package.examples.http.input
+let env.package.examples.http.input.(pieces)
+let env.package.examples.http.notes
+let env.std.net.tcp
+
+let main :=
+  | () -> tcp.listen "127.0.0.1" 0 (
+    | at -> match tcp.port_of at with
+      | err _   -> ()
+      | ok port -> (
+        let book := cell notes.blank;
+        (race (future (seat at book), future (client port))).await
+      )
+  )
+
+// A function that connect takes may not have the effect state, so talk gives the pieces
+// back, and they become a text here.
+let client : u32 -> () / net, async, log, state, alloc, fail oom, diverge :=
+  | port -> match tcp.connect "127.0.0.1" port talk with
+    | err _  -> log "nobody answers"
+    | ok all -> match input.text 0 (input.size all) all with
+      | some text -> log text
+      | none      -> log "no text"
+
+// A letter is cut between two writes, and the second request comes with the end of the
+// first one.
+let talk : tcp.stream -> pieces / net, async, alloc, fail oom, diverge :=
+  | peer -> (
+    say peer (bytes "POST /notes HTTP/1.1\r\nHost: a\r\nContent-Le");
+    say peer (bytes "ngth: 6\r\n\r\ntea \xc3");
+    say peer (bytes "\xa9GET /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+    rest_of peer input.start
+  )
+
+// Send the parts with a pause between them, so the server gets them apart.
+let say : tcp.stream -> bytes -> () / net, async, diverge :=
+  | peer part -> (
+    let _ := tcp.write peer part;
+    pass_time 0 30000000
+  )
+
+let pass_time : u32 -> u32 -> () / async
+
+// All that comes until the server closes the connection, in any number of pieces.
+let rest_of : tcp.stream -> pieces -> pieces / net, async, alloc, fail oom, diverge :=
+  | peer so_far -> match tcp.read peer 65536 with
+    | ok part when 0 < slice.len part -> rest_of peer (input.after (so_far, part))
+    | _                               -> so_far

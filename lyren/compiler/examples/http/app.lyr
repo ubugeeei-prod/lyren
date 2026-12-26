@@ -1,0 +1,119 @@
+// What the server answers. A route is a value, so the checker sees that each one has an
+// answer for each method. Nothing here waits, and nothing knows of a connection.
+let env.package.examples.http.json
+let env.package.examples.http.json.(json)
+let env.package.examples.http.message
+let env.package.examples.http.message.(head, refuse, refusal, reply)
+let env.package.examples.http.notes
+let env.package.examples.http.notes.(log_book)
+let env.std.list
+let env.std.list.(list)
+let env.std.parse
+let env.std.text
+
+let route := (
+  | front
+  | shelf
+  | one u32
+  | nap
+)
+
+let page := """
+  <!doctype html>
+  <title>Notes</title>
+  <h1>Notes</h1>
+  <p>POST a text to <a href="/notes">/notes</a> to keep it.
+  """
+
+// The answer to a request, whose body has arrived.
+let {pub} answer :
+  ref (cell log_book) -> ref head -> str -> reply / state, alloc, fail oom, diverge :=
+  | book asked body -> (
+    let path := string.view asked.target;
+    match with (attempt refusal) (routed book asked.method (route_of path) body) with
+      | ok found -> found
+      | err why  -> message.refused why
+  )
+
+let route_of : str -> route / fail refusal :=
+  | "/"      -> front
+  | "/notes" -> shelf
+  | "/nap"   -> nap
+  | path -> match text.drop_start "/notes/" path with
+    | none    -> refuse 404 "nothing is here"
+    | some id -> match parse.natural 4294967295 id with
+      | ok n when n ≤ 4294967295 -> one (u32 n)
+      | _                        -> refuse 404 "a note has a number"
+
+let routed :
+  ref (cell log_book) -> message.method -> route -> str ->
+    reply / state, alloc, fail oom, fail refusal, diverge :=
+  | _ message.get front _ -> sent 0 200 "text/html; charset=utf-8" page
+  | _ message.get nap _   -> sent 1000 200 "text/plain" "good morning\n"
+  | book message.get shelf _     -> (
+    let all := notes.read book listed;
+    shown 200 (json.items all)
+  )
+  | book message.post shelf text -> added book text
+  | book message.get    (one id) _ -> shown 200 (note_json id (kept book id))
+  | book message.delete (one id) _ -> (
+    let text := kept book id;
+    match notes.remove book id with
+      | true  -> shown 200 (note_json id text)
+      | false -> refuse 507 "the shelf is full"
+  )
+  | _ _ shelf _   -> only "GET, HEAD, POST"
+  | _ _ (one _) _ -> only "GET, HEAD, DELETE"
+  | _ _ front _   -> only "GET, HEAD"
+  | _ _ nap _     -> only "GET, HEAD"
+
+let only : string -> a / fail refusal :=
+  | methods ->
+    fail (
+      refusal (status := 405, more := "Allow: ${methods}\r\n", why := "try ${methods}")
+    )
+
+let added :
+  ref (cell log_book) -> str -> reply / state, alloc, fail oom, fail refusal, diverge :=
+  | _ "" -> refuse 400 "a note needs a text"
+  | book text -> match notes.add book "${text}" with
+    | none    -> refuse 507 "the shelf is full"
+    | some id ->
+      reply (
+        delay  := 0,
+        status := 201,
+        more   := "Location: /notes/${id}\r\n",
+        kind   := "application/json",
+        body   := "${json.show (note_json id "${text}")}\n",
+      )
+
+let kept :
+  ref (cell log_book) -> u32 -> string / state, alloc, fail oom, fail refusal :=
+  | book id -> match notes.read book (notes.find id) with
+    | some text -> text
+    | none      -> refuse 404 "no such note"
+
+let note_json : u32 -> string -> json / alloc, fail oom :=
+  | id text -> (
+    let rest := list.cons (("text", json.words text), list.nil);
+    json.object (list.cons (("id", json.number id), rest))
+  )
+
+// All notes that are still there, the oldest one first.
+let listed : ref log_book -> list json / alloc, fail oom :=
+  | book -> gathered book book list.nil
+
+let gathered :
+  ref log_book -> ref log_book -> list json -> list json / alloc, fail oom :=
+  | _ notes.blank made -> made
+  | whole (notes.removed (_,  _, before)) made -> gathered whole before made
+  | whole (notes.wrote   (id, _, before)) made -> match notes.find (u32 id) whole with
+    | none      -> gathered whole before made
+    | some text -> gathered whole before (list.cons (note_json (u32 id) text, made))
+
+let sent : u32 -> u32 -> string -> string -> reply :=
+  | delay status kind body ->
+    reply (delay := delay, status := status, more := "", kind := kind, body := body)
+
+let shown : u32 -> json -> reply / diverge :=
+  | status value -> sent 0 status "application/json" "${json.show value}\n"

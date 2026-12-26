@@ -1,0 +1,141 @@
+// The seats of the server. Each one takes a caller, answers its requests and takes the
+// next one.
+let env.package.examples.http.app
+let env.package.examples.http.input
+let env.package.examples.http.input.(pieces)
+let env.package.examples.http.message
+let env.package.examples.http.message.(head, reply)
+let env.package.examples.http.notes.(log_book)
+let env.std.net.tcp
+
+// Eight seats beside each other. The join has a function of its own, since the generator
+// stops at one of six in serve and takes this one.
+let {pub} table :
+  tcp.listener -> ref (cell log_book) ->
+    () / net, async, state, alloc, fail oom, diverge :=
+  | at book -> (
+    let _ := (
+      join (
+        future (seat at book),
+        future (seat at book),
+        future (seat at book),
+        future (seat at book),
+        future (seat at book),
+        future (seat at book),
+        future (seat at book),
+        future (seat at book)
+      )
+    ).await;
+    ()
+  )
+
+let {pub} seat :
+  tcp.listener -> ref (cell log_book) ->
+    () / net, async, state, alloc, fail oom, diverge :=
+  | (tcp.listening at) book -> match take_peer at with
+    | err _     -> (
+      rest 100;
+      seat (tcp.listening at) book
+    )
+    | ok number -> (
+      talk (tcp.connected number) book input.start;
+      let _ := drop_peer number;
+      seat (tcp.listening at) book
+    )
+
+// tcp.accept takes what a connection does as a function, and a function with the effect
+// state may not go to one that waits. So a seat takes and closes the connection itself.
+let take_peer : u32 -> result u32 u32 / async, net
+
+let drop_peer : u32 -> result () u32 / net
+
+// Answer the requests of one connection, one after another. so_far holds what came and
+// has no answer yet.
+let talk :
+  tcp.stream -> ref (cell log_book) -> pieces ->
+    () / net, async, state, alloc, fail oom, diverge :=
+  | peer book so_far -> match input.head_size so_far with
+    | none when 8192 < input.size so_far -> refuse peer 431 "the head is too long"
+    | some n when 8192 < n               -> refuse peer 431 "the head is too long"
+    | none   -> (
+      match hear peer with
+        | data part -> talk peer book (input.after (so_far, part))
+        | silent    -> ()
+    )
+    | some n -> match input.text 0 n so_far with
+      | none -> refuse peer 400 "the head is no UTF-8"
+      | some whole -> match with attempt (message.read_head (string.view whole)) with
+        | err why  -> hang_up peer (message.refused why)
+        | ok asked -> reply_to peer book asked n so_far
+
+// Wait for the body, whose first byte is the byte n, and answer.
+let reply_to :
+  tcp.stream -> ref (cell log_book) -> head -> u32 -> pieces ->
+    () / net, async, state, alloc, fail oom, diverge :=
+  | peer book asked n so_far -> match input.size so_far < n + asked.length with
+    | true  -> (
+      match hear peer with
+        | data part -> reply_to peer book asked n (input.after (so_far, part))
+        | silent    -> ()
+    )
+    | false -> match input.text n (n + asked.length) so_far with
+      | none -> refuse peer 400 "the body is no UTF-8"
+      | some body -> (
+        let answer := app.answer book asked (string.view body);
+        match send peer answer asked.keep asked.bare with
+          | true  -> talk peer book (input.behind (n + asked.length) so_far)
+          | false -> ()
+      )
+
+let refuse : tcp.stream -> u32 -> string -> () / net, async, diverge :=
+  | peer status why -> (
+    let cause := message.refusal (status := status, more := "", why := why);
+    hang_up peer (message.refused cause)
+  )
+
+let hang_up : tcp.stream -> reply -> () / net, async, diverge :=
+  | peer answer -> (
+    let _ := send peer answer false false;
+    ()
+  )
+
+// Send a reply, and tell whether the connection goes on.
+let send : tcp.stream -> reply -> bool -> bool -> bool / net, async, diverge :=
+  | peer answer keep bare -> (
+    rest answer.delay;
+    let text := message.written answer keep bare;
+    match tcp.write peer (str.bytes (string.view text)) with
+      | ok _  -> keep
+      | err _ -> false
+  )
+
+let rest : u32 -> () / async :=
+  | 0  -> ()
+  | ms -> pass_time (div ms 1000) (mod ms 1000 * 1000000)
+
+let pass_time : u32 -> u32 -> () / async
+
+let heard := (
+  | data bytes
+  | silent
+)
+
+// The next bytes of a client, unless it says nothing for ten seconds. An error and the
+// end of the connection count as silence.
+let hear : tcp.stream -> heard / net, async :=
+  | peer -> (
+    let news  := future (listen_to peer);
+    let limit := future (patience ());
+    (race (news, limit)).await
+  )
+
+let listen_to : tcp.stream -> heard / net, async :=
+  | peer -> match tcp.read peer 65536 with
+    | ok part when 0 < slice.len part -> data part
+    | _                               -> silent
+
+let patience : () -> heard / async :=
+  | () -> (
+    pass_time 10 0;
+    silent
+  )
