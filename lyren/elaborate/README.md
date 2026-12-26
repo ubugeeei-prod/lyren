@@ -96,7 +96,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     which a failure carries, [caught_loans.lyr](caught_loans.lyr) which an attempt keeps.
 18. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
-    of a pipeline.
+    of a pipeline. [callbacks.lyr](callbacks.lyr) tells when the last comes first.
 19. [effects.lyr](effects.lyr) solves effect variables per call and checks
     handler scopes. [allowed.lyr](allowed.lyr) tells whether the row around a place
     lets it [fail](effects.md#checks).

@@ -1,0 +1,118 @@
+// Whether the last argument of a call is checked first, since a clause value before it
+// asks for a type or for a constructor.
+let asks_last :=
+  | (b e : bytes) (call : u32) : bool -> (
+    let declared := declared_clauses b e call;
+    match declared with
+      | 0 -> false
+      | _ -> (
+        let argument := first_argument b (first_child b call);
+        let ty       := check_declaration b e (declared - 1);
+        match asks_from b e ty argument with
+          | true  -> true
+          | false -> asks_type b e ty argument (parameters_of e (declared - 1))
+      )
+  )
+
+// The declaration whose clauses with type parameters a call of several arguments runs,
+// counted from one, or zero.
+let declared_clauses :=
+  | (b e : bytes) (call : u32) : u32 -> (
+    let head     := first_child    b call;
+    let argument := first_argument b head;
+    let declared := match true with
+      | _ when argument = 0                -> 0
+      | _ when next_sibling b argument = 0 -> 0
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when 0 < find_local b e head                 -> 0
+      | _                                              -> find_declaration b e head;
+    let clauses := match declared with
+      | 0 -> false
+      | _ -> (
+        let value := declaration_value e (declared - 1);
+        node_kind b (unwrapped b value) = tree_clauses
+      );
+    match clauses with
+      | false -> 0
+      | true  -> (
+        let _ := check_declaration b e (declared - 1);
+        match parameters_of e (declared - 1) with
+          | 0 -> 0
+          | _ -> declared
+      )
+  )
+
+// Whether a clause value leaves out the type of an input that only the last argument
+// tells, as n in
+//
+//   numbers |> option.map (| n -> n + 1)
+//
+// for option.map : (a -> b) -> option a -> option b. An argument before the clause
+// value that names a tells it, too, so then the call is checked as it is written.
+let asks_type :=
+  | (b e : bytes) (ty argument parameters : u32) : bool -> (
+    let last := last_input b e ty argument;
+    match last with
+      | 0 -> false
+      | _ -> some_letter_asked b e ty argument last parameters
+  )
+
+// The input that the last argument goes to, or zero where the type has too few.
+let last_input :=
+  | (b e : bytes) (ty argument : u32) : u32 -> (
+    let t := resolve e ty;
+    match true with
+      | _ when opposite (elaborate_step e 0)         -> 0
+      | _ when opposite (type_kind e t = type_arrow) -> 0
+      | _ when next_sibling b argument = 0           -> type_first e t
+      | _ -> last_input b e (type_second e t) (next_sibling b argument)
+  )
+
+// Whether the last argument tells one of the parameters of a function, and a clause
+// value asks for it before any other argument does.
+let some_letter_asked :=
+  | (b e : bytes) (ty argument last parameter : u32) : bool -> match true with
+    | _ when parameter = 0                 -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when opposite (parameter_sort e parameter = sort_type) ->
+      some_letter_asked b e ty argument last (type_second e parameter)
+    | _ when opposite (holds e last parameter)     ->
+      some_letter_asked b e ty argument last (type_second e parameter)
+    | _ when letter_asked b e ty argument parameter -> true
+    | _ -> some_letter_asked b e ty argument last (type_second e parameter)
+
+let letter_asked :=
+  | (b e : bytes) (ty argument letter : u32) : bool -> (
+    let t      := resolve e ty;
+    let domain := type_first e t;
+    let given  := unwrapped b argument;
+    let next   := next_sibling b argument;
+    match true with
+      | _ when next = 0                              -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when opposite (elaborate_step e 0)         -> false
+      | _ when opposite (holds e domain letter) ->
+        letter_asked b e (type_second e t) next letter
+      | _ when node_kind b given = tree_clauses -> (
+        let first := first_child b (first_child b (first_child b given));
+        input_asks b e domain first letter
+      )
+      | _ -> false
+  )
+
+// Whether an input of a clause has the letter as its type and does not write one. The
+// parts of a product that takes it apart write theirs or not.
+let input_asks :=
+  | (b e : bytes) (ty pattern letter : u32) : bool -> (
+    let t      := resolve e ty;
+    let domain := resolve e (type_first e t);
+    match true with
+      | _ when pattern = 0                           -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when opposite (elaborate_step e 0)         -> false
+      | _ when 0 < input_type b pattern              ->
+        input_asks b e (type_second e t) (next_sibling b pattern) letter
+      | _ when domain = letter -> true
+      | _ when type_kind e domain = type_product -> holds e domain letter
+      | _ -> input_asks b e (type_second e t) (next_sibling b pattern) letter
+  )
