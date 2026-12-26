@@ -157,3 +157,75 @@ let emit_word_place :=
   | (g : bytes) : u32 -> match places_inside g with
     | true  -> emit_text g "word_place cell"
     | false -> emit_text g "cell_record cell + 4"
+
+// Whether the checker found e in mut e to be a place that may change, see mark_loans.
+let lends_named_place :=
+  | (g b : bytes) (place : u32) : bool -> match node_kind b place with
+    | 1  -> passes_loan g b place
+    | 26 -> passes_loan g b place
+    | 30 -> passes_loan g b (unwrapped b (first_child b place))
+    | _  -> false
+
+// Whether mut p may be such a loan where the checker told nothing, see mark_untold. Then
+// a copy would lose what is written through it, so mut waits.
+let lends_unasked :=
+  | (g b : bytes) (head place : u32) : bool -> match passes_loan g b head with
+    | false -> false
+    | true  -> (
+      let root  := path_start b place;
+      let first := match node_kind b root = tree_index with
+        | true  -> items_owner b root
+        | false -> root;
+      let local := match node_kind b first = tree_name with
+        | true  -> find_local g b first
+        | false -> 0;
+      let ty := match local with
+        | 0 -> 0
+        | _ -> local_type g (local - 1);
+      match true with
+        | _ when local = 0                -> false
+        | _ when is_exclusive ty          -> true
+        | _ when opposite (is_storage ty) -> local_mutable g (local - 1)
+        | _ when local_entry g (local - 1) = 0 -> true
+        | _ -> made_by_mut g b (local_name g (local - 1)) syntax_node_base
+    )
+
+// Whether let x := mut e; binds this name, from node on. An input by value has records of
+// its own too, where a name like it is written, and mut x copies what it holds.
+let made_by_mut :=
+  | (g b : bytes) (name node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (node_kind b node = tree_binding) ->
+      made_by_mut g b name (node + 20)
+    | _ when opposite (child_of b (first_child b node) = name) ->
+      made_by_mut g b name (node + 20)
+    | _ -> lends_exclusively g b (last_sibling b (first_child b node))
+
+// The loan that mut p is. It has the records of p where p has some, and else the word that
+// names the block of an array or a vector. An element has its records only for one call,
+// see lent_elements.lyr, so a loan with a name of its own waits.
+let lend_named_place :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let place := unwrapped b argument;
+    let (ty, operand) := named_place g b place;
+    let held := unlent (path_type g b place);
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when is_storage ty       -> (ty, operand)
+      | _ when is_cell held        -> lower_argument g b argument (loan_of held)
+      | _ when changes_in_place held ->
+        lower_argument g b argument (exclusive_type held)
+      | _ when is_slice held     -> lower g b argument
+      | _ when names_writers g b -> not_lowered g (node_start b place)
+      | _                        -> lend_unwritten g b argument (loan_of held)
+  )
+
+// The same in a unit that writes no place. No local has records there, so the loan is the
+// value or the handle of the owner.
+let lend_unwritten :=
+  | (g b : bytes) (argument lent : u32) : (u32, u32) -> match is_loan lent with
+    | true  -> (
+      let (_, operand) := lower_argument g b argument lent;
+      (exclusive_type lent, operand)
+    )
+    | false -> lower_argument g b argument lent

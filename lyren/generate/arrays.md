@@ -486,7 +486,7 @@ limit 14.
   a `mut` loan, see [inner arrays](#inner-arrays). So is a function value that keeps a
   row, as `let h := f g[i];`, a row before `|>`, and one for a call that may pause.
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
-- `mut xs[0]`, and a write through a slice that a clause captures or any in a future.
+- `mut xs[0]` that lends the element, and a write through a slice that a clause captures or any in a future.
 - A range of an array that no local holds and that is no constant table, as the
   result of a call, whose array would have to last as long as the slice.
 - A slice in an option, a tuple, a record or a cell, and one for a type parameter `a`.

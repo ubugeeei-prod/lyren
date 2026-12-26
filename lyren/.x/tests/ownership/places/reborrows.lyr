@@ -1,0 +1,626 @@
+// MEM.PLACE - 21, Exclusive arguments and explicit mut: what mut p lends, and where it
+// gives a new place instead. #3377 #3489.
+
+// A bare name is a place, so a write through q changes x.
+let name := (
+  id := "MEM.PLACE.048",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := mut x;
+        q := 5;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// Parentheses do not copy.
+let parentheses := (
+  id := "MEM.PLACE.049",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := mut ((x));
+        q := 5;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+let element := (
+  id := "MEM.PLACE.050",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u32 1, 2];
+        let q  := mut xs[1];
+        q := 5;
+        (xs[0], xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pending),
+)
+
+// What lies behind an exclusive loan is writable, so mut lends it on.
+let through_loan := (
+  id := "MEM.PLACE.051",
+  source := raw """
+    let raise : mut u32 -> u32 -> () / state :=
+      | m n -> (
+        let k := mut m;
+        k := k + n;
+      )
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let _ := raise x 3;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+let field_behind := (
+  id := "MEM.PLACE.052",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let raise : mut point -> () / state :=
+      | p -> (
+        let k := mut p.y;
+        k := 9;
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let _ := raise p;
+        (p.x, p.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 9)", native := pass),
+)
+
+// An argument may write the word that the call asks for anyway.
+let argument := (
+  id := "MEM.PLACE.053",
+  source := raw """
+    let set : mut u32 -> u32 -> () / state :=
+      | m n -> (m := n;)
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let _ := set (mut x) 5;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+let argument_field := (
+  id := "MEM.PLACE.054",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let set : mut u32 -> u32 -> () / state :=
+      | m n -> (m := n;)
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let _ := set (mut p.y) 5;
+        (p.x, p.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+let argument_element := (
+  id := "MEM.PLACE.055",
+  source := raw """
+    let set : mut u32 -> u32 -> () / state :=
+      | m n -> (m := n;)
+
+    let main :=
+      | () -> (
+        let xs := mut [u32 1, 2];
+        let _  := set (mut xs[1]) 5;
+        (xs[0], xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pending),
+)
+
+// The result of a call lends what mut m reborrows in its body.
+let returned := (
+  id := "MEM.PLACE.056",
+  source := raw """
+    let lend : mut {r} u32 -> mut {r} u32 :=
+      | m -> mut m
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := lend x;
+        q := 5;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// A loan of the whole record reaches each field.
+let record := (
+  id := "MEM.PLACE.057",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let q := mut p;
+        q.y := 7;
+        (p.x, p.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 7)", native := pass),
+)
+
+// The write drops the old box, and b keeps the new one.
+let owner := (
+  id := "MEM.PLACE.058",
+  source := raw """
+    let main :=
+      | () -> (
+        let b := mut (box (u32 1));
+        let q := mut b;
+        q := box 5;
+        match b with | box n -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("main", "main",),
+    destroys := ("box", "box",),
+    native := pass,
+  ),
+)
+
+let array := (
+  id := "MEM.PLACE.059",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u32 1, 2];
+        let q  := mut xs;
+        q[1] := 7;
+        (xs[0], xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 7)", native := pass),
+)
+
+// A function that holds the loan writes x at each run.
+let captured := (
+  id := "MEM.PLACE.060",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := mut x;
+        let f := | () -> (q := q + 1;);
+        let _ := f ();
+        let _ := f ();
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+// Two fields share nothing, so both loans stay.
+let disjoint := (
+  id := "MEM.PLACE.061",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let q := mut p.x;
+        let r := mut p.y;
+        q := 3;
+        r := 4;
+        (p.x, p.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 4)", native := pass),
+)
+
+// The first loan ends with its last use.
+let in_turn := (
+  id := "MEM.PLACE.062",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := mut x;
+        q := 2;
+        let r := mut x;
+        r := r + 3;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// The loan q goes on after r, which reborrows it, ends.
+let nested := (
+  id := "MEM.PLACE.063",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := mut x;
+        let r := mut q;
+        r := 2;
+        q := q + 3;
+        x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// A plain let binds an immutable x, so q is a place of its own.
+let fresh_name := (
+  id := "MEM.PLACE.064",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := u32 1;
+        let q := mut x;
+        q := 5;
+        (x, q + 0)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+let fresh_element := (
+  id := "MEM.PLACE.065",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := [u32 1, 2];
+        let q  := mut xs[0];
+        q := 5;
+        (xs[0], q + 0)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+// A name for the number gives an independent one.
+let independent := (
+  id := "MEM.PLACE.066",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let n := p.x;
+        let q := mut n;
+        q := 5;
+        (p.x, q + 0)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+// A shared loan gives no write access, so q has its own number.
+let shared_root := (
+  id := "MEM.PLACE.067",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let change : ref point -> u32 / state :=
+      | p -> (
+        let q := mut p.x;
+        q := 5;
+        q + 0
+      )
+
+    let main :=
+      | () -> (
+        let p := point (x := 1, y := 2);
+        let n := change p;
+        (p.x, n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+// Both loans leave the box with main, which drops it once.
+let kept_owner := (
+  id := "MEM.PLACE.068",
+  source := raw """
+    let look : mut (box u32) -> u32 :=
+      | b -> (
+        let q := mut b;
+        match q with | box n -> n
+      )
+
+    let main :=
+      | () -> (
+        let b := mut (box (u32 1));
+        look b + look (mut b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("main",),
+    destroys := ("box",),
+    native := pass,
+  ),
+)
+
+// So is a field, which drops with its record.
+let kept_field := (
+  id := "MEM.PLACE.069",
+  source := raw """
+    let pair := (left : box u32, right : box u32)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2));
+        let q := mut p.right;
+        match q with | box n -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("main", "main", "main",),
+    destroys := ("pair", "box", "box",),
+    native := pass,
+  ),
+)
+
+// q lends x until its last use, and mut never copies to avoid that.
+let used_between := (
+  id := "MEM.PLACE.070",
+  source := raw """
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let q := mut x;
+        let n := x + 0;
+        q := 2;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "x"),
+    message := "The earlier exclusive loan remains live.",
+  ),
+)
+
+// The field lies in the record that q has.
+let whole_and_field := (
+  id := "MEM.PLACE.071",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let q := mut p;
+        let r := mut p.x;
+        r := 3;
+        q.y := 4;
+        p.x + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "mut p.x"),
+    message := "The earlier exclusive loan remains live.",
+  ),
+)
+
+let two_arguments := (
+  id := "MEM.PLACE.072",
+  source := raw """
+    let both : mut u32 -> mut u32 -> u32 / state :=
+      | a b -> (a := 5; b + 0)
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        both (mut x) (mut x)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "(mut x) (mut x)"),
+    message := "The two inputs would have one place.",
+  ),
+)
+
+// A shared loan excludes an exclusive one as well.
+let after_shared := (
+  id := "MEM.PLACE.073",
+  source := raw """
+    let view : ref {r} u32 -> ref {r} u32 :=
+      | n -> n
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let r := view x;
+        let q := mut x;
+        q := 3;
+        r + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "mut x"),
+    message := "The shared loan remains live.",
+  ),
+)
+
+// The place of x ends with the block.
+let escaped := (
+  id := "MEM.PLACE.074",
+  source := raw """
+    let main :=
+      | () -> (
+        let q := (
+          let x := mut (u32 1);
+          mut x
+        );
+        q := 3;
+        q + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "mut x"),
+    message := "The loan outlives the place.",
+  ),
+)
