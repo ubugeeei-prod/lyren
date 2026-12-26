@@ -40,6 +40,8 @@ say of them. The expected events and values come from the rules of
 | vector_copied_clause | A clause copies such an element and writes it after that, and another one gives a copy. The evaluator has no such capture yet, so the value comes from the rules. | `heap 0` and `value (205, 103, 107, 207)` |
 | vector_copied_sum | An element that is a sum with an array is read by value. Its slot has no copy yet. | unsupported expression at `vs` |
 | vector_index_once | An index that changes a number runs once in reads of an array in an element, in loans, writes and exchanges, also behind a field. One that fails has run once, and nothing is written. | each `r+` has its `r-` and `value ((15, 5, 94, 406, 6), (15, 8, 11), (7, 7), 15, (3, 6, 6))` |
+| vector_named_exits | A pattern names the array of an element that owns a box, too. The copy goes once when a guard fails, when the arm or the sequence fails and when a chain of calls ends with a failure. | `heap 4` and `value (1, 2, (60, 7), (60, 7), 810)` |
+| vector_named_many | 4,000 rounds copy an array for a name of a let and one of an arm. | `heap 0` and `value (8001, 1)` |
 | vector_part_late | A failure of `e` in `xs[0].b := e;` leaves the old box. | `log e runs` twice, `heap-2`, `fail bounds` |
 | vector_part_past | The index of `xs[i].n := e;` is past the end, so `e` never runs. | `heap-2`, `fail bounds`, no log |
 | box_wide | Boxes of a `u64`, a bool, a `u8` and an `option u32`, which a slot holds in its two words. Each event shows the first one. | `r+2`, `r+1`, `r+7`, `r+2`, `r-2`, `r-7`, `r-1`, `r-2` |
