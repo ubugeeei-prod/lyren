@@ -1,0 +1,250 @@
+// Opt-in web expressions for S0. Keep the original source until the entire
+// expansion succeeds. A diagnostic is the only output on rejection.
+let main :=
+  | () -> (
+    let source := alloc 122890;
+    let out    := alloc 122884;
+    let _      := ingest source 0;
+    let _      := expand source out 0;
+    flush out 4 (get4 (out, 0) + 4)
+  )
+
+// Zero is the sentinel. Reserve padding for the final lookahead.
+let ingest :=
+  | (s : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295        -> i
+      | _ when i = 122879 -> reject "source too large" i
+      | 0                 -> reject "zero byte" i
+      | _                 -> (let _ := put (s, i, c); ingest s (i + 1))
+  )
+
+// The cursor skips whole identifiers, strings and comments. Ordinary
+// private macros keep their original spelling for the next filter.
+let expand :=
+  | (s out : bytes) (i : u32) : u32 -> (
+    let c := get (s, i);
+    match c with
+      | 0 -> 0
+      | _ -> (
+        let end := match c with
+          | 34 -> skip s (i + 1) true
+          | 47 when get (s, i + 1) = 47 -> skip s (i + 2) false
+          | _ when initial c            -> identifier s (i + 1)
+          | _                           -> i + 1;
+        let open := match get (s, end) with
+          | 33 when keyword s i end "template" -> body s (end + 1) false
+          | 33 when keyword s i end "style"    -> body s (end + 1) true
+          | _                                  -> 0;
+        match open with
+          | 0 -> (
+            let _ := copy s out i end;
+            expand s out end
+          )
+          | _ -> (
+            let css := get (s, i) = 115;
+            let at  := space s (open + 1);
+            let pos := render s out at css;
+            expand s out pos
+          )
+      )
+  )
+
+let skip :=
+  | (s : bytes) (i : u32) (quoted : bool) : u32 -> match get (s, i) with
+    | 0              -> i
+    | 10             -> i
+    | 34 when quoted -> i + 1
+    | 92 when quoted -> match get (s, i + 1) with
+      | 0 -> i + 1
+      | _ -> skip s (i + 2) quoted
+    | _              -> skip s (i + 1) quoted
+
+let keyword :=
+  | (s : bytes) (i end : u32) (word : bytes) : bool -> match end - i = size word with
+    | true  -> prefix s i word (end - i)
+    | false -> false
+
+let prefix :=
+  | (s : bytes) (i : u32) (word : bytes) (n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when get (s, i + n - 1) = get (word, n - 1) ->
+      prefix s i word (n - 1)
+    | _                                             -> false
+
+// Only the backtick form opts in, even for names "style" and "template".
+let body :=
+  | (s : bytes) (pos : u32) (css : bool) : u32 -> (
+    let open := space s pos;
+    match get (s, open) with
+      | 40 -> (
+        let at := space s (open + 1);
+        match get (s, at) with
+          | 96         -> open
+          | _ when css -> scoped s open at
+          | _          -> 0
+      )
+      | _  -> 0
+  )
+
+let scoped :=
+  | (s : bytes) (open at : u32) : u32 -> match initial (get (s, at)) with
+    | false -> 0
+    | true  -> (
+      let comma := space s (identifier s at);
+      match get (s, comma) with
+        | 44 when get (s, space s (comma + 1)) = 96 -> open
+        | _                                         -> 0
+    )
+
+// A CSS scope is a single class. The browser's native scope rule handles
+// grouped selectors, nested rules and combinators without rewriting them.
+let render :=
+  | (s out : bytes) (at : u32) (css : bool) : u32 -> (
+    let _     := append out "(let _ := web_raw \"";
+    let start := match get (s, at) with
+      | 96 -> at + 1
+      | _  -> (
+        let end := identifier s at;
+        let _   := append out "@scope (.";
+        let _   := copy s out at end;
+        let _   := append out ") {";
+        space s (space s end + 1) + 1
+      );
+    let stop := literal s out start css;
+    let _    := match get (s, at) with
+      | 96 -> 0
+      | _  -> byte out 125;
+    let _     := append out "\"; 0)";
+    let close := space s stop;
+    match get (s, close) with
+      | 41 -> close + 1
+      | _  -> reject "expected )" close
+  )
+
+let literal :=
+  | (s out : bytes) (i : u32) (css : bool) : u32 -> (
+    let c := get (s, i);
+    match c with
+      | 0 -> reject "unterminated literal" i
+      | 96 when get (s, i + 1) = 96 -> (
+        let _ := byte out 96;
+        literal s out (i + 2) css
+      )
+      | 96 -> i + 1
+      | 123 when get (s, i + 1) = 123 -> (
+        let end := hole s out i css;
+        literal s out end css
+      )
+      | _ -> (let _ := escape out c; literal s out (i + 1) css)
+  )
+
+// A hole supplies one name, never an arbitrary source expression. C0
+// resolves its binding and checks the bytes argument at the use site.
+let hole :=
+  | (s out : bytes) (i : u32) (css : bool) : u32 -> (
+    let start := space s (i + 2);
+    match get (s, start) with
+      | 123 when get (s, start + 1) = 123 -> (
+        let _ := append out "{{";
+        start + 2
+      )
+      | _ when css -> reject "style must be static" i
+      | _ when initial (get (s, start)) -> (
+        let end   := identifier s start;
+        let close := space s end;
+        let _     := match get (s, close) with
+          | 125 when get (s, close + 1) = 125 -> 0
+          | _                                 -> reject "expected }}" close;
+        let _ := append out "\"; let _ := web_text ";
+        let _ := copy s out start end;
+        let _ := append out "; let _ := web_raw \"";
+        close + 2
+      )
+      | _                               -> reject "expected a name" start
+  )
+
+let identifier :=
+  | (s : bytes) (i : u32) : u32 -> (
+    let c := get (s, i);
+    match c with
+      | _ when initial c   -> identifier s (i + 1)
+      | _ when c - 48 < 10 -> identifier s (i + 1)
+      | _                  -> i
+  )
+
+let initial :=
+  | (c : u32) : bool -> match c with
+    | 95 -> true
+    | _  -> c - 97 < 26
+
+let space :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+    | 32 -> space s (i + 1)
+    | 9  -> space s (i + 1)
+    | 10 -> space s (i + 1)
+    | 13 -> space s (i + 1)
+    | _  -> i
+
+// Raw literal bytes must survive decoding by the ASCII C0 lexer.
+let escape :=
+  | (out : bytes) (c : u32) : u32 -> match c with
+    | 34                 -> append out "\\\""
+    | 92                 -> append out "\\\\"
+    | 10                 -> append out "\\n"
+    | _ when c - 32 < 95 -> byte out c
+    | _ -> (
+      let _ := append out "\\x";
+      let _ := hex out (c / 16);
+      hex out (c % 16)
+    )
+
+let hex :=
+  | (out : bytes) (d : u32) : u32 -> match d < 10 with
+    | true  -> byte out (48 + d)
+    | false -> byte out (87 + d)
+
+let append :=
+  | (out text : bytes) : u32 -> copy text out 0 (size text)
+
+let copy :=
+  | (s out : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let _ := byte out (get (s, i));
+      copy s out (i + 1) end
+    )
+
+let byte :=
+  | (out : bytes) (c : u32) : u32 -> (
+    let n := get4 (out, 0);
+    match n with
+      | 122879 -> reject "expansion too large" 122879
+      | _ -> (
+        let _ := put (out, n + 4, c);
+        put4 (out, 0, n + 1)
+      )
+  )
+
+let reject :=
+  | (reason : bytes) (offset : u32) : u32 -> (
+    let _ := flush reason 0 (size reason);
+    let _ := write 64;
+    let _ := decimal offset;
+    let _ := write 10;
+    write 256
+  )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+let flush :=
+  | (s : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (let _ := write (get (s, i)); flush s (i + 1) end)

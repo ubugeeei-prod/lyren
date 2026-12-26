@@ -96,3 +96,60 @@ The native suite explicitly selects the two complete programs, compiles
 them and compares their output before and after constant folding. Ordinary
 code blocks can also contain incomplete snippets or intentional errors.
 Opening the page never runs a code block.
+
+## Render Markdown fragments
+
+The [Markdown library](markdown.lyr) renders the bilingual articles in
+[site/guide](../../../site/guide/). Build the [filter](markdown_main.lyr) with
+`lyr build //std/doc:markdown_main`. Run `lyr test //std/doc:markdown_spec` for
+the [examples and refusal cases](markdown_spec.lyr). A bootstrap build can
+join the filter with `bash .x/join.sh --raw lyren/std/doc/markdown_main.lyr`
+and compile that single unit with C0.
+
+Pass the article as UTF-8 on standard input, with LF line endings. The
+filter writes one HTML fragment on standard output. It emits nothing and
+fails if the input is malformed, exceeds 32 KiB, or the result exceeds
+192 KiB. The library call `render_markdown source destination` takes separate
+buffers, writes into the destination and returns the used byte count.
+A zero result means rejection. Discard the destination on rejection.
+
+The renderer implements a small Markdown dialect for documentation.
+
+- A single leading `# ` line supplies each article title. Its first paragraph
+  becomes the lead. Headings support levels one to six. Add `{#a-name}` at
+  the end of a subheading to keep links stable across edits.
+- A blank line ends a paragraph. A line beginning with `> ` is a quotation.
+  Consecutive lines beginning with `- `, `* `, or decimal digits followed by
+  a dot and a space make flat lists. Use one line per item.
+- Backticks delimit inline code, one pair of asterisks gives emphasis,
+  two give strong emphasis. Escape punctuation with a backslash. Inline
+  spans have plain text bodies. The renderer escapes HTML characters.
+- Link destinations may start with `https://`, a single slash, or `#`.
+  Whitespace, quotes, backslashes and angle brackets in destinations are
+  rejected. Use URL encoding for parentheses in a destination.
+- Fence code with three backticks, optionally followed by a language.
+  The LF immediately before the closing fence separates the delimiter.
+  Leave a blank line before the fence to preserve an executable file's
+  final LF. The site tests compare the decoded listing with the runnable file.
+- IDs, languages and example names use a lowercase letter followed by
+  lowercase letters, digits or hyphens. ASCII controls other than LF and
+  horizontal tab are invalid. There is no raw HTML passthrough.
+
+Three fenced extensions keep UI markup out of the articles. Write the
+button text and answer summary in the article's language. Each body is
+one paragraph. The reader binds a button to the example with that name.
+The renderer never executes an example.
+
+~~~markdown
+:::play hello
+Open in Playground
+:::
+
+:::answer Check your answer
+The output is `L` followed by a newline.
+:::
+
+:::sources
+[S0](https://github.com/ubugeeei-prod/lyren/blob/main/lyren/.x/spec/s0/README.md)
+:::
+~~~
