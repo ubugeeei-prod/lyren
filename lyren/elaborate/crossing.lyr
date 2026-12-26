@@ -60,20 +60,106 @@ let asked_rows  := 152172
 
 let asked_limit := 64
 
-// A body that a future retains begins. Give the rows so far.
-let open_crossing :=
-  | (e : bytes) : u32 -> (
-    let _ := store_word e crossing_open (load_word e crossing_open + 1);
-    load_word e crossing_count
+// A body that a future retains begins. Give the rows so far and prior state.
+// crossing_open packs depth (% 256), in_future (256), took_duty (512) and
+// fork_floor (/ 65536).
+let open_future_crossing :=
+  | (e : bytes) (forking : bool) (floor : u32) : (u32, u32) -> (
+    let prev     := load_word e crossing_open;
+    let depth    := prev % 256 + 1;
+    let old_fork := prev / 65536;
+    let new_fork := match true with
+      | _ when 0 < old_fork -> old_fork
+      | _ when forking      -> floor + 1
+      | _                   -> 0;
+    let _ := store_word e crossing_open (depth + 256 + new_fork * 65536);
+    (load_word e crossing_count, prev)
   )
+
+let open_closure_crossing :=
+  | (e : bytes) : (u32, u32) -> (
+    let prev     := load_word e crossing_open;
+    let depth    := prev % 256 + 1;
+    let old_fork := prev / 65536;
+    let _ := store_word e crossing_open (depth + old_fork * 65536);
+    (load_word e crossing_count, prev)
+  )
+
+let in_future_crossing :=
+  | (e : bytes) : bool -> load_word e crossing_open / 256 % 2 = 1
+
+let mark_future_duty :=
+  | (e : bytes) : u32 -> (
+    let open := load_word e crossing_open;
+    match open / 512 % 2 with
+      | 1 -> 0
+      | _ -> store_word e crossing_open (open + 512)
+  )
+
+let close_future_crossing :=
+  | (e : bytes) (state : (u32, u32)) (floor latent at : u32) : (u32, bool) -> (
+    let (since, prev) := state;
+    let took   := load_word e crossing_open / 512 % 2 = 1;
+    let answer := close_crossing e since prev floor;
+    let _      := match took with
+      | false -> 0
+      | true  -> (
+        let _ := match in_future_crossing e with
+          | true  -> mark_future_duty e
+          | false -> 0;
+        let _ := match row_has latent effect_fail with
+          | true  -> unsupported e missing_effect_set at
+          | false -> match row_has latent effect_async with
+            | true  -> unsupported e missing_effect_set at
+            | false -> 0;
+        match perhaps_duty e 0 floor with
+          | true  -> unsupported e missing_region at
+          | false -> 0
+      );
+    (answer, took)
+  )
+
+let close_crossing_state :=
+  | (e : bytes) (state : (u32, u32)) (floor : u32) : u32 -> (
+    let (since, prev) := state;
+    close_crossing e since prev floor
+  )
+
+let mark_closure_crossing :=
+  | (e : bytes) (answer ty : u32) : u32 -> (
+    let t := resolve e ty;
+    let _ := match true with
+      | _ when t = 0 -> 0
+      | _ when opposite (answer % 4 = captures_stay) -> 0
+      | _ when type_kind e t = type_arrow            -> add_note e t note_stays
+      | _                                            -> 0;
+    ty
+  )
+
+let note_arrow_stays :=
+  | (e : bytes) (left right : u32) : u32 ->
+    match has_note e left note_sends with
+      | false -> 0
+      | true  -> match has_note e right note_stays with
+        | true  -> add_note e left note_stays
+        | false -> 0
+
+let perhaps_duty :=
+  | (e : bytes) (i floor : u32) : bool -> match i < floor with
+    | false -> false
+    | true  -> match name_state e i = state_perhaps with
+      | false -> perhaps_duty e (i + 1) floor
+      | true  -> match has_duty e (binding_type e i) with
+        | true  -> true
+        | false -> perhaps_duty e (i + 1) floor
 
 // The body ends that captured the names below the floor. Its rows stay for a future
 // around it, which captures the names below its own floor too.
 let close_crossing :=
-  | (e : bytes) (since floor : u32) : u32 -> (
-    let around := load_word e crossing_open - 1;
+  | (e : bytes) (since prev floor : u32) : u32 -> (
+    let around := prev % 256;
     let answer := captures_answer e since floor captures_cross;
-    let _      := store_word e crossing_open around;
+    let _      := store_word e crossing_open prev;
     let _      := match around with
       | 0 -> store_word e crossing_count since
       | _ -> 0;
@@ -105,18 +191,66 @@ let captures_answer :=
 
 // A body that runs later captures a name.
 let note_crossing :=
-  | (e : bytes) (index how at : u32) : u32 -> match load_word e crossing_open with
-    | 0 -> 0
-    | _ -> (
-      let _       := note_change e index how;
-      let arrives := match how = use_shared with
-        | true  -> with_others
-        | false -> for_itself;
-      match passage_of e (binding_type e index) arrives 0 passage_levels with
-        | may_cross     -> 0
-        | never_crosses -> add_crossing e index captures_stay   at
-        | not_told      -> add_crossing e index captures_untold at
-    )
+  | (e : bytes) (index how at : u32) : u32 -> (
+    let open := load_word e crossing_open;
+    match open % 256 with
+      | 0 -> 0
+      | _ -> (
+        let _       := note_change e index how;
+        let arrives := match how = use_shared with
+          | true  -> with_others
+          | false -> for_itself;
+        let forked  := open / 65536;
+        let _       := match 0 < forked with
+          | false -> 0
+          | true  -> match index < forked - 1 with
+            | true  -> mark_crossed e (binding_type e index) arrives passage_levels
+            | false -> 0;
+        match passage_of e (binding_type e index) arrives 0 passage_levels with
+          | may_cross     -> 0
+          | never_crosses -> add_crossing e index captures_stay   at
+          | not_told      -> add_crossing e index captures_untold at
+      )
+  )
+
+// Mark parameters and arrow inputs whose values actually cross a fork boundary.
+let mark_crossed :=
+  | (e : bytes) (ty : u32) (how : arrival) (depth : u32) : u32 -> (
+    let t     := resolve e ty;
+    let first := type_first e t;
+    match type_kind e t with
+      | _ when depth = 0 -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | 42 -> (
+        let _ := add_note e t note_sends;
+        match how with
+          | with_others -> add_note e t note_stays
+          | for_itself  -> 0
+      )
+      | 48 -> (
+        let _ := add_note e t note_sends;
+        match how with
+          | with_others -> add_note e t note_stays
+          | for_itself  -> 0
+      )
+      | 10 -> add_note e t note_sends
+      | 8  -> mark_crossed e first with_others (depth - 1)
+      | 15 -> match how with
+        | with_others -> 0
+        | for_itself  -> mark_crossed e first for_itself (depth - 1)
+      | 6  -> mark_crossed e (type_second e t) how (depth - 1)
+      | 43 -> match first with
+        | 0 -> 0
+        | _ -> mark_crossed e first how (depth - 1)
+      | 57 -> mark_crossed e first how (depth - 1)
+      | _ when holds_second (type_kind e t) -> (
+        let _ := mark_crossed e first how (depth - 1);
+        mark_crossed e (type_second e t) how (depth - 1)
+      )
+      | _ when holds_part (type_kind e t) ->
+        mark_crossed e first how (depth - 1)
+      | _ -> 0
+  )
 
 // A body changes a place that it lends exclusively. So it may through a loan or a
 // function that it captures, unless the value copies.
@@ -210,13 +344,13 @@ let worse :=
 // What a function or a future retains shows in its effects. What it gives may be a
 // loan of a cell that it retains.
 let function_passage :=
-  | (e : bytes) (t result depth : u32) : passage ->
-    match row_has (type_effects e t) effect_state with
-      | true  -> not_told
-      | false -> match passage_of e result for_itself 0 (depth - 1) with
-        | may_cross     -> may_cross
-        | never_crosses -> not_told
-        | not_told      -> not_told
+  | (e : bytes) (t result depth : u32) : passage -> match true with
+    | _ when has_note e t note_stays              -> never_crosses
+    | _ when row_has (type_effects e t) effect_state -> not_told
+    | _ -> match passage_of e result for_itself 0 (depth - 1) with
+      | may_cross     -> may_cross
+      | never_crosses -> not_told
+      | not_told      -> not_told
 
 let fields_passage :=
   | (e : bytes) (field : u32) (how : arrival) (inside depth : u32) (found : passage)
@@ -368,6 +502,7 @@ let answer_letters :=
     | _ when load_word e asked_count = 0 -> 0
     | _ when load_word e 60 < i + 8      -> 0
     | _ -> (
+      let _  := answer_proven e 0;
       let at := letter_question e (load_word e i) 0;
       let _  := match at with
         | 0 -> 0
@@ -418,17 +553,80 @@ let answer_types :=
       let row      := asked_rows + i * 12;
       let declared := load_word e row;
       let used     := load_word e (row + 4);
+      let at       := load_word e (row + 8);
+      let proven   := match declared with
+        | 0 -> may_cross
+        | _ when declared = asks_elements -> may_cross
+        | _ -> proven_passage e declared used passage_levels;
+      let _ := match proven with
+        | may_cross     -> 0
+        | never_crosses -> reject_rule e rule_ownership at
+        | not_told      -> 0;
       let given    := match declared with
         | 0 -> may_cross
-        | _ when declared = asks_elements ->
-          answer_elements e used (load_word e (row + 8))
+        | _ when declared = asks_elements -> answer_elements e used at
         | _ -> given_passage e declared used passage_levels;
       let _ := match given with
         | may_cross     -> 0
-        | never_crosses -> unsupported e missing_sync (load_word e (row + 8))
-        | not_told      -> unsupported e missing_sync (load_word e (row + 8));
+        | never_crosses -> unsupported e missing_sync at
+        | not_told      -> unsupported e missing_sync at;
       answer_types e (i + 1)
     )
+
+let answer_proven :=
+  | (e : bytes) (i : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when opposite (i < load_word e asked_count) -> 0
+    | _ -> (
+      let row      := asked_rows + i * 12;
+      let declared := load_word e row;
+      let used     := load_word e (row + 4);
+      let proven   := match declared with
+        | 0 -> may_cross
+        | _ when declared = asks_elements -> may_cross
+        | _ -> proven_passage e declared used passage_levels;
+      let _ := match proven with
+        | may_cross     -> 0
+        | never_crosses -> reject_rule e rule_ownership (load_word e (row + 8))
+        | not_told      -> 0;
+      answer_proven e (i + 1)
+    )
+
+// Check parameters and callback inputs proven to cross a fork boundary.
+let proven_passage :=
+  | (e : bytes) (declared used depth : u32) : passage -> (
+    let ty   := resolve e declared;
+    let t    := resolve e used;
+    let kind := type_kind e ty;
+    match kind with
+      | _ when ty = t    -> may_cross
+      | _ when depth = 0 -> may_cross
+      | _ when opposite (elaborate_step e 0) -> may_cross
+      | 42 when has_note e ty note_sends -> (
+        let how := match has_note e ty note_stays with
+          | true  -> with_others
+          | false -> for_itself;
+        passage_of e t how 0 passage_levels
+      )
+      | 48 when has_note e ty note_sends -> (
+        let how := match has_note e ty note_stays with
+          | true  -> with_others
+          | false -> for_itself;
+        passage_of e t how 0 passage_levels
+      )
+      | 10 when has_note e ty note_sends -> match has_note e t note_stays with
+        | true  -> never_crosses
+        | false -> may_cross
+      | _ when opposite (kind = type_kind e t) -> may_cross
+      | _ when opposite (holds_part kind)      -> may_cross
+      | _ -> (
+        let first := proven_passage e (type_first e ty) (type_first e t) (depth - 1);
+        match holds_second kind with
+          | false -> first
+          | true  -> worse first
+            (proven_passage e (type_second e ty) (type_second e t) (depth - 1))
+      )
+  )
 
 // What a use gives for the type parameters of a type, and for what it applies an
 // unknown constructor to, as f may stand for cell in f u32.

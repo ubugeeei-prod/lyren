@@ -81,7 +81,7 @@ let forked_region :=
     match true with
       | _ when opposite (word = word_fork) -> 0
       | _ when scope = 0                   -> 0
-      | _ when retains b e argument        -> type_second e scope / scope_names * 16
+      | _ when retains b e argument        -> type_second e scope / scope_names * 16 + 1
       | _                                  -> 0
   )
 
@@ -92,7 +92,9 @@ let forked_region :=
 let retain :=
   | (b e : bytes) (body : u32) : u32 -> (
     let at            := node_start b body;
-    let served        := load_word e fork_region;
+    let raw_fork      := load_word e fork_region;
+    let forking       := raw_fork % 2 = 1;
+    let served        := raw_fork / 2 * 2;
     let _             := store_word e fork_region 0;
     let saved_region  := load_word e region_current;
     let saved_effects := own_effects e;
@@ -107,7 +109,7 @@ let retain :=
     let duties        := own_duties  e;
     let floor         := enter_capture e;
     let base          := loan_count e;
-    let crossed       := open_crossing e;
+    let crossed       := open_future_crossing e forking (capture_floor e);
     let around        := open_body     e;
     let ty            := match next_sibling b body with
       | 0 -> merged b e (synth b e body use_consume) at
@@ -117,14 +119,19 @@ let retain :=
     let _      := store_word e region_current saved_region;
     let _      := leave_body e base (binding_count e) ty at;
     let _      := end_value e base held_by_body (opposite (loan_free e ty));
-    let answer := close_crossing e crossed (capture_floor e);
+    let (answer, took) :=
+      close_future_crossing e crossed (capture_floor e) latent at;
     let _      := store_word e 88 floor;
     let _      := end_capture e base loan_owing;
     let _      := store_word e elaborate_flow flow;
     let _      := restore_duties e duties;
     let _      := judge_captures e (scope_floor e) (binding_count e);
     let _      := end_effects e saved_effects;
-    captured_type b e (new_type e type_future ty answer latent at) word at
+    let made   := new_type e type_future ty answer latent at;
+    let _      := match took with
+      | true  -> add_note e made note_duty
+      | false -> 0;
+    captured_type b e made word at
   )
 
 // The future of a scope over the product given, or a task where a child is one.
@@ -140,12 +147,50 @@ let scope_of :=
     let joins := word = word_join;
     match type_kind e given with
       | _ when elaborate_failed e -> 0
-      | 44 when joins -> bound_to e given (join_results b e first given 0 0 0 at) at
-      | 44            -> bound_to e given (race_result b e first given 0 0 at) at
+      | 44 when joins -> join_scope b e head first given at
+      | 44            -> race_scope b e head first given at
       | 4 when joins  -> new_type e type_future given 0 0 at
       | 4             -> reject_rule e rule_type (node_start b head)
       | 11            -> unsupported e missing_expression at
       | _             -> reject_rule e rule_type at
+  )
+
+let join_scope :=
+  | (b e : bytes) (head first given at : u32) : u32 -> (
+    let made  := join_results b e first given 0 0 0 at;
+    let duty  := match has_duty e given with
+      | true  -> true
+      | false -> has_duty e (type_first e made);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when duty -> match row_has (type_effects e made) effect_fail with
+        | true  -> unsupported e missing_effect_set (node_start b head)
+        | false -> (
+          let _ := match has_duty e given with
+            | true  -> add_note e made note_duty
+            | false -> 0;
+          bound_to e given made at
+        )
+      | _ -> bound_to e given made at
+  )
+
+let race_scope :=
+  | (b e : bytes) (head first given at : u32) : u32 -> (
+    let made  := race_result b e first given 0 0 at;
+    let loses := 0 < type_second e given;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when loses -> match has_duty e (type_first e made) with
+        | true  -> reject_rule e rule_ownership (node_start b head)
+        | false -> match has_duty e given with
+          | true  -> reject_rule e rule_ownership (node_start b head)
+          | false -> bound_to e given made at
+      | _ -> (
+        let _ := match has_duty e given with
+          | true  -> add_note e made note_duty
+          | false -> 0;
+        bound_to e given made at
+      )
   )
 
 // join gives every result at the place and under the label of its child and has the
