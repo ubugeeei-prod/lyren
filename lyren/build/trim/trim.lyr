@@ -1,0 +1,304 @@
+// C0 reads at most 122,879 bytes. Drop comments and needless blanks in place,
+// retaining every line break so diagnostics keep their line numbers. Inside a
+// line, keep a run of blanks as one space only where dropping it would merge
+// two word bytes or two bytes that form one token: ->, ==, := or //. No string
+// spans lines.
+
+let {public} line_state := (
+  | leading // before the first token of a line
+  | slash   // behind a first / in leading position
+  | comment
+  | body
+  | stroke  // behind a / in a line, not yet written
+  | quoted
+  | escaped
+)
+
+let {public} scanner := (
+  state  : line_state,
+  before : u8,
+  gap    : bool,
+  room   : u32,
+)
+
+let {public} initial : () -> scanner :=
+  | () -> scanner (state := leading, before := 0, gap := false, room := 0)
+
+// Trim bytes buf[start..stop] in place into buf[0..written], continuing from
+// current. Callers streaming chunks with a pending byte place input from
+// start >= 1 so every write stays at or behind the read cursor. Return none on
+// an invalid source byte (NUL or non-ASCII) or an invalid span.
+let {public} trim_chunk
+  : mut (array u8 65536) -> u32 -> u32 -> scanner -> option (u32, scanner) / state :=
+  | buf start stop current -> (
+    let state  := current.state;
+    let before := current.before;
+    let gap    := current.gap;
+    let room   := current.room;
+    let valid  := (start ≤ stop) ∧ (stop ≤ 65536) ∧ (pending state gap ≤ start);
+    match valid with
+      | false -> none
+      | true  -> scan buf start 0 stop state before gap room
+  )
+
+// At end of input, a buffered / in slash or stroke still needs to be emitted.
+let {public} finish_byte : line_state -> option u8 :=
+  | state -> match state with
+    | slash  -> some 47
+    | stroke -> some 47
+    | _      -> none
+
+// Whether a scanner has one buffered byte (/ or a deferred space) waiting to
+// be written ahead of the next input byte.
+let pending : line_state -> bool -> u32 :=
+  | state gap -> match state with
+    | slash  -> 1
+    | stroke -> 1
+    | body   -> gap_byte gap
+    | _      -> 0
+
+let gap_byte : bool -> u32 :=
+  | true  -> 1
+  | false -> 0
+
+// Step through buf[i..end] writing trimmed bytes at buf[j..]. Every read
+// proves i < 65536 and every 1- or 2-byte write proves j < 65536 (and
+// j + 1 < 65536). Hot states tail-call scan directly with no intermediate
+// tuple; rare multi-byte transitions delegate to non-recursive helpers.
+//
+// C0 knows the steps of a block by their columns, so lines keep their leading
+// blanks from the first one that can be a body or a value to the next one at
+// the first column outside any group. room counts open groups plus one, or 0.
+let scan
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> line_state -> u8 -> bool -> u32
+    -> option (u32, scanner) / state :=
+  | buf i j end state before gap room when (i < end) ∧ (end ≤ 65536) ∧ (j ≤ i) -> (
+    let x    := buf[i];
+    let next := i + 1;
+    let out  := j + 1;
+    match (0 < x) ∧ (x < 128) with
+      | false -> none
+      | true  -> match state with
+        | body -> (
+          match x with
+            | 10 -> (
+              let waits := awaits_body before;
+              buf[j] := 10;
+              scan buf next out end leading 0 waits room
+            )
+            | 9  -> scan buf next j end body before true room
+            | 13 -> scan buf next j end body before true room
+            | 32 -> scan buf next j end body before true room
+            | 47 -> (
+              let put_gap := gap ∧ joins before 47;
+              let written := write_if buf i j end put_gap 32;
+              scan buf next written end stroke before false room
+            )
+            | _ when gap ∧ joins before x -> (
+              let written := write_sep buf i j end x;
+              scan buf next written end (token_state x) x false (token_room room x)
+            )
+            | 34 -> (
+              buf[j] := 34;
+              scan buf next out end quoted 34 false room
+            )
+            | _ -> (
+              buf[j] := x;
+              scan buf next out end body x false (regroup room x)
+            )
+        )
+        | comment -> (
+          match x with
+            | 10 -> (
+              buf[j] := 10;
+              scan buf next out end leading 0 gap room
+            )
+            | _ -> scan buf next j end comment 0 gap room
+        )
+        | leading -> (
+          match x with
+            | 10 -> (
+              buf[j] := 10;
+              scan buf next out end leading 0 gap room
+            )
+            | 47 -> scan buf next j end slash before gap room
+            | _ when blank x -> (
+              let keep    := (0 < room) ∨ gap;
+              let written := write_if buf i j end keep x;
+              scan buf next written end leading 1 gap room
+            )
+            | 34 -> (
+              let open := enter_line before gap room 34;
+              buf[j] := 34;
+              scan buf next out end quoted 34 false open
+            )
+            | _ -> (
+              let open := enter_line before gap room x;
+              buf[j] := x;
+              scan buf next out end body x false (regroup open x)
+            )
+        )
+        | quoted -> (
+          buf[j] := x;
+          scan buf next out end (quoted_state x) x false room
+        )
+        | escaped -> (
+          buf[j] := x;
+          scan buf next out end (escaped_state x) x false room
+        )
+        | slash -> (
+          let (ok, written, next_state, last, waits, open) :=
+            step_slash buf i j end before gap room x;
+          match ok with
+            | false -> none
+            | true  -> scan buf next written end next_state last waits open
+        )
+        | stroke -> (
+          let (ok, written, next_state, last, waits, open) :=
+            step_stroke buf i j end before room x;
+          match ok with
+            | false -> none
+            | true  -> scan buf next written end next_state last waits open
+        )
+  )
+  | _ i j _ state before gap room when j ≤ i ->
+    some (j, scanner (state := state, before := before, gap := gap, room := room))
+  | _ _ _ _ _ _ _ _ -> none
+
+let write_sep
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> u8 -> u32 / state :=
+  | buf i j end x -> match (j < i) ∧ (i < end) ∧ (end ≤ 65536) with
+    | false -> end + 1
+    | true  -> (
+      buf[j]     := 32;
+      buf[j + 1] := x;
+      j + 2
+    )
+
+let write_if
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> bool -> u8 -> u32 / state :=
+  | buf i j end keep b -> match keep ∧ (j ≤ i) ∧ (i < end) ∧ (end ≤ 65536) with
+    | false -> j
+    | true  -> (
+      buf[j] := b;
+      j + 1
+    )
+
+let step_slash
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> u8 -> bool -> u32 -> u8
+    -> (bool, u32, line_state, u8, bool, u32) / state :=
+  | buf i j end blanks gap room x -> match x with
+    | 47 -> (true, j, comment, 0, gap, room)
+    | _  -> flush_slash buf i j end (enter_line blanks gap room 47) x
+
+let step_stroke
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> u8 -> u32 -> u8
+    -> (bool, u32, line_state, u8, bool, u32) / state :=
+  | buf i j end before room x -> match x with
+    | 47 -> (true, j, comment, 0, awaits_body before, room)
+    | _  -> flush_slash buf i j end room x
+
+// Emit a deferred / followed by the current non-/ byte x.
+let flush_slash
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> u32 -> u8
+    -> (bool, u32, line_state, u8, bool, u32) / state :=
+  | buf i j end room x -> match x with
+    | _ when blank x -> (
+      let written := write_if buf i j end true 47;
+      (true, written, body, 47, true, room)
+    )
+    | 10 -> (
+      let (ok, written) := write_two buf i j end 47 10;
+      (ok, written, leading, 0, false, room)
+    )
+    | _ -> (
+      let (ok, written) := write_two buf i j end 47 x;
+      (ok, written, token_state x, x, false, token_room room x)
+    )
+
+let write_two
+  : mut (array u8 65536) -> u32 -> u32 -> u32 -> u8 -> u8 -> (bool, u32) / state :=
+  | buf i j end first second -> match (j < i) ∧ (i < end) ∧ (end ≤ 65536) with
+    | false -> (false, j)
+    | true  -> (
+      buf[j]     := first;
+      buf[j + 1] := second;
+      (true, j + 2)
+    )
+
+let token_state : u8 -> line_state :=
+  | 34 -> quoted
+  | _  -> body
+
+let token_room : u32 -> u8 -> u32 :=
+  | room 34 -> room
+  | room x  -> regroup room x
+
+let quoted_state : u8 -> line_state :=
+  | 10 -> leading
+  | 34 -> body
+  | 92 -> escaped
+  | _  -> quoted
+
+// C0 strings end at a line break, so an unclosed quote never carries over.
+let escaped_state : u8 -> line_state :=
+  | 10 -> leading
+  | _  -> quoted
+
+// The first column ends every block unless a group around the line is in one.
+// A body or a value starts one further right, unless it begins with a bar.
+let enter_line : u8 -> bool -> u32 -> u8 -> u32 :=
+  | blanks gap room x -> match blanks with
+    | 0 -> close_column room
+    | _ -> enter_indented gap room x
+
+let close_column : u32 -> u32 :=
+  | 1    -> 0
+  | room -> room
+
+let enter_indented : bool -> u32 -> u8 -> u32 :=
+  | gap room x -> match room with
+    | 0 -> start_block gap x
+    | _ -> room
+
+let start_block : bool -> u8 -> u32 :=
+  | false _   -> 0
+  | true  124 -> 0
+  | true  _   -> 1
+
+// Whether a line can end in -> or :=, by its last byte.
+let awaits_body : u8 -> bool :=
+  | 61 -> true
+  | 62 -> true
+  | _  -> false
+
+let regroup : u32 -> u8 -> u32 :=
+  | room x -> match room with
+    | 0 -> 0
+    | _ -> match x with
+      | 40 -> room + 1
+      | 91 -> room + 1
+      | 41 -> room - 1
+      | 93 -> room - 1
+      | _  -> room
+
+let joins : u8 -> u8 -> bool :=
+  | before after -> match after with
+    | 62 -> is_byte before 45
+    | 61 -> is_byte before 61 ∨ is_byte before 58
+    | 47 -> is_byte before 47
+    | _  -> word_byte before ∧ word_byte after
+
+let is_byte : u8 -> u8 -> bool :=
+  | a b -> decide_bool (a = b)
+
+// Bytes that continue an identifier or a decimal, as C0's letter reads them.
+let word_byte : u8 -> bool :=
+  | 95 -> true
+  | x  -> (x - 97 < 26) ∨ (x - 48 < 10)
+
+let blank : u8 -> bool :=
+  | 9  -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false

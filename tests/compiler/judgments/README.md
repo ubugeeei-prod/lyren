@@ -7,7 +7,7 @@ and the [reference evaluator](../../../lyren/interpret/).
 [replay.lyr](replay.lyr) builds the parse filter, the checker's two filters, the
 evaluator's two filters and a comparator made of the parser, the shared row
 reading of [rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each
-unit goes through `bind_input.lyr`, which drops comments and
+unit goes through `trim_main.lyr`, which drops comments and
 needless blanks.
 
 For every [scenario program](../../../lyren/.x/tests/judgments/) and

@@ -7,7 +7,7 @@ with the [next-dialect checker](../../../lyren/elaborate/) and the
 builds six programs: the parse filter, the checker's two filters, the
 evaluator's two filters and a comparator made of the parser,
 [rows.lyr](rows.lyr) and [check.lyr](check.lyr). Only the parse filter and
-the comparator carry the parser. Each unit goes through `bind_input.lyr`,
+the comparator carry the parser. Each unit goes through `trim_main.lyr`,
 which drops comments and needless blanks.
 
 For every [scenario program](../../../lyren/.x/tests/guards/) and

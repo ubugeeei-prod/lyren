@@ -154,7 +154,7 @@ library grows.
 
 Build each program like any C0 unit. Most programs are over C0's 122,879
 source bytes, so trim them with
-[bind_input.lyr](../../../lyren/build/native/bind_input.lyr) first, as the
+[trim.lyr](../../../lyren/build/trim/trim.lyr) first, as the
 runner's `trim` step does:
 
 ```text
