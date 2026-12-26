@@ -3,7 +3,7 @@
 Build a companion page for chapter 19 of the Japanese draft. Open
 `rules.html` locally and use the browser's Find command on a rule ID,
 group, title or law. Every result links to the example and outcome in
-the original HTML. Keep both files together. The PDF is independent.
+the original HTML. Keep both files together.
 
 From the repository root with the [native C0 compiler](../bootstrap/c0/core/)
 and the Linux x86-64 seed, use a fresh output directory.
@@ -53,7 +53,7 @@ has no text operation yet.
 Keep the offline book intact while migrating one chapter at a time. Inventory
 each page's anchors, links, Japanese text, code, diagrams and downloadable
 examples before moving it. Compare each rendered chapter against that
-inventory, then check links across chapters and the PDF page references.
+inventory, then check links across chapters and the page numbers in the draft.
 Replace interactive examples only after testing the corresponding Lyren
 programs on their original inputs, reset states and errors. The index alone
 does not replace the current book's interactive features.
@@ -176,7 +176,7 @@ numbers, the 実習 title in each first running header, save buttons and
 block counts before printing. A title is plain text. Only headings and
 implementation text enter the files. It skips prose, samples and
 playgrounds and expects the current highlighting tags and three
-entities. Keep the full interactive draft and PDF alongside it.
+entities. Keep the full interactive draft alongside it.
 
 ## Interactive queue lab
 
@@ -502,8 +502,7 @@ Open `static.html` locally. Use 全ページの見出し for the full list or
 and outcomes. Type hints stay visible and diagrams remain inline SVG.
 The original table of contents and section links stay in the same file.
 
-Keep `language-design.pdf` and `language-design.html` beside it. The PDF
-link opens the print edition. The controls are disabled in this view.
+Keep `language-design.html` beside it. The controls are disabled in this view.
 On each page with controls, 設計草案で操作する opens the same page in
 the interactive draft. External references still need a connection.
 
@@ -517,7 +516,7 @@ and compile and link natively.
    `pages/static.lyr`
 4. One entry point, either `pages/standalone.lyr` or `pages/companions.lyr`
 
-Use `standalone.lyr` when distributing only the reader, draft and PDF.
+Use `standalone.lyr` when distributing only the reader and draft.
 Choose `companions.lyr` when the seven generated pages below are in the
 same directory. Both editions keep the reader itself free of scripts.
 

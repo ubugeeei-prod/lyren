@@ -314,9 +314,7 @@ lowers these modules to the bootstrap representation before native and Wasm emis
   [contributing](.github/CONTRIBUTING.md), [principles](.github/ENGINEERING.md) and
   [workflows for people and agents](AGENTS.md#select-the-work)
 - **Security:** [private reports](.github/SECURITY.md)
-- **Japanese design book:** [PDF](lyren/.x/book/language-design.pdf) and
-  [HTML](lyren/.x/book/language-design.html), to download and open. The PDF still shows
-  an older notation and the former name `lr`.
+- [Japanese design book](lyren/.x/book/language-design.html) (download and open locally)
 
 The name joins *lyre* with the end of *seven*, for the seven languages it started from:
 Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go.

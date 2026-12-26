@@ -100,7 +100,7 @@ The [core](core.lyr) and [contract](contracts.lyr) fragments express part of the
 
 ## Source coverage
 
-The source record is the [Japanese design book](../book/language-design.pdf) ([HTML](../book/language-design.html)), draft 0.15, together with the repository's subsequent stage and distribution contracts. The ledger records recoverable decisions. A selection letter without its alternatives is insufficient evidence of a rule.
+The source record is the [Japanese design book](../book/language-design.html), draft 0.15, together with the repository's subsequent stage and distribution contracts. The ledger records recoverable decisions. A selection letter without its alternatives is insufficient evidence of a rule.
 
 | Pages | Role |
 | --- | --- |

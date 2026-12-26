@@ -2,7 +2,7 @@
 
 This map separates current behavior from design intent. A passing prototype
 test does not settle the design of the full language. Book pages below refer
-to [draft 0.15](../book/language-design.pdf).
+to [draft 0.15](../book/language-design.html).
 
 See the [English specification](README.md) and [decision queue](39-open.md) for the full draft and unresolved contracts.
 
