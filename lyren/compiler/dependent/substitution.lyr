@@ -2,7 +2,7 @@
 // itself is returned verbatim. Rebuild neutral applications through apply
 // because substituting a function can expose a new beta redex.
 let env.package.dependent.arena
-let env.package.dependent.arena.(first, node, second, shared, tag_of, third)
+let env.package.dependent.arena.(first, load32, node, second, shared, tag_of, third)
 let env.package.dependent.arithmetic
 let env.package.dependent.composition
 let env.package.dependent.composition.(side)
@@ -39,49 +39,85 @@ let atomic_instance :=
   )
 
 let {super} subst :=
-  | (b : bytes) (env term : u32) : u32 -> (
-    let depth := arena.enter b;
+  | (b : bytes) (env term : u32) : u32 -> match true with
+    | _ when arena.failed b -> 0
+    | _ when env = 0        -> term
+    | _ -> (
+      let kind := tag_of b term;
+      match kind with
+        | 1  -> subst_var b env term
+        | 3  -> subst_universe b env term
+        | _ when kind - 10 < 3  -> subst_checked b env term kind
+        | 15 -> subst_level b env term
+        | 16 -> subst_maximum b env term
+        | 17 -> subst_checked b env term kind
+        | 36 -> subst_checked b env term kind
+        | 39 -> subst_checked b env term kind
+        | _ when kind - 46 < 3  -> subst_checked b env term kind
+        | 51 -> subst_checked b env term kind
+        | 53 -> subst_checked b env term kind
+        | _ when kind - 64 < 3  -> subst_checked b env term kind
+        | 67 -> term
+        | _ when kind - 68 < 10 -> subst_checked b env term kind
+        | _ when kind - 84 < 2  -> subst_checked b env term kind
+        | _  -> term
+    )
 
-    let result := match tag_of b term with
-      | _ when arena.failed b -> 0
-      | 1  -> (
-        let value := replacement b env term;
+let subst_var :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let value := replacement b env term;
+    match value with
+      | 0 -> term
+      | _ -> value
+  )
+
+let subst_universe :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let _    := arena.enter b;
+    let rank := first b term;
+    let next := subst b env rank;
+    arena.leave b (match next = rank with
+      | true  -> term
+      | false -> universe b next)
+  )
+
+let subst_level :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let base := first b term;
+    match base with
+      | 0 -> term
+      | _ -> (
+        let value := replacement b env base;
         match value with
           | 0 -> term
-          | _ -> value
+          | _ -> (
+            let _ := arena.enter b;
+            arena.leave b (shift b value (second b term))
+          )
       )
-      | 3  -> universe b (subst b env (first b term))
-      | 10 -> subst_composite b (relevant b env term) term
-      | 11 -> subst_composite b (relevant b env term) term
-      | 12 -> subst_composite b (relevant b env term) term
-      | 15 -> match first b term with
-        | 0 -> term
-        | _ -> (
-          let value := replacement b env (first b term);
-          match value with
-            | 0 -> term
-            | _ -> shift b value (second b term)
-        )
-      | 16 -> maximum b
-        (subst b env (first b term))
-        (subst b env (second b term))
-      | 17 -> subst_composite b (relevant b env term) term
-      | 36 -> subst_composite b (relevant b env term) term
-      | 39 -> subst_composite b (relevant b env term) term
-      | 46 -> subst_composite b (relevant b env term) term
-      | 47 -> subst_composite b (relevant b env term) term
-      | 48 -> subst_composite b (relevant b env term) term
-      | 51 -> subst_composite b (relevant b env term) term
-      | 53 -> subst_composite b (relevant b env term) term
-      | 64 -> subst_composite b (relevant b env term) term
-      | 65 -> subst_composite b (relevant b env term) term
-      | 66 -> subst_composite b (relevant b env term) term
-      | 67 -> term
-      | _ when tag_of b term - 68 < 10 -> subst_composite b (relevant b env term) term
-      | 84 -> subst_composite b (relevant b env term) term
-      | 85 -> subst_composite b (relevant b env term) term
-      | _  -> term;
-    arena.leave b result
+  )
+
+let subst_maximum :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let _ := arena.enter b;
+    let a := subst b env (first b term);
+    let c := subst b env (second b term);
+    arena.leave b (match a = first b term with
+      | false -> maximum b a c
+      | true  -> match c = second b term with
+        | true  -> term
+        | false -> maximum b a c)
+  )
+
+let subst_checked :=
+  | (b : bytes) (env term kind : u32) : u32 -> (
+    let active := relevant b env term;
+    match active with
+      | 0 -> term
+      | _ -> (
+        let _ := arena.enter b;
+        arena.leave b (subst_composite b active term kind)
+      )
   )
 
 let replacement :=
@@ -92,13 +128,12 @@ let replacement :=
 // key, so opening the arrow, as conversion does with a fresh key,
 // keeps w.
 let subst_composite :=
-  | (b : bytes) (env term : u32) : u32 -> match tag_of b term with
-    | _ when env = 0 -> term
-    | 10             -> subst_application b env term
-    | 36             -> subst_fields      b env term
-    | 39             -> subst_elimination b env term
-    | 47             -> subst_fields      b env term
-    | 48             -> project b (subst b env (first b term)) (second b term)
+  | (b : bytes) (env term kind : u32) : u32 -> match kind with
+    | 10 -> subst_application b env term
+    | 36 -> subst_fields      b env term
+    | 39 -> subst_elimination b env term
+    | 47 -> subst_fields      b env term
+    | 48 -> project b (subst b env (first b term)) (second b term)
     | 51 -> (
       let motives := subst b env (first  b term);
       let methods := subst b env (second b term);
@@ -135,7 +170,7 @@ let subst_composite :=
       glue.glued b (subst b env (first b term)) sides
     )
     | 85 -> subst_fields b env term
-    | _  -> rebind b env term
+    | _  -> rebind b env term kind
 
 let subst_application :=
   | (b : bytes) (env term : u32) : u32 -> (
@@ -305,19 +340,36 @@ let {super} project :=
       | _ -> second b pair
     | _  -> shared b 48 pair index 0
 
-// Freshen under every binder, including remaining level parameters.
-// Even two uses of the same partially applied definition stay independent.
-// A binder key is a neutral record. Its second field holds the written
-// usage, zero when unrestricted, and byte two marks braces and an
-// inferred zero. A fresh key keeps all of them and the original spelling.
+// Freshen under every binder; a key holds usage (0 = unrestricted), braces,
+// and original spelling.
 let rebind :=
-  | (b : bytes) (env term : u32) : u32 -> (
+  | (b : bytes) (env term kind : u32) : u32 -> (
     let domain := subst b env (second b term);
     let old    := first b term;
-    let key    := node b 1 0 0 (subst b env (second b old)) (third b old);
+    let raw    := second b old;
+    let usage  := match raw with
+      | 0 -> 0
+      | _ -> subst b env raw;
+    let key    := node b 1 0 0 usage (third b old);
     let flags  := arena.mark_braces b key (get (b, old + 2));
-    let inner  := node b 25 0 old (parameter b key domain) env;
-    node b (tag_of b term) 0 key domain (subst b inner (third b term))
+    let body   := rebind_body b env old (parameter b key domain) (third b term);
+    node b kind 0 key domain body
+  )
+
+let rebind_body :=
+  | (b : bytes) (env old value body : u32) : u32 -> (
+    let kind := tag_of b body;
+    match kind with
+      | 0 -> 0
+      | 1 when body = old -> value
+      | 1 -> subst_var b env body
+      | 2  -> body
+      | 67 -> body
+      | _ when kind - 5 < 4 -> body
+      | _ when body < old -> match get (b, 25) with
+        | 0 when relevant b env body = 0 -> body
+        | _ -> subst b (node b 25 0 old value env) body
+      | _ -> subst b (node b 25 0 old value env) body
   )
 
 let {super} parameter :=
@@ -330,11 +382,22 @@ let {super} parameter :=
 // The kernel looks for a term that breaks this order. Then byte 25 is set and
 // no binding is left out.
 let relevant :=
+  | (b : bytes) (env term : u32) : u32 -> match get (b, 25) with
+    | 0 -> relevant_ordered b env term
+    | _ -> env
+
+let relevant_ordered :=
   | (b : bytes) (env term : u32) : u32 -> match tag_of b env with
-    | 25 when term < first b env -> match get (b, 25) with
-      | 0 -> relevant b (third b env) term
-      | _ -> env
-    | _                          -> env
+    | 25 when term < load32 b (env + 8) -> (
+      let e1 := load32 b (env + 16);
+      match tag_of b e1 with
+        | 25 when term < load32 b (e1 + 8) ->
+          relevant_ordered b (load32 b (e1 + 16)) term
+        | 32 when term < first b (load32 b (e1 + 8)) -> 0
+        | _                                -> e1
+    )
+    | 32 when term < first b (load32 b (env + 8)) -> 0
+    | _ -> env
 
 // Open matching lambdas together. Carry both renamings down the
 // telescope so substitution visits the final body just once per side.
@@ -367,9 +430,10 @@ let same_binder :=
   )
 
 let {super} opened :=
-  | (b : bytes) (env term : u32) : u32 -> match env with
-    | 0 -> term
-    | _ -> subst b env term
+  | (b : bytes) (env term : u32) : u32 -> match true with
+    | _ when env = 0  -> term
+    | _ when term = 0 -> 0
+    | _               -> subst b env term
 
 // Binders also agree on braces and usage. Compare a usage parameter
 // under the same renaming as the domains. Zero marks an unrestricted
@@ -395,60 +459,60 @@ let {super} same_input :=
   )
 
 let {super} convertible :=
-  | (b : bytes) (x y : u32) : bool -> (
-    let depth := arena.enter b;
-
-    let answer := match true with
-      | _ when arena.failed b -> false
-      | _ when x = y          -> true
-      | _ when tag_of b x = tag_of b y -> match tag_of b x with
-        | 1  -> false
-        | 2  -> compare_nat b (first b x) (first b y) 0 = 0
-        | 3  -> same_level b (first b x) (first b y)
-        | 15 -> same_level b x y
-        | 16 -> same_level b x y
-        | 10 -> same_application b x y depth
-        | 11 -> same_binder b 0 x 0 y
-        | 12 -> same_binder b 0 x 0 y
-        | 17 -> same_binder b 0 x 0 y
-        | 34 -> true
-        | 35 -> true
-        | 36 -> same_path   b x y
-        | 39 -> same_fields b x y
-        | 47 -> same_fields b x y
-        | 51 -> same_fields b x y
-        | 53 -> same_fields b x y
-        | 64 -> same_points b x y
-        | 66 -> equal_children b x y
-        | 68 -> arithmetic.same_number  b x y
-        | 69 -> arithmetic.same_product b x y
-        | 70 -> equal_children b x y
-        | 71 -> same_fields b x y
-        // Two proofs of one order are one proof. Nothing can tell them apart, since
-        // an order has no elimination but its refutation.
-        | 72 -> convertible b (first b x) (first b y)
-        | 73 -> equal_children b x y
-        | 74 -> equal_children b x y
-        | 75 -> convertible b (first b x) (first b y)
-        | 65 when faces.same b (third b x) (third b y) -> equal_children b x y
-        | 46 when same_label b x y        -> same_binder b 0 x 0 y
-        | 48 when second b x = second b y -> convertible b (first b x) (first b y)
-        | 76 -> same_transport   b x y
-        | 77 -> same_composition b x y
-        | 84 -> same_glued       b x y
-        | 85 -> same_fields      b x y
-        | _  -> tag_of b x < 9
-      | _ when tag_of b x = 12 -> same_at_input   b x y
-      | _ when tag_of b y = 12 -> same_at_input   b y x
-      | _ when tag_of b x = 47 -> same_components b x y
-      | _ when tag_of b y = 47 -> same_components b y x
-      | _ when tag_of b x = 72 -> same_proof      b x y
-      | _ when tag_of b y = 72 -> same_proof      b y x
-      | _                      -> false;
-
-    let done := arena.leave b 0;
-    answer
-  )
+  | (b : bytes) (x y : u32) : bool -> match true with
+    | _ when arena.failed b -> false
+    | _ when x = y          -> true
+    | _ -> (
+      let depth  := arena.enter b;
+      let answer := match true with
+        | _ when arena.failed b -> false
+        | _ when tag_of b x = tag_of b y -> match tag_of b x with
+          | 1  -> false
+          | 2  -> compare_nat b (first b x) (first b y) 0 = 0
+          | 3  -> same_level b (first b x) (first b y)
+          | 15 -> same_level b x y
+          | 16 -> same_level b x y
+          | 10 -> same_application b x y depth
+          | 11 -> same_binder b 0 x 0 y
+          | 12 -> same_binder b 0 x 0 y
+          | 17 -> same_binder b 0 x 0 y
+          | 34 -> true
+          | 35 -> true
+          | 36 -> same_path   b x y
+          | 39 -> same_fields b x y
+          | 47 -> same_fields b x y
+          | 51 -> same_fields b x y
+          | 53 -> same_fields b x y
+          | 64 -> same_points b x y
+          | 66 -> equal_children b x y
+          | 68 -> arithmetic.same_number  b x y
+          | 69 -> arithmetic.same_product b x y
+          | 70 -> equal_children b x y
+          | 71 -> same_fields b x y
+          // Two proofs of one order are one proof. Nothing can tell them apart, since
+          // an order has no elimination but its refutation.
+          | 72 -> convertible b (first b x) (first b y)
+          | 73 -> equal_children b x y
+          | 74 -> equal_children b x y
+          | 75 -> convertible b (first b x) (first b y)
+          | 65 when faces.same b (third b x) (third b y) -> equal_children b x y
+          | 46 when same_label b x y        -> same_binder b 0 x 0 y
+          | 48 when second b x = second b y -> convertible b (first b x) (first b y)
+          | 76 -> same_transport   b x y
+          | 77 -> same_composition b x y
+          | 84 -> same_glued       b x y
+          | 85 -> same_fields      b x y
+          | _  -> tag_of b x < 9
+        | _ when tag_of b x = 12 -> same_at_input   b x y
+        | _ when tag_of b y = 12 -> same_at_input   b y x
+        | _ when tag_of b x = 47 -> same_components b x y
+        | _ when tag_of b y = 47 -> same_components b y x
+        | _ when tag_of b x = 72 -> same_proof      b x y
+        | _ when tag_of b y = 72 -> same_proof      b y x
+        | _                      -> false;
+      let done := arena.leave b 0;
+      answer
+    )
 
 // A pair and another term of its type are one if their components are.
 let same_components :=
