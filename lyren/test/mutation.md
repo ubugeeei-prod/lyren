@@ -134,9 +134,9 @@ evaluator could not.
   many as the suite without a change, and a million on top.
 
 A change costs a compilation and a run of the suite, and one that needs a native program
-30 ms more. `//std/cmp:spec` with its 65 changes takes a quarter of a second. All 46
-suites of this repository with 19,472 changes take 3 minutes and 40 seconds on four
-processors, most of it for the long suites of `std/regex` and `std/text/unicode`.
+30 ms more. `//std/compress:spec` with its 549 changes takes 11 seconds on four
+processors. All 46 suites of this repository with 19,472 changes take 3 minutes and 40
+seconds there, most of it for the long suites of `std/regex` and `std/text/unicode`.
 
 ## Limits
 
