@@ -1,0 +1,209 @@
+// RUN.UNIT - 26, Initialization and loans and Field updates: once a field moved out of a
+// local, the others stay there, and a write gives the field back.
+
+// a goes, and b is still there to be read, lent and moved.
+let sibling_used := (
+  id := "RUN.UNIT.306",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n + 0
+
+    let main :=
+      | () -> (
+        let p := pair (a := box 1, b := box 2);
+        let x := p.a;
+        let n := look p.b;
+        let y := p.b;
+        (take x, n, take y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 2, 2)", native := pass),
+)
+
+// The write fills the empty field, and then the whole can go.
+let field_given_back := (
+  id := "RUN.UNIT.307",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let sum : pair -> u32 :=
+      | p -> take p.a * 10 + take p.b
+
+    let main :=
+      | () -> (
+        let p := mut (pair (a := box 1, b := box 2));
+        let x := p.a;
+        p.a := box 5;
+        (take x, sum p)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 52)", native := pass),
+)
+
+// Each value of a goes to its own name.
+let field_goes_again := (
+  id := "RUN.UNIT.308",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let p := mut (pair (a := box 1, b := box 2));
+        let x := p.a;
+        p.a := box 5;
+        let y := p.a;
+        p.a := box 6;
+        (take x, take y, take p.a)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5, 6)", native := pass),
+)
+
+// Only one arm moves a. The end drops it where it stayed, and b is there after both.
+let arms_differ := (
+  id := "RUN.UNIT.309",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let turn : u32 -> u32 / alloc, fail oom :=
+      | n -> (
+        let p := pair (a := box 1, b := box 2);
+        let x := match n with
+          | 0 -> take p.a
+          | _ -> 5;
+        x * 10 + take p.b
+      )
+
+    let main := | () -> (turn 0, turn 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(12, 52)", native := pass),
+)
+
+// A field of a field leaves the fields beside it on both levels.
+let inner_field := (
+  id := "RUN.UNIT.310",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let outer := (l : pair, r : box u32)
+
+    let main :=
+      | () -> (
+        let o := outer (l := pair (a := box 1, b := box 2), r := box 3);
+        let x := o.l.a;
+        (take x, take o.l.b, take o.r)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 2, 3)", native := pass),
+)
+
+// The failure comes when x is out and p.b is not. Each of them drops once.
+let failure_between := (
+  id := "RUN.UNIT.311",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let bad : u32 -> u32 / fail u32 :=
+      | 0 -> fail 9
+      | n -> n
+
+    let turn : u32 -> u32 / alloc, fail oom, fail u32 :=
+      | n -> (
+        let p := mut (pair (a := box 1, b := box 2));
+        let x := p.a;
+        p.a   := box (bad n);
+        let y := p.b;
+        take x + take y + take p.a
+      )
+
+    let caught : u32 -> u32 / alloc, fail oom :=
+      | n -> match with attempt (turn n) with
+        | ok v  -> v
+        | err _ -> 90
+
+    let main := | () -> (caught 0, caught 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(90, 7)", native := pass),
+)
+
+// What the new value does is done before p.a is full again.
+let effect_in_value := (
+  id := "RUN.UNIT.312",
+  source := raw """
+    let pair := (a : box u32, b : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let next : mut u32 -> box u32 / state, alloc, fail oom :=
+      | n -> (
+        n := n + 1;
+        box (n + 10)
+      )
+
+    let main :=
+      | () -> (
+        let n := mut (u32 0);
+        let p := mut (pair (a := box 1, b := box 2));
+        let x := p.a;
+        p.a   := next n;
+        (take x, take p.a, take p.b, n + 0)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 11, 2, 1)", native := pass),
+)

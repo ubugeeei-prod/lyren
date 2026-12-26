@@ -1,0 +1,172 @@
+// A field that moves out of a local, as the checker tells. If the local is used again, it
+// has records, see keeps_fields. Then the field leaves its own ones empty, as a whole
+// value does, see vacate_place: the other fields stay, a write may fill the field again,
+// and the end of the local drops what is there by then, whichever way led there.
+
+let release_field :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let local := find_local g b (path_start b node);
+    let kept  := match local with
+      | 0 -> false
+      | _ -> places_owner (local_type g (local - 1));
+    let there := match true with
+      | _ when opposite kept     -> false
+      | _ when gave_away g local -> false
+      | _ when names_pointers g b -> true
+      | _ -> (
+        let at := node_start b node;
+        used_later b (local_name g (local - 1)) at (nodes_at b at)
+      );
+    let (own, record) := match there with
+      | true  -> part_records g b node
+      | false -> (0, 0);
+    match own with
+      | 0 -> release_rest g b node
+      | _ -> match only_slots g own with
+        | true  -> vacate_place g (place_of_type own) record (node_start b node)
+        | false -> release_rest g b node
+  )
+
+// Whether the program names the local again behind a move, or writes it once the value
+// with the move is there. The last move of a field takes the whole record along, so that
+// nothing of it is left for the end of the scope and a call there can be the last one.
+let used_later :=
+  | (b : bytes) (name at node : u32) : bool -> match true with
+    | _ when node = 0                  -> false
+    | _ when node_end b node < at + 1 -> used_later b name at (node_before b node)
+    | _ when writes_local b node -> (
+      let place := path_start b (first_child b node);
+      match same_spelling b place name with
+        | true  -> true
+        | false -> used_later b name at (node_before b node)
+    )
+    | _ when opposite (node_kind b node = tree_name) ->
+      used_later b name at (node_before b node)
+    | _ when node_start b node < at + 1 -> used_later b name at (node_before b node)
+    | _ when same_spelling b node name  -> true
+    | _                                 -> used_later b name at (node_before b node)
+
+// Whether a local with owners has a field that moves and is named beside that. The words
+// of the other fields have to stay then, in every arm that may follow.
+let keeps_fields :=
+  | (g b : bytes) (name ty first : u32) : bool -> match true with
+    | _ when first = 0                  -> false
+    | _ when opposite (is_product ty)   -> false
+    | _ when opposite (holds_owner ty)  -> false
+    | _ -> (
+      let start := node_start b first;
+      let stop  := node_end b (last_sibling b first);
+      match moves_field b name start stop (nodes_at b start) with
+        | false -> false
+        | true  -> match times_named b name start stop (nodes_at b start) 0 with
+          | 0 -> false
+          | 1 -> false
+          | _ -> (
+            let _ := note_cell_use g uses_read;
+            true
+          )
+    )
+
+let needs_place :=
+  | (g b : bytes) (name ty marks first : u32) : bool ->
+    match may_write g b name ty marks first with
+      | true  -> true
+      | false -> keeps_fields g b name ty first
+
+let moves_field :=
+  | (b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when node = 0 -> false
+    | _ when opposite (node_kind b node = tree_select) ->
+      moves_field b name start stop (node_before b node)
+    | _ when opposite (index_proved b node) ->
+      moves_field b name start stop (node_before b node)
+    | _ when opposite (lies_within b node start stop) ->
+      moves_field b name start stop (node_before b node)
+    | _ when same_spelling b (path_start b node) name -> true
+    | _ -> moves_field b name start stop (node_before b node)
+
+let times_named :=
+  | (b : bytes) (name start stop node count : u32) : u32 -> match true with
+    | _ when node = 0 -> count
+    | _ when opposite (node_kind b node = tree_name) ->
+      times_named b name start stop (node_before b node) count
+    | _ when opposite (lies_within b node start stop) ->
+      times_named b name start stop (node_before b node) count
+    | _ when same_spelling b node name ->
+      times_named b name start stop (node_before b node) (count + 1)
+    | _ -> times_named b name start stop (node_before b node) count
+
+// Any other local gives up the whole record, and what is left of it ends here. Nobody can
+// tell this from an end with the local, since no field that has code to run at its end
+// moves this way.
+let release_rest :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let atom  := unwrapped b (first_child b node);
+    let label := next_sibling b (first_child b node);
+    let at    := node_start b node;
+    let (ty, operand) := match true with
+      | _ when node_kind b atom = tree_select -> release_rest g b atom
+      | _ when points_into g b atom           -> not_lowered g at
+      | _                                     -> lower_number g b atom;
+    match true with
+      | _ when generation_failed g      -> (0, 0)
+      | _ when opposite (is_product ty) -> not_lowered g at
+      | _ when shows_product ty         -> not_lowered g at
+      | _ -> (
+        let (own, first) := field_words g b ty 0 (first_field g b ty) label operand;
+        let around       := unwind_count g;
+        let _            := push_rest g b ty 0 operand first at;
+        let word         := named_field g b first (words_of own) at;
+        let _            := drop_above g around at;
+        (own, word)
+      )
+  )
+
+// Whether a raw pointer may name a part of the local. The other fields stay for it, while
+// the records of a local that gives up its value end.
+let points_into :=
+  | (g b : bytes) (name : u32) : bool -> match find_local g b name with
+    | 0 -> false
+    | _ -> match is_storage (local_type g (find_local g b name - 1)) with
+      | true  -> names_pointers g b
+      | false -> false
+
+// 0 before the first question, 1 for no and 2 for yes, behind generate_applied_from.
+let generate_pointers := 60680
+
+let names_pointers :=
+  | (g b : bytes) : bool -> match load_word g generate_pointers with
+    | 1 -> false
+    | 2 -> true
+    | _ -> (
+      let found := names_word b word_from_mut syntax_node_base;
+      let _     := match found with
+        | true  -> store_word g generate_pointers 2
+        | false -> store_word g generate_pointers 1;
+      found
+    )
+
+let names_word :=
+  | (b : bytes) (word node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when prelude_code b node = word       -> true
+    | _                                       -> names_word b word (node + 20)
+
+// The parts from index on that own something wait on the unwind stack, but not the one
+// whose words start at taken.
+let push_rest :=
+  | (g b : bytes) (ty index operand taken at : u32) : u32 -> match true with
+    | _ when generation_failed g       -> 0
+    | _ when index = part_count g ty -> 0
+    | _ -> (
+      let own   := part_type g ty index;
+      let opens := match is_nominal g b ty with
+        | true  -> is_product own
+        | false -> false;
+      let _ := match true with
+        | _ when opposite (owned own) -> 0
+        | _ when opens                -> push_rest g b own 0 operand taken at
+        | _ when operand = taken      -> 0
+        | _ -> push_words g own operand (held_action own) 0 at;
+      push_rest g b ty (index + 1) (operand + words_of own) taken at
+    )
