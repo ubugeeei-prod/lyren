@@ -94,49 +94,50 @@ names outside that rule and declarations from imported modules are mangled to
 1. [memory.lyr](memory.lyr) sets the 4 MiB arena budget.
 2. [output.lyr](output.lyr) buffers Wire v1 JSON and validates/formats names.
 3. [types.lyr](types.lyr) checks and flattens supported types, sums, records and effects.
-4. [builder.lyr](builder.lyr) builds per-function SSA/CFG blocks, renumbers values
-   and blocks in dominance-preserving emission order, and prints Wire v1 JSON.
-5. [heap.lyr](heap.lyr) implements the flat-memory bump allocator, multi-word
+4. [builder.lyr](builder.lyr) builds per-function SSA/CFG blocks.
+5. [func_print.lyr](func_print.lyr) renumbers their values and blocks in
+   dominance-preserving emission order, and prints Wire v1 JSON.
+6. [heap.lyr](heap.lyr) implements the flat-memory bump allocator, multi-word
    `load32`/`store32` and `load8`/`store8` helpers, `cell`/`box` operations, and
    recursive-sum nodes.
-6. [arrays.lyr](arrays.lyr) implements flat-memory arrays (`[a, b]`,
+7. [arrays.lyr](arrays.lyr) implements flat-memory arrays (`[a, b]`,
    `stack.array`), indexing/writes (`xs[i]`, `xs[i] := e`), and slices
    (`xs[a..b]`, `slice.len`/`get`/`at`).
-7. [vectors.lyr](vectors.lyr) implements arena providers (`arena n`),
+8. [vectors.lyr](vectors.lyr) implements arena providers (`arena n`),
    growable vectors (`vector.empty_in`/`push`/`pop`/`len`/`capacity`/`view`),
    and general `len`.
-8. [strings.lyr](strings.lyr) lowers plain and interpolated string literals (via
+9. [strings.lyr](strings.lyr) lowers plain and interpolated string literals (via
    [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)),
    dynamic `log`, string equality/ordering, and `string.view`/`str.len`/`str.get`.
-9. [str_rt.lyr](str_rt.lyr) emits on-demand Wire v1 `rt_str_*` helpers for
+10. [str_rt.lyr](str_rt.lyr) emits on-demand Wire v1 `rt_str_*` helpers for
    allocation, copying, decimal formatting, byte comparison, and spelled printing.
-10. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
-11. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
+11. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
+12. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
     comparison, logical and conversion operations.
-12. [bounded.lyr](bounded.lyr) lowers `checked`/`overflowing`/`saturating` arithmetic
+13. [bounded.lyr](bounded.lyr) lowers `checked`/`overflowing`/`saturating` arithmetic
     and plain-literal `log "..."`.
-13. [adts.lyr](adts.lyr) lowers zero fillers, `option`, `result`, sums,
+14. [adts.lyr](adts.lyr) lowers zero fillers, `option`, `result`, sums,
     records (with default initializers), projections and pattern classification.
-14. [effects.lyr](effects.lyr) lowers single-payload catchable `fail e`,
+15. [effects.lyr](effects.lyr) lowers single-payload catchable `fail e`,
     `with attempt` / `with (attempt E)` / `let _ := with attempt;`, `x?`, and
     tagged-return calling/propagation conventions.
-15. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
-16. [closures.lyr](closures.lyr) collects captures and lowers lambdas, first-class
+16. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
+17. [closures.lyr](closures.lyr) collects captures and lowers lambdas, first-class
     function references, partial/over-applications, and closure dispatch calls.
-17. [closure_emit.lyr](closure_emit.lyr) emits lifted `cl_<id>` closures,
+18. [closure_emit.lyr](closure_emit.lyr) emits lifted `cl_<id>` closures,
     partial-application wrappers, and `cl_apply_<d>` dispatchers.
-18. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
+19. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
     bindings, tuples, calls and tail calls.
-19. [unions.lyr](unions.lyr) lowers anonymous sums `(a | b)` (`inl`/`inr`),
+20. [unions.lyr](unions.lyr) lowers anonymous sums `(a | b)` (`inl`/`inr`),
     copies of values that hold flat-memory arrays, and nominal types with
     constructor clauses.
-20. [program_print.lyr](program_print.lyr) checks printable Program-mode types
+21. [program_print.lyr](program_print.lyr) checks printable Program-mode types
     and emits CFG/SSA value-printing IR for scalars, `string`/`str`, tuples,
     labeled products, `new t` (including constructor clauses), records, record
     families, `option`, `result`, `(a | b)`, and copy sums.
-21. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+22. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
     and Wire v1 runtime helper and `main` wrapper emission.
-22. [main.lyr](main.lyr) is the filter entry point.
+23. [main.lyr](main.lyr) is the filter entry point.
 
 [properties.lyr](properties.lyr) comes before the builder. It lists what this filter
 relies on beyond a form. A node, a builtin, a type or an effect that it does not know is
