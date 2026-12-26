@@ -38,6 +38,8 @@ are missing. If nobody listens at a port, `connect` says `refused`.
 
 [echo.lyr](../../../tests/next/tcp/echo.lyr) is a server and its client in one program,
 as two tasks of a `join`.
+[crew.lyr](../../../tests/next/tcp/crew.lyr) answers on several
+[workers](../../generate/turns.md#tasks-with-connections), which all accept from one listener.
 
 ## What this version does not do
 

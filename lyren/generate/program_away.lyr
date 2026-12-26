@@ -12,10 +12,16 @@
 // and both have, since threads share their descriptors. A text that was there before the
 // thread began has the same key in both memories and needs none.
 //
+// A task with connections waits in a loop of its own. It has a request more there, for the
+// end of a second pipe, which the caller closes to give the task up. Such a task cannot run
+// again, so it ends the program where another one would do that.
+//
 // Word 5 of the request is 9 and word 8 the scope, which gets the worker back. Word 7 is
 // the number of the thread, then zero once there is a result, or away_again. Word 9 is a
 // block: how many further words the result has, the frame, which words are texts, the
-// file for these or zero, and room for all the words.
+// file for these or zero, one more than the writing end of the second pipe or zero, and
+// room for all the words. In the worker word 8 is the request for the second pipe or zero.
+
 let away_kind := 9
 
 // More than the number of any thread.
@@ -23,8 +29,10 @@ let away_again := 17
 
 // How many workers the scope may still ask for, or zero if the task has to start here.
 // Where all of them are taken, one that has ended is free again.
+// A task that cannot run again stays if it would ask an arena for all that it makes.
 let away_spare :=
-  | (m : bytes) (scope : u32) : u32 -> match block_word m scope 5 with
+  | (m : bytes) (scope once : u32) : u32 -> match block_word m scope 5 with
+    | _ when 0 < once * word_at m 0 -> 0
     | 0 -> away_ended m scope (word_at m machine_loop_base)
     | _ -> block_word m scope 5
 
@@ -67,9 +75,10 @@ let clear_rest :=
       clear_rest record (at + 8)
     )
 
-// The file for texts and one more, 1 if the result has none, or zero without a file.
+// The file for texts and one more, 1 if there are none, or zero without a file. The reason
+// of a task that cannot run again is one.
 let away_file :=
-  | (texts : u32) : u32 -> match texts with
+  | (texts once : u32) : u32 -> match texts + once with
     | 0 -> 1
     | _ -> (
       let file := host_memfd "texts\x00";
@@ -81,42 +90,57 @@ let away_file :=
 // Copy the program. Return zero in the worker, 1 in the caller and 2 if the system has
 // no thread to give.
 let away_spawn :=
-  | (m : bytes) (request child scope further texts : u32) : u32 -> (
+  | (m : bytes) (request child scope further texts once : u32) : u32 -> (
     let (reader, writer) := host_pipe 0;
-    let file := match host_failed reader with
+    let (stop, stopper)  := stop_pipe reader once;
+    let file := match host_failed stop with
       | true  -> 0
-      | false -> away_file texts;
-    match file with
-      | 0 when host_failed reader -> 2
-      | 0 -> 2 + 0 * close_pipe reader writer
+      | false -> away_file texts once;
+    let handle := match file with
+      | 0 -> 4294967295
+      | _ -> host_spawn (writer + 1);
+    match true with
+      | _ when handle = 0 -> (
+        let _ := set_word m machine_away (file + once * away_once);
+        let _ := away_enter m 0;
+        let _ := away_providers m (word_at m 12);
+        0 * block_put m request 8 (away_watch m stop once)
+      )
+      | _ when host_failed handle -> (
+        let _ := match file with
+          | 0 -> 0
+          | _ -> close_pipe (file - 1) 0;
+        let _ := match host_failed stop with
+          | true  -> 0
+          | false -> close_pipe stop stopper;
+        match host_failed reader with
+          | true  -> 2
+          | false -> 2 + 0 * close_pipe reader writer
+      )
       | _ -> (
-        let handle := host_spawn (writer + 1);
-        match true with
-          | _ when handle = 0 -> (
-            let _ := set_word m machine_away file;
-            let _ := away_enter m 0;
-            away_providers m (word_at m 12)
-          )
-          | _ when host_failed handle -> (
-            let _ := close_pipe (file - 1) 0;
-            2 + 0 * close_pipe reader writer
-          )
-          | _ -> (
-            let block := block_new m (further + 5);
-            let _     := block_put m block   0 further;
-            let _     := block_put m block   1 child;
-            let _     := block_put m block   2 texts;
-            let _     := block_put m block   3 (file - 1);
-            let _     := block_put m request 5 away_kind;
-            let _     := block_put m request 7 handle;
-            let _     := block_put m request 8 scope;
-            let _     := block_put m request 9 block;
-            let _     := block_put m scope 5 (block_word m scope 5 - 1);
-            let _     := begin_wait m request reader;
-            1
-          )
+        let block := block_new m (further + 6);
+        let _     := block_put m block   0 further;
+        let _     := block_put m block   1 child;
+        let _     := block_put m block   2 texts;
+        let _     := block_put m block   3 (file - 1);
+        let _     := block_put m block   4 (once * (stopper + 1));
+        let _     := block_put m request 5 away_kind;
+        let _     := block_put m request 7 handle;
+        let _     := block_put m request 8 scope;
+        let _     := block_put m request 9 block;
+        let _     := block_put m scope 5 (block_word m scope 5 - 1);
+        let _     := begin_wait m request reader;
+        1
       )
   )
+
+// The second pipe, zeros for a task that needs none, or an error.
+let stop_pipe :=
+  | (reader once : u32) : (u32, u32) -> match host_failed reader with
+    | true  -> (reader, 0)
+    | false -> match once with
+      | 0 -> (0, 0)
+      | _ -> host_pipe 0
 
 // The worker has a loop of its own, without the requests of the caller, and no output.
 let away_enter :=
@@ -126,6 +150,50 @@ let away_enter :=
       let _ := set_word m (machine_loop_base + i * 4) 0;
       away_enter m (i + 1)
     )
+
+// The first request of the loop of a worker waits until the caller gives the task up.
+let away_watch :=
+  | (m : bytes) (stop once : u32) : u32 -> match once with
+    | 0 -> 0
+    | _ -> (
+      let request := loop_submit m 0 0;
+      let _       := begin_wait m request stop;
+      request
+    )
+
+// Give the task its turns until it is done. Return the first word of its result.
+let away_alone :=
+  | (m : bytes) (request status value : u32) : u32 -> (
+    let ticket := block_word m request 8;
+    match status with
+      | 3 -> match block_word m ticket 6 with
+        | 0 -> (
+          let (_, _) := resume m value 1;
+          let _      := away_leave m ticket;
+          host_finish ""
+        )
+        | _ -> (
+          let (after, given) := resume m value 0;
+          away_alone m request after given
+        )
+      | _ -> (
+        let _ := match ticket with
+          | 0 -> 0
+          | _ -> away_leave m ticket;
+        value
+      )
+  )
+
+// All threads share their descriptors, so the worker closes those of its loop.
+let away_leave :=
+  | (m : bytes) (ticket : u32) : u32 -> (
+    let _ := match block_word m ticket 6 with
+      | 0 -> 0
+      | _ -> end_wait m ticket;
+    match word_at m loop_queue with
+      | 1 -> 0
+      | _ -> host_close (word_at m loop_queue - 2)
+  )
 
 // No handle names one of the first count providers from now on, but for the heap, so a
 // request for one of them ends the worker.
@@ -178,10 +246,11 @@ let away_give :=
 let away_text :=
   | (m : bytes) (key : u32) : u32 -> (
     let (start, length) := text_span m key;
-    let (failed, _)     := give_rest m (word_at m machine_away - 1) start length;
+    let file            := word_at m machine_away % away_once - 1;
+    let (failed, _)     := give_rest m file start length;
     match failed with
       | 0 -> length
-      | _ -> process_exit 2
+      | _ -> machine_stop m "The result of a task could not be written" "" "" 1
   )
 
 // Take the worker of a request from the system, and wait for it if it still runs. The
@@ -194,13 +263,19 @@ let away_join :=
     let _     := match block_word m request 6 with
       | 0 -> 0
       | _ -> end_wait m request;
+    let once  := block_word m block 4;
     let words := waiting_records away_records;
     let (ended, _) := host_join (block_word m request 7, words);
     let status := match ended with
       | 0 -> away_octets m block words
       | _ -> ended;
+    let _ := match ended / away_reason with
+      | 0 -> 0
+      | _ -> away_said m (block_word m block 3) (ended % away_reason);
     let _ := close_pipe (block_word m block 3) 0;
+    let _ := close_stop m block;
     match status with
+      | 2 when 0 < once -> machine_full m "text space"
       | 0 -> (
         let count := block_word m block 0 + 1;
         let _     := away_result m block words count;
@@ -213,11 +288,23 @@ let away_join :=
       | _ -> machine_stop m "A task ended on its worker without a result" "" "" 1
   )
 
+// Say why a task that cannot run again has ended the program.
+let away_said :=
+  | (m : bytes) (file status : u32) : u32 -> (
+    let _     := machine_flush m 1;
+    let _     := host_seek (file, 0, 0);
+    let count := host_read (file, machine_output_base, 4096, m);
+    let _     := match host_failed count with
+      | true  -> 0
+      | false -> set_word m 48 count;
+    machine_stop_said m status
+  )
+
 let away_result :=
   | (m : bytes) (block : u32) (words : bytes) (count : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let _ := block_put m block (count + 3) (word_at words (count * 4 - 4));
+      let _ := block_put m block (count + 4) (word_at words (count * 4 - 4));
       away_result m block words (count - 1)
     )
 
@@ -264,7 +351,7 @@ let away_take :=
       | _ when length = away_known ->
         away_take m block words (i + 1) (next + 1) (texts / 2) start
       | _ -> (
-        let _ := block_put m block (i + 4) (text_over m start length);
+        let _ := block_put m block (i + 5) (text_over m start length);
         away_take m block words (i + 1) (next + 1) (texts / 2) (start + length)
       )
   )
@@ -288,7 +375,7 @@ let away_finish :=
         | 0 -> (
           let (_, _) := resume m child 1;
           let _ := away_kept m block 0 further;
-          block_word m block 4
+          block_word m block 5
         )
         | _ -> (
           let (_, value) := resume m child 0;
@@ -303,18 +390,22 @@ let away_kept :=
   | (m : bytes) (block i further : u32) : u32 -> match i < further with
     | false -> 0
     | true  -> (
-      let _ := keep m i (block_word m block (i + 5));
+      let _ := keep m i (block_word m block (i + 6));
       away_kept m block (i + 1) further
     )
 
-// Nobody can stop a thread, so the scope waits for its end. A task that has to run
+// Nobody can stop a thread, so the scope waits for its end. One with connections ends at
+// its next turn, and its result, if it has one by then, goes. A task that has to run
 // again still does so: with one worker it would have ended before anyone gave it up, and
 // taken its room from the arena.
 let away_cancel :=
   | (m : bytes) (request : u32) : u32 -> match block_word m request 5 with
     | 9 -> (
-      let _     := away_settled m request;
       let block := block_word m request 9;
+      let _     := match block_word m block 4 with
+        | 0 -> 0
+        | _ -> away_give_up m request block;
+      let _     := away_settled m request;
       let given := match block_word m request 7 with
         | 0 -> 1
         | _ -> 0;
@@ -322,6 +413,34 @@ let away_cancel :=
       block_drop m block
     )
     | _ -> driver_cancel m request
+
+// The program ends once all its workers have. One that waits for a connection does so
+// when this pipe closes, see program_away.lyr.
+let stop_workers :=
+  | (m : bytes) (request : u32) : u32 -> match request with
+    | 0 -> 0
+    | _ -> (
+      let _ := match block_word m request 5 = away_kind with
+        | false -> 0
+        | true  -> close_stop m (block_word m request 9);
+      stop_workers m (block_word m request 4)
+    )
+
+let close_stop :=
+  | (m : bytes) (block : u32) : u32 -> match block_word m block 4 with
+    | 0 -> 0
+    | _ -> (
+      let _ := host_close (block_word m block 4 - 1);
+      block_put m block 4 0
+    )
+
+// The result is not for anyone, and a worker without one has written none.
+let away_give_up :=
+  | (m : bytes) (request block : u32) : u32 -> (
+    let _ := close_stop m block;
+    let _ := block_put  m block 2 0;
+    away_join m request
+  )
 
 // Between machine_kept_base and machine_away.
 let away_kept_words := 39

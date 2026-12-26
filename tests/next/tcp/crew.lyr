@@ -1,0 +1,56 @@
+// A server on three workers. Each guest sends a letter and gets back how long the text is
+// that a worker makes of it. That text needs more than the 15 MiB that a program with
+// workers has, unless --memory asks for a size.
+let env.std.net.tcp
+let env.std.host.(io_error)
+
+let main :=
+  | () -> tcp.listen "127.0.0.1" 0 serve
+
+let serve :=
+  | (at : tcp.listener) -> with (scope 3) (
+    let port := match tcp.port_of at with
+      | ok n  -> n
+      | err _ -> 0;
+    let first  := fork (future (answer_one at));
+    let second := fork (future (answer_one at));
+    let (a, b) := (join (future (ask port), future (ask port))).await;
+    let told   := first.await + second.await;
+    (a, b, told)
+  )
+
+let answer_one : tcp.listener -> u32 / async, net, alloc, diverge :=
+  | at -> match tcp.accept at answer with
+    | ok _  -> 1
+    | err _ -> 0
+
+let answer : tcp.stream -> () / async, net, alloc, diverge :=
+  | peer -> match tcp.read peer 1 with
+    | err _ -> ()
+    | ok _  -> (
+      let n := str.len (string.view (doubled 23 "x"));
+      let _ := tcp.write peer (str.bytes (string.view "${u32 n}"));
+      ()
+    )
+
+let doubled : u32 -> string -> string / alloc, diverge :=
+  | 0 text -> text
+  | n text -> doubled (n - 1) "${text}${text}"
+
+let ask : u32 -> string / async, net, diverge :=
+  | port -> match tcp.connect "127.0.0.1" port call with
+    | ok text -> text
+    | err _   -> "nobody answers"
+
+let call : tcp.stream -> string / async, net, diverge :=
+  | peer -> (
+    let _ := tcp.write peer (bytes "x");
+    match tcp.read peer 100 with
+      | err _   -> "it hung up"
+      | ok data -> spelled data
+  )
+
+let spelled : bytes -> string :=
+  | data -> match str.from_utf8 data with
+    | ok text -> "${text}"
+    | err _   -> "no text"

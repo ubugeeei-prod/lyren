@@ -337,7 +337,7 @@ let fork_task :=
         | false -> (
           let _   := check_crossing e given (retains b e argument) at;
           let _   := match retains b e argument with
-            | true  -> note_leaving b e head given
+            | true  -> note_leaving b e head argument given
             | false -> 0;
           let all := merge_words e (type_effects e scope) (type_effects e given);
           let _   := store_word e (scope + 12) all;
@@ -354,12 +354,20 @@ let fork_task :=
 // has. What it does there is lost but for its result, so only effects that end with the
 // task are allowed, and what it captures it has for itself or only reads. The source
 // writes the future at the fork, so all that is known.
+//
+// A connection belongs to the whole process, so what a task does with one is not lost. But
+// it happens once, so such a task cannot start again. The name future tells that.
 let note_leaving :=
-  | (b e : bytes) (head future : u32) : u32 -> match true with
-    | _ when opposite (node_kind b head = tree_name)               -> 0
-    | _ when opposite (type_second e future = captures_cross)      -> 0
-    | _ when opposite (stays_inside e (type_effects e future)) -> 0
-    | _ -> defer b e (leaves_worker head) 0
+  | (b e : bytes) (head argument future : u32) : u32 -> match true with
+    | _ when opposite (node_kind b head = tree_name)          -> 0
+    | _ when opposite (type_second e future = captures_cross) -> 0
+    | _ when stays_inside e (type_effects e future) -> defer b e (leaves_worker head) 0
+    | _ when talks_only e (type_effects e future)   -> (
+      let word := first_child b (unwrapped b argument);
+      let _    := defer b e (leaves_worker head) 0;
+      defer b e (leaves_worker word) 0
+    )
+    | _ -> 0
 
 let stays_inside :=
   | (e : bytes) (effects : u32) : bool -> (
@@ -368,6 +376,11 @@ let stays_inside :=
       | true  -> false
       | false -> mask_within (effect_bits effects) quiet 1
   )
+
+// Whether such a computation asks the host as well, and only for connections.
+let talks_only :=
+  | (e : bytes) (effects : u32) : bool ->
+    stays_inside e (row_less e effects (request_of host_net))
 
 // The provider around a scope serves its tasks, and an await may run all of them
 // that wait. So the box that it gives may lie in the arena of that provider, which

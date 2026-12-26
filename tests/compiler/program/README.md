@@ -60,6 +60,10 @@ Each of these changes makes the suite fail:
   for the next vector.
 - A text of a worker that keeps its key, or octets that the caller does not take: spread_texts
   prints another text. If it leaves a file open, `again` runs out of descriptors.
+- A worker with a loop that keeps its queue, or a caller that keeps a pipe for it:
+  spread_talks runs out of descriptors. One that nobody stops: it never ends.
+- A task with connections that starts again at home when its worker is full: full_beside
+  waits for a second caller.
 - A task that leaves although it writes to a vector around it: spread counts the tasks
   that may leave.
 - A task that leaves although a call of it writes to a place around it or waits: at_home

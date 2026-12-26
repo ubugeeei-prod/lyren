@@ -255,8 +255,8 @@ of that what it touches. `--memory` in front of the files gives it 16, 32, 64, 1
 or 1,024 MiB, as `lyr exec --native --memory 64 FILE...` does. The fuel grows with the
 memory. Linux starts no program that asks for more than the computer has. A unit with this
 option always takes the generator, since a program of `next_coda` has a size of its own. A
-program with [other workers](../generate/turns.md#tasks-on-other-workers) has 15 MiB and
-takes no `--memory`.
+program with [other workers](../generate/turns.md#tasks-on-other-workers) has 15 MiB
+without `--memory`, since each worker starts with a look at all of it.
 
 A `main` that gives an [exit](../.x/spec/30-execution.md#program-entry) says the
 status of the program itself, also in the evaluator. Any other program ends with the

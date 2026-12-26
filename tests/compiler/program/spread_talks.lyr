@@ -1,0 +1,200 @@
+// Tasks with connections that go to other workers, each with a loop of its own. They wait
+// for one port beside each other, and one that nobody calls ends with its scope. The
+// program says the same with one worker.
+let open_port : string -> u32 -> result u32 u32 / net
+
+let read_port : u32 -> result u32 u32 / net
+
+let drop_peer : u32 -> result () u32 / net
+
+let take_peer : u32 -> result u32 u32 / async, net
+
+let call_peer : string -> u32 -> result u32 u32 / async, net
+
+let hear_peer : u32 -> u32 -> result bytes u32 / async, net
+
+let tell_peer : u32 -> bytes -> result u32 u32 / async, net
+
+let pass_time : u32 -> u32 -> () / async
+
+let main :=
+  | () -> (
+    let port   := number_of (open_port "127.0.0.1" 0);
+    let number := number_of (read_port port);
+    log "answered ${answered port number}";
+    log "greeted ${greeted port number}";
+    log "refused ${number_of (refused port)}";
+    more port number;
+    log "closed ${number_of (call_peer "127.0.0.1" number)}"
+  )
+
+let more : u32 -> u32 -> () / async, net, alloc, state, log, diverge :=
+  | port number -> (
+    log "again ${again port number 1100 0}";
+    log "at home ${at_home port number}";
+    let _ := drop_peer port;
+    ()
+  )
+
+let number_of : result u32 u32 -> u32 :=
+  | ok n  -> n
+  | err e -> e + 100000
+
+// Three tasks take twelve callers, whoever comes first. A caller that sends an x ends the
+// task that takes it.
+let answered : u32 -> u32 -> u32 / async, net, diverge :=
+  | port number -> with (scope 4) (
+    let first  := fork (future (serves port 0));
+    let second := fork (future (serves port 0));
+    let third  := fork (future (serves port 0));
+    let told := calls number 12 0;
+    let _    := calls_last number 3;
+    told * 100 + first.await + second.await + third.await
+  )
+
+let serves : u32 -> u32 -> u32 / async, net, diverge :=
+  | port n -> match take_peer port with
+    | err e   -> e
+    | ok peer -> (
+      let more := match heard peer with
+        | ok part when 0 < slice.len part -> (
+          let _ := tell_peer peer part;
+          bool_of part
+        )
+        | _ -> false;
+      let _ := drop_peer peer;
+      match more with
+        | true  -> serves port (n + 1)
+        | false -> n
+    )
+
+let bool_of : bytes -> bool :=
+  | part when slice.len part = 5 -> true
+  | _                            -> false
+
+// A race on a worker: the five seconds never pass.
+let heard : u32 -> result bytes u32 / async, net :=
+  | peer -> (
+    race (
+      future (hear_peer peer 100),
+      future (silence ())
+    )
+  ).await
+
+let silence : () -> result bytes u32 / async :=
+  | () -> (
+    pass_time 5 0;
+    err 1
+  )
+
+let calls : u32 -> u32 -> u32 -> u32 / async, net, diverge :=
+  | _      0 n -> n
+  | number k n -> (
+    let (a, b) := (
+      join (future (call number "hello"), future (call number "world"))
+    ).await;
+    calls number (k - 2) (n + div (a + b) 5)
+  )
+
+let calls_last : u32 -> u32 -> u32 / async, net, diverge :=
+  | _      0 -> 0
+  | number k -> (
+    let _ := call number "x";
+    calls_last number (k - 1)
+  )
+
+let call : u32 -> string -> u32 / async, net :=
+  | number text -> match call_peer "127.0.0.1" number with
+    | err e   -> e
+    | ok peer -> (
+      let _ := tell_peer peer (str.bytes (string.view text));
+      let n := match hear_peer peer 100 with
+        | ok part -> u32 (slice.len part)
+        | err e   -> e;
+      let _ := drop_peer peer;
+      n
+    )
+
+// The result has a new text, and one that was there before.
+let greeted : u32 -> u32 -> string / async, net, diverge :=
+  | port number -> with (scope 2) (
+    let guest := fork (future (names port "guest"));
+    let n     := call number "Ada";
+    let (name, role, k) := guest.await;
+    "${n} ${name} ${role} ${k}"
+  )
+
+let names : u32 -> string -> (string, string, u32) / async, net, diverge :=
+  | port role -> match take_peer port with
+    | err _   -> ("nobody", role, 0)
+    | ok peer -> (
+      let name := match hear_peer peer 100 with
+        | ok part -> spelled part
+        | err _   -> "silence";
+      let _ := tell_peer peer (bytes "ok");
+      let _ := drop_peer peer;
+      (name, role, 1)
+    )
+
+let spelled : bytes -> string :=
+  | part -> match str.from_utf8 part with
+    | ok text -> "Mx ${text}"
+    | err _   -> "no text"
+
+// Nobody calls. The task ends all the same once the scope has failed.
+let refused : u32 -> result u32 u32 / async, net, diverge :=
+  | port -> with attempt (
+    with (scope 3) (
+      let first  := fork (future (serves port 0));
+      let second := fork (future (serves port 0));
+      let third  := fork (future (refuse 7));
+      third.await + first.await + second.await
+    )
+  )
+
+let refuse : u32 -> u32 / async, fail u32 :=
+  | n -> (
+    pass_time 0 3000000;
+    fail n
+  )
+
+// More scopes than there are threads, and each closes what it opened.
+let again : u32 -> u32 -> u32 -> u32 -> u32 / async, net, diverge :=
+  | _    _      0 n -> n
+  | port number k n -> (
+    let one := with (scope 2) (
+      let guest := fork (future (serves port 0));
+      let told  := calls number 2 0;
+      let _     := calls_last number 1;
+      told + guest.await
+    );
+    again port number (k - 1) (n + one)
+  )
+
+// An arena counts what it grants, so a task that names one stays here.
+let few := arena 100
+
+let at_home : u32 -> u32 -> u32 / async, net, alloc, state, diverge :=
+  | port number -> with (scope 2) (
+    let guest := fork (future (stored port));
+    let told  := call number "hello";
+    told + guest.await
+  )
+
+let stored : u32 -> u32 / async, net, alloc, state, diverge :=
+  | port -> (
+    let n  := serves_one port;
+    let xs := mut (vector.empty_in few ());
+    vector.push n xs;
+    vector.len xs
+  )
+
+let serves_one : u32 -> u32 / async, net :=
+  | port -> match take_peer port with
+    | err e   -> e
+    | ok peer -> (
+      let _ := hear_peer peer 100;
+      let _ := tell_peer peer (bytes "hi");
+      let _ := drop_peer peer;
+      1
+    )

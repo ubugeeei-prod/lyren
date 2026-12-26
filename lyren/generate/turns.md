@@ -130,6 +130,11 @@ tries again at the turn of the task, and waits once more if another task was fas
 two tasks can wait for callers of one port. A given-up request took no caller and no
 bytes, and the next task that asks gets them.
 
+Of the tasks of a worker that want a caller of one port, only one waits for the system.
+The others stand in line, and the first hands the wait on once it has its caller or is
+given up. So a caller wakes one task of each worker, not all of them, and a worker is less
+likely to take several callers that come at once.
+
 `epoll` takes a descriptor once, but one task may read a connection while another one
 writes to it. So each wait has a copy of the descriptor, which goes with the request.
 
@@ -169,13 +174,12 @@ does so if
 
 - its scope states a number, and fewer than `n - 1` of its tasks run elsewhere,
 - the source writes the future at the fork, as in `fork (future (e))`,
-- its effects are at most `async`, `diverge`, `state` and `alloc`. A `log`, a failure or
-  a request to the host would be lost,
+- its effects are at most `async`, `diverge`, `state`, `alloc` and `net`. A `log`, a failure
+  or another request to the host would be lost,
 - it changes no place that it captures and does not own. It may read them,
 - its result is a number, a `fin`, a `bool`, `()`, an enumeration, a text or a product of
   these with at most 32 words,
-- it never pauses. Nobody can stop a thread, so a task that sleeps would hold up the end
-  of a scope that gives it up.
+- it never pauses, or it has [connections](#tasks-with-connections).
 
 Every other task runs on the worker of the scope, as all do without a number. The same
 holds if the system has no thread to give, for 16 of them run already, and for a scope
@@ -199,8 +203,45 @@ so in a scope that fails too, so the arena has granted the same as with one work
 scope asks for one worker less from then on. A worker has fuel of its own. If that ends,
 the program ends with status 1.
 
+### Tasks with connections
+
+A task with `net` in its row waits in a loop of its own, with its own `epoll`, `join` and
+`race`. So a server answers on as many workers as its scope states, and all of them take
+their callers from one port:
+
+```lyren
+let serve : tcp.listener -> () / async, net, diverge :=
+  | at -> with (scope 4) (
+    let first  := fork (future (answer_all at));
+    let second := fork (future (answer_all at));
+    let third  := fork (future (answer_all at));
+    answer_all at;
+    first.await;
+    second.await;
+    third.await
+  )
+```
+
+What such a task said to another program cannot be said again. So it never runs a second
+time, and these rules hold for it alone:
+
+- It stays if it names a [declared arena](../.x/spec/25-placement.md), itself or through
+  another function, if it captures a vector or if the scope lies in a `with (alloc r)`. An
+  arena around it could count what it asks for only at home.
+- If a table of its worker is full, or its texts have no room in the caller, the program
+  ends with status 3 and says what is full, as with one worker.
+- A scope that gives it up closes a pipe, on which the loop of the worker waits too. The
+  task ends at its next turn and drops what it holds. One that computes without a pause
+  goes on until then. If the program ends early with a reason of its own, it closes these
+  pipes as well. After a trap or without fuel it cannot, and then waits for the tasks.
+- One that waits for a time alone, without `net`, stays, since it needs no thread.
+
+### What a thread costs
+
 The copy has its price for each task: about 0.3 milliseconds on a server of 2025, and up to
-0.5 more for each MiB that the program has used. So state a number where the tasks compute
+0.5 more for each MiB that the program has used. With
+[`--memory`](program.md) of 256 MiB it takes about 3 milliseconds. That suits a server, whose
+tasks start once, and gives each of its workers as much room. So state a number where the tasks compute
 for longer than that. If the tasks of a function cannot lie in the machine, for example
 since it has too many variables, they all stay, as if the scope had no number.
 
