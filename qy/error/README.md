@@ -43,7 +43,7 @@ agents. Run the commands from the root of the repository in Bash. Build the tool
 work=$(dirname "$(cat .work/boot-path)") bin=.work/error-quality/tools
 mkdir -p "$bin"
 for tool in collect replay score; do
-  bash .x/join.sh evals/error-quality/$tool.lyr | "$work/bind" | "$work/link" > "$bin/$tool"
+  bash .x/join.sh qy/error/$tool.lyr | "$work/bind" | "$work/link" > "$bin/$tool"
   chmod 700 "$bin/$tool"
 done
 ```
@@ -82,7 +82,7 @@ Each judge and each repairer reads one packet and took about 85,000 tokens and a
    the same files:
 
    ```bash
-   .work/error-quality/tools/replay r1 >> evals/error-quality/repairs/1.tsv
+   .work/error-quality/tools/replay r1 >> qy/error/repairs/1.tsv
    ```
 
 4. Write the report:
