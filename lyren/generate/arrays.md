@@ -316,7 +316,7 @@ takes one or two bytes of its block, also in a slice, a table, `stack.array` and
   [small_places.lyr](small_places.lyr), so the callee writes there as to any other place.
   Only a program with such a loan pays for the question.
 - **Cost.** 100,000 `u8` take 100,000 bytes, where they took 400,000. A loop that adds
-  the elements of a slice, a guard on its index included, takes 1,441 steps of the fuel
+  the elements of a slice, a guard on its index included, takes 1,441 instructions of B0
   for each `u8`, 1,618 for a `u16` and 1,614 for a `u32`.
 - **Not yet.** A tuple, a record, an option and a sum take a word for each part and tag,
   a `fin` of 65,537 to 16,777,216 codes a whole word and a `fin 1` a byte.

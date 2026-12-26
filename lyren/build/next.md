@@ -252,9 +252,9 @@ some notes
 
 A program of the generator has 256 MiB for its [machine](../generate/program.md) and takes
 of that what it touches. `--memory` in front of the files gives it 16, 32, 64, 128, 256, 512
-or 1,024 MiB, as `lyr exec --native --memory 64 FILE...` does. The fuel grows with the
-memory. Linux starts no program that asks for more than the computer has. A unit with this
-option always takes the generator, since a program of `next_coda` has a size of its own. A
+or 1,024 MiB, as `lyr exec --native --memory 64 FILE...` does. Linux starts no program
+that asks for more than the computer has. A unit with this option always takes the
+generator, since a program of `next_coda` has a size of its own. A
 program with [other workers](../generate/turns.md#tasks-on-other-workers) has 15 MiB and
 takes no `--memory`.
 
@@ -265,14 +265,17 @@ with `main failed with oom`, and a full table of its [machine](../generate/progr
 is 3 with `Not completed: the text space is full`. It names no place, since a program
 does not know its source. About 1,900 calls of a small function may wait for one
 another, and one more is 3 with `Not completed: the call stack is full`. A function that
-calls itself last is a loop and waits for nothing. After 1,280 billion instructions the
-program ends with 1 and `Out of fuel`.
+calls itself last is a loop and waits for nothing.
+
+A loop without an end runs until somebody stops the program. Only one that
+[the process linker](../generate/program.md#through-coda) makes, since it reads a file or
+does more with the system than to write, ends with 1 and `Out of fuel` after 1,280 billion
+instructions of B0, which can be a few seconds.
 
 A program of the direct Coda way ends as any
 [program of Coda](../../coda/system/README.md#how-a-program-ends) when its stack is
-full: with 2 and `total: Out of stack`, after far more waiting calls. `next_coda`
-counts no steps, so nothing ends a loop without an end. A unit whose `main` may fail
-takes the way of the generator, so its program says which failure it was.
+full: with 2 and `total: Out of stack`, after far more waiting calls. A unit whose
+`main` may fail takes the way of the generator, so its program says which failure it was.
 
 The generator compiles less than the evaluator runs. It says N38 at the first
 part that it lacks, and N39 where it reaches one of its

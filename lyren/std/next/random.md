@@ -102,6 +102,3 @@ reference evaluator too.
 
 - **Shuffling.** It gives a list and a source, and a native program cannot give a pair with
   a list in it yet. So there is no `shuffle`.
-- **Long native runs.** A program has fuel for about 900,000 calls of `next` of
-  PCG32, 1,200,000 of the other two, and 370,000 of `between`. Then it ends with
-  `Out of fuel`.
