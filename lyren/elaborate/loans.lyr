@@ -115,6 +115,8 @@ let elements := new (u32, u32, u32)
 // behind them has those of the path in focus, see spans.lyr.
 let elaborate_fields_base := 34004
 
+let elaborate_store_loan  := 65832
+
 let whole_fields          := 4294901760
 
 let whole_place           := elements (0, most_word, whole_fields)
@@ -171,6 +173,8 @@ let copy_elements :=
     let _      := store_word e (elaborate_fields_base + i * 4) fields;
     let raised := get (e, elaborate_raised_loan + from);
     let _      := put (e, elaborate_raised_loan + i, raised);
+    let stored := get (e, elaborate_store_loan + from);
+    let _      := put (e, elaborate_store_loan + i, stored);
     store_word e (row + 16) (load_word e (source + 16))
   )
 
@@ -191,6 +195,7 @@ let lend_elements :=
         let _   := store_word e (row + 12) last;
         let _   := store_word e (elaborate_fields_base + i * 4) fields;
         let _   := put (e, elaborate_raised_loan + i, 0);
+        let _   := put (e, elaborate_store_loan  + i, 0);
         let _   := store_word e (row + 16) 0;
         store_word e 52 (i + 1)
       )
@@ -297,6 +302,8 @@ let same_loan :=
       | _ when opposite (fields = others) -> false
       | _ when opposite (get (e, elaborate_raised_loan + left) =
         get (e, elaborate_raised_loan + right)) -> false
+      | _ when opposite (get (e, elaborate_store_loan + left) =
+        get (e, elaborate_store_loan + right))  -> false
       | _                                 -> loan_mark e left = loan_mark e right
   )
 
@@ -325,7 +332,9 @@ let gather_loans :=
           | _ when held = held_by_body        -> true
           | _ when held_by_scope - 1 < held   -> opposite (place = place_unused)
           | _ when held_by_capture < held     -> false
-          | _ when held - 1 < held_by_arm - 1 -> held < binding_count e + 1
+          | _ when held - 1 < held_by_arm - 1 -> match place = place_unused with
+            | true  -> false
+            | false -> held < binding_count e + 1
           | _ when place_lasts e place        -> keep
           | _                                 -> false;
         let _    := store_half e (loan_row i) place;
@@ -481,13 +490,21 @@ let use_stale :=
     loan_conflict e (opposite (mask_has (name_state e index) state_stale))
       (load_word e (stale_row index))
 
-// Whether dropping a value of this type may drop a pending future.
+// Whether dropping a value of this type uses its owing loans.
 let may_owe :=
-  | (e : bytes) (ty : u32) : bool -> opposite (free_of e ty a_future)
+  | (e : bytes) (ty : u32) : bool -> match free_of e ty a_future with
+    | false -> true
+    | true  -> type_kind e (resolve e ty) = type_cell
 
-// The end of names from i up to stop drops the futures among them, which
-// uses their loans.
+// The end of names from i up to stop drops the futures and cells among them,
+// and ends loans stored into older cells.
 let drop_stale :=
+  | (e : bytes) (i stop : u32) : u32 -> (
+    let _ := end_stored e i stop;
+    drop_stale_from e i stop
+  )
+
+let drop_stale_from :=
   | (e : bytes) (i stop : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
@@ -496,7 +513,7 @@ let drop_stale :=
         | true  -> match may_owe e (binding_type e i) with
           | true  -> use_stale e i
           | false -> 0;
-      drop_stale e (i + 1) stop
+      drop_stale_from e (i + 1) stop
     )
 
 // The rows of a name start at the half 10 bytes into its record, counted
@@ -524,15 +541,13 @@ let copy_rows :=
         match held with
           | _ when opposite (elaborate_step e 0) -> 0
           | _ when held = from -> (
-            let _ := match comes with
-              | true  -> copy_loan e i holder made
-              | false -> 0;
+            let _ := match true with
+              | _ when mask_has (loan_flags e i) loan_aside -> 0
+              | _ when comes -> copy_loan e i holder made
+              | _            -> 0;
             copy_rows e (i + 1) stop from holder out
           )
-          | _ when held = held_by_capture   -> copy_rows e (i + 1) stop from holder out
-          | _ when held_by_scope - 1 < held ->
-            copy_rows e (i + 1) stop from holder out
-          | _                               -> 0
+          | _ -> copy_rows e (i + 1) stop from holder out
       )
 
 // Note where a name's rows start. A name whose value already lost a

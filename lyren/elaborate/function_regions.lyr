@@ -21,6 +21,7 @@ let regions_chosen      := 3
 let region_place := (
   | whole_input
   | inside_input
+  | stored_input
   | given_result
 )
 
@@ -46,8 +47,9 @@ let unify_arrows :=
           0 < reject_because e reason_lent 0 rule_ownership nowhere
         | _ when raised = 1                ->
           0 < unsupported e missing_region nowhere
-        | _ when met = regions_meet        -> keeps_regions e left right
-        | _                                -> true
+        | _ when links_unnamed_store e right -> false
+        | _ when met = regions_meet          -> keeps_regions e left right
+        | _                                  -> true
     )
     | _ -> arrows_agree e left right
 
@@ -144,7 +146,7 @@ let same_regions :=
     let left  := resolve e stated;
     let right := resolve e given;
     let kind  := type_kind e left;
-    let (one, two) := places_below (kind = type_arrow) place;
+    let (one, two) := places_below kind place;
     match true with
       | _ when opposite (meets_region e left right place first) -> false
       | _ when opposite (holds_part kind)          -> true
@@ -159,11 +161,20 @@ let same_regions :=
   )
 
 let places_below :=
-  | (arrow : bool) (place : region_place) : (region_place, region_place) ->
+  | (kind : u32) (place : region_place) : (region_place, region_place) ->
     match place with
-      | whole_input  -> (inside_input, inside_input)
-      | inside_input -> (inside_input, inside_input)
-      | given_result -> match arrow with
+      | stored_input -> (stored_input, stored_input)
+      | whole_input  -> match kind = type_cell with
+        | true  -> (stored_input, stored_input)
+        | false -> match kind = type_mut with
+          | true  -> (stored_input, stored_input)
+          | false -> (inside_input, inside_input)
+      | inside_input -> match kind = type_cell with
+        | true  -> (stored_input, stored_input)
+        | false -> match kind = type_mut with
+          | true  -> (stored_input, stored_input)
+          | false -> (inside_input, inside_input)
+      | given_result -> match kind = type_arrow with
         | true  -> (whole_input,  given_result)
         | false -> (given_result, given_result)
 
@@ -183,6 +194,15 @@ let meets_region :=
       | inside_input -> match given with
         | 0 -> stated = 0
         | _ when keeps_kept e given stated -> takes_region e given stated first
+        | _                                -> false
+      | stored_input -> match given with
+        | 0 -> stated = 0
+        | _ when keeps_kept e given stated -> (
+          let target := match stated with
+            | 0 -> left
+            | _ -> stated;
+          takes_region e given target first
+        )
         | _                                -> false
   )
 
@@ -467,3 +487,70 @@ let loan_outside :=
     | _ when opposite (ascended e (lives_outside e (type_first e t) bound)) -> false
     | _ when bound -> region_bound e region
     | _            -> true
+
+// Whether a polymorphic function links an invariant storage slot (cell or mut)
+// and another input through the same type variable solved to an unnamed loan.
+let links_unnamed_store :=
+  | (e : bytes) (arrow : u32) : bool -> links_input_from e arrow arrow 0
+
+let links_input_from :=
+  | (e : bytes) (whole cur n : u32) : bool -> (
+    let t := resolve e cur;
+    match type_kind e t = type_arrow with
+      | false -> false
+      | true  -> match meta_links_other e whole n (type_first e t) false with
+        | true  -> true
+        | false -> links_input_from e whole (type_second e t) (n + 1)
+  )
+
+let meta_links_other :=
+  | (e : bytes) (whole skip ty : u32) (in_store : bool) : bool -> (
+    let kind := type_kind e ty;
+    match true with
+      | _ when ty = 0 -> false
+      | _ when kind = type_meta -> match in_store with
+        | false -> false
+        | true  -> match mark_loan < marks_of e ty mark_loan + 1 with
+          | false -> false
+          | true  -> meta_in_other_input e whole skip ty 0
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> false
+      | _ -> (
+        let stored := match in_store with
+          | true  -> true
+          | false -> match kind = type_cell with
+            | true  -> true
+            | false -> kind = type_mut;
+        match ascended e (meta_links_other e whole skip (type_first e ty) stored) with
+          | true  -> true
+          | false -> match holds_second kind with
+            | true  -> meta_links_other e whole skip (type_second e ty) stored
+            | false -> false
+      )
+  )
+
+let meta_in_other_input :=
+  | (e : bytes) (cur skip meta n : u32) : bool -> (
+    let t := resolve e cur;
+    match type_kind e t = type_arrow with
+      | false -> false
+      | true  -> match n = skip with
+        | true  -> meta_in_other_input e (type_second e t) skip meta (n + 1)
+        | false -> match has_meta e (type_first e t) meta with
+          | true  -> true
+          | false -> meta_in_other_input e (type_second e t) skip meta (n + 1)
+  )
+
+let has_meta :=
+  | (e : bytes) (ty meta : u32) : bool -> (
+    let kind := type_kind e ty;
+    match true with
+      | _ when ty = 0                     -> false
+      | _ when ty = meta                  -> true
+      | _ when kind = type_meta           -> false
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> false
+      | _ when ascended e (has_meta e (type_first e ty) meta) -> true
+      | _ when holds_second kind -> has_meta e (type_second e ty) meta
+      | _                        -> false
+  )
