@@ -102,7 +102,8 @@ The lowerers answer `unsupported type` or `unsupported instruction`.
 The reader, the verifier, the interpreter and the passes have [these
 floats](../../graph/floats.md), with a conversion to words only toward zero. So have the
 compilers for [WebAssembly and WASI](../../graph/floats.md#in-webassembly) and the lowerers
-for x86-64 and aarch64. All other lowerers answer `unsupported type` or `unsupported
+for all processors but the [Cortex-M3](../../arch/thumbv7m/README.md#floats), which has no
+instruction for floats. That lowerer answers `unsupported type` or `unsupported
 instruction`.
 
 Use binary32 and binary64 with gradual underflow and nearest ties to even.

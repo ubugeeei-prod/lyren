@@ -70,7 +70,8 @@ which no lowerer knows yet. Every target has to refuse it with the stated line.
 
 The file of a target says whether it `computes` with
 [floats](../../../../coda/graph/floats.md). A target that does not has to refuse the programs
-of [floatless.txt](floatless.txt), in the same form. One that does runs
+of [floatless.txt](floatless.txt), in the same form. No target is without them so far. One
+that does runs
 
 - the [runs of floats.txt](../graph/README.md#runs),
 - all rows of [floats.json and conversions.json](../graph/README.md#runs), as
@@ -138,7 +139,8 @@ lowerer, whose programs fill these registers with garbage themselves:
 - where the handler for a fault starts, all that the system does not promise.
 
 If the target computes with floats, the programs also start with another rounding and lose
-subnormal numbers, until they set both themselves.
+subnormal numbers, until they set both themselves. riscv64, loongarch64 and s390x have no
+mode for the second, and QEMU ignores the one of ppc64le.
 
 The programs of `programs.txt` have to end the same way with both lowerers. The file of each
 target has the three lists. Those for aarch64 have more registers than Linux changes, since

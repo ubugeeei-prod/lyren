@@ -13,6 +13,15 @@ A module can have an `i64`, and no register here holds one. So the pass
 [narrow](../../graph/halves.md) runs first and writes the module without any. This
 directory refuses a module that still has one, with the line `unsupported i64`.
 
+## Floats
+
+The Cortex-M3 has no instruction for [floats](../../graph/floats.md), and ARMv7-M leaves
+them to processors with an extension. So this directory refuses a module with floats, with
+the line `unsupported type` or `unsupported instruction`, and `narrow` does so before it.
+Routines that compute them with words would be an equal answer only after a proof or a test
+of each bit, and nobody has written them. The [suite](../../../tests/compiler/coda/board/README.md)
+checks both lines.
+
 ## Registers
 
 | Registers | Use |

@@ -9,7 +9,7 @@ together are a [target](../targets/README.md).
 | [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
 | [loongarch64](loongarch64/README.md) | loongarch64, as in desktops and servers | [Linux](../system/README.md#linux) | Programs |
 | [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs |
-| [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
+| [riscv64](riscv64/README.md) | riscv64, the base rv64im, and F and D for [floats](riscv64/README.md#floats) | [Linux](../system/README.md#linux) | Programs |
 | [s390x](s390x/README.md) | s390x, z13 or later | [Linux](../system/README.md#linux) | Programs |
 | [thumbv7m](thumbv7m/README.md) | Cortex-M3, the Thumb instructions of ARMv7-M | [A board](../system/README.md#a-board) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
@@ -62,7 +62,8 @@ use the same names for the same work.
 | `ranges` | The [routines](../machine/README.md#ranges-of-the-memory) for `copy` and `fill`, and where their operands come. riscv64, loongarch64 and ppc64le pass on the [shared ones](../machine/ranges.lyr) |
 | `linux`, `macos`, `board` | What this system has to know about the processor. For Linux that includes `bring`, which copies the [start data](../system/README.md#start-data). A processor without such a file has no programs for the system |
 | `bridges` | For Linux: the code between a call of an [import](../system/README.md#imports) and the system. A processor without it passes on the names of [bridgeless.lyr](../machine/bridgeless.lyr) and refuses imports |
-| `floats` | [Floats](../graph/floats.md): `must_fit` looks for what the processor cannot do, and `instruction` writes an operation. A processor that knows none yet passes on the names of [floatless.lyr](../machine/floatless.lyr) and refuses the module. [aarch64](aarch64/README.md#floats) and [x86-64](x64/README.md#floats) have them |
+| `floats` | [Floats](../graph/floats.md): `must_fit` looks for what the processor cannot do, and `instruction` writes an operation. [aarch64](aarch64/README.md#floats) and [x86-64](x64/README.md#floats) have a file of their own. The other processors for Linux pass on the [shared one](../machine/floats.lyr). The Cortex-M3 has [no such instruction](thumbv7m/README.md#floats), so it passes on the names of [floatless.lyr](../machine/floatless.lyr) and refuses the module |
+| `scalars` | The steps that the shared `floats` asks for: bring bits into a float register, compute there, and take a result out again. `begin` sets how a program rounds |
 | `services` | For Linux: the [services of the process](../graph/imports.md#services-of-the-process) that `bridges` passes on to, and the step that keeps the place of the arguments |
 | `linked` | For Linux: how a linker completes a program that calls [C](../system/README.md#functions-of-c), what calls such a function, and how the program starts and ends then. A processor without it passes on the names of [linkless.lyr](../machine/linkless.lyr) |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
@@ -135,7 +136,8 @@ from the context that rdx points to. A program starts no thread, and its handler
 returns.
 
 Nothing there changes how the processor rounds. So a program for a
-processor with `floats` sets that once, where it starts.
+processor with `floats` sets that once, where it starts. On riscv64 each instruction says
+itself how it rounds, so nothing has to be set.
 
 QEMU leaves more registers alone than Linux does. So a program that relies on one of them
 still runs there and fails on a real machine. The [suite](../../tests/compiler/coda/linux/README.md#a-strange-system)
