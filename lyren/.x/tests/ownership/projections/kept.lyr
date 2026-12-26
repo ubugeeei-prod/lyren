@@ -1,0 +1,386 @@
+// MEM.PROJ - 26, Field projection functions, and 21, Places, bits and raw memory: what
+// a loan and an index keep. A type that asks for the value of a part gets a copy or
+// moves an owner, and no loan permits the move. A shared loan becomes no exclusive one.
+
+// An exclusive loan may change the place and still does not own it.
+let from_exclusive := (
+  id := "MEM.PROJ.060",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let target : mut person -> box u8 :=
+      | p -> p.name
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 7, text := ".name"),
+    message := "Exclusive access does not own name.",
+  ),
+)
+
+// What comes back from an exchange leaves the place filled, so it may go.
+let exchanged := (
+  id := "MEM.PROJ.061",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let take : mut {r} person -> box u8 -> box u8 / state r :=
+      | p next -> mem.replace p.name next
+
+    let main :=
+      | () -> (
+        let p     := mut (person (name := box 7, age := 1));
+        let given := take p (box 0);
+        match given with
+          | box n -> (n, p.age)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(7, 1)", native := pass),
+)
+
+// The loan of the outer record holds for each field below it.
+let through_two := (
+  id := "MEM.PROJ.062",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let account := (
+      user : person,
+      id   : u8
+    )
+
+    let target : ref account -> box u8 :=
+      | a -> a.user.name
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 12, text := ".name"),
+    message := "The outer loan also protects name.",
+  ),
+)
+
+// The type of a name asks for the value as a result does.
+let named_value := (
+  id := "MEM.PROJ.063",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let target : ref person -> u8 :=
+      | p -> (
+        let taken : box u8 := p.name;
+        p.age
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 8, text := ".name"),
+    message := "The loan of p does not own name.",
+  ),
+)
+
+// So does the type of an input.
+let input_value := (
+  id := "MEM.PROJ.064",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let open : box u8 -> u8 :=
+      | (box n) -> n
+
+    let target : ref person -> u8 :=
+      | p -> open p.name
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 10, text := ".name"),
+    message := "The loan of p does not own name.",
+  ),
+)
+
+// A function that asks for a loan gets one, and p keeps the box.
+let lent_input := (
+  id := "MEM.PROJ.065",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let look : ref (box u8) -> u8 :=
+      | (box n) -> n
+
+    let twice : ref person -> u8 :=
+      | p -> look p.name + look p.name
+
+    let main :=
+      | () -> twice (person (name := box 7, age := 1))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "14", native := pass),
+)
+
+// An option of an owner is an owner.
+let inside_option := (
+  id := "MEM.PROJ.066",
+  source := raw """
+    let slot := (
+      held : option (box u8),
+      age  : u8
+    )
+
+    let target : ref slot -> option (box u8) :=
+      | s -> s.held
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 7, text := ".held"),
+    message := "The option holds a box, which does not copy.",
+  ),
+)
+
+// One of a number copies, so a loan gives the value.
+let copied_option := (
+  id := "MEM.PROJ.067",
+  source := raw """
+    let slot := (
+      held : option u8,
+      age  : u8
+    )
+
+    let get : ref slot -> option u8 :=
+      | s -> s.held
+
+    let main :=
+      | () -> get (slot (held := some 7, age := 1))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "some 7", native := pass),
+)
+
+// A slice lends its elements.
+let from_slice := (
+  id := "MEM.PROJ.068",
+  source := raw """
+    let handle := new u32
+
+    let shut : handle -> u32 :=
+      | (handle n) -> n
+
+    let target : ref (slice handle) -> u32 -> u32 :=
+      | xs i when i < slice.len xs -> shut xs[i]
+      | _ _ -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 7, text := "xs[i]"),
+    message := "A slice owns no element.",
+  ),
+)
+
+// A vector stays in use after an index, also one that this function owns.
+let from_vector := (
+  id := "MEM.PROJ.069",
+  source := raw """
+    let handle := new u32
+
+    let shut : handle -> u32 :=
+      | (handle n) -> n
+
+    let target : vector handle -> u32 -> u32 :=
+      | xs i when i < vector.len xs -> shut xs[i]
+      | _ _ -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 7, text := "xs[i]"),
+    message := "An index moves nothing out of a vector.",
+  ),
+)
+
+// A field of an element stands behind the index too.
+let field_of_element := (
+  id := "MEM.PROJ.070",
+  source := raw """
+    let handle := new u32
+
+    let shut : handle -> u32 :=
+      | (handle n) -> n
+
+    let pair := (
+      left  : handle,
+      right : u32
+    )
+
+    let main :=
+      | () -> (
+        let ps := [pair (left := handle 1, right := 2)];
+        shut ps[0].left
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 14, text := "ps[0].left"),
+    message := "An index moves nothing out of an array.",
+  ),
+)
+
+// A part of another type than the one needed is a type error.
+let other_type := (
+  id := "MEM.PROJ.071",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let target : ref person -> u32 :=
+      | p -> p.name
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "p.name"),
+    message := "name is a box u8.",
+  ),
+)
+
+// A shared loan lends no field for a write.
+let lent_exclusively := (
+  id := "MEM.PROJ.072",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let set : mut {r} u8 -> () / state r :=
+      | n -> (n := 3;)
+
+    let target : ref person -> () :=
+      | p -> set p.age
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := shared_to_exclusive,
+    at := (line := 10, text := ".age"),
+    message := "The loan of p only reads.",
+  ),
+)
+
+// An exclusive one does.
+let exclusive_field := (
+  id := "MEM.PROJ.073",
+  source := raw """
+    let person := (
+      name : box u8,
+      age  : u8
+    )
+
+    let set : mut {r} u8 -> () / state r :=
+      | n -> (n := 3;)
+
+    let older : mut {r} person -> () / state r :=
+      | p -> set p.age
+
+    let main :=
+      | () -> (
+        let p := mut (person (name := box 7, age := 1));
+        older p;
+        p.age
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+// The same field where the array itself is lent.
+let field_of_lent_element := (
+  id := "MEM.PROJ.074",
+  source := raw """
+    let handle := new u32
+
+    let shut : handle -> u32 :=
+      | (handle n) -> n
+
+    let pair := (
+      left  : handle,
+      right : u32
+    )
+
+    let target : ref (array pair 2) -> u32 :=
+      | ps -> shut ps[0].left
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 12, text := "ps[0].left"),
+    message := "An index moves nothing out of an array.",
+  ),
+)
+
+// A shared slice lends no element for a write.
+let element_lent_exclusively := (
+  id := "MEM.PROJ.075",
+  source := raw """
+    let set : mut {r} u8 -> () / state r :=
+      | n -> (n := 3;)
+
+    let target : ref (slice u8) -> () :=
+      | xs when 0 < slice.len xs -> set xs[0]
+      | _ -> ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := shared_to_exclusive,
+    at := (line := 5, text := "xs[0]"),
+    message := "The loan of xs only reads.",
+  ),
+)

@@ -494,30 +494,30 @@ have the rules for [guards and patterns](guards.md) and for
   for the call. So `poke s s.width`, whose first input is `mut`, is an
   ownership error at `s.width`, while a copy of `s.width` ends before the
   call starts. A part of a [packed record](layouts.md#explicit-layouts) may
-  lie at any address, so a `ref` input borrows one only when its type has the
-  alignment one. A label that the record does not declare, and any field of
-  a scalar, are type errors at the label. A receiver whose type is still
-  unknown is unsupported. A field that does not copy moves out of a local that has it, as
-  in `let n := p.name;`. A later use of `p` or `p.name` is an ownership error until a write
-  gives the field back. A move out of a loan, a capture or in a guard is unsupported. Out of
-  `xs[0].name` it is an ownership error, see [vectors](vectors.md). A field for a
-  `mut` input lends its own place, see [updates](updates.md).
+  lie at any address, so a `ref` input borrows one only when its type has the alignment
+  one. A label that the record does not declare, and any field of a scalar, are type
+  errors at the label. A receiver whose type is still unknown is unsupported. A field
+  that does not copy moves out of a local that has it, as in `let n := p.name;`. A later
+  use of `p` or `p.name` is an ownership error until a write gives the field back. A
+  move out of a capture or in a guard is unsupported. Out of `xs[0].name` it is an
+  ownership error, see [vectors](vectors.md), and out of a loan where a type needs the
+  owner, see [taken.lyr](taken.lyr). A field for a `mut` input lends its own place, see
+  [updates](updates.md).
 - **Fields as loans.** Where the type needed is a `ref t`, as for the result of
-  `ref person -> ref (box u8)`, `p.name` lends the field where it lies, copyable
-  or not, as
-  [chapter 26](../.x/spec/26-destruction.md#field-projection-functions) asks. A
-  field that stores a `ref t` gives that loan instead. The value keeps the loan
-  of `p`, so it cannot leave the scope of a `p` that the scope owns, and it has
-  the region of the last loan on the path. Where a `mut t` is needed, a field
-  behind a `ref` is a type error, and `p.name` of a local `p : mut {r} t` lends that
-  field alone from there on, so any other loan of it ends. The same holds for `xs[i]`,
-  since indexing selects a [place](../.x/spec/30-execution.md#indexing) too. A `mut r`
-  without a region gives a `mut` without one. Unsupported are a `mut` of a part of an own
-  local, or for a named region of a loan without one, one of an element that is not directly in a local array or slice, a field
-  of what a stored `mut` lends, a stored text or slice as a `ref`, a named region
-  that no loan on the path has and a field of a temporary. With
-  no type needed, as in `| (p : ref person) -> p.name`, a field that does not copy
-  is still unsupported. See [demands.lyr](demands.lyr) and its
+  `ref person -> ref (box u8)`, `p.name` lends the field where it lies, copyable or not,
+  as [chapter 26](../.x/spec/26-destruction.md#field-projection-functions) asks. A field
+  that stores a `ref t` gives that loan instead. The value keeps the loan of `p`, so it
+  cannot leave the scope of a `p` that the scope owns, and it has the region of the last
+  loan on the path. Where a `mut t` is needed, a field behind a `ref` is a type error,
+  and `p.name` of a local `p : mut {r} t` lends that field alone from there on, so any
+  other loan of it ends. The same holds for `xs[i]`, since indexing selects a
+  [place](../.x/spec/30-execution.md#indexing) too. A `mut r` without a region gives a
+  `mut` without one. Unsupported are a `mut` of a part of an own local, or for a named
+  region of a loan without one, one of an element that is not directly in a local array
+  or slice, a field of what a stored `mut` lends, a stored text or slice as a `ref`, a
+  named region that no loan on the path has and a field of a temporary. With no type
+  needed, as in `| (p : ref person) -> p.name`, a field that does not copy is still
+  unsupported. See [demands.lyr](demands.lyr) and its
   [cases](../.x/tests/ownership/projections/results.lyr).
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit

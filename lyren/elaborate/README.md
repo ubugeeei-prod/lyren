@@ -136,13 +136,13 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 35. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
 36. [records.lyr](records.lyr) checks record declarations with field
-    initializers, the construction of records by label, the projection
-    of their fields and the unit operation that a `default` call runs.
+    initializers, records by label, projections and what `default` runs.
     [record_literals.lyr](record_literals.lyr) constructs one from
     `(x := 1, y := 2)` where its type is [expected](products.md#expected-records),
     [field_moves.lyr](field_moves.lyr) follows which fields left a local and
-    [demands.lyr](demands.lyr) lends one where a loan is needed. [foreign.lyr](foreign.lyr)
-    types a function whose body is [foreign](bindings.md#foreign-functions).
+    [demands.lyr](demands.lyr) lends one where a loan is needed. [taken.lyr](taken.lyr)
+    keeps one behind a loan. [foreign.lyr](foreign.lyr) types a function whose body is
+    [foreign](bindings.md#foreign-functions).
 37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
 39. [results.lyr](results.lyr) checks the type `result t e`, its constructors
