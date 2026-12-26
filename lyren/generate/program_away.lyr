@@ -8,9 +8,14 @@
 // without a result, and the caller runs the task again itself. Nothing of the first run
 // is left, and until then the frame with the captures waits.
 //
+// The octets of a new text come back in a file without a name, which the caller makes
+// and both have, since threads share their descriptors. A text that was there before the
+// thread began has the same key in both memories and needs none.
+//
 // Word 5 of the request is 9 and word 8 the scope, which gets the worker back. Word 7 is
 // the number of the thread, then zero once there is a result, or away_again. Word 9 is a
-// block: how many further words the result has, the frame, and room for all its words.
+// block: how many further words the result has, the frame, which words are texts, the
+// file for these or zero, and room for all the words.
 let away_kind := 9
 
 // More than the number of any thread.
@@ -62,26 +67,46 @@ let clear_rest :=
       clear_rest record (at + 8)
     )
 
+// The file for texts and one more, 1 if the result has none, or zero without a file.
+let away_file :=
+  | (texts : u32) : u32 -> match texts with
+    | 0 -> 1
+    | _ -> (
+      let file := host_memfd "texts\x00";
+      match host_failed file with
+        | true  -> 0
+        | false -> file + 1
+    )
+
 // Copy the program. Return zero in the worker, 1 in the caller and 2 if the system has
 // no thread to give.
 let away_spawn :=
-  | (m : bytes) (request child scope further : u32) : u32 -> (
+  | (m : bytes) (request child scope further texts : u32) : u32 -> (
     let (reader, writer) := host_pipe 0;
-    match host_failed reader with
-      | true  -> 2
-      | false -> (
+    let file := match host_failed reader with
+      | true  -> 0
+      | false -> away_file texts;
+    match file with
+      | 0 when host_failed reader -> 2
+      | 0 -> 2 + 0 * close_pipe reader writer
+      | _ -> (
         let handle := host_spawn (writer + 1);
         match true with
           | _ when handle = 0 -> (
-            let _ := set_word m machine_away 1;
+            let _ := set_word m machine_away file;
             let _ := away_enter m 0;
             away_providers m (word_at m 12)
           )
-          | _ when host_failed handle -> 2 + 0 * close_pipe reader writer
+          | _ when host_failed handle -> (
+            let _ := close_pipe (file - 1) 0;
+            2 + 0 * close_pipe reader writer
+          )
           | _ -> (
-            let block := block_new m (further + 3);
+            let block := block_new m (further + 5);
             let _     := block_put m block   0 further;
             let _     := block_put m block   1 child;
+            let _     := block_put m block   2 texts;
+            let _     := block_put m block   3 (file - 1);
             let _     := block_put m request 5 away_kind;
             let _     := block_put m request 7 handle;
             let _     := block_put m request 8 scope;
@@ -113,12 +138,14 @@ let away_providers :=
       away_providers m (count - 1)
     )
 
-// The last step of the worker.
+// The last step of the worker. The length of each text stands behind the words of the
+// result, or away_known. held is how many texts were built before the thread began.
 let away_end :=
-  | (m : bytes) (value further : u32) : (u32, u32) -> (
-    let words := waiting_records 24;
+  | (m : bytes) (value further texts held : u32) : (u32, u32) -> (
+    let words := waiting_records away_records;
     let _     := set_word words 0 value;
     let _     := away_words m words further;
+    let _     := away_give m words 0 (further + 1) texts held;
     (host_finish words, 0)
   )
 
@@ -130,6 +157,33 @@ let away_words :=
       away_words m words (further - 1)
     )
 
+// Room for the 32 words of a result and as many lengths.
+let away_records := 32
+
+let away_known := 4294967295
+
+let away_give :=
+  | (m words : bytes) (i next texts held : u32) : u32 -> match true with
+    | _ when texts = 0     -> 0
+    | _ when texts % 2 = 0 -> away_give m words (i + 1) next (texts / 2) held
+    | _ -> (
+      let key    := word_at words (i * 4);
+      let length := match key < built_key held with
+        | true  -> away_known
+        | false -> away_text m key;
+      let _ := set_word words (next * 4) length;
+      away_give m words (i + 1) (next + 1) (texts / 2) held
+    )
+
+let away_text :=
+  | (m : bytes) (key : u32) : u32 -> (
+    let (start, length) := text_span m key;
+    let (failed, _)     := give_rest m (word_at m machine_away - 1) start length;
+    match failed with
+      | 0 -> length
+      | _ -> process_exit 2
+  )
+
 // Take the worker of a request from the system, and wait for it if it still runs. The
 // scope does not get the place of a worker without a result back, since its next task
 // may be of the same kind.
@@ -137,14 +191,21 @@ let away_join :=
   | (m : bytes) (request : u32) : u32 -> (
     let scope := block_word m request 8;
     let block := block_word m request 9;
-    let words := waiting_records 24;
     let _     := match block_word m request 6 with
       | 0 -> 0
       | _ -> end_wait m request;
-    let (status, _) := host_join (block_word m request 7, words);
+    let words := waiting_records away_records;
+    let (ended, _) := host_join (block_word m request 7, words);
+    let status := match ended with
+      | 0 -> away_octets m block words
+      | _ -> ended;
+    let _ := close_pipe (block_word m block 3) 0;
     match status with
       | 0 -> (
-        let _ := away_result m block words (block_word m block 0 + 1);
+        let count := block_word m block 0 + 1;
+        let _     := away_result m block words count;
+        let start := machine_built_bytes + word_at m 28;
+        let _     := away_take m block words 0 count (block_word m block 2) start;
         let _ := block_put m request 7 0;
         block_put m scope 5 (block_word m scope 5 + 1)
       )
@@ -156,9 +217,57 @@ let away_result :=
   | (m : bytes) (block : u32) (words : bytes) (count : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let _ := block_put m block (count + 1) (word_at words (count * 4 - 4));
+      let _ := block_put m block (count + 3) (word_at words (count * 4 - 4));
       away_result m block words (count - 1)
     )
+
+// Read the octets of the new texts behind those of the caller. If they have no room
+// there, the task runs again and says so itself.
+let away_octets :=
+  | (m : bytes) (block : u32) (words : bytes) : u32 -> (
+    let next   := block_word m block 0 + 1;
+    let length := away_length words next (block_word m block 2) 0;
+    let used   := word_at m 28;
+    let file   := block_word m block 3;
+    match true with
+      | _ when length = 0                          -> 0
+      | _ when built_capacity m < used             -> 2
+      | _ when built_capacity m - used < length    -> 2
+      | _ when host_failed (host_seek (file, 0, 0)) -> 2
+      | _ -> match fill_from file m (machine_built_bytes + used) length with
+        | 0 -> 0
+        | _ -> 2
+  )
+
+let away_length :=
+  | (words : bytes) (next texts sum : u32) : u32 -> match true with
+    | _ when texts = 0     -> sum
+    | _ when texts % 2 = 0 -> away_length words next (texts / 2) sum
+    | _ -> (
+      let length := word_at words (next * 4);
+      let fresh  := match length = away_known with
+        | true  -> 0
+        | false -> length;
+      away_length words (next + 1) (texts / 2) (sum + fresh)
+    )
+
+// Give each new text its key in this memory. Its octets are there already.
+let away_take :=
+  | (m : bytes) (block : u32) (words : bytes) (i next texts start : u32) : u32 -> (
+    let length := match texts % 2 with
+      | 0 -> away_known
+      | _ -> word_at words (next * 4);
+    match true with
+      | _ when texts = 0      -> set_word m 28 (start - machine_built_bytes)
+      | _ when texts % 2 = 0  ->
+        away_take m block words (i + 1) next (texts / 2) start
+      | _ when length = away_known ->
+        away_take m block words (i + 1) (next + 1) (texts / 2) start
+      | _ -> (
+        let _ := block_put m block (i + 4) (text_over m start length);
+        away_take m block words (i + 1) (next + 1) (texts / 2) (start + length)
+      )
+  )
 
 let away_settled :=
   | (m : bytes) (request : u32) : u32 -> match block_word m request 7 with
@@ -179,7 +288,7 @@ let away_finish :=
         | 0 -> (
           let (_, _) := resume m child 1;
           let _ := away_kept m block 0 further;
-          block_word m block 2
+          block_word m block 4
         )
         | _ -> (
           let (_, value) := resume m child 0;
@@ -194,7 +303,7 @@ let away_kept :=
   | (m : bytes) (block i further : u32) : u32 -> match i < further with
     | false -> 0
     | true  -> (
-      let _ := keep m i (block_word m block (i + 3));
+      let _ := keep m i (block_word m block (i + 5));
       away_kept m block (i + 1) further
     )
 

@@ -1,0 +1,77 @@
+// Tasks that go to other workers and come back with texts: new ones, which the worker
+// writes to a file for the caller, and those that the caller had before. The program says
+// the same with one worker.
+let double : u32 -> string -> string / alloc, diverge :=
+  | (n : u32) (s : string) -> match n with
+    | 0 -> s
+    | _ -> double (n - 1) "${s}${s}"
+
+let count : u32 -> string -> string / alloc, diverge :=
+  | (n : u32) (s : string) -> match n with
+    | 0 -> s
+    | _ -> count (n - 1) "${s}${n},"
+
+let same : string -> string :=
+  | s -> s
+
+// A result of both, of numbers between them and of a text without octets.
+let mixed : u32 -> string -> (string, u32, (string, bool), string) / alloc, diverge :=
+  | (n : u32) (old : string) -> (count n "é", n * 2, ("", true), old)
+
+let refuse : u32 -> u32 / fail string, alloc :=
+  | n -> fail "no ${n}"
+
+let gather :=
+  | (workers : u32) -> with (scope workers) (
+    let old    := "from ${workers}";
+    let first  := fork (future (mixed 12 old));
+    let second := fork (future (same "a literal"));
+    let third  := fork (future (count 5 "日本"));
+    let own    := "own ${workers}";
+    let (a, b, (c, d), e) := first.await;
+    log "${own}: ${third.await} ${second.await} [${a}] ${b} [${c}] [${e}]";
+    d
+  )
+
+// More octets than a pipe holds. The program shows only how many there are.
+let long :=
+  | (workers : u32) -> with (scope workers) (
+    let first  := fork (future (double 14 "0123456789"));
+    let second := fork (future (double 13 "abcdefghij"));
+    let a      := first.await;
+    let b      := second.await;
+    str.len (string.view "${b}${a}")
+  )
+
+// The text of the first task comes back although nobody waits for it, and the failure
+// stays as it is.
+let give_up :=
+  | (workers : u32) -> with attempt (
+    with (scope workers) (
+      let first  := fork (future (count 3 "lost "));
+      let second := fork (future (refuse workers));
+      let last   := second.await;
+      log first.await;
+      last
+    )
+  )
+
+// Every task has a file, so none may stay open.
+let again : u32 -> u32 -> u32 / async, alloc, diverge :=
+  | (n : u32) (sum : u32) -> match n with
+    | 0 -> sum
+    | _ -> (
+      let size := with (scope 2) (
+        let task := fork (future (count 2 "${n}:"));
+        let text := task.await;
+        str.len (string.view text)
+      );
+      again (n - 1) (sum + size)
+    )
+
+let main :=
+  | () -> (
+    let one  := gather 1;
+    let four := gather 4;
+    (one, four, long 1, long 3, give_up 1, give_up 3, again 1500 0)
+  )

@@ -5,7 +5,8 @@
 //
 //   - the checker found no effect that would be lost, see stays_inside of the checker,
 //   - it changes no place that it captures and does not own, which the checker tells too,
-//   - its result is one of plain words, which name nothing in the memory,
+//   - its result is one of plain words, which name nothing in the memory, or of texts,
+//     whose octets come back in a file, see program_away.lyr,
 //   - it never pauses. Nobody can stop a thread from outside, so a task that sleeps there
 //     would hold up the end of a scope that gives it up. At home it needs no thread.
 //
@@ -18,6 +19,7 @@
 //   1   the frame that starts the task
 //   2   its scope, whose word 5 says how many workers it may still ask for
 //   3   how many further words the result has
+//   4   which words of the result are texts, a bit for each from the lowest on
 //
 // At its first turn the task goes to a worker of its own if there is one to have, and
 // else it starts at home. Here it then waits for a request as for any other, see
@@ -49,7 +51,7 @@ let may_leave :=
     | _ when node_height b head < 128                -> false
     | _ when may_pause g (shape_code g known - 1)    -> false
     | _ when opposite (all_cross g known 0)          -> false
-    | _ -> plain_words g (function_type g b (shape_code g known - 1) at)
+    | _ -> comes_back g (function_type g b (shape_code g known - 1) at)
 
 let all_cross :=
   | (g : bytes) (ty i : u32) : bool -> match true with
@@ -66,11 +68,18 @@ let crosses :=
     | _ when shows_product ty -> true
     | _                       -> holdable ty
 
+// A word tells which words are texts, so the result has no more than its 32 bits.
+let comes_back :=
+  | (g : bytes) (ty : u32) : bool -> match plain_words g ty with
+    | false -> false
+    | true  -> words_of ty < 33
+
 let plain_words :=
   | (g : bytes) (ty : u32) : bool -> match true with
     | _ when number_type ty   -> true
     | _ when is_fin ty        -> true
     | _ when enum_kind ty     -> true
+    | _ when is_text ty       -> true
     | _ when ty = type_bool   -> true
     | _ when ty = type_unit   -> true
     | _ when shows_product ty -> false
@@ -82,6 +91,27 @@ let plain_parts :=
     | _ when i = part_count g ty              -> true
     | _ when plain_words g (part_type g ty i) -> plain_parts g ty (i + 1)
     | _                                       -> false
+
+// The bits of the words that are texts.
+let text_words :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when is_text ty    -> 1
+    | _ when is_product ty -> text_parts g ty 0
+    | _                    -> 0
+
+let text_parts :=
+  | (g : bytes) (ty i : u32) : u32 -> match i = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty i;
+      let rest := text_parts g ty (i + 1);
+      text_words g part + bits_above rest (words_of part)
+    )
+
+let bits_above :=
+  | (bits times : u32) : u32 -> match times with
+    | 0 -> bits
+    | _ -> bits_above (bits * 2) (times - 1)
 
 // The scope of this function keeps its tasks in the machine from now on.
 let note_leaving :=
@@ -159,13 +189,15 @@ let note_ran :=
 
 // The frame of a task that may leave, around the one that starts it.
 let wrap_frame :=
-  | (g : bytes) (frame further : u32) : u32 -> (
+  | (g : bytes) (frame given : u32) : u32 -> (
     let _ := emit_text     g "(away_frame m ";
     let _ := emit_variable g frame;
     let _ := emit_byte     g 32;
     let _ := emit_variable g (pause_register g 28);
     let _ := emit_byte    g 32;
-    let _ := emit_decimal g further;
+    let _ := emit_decimal g (further_words given);
+    let _ := emit_byte    g 32;
+    let _ := emit_decimal g (text_words g given);
     emit_byte g 41
   )
 
@@ -181,28 +213,35 @@ let emit_away_runtime :=
     | false -> 0
     | true  -> (
       let _ := emit_text g "\nlet away_frame :=\n";
-      let _ := emit_text g "  | (m : bytes) (child scope further : u32) : u32 -> (\n";
-      let _ := emit_text g "    let frame := block_new m 4;\n";
+      let _ := emit_text g "  | (m : bytes) (child scope further texts : u32) ";
+      let _ := emit_text g ": u32 -> (\n";
+      let _ := emit_text g "    let frame := block_new m 5;\n";
       let _ := emit_text g "    let _     := block_put m frame 0 16386;\n";
       let _ := emit_text g "    let _     := block_put m frame 1 child;\n";
       let _ := emit_text g "    let _     := block_put m frame 2 scope;\n";
       let _ := emit_text g "    let _     := block_put m frame 3 further;\n";
+      let _ := emit_text g "    let _     := block_put m frame 4 texts;\n";
       let _ := emit_text g "    frame\n  )\n\nlet away_turn :=\n";
       let _ := emit_text g "  | (m : bytes) (f w : u32) : (u32, u32) -> (\n";
       let _ := emit_text g "    let scope   := block_word m f 2;\n";
       let _ := emit_text g "    let further := block_word m f 3;\n";
+      let _ := emit_text g "    let texts   := block_word m f 4;\n";
       let _ := emit_text g "    let child   := frame_child m f;\n";
       let _ := emit_text g "    let spare   := match w with\n";
       let _ := emit_text g "      | 0 -> away_spare m scope\n      | _ -> 0;\n";
       let _ := emit_text g "    match spare with\n      | 0 -> resume m child w\n";
-      let _ := emit_text g "      | _ -> away_start m child scope further\n  )\n\n";
+      let _ := emit_text g "      | _ -> away_start m child scope further texts\n";
+      let _ := emit_text g "  )\n\n";
       let _ := emit_text g "let away_start :=\n";
-      let _ := emit_text g "  | (m : bytes) (child scope further : u32) : (u32, u32)";
-      let _ := emit_text g " -> (\n    let request := loop_submit m 0 0;\n";
-      let _ := emit_text g "    match away_spawn m request child scope further with\n";
+      let _ := emit_text g "  | (m : bytes) (child scope further texts : u32)";
+      let _ := emit_text g " : (u32, u32) -> (\n";
+      let _ := emit_text g "    let request := loop_submit m 0 0;\n";
+      let _ := emit_text g "    let held    := word_at m 24;\n";
+      let _ := emit_text g "    match away_spawn m request child scope further texts ";
+      let _ := emit_text g "with\n";
       let _ := emit_text g "      | 0 -> (\n";
       let _ := emit_text g "        let (_, value) := resume m child 0;\n";
-      let _ := emit_text g "        away_end m value further\n      )\n";
+      let _ := emit_text g "        away_end m value further texts held\n      )\n";
       let _ := emit_text g "      | 1 -> (3, request)\n      | _ -> (\n";
       let _ := emit_text g "        let _ := loop_drop m request;\n";
       emit_text g "        resume m child 0\n      )\n  )\n"
