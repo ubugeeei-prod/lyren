@@ -162,7 +162,8 @@ value. Status 1 means it failed and already dropped what it held.
   run first. Then each field becomes a local under its label, and an initializer
   runs where its field is omitted and sees the fields before it alone. The checker
   has proved who owns the record and that nothing changes it while it is lent, so a
-  record of plain fields has no drop and `ref point` takes a copy of the words.
+  record of plain fields has no drop and `ref point` takes a copy of the words. Where the
+  checker says that `p.x` moves, `p` gives up its value and its other fields drop there.
 - **Types of their own.** `let port := new u16` has an entry with its declaration and
   one part without a label. So `port 80` is `80`, and only what a program prints
   tells it from one. A pattern `port n` reads the same words as `n`, and so does

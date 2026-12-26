@@ -1,0 +1,107 @@
+// A field that moves out of a local, chapter 26: let o := p.out; takes that field and
+// leaves the others. The local counts as moved from there on. Which of its fields are
+// left is not followed yet, so a later use of another one is unsupported, while a use of
+// the whole or of the same field finds it moved and is an ownership error.
+
+// For each binding three words: that of its name, counted from one, while a field of it
+// has moved, and the first and the last number of what went, as span_of gives them for a
+// path of fields, or two zeros if this is not known. A binding that takes the place of
+// another one has another name.
+let parted_base := 59688
+
+let parted_row :=
+  | (index : u32) : u32 -> parted_base + index * 12
+
+let is_parted :=
+  | (e : bytes) (index : u32) : bool ->
+    load_word e (parted_row index) = binding_name e index + 1
+
+// Two moves on different paths leave open which field a third use finds.
+let note_parted :=
+  | (e : bytes) (index : u32) (part : elements) (told : bool) : u32 -> (
+    let elements (first, last, _) := part;
+    let known := match is_parted e index with
+      | true  -> false
+      | false -> told;
+    let _ := store_word e (parted_row index) (binding_name e index + 1);
+    let (low, high) := match known with
+      | true  -> (first, last)
+      | false -> (0, 0);
+    let _ := store_word e (parted_row index + 4) low;
+    store_word e (parted_row index + 8) high
+  )
+
+// Whether a use by value of p.x or p.x.y moves the field out of a local that has it, and
+// not out of what a loan lends. A guard only looks, an input whose uses are counted moves
+// whole, and what a body captured may be moved again when the body runs again.
+let leaves_local :=
+  | (b e : bytes) (node how : u32) : bool -> match how = use_consume with
+    | false -> false
+    | true  -> (
+      let found := local_behind b e node;
+      match true with
+        | _ when found = 0                     -> false
+        | _ when found - 1 < capture_floor e   -> false
+        | _ when found - 1 < guard_floor e     -> false
+        | _ when 0 < get (e, binding_row (found - 1) + 9)               -> false
+        | _ when mask_has (name_state e (found - 1)) state_counted      -> false
+        | _ -> loan_free e (binding_type e (found - 1))
+    )
+
+// The local, counted from one, that a path of fields starts with, or zero for any other
+// place. A loan that lies on the path holds no field itself.
+let local_behind :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b node;
+    match node_kind b place with
+      | 1 -> find_local b e place
+      | _ when opposite (node_kind b place = tree_select) -> 0
+      | _ when opposite (elaborate_step e 0)              -> 0
+      | _ -> local_behind b e (first_child b place)
+  )
+
+// The field moves, whose rows start at base. No loan of it may be used any more. One of
+// another field could still be, since that stays, but the owner here gives up all.
+let move_field :=
+  | (b e : bytes) (node base ty : u32) : u32 -> (
+    let at    := node_start b node;
+    let index := local_behind b e node - 1;
+    let _     := drop_temporaries e base place_unused;
+    let _     := end_value e base held_by_value false;
+    match true with
+      | _ when elaborate_failed e            -> 0
+      | _ when holds_kind e ty type_meta      -> unsupported e missing_expression at
+      | _ when holds_kind e ty type_parameter -> unsupported e missing_expression at
+      | _ when holds_kind e ty type_applied   -> unsupported e missing_expression at
+      | _ -> (
+        let part := span_of b e node;
+        let _    := use_elements e index part claiming at;
+        let _    := use_place e index perhaps_taking at;
+        let _    := note_move e index;
+        let _    := mark_moved e index;
+        let _ := note_parted e index part (opposite (crowded b e node));
+        let _ := defer b e (takes_field (unwrapped b node)) 0;
+        ty
+      )
+  )
+
+// A use of a name that moved. The whole and the field that went are surely gone.
+let used_after_move :=
+  | (e : bytes) (index : u32) (part : elements) (at : u32) : u32 -> (
+    let first := load_word e (parted_row index + 4);
+    let last  := load_word e (parted_row index + 8);
+    let went  := elements (first, last, whole_fields);
+    match is_parted e index with
+      | false -> moved_again e index at
+      | true  -> match true with
+        | _ when last = 0 -> unsupported e missing_expression at
+        | _ when overlap part went -> moved_again e index at
+        | _ -> unsupported e missing_expression at
+  )
+
+// Whether a field of the local, counted from one, moved. A write to that field would
+// give the local all of its fields again, which nothing here follows yet.
+let lost_part :=
+  | (e : bytes) (owner : u32) : bool -> match binding_moved e (owner - 1) with
+    | true  -> is_parted e (owner - 1)
+    | false -> false
