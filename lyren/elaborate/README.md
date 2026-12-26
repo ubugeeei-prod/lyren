@@ -549,17 +549,17 @@ rejected type@39 expects	u32	string
 ```
 
 A type without a spelling, or with one of more than 64 bytes, leaves its place empty.
-For an index `xs[i]` that nothing proves these are the types of `xs` and `i`. Where a
-type lacks a field, the names of those that it has follow it with a space between them,
-as in `part	box	width depth`. When they take more than 120 bytes, a number counts those
-that are left out. A field that the checker does not read yet is never one of them, since
-it is no rejection either: see `hidden_part` in [parts.lyr](parts.lyr).
-[reasons.lyr](reasons.lyr) writes the line and [the editor filter](../lsp/reasons.lyr)
-puts it into words. The line of `C` stays as it is, so nothing that compares verdicts
-depends on a reason. A rule without a note has a message that only names it. To add a reason,
-give it a number and a word, in the order of the numbers, and its sentence in the
-editor filter. The sentence has to be true wherever the reason is noted: replay the
-rejected programs of the corpora and read what it says about each.
+For an index `xs[i]` that nothing proves these are the types of `xs` and `i`, and behind
+`stated` it is the source of an equality. Where a type lacks a field, the names of those
+that it has follow it with a space between them, as in `part	box	width depth`. When they
+take more than 120 bytes, a number counts those left out. A field that the checker does
+not read yet is not among them, since it is no rejection: see `hidden_part` in
+[parts.lyr](parts.lyr). [reasons.lyr](reasons.lyr) writes the line and [the editor
+filter](../lsp/reasons.lyr) puts it into words. The line of `C` stays as it is, so
+nothing that compares verdicts depends on a reason. Without a note the message only
+names the rule. To add a reason, give it a number and a word, in the order of the
+numbers, and its sentence in the editor filter. The sentence has to be true wherever the
+reason is noted: replay the rejected programs of the corpora and read it for each.
 
 ## Limits and cost
 

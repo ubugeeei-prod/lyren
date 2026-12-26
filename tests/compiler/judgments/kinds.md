@@ -21,6 +21,8 @@ say why.
 | [kind_held](cases/kind_held.lyr) | kind_region | A sum notes the arena that its value may keep, and so does `f a` for it: an older cell is unsupported. |
 | [kind_task](cases/kind_task.lyr) | kind_region | `f a` would hide the scope of a task, which it may not leave: unsupported, never a type error. |
 | [kind_passed](cases/kind_passed.lyr) | kind_region | Braces pass no value, so `store {a := box u32} b c` may keep the box of `b` in the older cell `c`, as `store b c` may: unsupported. |
+| [kind_unknown](cases/kind_unknown.lyr) | kind_whole | Nothing declares `bag`, so `bag u32` holds an unbound name as `bag` alone does: a scope error. |
+| [kind_delayed](cases/kind_delayed.lyr) | kind_unknown | [Chapter 8](../../../lyren/.x/spec/08-recursion.md) gives `lazy` a meaning that no stage has yet: unsupported, never an unbound name. |
 
 ## Polymorphic inputs
 
