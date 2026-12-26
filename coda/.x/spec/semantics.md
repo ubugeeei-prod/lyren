@@ -22,7 +22,8 @@ one of the following steps.
   of instructions says and advances. Division and remainder by zero trap.
 * A call takes the values of its operands, advances the caller and suspends
   it, then starts the callee in its first block. The results of the callee
-  become values of the caller in their order.
+  become values of the caller in their order. A call of an [import](../../graph/imports.md)
+  runs foreign code in its place.
 * A return takes its operands and leaves the frame. The outermost return
   finishes the run with them.
 * A tail call takes its operands, leaves the frame and starts the callee in
@@ -89,6 +90,15 @@ the room. A producer whose language limits nested calls puts `enter` and `leave`
 where it needs them. They count what that language takes for a frame, not what
 the machine code needs. So a call finds no room at the same place in every
 form of a program.
+
+### Imports
+
+A run finds the code of all imports of its module before it starts. If one is missing there
+is no run, and so no output. A call of an import is an action. It first traps if a range
+among its inputs leaves the memory, by the rule of `copy` for a count of 0. The length of a
+range and its end are exact numbers, which do not wrap. Foreign code can read and write what
+its [reach](../../graph/imports.md#what-a-module-promises) allows, and trap or never come
+back. An interpreter without that code gives no answer.
 
 ### Fuel
 

@@ -22,6 +22,8 @@ let env.package.graph.stand
 
 let env.package.graph.interface
 
+let env.package.graph.imports
+
 // Two bytes for each row: its last link, or 0.
 let heads := interface.stop
 
@@ -55,7 +57,7 @@ let {pub} choose :=
     let _    := cells.store4 b link_count 1;
     let _    := cells.clear  b heads      links;
     let _    := cells.store4 b loaded     0;
-    match make_rows b 0 with
+    match make_all_rows b with
       | false -> 0
       | true  -> (
         let _ := open_exports b 0;
@@ -69,6 +71,11 @@ let {pub} choose :=
 let input_count :=
   | (b : bytes) (at : u32) : u32 -> code.inputs b at |> cells.load b
 
+let make_all_rows :=
+  | (b : bytes) : bool -> match make_rows b 0 with
+    | true  -> open_imports b imports.first
+    | false -> false
+
 let make_rows :=
   | (b : bytes) (k : u32) : bool -> match k with
     | _ when k = starts.count b -> true
@@ -77,6 +84,21 @@ let make_rows :=
       match input_count b at |> interface.add b (cells.load b at) with
         | true  -> make_rows b (k + 1)
         | false -> false
+    )
+
+// Foreign code wants all of its inputs, whatever the calls give.
+let open_imports :=
+  | (b : bytes) (at : u32) : bool -> match at with
+    | _ when at = imports.stop b -> true
+    | _ -> (
+      let f     := cells.load b at;
+      let count := input_count b at;
+      match interface.add b f count with
+        | false -> false
+        | true  -> (
+          let _ := open_inputs b f count;
+          imports.after b at |> open_imports b
+        )
     )
 
 // Somebody else can call an exported function with anything.
@@ -98,10 +120,11 @@ let open_inputs :=
     )
 
 // If the only export stores a number and then calls a function that loads it, the
-// load is known. Nothing comes between the two, and neither function runs again.
+// load is known. Nothing comes between the two, and neither function runs again. An
+// import could write to the memory or call the export once more, so there is none.
 let look_at_main :=
   | (b : bytes) (at stop : u32) : u32 -> match cells.load b places.export_count with
-    | 1 -> (
+    | 1 when imports.count b = 0 -> (
       let main  := names.exported b 0;
       let first := names.code b main |> input_count b;
       let (call, address, n) := names.code b main |> begin b |> last_store b first 0 0;
@@ -120,7 +143,7 @@ let look_at_main :=
             | _ -> 0
         )
     )
-    | _ -> 0
+    | _                          -> 0
 
 // Start with a function and return the place of its first instruction.
 let begin :=

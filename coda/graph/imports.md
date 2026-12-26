@@ -1,0 +1,108 @@
+# Imports
+
+[Wire v1](README.md)
+
+An import is a function whose code is somewhere else: a system call, a symbol for the
+linker or a function of a WebAssembly host. `call` uses its name like that of any other
+function. This module writes a line with a system call of Linux.
+
+```json
+{"version":1,"memory":1,"data":[[16,"68656c6c6f0a"]],"imports":[
+  {"name":"write_out","from":["linux",1],"args":["i32",["flat","r",["arg",2,1]],"i64"],"results":["i64"],"reach":"args"}
+],"exports":["main"],"functions":[
+  {"name":"main","results":["i32"],"blocks":[
+    {"args":[],"body":[["const","i32",1],["const","i32",16],["const","i64",6,0],["call","write_out",0,1,2],["const","i64",0,0],["lt_s",3,4]],"end":["return",5]}
+  ]}
+]}
+```
+
+## Form
+
+The field `imports` stands behind `memory`, `room` and `data`. It is a list with at least
+one import, and a module without any leaves it out. The fields of an import stand in this
+order:
+
+| Field | Contents |
+| --- | --- |
+| `name` | A name. Imports and functions have distinct names, and both count for the limits of names |
+| `from` | Where the code is |
+| `args` | The types of the inputs as foreign code gets them, 128 at most |
+| `results` | No type or one |
+| `reach` | `"args"` or `"all"` |
+
+| `from` | Means |
+| --- | --- |
+| `["linux",n]` | System call n of the target, from 0 to 2147483647. At most six inputs that are not hidden, and an `i64` as the result |
+| `["c","symbol"]` | An identifier of C, whose case counts |
+| `["wasm","module","name"]` | An import of the WebAssembly module. Both strings have printable ASCII without `"` and `\`, and can be empty |
+
+The start services of the [contract](../.x/spec/extensions.md#f0) have no form yet, so
+`["start",...]` is an unknown word (P8).
+
+| Type | Value in Coda | Foreign code gets |
+| --- | --- | --- |
+| `"i32"`, `"i64"` | The same | The word |
+| `"s8"`, `"s16"`, `"u8"`, `"u16"` | An `i32` | The low bits, extended by their sign or by zeros. A result is extended before Coda sees it |
+| `["flat",mode,length]` | An `i32`, the address where the range starts | The range. It may read one with the mode `"r"`, and also write one with `"rw"` |
+| `"hidden"`, `["hidden","i64"]` | An `i32`, an `i64` | Nothing. Such an input serves as a length |
+
+A length is a number of bytes from 0 on, or `["arg",k,s]`. That is input k, read without a
+sign, times s, which is 1 or more. Input k has the type `i32`, `i64` or a hidden one, and
+can stand behind the range. A range needs a module with `memory`. It cannot be a result,
+and neither can a hidden type.
+
+## What a module promises
+
+With the reach `"args"` the foreign code touches no memory other than the ranges among its
+inputs, keeps none of them behind the call and calls no export. With `"all"` it may do all
+that. An address that is passed as a plain `i32` grants no range. Nobody can check the
+types or the reach, so whoever writes the import has to know them. Write `"all"` if you do
+not know the reach.
+
+## Refusals
+
+These come beside the [others](README.md#refusals). Each stands behind the part of the text
+that is wrong, and one about a length or a system call behind the list that shows it.
+
+| Code | Reason |
+| --- | --- |
+| P2 | A symbol that is no identifier of C, or another character in a name for WebAssembly |
+| P5 | A second import or function of one name, or an export that names an import |
+| P8 | An empty list of imports, or an unknown origin, type, mode or reach |
+| P9 | A symbol, or a name for WebAssembly, with more than 4,096 letters |
+| P11 | More than one result, or a range or a hidden type as the result |
+| P12 | A length that names no input, a narrow one or a range, or a factor of 0 |
+| P13 | A system call with more than six inputs that are not hidden, or with another result than one `i64` |
+| G6 | A tail call to an import. Foreign code has another convention, so call it and return |
+| G7 | A range in a module without memory. The refusal names the import, as in `G7@imports.write_out`, and comes before those of the functions |
+
+A call has to give the values that the table of types states (G2, G3).
+
+## What each tool does
+
+| Tool | With imports |
+| --- | --- |
+| `verify` | Checks all of the above |
+| `evaluate` | Checks the module and answers `inconclusive import` before the run starts, also if nothing calls the import. It knows no foreign code, and a run finds all imports [before it starts](../.x/spec/extensions.md#f0) |
+| `optimize` | Keeps all imports in their order, also those that nothing calls |
+| `compile`, `compile_wasi`, `narrow` and every lowerer for a processor | `unsupported imports` |
+
+The [work](README.md#refusals) for an import is that of its cells and sixteen more. It has
+five cells for each input, one for its type and one for each letter of its origin.
+
+## What a pass may assume
+
+A call of an import counts as one that writes memory, uses the streams, traps and may never
+come back, whatever its reach is. So it keeps its place and all of its inputs, no pass drops
+or shares it, and a load behind it does not get a value from in front of it. An import with
+the reach `"all"` can also call an export while the module runs. So `given` follows no number
+through the memory in a module with imports. A pass that uses the narrower reach `"args"` has
+to keep the ranges out of what it knows.
+
+## In the cells
+
+[imports.lyr](imports.lyr) has the form. An import stands in front of the functions, at
+`imports.first`, and starts like a function without blocks. So `names.code`, `code.inputs`
+and `code.results` give the types of its values, and `code.is_import` tells it from a
+function. A tool that can call imports starts its walk over the functions at `imports.stop`
+and not at `places.code`. [boundary.lyr](boundary.lyr) reads them.

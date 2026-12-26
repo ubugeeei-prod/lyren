@@ -9,7 +9,7 @@ This page says which modules are valid and how each other one is refused. No too
 another version. An addition keeps version 1: each valid module does the same, and an
 older tool refuses a new one. It refuses `send`, `stop` and the [wide
 accesses](#actions) with `P8`, a memory of more than 255 pages with `P9`, and [start
-data](data.md) with `P4`.
+data](data.md) and [imports](imports.md) with `P4`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -30,7 +30,7 @@ to one. Block 1 is the loop: it has the number that is left and the total.
 The text is JSON with one closed schema. Fields stand in the order shown, so a reader
 needs no more than one byte of lookahead. All of them have to be there. Only `memory`
 and `room` can be left out, by a module without [actions](#actions) that need them, and
-[`data`](data.md). Numbers are integers without fraction or exponent. Strings hold no
+[`data`](data.md) and [`imports`](imports.md). Numbers are integers without fraction or exponent. Strings hold no
 escapes, since no name needs one.
 
 - A name matches `^[a-z][a-z_0-9]{0,95}$`. Functions have distinct names.
@@ -71,7 +71,7 @@ computed whenever it is used.
 | `["eq",a,b]`, `ne`, `lt_u`, `lt_s` | Two words of one type | 1 or 0 as an `i32` |
 | `["wrap",a]` | An `i64` | Its low half as an `i32` |
 | `["extend_u",a]`, `extend_s` | An `i32` | The same unsigned or signed number as an `i64` |
-| `["call",f,a...]` | The inputs of f | The results of f |
+| `["call",f,a...]` | The inputs of f, which can be an [import](imports.md) | The results of f |
 
 An `i64` is written as two halves because a JSON reader that keeps
 numbers in doubles would round it.
@@ -201,15 +201,16 @@ after `@` counts the bytes before the one at which it stands.
 | P5 | A second function or export of one name, or at the end a name without a function |
 | P6 | More than 128 types or operands in one list |
 | P7 | A block or value number above 65,535 |
-| P8 | An unknown type, instruction or ending, or start data without a segment |
+| P8 | An unknown type, instruction or ending, or an empty list of start data or of imports |
 | P9 | A limit of the table below |
 | P10 | A segment of start data that begins before the end of the one before or leaves the memory |
+| P11 to P13 | A result, a length or a system call that an [import](imports.md#refusals) cannot have |
 
 Then the graph is checked, one function after the other. A refusal such as `G2@sum.3.1`
 names the function, the block and the instruction, where the ending counts as the
 instruction after the last one. The offsets of the text play no part, so passes can
 check their own output. Start data belongs to no function. Without a memory for it the
-refusal is `G7@data`, and it comes first.
+refusal is `G7@data`, and it comes first. [Imports](imports.md#refusals) follow.
 
 | Code | Reason |
 | --- | --- |
@@ -218,7 +219,7 @@ refusal is `G7@data`, and it comes first.
 | G3 | A return, an edge or a call has another number of inputs |
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
-| G6 | A tail call to a function with other results |
+| G6 | A tail call to a function with other results, or to an import |
 | G7 | A load, a store, a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room. Also start data without memory |
 | G9 | More than 16,384 values, or a block with more than 65,535 instructions |
 
@@ -249,7 +250,7 @@ A native tool has a [budget of
 instructions](../../lyren/compiler/backends/native/README.md) of five billion units for
 each MiB that it asks for, and ends with status 1 and no answer when it has spent them.
 So each tool first counts the work for a module, which is its cells, sixteen more for
-each block and one for each result of a call. The verifier asks for 11 MiB. For more
+each block and each import, and one for each result of a call. The verifier asks for 11 MiB. For more
 than 1,900,000, where 25 bytes of [start data](data.md) count as one, it prints
 `unsupported size` and ends with status 1. Checking takes at most 28,000 units for each
 one of these. Only a text with much white space, or with very long names in most calls,
@@ -294,6 +295,7 @@ line such as `spent 40` if the module has spent any units.
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
 | `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
 | `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks, more than 216 pages of memory or more [start data](data.md) than fits |
+| `inconclusive import` | 0 | The module has [imports](imports.md), and this tool knows no foreign code |
 | `inconclusive stream` | 0 | The module sends to another stream than 1, which is the output. This one takes every byte |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
@@ -375,6 +377,7 @@ interpreter runs it.
 
 | Answer | Reason |
 | --- | --- |
+| `unsupported imports` | The module has [imports](imports.md) |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
 | `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
 
@@ -610,7 +613,8 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [words.lyr](words.lyr) | The words of the format and the operations |
 | [text.lyr](text.lyr) | JSON from standard input, and lines of output |
 | [names.lyr](names.lyr) | Functions by name |
-| [reader.lyr](reader.lyr) | The text of a module into cells |
+| [reader.lyr](reader.lyr), [parts.lyr](parts.lyr) | The text of a module into cells, and pieces that its imports take too |
+| [imports.lyr](imports.lyr), [boundary.lyr](boundary.lyr) | [Imports](imports.md) in the cells, and how they are read |
 | [code.lyr](code.lyr) | Steps through the cells |
 | [dominators.lyr](dominators.lyr) | The block above each one, found in nearly linear time |
 | [flow.lyr](flow.lyr) | Blocks, their order and which ones dominate others. A small function has a quicker search for that |

@@ -1,0 +1,87 @@
+// The imports of a module: functions whose code is somewhere else. They stand in front
+// of the functions in the cells of the module, in the order of the text.
+//
+//   import   name  LIST of result types  0  LIST of input types
+//            result  reach  ROW...  ORIGIN
+//   ROW      type  mode  input  low  high                 one for each input
+//   ORIGIN   linux  low  high
+//            c      LIST of letters
+//            wasm   LIST of letters  LIST of letters
+//
+// An import starts like a function without blocks, and its name leads to it in the same
+// way. So a call finds the types of its inputs and results as with any function. Behind
+// them stands what foreign code gets. The type of an input or of the result, the mode,
+// the reach and the kind of origin are words of the format. The result is 0 if there is
+// none. Only a range has a mode and a length: the number, times an input if the cell in
+// front of it has that one plus one.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.code
+
+let {pub} count :=
+  | (b : bytes) : u32 -> cells.load b places.import_count
+
+// The place of the first import, and the one behind the last.
+let {pub} first := places.code
+
+let {pub} stop :=
+  | (b : bytes) : u32 -> cells.load4 b places.functions
+
+// The next import behind the one at a place.
+let {pub} after :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let from := origin b at;
+    match cells.load b from with
+      | _ when cells.load b from = words.linux -> from + 6
+      | _ when cells.load b from = words.c     -> code.after_list b (from + 2)
+      | _ -> code.after_list b (from + 2) |> code.after_list b
+  )
+
+// The word for the type of its result, or 0.
+let {pub} result :=
+  | (b : bytes) (at : u32) : u32 -> behind_types b at |> cells.load b
+
+let {pub} reach :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (behind_types b at + 2)
+
+let {pub} row_size := 10
+
+// The row of input k. That of the input behind the last one is the origin.
+let {pub} row :=
+  | (b : bytes) (at k : u32) : u32 -> behind_types b at + 4 + row_size * k
+
+let {pub} origin :=
+  | (b : bytes) (at : u32) : u32 -> inputs b at |> row b at
+
+let {pub} inputs :=
+  | (b : bytes) (at : u32) : u32 -> code.inputs b at |> cells.load b
+
+let behind_types :=
+  | (b : bytes) (at : u32) : u32 -> code.inputs b at |> code.after_list b
+
+// Whether foreign code gets a range of the memory.
+let {pub} has_range :=
+  | (b : bytes) (at : u32) : bool -> range_from b (row b at 0) (origin b at)
+
+let range_from :=
+  | (b : bytes) (at last : u32) : bool -> match at with
+    | _ when at = last -> false
+    | _ when cells.load b at = words.flat -> true
+    | _                                   -> range_from b (at + row_size) last
+
+// The work for all of them, as work.lyr counts it for functions. An import is as much as
+// a function with one block.
+let {pub} work :=
+  | (b : bytes) : u32 -> (stop b - first) / 2 + 16 * count b
+
+// End a tool that has no way to call them.
+let {pub} must_be_none :=
+  | (b : bytes) : u32 -> match count b with
+    | 0 -> 0
+    | _ -> text.stop "unsupported imports"
