@@ -87,6 +87,19 @@ Exported names must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Priv
 names outside that rule and declarations from imported modules are mangled to
 `fn_<index>`.
 
+## Forms for memory
+
+An `i64` in flat memory takes one `load64` or `store64`. A processor of 32 bits gets
+them from [narrow](../../coda/graph/halves.md) in halves. `copy` moves arrays of plain
+words and texts of more than 32 bytes. On x86-64 it costs about 100 ns if its source was
+stored just before, so a shorter range takes loads and stores. These forms are left out:
+
+| Form | Reason |
+| --- | --- |
+| `copy` in a vector that grows | At most 10 % faster, only on x86-64, and a larger module |
+| `fill` | Nothing to fill. New memory is zero, since none is used twice |
+| [Start data](../../coda/graph/data.md) for literals | It pays: the module `str_basics` of suite 75 took 2,125 bytes of WebAssembly instead of 5,209. But a [board](../../coda/system/README.md#a-board) refuses it as `unsupported data`, and it takes the texts of today. Give the board start data first |
+
 ## Files
 
 [coda.files](coda.files) lists the sources in binding order:
