@@ -86,9 +86,11 @@ let lose_loan :=
       | claiming       -> taken
       | taking         -> taken
       | perhaps_taking -> with_flag taken loan_doubtful;
-    let aside := match held < held_by_scope with
-      | true  -> false
-      | false -> mask_has taken loan_aside;
+    let aside := match true with
+      | _ when held = 0             -> false
+      | _ when held < held_by_arm   -> mask_has taken loan_aside
+      | _ when held < held_by_scope -> false
+      | _                           -> mask_has taken loan_aside;
     match true with
       | _ when aside              -> 0
       | _ when in_use held        -> loan_conflict e (mask_has flags loan_doubtful) at
@@ -395,4 +397,148 @@ let gives_exclusive :=
         | _ when mask_has flags loan_retained  -> gives_exclusive e (i + 1)
         | _ when mask_has flags loan_exclusive -> true
         | _                                    -> gives_exclusive e (i + 1)
+    )
+
+// Closure opacity and stored-loan tracking for local cells, see stores.lyr.
+let opaque_clause      := 2
+
+let known_partial      := 3
+
+let store_body_state   := 66856
+
+let store_opaque_count := 66860
+
+let store_opaque_nodes := 66864
+
+let store_opaque_limit := 64
+
+let clause_tag :=
+  | (e : bytes) (node : u32) : u32 -> match is_opaque_closure e node with
+    | true  -> opaque_clause
+    | false -> clause_value
+
+let partial_tag :=
+  | (b e : bytes) (head argument before : u32) : u32 -> match argument with
+    | 0 -> before
+    | _ when cell_setter b e head -> match count_arguments b argument 0 with
+      | 1 -> known_partial
+      | _ -> 0
+    | _ -> 0
+
+let open_store_body :=
+  | (e : bytes) : u32 -> (
+    let saved := load_word e store_body_state;
+    let _     := store_word e store_body_state 0;
+    saved
+  )
+
+let close_store_body :=
+  | (e : bytes) (node saved : u32) : u32 -> (
+    let opaque := load_word e store_body_state;
+    let _      := match opaque with
+      | 0 -> 0
+      | _ -> record_opaque_closure e node;
+    store_word e store_body_state saved
+  )
+
+let record_opaque_closure :=
+  | (e : bytes) (node : u32) : u32 -> (
+    let count := load_word e store_opaque_count;
+    match count < store_opaque_limit with
+      | false -> 0
+      | true  -> (
+        let _ := store_word e (store_opaque_nodes + count * 4) node;
+        store_word e store_opaque_count (count + 1)
+      )
+  )
+
+let is_opaque_closure :=
+  | (e : bytes) (node : u32) : bool -> (
+    let count := load_word e store_opaque_count;
+    match count < store_opaque_limit with
+      | false -> true
+      | true  -> find_opaque_closure e node 0 count
+  )
+
+let find_opaque_closure :=
+  | (e : bytes) (node i count : u32) : bool -> match i < count with
+    | false -> false
+    | true  -> match load_word e (store_opaque_nodes + i * 4) = node with
+      | true  -> true
+      | false -> find_opaque_closure e node (i + 1) count
+
+// Add the loan of row i to local binding holder. One bound before the lent place
+// owes that loan until it ends.
+let store_one_row :=
+  | (e : bytes) (i holder at : u32) : u32 -> (
+    let place := loan_place e i;
+    let flags := loan_flags e i;
+    let name  := lent_name place;
+    match true with
+      | _ when holder = 0 -> unsupported e missing_region at
+      | _ when name = 0   -> unsupported e missing_region at
+      | _ -> (
+        let kept := flags % loan_owing;
+        let made := match holder < name with
+          | true  -> unite kept loan_owing 1
+          | false -> kept;
+        let row  := loan_count e;
+        let _    := lend_elements e place (loan_elements e i) holder made;
+        let _    := match loan_known e 0 row row holder with
+          | true  -> store_word e 52 row
+          | false -> (
+            let first := binding_row (holder - 1) + 10;
+            match load_half e first with
+              | 0 -> store_half e first (row + 1)
+              | _ -> 0
+          );
+        0
+      )
+  )
+
+let mark_argument_target :=
+  | (e : bytes) (i stop number : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let flags := loan_flags e i;
+      let _     := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when flags % loan_part / loan_argument = number ->
+          put (e, elaborate_store_loan + i, 1)
+        | _ -> 0;
+      mark_argument_target e (i + 1) stop number
+    )
+
+let mark_capture_target :=
+  | (e : bytes) (i stop place : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := match true with
+        | _ when opposite (loan_holder e i = held_by_capture) -> 0
+        | _ when lent_name (loan_place e i) = place ->
+          put (e, elaborate_store_loan + i, 1)
+        | _ -> 0;
+      mark_capture_target e (i + 1) stop place
+    )
+
+// End loans stored in older bindings when bindings [mark, stop) leave scope.
+let end_stored :=
+  | (e : bytes) (mark stop : u32) : u32 -> end_stored_from e 0 mark stop
+
+let end_stored_from :=
+  | (e : bytes) (i mark stop : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let held  := loan_holder e i;
+      let place := lent_name (loan_place e i);
+      let _     := match true with
+        | _ when held = 0         -> 0
+        | _ when mark < held      -> 0
+        | _ when place < mark + 1 -> 0
+        | _ when stop < place     -> 0
+        | _ -> (
+          let _ := lose_loan e i taking nowhere;
+          store_half e (loan_row i) place_unused
+        );
+      end_stored_from e (i + 1) mark stop
     )

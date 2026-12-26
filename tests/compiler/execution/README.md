@@ -350,7 +350,7 @@ Each case changes one thing next to a row or another case.
 | [bound_failure](cases/bound_failure.lyr) | argument_failure | A failing initializer binds nothing, and `main` drops the local before it. |
 | [bound_loan](cases/bound_loan.lyr) | bound_value | A local that binds a loan views the handle, which its owner drops once. |
 | [bound_dangling](cases/bound_dangling.lyr) | bound_loan | A local that views a dropped temporary is `invalid 5` at its first use. The checker reports the use unsupported. |
-| [stored_loan](cases/stored_loan.lyr) | bound_loan | `cell.set c (same h)` puts a loan of `h` into a local cell. No name takes on a loan after it was bound yet, so it is unsupported. |
+| [stored_loan](cases/stored_loan.lyr) | bound_loan | `cell.set c (same h)` puts a loan of `h` into a local cell, so `shut h` before `look c` is rejected. |
 | [bound_opaque](cases/bound_opaque.lyr) | bound_dangling | `counter h` gives a `u32 -> u32`, whose type does not say whether it keeps `h`, so using it after `h` moved is unsupported. Run anyway, it completes. |
 | [failed_opaque](cases/failed_opaque.lyr) | bound_opaque | The payload `counter h` does not say whether it keeps `h`, which the failure drops, so it is unsupported. Run anyway, it completes. |
 | [raised_partial](cases/raised_partial.lyr) | failed_opaque | `let g := late h;` retains the loan of `h`, and its failure carries `ref handle` out of `main`, so `g 3` is rejected. Run anyway, it completes. |
