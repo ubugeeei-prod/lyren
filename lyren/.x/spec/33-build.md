@@ -26,7 +26,7 @@ workspace can look like this.
 ```lyren
 let env.std.build.(workspace, member)
 
-let {public} root := workspace (
+let {pub} root := workspace (
   members := [
     member "lyren",
     member "coda",
@@ -47,7 +47,7 @@ let app  := binary (
   deps   := (core := core,),
 )
 
-let {public} project := package (targets := [core, app],)
+let {pub} project := package (targets := [core, app],)
 ```
 
 Here `targets` enumerates build outputs. The [labeled dependency product](44-packages.md#dependency-labels)

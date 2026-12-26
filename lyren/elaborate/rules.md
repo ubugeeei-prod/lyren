@@ -15,7 +15,7 @@ have the rules for [guards and patterns](guards.md) and for
   [type parameters](declarations.md). A
   longer or capital name, as `item` or `T`, and an expression name stay
   scope errors. A binding scope, as in
-  `let {public} parse := ...`, comes before the name and changes no
+  `let {pub} parse := ...`, comes before the name and changes no
   lookup, since every name is visible to the whole unit. The group filter
   checks what it asks of the binding's interface.
 - **Types.** Arguments, arm results and annotations unify. A clause

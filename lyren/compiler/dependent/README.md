@@ -21,7 +21,7 @@ share its parser and checker. Start with the [examples](../examples/README.md).
 The [compiler package](../.config.lyr) assembles `//compiler:dependent_core`
 in this order. Each file is a module that imports what it uses by name, also
 from a later one, and all share the same arena. Other packages can import the
-`{public}` names. To make a unit by hand, give its files in this order to
+`{pub}` names. To make a unit by hand, give its files in this order to
 [join.sh](../../../.x/join.sh).
 
 1. [arena.lyr](arena.lyr) holds the registers, the first error and the records.

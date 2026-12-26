@@ -208,7 +208,7 @@ a rejection.
 | [unread_type](cases/unread_type.lyr) | inferred_result | An inferred type that names a private refinement: unsupported, since no chapter says what such a type shows. |
 | [package_scope](cases/package_scope.lyr) | inference_export | `{package}` names an audience beyond one module: unsupported at the scope. |
 | [self_scope](cases/self_scope.lyr) | inference_export | `{self}` is the scope of a binding without one. |
-| [scope_word](cases/scope_word.lyr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
+| [scope_word](cases/scope_word.lyr) | inference_export | A declaration named `pub` leaves `{pub}` the public scope. |
 | [type_binder](cases/type_binder.lyr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
 | [two_owners](cases/two_owners.lyr) | inference_import | Two declarations named `describe` each own a set: the group filter rejects the second for `scope`, never one set of both. |
 | [two_imports](cases/two_imports.lyr) | inference_import | `describe` from two unrelated owners stops at the first import as unsupported `import`, since the unit has no module `env.metric`. |

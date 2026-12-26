@@ -6,9 +6,9 @@ declarations before it and closes it. Another module, above or below it,
 says where each name is from:
 
 ```lyren
-let {public} env.builtin.(none, option, some)
+let {pub} env.builtin.(none, option, some)
 
-let {public} or_one : option u32 -> u32 :=
+let {pub} or_one : option u32 -> u32 :=
   | (value : option u32) -> match value with
     | none   -> 1
     | some x -> x
@@ -35,7 +35,7 @@ let main :=
 - `let env.path.(local := name)` imports `name` and calls it `local`, so two
   modules may give one name. Types, constructors and prelude words take a new
   name the same way. An element of a list is either of the two forms.
-- `let {public} env.path.(name, ...)` imports the names and gives them to
+- `let {pub} env.path.(name, ...)` imports the names and gives them to
   other modules too. Each keeps the declaration that it had.
 - `env.package` at the start of an import is the package of the importing module, by its
   path: `env.deps.kit` in `env.deps.kit.text`, and `env.std` in each module of the
@@ -54,7 +54,7 @@ let main :=
   the [features of the processor](features.md) in the same way.
   [library.lyr](library.lyr) has the names of all three modules.
 
-Only `{public}` declarations can be imported, and a public sum gives its
+Only `{pub}` declarations can be imported, and a public sum gives its
 constructors, each under its own name. The last module has no header, and
 `main` is looked up there. A unit without headers is one module.
 
@@ -85,7 +85,7 @@ that modules only pass on to each other is one that none of them gives. A
 path that no closed module of the unit has is the missing feature `import`,
 since the unit cannot tell whether that module exists, and so are an empty
 list, a selection inside a list, as `(option.map)`, and an import with any
-scope but `{public}`. An input without a written type cannot take the name
+scope but `{pub}`. An input without a written type cannot take the name
 of a renamed import yet, unsupported `binder`. A unit holds at most 126
 closed modules, and a header past them is unsupported too.
 LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr),

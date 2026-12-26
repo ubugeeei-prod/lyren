@@ -18,7 +18,7 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    the primitive contract. Avoid adding a keyword for a library operation.
 2. For an S0 library follow the nested package of its subject, as
    [num](../../../lyren/std/num/.config.lyr).
-   Mark the intended names `{public}` at their bindings, wire the
+   Mark the intended names `{pub}` at their bindings, wire the
    dependency of [the suite](../../../lyren/std/.config.lyr) and add a
    focused positive and negative case to
    [spec.lyr](../../../lyren/std/spec.lyr).

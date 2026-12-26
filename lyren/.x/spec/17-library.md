@@ -44,7 +44,7 @@ top of the file that uses it.
 
 ## Encapsulation
 
-A module can be a product computed by ordinary bindings. A local helper stays private unless a value granting access escapes. Return selected fields to a parent. Give another package only its declared public projection. For example, `let {public} check := | input -> run input` publishes `check` while keeping the helper `run` private. A dependency selects `env.deps.compiler.check`. See [binding visibility](18-interfaces.md#binding-visibility). Pass a smaller explicit product to a collaborator. Do not infer structural subtyping.
+A module can be a product computed by ordinary bindings. A local helper stays private unless a value granting access escapes. Return selected fields to a parent. Give another package only its declared public projection. For example, `let {pub} check := | input -> run input` publishes `check` while keeping the helper `run` private. A dependency selects `env.deps.compiler.check`. See [binding visibility](18-interfaces.md#binding-visibility). Pass a smaller explicit product to a collaborator. Do not infer structural subtyping.
 
 An alias preserves the original identity and access requirements. Re-exporting a function grants that operation without implicitly publishing captured helpers or a nominal representation. To preserve a nonzero ID invariant, expose a checked constructor, an observer and the nonzero theorem. Keep unchecked construction private. Renaming an export can retain both names during migration. Removing the old field breaks callers even when the implementation survives. Module loading, opaque sealing and coherence are tracked in [#72](https://github.com/ubugeeei-prod/lyren/issues/72).
 

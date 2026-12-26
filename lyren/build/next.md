@@ -14,7 +14,7 @@ A package says in which dialect its sources are:
 ```lyren
 let env.std.build.(full, package)
 
-let {public} project := package (dialect := full,)
+let {pub} project := package (dialect := full,)
 ```
 
 `full` is Lyren as its [specification](../.x/spec/) describes it. `s0` is
@@ -80,7 +80,7 @@ file `match.lyr` is `env.match_`.
 
 ```text
 $ cat steps.lyr
-let {public} step : u32 -> u32 :=
+let {pub} step : u32 -> u32 :=
   | n -> n + 1
 $ cat largest.lyr
 let env.std.num.u32
@@ -128,7 +128,7 @@ are those that the imports lead to, so `deps` stays empty:
 ```lyren
 let env.std.build.(binary, full, package)
 
-let {public} app := package (
+let {pub} app := package (
   targets := [binary (name := "hello", source := "main.lyr")],
   dialect := full,
 )

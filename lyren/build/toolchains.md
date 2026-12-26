@@ -12,7 +12,7 @@ let env.std.build.(member, run, task, tool, workspace)
 
 let report := task (name := "report", action := run ["cc", "--version"])
 
-let {public} demo := workspace (
+let {pub} demo := workspace (
   members := [member (name := "app", path := "app")],
   tools   := [tool (name := "cc", version := "2.1-rc3")],
   tasks   := [report],

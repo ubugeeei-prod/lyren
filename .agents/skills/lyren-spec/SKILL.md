@@ -19,7 +19,7 @@ Use [structured cases](../lyren-conformance/SKILL.md) for new observations.
    unresolved user-visible tradeoffs, with a recommendation and consequences.
 2. Apply the [binding rules](../../../lyren/.x/spec/10-elaboration.md) in new
    examples. Use `:=` for definitions, updates and labels, `=` for Path,
-   `:= new` for nominal identity and `let {public}` for public bindings.
+   `:= new` for nominal identity and `let {pub}` for public bindings.
    Check [module boundaries](../../../lyren/.x/spec/18-interfaces.md) and
    [overload resolution](../../../lyren/.x/spec/42-inference.md). Keep existing
    S0 input under its pinned grammar. Preserve the stage distinction.

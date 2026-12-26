@@ -12,7 +12,7 @@ It adds no parameter to the bound function, its type, closure or ABI.
 ```lyren
 let normalize      := | input -> trim input
 let {super} scan   := | input -> tokenize (normalize input)
-let {public} parse := | input -> build_tree (scan input)
+let {pub} parse := | input -> build_tree (scan input)
 ```
 
 | Binding head | Where the name is accessible |
@@ -22,19 +22,22 @@ let {public} parse := | input -> build_tree (scan input)
 | `let {super.super}` | Grandparent and its subtree. Each further `.super` ascends once. |
 | `let {env.package.compiler}` | Named ancestor and its subtree |
 | `let {package}`, `let {env.package}` | Current package instance |
-| `let {public}` | Public interface, subject to dependency and path access |
+| `let {pub}` | Public interface, subject to dependency and path access |
 
 Resolve paths against the defining module before checking bodies.
 An absolute path must name the current module or an ancestor of it.
 A path denotes its entire subtree, whereas `self` is exact. Reject
 crossing the package root, siblings, foreign packages and unknown paths.
 Only the forms above are legal, with arbitrary ancestor components.
-Scope words are contextual. A local named `public` cannot change the
-meaning of `{public}`. Reject computed scopes, repeated arguments,
+The current pre-alpha spelling is `let {pub}`. Migrate the old
+`let {public}` by changing only the scope argument. Reject that old
+scope in new source. Keep ordinary names, comments and strings intact.
+Scope words are contextual. A local named `pub` cannot change the
+meaning of `{pub}`. Reject computed scopes, repeated arguments,
 scopes on local bindings and the former `#pub` directive.
 
 Apply the same rule to values, functions, types, proofs and modules.
-For a grouped selection such as `let {public} env.package.parser.(parse, stringify)`,
+For a grouped selection such as `let {pub} env.package.parser.(parse, stringify)`,
 distribute the scope to each introduced name. Check every selected name
 for access and duplicate bindings. Re-exporting a binding requires its
 original scope to contain the entire requested audience. An ordinary
@@ -93,7 +96,7 @@ same variant. Reject a target with files from two of them.
 Adding the first child leaves the parent's file, path and declaration
 identities unchanged. The parent file owns its declarations and can
 selectively re-export public child bindings. For example, in `json.lyr`,
-`let {public} env.package.json.parser.parse` exposes `json.parse` without
+`let {pub} env.package.json.parser.parse` exposes `json.parse` without
 also exposing the `json.parser` path. Adding a file alone grants no access
 and creates no public binding. A directory without a corresponding file
 contributes only a namespace. Never probe for a file that the target does not
@@ -153,10 +156,10 @@ An operation that several types have is one general function. A protocol names w
 type has to bring, and the general function takes that dictionary as an implicit input:
 
 ```lyren
-let {public} sized :=
+let {pub} sized :=
   | t -> (len : ref t -> index,)
 
-let {public} len : {d : sized t} -> ref t -> index :=
+let {pub} len : {d : sized t} -> ref t -> index :=
   | xs -> d.len xs
 ```
 
@@ -194,14 +197,14 @@ In the full dialect, the same typed braces that request an implicit
 argument introduce evidence at a definition. No new keyword is needed.
 
 ```lyren
-let {public} ticket := new u32
+let {pub} ticket := new u32
 
-let {public} score := | t -> (run : t -> u32,)
+let {pub} score := | t -> (run : t -> u32,)
 
-let {public} read : {d : score t} -> t -> u32 :=
+let {pub} read : {d : score t} -> t -> u32 :=
   | x -> d.run x
 
-let {public} {points : score ticket} :=
+let {pub} {points : score ticket} :=
   (run := (| (ticket n) -> n),)
 
 let bonus : score ticket := (run := (| _ -> u32 9),)

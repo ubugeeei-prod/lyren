@@ -197,8 +197,8 @@ publishes `start_arm64.lyr` for the request `demo`, `x86_64`, `arm64` and
 
 ## Root selection
 
-The root is the one `{public}` value at the top level that is a `package`
-or a `workspace`, or the one `{public}` function from `arch` to either. Its
+The root is the one `{pub}` value at the top level that is a `package`
+or a `workspace`, or the one `{pub}` function from `arch` to either. Its
 name is immaterial. A package root and a workspace root in the same module
 compete like two package roots. The entry calls `publish` for a package and
 `publish_workspace` for a workspace. A private value of a root type is an
@@ -210,7 +210,7 @@ then reads the scope on each candidate binding.
 ```lyren
 let env.std.build.(package)
 
-let {public} project := package ()
+let {pub} project := package ()
 ```
 
 | Diagnostic | Meaning |

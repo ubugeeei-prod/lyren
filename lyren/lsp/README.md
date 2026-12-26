@@ -85,7 +85,7 @@ tabs become spaces and other control bytes become U+FFFD. Hover shows at
 most 4,096 bytes of documentation, then an ellipsis. Markdown escapes
 every ASCII punctuation byte of the comment, so it shows literally and
 cannot form links, images, code or HTML. Place the block directly
-above `let {public} name` just as for a private binding.
+above `let {pub} name` just as for a private binding.
 
 `textDocument/definition` finds the same name as hover and returns its
 range in the same document. In the example above, a definition request
@@ -319,7 +319,7 @@ The same tree, even a recovered one, answers `textDocument/documentSymbol`,
 `textDocument/foldingRange`, `textDocument/selectionRange` and
 `textDocument/codeAction`. For a source in S0 they answer `null`. Each top-level
 declaration is a symbol over its whole span that selects its name, after a scope such as
-`{public}`. Its kind reads the syntax alone: clauses make a Function,
+`{pub}`. Its kind reads the syntax alone: clauses make a Function,
 `new` a Struct, a group of constructors an Enum, a selection such as
 `let env.std.default.(default)` a Module, and any other value a
 Constant. A module header and an import from a module of the same source

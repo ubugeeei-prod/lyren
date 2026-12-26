@@ -15,7 +15,7 @@ let env.std.build.(binary, lib, package)
 
 let core := lib (name := "core")
 
-let {public} project := package (
+let {pub} project := package (
   targets := [
     core,
     binary (name := "app", source := "main.lyr", deps := [core]),
@@ -23,7 +23,7 @@ let {public} project := package (
 )
 ```
 
-The root is the one `{public}` value of type `package` or `workspace`. Its
+The root is the one `{pub}` value of type `package` or `workspace`. Its
 name is immaterial.
 
 | Value | Fields | Meaning |
@@ -45,7 +45,7 @@ A source is a path below the package. A dependency is the value of a library
 that the package lists too, or an `external` one. An external target can only
 be a dependency. A generated target describes one run and starts nothing.
 
-A library offers the `{public}` names of its source, declared there or
+A library offers the `{pub}` names of its source, declared there or
 [passed on](../../build/packages.md#public-names-of-a-library) from another
 module, so the configuration lists no names. The
 [shared package](../../build/tests/packages/shared/.config.lyr) of the package
@@ -58,7 +58,7 @@ let constant := lib (name := "constant")
 
 let facade   := lib (name := "facade", deps := [constant])
 
-let {public} project := package (targets := [constant, facade])
+let {pub} project := package (targets := [constant, facade])
 ```
 
 ### Nested packages
@@ -67,7 +67,7 @@ let {public} project := package (targets := [constant, facade])
 its name and has its own `.config.lyr`.
 
 ```lyren
-let {public} std := package (packages := ["num", "text"],)
+let {pub} std := package (packages := ["num", "text"],)
 ```
 
 If the workspace lists this package as `std`, its library `division` in
@@ -88,7 +88,7 @@ let start_source :=
     | arm64  -> "start_arm64.lyr"
     | x86_64 -> "start_x86_64.lyr"
 
-let {public} project :=
+let {pub} project :=
   | (product : arch) ->
     package (targets := [binary (name := "app", source := start_source product)],)
 ```
@@ -107,7 +107,7 @@ let build_app := task (
   action := build (target := "//app:main", profile := dev),
 )
 
-let {public} demo := workspace (
+let {pub} demo := workspace (
   members  := [member (name := "app", path := "app")],
   profiles := [dev],
   tasks    := [
@@ -227,7 +227,7 @@ let test_app := task (
   after  := [build_app],
 )
 
-let {public} demo := workspace (
+let {pub} demo := workspace (
   members  := [member (name := "app", path := "app", tasks := [build_app, test_app])],
   profiles := [dev],
 )

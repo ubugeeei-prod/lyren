@@ -55,8 +55,8 @@ that it belongs to it. The suite does not compare these two. So this is also how
 says that two tables share their room on purpose:
 
 ```lyren
-let {public} ways     := places.arrivals
-let {public} measured := ways
+let {pub} ways     := places.arrivals
+let {pub} measured := ways
 ```
 
 The second name stands for the first one here, so `measured` may meet `arrivals` too. Say

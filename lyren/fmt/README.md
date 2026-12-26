@@ -136,7 +136,7 @@ workspace (
 A type and a value then stand in columns like the fields of a struct in Go:
 
 ```
-let {public} setup := new (
+let {pub} setup := new (
   plan     : plan,
   children : u32        := 2,
   deadline : limit      := unlimited,
@@ -563,7 +563,7 @@ follows the name `raw`, which the layout keeps on a line of its own.
 - The value behind a `:=` breaks before a group in front of it. A pattern
   such as `(first, second)` and a type such as `(list route, list name)` stay
   whole unless the line passes the limit without them. The scope of a
-  declaration, such as `{public}`, never breaks.
+  declaration, such as `{pub}`, never breaks.
 - A multiline string breaks no line of its own. The line that opens one
   ends at its first line break and the line that closes one starts after
   its last, where its [closing quotes](#multiline-strings) will be, and

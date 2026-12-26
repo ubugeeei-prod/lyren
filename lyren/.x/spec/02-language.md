@@ -434,10 +434,10 @@ They introduce no reserved words. Recognize their resolved origins in
 a declaration header. Do not run user code to discover grammar.
 
 ```lyren
-let {public} middle :=
+let {pub} middle :=
   precedence (above := sum, below := product, associativity := left)
 
-let {public} (_⊗_) := operator middle tensor_product
+let {pub} (_⊗_) := operator middle tensor_product
 ```
 
 For these declarations sum names the additive group and product the

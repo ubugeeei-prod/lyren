@@ -329,7 +329,7 @@ describes for options.
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
 Any of these may have a [module](../elaborate/modules.md) of its
-own and write its binding scope, as `let {public} f := ...` does.
+own and write its binding scope, as `let {pub} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`, `i128`,
 `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option t`, `provider`, a

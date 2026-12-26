@@ -155,7 +155,7 @@ let catalog := (
   trace := github "acme/trace" "2.0.0",
 )
 
-let {public} root := workspace (catalog := catalog, members := [member "app"])
+let {pub} root := workspace (catalog := catalog, members := [member "app"])
 ```
 
 In the member configuration, a feature descriptor can select a dependency

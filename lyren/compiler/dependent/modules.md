@@ -15,7 +15,7 @@ let around :=
 
 `lyr check` and `lyr types` find the files of the modules and their imports. An import of
 a module gives its name, here `path`, and one with a list gives the names in it. Only a
-`{public}` declaration can be imported, and a sum gives its constructors too.
+`{pub}` declaration can be imported, and a sum gives its constructors too.
 
 - **One unit.** The [linker](../../build/interfaces/) puts the modules in front of the file and
   closes each with a header, `let env.module := env.std.proof.path`. The checker reads the

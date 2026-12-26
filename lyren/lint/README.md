@@ -165,7 +165,7 @@ ends.
 A file [reads from top to bottom](../../.github/CONTRIBUTING.md#read-a-file-from-top-to-bottom).
 The `lint_file_order` task runs the [order rule](../../.x/lint/order.lyr), which
 reports L9 for each function that stands above all its callers in the file. It
-says nothing of a function with the scope `{public}`, of one that the `env.test`
+says nothing of a function with the scope `{pub}`, of one that the `env.test`
 block calls, of a macro template, of one whose result is a type, and of the first
 of functions that call each other. It takes a name in a comment, in a text, behind
 a dot or before a colon for no call, and it does not look for calls in the holes

@@ -104,7 +104,7 @@ a B0 library whose header names `run_session` and `run_words`. The
 
 Another package reaches Tono only through `run_session` and `run_words` in session.lyr
 and `word_at` and `set_word` in words.lyr, the four functions marked
-`{public}`. It needs direct dependencies on the library `session` of `tono` and on
+`{pub}`. It needs direct dependencies on the library `session` of `tono` and on
 `words` of `tono/problem`. Any other name of the library, such as
 `open_arena`, fails that package's build with E26.
 

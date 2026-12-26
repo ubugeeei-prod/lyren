@@ -557,7 +557,7 @@ at most 60 words.
 ### Modules and imports
 
 ~~~lyren
-let {public} double := | (x : u32) -> x + x
+let {pub} double := | (x : u32) -> x + x
 
 let hidden := 1
 
@@ -589,7 +589,7 @@ has that scope. C0 knows no packages, so the
 [workspace build](../../../build/packages.md) checks that the scope reaches
 the module that imports. One module can be imported in both ways.
 
-An import list can have a scope too, as in `let {public} env.path.(name)`.
+An import list can have a scope too, as in `let {pub} env.path.(name)`.
 Then the module passes the names on, and others import them from its own
 path as if it had declared them.
 

@@ -5,12 +5,12 @@ Put documentation above the binding. The former `#pub` directive is invalid.
 
 ```text
 binding_head = "let" [ "{" scope "}" ] name
-scope        = "self" | "public" | "package" | "super" {".super"}
+scope        = "self" | "pub" | "package" | "super" {".super"}
              | "env." name {"." name}
 ```
 
 Use ordinary C0 names for the package and each component after `env.`.
-Dots join adjacent components. The words `public`, `self`, `package`, `super` and
+Dots join adjacent components. The words `pub`, `self`, `package`, `super` and
 `env` remain usable as identifiers. Parentheses in comments or quoted
 bytes have no effect on the nesting check.
 

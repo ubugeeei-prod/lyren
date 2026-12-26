@@ -88,7 +88,7 @@ joins before its own code.
 | [time](time/README.md) | Dates of the calendar |
 | [web](web/idl.md) | Bindings of the browser |
 
-Only the `{public}` names of a library reach the package that depends on
+Only the `{pub}` names of a library reach the package that depends on
 it. Run `./x std_tests` to check every package. `//std:spec` links the five
 libraries of the [last table](#joined-libraries) and evaluates its named cases.
 The other packages have suites of their own, such as `//std/io:spec`. The

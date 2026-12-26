@@ -398,7 +398,7 @@ used that way.
 | `let env.std.cpu`, `let env.std.cpu.(avx2, has)` | Import the test for a [feature of the processor](features.md). |
 | `let env.module := env.std.option` | Closes the module of the declarations before it, see [modules](modules.md). |
 | `let env.std.option.(some, map)`, `let env.std.option` | Import names of a closed module, or the module itself for `option.map`. |
-| `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
+| `let {pub} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let order := \| a -> (compare : a -> a -> u32, name : string)` | A record with a type parameter. It may have several, and a call may read a function from a field, as `o.compare x y`. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
@@ -580,10 +580,10 @@ describes its files, rules, verdicts and limits.
 ### Binding scopes
 
 Every module binding has a scope, `self` when it has none, as [binding
-visibility](../.x/spec/18-interfaces.md#binding-visibility) describes. Only `{public}`
+visibility](../.x/spec/18-interfaces.md#binding-visibility) describes. Only `{pub}`
 lets another [module](modules.md) of the unit import a name. Within a module a scope
 changes no lookup, but a public binding's interface must be valid throughout its
-audience: a name there of a declaration bound without `{public}` is rejected for `scope`
+audience: a name there of a declaration bound without `{pub}` is rejected for `scope`
 at that name. A constructor is public with its sum. A body may call private helpers, and
 no filter reads it for that. A public set whose input names a private head, which
 [exported overloads](../.x/spec/42-inference.md#interface-and-editing) rejects, is one
@@ -591,10 +591,10 @@ such error.
 
 | Public binding | Its interface |
 | --- | --- |
-| `let {public} f : t := ...` | The written type `t`. |
-| `let {public} f := \| (x : a) : r -> ...` | Each clause's input types and result annotation. |
-| `let {public} distance := meters` | A transparent alias is the type it names, all of it. |
-| `let {public} f := g`, `\| (x : a) -> ...` or `: r -> ...` without a row | What the source leaves out is inferred. |
+| `let {pub} f : t := ...` | The written type `t`. |
+| `let {pub} f := \| (x : a) : r -> ...` | Each clause's input types and result annotation. |
+| `let {pub} distance := meters` | A transparent alias is the type it names, all of it. |
+| `let {pub} f := g`, `\| (x : a) -> ...` or `: r -> ...` without a row | What the source leaves out is inferred. |
 
 The group filter reads what the source writes. [Public
 inference](../.x/spec/42-inference.md#producer-owned-public-inference) lets a binding
@@ -603,13 +603,13 @@ types once the unit is checked. A private type there, a private failure or a pri
 operation in a row is rejected for `scope` at the name of the binding. A function may
 catch a private failure and fail with a public type.
 
-Scope words are contextual, so a declaration named `public` leaves `{public}` the public
+Scope words are contextual, so a declaration named `pub` leaves `{pub}` the public
 scope. Each of these stops as unsupported `visibility`, never as a rejection:
 
-- a scope other than `self` and `public`, as `{package}` or `{super}`, whose audience is
-  more than one module, and `{public}` before an import or anything but a name;
+- a scope other than `self` and `pub`, as `{package}` or `{super}`, whose audience is
+  more than one module, and `{pub}` before an import or anything but a name;
 - an inferred type with a private refinement, which may stand for its carrier and
-  its predicate, or with a part that nothing fixes, as in `let {public} v := none`;
+  its predicate, or with a part that nothing fixes, as in `let {pub} v := none`;
 - a binder inside a type, as `(n : u32) -> array u8 n`, whose name may
   shadow a declaration for the rest of the type;
 - a private name inside a public sum, record or nominal type, or in what `layout` and

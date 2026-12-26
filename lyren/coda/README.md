@@ -76,13 +76,13 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion, including fallible functions sharing the same error type) |
 | Catchable `fail e`, `with attempt (e)`, `with (attempt E) (e)`, `let _ := with attempt;`, `x?` | Explicit Wire v1 tagged return values and edges matching `result B E` `(i32 ok_tag, <B words>, <E words>)` (`1` = `ok`, `0` = `err`) — never traps for catchable user failures |
 | Explicit integer conversions (`u8 x`, `i64 y`, ...) | `wrap`, `extend_u`, `extend_s` or identity |
-| Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{public}` and `main` |
+| Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{pub}` and `main` |
 | Effects | Pure, `log`, `state` (including `state r`), `diverge`, `alloc`, single-payload catchable `fail E` (any supported value type), and built-in trap failures `fail zero_divisor`, `fail invalid_shift`, `fail bounds`, `fail oom` (any uncaught `fail` on `main` is refused in Program mode; catching built-in trap failures with `attempt` is refused) |
 
 A sum that names itself only in a box or a vector, as `cons (u32, box list)`, is not
 lowered yet. It refuses with `limit depth@<offset>`.
 
-All `{public}` declarations (and `main` if declared) of the final module are exported.
+All `{pub}` declarations (and `main` if declared) of the final module are exported.
 Exported names must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private
 names outside that rule and declarations from imported modules are mangled to
 `fn_<index>`.

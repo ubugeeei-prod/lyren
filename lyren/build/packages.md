@@ -91,7 +91,7 @@ If the variants differ in more than one module, give each a directory. The
 package names the directory around them in its configuration:
 
 ```lyren
-let {public} kit := package (targets := [linux_say, darwin_say], variants := ["system"])
+let {pub} kit := package (targets := [linux_say, darwin_say], variants := ["system"])
 ```
 
 | File | Module |
@@ -126,7 +126,7 @@ let env.std.num.bits
 
 let env.package.shapes.round.(next)
 
-let {public} env.package.shapes.edge.(after, before)
+let {pub} env.package.shapes.edge.(after, before)
 ```
 
 The first line imports a module, whose names then follow a dot, as in
@@ -191,13 +191,13 @@ and its documentation above the binding. The
 [visibility rules](../.x/spec/18-interfaces.md#binding-visibility) say more.
 
 ```lyren
-let {public} double :=
+let {pub} double :=
   | (x : u32) -> x + x
 
 let {super} quadruple :=
   | (x : u32) -> double (double x)
 
-let {public} limit := 64
+let {pub} limit := 64
 ```
 
 The constructors of a sum have the scope of the sum, so whoever can name it
@@ -205,7 +205,7 @@ can also build and match it. The name of a `new` type is its constructor
 too.
 
 ```lyren
-let {public} reading := (
+let {pub} reading := (
   | exact u32
   | out_of_range
 )
@@ -220,14 +220,14 @@ files can import a name from it:
 | `let {super}` | The module `check` and everything below it |
 | `let {super.super}` or `let {package}` | The entire package |
 | `let {env.package.check}` | The named ancestor and everything below it |
-| `let {public}` | The package and every target that depends on the library directly |
+| `let {pub}` | The package and every target that depends on the library directly |
 
 Each `super` is one step up. A step above the package and a sibling in place of
 an ancestor are errors.
 
 ### Public names of a library
 
-A library offers the `{public}` names of its source and the ones that the source
+A library offers the `{pub}` names of its source and the ones that the source
 passes on. The configuration does not list them. A name of another library stays
 hidden until a file passes it on, so a consumer that wants it from there needs a
 direct dependency on that library.
@@ -237,9 +237,9 @@ The [shared package](tests/packages/shared/) of the fixture has two libraries.
 own.
 
 ```lyren
-let {public} env.package.constant.(answer)
+let {pub} env.package.constant.(answer)
 
-let {public} identity : u32 -> u32 :=
+let {pub} identity : u32 -> u32 :=
   | n -> n
 ```
 
@@ -275,7 +275,7 @@ These rules hold until all packages of this repository import by name.
 - The files of one directory share their names, so `let` reaches the directory of
   the file, and each `super` one directory further. A file of the package uses a
   name that reaches it without an import.
-- A file of another package uses the `{public}` names of the libraries that its
+- A file of another package uses the `{pub}` names of the libraries that its
   target depends on directly.
 - All sources share the names of C0. `E15` shows a name that another file of the
   build declares too, also a private one.

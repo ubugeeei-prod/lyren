@@ -7,7 +7,7 @@ makes one module without them, and its text can be read beside its source:
 
 | Source | Written module |
 | --- | --- |
-| `let {public} digit : u8 -> bool :=` | `let {public} digit :=` |
+| `let {pub} digit : u8 -> bool :=` | `let {pub} digit :=` |
 | <code>&#124; code -> code - 48 < 10</code> | <code>&#124; (code : u32) : bool -> ((code + 208) % 256) < 10</code> |
 
 The writer reads the image that request `M` of the [checker](../elaborate/) writes and,
@@ -82,7 +82,7 @@ with the module that declares it and options and results are tuples.
 S0 has one scope for modules and declarations and no import with a new name. A private
 declaration that is called like a module of the unit gets a number. The module is refused
 for `import` if a public one is, if it takes names from two modules whose paths end
-alike, or if it passes on names of a module, as in `let {public} env.demo.shapes.(area)`.
+alike, or if it passes on names of a module, as in `let {pub} env.demo.shapes.(area)`.
 The words of the prelude are no loss there.
 
 ## The border

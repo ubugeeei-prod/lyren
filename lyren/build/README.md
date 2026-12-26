@@ -13,7 +13,7 @@ The [driver package](.config.lyr) owns `//driver:pack`.
 ## Package modules
 
 Use an ordinary Lyren module for a new package. The driver supplies
-[env.std.build](../std/build/) and publishes the one `{public}` value that is
+[env.std.build](../std/build/) and publishes the one `{pub}` value that is
 a `package`. The workspace member supplies the package name.
 The module imports every name that it uses from the library, and its
 imports come first. A name that it does not import is E19.
@@ -28,7 +28,7 @@ let table := lib (name := "table")
 
 let align := lib (name := "align", deps := [table])
 
-let {public} project := package (
+let {pub} project := package (
   targets := [
     table,
     align,
@@ -57,7 +57,7 @@ and direct dependencies of every package.
 ## How lyr reads a configuration
 
 The [configuration evaluator](../compiler/build/#in-the-workspace-driver)
-compiles each `.config.lyr`, finds the one `{public}` value that is a package
+compiles each `.config.lyr`, finds the one `{pub}` value that is a package
 or a workspace and runs the module to print its rows. The planner reads
 those rows. A workspace root lists its members, profiles and tasks as values,
 so reading it shows every task that lyr can run and the order of its steps.
@@ -492,7 +492,7 @@ let link   := ["lyr", "exec", "native driver.lyr"]
 
 let custom := profile (name := "custom", backend := x64_linux (linker := link))
 
-let {public} demo := workspace (
+let {pub} demo := workspace (
   members  := [member (name := "app", path := "app")],
   profiles := [custom],
 )
