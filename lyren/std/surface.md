@@ -16,6 +16,8 @@ the work.
   from Haskell, Agda and Scala.
 - [Index](surface_index.md): every C and POSIX header and every Go package
   with the module that takes it over.
+- [What a core library needs](core.md): the modules that programs reach for first, their
+  order and their speed against Go, Rust and MoonBit.
 - [Helpers that the tools repeat](helpers.md): the copies in this repository
   that a module replaces.
 
@@ -140,8 +142,8 @@ A function on a type of numbers belongs into the module of that type, as
 | --- | --- | --- | --- | --- | --- |
 | `iter` | Go `iter` | Library: [traversals of words](iter/README.md) | `parameters`, `dictionaries`, `closures`, `storage` | caller's | large |
 | `slice` | `bsearch` of `stdlib.h`, `lfind` of `search.h`, Go `slices` | Library: [word slices](collections/README.md#fixed-storage) | `storage`, `views`, `closures` | none | medium |
-| `slice.sort` | `qsort` of `stdlib.h`, Go `sort`, `slices` | Library: [sorted words](collections/README.md#words-in-order) | `storage`, `dictionaries` | caller's | medium |
-| `vector` | `realloc` of `stdlib.h`, Go `append` | Library: [fixed word vector](collections/README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
+| `slice.sort` | `qsort` of `stdlib.h`, Go `sort`, `slices` | Next dialect: [`sort` and `sort_unstable`](next/vector.md) of a vector. Library: [sorted words](collections/README.md#words-in-order) | `storage`, `dictionaries` | caller's | medium |
+| `vector` | `realloc` of `stdlib.h`, Go `append` | Next dialect: [`search`, `sort`, `retain`, `remove` and eighteen more](next/vector.md). Library: [fixed word vector](collections/README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
 | `deque` | Go `container/ring` | Library: [word ring](collections/README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
 | `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
 | `list` | `insque` of `search.h`, Go `container/list` | Next dialect: [`build`, `fold`, `look`, `map`, `sort` and fourteen more](next/list.md) | `storage`, `destructors` | alloc | medium |

@@ -211,3 +211,28 @@ the supplied operation. The first and last projections satisfy it by
 reduction. An arbitrary supplied function still needs evidence before
 regrouping. The checked terms above cover pure models. Connecting them
 to the executable modules remains a separate refinement obligation.
+
+## Items in place
+
+These operations of `env.std.vector` change the items of a vector and never ask for
+storage. `xs` is the row of items, `xs ++ ys` one row behind the other, o an order and f a
+test. The items that `retain` leaves out are dropped, and every other one is still there
+once.
+
+```text
+reverse (reverse xs) = xs
+rotate (len xs) (xs ++ ys) = ys ++ xs
+retain f (xs ++ ys) = retain f xs ++ retain f ys
+retain f (retain f xs) = retain f xs
+sort o xs = a permutation of xs in the order o, items that are equal in it as before
+sort o (sort o xs) = sort o xs
+sort_unstable o xs = a permutation of xs in the order o
+search o x (sort o xs) = found i, the least i of an item that is equal to x
+search o x (sort o xs) = gap i, if none is equal and x would keep the order at i
+```
+
+A place that the vector does not have changes nothing. An order that contradicts itself
+gives some permutation, and the call still ends.
+
+A [program](../../../tests/next/vectors/laws.lyr) runs these laws on each length up to 40.
+None of them has a proof yet.

@@ -1,0 +1,74 @@
+// Both sorts on every length from 0 to 60, with one kind of keys, three and many, and
+// then on 2,000 items. An item has its first place, so a wrong order of equal keys
+// shows, and the sum of all items tells whether each is still there once.
+let env.std.cmp.(ordering, words)
+let env.std.vector
+
+let r    := arena 4000000
+
+let card := (
+  key   : u32,
+  place : u32,
+)
+
+let main :=
+  | () -> (
+    let small := lengths 0 0;
+    let many  := tried 2000 40    small;
+    let wrong := tried 2000 65536 many;
+    log "${wrong} of 185 are wrong"
+  )
+
+let lengths : u32 -> u32 -> u32 / log, alloc, state, diverge :=
+  | n wrong when n < 61 -> (
+    let one   := tried n 1     wrong;
+    let three := tried n 3     one;
+    let many  := tried n 65536 three;
+    lengths (n + 1) many
+  )
+  | _ wrong -> wrong
+
+// Sort by the keys, then by the places, which are in no order any more, and by the keys
+// again.
+let tried : u32 -> u32 -> u32 -> u32 / log, alloc, state, diverge :=
+  | n kinds wrong -> (
+    let xs := mut (vector.empty_in r ());
+    fill n kinds (n * 31 + kinds) 0 xs;
+    let sum := sum_of xs;
+    vector.sort by_key xs;
+    let steady := vector.is_sorted by_key_and_place xs;
+    vector.sort_unstable by_place xs;
+    let placed := vector.is_sorted by_place xs;
+    vector.sort_unstable by_key xs;
+    let ordered := vector.is_sorted by_key xs;
+    let left    := sum_of xs;
+    match (steady, placed, ordered, decide_bool (left = sum)) with
+      | (true, true, true, true) -> wrong
+      | _ -> (
+        log "${n} items of ${kinds} kinds";
+        wrong + 1
+      )
+  )
+
+let fill :
+  u32 -> u32 -> u32 -> u32 -> mut (vector card) -> () / alloc, state, diverge :=
+  | n kinds seed i xs when i < n ∧ 0 < kinds -> (
+    vector.push (card (key := rem (seed >> 7) kinds, place := i)) xs;
+    fill n kinds (seed * 1664525 + 1013904223) (i + 1) xs
+  )
+  | _ _ _ _ _ -> ()
+
+let sum_of : ref (vector card) -> u32 / diverge :=
+  | xs ->
+    vector.look (| (sum : u32) (c : ref card) -> sum + c.key * 65537 + c.place) 0 xs
+
+let by_key : ref card -> ref card -> ordering :=
+  | x y -> words x.key y.key
+
+let by_place : ref card -> ref card -> ordering :=
+  | x y -> words x.place y.place
+
+let by_key_and_place : ref card -> ref card -> ordering :=
+  | x y when x.key < y.key -> words 0 1
+  | x y when y.key < x.key -> words 1 0
+  | x y -> words x.place y.place
