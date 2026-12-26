@@ -140,9 +140,9 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     of their fields and the unit operation that a `default` call runs.
     [record_literals.lyr](record_literals.lyr) constructs one from
     `(x := 1, y := 2)` where its type is [expected](products.md#expected-records),
-    and [demands.lyr](demands.lyr) lends a field where a loan is needed.
-    [foreign.lyr](foreign.lyr) types a function whose body is
-    [foreign](bindings.md#foreign-functions).
+    [field_moves.lyr](field_moves.lyr) moves a field out of a local and
+    [demands.lyr](demands.lyr) lends one where a loan is needed. [foreign.lyr](foreign.lyr)
+    types a function whose body is [foreign](bindings.md#foreign-functions).
 37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
 39. [results.lyr](results.lyr) checks the type `result t e`, its constructors
@@ -259,11 +259,11 @@ numeral, the names of the divisions whose divisor needed a proof and the shifts 
 count is no numeral, and a zero. Each index is below the length, each divisor is no zero
 and each count is below the width. A place that the program has to check is not among
 them. For a conversion it is the other way round: the name at its head is among them if
-the program has to check that the number fits, and any other number fits. The name `fork`
-is among them if its task may run on a copy of the memory, see `note_leaving` in
-[tasks.lyr](tasks.lyr). Then come the fields and elements that a value lends exclusively
-because a type demands it, as the result `mut {r} u32` of `| p -> p.y` does, and each
-name that passes on the exclusive loan it holds, as `k` in `let j := k;`, and a zero.
+the program has to check that the number fits. The name `fork` is among them if its task
+may run on a copy of the memory, see [tasks.lyr](tasks.lyr), and so is each `p.x` that
+[moves out of p](rules.md). Then come the fields and elements that a value lends
+exclusively because a type demands it, as the result `mut {r} u32` of `| p -> p.y` does,
+and each name that passes on the loan it holds, as `k` in `let j := k;`, and a zero.
 Then comes what each use of a declaration gave its inputs `{n : nat}`, four words each,
 and a zero: where the name of the use starts and the name node of `n`, then the name
 node of an input of the declaration around the use and how often it is taken. One row
@@ -635,8 +635,8 @@ hold a loan or a function, the obligation `sync`, written future types, a kept `
 a scope, a task in any value but a product, the regions of providers,
 `let _ := with defer e;`, randomness, usage annotations, linear values in parts, captures and awaits, [destructors](declarations.md#destructors),
 updates of [products with labels](products.md) that no
-record declares, positional and spread record arguments, projections that move a
-field or lend it exclusively, the leading-dot projection function `.name`, labeled or
+record declares, positional and spread record arguments, a use of the other fields
+of a local once one moved out of it, the leading-dot projection function `.name`, labeled or
 `lazy` payloads, a record with parameters that holds one of its
 own type, a loan or a cell by its declaration, selections inside an import list,
 a selected name in a pattern that is no constructor, scopes beyond one module

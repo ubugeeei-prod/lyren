@@ -1,0 +1,189 @@
+// RUN.UNIT - 26, Field projection functions: p.name in a value context moves that field
+// out of a local. What is left of the record ends once, and the whole is gone.
+
+// name leaves with the result. The record drops its last field and then the first one.
+let field_returned := (
+  id := "RUN.UNIT.293",
+  source := raw """
+    let first  := new (box u32)
+
+    let second := new (box u32)
+
+    let third  := new (box u32)
+
+    let trio   := (
+      a : first,
+      b : second,
+      c : third
+    )
+
+    let middle : trio -> second :=
+      | t -> t.b
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let t := trio (a := first (box 1), b := second (box 2), c := third (box 3));
+        let s := middle t;
+        5
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("middle", "middle", "middle", "middle", "middle", "main", "main"),
+    destroys := ("trio", "third", "box", "first", "box", "second", "box"),
+    native := pass,
+  ),
+)
+
+// The path leads through a record, whose other field stays, as the box beside it does.
+let field_of_field := (
+  id := "RUN.UNIT.294",
+  source := raw """
+    let inner := (x : box u32, y : box u32)
+
+    let outer := (i : inner, z : box u32)
+
+    let take : box u32 -> u32 :=
+      | (box n) -> n
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let o := outer (i := inner (x := box 6, y := box 7), z := box 8);
+        take o.i.y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// Each arm moves another field, so one of the two is there to drop.
+let field_of_arm := (
+  id := "RUN.UNIT.295",
+  source := raw """
+    let pair := (left : box u32, right : box u32)
+
+    let pick : bool -> pair -> box u32 :=
+      | true p  -> p.left
+      | false p -> p.right
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let box a := pick true  (pair (left := box 1, right := box 2));
+        let box b := pick false (pair (left := box 3, right := box 4));
+        a * 10 + b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "14", native := pass),
+)
+
+// A pattern takes the field apart that moved, and the rest of the record stays behind.
+let field_taken_apart := (
+  id := "RUN.UNIT.296",
+  source := raw """
+    let part := (
+      | none_here
+      | one_here (box u32)
+    )
+
+    let whole := (p : part, q : box u32)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let w := whole (p := one_here (box 4), q := box 5);
+        match w.p with
+          | none_here        -> 0
+          | one_here (box n) -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+// What the last write put there moves.
+let field_after_write := (
+  id := "RUN.UNIT.297",
+  source := raw """
+    let pair := (left : box u32, right : box u32)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2));
+        p.left := box 9;
+        let box n := p.left;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9", native := pass),
+)
+
+let whole_after_field := (
+  id := "RUN.UNIT.298",
+  source := raw """
+    let pair := (left : box u32, right : box u32)
+
+    let size : ref pair -> u32 :=
+      | _ -> 2
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let p := pair (left := box 1, right := box 2);
+        let box n := p.left;
+        n + size p
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 10, text := "p"),
+    message := "The left field is not there any more.",
+  ),
+)
+
+let field_twice := (
+  id := "RUN.UNIT.299",
+  source := raw """
+    let pair := (left : box u32, right : box u32)
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let p := pair (left := box 1, right := box 2);
+        let box n := p.left;
+        let box m := p.left;
+        n + m
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "p.left"),
+    message := "The first pattern took this field.",
+  ),
+)
