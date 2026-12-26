@@ -22,9 +22,10 @@ narrower accesses first. The tools of the package have [`data`](../../graph/data
 to a limit of each that reports no verdict. So do programs for
 [Linux and macOS](../../system/README.md#start-data), and the lowerer for a board refuses it
 as `unsupported data`. The reader, the verifier and the passes have
-[`imports`](../../graph/imports.md) without start services. No tool can call one yet: the
-interpreter answers `inconclusive import`, and each compiler and lowerer `unsupported
-imports`.
+[`imports`](../../graph/imports.md) without start services. Programs for Linux on x86-64
+and aarch64 [bind](../../system/README.md#imports) those with the origin `linux`. No other
+tool can call an import yet: the interpreter answers `inconclusive import`, and each
+compiler and every other lowerer `unsupported imports`.
 
 Each reader takes up to 65536 pages, and so do the compiler for WebAssembly and all lowerers for
 Linux and macOS. The compiler for WASI declines 65536 as `unsupported memory` if the module reads

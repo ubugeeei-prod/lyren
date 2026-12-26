@@ -25,6 +25,7 @@ built.
 | `start` | `exits` | Write the [ways out](#how-a-program-ends) that all functions share |
 | | `prepare` | Find what the end of the program needs to know about all functions, or say that this has to wait for the next run |
 | | `main` | Write what runs first, and return its place and the one after the code |
+| `bridges` | `must_bind` | Refuse a module with an import that the target cannot call. Linux also has `all`, which writes the code for the [imports](#imports) |
 | `object` | `program` | Print the file |
 
 A system asks the processor in turn. `arch/x64/linux.lyr` is what Linux has to know about
@@ -63,9 +64,37 @@ The code and the table have 4,000,000 bytes together, and more is an `unsupporte
 The module `linux` of a processor has the loop in `bring`, and macOS takes that of
 [aarch64](../arch/aarch64/start_data.lyr). A program for a [board](#a-board) has none yet.
 
+## Imports
+
+A program for Linux on x86-64 or aarch64 can call the [imports](../graph/imports.md) with
+the origin `["linux",n]`. The number is that of the target, and Coda does not look it up:
+`write` is 1 on x86-64 and 64 on aarch64. A module with another origin, or with any import
+on another target, gets no program but the line `unsupported imports`.
+
+Each import gets a *bridge* behind the ways out, which [bridges.lyr](linux/bridges.lyr)
+writes. A function calls it like any other one, so no lowerer knows an import in a call. The
+bridge does this:
+
+1. It tests each range. The length and the end are exact numbers of 64 bits, so neither can
+   start again at zero. If one range is not in the memory, the program traps, and the system
+   gets nothing.
+2. It writes the output that waits, so the bytes of a `write` come before those of a system
+   call behind it. If the output fails, the program ends as it does [elsewhere](#how-a-program-ends).
+3. It puts the inputs that are not hidden into the registers of the system. A narrow one is
+   extended to 64 bits, and a range becomes the address of its first byte.
+4. It calls the system and returns the answer. An error is a number below zero, and no trap.
+
+The units that a function owes are paid before the call. The call itself costs none, and it
+counts nothing from the room. [foreign.lyr](../machine/foreign.lyr) has what does not depend
+on the processor.
+
+The program has read more of its input than `read` has given out, so a system call that reads
+stdin gets only what is behind that. A system call that writes to a closed pipe answers
+-32. In a module with a `send` the signal ends the program instead.
+
 ## Linux
 
-A program needs no library and no loader. It makes four or six
+A program needs no library and no loader. Without [imports](#imports) it makes four or six
 [calls of the system](linux/calls.lyr), whose numbers the module `linux` of the processor
 has. All its [addresses](linux/addresses.lyr) are fixed, and the layout of the processor
 divides the region that the system gives. An answer below zero is an error.

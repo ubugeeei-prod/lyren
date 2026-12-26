@@ -65,8 +65,8 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has an import or a float, which
-no lowerer knows yet. Every target has to refuse it with the stated line.
+[refused.txt](refused.txt) changes a program, so that it has an import of C or a float,
+which no lowerer knows yet. Every target has to refuse it with the stated line.
 
 Every target has the [actions of flat memory](../../../../coda/graph/README.md#actions). It
 runs the [runs of flat.txt and data.txt](../graph/README.md#runs), and the programs of
@@ -81,6 +81,14 @@ NAME | MODULE | REQUEST | END
 Every target has the lines of programs.txt with
 [start data](../../../../coda/system/README.md#start-data), from the module
 [scattered](../graph/modules/scattered.json) and from two of limits.lyr with much of it.
+
+The file of a target says whether it `binds` [imports](../../../../coda/system/README.md#imports).
+A target that does runs [imports.txt](imports.txt), whose form is that of flat.txt. The
+interpreter cannot run these programs, so each END is worked out by hand from what the
+system call has to do. They call the module [system](../graph/modules/system.json), which has
+the numbers of x86-64. `call_numbers` lists those of another target. Such a target has to
+refuse the programs of [unbound.txt](unbound.txt), and every other one that of
+[bridgeless.txt](bridgeless.txt). Both have the form of refused.txt.
 
 ## A strange system
 

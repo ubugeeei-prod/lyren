@@ -21,6 +21,9 @@
 // The actions of flat memory have runs in flat.txt of the graph suites, and the module of
 // data.txt there has some of them beside its start data. The lines of flat.txt here have
 // the form of programs.txt.
+//
+// Not every lowerer binds imports to system calls. A target that does runs imports.txt
+// and refuses the programs of unbound.txt. The others refuse those of bridgeless.txt.
 let main :=
   | (_ : u32) -> (
     let _   := select_output 2;
@@ -34,6 +37,9 @@ let main :=
     let _   := every_line dir (fixture    "refused.txt") refused;
     let _   := every_line dir (graph_file "flat.txt")    wrapped;
     let _   := every_line dir (graph_file "data.txt")    wrapped;
+    let _   := match binds with
+      | true  -> every_line dir (fixture "unbound.txt")    refused
+      | false -> every_line dir (fixture "bridgeless.txt") refused;
     let _    := show "the runs did the same as programs\n";
     let _    := every_line dir (lift_file "runs.txt") lifted;
     let _    := show "the programs of C0 did the same\n";
@@ -47,7 +53,10 @@ let main :=
       | true  -> every_line dir (fixture "sends.txt") stated;
     let _ := every_line dir (fixture "unbounded.txt") unbounded;
     let _ := show "modules without a bound for the stack were refused\n";
-    let _     := every_line dir (fixture "flat.txt") stated;
+    let _ := every_line dir (fixture "flat.txt") stated;
+    let _ := match binds with
+      | false -> 0
+      | true  -> every_line dir (fixture "imports.txt") stated;
     let _     := in_child dir "unread" unread;
     let _     := show "a closed pipe ended a program\n";
     let wrong := append_bytes target ".wrong.txt" |> fixture;
@@ -216,12 +225,49 @@ let refuse_line :=
 let state_line :=
   | (dir line : bytes) : u32 -> (
     let request := part line 2;
-    let from    := part line 1 |> stated_module dir;
+    let from    := part line 1 |> module_here dir;
     let module  := module_as_program dir from request;
     let _       := must_end dir "program" module request (part line 3);
     let _       := append_bytes dir "started" |> must_come_in_turns dir module;
     must_end dir "strange" module request (part line 3)
   )
+
+// The modules `system`, `system_far` and `system_half` have the numbers of x86-64 for
+// their calls, and another target has its own ones.
+let module_here :=
+  | (dir name : bytes) : bytes -> match same name "system" with
+    | true  -> renumbered dir name call_numbers
+    | false -> large_here dir name
+
+let large_here :=
+  | (dir name : bytes) : bytes -> match same name "system_far" with
+    | true  -> renumbered dir name (writes call_numbers)
+    | false -> match same name "system_half" with
+      | true  -> renumbered dir name (writes call_numbers)
+      | false -> stated_module dir name
+
+let renumbered :=
+  | (dir name : bytes) (pairs : [(u32, u32)]) : bytes -> (
+    let path := append_bytes dir "numbered.json";
+    let _    := numbered (module_path dir name |> load) pairs |> save path;
+    path
+  )
+
+// The modules with a large memory only write, with seven imports.
+let writes :=
+  | (pairs : [(u32, u32)]) : [(u32, u32)] -> match pairs with
+    | []              -> []
+    | [first, ..rest] -> [first, first, first, first, first, first, first]
+
+let numbered :=
+  | (text : bytes) (pairs : [(u32, u32)]) : bytes -> match pairs with
+    | [] -> text
+    | [(old, new), ..rest] ->
+      numbered (edited text (origin_of old) (origin_of new)) rest
+
+let origin_of :=
+  | (n : u32) : bytes ->
+    append_bytes (append_bytes "[\"linux\"," (digits n)) "]"
 
 // The program could run and still get no further than its stack, so there has to be none.
 let unbounded_line :=
@@ -302,7 +348,7 @@ let mistake_line :=
     let unit    := write_edited dir "strange.lyr" (slice edit 0 arrow) new "wrong";
     let _       := compile_wide dir unit "wrong";
     let request := part line 3;
-    let from    := part line 2 |> stated_module dir;
+    let from    := part line 2 |> module_here dir;
     let module  := module_as_program dir from request;
     must_end dir "wrong" module request (part line 4)
   )

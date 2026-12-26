@@ -61,6 +61,7 @@ use the same names for the same work.
 | `streams` | The buffers for input and output |
 | `ranges` | The [routines](../machine/README.md#ranges-of-the-memory) for `copy` and `fill`, and where their operands come. riscv64, loongarch64 and ppc64le pass on the [shared ones](../machine/ranges.lyr) |
 | `linux`, `macos`, `board` | What this system has to know about the processor. For Linux that includes `bring`, which copies the [start data](../system/README.md#start-data). A processor without such a file has no programs for the system |
+| `bridges` | For Linux: the code between a call of an [import](../system/README.md#imports) and the system. A processor without it passes on the names of [bridgeless.lyr](../machine/bridgeless.lyr) and refuses imports |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 
 [whole.lyr](../machine/whole.lyr) puts a program together. It takes four names from

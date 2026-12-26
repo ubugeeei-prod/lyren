@@ -1,0 +1,135 @@
+// The code between a call of an import and Linux. A function calls it like any other
+// one, so the inputs come in x0 and so on, and behind them in the frame of the entry.
+// The answer of the system is in x0, where a caller looks for the first result.
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.foreign
+
+let env.package.machine.widths.(memory_size)
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.steps
+
+let env.package.arch.linux
+
+let env.package.system.calls
+
+// Whether this processor can call an import.
+let {pub} can_call := true
+
+// How many words of the stack it takes: one for each input that the system gets and one
+// for the place to return to. The stack pointer stays a multiple of two words.
+let {pub} words_of :=
+  | (seen : u32) : u32 -> (seen + 2) / 2 * 2
+
+// Test all ranges, write the output that waits, and call. The routine for the output
+// changes the registers of the inputs, so they wait on the stack.
+let {pub} bridge :=
+  | (b : bytes) (at count to : u32) : u32 -> (
+    let seen := foreign.seen b at;
+    let room := bank.word * words_of seen;
+    must_fit b at 0 count to
+      |> encoder.sub_number b 1 encoder.stack encoder.stack room
+      |> encoder.store b 30 encoder.stack seen
+      |> save b at 0 count 0
+      |> jumps.to_known b branches.call tables.flush
+      |> restore b seen
+      |> encoder.literal b linux.chosen (foreign.number b at) 0
+      |> calls.ask b
+      |> encoder.load b 30 encoder.stack seen
+      |> encoder.add_number b 1 encoder.stack encoder.stack room
+      |> encoder.return b
+  )
+
+// No input comes in this register, nor in the other two of the lowerer.
+let limit := 15
+
+// Find input k in a register, which is its own or the given one.
+let input :=
+  | (b : bytes) (k given to : u32) : (u32, u32) -> match k < bank.passing with
+    | true  -> (bank.register_of (k + 1), to)
+    | false -> (given, steps.take_over b k given to)
+
+// Trap if a range is not in the memory.
+let must_fit :=
+  | (b : bytes) (at k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let next := match foreign.form_of b at k with
+        | foreign.range      -> inside b (foreign.limit_of b at k) k to
+        | foreign.whole      -> to
+        | foreign.signed   _ -> to
+        | foreign.unsigned _ -> to
+        | foreign.hidden     -> to;
+      must_fit b at (k + 1) count next
+    )
+
+// An i32 has zeros above it, so 64 bits are right for both types.
+let inside :=
+  | (b : bytes) (it : foreign.limit) (k to : u32) : u32 -> match it with
+    | foreign.never -> jumps.to_known b branches.jump tables.trap to
+    | foreign.start last -> (
+      let (x, next) := input b k bank.spare to;
+      at_most b x last 0 next
+    )
+    | foreign.scaled (length, most, scale) -> (
+      let (n, then) := input b length bank.other to;
+      let total := at_most b n most 0 then
+        |> encoder.literal b limit scale 0
+        |> encoder.operation b words.mul 1 bank.other n limit;
+      let (x, next) := input b k bank.spare total;
+      let (low, high) := memory_size b;
+      encoder.add b 1 bank.other bank.other x next |> at_most b bank.other low high
+    )
+
+let at_most :=
+  | (b : bytes) (x low high to : u32) : u32 ->
+    encoder.literal b limit low high to
+      |> encoder.compare b 1 x limit
+      |> jumps.to_known b (branches.jump_if encoder.above) tables.trap
+
+// Put what the system gets for the inputs from k on into the words from j on.
+let save :=
+  | (b : bytes) (at k count j to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ when foreign.is_seen b at k -> (
+      let (x, there) := input b k bank.spare to;
+      let (y, next)  := foreign.form_of b at k |> prepared b x there;
+      encoder.store b y encoder.stack j next |> save b at (k + 1) count (j + 1)
+    )
+    | _                             -> save b at (k + 1) count j to
+
+let prepared :=
+  | (b : bytes) (x to : u32) (it : foreign.form) : (u32, u32) -> match it with
+    | foreign.hidden   -> (x, to)
+    | foreign.whole    -> (x, to)
+    | foreign.range    -> (
+      bank.spare,
+      encoder.add b 1 bank.spare bank.memory x to
+    )
+    | foreign.signed n -> (
+      bank.spare,
+      encoder.shl_number b 1 bank.spare x n to
+        |> encoder.shr_s_number b 1 bank.spare bank.spare n
+    )
+    | foreign.unsigned n -> (
+      bank.spare,
+      encoder.shl_number b 1 bank.spare x n to
+        |> encoder.shr_u_number b 1 bank.spare bank.spare n
+    )
+
+let restore :=
+  | (b : bytes) (left to : u32) : u32 -> match left with
+    | 0 -> to
+    | _ ->
+      encoder.load b (linux.input_of (left - 1)) encoder.stack (left - 1) to
+        |> restore b (left - 1)
