@@ -89,31 +89,43 @@ let {pub} print_error : string -> result () io_error / io :=
 
 // A program to start. Each of its words ends with a NUL, as the system wants them,
 // and parts counts the words, so a NUL inside one is an error and no further word.
-// With inherits it gets the environment of this program, and else an empty one. An
-// input takes the place of the one of this program.
+// asks says what else run_command has to do, and feed and target what comes before the
+// words then:
+//
+//    1   the program gets the environment of this one, and else an empty one
+//    4   feed is its input, behind the length of that and a NUL
+//    8   feed is the path of a file with its input, and a NUL
+//   16   target is the path of the file that gets its output, and a NUL
 let {pub} command := (
-  parts    : u32,
-  words    : string,
-  inherits : bool,
-  input    : option string,
+  parts  : u32,
+  words  : string,
+  asks   : u32,
+  feed   : string,
+  target : string,
 )
 
 // The program in the file at a path. No list of directories is searched for it.
 let {pub} program : string -> command :=
-  | path -> worded 1 "${path}\u{0}" false none
+  | path -> changed 1 "${path}\u{0}" 0 "" ""
 
-let worded : u32 -> string -> bool -> option string -> command :=
-  | parts words inherits input ->
-    command (parts := parts, words := words, inherits := inherits, input := input)
+let changed : u32 -> string -> u32 -> string -> string -> command :=
+  | parts words asks feed target ->
+    command (
+      parts  := parts,
+      words  := words,
+      asks   := asks,
+      feed   := feed,
+      target := target,
+    )
 
 let {pub} with_argument : string -> command -> command :=
-  | word start -> (
-    let words := "${start.words}${word}\u{0}";
-    worded (start.parts + 1) words start.inherits start.input
-  )
+  | word start -> worded (start.parts + 1) "${start.words}${word}\u{0}" start
+
+let worded : u32 -> string -> command -> command :=
+  | parts words start -> changed parts words start.asks start.feed start.target
 
 let {pub} with_environment : command -> command :=
-  | start -> worded start.parts start.words true start.input
+  | start -> changed start.parts start.words (start.asks | 1) start.feed start.target
 
 // Set a variable for the program, beside those that it gets already.
 let {pub} with_variable : string -> string -> command -> command :=
@@ -135,7 +147,7 @@ let behind_env : u32 -> string -> command -> command :=
   | parts before start -> (
     let bad   := spoiled (string.view start.words);
     let words := "/usr/bin/env\u{0}${before}${start.words}${bad}";
-    worded (start.parts + parts) words start.inherits start.input
+    worded (start.parts + parts) words start
   )
 
 // env takes a word with = for a variable and runs the word behind it. So if the name
@@ -157,7 +169,25 @@ let assigns : str -> u32 -> bool :=
 
 // The program reads this text and then the end of its input.
 let {pub} with_input : string -> command -> command :=
-  | text start -> worded start.parts start.words start.inherits (some text)
+  | text start -> fed 4 "${str.len (string.view text)}\u{0}${text}" start
+
+// The program reads this file, as after < in a shell.
+let {pub} with_input_from : string -> command -> command :=
+  | path start -> fed 8 "${path}\u{0}" start
+
+let fed : u32 -> string -> command -> command :=
+  | way feed start -> (
+    let asks := start.asks - (start.asks & 12) + way;
+    changed start.parts start.words asks feed start.target
+  )
+
+// What the program writes to its output becomes the whole file, as after > in a shell.
+// The octets need not be a text.
+let {pub} with_output_to : string -> command -> command :=
+  | path start -> (
+    let asks := start.asks | 16;
+    changed start.parts start.words asks start.feed "${path}\u{0}"
+  )
 
 // The program that a shell would start for a name, as git. It gets the environment of
 // this program. env searches the directories of PATH and ends with 127 if none has it.
@@ -185,31 +215,28 @@ let {pub} finished := (
   text   : string,
 )
 
-// Run a program to its end and take its output, which has to be UTF-8. The error stream
-// is still that of this program.
+// Run a program to its end and take its output, which has to be UTF-8. It is empty if a
+// file gets it. The error stream is still that of this program.
 let {pub} output : command -> result finished io_error / process :=
   | start -> match asked 2 start with
     | ok (status, text) -> ok (finished (status := u8 (status & 255), text := text))
     | err cause         -> err (named cause)
 
-let asked : u32 -> command -> result (u32, string) u32 / process :=
-  | how start -> (
-    let flags := how + passes start.inherits;
-    match start.input with
-      | none -> run_command flags start.parts start.words
-      | some text -> (
-        let length := str.len (string.view text);
-        run_command (flags + 4) start.parts "${length}\u{0}${text}${start.words}"
-      )
-  )
+let asked : u32 -> ref command -> result (u32, string) u32 / process :=
+  | how start -> run_command (request how start) start.parts (request_words start)
 
-// 1 passes the environment on, 2 more takes the output, and with 4 more the words come
-// behind the length of the input, a NUL and the input.
 let run_command : u32 -> u32 -> string -> result (u32, string) u32 / process
 
-let passes : bool -> u32 :=
-  | true  -> 1
-  | false -> 0
+// The first number for run_command, for a module that runs a command in another way.
+// Its caller says how: 2 takes the output, of which a file leaves nothing.
+let {pub} request : u32 -> ref command -> u32 :=
+  | how start -> match start.asks & 16 with
+    | 0 -> how + start.asks
+    | _ -> how - (how & 2) + start.asks
+
+// The text for run_command.
+let {pub} request_words : ref command -> string :=
+  | start -> "${start.feed}${start.target}${start.words}"
 
 // The value of a variable in the environment of this program, or none if it is not set.
 // printenv tells it, and puts a line feed behind it.

@@ -207,27 +207,50 @@ let host_run :=
     (tag, status)
   )
 
-// The bit 1 of how passes the environment on, and the bit 2 takes what the program
-// writes to its output instead of showing it. With the bit 4 the text starts with the
-// input of the program: its length in decimal, a zero octet and that many octets.
+// What the bits of how ask for:
+//
+//     1   the program gets the environment of this one
+//     2   its output is the answer and is not shown
+//     4   the text starts with its input: the length in decimal, a zero octet, the octets
+//     8   its input is a file, whose path comes next in the text
+//    16   its output goes to a file, whose path comes next
+//
+// The other bits are for a program beside the tasks, see program_loop.lyr. A program has
+// one input and one output, so any other sum is EINVAL.
 let host_command_run :=
-  | (m : bytes) (how count text : u32) : (u32, u32, u32) ->
-    read_command m (how % 8) count text
+  | (m : bytes) (how count text : u32) : (u32, u32, u32) -> match how < 32 with
+    | true  -> read_command m how count text 0
+    | false -> (1, 22, 0)
 
+// The words are counted before anything is opened, with the paths among them. So a path
+// or a word with a zero in it changes no file. The last input is a file that this
+// function does not close, or zero.
 let read_command :=
-  | (m : bytes) (how count text : u32) : (u32, u32, u32) -> (
-    let record := text_record m text;
-    let start  := word_at m record;
-    let stop   := start + word_at m (record + 4);
-    match how / 4 % 2 with
-      | 0 -> run_checked m how count (start, stop) 0
-      | _ -> (
-        let (from, length) := counted_input m start stop 0;
-        match length < stop - from with
-          | true  -> feed_words m how count (from, length) stop
-          | false -> (1, 22, 0)
+  | (m : bytes) (how count text given : u32) : (u32, u32, u32) -> (
+    let (start, octets) := text_span m text;
+    let stop            := start + octets;
+    let (from, length)  := match how / 4 % 2 with
+      | 0 -> (start, 0)
+      | _ -> counted_input m start stop 0;
+    let words := count + how / 8 % 2 + how / 16 % 2;
+    match true with
+      | _ when count = 0            -> (1, 22, 0)
+      | _ when 1 < inputs_of how    -> (1, 22, 0)
+      | _ when 1 < outputs_of how   -> (1, 22, 0)
+      | _ when stop - from < length -> (1, 22, 0)
+      | _ when count_zeros m (from + length) stop 0 = words -> (
+        match get (m, stop - 1) with
+          | 0 -> open_streams m how (from, length) stop given
+          | _ -> (1, 22, 0)
       )
+      | _ -> (1, 22, 0)
   )
+
+let inputs_of :=
+  | (how : u32) : u32 -> how / 4 % 2 + how / 8 % 2 + how / 128 % 2
+
+let outputs_of :=
+  | (how : u32) : u32 -> how / 2 % 2 + how / 16 % 2 + how / 64 % 2
 
 // Where the input starts and how long it is. Without a number and its zero in the text,
 // or with a number that no text is as long as, it is as long as nothing can be.
@@ -241,59 +264,95 @@ let counted_input :=
         counted_input m (at + 1) stop (length * 10 + get (m, at) - 48)
       | _                            -> (stop, 4294967295)
 
+// 577 creates the file for the output or empties an old one, as host_put_file does.
+let open_streams :=
+  | (m : bytes) (how : u32) (piece : (u32, u32)) (stop given : u32)
+    : (u32, u32, u32) -> (
+    let (from, length)  := piece;
+    let (input, behind) := match how / 4 % 4 with
+      | 0 -> (given, from)
+      | 1 -> (input_file m from length, from + length)
+      | _ -> open_first m from 0;
+    let (target, words) := match how / 16 % 2 with
+      | 0 -> (0, behind)
+      | _ when host_failed input -> (0, behind)
+      | _ -> open_first m behind 577;
+    let answer := match true with
+      | _ when host_failed input  -> (1, 0 - input, 0)
+      | _ when host_failed target -> (1, 0 - target, 0)
+      | _ -> (
+        let rest := copy_behind m words (stop - words) (stop - words);
+        run_words m how rest (input, target)
+      );
+    let _ := match how / 4 % 4 with
+      | 0 -> 0
+      | _ -> close_file input;
+    let _ := close_file target;
+    answer
+  )
+
 // The input goes to a file without a name first. A pipe would hold only a part of it,
 // and this program could not wait for the output meanwhile.
-let feed_words :=
-  | (m : bytes) (how count : u32) (input : (u32, u32)) (stop : u32)
-    : (u32, u32, u32) -> (
-    let (from, length) := input;
+let input_file :=
+  | (m : bytes) (from length : u32) : u32 -> (
     let file := host_memfd "input\x00";
     match host_failed file with
-      | true  -> (1, 0 - file, 0)
+      | true  -> file
       | false -> (
         let (tag, cause) := give_rest m file from length;
-        let _      := host_seek (file, 0, 0);
-        let answer := match tag with
-          | 0 -> run_checked m how count (from + length, stop) file
-          | _ -> (1, cause, 0);
-        let _ := host_close file;
-        answer
+        let _            := host_seek (file, 0, 0);
+        match tag with
+          | 0 -> file
+          | _ -> (
+            let _ := host_close file;
+            0 - cause
+          )
       )
   )
 
-let run_checked :=
-  | (m : bytes) (how count : u32) (words : (u32, u32)) (input : u32)
-    : (u32, u32, u32) -> (
-    let (start, stop) := words;
-    match true with
-      | _ when count = 0 -> (1, 22, 0)
-      | _ when count_zeros m start stop 0 = count -> match get (m, stop - 1) with
-        | 0 ->
-          run_words m how (copy_behind m start (stop - start) (stop - start)) input
-        | _ -> (1, 22, 0)
-      | _                                         -> (1, 22, 0)
+// Open the path that starts there and ends at a zero, and tell what comes behind it.
+let open_first :=
+  | (m : bytes) (from flags : u32) : (u32, u32) -> (
+    let length := first_zero m from - from;
+    let path   := copy_behind m from (length + 1) (length + 1);
+    (host_open (flags, 438, path), from + length + 1)
   )
 
-let run_words :=
-  | (m : bytes) (how : u32) (words : bytes) (input : u32)
-    : (u32, u32, u32) -> match how / 2 % 2 with
-    | _ when how / runs_later = 1 -> run_beside m how words input
-    | 0 -> run_child m how words (input, 0, 0)
-    | _ -> (
-      let (reader, writer) := host_pipe 0;
-      match host_failed reader with
-        | true  -> (1, 0 - reader, 0)
-        | false -> run_child m how words (input, reader, writer)
-    )
+let first_zero :=
+  | (m : bytes) (at : u32) : u32 -> match get (m, at) with
+    | 0 -> at
+    | _ -> first_zero m (at + 1)
 
-// The streams are the file of the input and both ends of a pipe for the output, or
-// zeros for those of this program.
+let close_file :=
+  | (file : u32) : u32 -> match host_failed file with
+    | true  -> 0
+    | false -> close_pipe file 0
+
+let run_words :=
+  | (m : bytes) (how : u32) (words : bytes) (streams : (u32, u32))
+    : (u32, u32, u32) -> (
+    let (input, target) := streams;
+    match how / 2 % 2 with
+      | _ when how / runs_later = 1 -> run_beside m how words streams
+      | 0 -> run_child m how words (input, 0, target)
+      | _ -> (
+        let (reader, writer) := host_pipe 0;
+        match host_failed reader with
+          | true  -> (1, 0 - reader, 0)
+          | false -> run_child m how words (input, reader, writer)
+      )
+  )
+
+// The streams are the file of the input, the reading end of a pipe if the output is the
+// answer, and what the output goes to, or zeros for those of this program.
 let run_child :=
   | (m : bytes) (how : u32) (arguments : bytes) (streams : (u32, u32, u32))
     : (u32, u32, u32) -> (
     let (input, source, target) := streams;
     let (tag, child) := begin_child m how arguments (input, target, 0);
-    let _      := close_pipe target 0;
+    let _      := match source with
+      | 0 -> 0
+      | _ -> host_close target;
     let length := match source with
       | 0 -> 0
       | _ when tag = 1 -> 0

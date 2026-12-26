@@ -180,7 +180,7 @@ A function on a type of numbers belongs into the module of that type, as
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `process` | `getenv`, `exit` of `stdlib.h`, process ids of `unistd.h`, Go `os` | Tool: [arguments and exit](../build/native_darwin.md#process-boundary) | `services`, `views` | process | medium |
-| `process.command` | `spawn.h`, `sys/wait.h`, `fork` and `exec` of `unistd.h`, `system` of `stdlib.h`, `popen` of `stdio.h`, Go `os/exec` | Tool: [pipe, start, wait](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `tasks` | process | medium |
+| `process.command` | `spawn.h`, `sys/wait.h`, `fork` and `exec` of `unistd.h`, `system` of `stdlib.h`, `popen` of `stdio.h`, Go `os/exec` | Next dialect: [run, pipes, time limits](next/process.md). Tool: [pipe, start, wait](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `tasks` | process | medium |
 | `process.signal` | `signal.h`, Go `os/signal` | None | `services`, `tasks` | process | medium |
 | `process.usage` | `sys/resource.h`, `sys/times.h` | None | `services` | process | small |
 | `flags` | `getopt` of `unistd.h`, `getsubopt` of `stdlib.h`, Go `flag` | Library: [switches and settings](flags/README.md). Tool: [options of the command line](../build/) | `parameters`, `views`, `parse` module | none | small |

@@ -22,61 +22,123 @@ let uses_poll := 1
 let driver_submit :=
   | (_ : bytes) (_ : u32) : (u32, u32) -> host_monotonic 0
 
-// This bit of how starts a program and does not wait for its end.
-let runs_later := 128
+// The bits of how that only a program beside the tasks has, see program_host.lyr for the
+// others:
+//
+//     32   it ends if its request is given up
+//     64   its output goes to the command that is submitted next
+//    128   its input is the output of the command that was submitted last
+//
+// The driver adds this one, which starts a program and does not wait for its end.
+let runs_later := 256
 
 // Word 7 is the number of the program that runs and word 8 the file for its output, or
-// zero. Without a program word 8 is the error.
+// zero. Without a program word 8 is the error. Word 9 is twice the end of a pipe that the
+// next command reads, and one more if the program ends with its request.
 let driver_command :=
   | (m : bytes) (request how count text : u32) : u32 -> (
-    let (tag, child, file) := read_command m (how % 8 + runs_later) count text;
+    let _     := block_put m request 9 0;
+    let given := output_before how (take_output m (block_word m request 4));
+    let (tag, child, file) := match true with
+      | _ when host_failed given -> (1, 0 - given, 0)
+      | _ when how < runs_later  ->
+        read_command m (how + runs_later) count text given
+      | _ -> (1, 22, 0);
+    let _ := close_file given;
     match tag with
       | 1 -> (
         let _ := block_put m request 7 0;
         block_put m request 8 child
       )
       | _ -> (
-        let _ := block_put m request 7 child;
-        let _ := block_put m request 8 file;
+        let ends := how / 32 % 2;
+        let _    := block_put m request 7 child;
+        let _    := match how / 64 % 2 with
+          | 0 -> (
+            let _ := block_put m request 8 file;
+            block_put m request 9 ends
+          )
+          | _ -> (
+            let _ := block_put m request 8 0;
+            block_put m request 9 (file * 2 + ends)
+          );
         begin_wait m request (tag - 2)
       )
   )
 
+// What the command before writes, from now on for this one alone. If there is none, or
+// it did not start, that is nothing.
+let output_before :=
+  | (how taken : u32) : u32 -> match how / 128 % 2 with
+    | 0 -> (
+      let _ := close_file taken;
+      0
+    )
+    | _ when taken = 0 -> host_memfd "input\x00"
+    | _                -> taken
+
+// At most one request keeps such an end, since the next command that starts takes it or
+// has it closed. So no later one can get it.
+let take_output :=
+  | (m : bytes) (request : u32) : u32 -> match request with
+    | 0 -> 0
+    | _ -> match block_word m request 5 with
+      | 1 when 1 < block_word m request 9 -> (
+        let word := block_word m request 9;
+        let _    := block_put  m request 9 (word % 2);
+        word / 2
+      )
+      | _ -> take_output m (block_word m request 4)
+
 // The program holds the writing end of a pipe, so the reading end tells when it and all
 // that it started have ended. Its output goes to a file without a name, which takes
-// any length while nobody reads. Return two more than the reading end, the number of
-// the program and the file.
+// any length while nobody reads, or through another pipe to the next command. Return two
+// more than the reading end, the number of the program and where to read its output.
 let run_beside :=
-  | (m : bytes) (how : u32) (words : bytes) (input : u32) : (u32, u32, u32) -> (
+  | (m : bytes) (how : u32) (words : bytes) (streams : (u32, u32))
+    : (u32, u32, u32) -> (
+    let (input, target)  := streams;
     let (reader, writer) := host_pipe 0;
-    let file := match how / 2 % 2 with
-      | 0 -> 0
-      | _ -> host_memfd "output\x00";
+    let (source, given)  := match true with
+      | _ when how / 64 % 2 = 1 -> host_pipe 0
+      | _ when how / 2 % 2 = 1  -> (host_memfd "output\x00", 0)
+      | _                       -> (0, target);
+    let output := match how / 2 % 2 with
+      | 0 -> given
+      | _ -> source;
     match true with
       | _ when host_failed reader -> (
-        let _ := close_file file;
+        let _ := close_sent how source given;
         (1, 0 - reader, 0)
       )
-      | _ when host_failed file -> (
+      | _ when host_failed source -> (
         let _ := close_pipe reader writer;
-        (1, 0 - file, 0)
+        (1, 0 - source, 0)
       )
       | _ -> (
-        let (tag, child) := begin_child m how words (input, file, writer);
+        let (tag, child) := begin_child m how words (input, output, writer);
         let _ := host_close writer;
         match tag with
-          | 0 -> (reader + 2, child, file)
+          | 0 -> (
+            let _ := close_sent how 0 given;
+            (reader + 2, child, source)
+          )
           | _ -> (
-            let _ := close_pipe reader file;
+            let _ := host_close reader;
+            let _ := close_sent how source given;
             (1, child, 0)
           )
       )
   )
 
-let close_file :=
-  | (file : u32) : u32 -> match host_failed file with
-    | true  -> 0
-    | false -> close_pipe file 0
+// The end that the program writes to is one of this driver only if there is a pipe.
+let close_sent :=
+  | (how source given : u32) : u32 -> (
+    let _ := close_file source;
+    match how / 64 % 2 with
+      | 0 -> 0
+      | _ -> close_file given
+  )
 
 let driver_finish :=
   | (m : bytes) (request : u32) : (u32, u32, u32) -> (
@@ -95,13 +157,13 @@ let driver_finish :=
             let _ := host_seek (file, 0, 0);
             read_whole m file 0
           );
-        let _ := close_pipe file 0;
+        let _ := close_pipe file (block_word m request 9 / 2);
         end_child m child length
       )
   )
 
-// A program that nobody waits for any more runs on. Only one that has ended is taken
-// from the system.
+// A program that nobody waits for any more runs on, unless its command says that it ends
+// then. One that runs on is never taken from the system.
 let driver_cancel :=
   | (m : bytes) (request : u32) : u32 -> (
     let waits := block_word m request 6;
@@ -113,11 +175,37 @@ let driver_cancel :=
       | _ when 3 < block_word m request 5 -> cancel_net m request
       | _ when child = 0 -> 0
       | _ -> (
-        let _ := close_pipe (block_word m request 8) 0;
+        let word := block_word m request 9;
+        let _    := close_pipe (block_word m request 8) (word / 2);
+        let _    := match waits with
+          | 0 -> 0
+          | _ -> end_wait m request;
         match waits with
           | 0 -> host_wait child
-          | _ -> end_wait m request
+          | _ when word % 2 = 1 -> end_program m child
+          | _ -> 0
       )
+  )
+
+// There is no call for it, so a shell sends the signal, which no program can hold up. If
+// the system can start no shell, the program runs on, as one without the bit does.
+// Until the wait the number belongs to this program and to no later one.
+let end_program :=
+  | (m : bytes) (child : u32) : u32 -> (
+    let words      := "/bin/sh\x00-c\x00kill -s KILL           \x00";
+    let _          := put_digits words (size words - 2) child;
+    let (tag, one) := begin_child m 0 words (0, 0, 0);
+    match tag with
+      | 0 when host_wait one = 0 -> host_wait child
+      | _                        -> 0
+  )
+
+let put_digits :=
+  | (words : bytes) (at n : u32) : u32 -> (
+    let _ := put (words, at, 48 + n % 10);
+    match n < 10 with
+      | true  -> 0
+      | false -> put_digits words (at - 1) (n / 10)
   )
 
 // The request waits until file can be read or, for a call and for octets to send,

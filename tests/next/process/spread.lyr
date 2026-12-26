@@ -1,0 +1,41 @@
+// Five programs, of which at most two run at the same time. The first two wait for each
+// other, for five seconds at most, so they have to run at the same time.
+let env.std.host.(command, finished, reason, tool, with_argument)
+let env.std.process
+
+let sh : string -> command :=
+  | script ->
+    tool "sh"
+      |> with_argument "-c"
+      |> with_argument script
+
+// A program is fine if it met the other one and finds at most two running, itself among
+// them. The marks of the first two stay, so neither can miss that of the other.
+let job : string -> u32 -> () / async, process, log :=
+  | dir i -> (
+    let mine  := "mkdir -p ${dir}/${i}; ${meets dir i}";
+    let count := "[ $(ls ${dir} | wc -l) -le 2 ] && echo fine; rmdir ${dir}/${i}";
+    match process.output (sh "${mine} && ${count}") with
+      | ok ended  -> log ended.text
+      | err cause -> log (reason cause)
+  )
+
+let meets : string -> u32 -> string :=
+  | dir 0 -> met "${dir}.0" "${dir}.1"
+  | dir 1 -> met "${dir}.1" "${dir}.0"
+  | _ _   -> "sleep 0.01"
+
+let met : string -> string -> string :=
+  | own other -> (
+    let next := "n=$((n+1)); sleep 0.01";
+    let long := "[ -e ${other} ] || [ $n -gt 500 ]";
+    ": > ${own}; n=0; until ${long}; do ${next}; done; [ -e ${other} ]"
+  )
+
+let main :=
+  | () -> (
+    process.spread 2 5 (| i -> job "/tmp/lyren-process-spread" i);
+    process.spread 9 0 (| i -> job "/absent" i);
+    let dir := "/tmp/lyren-process-spread";
+    process.run (sh "rmdir ${dir} && rm ${dir}.0 ${dir}.1")
+  )

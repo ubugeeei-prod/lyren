@@ -1,0 +1,133 @@
+// env.std.process: other programs that run beside the tasks of this one, as a shell
+// does with &, wait, | and timeout.
+//
+// Each function here waits with the effect async, so the other tasks go on meanwhile and
+// their programs run at the same time. If a task is given up, as the loser of a race,
+// the program that it waits for is killed. env.std.host makes the commands, and its own
+// run and output hold up everything.
+let env.std.host.(command, finished, io_error, named, request, request_words)
+let env.std.list.(cons, list, nil)
+let env.std.time.(duration)
+
+// Run a program to its end and give its status.
+let {pub} run : command -> result u8 io_error / async, process :=
+  | start -> match asked 32 start with
+    | ok ended  -> ok ended.status
+    | err cause -> err cause
+
+// The same, and take its output, which has to be UTF-8.
+let {pub} output : command -> result finished io_error / async, process :=
+  | start -> asked 34 start
+
+// 2 takes the output, 32 kills a program that is given up, 64 passes its output to the
+// next command that starts and 128 takes the input from the one before.
+let asked : u32 -> ref command -> result finished io_error / async, process :=
+  | how start -> (
+    let words := request_words start;
+    match run_command (request how start) start.parts words with
+      | err cause         -> err (named cause)
+      | ok (status, text) -> ok (finished (status := u8 (status & 255), text := text))
+  )
+
+let run_command : u32 -> u32 -> string -> result (u32, string) u32 / async, process
+
+// Run programs at the same time, each of which reads what the one before it writes. The
+// status is that of the last program that did not end with 0, as with pipefail.
+let {pub} pipe : ref (list command) -> result u8 io_error / async, process, diverge :=
+  | commands -> match linked 32 0 commands with
+    | ok ended  -> ok ended.status
+    | err cause -> err cause
+
+// The same, and take the output of the last program.
+let {pub} pipe_output :
+  ref (list command) -> result finished io_error / async, process, diverge :=
+  | commands -> linked 34 0 commands
+
+// Every child starts its program before the next one does, so each finds the pipe of the
+// one before.
+let linked :
+  u32 -> u32 -> ref (list command) ->
+    result finished io_error / async, process, diverge :=
+  | last before commands -> match commands with
+    | nil               -> ok (finished (status := 0, text := ""))
+    | cons (start, nil) -> asked (last + before) start
+    | cons (start, later) -> (
+      let first := future (asked (96 + before) start);
+      let rest  := future (linked last 128 later);
+      match (join (first, rest)).await with
+        | (a, b) -> joined a b
+    )
+
+let joined :
+  result finished io_error -> result finished io_error -> result finished io_error :=
+  | (err cause) _          -> err cause
+  | (ok _)     (err cause) -> err cause
+  | (ok first) (ok  rest) -> match rest.status with
+    | 0 -> ok (finished (status := first.status, text := rest.text))
+    | _ -> ok rest
+
+// Run a program and take its output, or kill it and give none once it took so long.
+let {pub} within :
+  duration -> command -> result (option finished) io_error / async, process :=
+  | most start -> (
+    let ended := future (some_output start);
+    let late  := future (no_output   most);
+    (race (ended, late)).await
+  )
+
+let some_output : ref command -> result (option finished) io_error / async, process :=
+  | start -> match asked 34 start with
+    | ok ended  -> ok (some ended)
+    | err cause -> err cause
+
+let no_output : ref duration -> result (option finished) io_error / async :=
+  | most -> (
+    paused most.nanoseconds;
+    ok none
+  )
+
+// Wait so long, while the other tasks go on. A duration below zero is over at once,
+// and one of more than 31 years ends then.
+let {pub} sleep : duration -> () / async :=
+  | most -> paused most.nanoseconds
+
+let paused : i64 -> () / async :=
+  | nanos when nanos < 1 -> ()
+  | nanos -> (
+    let whole := div nanos 1000000000;
+    match whole < 1000000000 with
+      | true  -> pass_time (u32 (mod whole 1000000000)) (u32 (mod nanos 1000000000))
+      | false -> pass_time 1000000000 0
+  )
+
+let pass_time : u32 -> u32 -> () / async
+
+// Call act with the numbers from 0 up to count, at most so many calls at a time. A new
+// one starts as soon as one has ended, in the order of the numbers. No limit is below 1,
+// so 0 counts as 1.
+let {pub} spread : u32 -> u32 -> (u32 -> () / e) -> () / async, diverge, state, e :=
+  | most count act -> (
+    let next := cell (u32 0);
+    lanes most count act next
+  )
+
+let lanes :
+  u32 -> u32 -> (u32 -> () / e) -> ref (cell u32) -> () / async, diverge, state, e :=
+  | most count act next when 1 < most ∧ 1 < count -> (
+    let first := future (lane count act next);
+    let rest  := future (lanes (most - 1) count act next);
+    let _     := (join (first, rest)).await;
+    ()
+  )
+  | _ count act next -> lane count act next
+
+let lane : u32 -> (u32 -> () / e) -> ref (cell u32) -> () / async, diverge, state, e :=
+  | count act next -> match cell.get next with
+    | i when i < count -> (
+      cell.set next (i + 1);
+      act i;
+      lane count act next
+    )
+    | _                -> ()
+
+let env.module := env.std.process

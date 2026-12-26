@@ -69,6 +69,8 @@ More of these functions change a command before it runs:
 | `with_variable name value` | One more variable |
 | `in_directory path` | Another working directory. The path of the program counts from there too |
 | `with_input text` | The text as its whole input, instead of the input of this program |
+| `with_input_from path` | A file as its input, as `<` of a shell gives it |
+| `with_output_to path` | A file for its output, which is new or loses what it held, as with `>` |
 
 ```lyren
 let sorted : string -> result finished io_error / process :=
@@ -81,6 +83,15 @@ another status from 125 on. `env` reads a word with `=` as a variable, so a name
 variable or a program that has one is an error and starts nothing.
 [fed.lyr](../../../tests/next/host/fed.lyr) and
 [named.lyr](../../../tests/next/host/named.lyr) show them all.
+
+The two with a path open the file before the program starts. If the input, or the
+directory of the output, is not there, that is `missing` and nothing runs. What goes to a file need not be a text, and `output` then
+has an empty `text`. If two of them name an input or an output, the last one counts.
+[filed.lyr](../../../tests/next/host/filed.lyr) shows it.
+
+`run` and `output` hold up the whole program until the other one ends.
+[`env.std.process`](process.md) has both for tasks, so that several programs run at the
+same time, and also pipes and a limit on the time.
 
 `output` waits until every process that holds the output has closed it. A text that is
 no UTF-8 is `no_text`, and what is taken counts for the memory of the program.
