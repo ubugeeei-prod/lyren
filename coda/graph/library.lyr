@@ -1,0 +1,94 @@
+// The exports of a library, which is a module with imports. Its instance lives as long as
+// the host keeps it, so a host calls one export after another, and an import can call one
+// while it runs. Each such call goes through a function of its own that stands behind
+// those of the module:
+//
+//   trap if the global `running` is not 0, then set it to 1
+//   keep the room that is left, and start with all of it
+//   call the function
+//   give the room back, and set `running` to 0
+//
+// A trap leaves `running` at 1, so no export runs after one. An import with the reach
+// `args` leaves it at 1 as well, and an export that it calls traps.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.imports
+
+let env.package.graph.binary
+
+let env.package.graph.binary.(get_global, get_local, set_global, set_local, trap_if)
+
+let env.package.graph.wasm
+
+// How many of these functions the module gets. One without imports has none, since its
+// host makes a new instance for each run.
+let {pub} functions :=
+  | (b : bytes) : u32 -> match imports.count b with
+    | 0 -> 0
+    | _ -> cells.load b places.export_count
+
+// The number of the type for each. A function of the module has the type of its own
+// number without the imports.
+let {pub} types :=
+  | (b : bytes) (k imported to : u32) : u32 -> match functions b - k with
+    | 0 -> to
+    | _ ->
+      binary.number b (target b k - imported) (wasm.checked to)
+        |> types b (k + 1) imported
+
+let target :=
+  | (b : bytes) (k : u32) : u32 -> names.exported b k |> names.mark b
+
+// The locals and the code for export k. The room has the global 0.
+let {pub} body :=
+  | (b : bytes) (k at : u32) : u32 -> (
+    let inputs  := names.exported b k |> names.code b |> code.inputs b |> cells.load b;
+    let running := wasm.running b - 1;
+    let called  := locals b (wasm.checked at)
+      |> get_global b running
+      |> trap_if b
+      |> set_running b running 1
+      |> full_room b inputs
+      |> passed b 0 inputs
+      |> binary.byte   b 16
+      |> binary.number b (target b k);
+    room_before b inputs called
+      |> set_running b running 0
+      |> binary.byte b 11
+  )
+
+// One i32 behind the inputs for the room, if the module counts it.
+let locals :=
+  | (b : bytes) (at : u32) : u32 -> match wasm.has_room b with
+    | 0 -> binary.byte b 0 at
+    | _ -> binary.byte b 1 at |> binary.byte b 1 |> binary.byte b 127
+
+let set_running :=
+  | (b : bytes) (global flag at : u32) : u32 ->
+    binary.byte b 65 at |> binary.byte b flag |> set_global b global
+
+let full_room :=
+  | (b : bytes) (local at : u32) : u32 -> match wasm.has_room b with
+    | 0 -> at
+    | _ ->
+      get_global b 0 at
+        |> set_local b local
+        |> binary.byte   b 65
+        |> binary.signed b (cells.load4 b places.room) 0
+        |> set_global    b 0
+
+let passed :=
+  | (b : bytes) (n count at : u32) : u32 -> match n with
+    | _ when n = count -> at
+    | _                -> get_local b n at |> passed b (n + 1) count
+
+let room_before :=
+  | (b : bytes) (local at : u32) : u32 -> match wasm.has_room b with
+    | 0 -> at
+    | _ -> get_local b local at |> set_global b 0

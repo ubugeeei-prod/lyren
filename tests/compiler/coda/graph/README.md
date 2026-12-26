@@ -141,7 +141,15 @@ one for an operation.
 
 The interpreter cannot call an [import](../../../../coda/graph/imports.md). The lines
 `import_unresolved` and `import_uncalled` of runs.txt show that it says so before the module
-writes anything. The compilers and all lowerers have a line in their tables of refusals.
+writes anything. All lowerers have a line in their tables of refusals.
+
+[host.txt](host.txt) has the runs with imports, in the form of [wasi.txt](wasi.txt). The
+engine gives them the [module `host`](../../wasm/README.md#execution-in-the-reference-engine),
+whose functions give an input back or call the export `back`. A `*` in front of an export
+runs it twice in one instance, and the answer is that of the second run. The module
+[library](modules/library.json) holds the rules of an instance, [host](modules/host.json) the
+types and [spans](modules/spans.json) both sides of the end of a range. The engine has no
+host that goes on after a trap of an export, so no line shows that the call around it ends.
 
 [numbers.json](numbers.json) has 532 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
@@ -185,7 +193,7 @@ to show that the engine notices it.
 with `read`, `write`, `memory` (including out-of-bounds traps at the extra
 scratch page `M * 65536`), `room`, `spend`, loops and preserved exports, as
 well as refusals for missing or ill-typed `main`, for `"memory"` export
-collisions and for a memory that leaves no page for the scratch bytes.
+collisions and for a memory that leaves no page for the scratch bytes. The lines `wasi_host` call `fd_write` and `proc_exit` as imports of the module.
 
 ## Passes
 

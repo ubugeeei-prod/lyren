@@ -1,0 +1,139 @@
+// The functions of WASI Preview 1 that a command can import. A command has no other host,
+// so another module, another name or another signature is one that no run could resolve.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.imports
+
+let env.package.graph.wasm
+
+let env.package.graph.host_call
+
+let env.package.graph.host_type
+
+// All imports of the module come from WebAssembly.
+let {pub} must_have_all :=
+  | (b : bytes) : u32 -> check_from b imports.first
+
+let check_from :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> 0
+    | _ -> (
+      let module := host_type.module_name b at;
+      let kind   := match is_word b module "wasi_snapshot_preview1" 0 with
+        | true  -> code.after_list b module |> kind_from b 0
+        | false -> wasm.unsupported "WASI import";
+      let _ := match has_signature b at kind with
+        | true  -> 0
+        | false -> wasm.unsupported "WASI signature";
+      imports.after b at |> check_from b
+    )
+
+// All names of one kind have the same signature.
+let kind_from :=
+  | (b : bytes) (kind name : u32) : u32 -> match kind with
+    | _ when kind = kinds -> wasm.unsupported "WASI import"
+    | _ when is_among b name (members kind) 0 -> kind
+    | _                                       -> kind_from b (kind + 1) name
+
+let kinds := 20
+
+// Only this one has no result, since it never comes back.
+let exit := 0
+
+let members :=
+  | (kind : u32) : bytes -> match kind with
+    | 0  -> "proc_exit"
+    | 1  -> "sched_yield"
+    | 2  -> "fd_close fd_datasync fd_sync proc_raise"
+    | 3  -> "args_get args_sizes_get environ_get environ_sizes_get clock_res_get"
+    | 4  -> "fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_get"
+    | 5  -> "fd_renumber fd_tell random_get sock_shutdown"
+    | 6  -> "fd_filestat_set_size"
+    | 7  -> "fd_prestat_dir_name path_create_directory path_remove_directory"
+    | 8  -> "path_unlink_file sock_accept"
+    | 9  -> "clock_time_get"
+    | 10 -> "fd_allocate fd_fdstat_set_rights"
+    | 11 -> "fd_read fd_write poll_oneoff"
+    | 12 -> "fd_seek"
+    | 13 -> "fd_advise fd_filestat_set_times"
+    | 14 -> "path_filestat_get path_symlink sock_send"
+    | 15 -> "fd_pread fd_pwrite fd_readdir"
+    | 16 -> "path_readlink path_rename sock_recv"
+    | 17 -> "path_filestat_set_times"
+    | 18 -> "path_link"
+    | _  -> "path_open"
+
+// Whether the letters of a list are one of the words, which have spaces between them.
+let is_among :=
+  | (b : bytes) (list : u32) (known : bytes) (from : u32) : bool ->
+    match size known with
+      | _ when size known < from + 1     -> false
+      | _ when is_word b list known from -> true
+      | _ -> next_word known from |> is_among b list known
+
+let next_word :=
+  | (known : bytes) (i : u32) : u32 -> match size known - i with
+    | 0 -> i
+    | _ when get (known, i) = 32 -> i + 1
+    | _                          -> next_word known (i + 1)
+
+let is_word :=
+  | (b : bytes) (list : u32) (known : bytes) (from : u32) : bool ->
+    has_letters b (list + 2) (code.after_list b list) known from
+
+let has_letters :=
+  | (b : bytes) (at stop : u32) (known : bytes) (i : u32) : bool -> match at with
+    | _ when at = stop -> match size known - i with
+      | 0 -> true
+      | _ -> get (known, i) = 32
+    | _ when i = size known       -> false
+    | _ when cells.load b at = 32 -> false
+    | _ when cells.load b at = get (known, i) ->
+      has_letters b (at + 2) stop known (i + 1)
+    | _                                       -> false
+
+let has_signature :=
+  | (b : bytes) (at kind : u32) : bool -> match imports.result b at with
+    | 0 when kind = exit -> has_inputs b at 0 (inputs kind) 0
+    | 0 -> false
+    | _ when kind = exit -> false
+    | _ when imports.result b at = words.i64 -> false
+    | _                                      -> has_inputs b at 0 (inputs kind) 0
+
+// The digit is 4 for an i32 and 8 for an i64.
+let inputs :=
+  | (kind : u32) : bytes -> match kind with
+    | 0  -> "4"
+    | 1  -> ""
+    | 2  -> "4"
+    | 3  -> "44"
+    | 4  -> "44"
+    | 5  -> "44"
+    | 6  -> "48"
+    | 7  -> "444"
+    | 8  -> "444"
+    | 9  -> "484"
+    | 10 -> "488"
+    | 11 -> "4444"
+    | 12 -> "4844"
+    | 13 -> "4884"
+    | 14 -> "44444"
+    | 15 -> "44484"
+    | 16 -> "444444"
+    | 17 -> "4444884"
+    | 18 -> "4444444"
+    | _  -> "444448844"
+
+let has_inputs :=
+  | (b : bytes) (at k : u32) (known : bytes) (i : u32) : bool ->
+    match imports.inputs b at - k with
+      | 0 -> i = size known
+      | _ when host_type.is_hidden b at k -> has_inputs b at (k + 1) known i
+      | _ when i = size known             -> false
+      | _ when 52 + 4 * host_call.input_type b at k = get (known, i) ->
+        has_inputs b at (k + 1) known (i + 1)
+      | _                                                            -> false

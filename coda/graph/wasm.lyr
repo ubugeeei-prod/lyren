@@ -22,6 +22,12 @@ let env.package.graph.shape
 
 let env.package.graph.binary
 
+let env.package.graph.binary.(get_global, get_local, set_global, set_local, trap_if)
+
+let env.package.graph.imports
+
+let env.package.graph.host_call
+
 // The parts that are still open wait in a list, last in, first out. A part
 // has ten bytes: its kind, how many cases are left, a place, which is a
 // block or a case of a switch, and the block that the switch ends. A block
@@ -45,12 +51,23 @@ let {pub} has_room :=
 let {pub} has_spend :=
   | (b : bytes) : u32 -> get (b, flags + 3)
 
+// The number of the global that says whether code of a library runs, plus one. It is 0 if
+// the module has none. See library.lyr.
+let {pub} running :=
+  | (b : bytes) : u32 -> match get (b, flags + 12) with
+    | 0 -> 0
+    | _ -> has_room b + 2 * has_spend b + 1
+
+let {pub} be_library :=
+  | (b : bytes) : u32 -> put (b, flags + 12, 1)
+
 // Find which actions and charges the module uses so the sections only include
 // the imports and globals that it needs.
 let {pub} scan :=
   | (b : bytes) : u32 -> (
     let _ := cells.store4 b flags 0;
-    let _ := scan_functions b places.code;
+    let _ := put (b, flags + 12, 0);
+    let _ := imports.stop b |> scan_functions b;
     set_io b 0 (has_read b) 0
   )
 
@@ -326,12 +343,6 @@ let edge :=
 let jump :=
   | (b : bytes) (label at : u32) : u32 -> binary.byte b 12 at |> binary.number b label
 
-let get_local :=
-  | (b : bytes) (n at : u32) : u32 -> binary.byte b 32 at |> binary.number b n
-
-let set_local :=
-  | (b : bytes) (n at : u32) : u32 -> binary.byte b 33 at |> binary.number b n
-
 let values :=
   | (b : bytes) (list at : u32) : u32 ->
     values_from b (list + 2) (code.after_list b list) at
@@ -380,11 +391,15 @@ let instructions :=
             |> instructions b stop last (value + 1)
         | words.calling  -> (
           let callee := cells.load b (place + 2);
-          let count  := names.code b callee |> code.results b |> cells.load b;
-          values b (place + 4) next
-            |> binary.byte   b 16
-            |> binary.number b (names.mark b callee)
-            |> set_locals b value count
+          let target := names.code b callee;
+          let count  := code.results b target |> cells.load b;
+          let called := match code.is_import b target with
+            | true  -> host_call.call b place (running b) next
+            | false ->
+              values b (place + 4) next
+                |> binary.byte   b 16
+                |> binary.number b (names.mark b callee);
+          set_locals b value count called
             |> instructions b stop last (value + count)
         )
         | words.acting   -> (
@@ -493,16 +508,10 @@ let range_check :=
       | 0 -> at
       | _ ->
         get_local b addr at
-          |> binary.byte   b 173
-          |> get_local     b count
-          |> binary.byte   b 173
-          |> binary.byte   b 124
-          |> binary.byte   b 66
-          |> binary.signed b limit 0
-          |> binary.byte   b 86
-          |> opening       b 4
-          |> binary.byte   b 0
-          |> binary.byte   b 11
+          |> binary.byte b 173
+          |> get_local   b count
+          |> binary.byte b 173
+          |> host_call.must_end_within b limit 0
   )
 
 let three_locals :=
@@ -518,12 +527,6 @@ let bulk_op :=
 let memory_op :=
   | (b : bytes) (op at : u32) : u32 ->
     binary.byte b op at |> binary.byte b 0 |> binary.byte b 0
-
-let get_global :=
-  | (b : bytes) (n at : u32) : u32 -> binary.byte b 35 at |> binary.number b n
-
-let set_global :=
-  | (b : bytes) (n at : u32) : u32 -> binary.byte b 36 at |> binary.number b n
 
 let charge :=
   | (b : bytes) (op amount at : u32) : u32 -> match words.charge_of op with

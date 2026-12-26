@@ -6,8 +6,6 @@ The rows of M2 run [as programs for Linux](../../../tests/compiler/coda/linux/RE
 
 | ID | Setup and observation |
 | --- | --- |
-| F0.07 | Two increments in one library give 1 then 2. Reload gives 1. Reentry sees the current value. |
-| F0.08 | A callback through args violates reach. |
 | F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
 | P2.01 | Call an i32 identity by reference with 7 and observe 7. Reject i64 input or a mismatched tail result. |
 | P2.02 | Reject integer zero as a function and a direct internal reference as a C callback. |
@@ -31,6 +29,8 @@ Their lines state the bytes as numbers.
 | F0.04 | Reject empty, odd or uppercase hex, missing memory and 16777217 decoded bytes. | `data_none`, `data_no_bytes`, `data_odd`, `data_uppercase`, `data_no_memory` and `data_many` in cases.txt, and `data_most` for 16777216 |
 | F0.05 | Copy three bytes from 0 to 1 in 01020304 gives 01010203. An invalid source preserves all four bytes. | `copy_up_overlapping`, `copy_source_outside`. No run sees the memory behind a trap, so [flat.lyr](../../../tests/compiler/coda/graph/flat.lyr) compares every byte |
 | F0.06 | store64 at 1 of 0102030405060708 hex yields load16 at 1 of 0708 hex. | `long_unaligned` |
+| F0.07 | Two increments in one library give 1 then 2. Reload gives 1. Reentry sees the current value. | `library_step`, `library_second_call`, `library_reload` and `library_reentry` in [host.txt](../../../tests/compiler/coda/graph/host.txt), for WebAssembly |
+| F0.08 | A callback through args violates reach. | `library_reach_args` in host.txt |
 | F0.08 | Reject an unresolved import before output. | `import_unresolved` in [runs.txt](../../../tests/compiler/coda/graph/runs.txt), whose module would write a byte first, and `import_uncalled` |
 | F0.10 | Wasm32 with one reserved page admits 65535 flat pages and declines 65536. | `wasi_pages_most` and `wasi_pages_many` in [wasi.txt](../../../tests/compiler/coda/graph/wasi.txt) |
 | F1.01 | f32 16777216 plus 1 stays 16777216. Multiplying the least subnormal by 1 preserves it. | `fadd_f32` and `least_stays` in [floats.txt](../../../tests/compiler/coda/graph/floats.txt). `fmul_f64` has the least f64 |

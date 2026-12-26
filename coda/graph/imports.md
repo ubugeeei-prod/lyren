@@ -89,10 +89,60 @@ A call has to give the values that the table of types states (G2, G3).
 | `evaluate` | Checks the module and answers `inconclusive import` before the run starts, also if nothing calls the import. It knows no foreign code, and a run finds all imports [before it starts](../.x/spec/extensions.md#f0) |
 | `optimize` | Keeps all imports in their order, also those that nothing calls |
 | `x64_linux`, `aarch64_linux` | [Bind](../system/README.md#imports) each `["linux",n]`. A module with another origin is an `unsupported imports`, also if nothing calls that import |
-| `compile`, `compile_wasi`, `narrow` and every other lowerer for a processor | `unsupported imports` |
+| `compile` | [Calls them](#in-webassembly) if all come from `"wasm"`, and answers `unsupported imports` otherwise |
+| `compile_wasi` | The same, for the functions of WASI Preview 1 |
+| `narrow` and every other lowerer for a processor | `unsupported imports` |
 
 The [work](README.md#refusals) for an import is that of its cells and sixteen more. It has
 five cells for each input, one for its type and one for each letter of its origin.
+
+## In WebAssembly
+
+An import `["wasm",module,name]` becomes an entry of the import section with these two
+names. Its type has an `i64` for each `i64` and an `i32` for everything else, without the
+hidden inputs. The entries stand behind those for `read` and `write`, in the order of the
+text, and an import that nothing calls has one too. WebAssembly permits two entries with one
+name, so a module can import `env.read` and also use `read`.
+
+Before a call the compiled code traps if a range leaves the memory. It computes the length
+and the end in 64 bits, and compares an `i64` with the largest count that can fit before it
+multiplies. So nothing wraps, and a range of no bytes can start at the end of the memory.
+Then it extends the narrow inputs, and behind the call a narrow result.
+
+**A library.** `compile` makes a library of a module with imports. The host keeps one
+instance for each load, whose memory stays between the calls. Each export goes through a
+small function of [library.lyr](library.lyr) with these rules of the
+[contract](../.x/spec/extensions.md#f0):
+
+- Each call from outside starts with the full `room`, also a call from within an import.
+  The room of the call around it comes back afterwards.
+- No export runs after a trap or an exhausted budget. It traps at once.
+- An import with the reach `"all"` can call an export. One with `"args"` promised not to, so
+  that export traps.
+
+The compiled code cannot see that the host itself failed inside of an import with the reach
+`"all"`. Such a host has to drop the instance. The budget of `spend` belongs to the instance,
+so no call renews it. A module without imports has none of this. Its host makes a new
+instance for each run.
+
+**A command.** `compile_wasi` takes the 46 functions that the
+[list for WASI Preview 1](../.x/spec/wasm.md#wasi-preview-1) names, each with the types from
+there. The result can be a `"u16"`, since every error number fits. For another module or
+name it prints `unsupported WASI import`, and for other types `unsupported WASI signature`.
+This writes six bytes:
+
+```json
+{"version":1,"memory":1,"data":[[16,"2000000006"],[32,"68656c6c6f0a"]],"imports":[
+  {"name":"put","from":["wasm","wasi_snapshot_preview1","fd_write"],"args":["i32",["flat","r",["arg",2,8]],"i32",["flat","rw",4]],"results":["u16"],"reach":"args"}
+],"exports":["main"],"functions":[
+  {"name":"main","results":[],"blocks":[
+    {"args":[],"body":[["const","i32",1],["const","i32",16],["const","i32",0],["call","put",0,1,0,2]],"end":["return"]}
+  ]}
+]}
+```
+
+The range among the inputs is the list of buffers. That a buffer lies in the memory is not
+checked here, since no input says where it is.
 
 ## What a pass may assume
 

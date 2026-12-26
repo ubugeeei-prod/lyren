@@ -32,6 +32,10 @@ let env.package.graph.imports
 
 let env.package.graph.kinds
 
+let env.package.graph.host_type
+
+let env.package.graph.preview1
+
 let env.package.graph.filled
 
 // Four bytes for the length of each defined function's code (up to 4096
@@ -50,35 +54,34 @@ let main :=
     let _         := most_work - segments.total b / 200 |> work.within b;
     let _         := check.module b;
     let _         := must_be_plain b;
-    let shown     := cells.load b places.export_count;
-    let main_name := find_main b 0 shown;
-    let _         := check_main b main_name;
-    let _         := check_memory_export b 0 shown;
+    let main_name := checked_main b;
     let _         := wasm.scan      b;
     let reads     := wasm.has_read  b;
     let writes    := wasm.has_write b;
-    let imported  := reads + writes;
-    let has_io    := nonzero imported;
-    let count     := number b places.code imported - imported;
+    let streams   := reads + writes;
+    let has_io    := nonzero streams;
+    let imported  := host_type.number b streams;
+    let count     := number b (imports.stop b) imported - imported;
     let main_fn   := names.mark b main_name;
     let pages     := cells.load4 b places.memory;
     let limit     := user_limit pages has_io;
     let _         := wasm.set_io b (imported + count) (imported + count + reads) limit;
     let scratch   := pages * 65536;
-    let defined   := count + imported + 1;
+    let defined   := count + streams + 1;
     let types     := places.other_code;
     let foreign   := binary.number b (count + imported + has_io) types
-      |> signatures b places.code
-      |> io_types b reads writes has_io;
-    let functions := import_section b reads writes (count + imported) foreign;
+      |> signatures b (imports.stop b)
+      |> io_types b reads writes has_io
+      |> host_type.types b;
+    let functions := import_section b reads writes (count + streams) foreign;
     let memories  := function_section b count reads writes (main_fn - imported)
       functions;
     let globals   := memory_section b pages has_io memories;
     let exports   := global_section b globals;
-    let codes     := export_section b (count + 2 * imported) exports;
-    let after_mod := bodies b places.code 0 codes;
+    let codes     := export_section b (imported + count + streams) exports;
+    let after_mod := bodies b (imports.stop b) 0 codes;
     let after_io  := helper_bodies b count reads writes scratch after_mod;
-    let data      := start_body b (count + imported) main_fn after_io;
+    let data      := start_body b (count + streams) main_fn after_io;
     let data_end  := scratch_segment b has_io scratch data;
     let _         := write_all "\x00asm\x01\x00\x00\x00" 0;
     let _         := section b 1 types foreign;
@@ -97,8 +100,18 @@ let main :=
 // End with a word for what this compiler does not translate.
 let must_be_plain :=
   | (b : bytes) : u32 -> (
-    let _ := imports.must_be_none b;
-    kinds.must_be_words b
+    let _ := host_type.must_be_wasm b;
+    let _ := kinds.must_be_words b;
+    preview1.must_have_all b
+  )
+
+let checked_main :=
+  | (b : bytes) : u32 -> (
+    let shown := cells.load b places.export_count;
+    let n     := find_main b 0 shown;
+    let _     := check_main b n;
+    let _     := check_memory_export b 0 shown;
+    n
   )
 
 let find_main :=
@@ -209,15 +222,17 @@ let maybe_wasi_type :=
         |> binary.byte b 1
         |> binary.byte b 127
 
+// The types of the module's own imports come last, behind that of `fd_read`.
 let import_section :=
   | (b : bytes) (reads writes wasi_type to : u32) : u32 -> (
-    let added := reads + writes;
+    let added := reads + writes + imports.count b;
     match added with
       | 0 -> to
       | _ ->
         binary.number b added (wasm.checked to)
           |> maybe_import b reads  "fd_read"  wasi_type
           |> maybe_import b writes "fd_write" wasi_type
+          |> host_type.entries b (wasi_type + nonzero (reads + writes))
   )
 
 let maybe_import :=
