@@ -105,8 +105,9 @@ except for the word of `load64` and `store64`. Addresses and counts are read wit
 
 Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
 and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
-Only the interpreter has `load16`, `load64`, `store16`, `store64`, `copy` and `fill` so far.
-Every lowerer and the compiler refuse them in the same way. A program for a board has no
+Only the interpreter and the [compilers for WebAssembly](#compile-a-module) have `load16`,
+`load64`, `store16`, `store64`, `copy` and `fill` so far. Every lowerer refuses them in the
+same way. A program for a board has no
 `i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of four bytes. The
 six are the first part of the [profile F0](../.x/spec/extensions.md#f0).
 
@@ -339,9 +340,9 @@ Actions and charges add only the WebAssembly sections that a module needs:
 
 - A module with `memory` gets one memory whose minimum and maximum are its
   page count, exported as `memory` unless an export of the module already
-  has that name. `load8`, `load32`, `store8` and `store32` emit
-  `i32.load8_u`, `i32.load`, `i32.store8` and `i32.store` with alignment 1
-  and offset 0.
+  has that name. Each load and store emits the one of its width, such as
+  `i32.load16_u` or `i64.store`, with alignment 1 and offset 0. `copy` and
+  `fill` emit `memory.copy` and `memory.fill`, which check before they write.
 - `check` tests `i32.eqz` and runs `unreachable` inside an `if`.
 - `read` and `write` import `env.read: () -> i32` and `env.write: (i32) -> ()`
   only when used, shifting every defined function index in calls, tail calls

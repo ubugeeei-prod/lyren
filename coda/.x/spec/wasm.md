@@ -11,8 +11,8 @@ Wasm parts of chapter 20. The Component Model is a [later feature](later.md).
 
 The [compiler of main][compile] (`//coda/graph:compile`) verifies a Wire v1 module and
 writes a WebAssembly 3 core module with the same exports, flat memory (when declared),
-all Wire v1 actions (`load8`, `load32`, `store8`, `store32`, `read`, `write`, `check`),
-and charges (`spend`, `enter`, `leave`, `room`). It gives each value a local, nests the
+all Wire v1 actions but `send` and `stop` (`load8` to `load64`, `store8` to `store64`,
+`copy`, `fill`, `read`, `write`, `check`), and charges (`spend`, `enter`, `leave`, `room`). It gives each value a local, nests the
 blocks with `block` and `loop`, and uses multiple results and tail calls.
 `//coda/graph:compile_wasi` emits WASI Preview 1 command modules (`_start`, `memory`,
 `fd_read`, `fd_write`), wired into `lyr build` for optimized `wasip1` targets. (On

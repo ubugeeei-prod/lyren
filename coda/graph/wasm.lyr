@@ -107,12 +107,12 @@ let note_action :=
       | words.store32   -> 0
       | words.sending   -> unsupported "instruction"
       | words.stopping  -> unsupported "instruction"
-      | words.load16    -> unsupported "instruction"
-      | words.load64    -> unsupported "instruction"
-      | words.store16   -> unsupported "instruction"
-      | words.store64   -> unsupported "instruction"
-      | words.copying   -> unsupported "instruction"
-      | words.filling   -> unsupported "instruction"
+      | words.load16    -> 0
+      | words.load64    -> 0
+      | words.store16   -> 0
+      | words.store64   -> 0
+      | words.copying   -> 0
+      | words.filling   -> 0
     | words.charging -> match words.charge_of op with
       | words.spend -> put (b, flags + 3, 1)
       | words.enter -> put (b, flags + 2, 1)
@@ -400,20 +400,10 @@ let instructions :=
 let action :=
   | (b : bytes) (op place value at : u32) : u32 ->
     match words.action_of op with
-      | words.load8     -> (
-        let addr := cells.load b (place + 2);
-        bounds_check b addr 0 at
-          |> get_local b addr
-          |> memory_op b 45
-          |> set_local b value
-      )
-      | words.load32    -> (
-        let addr := cells.load b (place + 2);
-        bounds_check b addr 3 at
-          |> get_local b addr
-          |> memory_op b 40
-          |> set_local b value
-      )
+      | words.load8     -> load b 45 0 place value at
+      | words.load16    -> load b 47 1 place value at
+      | words.load32    -> load b 40 3 place value at
+      | words.load64    -> load b 41 7 place value at
       | words.input     ->
         binary.byte b 16 at
           |> binary.number b (cells.load b (flags + 4))
@@ -434,29 +424,46 @@ let action :=
           |> binary.byte   b 113
           |> binary.byte   b 16
           |> binary.number b (cells.load b (flags + 6))
-      | words.store8    -> (
-        let addr := cells.load b (place + 2);
-        bounds_check b addr 0 at
-          |> get_local b addr
-          |> get_local b (cells.load b (place + 4))
-          |> memory_op b 58
+      | words.store8    -> store b 58 0 place at
+      | words.store16   -> store b 59 1 place at
+      | words.store32   -> store b 54 3 place at
+      | words.store64   -> store b 55 7 place at
+      | words.copying   -> (
+        let count := cells.load b (place + 6);
+        range_check b (cells.load b (place + 2)) count at
+          |> range_check b (cells.load b (place + 4)) count
+          |> three_locals b place
+          |> bulk_op b 10
+          |> binary.byte b 0
+          |> binary.byte b 0
       )
-      | words.store32   -> (
-        let addr := cells.load b (place + 2);
-        bounds_check b addr 3 at
-          |> get_local b addr
-          |> get_local b (cells.load b (place + 4))
-          |> memory_op b 54
-      )
+      | words.filling   ->
+        range_check b (cells.load b (place + 2)) (cells.load b (place + 6)) at
+          |> three_locals b place
+          |> bulk_op b 11
+          |> binary.byte b 0
       // note_action has refused these.
       | words.sending   -> at
       | words.stopping  -> at
-      | words.load16    -> at
-      | words.load64    -> at
-      | words.store16   -> at
-      | words.store64   -> at
-      | words.copying   -> at
-      | words.filling   -> at
+
+// The last byte of the access lies `pad` bytes behind its address.
+let load :=
+  | (b : bytes) (op pad place value at : u32) : u32 -> (
+    let addr := cells.load b (place + 2);
+    bounds_check b addr pad at
+      |> get_local b addr
+      |> memory_op b op
+      |> set_local b value
+  )
+
+let store :=
+  | (b : bytes) (op pad place at : u32) : u32 -> (
+    let addr := cells.load b (place + 2);
+    bounds_check b addr pad at
+      |> get_local b addr
+      |> get_local b (cells.load b (place + 4))
+      |> memory_op b op
+  )
 
 // When an extra page holds host scratch bytes behind user memory, check the
 // address against the module's declared byte limit before accessing memory.
@@ -474,6 +481,37 @@ let bounds_check :=
           |> binary.byte   b 0
           |> binary.byte   b 11
   )
+
+// The same for `count` bytes from the address on. With none of them the address can be the
+// limit itself. The end is a sum of 64 bits, so it cannot wrap.
+let range_check :=
+  | (b : bytes) (addr count at : u32) : u32 -> (
+    let limit := cells.load4 b (flags + 8);
+    match limit with
+      | 0 -> at
+      | _ ->
+        get_local b addr at
+          |> binary.byte   b 173
+          |> get_local     b count
+          |> binary.byte   b 173
+          |> binary.byte   b 124
+          |> binary.byte   b 66
+          |> binary.signed b limit 0
+          |> binary.byte   b 86
+          |> opening       b 4
+          |> binary.byte   b 0
+          |> binary.byte   b 11
+  )
+
+let three_locals :=
+  | (b : bytes) (place at : u32) : u32 ->
+    get_local b (cells.load b (place + 2)) at
+      |> get_local b (cells.load b (place + 4))
+      |> get_local b (cells.load b (place + 6))
+
+// `memory.copy` and `memory.fill` check their ranges before they write.
+let bulk_op :=
+  | (b : bytes) (op at : u32) : u32 -> binary.byte b 252 at |> binary.byte b op
 
 let memory_op :=
   | (b : bytes) (op at : u32) : u32 ->

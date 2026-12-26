@@ -3,10 +3,11 @@
 // compiled module to the engine of the Wasm suite. A fifth part says what
 // the way through WebAssembly answers instead. modules.lyr reads what a
 // request says about the input and the output of the program. The runs of sends.txt
-// have no such way, since the compiler refuses their module, and neither have those of
-// flat.txt. flat.lyr holds the actions of flat.txt that write to a rule for each byte.
+// have no such way, since the compiler refuses their module. Those of flat.txt also run
+// as WASI programs, whose memory has a page behind that of the module. flat.lyr holds the
+// actions of flat.txt that write to a rule for each byte.
 //
-// A compiler with a mistake shows that the engine notices one. At last the
+// Two compilers with a mistake show that the engine notices one. At last the
 // suite looks for a line for every scenario of coda/.x/tests/semantics.jsonl.
 let main :=
   | (_ : u32) -> (
@@ -20,14 +21,17 @@ let main :=
     let _    := report acts " runs with actions got their answers\n";
     let ends := every_line dir (graph_file "sends.txt") sent;
     let _    := report ends " runs that send bytes or stop got their answers\n";
-    let flat := every_line dir (graph_file "flat.txt") sent;
+    let flat := every_line dir (graph_file "flat.txt") evaluated;
     let _ := report flat " runs with wide accesses, copy and fill got their answers\n";
+    let _ := every_line dir (graph_file "flat.txt") wrapped;
+    let _ := show "they end the same way as WASI programs\n";
     let _ := in_child dir "flat" ruled;
     let _ := show "180 writes changed the right bytes, and a wrong copy was noticed\n";
     let wasi := every_line dir (graph_file "wasi.txt") wasi_checked;
     let _    := report wasi " WASI runs got their answers\n";
     let _    := in_child dir "wrong_compiler" controlled;
-    let _    := show "a wrong compiler was noticed\n";
+    let _    := in_child dir "wrong_check"    unchecked;
+    let _    := show "two wrong compilers were noticed\n";
     let _    := in_child dir "scenarios" searched;
     show "every scenario has a line in a table\n"
   )
@@ -36,9 +40,11 @@ let task := (
   | built
   | evaluated
   | sent
+  | wrapped
   | ruled
   | wasi_checked
   | controlled
+  | unchecked
   | searched
 )
 
@@ -47,9 +53,11 @@ let answer_line :=
     | built        -> build_tools dir
     | evaluated    -> run_line dir line
     | sent         -> send_line dir line
+    | wrapped      -> wrap_line dir line
     | ruled        -> bytes_agree dir
     | wasi_checked -> wasi_line dir line
     | controlled   -> control dir
+    | unchecked    -> control_check dir
     | searched     -> scenarios_known 0
 
 let build_tools :=
@@ -57,6 +65,7 @@ let build_tools :=
     let _ := build_graph dir "run";
     let _ := build_graph dir "compile";
     let _ := build_graph dir "wasi";
+    let _ := build_tool dir "tests/compiler/coda/machine/wrap.lyr" "wrap";
     let _ := build_rows dir;
     let _ := modules_of_numbers dir;
     build_engine dir
@@ -88,6 +97,32 @@ let send_line :=
     let _ := act_line dir line;
     not_compiled dir (part line 1 |> module_path dir) "unsupported instruction"
   )
+
+// A program writes the results of its run. The interpreter runs the same module and has
+// to write the same bytes. A budget belongs to the program, so the request has none.
+let wrap_line :=
+  | (dir line : bytes) : u32 -> (
+    let request := part line 2;
+    let fuel    := slice request 0 (find request 32 0);
+    match part line 3 |> is_compared fuel with
+      | false -> 0
+      | true  -> (
+        let module := run_as_program dir (part line 1) request;
+        let _      := run dir (append_bytes dir "wasi") module (case_file dir) 0;
+        let whole  := with_request dir "600000 main" module;
+        engine_answer dir "0 _start"
+          |> observe_file dir (append_bytes dir "run") whole 0
+      )
+  )
+
+let is_compared :=
+  | (fuel answer : bytes) : bool -> match get (answer, 0) |> kind_of with
+    | ended   -> find fuel 47 0 = size fuel
+    | stopped -> false
+    | refused -> false
+
+let case_file :=
+  | (dir : bytes) : bytes -> append_bytes dir "case.wasm"
 
 // A copy that always goes up overwrites bytes before it reads them.
 let bytes_agree :=
@@ -168,7 +203,7 @@ let wasi_line :=
     match same request "-" with
       | true  -> observe_file dir tool input 1 (append_bytes answer "\n")
       | false -> (
-        let _ := run dir tool input (append_bytes dir "case.wasm") 0;
+        let _ := run dir tool input (case_file dir) 0;
         must_answer dir request (output_of request answer)
       )
   )
@@ -181,9 +216,25 @@ let control :=
     let new   := "words.sub   -> plain b (106 + 18 * type)";
     let unit  := write_edited dir "compile.lyr" old new "wrong";
     let wrong := compile dir unit "wrong";
-    let _     := run dir wrong input (append_bytes dir "case.wasm") 0;
+    let _     := run dir wrong input (case_file dir) 0;
     let _     := must_answer dir "100 add 7 5" "return 12\n";
     must_answer dir "100 sub 7 5" "return 12\n"
+  )
+
+// Give the WASI compiler a limit for ranges that is one byte too far. Then a fill from the
+// last byte on can write into the page behind the memory.
+let control_check :=
+  | (dir : bytes) : u32 -> (
+    let new   := "[\"check\",11],[\"const\",\"i32\",2],[\"fill\",4,0,12]";
+    let edit  := append_bytes "[\"check\",11] => " new;
+    let input := module_file dir "wasi_mem" edit;
+    let _     := run dir (append_bytes dir "wasi") input (case_file dir) 0;
+    let _     := must_answer dir "0 _start < Z" "ZAB\ntrap\n";
+    let unit  := write_edited dir "wasi.lyr" "binary.signed b limit 0"
+      "binary.signed b (limit + 1) 0" "wrong_wasi";
+    let wrong := compile dir unit "wrong_wasi";
+    let _     := run dir wrong input (case_file dir) 0;
+    must_answer dir "0 _start < Z" "ZAB\nreturn\n"
   )
 
 // The lines of pending.txt say what the other scenarios wait for.
