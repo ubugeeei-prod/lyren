@@ -65,8 +65,21 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has an import of C, a float or a
-reference, which no lowerer knows yet. Every target has to refuse it with the stated line.
+[refused.txt](refused.txt) changes a program, so that it has an import of C or a reference,
+which no lowerer knows yet. Every target has to refuse it with the stated line.
+
+The file of a target says whether it `computes` with
+[floats](../../../../coda/graph/floats.md). A target that does not has to refuse the programs
+of [floatless.txt](floatless.txt), in the same form. One that does runs
+
+- the [runs of floats.txt](../graph/README.md#runs),
+- all rows of [floats.json and conversions.json](../graph/README.md#runs), as
+  [float_rows.lyr](../graph/float_rows.lyr) writes them into a program, before and after all
+  passes. The program compares the results itself, and is started once more for each row that
+  has to trap,
+- 40 modules of grow.lyr of the kind `real`,
+- the lines of [floats.txt](floats.txt) here, in the form of programs.txt, which are about
+  rounding, NaNs, the ends of the conversions and units that are missing right before one.
 
 Every target has the [actions of flat memory](../../../../coda/graph/README.md#actions). It
 runs the [runs of flat.txt and data.txt](../graph/README.md#runs), and the programs of
@@ -100,6 +113,9 @@ lowerer, whose programs fill these registers with garbage themselves:
 - behind each call of the system, those that Linux may change,
 - where the program starts, all but the stack pointer,
 - where the handler for a fault starts, all that the system does not promise.
+
+If the target computes with floats, the programs also start with another rounding and lose
+subnormal numbers, until they set both themselves.
 
 The programs of `programs.txt` have to end the same way with both lowerers. The file of each
 target has the three lists. Those for aarch64 have more registers than Linux changes, since

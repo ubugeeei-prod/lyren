@@ -171,6 +171,10 @@ An import costs by its [work](../graph/imports.md#what-each-tool-does). The same
 measurement took modules with much of one type at the boundary on x86-64 and aarch64, and
 they spent 92 % of the price at most.
 
+An instruction for [floats](../graph/floats.md) takes more steps of the machine than one for
+words, and so it has a price of its own. Modules with 800 of each kind and up to 200 values
+at once took up to 111 % of what they would pay for words.
+
 A run has 75,000 million units and pays with 72,000 million. If a change makes a lowerer
 slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
 [programs for Linux](../../tests/compiler/coda/linux/programs.txt) is close to that: a run
@@ -312,6 +316,7 @@ of the program. The last two also import its
 | [rest.lyr](rest.lyr) | What one run hands to the next one |
 | [foreign.lyr](foreign.lyr) | What foreign code gets for each input of an import, and what has to hold for a range |
 | [bridgeless.lyr](bridgeless.lyr) | The answers of a processor that cannot call an import yet |
+| [floatless.lyr](floatless.lyr) | Those of one that cannot compute with floats yet |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [main.lyr](main.lyr) | The function that a program starts |

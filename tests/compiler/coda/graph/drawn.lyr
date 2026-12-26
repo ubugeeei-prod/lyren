@@ -1,0 +1,140 @@
+// What grow.lyr draws: numbers, floats and operations on them. The state starts with the
+// number that the next one is made of.
+let random := 0
+
+// An operation that takes or gives a float. The last two go back to a word from a float
+// that was one, which traps if that got too large.
+let on_floats :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let type := pick b 2 + 2;
+    match k with
+      | 0  -> low_word b type |> constant_float b type
+      | 1  -> one_float b "\"fsqrt\"" type type
+      | 2  -> one_float b "\"bits\"" type (type - 2)
+      | 3  -> one_float b "\"from_bits\"" (type - 2) type
+      | 4  -> one_float b "\"widen\""  2 3
+      | 5  -> one_float b "\"narrow\"" 3 2
+      | 6  -> two_floats b "\"feq\""  type 0
+      | 7  -> two_floats b "\"flt\""  type 0
+      | 8  -> two_floats b "\"fle\""  type 0
+      | 9  -> two_floats b "\"fdiv\"" type type
+      | 10 -> two_floats b "\"fsub\"" type type
+      | 11 -> two_floats b "\"fmul\"" type type
+      | 12 -> two_floats b "\"fmul\"" type type
+      | 13 -> pick b 2 |> back_and_forth b "\"from_u\"" "\"to_u\"" type
+      | 14 -> pick b 2 |> back_and_forth b "\"from_s\"" "\"to_s\"" type
+      | _  -> two_floats b "\"fadd\"" type type
+  )
+
+let pick :=
+  | (b : bytes) (n : u32) : u32 ->
+    store b random (load b random * 1664525 + 1013904223) / 65536 % n
+
+let store :=
+  | (b : bytes) (at x : u32) : u32 -> (
+    let _ := put (b, at, x % 256);
+    let _ := put (b, at + 1, x / 256   % 256);
+    let _ := put (b, at + 2, x / 65536 % 256);
+    let _ := put (b, at + 3, x / 16777216);
+    x
+  )
+
+let load :=
+  | (b : bytes) (at : u32) : u32 ->
+    get (b, at) + get (b, at + 1) * 256 + get (b, at + 2) * 65536
+      + get (b, at + 3) * 16777216
+
+let constant_float :=
+  | (b : bytes) (type low : u32) : u32 -> constant b type low (high_word b type)
+
+let high_word :=
+  | (b : bytes) (type : u32) : u32 -> match type with
+    | 3 -> float_half b 1048576
+    | _ -> word b
+
+// Small numbers are the likely ones, since they decide branches and make
+// operations that a pass can drop.
+let word :=
+  | (b : bytes) : u32 -> match pick b 8 with
+    | 0 -> pick b 65536 * 65536 + pick b 65536
+    | 1 -> 2147483648
+    | 2 -> 4294967295
+    | _ -> pick b 5
+
+// The half of a float with its exponent, whose lowest bit is `unit`. Most of them are near
+// 1. The others are zeros and subnormal numbers, NaNs and infinities, or any float.
+let float_half :=
+  | (b : bytes) (unit : u32) : u32 -> (
+    let sign     := pick b 2 * 2147483648;
+    let infinity := match unit with
+      | 8388608 -> 2139095040
+      | _       -> 2146435072;
+    let one := match unit with
+      | 8388608 -> 1065353216
+      | _       -> 1072693248;
+    let magnitude := match pick b 8 with
+      | 0 -> pick b 3
+      | 1 -> infinity + pick b 2 * (unit / 2)
+      | 2 -> pick b 32768 * 65536 + pick b 65536
+      | 3 -> one + pick b 64 * unit - 32 * unit + pick b (unit / 65536) * 65536
+      | _ -> one + pick b 4 * (unit / 4);
+    sign + magnitude
+  )
+
+// The halves of a value of any type. The lower half of an f64 is drawn as a word, and so
+// is often close to zero.
+let low_word :=
+  | (b : bytes) (type : u32) : u32 -> match type with
+    | 2 -> float_half b 8388608
+    | _ -> word b
+
+let one_float :=
+  | (b operation : bytes) (from to : u32) : u32 -> (
+    let x := use b from;
+    let _ := begin b;
+    let _ := show operation;
+    ended b x to
+  )
+
+let ended :=
+  | (b : bytes) (x to : u32) : u32 -> (
+    let _ := write 44;
+    let _ := decimal x;
+    let _ := write 93;
+    define b to
+  )
+
+let two_floats :=
+  | (b operation : bytes) (from to : u32) : u32 -> (
+    let x := use b from;
+    let y := use b from;
+    let _ := begin b;
+    let _ := show operation;
+    let _ := write 44;
+    let _ := decimal x;
+    ended b y to
+  )
+
+let back_and_forth :=
+  | (b first second : bytes) (type word_type : u32) : u32 -> (
+    let x := use b word_type;
+    let y := stated b first type x;
+    stated b second word_type y
+  )
+
+// The operation names the type of its result.
+let stated :=
+  | (b operation : bytes) (type x : u32) : u32 -> (
+    let _ := begin b;
+    let _ := show operation;
+    let _ := write 44;
+    let _ := type_name type;
+    ended b x type
+  )
+
+let type_name :=
+  | (type : u32) : u32 -> match type with
+    | 0 -> show "\"i32\""
+    | 1 -> show "\"i64\""
+    | 2 -> show "\"f32\""
+    | _ -> show "\"f64\""

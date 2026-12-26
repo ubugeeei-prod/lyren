@@ -22,6 +22,10 @@
 // data.txt there has some of them beside its start data. The lines of flat.txt here have
 // the form of programs.txt.
 //
+// A target that knows floats runs floats.txt and the tables floats.json and
+// conversions.json of the graph suites, modules of grow.lyr with floats, and the lines of
+// floats.txt here. The others refuse those of floatless.txt.
+//
 // Not every lowerer binds imports to system calls. A target that does runs imports.txt
 // and refuses the programs of unbound.txt. The others refuse those of bridgeless.txt.
 let main :=
@@ -40,7 +44,10 @@ let main :=
     let _   := match binds with
       | true  -> every_line dir (fixture "unbound.txt")    refused
       | false -> every_line dir (fixture "bridgeless.txt") refused;
-    let _    := show "the runs did the same as programs\n";
+    let _ := show "the runs did the same as programs\n";
+    let _ := match computes with
+      | false -> every_line dir (fixture "floatless.txt") refused
+      | true  -> with_floats dir;
     let _    := every_line dir (lift_file "runs.txt") lifted;
     let _    := show "the programs of C0 did the same\n";
     let _    := every_seed dir "values "  grown 1 40;
@@ -65,6 +72,16 @@ let main :=
     every_change dir changes
   )
 
+let with_floats :=
+  | (dir : bytes) : u32 -> (
+    let _ := every_line dir (graph_file "floats.txt") wrapped;
+    let _ := in_child dir "floats.json" tabled;
+    let _ := in_child dir "conversions.json" tabled;
+    let _ := every_seed dir "real " grown 1 40;
+    let _ := every_line dir (fixture "floats.txt") stated;
+    show "every row of the tables of floats gave its result in a program\n"
+  )
+
 // What a line is for.
 let task := (
   | built
@@ -73,6 +90,8 @@ let task := (
   | sent
   | lifted
   | grown
+  | tabled
+  | counted
   | refused
   | stated
   | unbounded
@@ -88,6 +107,8 @@ let answer_line :=
     | sent      -> send_line dir line
     | lifted    -> lift_line dir line
     | grown     -> seed_line dir line
+    | tabled    -> table_line dir line
+    | counted   -> row_line dir line
     | refused   -> refuse_line dir line
     | stated    -> state_line dir line
     | unbounded -> unbounded_line dir line
@@ -109,8 +130,9 @@ let build_tools :=
     let _ := build_wide dir "coda/graph/optimize_main.lyr" "optimize";
     let _ := build_wide dir "coda/lift/lift_main.lyr" "lift";
     let _ := build_wide dir (append_bytes target ".files" |> listed) "program";
-    let _ := build_writer dir "grow";
+    let _ := build_grow dir;
     let _ := build_writer dir "limits";
+    let _ := build_tool dir (graph_file "float_rows.lyr") "float_rows";
     build_tool dir "tests/compiler/coda/machine/wrap.lyr" "wrap"
   )
 
@@ -123,7 +145,8 @@ let build_strange :=
     let call  := "encoder.system_call b to";
     let start := " |> linux.begin b";
     let _     := disturb dir "program.lyr" call call after_call "";
-    let _     := disturb dir "strange.lyr" "linux.begin b entry" "entry" at_start start;
+    let round := append_bytes strange_rounding start;
+    let _     := disturb dir "strange.lyr" "linux.begin b entry" "entry" at_start round;
     let _     := disturb_handler dir at_fault;
     let _     := compile_wide dir (append_bytes dir "strange.lyr") "strange";
     0
@@ -175,8 +198,14 @@ let end_of :=
 // Lower a module with a tool, run it on an input and return its status.
 let launched :=
   | (dir tool module input : bytes) : u32 -> (
-    let exe   := append_bytes dir "started";
-    let _     := make_whole dir (append_bytes dir tool) module exe;
+    let exe := append_bytes dir "started";
+    let _   := make_whole dir (append_bytes dir tool) module exe;
+    status_of dir exe input
+  )
+
+// Run a program on an input and return its status.
+let status_of :=
+  | (dir exe input : bytes) : u32 -> (
     let error := append_bytes dir "lines";
     let pid   := spawn (starter exe) input (append_bytes dir "stdout") error false;
     match wait_process pid with
@@ -201,6 +230,64 @@ let status_words :=
     | 2 when same text "started: Out of stack\n"            -> "inconclusive room"
     | _ when size text = 0 -> append_bytes "stop " (digits status)
     | _                    -> append_bytes "another end: " text
+
+// Compute the rows of a table with the program that float_rows.lyr makes of it, as it is
+// and after all passes. It has to be silent, and to trap for each row that says so.
+let table_line :=
+  | (dir leaf : bytes) : u32 -> (
+    let module := append_bytes dir "rows.json";
+    let _      := run dir (append_bytes dir "float_rows") (graph_file leaf) module 0;
+    let _      := rows_agree dir module leaf;
+    rows_agree dir (through_passes dir module) leaf
+  )
+
+let rows_agree :=
+  | (dir module leaf : bytes) : u32 -> (
+    let exe := append_bytes dir "started";
+    let _   := make_whole dir (append_bytes dir "program") module exe;
+    let _   := row_line dir "0";
+    trapping_rows dir (load (graph_file leaf)) 0 0
+  )
+
+// Row n stands in line n, behind one with a bracket.
+let trapping_rows :=
+  | (dir table : bytes) (start n : u32) : u32 -> match start < size table with
+    | false -> 0
+    | true  -> (
+      let stop := find table 10 start;
+      let _    := match slice table start stop |> has_trap with
+        | true  -> in_child dir (digits n) counted
+        | false -> 0;
+      trapping_rows dir table (stop + 1) (n + 1)
+    )
+
+// A row ends with `"trap"],`, and the last one has no comma.
+let has_trap :=
+  | (line : bytes) : bool -> match size line < 10 with
+    | true  -> false
+    | false -> stands_at line "\"trap\"]" (size line - 8) 0
+
+// Ask the program for a row, or for all of those that do not trap, whose number is 0. It
+// writes the number of a row that has another result.
+let row_line :=
+  | (dir line : bytes) : u32 -> (
+    let n      := number_at line 0 0;
+    let input  := append_bytes dir "input";
+    let row    := alloc 2;
+    let _      := put (row, 0, n % 256);
+    let _      := put (row, 1, n / 256);
+    let _      := save input row;
+    let status := status_of dir (append_bytes dir "started") input;
+    let text   := output_from dir;
+    match size text with
+      | 0 -> match n with
+        | 0 -> status = 0 |> demand "the rows ended with status " (digits status)
+        | _ -> status = 1 |> demand "a trap ended with status "   (digits status)
+      | _ -> (
+        let wrong := get (text, 0) + 256 * get (text, 1);
+        false |> demand "another result in row " (digits wrong)
+      )
+  )
 
 let send_line :=
   | (dir line : bytes) : u32 -> match sends with

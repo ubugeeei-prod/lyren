@@ -1,0 +1,339 @@
+// Turn the rows of floats.json or conversions.json into a program that computes each of
+// them. The program reads the number of a row in two bytes, the lower one first. It
+// compares every result with that of its row, and writes the number of the first row that
+// differs. A row that has to trap counts only if the input names it, and then the program
+// has to trap there and writes the number of the row if it does not.
+//
+// Each operation stands in a function of its own, so its operands come in registers. After
+// `inline` they are literals. The function gives a float as its bits.
+let env.memory := 15
+
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.words
+
+let env.deps.coda.graph.text
+
+// The row, in four bytes for each number.
+let operation := places.own
+
+let from      := places.own + 4
+
+let to        := places.own + 8
+
+let left      := places.own + 12
+
+let right     := places.own + 20
+
+let wanted    := places.own + 28
+
+// The next value and the next block of `main`.
+let value := places.own + 36
+
+let block := places.own + 40
+
+// The table is kept, since the functions need it once more.
+let table := places.other_code
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc places.extent;
+    let _ := words.install b;
+    let _ := keep b (read 0) table;
+    let _ := text.show "{\"version\":1,\"memory\":1,\"exports\":[\"main\"],";
+    let _ := text.show "\"functions\":[\n{\"name\":\"main\",\"results\":[],";
+    let _ := text.show "\"blocks\":[\n{\"args\":[],\"body\":[[\"read\"],[\"read\"],";
+    let _ := text.show "[\"const\",\"i32\",8],[\"shl\",1,2],[\"or\",0,3]],";
+    let _ := text.show "\"end\":[\"jump\",[2]]},\n";
+    let _ := text.show "{\"args\":[\"i32\"],\"body\":[[\"write\",5],";
+    let _ := text.show "[\"const\",\"i32\",8],[\"shr_u\",5,6],[\"write\",7]],";
+    let _ := text.show "\"end\":[\"return\"]},\n";
+    let _ := cells.store4 b value 8;
+    let _ := cells.store4 b block 2;
+    let _ := rows b (table + 1) 1 in_main;
+    let _ := text.show "{\"args\":[],\"body\":[],\"end\":[\"return\"]}]}";
+    let _ := rows b (table + 1) 1 alone;
+    text.show "\n]}\n"
+  )
+
+let keep :=
+  | (b : bytes) (x at : u32) : u32 -> match x with
+    | 4294967295 -> at
+    | _ -> (
+      let _ := put (b, at, x);
+      keep b (read 0) (at + 1)
+    )
+
+// Whether a row becomes a part of `main` or a function.
+let way := (
+  | in_main
+  | alone
+)
+
+// The table ends with a bracket.
+let rows :=
+  | (b : bytes) (at n : u32) (how : way) : u32 -> match get (b, at) with
+    | 93 -> 0
+    | 91 -> (
+      let stop  := row b (at + 1);
+      let traps := get (b, stop - 1) = 34;
+      let _     := match how with
+        | alone   -> function b n
+        | in_main -> match traps with
+          | true  -> trapping b n
+          | false -> compared b n;
+      rows b (stop + 1) (n + 1) how
+    )
+    | _  -> rows b (at + 1) n how
+
+// Read a row and return the place of its last bracket.
+let row :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let (op, then)   := word b at;
+    let (type, next) := word b then;
+    let (given, last) := word b next;
+    let _      := cells.store4 b operation op;
+    let _      := cells.store4 b from (type  - words.first_type);
+    let _      := cells.store4 b to   (given - words.first_type);
+    let first  := halves b from left last;
+    let second := match words.taken op with
+      | 2 -> halves b from right first
+      | _ -> first;
+    match get (b, second) with
+      | 34 -> second + 6
+      | _  -> halves b to wanted second - 1
+  )
+
+// Find the word of a string, and return the place behind the comma that follows.
+let word :=
+  | (b : bytes) (at : u32) : (u32, u32) -> (
+    let stop := letters b (at + 1) 0 0;
+    (words.find b, stop + 2)
+  )
+
+let letters :=
+  | (b : bytes) (at k hash : u32) : u32 -> match get (b, at) with
+    | 34 -> (
+      let _ := put (b, places.string + k, 0);
+      let _ := cells.store b places.string_hash (hash % 65536);
+      at
+    )
+    | _  -> (
+      let x := get (b, at);
+      let _ := put (b, places.string + k, x);
+      letters b (at + 1) (k + 1) (hash * 37 + x)
+    )
+
+let halves :=
+  | (b : bytes) (type_at place at : u32) : u32 -> (
+    let next := number b place at;
+    match cells.load4 b type_at |> words.is_wide with
+      | true  -> number b (place + 4) next
+      | false -> next
+  )
+
+// Read a number with a sign, and return the place behind the letter that ends it.
+let number :=
+  | (b : bytes) (place at : u32) : u32 -> match get (b, at) with
+    | 45 -> (
+      let (n, next) := digits b 0 (at + 1);
+      let _ := cells.store4 b place (0 - n);
+      next
+    )
+    | _  -> (
+      let (n, next) := digits b 0 at;
+      let _ := cells.store4 b place n;
+      next
+    )
+
+let digits :=
+  | (b : bytes) (n at : u32) : (u32, u32) -> match get (b, at) - 48 with
+    | _ when get (b, at) - 48 < 10 -> digits b (10 * n + get (b, at) - 48) (at + 1)
+    | _                            -> (n, at + 1)
+
+let compared :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _     := text.show "{\"args\":[],\"body\":[";
+    let found := called b n;
+    let type  := cells.load4 b to |> as_word;
+    let known := constant b type wanted;
+    let _     := text.show    "[\"ne\",";
+    let _     := text.decimal found;
+    let _     := write 44;
+    let _     := text.decimal known;
+    let _     := define b |> choice b;
+    let _     := failure b n;
+    cells.store4 b block (cells.load4 b block + 2)
+  )
+
+// The word that has the bits of a type.
+let as_word :=
+  | (type : u32) : u32 -> type % 2
+
+let trapping :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _    := text.show "{\"args\":[],\"body\":[";
+    let here := row_number b n;
+    let _    := text.show    ",[\"eq\",4,";
+    let _    := text.decimal here;
+    let _    := define b |> choice b;
+    let _    := text.show "{\"args\":[],\"body\":[";
+    let _    := called b n;
+    let last := row_number b n;
+    let _    := leave last;
+    cells.store4 b block (cells.load4 b block + 2)
+  )
+
+// Go to the block that follows if the value is 1, and else over it.
+let choice :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let here := cells.load4 b block;
+    let _    := text.show    "]],\"end\":[\"switch\",";
+    let _    := text.decimal v;
+    let _    := text.show    ",[[1,";
+    let _    := text.decimal (here + 1);
+    let _    := text.show "]],[";
+    let _    := text.decimal (here + 2);
+    text.show "]]},\n"
+  )
+
+let failure :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := text.show "{\"args\":[],\"body\":[";
+    row_number b n |> leave
+  )
+
+let leave :=
+  | (v : u32) : u32 -> (
+    let _ := text.show    "],\"end\":[\"jump\",[1,";
+    let _ := text.decimal v;
+    text.show "]]},\n"
+  )
+
+let row_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := text.show    "[\"const\",\"i32\",";
+    let _ := text.decimal n;
+    let _ := write 93;
+    define b
+  )
+
+let define :=
+  | (b : bytes) : u32 -> (
+    let v := cells.load4 b value;
+    let _ := cells.store4 b value (v + 1);
+    v
+  )
+
+// Call the function of the row and return its value.
+let called :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let type := cells.load4 b from;
+    let x    := constant b type left;
+    let two  := cells.load4 b operation |> words.taken;
+    let y    := match two with
+      | 2 -> constant b type right
+      | _ -> x;
+    let _ := text.show    "[\"call\",\"r";
+    let _ := text.decimal n;
+    let _ := text.show    "\",";
+    let _ := text.decimal x;
+    let _ := match two with
+      | 2 -> (
+        let _ := write 44;
+        text.decimal y
+      )
+      | _ -> 0;
+    let _ := text.show "],";
+    define b
+  )
+
+let constant :=
+  | (b : bytes) (type place : u32) : u32 -> (
+    let _ := text.show "[\"const\",\"";
+    let _ := words.first_type + type |> words.print b;
+    let _ := text.show "\",";
+    let _ := cells.load4 b place |> signed;
+    let _ := match words.is_wide type with
+      | false -> 0
+      | true  -> (
+        let _ := write 44;
+        cells.load4 b (place + 4) |> signed
+      );
+    let _ := text.show "],";
+    define b
+  )
+
+let signed :=
+  | (n : u32) : u32 -> match n with
+    | _ when n < 2147483648 -> text.decimal n
+    | _ -> (
+      let _ := write 45;
+      text.decimal (0 - n)
+    )
+
+let function :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let op    := cells.load4 b operation;
+    let count := words.taken op;
+    let type  := cells.load4 b from + words.first_type;
+    let given := cells.load4 b to;
+    let _     := text.show    ",\n{\"name\":\"r";
+    let _     := text.decimal n;
+    let _     := text.show    "\",\"results\":[\"";
+    let _     := words.first_type + as_word given |> words.print b;
+    let _     := text.show "\"],\"blocks\":[{\"args\":[\"";
+    let _     := words.print b type;
+    let _     := match count with
+      | 2 -> (
+        let _ := text.show "\",\"";
+        words.print b type
+      )
+      | _ -> 0;
+    let _ := text.show "\"],\"body\":[[\"";
+    let _ := words.print b op;
+    let _ := write 34;
+    let _ := match words.floating_of op with
+      | words.from_u    -> stated b given
+      | words.from_s    -> stated b given
+      | words.to_u      -> stated b given
+      | words.to_s      -> stated b given
+      | words.fadd      -> 0
+      | words.fsub      -> 0
+      | words.fmul      -> 0
+      | words.fdiv      -> 0
+      | words.fsqrt     -> 0
+      | words.feq       -> 0
+      | words.flt       -> 0
+      | words.fle       -> 0
+      | words.bits      -> 0
+      | words.from_bits -> 0
+      | words.widen     -> 0
+      | words.narrow    -> 0;
+    let _ := match count with
+      | 2 -> text.show ",0,1]"
+      | _ -> text.show ",0]";
+    let _ := match words.is_float given with
+      | true  -> (
+        let _ := text.show    ",[\"bits\",";
+        let _ := text.decimal count;
+        write 93
+      )
+      | false -> 0;
+    let last := match words.is_float given with
+      | true  -> count + 1
+      | false -> count;
+    let _ := text.show    "],\"end\":[\"return\",";
+    let _ := text.decimal last;
+    text.show "]}]}"
+  )
+
+// The type that the operation names.
+let stated :=
+  | (b : bytes) (type : u32) : u32 -> (
+    let _ := text.show ",\"";
+    let _ := words.first_type + type |> words.print b;
+    write 34
+  )
