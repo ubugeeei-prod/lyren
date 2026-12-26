@@ -276,39 +276,56 @@ let coda_emit_rt_str_alloc :=
   )
 
 // rt_str_copy(dst: i32, src: i32) -> i32: copy src bytes into dst, return dst + len.
+// Most texts are short, so those go in words and then in bytes. See few_bytes.
 let coda_emit_rt_str_copy :=
   | (b e o f : bytes) : u32 -> (
     let dst      := ir_begin_rt e f 2 coda_i32 coda_i32 1;
     let src      := dst + 1;
     let len      := emit_load32 e f src 0;
-    let s0       := emit_binary e f op_add src (emit_const32 e f 4 0) 0;
-    let loop_blk := ir_new_i32_block e f 3;
-    let body_blk := ir_new_block e f 0 0 0;
+    let from     := emit_binary e f op_add src (emit_const32 e f 4 0) 0;
+    let next     := emit_binary e f op_add dst len 0;
+    let far_blk  := ir_new_block e f 0 0 0;
+    let word_hdr := ir_new_i32_block e f 1;
+    let word_blk := ir_new_block e f 0 0 0;
+    let byte_hdr := ir_new_i32_block e f 1;
+    let byte_blk := ir_new_block e f 0 0 0;
     let exit_blk := ir_new_block e f 0 0 0;
-    let ivl      := ir_vlist_start f;
-    let _        := ir_vlist_push e f (emit_const32 e f 0 0) 0;
-    let _        := ir_vlist_push e f dst 0;
-    let _        := ir_vlist_push e f s0  0;
-    let _        := ir_end_jump f loop_blk ivl 3;
-    let _        := ir_enter_block     f loop_blk;
-    let i        := ir_blk_args_vstart f loop_blk;
-    let d        := i + 1;
-    let sp       := i + 2;
-    let cs       := ir_case_start f;
-    let _        := ir_push_case e f 0 exit_blk 0 0 0;
-    let _        := ir_end_switch f (emit_binary e f op_lt_u i len 0) cs 1
-      body_blk 0 0;
-    let _   := ir_enter_block f body_blk;
-    let _   := emit_store8 e f d (emit_load8 e f sp 0) 0;
-    let one := emit_const32 e f 1 0;
-    let nvl := ir_vlist_start f;
-    let _   := ir_vlist_push e f (emit_binary e f op_add i  one 0) 0;
-    let _   := ir_vlist_push e f (emit_binary e f op_add d  one 0) 0;
-    let _   := ir_vlist_push e f (emit_binary e f op_add sp one 0) 0;
-    let _   := ir_end_jump f loop_blk nvl 3;
-    let _   := ir_enter_block f exit_blk;
-    let _   := ir_end_return f (ir_vlist_push e f d 0) 1;
+    let zero     := ir_vlist_push e f (emit_const32 e f 0 0) 0;
+    let long     := emit_binary e f op_lt_u (emit_const32 e f few_bytes 0) len 0;
+    let _        := ir_end_test e f long far_blk 0 0 word_hdr zero 1;
+    let _        := ir_enter_block f far_blk;
+    let _        := emit_copy e f dst from len 0;
+    let _        := ir_end_jump f exit_blk 0 0;
+    let _        := ir_enter_block     f word_hdr;
+    let i        := ir_blk_args_vstart f word_hdr;
+    let i_next   := emit_binary e f op_add i (emit_const32 e f 4 0) 0;
+    let i_list   := ir_vlist_push e f i 0;
+    let rest     := emit_binary e f op_lt_u len i_next 0;
+    let _        := ir_end_test e f rest byte_hdr i_list 1 word_blk 0 0;
+    let _        := ir_enter_block f word_blk;
+    let word     := emit_load32 e f (emit_binary e f op_add from i 0) 0;
+    let _        := emit_store32 e f (emit_binary e f op_add dst i 0) word 0;
+    let _        := ir_end_jump f word_hdr (ir_vlist_push e f i_next 0) 1;
+    let _        := ir_enter_block     f byte_hdr;
+    let k        := ir_blk_args_vstart f byte_hdr;
+    let more     := emit_binary e f op_lt_u k len 0;
+    let _        := ir_end_test e f more byte_blk 0 0 exit_blk 0 0;
+    let _        := ir_enter_block f byte_blk;
+    let byte     := emit_load8 e f (emit_binary e f op_add from k 0) 0;
+    let _        := emit_store8 e f (emit_binary e f op_add dst k 0) byte 0;
+    let k_next   := emit_binary e f op_add k (emit_const32 e f 1 0) 0;
+    let _        := ir_end_jump f byte_hdr (ir_vlist_push e f k_next 0) 1;
+    let _        := ir_enter_block f exit_blk;
+    let _        := ir_end_return f (ir_vlist_push e f next 0) 1;
     ir_print_rt_func b e o f "rt_str_copy"
+  )
+
+// Go to `yes` with its inputs if `test` is 1, and to `no` with its own if it is 0.
+let ir_end_test :=
+  | (e f : bytes) (test yes yes_v yes_c no no_v no_c : u32) : u32 -> (
+    let cs := ir_case_start f;
+    let _  := ir_push_case e f 0 no no_v no_c 0;
+    ir_end_switch f test cs 1 yes yes_v yes_c
   )
 
 // rt_str_u32 / rt_str_i32: format 32-bit unsigned or signed int as decimal string.
