@@ -25,6 +25,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 12 | 0.96, 1.00 | 1.00, 1.00 | 0.86, 0.94 | 0.96, 0.93 | 1.00, 1.00 | 0.85, -0.01 | 0 |
 | 13 | 0.93, 1.00 | 0.87, 0.84 | 0.97, 1.00 | 0.89, 0.93 | 0.96, 0.92 | 1.00, -0.01 | 1 |
 | 14 | 0.93, 1.00 | 0.87, 0.63 | 1.00, 1.00 | 0.96, 1.00 | 0.96, 1.00 | 1.00, -0.01 | 1 |
+| 15 | 0.90, 0.92 | 0.88, 1.00 | 0.91, 1.00 | 0.93, 0.87 | 0.96, 0.92 | 1.00, 1.00 | 1 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -44,6 +45,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 12 | 1.55, 2.00, 0.00 | 1.89, 1.94, 1.68 | 1.23, 1.73, 0.00 | 1.60, 2.00, 0.00 | 1.68, 2.00, 0.00 | 1.78, 1.92, 2.00 |
 | 13 | 1.73, 2.00, 0.00 | 1.94, 1.94, 1.57 | 1.50, 1.73, 0.00 | 1.76, 2.00, 0.00 | 1.84, 2.00, 0.00 | 2.00, 1.94, 2.00 |
 | 14 | 1.75, 2.00, 0.00 | 1.95, 1.95, 1.60 | 1.35, 1.70, 0.00 | 1.85, 1.97, 0.00 | 1.85, 2.00, 0.00 | 2.00, 1.95, 2.00 |
+| 15 | 1.82, 2.00, 0.00 | 1.90, 1.95, 1.60 | 1.42, 1.75, 0.00 | 1.80, 2.00, 0.00 | 1.95, 2.00, 0.00 | 2.00, 1.95, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -222,3 +224,42 @@ parentheses off [383 generated programs](../../lyren/syntax/ungrouped.md#arms-of
 and 74 places in this repository.
 
 Next: `untyped_input` with 10, then `outer_clause` with 15 and `unlisted_effect` with 16.
+
+## Round 15, 26 December 2026
+
+`untyped_input` is gone. Its mistake was the `n` in `numbers |> option.map (| n -> n + 1)`,
+and the compiler accepts that now, since the last argument of a call may
+[tell the type](../../lyren/elaborate/declarations.md) of such an input. An input that
+nothing tells still needs a type, and what the compiler says about one is new.
+`untyped_function` stands for it, with `| o -> o.price * o.count` in a function without a
+type. No session recorded this one, so nine cases come from sessions now.
+
+| Case | Before | Now |
+| --- | --- | --- |
+| untyped_function | `Not checked yet: unsupported binder` | `Nothing before o tells its type. Write (o : ref order)` |
+
+Two more judges scored the old message, and four more repairers tried it. Expected,
+written down before:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| The case has 22 or more, and with the old message 12 or less | 22, after 10 |
+| The other 29 keep their mean within 1.0, and none moves by more than 4 | 22.1 after 22.4. None moved by more than 3 |
+| Both repairs work, and at most two of four with the old message | 2 of 2, but the old message had 4 of 4 |
+| It has at least the total of the clear message, less 1.5 | No, 22 of 24. Both judges took a point off *truth* |
+
+So here only the scores tell that the new message is better. All four repairers of the old
+one wrote the type of the function, which its two neighbors have too. The caret at `o`
+was enough for that. Without a message neither repair worked.
+
+Both judges gave the same reason for the lost point: the message is a `warning`, and yet
+the program is not accepted. `lyr check` calls everything that it cannot decide so.
+
+A wider test took the type off one input at a time in this repository. The compiler had
+answered 110 of them with `unsupported binder`. Now it accepts 14 as they are, and for 92
+the program is accepted once the message is followed. Three messages name another type
+than the program needs, and one shows no type to write. Without the whole type of a
+function there were 951: following the message leads to an accepted program for 679. Most
+of the others only get an example, as in `(n : u32)`, since nothing tells the type.
+
+Next: `outer_clause` with 14, then `unlisted_effect` with 17.
