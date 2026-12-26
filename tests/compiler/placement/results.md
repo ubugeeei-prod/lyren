@@ -43,7 +43,7 @@ evaluator say of them.
 | result_left | The box in a result reaches the arena of the function that gives it. | rejected region at the arena |
 | result_captured | A clause takes a result that owns a box. | `heap+3 heap-3`, then `value 1` |
 | result_twofold | A kept attempt around a result that owns a box. | `heap+3 heap-3`, then `value 4` |
-| result_shown | `main` gives a result that owns a box. | unsupported result at `main` |
+| result_shown | `main` gives a result that owns a box. | `heap+3`, then `value ok (box 3)` |
 | result_opened | A constructor holds a result, which `x?` opens. | `heap+0 heap+1 heap+5 heap-0 heap-1 heap-5`, then `value (ok 3, err "bad", ok 5)` |
 | result_fields | Patterns look into results that constructors hold. | `log 12`, 100, 3, 7, 8, 205, 6, 6 and 9 |
 | result_proved | Attempts around divisors that the checker proved, and around one that a letter of a row lets fail. | `log counted`, then `value (100, 15, 15, 100, 300, 400)` |

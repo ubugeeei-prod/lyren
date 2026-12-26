@@ -174,7 +174,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_joined | `i64 1 + u64 2`. | rejected type at `u64` |
 | wide_twice | The pattern `4294967299` twice. | unsupported expression at the second |
 | wide_option | `some (u64 3)`, whose payload takes two words. | `value some 3` |
-| wide_box | `box (i64 3)`. | unsupported result at `main` |
+| wide_box | `box (i64 3)`. | `heap+3`, then `value box 3` |
 | wide_more | `u128 3`. | `value 3` |
 | wide_field | A constructor's field of type `u64`. | `value 3` |
 | wide_bits | `u64 5 & 1`. | `value 1` |
@@ -390,11 +390,11 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | unit_other | Names for `u32`, for a record and for a function, where an input has the name of the record. | `value (6, 9)` |
 | unit_doubled | Six values, each twice the one before, so `main` computes 127 of them. | limit 7 at `b` |
 | nominal_passed | Types of their own around a `u32`, an option and a record, in a field, through a function and at a parameter. | `value far trip (far meters 3, days 7, at name none)` |
-| nominal_owner | `main` gives a `new (box u32)`, which owns its box. | unsupported result at `main` |
+| nominal_owner | `main` gives a `new (box u32)`, which owns its box. | `heap+3`, then `value count box 3` |
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
 | record_long | A record of 41 words. | unsupported field at the declaration's `(` |
-| record_owner | `main` gives a record with a box. | unsupported result at `main` |
+| record_owner | `main` gives a record with a box. | `heap+3`, then `value holder (name "a", held box 3)` |
 | lent_count_long | A function that lends a field of a record of 51 words. | unsupported field at the declaration's `(` |
 | lent_count | The same with 11 words. | `heap+1 heap-1`, then `value 7` |
 | call_shared | One call gives boxes of two arenas, and the one of the longer arena leaves the shorter one. | `r+1 s+2 s-2 r-1`, then `value 1` |
