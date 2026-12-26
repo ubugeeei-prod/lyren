@@ -7,11 +7,11 @@ Status: proposed. This page has every instruction that Coda needs for Lyren.
 It replaces chapters 05 to 08, 10 and 36. The forms of step F5 are in
 [vectors](vectors.md).
 
-The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
-whose text decides. F0 to F3 and P2 are steps of the
-[order of work](overview.md#7-order-of-work). The graph package reads the
-[floats](../../graph/floats.md) without `fma` and `fmuladd`, and only the interpreter runs
-them. No tool reads the other forms yet and upstream answers P8.
+The column **In** says where a form exists. `main` is [upstream Wire v1][graph], whose text
+decides. F0 to F3 and P2 are steps of the [order of work](overview.md#7-order-of-work). The
+graph package reads the [floats](../../graph/floats.md) without `fma` and `fmuladd` and the
+[references](../../graph/references.md) of P2, and only the interpreter runs them. No tool
+reads the other forms yet and upstream answers P8.
 
 ## 1. Rules for all of them
 
@@ -79,7 +79,7 @@ end with comparisons or library routines.
 | Form | Result | Meaning | Refused | In |
 | --- | --- | --- | --- | --- |
 | `["call","f",a...]` | Results of f | Calls a function of the module or of the import list | Unknown name P5, a function with outcomes G3 | main |
-| `["ref","f"]` | `["fn",[in],[out]]` | A reference to f, never null | Unknown name P5 | P2 |
+| `["ref","f"]` | `["fn",[in],[out]]` | A reference to f, never null | Unknown name P5, an import G10 | P2 |
 | `["call_ref",r,a...]` | Results of the type | Calls it | r is no reference G2 | P2 |
 
 A reference comes only from `ref`, so its signature is always right and the call

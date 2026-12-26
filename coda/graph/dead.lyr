@@ -1,7 +1,8 @@
 // Leave out what nobody needs: instructions that only compute a value, calls
 // to proven pure and total functions whose results are unused, and inputs of
 // blocks. An instruction that may trap stays, and so does any call that may
-// act, trap or diverge.
+// act, trap or diverge. Nobody knows what a call through a reference does, so it stays
+// too.
 let env.package.graph.cells
 
 let env.package.graph.words
@@ -91,13 +92,15 @@ let effects :=
           need_all b (at + 2) (code.after b at) waiting
         )
         | words.charging -> waiting
-        | words.on_floats -> match at with
+        | words.on_floats   -> match at with
           | _ when may_trap b at -> (
             let _ := stand.mark_live b v;
             need_all b (at + 2) (code.after b at) waiting
           )
           | _                    -> waiting
-        | words.formless  -> waiting;
+        | words.referring   -> waiting
+        | words.calling_ref -> need b (at + 2) waiting |> need_list b (at + 6)
+        | words.formless    -> waiting;
       effects b (code.after b at) last (v + code.defined b at) more
     )
 
@@ -125,12 +128,13 @@ let {pub} may_trap :=
 let ending :=
   | (b : bytes) (at waiting : u32) : u32 ->
     match code.finish b at with
-      | words.return  -> need_list b (at + 2) waiting
-      | words.jump    -> waiting
-      | words.switch  -> need b (at + 2) waiting
-      | words.tail    -> need_list b (at + 4) waiting
-      | words.trap    -> waiting
-      | words.endless -> waiting
+      | words.return   -> need_list b (at + 2) waiting
+      | words.jump     -> waiting
+      | words.switch   -> need b (at + 2) waiting
+      | words.tail     -> need_list b (at + 4) waiting
+      | words.trap     -> waiting
+      | words.tail_ref -> need b (at + 2) waiting |> need_list b (at + 6)
+      | words.endless  -> waiting
 
 let spread :=
   | (b : bytes) (waiting : u32) : u32 -> match waiting with
@@ -150,9 +154,12 @@ let spread :=
             need_list b (at + 4) (waiting - 1) |> spread b
           | words.acting   -> spread b (waiting - 1)
           | words.charging -> spread b (waiting - 1)
-          | words.on_floats ->
+          | words.on_floats   ->
             need_all b (at + 2) (code.after b at) (waiting - 1) |> spread b
-          | words.formless  -> spread b (waiting - 1)
+          | words.referring   -> spread b (waiting - 1)
+          | words.calling_ref ->
+            need b (at + 2) (waiting - 1) |> need_list b (at + 6) |> spread b
+          | words.formless    -> spread b (waiting - 1)
     )
 
 // An edge needs what a needed input of its target takes. A sweep goes from
@@ -212,14 +219,16 @@ let drop_in :=
     | _ -> (
       let count := code.defined b at;
       let more  := match code.form b at with
-        | words.calling   -> drop_call b at v count
-        | words.literal   -> 0
-        | words.pair      -> 0
-        | words.single    -> 0
-        | words.acting    -> 0
-        | words.charging  -> 0
-        | words.on_floats -> 0
-        | words.formless  -> 0;
+        | words.calling     -> drop_call b at v count
+        | words.literal     -> 0
+        | words.pair        -> 0
+        | words.single      -> 0
+        | words.acting      -> 0
+        | words.charging    -> 0
+        | words.on_floats   -> 0
+        | words.referring   -> 0
+        | words.calling_ref -> 0
+        | words.formless    -> 0;
       drop_in b (code.after b at) last (v + count) (found + more)
     )
 
@@ -261,5 +270,6 @@ let goes :=
         | _ -> 1
       | _ -> match code.operation b at with
         | 21 -> 0
+        | 63 -> 0
         | _  -> 1
   )

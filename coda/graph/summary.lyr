@@ -11,7 +11,8 @@
 //   irreducible), participates in any call-graph cycle via call or tail, or
 //   calls a function that may diverge.
 // A function is pure and total iff none of the three properties holds. Nobody can look
-// into an import, so it has all three.
+// into an import, so it has all three, and so has a function with a call through a
+// reference. To make a reference is no call.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -240,13 +241,18 @@ let scan_body :=
           let _ := mark_action b f;
           check_charge b f op
         )
-        | words.on_floats -> (
+        | words.on_floats   -> (
           let _ := put (b, nonzero + v, 0);
           match words.can_miss op with
             | true  -> mark_trap b f
             | false -> 0
         )
-        | words.formless  -> mark_all b f;
+        | words.referring   -> put (b, nonzero + v, 0)
+        | words.calling_ref -> (
+          let _ := clear_nonzero b v (v + def);
+          mark_all b f
+        )
+        | words.formless    -> mark_all b f;
       scan_body b f (code.after b at) last (v + def)
     )
 
@@ -293,12 +299,13 @@ let check_charge :=
 
 let scan_ending :=
   | (b : bytes) (f at : u32) : u32 -> match code.finish b at with
-    | words.trap    -> mark_trap b f
-    | words.tail    -> cells.load b (at + 2) |> record_call b f
-    | words.endless -> mark_diverge b f
-    | words.return  -> 0
-    | words.jump    -> 0
-    | words.switch  -> 0
+    | words.trap     -> mark_trap b f
+    | words.tail     -> cells.load b (at + 2) |> record_call b f
+    | words.endless  -> mark_diverge b f
+    | words.tail_ref -> mark_all     b f
+    | words.return   -> 0
+    | words.jump     -> 0
+    | words.switch   -> 0
 
 // Record a deduplicated call edge f -> g. Direct self-recursion marks may_diverge
 // immediately. If the edge pool fills, f is conservatively marked with all flags.

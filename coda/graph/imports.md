@@ -78,6 +78,7 @@ that is wrong, and one about a length or a system call behind the list that show
 | P13 | A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64` |
 | G6 | A tail call to an import. Foreign code has another convention, so call it and return |
 | G7 | A range in a module without memory. The refusal names the import, as in `G7@imports.write_out`, and comes before those of the functions |
+| G10 | A [reference](references.md) to an import, since foreign code has another convention |
 
 A call has to give the values that the table of types states (G2, G3).
 

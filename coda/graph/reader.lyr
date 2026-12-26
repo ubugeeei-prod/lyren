@@ -14,6 +14,10 @@ let env.package.graph.segments
 
 let env.package.graph.boundary
 
+let env.package.graph.signatures
+
+let env.package.graph.types
+
 let env.package.graph.parts.(append, append_word, bounded, field, named, next_field)
 
 // Read a module that has the input for itself.
@@ -154,7 +158,8 @@ let function :=
     let _     := names.declare b n start;
     let _     := append b n;
     let _     := next_field b words.results;
-    let _     := types b;
+    let _     := list_types b;
+    let _     := cells.load b (start + 2) |> signatures.note_results b;
     let _     := next_field b words.blocks;
     let _     := open_list b |> blocks b 0;
     let taken := cells.load4 b places.code_end - start;
@@ -165,7 +170,7 @@ let function :=
   )
 
 // A list of types may be empty.
-let types :=
+let list_types :=
   | (b : bytes) : u32 -> (
     let at := open_list b;
     match text.peek b with
@@ -176,20 +181,11 @@ let types :=
 let more_types :=
   | (b : bytes) (count at : u32) : u32 -> (
     let _ := bounded b count;
-    let _ := type b |> append b;
+    let _ := types.value b |> append b;
     let _ := cells.store b at (count + 1);
     match text.after_item b with
       | text.another  -> more_types b (count + 1) at
       | text.finished -> 0
-  )
-
-let type :=
-  | (b : bytes) : u32 -> (
-    let _    := text.string b;
-    let word := words.find b;
-    match words.is_type word with
-      | true  -> word - words.first_type
-      | false -> text.refuse b 8
   )
 
 let blocks :=
@@ -208,7 +204,7 @@ let block :=
   | (b : bytes) : u32 -> (
     let _ := text.take b 123;
     let _ := field b words.args;
-    let _ := types b;
+    let _ := list_types b;
     let _ := next_field b words.body;
     let _ := text.take b 91;
     let _ := match text.peek b with
@@ -263,21 +259,39 @@ let instruction :=
         let _ := text.amount b |> append_word b;
         text.take b 93
       )
-      | words.on_floats -> (
+      | words.on_floats   -> (
         let _ := match words.states_type op with
           | true  -> stated b op
           | false -> append b op;
         let _ := words.taken op |> operands b;
         text.take b 93
       )
-      | words.formless  -> text.refuse b 8
+      | words.referring   -> (
+        let _ := append b op;
+        let _ := text.take b 44;
+        let _ := text.string b;
+        let _ := names.intern b |> append b;
+        let _ := append b 0;
+        text.take b 93
+      )
+      | words.calling_ref -> through b op
+      | words.formless    -> text.refuse b 8
+  )
+
+// A call through a reference, whose signature check.lyr finds.
+let through :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let _ := append b op;
+    let _ := operand b;
+    let _ := append b 0;
+    inputs b
   )
 
 // An operation on floats that names the type of its result.
 let stated :=
   | (b : bytes) (op : u32) : u32 -> (
     let _ := text.take b 44;
-    let t := type b;
+    let t := types.named b;
     match words.can_state op t with
       | true  -> append b (op + 4096 * t)
       | false -> text.refuse b 8
@@ -303,7 +317,7 @@ let operand :=
 let constant :=
   | (b : bytes) : u32 -> (
     let _ := text.take b 44;
-    let t := type b;
+    let t := types.named b;
     let _ := append b (t * 256);
     let _ := literal_word b;
     let _ := match words.is_wide t with
@@ -352,21 +366,26 @@ let ending :=
     let op := operation b;
     let _  := append b op;
     match words.ending_of op with
-      | words.return  -> inputs b
-      | words.jump    -> (
+      | words.return   -> inputs b
+      | words.jump     -> (
         let _ := text.take b 44;
         let _ := edge b;
         text.take b 93
       )
-      | words.switch  -> switch b
-      | words.tail    -> (
+      | words.switch   -> switch b
+      | words.tail     -> (
         let _ := text.take b 44;
         let _ := text.string b;
         let _ := names.intern b |> append b;
         inputs b
       )
-      | words.trap    -> text.take   b 93
-      | words.endless -> text.refuse b 8
+      | words.trap     -> text.take b 93
+      | words.tail_ref -> (
+        let _ := operand b;
+        let _ := append b 0;
+        inputs b
+      )
+      | words.endless  -> text.refuse b 8
   )
 
 // A list of the block and its inputs.

@@ -88,6 +88,11 @@ tables with checked dispatch or native code addresses. A C callback uses
 an explicit ABI thunk with a proven lifetime. Never export an internal
 address as a C function pointer.
 
+The reader, the verifier, the interpreter and the passes have these
+[references](../../graph/references.md). A `ref` to an import and an export that takes or
+gives a reference are invalid. No tool compiles one yet: the compilers and lowerers answer
+`unsupported type` or `unsupported instruction`.
+
 ## F1
 
 The reader, the verifier, the interpreter and the passes have [these

@@ -50,6 +50,7 @@ let {pub} link :=
     | _ -> (
       let _ := check.data    b;
       let _ := check.foreign b;
+      let _ := check.exports b;
       link_from b (imports.stop b) 0
     )
 
@@ -193,13 +194,13 @@ let step :=
       let op   := code.operation b at;
       let type := code.type b at;
       match words.form_of op with
-        | words.literal  -> (
+        | words.literal -> (
           let to := value frame next;
           let _  := cells.store4 b to (cells.load4 b (at + 2));
           let _  := code.high b at |> cells.store4 b (to + 4);
           step b (fuel - 1) frame (code.after b at) (next + 1)
         )
-        | words.pair     -> (
+        | words.pair    -> (
           let left  := cells.load b (at + 2) |> value frame;
           let right := cells.load b (at + 4) |> value frame;
           let (end, low, high) := number.pair op type (cells.load4 b left)
@@ -214,7 +215,7 @@ let step :=
               step b (extra op type |> pay b fuel) frame (at + 6) (next + 1)
             )
         )
-        | words.single   -> (
+        | words.single  -> (
           let from := cells.load b (at + 2) |> value frame;
           let (low, high) := cells.load4 b from |> number.single op;
           let to := value frame next;
@@ -222,22 +223,16 @@ let step :=
           let _  := cells.store4 b (to + 4) high;
           step b (fuel - 1) frame (at + 4) (next + 1)
         )
-        | words.calling  -> (
-          let n   := cells.load  b (at    + 2);
-          let new := cells.load4 b (frame + 12);
-          match enter b n new with
-            | places.fits -> (
-              let _     := operands b frame (at + 4) (value new 0);
-              let _     := cells.store4 b new frame;
-              let _     := cells.store4 b (new + 4) (code.after_list b (at + 4));
-              let _     := cells.store b (new + 8) next;
-              let row   := state.rows + 6 * names.mark b n;
-              let count := cells.load b (at + 4);
-              step b (half count |> pay b fuel) new (cells.load4 b row) count
-            )
-            | places.overflows -> out_of_room
+        | words.calling -> call b fuel frame next (cells.load b (at + 2)) (at + 4)
+        | words.calling_ref ->
+          call b fuel frame next (referred b frame at) (at + 6)
+        | words.referring   -> (
+          let to := value frame next;
+          let _  := cells.store4 b to (cells.load b (at + 2));
+          let _  := cells.store4 b (to + 4) 0;
+          step b (fuel - 1) frame (at + 6) (next + 1)
         )
-        | words.acting   -> (
+        | words.acting    -> (
           let count := words.taken op;
           let x     := operand b frame at 0 count;
           let y     := operand b frame at 1 count;
@@ -251,7 +246,7 @@ let step :=
             | state.done    -> define b op frame next low top
               |> step b (moved op z |> pay b fuel) frame (at + 2 + 2 * count)
         )
-        | words.charging -> match cells.load4 b (at + 2) |> state.pay b op with
+        | words.charging  -> match cells.load4 b (at + 2) |> state.pay b op with
           | state.paid      -> step b (fuel - 1) frame (at + 6) next
           | state.exhausted -> exhausted
           | state.crowded   -> trapped
@@ -279,6 +274,30 @@ let step :=
             | _ -> step b (pay b fuel more) to start first
         )
     )
+
+// Call function n with the inputs of a list, behind which the caller goes on. next is
+// the value that takes the first result.
+let call :=
+  | (b : bytes) (fuel frame next n list : u32) : outcome -> (
+    let new := cells.load4 b (frame + 12);
+    match enter b n new with
+      | places.fits -> (
+        let _     := operands b frame list (value new 0);
+        let _     := cells.store4 b new frame;
+        let _     := cells.store4 b (new + 4) (code.after_list b list);
+        let _     := cells.store b (new + 8) next;
+        let row   := state.rows + 6 * names.mark b n;
+        let count := cells.load b list;
+        step b (half count |> pay b fuel) new (cells.load4 b row) count
+      )
+      | places.overflows -> out_of_room
+  )
+
+// A reference is the number of its function while the module runs here. No instruction
+// shows that number to the program.
+let referred :=
+  | (b : bytes) (frame at : u32) : u32 ->
+    cells.load b (at + 2) |> value frame |> cells.load4 b
 
 // How many more transitions an action counts for that goes over n bytes. To send them
 // takes as long as a transition for each. In the time of one, 32 are copied or filled.
@@ -341,7 +360,7 @@ let half :=
 let ending :=
   | (b : bytes) (frame op at : u32) : (outcome, u32, u32, u32, u32) ->
     match words.ending_of op with
-      | words.return  -> (
+      | words.return   -> (
         let caller := cells.load4 b frame;
         match caller with
           | 0 -> (
@@ -356,31 +375,35 @@ let ending :=
             (returned, caller, start, first + count, half count)
           )
       )
-      | words.jump    -> (
+      | words.jump     -> (
         let (start, last, count) := follow b frame (at + 2);
         (returned, frame, start, last, count)
       )
-      | words.switch  -> (
+      | words.switch   -> (
         let key   := cells.load b (at + 2) |> value frame |> cells.load4 b;
         let cases := cells.load b (at + 4);
         let (edge, left)         := choose b key (at + 6) cases;
         let (start, last, count) := follow b frame edge;
         (returned, frame, start, last, count + (cases - left + 3) / 5)
       )
-      | words.tail    -> (
-        let n := cells.load b (at + 2);
-        let _ := operands b frame (at + 4) state.spare;
-        match enter b n frame with
-          | places.fits -> (
-            let count := cells.load b (at + 4);
-            let _ := cells.copy b state.spare (state.spare + 8 * count) (value frame 0);
-            let row := state.rows + 6 * names.mark b n;
-            (returned, frame, cells.load4 b row, count, count)
-          )
-          | places.overflows -> (out_of_room, 0, 0, 0, 0)
+      | words.tail     -> replace b frame (cells.load b (at + 2)) (at + 4)
+      | words.tail_ref -> replace b frame (referred b frame at) (at + 6)
+      | words.trap     -> (trapped, 0, 0, 0, 0)
+      | words.endless  -> (trapped, 0, 0, 0, 0)
+
+// Function n goes on in the frame, with the inputs of a list.
+let replace :=
+  | (b : bytes) (frame n list : u32) : (outcome, u32, u32, u32, u32) -> (
+    let _ := operands b frame list state.spare;
+    match enter b n frame with
+      | places.fits -> (
+        let count := cells.load b list;
+        let _     := cells.copy b state.spare (state.spare + 8 * count) (value frame 0);
+        let row   := state.rows + 6 * names.mark b n;
+        (returned, frame, cells.load4 b row, count, count)
       )
-      | words.trap    -> (trapped, 0, 0, 0, 0)
-      | words.endless -> (trapped, 0, 0, 0, 0)
+      | places.overflows -> (out_of_room, 0, 0, 0, 0)
+  )
 
 // Copy the values that a list names to a place outside of the frame.
 let operands :=

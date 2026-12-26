@@ -391,7 +391,7 @@ then has to
 | How code gets a `ptr` and a `state` for a device mapping | No form yet |
 | How the verifier learns the width of `ptr` | An access to a `ptr` has 4 or 8 bytes, but a module names no target |
 | Function references in memory | No access has the type `fn`. A closure in a data structure has to keep a number, and a `switch` picks the function |
-| `ref` of an import | Refused. The type `fn` has no convention. A function of the module that only calls the import does the same |
+| `ref` of an import | Refused with G10. The type `fn` has no convention. A function of the module that only calls the import does the same |
 | Shared mode in a grant | `share` makes grants that `r`, `rw` and `w` do not describe, and they have no notation |
 | A pointer that may be absent, as one word | No null exists. Until then a tag stands beside the pointer. For a result two [outcomes](instructions.md#outcomes) do it |
 | Where resource bounds are written | Beside the module. Its form belongs to the artifact |

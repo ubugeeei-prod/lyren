@@ -1,0 +1,151 @@
+// The signatures of references. A list of types keeps a type as a number, and from 4 on
+// that is the number of a signature. Each one stands here once, so two types are equal
+// if their numbers are. A signature is two lists of types, the inputs and then the
+// results, and the types in them can be signatures too.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+// The number of signatures, the bytes of all their lists, and the most results that one
+// of them or a function has.
+let count      := places.signatures
+
+let used       := places.signatures + 4
+
+let most_given := places.signatures + 8
+
+// Eight bytes for each one: its place and its weight. Then two bytes for each hash with
+// the number of the one that stands there, or 0.
+let rows        := places.signatures + 16
+
+let {pub} first := 4
+
+let {pub} most  := 2048
+
+let slots       := rows + 8 * most
+
+let slot_room   := 4096
+
+// Two bytes for each name with the signature of its function once a reference asked for
+// it.
+let of_name := slots + 2 * slot_room
+
+let lists   := of_name + 2 * places.name_room
+
+let {pub} is_one :=
+  | (type : u32) : bool -> first < type + 1
+
+let row :=
+  | (type : u32) : u32 -> rows + 8 * (type - first)
+
+let after_list :=
+  | (b : bytes) (at : u32) : u32 -> at + 2 + 2 * cells.load b at
+
+let {pub} inputs :=
+  | (b : bytes) (type : u32) : u32 -> cells.load4 b (row type)
+
+let {pub} results :=
+  | (b : bytes) (type : u32) : u32 -> inputs b type |> after_list b
+
+// How many types and lists the text of a type has beside the type itself. To print a
+// signature takes that long, while a list has only one cell for it.
+let {pub} weight :=
+  | (b : bytes) (type : u32) : u32 -> match is_one type with
+    | true  -> cells.load4 b (row type + 4)
+    | false -> 0
+
+let {pub} has_any :=
+  | (b : bytes) : bool -> 0 < cells.load4 b count
+
+// The weights of all types in a list.
+let {pub} weigh :=
+  | (b : bytes) (list : u32) : u32 -> weigh_from b (list + 2) (after_list b list) 0
+
+let weigh_from :=
+  | (b : bytes) (at stop sum : u32) : u32 -> match at with
+    | _ when at = stop -> sum
+    | _                -> sum + weight b (cells.load b at) |> weigh_from b (at + 2) stop
+
+// Nobody knows before the check which signature a call by reference has. The work for a
+// module counts this many results for it.
+let {pub} most_results :=
+  | (b : bytes) : u32 -> cells.load4 b most_given
+
+let {pub} note_results :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | _ when most_results b < n -> cells.store4 b most_given n
+    | _                         -> 0
+
+// The signature of function n if it was kept, or 0. To find it takes a look at all of
+// its types, which is too long for each reference.
+let {pub} kept :=
+  | (b : bytes) (n : u32) : u32 -> cells.load b (of_name + 2 * n)
+
+let {pub} keep :=
+  | (b : bytes) (n type : u32) : u32 -> cells.store b (of_name + 2 * n) type
+
+// Functions have changed their inputs, so nothing holds that was kept.
+let {pub} forget :=
+  | (b : bytes) : u32 -> cells.clear b of_name lists
+
+// Return the number of the signature with these two lists, or 0 if there is no room for
+// another one.
+let {pub} intern :=
+  | (b : bytes) (given back : u32) : u32 -> (
+    let hash := mix b given (after_list b given) 0 |> mix b back (after_list b back);
+    hash * 40503 / 65536 |> probe b given back
+  )
+
+let mix :=
+  | (b : bytes) (at stop hash : u32) : u32 -> match at with
+    | _ when at = stop -> hash
+    | _                -> mix b (at + 2) stop (hash * 37 + cells.load b at + 1)
+
+let probe :=
+  | (b : bytes) (given back n : u32) : u32 -> (
+    let slot := slots + n % slot_room * 2;
+    match cells.load b slot with
+      | 0 -> insert b given back slot
+      | _ -> (
+        let known := cells.load b slot;
+        match is_same b given back known with
+          | true  -> known
+          | false -> probe b given back (n + 1)
+      )
+  )
+
+// The number of types stands first in a list, so lists of two lengths differ there.
+let is_same :=
+  | (b : bytes) (given back known : u32) : bool ->
+    match has_cells b given (after_list b given) (inputs b known) with
+      | true  -> has_cells b back (after_list b back) (results b known)
+      | false -> false
+
+let has_cells :=
+  | (b : bytes) (at stop there : u32) : bool -> match at with
+    | _ when at = stop -> true
+    | _ when cells.load b at = cells.load b there ->
+      has_cells b (at + 2) stop (there + 2)
+    | _                                           -> false
+
+let insert :=
+  | (b : bytes) (given back slot : u32) : u32 -> (
+    let n    := cells.load4 b count;
+    let to   := lists + cells.load4 b used;
+    let more := after_list b given - given + (after_list b back - back);
+    match n with
+      | _ when n = most -> 0
+      | _ when places.extent < to + more -> 0
+      | _ -> (
+        let _ := cells.copy b given (after_list b given) to
+          |> cells.copy b back (after_list b back);
+        let _ := cells.store4 b (rows + 8 * n) to;
+        let _ := more / 2 + weigh b given + weigh b back
+          |> cells.store4 b (rows + 8 * n + 4);
+        let _ := cells.store4 b count (n + 1);
+        let _ := cells.store4 b used (to + more - lists);
+        let _ := cells.load b back |> note_results b;
+        let _ := cells.store b slot (first + n);
+        first + n
+      )
+  )
