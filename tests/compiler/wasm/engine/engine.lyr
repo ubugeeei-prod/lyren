@@ -1,5 +1,5 @@
 // A reference WebAssembly engine for the replay of the Wasm backend. It
-// decodes an MVP module with i32 and i64 code, one table, one memory and
+// decodes an MVP module without some operations on floats, one table, one memory and
 // the byte or WASI Preview 1 imports of lyren/compiler/backends/wasm, then
 // calls the exported run or _start function. It shares no code with the
 // emitter and knows nothing about B0. Its parts are the modules beside it.
@@ -10,7 +10,7 @@
 //
 // A space after the size asks for another export: its name, then a space
 // and a signed i32 for each input, or two for the low and high halves of
-// an i64. An H line is then followed by a line with the results in the
+// an i64 or an f64, and an f32 gives its bits. An H line is then followed by a line with the results in the
 // same form. A `*` in front of the name runs the export twice in one instance, and the
 // lines tell how the second run ended. Such an export has no inputs.
 //
@@ -19,8 +19,8 @@
 //   U  unsupported or invalid input, module or instruction
 //   L  an engine limit, including the instruction budget
 //
-// The module `host` is for tests of imports: `same` and `wide` give back their input, and
-// `back` calls the export of that name.
+// The module `host` is for tests of imports: `same`, `wide`, `single` and `double` give back
+// their input, and `back` calls the export of that name.
 //
 // Output written before the outcome stays in place in every case.
 let env.package.compiler.wasm.engine.calls
@@ -326,7 +326,7 @@ let bodies :=
       bodies vm body_end limit (index + 1) count
     )
 
-// At most 4096 locals of i32 or i64 per function, counting parameters.
+// At most 4096 locals per function, counting parameters.
 // Return the start of the code and the number of locals.
 let check_locals :=
   | (vm : bytes) (at limit groups total : u32) : (u32, u32) -> match groups with
@@ -338,7 +338,7 @@ let check_locals :=
       match true with
         | _ when 4096 < count           -> (stop vm state.limit, 0)
         | _ when 4096 < total + count   -> (stop vm state.limit, 0)
-        | _ when negate (tag - 126 < 2) -> (invalid vm, 0)
+        | _ when negate (tag - 124 < 4) -> (invalid vm, 0)
         | _ -> check_locals vm (after_count + 1) limit (groups - 1) (total + count)
     )
 
@@ -417,7 +417,7 @@ let run_entry :=
       | _ -> 0
   )
 
-// Input `index` starts at the requested number `from`. One of type i64
+// Input `index` starts at the requested number `from`. One of type i64 or f64
 // takes two of them.
 let join_halves :=
   | (vm : bytes) (type_index index from : u32) : u32 -> (
@@ -429,15 +429,13 @@ let join_halves :=
       | _ -> (
         let low := word_at vm (stack.value_at from + 1);
         let at  := stack.value_at index;
-        match calls.type_byte vm type_index (16 + index) with
-          | 127 -> (
-            let _ := set_word vm (at + 1) low;
-            join_halves vm type_index (index + 1) (from + 1)
-          )
-          | _   -> (
+        let tag := calls.type_byte vm type_index (16 + index);
+        let _   := put (vm, at, tag);
+        let _   := set_word vm (at + 1) low;
+        match stack.has_high tag with
+          | false -> join_halves vm type_index (index + 1) (from + 1)
+          | true  -> (
             let high := word_at vm (stack.value_at (from + 1) + 1);
-            let _    := put (vm, at, 126);
-            let _    := set_word vm (at + 1) low;
             let _    := set_word vm (at + 5) high;
             join_halves vm type_index (index + 1) (from + 2)
           )
@@ -467,9 +465,9 @@ let results_from :=
         | 0 -> 0
         | _ -> write 32;
       let _ := word_at vm (at + 1) |> signed_number;
-      let _ := match get (vm, at) with
-        | 127 -> 0
-        | _   -> (
+      let _ := match get (vm, at) |> stack.has_high with
+        | false -> 0
+        | true  -> (
           let _ := write 32;
           word_at vm (at + 5) |> signed_number
         );

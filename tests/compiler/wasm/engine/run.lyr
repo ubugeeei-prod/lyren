@@ -1,5 +1,6 @@
 // Running the instructions of a function body.
 let env.package.compiler.wasm.engine.calls
+let env.package.compiler.wasm.engine.floats
 let env.package.compiler.wasm.engine.layout
 let env.package.compiler.wasm.engine.leb
 let env.package.compiler.wasm.engine.memory
@@ -34,7 +35,7 @@ let step :=
       | _ when op < 32  -> (let _ := parametric vm op; next)
       | _ when op < 37  -> variable vm op next
       | _ when op < 65  -> memory_access vm op next
-      | _ when op < 67  -> constant vm op next
+      | _ when op < 69  -> constant vm op next
       | _ when op = 252 -> bulk vm next
       | _               -> numeric vm op next
   )
@@ -140,8 +141,19 @@ let numeric_immediates :=
     | _ when op = 252 -> bulk_immediates vm at limit
     | _ when op = 65  -> (let (_, next) := leb.signed vm at limit 0 1; next)
     | _ when op = 66  -> (let (_, _, next) := leb.signed64 vm at limit 0 0 0; next)
+    | _ when op = 67  -> after_bytes vm at limit 4
+    | _ when op = 68  -> after_bytes vm at limit 8
     | _ when supported_numeric op -> at
     | _                           -> invalid vm
+
+// The bits of a float have a fixed length.
+let after_bytes :=
+  | (vm : bytes) (at limit count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := leb.byte_at vm at limit;
+      after_bytes vm (at + 1) limit (count - 1)
+    )
 
 // memory.copy names two memories and memory.fill one. No other opcode with this prefix
 // runs here.
@@ -182,7 +194,7 @@ let supported_numeric :=
     | _ when op = 167      -> true
     | _ when op - 172 < 2  -> true
     | _ when op - 192 < 2  -> true
-    | _                    -> false
+    | _                    -> floats.knows op
 
 let leave_block :=
   | (vm : bytes) (at : u32) : u32 -> (
@@ -374,6 +386,14 @@ let constant :=
       let _ := stack.push32 vm value;
       next
     )
+    | 67 -> (
+      let _ := stack.push vm 125 (word_at vm at) 0;
+      at + 4
+    )
+    | 68 -> (
+      let _ := stack.push vm 124 (word_at vm at) (word_at vm (at + 4));
+      at + 8
+    )
     | _  -> (
       let (low, high, next) := leb.signed64 vm at (word_at vm layout.body_end) 0 0 0;
       let _ := stack.push64 vm low high;
@@ -384,13 +404,14 @@ let constant :=
 let numeric :=
   | (vm : bytes) (op at : u32) : u32 -> (
     let _ := match true with
-      | _ when op = 69  -> test_zero vm 127
-      | _ when op < 80  -> binary32 vm op
-      | _ when op = 80  -> test_zero vm 126
-      | _ when op < 91  -> compare64 vm op
-      | _ when op < 124 -> binary32 vm op
-      | _ when op < 137 -> binary64 vm op
-      | _               -> conversion vm op;
+      | _ when floats.knows op -> floats.numeric vm op
+      | _ when op = 69         -> test_zero vm 127
+      | _ when op < 80         -> binary32 vm op
+      | _ when op = 80         -> test_zero vm 126
+      | _ when op < 91         -> compare64 vm op
+      | _ when op < 124        -> binary32 vm op
+      | _ when op < 137        -> binary64 vm op
+      | _                      -> conversion vm op;
     at
   )
 
