@@ -1,0 +1,160 @@
+// Build this unit with the same full-dialect tools and native process
+// linker as the publisher. Every case is local and uses no GitHub access.
+let env.deps.compiler.backends.native.process.(argc, process_exit)
+let env.deps.driver.native.host.(transfer)
+let env.std.cmp.(same)
+let env.std.text.copy.(concat)
+let env.x.nightly.steps_spec.(check_steps)
+let env.x.nightly.github.(japanese_day)
+let env.x.nightly.mock.(mock_github)
+let env.x.nightly.offline.(check_publisher)
+let env.x.nightly.version.(plan, tag, valid_date, valid_sha)
+
+let main :=
+  | () -> match argc 0 with
+    | 1 -> suite ()
+    | _ -> mock_github ()
+
+let suite :=
+  | () : u32 -> (
+    let _ := check_steps ();
+    let early := japanese_day "2026-12-31T14:59:59Z";
+    let late  := japanese_day "2026-12-31T15:00:00Z";
+    let _ := require "JST before midnight" (same early "2026-12-31");
+    let _ := require "JST year rollover" (same late "2027-01-01");
+    let day := "2026-12-26";
+    let a := "0123456789abcdef0123456789abcdef01234567";
+    let b := "abcdef0123456789abcdef0123456789abcdef01";
+    let long := "abcdef010123456789abcdef0123456789abcdef0123456789abcdef01234567";
+    let _ := dates ();
+    let _ := identifiers a long;
+    let _ := versions day a b long;
+    let _ := invalid day a b;
+    let _ := check_publisher ();
+    let _ := transfer false 1 "Nightly release tests passed.\n" 0;
+    0
+  )
+
+let dates :=
+  | () : u32 -> (
+    let _ := require "century leap day" (valid_date "2000-02-29");
+    let _ := require "leap day" (valid_date "2024-02-29");
+    let _ := require "short month" (valid_date "2026-04-30");
+    let _ := require "new year" (valid_date "2027-01-01");
+    let _ := bad_date "0000-01-01";
+    let _ := bad_date "1900-02-29";
+    let _ := bad_date "2026-02-29";
+    let _ := bad_date "2026-02-00";
+    let _ := bad_date "2026-04-31";
+    let _ := bad_date "2026-00-01";
+    let _ := bad_date "2026-13-01";
+    let _ := bad_date "2026-1-01";
+    let _ := bad_date "2026/12/26";
+    let _ := bad_date "2026-12-26\n";
+    let _ := bad_date "2x26-12-26";
+    bad_date "2026-01-0x"
+  )
+
+let bad_date :=
+  | (date : bytes) : u32 -> match valid_date date with
+    | true  -> fail date
+    | false -> 0
+
+let identifiers :=
+  | (sha long : bytes) : u32 -> (
+    let _ := require "SHA-1" (valid_sha sha);
+    let _ := require "SHA-256" (valid_sha long);
+    let _ := bad_sha "";
+    let _ := bad_sha "abcdef";
+    let _ := bad_sha "0123456789abcdeg0123456789abcdef01234567";
+    let _ := bad_sha "0123456789abcdef0123456789abcdef0123456";
+    let _ := bad_sha (concat [sha, "a"]);
+    bad_sha (concat [long, "a"])
+  )
+
+let bad_sha :=
+  | (sha : bytes) : u32 -> match valid_sha sha with
+    | true  -> fail "invalid SHA accepted"
+    | false -> 0
+
+let versions :=
+  | (day a b long : bytes) : u32 -> (
+    let _ := require "tag" (same (tag day 1) "nightly-2026-12-26.1");
+    let _ := require "zero" (same (tag day 0) "");
+    let _ := require "invalid date" (same (tag "2026-02-29" 1) "");
+    let _ := require "max tag"
+      (same (tag day 4294967295) "nightly-2026-12-26.4294967295");
+    let _ := expect "empty" day a "" 1 false;
+    let _ := expect "day reset" "2026-12-27" a "" 1 false;
+    let newer := row "10" b;
+    let older := row "9" a;
+    let refs := concat [newer, older];
+    let _ := expect "numeric order" day long refs 11 false;
+    let _ := expect "reversed" day long (concat [older, newer]) 11 false;
+    let _ := expect "retry older" day a refs 9 true;
+    let _ := expect "retry newer" day b refs 10 true;
+    let upper := "0123456789ABCDEF0123456789ABCDEF01234567";
+    let _ := expect "case" day upper refs 9 true;
+    let _ := expect "SHA-256" day long (row "2" long) 2 true;
+    // Two 72-byte rows produce five slots. Serial 6 shares a slot with 1.
+    let _ := expect "collision" day a (concat [row "1" b, row "6" b]) 7 false;
+    let _ := expect "gap" day a (row "420" b) 421 false;
+    let _ := expect "max" day a (row "4294967294" b) 4294967295 false;
+    let last := row "4294967295" b;
+    let _ := expect "exhausted" day a last 0 false;
+    expect "retry last" day b last 4294967295 true
+  )
+
+let invalid :=
+  | (day a b : bytes) : u32 -> (
+    let _ := expect "date" "2026-13-26" a "" 0 false;
+    let _ := expect "SHA" day "bad" "" 0 false;
+    let _ := expect "wrong day" "2026-12-27" a (row "1" b) 0 false;
+    let _ := reject a (row "0" b);
+    let _ := reject a (row "01" b);
+    let _ := reject a (row "" b);
+    let _ := reject a (row "-1" b);
+    let _ := reject a (row "+1" b);
+    let _ := reject a (row "2x" b);
+    let _ := reject a (row "4294967296" b);
+    let _ := reject a (row "123456789123456789123456789" b);
+    let _ := reject a (row "1" "abc");
+    let _ := reject a (row "1" (concat [" ", b]));
+    let _ := reject a (row "1" (concat [b, "\x0d"]));
+    let _ := reject a (row "1" (concat [b, " extra"]));
+    let _ := reject a (concat ["refs/tags/nightly-", day, ".1 ", b]);
+    let _ := reject a (concat [tag day 1, " ", b, "\n"]);
+    let _ := reject a (concat [row "5" a, "\n"]);
+    let _ := reject a (concat [row "5" a, row "7" a]);
+    let _ := reject a (concat [row "5" b, row "5" b]);
+    reject a (concat [row "1" b, row "3" b, row "1" a])
+  )
+
+let row :=
+  | (serial sha : bytes) : bytes ->
+    concat ["refs/tags/nightly-2026-12-26.", serial, " ", sha, "\n"]
+
+let reject :=
+  | (sha refs : bytes) : u32 -> expect refs "2026-12-26" sha refs 0 false
+
+let expect :=
+  | (name date sha refs : bytes) (want : u32) (existing : bool) : u32 -> (
+    let (n, reused) := plan date sha refs;
+    let _ := require name (n = want);
+    match existing with
+      | true -> require name reused
+      | false -> match reused with
+        | true  -> fail name
+        | false -> 0
+  )
+
+let require :=
+  | (name : bytes) (ok : bool) : u32 -> match ok with
+    | true  -> 0
+    | false -> fail name
+
+let fail :=
+  | (name : bytes) : u32 -> (
+    let _ := transfer false 2 (concat ["Nightly test failed at ", name, "\n"]) 0;
+    process_exit 1
+  )

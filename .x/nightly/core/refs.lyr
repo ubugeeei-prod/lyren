@@ -1,0 +1,112 @@
+// A retry keeps its original number even when a newer tag already exists.
+// Zero denotes invalid input or exhaustion, never a publishable serial.
+let {pub} finish : u32 -> u32 -> (u32, bool) :=
+  | _ found when 0 < found -> (found, true)
+  | high _ -> match checked.add high 1 with
+    | some next -> (next, false)
+    | none      -> (0, false)
+
+// A successful step has a positive maximum. Reject a second match even
+// when the two serials are distinct, so a retry has one unambiguous tag.
+let {pub} observe : u32 -> u32 -> u32 -> bool -> (u32, u32) :=
+  | _ _ 0 _ -> (0, 0)
+  | _ found _ true when 0 < found -> (0, 0)
+  | high found serial hit -> (
+    let largest := match high < serial with
+      | true  -> serial
+      | false -> high;
+    match hit with
+      | true  -> (largest, serial)
+      | false -> (largest, found)
+  )
+
+// Reject calendar errors as well as noncanonical spellings of YYYY-MM-DD.
+let {pub} valid_date : ref (slice u8) -> bool :=
+  | date when slice.len date = 10 -> (
+    let century := pair date 0;
+    let short   := pair date 2;
+    let year    := century * 100 + short;
+    let month   := pair date 5;
+    let day     := pair date 8;
+    century < 100 ∧ short < 100 ∧ 0 < year ∧ dash date 4 ∧ dash date 7
+      ∧ 0 < day ∧ day < days year month + 1
+  )
+  | _ -> false
+
+// 100 cannot represent a valid two-digit field.
+let pair : ref (slice u8) -> u32 -> u32 :=
+  | date at when at < slice.len date ∧ at + 1 < slice.len date -> (
+    let hi := u32 date[at] - 48;
+    let lo := u32 date[at + 1] - 48;
+    match hi < 10 ∧ lo < 10 with
+      | true  -> hi * 10 + lo
+      | false -> 100
+  )
+  | _ _ -> 100
+
+let dash : ref (slice u8) -> u32 -> bool :=
+  | date at when at < slice.len date -> decide_bool (date[at] = 45)
+  | _ _ -> false
+
+let days : u32 -> u32 -> u32 :=
+  | _ 0 -> 0
+  | _ month when 12 < month -> 0
+  | year 2 when rem year 400 < 1 -> 29
+  | year 2 when rem year 4 < 1 ∧ 0 < rem year 100 -> 29
+  | _ 2 -> 28
+  | _ 4 -> 30
+  | _ 6 -> 30
+  | _ 9 -> 30
+  | _ 11 -> 30
+  | _ _ -> 31
+
+let {pub} valid_sha : ref (slice u8) -> bool :=
+  | sha when width (slice.len sha) -> decide_bool (hex_end sha 0 = slice.len sha)
+  | _ -> false
+
+// After a serial, require exactly one space, a complete object ID and LF.
+// The next line always starts at a positive offset. Zero signals failure.
+let {pub} object_id : ref (slice u8) -> u32 -> ref (slice u8) -> (u32, bool) :=
+  | refs at sha when at < slice.len refs -> (
+    match refs[at] with
+      | 32 -> (
+        let first := at + 1;
+        let stop  := hex_end refs first;
+        match width (stop - first) ∧ newline refs stop with
+          | true  -> (stop + 1, equal_id refs first sha 0 (stop - first))
+          | false -> (0, false)
+      )
+      | _ -> (0, false)
+  )
+  | _ _ _ -> (0, false)
+
+let width : u32 -> bool :=
+  | 40 -> true
+  | 64 -> true
+  | _  -> false
+
+let hex_end : ref (slice u8) -> u32 -> u32 :=
+  | text at when at < slice.len text -> (
+    let code := lowercase text[at];
+    match code - 48 < 10 ∨ code - 97 < 6 with
+      | true  -> hex_end text (at + 1)
+      | false -> at
+  )
+  | _ at -> at
+
+let lowercase : u8 -> u8 :=
+  | code when code - 65 < 6 -> code + 32
+  | code -> code
+
+let newline : ref (slice u8) -> u32 -> bool :=
+  | text at when at < slice.len text -> decide_bool (text[at] = 10)
+  | _ _ -> false
+
+let equal_id : ref (slice u8) -> u32 -> ref (slice u8) -> u32 -> u32 -> bool :=
+  | _ _ sha i 0 -> decide_bool (i = slice.len sha)
+  | refs at sha i left when at < slice.len refs ∧ i < slice.len sha -> (
+    match decide_bool (lowercase refs[at] = lowercase sha[i]) with
+      | true  -> equal_id refs (at + 1) sha (i + 1) (left - 1)
+      | false -> false
+  )
+  | _ _ _ _ _ -> false

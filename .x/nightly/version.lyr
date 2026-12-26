@@ -1,0 +1,63 @@
+// Plan one JST date at a time from GitHub's matching-refs output. Each row
+// is a complete ref, one ASCII space, its object ID and a final LF.
+let {pub} env.x.nightly.core.refs.(valid_date, valid_sha)
+let env.x.nightly.core.refs.(finish, observe, object_id)
+let env.std.cmp.(same_run)
+let env.std.num.digits.(decimal, read_decimal, spells, no_digit, too_large)
+let env.std.text.copy.(concat)
+
+let {pub} plan :=
+  | (date sha refs : bytes) : (u32, bool) -> match valid_date date with
+    | false -> (0, false)
+    | true -> match valid_sha sha with
+      | false -> (0, false)
+      | true -> (
+        let prefix := concat ["refs/tags/nightly-", date, "."];
+        // A valid row takes at least 72 bytes. Give the set at least two
+        // slots per row so an unused slot always terminates a probe.
+        let seen := alloc ((size refs / 36 + 1) * 4);
+        scan refs prefix sha seen 0 0 0
+      )
+
+let {pub} tag :=
+  | (date : bytes) (serial : u32) : bytes -> match serial with
+    | 0 -> ""
+    | _ when valid_date date -> concat ["nightly-", date, ".", decimal serial]
+    | _ -> ""
+
+// A match is provisional until every row has been checked. Sorting refs as
+// strings would put .10 before .9. Carry the numeric maximum across gaps.
+let scan :=
+  | (refs prefix sha seen : bytes) (at high found : u32) : (u32, bool) ->
+    match true with
+      | _ when at = size refs -> finish high found
+      | _ when same_run (size prefix) refs at prefix 0 -> (
+        let first := at + size prefix;
+        let (serial, end) := number refs first;
+        let (next, hit) := object_id refs end sha;
+        let (largest, selected) := observe high found serial hit;
+        match true with
+          | _ when largest = 0 -> (0, false)
+          | _ when next = 0 -> (0, false)
+          | _ when insert seen serial (serial % (size seen / 4)) ->
+            scan refs prefix sha seen next largest selected
+          | _ -> (0, false)
+      )
+      | _ -> (0, false)
+
+let number :=
+  | (refs : bytes) (at : u32) : (u32, u32) -> match true with
+    | _ when at = size refs -> (0, 0)
+    | _ when get (refs, at) = 48 -> (0, 0)
+    | _ -> match read_decimal refs at with
+      | spells (word := n, stop := end) -> (n, end)
+      | no_digit _ -> (0, 0)
+      | too_large _ -> (0, 0)
+
+// Positive serials allow zero to stand for an empty slot. Even a repeated
+// row for the same commit is ambiguous input and invalidates the response.
+let insert :=
+  | (seen : bytes) (serial slot : u32) : bool -> match get4 (seen, slot * 4) with
+    | 0 -> (let _ := put4 (seen, slot * 4, serial); true)
+    | _ when get4 (seen, slot * 4) = serial -> false
+    | _ -> insert seen serial ((slot + 1) % (size seen / 4))

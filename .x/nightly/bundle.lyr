@@ -1,0 +1,168 @@
+// Linux x86-64. Run after ./x boot in a trusted checkout. Keep the driver,
+// compiler, runtimes and bundled std together, including the checker hardlink.
+let env.deps.driver.native.host.(read_file, write_file, host_error)
+let env.x.nightly.host.(local, fail)
+let env.std.text.copy.(concat, take)
+let env.std.text.find
+let env.std.cmp.(same)
+
+let directory := ".work/nightly/"
+
+let root := "lyren-linux-x86_64"
+
+let {pub} bundle :=
+  | (version sha : bytes) : u32 -> (
+    let boot := installation ();
+    let _ := local "/usr/bin/env" [
+      "-C", boot, "/usr/bin/sha256sum", "--check", "--status", "outputs",
+    ];
+    let _ := select_tools boot;
+    let _ := metadata version sha;
+    let archive := concat [root, ".tar.gz"];
+    let _ := pack boot archive;
+    let _ := exercise archive;
+    let checksum := concat [archive, ".sha256"];
+    let digest := local "/usr/bin/env" ["-C", directory, "/usr/bin/sha256sum", archive];
+    let _ := save checksum digest;
+    let _ := local "/usr/bin/env" [
+      "-C", directory, "/usr/bin/sha256sum", "--check", "--status", checksum,
+    ];
+    0
+  )
+
+let installation :=
+  | () : bytes -> (
+    let buf  := alloc 4096;
+    let n    := load ".work/boot-path" buf;
+    let end  := n - 5;
+    match true with
+      | _ when find.is_at "/" buf 0 -> match find.is_at "/lyr\n" buf end with
+        | true  -> take end buf
+        | false -> (let _ := fail "invalid boot path"; "")
+      | _ -> (let _ := fail "expected absolute boot path"; "")
+  )
+
+// The boot manifest hashes regular files. Only its workspace-tools entries
+// belong in a release. Unlisted files, logs and other installs stay behind.
+let select_tools :=
+  | (boot : bytes) : u32 -> (
+    let manifest := alloc 524288;
+    let n := load (concat [boot, "/outputs"]) manifest;
+    let used := select_rows manifest n 0 0;
+    match used with
+      | 0 -> fail "empty tool list"
+      | _ -> save "tools" (take used manifest)
+  )
+
+// Compact in place. Each retained path starts 66 bytes after its digest
+// record begins, so the write cursor never overtakes the read cursor.
+let select_rows :=
+  | (buf : bytes) (n start used : u32) : u32 -> match start with
+    | _ when start = n -> used
+    | _ -> (
+      let end := row_end buf n start;
+      let path := start + 66;
+      match true with
+        | _ when end = n -> fail "unterminated boot record"
+        | _ when end < path + 1 -> fail "short boot record"
+        | _ when find.is_at "  workspace-tools/" buf (path - 2) -> (
+          let next := copy_path buf path end used;
+          select_rows buf n (end + 1) next
+        )
+        | _ -> select_rows buf n (end + 1) used
+    )
+
+let row_end :=
+  | (buf : bytes) (n at : u32) : u32 -> match at with
+    | _ when at = n -> at
+    | _ when get (buf, at) = 10 -> at
+    | _ -> row_end buf n (at + 1)
+
+let copy_path :=
+  | (buf : bytes) (at end out : u32) : u32 -> match true with
+    | _ when find.is_at "/../" buf at -> fail "invalid tool path"
+    | _ -> (
+      let _ := put (buf, out, get (buf, at));
+      match at = end with
+        | true  -> out + 1
+        | false -> copy_path buf (at + 1) end (out + 1)
+    )
+
+let metadata :=
+  | (version sha : bytes) : u32 -> (
+    let stage := concat [directory, root];
+    let _ := local "/usr/bin/mkdir" ["-m", "700", stage];
+    let _ := local "/usr/bin/cp" [
+      "LICENSE", "lyren/compiler/examples/next/frames.lyr", stage,
+    ];
+    let _ := local "/usr/bin/ln" ["-s", "workspace-tools/lyr", concat [stage, "/lyr"]];
+    let _ := save (concat [root, "/VERSION"]) (concat [version, "\n", sha, "\n"]);
+    save (concat [root, "/README.md"]) (concat [
+      "# Lyren ", version, " for Linux x86-64\n\n",
+      "Built from https://github.com/ubugeeei-prod/lyren/commit/", sha, "\n\n",
+      "Extract into a trusted private directory on Linux with procfs mounted.\n",
+      "Keep lyr and workspace-tools together. From this directory run\n\n",
+      "```sh\n",
+      "./lyr exec --dialect full frames.lyr\n",
+      "./lyr build --dialect full frames.lyr --out frames\n",
+      "./frames\n",
+      "```\n\n",
+      "Both runs should report a 300-byte frame and a short packet.\n",
+      "Add this directory to PATH to use lyr from other projects.\n",
+    ])
+  )
+
+// Prefix files and hardlink targets (r,h). Leave the relative symlink
+// target alone, since tar resolves it from the directory containing lyr.
+let pack :=
+  | (boot archive : bytes) : bytes -> local "/usr/bin/tar" [
+    "--create", "--gzip", "--file", concat [directory, archive],
+    "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner",
+    "--transform", concat ["flags=rh;s,^workspace-tools/,", root, "/workspace-tools/,"],
+    "-C", directory, root, "-C", boot, "--no-recursion", "--verbatim-files-from",
+    "--files-from", concat [directory, "tools"],
+  ]
+
+// Work outside the checkout with no project configuration or cached program.
+// Execute the extracted driver with an empty environment.
+let exercise :=
+  | (archive : bytes) : u32 -> (
+    let path := local "/usr/bin/mktemp" ["-d", "/tmp/lyren-nightly.XXXXXXXX"];
+    let tmp := take (size path - 1) path;
+    let dir := concat [tmp, "/", root];
+    let _ := local "/usr/bin/tar" ["-xzf", concat [directory, archive], "-C", tmp];
+    let _ := example dir ["./lyr", "exec", "--dialect", "full", "frames.lyr"];
+    let _ := local "/usr/bin/env" [
+      "-i", "-C", dir, "./lyr", "build", "--dialect", "full", "frames.lyr",
+      "--out", "frames",
+    ];
+    let _ := example dir ["./frames"];
+    let _ := local "/usr/bin/rm" ["-r", "--", tmp];
+    0
+  )
+
+let example :=
+  | (dir : bytes) (args : [bytes]) : u32 -> (
+    let text := local "/usr/bin/env" ["-i", "-C", dir, ..args];
+    // lyren/compiler/examples/next/transcript.txt includes main's unit value.
+    let expected := "the frame has 300 bytes\nthe packet is too short\nvalue ()\n";
+    match same text expected with
+      | true  -> 0
+      | false -> fail "unexpected output from the installed toolchain"
+  )
+
+let load :=
+  | (path buf : bytes) : u32 -> (
+    let n := read_file path buf;
+    match host_error n with
+      | false -> n
+      | true  -> fail path
+  )
+
+let save :=
+  | (name text : bytes) : u32 -> (
+    let path := concat [directory, name];
+    match write_file path text = size text with
+      | true  -> 0
+      | false -> fail path
+  )

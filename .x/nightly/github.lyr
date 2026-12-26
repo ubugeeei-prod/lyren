@@ -1,0 +1,118 @@
+// Fixed repository, endpoint families and argv. The host never invokes a shell.
+let env.x.nightly.host.(github, response, local, fail)
+let env.x.nightly.version.(valid_date)
+let env.std.text.copy.(concat, take)
+let env.std.text.find.(is_at, is_slice)
+
+let {pub} day :=
+  | (run sha : bytes) : bytes -> (
+    let _ := require (digits run 0) "invalid run number";
+    let path := endpoint (concat ["actions/runs/", run]);
+    let fields := "{{.created_at}} {{.event}} {{.head_branch}} {{.head_sha}}";
+    let _ := success (github ["api", path, "--template", fields]) "run lookup";
+    let data := response 160;
+    let stamp := take 20 data;
+    let suffix := concat [" push main ", sha];
+    let _ := require (is_slice suffix data 20 (size data)) "run does not match";
+    let _ := require (is_at "Z" stamp 19) "expected a UTC run timestamp";
+    japanese_day stamp
+  )
+
+// Use the original workflow creation time even on a rerun after midnight.
+let {pub} japanese_day :=
+  | (stamp : bytes) : bytes -> (
+    let value := concat [stamp, " +9 hours"];
+    let raw := local "/usr/bin/date" ["--utc", "--date", value, "+%F"];
+    let date := take 10 raw;
+    let _ := require (size raw = 11) "invalid date output";
+    let _ := require (valid_date date) "invalid calendar date";
+    date
+  )
+
+let digits :=
+  | (s : bytes) (i : u32) : bool -> match true with
+    | _ when 20 < size s -> false
+    | _ when i = size s -> 0 < i
+    | _ when get (s, i) - 48 < 10 -> digits s (i + 1)
+    | _ -> false
+
+let endpoint :=
+  | (path : bytes) : bytes -> concat ["repos/ubugeeei-prod/lyren/", path]
+
+let success :=
+  | (status : u32) (task : bytes) : u32 -> require (status = 0) task
+
+let {pub} require :=
+  | (ok : bool) (task : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> fail task
+
+let {pub} tags :=
+  | (date : bytes) : bytes -> (
+    let refs := concat ["git/matching-refs/tags/nightly-", date, "."];
+    let row := "{{range .}}{{.ref}} {{.object.sha}}{{\"\\n\"}}{{end}}";
+    let args := ["api", endpoint refs, "--paginate", "--template", row];
+    let _ := success (github args) "tag lookup";
+    response 262144
+  )
+
+// Creating a ref can never move another run's tag. Retry only on an HTTP
+// conflict or validation error, with a fresh lookup proving forward progress.
+let {pub} reserve :=
+  | (name sha : bytes) : u32 -> (
+    let ref := concat ["ref=refs/tags/", name];
+    let id := concat ["sha=", sha];
+    let args := [
+      "api", endpoint "git/refs", "--method", "POST", "--include",
+      "--raw-field", ref, "--raw-field", id,
+    ];
+    match github args with
+      | 0 -> 0
+      | _ -> (
+        let message := response 16384;
+        match true with
+          | _ when http message "409" -> 1
+          | _ when http message "422" -> 1
+          | _ -> fail "tag creation failed"
+      )
+  )
+
+let http :=
+  | (s code : bytes) : bool -> match true with
+    | _ when is_at "HTTP/2.0 " s 0 -> is_at code s 9
+    | _ when is_at "HTTP/1.1 " s 0 -> is_at code s 9
+    | _ when is_at "HTTP/2 " s 0   -> is_at code s 7
+    | _ -> false
+
+// A prior reservation may have survived an interrupted upload. Authorize
+// a new release only after an explicit 404. Never edit an existing release.
+let {pub} inspect :=
+  | (name : bytes) : u32 -> (
+    let path := endpoint (concat ["releases/tags/", name]);
+    let format := "{{.draft}} {{.prerelease}} {{.tag_name}}";
+    let result := github ["api", path, "--include", "--template", format];
+    let raw := response 16384;
+    let expected := concat ["false true ", name];
+    let start := size raw - size expected;
+    match result with
+      | 0 when is_slice expected raw start (size raw) -> 1
+      | 0 -> fail "release exists with different metadata"
+      | _ when http raw "404" -> 0
+      | _ -> fail "release lookup failed"
+  )
+
+let {pub} publish :=
+  | (name sha : bytes) : u32 -> (
+    let title := concat ["Lyren ", name];
+    let notes := concat [
+      "Linux x86-64 toolchain built from ", sha, ".\n\n",
+      "Verify the archive with `sha256sum -c lyren-linux-x86_64.tar.gz.sha256`.",
+      " Extract it and keep the tools together. This is a nightly build.",
+    ];
+    let archive := ".work/nightly/lyren-linux-x86_64.tar.gz";
+    github [
+      "release", "create", name, "--repo", "ubugeeei-prod/lyren",
+      "--verify-tag", "--prerelease", "--latest=false",
+      "--title", title, "--notes", notes, archive, concat [archive, ".sha256"],
+    ]
+  )

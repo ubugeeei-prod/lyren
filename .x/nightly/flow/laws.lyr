@@ -1,0 +1,95 @@
+// Dependent model of steps.lyr. Inputs are naturals, so the unknown
+// branches also cover values outside the u32 domain of the host.
+let choose := (
+  | (n first : nat) (rest : nat -> nat) : nat ->
+    elim (| (i : nat) -> nat) first (| (i previous : nat) -> rest i) n
+)
+
+let pair := (
+  | (n first second : nat) (rest : nat -> nat) : nat ->
+    choose n first (| i -> choose i second rest)
+)
+
+let observation := (
+  | (result first second : nat) : nat ->
+    pair result first second (| i -> 5)
+)
+
+let by_stage := (
+  | (stage lookup reserve inspect publish other : nat) : nat ->
+    pair stage lookup reserve (
+      | i -> pair i inspect publish (| j -> other)
+    )
+)
+
+let on_conflict := (
+  | (retries : nat) : nat -> choose retries 5 (| i -> 0)
+)
+
+let step := (
+  | (stage result retries : nat) : nat ->
+    by_stage stage
+      (observation result 1 2)
+      (observation result 3 (on_conflict retries))
+      (observation result 3 4)
+      (observation result 4 5)
+      5
+)
+
+// Expose just the cases distinguished by the protocol. The last branch
+// always quantifies over the entire remaining tail of the naturals.
+let cases := opaque
+  | (p : nat -> type 0) (zero : p 0) (more : ∀ (i : nat) -> p (i + 1))
+    : (∀ (i : nat) -> p i) ->
+    elim p zero (| (i : nat) (prior : p i) -> more i)
+
+let results := opaque
+  | (p : nat -> type 0) (first : p 0) (second : p 1)
+    (error : ∀ (i : nat) -> p (i + 2)) : (∀ (i : nat) -> p i) ->
+    cases p first (cases (| i -> p (i + 1)) second error)
+
+let stages := opaque
+  | (p : nat -> type 0) (lookup : p 0) (reserve : p 1) (inspect : p 2)
+    (publish : p 3) (other : ∀ (i : nat) -> p (i + 4)) : (∀ (i : nat) -> p i) ->
+    results p lookup reserve (results (| i -> p (i + 2)) inspect publish other)
+
+// Neither an unknown observation nor an inactive stage can advance.
+let inactive := opaque
+  | (n result retries : nat) : step (n + 4) result retries = 5 -> refl
+
+let stopped := opaque
+  | (stage result retries : nat) : step stage (result + 2) retries = 5 ->
+    stages (| s -> step s (result + 2) retries = 5) refl refl refl refl
+      (| i -> refl) stage
+
+// Output 3 grants permission to publish exactly on observation 0 from
+// reserve (our tag creation) or inspect (a confirmed missing release).
+let permitted :=
+  | (stage result retries : nat) : type 0 ->
+    by_stage (step stage result retries) 0 0 0 1 0 =
+      choose result (by_stage stage 0 1 1 0 0) (| i -> 0)
+
+let allowed := opaque
+  | (stage result retries : nat) : permitted stage result retries ->
+    results (| r -> permitted stage r retries)
+      (stages (| s -> permitted s 0 retries)
+        refl refl refl refl (| i -> refl) stage)
+      (stages (| s -> permitted s 1 retries) refl
+        (cases (| n -> permitted 1 1 n) refl (| i -> refl) retries)
+        refl refl (| i -> refl) stage)
+      (
+        | n -> stages (| s -> permitted s (n + 2) retries)
+          refl refl refl refl (| i -> refl) stage
+      )
+      result
+
+// A conflict with budget left returns to lookup. Observing a matching
+// tag followed by its published prerelease finishes without publishing.
+let exhausted : step 1 1 0 = 5 := refl
+
+let retry :=
+  | (n : nat) : step 1 1 (n + 1) = 0 -> refl
+
+let concurrent :=
+  | (n : nat) : step (step (step 1 1 (n + 1)) 1 n) 1 n = 4 -> refl
+

@@ -95,3 +95,72 @@ jobs:
           bash .x/join.sh tests/compiler/runner.lyr | ./bind | ./link > replay
           chmod 700 replay
           ./replay lyren/bootstrap/b0/native/linux0.static "$dir" --only "74 76 77 78 79 81" "$(nproc)"
+  # Keep all push gates in the same DAG. No cross-run token, polling,
+  # or global concurrency group that could drop an intermediate push.
+  report:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/resources.yml
+  differential:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/differential.yml
+  components:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - {uses: actions/checkout@v7, with: {persist-credentials: false}}
+      - run: bash site/build.sh
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: node --test site/tests/*.cjs site/tests/*.mjs
+      - run: ./x boot
+      - run: '"$(cat .work/boot-path)" check --dependent .x/nightly/flow/laws.lyr'
+      - run: mkdir .work/nightly
+      - run: bash .x/first_stage.sh .work/nightly
+      - name: Exercise the release planner and publisher offline
+        shell: bash
+        run: |
+          bash .x/join.sh --tools site/.work/host .x/nightly/command.fixture.lyr \
+            .x/nightly/bundle.fixture.lyr .x/nightly/publish.lyr |
+            .work/nightly/bind | .work/nightly/link > .work/nightly/offline
+          bash .x/join.sh --tools site/.work/host .x/nightly/command.fixture.lyr \
+            .x/nightly/spec.lyr |
+            .work/nightly/bind | .work/nightly/link > .work/nightly/spec
+          chmod 700 .work/nightly/offline .work/nightly/spec
+          .work/nightly/spec
+      - name: Exercise a relocated Linux toolchain
+        shell: bash
+        run: |
+          bash .x/join.sh --tools site/.work/host .x/nightly/publish.lyr |
+            .work/nightly/bind | .work/nightly/link > .work/nightly/publish
+          chmod 700 .work/nightly/publish
+          .work/nightly/publish --check "$GITHUB_SHA"
+
+  nightly:
+    needs: [bootstrap, check, native, processors, main-on-a-mac, report, differential, components]
+    if: >-
+      ${{ !cancelled() && github.repository == 'ubugeeei-prod/lyren' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          needs.bootstrap.result == 'success' && needs.check.result == 'success' &&
+          needs.native.result == 'success' && needs.processors.result == 'success' &&
+          needs.report.result == 'success' && needs.differential.result == 'success' &&
+          needs.components.result == 'success' &&
+          (needs.main-on-a-mac.result == 'success' ||
+           (needs.main-on-a-mac.result == 'skipped' && needs.check.outputs.mac != github.run_id)) }}
+    permissions: {contents: write, actions: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - {uses: actions/checkout@v7, with: {persist-credentials: false}}
+      - run: ./x boot
+      - run: mkdir .work/nightly
+      - run: bash .x/first_stage.sh .work/nightly
+      - name: Compile the Lyren publisher
+        shell: bash
+        run: |
+          bash .x/join.sh .x/nightly/publish.lyr |
+            .work/nightly/bind | .work/nightly/link > .work/nightly/publish
+          chmod 700 .work/nightly/publish
+      - name: Publish this checked push as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .work/nightly/publish "$GITHUB_SHA" "$GITHUB_RUN_ID"

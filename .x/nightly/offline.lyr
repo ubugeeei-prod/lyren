@@ -1,0 +1,93 @@
+// Run the ordinary publisher against the fixture CLI. The checkout supplies
+// its real HEAD. Neither the test runner nor its children change any refs.
+let env.deps.driver.native.host.(arg, no_args, spawn, wait_process)
+let env.deps.driver.native.host.(exited, failed, signaled)
+let env.std.cmp.(same)
+let env.std.text.copy.(concat, take)
+let env.x.nightly.fixture.(load, save, stop)
+let env.x.nightly.host.(local)
+let env.x.nightly.version.(valid_sha)
+
+let {pub} check_publisher :=
+  | () : u32 -> (
+    let raw := local "/usr/bin/git" ["rev-parse", "--verify", "HEAD"];
+    let sha := take (size raw - 1) raw;
+    let _ := match valid_sha sha with
+      | true  -> save "sha" sha
+      | false -> stop "invalid test checkout";
+    let tag := "nightly-2026-12-27.1";
+    let _ := run "check" "--check" sha 0 "bundle" "" "";
+    let _ := published "new" tag "run refs reserve bundle publish";
+    let _ := published "collision" "nightly-2026-12-27.2"
+      "run refs reserve refs reserve bundle publish";
+    let _ := published "missing" tag "run refs inspect bundle publish";
+    let _ := existing "existing" "run refs inspect";
+    let _ := existing "same commit" "run refs reserve refs inspect";
+    let _ := reject "run404" "run" "run lookup";
+    let _ := reject "commit" "run" "run does not match";
+    let _ := reject "branch" "run" "run does not match";
+    let _ := reject "event" "run" "run does not match";
+    let _ := reject "refs403" "run refs" "tag lookup";
+    let _ := reject "malformed" "run refs" "malformed tag list or exhausted serial";
+    let _ := reject "reserve403" "run refs reserve" "tag creation failed";
+    let _ := reject "offline" "run refs reserve" "tag creation failed";
+    let _ := reject "stale" "run refs reserve refs" "no new tag after conflict";
+    let _ := reject "lookup403" "run refs inspect" "release lookup failed";
+    let mismatch := "release exists with different metadata";
+    let _ := reject "draft" "run refs inspect" mismatch;
+    let _ := reject "stable" "run refs inspect" mismatch;
+    let _ := reject "upload" "run refs reserve bundle publish"
+      "upload failed, rerun this workflow";
+    let _ := invalid "sha" "bad" "42" "invalid commit";
+    let _ := invalid "checkout" "0123456789abcdef0123456789abcdef01234567" "42"
+      "wrong checkout";
+    invalid "run" sha "4x2" "invalid run number"
+  )
+
+let published :=
+  | (test tag trace : bytes) : u32 -> (
+    let url := "https://github.com/ubugeeei-prod/lyren/releases/tag/";
+    run test (load "sha") "42" 0 trace (concat ["Published ", url, tag, "\n"]) ""
+  )
+
+let existing :=
+  | (test trace : bytes) : u32 -> (
+    let url := "https://github.com/ubugeeei-prod/lyren/releases/tag/";
+    let message := concat ["Already published ", url, "nightly-2026-12-27.1\n"];
+    run test (load "sha") "42" 0 trace message ""
+  )
+
+let reject :=
+  | (test trace reason : bytes) : u32 ->
+    run test (load "sha") "42" 1 trace "" (concat ["nightly: ", reason, "\n"])
+
+let invalid :=
+  | (test sha id reason : bytes) : u32 ->
+    run test sha id 1 "" "" (concat ["nightly: ", reason, "\n"])
+
+let run :=
+  | (test first second : bytes) (status : u32) (trace out err : bytes) : u32 -> (
+    let _ := save "case" test;
+    let _ := save "trace" "";
+    let _ := save "bundle" "";
+    let args := arg (first, arg (second, no_args));
+    let child := spawn (arg (".work/nightly/offline", args)) "/dev/null"
+      ".work/nightly/test-stdout" ".work/nightly/test-stderr" false;
+    let _ := match wait_process child with
+      | exited code -> match code = status with
+        | true  -> 0
+        | false -> stop (concat [test, " exit, ", load "stderr"])
+      | failed _ -> stop "cannot run offline publisher"
+      | signaled _ -> stop "offline publisher crashed";
+    let _ := expect test "trace" trace;
+    let _ := expect test "stdout" out;
+    expect test "stderr" err
+  )
+
+let expect :=
+  | (test field expected : bytes) : u32 -> (
+    let got := load field;
+    match same got expected with
+      | true  -> 0
+      | false -> stop (concat [test, " ", field, " expected ", expected, " got ", got])
+  )

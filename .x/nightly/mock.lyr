@@ -1,0 +1,143 @@
+// The offline publisher invokes this process through the same argv encoder
+// and redirects as the real CLI. Check every argument, including templates.
+let env.deps.compiler.backends.native.process.(argc, arg_is, process_exit)
+let env.deps.driver.native.host.(transfer)
+let env.std.cmp.(same)
+let env.std.text.copy.(concat)
+let env.std.text.find.(is_at)
+let env.x.nightly.fixture.(load, record, stop)
+
+let {pub} mock_github :=
+  | () : u32 -> (
+    let test := load "case";
+    let sha := load "sha";
+    let trace := load "trace";
+    let name := match is_at "run refs reserve refs" trace 0 with
+      | true  -> "nightly-2026-12-27.2"
+      | false -> "nightly-2026-12-27.1";
+    let listing := "git/matching-refs/tags/nightly-2026-12-27.";
+    match true with
+      | _ when arg_is (1, "release") -> upload sha name test
+      | _ when arg_is (2, path "actions/runs/42") -> run sha test
+      | _ when arg_is (2, path listing) -> refs sha test listing trace
+      | _ when arg_is (2, path "git/refs") -> reserve sha name test trace
+      | _ when arg_is (2, path "releases/tags/nightly-2026-12-27.1") -> inspect test
+      | _ -> stop "unexpected command"
+  )
+
+let path :=
+  | (suffix : bytes) : bytes -> concat ["repos/ubugeeei-prod/lyren/", suffix]
+
+let run :=
+  | (sha test : bytes) : u32 -> (
+    let _ := verify "run" [
+      "api", path "actions/runs/42", "--template",
+      "{{.created_at}} {{.event}} {{.head_branch}} {{.head_sha}}",
+    ];
+    let stamp := "2026-12-26T15:00:00Z";
+    match true with
+      | _ when same test "commit" -> reply 0 (concat [stamp, " push main ", other ()])
+      | _ when same test "branch" -> reply 0 (concat [stamp, " push other ", sha])
+      | _ when same test "event" -> reply 0 (concat [stamp, " pull_request main ", sha])
+      | _ when same test "run404" -> reply 1 "not found"
+      | _ -> reply 0 (concat [stamp, " push main ", sha])
+  )
+
+let other :=
+  | () : bytes -> "0123456789abcdef0123456789abcdef01234567"
+
+let refs :=
+  | (sha test listing trace : bytes) : u32 -> (
+    let _ := verify "refs" [
+      "api", path listing, "--paginate", "--template",
+      "{{range .}}{{.ref}} {{.object.sha}}{{\"\\n\"}}{{end}}",
+    ];
+    let prefix := "refs/tags/nightly-2026-12-27.1 ";
+    let own := concat [prefix, sha, "\n"];
+    match true with
+      | _ when same test "refs403" -> reply 1 "forbidden"
+      | _ when same test "malformed" -> reply 0 "invalid"
+      | _ when same test "existing" -> reply 0 own
+      | _ when same test "missing" -> reply 0 own
+      | _ when same test "lookup403" -> reply 0 own
+      | _ when same test "draft" -> reply 0 own
+      | _ when same test "stable" -> reply 0 own
+      | _ when same test "stale" -> reply 0 ""
+      | _ when same trace "run" -> reply 0 ""
+      | _ when same test "same commit" -> reply 0 own
+      | _ -> reply 0 (concat [prefix, other (), "\n"])
+  )
+
+let reserve :=
+  | (sha name test trace : bytes) : u32 -> (
+    let _ := verify "reserve" [
+      "api", path "git/refs", "--method", "POST", "--include",
+      "--raw-field", concat ["ref=refs/tags/", name],
+      "--raw-field", concat ["sha=", sha],
+    ];
+    match true with
+      | _ when same trace "run refs reserve refs" -> reply 0 "HTTP/2.0 201 Created\n"
+      | _ when same test "collision" -> reply 1 "HTTP/2.0 422 Unprocessable Entity\n"
+      | _ when same test "same commit" -> reply 1 "HTTP/1.1 409 Conflict\n"
+      | _ when same test "stale" -> reply 1 "HTTP/2 422 Unprocessable Entity\n"
+      | _ when same test "reserve403" -> reply 1 "HTTP/2 403 Forbidden\n"
+      | _ when same test "offline" -> reply 1 ""
+      | _ -> reply 0 "HTTP/2.0 201 Created\n"
+  )
+
+let inspect :=
+  | (test : bytes) : u32 -> (
+    let _ := verify "inspect" [
+      "api", path "releases/tags/nightly-2026-12-27.1", "--include",
+      "--template", "{{.draft}} {{.prerelease}} {{.tag_name}}",
+    ];
+    let success := "HTTP/2.0 200 OK\x0d\nContent-Type: application/json\x0d\n\x0d\n";
+    let tag := "nightly-2026-12-27.1";
+    match true with
+      | _ when same test "missing" -> reply 1 "HTTP/2.0 404 Not Found\x0d\n\x0d\n{}"
+      | _ when same test "lookup403" -> reply 1 "HTTP/2.0 403 Forbidden\x0d\n\x0d\n{}"
+      | _ when same test "draft" -> reply 0 (concat [success, "true true ", tag])
+      | _ when same test "stable" -> reply 0 (concat [success, "false false ", tag])
+      | _ -> reply 0 (concat [success, "false true ", tag])
+  )
+
+let upload :=
+  | (sha name test : bytes) : u32 -> (
+    let file := ".work/nightly/lyren-linux-x86_64.tar.gz";
+    let _ := match same (load "bundle") (concat [name, "\n", sha]) with
+      | true  -> 0
+      | false -> stop "wrong bundle";
+    let _ := verify "publish" [
+      "release", "create", name, "--repo", "ubugeeei-prod/lyren",
+      "--verify-tag", "--prerelease", "--latest=false",
+      "--title", concat ["Lyren ", name], "--notes", concat [
+        "Linux x86-64 toolchain built from ", sha, ".\n\n",
+        "Verify the archive with `sha256sum -c lyren-linux-x86_64.tar.gz.sha256`.",
+        " Extract it and keep the tools together. This is a nightly build.",
+      ], file, concat [file, ".sha256"],
+    ];
+    match same test "upload" with
+      | true  -> reply 1 "failed"
+      | false -> reply 0 "OK"
+  )
+
+let verify :=
+  | (step : bytes) (args : [bytes]) : u32 -> (
+    let _ := verify_from 1 args;
+    record step
+  )
+
+let verify_from :=
+  | (at : u32) (args : [bytes]) : u32 -> match args with
+    | [] -> match argc 0 = at with
+      | true  -> 0
+      | false -> stop "extra arguments"
+    | [text, ..rest] -> match arg_is (at, text) with
+      | true  -> verify_from (at + 1) rest
+      | false -> stop (concat ["expected argument ", text])
+
+let reply :=
+  | (code : u32) (text : bytes) : u32 -> (
+    let _ := transfer false 1 text 0;
+    process_exit code
+  )

@@ -1,0 +1,60 @@
+// Publish only a checked push to main. A tag records the chosen version
+// before uploading either asset. A rerun can finish that same reservation.
+let env.memory := 12
+
+let env.x.nightly.version.(plan, tag, valid_sha)
+let env.x.nightly.flow.steps.(transition)
+let env.x.nightly.host.(input, local, fail)
+let env.x.nightly.github.(day, require, tags, reserve, inspect, publish)
+let env.x.nightly.bundle.(bundle)
+let env.deps.driver.native.host.(transfer)
+let env.std.cmp.(same)
+let env.std.text.copy.(concat)
+
+let main :=
+  | () -> (
+    let first := input 1;
+    let check := same first "--check";
+    let sha := match check with
+      | true  -> input 2
+      | false -> first;
+    let _ := require (valid_sha sha) "invalid commit";
+    let head := local "/usr/bin/git" ["rev-parse", "--verify", "HEAD"];
+    let _ := require (same head (concat [sha, "\n"])) "wrong checkout";
+    match check with
+      | true  -> bundle "nightly-check" sha
+      | false -> select (day (input 2) sha) sha 0 16
+  )
+
+let select :=
+  | (date sha : bytes) (previous retries : u32) : u32 -> (
+    let (serial, found) := plan date sha (tags date);
+    let _ := require (0 < serial) "malformed tag list or exhausted serial";
+    let name := tag date serial;
+    let stage := match found with
+      | true -> transition 0 1 retries
+      | false -> (
+        let _ := require (previous < serial) "no new tag after conflict";
+        transition 0 0 retries
+      );
+    let next := match stage with
+      | 1 -> transition stage (reserve name sha) retries
+      | 2 -> transition stage (inspect name) retries
+      | _ -> fail "invalid tag state";
+    match next with
+      | 0 when 0 < retries -> select date sha serial (retries - 1)
+      | 3 -> (
+        let _ := bundle name sha;
+        let end := transition 3 (publish name sha) retries;
+        let _ := require (end = 4) "upload failed, rerun this workflow";
+        report "Published " name
+      )
+      | 4 -> report "Already published " name
+      | _ -> fail "could not reserve a nightly version"
+  )
+
+let report :=
+  | (message name : bytes) : u32 ->
+    transfer false 1 (concat [
+      message, "https://github.com/ubugeeei-prod/lyren/releases/tag/", name, "\n",
+    ]) 0

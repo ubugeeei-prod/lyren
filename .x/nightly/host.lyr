@@ -1,0 +1,86 @@
+// The GitHub CLI alone receives the runner environment. External tools for
+// archiving and dates run with the normal, empty host environment.
+let env.deps.driver.native.host.(argument, host_error, transfer, read_file)
+let env.deps.driver.native.host.(argv, arg, no_args, argv_size, pack_argv)
+let env.deps.driver.native.host.(spawn, wait_process, redirect)
+let env.deps.driver.native.host.(exited, failed, signaled)
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.report_process.(host_command)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.std.text.copy.(take, concat)
+let env.x.nightly.command.(github_path)
+
+let out := ".work/nightly/response"
+
+let err := ".work/nightly/diagnostic"
+
+let {pub} fail :=
+  | (message : bytes) : u32 -> (
+    let _ := transfer false 2 (concat ["nightly: ", message, "\n"]) 0;
+    process_exit 1
+  )
+
+let {pub} input :=
+  | (at : u32) : bytes -> (
+    let (length, value) := argument at;
+    match length with
+      | _ when host_error length -> (let _ := fail "missing argument"; "")
+      | _ -> value
+  )
+
+let {pub} local :=
+  | (command : bytes) (args : [bytes]) : bytes -> (
+    let pid := spawn (arg (command, vector args)) "/dev/null" out err false;
+    let _ := match status pid with
+      | 0 -> 0
+      | _ -> fail "local command failed";
+    response 128
+  )
+
+let {pub} github :=
+  | (args : [bytes]) : u32 -> (
+    let command := arg (github_path, vector args);
+    let n := argv_size command 0;
+    let _ := match host_error n with
+      | true  -> fail "invalid command arguments"
+      | false -> 0;
+    let packed := pack_argv command (alloc n) 0;
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> invoke packed
+      | _ -> status pid
+  )
+
+let vector :=
+  | (args : [bytes]) : argv -> match args with
+    | [] -> no_args
+    | [head, ..tail] -> arg (head, vector tail)
+
+let status :=
+  | (pid : u32) : u32 -> match wait_process pid with
+    | exited code -> code
+    | failed _ -> fail "could not start process"
+    | signaled _ -> fail "child did not exit normally"
+
+let invoke :=
+  | (packed : bytes) : u32 -> (
+    let _ := check (redirect "/dev/null" 0 0) 0;
+    let _ := check (redirect out 1 384) 1;
+    let _ := check (redirect err 2 384) 2;
+    let _ := host_command packed;
+    process_exit 127
+  )
+
+let check :=
+  | (result expected : u32) : u32 -> match result = expected with
+    | true  -> 0
+    | false -> process_exit 127
+
+let {pub} response :=
+  | (limit : u32) : bytes -> (
+    let buf := alloc limit;
+    let n := read_file out buf;
+    match host_error n with
+      | true  -> (let _ := fail "missing or oversized response"; "")
+      | false -> take n buf
+  )
