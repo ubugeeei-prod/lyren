@@ -19,7 +19,8 @@ The other targets do not use this tool and carry nothing of it.
 - **Answers.** The [interpreter](README.md#run-a-module) reads and prints an `i64` as its
   two halves. So the same line runs both modules and gives the same answer.
 - **Order.** Every block, call and action stays, and so does the order in which a run meets
-  them. A division by zero traps where it did.
+  them. Only `load64` and `store64` become several [actions](#the-operations). A division
+  by zero traps where it did.
 - **Units.** Each `spend` is copied and none is added. A program ends at the same place on
   every target, however many instructions its processor needs. The same holds for `enter`
   and `leave`.
@@ -41,6 +42,11 @@ A run takes more [fuel](README.md#run-a-module), since that counts instructions.
 | `shl`, `shr_u`, `shr_s` | A shift by the count modulo 32, then bit 5 of the count chooses whether a half moves to the other one |
 | `wrap` | Nothing. The low half is there already |
 | `extend_u`, `extend_s` | A high half of 0, or of copies of the sign |
+| `load64` | A `load32` for each half, the low one first |
+| `store64` | A `load32` of the high half, then a `store32` for each. The load traps before anything is written, since a store that traps may change no byte |
+
+The memory ends at 1 GiB. So if the address of a high half goes over 2^32, the low half is
+outside too, and its load or store traps first. A larger memory would need a test here.
 
 Products and divisions are functions behind the others, which a module gets if it needs
 them. [helpers.lyr](helpers.lyr) writes them.

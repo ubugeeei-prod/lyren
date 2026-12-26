@@ -6,11 +6,8 @@ when its profile becomes readable. These rows report no implementation passes.
 | ID | Setup and observation |
 | --- | --- |
 | F0.01 | 65536 pages, store8 at ffffffff succeeds, store16 there traps without modifying the byte. |
-| F0.02 | One page, fill at 65536 of length zero succeeds, at 65537 traps. |
 | F0.03 | Data [[0,"01"],[1,"ff"]] gives load16 65281. Moving the latter to 0 fails validation. |
 | F0.04 | Reject empty, odd or uppercase hex, missing memory and 16777217 decoded bytes. |
-| F0.05 | Copy three bytes from 0 to 1 in 01020304 gives 01010203. An invalid source preserves all four bytes. |
-| F0.06 | store64 at 1 of 0102030405060708 hex yields load16 at 1 of 0708 hex. |
 | F0.07 | Two increments in one library give 1 then 2. Reload gives 1. Reentry sees the current value. |
 | F0.08 | Reject an unresolved import before output. A callback through args violates reach. |
 | F0.09 | POSIX exit 257 gives status 1. An invalid argv copy preserves the destination. |
@@ -25,3 +22,14 @@ when its profile becomes readable. These rows report no implementation passes.
 | F3.03 | Release store then matching acquire load publishes prior bytes. Volatile alone cannot justify the same race-free read. |
 | M2.01 | Room 8 permits two nested enter 4 operations. The third traps before any guard access. |
 | M2.02 | A non-tail recursive cycle with enter 0 cannot use a charge-only bound. A balanced tail loop reuses its frame. |
+
+## Rows with a run
+
+The [runs of flat memory](../../../tests/compiler/coda/graph/flat.txt) have these rows.
+Their lines state the bytes as numbers.
+
+| ID | Setup and observation | Lines |
+| --- | --- | --- |
+| F0.02 | One page, fill at 65536 of length zero succeeds, at 65537 traps. | `fill_nothing_at_end`, `fill_nothing_behind` |
+| F0.05 | Copy three bytes from 0 to 1 in 01020304 gives 01010203. An invalid source preserves all four bytes. | `copy_up_overlapping`, `copy_source_outside`. No run sees the memory behind a trap, so [flat.lyr](../../../tests/compiler/coda/graph/flat.lyr) compares every byte |
+| F0.06 | store64 at 1 of 0102030405060708 hex yields load16 at 1 of 0708 hex. | `long_unaligned` |

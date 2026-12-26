@@ -90,7 +90,7 @@ let {pub} first_input := value state.stack 0
 // A tool can do only so much work, and a transition that takes long counts for
 // several there. The fuel of a request counts each one once. These are the
 // transitions that the tool could do beyond the fuel.
-let reserve := 960
+let reserve := 1000
 
 // Run function n, whose inputs stand in the first frame. The tool can do
 // `most` cheap transitions.
@@ -216,12 +216,15 @@ let step :=
           let count := words.taken op;
           let x     := operand b frame at 0 count;
           let y     := operand b frame at 1 count;
-          match operand b frame at 2 count |> state.act b op x y with
-            | state.trapped   -> trapped
-            | state.stopped n -> stopped n
-            | state.unknown   -> out_of_streams
-            | state.done n    -> define b op frame next n
-              |> step b (sent op n |> pay b fuel) frame (at + 2 + 2 * count)
+          let high  := high_operand b frame at op;
+          let z     := operand b frame at 2 count;
+          let (end, low, top) := state.act b op x y high z;
+          match end with
+            | state.trapped -> trapped
+            | state.stopped -> stopped low
+            | state.unknown -> out_of_streams
+            | state.done    -> define b op frame next low top
+              |> step b (moved op z |> pay b fuel) frame (at + 2 + 2 * count)
         )
         | words.charging -> match cells.load4 b (at + 2) |> state.pay b op with
           | state.paid      -> step b (fuel - 1) frame (at + 6) next
@@ -235,11 +238,18 @@ let step :=
         )
     )
 
-// To send bytes takes as long as a transition for each.
-let sent :=
+// How many more transitions an action counts for that goes over n bytes. To send them
+// takes as long as a transition for each. In the time of one, 32 are copied or filled.
+let moved :=
   | (op n : u32) : u32 -> match words.action_of op with
     | words.sending   -> n
+    | words.copying   -> (n + 31) / 32
+    | words.filling   -> (n + 31) / 32
     | words.load8     -> 0
+    | words.load16    -> 0
+    | words.load64    -> 0
+    | words.store16   -> 0
+    | words.store64   -> 0
     | words.load32    -> 0
     | words.input     -> 0
     | words.room_left -> 0
@@ -256,15 +266,24 @@ let operand :=
       cells.load b (at + 2 + 2 * k) |> value frame |> cells.load4 b
     | _                -> 0
 
+// The high half of the second operand if the action takes an i64 there, or 0.
+let high_operand :=
+  | (b : bytes) (frame at op : u32) : u32 -> match words.taken_type op 1 with
+    | 0 -> 0
+    | _ -> (
+      let place := cells.load b (at + 4) |> value frame;
+      cells.load4 b (place + 4)
+    )
+
 // Give an action its result if it has one. Return the value that the next
 // instruction defines.
 let define :=
-  | (b : bytes) (op frame next n : u32) : u32 -> match words.given op with
+  | (b : bytes) (op frame next low high : u32) : u32 -> match words.given op with
     | 0 -> next
     | _ -> (
       let to := value frame next;
-      let _  := cells.store4 b to n;
-      let _  := cells.store4 b (to + 4) 0;
+      let _  := cells.store4 b to low;
+      let _  := cells.store4 b (to + 4) high;
       next + 1
     )
 

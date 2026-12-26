@@ -116,10 +116,10 @@ and the rules for threads.
 | --- | --- | --- | --- | --- |
 | `["load8",a]` `load32` | `i32` | The byte, or four bytes, lowest first | Outside the memory | main |
 | `["store8",a,b]` `store32` | | Writes them | Outside the memory | main |
-| `["load16",a]`, `["load64",a]` | `i32`, `i64` | Two bytes with zeros above, eight bytes | Outside the memory | F0 |
-| `["store16",a,b]` `store64` | | The low two bytes of an `i32`, an `i64` | Outside the memory | F0 |
-| `["copy",to,from,n]` | | n bytes as through a buffer | A range leaves the memory | F0 |
-| `["fill",a,b,n]` | | n times the low byte of b | The range leaves the memory | F0 |
+| `["load16",a]`, `["load64",a]` | `i32`, `i64` | Two bytes with zeros above, eight bytes | Outside the memory | main |
+| `["store16",a,b]` `store64` | | The low two bytes of an `i32`, an `i64` | Outside the memory | main |
+| `["copy",to,from,n]` | | n bytes as through a buffer | A range leaves the memory | main |
+| `["fill",a,b,n]` | | n times the low byte of b | The range leaves the memory | main |
 | `["atomic_load",W,order,a]` | word | As in [section 7](#7-atomic-volatile-and-device-access) for `W` in `i8`, `i16`, `i32`, `i64` (never `ptr`), like the next three | Outside, or a is no multiple of the width | F3 |
 | `["atomic_store",W,order,a,b]` | | | The same | F3 |
 | `["atomic_rmw",op,W,order,a,b]` | old word | | The same | F3 |

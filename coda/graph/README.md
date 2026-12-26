@@ -8,8 +8,8 @@ bits, and a memory of bytes. The
 [execution rules](../.x/spec/semantics.md#execution) say what a module does.
 This page says which modules are valid and how each other one is refused. No
 tool reads another version. An addition keeps version 1: each valid module does the same,
-and an older tool refuses a new one. It refuses `send` and `stop` with `P8`, and a memory
-of more than 255 pages with `P9`.
+and an older tool refuses a new one. It refuses `send`, `stop` and the
+[wide accesses](#actions) with `P8`, and a memory of more than 255 pages with `P9`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -78,15 +78,21 @@ numbers in doubles would round it.
 
 ### Actions
 
-An action reads or changes something beside the values. All inputs and results
-of actions are `i32`, and an address is read without a sign.
+An action reads or changes something beside the values. Its inputs and results are `i32`,
+except for the word of `load64` and `store64`. Addresses and counts are read without a sign.
 
 | Action | Inputs | Result and effect |
 | --- | --- | --- |
 | `["load8",a]` | An address | The byte there, from 0 to 255 |
+| `["load16",a]` | An address | The two bytes from there on as a number from 0 to 65535, the lowest one first |
 | `["load32",a]` | An address | The word of four bytes from there on, the lowest one first |
+| `["load64",a]` | An address | The `i64` of eight bytes from there on, the lowest one first |
 | `["store8",a,b]` | An address and a word | No result. Writes the low byte of b |
+| `["store16",a,b]` | An address and a word | No result. Writes the two low bytes of b, the lowest one first |
 | `["store32",a,b]` | An address and a word | No result. Writes the four bytes of b, the lowest one first |
+| `["store64",a,b]` | An address and an `i64` | No result. Writes the eight bytes of b, the lowest one first |
+| `["copy",a,b,n]` | Two addresses and a count | No result. Writes the n bytes from b on to a and behind it, as if all were read before the first is written |
+| `["fill",a,b,n]` | An address, a word and a count | No result. Writes the low byte of b n times from a on |
 | `["read"]` | | The next byte of the input, or -1 at its end |
 | `["write",a]` | A word | No result. Adds the low byte of a to the output |
 | `["send",s,a,n]` | The number of a stream, an address and a count | Gives the n bytes from the address on to the stream, behind all that `write` has added, and traps if one of them is outside of the memory. With a count of 0 the address can be the first one behind it. The result is how many of them the system took, or a number below 0 |
@@ -99,9 +105,17 @@ of actions are `i32`, and an address is read without a sign.
 
 Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
 and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
+Only the interpreter has `load16`, `load64`, `store16`, `store64`, `copy` and `fill` so far.
+Every lowerer and the compiler refuse them in the same way. A program for a board has no
+`i64`, and [narrow](halves.md) writes `load64` and `store64` with accesses of four bytes. The
+six are the first part of the [profile F0](../.x/spec/extensions.md#f0).
 
-A module that loads, stores or sends says how much memory it needs, in pages of 65,536
-bytes. One with `enter`, `leave` or `room` says how many bytes of room its
+`copy` and `fill` trap if one of their bytes lies outside of the memory, and then they have
+written nothing. With a count of 0 an address can be the first one behind the memory, as
+for `send`.
+
+A module that loads, stores, copies, fills or sends says how much memory it needs, in
+pages of 65,536 bytes. One with `enter`, `leave` or `room` says how many bytes of room its
 frames have together, from 1 to 2147483647. The fields `memory` and `room` stand
 in this order behind the version. This module has two pages. It adds one to the
 byte at an address and returns the sum.
@@ -203,7 +217,7 @@ the text play no part, so passes can check their own output.
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function with other results |
-| G7 | A load, a store or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room |
+| G7 | A load, a store, a `copy`, a `fill` or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room |
 | G9 | More than 16,384 values, or a block with more than 65,535 instructions |
 
 Within a function the targets of all edges come first (G4). After that the
@@ -301,6 +315,7 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 | An edge or a tail call | 1, and 1 for each value that it passes |
 | A call or a return | 1, and 1 for every two values |
 | `send` | 1, and 1 for each byte |
+| `copy`, `fill` | 1, and 1 for every 32 bytes, or a part of 32 |
 | A switch | As its edge, and 1 for every five cases, or a part of five, that it passes over after the first |
 
 ## Compile a module
@@ -395,7 +410,7 @@ then the passes in their order. With `report` it prints what they did. With
 | `inputs` | Drops an input of a block if every edge gives it the same value or literal. An edge around a loop can also give it back to itself | C3 |
 | `line` | Makes a switch with equal edges a jump. Joins a block to the only jump that leads to it. Leaves out an empty block that only jumps on | C1 |
 | `charges` | Joins two `spend`, `enter` or `leave` charges of one kind in a block if their sum is at most 2147483647 and nothing between them forbids it, as the [charge rules](../.x/spec/semantics.md#charges) allow | K5 |
-| `loads` | Forwards stored values and eliminates repeated `load8` and `load32` instructions at the same address within a basic block when no store or call intervenes (`store8` forwards only values provably in `0..255`) | [M6](../optimizations/memory.md) |
+| `loads` | Forwards stored values and eliminates repeated `load8` and `load32` instructions at the same address within a basic block when no store or call intervenes (`store8` forwards only values provably in `0..255`). Any other write clears what it knows, and `load16` and `load64` stay | [M6](../optimizations/memory.md) |
 | `hoist` | Moves loop-invariant pure, non-trapping computations (and loop-local constants that feed them) out of single-entry natural loops into a ready preheader block | [L2](../optimizations/loops.md) |
 
 Every pass also leaves out the blocks that no path reaches any more (C2).

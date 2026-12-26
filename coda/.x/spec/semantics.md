@@ -41,15 +41,23 @@ defined. Every instruction on the way runs, even when nothing uses its result.
 
 A run has a memory, an input, an output, a budget and room for frames. Only
 actions read or change them. All their operands and results are words of 32
-bits.
+bits, but for the word of `load64` and `store64`, which has 64.
 
 A module says how many pages of 65,536 bytes its memory has, 16,384 at most. When
 an export is invoked, every byte is 0. An address is read without a sign and
-needs no alignment. `load8` gives the byte there, and `load32` the word of the
-four bytes from there on, the lowest one first. `store8` writes the low byte of
-its second operand, and `store32` writes all four in the same order. An access
-traps if one of its bytes lies outside of the memory. The bytes do not go on at
-0 behind the largest address. A store that traps has written nothing.
+needs no alignment. `load8` gives the byte there, and `load16`, `load32` and `load64`
+give the word of the two, four or eight bytes from there on, the lowest one first. Above
+fewer than four bytes the word has zeros. `store8` writes the low byte of its second
+operand, `store16` the two low ones, and `store32` and `store64` write all in the same
+order. An access traps if one of its bytes lies outside of the memory. The bytes do not go
+on at 0 behind the largest address. A store that traps has written nothing.
+
+`copy` takes the address of a target, that of a source and a count. Afterwards the target
+has the bytes that the source had before, also where the two overlap. `fill` takes an
+address, a word and a count, and writes the low byte of the word that many times. Both trap
+if a byte that they would read or write lies outside of the memory, before they change
+any. With a count of 0 they change nothing, and an address can be the first one behind the
+memory. One further on traps.
 
 `read` takes the next byte of the input and gives it. At the end of the input it
 gives -1, as often as it is asked. `write` adds the low byte of its operand to

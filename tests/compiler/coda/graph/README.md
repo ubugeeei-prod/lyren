@@ -39,6 +39,7 @@ hold.
 | [effects](modules/effects.json) | Input, output, units and nested calls |
 | [room](modules/room.json) | What is left of the room for frames |
 | [sends](modules/sends.json) | Bytes for a stream from each end of the memory, behind waiting output and in the middle of units, and a run that ends with a status |
+| [flat](modules/flat.json) | Accesses of two and eight bytes, `copy` and `fill` at each end of the memory, over each other and between other actions |
 | [most](modules/most.json) | The largest memory and its last bytes |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
 | [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
@@ -93,6 +94,14 @@ The lines of [sends.txt](sends.txt) have this form as well. Their module
 [sends](modules/sends.json) uses `send` and `stop`, which the engine and the model of
 aarch64 do not have. So suite 51 asks only the interpreter, also after the passes and
 with halves, and [suite 69](../linux/README.md) starts them as programs.
+
+Those of [flat.txt](flat.txt) have it too, for the module [flat](modules/flat.json) with
+`load16`, `load64`, `store16`, `store64`, `copy` and `fill`. Only the interpreter runs them so
+far, as they are, after the passes and with halves. [flat.lyr](flat.lyr) holds each write to
+a rule for the single byte: it is the new one where the action writes, and else the old one.
+After a trap all 65,536 are the old ones. Its addresses and counts are drawn, and most lie at
+an end of the memory. The suite also builds it with a copy that overwrites bytes before it
+reads them, and it has to notice that.
 
 [numbers.json](numbers.json) has 532 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
@@ -159,6 +168,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
 | [joined](modules/joined.json), [joined_less](modules/joined_less.json) | `spend`, `enter` and `leave` charges join across allowed instructions and stop at each forbidden barrier and at the 2147483647 sum boundary |
 | [loads](modules/loads.json), [loads_after](modules/loads_after.json) | Intra-block `store32`/`store8` forwarding and redundant `load32`/`load8` elimination across pure ops and writes; truncating `store8`, aliasing stores, calls, unused out-of-bounds loads and narrow-to-wide accesses stay |
+| [flat_loads](modules/flat_loads.json), [flat_loads_less](modules/flat_loads_less.json) | A `load16` or `load64` keeps what `loads` knows and goes itself never, also if nobody reads it. A `store16`, `store64`, `copy` or `fill` between two equal loads keeps both. A `load16` is below 65536 |
 | [hoisted](modules/hoisted.json), [hoisted_after](modules/hoisted_after.json), [hoist_actions](modules/hoist_actions.json), [hoist_actions_after](modules/hoist_actions_after.json) | Loop-invariant arithmetic chains, conversions, nested loops, sibling loops and diamond bodies hoist into ready preheaders; divisions, remainders, calls, actions, charges, two-entry loops and switch predecessors stay |
 | [series_loop](modules/series_loop.json), [series_dropped](modules/series_dropped.json) | A loop made from a tail call loses the three inputs that no turn changes |
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
@@ -173,7 +183,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
-- Each run of runs.txt, actions.txt and sends.txt that ends has to give the same output
+- Each run of runs.txt, actions.txt, sends.txt and flat.txt that ends has to give the same output
   again, and to spend the same units. So `fold` has to agree with all 532
   results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
@@ -222,7 +232,7 @@ modules](../../../../coda/graph/halves.md) to the module that it reads. A line o
 
 - [split](modules/split.json) has an `i64` in every place where one can stand, and
   [split_halves](modules/split_halves.json) is what has to become of it, checked by hand.
-- Each run of runs.txt, actions.txt and sends.txt that ends has to give the same output
+- Each run of runs.txt, actions.txt, sends.txt and flat.txt that ends has to give the same output
   and to spend the same units with the new module. So all 532 results of numbers.json count here too.
 - 40 modules of each kind of the next section run in the interpreter, and once more after
   the passes. The tame and the wild ones also run in the engine. A crowded one is more than

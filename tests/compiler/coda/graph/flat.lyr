@@ -1,0 +1,156 @@
+// Hold the stores, copy and fill of coda/graph/state.lyr to a rule for each byte. After
+// an action a byte is the one that it writes there, taken from the memory before it, or
+// else the old one. After a trap all bytes are the old ones. Addresses and lengths come
+// from a seed, and most lie at an end of the memory or just outside. Print the seed of
+// each round that differs, and end with status 1 if there was one.
+let env.memory := 12
+
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.deps.coda.graph.state
+
+let extent := 65536
+
+let rounds := 180
+
+let main :=
+  | (_ : u32) -> (
+    let b   := alloc (state.memory + extent);
+    let old := alloc extent;
+    let _   := cells.store b places.memory 1;
+    match round b old 1 0 with
+      | 0 -> 0
+      | _ -> write 256
+  )
+
+// Return how many rounds differ.
+let round :=
+  | (b old : bytes) (seed wrong : u32) : u32 -> match seed with
+    | _ when seed = rounds + 1 -> wrong
+    | _ -> (
+      let _    := begin b old seed 0;
+      let op   := op_of (seed % 6);
+      let x    := mixed (4 * seed) |> address;
+      let y    := mixed (4 * seed + 1) |> second op x;
+      let high := mixed (4 * seed + 2);
+      let z    := mixed (4 * seed + 3) |> length;
+      let (end, _, _) := state.act b op x y high z;
+      let more := match end with
+        | state.trapped -> match is_inside op x y z with
+          | true  -> 1
+          | false -> differs b old 0 0 0 0 0 0
+        | state.done    -> match is_inside op x y z with
+          | true  -> differs b old op x y high z 0
+          | false -> 1
+        | state.stopped -> 1
+        | state.unknown -> 1;
+      let _ := match more with
+        | 0 -> 0
+        | _ -> (
+          let _ := text.decimal seed;
+          write 10
+        );
+      round b old (seed + 1) (wrong + more)
+    )
+
+// The numbers of store8, store32, store16, store64, copy and fill.
+let op_of : u32 -> u32 :=
+  | 0 -> 33
+  | 1 -> 34
+  | 2 -> 42
+  | 3 -> 43
+  | 4 -> 44
+  | _ -> 45
+
+let mixed :=
+  | (seed : u32) : u32 -> (
+    let n := (seed + 1) * 2654435761;
+    let m := (n / 32768 + n) * 2246822519;
+    m / 8192 + m
+  )
+
+let address :=
+  | (n : u32) : u32 -> match n % 4 with
+    | 0 -> n / 4 % 16
+    | 1 -> extent - 12 + n / 4 % 14
+    | 2 -> n / 4 % extent
+    | _ -> match n / 4 % 4 with
+      | 0 -> 0 - n / 16 % 16
+      | _ -> n / 16 % 16
+
+// Only copy has an address there. Every other one is close to x, so that the two ranges
+// overlap.
+let second :=
+  | (op x n : u32) : u32 -> match op with
+    | 44 -> match n % 2 with
+      | 0 -> x + n / 2 % 40 - 20
+      | _ -> address (n / 2)
+    | _  -> n
+
+let length :=
+  | (n : u32) : u32 -> match n % 8 with
+    | 0 -> 0 - n / 8 % 16
+    | 1 -> extent - n / 8 % 32
+    | 2 -> n / 8 % extent
+    | _ -> n / 8 % 24
+
+let begin :=
+  | (b old : bytes) (seed i : u32) : u32 -> match i with
+    | _ when i = extent -> 0
+    | _ -> (
+      let x := (i * 167 + i / 256 + seed) % 256;
+      let _ := put (b, state.memory + i, x);
+      let _ := put (old, i, x);
+      begin b old seed (i + 1)
+    )
+
+let is_inside :=
+  | (op x y z : u32) : bool -> match op with
+    | 44 -> match fits x z with
+      | true  -> fits y z
+      | false -> false
+    | _  -> written op z |> fits x
+
+// None of the sums can wrap, since both parts are small by then.
+let fits :=
+  | (at n : u32) : bool -> match true with
+    | _ when extent < at -> false
+    | _ when extent < n  -> false
+    | _                  -> at + n < extent + 1
+
+let written :=
+  | (op z : u32) : u32 -> match op with
+    | 0  -> 0
+    | 33 -> 1
+    | 42 -> 2
+    | 34 -> 4
+    | 43 -> 8
+    | _  -> z
+
+// 1 if a byte is not what the rule says. An op of 0 stands for no action.
+let differs :=
+  | (b old : bytes) (op x y high z i : u32) : u32 -> match i with
+    | _ when i = extent -> 0
+    | _ -> (
+      let k      := i - x;
+      let wanted := match k < written op z with
+        | false -> get (old, i)
+        | true  -> match op with
+          | 44           -> get (old, y + k)
+          | 45           -> y % 256
+          | _ when k < 4 -> byte_of y k
+          | _            -> byte_of high (k - 4);
+      match get (b, state.memory + i) with
+        | _ when get (b, state.memory + i) = wanted ->
+          differs b old op x y high z (i + 1)
+        | _                                         -> 1
+    )
+
+let byte_of :=
+  | (n k : u32) : u32 -> match k with
+    | 0 -> n % 256
+    | _ -> byte_of (n / 256) (k - 1)

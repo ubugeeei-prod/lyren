@@ -10,7 +10,7 @@ let env.package.graph.words
 // bytes of cells. Behind them stand six bytes for each block of the module, then
 // the operands of an edge or of a tail call and the results at the end, then the
 // frames, and last the memory of the program.
-let module_room       := 750000
+let module_room    := 750000
 
 let {pub} rows     := places.code + module_room
 
@@ -56,56 +56,131 @@ let {pub} end_output :=
     | 0 -> 0
     | _ -> write 10
 
-// What comes of an action: a trap, or the word that it defines. That is 0
-// for one that defines none. Or the program ends with a status, or it asks for a
-// stream that a run here does not have.
+// What comes of an action: a trap, or it is done. Or the program ends with a status, or
+// it asks for a stream that a run here does not have.
 let {pub} result := (
   | trapped
-  | done    u32
-  | stopped u32
+  | done
+  | stopped
   | unknown
 )
 
+// Two words come with it: the halves of what the action defines, or the status in the
+// first one. They are 0 where nothing is there. The inputs are x, y and z, and high is
+// the upper half of y.
 let {pub} act :=
-  | (b : bytes) (op x y z : u32) : result -> match words.action_of op with
-    | words.load8     -> match x with
-      | _ when x < size_of b -> done (get (b, memory + x))
-      | _                    -> trapped
-    | words.load32    -> match x with
-      | _ when x < size_of b - 3 -> done (cells.load4 b (memory + x))
-      | _                        -> trapped
-    | words.store8    -> match x with
-      | _ when x < size_of b -> put (b, memory + x, y % 256) |> nothing
-      | _                    -> trapped
-    | words.store32   -> match x with
-      | _ when x < size_of b - 3 -> cells.store4 b (memory + x) y |> nothing
-      | _                        -> trapped
-    | words.input     -> done (read 0)
-    | words.room_left -> done (left b)
-    | words.output    -> (
-      let _ := put (b, written, 1);
-      write (x % 256) |> nothing
+  | (b : bytes) (op x y high z : u32) : (result, u32, u32) ->
+    match words.action_of op with
+      | words.load8     -> match x with
+        | _ when x < size_of b -> (done, get (b, memory + x), 0)
+        | _                    -> (trapped, 0, 0)
+      | words.load32    -> match x with
+        | _ when x < size_of b - 3 -> (done, cells.load4 b (memory + x), 0)
+        | _                        -> (trapped, 0, 0)
+      | words.store8    -> match x with
+        | _ when x < size_of b -> put (b, memory + x, y % 256) |> nothing
+        | _                    -> (trapped, 0, 0)
+      | words.store32   -> match x with
+        | _ when x < size_of b - 3 -> cells.store4 b (memory + x) y |> nothing
+        | _                        -> (trapped, 0, 0)
+      | words.load16    -> match x with
+        | _ when x < size_of b - 1 -> (done, cells.load b (memory + x), 0)
+        | _                        -> (trapped, 0, 0)
+      | words.load64    -> match x with
+        | _ when x < size_of b - 7 ->
+          (done, cells.load4 b (memory + x), cells.load4 b (memory + x + 4))
+        | _                        -> (trapped, 0, 0)
+      | words.store16   -> match x with
+        | _ when x < size_of b - 1 ->
+          cells.store b (memory + x) (y % 65536) |> nothing
+        | _                        -> (trapped, 0, 0)
+      | words.store64   -> match x with
+        | _ when x < size_of b - 7 -> (
+          let _ := cells.store4 b (memory + x) y;
+          cells.store4 b (memory + x + 4) high |> nothing
+        )
+        | _                        -> (trapped, 0, 0)
+      | words.copying   -> match holds b x z with
+        | false -> (trapped, 0, 0)
+        | true  -> match holds b y z with
+          | false -> (trapped, 0, 0)
+          | true  -> move b (memory + x) (memory + y) z |> nothing
+      | words.filling   -> match holds b x z with
+        | false -> (trapped, 0, 0)
+        | true  -> fill b (memory + x) (memory + x + z) (y % 256 * 16843009) |> nothing
+      | words.input     -> (done, read 0, 0)
+      | words.room_left -> (done, left b, 0)
+      | words.output    -> (
+        let _ := put (b, written, 1);
+        write (x % 256) |> nothing
+      )
+      | words.check     -> match x with
+        | 0 -> (trapped, 0, 0)
+        | _ -> (done,    0, 0)
+      | words.sending   -> match holds b y z with
+        | false -> (trapped, 0, 0)
+        | true  -> send b x y z
+      | words.stopping  -> (stopped, x % 256, 0)
+
+// Whether n bytes from an address on lie in the memory. With none of them the address
+// can be the first one behind it. No sum is taken, so none can wrap.
+let holds :=
+  | (b : bytes) (at n : u32) : bool -> match size_of b < n with
+    | true  -> false
+    | false -> at < size_of b - n + 1
+
+// Copy n bytes as if all were read before the first is written. If they go to a higher
+// place, the last ones go first, so none is overwritten before it was read. Many at once
+// take less.
+let move :=
+  | (b : bytes) (to from n : u32) : u32 -> match from < to with
+    | true  -> move_down b to from n
+    | false -> cells.copy b from (from + n) to
+
+let move_down :=
+  | (b : bytes) (to from n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ when 15 < n -> (
+      let x := to + n - 16;
+      let y := from + n - 16;
+      let _ := cells.load4 b (y + 12) |> cells.store4 b (x + 12);
+      let _ := cells.load4 b (y + 8)  |> cells.store4 b (x + 8);
+      let _ := cells.load4 b (y + 4)  |> cells.store4 b (x + 4);
+      let _ := cells.load4 b y |> cells.store4 b x;
+      move_down b to from (n - 16)
     )
-    | words.check     -> match x with
-      | 0 -> trapped
-      | _ -> done 0
-    | words.sending   -> match z with
-      | _ when size_of b < z     -> trapped
-      | _ when size_of b - z < y -> trapped
-      | _                        -> send b x y z
-    | words.stopping  -> stopped (x % 256)
+    | _ -> (
+      let _ := put (b, to + n - 1, get (b, from + n - 1));
+      move_down b to from (n - 1)
+    )
+
+// Every byte of x is the one to write.
+let fill :=
+  | (b : bytes) (at stop x : u32) : u32 -> match stop - at with
+    | 0 -> 0
+    | _ when 15 < stop - at -> (
+      let _ := cells.store4 b at x;
+      let _ := cells.store4 b (at + 4)  x;
+      let _ := cells.store4 b (at + 8)  x;
+      let _ := cells.store4 b (at + 12) x;
+      fill b (at + 16) stop x
+    )
+    | _ -> (
+      let _ := put (b, at, x % 256);
+      fill b (at + 1) stop x
+    )
 
 // The output is stream 1, and it takes every byte.
 let send :=
-  | (b : bytes) (stream at n : u32) : result -> match stream with
+  | (b : bytes) (stream at n : u32) : (result, u32, u32) -> match stream with
     | 1 -> match n with
-      | 0 -> done 0
+      | 0 -> (done, 0, 0)
       | _ -> (
         let _ := put (b, written, 1);
         let _ := write_all b (memory + at) (memory + at + n);
-        done n
+        (done, n, 0)
       )
-    | _ -> unknown
+    | _ -> (unknown, 0, 0)
 
 let write_all :=
   | (b : bytes) (at stop : u32) : u32 -> match at with
@@ -116,7 +191,7 @@ let write_all :=
     )
 
 let nothing :=
-  | (_ : u32) : result -> done 0
+  | (_ : u32) : (result, u32, u32) -> (done, 0, 0)
 
 let size_of :=
   | (b : bytes) : u32 -> cells.load b places.memory * 65536

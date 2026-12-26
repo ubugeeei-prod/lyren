@@ -11,8 +11,8 @@ give for the bounds of its inputs, and an edge of a switch tells more:
   operations back. After `x < 10` has given 1, x is at most 9.
 - On the last edge it has read none of the cases.
 
-A `load8` gives a number from 0 to 255. Behind a `check` its word is not 0, which says
-as much as a case of a switch.
+A `load8` gives a number from 0 to 255, and a `load16` one from 0 to 65535. Behind a
+`check` its word is not 0, which says as much as a case of a switch.
 
 This holds in the block behind the edge if no other edge leads there, and in
 all blocks below that one. An input of a block can be what any of its edges
