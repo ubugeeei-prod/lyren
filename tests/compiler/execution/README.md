@@ -29,7 +29,7 @@ describes, for the fragment of the
 builds six programs: the parse filter, the checker's two filters, the
 evaluator's two filters and a comparator made of the parser, the guard
 replay's [rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each unit
-goes through `bind_input.lyr`, which drops comments and needless blanks.
+goes through `trim_main.lyr`, which drops comments and needless blanks.
 
 For every [scenario program](../../../lyren/.x/tests/execution/interpret/)
 and [adjacent program](cases/), the suite writes its tree image with

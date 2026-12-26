@@ -11,7 +11,7 @@ sources, `lyren/syntax/integers.lyr` and `modules.lyr`, `link.lyr`,
 generator's collect filter and generator from the parser's arena,
 `lyren/elaborate/tree.lyr` and `lyren/generate`, as its README orders
 them, drops comments and needless blanks from all three with
-`bind_input.lyr` and compiles them.
+`trim_main.lyr` and compiles them.
 
 For a row with an expression it writes a unit: the chapter's
 [declarations](../../../lyren/.x/tests/placement/tree.lyr), then

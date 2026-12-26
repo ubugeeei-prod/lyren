@@ -394,7 +394,7 @@ and workspace driver. Their [list](../../.x/darwin_units.lyr) gives the text
 of each unit, which a [suite](tests/darwin_units.lyr) also compiles on Linux
 in CI. Each filter is also a buffered LRP1 process, as on Linux.
 Plain lowering would read and write one byte per system call. On a busy Mac
-a plain [input filter](native/bind_input.lyr) took 3.7 seconds for the driver's
+a plain [input filter](trim/trim.lyr) took 3.7 seconds for the driver's
 source, and the buffered one takes 0.03 seconds.
 
 ### Filters through Coda
