@@ -1,0 +1,49 @@
+// A field behind a loan where the type needed is that of the field itself, as the result
+// box u8 of p.name. A field that copies is read. One that owns would move out, and by
+// chapter 26 no loan permits that:
+//
+//   let steal : ref person -> box u8 := | p -> p.name
+//
+// The checker says so only where a type asks for the value. Without one, as in
+// let q := p.name;, chapter 26 lends the field instead, which is unsupported yet, see
+// project_field. An element moves out of nothing at all, see elements.lyr.
+
+// Whether the type needed would take an owner out of a loan.
+let takes_lent :=
+  | (b e : bytes) (node target how : u32) : bool -> match true with
+    | _ when opposite (projects b node)      -> false
+    | _ when opposite (how = use_consume)    -> false
+    | _ when type_kind e target = type_meta  -> false
+    | _ when reads_element b e node          -> false
+    | _ when opposite (behind_loan b e node) -> false
+    | _ -> opposite (copyable e (selected_type b e node))
+
+// Whether a loan stands on the way to a field.
+let behind_loan :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let receiver := lent_node b e (first_child b node);
+    let held     := selected_type b e receiver;
+    match true with
+      | _ when type_kind e held = type_ref    -> true
+      | _ when type_kind e held = type_mut    -> true
+      | _ when opposite (projects b receiver) -> false
+      | _ when elaborate_step e 0             -> behind_loan b e receiver
+      | _                                     -> false
+  )
+
+// The path is read as for a shared loan, so an error on the way is found first, and so is
+// a field of another type than the one needed.
+let refuse_taken :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let field := resolve e (synth b e node use_shared);
+    match true with
+      | _ when elaborate_failed e -> false
+      | _ when opposite (meets_expected e target field) -> false
+      | _ -> 0 < leaves_place e field (step_start b node)
+  )
+
+// Where a path takes its last part: the name of a field, or the whole path of an index.
+let step_start :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_index with
+    | true  -> node_start b node
+    | false -> node_start b (next_sibling b (first_child b node))

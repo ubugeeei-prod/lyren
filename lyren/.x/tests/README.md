@@ -61,7 +61,7 @@ effects still have to do, and counts them.
 | INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr), [inputs](inference/rank/inputs.lyr), [uses](inference/rank/uses.lyr) |
 | INF.DOMAIN | [Check a known domain](../spec/10-elaboration.md#check-a-known-domain) | [Names](inference/domains/names.lyr), [clause values](inference/domains/values.lyr) |
 | INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lyr), [clauses](inference/names/clauses.lyr), [signatures](inference/names/signatures.lyr) |
-| MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lyr), [Places](ownership/projections/places.lyr), [Defaults](ownership/projections/defaults.lyr), [Results](ownership/projections/results.lyr) |
+| MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lyr), [Places](ownership/projections/places.lyr), [Defaults](ownership/projections/defaults.lyr), [What a loan keeps](ownership/projections/kept.lyr), [Results](ownership/projections/results.lyr) |
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lyr), [Places](ownership/evidence/places.lyr), [Joins](ownership/evidence/joins.lyr), [Guards](ownership/evidence/guards.lyr) |
 | MEM.ALLOC | [Placement and costs](../spec/21-resources.md#placement-and-costs), [placement](../spec/25-placement.md) | [Storage](ownership/allocation/storage.lyr), [escapes](ownership/allocation/escapes.lyr), [owners](ownership/allocation/owners.lyr), [values](ownership/allocation/values.lyr), [vectors](ownership/allocation/vectors.lyr), [their bounds](ownership/allocation/vector_bounds.lyr), [fields of their elements](ownership/allocation/vector_fields.lyr), [their functions](ownership/allocation/vector_functions.lyr), [their loans](ownership/allocation/vector_lent.lyr), [those in fields](ownership/allocation/vector_places.lyr) and [their elements](ownership/allocation/vector_field_parts.lyr) and [guards](ownership/allocation/vector_field_guards.lyr), [those that a function changes](ownership/allocation/vector_fields_lent.lyr), [their last elements](ownership/allocation/vector_pops.lyr), [their regions](ownership/allocation/vector_regions.lyr), [their views](ownership/allocation/vector_views.lyr), legacy [regions](ownership/allocation/regions.lyr), [pins](ownership/allocation/pins.lyr), [futures](ownership/allocation/futures.lyr) |
 | MEM.CHECK | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [external boundaries](../spec/35-abi.md), [model checks](../spec/23-provenance.md) | Legacy [machine](ownership/validation/machine.lyr), [boundaries](ownership/validation/boundaries.lyr), [models](ownership/validation/models.lyr) |
@@ -340,17 +340,15 @@ fails shows its exit status, never a verdict.
   RUN.UNIT.017 observes, and so are `result_mismatch` and `input_mismatch`, as
   INF.NAME.018 and 019 observe. An input that does not fit the written signature is
   `type` at that input, as INF.NAME.031 and INF.PAT.028 observe, and `missing_awaitable`
-  is type at the `.await` of a value that
-  is no future, as INF.PROJ.011 observes. A race without a child is `type` at
-  the call and one whose children give different types at the child that
-  differs, so `empty_race` and `race_domain` are type, as EFF.BATCH.252 and 256
-  observe. A postfix `?` after a value that
-  is no result is `type` at the operand, so `expected_result` is type, as
-  EFF.FAIL.015 and INF.PIPE.015 observe. A label that a record does not
-  declare, in a projection or a pattern, and a field of a scalar are
-  `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
-  and TYP.MATCH.017 observe, and a record pattern by position is `type` at
-  it, so `pattern_labels` is type, as TYP.MATCH.018 observes. A pattern
+  is type at the `.await` of a value that is no future, as INF.PROJ.011 observes. A race
+  without a child is `type` at the call and one whose children give different types at
+  the child that differs, so `empty_race` and `race_domain` are type, as EFF.BATCH.252
+  and 256 observe. A postfix `?` after a value that is no result is `type` at the
+  operand, so `expected_result` is type, as EFF.FAIL.015 and INF.PIPE.015 observe. A
+  label that a record does not declare, in a projection or a pattern, and a field of a
+  scalar are `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018 and
+  TYP.MATCH.017 observe, and a record pattern by position is `type` at it, so
+  `pattern_labels` is type, as TYP.MATCH.018 observes. A pattern
   that has another shape than what it matches, or states another type, is
   `type` at the pattern, so `pattern_shape` and `pattern_domain` are type,
   as INF.PAT.005 and 007 observe. A pipeline whose stage does not take its
@@ -371,9 +369,10 @@ fails shows its exit status, never a verdict.
   are `type` at it, so `endpoint_mismatch` and `out_of_range` are type, as
   RUN.PROG.210 and 212 observe; `inconsistent_index`, `blocked_index`, `index_mismatch`
   and `unstable_index` are type (INF.INDEX.006/031, TYP.INDEX.002/003). An argument that
-  none at all, is `type` at it, so `constructor_conflict` and `missing_constructor` are
-  type, as INF.KIND.021 and 017 observe, and a name in braces that the function does not
-  bind is an `input_mismatch` at that name, as INF.KIND.031 observes. A use of a place
+  proposes another constructor than an earlier one, or none at all, is `type` at it, so
+  `constructor_conflict` and `missing_constructor` are type, as INF.KIND.021 and 017
+  observe, and a name in braces that the function does not bind is an `input_mismatch`
+  at that name, as INF.KIND.031 observes. A use of a place
   that an earlier use moved is `ownership` at that use, so `use_after_move` is ownership,
   as INF.PROJ.020 and TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline
   moved the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took the
@@ -385,8 +384,10 @@ fails shows its exit status, never a verdict.
   a loan of the frame it leaves is `ownership` at the payload, so `escaping_loan` is
   ownership, as EFF.FAIL.073 observes. A write to a place that `mut` did not bind is `ownership` at the write, so
   `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one through a shared
-  loan is `type` there, so `shared_place` is type, as RUN.PROG.131 observes. A read of a
-  cell whose contents do not copy is `ownership` at the call, so `missing_copy` is
+  loan is `type` there, so `shared_place` and `shared_to_exclusive` are type
+  (RUN.PROG.131, MEM.PROJ.012). An owner that would leave a loan or an element is
+  `ownership` at that part, so `move_from_borrow` is ownership (MEM.PROJ.010). A read of
+  a cell whose contents do not copy is `ownership` at the call, so `missing_copy` is
   ownership, as RUN.PROG.113 observes. An owner that a function would copy is `copy` at
   the argument, so `copied_owner` is copy, as MEM.OWN.118 observes. A cell that a task
   would share is `ownership` at its name in the future, so `missing_sync` is ownership,
@@ -412,10 +413,10 @@ fails shows its exit status, never a verdict.
   operator, so `unbound_operator` is operator, as PRF.REL.031 observes. An escape that an
   ordinary string does not know, or that names no scalar, is `literal` at its backslash,
   so `invalid_escape` is literal (SYN.LIT.413). A rule without a word stays `pending`.
-- The group filter runs first, so its line must hold instead when it does not
-  accept the unit. A value of the running program where `comptime` needs a
-  known one is `stage` at that value, so `runtime_value` is stage, as
-  EFF.STAGE.018 and 019 observe.
+- The group filter runs first, so its line must hold instead when it does not accept the
+  unit. A value of the running program where `comptime` needs a known one is `stage` at
+  that value, so `runtime_value` is stage, as EFF.STAGE.018 and 019 observe. A call that
+  nothing shows to end is `termination` there (RUN.PROG.208).
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection never earns a pass.
 
