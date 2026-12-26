@@ -31,7 +31,10 @@ recovered
   Then the step keeps its first reading, as in `let x := g (1 + )` above `h x`.
 
 Steps with errors that stand in each other are read again more often with each level.
-A unit has four times its tokens and 4,096 more for that. Behind them each step keeps
-its first reading, so the work stays linear.
+So a unit may read about twice its own size again, and a small one some more. Behind
+that each step keeps its first reading, so the work stays linear. The size counts bytes
+as well as tokens, since a long string is a single token. One test of
+[the server](../../tests/compiler/lsp/next_checks.lyr) has 16,000 lines below a step far
+to the right, and a text of 110,000 bytes in six groups that each lack a `;`.
 
 [steps.txt](../../tests/compiler/syntax/steps.txt) holds the cases.
