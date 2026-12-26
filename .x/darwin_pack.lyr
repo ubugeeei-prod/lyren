@@ -19,6 +19,7 @@ let place := new (
 
 // What a queue has jobs for, see workers.lyr.
 let stage := (
+  | module_writers
   | slow_coda
   | fast_coda
   | writer_tools    standing
@@ -36,7 +37,8 @@ let main :=
     let jobs   := jobs_of (arg 4);
     let units  := append (under work "units\t") (under work "objects\t");
     let _      := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
-    let _      := build_coda at jobs;
+    let _      := build_writers at jobs;
+    let _      := build_coda    at jobs;
     let _      := log (cat (literal "Parallel build x") (digits jobs) (lf 0));
     let old    := judge previous work (makers at);
     let _      := run_stage (writer_tools old)    writer_tool_count jobs;
@@ -96,6 +98,30 @@ let check_directory :=
     | 0 -> i
     | _ when get (b, i) < 32 -> fail "Control byte in directory.\n"
     | _                      -> check_directory b (i + 1)
+
+// Build the five module writer filters before Coda so full-dialect modules in Coda
+// can lower during boot, or reuse them from the previous install when unchanged.
+let build_writers :=
+  | (at : place) (jobs : u32) : u32 -> (
+    let place (work := work, previous := previous, ..) := at;
+    let dest := writers_dir work;
+    let _    := system_call "/bin/mkdir\t-m\t700\t" dest;
+    match file_exists (under (coda_dir work) "aarch64_macos") with
+      | true  -> match length previous with
+        | 0 -> run_stage module_writers writer_count jobs
+        | _ -> link_writers (under previous "workspace-tools/") dest 0
+      | false -> run_stage module_writers writer_count jobs
+  )
+
+let link_writers :=
+  | (tools dest i : u32) : u32 -> match writer_count - i with
+    | 0 -> 0
+    | _ -> (
+      let (name, _) := writer_spec i;
+      let pair := cat (append tools (literal name)) (literal "\t") dest;
+      let _    := system_call "/bin/ln\t" pair;
+      link_writers tools dest (i + 1)
+    )
 
 // A directory of programs from an earlier boot is still right, because its key has
 // the texts of C0 and Coda.
@@ -210,6 +236,7 @@ let identify :=
 // A worker joins the text of its unit itself, because it has its own record file.
 let do_job :=
   | (at : place) (all : stage) (i : u32) : u32 -> match all with
+    | module_writers      -> make_writer at i
     | slow_coda           -> make_slowly at i
     | fast_coda           -> make_again  at i
     | writer_tools old    -> build_unit  at old (writer_darwin_index i)
@@ -222,6 +249,14 @@ let writer_darwin_index :=
     | 2 -> 9 + filter_count + 0
     | 3 -> 9 + filter_count + 11
     | _ -> 9 + filter_count + 5
+
+let make_writer :=
+  | (at : place) (i : u32) : u32 -> (
+    let place (work := work, ..) := at;
+    let (name, paths) := writer_spec i;
+    let object := process_object at name (filter_text 0 paths);
+    link_object at (writers_dir work) name object
+  )
 
 let make_slowly :=
   | (at : place) (i : u32) : u32 -> (
@@ -263,8 +298,8 @@ let is_writer_darwin :=
 
 let build_unit :=
   | (at : place) (old : standing) (i : u32) : u32 -> (
-    let place (dir := dir, ..) := at;
-    let (name, kind, unit) := darwin_unit dir i;
+    let place (work := work, ..) := at;
+    let (name, kind, unit) := darwin_unit (writers_dir work) i;
     apple_process at old kind name unit
   )
 
