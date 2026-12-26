@@ -132,6 +132,15 @@ largest numbers, shifts by the width and halves with a carry.
 interpreter uses. Suite 3 starts it, and once more with one changed result, a
 row that the program has to name.
 
+[floats.json](floats.json) has 464 results of the arithmetic on
+[binary32 and binary64](../../../../coda/graph/floats.lyr), and
+[conversions.json](conversions.json) has 336 between those and words. No module can have a
+float yet. The results come from a program in Python that computes with integers and
+fractions only, so no float of a processor has a part in them. They cover ties, the
+subnormal numbers, both ends of each exponent, signed zeros, NaNs with other bits, and the
+last number on each side that a word can hold. [floats.lyr](floats.lyr) computes each row,
+and suite 3 starts it as it does for the numbers.
+
 An answer that is a result or a trap also has to come from WebAssembly. The
 suite compiles the module and runs it in the
 [engine of the Wasm suite](../../wasm/README.md#execution-in-the-reference-engine),

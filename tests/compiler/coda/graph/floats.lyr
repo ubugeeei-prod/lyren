@@ -1,0 +1,154 @@
+// Compute every row of floats.json with floats.lyr. A row has an operation, the type of
+// its inputs, the type of its result, the halves of the inputs and those of the result,
+// or "trap". A word of 32 bits has one half. Print the number of each row that differs.
+let env.memory := 15
+
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.words
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.deps.coda.graph.number
+
+let env.deps.coda.graph.floats
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc places.extent;
+    let _ := text.open b;
+    let _ := text.take b 91;
+    match rows b 1 0 with
+      | 0 -> 0
+      | _ -> write 256
+  )
+
+// Return how many rows differ.
+let rows :=
+  | (b : bytes) (n wrong : u32) : u32 -> (
+    let differing := match row b with
+      | true  -> wrong
+      | false -> (
+        let _ := text.decimal n;
+        let _ := write 10;
+        wrong + 1
+      );
+    match text.after_item b with
+      | text.another  -> rows b (n + 1) differing
+      | text.finished -> differing
+  )
+
+// Whether the operation gives what the row says.
+let row :=
+  | (b : bytes) : bool -> (
+    let _    := text.take b 91;
+    let _    := text.string b;
+    let op   := operation b;
+    let _    := text.take b 44;
+    let from := type_here b;
+    let _    := text.take b 44;
+    let to   := type_here b;
+    let (al, ah)         := word b from;
+    let (bl, bh)         := second b op from;
+    let (end, low, high) := floats.compute op from to al ah bl bh;
+    let _     := text.take b 44;
+    let right := match text.peek b with
+      | 34 -> (
+        let _ := text.string b;
+        match end with
+          | number.trapped -> true
+          | number.defined -> false
+      )
+      | _  -> (
+        let (wl, wh) := word_here b to;
+        match end with
+          | number.trapped -> false
+          | number.defined -> number.equal low high wl wh = 1
+      );
+    let _ := text.take b 93;
+    right
+  )
+
+// The operation whose name was read last.
+let operation :=
+  | (b : bytes) : words.floating -> match size b with
+    | _ when is_named b "fadd"      -> words.fadd
+    | _ when is_named b "fsub"      -> words.fsub
+    | _ when is_named b "fmul"      -> words.fmul
+    | _ when is_named b "fdiv"      -> words.fdiv
+    | _ when is_named b "fsqrt"     -> words.fsqrt
+    | _ when is_named b "feq"       -> words.feq
+    | _ when is_named b "flt"       -> words.flt
+    | _ when is_named b "fle"       -> words.fle
+    | _ when is_named b "bits"      -> words.bits
+    | _ when is_named b "from_bits" -> words.from_bits
+    | _ when is_named b "from_u"    -> words.from_u
+    | _ when is_named b "from_s"    -> words.from_s
+    | _ when is_named b "widen"     -> words.widen
+    | _ when is_named b "narrow"    -> words.narrow
+    | _ when is_named b "to_u"      -> words.to_u
+    | _ when is_named b "to_s"      -> words.to_s
+    | _                             -> text.stop "unknown operation" |> no_operation
+
+let no_operation :=
+  | (_ : u32) : words.floating -> words.bits
+
+let is_named :=
+  | (b name : bytes) : bool -> match cells.load b places.string_size with
+    | _ when cells.load b places.string_size = size name -> has_letters b name 0
+    | _                                                  -> false
+
+let has_letters :=
+  | (b name : bytes) (i : u32) : bool -> match i with
+    | _ when i = size name -> true
+    | _ when get (b, places.string + i) = get (name, i) -> has_letters b name (i + 1)
+    | _                                                 -> false
+
+let type_here :=
+  | (b : bytes) : u32 -> (
+    let _ := text.string b;
+    match size b with
+      | _ when is_named b "i32" -> 0
+      | _ when is_named b "i64" -> 1
+      | _ when is_named b "f32" -> 2
+      | _ when is_named b "f64" -> 3
+      | _                       -> text.stop "unknown type"
+  )
+
+let second :=
+  | (b : bytes) (op : words.floating) (type : u32) : (u32, u32) -> match op with
+    | words.fadd      -> word b type
+    | words.fsub      -> word b type
+    | words.fmul      -> word b type
+    | words.fdiv      -> word b type
+    | words.feq       -> word b type
+    | words.flt       -> word b type
+    | words.fle       -> word b type
+    | words.fsqrt     -> (0, 0)
+    | words.bits      -> (0, 0)
+    | words.from_bits -> (0, 0)
+    | words.from_u    -> (0, 0)
+    | words.from_s    -> (0, 0)
+    | words.widen     -> (0, 0)
+    | words.narrow    -> (0, 0)
+    | words.to_u      -> (0, 0)
+    | words.to_s      -> (0, 0)
+
+let word :=
+  | (b : bytes) (type : u32) : (u32, u32) -> (
+    let _ := text.take b 44;
+    word_here b type
+  )
+
+let word_here :=
+  | (b : bytes) (type : u32) : (u32, u32) -> (
+    let low := text.signed b;
+    match type % 2 with
+      | 0 -> (low, 0)
+      | _ -> (
+        let _ := text.take b 44;
+        (low, text.signed b)
+      )
+  )

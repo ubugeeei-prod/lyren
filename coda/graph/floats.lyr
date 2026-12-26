@@ -1,0 +1,523 @@
+// Arithmetic on binary32 and binary64 with words of 32 bits, since S0 has no floats. Each
+// operation rounds its exact result once, to the nearest float and in a tie to the even
+// one. Subnormal numbers stay. A NaN that an operation gives is the positive quiet one
+// with no other bit in its fraction.
+//
+// A float is its low and its high word, as a word of 64 bits is in number.lyr, and an f32
+// has a high word of 0. A type is a number as in words.lyr. 0 is i32, 1 is i64, 2 is f32
+// and 3 is f64.
+let env.package.graph.words
+
+let env.package.graph.number
+
+// The result of type `to` for inputs of type `from`. An operation with one input does not
+// read the second. Only a float without a word of the type traps.
+let {pub} compute :=
+  | (op : words.floating) (from to al ah bl bh : u32) : (number.outcome, u32, u32) ->
+    match op with
+      | words.fadd  -> add from al ah bl bh
+      | words.fsub  -> subtract from al ah bl bh
+      | words.fmul  -> multiply from al ah bl bh
+      | words.fdiv  -> divide from al ah bl bh
+      | words.fsqrt -> root from al ah
+      | words.feq   -> match compare from al ah bl bh with
+        | equal     -> (number.defined, 1, 0)
+        | below     -> (number.defined, 0, 0)
+        | above     -> (number.defined, 0, 0)
+        | unordered -> (number.defined, 0, 0)
+      | words.flt   -> match compare from al ah bl bh with
+        | below     -> (number.defined, 1, 0)
+        | equal     -> (number.defined, 0, 0)
+        | above     -> (number.defined, 0, 0)
+        | unordered -> (number.defined, 0, 0)
+      | words.fle   -> match compare from al ah bl bh with
+        | below     -> (number.defined, 1, 0)
+        | equal     -> (number.defined, 1, 0)
+        | above     -> (number.defined, 0, 0)
+        | unordered -> (number.defined, 0, 0)
+      | words.bits  -> (number.defined, al, ah)
+      | words.from_bits -> (number.defined, al, ah)
+      | words.from_u    -> from_amount to   0  al ah
+      | words.from_s    -> from_signed from to al ah
+      | words.widen     -> convert from to al ah
+      | words.narrow    -> convert from to al ah
+      | words.to_u      -> to_unsigned from to al ah
+      | words.to_s      -> to_signed   from to al ah
+
+let add :=
+  | (type al ah bl bh : u32) : (number.outcome, u32, u32) -> (
+    let (left,  s, e, xl, xh) := parts type al ah;
+    let (right, t, f, yl, yh) := parts type bl bh;
+    match left with
+      | nan -> quiet type
+      | infinite -> match right with
+        | nan -> quiet type
+        | infinite -> match s + t with
+          | 1 -> quiet type
+          | _ -> (number.defined, al, ah)
+        | zero     -> (number.defined, al, ah)
+        | finite   -> (number.defined, al, ah)
+      | zero     -> match right with
+        | nan      -> quiet type
+        | infinite -> (number.defined, bl, bh)
+        | zero     -> signed type (s * t) 0 0
+        | finite   -> (number.defined, bl, bh)
+      | finite   -> match right with
+        | nan      -> quiet type
+        | infinite -> (number.defined, bl, bh)
+        | zero     -> (number.defined, al, ah)
+        | finite -> match is_smaller e xl xh f yl yh with
+          | false -> join type s e xl xh (s + t) (e - f) yl yh
+          | true  -> join type t f yl yh (s + t) (f - e) xl xh
+  )
+
+// The other sign of a NaN makes no difference to the sum.
+let subtract :=
+  | (type al ah bl bh : u32) : (number.outcome, u32, u32) -> match type with
+    | 2 -> add type al ah (bl + sign_bit) bh
+    | _ -> add type al ah bl (bh + sign_bit)
+
+let multiply :=
+  | (type al ah bl bh : u32) : (number.outcome, u32, u32) -> (
+    let (left,  s, e, xl, xh) := parts type al ah;
+    let (right, t, f, yl, yh) := parts type bl bh;
+    let sign := (s + t) % 2;
+    match left with
+      | nan -> quiet type
+      | infinite -> match right with
+        | nan      -> quiet type
+        | infinite -> infinity type sign
+        | zero     -> quiet type
+        | finite   -> infinity type sign
+      | zero     -> match right with
+        | nan      -> quiet type
+        | infinite -> quiet type
+        | zero     -> signed type sign 0 0
+        | finite   -> signed type sign 0 0
+      | finite   -> match right with
+        | nan      -> quiet type
+        | infinite -> infinity type sign
+        | zero     -> signed type sign 0 0
+        | finite   -> product type sign (e + f - middle) xl xh yl yh
+  )
+
+let divide :=
+  | (type al ah bl bh : u32) : (number.outcome, u32, u32) -> (
+    let (left,  s, e, xl, xh) := parts type al ah;
+    let (right, t, f, yl, yh) := parts type bl bh;
+    let sign := (s + t) % 2;
+    match left with
+      | nan -> quiet type
+      | infinite -> match right with
+        | nan      -> quiet type
+        | infinite -> quiet type
+        | zero     -> infinity type sign
+        | finite   -> infinity type sign
+      | zero     -> match right with
+        | nan      -> quiet type
+        | infinite -> signed type sign 0 0
+        | zero     -> quiet type
+        | finite   -> signed type sign 0 0
+      | finite   -> match right with
+        | nan      -> quiet type
+        | infinite -> signed type sign 0 0
+        | zero     -> infinity type sign
+        | finite   -> quotient type sign (e + middle - f) xl xh yl yh
+  )
+
+let root :=
+  | (type low high : u32) : (number.outcome, u32, u32) -> (
+    let (kind, sign, e, xl, xh) := parts type low high;
+    match kind with
+      | nan  -> quiet type
+      | zero -> (number.defined, low, high)
+      | infinite -> match sign with
+        | 0 -> (number.defined, low, high)
+        | _ -> quiet type
+      | finite   -> match sign with
+        | 0 -> root_of type e xl xh
+        | _ -> quiet type
+  )
+
+// How two floats stand to each other. The two zeros are equal, and a NaN is neither
+// equal to a float nor below or above one, itself included.
+let relation := (
+  | below
+  | equal
+  | above
+  | unordered
+)
+
+let compare :=
+  | (type al ah bl bh : u32) : relation -> (
+    let (left,  s, _, _, _) := parts type al ah;
+    let (right, t, _, _, _) := parts type bl bh;
+    let (xl, xh) := without_sign type al ah;
+    let (yl, yh) := without_sign type bl bh;
+    match left with
+      | nan      -> unordered
+      | infinite -> compare_with right s xl xh t yl yh
+      | zero     -> compare_with right s xl xh t yl yh
+      | finite   -> compare_with right s xl xh t yl yh
+  )
+
+// The nearest float to a word with a sign. The word has the type `from`.
+let from_signed :=
+  | (from to low high : u32) : (number.outcome, u32, u32) -> match from with
+    | 0 -> match low / sign_bit with
+      | 0 -> from_amount to 0 low 0
+      | _ -> from_amount to 1 (0 - low) 0
+    | _ -> match high / sign_bit with
+      | 0 -> from_amount to 0 low high
+      | _ -> (
+        let (l, h) := number.opposite low high;
+        from_amount to 1 l h
+      )
+
+// The word of type `to` that a float gives without its fraction. A NaN and a number
+// outside of the words trap.
+let to_unsigned :=
+  | (from to low high : u32) : (number.outcome, u32, u32) -> (
+    let (end, sign, l, h) := whole from low high;
+    match end with
+      | number.trapped -> (number.trapped, 0, 0)
+      | number.defined -> match sign with
+        | _ when number.equal l h 0 0 = 1 -> (number.defined, 0, 0)
+        | 1 -> (number.trapped, 0, 0)
+        | _ -> match to with
+          | 0 when 0 < h -> (number.trapped, 0, 0)
+          | _            -> (number.defined, l, h)
+  )
+
+let to_signed :=
+  | (from to low high : u32) : (number.outcome, u32, u32) -> (
+    let (end, sign, l, h) := whole from low high;
+    match end with
+      | number.trapped -> (number.trapped, 0, 0)
+      | number.defined -> match to with
+        | 0 -> match h with
+          | 0 when l < sign_bit + sign -> (number.defined, with_sign sign l, 0)
+          | _                          -> (number.trapped, 0, 0)
+        | _ -> match h with
+          | _ when h < sign_bit -> wide_with_sign sign l h
+          | _ when sign * number.equal l h 0 sign_bit = 1 ->
+            (number.defined, 0, sign_bit)
+          | _                                             -> (number.trapped, 0, 0)
+  )
+
+// The same number in the other type, or the nearest one there.
+let convert :=
+  | (from to low high : u32) : (number.outcome, u32, u32) -> (
+    let (kind, sign, e, l, h) := parts from low high;
+    match kind with
+      | nan      -> quiet to
+      | infinite -> infinity to sign
+      | zero     -> signed to sign 0 0
+      | finite   -> round to sign e l h
+  )
+
+// What the bits of a float say. The amount of a finite one is
+//
+//   significand / 2^63 * 2^(exponent - middle)
+//
+// where the highest of the 64 bits of the significand is 1. So no exponent of a product,
+// a quotient or a root is below 0.
+let class := (
+  | nan
+  | infinite
+  | zero
+  | finite
+)
+
+let middle   := 16384
+
+let sign_bit := 2147483648
+
+// Return the sign, the exponent and the halves of the significand behind the kind.
+let parts :=
+  | (type low high : u32) : (class, u32, u32, u32, u32) -> (
+    let sign := sign_of type low high;
+    let (l, h) := without_sign type low high;
+    let field := match type with
+      | 2 -> l / 8388608
+      | _ -> h / 1048576;
+    let (fl, fh) := match type with
+      | 2 -> (0, l * 256)
+      | _ -> number.left l h 11;
+    let least := least_exponent type;
+    match field with
+      | 0 -> match fl with
+        | 0 when fh = 0 -> (zero, sign, 0, 0, 0)
+        | _ -> (
+          let (e, sl, sh) := raise least fl fh;
+          (finite, sign, e, sl, sh)
+        )
+      | _ when field = last_field type -> match fl with
+        | 0 when fh % sign_bit = 0 -> (infinite, sign, 0, 0, 0)
+        | _                        -> (nan, 0, 0, 0, 0)
+      | _ -> (finite, sign, least + field - 1, fl, fh % sign_bit + sign_bit)
+  )
+
+let sign_of :=
+  | (type low high : u32) : u32 -> match type with
+    | 2 -> low / sign_bit
+    | _ -> high / sign_bit
+
+let without_sign :=
+  | (type low high : u32) : (u32, u32) -> match type with
+    | 2 -> (low % sign_bit, 0)
+    | _ -> (low, high % sign_bit)
+
+// The exponent of the least normal number, which the subnormal ones share.
+let least_exponent :=
+  | (type : u32) : u32 -> match type with
+    | 2 -> middle - 126
+    | _ -> middle - 1022
+
+// The field of the exponent in an infinity and in a NaN.
+let last_field :=
+  | (type : u32) : u32 -> match type with
+    | 2 -> 255
+    | _ -> 2047
+
+// Move the highest bit of a significand to its place.
+let raise :=
+  | (e low high : u32) : (u32, u32, u32) -> match high with
+    | 0 -> raise_by 16 (e - 32) 0 low
+    | _ -> raise_by 16 e low high
+
+let raise_by :=
+  | (step e low high : u32) : (u32, u32, u32) -> match step with
+    | 0 -> (e, low, high)
+    | _ when high < number.power (32 - step) -> (
+      let (l, h) := number.left low high step;
+      raise_by (step / 2) (e - step) l h
+    )
+    | _                                      -> raise_by (step / 2) e low high
+
+let signed :=
+  | (type sign low high : u32) : (number.outcome, u32, u32) -> match type with
+    | 2 -> (number.defined, low + sign * sign_bit, high)
+    | _ -> (number.defined, low, high + sign * sign_bit)
+
+let infinity :=
+  | (type sign : u32) : (number.outcome, u32, u32) -> match type with
+    | 2 -> signed type sign 2139095040 0
+    | _ -> signed type sign 0 2146435072
+
+let quiet :=
+  | (type : u32) : (number.outcome, u32, u32) -> match type with
+    | 2 -> (number.defined, 2143289344, 0)
+    | _ -> (number.defined, 0, 2146959360)
+
+// The float nearest to a number. The lowest bit of the significand can also stand for
+// anything between 0 and it that the number has beside the other bits. Below the least
+// exponent a float has fewer bits.
+let round :=
+  | (type sign e low high : u32) : (number.outcome, u32, u32) -> (
+    let least := least_exponent type;
+    let rest  := match type with
+      | 2 -> 38
+      | _ -> 9;
+    let (short, beyond) := match e with
+      | _ when e < least -> (least - e, 0)
+      | _                -> (0, e - least);
+    let (l, h)   := jam (rest + short) low high;
+    let (ql, qh) := number.right l h 2;
+    let up := match l % 4 with
+      | 3 -> 1
+      | 2 -> ql % 2
+      | _ -> 0;
+    match beyond with
+      | _ when last_field type < beyond + 2 -> infinity type sign
+      | _ -> match type with
+        | 2 -> signed type sign (beyond * 8388608 + ql + up) 0
+        | _ -> (
+          let sum := ql + up;
+          signed type sign sum (beyond * 1048576 + qh + number.truth (sum < up))
+        )
+  )
+
+// Shift to the right. If a bit that falls out is 1, the lowest one becomes 1.
+let jam :=
+  | (n low high : u32) : (u32, u32) -> match n with
+    | 0             -> (low, high)
+    | _ when 63 < n -> (1 - number.equal low high 0 0, 0)
+    | _ -> (
+      let (l, h)   := number.right low high n;
+      let (fl, fh) := number.left  low high (64 - n);
+      (mark l (1 - number.equal fl fh 0 0), h)
+    )
+
+let mark :=
+  | (low lost : u32) : u32 -> match low % 2 with
+    | 0 -> low + lost
+    | _ -> low
+
+let is_smaller :=
+  | (e xl xh f yl yh : u32) : bool -> match e with
+    | _ when e = f -> number.below xl xh yl yh = 1
+    | _            -> e < f
+
+// Add a number that is not greater and has an exponent smaller by d. The signs differ if
+// their sum is 1. The ten lowest bits of a significand are 0 behind the first shift. So
+// what falls out of the smaller one stands far enough behind the last bit of a float.
+let join :=
+  | (type sign e xl xh signs d yl yh : u32) : (number.outcome, u32, u32) -> (
+    let (al, ah) := number.right xl xh 1;
+    let (bl, bh) := jam (d + 1) yl yh;
+    match signs with
+      | 1 -> (
+        let (l, h) := number.minus al ah bl bh;
+        match l with
+          | 0 when h = 0 -> (number.defined, 0, 0)
+          | _            -> settle type sign (e + 1) l h
+      )
+      | _ -> (
+        let (l, h) := number.plus al ah bl bh;
+        settle type sign (e + 1) l h
+      )
+  )
+
+// Round a number whose significand can begin with zeros.
+let settle :=
+  | (type sign e low high : u32) : (number.outcome, u32, u32) -> (
+    let (f, l, h) := raise e low high;
+    round type sign f l h
+  )
+
+// The product of both significands has 127 or 128 bits.
+let product :=
+  | (type sign e xl xh yl yh : u32) : (number.outcome, u32, u32) -> (
+    let (al, ah) := number.product xl yl;
+    let (bl, bh) := number.product xl yh;
+    let (cl, ch) := number.product xh yl;
+    let (dl, dh) := number.product xh yh;
+    let (ml, mh) := number.plus bl bh cl ch;
+    let (nl, nh) := number.plus ml mh ah 0;
+    let carry := number.below ml mh bl bh + number.below nl nh ah 0;
+    let (l, h)   := number.plus dl dh nh carry;
+    let lost := 1 - number.equal al (nl % sign_bit) 0 0;
+    match h with
+      | _ when h < sign_bit -> (
+        let (tl, th) := number.left l h 1;
+        round type sign e (mark (tl + nl / sign_bit) lost) th
+      )
+      | _ -> round type sign (e + 1) (mark l (1 - number.equal al nl 0 0)) h
+  )
+
+// Divide with the 53 bits that a significand has at most, so a remainder can double.
+let quotient :=
+  | (type sign e xl xh yl yh : u32) : (number.outcome, u32, u32) -> (
+    let (al, ah) := number.right xl xh 11;
+    let (bl, bh) := number.right yl yh 11;
+    let less := number.below al ah bl bh;
+    let (rl, rh) := number.left al ah less;
+    let (l, h)   := quotient_bits rl rh bl bh 0 0 64;
+    round type sign (e - less) l h
+  )
+
+// One bit of the quotient after the other. The remainder is below twice the divisor.
+let quotient_bits :=
+  | (rl rh bl bh ql qh count : u32) : (u32, u32) -> match count with
+    | 0 -> (mark ql (1 - number.equal rl rh 0 0), qh)
+    | _ -> (
+      let high := qh * 2 + ql / sign_bit;
+      match number.below rl rh bl bh with
+        | 1 -> quotient_bits (rl * 2) (rh * 2 + rl / sign_bit) bl bh
+          (ql * 2) high (count - 1)
+        | _ -> (
+          let (l, h) := number.minus rl rh bl bh;
+          quotient_bits (l * 2) (h * 2 + l / sign_bit) bl bh
+            (ql * 2 + 1) high (count - 1)
+        )
+    )
+
+// The root of a number with an even exponent and a significand from 1 up to 4 has half
+// of the exponent. 55 bits of it are two more than a float has.
+let root_of :=
+  | (type e xl xh : u32) : (number.outcome, u32, u32) -> (
+    let (al, ah) := number.right xl xh (1 - e % 2);
+    let (l, h)   := root_bits al ah 0 0 0 0 55;
+    let (sl, sh) := number.left l h 9;
+    round type 0 (e / 2 + middle / 2) sl sh
+  )
+
+// Take two bits of the number for each bit of its root. The remainder is at most twice
+// the root that is known, so it has at most 56 bits.
+let root_bits :=
+  | (al ah rl rh ql qh count : u32) : (u32, u32) -> match count with
+    | 0 -> (mark ql (1 - number.equal rl rh 0 0), qh)
+    | _ -> (
+      // Four times the root and one more, which has to go out of the remainder.
+      let tl   := ql * 4 + 1;
+      let th   := qh * 4 + ql / 1073741824;
+      let sl   := rl * 4 + ah / 1073741824;
+      let sh   := rh * 4 + rl / 1073741824;
+      let nh   := ah * 4 + al / 1073741824;
+      let high := qh * 2 + ql / sign_bit;
+      match number.below sl sh tl th with
+        | 1 -> root_bits (al * 4) nh sl sh (ql * 2) high (count - 1)
+        | _ -> (
+          let (l, h) := number.minus sl sh tl th;
+          root_bits (al * 4) nh l h (ql * 2 + 1) high (count - 1)
+        )
+    )
+
+// The amounts come without their signs.
+let compare_with :=
+  | (right : class) (s xl xh t yl yh : u32) : relation -> match right with
+    | nan      -> unordered
+    | infinite -> order s xl xh t yl yh
+    | zero     -> order s xl xh t yl yh
+    | finite   -> order s xl xh t yl yh
+
+let order :=
+  | (s xl xh t yl yh : u32) : relation -> match number.equal xl xh yl yh with
+    | 1 -> match s with
+      | _ when s = t -> equal
+      | _ when number.equal xl xh 0 0 = 1 -> equal
+      | 1 -> below
+      | _ -> above
+    | _ -> match s with
+      | _ when s = t -> match number.below xl xh yl yh with
+        | _ when number.below xl xh yl yh = s -> above
+        | _                                   -> below
+      | 1 -> below
+      | _ -> above
+
+let from_amount :=
+  | (to sign low high : u32) : (number.outcome, u32, u32) ->
+    match number.equal low high 0 0 with
+      | 1 -> (number.defined, 0, 0)
+      | _ -> settle to sign (middle + 63) low high
+
+// The sign and the amount of a float without its fraction, if 64 bits can hold it.
+let whole :=
+  | (type low high : u32) : (number.outcome, u32, u32, u32) -> (
+    let (kind, sign, e, l, h) := parts type low high;
+    match kind with
+      | nan      -> (number.trapped, 0, 0, 0)
+      | infinite -> (number.trapped, 0, 0, 0)
+      | zero     -> (number.defined, 0, 0, 0)
+      | finite -> match e with
+        | _ when e < middle      -> (number.defined, 0, 0, 0)
+        | _ when middle + 63 < e -> (number.trapped, 0, 0, 0)
+        | _ -> (
+          let (wl, wh) := number.right l h (middle + 63 - e);
+          (number.defined, sign, wl, wh)
+        )
+  )
+
+let with_sign :=
+  | (sign amount : u32) : u32 -> match sign with
+    | 0 -> amount
+    | _ -> 0 - amount
+
+let wide_with_sign :=
+  | (sign low high : u32) : (number.outcome, u32, u32) -> match sign with
+    | 0 -> (number.defined, low, high)
+    | _ -> (
+      let (l, h) := number.opposite low high;
+      (number.defined, l, h)
+    )
