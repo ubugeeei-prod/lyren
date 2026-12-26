@@ -91,9 +91,9 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     [erasure.lyr](erasure.lyr) count `x @ 0`, `x @ 1`, `x @ q` and erased inputs.
     [claims.lyr](claims.lyr) reads what an input asks to be [proved](propositions.md).
 16. [parts.lyr](parts.lyr) tells which part of a value holds a loan.
-17. [passing.lyr](passing.lyr) moves the loans of the arguments into the parts
-    of a call's result. [stores.lyr](stores.lyr) tells which of them the call
-    may store, and [payloads.lyr](payloads.lyr) which its failure may carry.
+17. [passing.lyr](passing.lyr) moves the loans of the arguments into a call's result.
+    [stores.lyr](stores.lyr) tells which the call may store, [payloads.lyr](payloads.lyr)
+    which a failure carries, [caught_loans.lyr](caught_loans.lyr) which an attempt keeps.
 18. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.

@@ -1,0 +1,189 @@
+// The loans that the error of a kept attempt holds. A failure carries the loans of its
+// payload to the handler, and the table of loans.lyr has cut them off by then. So each
+// one that lends a place from before the scope is noted here where the failure is
+// raised, and the result of the scope holds them all in its error, as the result of a
+// call holds what each way through the call may give. Those of a place that the
+// failure drops are rejected where it is raised, see raise_loans.
+//
+// Of the errors with loans only those with texts are kept. No region names a text, so
+// what a signature says of one never asks which loan it is. A loan input has no row in
+// the table, and what it lends outlives the scope.
+
+// How often a failure may have carried a loan that no row tells.
+let caught_unseen := 57120
+
+// The rows of 20 bytes: a place, its flags, and the elements with their fields. One
+// with caught_run is no loan but the use of a name that may be or hold a function.
+let caught_count := 57124
+
+let caught_base  := 57128
+
+let caught_limit := 128
+
+let caught_run   := 32
+
+let caught_loan :=
+  | (i : u32) : u32 -> caught_base + i * 20
+
+let note_unseen :=
+  | (e : bytes) : u32 -> store_word e caught_unseen (load_word e caught_unseen + 1)
+
+// A failure raises a portion of the value whose rows start at i.
+let note_caught :=
+  | (e : bytes) (i : u32) (out : portion) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let (comes, flags) := taken_out (loan_flags e i) out;
+      let _ := match loan_holder e i with
+        | 0 when comes -> note_place e i flags
+        | _            -> 0;
+      note_caught e (i + 1) out
+    )
+
+// A name of the scope is gone at the handler. If it was a loan itself, the value has a
+// row for what that lends as well.
+let note_place :=
+  | (e : bytes) (i flags : u32) : u32 -> (
+    let place := loan_place e i;
+    match sort_of place with
+      | name_place n     -> note_owner e i n flags
+      | computed_place n -> note_owner e i n flags
+      | read_place _     -> note_unseen e
+      | no_place -> match place = place_unused with
+        | true  -> 0
+        | false -> note_unseen e
+  )
+
+// owner is the name that ends with the place, counted from one, or zero.
+let note_owner :=
+  | (e : bytes) (i owner flags : u32) : u32 -> match true with
+    | _ when owner = 0               -> note_unseen e
+    | _ when attempt_floor e < owner -> 0
+    | _ -> (
+      let kept := flags % loan_owing + flags / loan_slot % 2 * loan_slot;
+      add_caught e i (loan_place e i) kept
+    )
+
+let add_caught :=
+  | (e : bytes) (i place flags : u32) : u32 -> (
+    let elements (first, last, fields) := loan_elements e i;
+    put_caught e (place, flags) (first, last, fields)
+  )
+
+let put_caught :=
+  | (e : bytes) (loan : (u32, u32)) (part : (u32, u32, u32)) : u32 -> (
+    let count := load_word e caught_count;
+    let (place, flags)        := loan;
+    let (first, last, fields) := part;
+    match count < caught_limit with
+      | false -> note_unseen e
+      | true  -> (
+        let row := caught_loan count;
+        let _   := store_word e row place;
+        let _   := store_word e (row + 4)  flags;
+        let _   := store_word e (row + 8)  first;
+        let _   := store_word e (row + 12) last;
+        let _   := store_word e (row + 16) fields;
+        store_word e caught_count (count + 1)
+      )
+  )
+
+// A function or a future from outside the scope may raise what it captured, which
+// its name does not tell. One that the scope made has noted that where it was made. A
+// type that is still open is asked again as the scope ends.
+let note_run :=
+  | (e : bytes) (index ty : u32) : u32 -> match true with
+    | _ when opposite (index < attempt_floor e) -> 0
+    | _ when runs_nothing_late e ty             -> 0
+    | _ -> put_caught e (index + 1, caught_run) (0, 0, 0)
+
+let runs_nothing_late :=
+  | (e : bytes) (ty : u32) : bool -> match free_of e ty a_function with
+    | true  -> free_of e ty a_future
+    | false -> false
+
+let runs_caught :=
+  | (e : bytes) (i : u32) : bool -> match i < load_word e caught_count with
+    | false -> false
+    | true  -> (
+      let row  := caught_loan i;
+      let runs := match mask_has (load_word e (row + 4)) caught_run with
+        | true  -> opposite (runs_nothing_late e (binding_type e (load_word e row - 1)))
+        | false -> false;
+      match runs with
+        | true  -> true
+        | false -> runs_caught e (i + 1)
+    )
+
+// Whether nothing here tells which loans the result of an attempt holds. before and
+// first are caught_unseen and caught_count as the scope began.
+let hides_caught :=
+  | (e : bytes) (ty before first : u32) : bool -> match true with
+    | _ when opposite (loan_free e (type_first e ty)) -> true
+    | _ when loan_free e (type_second e ty)           -> false
+    | _ when opposite (free_of e (type_second e ty) a_place) -> true
+    | _ when before < load_word e caught_unseen              -> true
+    | _                                                      -> runs_caught e first
+
+// The result, whose rows start at base, holds in its error what was noted from row
+// first on. If other failures leave the scope, nothing tells which of them carried it.
+let hold_caught :=
+  | (e : bytes) (ty base first : u32) (others : bool) : u32 ->
+    match loan_free e ty with
+      | true  -> 0
+      | false -> (
+        let _     := end_value e base held_by_value false;
+        let doubt := match others with
+          | true  -> loan_doubtful
+          | false -> 0;
+        push_caught e first (2 * loan_part + doubt)
+      )
+
+let push_caught :=
+  | (e : bytes) (i marks : u32) : u32 -> match i < load_word e caught_count with
+    | false -> 0
+    | true  -> (
+      let row   := caught_loan i;
+      let flags := load_word e (row + 4);
+      let part  := elements (load_word e (row + 8), load_word e (row + 12),
+        load_word e (row + 16));
+      let made := match mask_has flags loan_doubtful with
+        | true  -> flags - loan_doubtful + with_flag marks loan_doubtful
+        | false -> flags + marks;
+      let _ := match mask_has flags caught_run with
+        | true  -> 0
+        | false -> lend_elements e (load_word e row) part held_by_value made;
+      push_caught e (i + 1) marks
+    )
+
+// The scope has ended. If other failures leave it, each row from i on may be one of
+// theirs, so the scope around it keeps those of the places from before itself.
+let end_caught :=
+  | (e : bytes) (i out : u32) (others : bool) : u32 ->
+    match i < load_word e caught_count with
+      | false -> store_word e caught_count out
+      | true  -> (
+        let row   := caught_loan i;
+        let owner := match sort_of (load_word e row) with
+          | name_place n     -> n
+          | computed_place n -> n
+          | read_place _     -> most_word
+          | no_place         -> most_word;
+        match true with
+          | _ when opposite others         -> store_word e caught_count out
+          | _ when attempt_floor e < owner -> end_caught e (i + 1) out others
+          | _ -> (
+            let flags := with_flag (load_word e (row + 4)) loan_doubtful;
+            let _     := store_word e (row + 4) flags;
+            let _     := copy_caught e row (caught_loan out) 20;
+            end_caught e (i + 1) (out + 1) others
+          )
+      )
+
+let copy_caught :=
+  | (e : bytes) (from to left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word e to (load_word e from);
+      copy_caught e (from + 4) (to + 4) (left - 4)
+    )

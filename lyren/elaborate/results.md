@@ -93,9 +93,9 @@ one at a time, and `let _ :=` drops the result whatever the failures are. A bare
 `/ fail` and the failure of a record's initializer leave the type unknown, and so
 does a type that is open where a function without a written row ends, as that of
 `fail none`. A scope that is kept is then unsupported `effects`. So is one whose
-value or payload may hold a loan or a function, since the result outlives what
-the body dropped. A record or a declared sum of plain parts, such as numbers,
-holds neither. Storage fails with [`oom`](effects.md) and a division with
+value may hold a loan or a function, or whose payload may hold a function or any loan
+but a text, since the result outlives what the body dropped. A record or a declared
+sum of plain parts, such as numbers, holds neither. Storage fails with [`oom`](effects.md) and a division with
 `zero_divisor`, so `with attempt (box 3)` is a `result (box u32) oom`.
 
 Arms do [not join their types](README.md#not-yet). So where a function or a
@@ -108,10 +108,38 @@ error. A numeral has no type of its own, so `fail 5` under a row
 of `fail u8` or an expected `result t u8` raises an octet, see
 [open numerals](rules.md). So it does under a row of `fail u8, fail bool`, where the
 octet is the only number. Under a row of two integer types it is
-unsupported. A text takes `string` at once and is unsupported
-under an expected `result t str`, while any other type of error than the
+unsupported. A text literal is a `str` in `fail "text"` if the row, or `attempt str`
+around it, has a `str` and no `string`. Elsewhere it takes `string` at once and is
+unsupported under an expected `result t str`, while any other type of error than the
 expected one is a type error.
 [EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.
+
+### Errors with a text
+
+The error of a kept scope may hold a `str`, alone or in a record or a sum:
+
+```lyren
+let check : str -> u32 -> u32 / fail str :=
+  | name 0 -> fail name
+  | _ n    -> n
+
+let main :=
+  | () -> match with (attempt str) (check "three" 0) with
+    | ok n  -> n
+    | err t -> str.len t
+```
+
+This gives 5. A failure drops what the frames on its way own, so a text of such an
+owner is rejected where it is [raised](effects.md). Any other loan that a failure
+carries is one of the result of the scope, as the result of a call keeps those that its
+type has room for. So an owner that lent a text to the error may not move while the
+result is still used. [caught_loans.lyr](caught_loans.lyr) notes these loans where they
+are raised.
+
+Unsupported `effects` is a scope that runs a function or a future from outside itself
+by its name, since the name does not tell which loan the failure would carry, and one
+with more than 128 such loans.
+[EFF.FAIL](../.x/tests/effects/failure/lent.lyr) shows each rule.
 
 ## Several failures
 
