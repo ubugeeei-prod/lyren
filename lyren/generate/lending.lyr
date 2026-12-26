@@ -168,7 +168,8 @@ let callee_use :=
     match true with
       | _ when node_kind b head = tree_select -> member_use b (first_child b head)
       | _ when opposite (node_kind b head = tree_name)       -> unclear_use
-      | _ when bound_near b head start stop syntax_node_base -> unclear_use
+      | _ when bound_near b head start stop syntax_node_base ->
+        bound_callee_use g b head start stop i
       | _ when 0 < local    -> held_use g b (local_type g (local - 1)) i
       | _ when 0 < declared -> match declared_kind g (declared - 1) with
         | 2 -> reads_place
@@ -176,6 +177,68 @@ let callee_use :=
         | _ -> unclear_use
       | _                   -> word_use (prelude_code b head)
   )
+
+// When a single local let inside the clause binds the callee before the call, read its
+// clause value directly.
+let bound_callee_use :=
+  | (g b : bytes) (head start stop i : u32) : call_use -> (
+    let bound := single_bound b head start stop syntax_node_base 0;
+    let rhs   := match bound < syntax_node_base with
+      | true  -> 0
+      | false -> bound_rhs b bound head start stop syntax_node_base;
+    match true with
+      | _ when rhs = 0                             -> unclear_use
+      | _ when opposite (node_kind b rhs = tree_clauses) -> unclear_use
+      | _ when 0 < next_sibling b (first_child b rhs)    -> unclear_use
+      | _                                                -> input_use g b rhs i
+  )
+
+let single_bound :=
+  | (b : bytes) (head start stop node found : u32) : u32 -> match true with
+    | _ when opposite (node < load_word b 20) -> found
+    | _ when node = head -> single_bound b head start stop (node + 20) found
+    | _ when opposite (node_kind b node = tree_name) ->
+      single_bound b head start stop (node + 20) found
+    | _ when node_start b node < start ->
+      single_bound b head start stop (node + 20) found
+    | _ when stop < node_end b node ->
+      single_bound b head start stop (node + 20) found
+    | _ when opposite (same_spelling b node head) ->
+      single_bound b head start stop (node + 20) found
+    | _ when heads_call b node syntax_node_base ->
+      single_bound b head start stop (node + 20) found
+    | _ when 0 < found -> 1
+    | _                -> single_bound b head start stop (node + 20) node
+
+let bound_rhs :=
+  | (b : bytes) (name head start stop node : u32) : u32 -> match true with
+    | _ when opposite (node < load_word b 20) -> 0
+    | _ when opposite (node_with b node tree_binding 0) ->
+      bound_rhs b name head start stop (node + 20)
+    | _ when node_start b node < start ->
+      bound_rhs b name head start stop (node + 20)
+    | _ when stop < node_end b node ->
+      bound_rhs b name head start stop (node + 20)
+    | _ -> (
+      let pat := first_child b node;
+      match true with
+        | _ when opposite (first_child b pat = name) ->
+          bound_rhs b name head start stop (node + 20)
+        | _ when 0 < next_sibling b name ->
+          bound_rhs b name head start stop (node + 20)
+        | _ when spans_after b (next_sibling b node) head ->
+          unwrapped b (next_sibling b pat)
+        | _ -> bound_rhs b name head start stop (node + 20)
+    )
+
+let spans_after :=
+  | (b : bytes) (sibling head : u32) : bool -> match true with
+    | _ when sibling = 0 -> false
+    | _ when node_start b sibling < node_start b head + 1 ->
+      match node_end b head < node_end b sibling + 1 with
+        | true  -> true
+        | false -> spans_after b (next_sibling b sibling) head
+    | _ -> spans_after b (next_sibling b sibling) head
 
 // Whether some node between the offsets has the spelling of a head without being one,
 // as the name of a let does. Then the head may mean that. The head of another call is

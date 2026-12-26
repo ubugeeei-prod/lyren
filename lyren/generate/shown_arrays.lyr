@@ -5,10 +5,97 @@
 // Whether main may give a value of the type, which the program prints.
 let shown_value :=
   | (g : bytes) (ty : u32) : bool -> match true with
-    | _ when is_array ty     -> prints_items g ty
+    | _ when is_array ty       -> prints_items g ty
+    | _ when ty = type_never   -> true
+    | _ when printable ty      -> true
+    | _ when shows_arrays g ty -> true
+    | _                        -> shows_boxes g ty
+
+// Whether main may give a value whose only owners are boxes that fit their slots.
+let shows_boxes :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when is_box ty                  -> box_shown g (box_held g ty)
+    | _ when opposite (holds_owner ty)  -> false
+    | _ when shows_product ty           -> false
+    | _ when packed_place < words_of ty -> false
+    | _ when is_option ty  -> box_part_shown g (option_payload g ty)
+    | _ when is_outcome ty -> match box_part_shown g (part_type g ty 0) with
+      | true  -> box_part_shown g (part_type g ty 1)
+      | false -> false
+    | _ when is_product ty -> boxes_shown g ty 0
+    | _                    -> false
+
+let box_shown :=
+  | (g : bytes) (inner : u32) : bool -> match fields_fit inner 0 with
+    | false -> false
+    | true  -> printable inner
+
+let box_part_shown :=
+  | (g : bytes) (ty : u32) : bool -> match true with
     | _ when ty = type_never -> true
     | _ when printable ty    -> true
-    | _                      -> shows_arrays g ty
+    | _                      -> shows_boxes g ty
+
+let boxes_shown :=
+  | (g : bytes) (ty index : u32) : bool -> match index = part_count g ty with
+    | true  -> true
+    | false -> match box_part_shown g (part_type g ty index) with
+      | true  -> boxes_shown g ty (index + 1)
+      | false -> false
+
+// Claim the box slots owned by main's value when outcome is zero.
+let emit_claims :=
+  | (g : bytes) (ty : u32) : u32 -> (
+    let _ := emit_text g "\n    let _ := match outcome with\n      | 0 -> (";
+    let _ := emit_claim g ty 0;
+    emit_text g "\n        0\n      )\n      | _ -> 0;"
+  )
+
+let emit_claim :=
+  | (g : bytes) (ty word : u32) : u32 -> match true with
+    | _ when opposite (owned ty) -> 0
+    | _ when is_box ty -> (
+      let _ := emit_text g "\n        let _ := claim m";
+      let _ := emit_said g word (word + 1);
+      emit_byte g 59
+    )
+    | _ when is_option ty -> (
+      let _ := emit_text g "\n        let _ := match";
+      let _ := emit_said g word (word + 1);
+      let _ := emit_text g " with | 0 -> 0 | _ -> (";
+      let _ := emit_claim g (option_payload g ty) (word + 1);
+      emit_text g " 0);"
+    )
+    | _ when is_outcome ty -> (
+      let _ := emit_text g "\n        let _ := match";
+      let _ := emit_said g word (word + 1);
+      let _ := emit_text g " with | 0 -> (";
+      let _ := emit_claim g (part_type g ty 0) (word + 1);
+      let _ := emit_text g " 0) | _ -> (";
+      let _ := emit_claim g (part_type g ty 1) (word + 1);
+      emit_text g " 0);"
+    )
+    | _ when is_product ty -> emit_part_claims g ty 0 word
+    | _                    -> 0
+
+let emit_part_claims :=
+  | (g : bytes) (ty index word : u32) : u32 -> match index = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty index;
+      let _    := emit_claim g part word;
+      emit_part_claims g ty (index + 1) (word + words_of part)
+    )
+
+// Print a box whose payload fits in its slot.
+let say_box :=
+  | (g b : bytes) (ty word : u32) : u32 -> (
+    let _ := emit_text g "\";\n      let _ := (\n        let b :=";
+    let _ := emit_said g word (word + 1);
+    let _ := emit_text g ";\n        let _ := say m \"box ";
+    let _ := say_payload g b (box_held g ty) box_word_base;
+    emit_text g "\";\n        0\n      );\n      let _ := say m \""
+  )
 
 // Whether the elements of an array print, also those of its inner arrays. A record with
 // an array in it does not yet.

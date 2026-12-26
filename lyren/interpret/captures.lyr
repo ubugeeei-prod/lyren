@@ -422,3 +422,166 @@ let use_clauses :=
         | 0 -> 0
         | _ -> use_clauses b v (next_sibling b clause) name node joined
     )
+
+// How a named callee takes its k-th argument inside node: a local let inside node, a
+// function or partial held by the maker, a declared function or constructor, or a
+// consuming prelude constructor.
+let callee_input_use :=
+  | (b v : bytes) (head k node : u32) : u32 -> match binds_name b node head with
+    | true  -> 0
+    | false -> (
+      let inner := inner_binding b node head 0 0;
+      match inner with
+        | 0 -> outer_callee_use b v head k node
+        | 1 -> 0
+        | _ -> rhs_callee_use b v inner head k node
+    )
+
+// Walk from at to head inside node. Return 0 if no pattern in scope binds head, 1 if an
+// unreadable pattern binds it, or the right-hand side of the latest let head := e.
+let inner_binding :=
+  | (b : bytes) (at head bound depth : u32) : u32 -> match true with
+    | _ when at = 0     -> bound
+    | _ when at = head  -> bound
+    | _ when depth = 32 -> bound
+    | _ when encloses_node b at head -> match node_kind b at = tree_binding with
+      | true  -> inner_binding b (next_sibling b (first_child b at)) head bound
+        (depth + 1)
+      | false -> inner_binding b (first_child b at) head bound (depth + 1)
+    | _ -> (
+      let next := bound_step b at head bound;
+      inner_binding b (next_sibling b at) head next depth
+    )
+
+let encloses_node :=
+  | (b : bytes) (outer inner : u32) : bool ->
+    match node_start b outer < node_start b inner + 1 with
+      | false -> false
+      | true  -> node_end b inner < node_end b outer + 1
+
+let bound_step :=
+  | (b : bytes) (at head bound : u32) : u32 -> match true with
+    | _ when hides_name b head at -> next_sibling b (first_child b at)
+    | _ when node_kind b at = tree_binding -> (
+      let pat := first_child b at;
+      match spelled_in b head (node_start b pat) (node_end b pat) with
+        | true  -> 1
+        | false -> bound
+    )
+    | _ when node_kind b at = 14 ->
+      match spelled_in b head (node_start b at) (node_end b at) with
+        | true  -> 1
+        | false -> bound
+    | _ -> bound
+
+let outer_callee_use :=
+  | (b v : bytes) (head k node : u32) : u32 -> (
+    let held := held_value b v head;
+    match 0 < held with
+      | true  -> held_callee_use b v held head k node
+      | false -> (
+        let found := lookup_declaration b v head;
+        let value := match found with
+          | 0 -> 0
+          | _ -> run_declaration_value v (found - 1);
+        match true with
+          | _ when found = 0 -> prelude_callee_use b head k
+          | _ when node_kind b value = tree_clauses ->
+            clause_input_use b v (first_child b value) head k node
+          | _ when node_kind b value = tree_alternative -> 2
+          | _ when declares_nominal b v (found - 1)     -> 2
+          | _                                           -> 0
+      )
+  )
+
+let held_callee_use :=
+  | (b v : bytes) (held head k node : u32) : u32 -> match value_kind v held with
+    | 8  -> clause_input_use b v (callee_clause b v held) head k node
+    | 11 -> clause_input_use b v (callee_clause b v held) head k node
+    | 10 -> match k with
+      | 0 -> 2
+      | _ -> 0
+    | 9  -> match k with
+      | 0 -> match consumes_prelude (value_first v held) with
+        | true  -> 2
+        | false -> 0
+      | _ -> 0
+    | 17 -> partial_callee_use b v held head k
+    | _  -> 0
+
+let partial_callee_use :=
+  | (b v : bytes) (held head k : u32) : u32 -> (
+    let clause := callee_clause b v held;
+    let given  := supplied_len v (callee_supplied v held) 0;
+    let input  := input_at b (first_input b clause) (given + k);
+    match true with
+      | _ when opposite (takes_alike b clause)     -> 0
+      | _ when input = 0                           -> 0
+      | _ when 31 < k                              -> 0
+      | _ when writes_loan b (next_sibling b head) -> 0
+      | _ when digit_at (value_third v held) k = 1 -> 1
+      | _ when 0 < letter_written b v (input_type b input) -> match k with
+        | 0 -> 2
+        | _ -> 0
+      | _ -> 2
+  )
+
+let supplied_len :=
+  | (v : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> supplied_len v (value_second v node) (count + 1)
+
+let rhs_callee_use :=
+  | (b v : bytes) (rhs head k node : u32) : u32 -> (
+    let expr := inside_parentheses b rhs;
+    match node_kind b expr with
+      | 12 -> clause_input_use b v (first_child b expr) head k node
+      | 7  -> (
+        let fn    := first_child b expr;
+        let given := siblings_from b (first_argument b fn) 0;
+        match true with
+          | _ when opposite (node_kind b fn = tree_name) -> 0
+          | _ when writes_loan b (next_sibling b fn)     -> 0
+          | _ when writes_loan b (next_sibling b head)   -> 0
+          | _ -> (
+            let input := named_input b v fn (k + given) node;
+            let use   := use_of b input;
+            match use with
+              | 2 when 0 < letter_written b v (input_type b input) -> 0
+              | _                                                  -> use
+          )
+      )
+      | _  -> 0
+  )
+
+let clause_input_use :=
+  | (b v : bytes) (clause head k node : u32) : u32 -> (
+    let input  := input_at b (first_input b clause) k;
+    let use    := use_of b input;
+    let letter := match use with
+      | 2 -> letter_written b v (input_type b input)
+      | _ -> 0;
+    match true with
+      | _ when clause = 0                          -> 0
+      | _ when opposite (takes_alike b clause)     -> 0
+      | _ when writes_loan b (next_sibling b head) -> 0
+      | _ when letter = 0                          -> use
+      | _ -> (
+        let first := input_at b (first_input b clause) 0;
+        letter_use b v letter first input (first_argument b head) node
+      )
+  )
+
+let prelude_callee_use :=
+  | (b : bytes) (head k : u32) : u32 -> match k with
+    | 0 -> match consumes_prelude (word_code b head) with
+      | true  -> 2
+      | false -> 0
+    | _ -> 0
+
+let consumes_prelude :=
+  | (code : u32) : bool -> match true with
+    | _ when code = word_some -> true
+    | _ when code = word_box  -> true
+    | _ when code = word_cell -> true
+    | _                       -> result_word code
