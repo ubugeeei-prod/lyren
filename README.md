@@ -1,5 +1,10 @@
 # Lyren
 
+<p align="center">
+  <img src="site/public/assets/strings.jpg" width="544"
+       alt="Lyren — The fabric of computation. Ivory and blue strings frame the stars of Lyra.">
+</p>
+
 Lyren is a functional language for low-latency systems programming and
 machine-checked proofs. You write a parser once, borrow its input, let the compiler
 prove that every read stays in bounds, and get a tight native loop without a garbage
@@ -10,11 +15,6 @@ collector.
 
 [Get started](#get-started) · [Examples](lyren/compiler/examples/README.md) ·
 [Specification](lyren/.x/spec/README.md) · [Contribute](.github/START_HERE.md)
-
-<p align="center">
-  <img src="site/public/assets/strings.jpg" width="544"
-       alt="Lyren — The fabric of computation. Ivory and blue strings frame the stars of Lyra.">
-</p>
 
 ## A first look
 
