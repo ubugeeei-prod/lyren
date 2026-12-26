@@ -26,6 +26,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 13 | 0.93, 1.00 | 0.87, 0.84 | 0.97, 1.00 | 0.89, 0.93 | 0.96, 0.92 | 1.00, -0.01 | 1 |
 | 14 | 0.93, 1.00 | 0.87, 0.63 | 1.00, 1.00 | 0.96, 1.00 | 0.96, 1.00 | 1.00, -0.01 | 1 |
 | 15 | 0.90, 0.92 | 0.88, 1.00 | 0.91, 1.00 | 0.93, 0.87 | 0.96, 0.92 | 1.00, 1.00 | 1 |
+| 16 | 0.96, 0.92 | 0.85, 0.87 | 0.94, 0.94 | 0.89, 0.87 | 1.00, 1.00 | 1.00, 1.00 | 1 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -46,6 +47,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 13 | 1.73, 2.00, 0.00 | 1.94, 1.94, 1.57 | 1.50, 1.73, 0.00 | 1.76, 2.00, 0.00 | 1.84, 2.00, 0.00 | 2.00, 1.94, 2.00 |
 | 14 | 1.75, 2.00, 0.00 | 1.95, 1.95, 1.60 | 1.35, 1.70, 0.00 | 1.85, 1.97, 0.00 | 1.85, 2.00, 0.00 | 2.00, 1.95, 2.00 |
 | 15 | 1.82, 2.00, 0.00 | 1.90, 1.95, 1.60 | 1.42, 1.75, 0.00 | 1.80, 2.00, 0.00 | 1.95, 2.00, 0.00 | 2.00, 1.95, 2.00 |
+| 16 | 1.92, 2.00, 0.00 | 1.95, 1.97, 1.62 | 1.52, 1.72, 0.00 | 1.87, 1.97, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.95, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -263,3 +265,36 @@ function there were 951: following the message leads to an accepted program for 
 of the others only get an example, as in `(n : u32)`, since nothing tells the type.
 
 Next: `outer_clause` with 14, then `unlisted_effect` with 17.
+
+## Round 16, 26 December 2026
+
+In `outer_clause` the last clause of a function stands behind a `match` without
+parentheses, so it is one more of its arms. The message says so now, and
+[which match](../../lyren/syntax/ungrouped.md#clauses-behind-a-match) needs them:
+
+| | Message |
+| --- | --- |
+| Before | `Start this arm at column 5 or put the match above in parentheses` |
+| Judged in this round | `Only parentheses end a match, so this clause of sink reads as an arm of match xs[j - 1] > xs[j]. Write ( in front of that match and ) above this line` |
+| Now | `This clause of sink reads as an arm of match xs[j - 1] > xs[j], since no parentheses end it. Write ( in front of that match and ) above this line` |
+
+Two more judges scored the old message. Expected, written down before:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| The case has 22 or more, and with the old message 16 or less | 22, but the old one had 18 from these two, after 14 in round 15 |
+| The other 29 keep their mean within 1.0, and none moves by more than 4 | 22.7 after 22.4. None moved by more than 3 |
+| All four repairs work | 4 of 4. The old message had 6 of 6 before, so the repairs show no gain |
+| It has at least the total of the clear message, less 1.5 | No, 22 of 24 |
+
+One judge gave the message a 0 for *truth*, the other one a 2: a `;` ends a `match` too,
+as the messages of two other cases say. That judge was right, so the message now tells of
+this `match` alone. Two new judges gave the last wording 24 of 24, with at least
+23 expected, and all four new repairs work. The tables above have the first six judges.
+
+A wider test took the parentheses off [41 places](../../lyren/syntax/ungrouped.md#clauses-behind-a-match)
+in this repository. The old advice about the column repaired none of them, and following
+the new message repairs all.
+
+Next: `unlisted_effect` with 17, then `owned_text`, `unseen_end` and `wrong_argument`
+with 20.
