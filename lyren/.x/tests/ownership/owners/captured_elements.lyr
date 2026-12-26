@@ -342,3 +342,92 @@ let field_elements_exchanged_in_clause := (
     native := pass,
   ),
 )
+
+// Patterns of a clause read an element that owns something where it is, so the clause
+// lends the vector and may run again.
+let clause_reads_element := (
+  id := "MEM.OWN.317",
+  source := raw """
+    let r := arena 4000
+
+    let patch := (at : u32, b : box u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2))
+
+    let main :=
+      | () -> (
+        let xs : vector patch := mut (vector.empty_in r ());
+        vector.push (make 1) xs;
+        vector.push (make 5) xs;
+        let f := (| (i : u32) -> match xs[i] with
+          | (at := a, b := box m) when 3 < a -> m
+          | (at := a, b := _)                -> a);
+        let g := (| () -> (
+          let (at := a, b := box m) := xs[0];
+          a * 10 + m
+        ));
+        let a := g ();
+        (f 0, f 1, a, g ())
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 7, 13, 13)",
+    drops := ("main", "main", "main", "main", "main"),
+    destroys := ("patch", "box", "patch", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// What the names stand for was copied, so the clause may let the vector grow and replace
+// the element.
+let clause_reads_then_writes := (
+  id := "MEM.OWN.318",
+  source := raw """
+    let r := arena 4000
+
+    let patch := (at : u32, b : box u32)
+
+    let make : u32 -> patch / alloc, fail oom :=
+      | n -> patch (at := n, b := box (n + 2))
+
+    let main :=
+      | () -> (
+        let xs : vector patch := mut (vector.empty_in r ());
+        vector.push (make 1) xs;
+        let f := (| () -> (
+          let (at := a, b := box m) := xs[0];
+          vector.push (make 9) xs;
+          xs[0] := make (a + m);
+          a * 10 + m
+        ));
+        let a := f ();
+        let c := f ();
+        (a, c, xs[0].at, vector.len xs)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(13, 46, 10, 3)",
+    drops := (
+      "main", "main", "main", "main", "main", "main", "main", "main", "main", "main",
+      "main"
+    ),
+    destroys := (
+      "patch", "box", "patch", "box", "patch", "box", "patch", "box", "patch", "box",
+      "vector"
+    ),
+    native := pass,
+  ),
+)

@@ -212,6 +212,61 @@ let part_use :=
       | _                                        -> use_lent
   )
 
+// The element of the name that a match or a let takes apart, or zero. The patterns leave
+// it where it is, see shown_element.
+let element_read :=
+  | (b : bytes) (name node : u32) : u32 -> (
+    let first  := first_child b node;
+    let source := match node_kind b node with
+      | 17 -> first
+      | 22 when opens_value b node -> last_sibling b first
+      | _  -> 0;
+    let place := match source with
+      | 0 -> 0
+      | _ -> inside_parentheses b source;
+    match true with
+      | _ when place = 0                         -> 0
+      | _ when opposite (starts_part b name place) -> 0
+      | _ when selects_element b place           -> place
+      | _                                        -> 0
+  )
+
+let selects_element :=
+  | (b : bytes) (place : u32) : bool -> (
+    let inner     := inside_parentheses b place;
+    let (from, _) := range_bounds b inner;
+    match node_kind b inner with
+      | 26 -> selects_element b (first_child b inner)
+      | 30 -> from = 0
+      | _  -> false
+  )
+
+// Such patterns lend the place. The checker has the clause hold a copy of an element that
+// owns nothing where the path to it is made of numerals. The indices, the arms and a
+// written type are walked like any other expression.
+let element_use :=
+  | (b v : bytes) (node name body depth : u32) : u32 -> (
+    let place := element_read b name node;
+    let part  := captured_part b v place;
+    let first := first_child b node;
+    let rest  := match node_kind b node = tree_binding with
+      | true  -> spelled_pattern b name first
+      | false -> use_walk b v (next_sibling b first) name body 0 0 depth 1;
+    let taken := match true with
+      | _ when opposite (copies_path b v place) -> use_lent
+      | _ when part = 0                         -> 0
+      | _ when bears_resource v part            -> use_lent
+      | _                                       -> use_copied;
+    joined_use (joined_use taken rest) (use_indices b v place name body depth)
+  )
+
+// A pattern that spells the name may bind it for what follows, so nothing is told.
+let spelled_pattern :=
+  | (b : bytes) (name pattern : u32) : u32 ->
+    match spelled_in b name (node_start b pattern) (node_end b pattern) with
+      | true  -> 0
+      | false -> 1
+
 // Whether a part is made of numbers, truth values and texts alone. An option, a sum and
 // a tuple may be, and so are none and a constructor without a payload, whatever else
 // their type has: they own nothing now, and no clause moves a part out of an owner. A
