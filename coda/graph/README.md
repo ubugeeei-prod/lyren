@@ -623,7 +623,7 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [starts.lyr](starts.lyr) | The place and the work of each function |
 | [segments.lyr](segments.lyr), [filled.lyr](filled.lyr) | [Start data](data.md) in a tool, and as a part of a WebAssembly module |
 | [check.lyr](check.lyr) | The rules of the graph |
-| [number.lyr](number.lyr) | What each operation computes |
+| [number.lyr](number.lyr), [floats.lyr](floats.lyr) | What each operation computes, and the same for floats, which no module has yet |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
 | [state.lyr](state.lyr) | The memory, the budget and the room of a run, and what each action does to them |
