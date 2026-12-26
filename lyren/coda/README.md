@@ -57,7 +57,7 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Anonymous sums `(a \| b)` (`inl`, `inr`) | `(i32 tag, <a words>, <b words>)` (`0` = `inl`, `1` = `inr`); pure words, supports nested unions, pattern matching, and Program-mode printing |
 | Non-recursive copy sums (enums & tagged unions, monomorphic & parameterized) | `(i32 tag, <ctor_0 words>, <ctor_1 words>, ...)` |
 | Recursive sums, also those that hold each other (`sum_handle`, monomorphic & parameterized) | Single `i32` word: odd `tag * 2 + 1` for nullary constructors (zero alloc), 4-byte-aligned flat-memory address `[i32 tag, <payload words...>]` for payload constructors |
-| `cell t`, `ref t`, `mut (cell/box/recursive sum/array/slice/vector)` | `cell t` is a single `i32` flat-memory address holding flattened `t`; `cell.get`/`cell.set`/`cell.replace` lower to `load32`/`store32` (with `i64` split across two 32-bit words); `ref t` shares `t`'s representation |
+| `cell t`, `ref t`, `mut (cell/box/recursive sum/array/slice/vector)` | `cell t` is a single `i32` flat-memory address holding flattened `t`; `cell.get`/`cell.set`/`cell.replace` lower to `load32`/`store32`, and to `load64`/`store64` for an `i64`; `ref t` shares `t`'s representation |
 | `box t` (`box e`, `box.init e`) | Single `i32` flat-memory address holding flattened `t`; `box.init` reserves before evaluating `e` |
 | `array t n` (`[a, b]`, `stack.array t n`, `xs[i]`, `xs[i] := e`) | Single `i32` flat-memory address holding `n` contiguous flattened elements; `stack.array` allocates zero-initialized flat memory, and one that the memory cannot hold refuses with `unsupported memory@<offset>`; bounds checked via `check`; taking a copyable `array t n` by value allocates fresh flat memory and copies its words, and so does each array in a taken option, result, tuple, record or sum and in an element |
 | `slice t`, `slice t n` (`xs[a..b]`, `mut xs[a..b]`, `slice.len`, `slice.get`, `slice.at`) | Two `i32` words `(ptr, len)`; zero-copy sub-slicing (`ptr + from * stride`, `to - from`), bounds-checked `slice.get` returning `option`, and `slice.at` |
@@ -98,7 +98,7 @@ names outside that rule and declarations from imported modules are mangled to
 5. [func_print.lyr](func_print.lyr) renumbers their values and blocks in
    dominance-preserving emission order, and prints Wire v1 JSON.
 6. [heap.lyr](heap.lyr) implements the flat-memory bump allocator, multi-word
-   `load32`/`store32` and `load8`/`store8` helpers, `cell`/`box` operations, and
+   loads and stores of 8, 32 and 64 bits, `cell`/`box` operations, and
    recursive-sum nodes.
 7. [arrays.lyr](arrays.lyr) implements flat-memory arrays (`[a, b]`,
    `stack.array`), indexing/writes (`xs[i]`, `xs[i] := e`), and slices
@@ -110,7 +110,7 @@ names outside that rule and declarations from imported modules are mangled to
    [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)),
    dynamic `log`, string equality/ordering, and `string.view`/`str.len`/`str.get`.
 10. [str_rt.lyr](str_rt.lyr) emits on-demand Wire v1 `rt_str_*` helpers for
-   allocation, copying, decimal formatting, byte comparison, and spelled printing.
+    allocation, copying, decimal formatting, byte comparison, and spelled printing.
 11. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
 12. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
     comparison, logical and conversion operations.
