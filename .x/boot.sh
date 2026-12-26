@@ -173,7 +173,11 @@ find_previous() {
         (cd "$w" && "${sum[@]}" *.lyr) | grep -v "$filters"
     } > "$w/toolchain"
     (cd "$w" && "${sum[@]}" *.lyr) | grep "$filters" > "$w/filters"
-    find .config.lyr lyren -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \) \
+    # Each tree that a tool is built from. Imports lead out of lyren/, to tono/ too.
+    local trees=(.config.lyr lyren coda tono)
+    # A boot that reuses all tools stops before it links the lyre of a Mac.
+    [[ $host != Darwin-arm64 ]] || trees+=(.x/lyre)
+    find "${trees[@]}" -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \) \
         -exec "${sum[@]}" {} + | LC_ALL=C sort > "$w/sources"
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 ]] || return 0
     current=$(current_install)

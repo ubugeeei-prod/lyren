@@ -145,7 +145,10 @@ install from before stays the current one.
 
 The install that `.work/boot-path` names and the one before it are eligible, if they
 are for the same system: on a Mac also for this SDK and this linker. The launcher
-verifies the hashes of their files. If one of the two has the same sources, it checks
+verifies the hashes of their files. The sources are the `.lyr` and `.files` files of
+every tree that a tool is built from: `.config.lyr`, `lyren/`, `coda/`, `tono/` and on
+a Mac `.x/lyre/`. The list is in [boot.sh](../../../../.x/boot.sh). A source that leads
+into another tree adds it there. If one of the two installs has the same sources, it checks
 that driver, names it and returns immediately. Otherwise a boot goes through these
 parts, and each one depends only on what the part before it has made.
 
