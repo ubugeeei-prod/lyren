@@ -379,10 +379,10 @@ fails shows its exit status, never a verdict.
   future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an exclusive loan of
   the same call, so `overlapping_loans` is ownership, as INF.PROJ.025 observes. A linear
   value that a path leaves is `ownership` where it is left, so `unused_linear`,
-  `linear_discard` and `linear_exit` are ownership, as MEM.OWN.095, EFF.FAIL.062 and
-  EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame it leaves is
-  `ownership` at the payload, so `escaping_loan` is ownership, as EFF.FAIL.073 observes. A
-  write to a place that `mut` did not bind is `ownership` at the write, so
+  `linear_discard`, `linear_exit` and `linear_loser` are ownership, as MEM.OWN.095,
+  EFF.FAIL.062, EFF.FAIL.063 and EFF.BATCH.265 observe. A failure payload that keeps
+  a loan of the frame it leaves is `ownership` at the payload, so `escaping_loan` is
+  ownership, as EFF.FAIL.073 observes. A write to a place that `mut` did not bind is `ownership` at the write, so
   `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one through a shared
   loan is `type` there, so `shared_place` is type, as RUN.PROG.131 observes. A read of a
   cell whose contents do not copy is `ownership` at the call, so `missing_copy` is
