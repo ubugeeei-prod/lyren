@@ -1,5 +1,5 @@
 // Build the VS Code companion from this checkout: the goal reporter as a
-// wasm1 module and the files that lyren/goals writes. Two builds
+// Coda-compiled Wasm module and the files that lyren/goals writes. Two builds
 // must agree byte for byte. Then check the size budgets, the module's
 // imports and what the companion's README promises about its scripts.
 // No editor or JavaScript engine runs here.
@@ -190,28 +190,97 @@ let host_script :=
     script
   )
 
-// wasm1 writes the magic and version, a type section of four signatures
-// and then the imports, which must be exactly the two byte streams. The
-// module must fit 1 MiB and two emissions must agree.
+// Lower the reporter through Coda (lift, then compile) twice. The two
+// modules must agree byte for byte, fit 1 MiB, start with the wasm header
+// and import exactly the two byte streams.
 let module_checks :=
   | (dir buffer : bytes) : u32 -> (
-    let unit    := goals_unit dir buffer;
-    let image   := scratch dir "companion-goals.b0";
-    let _       := run dir (scratch dir "c0-wide") unit image 0;
-    let emitter := scratch dir "wasm/wasm1";
-    let module  := scratch dir "goals.wasm";
-    let again   := scratch dir "goals.wasm.again";
-    let _       := run dir emitter image module 0;
-    let _       := run dir emitter image again  0;
-    let _       := identical module again;
-    let _       := require (file_size module < 1048577) "goals.wasm exceeds 1 MiB";
-    let streams := "\x02\x18\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01";
-    let start   := file_slice module 0 (27 + size streams);
-    let header  := matches_at start 0 "\x00asm\x01\x00\x00\x00" 0;
-    let _       := require header "goals.wasm lacks the wasm1 header";
-    let imports := matches_at start 27 streams 0;
-    require imports "goals.wasm imports more than the two byte streams"
+    let unit     := goals_unit dir buffer;
+    let image    := scratch dir "companion-goals.b0";
+    let _        := run dir (scratch dir "c0-wide") unit image 0;
+    let lift     := companion_tool dir "coda/lift/lift_main.lyr" "companion-lift";
+    let compiler := companion_tool dir
+      "coda/graph/compile_main.lyr" "companion-compile";
+    let ir       := scratch dir "companion-goals.coda";
+    let _        := run dir lift image ir 0;
+    let module   := scratch dir "goals.wasm";
+    let again    := scratch dir "goals.wasm.again";
+    let _        := run dir compiler ir module 0;
+    let _        := run dir compiler ir again  0;
+    let _        := identical module again;
+    let _        := require (file_size module < 1048577) "goals.wasm exceeds 1 MiB";
+    let header   := file_slice module 0 8;
+    let _        := require (matches_at header 0 "\x00asm\x01\x00\x00\x00" 0)
+      "goals.wasm lacks the wasm1 header";
+    let imports  := import_section module;
+    require (stream_imports imports)
+      "goals.wasm imports more than the two byte streams"
   )
+
+// Read the payload of the import section (id 2), which follows the
+// variable-length type section (id 1) in a Coda-emitted module.
+let import_section :=
+  | (path : bytes) : bytes -> (
+    let fd   := checked (open_file path 0 0) path;
+    let _    := pass_bytes path fd 0 (alloc 4096) 8;
+    let id   := read_byte path fd;
+    let _    := require (id = 1) "goals.wasm lacks the type section";
+    let skip := read_leb path fd 0 1;
+    let _    := pass_bytes path fd 0 (alloc 4096) skip;
+    let next := read_byte path fd;
+    let _    := require (next = 2) "goals.wasm lacks the import section";
+    let n    := read_leb path fd 0 1;
+    let _    := require (n < 64) "goals.wasm import section is too large";
+    let part := alloc n;
+    let got  := checked (transfer true fd part 0) path;
+    let _    := checked (host_close fd) path;
+    let _    := require (got = n) path;
+    part
+  )
+
+let read_byte :=
+  | (path : bytes) (fd : u32) : u32 -> (
+    let one := alloc 1;
+    let got := checked (host_read (fd, 0, 1, one)) path;
+    let _   := require (got = 1) path;
+    get (one, 0)
+  )
+
+let read_leb :=
+  | (path : bytes) (fd value scale : u32) : u32 -> (
+    let byte := read_byte path fd;
+    let next := value + byte % 128 * scale;
+    match byte < 128 with
+      | true  -> next
+      | false -> read_leb path fd next (scale * 128)
+  )
+
+// Two function imports: env.read and env.write. Their type indices vary
+// with the number of functions in the module.
+let stream_imports :=
+  | (b : bytes) : bool -> (
+    let first  := "\x02\x03env\x04read\x00";
+    let second := "\x03env\x05write\x00";
+    match size b < size first + size second + 2 with
+      | true  -> false
+      | false -> match matches_at b 0 first 0 with
+        | false -> false
+        | true  -> (
+          let after := skip_leb b (size first);
+          match size b < after + size second + 1 with
+            | true  -> false
+            | false -> match matches_at b after second 0 with
+              | false -> false
+              | true  -> skip_leb b (after + size second) = size b
+        )
+  )
+
+let skip_leb :=
+  | (b : bytes) (i : u32) : u32 -> match i < size b with
+    | false -> i + 1
+    | true  -> match get (b, i) < 128 with
+      | true  -> i + 1
+      | false -> skip_leb b (i + 1)
 
 let file_size :=
   | (path : bytes) : u32 -> (

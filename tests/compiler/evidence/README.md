@@ -217,9 +217,9 @@ bytes, with `b` past the limit, nothing is checked.
 
 Then [companion.lyr](companion.lyr) builds the
 [companion](../../../lyren/goals/) from this checkout. The suite's
-wide C0 compiles the reporter, and the shared wasm1 emitter lowers it twice
-to the same `goals.wasm`. The module must start with the wasm1 header and
-import exactly `env.read` and `env.write`, and it must fit 1 MiB. Every
+wide C0 compiles the reporter, and Coda (`lift` then `compile`) lowers it
+twice to the same `goals.wasm`. The module must start with the wasm header
+and import exactly `env.read` and `env.write`, and it must fit 1 MiB. Every
 generator runs twice per file with identical output: `package.json` and
 `worker.js` within 2 KiB each, and the two parts of `extension.js`
 within 16 KiB together. Any other request to the files generator exits 1

@@ -44,8 +44,11 @@ label when a long type does not fit.
 
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
 the checker, `display.lyr`, `goals.lyr` and `goals_main.lyr`, compiled by the
-[wide C0](../bootstrap/c0/core/README.md#units-with-more-tokens) and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
-are the bytes whose native build suite 37 replays. The view runs no `lyr`
+[wide C0](../bootstrap/c0/core/README.md#units-with-more-tokens), lifted to
+[Coda](../../coda/lift/README.md) and compiled to WebAssembly by
+[Coda](../../coda/graph/README.md#compile-a-module). These
+are the bytes whose native build suite 37 replays. The module uses
+multi-value functions and tail calls (WebAssembly 3.0). The view runs no `lyr`
 process and needs no CLI setup.
 
 200 ms after an edit, a cursor move or a change of editor, the extension
@@ -84,7 +87,7 @@ workspace code or tools.
   and virtual workspaces.
 - **Bounded work.** Source over 65,535 bytes is refused before a worker
   starts. The module must import only `env.read` and `env.write` and
-  export `run`. Its memory is fixed at 1 MiB plus two stacks, and the
+  export `main`. Its memory is fixed at 1 MiB plus two stacks, and the
   checker carries its own five-billion-step fuel. Skipping declarations
   checks again at most eight times and reads at most 98,304 bytes across
   all checks, and nothing is written before the last one. The worker's old
@@ -118,16 +121,15 @@ mkdir "$ext"
 seed=lyren/bootstrap/b0/native/linux0.static
 dependent=lyren/compiler/dependent
 goals=lyren/goals
-wasm=lyren/compiler/backends/wasm
 native=lyren/compiler/backends/native
 core=lyren/bootstrap/c0/core
 "$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-bash .x/join.sh "$wasm/wasm1.lyr" > "$work/wasm1.lyr"
-"$work/c0" < "$work/wasm1.lyr" > "$work/wasm1.b0"
-"$seed" < "$work/wasm1.b0" > "$work/wasm1"
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
-chmod 700 "$work/wasm1" "$work/lower"
+chmod 700 "$work/lower"
+bash .x/join.sh coda/lift/lift_main.lyr | "$work/c0" | "$work/lower" > "$work/lift"
+bash .x/join.sh coda/graph/compile_main.lyr | "$work/c0" | "$work/lower" > "$work/compile"
+chmod 700 "$work/lift" "$work/compile"
 cat "$core"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
   "$core"/{variants,emit,clauses,b0_entry}.lyr |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
@@ -139,7 +141,8 @@ bash .x/join.sh "$dependent"/{dialect,arena,syntax,terms,faces,substitution}.lyr
   "$dependent"/{facts,display,goals,goals_main}.lyr \
   > "$work/goals.lyr"
 "$work/c0_wide" < "$work/goals.lyr" > "$work/goals.b0"
-"$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"
+"$work/lift" < "$work/goals.b0" > "$work/goals.coda"
+"$work/compile" < "$work/goals.coda" > "$ext/goals.wasm"
 for f in files host session vsix
 do bash .x/join.sh "$goals/${f}_main.lyr" | "$work/c0" | "$work/lower" > "$work/$f"
 done
@@ -168,7 +171,7 @@ go through the editor's JSON quoting. Each program is one main file, and
 
 | File | Size | Budget |
 | --- | --- | --- |
-| `goals.wasm` | about 605 KB | 1 MiB |
+| `goals.wasm` | about 385 KB | 1 MiB |
 | `extension.js` | about 10.7 KB | 16 KiB |
 | `worker.js`, `package.json` | under 1 KB each | 2 KiB each |
 

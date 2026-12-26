@@ -376,7 +376,7 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
-| `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 85,000, there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 238,800 bytes |
+| `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
 
 A WebAssembly engine has its own limit for the depth of calls and for
 memory size. Where the interpreter says `inconclusive room`, an engine
