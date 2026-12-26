@@ -1,0 +1,129 @@
+// The routines that copy and fill a range of the memory. They take their operands in the
+// three registers of the lowerer and change no other one, so no value has to move for
+// them. Both compare the ends of their ranges before they write the first byte. The
+// operands have 32 bits, so a sum in 64 bits cannot start again at zero.
+//
+// As in streams.lyr, the rare parts are in front, and a name of a part is the place behind
+// the code of the part before it.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+// The first address of the target, that of the source or the byte for all places, and how
+// many bytes there are.
+let {pub} target := 15
+
+let {pub} source := bank.spare
+
+let {pub} count  := bank.other
+
+let {pub} routines :=
+  | (b : bytes) (to : u32) : u32 -> match cells.load b places.memory with
+    | 0 -> to
+    | _ -> stray b to |> copy b to |> fill b to
+
+// A range that is not in the memory ends the program as a trap. That one has no place yet,
+// so the output goes out here.
+let stray :=
+  | (b : bytes) (to : u32) : u32 ->
+    jumps.to_known b branches.call tables.flush to
+      |> jumps.to_known b branches.jump tables.broken
+
+// The branch that goes if the count is not zero.
+let any_left := branches.jump_if_zero 1 count |> branches.unless
+
+// x0 has the bytes on their way, and x1 says how many of them are done where the first ones
+// go first. The result is as if all bytes were read before the first one is written. If the
+// target starts inside of the source, the last bytes go first, and the count goes down.
+let copy :=
+  | (b : bytes) (outside to : u32) : u32 -> (
+    let byte_down := finish b to;
+    let rest_down := encoder.sub_number b 1 count count 1 byte_down
+      |> encoder.load_byte_at b 0 source count
+      |> encoder.store_byte_at b 0 target count;
+    let word_down := branches.back b any_left byte_down rest_down
+      |> branches.back b branches.jump to;
+    let backward := encoder.load_at b 0 source count word_down
+      |> encoder.store_at b 0 target count;
+    let byte_up := words_down b word_down rest_down backward;
+    let rest_up := encoder.load_byte_at b 0 source 1 byte_up
+      |> encoder.store_byte_at b 0 target 1
+      |> encoder.add_number b 1 1 1 1;
+    let word_up := encoder.compare b 1 1 count rest_up
+      |> branches.back b (branches.jump_if encoder.below) byte_up
+      |> branches.back b branches.jump to;
+    let forward := encoder.load_at b 0 source 1 word_up
+      |> encoder.store_at b 0 target 1
+      |> encoder.add_number b 1 1 1 8;
+    let start := encoder.operation b words.sub 1 0 count 1 forward
+      |> encoder.compare_number b 1 0 8
+      |> branches.back b (branches.jump_if encoder.not_below) word_up
+      |> branches.back b branches.jump rest_up;
+    let _ := cells.store4 b tables.copy start;
+    save b start
+      |> inside b outside target
+      |> inside b outside source
+      |> encoder.add b 1 target target bank.memory
+      |> encoder.add b 1 source source bank.memory
+      |> encoder.operation b words.sub 1 0 target source
+      |> encoder.compare b 1 0 count
+      |> branches.back b (branches.jump_if encoder.below) backward
+      |> encoder.literal b 1 0 0
+      |> branches.back b branches.jump forward
+  )
+
+// The value first gets its lowest byte at all eight places.
+let fill :=
+  | (b : bytes) (outside to : u32) : u32 -> (
+    let byte := finish b to;
+    let rest := encoder.sub_number b 1 count count 1 byte
+      |> encoder.store_byte_at b source target count;
+    let word  := branches.back b any_left byte rest |> branches.back b branches.jump to;
+    let eight := encoder.store_at b source target count word;
+    let start := words_down b word rest eight;
+    let _     := cells.store4 b tables.fill start;
+    save b start
+      |> inside b outside target
+      |> encoder.add b 1 target target bank.memory
+      |> encoder.keep_bits b 0 source source 8
+      |> encoder.literal b 1 16843009 16843009
+      |> encoder.operation b words.mul 1 source source 1
+      |> branches.back b branches.jump eight
+  )
+
+// Go on with eight bytes as long as there are so many, and then with the rest.
+let words_down :=
+  | (b : bytes) (word rest to : u32) : u32 ->
+    encoder.take_number b 1 count count 8 to
+      |> branches.back b (branches.jump_if encoder.not_below) word
+      |> encoder.add_number b 1 count count 8
+      |> branches.back b branches.jump rest
+
+// x1 has the size of the memory until all ranges are compared.
+let save :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.push_two b 0 1 2 to
+      |> encoder.literal b 1 (65536 * cells.load b places.memory) 0
+
+let finish :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.pop_two b 0 1 2 to |> encoder.return b
+
+// Leave if the bytes from this address on are not all in the memory.
+let inside :=
+  | (b : bytes) (outside x to : u32) : u32 ->
+    encoder.add b 1 0 x count to
+      |> encoder.compare b 1 0 1
+      |> branches.back b (branches.jump_if encoder.above) outside

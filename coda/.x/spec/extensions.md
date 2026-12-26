@@ -15,10 +15,12 @@ memory, pointer niches or SIMD.
 ## F0
 
 The [graph package](../../graph/README.md#actions) reads, verifies and runs the six actions
-below, and its compilers for WebAssembly and WASI translate them. No lowerer for a processor
-has them yet. The same tools have [`data`](../../graph/data.md), up to a limit of
-each that reports no verdict, and each lowerer refuses it as `unsupported data`. Nothing
-reads `imports` or a memory of more than 16384 pages.
+below, and its compilers for WebAssembly and WASI translate them. The lowerers for
+[x86-64](../../arch/x64/README.md#wide-accesses-and-ranges) and
+[aarch64](../../arch/aarch64/README.md#wide-accesses-and-ranges) have them as well, and
+the other five refuse them. The tools of the package have [`data`](../../graph/data.md), up
+to a limit of each that reports no verdict, and each lowerer refuses it as `unsupported
+data`. Nothing reads `imports` or a memory of more than 16384 pages.
 
 Use 1 through 65536 fixed pages of 65536 bytes for a declared memory.
 An initial backend may admit only 16384. Wasm32 subtracts all private

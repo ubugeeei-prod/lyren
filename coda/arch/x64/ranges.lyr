@@ -1,0 +1,133 @@
+// The routines that copy and fill a range of the memory. They take their operands from
+// layout.asked and change no register but that of the lowerer. Both compare the ends of
+// their ranges before they write the first byte. The operands have 32 bits, so a sum in 64
+// bits cannot start again at zero.
+//
+// As in streams.lyr, the rare parts are in front, and a name of a part is the place behind
+// the code of the part before it.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.layout
+
+let {pub} routines :=
+  | (b : bytes) (to : u32) : u32 -> match cells.load b places.memory with
+    | 0 -> to
+    | _ -> stray b to |> copy b to |> fill b to
+
+let rax := encoder.rax
+
+let rcx := encoder.rcx
+
+let rsi := encoder.rsi
+
+let rdi := encoder.rdi
+
+// A range that is not in the memory ends the program as a trap. That one has no place yet,
+// so the output goes out here.
+let stray :=
+  | (b : bytes) (to : u32) : u32 ->
+    jumps.to_known b branches.call tables.flush to
+      |> jumps.to_known b branches.jump tables.broken
+
+// The result is as if all bytes were read before the first one is written. If the target
+// starts inside of the source, the last bytes go first, and otherwise the first ones.
+let copy :=
+  | (b : bytes) (outside to : u32) : u32 -> (
+    let one_down := finish b to;
+    // One byte, and then the question whether there is another one.
+    let rest := down b 1 one_down
+      |> encoder.load_byte b rax (encoder.at (rsi, 0))
+      |> encoder.store_byte b rax (encoder.at (rdi, 0))
+      |> number b words.sub rcx 1;
+    let eight_down := encoder.compare_zero b 1 rcx rest
+      |> branches.back b (branches.jump_if encoder.different) one_down
+      |> branches.back b branches.jump to;
+    let words_down := down b 8 eight_down
+      |> encoder.load b 1 rax (encoder.at (rsi, 0))
+      |> encoder.store b 1 rax (encoder.at (rdi, 0));
+    let backward := number b words.sub rcx 8 words_down
+      |> branches.back b (branches.jump_if encoder.not_below) eight_down
+      |> number b words.add rcx 8
+      |> branches.back b branches.jump rest;
+    let start := add b rsi rcx backward
+      |> add b rdi rcx
+      |> branches.back b branches.jump words_down;
+    let _ := cells.store4 b tables.copy start;
+    save b start
+      |> operand b rdi 0
+      |> operand b rsi 4
+      |> operand b rcx 8
+      |> inside b outside rdi
+      |> inside b outside rsi
+      |> number b words.add rdi layout.memory
+      |> number b words.add rsi layout.memory
+      |> encoder.move b 1 rax rdi
+      |> encoder.operation b words.sub 1 rax rsi
+      |> encoder.compare b 1 rax rcx
+      |> branches.back b (branches.jump_if encoder.below) backward
+      |> encoder.repeat_move b
+      |> finish b
+  )
+
+let fill :=
+  | (b : bytes) (outside to : u32) : u32 -> (
+    let _ := cells.store4 b tables.fill to;
+    save b to
+      |> operand b rdi 0
+      |> operand b rcx 8
+      |> inside b outside rdi
+      |> number b words.add rdi layout.memory
+      |> operand b rax 4
+      |> encoder.repeat_store b
+      |> finish b
+  )
+
+let save :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.push b rax to
+      |> encoder.push b rcx
+      |> encoder.push b rsi
+      |> encoder.push b rdi
+
+let finish :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.pop b rdi to
+      |> encoder.pop b rsi
+      |> encoder.pop b rcx
+      |> encoder.pop b rax
+      |> encoder.return b
+
+let operand :=
+  | (b : bytes) (d far to : u32) : u32 ->
+    encoder.load b 0 d (encoder.fixed (layout.asked + far)) to
+
+let number :=
+  | (b : bytes) (op : words.arithmetic) (x n to : u32) : u32 ->
+    encoder.operation_number b op 1 x n to
+
+let add :=
+  | (b : bytes) (x y to : u32) : u32 -> encoder.operation b words.add 1 x y to
+
+// Both addresses go down by so many bytes.
+let down :=
+  | (b : bytes) (n to : u32) : u32 ->
+    number b words.sub rsi n to |> number b words.sub rdi n
+
+// Leave if the rcx bytes from this address on are not all in the memory.
+let inside :=
+  | (b : bytes) (outside x to : u32) : u32 ->
+    encoder.sum b 1 rax x rcx to
+      |> number b words.eq rax (65536 * cells.load b places.memory)
+      |> branches.back b (branches.jump_if encoder.above) outside

@@ -25,17 +25,26 @@ let {pub} step :=
         | _ -> at_register m w base
       | 57 -> (
         let far := state.field w 10 12 * number.power (state.field w 30 2);
+        let _   := aligned w (base + far);
         one m w (base + far)
       )
       | _  -> state.unknown w;
     at + 4
   )
 
+// Eight bytes that belong to the lowerer stand at a multiple of eight. The memory of a
+// module comes with a register as the offset, and there they may stand anywhere.
+let aligned :=
+  | (w address : u32) : u32 -> match state.field w 30 2 with
+    | 3 when 0 < address % 8 -> text.stop "an address is not aligned"
+    | _                      -> 0
+
 let load_base :=
   | (m : bytes) (w : u32) : u32 -> (
     let (low, high) := state.first w |> state.load_any m 1;
-    let _ := state.need high 0;
-    low
+    match high with
+      | 0 -> low
+      | _ -> out_of_reach low
   )
 
 let after_two :=
@@ -48,7 +57,10 @@ let after_two :=
 
 let both :=
   | (m : bytes) (w address : u32) : u32 -> (
-    let _     := state.need (state.field w 30 2) 2;
+    let _ := state.need (state.field w 30 2) 2;
+    let _ := match address % 8 with
+      | 0 -> 0
+      | _ -> text.stop "an address is not aligned";
     let other := state.field w 10 5;
     match state.field w 22 1 |> way_of with
       | loading -> (
@@ -77,17 +89,17 @@ let fetch :=
     let _ := reach m address length loading;
     match length with
       | 1 -> state.give m n (get (m, address)) 0
+      | 2 -> state.give m n (cells.load  m address) 0
       | 4 -> state.give m n (cells.load4 m address) 0
       | 8 -> state.give m n (cells.load4 m address) (cells.load4 m (address + 4))
       | _ -> state.unknown length
   )
 
-// The stack pointer has to stay a multiple of 16. Only bytes and words of
-// four of them may stand at any address.
+// The stack pointer has to stay a multiple of 16.
 let reach :=
   | (m : bytes) (address length : u32) (way : direction) : u32 -> (
     let pointer := cells.load4 m (state.register state.stack);
-    match address % 8 * (length / 8) + pointer % 16 with
+    match pointer % 16 with
       | 0 -> match heap_part m pointer with
         | 0 -> outside_heap m address length pointer way
         | _ -> beside m address length pointer
@@ -139,6 +151,7 @@ let keep :=
     let _ := reach m address length storing;
     match length with
       | 1 -> put (m, address, low % 256)
+      | 2 -> cells.store m address (low % 65536)
       | 4 -> cells.store4 m address low
       | 8 -> (
         let _ := cells.store4 m address low;

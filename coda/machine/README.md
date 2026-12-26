@@ -164,7 +164,8 @@ prices are the smallest ones that no module exceeds, and about 3 % more. For the
 are 1.3 times what reading and lowering take, and 1.8 times what x86-64 takes to choose.
 
 A `send` with its three operands in slots costs more than any other action. It took 99 % of
-its price at most, with 15 to 450 values at once.
+its price at most, with 15 to 450 values at once. In the same place a `copy` took as long as
+a `send` within 1 %, and a `fill` and the wide accesses took no longer.
 
 A run has 75,000 million units and pays with 72,000 million. If a change makes a lowerer
 slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
@@ -276,6 +277,7 @@ of the program. The last two also import its
 | [compute.lyr](compute.lyr) | Operations, conversions and comparisons |
 | [widths.lyr](widths.lyr) | How many bytes an access takes |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
+| [flatless.lyr](flatless.lyr) | The refusal of `load16`, `load64`, `store16`, `store64`, `copy` and `fill`, for a processor without code for them |
 | [lower.lyr](lower.lyr) | One function: its blocks, calls and edges |
 | [turns.lyr](turns.lyr) | The functions of a module, as many as a run can pay for |
 | [prices.lyr](prices.lyr), [allowance.lyr](allowance.lyr) | What the work costs, and what a run still has |

@@ -111,6 +111,21 @@ ends the program as a trap. A fault below the stack means that it is full, which
 module without a [room](../../system/README.md#linux) can reach. An
 access at a literal address is decided when the program is lowered.
 
+## Wide accesses and ranges
+
+An access of two or eight bytes needs no aligned address. It faults like any other, also if
+only its last byte is outside, and then no byte has changed. So a literal of 64 bits that
+the instruction cannot hold goes through a register. Two stores of its halves could leave
+the first one behind.
+
+`copy` and `fill` have a [routine](ranges.lyr) each, which takes its operands from the same
+three places as `send` and keeps all registers. It adds the count to each address in 64
+bits and compares the ends with that of the memory. A range that is not inside is a trap
+before the first byte changes. A handler could not do this, since the fault would come in
+the middle. `copy` moves the last bytes first if the target starts inside of the source, so
+the result is that of a snapshot. All other ranges use the string instructions of the
+processor.
+
 ## Units
 
 A program has 312,500,000 units for each page of memory, at least for 16 pages. To
@@ -201,6 +216,7 @@ the files of the unit.
 | [streaks.lyr](streaks.lyr) | Several bytes in a row: which instructions belong together, and which of them are left out |
 | [bursts.lyr](bursts.lyr) | The code for them |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [ranges.lyr](ranges.lyr) | The routines that copy and fill a range of the memory |
 | [streams.lyr](streams.lyr) | The buffers for input and output, and what sends bytes and stops. As long as the buffer has a next byte or room for one, no call is needed, see [actions.lyr](actions.lyr) |
 | [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
 
