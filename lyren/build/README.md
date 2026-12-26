@@ -77,7 +77,8 @@ Every target of such a build has a process of its own, because hashing the
 sources and products of all of them can take more fuel than one process has.
 `lyr build --jobs N` builds up to N of them at a time, from 1 to 64. The
 default is the number of processors, as for
-[several tests](../test/README.md#several-targets). lyr plans all targets
+[several tests](../test/README.md#several-targets).
+`lyr build --jobs N --profile NAME` builds them with another profile. lyr plans all targets
 before it builds the first one. The report of each target is written whole and
 in graph order, so N never changes it.
 
