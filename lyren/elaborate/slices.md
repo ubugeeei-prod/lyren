@@ -17,7 +17,10 @@ input `mut (slice t)` takes `xs[a..b]` exclusively without the word, as any
 name for `slice u8`.
 
 A range past the length or one that runs backwards is a type error. Any other one
-needs a proof that `b` is at most the length and `a` at most `b`. The bounds may have
+needs a proof that `b` is at most the length and `a` at most `b`. Without one it gets one
+[check](effects.md#checks) for both before the loan starts, which fails with `bounds`, so
+the row around it has to allow that. The error without such a row is at the first bound
+that lacks its proof, `b` before `a`. The bounds may have
 any integer type, as an index may, and hex numerals ([slice_bounds.lyr](slice_bounds.lyr))
 and computed whole-numeral bounds (defaulting to exact `int`) work as bounds too.
 
@@ -133,9 +136,8 @@ call, since no caller observes that array. The coarse `state` stays
 
 Each of these is unsupported.
 
-- An index that nothing proves where no row lets it [fail](effects.md#checks), and a
-  range that nothing proves. Chapter 30 names no failure for a range, so it waits for a
-  rule.
+- An index or a range that nothing proves where no row tells whether it may
+  [fail](effects.md#checks) and a proof could still follow.
 - An array where a slice is expected, since
   [chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
   until user views exist, and a slice where a result states a `ref` of one.

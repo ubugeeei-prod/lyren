@@ -130,8 +130,8 @@ let main :=
   [arrays.lyr](arrays.lyr) tells which word it is.
 - **Bounds.** `xs` is selected, then `a` and `b` run. The checker names each range that
   it proved, as it names [an index](#what-proves-an-index). One past the
-  length and a range that runs backwards are type errors, and any other range is
-  unsupported `expression`, as in the [checker](../elaborate/slices.md).
+  length and a range that runs backwards are type errors. Before any other range starts,
+  one step compares the length with `b` and `b` with `a` and fails with `bounds`.
 - **Octets.** `bytes`, which is `slice u8`, comes from a literal, the host or an array. So it
   names no block: its two words are where the octets start in the machine and their
   length. `b[i]` is `get (m, v1 + v3)`, and a part is two sums. Where `bytes` are

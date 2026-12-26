@@ -38,7 +38,7 @@ The evidence that a load or a store stays inside its owner is the length in the 
 of the [slice](slices.md), so a slice that hides its length is unsupported and a
 range past the end is a type error. A block at a running place is `xs[i..i + 16]`,
 whose length is 16, after a guard that proves its end, as `i < slice.len xs ∧ 16 ≤
-slice.len xs - i`. `simd.store` is a call that borrows its slice alone: loans of the
+slice.len xs - i`, or where the row allows `fail bounds`. `simd.store` is a call that borrows its slice alone: loans of the
 same elements end, a shared slice is a type error, and a write through a loan of the
 caller has the state of its region.
 

@@ -1,0 +1,453 @@
+// TYP.SLICE - 30, Operation preconditions: a range xs[a..b] that nothing proves gets
+// one check for a <= b and b <= the length before its loan starts, and fails with bounds.
+// The row around it has to allow that. #3493.
+
+// A range fails if it ends past the elements or starts after its end. The empty one
+// at the end is valid.
+let both_open := (
+  id := "TYP.SLICE.116",
+  source := raw """
+    let f : ref (array u32 4) -> u32 -> u32 -> u32 / fail bounds :=
+      | xs i j -> slice.len xs[i..j]
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f xs 1 3),
+          with attempt (f xs 4 4),
+          with attempt (f xs 1 5),
+          with attempt (f xs 3 1)
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 2, ok 0, err bounds, err bounds)",
+    native := pass,
+  ),
+)
+
+// The length of a slice t is known only while the program runs.
+let hidden_open := (
+  id := "TYP.SLICE.117",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 -> u32 / fail bounds :=
+      | s i j -> (let part := s[i..j]; part[0])
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f xs[1..4] 1 3),
+          with attempt (f xs[1..4] 1 4),
+          with attempt (f xs[1..4] 2 2)
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 30, err bounds, err bounds)",
+    native := pass,
+  ),
+)
+
+// Two numerals in order may still end past a slice t.
+let hidden_numerals := (
+  id := "TYP.SLICE.118",
+  source := raw """
+    let f : slice u32 -> u32 / fail bounds :=
+      | s -> slice.len s[1..3]
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f xs[0..3]),
+          with attempt (f xs[0..2])
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok 2, err bounds)", native := pass),
+)
+
+// A number below zero is no bound.
+let signed_bounds := (
+  id := "TYP.SLICE.119",
+  source := raw """
+    let f : slice u32 -> i32 -> i64 -> u32 / fail bounds :=
+      | s i j -> slice.len s[i..j]
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f xs[0..4] 1 3),
+          with attempt (f xs[0..4] (-1) 3),
+          with attempt (f xs[0..4] 1 (-1))
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 2, err bounds, err bounds)",
+    native := pass,
+  ),
+)
+
+// No word holds 2 ** 32 + 1 or 2 ** 32 + 3, whose low words are 1 and 3.
+let wide_bound := (
+  id := "TYP.SLICE.120",
+  source := raw """
+    let f : slice u32 -> u64 -> u64 -> u32 / fail bounds :=
+      | s i j -> slice.len s[i..j]
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f xs[0..4] 1 3),
+          with attempt (f xs[0..4] 4294967297 3),
+          with attempt (f xs[0..4] 1 4294967299)
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 2, err bounds, err bounds)",
+    native := pass,
+  ),
+)
+
+// i + 2 wraps for the greatest i, so the range starts after its end there. Its length
+// is 2 wherever it does not fail.
+let stepped_end := (
+  id := "TYP.SLICE.121",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 / fail bounds :=
+      | s i -> (let part : slice u32 2 := s[i..i + 2]; part[1])
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f xs[0..4] 2),
+          with attempt (f xs[0..4] 3),
+          with attempt (f xs[0..4] 4294967295)
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 40, err bounds, err bounds)",
+    native := pass,
+  ),
+)
+
+// bytes are a slice u8.
+let byte_range := (
+  id := "TYP.SLICE.122",
+  source := raw """
+    let f : bytes -> u32 -> u32 / fail bounds :=
+      | b i -> slice.len b[i..slice.len b]
+
+    let main :=
+      | () -> (
+        let ys : array u8 3 := [1, 2, 3];
+        (
+          with attempt (f ys[0..3] 1),
+          with attempt (f ys[0..3] 4)
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok 2, err bounds)", native := pass),
+)
+
+let part_range := (
+  id := "TYP.SLICE.123",
+  source := raw """
+    let row := new (n : u32, xs : array u32 4)
+
+    let f : row -> u32 -> u32 / fail bounds :=
+      | r i -> slice.len r.xs[i..4]
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        (
+          with attempt (f (row (n := 1, xs := xs)) 1),
+          with attempt (f (row (n := 1, xs := xs)) 5)
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok 3, err bounds)", native := pass),
+)
+
+// The check stands before the loan, so a failed range writes nothing.
+let exclusive_open := (
+  id := "TYP.SLICE.124",
+  source := raw """
+    let set : mut {r} (slice u32) -> u32 -> u32 -> () / state r, fail bounds :=
+      | s i j -> (let part := mut s[i..j]; part[0] := 7;)
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := mut [1, 2, 3, 4];
+        let first  := with attempt (set (mut xs[0..4]) 2 3);
+        let second := with attempt (set (mut xs[0..4]) 0 5);
+        (first, second, xs[0], xs[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok (), err bounds, 1, 7)", native := pass),
+)
+
+// Both bounds run before the check, the first one first.
+let bounds_in_order := (
+  id := "TYP.SLICE.125",
+  source := raw """
+    let first : u32 -> u32 / log :=
+      | n -> (log "first"; n)
+
+    let second : u32 -> u32 / log :=
+      | n -> (log "second"; n)
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [1, 2, 3, 4];
+        let part := with (attempt bounds) (slice.len xs[first 9..second 2]);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("first", "second"), native := pass),
+)
+
+// Without a written row the body tells it, as for an index that is an input.
+let row_from_body := (
+  id := "TYP.SLICE.126",
+  source := raw """
+    let xs : array u32 4 := [1, 2, 3, 4]
+
+    let main :=
+      | () -> (
+        let f := | (i : u32) -> slice.len xs[i..4];
+        (with attempt (f 2), with attempt (f 5))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok 2, err bounds)", native := pass),
+)
+
+// The range is proved, and the type of attempt e does not depend on that.
+let type_kept := (
+  id := "TYP.SLICE.127",
+  source := raw """
+    let main : () -> result u32 bounds :=
+      | () -> (
+        let xs : array u32 4 := [1, 2, 3, 4];
+        with (attempt bounds) (slice.len xs[1..3])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "ok 2", native := pass),
+)
+
+let no_row := (
+  id := "TYP.SLICE.128",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 -> u32 :=
+      | s i j -> slice.len s[i..j]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "j]"),
+    message := "Nothing shows that j is at most the length, and no row names bounds.",
+  ),
+)
+
+// The guard proves the end alone.
+let start_unproved := (
+  id := "TYP.SLICE.129",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 -> u32 :=
+      | s i j when j <= slice.len s -> slice.len s[i..j]
+      | _ _ _ -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "i.."),
+    message := "Nothing shows that i is at most j.",
+  ),
+)
+
+let both_proved := (
+  id := "TYP.SLICE.130",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 -> u32 :=
+      | s i j when i <= j ∧ j <= slice.len s -> slice.len s[i..j]
+      | _ _ _ -> 9
+
+    let main :=
+      | () -> (let xs : array u32 4 := [1, 2, 3, 4]; (f xs[0..4] 1 4, f xs[0..4] 1 5))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 9)", native := pass),
+)
+
+let other_failure := (
+  id := "TYP.SLICE.131",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 / fail u8 :=
+      | s i -> slice.len s[0..i]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "i]"),
+    message := "The row names another failure.",
+  ),
+)
+
+// A guard has no effects.
+let in_guard := (
+  id := "TYP.SLICE.132",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 / fail bounds :=
+      | s i when slice.len s[0..i] = 2 -> 1
+      | _ _ -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "i]"),
+    message := "Nothing shows that i is at most the length.",
+  ),
+)
+
+// A row that names the failure allows no range that always fails.
+let refuted_past := (
+  id := "TYP.SLICE.133",
+  source := raw """
+    let f : ref (array u32 4) -> u32 -> u32 / fail bounds :=
+      | xs i -> slice.len xs[i..5]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "5"),
+    message := "The array has four elements.",
+  ),
+)
+
+// The arm runs only where i is above the length.
+let refuted_by_guard := (
+  id := "TYP.SLICE.134",
+  source := raw """
+    let f : slice u32 -> u32 -> u32 / fail bounds :=
+      | s i when i <= slice.len s -> i
+      | s i -> slice.len s[0..i]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "i]"),
+    message := "i is above the length here.",
+  ),
+)
+
+// The slice borrows the array after the check, as a proved one does.
+let lent_after_check := (
+  id := "TYP.SLICE.135",
+  source := raw """
+    let f : u32 -> u32 / fail bounds :=
+      | i -> (
+        let xs : array u32 4 := mut [1, 2, 3, 4];
+        let part := xs[i..4];
+        xs[0] := 5;
+        slice.len part
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[0]"),
+    message := "part still borrows xs.",
+  ),
+)
