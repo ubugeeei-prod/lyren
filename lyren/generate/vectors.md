@@ -47,11 +47,14 @@ value (2, 2, 7, 11)
   A match, `?` and a report read it, and discarded it drops an element that owns
   something. The provider is the only one that refuses here.
 - **Reading.** `xs[i]` copies an element that copies and lends any other one where it
-  stands. The program compares i with the length and fails with `bounds`, which
-  `with attempt (xs[i])` gives as `err bounds`. An index may be of any integer type.
+  stands. An index may be of any integer type. One that the checker
+  [proved](../elaborate/vectors.md#proofs-about-a-length) reads at once. For any other
+  one the program compares i with the length and fails with `bounds`, which `with
+  attempt (xs[i])` gives as `err bounds`.
   The step is `match v3 < vector_length m v1 with | false -> bounds_failed m | true ->
   (0, e)`, where e [loads](arrays.md#loads-and-stores) an element of one word at once.
-  At the last levels of a function and in a test one call does all of this.
+  At the last levels of a function and in a test one call does all of this, also for a
+  proved index.
   The loan of a tuple, a record, an option or a result with owners is a copy of the
   words in its block, see [their loans](owners.md#loans).
   One that owns nothing but arrays is lent only where a loan is expected or a field or an
