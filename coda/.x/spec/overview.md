@@ -3,9 +3,12 @@
 [Contents](README.md) · [Instructions](instructions.md) · [Memory](memory.md) ·
 [Decisions](decisions.md)
 
-Status: proposed. This page says what Coda is for, what Lyren needs from it and in
-which order to build that. It replaces chapters 00, 01, 26, 27 and 43. Facts about
-main reflect `main` at the time of this proposal (see relative links below).
+Status: proposed. The [extension contracts](extensions.md) settle F0, P2, F1, Flat F3
+and M2 and win where this page differs ([status](README.md#status)).
+
+This page says what Coda is for, what Lyren needs from it and in which order to build
+that. It replaces chapters 00, 01, 26, 27 and 43. Facts about main reflect `main` at the
+time of this proposal (see relative links below).
 
 ## 1. What Coda is
 
