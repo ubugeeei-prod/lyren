@@ -46,7 +46,8 @@ let main :=
   error.
 - **Writing.** `xs[i] := e;` in a sequence replaces an element. It lends `xs`
   exclusively before the index runs, so `i` and `e` may read `xs` and not change
-  it.
+  it. Only an exchange of elements or of parts of them may stand in `e`, as in
+  `xs[i] := mem.replace xs[j] e;`, since it moves no element. `i` and `j` may be equal.
 - **In a field.** `p.xs[i]` and `p.xs[i] := e;` do the same for a vector that a field
   holds, also in `q.p.xs[i]` and through a `mut` input. The write lends `p.xs` alone, so
   `e` may write `p.n`, but not `p` or `p.xs`. A guard on `vector.len p.xs` proves an
