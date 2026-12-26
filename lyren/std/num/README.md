@@ -45,9 +45,13 @@ a count of 32 or more.
 
 ## Numerals
 
-[digits.lyr](digits.lyr) spells words and reads them, like the unsigned
-integers of `strtoul` and Go's `strconv`. Each function exists for
-`binary`, `decimal` and `hexadecimal`.
+[words/words.lyr](words/words.lyr) (`env.std.num.words`, full dialect) holds
+the pure word and byte-slice operations: `places`, `symbol`, `digit_value`,
+`hex_value`, `value`, `read_*`, `parse_*`, `decimal_span` and `decimal_at`.
+[digits.lyr](digits.lyr) (`env.std.num.digits`) passes them on and adds the
+allocating and in-place spelling functions, like the unsigned integers of
+`strtoul` and Go's `strconv`. Each function exists for `binary`, `decimal`
+and `hexadecimal`.
 
 | Function | Answer |
 | --- | --- |

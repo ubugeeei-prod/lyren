@@ -35,7 +35,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `&`, `\|`, `^`, `~`, `<<` and unsigned `>>` on integers of at most 32 bits | Helpers `word_and`, `word_or`, `word_xor` and `word_power` (added with the first use), subtraction from all ones for `~`, and `*` or `/` by a power of two for shifts, wrapping narrow `<<` |
 | `<` and `>` on signed numbers | Both sides with half a span added, which orders the patterns as the numbers |
 | `≤`, `≥`, `∧`, `∨`, `¬` | Matches on `<`, `>` or the first operand |
-| A tuple without labels | A tuple |
+| A tuple with or without labels | A tuple with the same labels |
 | A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
 | A sum | A sum with the same constructors. A private one with a payload of several words is a `new` product of the number of the constructor and a place for each payload, up to 16 words, and its constructors are functions. |
 | `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |

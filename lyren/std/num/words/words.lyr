@@ -1,0 +1,147 @@
+// Numerals of words: the digits that a word needs, the character of a digit,
+// and the word that the digits of a byte slice spell. The digits above 9 are
+// the letters a to f, which are small when written and of either case when
+// read.
+
+// How many digits a word needs in a base, counted from sum.
+let {public} places : u32 -> u32 -> u32 -> u32 :=
+  | sum base word -> places_within sum base word 32
+
+let places_within : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | sum _ _ 0 -> sum
+  | sum base word _ when base < 2 ∨ word < base -> sum
+  | sum base word left -> places_within (sum + 1) base (div word base) (left - 1)
+
+// The character of a digit below 16.
+let {public} symbol : u4 -> u8 :=
+  | number -> (
+    let code : u8 := u8 number;
+    match code < 10 with
+      | true  -> 48 + code
+      | false -> 87 + code
+  )
+
+// The decimal digit that a byte stands for, or none.
+let {public} digit_value : u8 -> option u8 :=
+  | code when code - 48 < 10 -> some (code - 48)
+  | _                        -> none
+
+// The hexadecimal digit that a byte stands for, or none.
+let {public} hex_value : u8 -> option u8 :=
+  | code when code - 48 < 10 -> some (code - 48)
+  | code when code - 97 < 6  -> some (code - 87)
+  | code when code - 65 < 6  -> some (code - 55)
+  | _                        -> none
+
+// A character of a text, which can be a digit.
+let {public} mark := (
+  | digit u32
+  | other
+)
+
+// The digit below 16 that a character stands for.
+let {public} value : u32 -> mark :=
+  | code when code < 256 -> (
+    match hex_value (u8 code) with
+      | some number -> digit (u32 number)
+      | none        -> other
+  )
+  | _                    -> other
+
+// What a text spells: a word and the index after its last digit, no digit
+// at an index that needs one, or a number that no word holds, again with the
+// index after its last digit.
+let {public} numeral := (
+  | spells    (word : u32, stop : u32)
+  | no_digit  u32
+  | too_large u32
+)
+
+// Read the longest numeral that starts at an index.
+let {public} read_binary : ref (slice u8) -> u32 -> numeral :=
+  | text at -> numeral_at 2 text at
+
+let {public} read_decimal : ref (slice u8) -> u32 -> numeral :=
+  | text at -> numeral_at 10 text at
+
+let {public} read_hexadecimal : ref (slice u8) -> u32 -> numeral :=
+  | text at -> numeral_at 16 text at
+
+let numeral_at : u32 -> ref (slice u8) -> u32 -> numeral :=
+  | base text at -> match digit_at base text at with
+    | some first -> extended base text (at + 1) (u32 first)
+    | none       -> no_digit at
+
+let extended : u32 -> ref (slice u8) -> u32 -> u32 -> numeral :=
+  | base text at word when at < slice.len text -> (
+    match digit_in base text[at] with
+      | none -> spells (word := word, stop := at)
+      | some next -> match advance base word (u32 next) with
+        | none       -> too_large (digits_end base text at)
+        | some grown -> extended base text (at + 1) grown
+  )
+  | _ _ at word -> spells (word := word, stop := at)
+
+let advance : u32 -> u32 -> u32 -> option u32 :=
+  | base word next -> match checked.mul word base with
+    | none         -> none
+    | some shifted -> checked.add shifted next
+
+let digits_end : u32 -> ref (slice u8) -> u32 -> u32 :=
+  | base text at when at < slice.len text -> (
+    match digit_in base text[at] with
+      | some _ -> digits_end base text (at + 1)
+      | none   -> at
+  )
+  | _ _ at -> at
+
+let digit_at : u32 -> ref (slice u8) -> u32 -> option u8 :=
+  | base text at when at < slice.len text -> digit_in base text[at]
+  | _ _ _ -> none
+
+let digit_in : u32 -> u8 -> option u8 :=
+  | base code -> match hex_value code with
+    | none -> none
+    | some number -> match u32 number < base with
+      | true  -> some number
+      | false -> none
+
+// What the decimal digits from an index on spell, modulo 2^32, and the
+// index after them.
+let {public} decimal_span : ref (slice u8) -> u32 -> (u32, u32) :=
+  | text at -> decimal_from text at 0
+
+let decimal_from : ref (slice u8) -> u32 -> u32 -> (u32, u32) :=
+  | text at word when at < slice.len text -> (
+    match digit_value text[at] with
+      | some next -> decimal_from text (at + 1) (word * 10 + u32 next)
+      | none      -> (word, at)
+  )
+  | _ at word -> (word, at)
+
+// What the digits from an index on spell, modulo 2^32. No digit spells 0. It
+// is for a text whose numerals are known to fit, such as the output of
+// another tool.
+let {public} decimal_at : ref (slice u8) -> u32 -> u32 :=
+  | text at -> (
+    let (word, _) := decimal_span text at;
+    word
+  )
+
+// Read a text that is one numeral from end to end.
+let {public} parse_binary : ref (slice u8) -> numeral :=
+  | text -> parse 2 text
+
+let {public} parse_decimal : ref (slice u8) -> numeral :=
+  | text -> parse 10 text
+
+let {public} parse_hexadecimal : ref (slice u8) -> numeral :=
+  | text -> parse 16 text
+
+let parse : u32 -> ref (slice u8) -> numeral :=
+  | base text -> (
+    let stop := digits_end base text 0;
+    match decide_bool (stop = slice.len text) with
+      | true  -> numeral_at base text 0
+      | false -> no_digit stop
+  )
