@@ -3,7 +3,7 @@ let env.package.compiler.wasm.engine.calls
 let env.package.compiler.wasm.engine.layout
 let env.package.compiler.wasm.engine.leb
 let env.package.compiler.wasm.engine.memory
-let env.package.compiler.wasm.engine.memory.(inside, outside)
+let env.package.compiler.wasm.engine.memory.(inside, outside, span)
 let env.package.compiler.wasm.engine.stack
 let env.package.compiler.wasm.engine.stack.(no_operands, operands_at)
 let env.package.compiler.wasm.engine.state
@@ -30,12 +30,13 @@ let step :=
     let op   := get (vm, at);
     let next := at + 1;
     match true with
-      | _ when op < 19 -> control vm op next
-      | _ when op < 32 -> (let _ := parametric vm op; next)
-      | _ when op < 37 -> variable vm op next
-      | _ when op < 65 -> memory_access vm op next
-      | _ when op < 67 -> constant vm op next
-      | _              -> numeric vm op next
+      | _ when op < 19  -> control vm op next
+      | _ when op < 32  -> (let _ := parametric vm op; next)
+      | _ when op < 37  -> variable vm op next
+      | _ when op < 65  -> memory_access vm op next
+      | _ when op < 67  -> constant vm op next
+      | _ when op = 252 -> bulk vm next
+      | _               -> numeric vm op next
   )
 
 let control :=
@@ -136,17 +137,39 @@ let numeric_immediates :=
       let (_, next) := leb.unsigned vm after_align limit 0 1;
       next
     )
-    | _ when op = 65 -> (let (_, next) := leb.signed vm at limit 0 1; next)
-    | _ when op = 66 -> (let (_, _, next) := leb.signed64 vm at limit 0 0 0; next)
+    | _ when op = 252 -> bulk_immediates vm at limit
+    | _ when op = 65  -> (let (_, next) := leb.signed vm at limit 0 1; next)
+    | _ when op = 66  -> (let (_, _, next) := leb.signed64 vm at limit 0 0 0; next)
     | _ when supported_numeric op -> at
     | _                           -> invalid vm
 
-let {super} memory_opcode :=
+// memory.copy names two memories and memory.fill one. No other opcode with this prefix
+// runs here.
+let bulk_immediates :=
+  | (vm : bytes) (at limit : u32) : u32 -> match leb.byte_at vm at limit with
+    | 10 -> first_memory vm limit (at + 1) |> first_memory vm limit
+    | 11 -> first_memory vm limit (at + 1)
+    | _  -> invalid vm
+
+let first_memory :=
+  | (vm : bytes) (limit at : u32) : u32 -> match leb.byte_at vm at limit with
+    | 0 -> at + 1
+    | _ -> invalid vm
+
+// Whether the module needs a memory for this opcode.
+let {super} uses_memory :=
+  | (op : u32) : bool -> match op with
+    | 252 -> true
+    | _   -> memory_opcode op
+
+let memory_opcode :=
   | (op : u32) : bool -> match op with
     | 40 -> true
+    | 41 -> true
     | 45 -> true
     | 47 -> true
     | 54 -> true
+    | 55 -> true
     | 58 -> true
     | 59 -> true
     | _  -> false
@@ -265,17 +288,19 @@ let tee_local :=
 let global_slot :=
   | (index : u32) : u32 -> layout.globals_at + index * 10 + 1
 
-// i32 loads and stores of one, two and four bytes. The alignment hint
-// does not change the result. Decoding admits no other memory opcode.
+// i32 loads and stores of one, two and four bytes, and those of a whole i64. The
+// alignment hint does not change the result. Decoding admits no other memory opcode.
 let memory_access :=
   | (vm : bytes) (op at : u32) : u32 -> (
     let (_, after_align) := leb.immediate vm at 0 1;
     let (offset, next) := leb.immediate vm after_align 0 1;
     let _ := match op with
       | 40 -> load_op vm offset 4
+      | 41 -> load_long vm offset
       | 45 -> load_op vm offset 1
       | 47 -> load_op vm offset 2
       | 54 -> store_op vm offset 4
+      | 55 -> store_long vm offset
       | 58 -> store_op vm offset 1
       | _  -> store_op vm offset 2;
     next
@@ -295,6 +320,51 @@ let store_op :=
       | outside        -> trap vm
       | inside address -> memory.store vm address value width
   )
+
+let load_long :=
+  | (vm : bytes) (offset : u32) : u32 ->
+    match memory.span_at vm (stack.pop32 vm) offset 8 with
+      | outside -> trap vm
+      | inside address ->
+        stack.push64 vm (memory.load vm address 4) (memory.load vm (address + 4) 4)
+
+let store_long :=
+  | (vm : bytes) (offset : u32) : u32 -> (
+    let (low, high) := stack.pop64 vm;
+    match memory.span_at vm (stack.pop32 vm) offset 8 with
+      | outside -> trap vm
+      | inside address -> (
+        let _ := memory.store vm address low 4;
+        memory.store vm (address + 4) high 4
+      )
+  )
+
+// memory.copy and memory.fill, each one step however long it is. All bytes have to lie
+// inside before the first one changes. Return the position behind the immediates.
+let bulk :=
+  | (vm : bytes) (at : u32) : u32 -> (
+    let count  := stack.pop32 vm;
+    let second := stack.pop32 vm;
+    let target := memory.span_at vm (stack.pop32 vm) 0 count;
+    match get (vm, at) with
+      | 10 -> (
+        let _ := copy_op vm target (memory.span_at vm second 0 count) count;
+        at + 3
+      )
+      | _  -> (
+        let _ := match target with
+          | outside   -> trap vm
+          | inside to -> memory.fill vm to (second % 256) count;
+        at + 2
+      )
+  )
+
+let copy_op :=
+  | (vm : bytes) (target source : span) (count : u32) : u32 -> match target with
+    | outside   -> trap vm
+    | inside to -> match source with
+      | outside     -> trap vm
+      | inside from -> memory.copy vm to from count
 
 let constant :=
   | (vm : bytes) (op at : u32) : u32 -> match op with

@@ -142,8 +142,8 @@ The engine is [engine.lyr](engine/engine.lyr) with the modules beside it. It
 shares no code with the emitters and knows nothing about B0 or Coda. It decodes
 MVP modules with i32 and i64 code, one table, one memory, mutable globals and
 the env or WASI Preview 1 byte imports, then calls the `run` or `_start`
-export. Beyond the MVP it knows functions with several results and
-`return_call`. Decoding checks every body before
+export. Beyond the MVP it knows functions with several results,
+`return_call`, `memory.copy` and `memory.fill`. Decoding checks every body before
 anything runs: each opcode is one the engine executes, immediates end
 inside the body, blocks nest, and indices of locals, globals, functions
 and types exist. `else`, `br_table`, blocks with a type, rotations, floats and
