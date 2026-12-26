@@ -84,6 +84,15 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps. A match of 256 arms, the most that limit 13 allows, takes a third
 of the steps.
 
+What the tree tells about one declaration costs a walk over the nodes of that one, not
+of the unit: `nodes_at` finds the declaration around an offset and `node_before` goes on
+from it, see [places.lyr](places.lyr). A read of a word takes some 30 instructions of the
+budget below, so one look at each of 12,000 nodes takes about nine million. A
+question that each call or each input asks must not walk that far.
+[A program](../../tests/compiler/program/searches.lyr) of 70 functions that did takes 6
+instead of 25 billion. `writes_input` still goes round again as long as a round finds
+another declaration.
+
 [memory.lyr](memory.lyr) asks for 4 MiB, which bring 20 billion instructions. The
 generator keeps the program and copies each text that goes into it, so one as large as
 limit 8 allows takes at most 512 KiB of them. A unit of 240 small functions gives 98 KB.

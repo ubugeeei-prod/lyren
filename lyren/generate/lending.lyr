@@ -22,9 +22,9 @@ let writes_place :=
         let start := node_start b clause + 1;
         let stop  := node_end b clause;
         match true with
-          | _ when assigned b name start stop syntax_node_base      -> true
-          | _ when passed_within g b name start stop syntax_node_base -> true
-          | _ -> match place_use g b name start stop syntax_node_base with
+          | _ when assigned b name start stop (nodes_at b start)        -> true
+          | _ when passed_within g b name start stop (nodes_at b start) -> true
+          | _ -> match place_use g b name start stop (nodes_at b start) with
             | reads_place  -> false
             | shares_place -> true
             | unclear_use  -> stays_unwritten g b clause name
@@ -33,15 +33,15 @@ let writes_place :=
 // Whether the clause passes on the loan that the name holds, as in let j := k;.
 let passed_within :=
   | (g b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20) -> false
+    | _ when node = 0 -> false
     | _ when opposite (node_kind b node = tree_name) ->
-      passed_within g b name start stop (node + 20)
-    | _ when node_start b node < start -> passed_within g b name start stop (node + 20)
-    | _ when stop < node_end b node    -> passed_within g b name start stop (node + 20)
+      passed_within g b name start stop (node_before b node)
+    | _ when opposite (lies_within b node start stop) ->
+      passed_within g b name start stop (node_before b node)
     | _ when opposite (passes_loan g b node) ->
-      passed_within g b name start stop (node + 20)
+      passed_within g b name start stop (node_before b node)
     | _ when same_spelling b node name -> true
-    | _ -> passed_within g b name start stop (node + 20)
+    | _ -> passed_within g b name start stop (node_before b node)
 
 // Whether a use of a local by value copies an array that its clause borrowed. A clause
 // that writes the array has to keep the loan.
@@ -59,18 +59,18 @@ let clause_changes :=
     match clause with
       | 0 -> false
       | _ -> changes_items g b (local_name g index) (node_start b clause)
-        (node_end b clause) syntax_node_base
+        (node_end b clause) (nodes_at b (node_start b clause))
   )
 
 // Whether something between the offsets start and stop, from node on, writes the array
 // name or an element of it, or lends one to be written.
 let changes_items :=
   | (g b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20) -> false
-    | _ when node_start b node < start -> changes_items g b name start stop (node + 20)
-    | _ when stop < node_end b node    -> changes_items g b name start stop (node + 20)
+    | _ when node = 0 -> false
+    | _ when opposite (lies_within b node start stop) ->
+      changes_items g b name start stop (node_before b node)
     | _ when changes_here g b name start stop node -> true
-    | _ -> changes_items g b name start stop (node + 20)
+    | _ -> changes_items g b name start stop (node_before b node)
 
 // What an element, or a path into one, belongs to: xs in xs[i].n.
 let items_owner :=
@@ -109,14 +109,22 @@ let lends_item :=
 
 let stays_unwritten :=
   | (g b : bytes) (clause name : u32) : bool ->
-    match assigned b name (node_end b clause) (size b) syntax_node_base with
+    match assigned_behind b name (node_end b clause) syntax_node_base with
       | false -> true
       | true  -> 0 < lacking g lacking_expression (node_start b clause)
+
+let assigned_behind :=
+  | (b : bytes) (name at node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (writes_local b node)   -> assigned_behind b name at (node + 20)
+    | _ when node_start b node < at           -> assigned_behind b name at (node + 20)
+    | _ when same_spelling b (rooted b (first_child b node)) name -> true
+    | _ -> assigned_behind b name at (node + 20)
 
 // What the calls between the offsets start and stop do with the name, from node on.
 let place_use :=
   | (g b : bytes) (name start stop node : u32) : call_use -> match true with
-    | _ when opposite (node < load_word b 20) -> reads_place
+    | _ when node = 0 -> reads_place
     | _ -> (
       let argument := next_sibling b (first_child b node);
       let within   := match node_kind b node = tree_apply with
@@ -129,8 +137,8 @@ let place_use :=
         | true  -> use_among g b name start stop node argument 0;
       match own with
         | shares_place -> shares_place
-        | reads_place  -> place_use g b name start stop (node + 20)
-        | unclear_use  -> match place_use g b name start stop (node + 20) with
+        | reads_place  -> place_use g b name start stop (node_before b node)
+        | unclear_use  -> match place_use g b name start stop (node_before b node) with
           | shares_place -> shares_place
           | reads_place  -> unclear_use
           | unclear_use  -> unclear_use
@@ -250,42 +258,43 @@ let word_use :=
 // Whether name := e; or name.field := e; stands between the offsets start and stop.
 let assigned :=
   | (b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20) -> false
-    | _ when opposite (writes_local b node)   -> assigned b name start stop (node + 20)
-    | _ when node_start b node < start        -> assigned b name start stop (node + 20)
-    | _ when stop < node_end b node           -> assigned b name start stop (node + 20)
+    | _ when node = 0 -> false
+    | _ when opposite (writes_local b node) ->
+      assigned b name start stop (node_before b node)
+    | _ when opposite (lies_within b node start stop) ->
+      assigned b name start stop (node_before b node)
     | _ when same_spelling b (rooted b (first_child b node)) name -> true
-    | _ -> assigned b name start stop (node + 20)
+    | _ -> assigned b name start stop (node_before b node)
 
 // Whether a call between the offsets start and stop has the name or a field of it as an argument. A
 // request copies its input, so it is no such call, and what vector and cell do needs no
 // place of the vector or the cell.
 let handed_on :=
   | (g b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20) -> false
+    | _ when node = 0 -> false
     | _ when opposite (node_kind b node = tree_apply) ->
-      handed_on g b name start stop (node + 20)
-    | _ when node_start b node < start -> handed_on g b name start stop (node + 20)
-    | _ when stop < node_end b node    -> handed_on g b name start stop (node + 20)
+      handed_on g b name start stop (node_before b node)
+    | _ when opposite (lies_within b node start stop) ->
+      handed_on g b name start stop (node_before b node)
     | _ when changes_contents g b (first_child b node) ->
-      handed_on g b name start stop (node + 20)
+      handed_on g b name start stop (node_before b node)
     | _ when prelude_code b (first_child b node) = word_request ->
-      handed_on g b name start stop (node + 20)
+      handed_on g b name start stop (node_before b node)
     | _ when named_among b name (next_sibling b (first_child b node)) -> true
-    | _ -> handed_on g b name start stop (node + 20)
+    | _ -> handed_on g b name start stop (node_before b node)
 
 // Whether mem.replace or mem.swap has the name as an argument.
 let exchanged :=
   | (b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20)         -> false
+    | _ when node = 0 -> false
     | _ when opposite (node_kind b node = tree_apply) ->
-      exchanged b name start stop (node + 20)
+      exchanged b name start stop (node_before b node)
     | _ when opposite (lies_within b node start stop) ->
-      exchanged b name start stop (node + 20)
+      exchanged b name start stop (node_before b node)
     | _ when opposite (prelude_code b (child_of b (first_child b node)) = word_mem) ->
-      exchanged b name start stop (node + 20)
+      exchanged b name start stop (node_before b node)
     | _ when named_among b name (next_sibling b (first_child b node)) -> true
-    | _ -> exchanged b name start stop (node + 20)
+    | _ -> exchanged b name start stop (node_before b node)
 
 let changes_contents :=
   | (g b : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
