@@ -2,7 +2,9 @@
 
 Launch the server with `lyr lsp` using standard input and output. It
 accepts LSP Content-Length framing with CRLF headers and UTF-8 JSON.
-Positions use zero-based lines and UTF-16 character offsets.
+Positions use zero-based lines and UTF-16 character offsets. Some editors
+start every server with `--stdio`, which changes nothing here. Any other
+argument is an error.
 
 The server keeps unsaved buffers by URI. Full replacements and incremental
 ranges are accepted. Ranges within a notification apply in sequence. A
