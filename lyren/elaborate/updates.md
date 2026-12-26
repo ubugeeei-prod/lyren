@@ -162,7 +162,8 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
   `let take : mut (option a) -> option a / state`. It gets two [notes](loanless.lyr): that
   it holds no loan and no function, and that it holds none of the other contents above.
   The notes go to each use of `take`, also through other functions, and a use with such a
-  type is unsupported `region`.
+  type is unsupported `region`. It may stand for the elements too, so a function of type
+  `u32 -> u32 -> mut (vector a) -> () / state` may do `mem.swap xs[i] xs[j]`.
 - Unsupported are an owner in a field, either name without both arguments, and
   `mem.take`, whose signature has the effect of making the default.
 
