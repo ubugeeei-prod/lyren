@@ -1,0 +1,117 @@
+// The steps of coda/machine/floats.lyr on ppc64le. A float register has every number as an
+// f64, so an f32 changes its form on the way there and back. The upper half of a register
+// for words can have anything above an f32.
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.limits
+
+let env.package.machine.tables
+
+// The two float registers.
+let {pub} first  := 0
+
+let {pub} second := 1
+
+// Whether a word has a sign.
+let {pub} unsigned := 0
+
+let {pub} signed   := 1
+
+// Round to the nearest number and a tie to the even one, keep subnormal numbers, and let no
+// operation fault. All bits that say something else are zero for that. A program starts
+// with this, and Linux keeps it over its calls.
+let {pub} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.literal b bank.spare 0 0 to
+      |> encoder.load_float b first bank.spare
+      |> encoder.set_mode b first
+
+let {pub} load :=
+  | (b : bytes) (type f x to : u32) : u32 -> match type with
+    | 0 -> encoder.shift_left b 1 bank.spare x 32 to
+      |> encoder.load_float b f bank.spare
+      |> encoder.from_short b f f
+    | _ -> encoder.load_float b f x to
+
+let {pub} compute :=
+  | (b : bytes) (op type to : u32) : u32 ->
+    encoder.compute_float b op type first first second to
+
+let {pub} root :=
+  | (b : bytes) (type to : u32) : u32 -> encoder.root b type first first to
+
+// The processor hands on the bits of a NaN that goes in, so each NaN gets those that the
+// format states. Only a NaN has no order with itself.
+let {pub} result :=
+  | (b : bytes) (type d to : u32) : u32 -> (
+    let next := encoder.compare_floats b first first to |> take b type d;
+    let nan  := match type with
+      | 0 -> encoder.literal b bank.other 2143289344 0 next
+      | _ -> encoder.literal b bank.other 0 2146959360 next;
+    encoder.choose_unordered b d bank.other d nan
+  )
+
+// Take the bits of a number. The flags stay as they are.
+let {pub} take :=
+  | (b : bytes) (type d to : u32) : u32 -> match type with
+    | 0 -> encoder.to_short b first first to
+      |> encoder.float_bits b d first
+      |> encoder.shift_right b 1 d d 32
+    | _ -> encoder.float_bits b d first to
+
+// No condition says yes for a NaN but `at_most`, which only looks whether the first float
+// is not above the second one. So it becomes a question for two flags.
+let {pub} relate :=
+  | (b : bytes) (which _ d to : u32) : u32 -> (
+    let next := encoder.compare_floats b first second to;
+    match which with
+      | _ when which = encoder.float_at_most ->
+        encoder.join_less b next |> encoder.set_if b d encoder.equal
+      | _                                    -> encoder.set_if b d which next
+  )
+
+// The register has an f32 as an f64 already.
+let {pub} resize :=
+  | (b : bytes) (from to : u32) : u32 -> match from with
+    | 0 -> to
+    | _ -> encoder.round_short b first first to
+
+let {pub} float_of :=
+  | (b : bytes) (way type wide x to : u32) : u32 -> (
+    let next := match wide with
+      | 0 -> match way with
+        | 0 -> encoder.load_unsigned b first x to
+        | _ -> encoder.load_signed   b first x to
+      | _ -> encoder.load_float b first x to;
+    encoder.float_of b way type first first next
+  )
+
+// The processor would take the nearest word for a float that does not fit. An i32 is the
+// lower half of the word that it makes.
+let {pub} word_of :=
+  | (b : bytes) (way from type d to : u32) : u32 ->
+    bring_limit b from (limits.upper way from type) to
+      |> encoder.compare_floats b first second
+      |> trap_if_not_less b
+      |> bring_limit b from (limits.lower way from type)
+      |> encoder.compare_floats b second first
+      |> trap_if_not_less b
+      |> encoder.word_of b way first first
+      |> encoder.float_bits b d first
+
+// Bring a limit into the second register.
+let bring_limit :=
+  | (b : bytes) (from : u32) (limit : (u32, u32)) (to : u32) : u32 -> (
+    let (low, high) := limit;
+    encoder.literal b bank.spare low high to |> load b from second bank.spare
+  )
+
+let trap_if_not_less :=
+  | (b : bytes) (to : u32) : u32 ->
+    jumps.to_known b (branches.jump_if encoder.not_less) tables.trap to
