@@ -7,8 +7,9 @@ over several cases, calls with several results, tail calls, words of 32 and 64
 bits, and a memory of bytes. The
 [execution rules](../.x/spec/semantics.md#execution) say what a module does.
 This page says which modules are valid and how each other one is refused. No
-tool reads another version. An addition such as `send` and `stop` keeps version 1: each
-valid module does the same, and an older tool refuses a new one with `P8`.
+tool reads another version. An addition keeps version 1: each valid module does the same,
+and an older tool refuses a new one. It refuses `send` and `stop` with `P8`, and a memory
+of more than 255 pages with `P9`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -88,7 +89,7 @@ of actions are `i32`, and an address is read without a sign.
 | `["store32",a,b]` | An address and a word | No result. Writes the four bytes of b, the lowest one first |
 | `["read"]` | | The next byte of the input, or -1 at its end |
 | `["write",a]` | A word | No result. Adds the low byte of a to the output |
-| `["send",s,a,n]` | The number of a stream, an address and a count | Gives the n bytes from the address on to the stream, behind all that `write` has added, and traps if one of them is outside of the memory. The result is how many of them the system took, or a number below 0 |
+| `["send",s,a,n]` | The number of a stream, an address and a count | Gives the n bytes from the address on to the stream, behind all that `write` has added, and traps if one of them is outside of the memory. With a count of 0 the address can be the first one behind it. The result is how many of them the system took, or a number below 0 |
 | `["check",a]` | A word | No result. Traps if a is 0 |
 | `["spend",n]` | | No result. Takes n units from the budget of the run, from 0 to 2147483647 |
 | `["enter",n]` | | No result. Takes n bytes of the room for frames, and traps if fewer are left |
