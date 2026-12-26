@@ -21,6 +21,7 @@ let place := new (
 
 // What a queue has jobs for, see workers.lyr.
 let stage := (
+  | module_writers
   | slow_coda
   | fast_coda
   | writer_filters  standing
@@ -90,6 +91,7 @@ let first_programs :=
     let _      := assemble start "c0_wide" (c0_wide_paths 0);
     let binder := compile_filter start "bind" (binder_unit 0);
     let _      := install_image work "bind" binder (under start "filter");
+    let _      := run_stage module_writers writer_count jobs;
     match way with
       | by_link -> 0
       | by_coda -> (
@@ -105,10 +107,22 @@ let start_dir :=
 let old_programs :=
   | (work previous : u32) : u32 -> (
     let tools := under previous "workspace-tools/";
+    let start := start_dir work;
     let wide  := append tools (literal "c0_wide\t");
     let lower := append tools (literal "filter\t");
-    system_call "/bin/ln\t" (cat wide lower (start_dir work))
+    let _     := system_call "/bin/ln\t" (cat wide lower start);
+    link_writers tools start 0
   )
+
+let link_writers :=
+  | (tools start i : u32) : u32 -> match writer_count - i with
+    | 0 -> 0
+    | _ -> (
+      let (name, _) := writer_spec i;
+      let pair := cat (append tools (literal name)) (literal "\t") start;
+      let _    := system_call "/bin/ln\t" pair;
+      link_writers tools start (i + 1)
+    )
 
 let coda_dir :=
   | (work : u32) : u32 -> under work "coda"
@@ -117,10 +131,18 @@ let do_job :=
   | (at : place) (all : stage) (i : u32) : u32 -> (
     let place (work := work, ..) := at;
     match all with
+      | module_writers      -> make_start_writer work i
       | slow_coda           -> make_slowly work i
       | fast_coda           -> make_again  work i
       | writer_filters old  -> make_writer at old i
       | package_filters old -> make_filter at old i
+  )
+
+let make_start_writer :=
+  | (work i : u32) : u32 -> (
+    let start := start_dir work;
+    let (name, paths) := writer_spec i;
+    assemble_wide start name paths
   )
 
 let make_slowly :=
@@ -154,14 +176,6 @@ let make_writer :=
     let (name, paths) := writer_spec i;
     make_one_filter at old name (unit_text paths)
   )
-
-let writer_spec :=
-  | (i : u32) : (bytes, u32) -> match i with
-    | 0 -> next_editor_spec 2
-    | 1 -> next_editor_spec 8
-    | 2 -> next_editor_spec 0
-    | 3 -> next_editor_spec 11
-    | _ -> next_editor_spec 5
 
 let make_filter :=
   | (at : place) (old : standing) (i : u32) : u32 -> match is_writer_filter i with

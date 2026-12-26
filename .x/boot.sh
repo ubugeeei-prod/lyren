@@ -8,6 +8,9 @@ elif [[ $# == 2 && $1 == --jobs && $2 =~ ^[1-9][0-9]?$ && $2 -le 64 ]]; then
     jobs=$2
 elif [[ $# == 2 && $1 == --mac-units && -d $2 ]]; then
     units=$2
+elif [[ $# == 4 && $1 == --mac-units && -d $2 && $3 == --tools && -d $4 ]]; then
+    units=$2
+    export LYREN_NEXT_TOOLS=$4
 else
     echo 'Usage: ./x boot [--jobs N], with N from 1 to 64' >&2
     exit 2
@@ -63,7 +66,12 @@ darwin_units() {
     # The packer makes its filters with these three.
     join "$n/process.lyr" coda/lift/lift_main.lyr > "$1/lift.lyr"
     join "$n/process.lyr" coda/graph/optimize_main.lyr > "$1/optimize.lyr"
-    join "$n/process.lyr" coda/targets/aarch64_macos.files > "$1/aarch64_macos.lyr"
+    if [[ -z $units ]]; then
+        LYREN_JOIN_RAW=1 join "$n/process.lyr" coda/targets/aarch64_macos.files > "$1/aarch64_macos.lyr"
+    else
+        join "$n/process.lyr" coda/targets/aarch64_macos.files > "$1/aarch64_macos.lyr"
+    fi
+    join "$n/process.lyr" lyren/modules/module.files > "$1/next_module.lyr"
     join "${api[@]}" .x/old_installs.lyr > "$1/old_installs.lyr"
     display > "$1/task_display.lyr"
 }
@@ -254,7 +262,8 @@ linux_units() {
     compiler layout_wide "$c/b0_entry.lyr" > "$w/c0_wide.lyr"
     join coda/lift/lift_main.lyr > "$w/lift.lyr"
     join coda/graph/optimize_main.lyr > "$w/optimize.lyr"
-    join coda/targets/x64_linux.files > "$w/x64_linux.lyr"
+    LYREN_JOIN_RAW=1 join coda/targets/x64_linux.files > "$w/x64_linux.lyr"
+    join lyren/modules/module.files > "$w/next_module.lyr"
 }
 
 linux_make() {
@@ -286,7 +295,7 @@ if [[ $host == Darwin-arm64 ]]; then
     sum=(/usr/bin/shasum -a 256)
     # LYREN_LD names another linker by absolute path.
     linker=${LYREN_LD:-$(/usr/bin/xcrun --find ld)}
-    filters=' \(lift\|optimize\|aarch64_macos\).lyr$'
+    filters=' \(lift\|optimize\|aarch64_macos\|next_module\).lyr$'
     step='Joining the first units'
     darwin_units "$w"
     find_previous
@@ -295,7 +304,7 @@ if [[ $host == Darwin-arm64 ]]; then
 else
     seed=$linux_seed
     sum=(sha256sum)
-    filters=' \(c0_wide\|lift\|optimize\|x64_linux\).lyr$'
+    filters=' \(c0_wide\|lift\|optimize\|x64_linux\|next_module\).lyr$'
     step='Joining the first units'
     linux_units
     find_previous

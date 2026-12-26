@@ -222,7 +222,7 @@ of the program. The last two also import its
 
 | File | Contents |
 | --- | --- |
-| [registers.lyr](registers.lyr) | Registers and slots as numbers |
+| [registers/registers.lyr](registers/registers.lyr) | Registers and slots as sums, in the full dialect |
 | [operands.lyr](operands.lyr) | The values that an instruction or an ending uses |
 | [tables.lyr](tables.lyr) | Where the lowerer keeps what it knows |
 | [constants.lyr](constants.lyr) | Where a value is defined, and its number if it is a literal |

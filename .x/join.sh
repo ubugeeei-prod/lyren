@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Join the source files of one unit in the given order, as lyr build does.
 #
-#     bash .x/join.sh [--tools DIR] FILE... [-- FILE...]
+#     bash .x/join.sh [--raw] [--tools DIR] FILE... [-- FILE...]
 #     bash .x/join.sh [--tools DIR] --files FILE... [-- FILE...]
 #
 # With --files it prints a line for each file of the unit instead, in their order: the
-# path, the name of the module and that of its package.
+# path, the name of the module and that of its package. With --raw it skips lowering
+# full-dialect modules (used when hashing unit inputs before writer tools exist).
+# With --tools DIR it takes lsp_parse, next_groups, lsp_check, lsp_settle and
+# next_module from DIR to lower full-dialect modules to S0.
 #
 # Every file is a module, so a header that names the module closes each file.
 # The files behind -- form the last module together, which stays open. Run this
@@ -36,64 +39,135 @@
 set -euo pipefail
 [ -f .config.lyr ] || { echo ".x/join.sh: no .config.lyr here" >&2; exit 1; }
 
-if [[ ${1:-} == --lower-full ]]; then
-    shift
-    tools=${1:-}
-    shift
-    if [[ -n $tools && ! -x $tools/next_module && -x $tools/fast/next_module ]]; then
-        tools="$tools/fast"
+# Build the five full-dialect module writer filters once into .work/next-tools when
+# neither --tools, LYREN_NEXT_TOOLS, LYREN_TOOLS nor .work/boot-path provides them
+# (for example in native replay jobs that start from .x/first_stage.sh without ./x boot).
+build_next_tools() {
+    local dest=.work/next-tools lock=.work/next-tools.lock tmp c=lyren/bootstrap/c0/core
+    mkdir -p .work
+    while ! mkdir "$lock" 2>/dev/null; do
+        [ -x "$dest/next_module" ] && return 0
+        sleep 0.1
+    done
+    trap 'rmdir "$lock" 2>/dev/null || true' RETURN
+    if [ -x "$dest/next_module" ]; then
+        return 0
     fi
-    if [[ -z $tools || ! -x $tools/next_module ]]; then
-        if [[ -n ${LYREN_TOOLS:-} && -x $LYREN_TOOLS/next_module ]]; then
-            tools=$LYREN_TOOLS
-        elif [[ -f .work/boot-path ]]; then
-            driver=$(cat .work/boot-path)
-            tools="${driver%/lyr}/workspace-tools"
+    if [ ! -x ./c0 ] || [ ! -x ./filter ]; then
+        echo ".x/join.sh: no next_module tools and no ./c0 + ./filter to build them" >&2
+        return 1
+    fi
+    tmp=$(mktemp -d "$PWD/.work/next-tools.XXXXXX")
+    bash .x/join.sh --raw "$c/layout_wide.lyr" \
+        "$c"/{lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr \
+        | ./c0 | ./filter > "$tmp/c0_wide"
+    chmod 700 "$tmp/c0_wide"
+    local spec name files pids=""
+    for spec in \
+        "lsp_parse:lyren/elaborate/parse.files" \
+        "next_groups:lyren/elaborate/groups.files" \
+        "lsp_check:lyren/elaborate/check.files" \
+        "lsp_settle:lyren/elaborate/settle.files" \
+        "next_module:lyren/modules/module.files"
+    do
+        name=${spec%%:*}
+        files=${spec#*:}
+        (
+            bash .x/join.sh --raw "$files" | "$tmp/c0_wide" | ./filter > "$tmp/$name"
+            chmod 700 "$tmp/$name"
+        ) &
+        pids="$pids $!"
+    done
+    local pid status=0
+    for pid in $pids; do
+        wait "$pid" || status=$?
+    done
+    if [ "$status" -ne 0 ]; then
+        rm -rf "$tmp"
+        return "$status"
+    fi
+    rm -rf "$dest"
+    mv "$tmp" "$dest"
+}
+
+find_next_tools() {
+    local given=$1 driver dir
+    if [ -n "$given" ] && [ ! -x "$given/next_module" ] && [ -x "$given/fast/next_module" ]; then
+        given="$given/fast"
+    fi
+    if [ -n "$given" ] && [ -x "$given/next_module" ]; then
+        printf '%s\n' "$given"
+        return 0
+    fi
+    if [ -n "${LYREN_NEXT_TOOLS:-}" ] && [ -x "$LYREN_NEXT_TOOLS/next_module" ]; then
+        printf '%s\n' "$LYREN_NEXT_TOOLS"
+        return 0
+    fi
+    if [ -n "${LYREN_TOOLS:-}" ] && [ -x "$LYREN_TOOLS/next_module" ]; then
+        printf '%s\n' "$LYREN_TOOLS"
+        return 0
+    fi
+    if [ -f .work/boot-path ]; then
+        driver=$(cat .work/boot-path 2>/dev/null || true)
+        dir=${driver%/lyr}/workspace-tools
+        if [ -n "$driver" ] && [ -x "$dir/next_module" ]; then
+            printf '%s\n' "$dir"
+            return 0
         fi
     fi
-    if [[ -z $tools || ! -x $tools/next_module ]]; then
-        echo ".x/join.sh: missing next_module tools to lower full-dialect module" >&2
-        exit 1
-    fi
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
-    { printf I; cat "$1"; } > "$tmp/req"
-    if ! "$tools/lsp_parse" < "$tmp/req" > "$tmp/tree"; then
-        cat "$tmp/tree" >&2
-        exit 1
-    fi
-    { printf W; cat "$tmp/tree"; } > "$tmp/req"
-    groups=$("$tools/next_groups" < "$tmp/req")
+    build_next_tools >&2
+    printf '%s\n' ".work/next-tools"
+}
+
+lower_full_file() {
+    local tools_arg=$1 file=$2 tools groups settled dep mod
+    shift 2
+    tools=$(find_next_tools "$tools_arg")
+    lower_work=$(mktemp -d "${TMPDIR:-/tmp}/lyren-join.XXXXXX")
+    trap 'rm -rf "${lower_work:-}"' EXIT
+    : > "$lower_work/unit.lyr"
+    while [ $# -ge 2 ]; do
+        dep=$1
+        mod=$2
+        shift 2
+        cat "$dep" >> "$lower_work/unit.lyr"
+        printf '\nlet env.module := env.%s\n\n' "$mod" >> "$lower_work/unit.lyr"
+    done
+    cat "$file" >> "$lower_work/unit.lyr"
+    printf I | cat - "$lower_work/unit.lyr" | "$tools/lsp_parse" > "$lower_work/tree"
+    groups=$(printf W | cat - "$lower_work/tree" | "$tools/next_groups")
     if [[ $groups != accepted* ]]; then
-        printf '%s\n' "$groups" >&2
+        echo ".x/join.sh: next_groups refused $file: $groups" >&2
         exit 1
     fi
-    { printf M; cat "$tmp/tree"; } > "$tmp/req"
-    if ! "$tools/lsp_check" < "$tmp/req" > "$tmp/marked"; then
-        cat "$tmp/marked" >&2
-        exit 1
-    fi
-    { printf W; cat "$tmp/marked" "$tmp/tree"; } > "$tmp/req"
-    settled=$("$tools/lsp_settle" < "$tmp/req")
+    printf M | cat - "$lower_work/tree" | "$tools/lsp_check" > "$lower_work/marked"
+    settled=$(printf W | cat - "$lower_work/marked" "$lower_work/tree" | "$tools/lsp_settle")
     if [[ $settled != accepted* ]]; then
-        printf '%s\n' "$settled" >&2
+        echo ".x/join.sh: lsp_settle refused $file: $settled" >&2
         exit 1
     fi
-    if ! cat "$tmp/marked" "$tmp/tree" | "$tools/next_module" > "$tmp/written.lyr"; then
-        cat "$tmp/written.lyr" >&2
-        exit 1
-    fi
-    cat "$tmp/written.lyr"
+    cat "$lower_work/marked" "$lower_work/tree" | "$tools/next_module"
+}
+
+if [ "${1:-}" = "--lower-file" ] || [ "${1:-}" = "--lower-full" ]; then
+    shift
+    lower_full_file "$@"
     exit 0
 fi
 
+listing=0
+raw=${LYREN_JOIN_RAW:-0}
 tools_dir=""
-if [[ ${1:-} == --tools ]]; then
-    tools_dir=${2:-}
-    shift 2
-fi
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --files) listing=1; shift ;;
+        --raw)   raw=1; shift ;;
+        --tools) tools_dir=$2; shift 2 ;;
+        *)       break ;;
+    esac
+done
 
-awk -v script="$0" -v tools_dir="$tools_dir" '
+awk -v listing="$listing" -v raw_mode="$raw" -v tools_dir="$tools_dir" '
 # The text between the quotes behind the label in a row.
 function field(row, label) {
     if (!match(row, label " := \"[^\"]*\"")) return ""
@@ -150,44 +224,6 @@ function exists(path, row) {
     if ((getline row < path) < 0) return 0
     close(path)
     return 1
-}
-
-function sq(s, q) {
-    q = sprintf("%c", 39)
-    gsub(q, q "\\" q q, s)
-    return q s q
-}
-
-# Whether path belongs to a directory whose nearest .config.lyr sets dialect := full.
-function is_full(path, dir, d, cfg, row) {
-    dir = path
-    sub(/\/[^\/]*$/, "", dir)
-    if (dir == path) dir = "."
-    if (dir in dir_dialect) return dir_dialect[dir] == "full"
-    d = dir
-    while (1) {
-        cfg = (d == "." ? ".config.lyr" : d "/.config.lyr")
-        if (exists(cfg)) {
-            while ((getline row < cfg) > 0) {
-                if (row ~ /dialect[ \t]*:=[ \t]*full/) {
-                    close(cfg)
-                    dir_dialect[dir] = "full"
-                    return 1
-                }
-                if (row ~ /dialect[ \t]*:=[ \t]*s0/) {
-                    close(cfg)
-                    dir_dialect[dir] = "s0"
-                    return 0
-                }
-            }
-            close(cfg)
-        }
-        if (d == ".") break
-        if (d !~ /\//) d = "."
-        else sub(/\/[^\/]*$/, "", d)
-    }
-    dir_dialect[dir] = "s0"
-    return 0
 }
 
 # Whether the first declaration of a file is an import.
@@ -308,11 +344,46 @@ function follow_strings(row, count, hole) {
     raw[depth] = row ~ /(^|[^A-Za-z0-9_])raw[ \t]*$/
 }
 
+# Single-quote a string for POSIX sh.
+function sq(s) {
+    gsub(/\x27/, "\x27\\\x27\x27", s)
+    return "\x27" s "\x27"
+}
+
+# Directory part of a path, or "." for a bare filename.
+function dir_of(path, d) {
+    d = path
+    if (sub(/\/[^\/]*$/, "", d)) return d
+    return "."
+}
+
+# Dialect declared in dir/.config.lyr or an ancestor, matching lyren/build/dialect.lyr.
+function dir_dialect(dir, cfg, row, found) {
+    if (dir in dialect_cache) return dialect_cache[dir]
+    cfg = (dir == "." ? ".config.lyr" : dir "/.config.lyr")
+    found = ""
+    if (exists(cfg)) {
+        while ((getline row < cfg) > 0) {
+            if (row ~ /^[ \t]*\/\//) continue
+            if (row ~ /dialect[ \t]*:=[ \t]*full([^a-zA-Z0-9_]|$)/) { found = "full"; break }
+            if (row ~ /dialect[ \t]*:=[ \t]*s0([^a-zA-Z0-9_]|$)/) { found = "s0"; break }
+        }
+        close(cfg)
+    }
+    if (found == "") found = (dir == "." ? "s0" : dir_dialect(dir_of(dir)))
+    dialect_cache[dir] = found
+    return found
+}
+
+function is_full(path) {
+    if (path ~ /(^|\/)[.]config[.]lyr$/) return 0
+    return dir_dialect(dir_of(path)) == "full"
+}
+
 # The configuration of the workspace names the members. The first file that
 # stays open is the one behind --. No module can come between the open files.
 BEGIN {
-    listing = ARGV[1] == "--files"
-    for (i = 1 + listing; i < ARGC; i++) expand(ARGV[i])
+    for (i = 1; i < ARGC; i++) expand(ARGV[i])
     for (i = 1; i <= givens; i++) ARGV[i] = given[i]
     ARGC = givens + 1
     while ((getline row < ".config.lyr") > 0) {
@@ -401,16 +472,13 @@ END {
     if (modular) check_paths()
     first[files + 1] = NR + 1
     for (i = 1; i <= files; i++) {
-        if (is_full(name[i])) {
-            cmd = "bash " sq(script) " --lower-full " sq(tools_dir) " " sq(name[i])
-            while ((rc = (cmd | getline s0_line)) > 0) {
-                if (s0_line ~ /^[ \t]*\/\//) print ""
-                else print s0_line
+        if (!raw_mode && is_full(name[i])) {
+            cmd = "bash .x/join.sh --lower-file " sq(tools_dir) " " sq(name[i])
+            while ((rc = (cmd | getline row)) > 0) {
+                if (row ~ /^[ \t]*\/\//) print ""
+                else print row
             }
-            if (rc < 0 || close(cmd) != 0) {
-                print ".x/join.sh: failed to lower " name[i] > "/dev/stderr"
-                exit 1
-            }
+            if (rc < 0 || close(cmd) != 0) exit 1
         } else {
             for (j = first[i]; j < first[i + 1]; j++) print line[j]
         }
