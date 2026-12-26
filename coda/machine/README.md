@@ -167,6 +167,10 @@ A `send` with its three operands in slots costs more than any other action. It t
 its price at most, with 15 to 450 values at once. In the same place a `copy` took as long as
 a `send` within 1 %, and a `fill` and the wide accesses took no longer.
 
+An import costs by its [work](../graph/imports.md#what-each-tool-does). The same kind of
+measurement took modules with much of one type at the boundary on x86-64 and aarch64, and
+they spent 92 % of the price at most.
+
 A run has 75,000 million units and pays with 72,000 million. If a change makes a lowerer
 slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
 [programs for Linux](../../tests/compiler/coda/linux/programs.txt) is close to that: a run
@@ -193,11 +197,15 @@ module gets no program if nothing shows a bound:
 | --- | --- |
 | `unsupported recursion without a charge` | A cycle of calls that are no tail calls holds nothing from the room, for example with `enter 0` |
 | `unsupported recursion with an uneven charge` | The calls form a cycle, and a function does not give back what it took before each return and tail call, gives back more, or takes different amounts on two ways to a block |
+| `unsupported import that can call back` | A function that `main` reaches calls an import with the reach `"all"`. Foreign code could call an export again and again, and nothing counts that |
 | `unsupported size of the stack` | There is a bound, and the system has no place for so many bytes |
 
 This needs the frames of all functions, so it is the last work of a lowerer and can take
 [a run of its own](#several-runs). It pays the price for `choosing`. In modules with much of
 one thing it took 52 % of that at most.
+
+An [import](../system/README.md#imports) with the reach `"args"` calls no function of the
+module. It takes a few words for its inputs, and the system has a stack of its own.
 
 Only [Linux](../system/README.md#linux) asks for the bound so far. A module without a `room`
 has none, and its functions look for the end of the stack themselves.
@@ -302,6 +310,8 @@ of the program. The last two also import its
 | [turns.lyr](turns.lyr) | The functions of a module, as many as a run can pay for |
 | [prices.lyr](prices.lyr), [allowance.lyr](allowance.lyr) | What the work costs, and what a run still has |
 | [rest.lyr](rest.lyr) | What one run hands to the next one |
+| [foreign.lyr](foreign.lyr) | What foreign code gets for each input of an import, and what has to hold for a range |
+| [bridgeless.lyr](bridgeless.lyr) | The answers of a processor that cannot call an import yet |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [main.lyr](main.lyr) | The function that a program starts |

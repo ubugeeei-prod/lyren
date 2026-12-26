@@ -41,7 +41,7 @@ The start services of the [contract](../.x/spec/extensions.md#f0) have no form y
 
 | Type | Value in Coda | Foreign code gets |
 | --- | --- | --- |
-| `"i32"`, `"i64"` | The same | The word |
+| `"i32"`, `"i64"` | The same | The word. A system call of Linux gets zeros above an `i32` |
 | `"f32"`, `"f64"` | The same [float](floats.md) | All of its bits, for `c` and `wasm` only |
 | `"s8"`, `"s16"`, `"u8"`, `"u16"` | An `i32` | The low bits, extended by their sign or by zeros. A result is extended before Coda sees it |
 | `["flat",mode,length]` | An `i32`, the address where the range starts | The range. It may read one with the mode `"r"`, and also write one with `"rw"` |
@@ -50,7 +50,9 @@ The start services of the [contract](../.x/spec/extensions.md#f0) have no form y
 A length is a number of bytes from 0 on, or `["arg",k,s]`. That is input k, read without a
 sign, times s, which is 1 or more. Input k has the type `i32`, `i64` or a hidden one, and
 can stand behind the range. A range needs a module with `memory`. It cannot be a result,
-and neither can a hidden type.
+and neither can a hidden type. If a range is not in the memory, the call is a trap and
+foreign code does not run. An empty range may start at the end of the memory and not
+behind it, as in `copy`.
 
 ## What a module promises
 
@@ -86,7 +88,8 @@ A call has to give the values that the table of types states (G2, G3).
 | `verify` | Checks all of the above |
 | `evaluate` | Checks the module and answers `inconclusive import` before the run starts, also if nothing calls the import. It knows no foreign code, and a run finds all imports [before it starts](../.x/spec/extensions.md#f0) |
 | `optimize` | Keeps all imports in their order, also those that nothing calls |
-| `compile`, `compile_wasi`, `narrow` and every lowerer for a processor | `unsupported imports` |
+| `x64_linux`, `aarch64_linux` | [Bind](../system/README.md#imports) each `["linux",n]`. A module with another origin is an `unsupported imports`, also if nothing calls that import |
+| `compile`, `compile_wasi`, `narrow` and every other lowerer for a processor | `unsupported imports` |
 
 The [work](README.md#refusals) for an import is that of its cells and sixteen more. It has
 five cells for each input, one for its type and one for each letter of its origin.

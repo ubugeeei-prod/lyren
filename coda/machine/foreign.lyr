@@ -1,0 +1,99 @@
+// What foreign code gets for each input of an import, for the processors that can call
+// one. imports.lyr has the cells.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.imports
+
+let env.package.machine.widths.(memory_size)
+
+// A whole word goes as it is. A narrow one loses so many bits at its upper end, and its
+// sign or zeros take their place. A range goes as the address where it starts.
+let {pub} form := (
+  | whole
+  | signed   u32
+  | unsigned u32
+  | range
+  | hidden
+)
+
+let {pub} form_of :=
+  | (b : bytes) (at k : u32) : form -> (
+    let type := imports.row b at k |> cells.load b;
+    match type with
+      | _ when type = words.flat    -> range
+      | _ when type = words.hidden  -> hidden
+      | _ when words.is_narrow type -> narrow (type - words.first_narrow)
+      | _                           -> whole
+  )
+
+// The words for the narrow types are `s8 s16 u8 u16`, in this order.
+let narrow :=
+  | (n : u32) : form -> match n with
+    | 0 -> signed 56
+    | 1 -> signed 48
+    | 2 -> unsigned 56
+    | _ -> unsigned 48
+
+// The number of a system call.
+let {pub} number :=
+  | (b : bytes) (at : u32) : u32 -> cells.load4 b (imports.origin b at + 2)
+
+// How many inputs foreign code gets.
+let {pub} seen :=
+  | (b : bytes) (at : u32) : u32 -> seen_from b at (imports.inputs b at) 0
+
+let seen_from :=
+  | (b : bytes) (at left count : u32) : u32 -> match left with
+    | 0 -> count
+    | _ when is_seen b at (left - 1) -> seen_from b at (left - 1) (count + 1)
+    | _                              -> seen_from b at (left - 1) count
+
+let {pub} is_seen :=
+  | (b : bytes) (at k : u32) : bool -> match form_of b at k with
+    | hidden     -> false
+    | whole      -> true
+    | signed _   -> true
+    | unsigned _ -> true
+    | range      -> true
+
+// What has to hold for a range, whose end may be the end of the memory. A range that
+// always has the same length starts at this address at the latest, or it never fits.
+// Any other one has the length of an input times a number. Nothing here can start again
+// at zero: the input is at most `most`, so the product is at most the memory.
+let {pub} limit := (
+  | never
+  | start  u32
+  | scaled (u32, u32, u32)
+)
+
+// The parts of `scaled` are the input, `most` and the number. The largest memory ends at
+// 2^32, which no u32 holds, so its limits are counted down from the last address.
+let {pub} limit_of :=
+  | (b : bytes) (at k : u32) : limit -> (
+    let row    := imports.row b at k;
+    let length := cells.load4 b (row + 6);
+    let (low, high) := memory_size b;
+    match cells.load b (row + 4) with
+      | 0 -> match high with
+        | 0 when low < length -> never
+        | 0 -> start (low - length)
+        | _ -> start (last_start length)
+      | _ -> (
+        let most := match high with
+          | 0                 -> low / length
+          | _ when length = 1 -> 4294967295
+          | _                 -> last_start length / length + 1;
+        scaled (cells.load b (row + 4) - 1, most, length)
+      )
+  )
+
+// The last address at which so many bytes still end at 2^32. Every address is one for no
+// bytes.
+let last_start :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 4294967295
+    | _ -> 4294967295 - (n - 1)

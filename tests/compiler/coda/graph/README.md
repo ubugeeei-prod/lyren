@@ -47,6 +47,9 @@ hold.
 | [imports](modules/imports.json) | An import of each origin, with each type at the boundary |
 | [floats](modules/floats.json) | Each [operation on floats](../../../../coda/graph/floats.md) with each type. The bits of a NaN through memory, an edge and a call, a sum over a loop, and endless loops of the operations that take long |
 | [made](modules/made.json) | Floats that no list of types and no literal names |
+| [system](modules/system.json) | System calls of Linux with each type at the boundary, ranges at the end of the memory, and calls between other actions |
+| [callbacks](modules/callbacks.json) | A system call with the reach `"all"`, without a `room` |
+| [system_far](modules/system_far.json), [system_half](modules/system_half.json) | Ranges of system calls in memories that end at 2^32 and at 2^31, with lengths and factors on both sides of 2^31 |
 | [most](modules/most.json) | A memory of 1 GiB and its last bytes |
 | [top](modules/top.json) | The largest memory, which ends at 2^32: accesses, `copy` and `fill` at its end, at literals around 2^31 and with more values than registers |
 | [top_long](modules/top_long.json) | A word of 64 bits in the largest memory |

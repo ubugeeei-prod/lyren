@@ -1,0 +1,137 @@
+// The code between a call of an import and Linux. A function calls it like any other
+// one, so the inputs come in the first registers of bank.lyr and in the fixed places
+// behind them. The answer of the system is in rax, where a caller looks for the first
+// result.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.foreign
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.layout
+
+let env.package.arch.frame
+
+let env.package.arch.linux
+
+let env.package.system.calls
+
+// Whether this processor can call an import.
+let {pub} can_call := true
+
+// How many words of the stack it takes: the place to return to, and a word for each
+// input that the system gets.
+let {pub} words_of :=
+  | (seen : u32) : u32 -> seen + 1
+
+// Test all ranges, write the output that waits, and call. The routine for the output
+// leaves all registers alone but that of the lowerer. The inputs go over the stack,
+// since they change places.
+let {pub} bridge :=
+  | (b : bytes) (at count to : u32) : u32 ->
+    must_fit b at 0 count to
+      |> jumps.to_known b branches.call tables.flush
+      |> push b at 0 count
+      |> pop b (foreign.seen b at)
+      |> encoder.literal b linux.chosen (foreign.number b at) 0
+      |> calls.ask b
+      |> encoder.return b
+
+// Where input k is.
+let place :=
+  | (k : u32) : encoder.place -> match k < bank.passing with
+    | true  -> encoder.register (bank.register_of (k + 1))
+    | false -> frame.passed k
+
+// Trap if a range is not in the memory. The function has paid what it owes.
+let must_fit :=
+  | (b : bytes) (at k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let next := match foreign.form_of b at k with
+        | foreign.range      -> inside b (foreign.limit_of b at k) k to
+        | foreign.whole      -> to
+        | foreign.signed   _ -> to
+        | foreign.unsigned _ -> to
+        | foreign.hidden     -> to;
+      must_fit b at (k + 1) count next
+    )
+
+// A pointer is an i32, so 32 bits of it are compared, and they take any number. A length
+// can be an i64. The sum has 64 bits and cannot start again at zero.
+let inside :=
+  | (b : bytes) (it : foreign.limit) (k to : u32) : u32 -> match it with
+    | foreign.never -> jumps.to_known b branches.jump tables.trap to
+    | foreign.start last ->
+      encoder.change_number b words.eq 0 (place k) last to |> trap_if b encoder.above
+    | foreign.scaled (length, most, scale) ->
+      at_most b (place length) most to
+        |> encoder.multiply_number b 1 bank.spare (place length) scale
+        |> encoder.operation_with b words.add 1 bank.spare (place k)
+        |> ends_inside b
+
+// An instruction holds a number of 32 bits with a sign, so one of 2^31 or more goes
+// through the register of the lowerer. An i32 has zeros above it.
+let at_most :=
+  | (b : bytes) (it : encoder.place) (n to : u32) : u32 -> match n < 2147483648 with
+    | true  ->
+      encoder.change_number b words.eq 1 it n to |> trap_if b encoder.above
+    | false ->
+      encoder.literal b bank.spare n 0 to
+        |> encoder.operation_with b words.eq 1 bank.spare it
+        |> trap_if b encoder.below
+
+// The end of a range is in that register. The size of the memory can be 2^32 and there is
+// no register for it, so the pages that the range reaches into are compared.
+let ends_inside :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.operation_number b words.add 1 bank.spare 65535 to
+      |> encoder.shift_number b encoder.right 1 bank.spare 16
+      |> encoder.operation_number b words.eq 1 bank.spare (cells.load4 b places.memory)
+      |> trap_if b encoder.above
+
+let trap_if :=
+  | (b : bytes) (how to : u32) : u32 ->
+    jumps.to_known b (branches.jump_if how) tables.trap to
+
+let push :=
+  | (b : bytes) (at k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let it   := place k;
+      let next := match foreign.form_of b at k with
+        | foreign.hidden     -> to
+        | foreign.whole      -> encoder.push_from b it to
+        | foreign.signed   n -> narrow b it encoder.signed_right n to
+        | foreign.unsigned n -> narrow b it encoder.right n to
+        | foreign.range ->
+          encoder.load b 0 bank.spare it to
+            |> encoder.operation_number b words.add 1 bank.spare layout.memory
+            |> encoder.push b bank.spare;
+      push b at (k + 1) count next
+    )
+
+// The n upper bits become zeros, or copies of the highest bit that stays.
+let narrow :=
+  | (b : bytes) (it : encoder.place) (way n to : u32) : u32 ->
+    encoder.load b 1 bank.spare it to
+      |> encoder.shift_number b encoder.left 1 bank.spare n
+      |> encoder.shift_number b way 1 bank.spare n
+      |> encoder.push b bank.spare
+
+let pop :=
+  | (b : bytes) (left to : u32) : u32 -> match left with
+    | 0 -> to
+    | _ -> encoder.pop b (linux.input_of (left - 1)) to |> pop b (left - 1)
