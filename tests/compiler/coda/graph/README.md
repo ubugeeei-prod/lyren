@@ -149,9 +149,12 @@ processors of [Linux](../linux/README.md) that know no floats have a line for a 
 one for an operation.
 
 Those of [references.txt](references.txt) call through
-[references](../../../../coda/graph/references.md) and have the same five parts. The answers
+[references](../../../../coda/graph/references.md) and go the ways of floats.txt. The answers
 were worked out by hand, and `ref_identity_fuel` and `ref_identity_less_fuel` show what such a
-call costs. The tables of refusals have a line for a type and one for an operation here, too.
+call costs. `ref_tail_in_table` makes more tail calls than the engine has frames. The suite
+also builds a compiler that makes ordinary calls of them, and the engine has to run out of
+frames. The tables of refusals for `narrow` and the lowerers have a line for a type and one for
+an operation here, too.
 
 Those of [atomics.txt](atomics.txt) run the
 [atomic forms](../../../../coda/graph/atomics.md) and have the same five parts. The numbers

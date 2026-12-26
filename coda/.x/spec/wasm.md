@@ -22,7 +22,9 @@ than refusing `_start`/`__coda_trap_code` collisions; §3, §6, and §8 state th
 alpha contract.) Both call [imports](../../graph/imports.md#in-webassembly) from `"wasm"`,
 and repeat the entry of one that the compiler adds as well. Both compile
 [floats](../../graph/floats.md#in-webassembly), but for `fma` and `fmuladd`, and apply the NaN
-rule to each result. All other rules there stay as they are. The rest of this page adds F0 (`data`, start services, `ref`/`call_ref`), F1 (`fma`/`fmuladd`), F2 (`slot`/`alloc`),
+rule to each result. Both give a
+[reference](../../graph/references.md#in-webassembly) a place in a table. All other rules there
+stay as they are. The rest of this page adds F0 (`data`, start services), F1 (`fma`/`fmuladd`), F2 (`slot`/`alloc`),
 F3 (`atomics`/`threads`), and F5 (`v128`).
 
 ## 2. Targets
@@ -50,10 +52,10 @@ Sections stand in the order of WebAssembly. One without entries is left out.
 
 | Section | Contents |
 | --- | --- |
-| Type | A type for each function and import, then those of `call_ref` and `tail_ref` |
+| Type | A type for each function and import, then one for each signature of a reference |
 | Import | Compiler-added imports (`read`/`write`, WASI `proc_exit`/`args_*`/`environ_*`), optional imported `shared` memory for multi-instance threads, then the import list in its order (deduplicated) |
 | Function | All functions in the order of the module, as in main, then helpers of the compiler and `_start` |
-| Table | One table of `funcref`, if the module has a `ref` |
+| Table | One table of `funcref`, if the module has a signature. It is empty without a `ref` |
 | Memory | One memory, if the module defines one (omitted when importing a `shared` memory). See [section 5](#5-memory) |
 | Global | The globals of section 4 that the module needs, in that order |
 | Export | The exports of the module in their order, then `memory`, `_start` and `__coda_trap_code` |

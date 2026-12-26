@@ -145,7 +145,7 @@ the env or WASI Preview 1 byte imports, then calls the `run` or `_start`
 export. `proc_exit` ends a run like a return. The module `host` is for tests of imports:
 `same`, `wide`, `single` and `double` give back their `i32`, `i64`, `f32` or `f64`, and `back`
 calls the export `back`, which
-gives an `i32`. Beyond the MVP it knows functions with several results, `return_call`,
+gives an `i32`. Beyond the MVP it knows functions with several results, `return_call`, `return_call_indirect`,
 `memory.copy`, `memory.fill`, `i32.extend8_s` and `i32.extend16_s`. Decoding checks every body before
 anything runs: each opcode is one the engine executes, immediates end
 inside the body, blocks nest, and indices of locals, globals, functions

@@ -30,6 +30,8 @@ let env.package.graph.host_call
 
 let env.package.graph.real_ops
 
+let env.package.graph.table
+
 // The parts that are still open wait in a list, last in, first out. A part
 // has ten bytes: its kind, how many cases are left, a place, which is a
 // block or a case of a switch, and the block that the switch ends. A block
@@ -105,13 +107,13 @@ let scan_instructions :=
     match next - at with
       | 0 -> code.after_ending b at
       | _ -> (
-        let _ := note_action b (code.operation b at);
+        let _ := note_action b (code.operation b at) at;
         scan_instructions b next
       )
   )
 
 let note_action :=
-  | (b : bytes) (op : u32) : u32 -> match words.form_of op with
+  | (b : bytes) (op at : u32) : u32 -> match words.form_of op with
     | words.literal  -> 0
     | words.pair     -> 0
     | words.single   -> 0
@@ -138,7 +140,7 @@ let note_action :=
       | words.enter -> put (b, flags + 2, 1)
       | words.leave -> put (b, flags + 2, 1)
     | words.on_floats   -> 0
-    | words.referring   -> 0
+    | words.referring   -> cells.load b (at + 2) |> table.want b
     | words.calling_ref -> 0
     | words.atomic      -> 0
     | words.formless    -> 0
@@ -206,14 +208,17 @@ let {pub} body :=
 let run_end :=
   | (b : bytes) (n count type : u32) : u32 -> match n with
     | _ when n = count             -> n
-    | _ when homes.type b n = type -> run_end b (n + 1) count type
+    | _ when local_type b n = type -> run_end b (n + 1) count type
     | _                            -> n
+
+let local_type :=
+  | (b : bytes) (n : u32) : u32 -> homes.type b n |> table.value_type
 
 let groups_from :=
   | (b : bytes) (n count groups : u32) : u32 -> match n with
     | _ when n = count -> groups
     | _ -> (
-      let next := homes.type b n |> run_end b n count;
+      let next := local_type b n |> run_end b n count;
       groups_from b next count (groups + 1)
     )
 
@@ -221,11 +226,11 @@ let locals :=
   | (b : bytes) (n count at : u32) : u32 -> match n with
     | _ when n = count -> at
     | _ -> (
-      let type := homes.type b n;
+      let type := local_type b n;
       let next := run_end b n count type;
       checked at
         |> binary.number b (next - n)
-        |> binary.byte b (127 - type)
+        |> binary.byte b type
         |> locals b next count
     )
 
@@ -309,7 +314,10 @@ let ending :=
         (next, level, count)
       )
       | words.trap     -> (binary.byte b 0 (checked at), level, count)
-      | words.tail_ref -> (text.stop "unsupported instruction", level, count)
+      | words.tail_ref -> (
+        let next := checked at |> values b (last + 6) |> table.tail_call b last;
+        (next, level, count)
+      )
       | words.endless  -> (at, level, count)
 
 // Compare with one case after the other. The last edge needs no test.
@@ -421,8 +429,17 @@ let instructions :=
         | words.on_floats   ->
           real_ops.operation b place value next
             |> instructions b stop last (value + 1)
-        | words.referring   -> text.stop "unsupported instruction"
-        | words.calling_ref -> text.stop "unsupported instruction"
+        | words.referring   ->
+          table.reference b place next
+            |> set_local b value
+            |> instructions b stop last (value + 1)
+        | words.calling_ref -> (
+          let count := code.defined b place;
+          values b (place + 6) next
+            |> table.call b place
+            |> set_locals b value count
+            |> instructions b stop last (value + count)
+        )
         | words.atomic      -> text.stop "unsupported instruction"
         | words.formless    -> at
     )

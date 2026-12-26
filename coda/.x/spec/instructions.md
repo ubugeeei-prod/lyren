@@ -11,8 +11,9 @@ The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
 decides. F0 to F3 and P2 are steps of the [order of work](overview.md#7-order-of-work). The
 graph package reads the [floats](../../graph/floats.md) without `fma` and `fmuladd` and the
 [references](../../graph/references.md) of P2 and the [atomic forms](../../graph/atomics.md)
-of F3 on flat memory without `min` and `max`, and only the interpreter runs them. No tool
-reads the other forms yet and upstream answers P8.
+of F3 on flat memory without `min` and `max`. The interpreter runs them, and the compilers
+for WebAssembly and WASI translate the references. No tool reads the other forms yet and
+upstream answers P8.
 
 ## 1. Rules for all of them
 
