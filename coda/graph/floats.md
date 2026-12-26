@@ -6,8 +6,7 @@ The types `f32` and `f64` are binary32 and binary64 of IEEE 754. A value of one 
 pattern of 32 or 64 bits, every NaN included. This is the profile
 [F1](../.x/spec/extensions.md#f1) as far as the package has it. The verifier, the
 interpreter, the passes, the [compilers for WebAssembly](#in-webassembly) and the lowerers
-for [x86-64](../arch/x64/README.md#floats) and [aarch64](../arch/aarch64/README.md#floats)
-know floats.
+for all [processors](../arch/README.md) but the Cortex-M3 know floats.
 
 ```json
 {"version":1,"exports":["mean"],"functions":[
@@ -111,8 +110,8 @@ module that needs them passes `bits`.
 
 | Tool | Answer |
 | --- | --- |
-| `x64_linux`, `aarch64_linux`, `aarch64_macos`, `exports` | Code that computes what the interpreter says, also each bit of a NaN |
-| `narrow` and every other lowerer for a processor | `unsupported type` for a module that names `f32` or `f64` in a list of types or a literal, or `unsupported instruction` for an operation on floats, whichever comes first |
+| `aarch64_macos`, `exports` and the lowerers for Linux, such as `x64_linux` | Code that computes what the interpreter says, also each bit of a NaN |
+| `narrow` and `thumbv7m_board` | `unsupported type` for a module that names `f32` or `f64` in a list of types or a literal, or `unsupported instruction` for an operation on floats, whichever comes first |
 
 Those of the last row ask [kinds.lyr](kinds.lyr) once, behind the verifier. It reads every function, also one
 that nothing calls. A module with imports gets `unsupported imports` before that.
@@ -120,7 +119,8 @@ that nothing calls. A module with imports gets `unsupported imports` before that
 `narrow` cannot take all of them as it is. `bits` of an `f64` gives an `i64`, and no operation
 gives its halves.
 
-Whoever teaches one of them floats drops this question there and gives the form
+The board has [no instruction for floats](../arch/thumbv7m/README.md#floats). Whoever teaches
+one of them floats drops this question there and gives the form
 `words.on_floats` an answer in its code. A lowerer asks its processor, in the module
 [`floats`](../arch/README.md#what-a-processor-does-for-itself). The upper byte of such a cell has the type of the
 inputs and that of the result, see `code.input_type` and `code.result_type`.
