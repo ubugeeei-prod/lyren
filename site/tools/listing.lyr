@@ -1,0 +1,229 @@
+// Read a page produced by this site's Linux backend or a page of B0.
+// Header: mode byte (0 for B0, 1 for x64), base address in little endian.
+// Pages are bounded to 8 KiB, plus the longest read at the edge.
+let main :=
+  | (_ : u32) : u32 -> (
+    let mode := read 0;
+    let buf := alloc 8208;
+    let n := fill buf 0;
+    match n < 4 with
+      | true -> write 256
+      | false -> walk buf (get4 (buf, 0)) mode 4 n
+  )
+
+let fill :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let byte := read 0;
+    match byte with
+    | 4294967295 -> i
+    | _ when i = 8196 -> write 256
+    | _ -> (
+      let _ := put (buf, i, byte);
+      fill buf (i + 1)
+    )
+
+  )
+
+let text :=
+  | (s : bytes) : u32 -> emit s 0
+
+let emit :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true -> 0
+    | false -> (
+      let _ := write (get (s, i));
+      emit s (i + 1)
+    )
+
+let hex :=
+  | (n places : u32) : u32 -> match places with
+    | 0 -> 0
+    | _ -> (
+      let _ := hex (n / 16) (places - 1);
+      write (get ("0123456789abcdef", n % 16))
+    )
+
+let number :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true -> 0
+      | false -> number (n / 10);
+    write (48 + n % 10)
+  )
+
+let walk :=
+  | (buf : bytes) (base mode i n : u32) : u32 -> match i < n with
+    | false -> 0
+    | true -> (
+      let op := get (buf, i);
+      match mode with
+        | 0 when n - i < 5 -> write 256
+        | 0 -> (
+          let _ := number base;
+          let _ := text "    ";
+          let _ := text (mnemonic op);
+          let _ := match op with
+            | 1 -> argument (get4 (buf, i + 1))
+            | _ when op - 12 < 3 -> argument (get4 (buf, i + 1))
+            | _ -> 0;
+          let _ := write 10;
+          walk buf (base + 1) mode (i + 5) n
+        )
+        | _ when op = 144 -> walk buf (base + 1) mode (i + 1) n
+        | _ -> (
+          let _ := hex base 8;
+          let _ := text "  ";
+          let width := instruction buf i op (get (buf, i + 1)) base;
+          let _ := write 10;
+          match width < n - i + 1 with
+            | true -> walk buf (base + width) mode (i + width) n
+            | false -> write 256
+        )
+    )
+
+let mnemonic : u32 -> bytes :=
+  | 0 -> "halt"
+  | 1 -> "const"
+  | 2 -> "drop"
+  | 3 -> "dup"
+  | 4 -> "swap"
+  | 5 -> "add"
+  | 6 -> "sub"
+  | 7 -> "mul"
+  | 8 -> "div"
+  | 9 -> "rem"
+  | 10 -> "eq"
+  | 11 -> "lt"
+  | 12 -> "jump"
+  | 13 -> "zero"
+  | 14 -> "call"
+  | 15 -> "return"
+  | 16 -> "load"
+  | 17 -> "store"
+  | 18 -> "read"
+  | 19 -> "write"
+  | _ -> "?"
+
+let argument :=
+  | (n : u32) : u32 -> (let _ := write 32; number n)
+
+let plain :=
+  | (s : bytes) (w : u32) : u32 -> (let _ := text s; w)
+
+let immediate :=
+  | (s : bytes) (n w : u32) : u32 -> (
+    let _ := text s;
+    let _ := text "0x";
+    let _ := hex n 8;
+    w
+  )
+
+let memory :=
+  | (s : bytes) (n w : u32) : u32 -> (
+    let _ := immediate s n w;
+    plain "]" w
+  )
+
+let branch : u32 -> bytes :=
+  | 114 -> "jb     "
+  | 115 -> "jae    "
+  | 116 -> "je     "
+  | 117 -> "jne    "
+  | 118 -> "jbe    "
+  | _   -> "jns    "
+
+// Only the forms emitted by linux_x64.lyr. Skip padding outside instructions.
+// The full ELF download preserves the header and the untouched machine code.
+let instruction :=
+  | (b : bytes) (i op arg pc : u32) : u32 -> (
+    let v := get (b, i + 2);
+    let x := get4 (b, i + 1);
+    let y := get4 (b, i + 2);
+    let z := get4 (b, i + 3);
+    match op with
+      | 1 when arg = 67 -> plain "add    [rbx-12], eax" 3
+      | 1 -> plain "add    eax, ecx" 2
+      | 3 -> plain "add    eax, [rbx-4]" 3
+      | 15 when arg = 5 -> plain "syscall" 2
+      | 15 when arg = 175 -> plain "imul   eax, ecx" 3
+      | 15 when arg = 148 -> plain "sete   al" 3
+      | 15 when arg = 146 -> plain "setb   al" 3
+      | 15 when arg = 183 -> memory "movzx  eax, word ptr [" (get4 (b, i + 4)) 8
+      | 15 when v = 192 -> plain "movzx  eax, al" 3
+      | 15 -> memory "movzx  eax, byte ptr [rax+" z 7
+      | 41 -> plain "sub    eax, ecx" 2
+      | 49 when arg = 192 -> plain "xor    eax, eax" 2
+      | 49 when arg = 255 -> plain "xor    edi, edi" 2
+      | 49 -> plain "xor    edx, edx" 2
+      | 57 -> plain "cmp    eax, ecx" 2
+      | 59 -> plain "cmp    eax, [rbx-8]" 3
+      | 61 -> immediate "cmp    eax, " x 5
+      | 65 when arg = 186 -> immediate "mov    r10d, " y 6
+      | 65 -> plain "jmp    r10" 3
+      | 73 when arg = 184 -> (
+        let _ := immediate "mov    r8, " (get4 (b, i + 6)) 10;
+        let _ := hex y 8;
+        10
+      )
+      | 73 -> immediate "sub    r8, " (get (b, i + 3)) 4
+      | 102 -> (
+        let _ := memory "mov    [" (get4 (b, i + 4)) 8;
+        plain ", ax" 8
+      )
+      | _ when op - 114 < 5 -> immediate (branch op) (pc + 2 + arg) 2
+      | 121 -> immediate (branch op) (pc + 2 + arg) 2
+      | 129 when arg = 251 -> immediate "cmp    ebx, " y 6
+      | 129 when arg = 253 -> immediate "cmp    ebp, " y 6
+      | 129 when arg = 249 -> immediate "cmp    ecx, " y 6
+      | 129 -> immediate "cmp    dword ptr [rbx], " y 6
+      | 131 when arg = 195 -> immediate "add    ebx, " v 3
+      | 131 when arg = 197 -> immediate "add    ebp, " v 3
+      | 131 when arg = 235 -> immediate "sub    ebx, " v 3
+      | 131 when arg = 237 -> immediate "sub    ebp, " v 3
+      | 131 when arg = 67 -> plain "add    dword ptr [rbx-4], 4" 4
+      | 131 -> immediate "cmp    eax, " v 3
+      | 133 when arg = 201 -> plain "test   ecx, ecx" 2
+      | 133 -> plain "test   eax, eax" 2
+      | 135 -> plain "xchg   [rbx-8], eax" 3
+      | 136 -> (
+        let _ := memory "mov    [rax+" y 6;
+        plain ", cl" 6
+      )
+      | 137 when arg = 3 -> plain "mov    [rbx], eax" 2
+      | 137 when arg = 67 -> match v with
+        | 248 -> plain "mov    [rbx-8], eax" 3
+        | _ -> plain "mov    [rbx-4], eax" 3
+      | 137 when arg = 4 -> (
+        let _ := memory "mov    [" z 7;
+        plain ", eax" 7
+      )
+      | 137 when arg = 12 -> (
+        let _ := memory "mov    [" z 7;
+        plain ", ecx" 7
+      )
+      | 137 when arg = 208 -> plain "mov    eax, edx" 2
+      | 137 when arg = 222 -> plain "mov    esi, ebx" 2
+      | 137 -> plain "mov    edi, eax" 2
+      | 139 when arg = 128 -> memory "mov    eax, [rax+" y 6
+      | 139 when arg = 69 -> plain "mov    eax, [rbp]" 3
+      | 139 when arg = 75 -> match v with
+        | 248 -> plain "mov    ecx, [rbx-8]" 3
+        | _ -> plain "mov    ecx, [rbx-4]" 3
+      | 139 when v = 248 -> plain "mov    eax, [rbx-8]" 3
+      | 139 -> plain "mov    eax, [rbx-4]" 3
+      | 141 when arg = 131 -> memory "lea    eax, [rbx-" (0 - y) 6
+      | 141 -> memory "lea    edi, [rax+" y 6
+      | 164 -> plain "movsb" 1
+      | 184 -> immediate "mov    eax, " x 5
+      | 186 -> immediate "mov    edx, " x 5
+      | 187 -> immediate "mov    ebx, " x 5
+      | 189 -> immediate "mov    ebp, " x 5
+      | 190 -> immediate "mov    esi, " x 5
+      | 191 -> immediate "mov    edi, " x 5
+      | 199 when arg = 69 -> immediate "mov    dword ptr [rbp], " z 7
+      | 199 -> immediate "mov    dword ptr [rbx], " y 6
+      | 233 -> immediate "jmp    " (pc + 5 + x) 5
+      | 247 -> plain "div    ecx" 2
+      | 255 -> plain "jmp    rax" 2
+      | _ -> immediate ".byte  " op 1
+  )
