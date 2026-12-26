@@ -264,9 +264,9 @@ the status. The start code offers these services as imports.
 
 | `from` | Signature | |
 | --- | --- | --- |
-| `["start","args_size"]` | `[] -> ["i32"]` | Bytes of all arguments, a zero byte behind each |
-| `["start","args_copy"]` | `[["flat","rw",["arg",1,1]],"hidden"] -> []` | Writes them. The number of bytes has to be `args_size`, else it traps |
-| `["start","environment_size"]`, `["start","environment_copy"]` | The same | The environment |
+| `argc`, `arg_size`, `arg_copy`, `exit` | [Settled](../../graph/imports.md#services-of-the-process) | One argument at a time, without the zero behind it, and the end of the process |
+| `["start","environment_size"]` | `[] -> ["i32"]` | Bytes of the whole environment, a zero byte behind each part. No tool has this yet |
+| `["start","environment_copy"]` | `[["flat","rw",["arg",1,1]],"hidden"] -> []` | Writes them. The number of bytes has to be `environment_size`, else it traps. No tool has this yet |
 
 The first argument is the name of the program. Files, clocks, sleep, sockets, random
 bytes, `stderr` and processes are system calls under Linux, `libSystem` C imports under

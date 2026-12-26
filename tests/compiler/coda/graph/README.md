@@ -50,6 +50,7 @@ hold.
 | [made](modules/made.json) | Floats that no list of types and no literal names |
 | [rounded](modules/rounded.json) | Rounding, subnormal numbers and each source of a NaN, checked by the module itself, conversions to words at their ends, and a conversion right where the units end |
 | [system](modules/system.json) | System calls of Linux with each type at the boundary, ranges at the end of the memory, and calls between other actions |
+| [process](modules/process.json) | The [services of the process](../../../../coda/graph/imports.md#services-of-the-process), and a function that calls one in a second process with the same memory |
 | [callbacks](modules/callbacks.json) | A system call with the reach `"all"`, without a `room` |
 | [system_far](modules/system_far.json), [system_half](modules/system_half.json) | Ranges of system calls in memories that end at 2^32 and at 2^31, with lengths and factors on both sides of 2^31 |
 | [references](modules/references.json) | [References](../../../../coda/graph/references.md) over an edge, as an input and as a result, to a function that takes one, in tail calls that need one frame, and to functions that write, store and trap |
@@ -165,7 +166,7 @@ width. [atomic_cases.txt](atomic_cases.txt) has the form of cases.txt and goes t
 order and every pair of them. The tables of refusals have lines for these forms as well.
 
 The interpreter cannot call an [import](../../../../coda/graph/imports.md). The lines
-`import_unresolved` and `import_uncalled` of runs.txt show that it says so before the module
+`import_unresolved`, `import_uncalled` and `import_service` of runs.txt show that it says so before the module
 writes anything. All lowerers have a line in their tables of refusals.
 
 [host.txt](host.txt) has the runs with imports, in the form of [wasi.txt](wasi.txt). The

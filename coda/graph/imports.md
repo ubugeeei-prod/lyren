@@ -35,9 +35,7 @@ order:
 | `["linux",n]` | System call n of the target, from 0 to 2147483647. At most six inputs that are not hidden, and an `i64` as the result |
 | `["c","symbol"]` | An identifier of C, whose case counts |
 | `["wasm","module","name"]` | An import of the WebAssembly module. Both strings have printable ASCII without `"` and `\`, and can be empty |
-
-The start services of the [contract](../.x/spec/extensions.md#f0) have no form yet, so
-`["start",...]` is an unknown word (P8).
+| `["start","service"]` | One of the four [services of the process](#services-of-the-process) |
 
 | Type | Value in Coda | Foreign code gets |
 | --- | --- | --- |
@@ -54,6 +52,45 @@ and neither can a hidden type. If a range is not in the memory, the call is a tr
 foreign code does not run. An empty range may start at the end of the memory and not
 behind it, as in `copy`.
 
+## Services of the process
+
+A program gets its arguments and its end from the process that it runs in. The
+[contract](../.x/spec/extensions.md#f0) says what these services do. It gives them no names,
+so the names and types here are a choice of this format.
+
+| `from` | `args` | `results` | What it does |
+| --- | --- | --- | --- |
+| `["start","argc"]` | `[]` | `["i32"]` | Say how many arguments there are. The first one is the name with which the program was called |
+| `["start","arg_size"]` | `["i32"]` | `["i32"]` | Say how many bytes the argument with this index has, without the zero that ends it |
+| `["start","arg_copy"]` | `["i32",["flat","rw",["arg",2,1]],"i32"]` | `[]` | Copy the first bytes of that argument to the range, as many as the last input says |
+| `["start","exit"]` | `["i32"]` | `[]` | Write the output that waits and end the process with the lowest eight bits as its status. Nothing behind the call runs |
+
+An import has exactly these types, or it is refused (P13). The first index is 0. These calls
+trap, and no byte of the memory has changed then:
+
+- an index that is not below `argc`, read without a sign,
+- an `arg_copy` of more bytes than the argument has, so the zero is out of reach, too,
+- an `arg_copy` to a range that is not in the memory.
+
+A copy of no bytes still needs an index of an argument. Arguments are bytes in any encoding,
+and they stay the same as long as the program runs. A service calls no export and touches
+nothing but its range, so `"args"` is the right reach. This writes the second argument if it
+has at most 65,536 bytes:
+
+```json
+{"version":1,"memory":1,"imports":[
+  {"name":"size","from":["start","arg_size"],"args":["i32"],"results":["i32"],"reach":"args"},
+  {"name":"take","from":["start","arg_copy"],"args":["i32",["flat","rw",["arg",2,1]],"i32"],"results":[],"reach":"args"}
+],"exports":["main"],"functions":[
+  {"name":"main","results":[],"blocks":[
+    {"args":[],"body":[["const","i32",1],["const","i32",0],["call","size",0],["call","take",0,1,2]],"end":["jump",[1,1]]},
+    {"args":["i32"],"body":[["lt_u",3,2]],"end":["switch",4,[[0,3]],[2]]},
+    {"args":[],"body":[["load8",3],["write",5],["add",3,0]],"end":["jump",[1,6]]},
+    {"args":[],"body":[],"end":["return"]}
+  ]}
+]}
+```
+
 ## What a module promises
 
 With the reach `"args"` the foreign code touches no memory other than the ranges among its
@@ -65,17 +102,17 @@ not know the reach.
 ## Refusals
 
 These come beside the [others](README.md#refusals). Each stands behind the part of the text
-that is wrong, and one about a length or a system call behind the list that shows it.
+that is wrong, and one about a length, a system call or a service behind the list that shows it.
 
 | Code | Reason |
 | --- | --- |
 | P2 | A symbol that is no identifier of C, or another character in a name for WebAssembly |
 | P5 | A second import or function of one name, or an export that names an import |
-| P8 | An empty list of imports, or an unknown origin, type, mode or reach |
+| P8 | An empty list of imports, or an unknown origin, service, type, mode or reach |
 | P9 | A symbol, or a name for WebAssembly, with more than 4,096 letters |
 | P11 | More than one result, or a range or a hidden type as the result |
 | P12 | A length that names no input, a narrow one or a range, or a factor of 0 |
-| P13 | A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64` |
+| P13 | A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64`. A [service](#services-of-the-process) with other types than its own |
 | G6 | A tail call to an import. Foreign code has another convention, so call it and return |
 | G7 | A range in a module without memory. The refusal names the import, as in `G7@imports.write_out`, and comes before those of the functions |
 | G10 | A [reference](references.md) to an import, since foreign code has another convention |
@@ -89,7 +126,7 @@ A call has to give the values that the table of types states (G2, G3).
 | `verify` | Checks all of the above |
 | `evaluate` | Checks the module and answers `inconclusive import` before the run starts, also if nothing calls the import. It knows no foreign code, and a run finds all imports [before it starts](../.x/spec/extensions.md#f0) |
 | `optimize` | Keeps all imports in their order, also those that nothing calls |
-| `x64_linux`, `aarch64_linux` | [Bind](../system/README.md#imports) each `["linux",n]`. A module with another origin is an `unsupported imports`, also if nothing calls that import |
+| `x64_linux`, `aarch64_linux` | [Bind](../system/README.md#imports) each `["linux",n]` and `["start",service]`. A module with another origin is an `unsupported imports`, also if nothing calls that import |
 | `compile` | [Calls them](#in-webassembly) if all come from `"wasm"`, and answers `unsupported imports` otherwise |
 | `compile_wasi` | The same, for the functions of WASI Preview 1 |
 | `narrow` and every other lowerer for a processor | `unsupported imports` |

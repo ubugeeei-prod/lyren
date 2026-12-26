@@ -111,9 +111,27 @@ let origin :=
         let _     := text.take b 44;
         string b printable after
       )
+      | _ when kind = words.start -> (
+        let _ := text.take b 44;
+        let _ := service b |> cells.store b (from + 2);
+        from + 4
+      )
       | _                         -> text.refuse b 8;
     let _ := text.take b 93;
     end
+  )
+
+// The word of a service that a process gives.
+let service :=
+  | (b : bytes) : u32 -> (
+    let _    := text.string b;
+    let word := words.find b;
+    match word with
+      | _ when word = words.argc     -> word
+      | _ when word = words.arg_size -> word
+      | _ when word = words.arg_copy -> word
+      | _ when word = words.exit     -> word
+      | _                            -> text.refuse b 8
   )
 
 // A symbol is an identifier of C. A name for WebAssembly has any characters from the
@@ -312,8 +330,8 @@ let result :=
       )
   )
 
-// A system call has six registers for its inputs, none of them for a float, and gives an
-// i64.
+// A service has the types of the format. A system call has six registers for its inputs,
+// none of them for a float, and gives an i64.
 let must_fit_call :=
   | (b : bytes) (count given : u32) : u32 -> match cells.load b from with
     | _ when cells.load b from = words.linux -> match seen_of b count 0 with
@@ -321,7 +339,43 @@ let must_fit_call :=
       | _ when has_float b count     -> text.refuse b 13
       | _ when given = words.i64     -> 0
       | _                            -> text.refuse b 13
+    | _ when cells.load b from = words.start -> match is_served b count given with
+      | true  -> 0
+      | false -> text.refuse b 13
     | _                                      -> 0
+
+// Whether the inputs and the result are those of the service.
+let is_served :=
+  | (b : bytes) (count given : u32) : bool -> (
+    let word := cells.load b (from + 2);
+    match word with
+      | _ when word = words.argc     -> count = 0 |> both (given = words.i32)
+      | _ when word = words.arg_size -> takes_number b count |> both (given = words.i32)
+      | _ when word = words.arg_copy -> takes_target b count |> both (given = 0)
+      | _                            -> takes_number b count |> both (given = 0)
+  )
+
+let both :=
+  | (a c : bool) : bool -> match a with
+    | true  -> c
+    | false -> false
+
+let takes_number :=
+  | (b : bytes) (count : u32) : bool ->
+    cells.load b (row 0) = words.i32 |> both (count = 1)
+
+// A number, a range to write and the count of its bytes. The cell of a range has the input
+// with its length plus one.
+let takes_target :=
+  | (b : bytes) (count : u32) : bool -> match count with
+    | 3 when cells.load b (row 0) = words.i32 ->
+      is_counted b (row 1) |> both (cells.load b (row 2) = words.i32)
+    | _                                       -> false
+
+let is_counted :=
+  | (b : bytes) (at : u32) : bool -> match cells.load b (at + 4) with
+    | 3 when cells.load b (at + 2) = words.rw -> cells.load4 b (at + 6) = 1
+    | _                                       -> false
 
 // How many of the inputs foreign code sees.
 let seen_of :=

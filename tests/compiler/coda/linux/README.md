@@ -99,7 +99,13 @@ The file of a target says whether it `binds` [imports](../../../../coda/system/R
 A target that does runs [imports.txt](imports.txt), whose form is that of flat.txt. The
 interpreter cannot run these programs, so each END is worked out by hand from what the
 system call has to do. They call the module [system](../graph/modules/system.json), which has
-the numbers of x86-64. `call_numbers` lists those of another target. Such a target has to
+the numbers of x86-64. `call_numbers` lists those of another target. The module
+[process](../graph/modules/process.json) calls the
+[services of the process](../../../../coda/graph/imports.md#services-of-the-process), with its
+own list `process_numbers`. Every program gets three arguments behind its name: an empty one,
+`abc` and `é two`. No program sees its memory behind a trap, so `shares` puts memory there that a
+second process shares. That one makes the call, and the first one prints twelve bytes from 0 on,
+the last byte of the memory and the status of the second one. A target that binds has to
 refuse the programs of [unbound.txt](unbound.txt), and every other one that of
 [bridgeless.txt](bridgeless.txt). Both have the form of refused.txt.
 

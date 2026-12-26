@@ -22,9 +22,10 @@ narrower accesses first. The tools of the package have [`data`](../../graph/data
 to a limit of each that reports no verdict. So do programs for
 [Linux and macOS](../../system/README.md#start-data), and the lowerer for a board refuses it
 as `unsupported data`. The reader, the verifier and the passes have
-[`imports`](../../graph/imports.md) without start services. Programs for Linux on x86-64
-and aarch64 [bind](../../system/README.md#imports) those with the origin `linux`. The
-compilers for WebAssembly and WASI call those from `"wasm"`, with the [rules of an
+[`imports`](../../graph/imports.md), whose page also names the
+[start services](../../graph/imports.md#services-of-the-process). Programs for Linux on
+x86-64 and aarch64 [bind](../../system/README.md#imports) those with the origins `linux` and
+`start`. The compilers for WebAssembly and WASI call those from `"wasm"`, with the [rules of an
 instance](../../graph/imports.md#in-webassembly). The interpreter answers `inconclusive
 import`, and each compiler and lowerer `unsupported imports` for an origin that it does not
 take.
