@@ -67,4 +67,5 @@ The tool verifies the module first, and prints the same lines as the
 before it prints anything of it. A module with more than 700,000 units of work,
 of which 40 bytes of [start data](data.md) count as one, is an `unsupported
 size`. So is one with more start data than the tool can keep, and one that would pass a limit of the format, such as a function
-with more than 64 inputs of 64 bits.
+with more than 64 inputs of 64 bits. A module with [imports](imports.md) is
+`unsupported imports`, since foreign code wants its words of 64 bits whole.

@@ -47,6 +47,8 @@ let env.package.graph.passes
 
 let env.package.graph.segments
 
+let env.package.graph.imports
+
 // The words of the request wait here until the module is read.
 let line      := stand.rest + 600
 
@@ -64,9 +66,11 @@ let most_work := 72000000
 // What it costs to read and to print a byte of start data.
 let data_cost := 3
 
-// The module is in one of two spaces of this size. A pass moves it to the other, and
-// so do several together that change one function at a time.
-let room := places.code_stop - places.code
+// The functions are in one of two spaces of this size. A pass moves them to the other, and
+// so do several together that change one function at a time. The imports stay in front of
+// the first space.
+let room :=
+  | (b : bytes) : u32 -> places.code_stop - imports.stop b
 
 // A pass can make the module this many times larger, but no function larger than what
 // the next pass would still change.
@@ -105,9 +109,10 @@ let main :=
     let _    := reader.module b;
     let _    := segments.must_fit b;
     let stop := cells.load4 b places.code_end;
-    let had  := (stop - places.code) / 2;
-    let _    := starts.find b places.code stop;
-    let base := passes.base_cost * starts.total b + data_cost * segments.total b;
+    let had  := (stop - imports.stop b) / 2;
+    let _    := starts.find b (imports.stop b) stop;
+    let sum  := starts.total b + imports.work b;
+    let base := passes.base_cost * sum + data_cost * segments.total b;
     let left := match base with
       | _ when most_work < base -> too_much 0
       | _                       -> most_work - base;
@@ -219,8 +224,8 @@ let each :=
         | _ -> (
           let at   := starts.first b;
           let stop := starts.stop  b;
-          let to   := other at;
-          let most := lesser room (most_growth * (stop - at));
+          let to   := other b at;
+          let most := lesser (room b) (most_growth * (stop - at));
           let _    := cells.store4 b limit (to + most);
           let _    := passes.prepare b (passes.named b word) most_work;
           let _    := functions b kind word behind 0 to 0 0;
@@ -277,9 +282,9 @@ let lesser :=
     | _            -> y
 
 let other :=
-  | (at : u32) : u32 -> match at with
+  | (b : bytes) (at : u32) : u32 -> match at with
     | _ when at < places.other_code -> places.other_code
-    | _                             -> places.code
+    | _                             -> imports.stop b
 
 // After a change of calls and inputs together the module stays only if it is right as
 // a whole. Else the one before it does.

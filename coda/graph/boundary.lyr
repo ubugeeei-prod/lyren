@@ -1,0 +1,340 @@
+// Read the imports of a module. Their parts wait in a table that is free until the check
+// of the first function, since the types of the results come behind those of the inputs
+// in the text and in front of them in the cells. imports.lyr has the form of the cells.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.names
+
+let env.package.graph.imports
+
+let env.package.graph.parts.(append, bounded, field, next_field)
+
+// The value types of at most 128 inputs, their rows, and where the code is. The table of
+// the dominators starts here too, and a tool fills it only after it has read a module.
+let types := places.nodes
+
+let rows  := types + 256
+
+let from  := rows + 128 * imports.row_size
+
+// The most letters of a symbol, or of a name for WebAssembly.
+let most_letters := 4096
+
+// Read the list behind the name of the field.
+let {pub} read_all :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 91;
+    let _ := match text.peek b with
+      | 93 -> text.refuse b 8
+      | _  -> imports_from b 1;
+    cells.load4 b places.code_end |> cells.store4 b places.functions
+  )
+
+let imports_from :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let _ := import b;
+    match text.after_item b with
+      | text.another  -> imports_from b (count + 1)
+      | text.finished -> cells.store b places.import_count count
+  )
+
+let import :=
+  | (b : bytes) : u32 -> (
+    let _     := text.take b 123;
+    let _     := field b words.name;
+    let _     := text.string b;
+    let n     := names.intern b;
+    let _     := cells.load4 b places.code_end |> names.declare b n;
+    let _     := next_field b words.from;
+    let end   := origin b;
+    let _     := next_field b words.args;
+    let count := inputs b;
+    let _     := next_field b words.results;
+    let given := result b;
+    let _     := must_fit_call b count given;
+    let _     := next_field b words.reach;
+    let reach := its_reach b;
+    let _     := append b n;
+    let _     := match given with
+      | 0 -> append b 0
+      | _ -> (
+        let _ := append b 1;
+        value_type given |> append b
+      );
+    let _ := append b 0;
+    let _ := append b count;
+    let _ := pour b types (types + 2 * count);
+    let _ := append b given;
+    let _ := append b reach;
+    let _ := pour b rows (row count);
+    let _ := pour b from end;
+    text.take b 125
+  )
+
+let row :=
+  | (k : u32) : u32 -> rows + imports.row_size * k
+
+let pour :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := cells.load b at |> append b;
+      pour b (at + 2) stop
+    )
+
+// Read where the code is, and return the place behind that in the table.
+let origin :=
+  | (b : bytes) : u32 -> (
+    let _    := text.take b 91;
+    let _    := text.string b;
+    let kind := words.find b;
+    let _    := cells.store b from kind;
+    let end  := match kind with
+      | _ when kind = words.linux -> (
+        let _ := text.take b 44;
+        let _ := text.amount b |> cells.store4 b (from + 2);
+        from + 6
+      )
+      | _ when kind = words.c     -> (
+        let _ := text.take b 44;
+        string b symbol (from + 2)
+      )
+      | _ when kind = words.wasm  -> (
+        let _     := text.take b 44;
+        let after := string b printable (from + 2);
+        let _     := text.take b 44;
+        string b printable after
+      )
+      | _                         -> text.refuse b 8;
+    let _ := text.take b 93;
+    end
+  )
+
+// A symbol is an identifier of C. A name for WebAssembly has any characters from the
+// space to the tilde, but for the quote and the backslash, and can be empty.
+let spelling := (
+  | symbol
+  | printable
+)
+
+// Read a string as a list of letters, and return the place behind it.
+let string :=
+  | (b : bytes) (kind : spelling) (to : u32) : u32 -> match text.peek b with
+    | 34 -> letters b kind to 0
+    | _  -> text.refuse b 1
+
+let letters :=
+  | (b : bytes) (kind : spelling) (to n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 34 when can_end kind n    -> (
+        let _ := cells.store b to n;
+        let _ := text.next b (n + 2);
+        to + 2 + 2 * n
+      )
+      | _ when is_letter kind x n -> (
+        let _ := match n with
+          | _ when n = most_letters -> text.refuse_after b (n + 1) 9
+          | _                       -> cells.store b (to + 2 + 2 * n) x;
+        letters b kind to (n + 1)
+      )
+      | _                         -> text.refuse_after b (n + 1) 2
+  )
+
+let can_end :=
+  | (kind : spelling) (n : u32) : bool -> match kind with
+    | symbol    -> 0 < n
+    | printable -> true
+
+let is_letter :=
+  | (kind : spelling) (x n : u32) : bool -> match kind with
+    | printable -> match x with
+      | 34 -> false
+      | 92 -> false
+      | _  -> x - 32 < 95
+    | symbol    -> match x with
+      | _ when x - 97 < 26 -> true
+      | _ when x - 65 < 26 -> true
+      | _ when x - 48 < 10 -> 0 < n
+      | _                  -> x = 95
+
+// Return how many there are.
+let inputs :=
+  | (b : bytes) : u32 -> (
+    let _     := text.take b 91;
+    let count := match text.peek b with
+      | 93 -> (
+        let _ := text.take b 93;
+        0
+      )
+      | _  -> inputs_from b 0;
+    let _ := lengths b 0 count;
+    count
+  )
+
+let inputs_from :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let _ := bounded b k;
+    let _ := cells.clear b (row k) (row (k + 1));
+    let _ := match text.peek b with
+      | 91 -> compound b k
+      | _  -> (
+        let _    := text.string b;
+        let word := words.find b;
+        match word with
+          | _ when word = words.hidden -> input b k word 0
+          | _                          -> scalar b word |> input b k word
+      );
+    match text.after_item b with
+      | text.another  -> inputs_from b (k + 1)
+      | text.finished -> k + 1
+  )
+
+let input :=
+  | (b : bytes) (k word type : u32) : u32 -> (
+    let _ := cells.store b (types + 2 * k) type;
+    cells.store b (row k) word
+  )
+
+// The value type of a number, which can be narrower for foreign code.
+let scalar :=
+  | (b : bytes) (word : u32) : u32 -> match word with
+    | _ when words.is_type word   -> value_type word
+    | _ when words.is_narrow word -> value_type word
+    | _                           -> text.refuse b 8
+
+// Narrow numbers live in an i32.
+let value_type :=
+  | (word : u32) : u32 -> match words.is_type word with
+    | true  -> word - words.first_type
+    | false -> 0
+
+// A range of the memory, or a hidden i64. A hidden i32 has only the short form.
+let compound :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let _    := text.take b 91;
+    let _    := text.string b;
+    let word := words.find b;
+    let _    := text.take b 44;
+    let _    := match word with
+      | _ when word = words.flat   -> (
+        let _ := input b k word 0;
+        range b (row k)
+      )
+      | _ when word = words.hidden -> (
+        let _ := text.string b;
+        match words.find b with
+          | _ when words.find b = words.i64 -> value_type words.i64 |> input b k word
+          | _                               -> text.refuse b 8
+      )
+      | _                          -> text.refuse b 8;
+    text.take b 93
+  )
+
+let range :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _    := text.string b;
+    let mode := words.find b;
+    let _    := match mode with
+      | _ when mode = words.r  -> cells.store b (at + 2) mode
+      | _ when mode = words.rw -> cells.store b (at + 2) mode
+      | _                      -> text.refuse b 8;
+    let _ := text.take b 44;
+    match text.peek b with
+      | 91 -> (
+        let _ := text.take b 91;
+        let _ := text.string b;
+        let _ := match words.find b with
+          | _ when words.find b = words.arg -> text.take   b 44
+          | _                               -> text.refuse b 8;
+        let k     := text.index b;
+        let _     := text.take b 44;
+        let scale := text.amount b;
+        let _     := match scale with
+          | 0 -> text.refuse b 12
+          | _ -> cells.store4 b (at + 6) scale;
+        // No import has that many inputs, so `lengths` refuses all larger numbers too.
+        let _ := match k with
+          | _ when k < 128 -> cells.store b (at + 4) (k + 1)
+          | _              -> cells.store b (at + 4) 129;
+        text.take b 93
+      )
+      | _  -> text.amount b |> cells.store4 b (at + 6)
+  )
+
+// A length has to name an input that is a whole word or hidden. It can stand behind the
+// range, so this comes after the list.
+let lengths :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let _ := match cells.load b (row k + 4) with
+        | 0 -> 0
+        | _ -> cells.load b (row k + 4) - 1 |> must_count b count;
+      lengths b (k + 1) count
+    )
+
+let must_count :=
+  | (b : bytes) (count k : u32) : u32 -> match count with
+    | _ when k < count -> match cells.load b (row k) with
+      | _ when cells.load b (row k) = words.i32    -> 0
+      | _ when cells.load b (row k) = words.i64    -> 0
+      | _ when cells.load b (row k) = words.hidden -> 0
+      | _                                          -> text.refuse b 12
+    | _                -> text.refuse b 12
+
+// Return the word for the only result, or 0.
+let result :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 91;
+    match text.peek b with
+      | 93 -> (
+        let _ := text.take b 93;
+        0
+      )
+      | 91 -> text.refuse b 11
+      | _  -> (
+        let _    := text.string b;
+        let word := words.find b;
+        let _    := match word with
+          | _ when word = words.hidden -> text.refuse b 11
+          | _                          -> scalar b word;
+        let _ := match text.peek b with
+          | 44 -> text.refuse b 11
+          | _  -> text.take   b 93;
+        word
+      )
+  )
+
+// A system call has six registers for its inputs and gives an i64.
+let must_fit_call :=
+  | (b : bytes) (count given : u32) : u32 -> match cells.load b from with
+    | _ when cells.load b from = words.linux -> match seen_of b count 0 with
+      | _ when 6 < seen_of b count 0 -> text.refuse b 13
+      | _ when given = words.i64     -> 0
+      | _                            -> text.refuse b 13
+    | _                                      -> 0
+
+// How many of the inputs foreign code sees.
+let seen_of :=
+  | (b : bytes) (left seen : u32) : u32 -> match left with
+    | 0 -> seen
+    | _ -> match cells.load b (row (left - 1)) with
+      | _ when cells.load b (row (left - 1)) = words.hidden -> seen_of b (left - 1) seen
+      | _ -> seen_of b (left - 1) (seen + 1)
+
+let its_reach :=
+  | (b : bytes) : u32 -> (
+    let _    := text.string b;
+    let word := words.find b;
+    match word with
+      | _ when word = words.args -> word
+      | _ when word = words.all  -> word
+      | _                        -> text.refuse b 8
+  )

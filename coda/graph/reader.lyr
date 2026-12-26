@@ -12,6 +12,10 @@ let env.package.graph.names
 
 let env.package.graph.segments
 
+let env.package.graph.boundary
+
+let env.package.graph.parts.(append, append_word, bounded, field, named, next_field)
+
 // Read a module that has the input for itself.
 let {pub} module :=
   | (b : bytes) : u32 -> (
@@ -36,7 +40,8 @@ let {pub} program :=
 let one :=
   | (b : bytes) : u32 -> (
     let _ := words.install b;
-    let _ := cells.store4 b places.code_end places.code;
+    let _ := cells.store4 b places.code_end  places.code;
+    let _ := cells.store4 b places.functions places.code;
     let _ := text.open b;
     let _ := text.take b 123;
     let _ := field b words.version;
@@ -54,6 +59,9 @@ let one :=
     let _ := match words.find b with
       | _ when words.find b = words.data -> data b
       | _                                -> 0;
+    let _ := match words.find b with
+      | _ when words.find b = words.imports -> imports b
+      | _                                   -> 0;
     let _ := named b words.exports;
     let _ := text.take b 91;
     let _ := exports b;
@@ -66,8 +74,8 @@ let one :=
     text.close b
   )
 
-// A module can go without the memory, without the room for frames and without start
-// data. Read the name of the field behind each of them too.
+// A module can go without the memory, without the room for frames, without start data and
+// without imports. Read the name of the field behind each of them too.
 let memory :=
   | (b : bytes) : u32 -> (
     let _     := text.take b 58;
@@ -98,32 +106,22 @@ let data :=
     text.string b
   )
 
-// The fields of an object have a fixed order.
-let field :=
-  | (b : bytes) (word : u32) : u32 -> (
-    let _ := text.string b;
-    named b word
-  )
-
-// The string that was read last names a field.
-let named :=
-  | (b : bytes) (word : u32) : u32 -> (
-    let _ := match word with
-      | _ when words.find b = word -> 0
-      | _                          -> text.refuse b 4;
-    text.take b 58
-  )
-
-let next_field :=
-  | (b : bytes) (word : u32) : u32 -> (
+let imports :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 58;
+    let _ := boundary.read_all b;
     let _ := text.take b 44;
-    field b word
+    text.string b
   )
 
 let exports :=
   | (b : bytes) : u32 -> (
     let _ := text.string b;
-    let _ := names.intern b |> names.export b;
+    let n := names.intern b;
+    // Only imports stand in front of the exports.
+    let _ := match names.is_declared b n with
+      | true  -> text.refuse b 5
+      | false -> names.export b n;
     match text.after_item b with
       | text.another  -> exports b
       | text.finished -> 0
@@ -135,16 +133,6 @@ let functions :=
     match text.after_item b with
       | text.another  -> functions b
       | text.finished -> 0
-  )
-
-// Nothing stands behind the cell yet, so a write of four bytes does no harm.
-let append :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let at := cells.load4 b places.code_end;
-    let _  := match at with
-      | _ when at = places.code_stop -> text.refuse b 9
-      | _                            -> put4 (b, at, n);
-    put4 (b, places.code_end, at + 2)
   )
 
 // Leave a cell for a count that is known after its list.
@@ -198,16 +186,11 @@ let more_types :=
 let type :=
   | (b : bytes) : u32 -> (
     let _    := text.string b;
-    let word := words.find b - words.first_type;
-    match word with
-      | _ when word < 2 -> word
-      | _               -> text.refuse b 8
+    let word := words.find b;
+    match words.is_type word with
+      | true  -> word - words.first_type
+      | false -> text.refuse b 8
   )
-
-let bounded :=
-  | (b : bytes) (count : u32) : u32 -> match count with
-    | 128 -> text.refuse b 6
-    | _   -> 0
 
 let blocks :=
   | (b : bytes) (count at : u32) : u32 -> (
@@ -316,12 +299,6 @@ let literal_word :=
   | (b : bytes) : u32 -> (
     let _ := text.take b 44;
     text.signed b |> append_word b
-  )
-
-let append_word :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let _ := append b (n % 65536);
-    append b (n / 65536)
   )
 
 let calling :=
