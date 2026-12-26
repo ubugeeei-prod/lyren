@@ -74,9 +74,10 @@ value (2, 2, 7, 11)
 - **Arrays of an element.** `v[i].ys` for an array `ys` names a word in the block of the
   element, which has the block of that array. So `f v[i].ys` lends that block, and
   `v[i].ys := e;`, `mem.swap` and `mem.replace` change the word, all as for the field of
-  a local, see `names_held_array`. No element is copied. Finding the word runs
-  the index, so `named_place` gives no place for such a path and only the read or the
-  write itself looks for it.
+  a local, see `names_held_array`. No element is copied. Finding the word runs the
+  index, so `named_place` gives no place for such a path and only the read or the write
+  itself looks for it. `v[i].ys[j] := e;` finds the block of `ys` once, before `e`,
+  since `e` can neither move the element nor replace its arrays.
 - **Lending a field.** `f p.xs` for a `mut` input hands on the word of the vector that the
   field has now, as for a `ref` one. The buffer may move while f pushes, but the block
   behind the word stays, so nothing is copied back. An f that writes the whole vector, as
