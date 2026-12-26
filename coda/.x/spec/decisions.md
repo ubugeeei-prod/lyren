@@ -6,8 +6,12 @@ Status: proposed. This page says what each decision means now, after ADR-069 to 
 It replaces chapter 35 and the index in chapter 36.
 
 An accepted decision binds this proposal only. It takes effect in the project after
-review. A number never changes and is never used again. A new decision gets the next
-number, and the record that it changes is rewritten here.
+review. The settled [extension contracts](extensions.md) win where a decision differs.
+The [status](README.md#status) says which part is settled. The records here stay
+proposed.
+
+A number never changes and is never used again. A new decision gets the next number, and
+the record that it changes is rewritten here.
 
 The word behind each title compares the decision with [main][graph]:
 
