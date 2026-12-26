@@ -99,13 +99,58 @@ let stage_element :=
       block
     )
 
+// A cell stores multi-word copyable in-line values in a block with sentinel 65535 so
+// end_row frees the block without dropping any owned parts.
 let stage_cell :=
-  | (g b : bytes) (element value at : u32) : u32 -> match cell_in_block element with
-    | false -> value
-    | true  -> (
-      let block := stage_owner g b value element at;
+  | (g b : bytes) (held value at : u32) : u32 -> match true with
+    | _ when in_block held                 -> stage_element g b held value at
+    | _ when is_stored held                -> (
+      let block := stage_owner g b value held at;
       let _     := pop_unwind g 1;
       block
+    )
+    | _ when opposite (cell_in_block held) -> value
+    | _ -> (
+      let words := words_of held;
+      let block := new_block g type_word (words + 1) at;
+      let _     := emit_text     g "block_put m ";
+      let _     := emit_variable g block;
+      let _     := emit_text     g " 0 65535";
+      let _     := put_field g b block (value - 1) 1 (words + 1);
+      block
+    )
+
+// The words of a block that the cell holds or gave up.
+let open_crate :=
+  | (g : bytes) (held block region : u32) (drop : bool) (at : u32) : u32 -> (
+    let words := words_of held;
+    let first := begin_words g words at;
+    let _     := read_crate g block words 0;
+    let _     := set_region g first region;
+    let _     := match drop with
+      | false -> 0
+      | true  -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := block_drop m ";
+        let _ := emit_variable g block;
+        emit_byte g 59
+      );
+    first
+  )
+
+let read_crate :=
+  | (g : bytes) (block words i : u32) : u32 -> match i = words with
+    | true  -> (
+      let _ := end_list g words;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma g words i;
+      let _ := emit_text     g "block_word m ";
+      let _ := emit_variable g block;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal g (i + 1);
+      read_crate g block words (i + 1)
     )
 
 // The result has the words of a refused element again, so its block ends.

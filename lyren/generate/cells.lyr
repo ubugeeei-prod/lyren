@@ -250,8 +250,8 @@ let takes_one :=
 // A word is its own copy. No value in a slot is copied yet.
 let copy_contents :=
   | (g b : bytes) (cell held at : u32) : (u32, u32) -> match true with
-    | _ when owned held         -> not_lowered g at
-    | _ when cell_in_block held -> not_lowered g at
+    | _ when owned held     -> not_lowered g at
+    | _ when is_stored held -> not_lowered g at
     | _ -> (
       let _     := note_effect g;
       let _     := note_cell_use g uses_read;
@@ -261,7 +261,9 @@ let copy_contents :=
       let _     := emit_operand g b cell;
       let _     := emit_byte g 59;
       let _     := set_region g value (region_of g cell);
-      (held, value)
+      match cell_in_block held with
+        | false -> (held, value)
+        | true  -> (held, open_crate g held value (region_of g cell) false at)
     )
 
 // A cell keeps the set of providers that its first contents may reach, and
@@ -305,39 +307,12 @@ let swap_contents :=
     let _   := emit_operand g b operand;
     let _   := emit_byte g 59;
     let _   := set_region g old (region_of g cell);
-    match cell_in_block held with
+    match in_line held with
       | false -> (held, old)
-      | true  -> (held, open_crate g held old (region_of g cell) at)
+      | true  -> match cell_in_block held with
+        | false -> (held, old)
+        | true  -> (held, open_crate g held old (region_of g cell) true at)
   )
-
-// The words of a block that the cell gave up, which ends.
-let open_crate :=
-  | (g : bytes) (held block region at : u32) : u32 -> (
-    let words := words_of held;
-    let first := begin_words g words at;
-    let _     := read_crate g block words 0;
-    let _     := set_region g first region;
-    let _     := reserve_wildcard g at;
-    let _     := emit_on_line g 0 "let _ := block_drop m ";
-    let _     := emit_variable g block;
-    let _     := emit_byte     g 59;
-    first
-  )
-
-let read_crate :=
-  | (g : bytes) (block words i : u32) : u32 -> match i = words with
-    | true  -> (
-      let _ := end_list g words;
-      emit_byte g 59
-    )
-    | false -> (
-      let _ := emit_comma g words i;
-      let _ := emit_text     g "block_word m ";
-      let _ := emit_variable g block;
-      let _ := emit_byte     g 32;
-      let _ := emit_decimal g (i + 1);
-      read_crate g block words (i + 1)
-    )
 
 let store_contents :=
   | (g b : bytes) (cell operand at : u32) : (u32, u32) -> (

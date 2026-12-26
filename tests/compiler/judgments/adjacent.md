@@ -211,7 +211,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [sum_name_twice](cases/sum_name_twice.lyr) | judgments_sort | One name bound twice in a pattern is unsupported. |
 | [result_unreached](cases/result_unreached.lyr) | judgments_sort | `err _` is the first arm on a `result u32 never`, and no value reaches it: unsupported, as it is after `ok v`. |
 | [failure_written](cases/failure_written.lyr) | judgments_select | A body fails with a `u8` under a row of `fail string`: an effect error at the body, not at the start of the file. |
-| [failure_arms](cases/failure_arms.lyr) | judgments_select | Two arms give futures that fail with a `string` and with a `u8`: unsupported at the second, since arms do not join their types. |
+| [failure_arms](cases/failure_arms.lyr) | judgments_select | Two arms give futures that fail with a `string` and with a `u8`: their failure sets join, and `attempt` catches the joined failure. |
 | [sum_effects](cases/sum_effects.lyr) | judgments_sort | A sum of pure functions where one of logging functions belongs is unsupported at the argument, not at the start of the file: no chapter says how a sum varies with its parameter. |
 | [effect_renamed](cases/effect_renamed.lyr) | judgments_select | An import calls the function `read` `scan`. The text of an effect decides, so `/ fs.scan` is not `fs.read`: unsupported. |
 | [sum_copy](cases/sum_copy.lyr) | judgments_sort | A sum that owns nothing copies, so a second use finds it in place: the run gives 2. |

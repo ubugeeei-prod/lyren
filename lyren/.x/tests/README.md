@@ -403,15 +403,14 @@ fails shows its exit status, never a verdict.
   `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. Uses at run time of
   `x @ 0`, a second use of `x @ 1`, a missing use and a computed retained index are
   `usage`: `erased_use`, `repeated_linear`, `missing_use` and `retained_index`, as
-  TYP.ERASE.026, TYP.USAGE.021, 023 and INF.INDEX.034 observe. An effect that a signature does not
-  admit is `effect` at the signature, as EFF.STATE.002 observes, and so is
-  `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an equality with no
-  decision procedure is `decision` at the equality, so `undecidable_guard` is decision,
-  as PRF.REL.028 observes. An operator that the dialect does not have is `operator` at
-  the operator, so `unbound_operator` is operator, as PRF.REL.031 observes. An escape
-  that an ordinary string does not know, or that names no scalar, is `literal` at
-  its backslash, so `invalid_escape` is literal, as SYN.LIT.413 observes. A
-  rule without a word stays `pending` there.
+  TYP.ERASE.026, TYP.USAGE.021, 023 and INF.INDEX.034 observe. An effect not in a signature
+  is `effect` there (EFF.STATE.002), as are `unhandled_failure` (EFF.FAIL.132) and
+  `unstable_failure_set` (EFF.FAIL.054). A guard stating an equality with no decision
+  procedure is `decision` at the equality, so `undecidable_guard` is decision, as
+  PRF.REL.028 observes. An operator that the dialect does not have is `operator` at the
+  operator, so `unbound_operator` is operator, as PRF.REL.031 observes. An escape that an
+  ordinary string does not know, or that names no scalar, is `literal` at its backslash,
+  so `invalid_escape` is literal (SYN.LIT.413). A rule without a word stays `pending`.
 - The group filter runs first, so its line must hold instead when it does not
   accept the unit. A value of the running program where `comptime` needs a
   known one is `stage` at that value, so `runtime_value` is stage, as
