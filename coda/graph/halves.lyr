@@ -3,7 +3,8 @@
 // A processor with registers of 32 bits needs no other rule for wide words.
 //
 // Everything else stays as it is and in its order: the blocks, the actions and what they
-// charge. So a run writes the same, spends the same units and ends in the same way.
+// charge. Only a load or a store of 64 bits becomes several actions. So a run writes the
+// same, spends the same units and ends in the same way.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -22,9 +23,9 @@ let env.package.graph.helpers
 
 // Four bytes for each value of the function at hand: its new number, and that of its
 // high half.
-let map           := helpers.stop
+let map        := helpers.stop
 
-let count         := map + 4 * places.value_room
+let count      := map + 4 * places.value_room
 
 let {pub} stop := count + 4
 
@@ -206,8 +207,48 @@ let result :=
 let from :=
   | (k first : u32) : (u32, u32) -> (first + k, first + k + 1)
 
-// The inputs of an action and its result have 32 bits.
+// Only two actions have to do with a wide word.
 let action :=
+  | (b : bytes) (at : u32) : u32 -> match code.operation b at |> words.action_of with
+    | words.load64    -> load_halves b at
+    | words.store64   -> store_halves b at
+    | words.load8     -> same_action b at
+    | words.load16    -> same_action b at
+    | words.load32    -> same_action b at
+    | words.store8    -> same_action b at
+    | words.store16   -> same_action b at
+    | words.store32   -> same_action b at
+    | words.copying   -> same_action b at
+    | words.filling   -> same_action b at
+    | words.input     -> same_action b at
+    | words.output    -> same_action b at
+    | words.room_left -> same_action b at
+    | words.check     -> same_action b at
+    | words.sending   -> same_action b at
+    | words.stopping  -> same_action b at
+
+// The memory ends far below 2^32. So the address of the high half can only wrap if the
+// low half is outside too, and the load or store of the low one traps then.
+let load_halves :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let address := low_of b (at + 2);
+    let bottom  := ink.load32 b address;
+    let up      := ink.literal b 4 |> ink.two b words.add address |> ink.load32 b;
+    set b bottom up
+  )
+
+// A store that traps has written nothing. So a load goes to the high half first, and
+// whatever the stores behind it write is inside.
+let store_halves :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let address := low_of b (at + 2);
+    let above   := ink.literal b 4 |> ink.two b words.add address;
+    let _       := ink.load32 b above;
+    let _       := ink.store32 b address (low_of b (at + 4));
+    ink.store32 b above (high_of b (at + 4))
+  )
+
+let same_action :=
   | (b : bytes) (at : u32) : u32 -> (
     let op := code.operation b at;
     let _  := ink.cell b op;
