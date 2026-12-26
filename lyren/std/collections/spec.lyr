@@ -12,14 +12,31 @@ let step := (
 )
 
 let capacity_in :=
-  | (space : u32) : u32 -> match vector_in (alloc space) with
+  | (space : u32) : u32 -> match vector_in (used space) with
     | region_too_small    -> none
     | vector_ready vector -> vector_capacity vector
+
+// A region full of ones, as an earlier use can leave it. What a container needs there
+// it has to write.
+let used :=
+  | (space : u32) : bytes -> (
+    let region := alloc space;
+    let _      := fill_ones region space;
+    region
+  )
+
+let fill_ones :=
+  | (region : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (region, left - 1, 1);
+      fill_ones region (left - 1)
+    )
 
 // What a vector of two words says to 7 after count other words: 0 when it
 // takes the word, and otherwise the word that it returns.
 let pushed_after :=
-  | (count : u32) : u32 -> match vector_in (alloc 12) with
+  | (count : u32) : u32 -> match vector_in (used 12) with
     | region_too_small    -> none
     | vector_ready vector -> match try_push 7 (offer count 10 vector) with
       | pushed           -> 0
@@ -36,16 +53,25 @@ let offer :=
 
 // The length after a vector of two words was offered count words.
 let length_after :=
-  | (count : u32) : u32 -> match vector_in (alloc 12) with
+  | (count : u32) : u32 -> match vector_in (used 12) with
     | region_too_small    -> none
     | vector_ready vector -> vector_length (offer count 10 vector)
 
 let popped_after :=
-  | (count : u32) : u32 -> match vector_in (alloc 12) with
+  | (count : u32) : u32 -> match vector_in (used 12) with
     | region_too_small    -> none
     | vector_ready vector -> match pop (offer count 10 vector) with
       | popped item  -> item
       | vector_empty -> none
+
+// The length of a vector of two words after count words went in and one came out.
+let length_popped :=
+  | (count : u32) : u32 -> match vector_in (used 12) with
+    | region_too_small    -> none
+    | vector_ready vector -> (
+      let _ := pop (offer count 10 vector);
+      vector_length vector
+    )
 
 let item_at :=
   | (index : u32) (slice : word_slice) : u32 -> match slice_get index slice with
@@ -54,7 +80,7 @@ let item_at :=
 
 // The words 10, 20 and 30 as a slice.
 let three_words :=
-  | (_ : u32) : word_slice -> match vector_in (alloc 16) with
+  | (_ : u32) : word_slice -> match vector_in (used 16) with
     | region_too_small    -> slice_of ""
     | vector_ready vector -> offer 3 10 vector |> vector_items
 
@@ -73,7 +99,7 @@ let after_split :=
 
 // The words that a deque with room for slots words gives back.
 let walked :=
-  | (slots : u32) (steps : [step]) : u32 -> match deque_in (alloc (slots * 4 + 8)) with
+  | (slots : u32) (steps : [step]) : u32 -> match deque_in (used (slots * 4 + 8)) with
     | deque_too_small   -> none
     | deque_ready deque -> walk steps 0 deque
 
@@ -97,8 +123,17 @@ let taken :=
     | deque_item item -> item
     | deque_empty     -> 0
 
+// The length of a deque of three words after the steps.
+let length_walked :=
+  | (steps : [step]) : u32 -> match deque_in (used 20) with
+    | deque_too_small   -> none
+    | deque_ready deque -> (
+      let _ := walk steps 0 deque;
+      deque_length deque
+    )
+
 let refused_deque :=
-  | (space : u32) : u32 -> match deque_in (alloc space) with
+  | (space : u32) : u32 -> match deque_in (used space) with
     | deque_too_small   -> none
     | deque_ready deque -> returned (push_back 7 deque) * 10 + deque_capacity deque
 
@@ -112,9 +147,20 @@ let found_in :=
 
 // An ordered map of three entries that was offered these keys.
 let ordered_with :=
-  | (keys : [u32]) : ordered_map -> match map_in (alloc 28) with
+  | (keys : [u32]) : ordered_map -> match map_in (used 28) with
     | map_too_small   -> ordered_map (alloc 4)
     | map_ready words -> fill_ordered keys words
+
+// How many entries a region of a size holds, for a map and for a set.
+let map_room :=
+  | (space : u32) : u32 -> match map_in (used space) with
+    | map_too_small   -> none
+    | map_ready words -> map_capacity words
+
+let set_room :=
+  | (space : u32) : u32 -> match set_in (used space) with
+    | set_too_small   -> none
+    | set_ready words -> set_length (fill_set [1, 2, 3] words)
 
 // Insert each key with ten times its value.
 let fill_ordered :=
@@ -130,6 +176,15 @@ let looked_up :=
     | map_found value -> value
     | map_missing     -> none
 
+// What a map has under key after the value there is replaced, and its length as the
+// last digit.
+let replaced :=
+  | (keys : [u32]) (key value : u32) : u32 -> (
+    let words := ordered_with keys;
+    let _     := map_insert key value words;
+    looked_up (map_get key words) * 10 + map_length words
+  )
+
 // What an insertion says: 0 for a new key, the replaced value, or the key
 // that found no room.
 let inserted :=
@@ -141,7 +196,7 @@ let inserted :=
 // What a hashed map of three slots says about key after the insertions.
 let hashed_found :=
   | (multiplier : u32) (keys : [u32]) (key : u32) : u32 ->
-    match hashed_in (multiplicative multiplier) (alloc 40) with
+    match hashed_in (multiplicative multiplier) (used 40) with
       | hashed_too_small   -> none
       | hashed_ready words -> fill_hashed keys words |> hashed_get key |> looked_up
 
@@ -153,16 +208,33 @@ let fill_hashed :=
       fill_hashed rest words
     )
 
+// How many of the keys a hashed map in a region of a size takes.
+let hashed_room :=
+  | (space : u32) (keys : [u32]) : u32 ->
+    match hashed_in (multiplicative 1) (used space) with
+      | hashed_too_small   -> none
+      | hashed_ready words -> fill_hashed keys words |> hashed_length
+
+let hashed_replaced :=
+  | (keys : [u32]) (key value : u32) : u32 ->
+    match hashed_in (multiplicative 1) (used 40) with
+      | hashed_too_small   -> none
+      | hashed_ready empty -> (
+        let words := fill_hashed keys empty;
+        let _     := hashed_insert key value words;
+        looked_up (hashed_get key words) * 10 + hashed_length words
+      )
+
 let hashed_refusal :=
   | (multiplier : u32) (keys : [u32]) (key : u32) : u32 ->
-    match hashed_in (multiplicative multiplier) (alloc 40) with
+    match hashed_in (multiplicative multiplier) (used 40) with
       | hashed_too_small   -> none
       | hashed_ready words -> fill_hashed keys words |> hashed_insert key 5 |> inserted
 
 // Whether a set of three keys holds key after the insertions, as 0 or 1,
 // after its length as a digit.
 let set_with :=
-  | (keys : [u32]) (key : u32) : u32 -> match set_in (alloc 16) with
+  | (keys : [u32]) (key : u32) : u32 -> match set_in (used 16) with
     | set_too_small   -> none
     | set_ready empty -> (
       let words := fill_set keys empty;
@@ -180,7 +252,7 @@ let fill_set :=
     )
 
 let set_reply :=
-  | (keys : [u32]) (key : u32) : u32 -> match set_in (alloc 16) with
+  | (keys : [u32]) (key : u32) : u32 -> match set_in (used 16) with
     | set_too_small   -> none
     | set_ready empty -> match set_insert key (fill_set keys empty) with
       | set_added   -> 0
@@ -203,9 +275,12 @@ env.test (
     | expect (length_after 5) to_be 2
 
   | it "pops the last word or says that there is none"
-    | expect (popped_after 0) to_be none
-    | expect (popped_after 1) to_be 10
-    | expect (popped_after 5) to_be 20
+    | expect (popped_after  0) to_be none
+    | expect (popped_after  1) to_be 10
+    | expect (popped_after  5) to_be 20
+    | expect (length_popped 0) to_be 0
+    | expect (length_popped 1) to_be 0
+    | expect (length_popped 2) to_be 1
 
   | it "reads and splits a slice only within its words"
     | expect (item_at 2 (three_words 0)) to_be 30
@@ -224,10 +299,30 @@ env.test (
     | expect (walked 3 [head, add 5, tail, tail]) to_be 50
     | expect (walked 0 [add 1, lead 2, head]) to_be 0
 
+  | it "counts the words of a deque"
+    | expect (length_walked []) to_be 0
+    | expect (length_walked [add 1, lead 2, add 3, add 4]) to_be 3
+    | expect (length_walked [add 1, lead 2, head]) to_be 1
+    | expect (length_walked [add 1, tail, tail]) to_be 0
+
   | it "returns a word that a full deque cannot take"
     | expect (refused_deque 7)  to_be none
     | expect (refused_deque 8)  to_be 70
     | expect (refused_deque 12) to_be 1
+
+  | it "holds as many entries as fit after the count"
+    | expect (map_room 3)  to_be none
+    | expect (map_room 4)  to_be 0
+    | expect (map_room 19) to_be 1
+    | expect (map_room 20) to_be 2
+    | expect (set_room 3)  to_be none
+    | expect (set_room 4)  to_be 0
+    | expect (set_room 12) to_be 2
+    | expect (hashed_room 15 [1, 2, 3]) to_be none
+    | expect (hashed_room 16 [1, 2, 3]) to_be 1
+    | expect (hashed_room 36 [1, 2, 3]) to_be 2
+    | expect (hashed_room 40 [1, 2, 3]) to_be 3
+    | expect (hashed_room 36 [1, 3]) to_be 2
 
   | it "keeps the entries of a map in key order"
     | expect (found_in [30, 10, 20] 10) to_be 100
@@ -240,6 +335,10 @@ env.test (
     | expect (ordered_with [3, 1, 2] |> map_insert 2 7 |> inserted) to_be 20
     | expect (ordered_with [3, 1, 2] |> map_insert 4 7 |> inserted) to_be 4
     | expect (ordered_with [3, 1] |> map_insert 4 7 |> inserted) to_be 0
+    | expect (replaced [3, 1, 2] 2 7) to_be 73
+    | expect (replaced [3, 1] 2 7) to_be 73
+    | expect (hashed_replaced [3, 1, 2] 2 7) to_be 73
+    | expect (hashed_replaced [3, 1] 2 7) to_be 73
 
   | it "finds a key under every hash"
     | expect (hashed_found 2654435769 [30, 10, 20] 20) to_be 200
