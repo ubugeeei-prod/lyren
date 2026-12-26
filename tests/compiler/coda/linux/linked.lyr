@@ -1,0 +1,105 @@
+// Programs with imports of C. The lowerer writes them as parts of an executable file.
+// The compiler of the system makes the functions of linked/callee.c, which the module
+// `symbols` imports, and its linker joins both. Only a target that can go to a linker
+// has such runs.
+//
+// The lines of symbols.txt have the parts `NAME | REQUEST | END` as in programs.txt,
+// where the end can also be a signal. Those of TARGET.symbols.txt put a mistake into
+// the lowerer, in lines `NAME | OLD => NEW | REQUEST | END`. Such a program may go on
+// in any wrong way that the line states. Those of symbols_refused.txt have the form of
+// refused.txt.
+let c_compiler := "/usr/bin/cc"
+
+let compile_callee :=
+  | (dir : bytes) : u32 -> (
+    let object := append_bytes dir "callee.o";
+    let rest   := arg ("-o", arg (object, no_args));
+    let args   := arg ("tests/compiler/coda/linked/callee.c", rest);
+    use_compiler dir (arg ("-O2", arg ("-c", args)))
+  )
+
+// A suite starts programs without an environment, and this one looks for the linker.
+let use_compiler :=
+  | (dir : bytes) (args : argv) : u32 -> (
+    let error := append_bytes dir "cc.stderr";
+    let tool  := arg (c_compiler, args);
+    let line  := arg ("/usr/bin/env", arg ("PATH=/usr/bin:/bin", tool));
+    let pid   := spawn line "/dev/null" "/dev/null" error false;
+    expect_exit pid 0 c_compiler
+  )
+
+let linked_line :=
+  | (dir line : bytes) : u32 -> (
+    let request := part line 1;
+    let module  := module_as_program dir (module_path dir "symbols") request;
+    let _       := must_link dir "program" module request (part line 2);
+    let _       := append_bytes dir "part.o" |> must_come_in_turns dir module;
+    must_link dir "strange" module request (part line 2)
+  )
+
+let must_link :=
+  | (dir tool module request wanted : bytes) : u32 -> (
+    let _ := make_whole dir (append_bytes dir tool) module (append_bytes dir "part.o");
+    let _ := link dir "-no-pie";
+    let input := append_bytes dir "input";
+    let _     := behind request 60 |> save input;
+    must_go dir input request wanted
+  )
+
+let link :=
+  | (dir way : bytes) : u32 -> (
+    let object := append_bytes dir "callee.o";
+    let exe    := append_bytes dir "started";
+    let rest   := arg (object, arg ("-o", arg (exe, no_args)));
+    use_compiler dir (arg (way, arg (append_bytes dir "part.o", rest)))
+  )
+
+let must_go :=
+  | (dir input request wanted : bytes) : u32 -> (
+    let error := append_bytes dir "lines";
+    let exe   := append_bytes dir "started";
+    let pid   := spawn (starter exe) input (append_bytes dir "stdout") error false;
+    let said  := match wait_process pid with
+      | failed n   -> append_bytes "errno "  (digits n)
+      | signaled n -> append_bytes "signal " (digits n)
+      | exited n   -> append_bytes (digits n) (said_by dir);
+    let text := output_from dir;
+    let _    := same (behind request 62) text |> demand "the program wrote " text;
+    same wanted said |> demand "the program ended with " said
+  )
+
+// In a static program C uses the heap before `main`. The system puts it somewhere else
+// in each start, and never where the program has its fixed region.
+let link_static :=
+  | (dir : bytes) : u32 -> (
+    let module := module_as_program dir (module_path dir "symbols") start_request;
+    let object := append_bytes dir "part.o";
+    let _      := make_whole dir (append_bytes dir "program") module object;
+    link dir "-static"
+  )
+
+let start_request : bytes := "1 sums 16 5 0 > 532 "
+
+let wrong_link :=
+  | (dir line : bytes) : u32 -> (
+    let edit    := part line 1;
+    let arrow   := place_of edit " => " 0;
+    let new     := slice edit (arrow + 4) (size edit);
+    let unit    := write_edited dir "strange.lyr" (slice edit 0 arrow) new "wrong";
+    let _       := compile_wide dir unit "wrong";
+    let request := part line 2;
+    let module  := module_as_program dir (module_path dir "symbols") request;
+    must_link dir "wrong" module request (part line 3)
+  )
+
+let all_links :=
+  | (dir : bytes) : u32 -> (
+    let _     := in_child dir "callee" provided;
+    let rows  := every_line dir (fixture "symbols.txt") linked;
+    let _     := in_child dir "static" fixed;
+    let _     := every_seed dir "start " started_again 1 40;
+    let _     := report rows " programs called functions of C\n";
+    let wrong := append_bytes target ".symbols.txt" |> fixture;
+    let fails := every_line dir wrong mislinked;
+    report fails " mistakes in calls of C were noticed\n"
+  )

@@ -1,6 +1,8 @@
 // The code for x86-64 compares no address, so an access outside of the memory faults,
 // and so does a frame without room. The system then runs a handler, which finds out
 // what it was.
+let env.package.graph.places
+
 let env.package.graph.cells
 
 let env.package.graph.words
@@ -23,6 +25,8 @@ let env.package.system.signals
 
 let env.package.system.capacity
 
+let env.package.system.relocations
+
 let env.package.arch.layout
 
 let env.package.arch.debts
@@ -36,22 +40,57 @@ let env.package.arch.debts
 // this code. The first row with an address that is not behind it has the debt.
 let {pub} handler :=
   | (b : bytes) (rows : u32) : u32 -> (
-    let to := debts.table b rows;
-    let _  := cells.store4 b tables.fault to;
+    let crash := debts.table b rows;
+    let to    := again b crash;
+    let _     := cells.store4 b tables.fault to;
     // The units that were left are in the context, where every register was kept.
     // mov rax, [rsi+16]
     let least := capacity.lowest b;
     let start := encoder.load b 1 bank.budget (encoder.at (encoder.rdx, 96)) to
+      |> must_be_own b rows crash
       |> texts.raw b "\x48\x8b\x46\x10"
       |> encoder.change_number b words.eq 1 (encoder.register encoder.rax) least
       |> jumps.to_known b (branches.jump_if encoder.below) tables.crowded
-      |> encoder.literal b encoder.rcx (addresses.address_of rows - 8) 0;
-    // mov rax, [rdx+168] / next: add rcx, 8 / cmp eax, [rcx] / jb next
-    // mov r11d, [rcx+4]
-    texts.raw b "\x48\x8b\x82\xa8\x00\x00\x00\x48\x83\xc1\x08\x3b\x01\x72\xf8" start
-      |> texts.raw b "\x44\x8b\x59\x04"
+      |> encoder.literal b encoder.rcx (addresses.address_of rows - 8) 0
+      |> relocations.address b;
+    // next: add rcx, 8 / cmp eax, [rcx] / jb next / mov r11d, [rcx+4]
+    faulted b start
+      |> texts.raw b "\x48\x83\xc1\x08\x3b\x01\x72\xf8\x44\x8b\x59\x04"
       |> jumps.to_known b branches.jump tables.owing
   )
+
+// The address of the instruction in rax, as if the code stood where addresses.lyr says.
+// A linker can have put it somewhere else, and the table does not know that.
+let faulted :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let place := encoder.load b 1 encoder.rax (encoder.at (encoder.rdx, 168)) to;
+    match relocations.is_linked b with
+      | false -> place
+      | true  -> (
+        let first := addresses.address_of places.other_code;
+        encoder.operation_number b words.sub 1 encoder.rax first place
+          |> relocations.address b
+          |> encoder.operation_number b words.add 1 encoder.rax first
+      )
+  )
+
+// A function of C can fault as well, and that says nothing about the module. The
+// handler then faults itself, and the system ends the program with the signal, as it
+// does with any other one. The functions of the module stand in front of the table.
+let must_be_own :=
+  | (b : bytes) (rows crash to : u32) : u32 -> match relocations.is_linked b with
+    | false -> to
+    | true  ->
+      faulted b to
+        |> encoder.operation_number b words.sub 1 encoder.rax
+          (addresses.address_of places.other_code)
+        |> encoder.compare_number b 1 encoder.rax (rows - places.other_code)
+        |> branches.back b (branches.jump_if encoder.above) crash
+
+let again :=
+  | (b : bytes) (to : u32) : u32 -> match relocations.is_linked b with
+    | false -> to
+    | true  -> encoder.load b 0 encoder.rax (encoder.fixed 0) to
 
 // Tell the system about it when the program starts.
 let {pub} watch :=

@@ -333,3 +333,101 @@ let rows_agree :=
         ensure (length (stream 1) = 0) "A row of floats has another result.\n"
       )
   )
+
+// Programs with imports of C on a Mac. The compiler of the system makes the functions,
+// and the usual linker joins them with the object of Coda. The rows and the module are
+// those of suite 69, which does this on Linux, in lines `NAME | REQUEST > OUTPUT |
+// END`.
+let check_links :=
+  | (at : place) : u32 -> (
+    let place (tools := tools, work := work, kind := kind, ..) := at;
+    match kind with
+      | linux -> 0
+      | mac (sdk, _) -> (
+        let source := literal "tests/compiler/coda/machine/wrap.lyr";
+        let image  := compile_filter tools "wrap" source;
+        let wrap   := direct_program at (literal "wrap") image;
+        let flags  := literal "/usr/bin/cc\t-arch\tarm64\t-mmacosx-version-min=13.0\t";
+        let from   := literal "\t-O2\t-c\ttests/compiler/coda/linked/callee.c\t-o\t";
+        let system := append (literal "-isysroot\t") sdk;
+        let line   := cat (append flags system) from (under work "callee.o");
+        let _      := must_run line 0 0;
+        let rows   := file (literal "tests/compiler/coda/linux/symbols.txt");
+        each_link at wrap rows 0
+      )
+  )
+
+let each_link :=
+  | (at : place) (wrap rows from : u32) : u32 -> match from with
+    | _ when from = length rows -> 0
+    | _ -> (
+      let end := line_end (buffer rows) from;
+      let _   := slice rows from end |> link_one at wrap;
+      each_link at wrap rows (end + 1)
+    )
+
+let link_one :=
+  | (at : place) (wrap row : u32) : u32 -> (
+    let place (coda := coda, ..) := at;
+    let b       := buffer row;
+    let first   := next_bar b 0 + 2;
+    let second  := next_bar b first;
+    let request := slice row first (second - 1);
+    let arrow   := arrow_in b first second;
+    let command := slice row first (chunk (arrow, second) - 1);
+    let wanted  := match arrow < second with
+      | true  -> slice row (arrow + 2) (second - 1)
+      | false -> 0;
+    let symbols := file (literal "tests/compiler/coda/graph/modules/symbols.json");
+    let module  := cat command (lf 0) (append symbols symbols) |> run_filter wrap;
+    let end     := slice row (second + 2) (length row);
+    match object_of coda module with
+      | refused (_, why) -> must_be (append row why) false "Coda refuses it.\n"
+      | given object     -> link_symbols at object |> must_end request wanted end
+  )
+
+let next_bar :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 124 -> i
+    | 0   -> fail "Expected three parts.\n"
+    | _   -> next_bar b (i + 1)
+
+let arrow_in :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end         -> end
+    | _ when get (b, i) = 62 -> i
+    | _                      -> arrow_in b (i + 1) end
+
+let link_symbols :=
+  | (at : place) (object : u32) : u32 -> (
+    let place (work := work, kind := kind, ..) := at;
+    let exe  := under work "started";
+    let _    := save (under work "started.o") object;
+    let tab  := literal "\t";
+    let ends := cat exe tab (cat (under work "started.o") tab (under work "callee.o"));
+    match kind with
+      | linux -> fail "Only a Mac links objects.\n"
+      | mac (sdk, linker) -> (
+        let _ := must_run (append (mac_flags sdk linker) ends) 0 0;
+        exe
+      )
+  )
+
+// A signal ends a program without a status, and this host calls that 255.
+let must_end :=
+  | (request wanted end exe : u32) : u32 -> (
+    let status := filter_status exe 0;
+    let output := stream 1;
+    let told   := stream 2;
+    let text   := match length told with
+      | 0 -> 0
+      | _ -> append (literal " ") (slice told 0 (length told - 1));
+    let said := append (digits status) text;
+    let kind := match length end < 6 with
+      | true  -> end
+      | false -> match is (slice end 0 6) "signal" with
+        | true  -> literal "255"
+        | false -> end;
+    let _ := must_be request (same output wanted) "C gives something else.\n";
+    must_be request (same said kind) "It ends otherwise.\n"
+  )

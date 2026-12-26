@@ -127,6 +127,7 @@ A call has to give the values that the table of types states (G2, G3).
 | `evaluate` | Checks the module and answers `inconclusive import` before the run starts, also if nothing calls the import. It knows no foreign code, and a run finds all imports [before it starts](../.x/spec/extensions.md#f0) |
 | `optimize` | Keeps all imports in their order, also those that nothing calls |
 | `x64_linux`, `aarch64_linux` | [Bind](../system/README.md#imports) each `["linux",n]` and `["start",service]`. A module with another origin is an `unsupported imports`, also if nothing calls that import |
+| `x64_linux`, `aarch64_macos` | Leave each `["c",symbol]` with the reach `"args"` and without a float to [the linker](../system/README.md#functions-of-c), and refuse any other one. No module has a symbol and a service |
 | `compile` | [Calls them](#in-webassembly) if all come from `"wasm"`, and answers `unsupported imports` otherwise |
 | `compile_wasi` | The same, for the functions of WASI Preview 1 |
 | `narrow` and every other lowerer for a processor | `unsupported imports` |

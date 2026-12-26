@@ -65,8 +65,8 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has an import of C, a reference or
-an atomic form, which no lowerer knows yet. Every target has to refuse it with the stated line.
+[refused.txt](refused.txt) changes a program, so that it has a reference or an atomic form,
+which no lowerer knows yet. Every target has to refuse it with the stated line.
 
 The file of a target says whether it `computes` with
 [floats](../../../../coda/graph/floats.md). A target that does not has to refuse the programs
@@ -108,6 +108,23 @@ second process shares. That one makes the call, and the first one prints twelve 
 the last byte of the memory and the status of the second one. A target that binds has to
 refuse the programs of [unbound.txt](unbound.txt), and every other one that of
 [bridgeless.txt](bridgeless.txt). Both have the form of refused.txt.
+
+## Functions of C
+
+The file of a target also says whether a program with imports of C goes to a linker, in
+`links`. Such a target has the runs of [linked.lyr](linked.lyr). They take `/usr/bin/cc`,
+which compiles [callee.c](../linked/callee.c) and links it with the object file of the module
+[symbols](../graph/modules/symbols.json):
+
+- [symbols.txt](symbols.txt) has lines `NAME | REQUEST | END`, where the end can be a
+  `signal`. Each END follows from what the C code does. On a Mac
+  [coda_native.lyr](../../../../lyren/build/tests/coda_native.lyr) runs the same lines.
+- A static program starts 40 times. The system puts the heap somewhere else each time, and it
+  may not be in the way of the fixed region.
+- `TARGET.symbols.txt` has [mistakes](#mistakes) in lines `NAME | OLD => NEW | REQUEST | END`.
+- [symbols_refused.txt](symbols_refused.txt) has imports that no program can call.
+
+Every other target has to refuse the programs of [linkless.txt](linkless.txt).
 
 ## A strange system
 

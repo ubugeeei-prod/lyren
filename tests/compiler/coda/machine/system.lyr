@@ -8,7 +8,7 @@
 // each time that the program waits for input, or `telling` to say what the line
 // for a spent budget says. Any other one lets one of the calls fail: `full` that
 // for memory, `deaf` that for the signal, `torn` those for input and `closed`
-// those for output.
+// those for output. The functions of C that symbols.json imports are in callee.lyr.
 //
 // The input arrives in pieces of 7 bytes, and the output leaves in pieces of
 // 5. A call changes every register that the system may change.
@@ -25,6 +25,8 @@ let env.package.compiler.coda.machine.state
 let env.package.compiler.coda.machine.processor
 
 let env.package.compiler.coda.machine.file
+
+let env.package.compiler.coda.machine.callee
 
 let name       := 0
 
@@ -60,6 +62,7 @@ let main :=
     let _    := cells.store4 m asked_for_end 0;
     let _    := cells.store4 m has_written   0;
     let _    := cells.store4 m complaint     0;
+    let _    := cells.store4 m callee.calls_of_next 0;
     let _    := cells.store4 m state.code_size (stop - places.other_code);
     let _    := copy_code b m places.other_code stop;
     processor.run b m at stop most_steps |> serve b m stop
@@ -112,23 +115,33 @@ let connect :=
 
 let service_names : bytes := "calloc signal read write getprogname dprintf "
 
+// The functions of C have the numbers behind those of the system.
+let first_of_c := 6
+
 let lookup :=
   | (b : bytes) (needed i k : u32) : u32 -> match i with
-    | _ when i = size service_names -> text.stop "an unknown function"
-    | _ -> match spells b needed i with
-      | 0 -> lookup b needed (behind i) (k + 1)
+    | _ when i = size service_names -> lookup_c b (needed + callee.prefix) 0 first_of_c
+    | _ -> match spells b needed service_names i with
+      | 0 -> lookup b needed (behind service_names i) (k + 1)
+      | _ -> k
+
+let lookup_c :=
+  | (b : bytes) (needed i k : u32) : u32 -> match i with
+    | _ when i = size callee.names -> text.stop "an unknown function"
+    | _ -> match spells b needed callee.names i with
+      | 0 -> lookup_c b needed (behind callee.names i) (k + 1)
       | _ -> k
 
 let spells :=
-  | (b : bytes) (at i : u32) : u32 -> match get (service_names, i) with
-    | 32 when get (b, at) = 0 -> 1
-    | _ when get (service_names, i) = get (b, at) -> spells b (at + 1) (i + 1)
-    | _                                           -> 0
+  | (b : bytes) (at : u32) (known : bytes) (i : u32) : u32 -> match get (known, i) with
+    | 32 when get (b, at) = 0             -> 1
+    | _ when get (known, i) = get (b, at) -> spells b (at + 1) known (i + 1)
+    | _                                   -> 0
 
 let behind :=
-  | (i : u32) : u32 -> match get (service_names, i) with
+  | (known : bytes) (i : u32) : u32 -> match get (known, i) with
     | 32 -> i + 1
-    | _  -> behind (i + 1)
+    | _  -> behind known (i + 1)
 
 let copy_text :=
   | (b : bytes) (from : bytes) (to i : u32) : u32 -> match i with
@@ -149,14 +162,28 @@ let serve :=
     )
     | processor.asked now  -> (
       let processor.pause (which, at, left) := now;
-      let _      := state.rounds_as_caller m;
-      let answer := service_of (which / 32) |> perform b m;
-      let _      := state.spoil m 1 18;
-      let _      := state.spoil_floats m 0;
-      let _      := answer_in m answer;
-      let _      := state.set m 30 (at + 4) 0;
+      let _ := state.rounds_as_caller m;
+      let _ := match which / 32 < first_of_c with
+        | true  -> (
+          let answer := service_of (which / 32) |> perform b m;
+          let _      := state.spoil m 1 18;
+          answer_in m answer
+        )
+        | false -> foreign_call m (which / 32 - first_of_c);
+      let _ := state.spoil_floats m 0;
+      let _ := state.set m 30 (at + 4) 0;
       processor.run b m (at + 4) stop (left - 1) |> serve b m stop
     )
+
+let foreign_call :=
+  | (m : bytes) (k : u32) : u32 -> (
+    let _ := match k with
+      | 6 -> cells.store4 m has_written 1
+      | _ -> 0;
+    let (low, high) := callee.call m k;
+    let _ := state.spoil m 1 18;
+    state.set m 0 low high
+  )
 
 // The status and the line for the user have to say the same.
 let last_line :=

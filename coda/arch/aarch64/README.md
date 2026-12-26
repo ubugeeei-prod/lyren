@@ -319,5 +319,8 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [start_data.lyr](start_data.lyr) | The loop that copies the [start data](../../system/README.md#start-data) into the memory |
 | [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
 | [bridges.lyr](bridges.lyr), [services.lyr](services.lyr) | How a program for Linux calls an [import](../../system/README.md#imports), and what a service of the process does |
+| [adapters.lyr](adapters.lyr) | How a program for macOS calls a [function of C](../../system/README.md#functions-of-c) |
+| [handed.lyr](handed.lyr) | What both do before the call: the tests of the ranges, and the inputs as foreign code gets them |
+| [linked.lyr](linked.lyr) | A program for Linux on this processor goes to no linker yet |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |

@@ -7,7 +7,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 | Directory | System | Processors | File |
 | --- | --- | --- | --- |
 | [board](board/) | None, the program has the [board](#a-board) for itself | [Cortex-M3](../arch/thumbv7m/README.md) | An image for the flash, in the format ELF |
-| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [ppc64le](../arch/ppc64le/README.md), [riscv64](../arch/riscv64/README.md), [s390x](../arch/s390x/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
+| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [ppc64le](../arch/ppc64le/README.md), [riscv64](../arch/riscv64/README.md), [s390x](../arch/s390x/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF, or an object file for a linker if it calls [C](#functions-of-c) |
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
 A program takes the files of one directory here and of one processor. The name of a
@@ -25,7 +25,7 @@ built.
 | `start` | `exits` | Write the [ways out](#how-a-program-ends) that all functions share |
 | | `prepare` | Find what the end of the program needs to know about all functions, or say that this has to wait for the next run |
 | | `main` | Write what runs first, and return its place and the one after the code |
-| `bridges` | `must_bind` | Refuse a module with an import that the target cannot call. Linux also has `all`, which writes the code for the [imports](#imports) |
+| `bridges` | `must_bind` | Refuse a module with an import that the target cannot call. Linux and macOS also have `all`, which writes the code for the [imports](#imports) |
 | `object` | `program` | Print the file |
 
 A system asks the processor in turn. `arch/x64/linux.lyr` is what Linux has to know about
@@ -66,14 +66,21 @@ The module `linux` of a processor has the loop in `bring`, and macOS takes that 
 
 ## Imports
 
-A program for Linux on x86-64 or aarch64 can call the [imports](../graph/imports.md) with
-the origins `["linux",n]` and `["start",service]`. The number is that of the target, and Coda
-does not look it up: `write` is 1 on x86-64 and 64 on aarch64. A module with another origin,
-or with any import on another target, gets no program but the line `unsupported imports`.
+A program can call the [imports](../graph/imports.md) with these origins:
 
-Each import gets a *bridge* behind the ways out, which [bridges.lyr](linux/bridges.lyr)
-writes. A function calls it like any other one, so no lowerer knows an import in a call. The
-bridge to a system call does this:
+| Target | `["linux",n]` | `["start",service]` | `["c",symbol]` |
+| --- | --- | --- | --- |
+| `x64_linux` | Yes | Yes, but not beside a symbol | [Yes](#functions-of-c) |
+| `aarch64_linux` | Yes | Yes | No |
+| `aarch64_macos` | No | No | [Yes](#functions-of-c) |
+
+The number of a system call is that of the target, and Coda does not look it up: `write` is 1
+on x86-64 and 64 on aarch64. A module with another origin, or with any import on another
+target, gets no program but the line `unsupported imports`.
+
+Each import gets a *bridge* behind the ways out, which the module `bridges` of
+[Linux](linux/bridges.lyr) or of [macOS](macos/bridges.lyr) writes. A function calls it like
+any other one, so no lowerer knows an import in a call. The bridge to a system call does this:
 
 1. It tests each range. The length and the end are exact numbers of 64 bits, so neither can
    start again at zero. If one range is not in the memory, the program traps, and the system
@@ -99,9 +106,66 @@ The program has read more of its input than `read` has given out, so a system ca
 stdin gets only what is behind that. A system call that writes to a closed pipe answers
 -32. In a module with a `send` the signal ends the program instead.
 
+## Functions of C
+
+An import `["c",symbol]` is a function that the linker finds. Coda writes an object file
+which needs that symbol, and names no library. Whoever links the program chooses what
+defines the symbol: another object file or a library. If nothing does, the linker says so and
+there is no program.
+
+```bash
+lyr build //coda/targets:x64_linux --profile release
+.work/release/coda+targets/x64_linux < module.json > module.o
+cc -no-pie module.o functions.c -o program
+```
+
+On macOS every program is an object file, so only the functions are added to the
+[command](../arch/aarch64/README.md#programs) for the linker. On Linux a module gets an
+object file only if it imports a symbol. The linker of such a program needs `-no-pie`, as the
+code contains addresses, and it refuses the file without that. `-static` works too.
+
+The bridge does the [steps from above](#imports) with these differences:
+
+- The function gets its inputs and gives its result as the C compiler of the system
+  expects. A function has to be declared in C with the types of the import. An `s8` is an
+  `int8_t`, a `u16` is a `uint16_t`, a range is a pointer, and an `i32` or `i64` can have a
+  sign or none. On macOS the inputs without a register are packed, so the widths matter
+  there also for those.
+- It runs on the stack with which the system started the program, and not on that of the
+  module. So neither one is a limit for the other.
+- It rounds floats as the runtime of C does, and the module does not.
+- What C leaves above a narrow result or an `i32` does not get into the program.
+- A program starts with the runtime of C and ends by going back to it, also after a trap.
+  So the streams of C are written, and the functions of `atexit` run. The program stops with
+  the signal if a function of C faults. A trap or a full stack in the module still has its
+  own [status](#how-a-program-ends).
+
+A process has one instance of the module, and the static data of C lives as long.
+
+Some modules get no program:
+
+| Line | Reason |
+| --- | --- |
+| `unsupported import that can call back` | The reach is `"all"`. A program has no export that foreign code could call within its instance |
+| `unsupported import of main` | The program defines this symbol itself |
+| `unsupported type` | An input or the result is a float |
+| `unsupported import of a service beside C` | On Linux, the module also imports a [service of the process](../graph/imports.md#services-of-the-process). Those read the arguments where the system leaves them, and the runtime of C promises no such place |
+| `unsupported import without a bound for its stack` | On Linux, the module has a `room`. Such a program only starts if its stack [cannot be full](../machine/README.md#the-bound-of-the-stack), and nothing shows how much a function of C takes |
+| `unsupported size` | The program has more than 140 places for a linker. Each import takes one, and the program some more of its own |
+
+An import has as many inputs as it says, so no import can be a function with a variable
+number of them, such as `printf`. The convention of macOS is another one for these. Write a
+function with fixed inputs in C that calls it.
+
+On Linux the program asks for its [region](#linux) when it starts, at the usual fixed
+addresses. If another part of the process is there, the program ends with status 1 before
+`main` of the module runs. That happens with the address sanitizer of a C compiler. The heap of
+C never is there, see [addresses.lyr](linux/addresses.lyr). The program also takes the
+signals for a fault and for a closed pipe, as every program for Linux here does.
+
 ## Linux
 
-A program needs no library and no loader. Without [imports](#imports) it makes four or six
+A program needs no library and no loader, unless it calls [C](#functions-of-c). Without [imports](#imports) it makes four or six
 [calls of the system](linux/calls.lyr), whose numbers the module `linux` of the processor
 has. All its [addresses](linux/addresses.lyr) are fixed, and the layout of the processor
 divides the region that the system gives. An answer below zero is an error.
@@ -132,7 +196,8 @@ them.
 
 A program calls [six functions of the library](macos/calls.lyr), as macOS promises
 nothing about the numbers of its calls. The [object file](macos/object.lyr) has a symbol
-and a relocation for each, and a linker makes the program. The library gives the memory
+and a relocation for each, as for each [function of C](#functions-of-c) that the module
+imports, and a linker makes the program. The library gives the memory
 with `calloc`, so no address is known before the start.
 
 aarch64 is the only processor of this system here, so [start.lyr](macos/start.lyr) uses

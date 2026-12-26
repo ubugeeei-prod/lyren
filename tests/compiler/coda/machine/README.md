@@ -257,6 +257,13 @@ line for the user is no answer.
 - The [programs of the lifter](../lift/README.md) go from C0 over the lifter and
   the passes to the model.
 
+[callee.lyr](callee.lyr) stands for the [functions of C](../linked/callee.c) that the module
+[symbols](../graph/modules/symbols.json) imports. It takes the inputs from the registers and
+the packed bytes of the stack where a compiler for macOS puts them, and leaves garbage above
+a narrow result. A call from the stack of the program instead of the first one stops the run.
+[Suite 69](../linux/README.md#functions-of-c) and the check
+[on a Mac](../../../../lyren/build/tests/README.md) run the same module with a C compiler.
+
 The model has the code in its memory as well, since a program reads its
 [start data](../../../../coda/system/README.md#start-data) there. It stops at a store to it.
 
