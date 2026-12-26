@@ -1,0 +1,226 @@
+// Dates of the Gregorian calendar. Days are counted from 1970-01-01, which
+// is day 0. The rules of today also hold for the years before they existed.
+
+let {public} date := (
+  year  : u32,
+  month : u32,
+  day   : u32
+)
+
+// The calendar repeats after 400 years, which have 146097 days. Here such
+// years start on the first of March, so the day of a leap year comes last.
+// 1970-01-01 is the day 719468 after 0000-03-01.
+let {public} date_of : u32 -> date :=
+  | days -> (
+    let (cycles, rest) := cycle_day days;
+    let year := div (rest - div rest 1460 + div rest 36524 - div rest 146096) 365;
+    march_date (cycles * 400 + year) (rest - days_before year)
+  )
+
+let cycle_day : u32 -> (u32, u32) :=
+  | days -> (
+    let shifted := mod days 146097 + 719468;
+    (div days 146097 + div shifted 146097, mod shifted 146097)
+  )
+
+// How many days the years before a year have, counted from year 0.
+let days_before : u32 -> u32 :=
+  | year -> year * 365 + div year 4 - div year 100 + div year 400
+
+// The date of a day in a year that starts in March. The months from March
+// to July have 153 days, and so have the ones from August to December.
+let march_date : u32 -> u32 -> date :=
+  | year day -> (
+    let month := div (day * 5 + 2) 153;
+    let left  := day - days_to month + 1;
+    match month < 10 with
+      | true  -> date (year := year,     month := month + 3, day := left)
+      | false -> date (year := year + 1, month := month - 9, day := left)
+  )
+
+// How many days there are before a month, counted from March.
+let days_to : u32 -> u32 :=
+  | month -> div (month * 153 + 2) 5
+
+// The day of a date. There is no day for a 30th of February, a 13th month,
+// or a year whose days a word cannot count.
+let {public} counted := (
+  | day_number u32
+  | no_day
+)
+
+// Count without a check, then see whether the day has this date.
+let {public} days_of : date -> counted :=
+  | given -> (
+    let (year := year, month := month, day := day) := given;
+    let from_march := mod (month + 9) 12;
+    let shifted    := match from_march < 10 with
+      | true  -> year
+      | false -> year - 1;
+    let count := days_before shifted + days_to from_march + day - 719469;
+    let (year := y, month := m, day := d) := date_of count;
+    match decide_bool (y = year) ∧ decide_bool (m = month) ∧ decide_bool (d = day) with
+      | true  -> day_number count
+      | false -> no_day
+  )
+
+let {public} weekday := (
+  | monday
+  | tuesday
+  | wednesday
+  | thursday
+  | friday
+  | saturday
+  | sunday
+)
+
+// Day 0 was a Thursday.
+let {public} weekday_of : u32 -> weekday :=
+  | days -> match mod days 7 with
+    | 0 -> thursday
+    | 1 -> friday
+    | 2 -> saturday
+    | 3 -> sunday
+    | 4 -> monday
+    | 5 -> tuesday
+    | _ -> wednesday
+
+// How many bytes ISO 8601 needs for a date, as 2026-12-24. A year has at least
+// four digits.
+let {public} text_width : date -> u32 :=
+  | d -> year_width d.year + 6
+
+let year_width : u32 -> u32 :=
+  | year when year < 10000      -> 4
+  | year when year < 100000     -> 5
+  | year when year < 1000000    -> 6
+  | year when year < 10000000   -> 7
+  | year when year < 100000000  -> 8
+  | year when year < 1000000000 -> 9
+  | _                           -> 10
+
+// Write the ISO 8601 text of a date into a 16-byte buffer and return its length.
+let {public} write_iso : mut (array u8 16) -> date -> u32 / state :=
+  | out d -> (
+    let (year := year, month := month, day := day) := d;
+    let width     := year_width year;
+    let month_end := width + 3;
+    let day_end   := month_end + 3;
+    let _         := put_digits out year width width;
+    let _         := write_byte out width 45;
+    let _         := put_digits out month month_end 2;
+    let _         := write_byte out month_end 45;
+    let _         := put_digits out day day_end 2;
+    day_end
+  )
+
+let put_digits : mut (array u8 16) -> u32 -> u32 -> u32 -> () / state :=
+  | _ _ _ 0 -> ()
+  | out word stop left -> (
+    let place := stop - 1;
+    let _     := write_byte out place (digit_byte (mod word 10));
+    put_digits out (div word 10) place (left - 1)
+  )
+
+let digit_byte : u32 -> u8 :=
+  | 0 -> 48
+  | 1 -> 49
+  | 2 -> 50
+  | 3 -> 51
+  | 4 -> 52
+  | 5 -> 53
+  | 6 -> 54
+  | 7 -> 55
+  | 8 -> 56
+  | _ -> 57
+
+let write_byte : mut (array u8 16) -> u32 -> u8 -> () / state :=
+  | out at byte when at < 16 -> (
+    out[at] := byte;
+    ()
+  )
+  | _ _ _ -> ()
+
+// Whether the calendar has a date, also one before 1970, which has no number.
+let {public} exists : date -> bool :=
+  | d -> d.day - 1 < length_of d.year d.month
+
+// How many days a month has. A 13th month has none.
+let length_of : u32 -> u32 -> u32 :=
+  | _ 0    -> 0
+  | year 2 -> february year
+  | _ 4    -> 30
+  | _ 6    -> 30
+  | _ 9    -> 30
+  | _ 11   -> 30
+  | _ month when month < 13 -> 31
+  | _ _ -> 0
+
+let february : u32 -> u32 :=
+  | year -> match mod year 400 with
+    | 100 -> 28
+    | 200 -> 28
+    | 300 -> 28
+    | _ when mod year 4 = 0 -> 29
+    | _                     -> 28
+
+// What a text means: a date, or the index of the first character that does not
+// fit. For a date that does not exist this is where its month or its day starts.
+let {public} reading := (
+  | parsed date
+  | wrong  u32
+)
+
+// Read a text that is one date with a year of four digits, as ISO 8601 writes it.
+let {public} parse : ref (slice u8) -> reading :=
+  | text -> (
+    let stop := misfit text 0 10;
+    match stop < 10 with
+      | true  -> wrong stop
+      | false -> match slice.len text with
+        | 10 -> (
+          let year  := read_digits text 0 4 0;
+          let month := read_digits text 5 2 0;
+          let day   := read_digits text 8 2 0;
+          dated year month day
+        )
+        | _  -> wrong 10
+  )
+
+let dated : u32 -> u32 -> u32 -> reading :=
+  | year month day -> (
+    let limit := length_of year month;
+    match limit with
+      | 0 -> wrong 5
+      | _ when day - 1 < limit ->
+        parsed (date (year := year, month := month, day := day))
+      | _                      -> wrong 8
+  )
+
+// The first index whose character cannot stand there, or 10 if all ten can.
+let misfit : ref (slice u8) -> u32 -> u32 -> u32 :=
+  | _ at 0 -> at
+  | text at left when at < slice.len text -> (
+    match can_stand text[at] at with
+      | true  -> misfit text (at + 1) (left - 1)
+      | false -> at
+  )
+  | _ at _ -> at
+
+let can_stand : u8 -> u32 -> bool :=
+  | code 4 -> decide_bool (code = 45)
+  | code 7 -> decide_bool (code = 45)
+  | code _ -> code - 48 < 10
+
+let read_digits : ref (slice u8) -> u32 -> u32 -> u32 -> u32 :=
+  | _ _ 0 total -> total
+  | text at count total when at < slice.len text -> (
+    match digit_value text[at] with
+      | some d -> read_digits text (at + 1) (count - 1) (total * 10 + u32 d)
+      | none   -> total
+  )
+  | _ _ _ total -> total
+
+let digit_value : u8 -> option u8 :=
+  | code when code - 48 < 10 -> some (code - 48)
+  | _                        -> none
