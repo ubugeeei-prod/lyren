@@ -1,0 +1,128 @@
+// Replay and elaboration share the grammar. The full pipeline also
+// checks the target definitions before linking the declarations.
+let fixity_parse :=
+  | (b : bytes) (length : u32) : u32 -> (
+    let root := fixity_syntax b length;
+    let _ := match repairs b with
+      | 0 when 0 < root -> fx_check_targets b root (first_child b root) 0
+      | _ -> 0;
+    root
+  )
+
+// The numbered headers and their binder nodes are in source order.
+// Demand a direct clause definition with the declared number of explicit
+// inputs in every arm, even when no expression calls this operation.
+let fx_check_targets :=
+  | (b : bytes) (root decl i : u32) : u32 -> match true with
+    | _ when i = load_word b fx_ops -> 0
+    | _ when decl = 0 -> count_repair b (node_end b root)
+    | _ -> (
+      let name := bound_pattern b decl;
+      let next := next_sibling b decl;
+      match fx_symbol b (node_start b name) (node_end b name) with
+        | false -> fx_check_targets b root next i
+        | true -> (
+          let target := fx_target b name (first_child b root);
+          let arity := load_word b (fx_op i + 12);
+          match fx_callable b target arity with
+            | true  -> fx_check_targets b root next (i + 1)
+            | false -> count_repair b (node_start b (next_sibling b name))
+        )
+    )
+
+let fx_callable :=
+  | (b : bytes) (target arity : u32) : bool -> match target with
+    | 0 -> false
+    | _ -> (
+      let value := next_sibling b target;
+      match node_kind b value with
+        | 19 when domain_count b (first_child b value) 0 = arity ->
+          fx_body b (next_sibling b value) arity
+        | 12 -> fx_body b value arity
+        | _ -> false
+    )
+
+let fx_body :=
+  | (b : bytes) (value arity : u32) : bool -> match node_kind b value with
+    | 12 -> fx_clauses b (first_child b value) arity
+    | _ -> false
+
+let fx_clauses :=
+  | (b : bytes) (clause arity : u32) : bool -> match clause with
+    | 0 -> true
+    | _ -> (
+      let inputs := first_child b (first_child b clause);
+      match fx_inputs b inputs 0 = arity with
+        | true  -> fx_clauses b (next_sibling b clause) arity
+        | false -> false
+    )
+
+// Before split_groups, a typed group such as (x y : u8) is one node.
+let fx_inputs :=
+  | (b : bytes) (pattern total : u32) : u32 -> match pattern with
+    | 0 -> total
+    | _ -> (
+      let place := input_place b pattern;
+      let names := first_child b place;
+      let count := match node_kind b place with
+        | 11 when node_kind b names = tree_apply ->
+          node_count b (first_child b names) 0
+        | _ when in_braces b pattern -> 0
+        | _ -> 1;
+      fx_inputs b (next_sibling b pattern) (total + count)
+    )
+
+// A top-level syntax alias links like an import rename. Its written span
+// stays on the use, and a local named like its target cannot capture it.
+// Leave an alias with no matching declaration for the ordinary checker,
+// even if no expression uses it. A candidate set reaches each call intact.
+let link_fixities :=
+  | (b : bytes) (root last : u32) : u32 -> match repairs b with
+    | 0 when node_detail b root = 1 -> fx_link b root (root + 12) last
+    | _ -> 0
+
+let fx_link :=
+  | (b : bytes) (root slot last : u32) : u32 -> (
+    let decl := load_word b slot;
+    match decl with
+      | 0 -> 0
+      | _ -> (
+        let name := bound_pattern b decl;
+        let target := fx_target b name (first_child b root);
+        match target with
+          | 0 -> fx_link b root (decl + 16) last
+          | _ -> (
+            let _ := fx_bind b name target syntax_node_base last;
+            let _ := store_word b slot (next_sibling b decl);
+            fx_link b root slot last
+          )
+      )
+  )
+
+let fx_target :=
+  | (b : bytes) (name first : u32) : u32 -> match node_kind b name with
+    | 1 when fx_symbol b (node_start b name) (node_end b name) ->
+      fx_find_decl b (next_sibling b name) first
+    | _ -> 0
+
+let fx_find_decl :=
+  | (b : bytes) (target decl : u32) : u32 -> match decl with
+    | 0 -> 0
+    | _ -> (
+      let name := bound_pattern b decl;
+      match true with
+        | _ when opposite (name_module b name = name_module b target) ->
+          fx_find_decl b target (next_sibling b decl)
+        | _ when alike b name target -> name
+        | _ -> fx_find_decl b target (next_sibling b decl)
+    )
+
+let fx_bind :=
+  | (b : bytes) (name target node last : u32) : u32 -> match node with
+    | _ when node = last -> 0
+    | _ -> (
+      let _ := match node_kind b node with
+        | 1 when alike b node name -> link_to b node target
+        | _ -> 0;
+      fx_bind b name target (node + 20) last
+    )

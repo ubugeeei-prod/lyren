@@ -179,7 +179,7 @@ a rejection.
 | [cell_result](cases/cell_result.lyr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
 | [wide_result](cases/wide_result.lyr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
 | [type_parameter](cases/type_parameter.lyr) | inference_result | The unbound `a` of `same : a -> a` is an implicit type parameter by chapter 10: accepted, never a scope error. |
-| [parameter_apply](cases/parameter_apply.lyr) | inference_result | The generic `apply` of conformance case INF.APP.017, whose inputs take their types from its signature. The set `pick` meets a domain that only the later argument fixes: unsupported `clauses` at `pick`, never a rejection. |
+| [parameter_apply](cases/parameter_apply.lyr) | inference_result | Runs INF.APP.017. The last argument of `apply pick (u32 7)` fixes the input of `pick` to `u32`. The second clause returns `7`. |
 | [last_letter](cases/last_letter.lyr) | inference_result | `z`, the last letter, is a parameter too. |
 | [long_type_name](cases/long_type_name.lyr) | inference_result | `item` is no shorthand: a scope error. |
 | [upper_letter](cases/upper_letter.lyr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |

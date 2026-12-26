@@ -1,0 +1,260 @@
+// One local, typed arithmetic transformer. Recognition is conservative.
+// A descriptor is the sole use of macro, the binding is private and all
+// its uses must be direct unary calls. A shadow, an import of that name,
+// an escape or a second descriptor leaves ordinary name resolution intact.
+// No grammar depends on evaluation or an expected type.
+let expand_macros :=
+  | (b : bytes) (root last : u32) : u32 -> match node_detail b root with
+    | 1 -> (
+      let first := first_child b root;
+      let name  := macro_definition b first 0;
+      match name with
+        | 0 -> 0
+        | _ -> expand_binding b root name last
+    )
+    | _ -> 0
+
+let macro_definition :=
+  | (b : bytes) (decl found : u32) : u32 -> match decl with
+    | 0 -> found
+    | _ -> (
+      let name  := first_child b decl;
+      let value := macro_next b name;
+      let head  := macro_child b value;
+      let next  := next_sibling b decl;
+      match true with
+        | _ when heads_module b name -> 0
+        | _ when opposite (node_kind b name = tree_name) ->
+          macro_definition b next found
+        | _ when opposite (macro_descriptor b value head) ->
+          macro_definition b next found
+        | _ when found = 0 -> macro_definition b next name
+        | _ -> 0
+    )
+
+let macro_descriptor :=
+  | (b : bytes) (value head : u32) : bool -> match node_kind b value with
+    | 7 when node_kind b head = tree_name ->
+      match spells_short b head 5 (packed 109 97 99 114) with
+        | true  -> source_byte b (node_start b head + 4) = 111
+        | false -> false
+    | _ -> false
+
+// A malformed descriptor may end at any of these edges. Zero is a
+// sentinel, not a node in the arena.
+let macro_child :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> first_child b node
+
+let macro_next :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> next_sibling b node
+
+let expand_binding :=
+  | (b : bytes) (root name last : u32) : u32 -> (
+    let head   := first_child b (next_sibling b name);
+    let group  := macro_next b head;
+    let clauses := macro_child b group;
+    let clause := macro_child b clauses;
+    let inputs := macro_child b clause;
+    let result := macro_next b inputs;
+    let body   := macro_next b result;
+    let input  := macro_child b inputs;
+    let formal := match input with
+      | 0 -> 0
+      | _ -> input_name b input;
+    match true with
+      | _ when spells_short b name 4 (packed 109 97 105 110) -> 0
+      | _ when body = 0 -> 0
+      | _ when formal = 0 -> 0
+      | _ when opposite (node_kind b (input_place b input) = tree_ascription) -> 0
+      | _ when opposite (is_macro_clause b group clauses clause inputs result) -> 0
+      | _ when opposite (macro_type b (input_type b input)) -> 0
+      | _ when opposite (macro_type b (first_child b result)) -> 0
+      | _ when opposite (node_kind b formal = tree_name) -> 0
+      | _ when lone_hole b formal -> 0
+      | _ when opposite (macro_body b formal body) -> 0
+      | _ when opposite (macro_occurrences b head syntax_node_base last 0 = 1) -> 0
+      | _ -> (
+        let uses  := macro_occurrences b name syntax_node_base last 0;
+        let calls := direct_calls b name root 0;
+        match uses = calls + 1 with
+          | false -> 0
+          | true  -> (
+            // Keep the typed clause for checking even when no one calls it.
+            let _ := store_word b (name + 16) clauses;
+            inline_terms b name formal body syntax_node_base last
+          )
+      )
+  )
+
+let is_macro_clause :=
+  | (b : bytes) (group clauses clause inputs result : u32) : bool ->
+    match true with
+      | _ when opposite (node_kind b group = tree_group) -> false
+      | _ when opposite (node_detail b group = 40) -> false
+      | _ when 0 < next_sibling b group -> false
+      | _ when opposite (node_kind b clauses = tree_clauses) -> false
+      | _ when 0 < next_sibling b clauses -> false
+      | _ when opposite (node_kind b clause = tree_clause) -> false
+      | _ when opposite (node_kind b inputs = tree_patterns) -> false
+      | _ when 0 < next_sibling b clause -> false
+      | _ when 0 < next_sibling b (first_child b inputs) -> false
+      | _ when opposite (node_kind b result = tree_result) -> false
+      | _ -> next_sibling b (next_sibling b result) = 0
+
+let macro_type :=
+  | (b : bytes) (node : u32) : bool -> spells b node (packed 117 51 50 0) 0
+
+// No free variables, user calls, nested bindings, effects or control flow
+// in the definition. Spliced inputs may be arbitrary expressions.
+let macro_body :=
+  | (b : bytes) (formal node : u32) : bool -> match node_kind b node with
+    | 1 -> alike b node formal
+    | 2 -> true
+    | 8 when node_detail b node = 40 -> (
+      let held := sole_part b node;
+      match held = node with
+        | true  -> false
+        | false -> macro_body b formal held
+    )
+    | 6 -> (
+      let ok := match node_detail b node with
+        | 43 -> true
+        | 45 -> true
+        | 42 -> true
+        | _  -> false;
+      let left := first_child b node;
+      match ok with
+        | true  -> match macro_body b formal left with
+          | true  -> macro_body b formal (next_sibling b left)
+          | false -> false
+        | false -> false
+    )
+    | _ -> false
+
+let macro_occurrences :=
+  | (b : bytes) (name node last count : u32) : u32 -> match node < last with
+    | false -> count
+    | true -> (
+      let next := match node_kind b node with
+        | 1 when alike b name node -> count + 1
+        | _ -> count;
+      macro_occurrences b name (node + 20) last next
+    )
+
+let macro_call :=
+  | (b : bytes) (name node : u32) : bool -> match node_kind b node with
+    | 7 -> (
+      let head := first_child b node;
+      let arg  := next_sibling b head;
+      match node_kind b head with
+        | 1 when alike b head name -> match arg with
+          | 0 -> false
+          | _ -> next_sibling b arg = 0
+        | _ -> false
+    )
+    | _ -> false
+
+// Count heads only in expressions. The equality with the occurrence
+// count excludes bare references and binders of the same spelling.
+let direct_calls :=
+  | (b : bytes) (name node seen : u32) : u32 -> match node with
+    | 0 -> seen
+    | _ -> (
+      let total := match macro_call b name node with
+        | true  -> seen + 1
+        | false -> seen;
+      let more := match node_kind b node with
+        | 14 -> total
+        | 19 -> total
+        | 26 -> total
+        | _  -> direct_calls b name (first_child b node) total;
+      direct_calls b name (next_sibling b node) more
+    )
+
+// Original calls occur after their arguments in the arena. Process them
+// inside out and repair the heights of their ancestors. Newly allocated
+// nodes never enter the scan. The node and height limits apply to the
+// entire unit, and any failed allocation prevents publication.
+let inline_terms :=
+  | (b : bytes) (name formal body node last : u32) : u32 -> match true with
+    | _ when syntax_failed b -> 0
+    | _ when node = last -> 0
+    | _ -> (
+      let _ := match macro_call b name node with
+        | true -> inline_call b formal body node
+        | false -> adopt b node (first_child b node);
+      inline_terms b name formal body (node + 20) last
+    )
+
+// A typed sequence puts the argument outside the scope of its fresh
+// binding. The result binding enforces u32 even for a body that is a
+// single literal. No input is duplicated or erased. Name identity comes
+// from the new binder node, and the body keeps its definition spans.
+let inline_call :=
+  | (b : bytes) (formal body call : u32) : u32 -> (
+    let arg    := next_sibling b (first_child b call);
+    let input  := macro_local b call formal arg;
+    let value  := macro_clone b body;
+    let result := macro_local b call formal value;
+    let answer := macro_leaf b formal;
+    let start  := node_start b call;
+    let end    := node_end b call;
+    let seq    := new_node b tree_sequence 0 start end;
+    match seq with
+      | 0 -> 0
+      | _ -> (
+        let _ := link_after b input result;
+        let _ := link_after b result answer;
+        let _ := adopt b seq input;
+        let _ := put (b, call, tree_group);
+        let _ := put (b, call + 1, 40);
+        adopt b call seq
+      )
+  )
+
+let macro_local :=
+  | (b : bytes) (call formal value : u32) : u32 -> (
+    let start := node_start b call;
+    let end   := node_end b call;
+    let name  := macro_leaf b formal;
+    let pat   := new_node b tree_patterns 0 start start;
+    let ty    := macro_leaf b (next_sibling b formal);
+    let sig   := new_node b tree_signature 0 start start;
+    let bind  := new_node b tree_binding 0 start end;
+    match bind with
+      | 0 -> 0
+      | _ -> (
+        let _ := adopt b pat name;
+        let _ := adopt b sig ty;
+        let _ := link_after b pat sig;
+        let _ := link_after b sig value;
+        adopt b bind pat
+      )
+  )
+
+let macro_leaf :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let tag := node_kind b node;
+    let detail := node_detail b node;
+    new_node b tag detail (node_start b node) (node_end b node)
+  )
+
+let macro_clone :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let first := macro_parts b (first_child b node);
+    adopt b (macro_leaf b node) first
+  )
+
+let macro_parts :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let first := macro_clone b node;
+      let rest := macro_parts b (next_sibling b node);
+      let _ := link_after b first rest;
+      first
+    )
