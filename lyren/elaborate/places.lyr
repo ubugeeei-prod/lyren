@@ -20,9 +20,8 @@ let require_mutable :=
     | true  -> 0
     | false -> reject_because e reason_fixed 0 rule_ownership at
 
-// A mut input takes its argument, whose type is lent. A new value is a place of its
-// own, and what lies behind another loan is as mutable as that loan, which the types
-// decide.
+// A mut input takes its argument, whose type is lent. A new value is no place, and what
+// lies behind another loan is as mutable as that loan, which the types decide.
 let ask_mutable :=
   | (b e : bytes) (argument lent : u32) : u32 -> (
     let at    := node_start b argument;
@@ -36,10 +35,76 @@ let ask_mutable :=
       | 9  -> 0
       | 28 -> 0
       | _ when chooses_place b place -> unsupported e missing_expression at
-      | _ when found = 0             -> 0
+      | _ when found = 0             -> refuse_temporary b e place
       | 11 when is_mutable e found   -> 0
       | 11 -> unsupported e missing_expression at
       | _  -> require_mutable e found at
+  )
+
+// Chapter 21 never invents a place for a value, so a mut input takes none. A call may
+// still lend what its argument names, and nothing here follows that for the range
+// (id xs)[0..2] or where its head hides the type, as (pick x) 3.
+let refuse_temporary :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let at    := node_start b node;
+    let lends := match passes_letter b e node with
+      | true  -> true
+      | false -> hides_letter b e node;
+    match lends with
+      | true  -> unsupported e missing_expression at
+      | false -> reject_because e reason_nowhere 0 rule_ownership at
+  )
+
+// The type of what a mut input gets. By chapter 21 the loan that the input expects goes
+// into a call whose result may be any type, so with id : a -> a the call id x lends x,
+// as it does after let q : mut u32 := id x;.
+let synth_lent :=
+  | (b e : bytes) (loan argument how : u32) : u32 -> (
+    let inner  := unwrapped b argument;
+    let inward := match how = use_exclusive with
+      | true  -> passes_letter b e inner
+      | false -> false;
+    match inward with
+      | false -> synth b e argument how
+      | true  -> match check_against b e argument loan how with
+        | true  -> loan
+        | false -> reject_rule e rule_type (node_start b argument)
+  )
+
+// Whether node is a call whose callee gives a type that its arguments or its use tell.
+// A parameter in the type of a local is one of the function around the call, so no use
+// of the local chooses it.
+let passes_letter :=
+  | (b e : bytes) (node : u32) : bool -> match node_kind b node with
+    | 7 -> (
+      let result := stated_result b e node;
+      match type_kind e (resolve e result) with
+        | _ when result = 0 -> false
+        | 42                -> named_local b e (first_child b node) = 0
+        | _                 -> false
+    )
+    | _ -> false
+
+// Whether node is a call whose head does not state its result: an expression, a local
+// of an open type and a name with several functions. A type and a name of the prelude
+// state none either, but what these give is new.
+let hides_letter :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let head     := first_child b node;
+    let local    := named_local b e head;
+    let declared := match true with
+      | _ when 0 < local -> 0
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _                                              -> find_declaration b e head;
+    let kind := match declared with
+      | 0 -> 0
+      | _ -> type_kind e (resolve e (declaration_type e (declared - 1)));
+    match true with
+      | _ when opposite (node_kind b node = tree_apply) -> false
+      | _ when 0 < stated_result b e node               -> false
+      | _ when node_kind b head = tree_group            -> true
+      | _ when 0 < local -> true
+      | _                -> kind = type_candidate
   )
 
 // A match or a block gives the value of the place that it ends with, so a write through

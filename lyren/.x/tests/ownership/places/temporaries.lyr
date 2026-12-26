@@ -1,0 +1,547 @@
+// MEM.PLACE - 21, Exclusive arguments and explicit mut: a value that no place holds, and
+// a loan that goes into a call. #3377 #3489.
+
+// A field is a place too, so the loan goes through the call to it.
+let field := (
+  id := "MEM.PLACE.024",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let r := bump (id p.x);
+        (r, p.x, p.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(6, 6, 2)", native := pass),
+)
+
+let element := (
+  id := "MEM.PLACE.025",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> (
+        let xs := mut [u32 1, 2];
+        let r  := bump (id xs[1]);
+        (r, xs[0], xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(7, 1, 7)", native := pass),
+)
+
+// What lies behind an exclusive loan may be lent on.
+let behind := (
+  id := "MEM.PLACE.026",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let step : mut point -> u32 / state :=
+      | p -> bump (id p.y)
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let r := step p;
+        (r, p.x, p.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(7, 1, 7)", native := pass),
+)
+
+// A written type asks for the same loan.
+let bound := (
+  id := "MEM.PLACE.027",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> (
+        let p := mut (point (x := 1, y := 2));
+        let q : mut u32 := id p.x;
+        q := 9;
+        p.x + p.y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "11", native := pass),
+)
+
+let nested := (
+  id := "MEM.PLACE.028",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let r := x |> id |> id |> bump;
+        (r, x + 0)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(6, 6)", native := pass),
+)
+
+// The result has the type of the first input alone, so only x is lent.
+let chosen := (
+  id := "MEM.PLACE.029",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let pick : a -> b -> a := | a b -> a
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let y := u32 2;
+        let r := bump (pick x y);
+        (r, x + 0, y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(6, 6, 2)", native := pass),
+)
+
+let array := (
+  id := "MEM.PLACE.030",
+  source := raw """
+    let id : a -> a := | a -> a
+
+    let fill : mut (array u32 2) -> u32 / state :=
+      | xs -> (xs[0] := 9; xs[1])
+
+    let main :=
+      | () -> (
+        let xs := mut [u32 1, 2];
+        let r  := fill (id xs);
+        (r, xs[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(2, 9)", native := pending),
+)
+
+// The call takes no vector over, so xs still drops where it was made.
+let vector := (
+  id := "MEM.PLACE.031",
+  source := raw """
+    let id : a -> a := | a -> a
+
+    let r := arena 2
+
+    let main :=
+      | () -> (
+        let xs := mut (vector.empty_in r ());
+        let _  := vector.push (u8 5) (id xs);
+        xs[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("main",),
+    destroys := ("vector",),
+    native := pending,
+  ),
+)
+
+// With a name of its own, the array that a call gives may change.
+let made := (
+  id := "MEM.PLACE.032",
+  source := raw """
+    let same :=
+      | (xs : array u32 2) : array u32 2 -> xs
+
+    let fill :=
+      | (xs : mut (array u32 2)) : u32 -> (
+        xs[0] := 9;
+        xs[0]
+      )
+
+    let main :=
+      | () -> (
+        let a := [u32 1, 2];
+        let b := mut (same a);
+        (fill b, a[0], b[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(9, 1, 9)", native := pass),
+)
+
+// A ref input still takes a new value.
+let shared := (
+  id := "MEM.PLACE.033",
+  source := raw """
+    let id : a -> a := | a -> a
+
+    let look : ref u32 -> u32 := | m -> m + 1
+
+    let main :=
+      | () -> (look 4, look (id 5), look (u32 6 + 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(5, 6, 8)", native := pass),
+)
+
+// The loan reaches the numeral, which no place holds.
+let passed_literal := (
+  id := "MEM.PLACE.034",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> bump (id 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 7, text := "1"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// The loan reaches x, and a plain let never changes.
+let passed_fixed := (
+  id := "MEM.PLACE.035",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> (
+        let x := u32 1;
+        bump (id x)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 9, text := "x"),
+    message := "x is not mutable. Bind it with mut before lending it.",
+  ),
+)
+
+let passed_shared := (
+  id := "MEM.PLACE.036",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let step : ref u32 -> u32 / state :=
+      | m -> bump (id m)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := shared_to_exclusive,
+    at := (line := 7, text := "id m"),
+    message := "m only reads.",
+  ),
+)
+
+// Both inputs have the type of the result, so both lend x.
+let both := (
+  id := "MEM.PLACE.037",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let pick : a -> a -> a := | a b -> a
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        bump (pick x x)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 9, text := "pick x x"),
+    message := "The first input already lends x.",
+  ),
+)
+
+// The result of id x still lends x.
+let beside := (
+  id := "MEM.PLACE.038",
+  source := raw """
+    let two : mut u32 -> mut u32 -> u32 / state :=
+      | m n -> (m := 7; n := 8; m + 0)
+
+    let id : a -> a := | a -> a
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        two (id x) x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 9, text := "two (id x) x"),
+    message := "The first argument already lends x.",
+  ),
+)
+
+let constructed := (
+  id := "MEM.PLACE.039",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let set : mut point -> u32 / state :=
+      | p -> (p.x := 9; p.x)
+
+    let main :=
+      | () -> set (point (x := 1, y := 2))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 7, text := "point (x := 1, y := 2)"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// An owner that nobody holds is no place either.
+let boxed := (
+  id := "MEM.PLACE.040",
+  source := raw """
+    let look : mut (box u32) -> u32 := | m -> 3
+
+    let main :=
+      | () -> look (box 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 4, text := "box 1"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+let pushed := (
+  id := "MEM.PLACE.041",
+  source := raw """
+    let r := arena 2
+
+    let main :=
+      | () -> vector.push (u8 5) (vector.empty_in r ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 4, text := "vector.empty_in r ()"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+let popped := (
+  id := "MEM.PLACE.042",
+  source := raw """
+    let r := arena 2
+
+    let make : u8 -> vector u8 :=
+      | _ -> vector.empty_in r ()
+
+    let main :=
+      | () -> match vector.pop (make 5) with
+        | some n -> n
+        | none   -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 7, text := "make 5"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+let converted := (
+  id := "MEM.PLACE.043",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let main :=
+      | () -> bump (u32 (u8 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 5, text := "u32 (u8 1)"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// The type of f is fixed, so its result is a number and no loan.
+let inner := (
+  id := "MEM.PLACE.044",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let step : (u32 -> u32) -> u32 -> u32 / state :=
+      | f x -> bump (f x)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 5, text := "bump (f x)"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// The caller of step chooses a, and f gives a new value of it.
+let rigid := (
+  id := "MEM.PLACE.045",
+  source := raw """
+    let look : mut a -> u32 := | m -> 3
+
+    let step : (a -> a) -> a -> u32 :=
+      | f x -> look (f x)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := exclusive_place,
+    at := (line := 4, text := "look (f x)"),
+    message := "The argument needs a writable place.",
+  ),
+)
+
+// The head is an expression, and by its type it still lends x.
+let applied := (
+  id := "MEM.PLACE.046",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let pick : a -> b -> a := | a b -> a
+
+    let main :=
+      | () -> (
+        let x := mut (u32 1);
+        let r := bump ((pick x) 3);
+        (r, x + 0)
+      )
+    """,
+  check := (status := pending, verdict := accept),
+  execute := (status := pending, value := "(6, 6)", native := pending),
+)
+
+// So does a local that takes any type.
+let declared_inside := (
+  id := "MEM.PLACE.047",
+  source := raw """
+    let bump : mut u32 -> u32 / state :=
+      | m -> (m := m + 5; m + 0)
+
+    let main :=
+      | () -> (
+        let id : a -> a := | a -> a;
+        let x := mut (u32 1);
+        let r := bump (id x);
+        (r, x + 0)
+      )
+    """,
+  check := (status := pending, verdict := accept),
+  execute := (status := pending, value := "(6, 6)", native := pending),
+)
