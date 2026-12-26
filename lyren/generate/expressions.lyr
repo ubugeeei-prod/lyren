@@ -133,15 +133,20 @@ let emit_undoings :=
       )
 
 // What an attempt holds from outside stays with the code around it when a step of
-// the attempt fails.
+// the attempt fails. Bits 0..15 hold the floor, bits 16..30 the largest count of
+// live entries below it seen at a failure arm, and bit 31 whether a later arm saw
+// fewer of them.
 let note_outer :=
   | (g : bytes) : u32 -> (
     let noted := load_word g generate_attempt;
     let floor := noted % 65536;
+    let seen  := noted / 65536 % 32768;
     let held  := count_entries g 0 floor 0;
-    match noted / 65536 < held with
-      | true  -> store_word g generate_attempt (floor + held * 65536)
-      | false -> 0
+    match true with
+      | _ when seen < held -> store_word g generate_attempt (floor + held * 65536)
+      | _ when held < seen ->
+        store_word g generate_attempt (floor + seen * 65536 + unwind_perhaps)
+      | _                  -> 0
   )
 
 let emit_failure_arm :=
@@ -539,28 +544,9 @@ let lower_group :=
     match true with
       | _ when opposite (node_detail b node = 40) ->
         not_lowered g at
-      | _ when inner = 0               -> (type_unit, 0)
-      | _ when opposite sequence       -> lower g b inner
-      | _ when node_detail b inner = 1 -> finished_sequence g b (first_child b inner) at
-      | _                              -> lower_sequence g b (first_child b inner)
-  )
-
-// (a; b;) gives (). A last value that is owned or that a handler gave would have to
-// drop before the locals do, so it is unsupported.
-let finished_sequence :=
-  | (g b : bytes) (element at : u32) : (u32, u32) -> (
-    let last  := last_sibling b element;
-    let outer := match pushes_vector g b last with
-      | true  -> discard_next g last
-      | false -> discarded_node g;
-    let (ty, _) := lower_sequence g b element;
-    let _ := discard_next g outer;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when owned ty            -> not_lowered g at
-      | _ when is_result ty        -> not_lowered g at
-      | _ when ty = type_never     -> not_lowered g at
-      | _                          -> (type_unit, 0)
+      | _ when inner = 0         -> (type_unit, 0)
+      | _ when opposite sequence -> lower g b inner
+      | _ -> lower_sequence g b (first_child b inner) (node_detail b inner = 1)
   )
 
 // The type that a value of type ty at node has where expected is checked,

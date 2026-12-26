@@ -255,3 +255,74 @@ let left_since :=
     let _      := set_given g 24 (larger before newest);
     65535 - entry < newest
   )
+
+// Outer owners moved inside an attempt after its failing steps stay alive when the
+// attempt fails (status 1) and are gone when it succeeds (status 0). Restore their
+// unwind entries as unwind_perhaps gated by status, or return true if they cannot be
+// tracked this way.
+let restore_attempt :=
+  | (g : bytes) (inner_floor noted left status at : u32) (past : bool) : bool -> (
+    let seen   := noted / 65536 % 32768;
+    let mixed  := may_be_gone noted;
+    let needed := match left < seen with
+      | true  -> seen - left
+      | false -> 0;
+    let from  := given_word g 4;
+    let stop  := given_word g 0;
+    let start := match stop < from + needed with
+      | true  -> from
+      | false -> stop - needed;
+    match true with
+      | _ when generation_failed g     -> false
+      | _ when past                    -> true
+      | _ when needed = 0              -> false
+      | _ when mixed                   -> true
+      | _ when 0 < pause_register g 24 -> true
+      | _ when stop < from + needed    -> true
+      | _ when opposite (can_keep_moved g start stop inner_floor) -> true
+      | _ -> (
+        let _ := keep_moved g start stop status at;
+        false
+      )
+  )
+
+let can_keep_moved :=
+  | (g : bytes) (row stop floor : u32) : bool -> match row < stop with
+    | false -> true
+    | true  -> (
+      let local  := row_word g row 0;
+      let entry  := row_word g row 4 % local_changes;
+      let action := row_word g row 8;
+      match true with
+        | _ when local = no_local          -> false
+        | _ when floor < entry             -> false
+        | _ when 0 < unwind_action g entry -> false
+        | _ when may_be_gone action        -> false
+        | _                                -> can_keep_moved g (row + 1) stop floor
+    )
+
+let keep_moved :=
+  | (g : bytes) (row stop status at : u32) : u32 -> match row < stop with
+    | false -> 0
+    | true  -> (
+      let entry  := row_word g row 4 % local_changes;
+      let action := row_word g row 8;
+      let place  := unwind_record entry;
+      let first  := bind_moved g status (unwind_operand g entry) action at;
+      let oldest := 65536 - entry;
+      let _      := store_word g place (action + unwind_perhaps);
+      let _      := store_word g (place + 4) first;
+      let _      := set_given g 24 (larger (given_word g 24) oldest);
+      keep_moved g (row + 1) stop status at
+    )
+
+let bind_moved :=
+  | (g : bytes) (status operand action at : u32) : u32 -> (
+    let count := dropped_words action;
+    let first := begin_words g (count + 1) at;
+    let _     := emit_byte     g 40;
+    let _     := emit_variable g status;
+    let _     := name_words    g operand count;
+    let _     := emit_text     g ");";
+    first
+  )

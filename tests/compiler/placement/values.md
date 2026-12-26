@@ -417,7 +417,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_turns | 9,000 turns that each make an array for a call. | `value 9000` |
 | array_frame | A literal of 32 elements in one function. | `value 32` |
 | array_arm | One arm of two moves an array from outside. | `value 1` |
-| array_attempt | An array moves into `attempt` after a request that can fail. | unsupported expression at the protected call |
+| array_attempt | An array moves into `attempt` after a request that can fail. | `r!1`, then `value 3` |
 | array_guessed | A numeral that a binding names indexes as a `fin 3`. | unsupported expression at `i` |
 | array_widths | `[3]` that a binding names is lent as an `array u8 1`. | unsupported expression at `xs` |
 | array_unproved | `xs[i]` where nothing bounds `i`, so the program checks it. | `value 3` |
@@ -435,7 +435,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_open | `[none, some (u64 5000000000), none]` and others whose first elements leave the type open. | `value ((none, some 5000000000, some 3), (node 5000000002, some (some true)))` |
 | array_word | `n[0]` of a word. | rejected type at `0` |
 | attempt_moved | An owned local moves into `attempt` before a request that an arena refuses. | `heap+5 heap+6 r!1 heap-5 heap-6`, then `value 6` |
-| attempt_owner | One would move after such a request. | unsupported expression at the protected call |
+| attempt_owner | One would move after such a request. | `heap+5 r!1 heap-5`, then `value 3` |
 | atomic_cell | A local atomic cell and a load. | unsupported input at `u32`, the result with its effect |
 | atomic_input | An input that borrows an atomic cell. | unsupported input at `u32` |
 | atomic_fence | A fence without a signature around it. | unsupported expression at `atomic.fence` |
@@ -640,8 +640,8 @@ The checker accepts atomic_cell, atomic_input and atomic_fence, whose runs give
 It accepts array_index, bounds, kinds, passed, order, held and frame, whose runs
 give the same values and logs, array_turns, whose run reaches limit 7, and
 array_pairs, whose run is unsupported, so the values of these two come from the
-rules. It also accepts array_arm, twice, copies and lent, whose runs give the same, and
-array_attempt, guessed and widths, which run there and whose verdicts are the generator's own. It
+rules. It also accepts array_arm, attempt, twice, copies and lent, whose runs give the same, and
+array_guessed and widths, which run there and whose verdicts are the generator's own. It
 rejects array_outside, length, element, mixed and word at the same offsets and
 leaves the others unsupported.
 
