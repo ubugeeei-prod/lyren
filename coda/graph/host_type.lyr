@@ -1,0 +1,114 @@
+// The imports of a module in the type and the import section of WebAssembly. They stand
+// behind those that the compiler adds for `read` and `write`, in the order of the text.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.imports
+
+let env.package.graph.binary
+
+let env.package.graph.wasm
+
+let env.package.graph.host_call
+
+// End a compiler for WebAssembly if an import comes from elsewhere.
+let {pub} must_be_wasm :=
+  | (b : bytes) : u32 -> all_wasm b imports.first
+
+let all_wasm :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> 0
+    | _ -> (
+      let kind := imports.origin b at |> cells.load b;
+      match kind with
+        | _ when kind = words.wasm -> imports.after b at |> all_wasm b
+        | _                        -> text.stop "unsupported imports"
+    )
+
+// Imports have the first numbers of functions, and these start at n. The mark of an import
+// stays 0, as in every other tool, so the number stands where a function has the count of
+// its values.
+let {pub} number :=
+  | (b : bytes) (n : u32) : u32 -> number_from b imports.first n
+
+let number_from :=
+  | (b : bytes) (at n : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> n
+    | _ -> (
+      let _ := names.set_values b (cells.load b at) n;
+      number_from b (imports.after b at) (n + 1)
+    )
+
+// One type for each import.
+let {pub} types :=
+  | (b : bytes) (to : u32) : u32 -> types_from b imports.first to
+
+let types_from :=
+  | (b : bytes) (at to : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> to
+    | _ ->
+      binary.byte b 96 (wasm.checked to)
+        |> binary.number b (seen b at 0 0)
+        |> input_types b at 0
+        |> result_type b (imports.result b at)
+        |> types_from b (imports.after b at)
+
+// How many inputs the host gets.
+let seen :=
+  | (b : bytes) (at k count : u32) : u32 -> match imports.inputs b at - k with
+    | 0 -> count
+    | _ when is_hidden b at k -> seen b at (k + 1) count
+    | _                       -> seen b at (k + 1) (count + 1)
+
+let {pub} is_hidden :=
+  | (b : bytes) (at k : u32) : bool -> cells.load b (imports.row b at k) = words.hidden
+
+let input_types :=
+  | (b : bytes) (at k to : u32) : u32 -> match imports.inputs b at - k with
+    | 0 -> to
+    | _ when is_hidden b at k -> input_types b at (k + 1) to
+    | _ ->
+      binary.byte b (127 - host_call.input_type b at k) to |> input_types b at (k + 1)
+
+let result_type :=
+  | (b : bytes) (word to : u32) : u32 -> match word with
+    | 0 -> binary.byte b 0 to
+    | _ when word = words.i64 -> binary.byte b 1 to |> binary.byte b 126
+    | _                       -> binary.byte b 1 to |> binary.byte b 127
+
+// The entries of the import section, whose types start at this number.
+let {pub} entries :=
+  | (b : bytes) (type to : u32) : u32 -> entries_from b imports.first type to
+
+let entries_from :=
+  | (b : bytes) (at type to : u32) : u32 -> match at with
+    | _ when at = imports.stop b -> to
+    | _ -> (
+      let module := module_name b at;
+      spelled b module (wasm.checked to)
+        |> spelled b (code.after_list b module)
+        |> binary.byte   b 0
+        |> binary.number b type
+        |> entries_from b (imports.after b at) (type + 1)
+    )
+
+// The list with the letters of its module. That of its name stands behind it.
+let {pub} module_name :=
+  | (b : bytes) (at : u32) : u32 -> imports.origin b at + 2
+
+let spelled :=
+  | (b : bytes) (list to : u32) : u32 ->
+    binary.number b (cells.load b list) to
+      |> letters b (list + 2) (code.after_list b list)
+
+let letters :=
+  | (b : bytes) (at stop to : u32) : u32 -> match at with
+    | _ when at = stop -> to
+    | _                -> binary.byte b (cells.load b at) to |> letters b (at + 2) stop

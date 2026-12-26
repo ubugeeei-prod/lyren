@@ -328,7 +328,7 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 [compile_main.lyr](compile_main.lyr) verifies a module and writes it as
 WebAssembly. The output exports the same names and uses functions with
 several results and the tail calls of WebAssembly 3. A module without
-memory or actions has no imports, no memory and no globals.
+imports, memory or actions has no imports, no memory and no globals here either.
 
 ```sh
 "$P/compile" < coda/examples/sum.json > "$P/sum.wasm"
@@ -354,6 +354,8 @@ Actions and charges add only the WebAssembly sections that a module needs:
   only when used, shifting every defined function index in calls, tail calls
   and exports by the number of imports. `write` masks its operand to its low
   byte before calling `env.write`.
+- [Imports](imports.md#in-webassembly) from `"wasm"` stand behind these two. The exports of
+  such a module keep the rules of a library.
 - `room`, `enter` and `leave` use a mutable `i32` global initialized to the
   module's `room` value. `enter n` checks with `i32.lt_u` and traps on
   shortage before subtracting `n`; `leave n` adds `n` modulo 2^32.
@@ -379,7 +381,7 @@ interpreter runs it.
 
 | Answer | Reason |
 | --- | --- |
-| `unsupported imports` | The module has [imports](imports.md) |
+| `unsupported imports` | The module has an [import](imports.md) that does not come from `"wasm"` |
 | `unsupported type`, `unsupported instruction` | The module has [floats](floats.md#the-other-tools) |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
 | `unsupported size` | The [work](#refusals) for the module and one unit for every 200 bytes of start data are more than 520,000 (`compile_wasi`: 85,000), there is more [start data](data.md) than fits, or its types, imports, memory, globals, exports and code take more than 1,048,576 bytes |
@@ -395,7 +397,8 @@ exports, imports `wasi_snapshot_preview1.fd_read` and `fd_write` only when
 used, and places a 16-byte iovec scratch area at page `M` (`M * 65536`)
 with bounds checks against `M * 65536` when user memory is present. It
 refuses with `unsupported missing main`, `unsupported main signature` or
-`unsupported memory export` when the entry contract is not met.
+`unsupported memory export` when the entry contract is not met. An
+[import](imports.md#in-webassembly) has to be a function of WASI Preview 1.
 
 ## Optimize a module
 
@@ -635,6 +638,8 @@ Each file is a [module](../../lyren/build/packages.md#modules) of the package
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
 | [binary.lyr](binary.lyr) | Numbers in the binary format |
 | [wasm.lyr](wasm.lyr) | One function as WebAssembly |
+| [host_call.lyr](host_call.lyr), [host_type.lyr](host_type.lyr), [preview1.lyr](preview1.lyr) | [Imports in WebAssembly](imports.md#in-webassembly): a call, their types and entries, and the functions of WASI Preview 1 |
+| [library.lyr](library.lyr) | What an export does around its function if the module has imports |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [notes.lyr](notes.lyr) | What holds for the numbers of values in one block and those below it |
 | [interface.lyr](interface.lyr) | The inputs of all functions, and which of them go |

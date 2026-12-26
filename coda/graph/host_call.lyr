@@ -1,0 +1,166 @@
+// A call of an import in WebAssembly. First each range has to lie inside of the memory.
+// Then the host gets the inputs that are not hidden, a narrow one extended, and Coda gets
+// the result in the same way.
+//
+// In a library a global says whether its code runs, see library.lyr. An import with the
+// reach `all` may call an export, so the global is 0 while the host has control.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.imports
+
+let env.package.graph.binary
+
+let env.package.graph.binary.(get_global, get_local, set_global, trap_if)
+
+// The call stands at PLACE in the cells. RUNNING is the number of the global plus one, or
+// 0 if the module has none. A result stays on the stack.
+let {pub} call :=
+  | (b : bytes) (place running at : u32) : u32 -> (
+    let n      := cells.load b (place + 2);
+    let from   := names.code b n;
+    let values := place + 6;
+    let open   := match imports.reach b from with
+      | _ when imports.reach b from = words.all -> running
+      | _                                       -> 0;
+    ranges b from values 0 at
+      |> given b from values 0
+      |> leave b open
+      |> binary.byte   b 16
+      |> binary.number b (names.values b n)
+      |> come_back b open
+      |> extended b (imports.result b from)
+  )
+
+let ranges :=
+  | (b : bytes) (from values k at : u32) : u32 -> match imports.inputs b from - k with
+    | 0 -> at
+    | _ -> range b from values k at |> ranges b from values (k + 1)
+
+// Trap if the range of input k leaves the memory. Nothing here can wrap: an address and
+// an i32 times a factor of 32 bits have a sum below 2^64, and an i64 that is too large for
+// its factor traps before the product. The largest memory ends at 2^32, so the end and the
+// count that fits have two words.
+let range :=
+  | (b : bytes) (from values k at : u32) : u32 -> (
+    let row := imports.row b from k;
+    let (low, high) := memory_end b;
+    let amount := cells.load4 b (row + 6);
+    let start  := cells.load b (values + 2 * k);
+    match cells.load b row with
+      | _ when cells.load b row = words.flat -> match cells.load b (row + 4) with
+        | 0 ->
+          wide_local b start at
+            |> wide_number b amount 0
+            |> must_end_within b low high
+        | _ -> (
+          let source := cells.load b (row + 4) - 1;
+          let count  := cells.load b (values + 2 * source);
+          let is_i64 := input_type b from source |> words.is_wide;
+          let (fits, above) := most b amount;
+          let length := match is_i64 with
+            | true  ->
+              get_local b count at
+                |> wide_number b fits above
+                |> binary.byte b 86
+                |> trap_if b
+                |> get_local b count
+            | false -> wide_local b count at;
+          wide_number b amount 0 length
+            |> binary.byte b 126
+            |> wide_local b start
+            |> must_end_within b low high
+        )
+      | _                                    -> at
+  )
+
+// The size of the memory in bytes, the lower word first.
+let memory_end :=
+  | (b : bytes) : (u32, u32) -> (
+    let pages := cells.load4 b places.memory;
+    (65536 * pages, pages / 65536)
+  )
+
+// How many times AMOUNT bytes fit into the memory. The amount is 1 or more.
+let most :=
+  | (b : bytes) (amount : u32) : (u32, u32) -> (
+    let (low, high) := memory_end b;
+    match high with
+      | 0                 -> (low / amount, 0)
+      | _ when amount = 1 -> (0, 1)
+      | _                 -> ((4294967295 - (amount - 1)) / amount + 1, 0)
+  )
+
+// The value type of input k, which is 0 for an i32 and 1 for an i64.
+let {pub} input_type :=
+  | (b : bytes) (from k : u32) : u32 -> code.inputs b from + 2 + 2 * k |> cells.load b
+
+// An i32 without a sign as an i64.
+let wide_local :=
+  | (b : bytes) (n at : u32) : u32 -> get_local b n at |> binary.byte b 173
+
+let wide_number :=
+  | (b : bytes) (low high at : u32) : u32 ->
+    binary.byte b 66 at |> binary.signed b low high
+
+// Add the start and the length on the stack, two words of 64 bits, and trap if the end
+// lies behind the limit. The limit itself is no trap, so an empty range can start there.
+let {pub} must_end_within :=
+  | (b : bytes) (limit high at : u32) : u32 ->
+    binary.byte b 124 at
+      |> binary.byte   b 66
+      |> binary.signed b limit high
+      |> binary.byte   b 86
+      |> trap_if b
+
+let given :=
+  | (b : bytes) (from values k at : u32) : u32 -> match imports.inputs b from - k with
+    | 0 -> at
+    | _ -> (
+      let word := imports.row b from k |> cells.load b;
+      let next := match word with
+        | _ when word = words.hidden -> at
+        | _ ->
+          get_local b (cells.load b (values + 2 * k)) at |> extended b word;
+      given b from values (k + 1) next
+    )
+
+// Extend the word on the stack if its type at the boundary is narrow.
+let extended :=
+  | (b : bytes) (word at : u32) : u32 -> match word - words.first_narrow with
+    | 0 -> binary.byte b 192 at
+    | 1 -> binary.byte b 193 at
+    | 2 -> masked b 255   at
+    | 3 -> masked b 65535 at
+    | _ -> at
+
+let masked :=
+  | (b : bytes) (mask at : u32) : u32 ->
+    binary.byte b 65 at |> binary.signed b mask 0 |> binary.byte b 113
+
+let leave :=
+  | (b : bytes) (open at : u32) : u32 -> match open with
+    | 0 -> at
+    | _ ->
+      binary.byte b 65 at
+        |> binary.byte b 0
+        |> set_global  b (open - 1)
+
+// The global is not 0 if an export trapped meanwhile and the host went on. Then nothing
+// of this instance runs any more.
+let come_back :=
+  | (b : bytes) (open at : u32) : u32 -> match open with
+    | 0 -> at
+    | _ ->
+      get_global b (open - 1) at
+        |> trap_if b
+        |> binary.byte b 65
+        |> binary.byte b 1
+        |> set_global  b (open - 1)

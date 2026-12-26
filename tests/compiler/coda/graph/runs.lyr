@@ -8,6 +8,10 @@
 // actions of flat.txt that write to a rule for each byte. The runs of data.txt read start
 // data and go the same ways, and the interpreter also gets the most that it can keep.
 // Those of floats.txt compute with floats, which the compiler refuses.
+// The interpreter has no host, so the modules of host.txt run in the engine only.
+//
+// The engine has no room for the largest memory. So for a range of an import there, the
+// suite reads the code instead: each one has to compare its end with 2^32.
 //
 // Two compilers with a mistake show that the engine notices one. At last the
 // suite looks for a line for every scenario of coda/.x/tests/semantics.jsonl.
@@ -39,6 +43,10 @@ let main :=
     let _ := show "180 writes changed the right bytes, and a wrong copy was noticed\n";
     let wasi := every_line dir (graph_file "wasi.txt") wasi_checked;
     let _    := report wasi " WASI runs got their answers\n";
+    let host := every_line dir (graph_file "host.txt") hosted;
+    let _    := report host " runs with a host got their answers\n";
+    let _    := in_child dir "largest" far_ranged;
+    let _    := show "imports of the largest memory compare their ends with 2^32\n";
     let _    := in_child dir "wrong_compiler" controlled;
     let _    := in_child dir "wrong_check"    unchecked;
     let _    := show "two wrong compilers were noticed\n";
@@ -54,6 +62,8 @@ let task := (
   | held
   | ruled
   | wasi_checked
+  | hosted
+  | far_ranged
   | controlled
   | unchecked
   | searched
@@ -67,7 +77,9 @@ let answer_line :=
     | wrapped      -> wrap_line dir line
     | held         -> hold_line dir line
     | ruled        -> bytes_agree dir
-    | wasi_checked -> wasi_line dir line
+    | wasi_checked -> compiled_line dir "wasi"    line
+    | hosted       -> compiled_line dir "compile" line
+    | far_ranged   -> largest_ranges dir
     | controlled   -> control dir
     | unchecked    -> control_check dir
     | searched     -> scenarios_known 0
@@ -136,6 +148,24 @@ let is_compared :=
 
 let case_file :=
   | (dir : bytes) : bytes -> append_bytes dir "case.wasm"
+
+// The module `spans` has four imports with a range each. `i64.const 2^32` and `i64.gt_u`
+// stand in the code of each call.
+let largest_ranges :=
+  | (dir : bytes) : u32 -> (
+    let edit  := "\"memory\":1 => \"memory\":65536";
+    let input := module_file dir "spans" edit;
+    let _     := run dir (append_bytes dir "compile") input (case_file dir) 0;
+    let code  := case_file dir |> load_within 32768;
+    require (occurrences code "\x42\x80\x80\x80\x80\x10\x56" 0 0 = 4) "a range ends early"
+  )
+
+let occurrences :=
+  | (hay needle : bytes) (at n : u32) : u32 -> match size hay - at < size needle with
+    | true  -> n
+    | false -> match same (slice hay at (at + size needle)) needle with
+      | true  -> occurrences hay needle (at + 1) (n + 1)
+      | false -> occurrences hay needle (at + 1) n
 
 // A request to limits.lyr, and the answer to a run of the module that it writes.
 let hold_line :=
@@ -213,15 +243,16 @@ let engine_line :=
       must_answer dir request (output_of request core)
     )
 
-// Each line of wasi.txt has the parts `NAME | MODULE | EDIT | REQUEST | ANSWER`.
-// With a `-` for the request the WASI compiler has to refuse the module with ANSWER, or to
-// take it if that is `valid`. The engine does not have as many pages as a module can ask for.
-let wasi_line :=
-  | (dir line : bytes) : u32 -> (
+// Each line of wasi.txt and host.txt has the parts
+// `NAME | MODULE | EDIT | REQUEST | ANSWER`. A `-` request expects the compiler to refuse
+// the module with ANSWER, or to take it if that is `valid`. The engine does not have as
+// many pages as a module can ask for.
+let compiled_line :=
+  | (dir leaf line : bytes) : u32 -> (
     let input   := module_file dir (part line 1) (part line 2);
     let request := part line 3;
     let answer  := part line 4;
-    let tool    := append_bytes dir "wasi";
+    let tool    := append_bytes dir leaf;
     match same request "-" with
       | true  -> match same answer "valid" with
         | true  -> run dir tool input (case_file dir) 0
@@ -254,8 +285,8 @@ let control_check :=
     let input := module_file dir "wasi_mem" edit;
     let _     := run dir (append_bytes dir "wasi") input (case_file dir) 0;
     let _     := must_answer dir "0 _start < Z" "ZAB\ntrap\n";
-    let unit  := write_edited dir "wasi.lyr" "binary.signed b limit 0"
-      "binary.signed b (limit + 1) 0" "wrong_wasi";
+    let unit  := write_edited dir "wasi.lyr" "binary.signed b limit high"
+      "binary.signed b (limit + 1) high" "wrong_wasi";
     let wrong := compile_wide dir unit "wrong_wasi";
     let _     := run dir wrong input (case_file dir) 0;
     must_answer dir "0 _start < Z" "ZAB\nreturn\n"
