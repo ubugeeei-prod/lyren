@@ -138,7 +138,7 @@ the program. That has the same bytes however many runs it took.
 | Part | Meaning |
 | --- | --- |
 | `TURN` | The most that one run may spend on functions |
-| `PLACE` | How many cells the lowered functions have |
+| `PLACE` | How many cells the lowered functions have. If that is all of them, only the end is left |
 | `CODE` | How many bytes of code there are |
 | `TABLE` | How many bytes the [debts](../arch/x64/README.md#units) of x86-64 take |
 | `MODULE` | A number for the module |
@@ -170,6 +170,36 @@ A run has 75,000 million units and pays with 72,000 million. If a change makes a
 slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
 [programs for Linux](../../tests/compiler/coda/linux/programs.txt) is close to that: a run
 of it spends up to 89 % of the units on x86-64.
+
+## The bound of the stack
+
+A module can state its [room](../graph/README.md#actions) for frames. `enter` and `leave`
+count what its language takes for a frame, and the machine code takes something else. Once
+every function has its code, [bound.lyr](bound.lyr) finds how many bytes of the stack the
+calls can take that the module admits. The charges stay as they are, so a call finds no room
+at the same place as before.
+
+The *stretch* of a function is its frame and the deepest way through calls without a charge
+behind it. A tail call takes the place of a frame and adds nothing. The bound is the stretch
+of `main` and, for all charges that are held at once, the room times the largest stretch for
+each byte of a charge. If the calls of a module form no cycle, the deepest way through all of
+them is the bound, and the charges do not matter.
+
+[calls_out.lyr](calls_out.lyr) follows the charges of each function that `main` reaches. A
+module gets no program if nothing shows a bound:
+
+| Line | Reason |
+| --- | --- |
+| `unsupported recursion without a charge` | A cycle of calls that are no tail calls holds nothing from the room, for example with `enter 0` |
+| `unsupported recursion with an uneven charge` | The calls form a cycle, and a function does not give back what it took before each return and tail call, gives back more, or takes different amounts on two ways to a block |
+| `unsupported size of the stack` | There is a bound, and the system has no place for so many bytes |
+
+This needs the frames of all functions, so it is the last work of a lowerer and can take
+[a run of its own](#several-runs). It pays the price for `choosing`. In modules with much of
+one thing it took 52 % of that at most.
+
+Only [Linux](../system/README.md#linux) asks for the bound so far. A module without a `room`
+has none, and its functions look for the end of the stack themselves.
 
 ## Registers only
 
@@ -235,6 +265,8 @@ of the program. The last two also import its
 | [spots.lyr](spots.lyr) | The choice |
 | [witness.lyr](witness.lyr) | The check |
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
+| [calls_out.lyr](calls_out.lyr) | Which functions a function calls, and what it holds from the room then |
+| [bound.lyr](bound.lyr) | How much of the stack a program needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [nearby.lyr](nearby.lyr) | Which branches forward can be short |
 | [links.lyr](links.lyr), [kinds.lyr](kinds.lyr) | Branches with a condition that do not get as far as a jump |

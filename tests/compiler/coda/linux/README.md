@@ -50,10 +50,20 @@ the [prices](../../../../coda/machine/README.md#prices) are still high enough. I
 `far_across` functions call others that are more than 1 MiB away on riscv64. Another
 program writes to a pipe that nobody reads.
 
-[sends.txt](sends.txt) has the same form. Its programs send bytes to a stream that does not
-exist, to stderr and between other output, and end with each kind of status. Only x86-64
-runs them. One of them loses its pipe, and the signal has to end it. The other targets have
-to [refuse](../machine/README.md) the module.
+Two modules are about the [bound of the stack](../../../../coda/machine/README.md#the-bound-of-the-stack).
+[wide](../graph/modules/wide.json) nests as many calls as its room admits, which take more
+than 8 MiB, and then one more. [nested](../graph/modules/nested.json) goes round with tail
+calls that hold no charge. [unbounded.txt](unbounded.txt) has the requests to both that no
+lowerer may make a program of, and the line that says why:
+
+```text
+NAME | MODULE | REQUEST | LINE
+```
+
+[sends.txt](sends.txt) has the same form as programs.txt. Its programs send bytes to a
+stream that does not exist, to stderr and between other output, and end with each kind of
+status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
+The other targets have to [refuse](../machine/README.md) the module.
 
 [refused.txt](refused.txt) changes a program, so that it has an action that no lowerer knows
 yet. Every target has to refuse it with the stated line.

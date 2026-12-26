@@ -158,7 +158,7 @@ track.
 | | P2. Function references | Closures and open dictionaries run without a `switch` over all candidates |
 | | P3. Owners and loans as tokens | The same programs, with owned memory for the types that were chosen for it |
 | **Machine** | M1. Native targets on the shared register choice and witness | Done for Wire v1 across seven targets in [`coda/targets`][targets]; F0 (`data`, imports, `ref`) follows next |
-| | M2. Stack from [charges](memory.md) | A recursion to the last admitted frame does not touch the guard page |
+| | M2. Stack from [charges](memory.md) | A recursion to the last admitted frame does not touch the guard page. Done [for Linux](../../machine/README.md#the-bound-of-the-stack), open for macOS, a board and functions for C |
 | | M3. Floats, then atomics and volatile, on `x64_linux` and `aarch64_macos` (then other targets) | Results agree bit by bit. Forbidden outcomes are absent in the model |
 | | M4. Wasm with memory, actions and WASI Preview 1 | Done for Wire v1 (`compile` and `compile_wasi`); F0/F1/F3/F5 forms follow as each format step lands |
 | **Format** | F0. Flat memory with [data, all widths, `copy`, imports](host.md), arguments and status | A program reads a file, sorts its lines and writes them. A C program calls a library twice, and the second call sees what the first one stored |

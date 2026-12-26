@@ -1,0 +1,243 @@
+// Which functions a function calls, and what it has taken from the room for frames at
+// each call. bound.lyr finds the stack of a program from that. This runs once every
+// function has its code, so the list takes the place of the cells of the function:
+//
+//   LIST       ENTRY...  65535
+//   ENTRY      way + 2 * name  low  high         the number is what has been taken
+//
+// A call takes at least the six bytes of an entry, and more cells stand in front of the
+// first one than the end of the list takes. So no call is overwritten before it is read.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.machine.tables
+
+let {pub} entry_size := 6
+
+// A call keeps the frame of its function. A tail call gives it to the other one.
+let {pub} way := (
+  | keeps
+  | reuses
+)
+
+// Find the calls of every function that `main` reaches. The answer is false if one of
+// them does not give back what it took: before a return or a tail call, or if two ways
+// to a block have taken different amounts. Then no charge says how deep a program is.
+let {pub} collect :=
+  | (b : bytes) (main : u32) : bool -> (
+    let _ := cells.store4 b tables.balanced 1;
+    let _ := cells.store4 b tables.waiting  0;
+    let _ := cells.clear b (tables.reach 0) (names.count b |> tables.reach);
+    let _ := expect b main;
+    let _ := functions b;
+    cells.load4 b tables.balanced = 1
+  )
+
+let {pub} is_reached :=
+  | (b : bytes) (f : u32) : bool -> cells.load b (tables.reach f + 12) = 1
+
+// Put a function on the list of those to look at, unless it was there before.
+let expect :=
+  | (b : bytes) (f : u32) : u32 -> match is_reached b f with
+    | true  -> 0
+    | false -> (
+      let _     := cells.store b (tables.reach f + 12) 1;
+      let count := cells.load4 b tables.waiting;
+      let _     := cells.store b (tables.queue + 2 * count) f;
+      cells.store4 b tables.waiting (count + 1)
+    )
+
+let functions :=
+  | (b : bytes) : u32 -> (
+    let count := cells.load4 b tables.waiting;
+    match count with
+      | 0 -> 0
+      | _ -> (
+        let _ := cells.store4 b tables.waiting (count - 1);
+        let _ := cells.load b (tables.queue + 2 * (count - 1)) |> function b;
+        functions b
+      )
+  )
+
+let function :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let at    := names.code b f;
+    let count := code.blocks b at |> cells.load b;
+    let _     := flow.survey b at;
+    let _     := forget b 0 count;
+    let left  := arrive b 0 0 0;
+    let _     := follow b left;
+    let to    := write_blocks b 0 count at;
+    cells.store b to 65535
+  )
+
+// What is taken at the start of a block. No amount is as large as `unknown`.
+let unknown := 4294967295
+
+let taken_at :=
+  | (n : u32) : u32 -> places.homes + 4 * n
+
+let forget :=
+  | (b : bytes) (n count : u32) : u32 -> match n with
+    | _ when n = count -> 0
+    | _ -> (
+      let _ := cells.store4 b (taken_at n) unknown;
+      forget b (n + 1) count
+    )
+
+let uneven :=
+  | (b : bytes) : u32 -> cells.store4 b tables.balanced 0
+
+// A way to block n has taken so much, and so many blocks wait. Return how many do now.
+let arrive :=
+  | (b : bytes) (n taken left : u32) : u32 -> (
+    let known := cells.load4 b (taken_at n);
+    match known with
+      | _ when known = taken   -> left
+      | _ when known = unknown -> (
+        let _ := cells.store4 b (taken_at n) taken;
+        let _ := cells.store b (places.sequence + 2 * left) n;
+        left + 1
+      )
+      | _ -> (
+        let _ := uneven b;
+        left
+      )
+  )
+
+let follow :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let n     := cells.load b (places.sequence + 2 * (left - 1));
+      let last  := flow.ending b n;
+      let taken := cells.load4 b (taken_at n)
+        |> through b (flow.start b n |> code.after_list b) last;
+      let (edge, count) := code.first_edge b last;
+      let _ := match count with
+        | 0 -> ends b last taken
+        | _ -> 0;
+      leave_block b edge count taken (left - 1) |> follow b
+    )
+
+// Nothing comes behind a trap, so it owes nobody anything.
+let ends :=
+  | (b : bytes) (at taken : u32) : u32 -> match taken with
+    | 0 -> 0
+    | _ -> match code.finish b at with
+      | words.return  -> uneven b
+      | words.tail    -> uneven b
+      | words.jump    -> 0
+      | words.switch  -> 0
+      | words.trap    -> 0
+      | words.endless -> 0
+
+let leave_block :=
+  | (b : bytes) (edge count taken left : u32) : u32 -> match count with
+    | 0 -> left
+    | _ -> (
+      let more := arrive b (cells.load b edge) taken left;
+      let (following, rest) := code.next_edge b edge count;
+      leave_block b following rest taken more
+    )
+
+let through :=
+  | (b : bytes) (at last taken : u32) : u32 -> match at with
+    | _ when at = last -> taken
+    | _                -> charge b at taken |> through b (code.after b at) last
+
+let charge :=
+  | (b : bytes) (at taken : u32) : u32 -> match code.form b at with
+    | words.charging -> (
+      let n := cells.load4 b (at + 2);
+      match code.operation b at |> words.charge_of with
+        | words.spend -> taken
+        | words.enter -> match n < unknown - taken with
+          | true  -> taken + n
+          | false -> (
+            let _ := uneven b;
+            taken
+          )
+        | words.leave -> match taken < n with
+          | false -> taken - n
+          | true  -> (
+            let _ := uneven b;
+            0
+          )
+    )
+    | words.literal  -> taken
+    | words.pair     -> taken
+    | words.single   -> taken
+    | words.calling  -> taken
+    | words.acting   -> taken
+    | words.formless -> taken
+
+// Write the list, block by block in the order of the cells. Return its end.
+let write_blocks :=
+  | (b : bytes) (n count to : u32) : u32 -> match n with
+    | _ when n = count -> to
+    | _ -> (
+      let taken := cells.load4 b (taken_at n);
+      let next  := match taken with
+        | _ when taken = unknown -> to
+        | _ -> write_block b (flow.start b n |> code.after_list b) taken to;
+      write_blocks b (n + 1) count next
+    )
+
+let write_block :=
+  | (b : bytes) (at taken to : u32) : u32 -> match code.form b at with
+    | words.formless -> match code.finish b at with
+      | words.tail    -> add_entry b reuses (cells.load b (at + 2)) 0 to
+      | words.return  -> to
+      | words.jump    -> to
+      | words.switch  -> to
+      | words.trap    -> to
+      | words.endless -> to
+    | words.calling  -> (
+      let following := code.after b at;
+      let next      := add_entry b keeps (cells.load b (at + 2)) taken to;
+      write_block b following taken next
+    )
+    | words.charging -> (
+      let now := charge b at taken;
+      write_block b (code.after b at) now to
+    )
+    | words.literal  -> write_block b (code.after b at) taken to
+    | words.pair     -> write_block b (code.after b at) taken to
+    | words.single   -> write_block b (code.after b at) taken to
+    | words.acting   -> write_block b (code.after b at) taken to
+
+let add_entry :=
+  | (b : bytes) (it : way) (f taken to : u32) : u32 -> (
+    let _   := expect b f;
+    let bit := match it with
+      | keeps  -> 0
+      | reuses -> 1;
+    let _ := cells.store b to (2 * f + bit);
+    let _ := cells.store4 b (to + 2) taken;
+    to + entry_size
+  )
+
+// Read the list. Its end is the place of the last cell.
+let {pub} is_end :=
+  | (b : bytes) (at : u32) : bool -> cells.load b at = 65535
+
+let {pub} way_of :=
+  | (b : bytes) (at : u32) : way -> match cells.load b at % 2 with
+    | 0 -> keeps
+    | _ -> reuses
+
+let {pub} target :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b at / 2
+
+let {pub} amount :=
+  | (b : bytes) (at : u32) : u32 -> cells.load4 b (at + 2)
