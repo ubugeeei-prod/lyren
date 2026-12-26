@@ -32,9 +32,14 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   copy: `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range`.
   `box x`, `box.init` and the constructors of a recursive sum request `alloc, fail
   oom`, a division whose divisor may be zero requests `fail zero_divisor` and the
-  index of a vector `fail bounds`. The name of such a type as a value is unsupported
-  `type`, so only the operations raise it. `err e` gives a value to pass on.
-  [EFF.FAIL](../.x/tests/effects/failure/named.lyr) shows them.
+  index of a vector `fail bounds`. The name is the constructor of the one value, too:
+  `oom ()`, by [chapter 30](../.x/spec/30-execution.md#prelude-failure-values). So
+  `fail (oom ())` requests `fail oom`, as an operation does. A written row that leaves
+  such a failure out is an effect error at the payload of `fail`, as at the index of
+  `xs[i]`, and not at the signature. `fail oom` would raise the constructor, which is
+  unsupported `effects`, and so is `oom ()` in a pattern as `pattern`.
+  [EFF.FAIL](../.x/tests/effects/failure/named.lyr) and
+  [EFF.JOIN](../.x/tests/effects/joins/values.lyr) show them.
 - **Effect variables.** A variable is rigid in the clause that binds it, and
   an [effect parameter](declarations.md) in its whole declaration.
   Each use of a function has variables of its own, as
