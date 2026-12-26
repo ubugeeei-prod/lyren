@@ -1,6 +1,6 @@
 # Quality of compile errors
 
-Agents score what `lyr check` says about 28 programs with one mistake each. Ten of the
+Agents score what `lyr check` says about 30 programs with one mistake each. Ten of the
 mistakes come from recorded sessions, where agents wrote programs and had to repair them.
 The scores say which messages to improve first. They are only worth something if the
 [rubric](rubric.md) is, so each round also measures the rubric, and the report says what
@@ -198,7 +198,7 @@ the recorded one.
 
 - The judges and repairers are language models. They stand in for people and were not
   compared with any.
-- One author, an AI, wrote 18 of the programs, all causes, both written messages and the
+- One author, an AI, wrote 20 of the programs, all causes, both written messages and the
   rubric. The held cases limit how much a change can fit to what its author has seen, but
   they come from the same hand. The ten programs from sessions are by other agents, who
   are language models too. No case comes from a person.
