@@ -58,6 +58,8 @@ Each of these changes makes the suite fail:
 - Built texts that start where the tables lie: constants gives another prime.
 - A worker that serves requests for the arena of its caller: spread gives another count
   for the next vector.
+- A text of a worker that keeps its key, or octets that the caller does not take: spread_texts
+  prints another text. If it leaves a file open, `again` runs out of descriptors.
 - A task that leaves although it writes to a vector around it: spread counts the tasks
   that may leave.
 - A task that leaves although a call of it writes to a place around it or waits: at_home
