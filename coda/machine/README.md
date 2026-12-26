@@ -197,6 +197,12 @@ of `main` and, for all charges that are held at once, the room times the largest
 each byte of a charge. If the calls of a module form no cycle, the deepest way through all of
 them is the bound, and the charges do not matter.
 
+A [reference](../graph/references.md) can stand for any function that has its signature and a
+`ref` in a function that `main` reaches. So each signature is searched like a function without
+a frame, and it ends with a tail call to every one of these. A call through a reference is a
+call of its signature. That can show a cycle that no run goes through. The module gets no
+program then, since nothing here knows which reference comes to which call.
+
 [calls_out.lyr](calls_out.lyr) follows the charges of each function that `main` reaches. A
 module gets no program if nothing shows a bound:
 
@@ -303,7 +309,7 @@ of the program. The last two also import its
 | [spots.lyr](spots.lyr) | The choice |
 | [witness.lyr](witness.lyr) | The check |
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
-| [calls_out.lyr](calls_out.lyr) | Which functions a function calls, and what it holds from the room then |
+| [calls_out.lyr](calls_out.lyr) | Which functions a function calls, which ones a signature stands for, and what it holds from the room then |
 | [bound.lyr](bound.lyr) | How much of the stack a program needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [nearby.lyr](nearby.lyr) | Which branches forward can be short |
@@ -322,6 +328,7 @@ of the program. The last two also import its
 | [foreign.lyr](foreign.lyr) | What foreign code gets for each input of an import, and what has to hold for a range |
 | [bridgeless.lyr](bridgeless.lyr) | The answers of a processor that cannot call an import yet |
 | [floatless.lyr](floatless.lyr) | Those of one that cannot compute with floats |
+| [referenceless.lyr](referenceless.lyr) | Those of one that cannot call through a reference yet |
 | [linkless.lyr](linkless.lyr) | Those of one whose programs go to no linker |
 | [floats.lyr](floats.lyr) | Operations on floats, for all processors with them but aarch64 and x86-64 |
 | [limits.lyr](limits.lyr) | The floats right outside of the numbers that a word has |

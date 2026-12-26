@@ -64,6 +64,7 @@ use the same names for the same work.
 | `bridges` | For Linux: the code between a call of an [import](../system/README.md#imports) and the system. A processor without it passes on the names of [bridgeless.lyr](../machine/bridgeless.lyr) and refuses imports |
 | `floats` | [Floats](../graph/floats.md): `must_fit` looks for what the processor cannot do, and `instruction` writes an operation. [aarch64](aarch64/README.md#floats) and [x86-64](x64/README.md#floats) have a file of their own. The other processors for Linux pass on the [shared one](../machine/floats.lyr). The Cortex-M3 has [no such instruction](thumbv7m/README.md#floats), so it passes on the names of [floatless.lyr](../machine/floatless.lyr) and refuses the module |
 | `scalars` | The steps that the shared `floats` asks for: bring bits into a float register, compute there, and take a result out again. `begin` sets how a program rounds |
+| `references` | [References to functions](../graph/references.md#on-a-processor): the address of a function, and a call and a jump to one. [aarch64](aarch64/README.md#references) and [x86-64](x64/README.md#references) have them. A processor that knows none yet passes on the names of [referenceless.lyr](../machine/referenceless.lyr), and `must_fit` of its `floats` refuses the module |
 | `services` | For Linux: the [services of the process](../graph/imports.md#services-of-the-process) that `bridges` passes on to, and the step that keeps the place of the arguments |
 | `linked` | For Linux: how a linker completes a program that calls [C](../system/README.md#functions-of-c), what calls such a function, and how the program starts and ends then. A processor without it passes on the names of [linkless.lyr](../machine/linkless.lyr) |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
@@ -102,6 +103,9 @@ and these modules write the instructions. For a processor
 | `decide` | `zero` | The branch that goes if a register is zero, behind what has to stand in front of it |
 | | `equal`, `below`, `not_positive` | The same for other questions, which only the shared [frame](../machine/frame.lyr) and [streams](../machine/streams.lyr) ask |
 | `frame` | `enter`, `leave`, `return` | Open and close the frame of a function |
+| `references` | `instruction` | The address of a function |
+| | `hold` | Keep a reference where the moves of the inputs and the end of the frame do not change it |
+| | `call`, `jump` | Go to the one that is held |
 
 ## What a module means
 

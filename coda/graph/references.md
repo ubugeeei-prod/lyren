@@ -5,7 +5,8 @@
 A reference is a value that stands for a function of the module. A call through it does not
 say which function runs. This is the profile [P2](../.x/spec/extensions.md#p2) as far as the
 package has it. The verifier, the interpreter, the passes and the compilers for
-[WebAssembly and WASI](#in-webassembly) know references. No lowerer for a processor does.
+[WebAssembly and WASI](#in-webassembly) know references, and so do the lowerers for
+[x86-64 and aarch64](#on-a-processor).
 
 ```json
 {"version":1,"exports":["main"],"functions":[
@@ -130,14 +131,41 @@ reference. So a host cannot make one from a number. A module that has a signatur
 gets an empty table, since `call_indirect` is not valid without one. Nothing can reach that
 call.
 
+## On a processor
+
+The lowerers for x86-64 and aarch64 make a reference the address from which its function runs,
+in a register or a slot like that of any other value. On both, a word of 64 bits holds it. A
+program and an object file can have references, and no address needs the help of a linker.
+
+| Form | x86-64 | aarch64 |
+| --- | --- | --- |
+| `ref` | `lea` with the distance to the function | `adr`, or a jump that the reference leads to if `adr` does not get so [far](../arch/aarch64/README.md#references) |
+| `call_ref` | `call` through the register or slot | `blr` |
+| `tail_ref` | `jmp` through it, behind the end of the frame | `br`, behind the end of the frame |
+
+The verifier has made sure that each address comes from a `ref` and that the signature fits.
+So the code asks for neither. No output, no memory and no
+[foreign code](imports.md) ever gets an address.
+
+- The inputs move to their registers at once, and one of these can be the one with the
+  reference. Then the call finds it in a register that no value lives in, or in a fixed place
+  of the memory.
+- A program with a [room](README.md#actions) needs a
+  [bound of the stack](../machine/README.md#the-bound-of-the-stack). It takes a call through
+  a reference as one of every function with this signature that the program has a `ref` to.
+- x86-64 lets a function return before it has [paid](../arch/x64/README.md#units) for all of
+  its work. A function with a `ref` to it always pays first, since its caller does not know
+  which one it calls.
+
 ## The other tools
 
 | Tool | Answer |
 | --- | --- |
-| `narrow` and every lowerer for a processor | `unsupported type` for a module that names a signature in a list of types, or `unsupported instruction` for `ref`, `call_ref` and `tail_ref`, whichever comes first |
+| `narrow` and the lowerers for riscv64, loongarch64, ppc64le, s390x and the Cortex-M3 | `unsupported type` for a module that names a signature in a list of types, or `unsupported instruction` for `ref`, `call_ref` and `tail_ref`, whichever comes first |
 
 [kinds.lyr](kinds.lyr) gives this answer as it does for
-[floats](floats.md#the-other-tools), also for a function that nothing calls.
+[floats](floats.md#the-other-tools), also for a function that nothing calls. It is the same
+answer for [atomic forms](atomics.md), which x86-64 and aarch64 do not know either.
 
 ## In the cells
 
@@ -158,13 +186,11 @@ The reader leaves 0 in that cell, and [check.lyr](check.lyr) writes the signatur
 reference there. Behind the check `code.signature` has it, so a tool needs no types of values
 for it. In front of the check it is 0.
 
-Whoever teaches a lowerer references drops the question to `kinds.lyr` there and
-gives the forms `words.referring` and `words.calling_ref` and the ending `words.tail_ref` an
-answer.
+In [operands.lyr](../machine/operands.lyr) `of` and `at_end` give the inputs of these forms,
+and `called` gives the reference. It has to live up to the call like each of them.
 
-- A processor takes the address of the code. The moves for the inputs must not overwrite it
-  before the jump. [operands.lyr](../machine/operands.lyr) gives the inputs of these forms
-  but not the reference, which has to live up to the call like each of them.
-- A bound of the stack has to take a call through a reference as one of every function that a
-  `ref` names and that has the signature, or as unknown.
-- `narrow` has to write each signature with an `i64` again, with two `i32` for it.
+Another processor with the [shared lowerer](../arch/README.md#with-the-shared-lowerer) gets
+references with a module `references` of its own, in the place of the names of
+[referenceless.lyr](../machine/referenceless.lyr), and with a `must_fit` that lets them pass.
+The rest is shared. `narrow` has to write each signature with an `i64` again, with
+two `i32` for it.

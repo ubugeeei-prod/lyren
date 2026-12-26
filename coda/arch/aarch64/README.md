@@ -56,6 +56,23 @@ keeps is changed. That costs moves which a choice of registers for floats could 
   its fraction is compared with both ends of the word before, and a NaN is not below the
   upper one.
 
+## References
+
+A [reference](../../graph/references.md#on-a-processor) is an address of code. `adr` computes
+it from its own place and gets 1 MiB far. A program can be longer, and a function further
+down has no place yet when its reference is written. So `adr` names the function only if that
+stands near enough above. For any other one it names a jump two instructions behind itself,
+which gets 128 MiB far:
+
+```text
+adr x3, .+8
+b   .+8
+b   FUNCTION
+```
+
+A call brings the reference into x15 before the inputs move, and `blr` or `br` takes it from
+there. Neither these moves nor the end of the frame uses that register.
+
 ## Calls and frames
 
 The first 15 inputs and results stand in x0, x1 and so on. The others go
@@ -122,8 +139,7 @@ This prints `0 5050`. The answers of the tool are those for the
 [spots](../../machine/README.md#print-the-spots), with an object file in the place of the
 lines. `unsupported instruction` means that the module has an
 [action](../../graph/README.md#actions), since C brings no memory, streams or units for it,
-an [atomic form](../../graph/atomics.md), or an operation on
-[references](../../graph/references.md). The file is written last, so a refused module
+or an [atomic form](../../graph/atomics.md). The file is written last, so a refused module
 leaves no part of one.
 
 ## Programs
@@ -311,6 +327,7 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [operations.lyr](operations.lyr) | Operations, conversions and comparisons on registers |
 | [floats.lyr](floats.lyr) | Operations on floats |
+| [references.lyr](references.lyr) | The address of a function, and a call and a jump to one |
 | [access.lyr](access.lyr) | Loads and stores, and the test of an address |
 | [charges.lyr](charges.lyr) | Units and room |
 | [lower.lyr](lower.lyr) | The names of the [shared lowerer](../../machine/README.md#registers-only) |

@@ -65,8 +65,8 @@ stream that does not exist, to stderr and between other output, and end with eac
 status. Only x86-64 runs them. One of them loses its pipe, and the signal has to end it.
 The other targets have to [refuse](../machine/README.md) the module.
 
-[refused.txt](refused.txt) changes a program, so that it has a reference or an atomic form,
-which no lowerer knows yet. Every target has to refuse it with the stated line.
+[refused.txt](refused.txt) changes a program, so that it has an atomic form, which no lowerer
+knows yet. Every target has to refuse it with the stated line.
 
 The file of a target says whether it `computes` with
 [floats](../../../../coda/graph/floats.md). A target that does not has to refuse the programs
@@ -81,6 +81,16 @@ that does runs
 - 40 modules of grow.lyr of the kind `real`,
 - the lines of [floats.txt](floats.txt) here, in the form of programs.txt, which are about
   rounding, NaNs, the ends of the conversions and units that are missing right before one.
+
+The file also says whether the target knows
+[references](../../../../coda/graph/references.md#on-a-processor), in `refers`. One that does
+not has to refuse the programs of [referenceless.txt](referenceless.txt). One that does runs the
+[runs of references.txt](../graph/README.md#runs) and the lines of
+[references.txt](references.txt) here, in the form of programs.txt. In these the units end
+around a call through a reference, inputs move over the reference, and the
+[room](../../../../coda/graph/README.md#actions) admits as many calls as it can and then one
+more. It has to refuse the requests of [unbounded_references.txt](unbounded_references.txt),
+whose form is that of unbounded.txt.
 
 Every target has the [actions of flat memory](../../../../coda/graph/README.md#actions). It
 runs the [runs of flat.txt and data.txt](../graph/README.md#runs), and the programs of
@@ -159,7 +169,9 @@ NAME | OLD => NEW | MODULE | REQUEST | END
 A target can have tables of the same form whose changes are no mistakes. The one for riscv64,
 [riscv64_linux.reach.txt](riscv64_linux.reach.txt), lets a jump get only 2 or 4 KiB far. So
 small programs have [far jumps and islands](../../../../coda/arch/riscv64/README.md#branches)
-as well, and must still do the same.
+as well, and must still do the same. In that for aarch64,
+[aarch64_linux.reach.txt](aarch64_linux.reach.txt), `adr` reaches no function, so each
+[reference](../../../../coda/arch/aarch64/README.md#references) names a jump.
 
 [wrapped.lyr](../wrapped.lyr) has what this suite shares with
 [suite 64](../machine/README.md#programs), which runs programs for aarch64 on a model.

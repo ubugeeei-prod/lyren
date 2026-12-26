@@ -1,0 +1,54 @@
+// References on aarch64. One is an address of code from which its function runs, in a spot
+// like that of any other value. A call jumps to it. The verifier has made sure that it comes
+// from a `ref`, so nothing looks at it before.
+let env.package.graph.cells
+
+let env.package.machine.tables
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.steps
+
+let {pub} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> to
+    | _ -> (
+      let d := bring.target b v;
+      let f := cells.load b (at + 2);
+      address b d f (jumps.function_place b f) to |> bring.keep b v d
+    )
+
+// `adr` gets 1 MiB far, and a jump 128 MiB. A function that has no place yet can be further
+// away than the first. Then the reference is the address of a jump to it, which stands
+// right here, and the code goes around that. A place of 0 is further away than any other.
+let address :=
+  | (b : bytes) (d f place to : u32) : u32 -> match to - place with
+    | _ when to - place < 1048577 -> branches.back b (encoder.address d) place to
+    | _ ->
+      branches.back b (encoder.address d) (to + 8) to
+        |> branches.back b branches.jump (to + 12)
+        |> jumps.to_function b branches.jump f
+
+// No move of a value and nothing that takes a frame down changes this register.
+let held := 15
+
+// Keep the reference that stands at a place until all inputs are where they belong.
+let {pub} hold :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let (x, next) := bring.operand b at held to;
+    match x with
+      | _ when x = held -> next
+      | _               -> steps.move b held x next
+  )
+
+let {pub} call :=
+  | (b : bytes) (to : u32) : u32 -> encoder.call_at b held to
+
+let {pub} jump :=
+  | (b : bytes) (to : u32) : u32 -> encoder.jump_at b held to
