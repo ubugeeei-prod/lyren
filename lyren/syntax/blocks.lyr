@@ -9,7 +9,7 @@
 //
 //   0   column of the steps, zero for a group and the declarations
 //   4   token row of the first step
-//   8   one once the block has its parenthesis
+//   8   one once the block has its parenthesis, and more for ungrouped.lyr
 //   9   one while the step holds an open clause list, two once a bar of the
 //       list started a line
 //   10  the head that the step is in the middle of
@@ -68,7 +68,7 @@ let block_tokens :=
     let (kind, start, end) := lex_next b i n;
     let _ := match kind with
       | 0 -> block_token b kind start end
-      | _ when start < end -> block_token b kind start end
+      | _ when start < end -> block_read b kind start end
       | _                  -> 0;
     let group := load_word b block_left_open;
     match group with
@@ -302,6 +302,9 @@ let block_align :=
         let _ := block_next b entry;
         step_first
       )
+      | _ when own < column -> match block_settles b entry column with
+        | true  -> block_align b kind column ended
+        | false -> ended
       | _ when column < own -> (
         let _ := block_close b (entry - block_entry_size);
         block_align b kind column step_lost
@@ -366,13 +369,13 @@ let block_follow :=
 let block_let :=
   | (b : bytes) (entry before : u32) (place : block_place) : u32 -> match place with
     | step_inside -> block_bind     b entry before
-    | step_first  -> block_set_head b entry head_binding
+    | step_first  -> block_set_local b entry
     | step_lost   -> block_bind     b entry before
 
 let block_bind :=
   | (b : bytes) (entry before : u32) : u32 -> match before with
-    | 40 -> block_set_head b entry head_binding
-    | 59 -> block_set_head b entry head_binding
+    | 40 -> block_set_local b entry
+    | 59 -> block_set_local b entry
     | _ when block_within b entry -> (
       let group := block_close b (block_group b entry);
       let _     := block_clear b group;
@@ -455,7 +458,7 @@ let block_bar :=
       | _ when block_head b entry = head_clause -> 0
       | _ when 0 < block_head b entry           -> block_short b entry line
       | 0 when block_listed b entry -> block_clause b entry (block_bars b entry) 0
-      | 0 -> 0
+      | 0 when opposite (block_yields_bar b entry) -> 0
       | _ -> block_sibling b entry line
   )
 
@@ -559,6 +562,7 @@ let block_leave_head :=
 // A new step or element has no clause list and no head.
 let block_clear :=
   | (b : bytes) (entry : u32) : u32 -> (
+    let _ := block_drop_local b entry;
     let _ := put (b, entry + 9, 0);
     let _ := store_word b (entry + 12) 0;
     block_set_head b entry head_none

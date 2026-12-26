@@ -420,6 +420,7 @@ parsed
 - A hole of a string stays on one line and has no blocks.
 - A group that lacks its closing sign ends at a line that
   [leaves it](unclosed.md). `token_unclosed` marks the place.
+- A `;` in no parentheses [ends no block](ungrouped.md). It is a `token_loose`.
 
 `hidden` tells such a sign from a token of the source. Several tokens can start
 at one offset, where `token_at` gives the last one, which is the one of the
@@ -427,8 +428,8 @@ source if there is any.
 
 ## Recovery
 
-Recovery never scans ahead for an arrow and never consumes the next
-`let`. Each missing node has zero width at the end of the last token
+Recovery scans ahead for an arrow only to tell
+[constructors without parentheses](ungrouped.md) from clauses. It never consumes the next `let`. Each missing node has zero width at the end of the last token
 before it.
 
 | Input | Tree |
@@ -463,6 +464,7 @@ before it.
 | `let f :=` and `let g := 1` on two lines | the first declaration keeps `(missing value)` |
 | `let f : u32 -> u32` | the declaration keeps `(missing define)` and `(missing value)` |
 | `let x = 1` | `(error =)` stands for the `:=`, and the value stays |
+| `\| x -> a; b` | a group [holds `(missing open)`](ungrouped.md) and both steps |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the
