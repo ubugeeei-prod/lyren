@@ -1,0 +1,378 @@
+// What is left of a traversal: how many items, and the same ones from the back. Items
+// here are below ten, so they are digits behind a 1.
+
+// The number of a refusal, which no other result equals.
+let none := 999999999
+
+let three_words :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _      := write_word region 0 first;
+    let _      := write_word region 1 second;
+    let _      := write_word region 2 third;
+    each_word region
+  )
+
+let every :=
+  | (distance : u32) (source : traversal) : traversal ->
+    match step_by distance source with
+      | striding strides -> strides
+      | zero_stride      -> span 0 0
+
+let around :=
+  | (source : traversal) : traversal -> match cycle source with
+    | cycling_over circle -> circle
+    | not_cyclable        -> span 0 0
+
+let scalars :=
+  | (region : bytes) : traversal -> match from_utf8 region with
+    | utf8_error _ -> span 0 0
+    | text_ok view -> text_chars view
+
+// The digits of a text as numbers.
+let digits_of :=
+  | (region : bytes) : traversal -> scalars region |> map (distance_to 48)
+
+let item_at :=
+  | (n : u32) (source : traversal) : u32 -> match nth_item n source with
+    | some_item value -> value
+    | no_item         -> none
+    | item_failed _   -> none + 1
+
+// The source once so many items are out.
+let past :=
+  | (count : u32) (source : traversal) : traversal -> match count with
+    | 0 -> source
+    | _ -> (
+      let step (kind, _, rest) := next source;
+      match kind with
+        | emitted    -> past (count - 1) rest
+        | skipped    -> past count rest
+        | done       -> rest
+        | overflowed -> rest
+    )
+
+// The least items, the most items and the exact number as three digits. An 8 stands for
+// more than seven, and a 9 says that there is no bound or no exact number.
+let sizes :=
+  | (source : traversal) : u32 -> (
+    let exact_digit := match exact_remaining source with
+      | exactly count -> digit_for count
+      | not_exact     -> 9;
+    bounds_of (size_hint source) * 10 + exact_digit
+  )
+
+let bounds_of :=
+  | (hint (lower, upper) : hint) : u32 -> match upper with
+    | bounded most -> digit_for lower * 10 + digit_for most
+    | unbounded    -> digit_for lower * 10 + 9
+
+let least :=
+  | (source : traversal) : u32 -> (
+    let hint (lower, _) := size_hint source;
+    lower
+  )
+
+// The least and the most pairs, items with a number, and items behind a look.
+let pairs_left :=
+  | (pairs : zipped) : u32 -> zip_hint pairs |> bounds_of
+
+let numbers_left :=
+  | (source : enumerated) : u32 -> enumerate_hint source |> bounds_of
+
+let held_left :=
+  | (source : peekable) : u32 -> peeked_hint source |> bounds_of
+
+// The same of a zip after so many pulls.
+let pairs_past :=
+  | (count : u32) (pairs : zipped) : u32 -> match count with
+    | 0 -> pairs_left pairs
+    | _ -> (
+      let pair_step (_, _, _, rest) := next_pair pairs;
+      pairs_past (count - 1) rest
+    )
+
+let looked :=
+  | (source : peekable) : peekable -> (
+    let peek_step (_, _, held) := peek source;
+    held
+  )
+
+let taken :=
+  | (source : peekable) : peekable -> (
+    let peek_step (_, _, rest) := next_peeked source;
+    rest
+  )
+
+// How many pairs there are, or both lengths behind a 1 if they differ.
+let paired_exactly :=
+  | (left right : traversal) : u32 -> match zip_exact right left with
+    | zipped_exactly (_, count)     -> count
+    | lengths_differ (ours, theirs) -> 1000 + ours * 10 + theirs
+    | length_unknown                -> 2000
+
+let digit_for :=
+  | (count : u32) : u32 -> match count with
+    | _ when count < 8 -> count
+    | _                -> 8
+
+let backward :=
+  | (source : traversal) : traversal -> match reverse source with
+    | reversed turned  -> turned
+    | not_double_ended -> span 0 0 |> map (scaled 0)
+
+let backwards :=
+  | (source : traversal) : u32 -> match reverse source with
+    | reversed turned  -> spelled turned
+    | not_double_ended -> none
+
+let spelled :=
+  | (source : traversal) : u32 -> match fold_left append_digit 1 source with
+    | sunk number   -> number
+    | sink_failed _ -> none
+
+let count_back :=
+  | (source : traversal) : u32 -> backward source |> drained_count
+
+// How many items a traversal really has left.
+let drained_count :=
+  | (source : traversal) : u32 -> match count_items source with
+    | tallied total  -> total
+    | count_failed _ -> none
+
+// How many pulls all items take from the back, without the one that ends them.
+let pulls_back :=
+  | (source : traversal) : u32 -> (
+    let tally := alloc 4;
+    let _     := counting tally source |> count_back;
+    pulls tally - 1
+  )
+
+// 1 for a traversal without a back.
+let refuses :=
+  | (source : traversal) : u32 -> match reverse source with
+    | reversed _       -> 0
+    | not_double_ended -> 1
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "knows how many items a source has left"
+    | expect (span 2 7 |> sizes) to_be 555
+    | expect (span 2 7 |> past 2 |> sizes) to_be 333
+    | expect (span 7 2 |> sizes) to_be 0
+    | expect (three_words 4 7 4 |> past 1 |> sizes) to_be 222
+    | expect (span 2 7 |> backward |> past 2 |> sizes) to_be 333
+    | expect (span 5 5 |> backward |> sizes) to_be 0
+    | expect (three_words 4 7 4 |> backward |> past 1 |> sizes) to_be 222
+    | expect (scalars "abcd"  |> sizes) to_be 149
+    | expect (scalars "abcde" |> sizes) to_be 259
+    | expect (scalars "abcde" |> past 1 |> sizes) to_be 149
+    | expect (scalars "abcde" |> backward |> past 1 |> sizes) to_be 149
+    | expect (scalars "" |> sizes) to_be 9
+
+  | it "knows what a stage without state leaves"
+    | expect (span 2 7 |> map squared |> sizes) to_be 555
+    | expect (span 2 7 |> counting (alloc 4) |> sizes) to_be 555
+    | expect (span 2 7 |> filter   (below 4) |> sizes) to_be 59
+    | expect (span 2 7 |> filter_map squared |> sizes) to_be 59
+    | expect (span 1 3 |> around |> sizes) to_be 899
+    | expect (span 3 3 |> around |> sizes) to_be 0
+    | expect (span 1 3 |> filter (below 2) |> around |> sizes) to_be 99
+    | expect (span 3 3 |> filter (below 2) |> around |> sizes) to_be 9
+    | expect (span 1 3 |> around |> filter (below 2) |> around |> sizes) to_be 99
+
+  | it "knows what a stage with state leaves"
+    | expect (span 2 7 |> take 3 |> sizes) to_be 333
+    | expect (span 2 7 |> take 9 |> sizes) to_be 555
+    | expect (span 2 7 |> take 3 |> past 1 |> sizes) to_be 222
+    | expect (span 2 7 |> filter (below 4) |> take 3 |> sizes) to_be 39
+    | expect (span 2 7 |> filter (below 4) |> take 0 |> sizes) to_be 0
+    | expect (span 1 3 |> around |> take 3 |> sizes) to_be 339
+    | expect (span 2 7 |> skip 2 |> sizes) to_be 333
+    | expect (span 2 7 |> skip 2 |> past 1 |> sizes) to_be 222
+    | expect (span 2 7 |> skip 9 |> sizes) to_be 0
+    | expect (span 1 3 |> around |> skip 2 |> sizes) to_be 899
+    | expect (span 2 7 |> filter (below 4) |> skip 2 |> sizes) to_be 39
+    | expect (span 2 7 |> take_while (below 4) |> sizes) to_be 59
+    | expect (span 2 7 |> take_while (below 4) |> past 3 |> sizes) to_be 0
+    | expect (span 2 7 |> skip_while (below 4) |> sizes) to_be 59
+    | expect (span 2 7 |> skip_while (below 4) |> past 1 |> sizes) to_be 222
+    | expect (span 0 5 |> map_while (scaled 2147483648) |> sizes) to_be 59
+    | expect (span 0 5 |> map_while (scaled 2147483648) |> past 3 |> sizes) to_be 0
+    | expect (span 1 5 |> scan minus_item 3 |> sizes) to_be 49
+    | expect (span 1 5 |> scan minus_item 3 |> past 3 |> sizes) to_be 0
+
+  | it "knows how many items are left of strides, parts and expansions"
+    | expect (span 1 6 |> every 2 |> sizes) to_be 333
+    | expect (span 1 7 |> every 2 |> sizes) to_be 333
+    | expect (span 1 6 |> every 2 |> past 1 |> sizes) to_be 222
+    | expect (span 1 6 |> every 2 |> past 3 |> sizes) to_be 0
+    | expect (span 1 6 |> filter (below 4) |> every 2 |> sizes) to_be 39
+    | expect (span 1 3 |> around |> every 2 |> sizes) to_be 899
+    | expect (span 0 2 |> chain (span 7 9) |> sizes) to_be 444
+    | expect (span 0 2 |> chain (span 7 9) |> past 1 |> sizes) to_be 333
+    | expect (span 0 2 |> chain (span 7 9) |> past 3 |> sizes) to_be 111
+    | expect (span 0 2 |> filter (below 1) |> chain (span 7 9) |> sizes) to_be 249
+    | expect (span 0 2 |> chain (span 7 9 |> filter (below 1)) |> sizes) to_be 249
+    | expect (span 0 2 |> chain (around (span 7 9)) |> sizes) to_be 899
+    | expect (span 0 4294967295 |> chain (span 0 1) |> sizes) to_be 899
+    | expect (span 0 4294967294 |> chain (span 0 1) |> sizes) to_be 888
+    | expect (span 1 4 |> flat_map up_to |> sizes) to_be 99
+    | expect (span 1 4 |> flat_map up_to     |> past 2 |> sizes) to_be 199
+    | expect (span 1 4 |> flat_map up_to     |> past 4 |> sizes) to_be 222
+    | expect (span 1 4 |> flat_map down_from |> past 2 |> sizes) to_be 199
+    | expect (span 1 4 |> flat_map down_from |> past 4 |> sizes) to_be 222
+    | expect (around (span 1 4) |> flat_map up_to |> past 2 |> sizes) to_be 199
+    | expect (span 1 4 |> flat_map (repeated 2) |> sizes) to_be 666
+    | expect (span 1 4 |> flat_map (repeated 2) |> past 1 |> sizes) to_be 555
+    | expect (span 1 4 |> filter (below 3) |> flat_map (repeated 2) |> sizes) to_be 69
+    | expect (span 0 2 |> flat_map (repeated 2147483648) |> sizes) to_be 899
+    | expect (span 0 2 |> flat_map (repeated 4294967295) |> past 1 |> sizes) to_be 899
+    | expect (span 0 3 |> flat_map (repeated 1431655765) |> sizes) to_be 888
+    | expect (around (span 0 3) |> flat_map (repeated 2) |> sizes) to_be 899
+
+  | it "turns the longest span around without losing an item"
+    | expect (span 0 4294967295 |> backward |> item_at 0) to_be 4294967294
+    | expect (span 0 4294967295 |> skip  0 |> backward |> item_at 0) to_be 4294967294
+    | expect (span 0 4294967295 |> every 2 |> backward |> item_at 0) to_be 4294967294
+    | expect (span 0 4294967295 |> backward |> every 2 |> backward |> item_at 0) to_be 0
+
+  | it "stops the least number at the largest word"
+    | expect (span 1 3 |> around |> least) to_be 4294967295
+    | expect (span 0 4294967295 |> chain (span 0 9) |> least) to_be 4294967295
+    | expect (span 0 2 |> flat_map (repeated 2147483649) |> least) to_be 4294967295
+    | expect (around (span 1 3) |> skip 5 |> least) to_be 4294967290
+
+  | it "knows how many pairs are left"
+    | expect (span 1 4 |> zip (span 5 7) |> pairs_left) to_be 22
+    | expect (span 1 3 |> zip (span 5 9) |> pairs_left) to_be 22
+    | expect (span 1 3 |> zip (around (span 5 9)) |> pairs_left) to_be 22
+    | expect (around (span 1 3) |> zip (span 5 9) |> pairs_left) to_be 44
+    | expect (around (span 1 3) |> zip (around (span 5 9)) |> pairs_left) to_be 89
+    | expect (span 1 6 |> zip (span 5 8 |> filter (below 7)) |> pairs_left) to_be 3
+
+    // The right side skips here, so the second item of the left one is held.
+    | expect (span 1 4 |> zip (every 2 (span 0 9)) |> pairs_past 2) to_be 22
+
+  | it "knows how many numbered or held items are left"
+    | expect (span 2 7 |> enumerate |> numbers_left) to_be 55
+    | expect (enumerated (span 2 7, 4294967293) |> numbers_left) to_be 22
+    | expect (enumerated (around (span 2 7), 4294967293) |> numbers_left) to_be 22
+    | expect (span 2 7 |> peekable_of |> held_left) to_be 55
+    | expect (span 2 7 |> peekable_of |> looked |> held_left) to_be 55
+    | expect (span 2 7 |> peekable_of |> taken  |> held_left) to_be 44
+    | expect (span 2 2 |> peekable_of |> looked |> held_left) to_be 0
+    | expect (span 2 7 |> map squared |> peekable_of |> looked |> held_left) to_be 55
+
+  | it "pairs two sides of one length"
+    | expect (paired_exactly (span 1 4) (span 5 8)) to_be 3
+    | expect (paired_exactly (span 1 4) (span 5 9)) to_be 1034
+    | expect (paired_exactly (span 1 4) (span 5 7)) to_be 1032
+    | expect (paired_exactly (scalars "abc") (span 5 8)) to_be 2000
+    | expect (paired_exactly (span 1 4) (scalars "abc")) to_be 2000
+
+  | it "turns a source around"
+    | expect (span 1 5 |> backwards) to_be 14321
+    | expect (span 1 5 |> past 1 |> backwards) to_be 1432
+    | expect (span 5 1 |> backwards) to_be 1
+    | expect (three_words 4 7 2 |> backwards) to_be 1274
+    | expect (three_words 4 7 2 |> past 1 |> backwards) to_be 127
+    | expect (digits_of "1234" |> backwards) to_be 14321
+    | expect (digits_of "1234" |> past 1 |> backwards) to_be 1432
+
+    // Once more, with an item out on the way back.
+    | expect (span 1 5 |> past 1 |> backward |> past 1 |> backwards) to_be 123
+    | expect (three_words 4 7 2 |> backward |> past 1 |> backwards) to_be 147
+    | expect (digits_of "1234" |> past 1 |> backward |> past 1 |> backwards) to_be 123
+
+  | it "turns stages without state around"
+    | expect (span 1 5 |> map    (increased_by 2) |> backwards) to_be 16543
+    | expect (span 1 7 |> filter (multiple_of  2) |> backwards) to_be 1642
+    | expect (three_words 2 0 3 |> filter_map (scaled 2147483648) |> backwards) to_be 10
+    | expect (span 7 9 |> filter_map (increased_by 4294967288) |> count_back) to_be 1
+    | expect (span 1 5 |> counting (alloc 4) |> backwards) to_be 14321
+    | expect (span 1 5 |> pulls_back) to_be 4
+
+  | it "turns a take or a skip around over an exact input"
+    | expect (span 1 9 |> take 3 |> backwards) to_be 1321
+    | expect (span 1 9 |> take 3 |> past 1 |> backwards) to_be 132
+    | expect (span 1 4 |> take 9 |> backwards) to_be 1321
+    | expect (span 1 9 |> skip 5 |> backwards) to_be 1876
+    | expect (span 1 4 |> skip 9 |> backwards) to_be 1
+    | expect (span 5 7 |> take 3 |> backwards) to_be 165
+    | expect (span 6 1 |> take 3 |> backwards) to_be 1
+    | expect (span 1 9 |> skip 2 |> take 3 |> backwards) to_be 1543
+    | expect (span 1 9 |> take 5 |> skip 3 |> backwards) to_be 154
+    | expect (three_words 4 7 2 |> take 2 |> backwards) to_be 174
+    | expect (three_words 4 7 2 |> skip 1 |> backwards) to_be 127
+    | expect (span 1 9 |> backward |> take 3 |> backwards) to_be 1678
+    | expect (span 1 9 |> backward |> skip 5 |> backwards) to_be 1123
+    | expect (three_words 4 7 2 |> backward |> take 2 |> backwards) to_be 172
+    | expect (three_words 4 7 2 |> backward |> skip 1 |> backwards) to_be 147
+    | expect (span 1 4 |> backward |> take 9 |> backwards) to_be 1123
+    | expect (span 1 4 |> backward |> skip 9 |> backwards) to_be 1
+    | expect (span 5 7 |> backward |> take 3 |> backwards) to_be 156
+    | expect (span 9 5 |> backward |> take 3 |> backwards) to_be 1
+    | expect (span 1 5 |> map (increased_by 1) |> take 2 |> backwards) to_be 132
+    | expect (span 1 5 |> counting (alloc 4) |> skip 2 |> backwards) to_be 143
+    | expect (span 1 9 |> take 5 |> filter     (multiple_of  2) |> backwards) to_be 142
+    | expect (span 1 9 |> take 3 |> map        (increased_by 1) |> backwards) to_be 1432
+    | expect (span 1 9 |> take 3 |> filter_map (increased_by 1) |> backwards) to_be 1432
+    | expect (span 1 9 |> take 3 |> counting   (alloc        4) |> backwards) to_be 1321
+
+  | it "turns two parts around"
+    | expect (span 1 3 |> chain (span 7 9) |> backwards) to_be 18721
+    | expect (span 1 3 |> chain (span 7 9) |> past 1 |> backwards) to_be 1872
+    | expect (span 1 3 |> chain (span 7 9) |> past 3 |> backwards) to_be 18
+    | expect (span 1 3 |> chain (span 7 9) |> backward |> past 3 |> backwards) to_be 11
+    | expect (span 1 9 |> take 2 |> chain (span 7 9) |> backwards) to_be 18721
+    | expect (span 1 3 |> chain (span 5 9 |> take 2) |> backwards) to_be 16521
+    | expect (span 1 9 |> take 2 |> chain (span 5 9 |> skip 2) |> backwards) to_be 18721
+    | expect (span 1 3 |> chain (span 5 9 |> take 2) |> past 3 |> backwards) to_be 16
+    | expect (span 1 3 |> chain (three_words 4 7 2 |> past 1) |> backwards) to_be 12721
+
+  | it "turns strides around from their last item"
+    | expect (span 1 9 |> every 3 |> backwards) to_be 1741
+    | expect (span 1 8 |> every 3 |> backwards) to_be 1741
+    | expect (span 1 7 |> every 3 |> backwards) to_be 141
+    | expect (span 1 9  |> every 3 |> past  1 |> backwards) to_be 174
+    | expect (span 1 10 |> every 3 |> past  3 |> backwards) to_be 1
+    | expect (span 1 9  |> take  6 |> every 2 |> backwards) to_be 1531
+    | expect (three_words 4 7 2 |> every 2 |> backwards) to_be 124
+    | expect (span 1 9 |> backward |> every 3 |> backwards) to_be 1258
+    | expect (three_words 4 7 2 |> backward |> every 2 |> backwards) to_be 142
+    | expect (span 1 9 |> every 3 |> past  2 |> backwards) to_be 17
+    | expect (span 1 9 |> past  1 |> every 3 |> backwards) to_be 1852
+    | expect (three_words 4 7 2 |> past 1 |> every 3 |> backwards) to_be 17
+    | expect (three_words 4 7 2 |> past 1 |> backward |> every 3 |> backwards) to_be 12
+    | expect (span 1 9 |> map (increased_by 1) |> every 3 |> backwards) to_be 1852
+    | expect (span 1 9 |> counting (alloc 4) |> every 3 |> backwards) to_be 1741
+
+  | it "turns expansions around, the current one last"
+    | expect (span 1 4 |> flat_map up_to |> backwards) to_be 1210100
+    | expect (span 1 4 |> flat_map up_to |> past 2 |> backwards) to_be 12101
+    | expect (span 3 5 |> flat_map up_to |> past 1 |> backwards) to_be 1321021
+    | expect (span 1 4 |> flat_map down_from |> backwards) to_be 1012010
+    | expect (span 1 4 |> flat_map down_from |> past 2 |> backwards) to_be 10120
+    | expect (span 3 5 |> flat_map down_from |> past 1 |> backwards) to_be 1012301
+    | expect (span 1 4 |> flat_map (repeated 2) |> backwards) to_be 1332211
+    | expect (span 1 4 |> flat_map (repeated 3) |> past 1 |> backwards) to_be 133322211
+    | expect (span 1 9 |> take 2 |> flat_map (repeated 2) |> backwards) to_be 12211
+
+  | it "refuses to turn what has no back"
+    | expect (span 1 5 |> filter (below 4) |> take 2 |> refuses) to_be 1
+    | expect (span 1 5 |> filter_map squared |> skip 2 |> refuses) to_be 1
+    | expect (scalars "ab" |> take 1 |> refuses) to_be 1
+    | expect (scalars "ab" |> backward |> take 1 |> refuses) to_be 1
+    | expect (span 1 5 |> skip_while (below 4) |> refuses) to_be 1
+    | expect (span 1 5 |> map_while squared |> refuses) to_be 1
+    | expect (span 1 5 |> scan minus_item 9 |> refuses) to_be 1
+    | expect (span 1 5 |> around |> refuses) to_be 1
+    | expect (span 1 5 |> filter     (below 4) |> every    2     |> refuses) to_be 1
+    | expect (span 1 5 |> skip_while (below 4) |> flat_map up_to |> refuses) to_be 1
+    | expect (scalars "ab" |> take 1 |> map squared |> refuses) to_be 1
+    | expect (scalars "ab" |> take 1 |> chain (span 1 3) |> refuses) to_be 1
+    | expect (span 1 3 |> chain (scalars "ab" |> take 1) |> refuses) to_be 1
+    | expect (span 1 3 |> chain (around (span 1 3)) |> refuses) to_be 1
+)

@@ -1,0 +1,249 @@
+// The consumers of a traversal: what each finds, at which failure it stops, and how
+// many pulls that takes. Items here are below ten.
+
+let three_words :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _      := write_word region 0 first;
+    let _      := write_word region 1 second;
+    let _      := write_word region 2 third;
+    each_word region
+  )
+
+// The items 1, 2 and 3 fit into a word 2^30 times as large, and 4 does not.
+let grown :=
+  | (source : traversal) : traversal -> map (scaled 1073741824) source
+
+let evens :=
+  | (source : traversal) : traversal -> filter (multiple_of 2) source
+
+let one :=
+  | (result : item_result) : u32 -> match result with
+    | some_item word      -> word
+    | no_item             -> 1001
+    | item_failed failure -> failed_at failure
+
+let failed_at :=
+  | (failure : traversal_failure) : u32 -> match failure with
+    | item_overflow word -> 2000 + word
+    | sink_overflow word -> 3000 + word
+    | region_full count  -> 4000 + count
+
+let sought :=
+  | (result : search) : u32 -> match result with
+    | first_match word      -> word
+    | no_match              -> 1001
+    | search_failed failure -> failed_at failure
+
+// 1 if the claim is true, and 0 if not.
+let told :=
+  | (result : any_result) : u32 -> match result with
+    | confirmed             -> 1
+    | refuted               -> 0
+    | answer_failed failure -> failed_at failure
+
+let summed :=
+  | (result : folded) : u32 -> match result with
+    | sunk word           -> word
+    | sink_failed failure -> failed_at failure
+
+let counted_as :=
+  | (result : item_count) : u32 -> match result with
+    | tallied count        -> count
+    | count_failed failure -> failed_at failure
+
+let count_passing :=
+  | (test : word_test) (source : traversal) : u32 ->
+    filter test source |> count_items |> counted_as
+
+let order_of :=
+  | (result : compared) : u32 -> match result with
+    | compare_failed failure -> failed_at failure
+    | ordered order -> match order with
+      | less    -> 1
+      | equal   -> 2
+      | greater -> 3
+
+let kept_in :=
+  | (result : gathered) : u32 -> match result with
+    | collected items        -> digits_in 0 0 items
+    | collect_failed failure -> failed_at failure
+
+let digits_in :=
+  | (index number : u32) (items : words) : u32 -> match word_count items - index with
+    | 0 -> number
+    | _ -> digits_in (index + 1) (number * 10 + word_at items index) items
+
+// The items that passed, a 0, and the others.
+let parts :=
+  | (result : parted) : u32 -> match result with
+    | partitioned (ours, others) -> digits_in 0 (digits_in 0 0 ours * 10) others
+    | partition_failed failure   -> failed_at failure
+
+// The digits that a filling stored, behind how it ended: 1 full, 2 at the end of the
+// source, 3 at a failure, whose word stands before the digits.
+let filling :=
+  | (slots : bytes) (source : traversal) : u32 -> match fill_into slots source with
+    | filled (count, _) -> digits_in 0 1 (words (slots, count))
+    | drained count     -> digits_in 0 2 (words (slots, count))
+    | fill_failed (count, failure) -> (
+      let number := failed_at failure;
+      digits_in 0 number (words (slots, count))
+    )
+
+// The first item that a filling left in its source.
+let left_after :=
+  | (slots : bytes) (source : traversal) : u32 -> match fill_into slots source with
+    | filled (_, rest) -> nth_item 0 rest |> one
+    | drained _        -> none
+    | fill_failed _    -> none
+
+let none := 999999999
+
+// The answers of ne, eq, lt, le, gt and ge as the digits of a word behind a 2.
+let relations :=
+  | (left right : traversal) : u32 -> (
+    let same     := equal_items right left |> told;
+    let unlike   := unequal_items right left |> told;
+    let under    := less_items right left |> told;
+    let up_to_it := less_or_equal_items right left |> told;
+    let above    := greater_items right left |> told;
+    let from_it  := greater_or_equal_items right left |> told;
+    let first    := (20 + unlike) * 100 + same * 10 + under;
+    first * 1000 + up_to_it * 100 + above * 10 + from_it
+  )
+
+// How many pulls a search for a word takes, behind what it finds.
+let pulls_to :=
+  | (word : u32) (source : traversal) : u32 -> (
+    let tally := alloc 4;
+    let place := counting tally source |> position_of (equal_to word) |> one;
+    place * 100 + pulls tally
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "collects the items, or says why not"
+    | expect (span 1 8 |> evens |> collect |> kept_in) to_be 246
+    | expect (span 2 9 |> grown |> collect |> kept_in) to_be 2004
+    | expect (span 1 9 |> collect |> kept_in) to_be 12345678
+    | expect (span 1 4 |> collect_in (alloc 11) |> kept_in) to_be 4002
+    | expect (span 1 3 |> collect_in (alloc 11) |> kept_in) to_be 12
+
+  | it "folds from a start, over skips and up to a failure"
+    | expect (span 1 6 |> math_sum sum_sink     100 |> summed) to_be 115
+    | expect (span 1 6 |> math_sum product_sink 0   |> summed) to_be 0
+    | expect (span 1 9 |> evens |> math_sum sum_sink 0 |> summed) to_be 20
+    | expect (span 1 9 |> math_sum sum_sink 4294967290 |> summed) to_be 3003
+    | expect (span 1 9 |> grown |> math_sum sum_sink 0 |> summed) to_be 3221228472
+    | expect (span 4 9 |> grown |> math_sum sum_sink 0 |> summed) to_be 2004
+    | expect (span 1 4 |> fold_left minus_item 9 |> summed) to_be 3
+    | expect (span 1 9 |> evens |> fold_left append_digit 1 |> summed) to_be 12468
+    | expect (span 2 9 |> fold_left minus_item   6         |> summed) to_be 3004
+    | expect (span 5 6 |> fold_left append_digit 429496729 |> summed) to_be 4294967295
+    | expect (span 0 9 |> fold_left append_digit 429496730 |> summed) to_be 3000
+    | expect (span 4 9 |> grown |> fold_left minus_item 6 |> summed) to_be 2004
+
+  | it "reduces from the first item"
+    | expect (three_words 9 2 3 |> reduce_items minus_item |> one) to_be 4
+    | expect (span 1 6 |> evens |> reduce_items append_digit |> one) to_be 24
+    | expect (span 7 7 |> reduce_items minus_item |> one) to_be 1001
+    | expect (span 2 5 |> reduce_items minus_item |> one) to_be 3003
+    | expect (span 4 9 |> grown |> reduce_items minus_item |> one) to_be 2004
+
+  | it "fills the slots of its caller"
+    | expect (span 1 9 |> filling (alloc 12)) to_be 1123
+    | expect (span 1 9 |> evens |> filling (alloc 12)) to_be 1246
+    | expect (span 1 3 |> filling (alloc 12)) to_be 212
+    | expect (span 1 4 |> filling (alloc 12)) to_be 1123
+    | expect (span 1 4 |> filling (alloc 3))  to_be 1
+    | expect (span 4 9 |> grown |> filling (alloc 12)) to_be 2004
+    | expect (span 1 9 |> left_after (alloc 12)) to_be 4
+    | expect (span 5 9 |> left_after (alloc 3))  to_be 5
+
+  | it "counts items and not skips"
+    | expect (span 1 9 |> evens |> count_items |> counted_as) to_be 4
+    | expect (span 1 9 |> grown |> count_items |> counted_as) to_be 2004
+
+  | it "finds the first item, the last one and one by its number"
+    | expect (span 1 9 |> evens |> find_item (at_least 3) |> sought) to_be 4
+    | expect (span 1 9 |> find_item (at_least 9) |> sought) to_be 1001
+    | expect (span 2 9 |> grown |> find_item (below 9) |> sought) to_be 2004
+    | expect (three_words 9 7 0 |> find_map (scaled 1000000000) |> sought) to_be 0
+    | expect (span 5 9 |> find_map (scaled 1000000000) |> sought) to_be 1001
+    | expect (span 1 9 |> evens |> find_map squared |> sought) to_be 4
+    | expect (span 4 9 |> grown |> find_map squared |> sought) to_be 2004
+    | expect (span 1 9 |> last_item |> one) to_be 8
+    | expect (span 1 8 |> evens |> last_item |> one) to_be 6
+    | expect (span 1 1 |> last_item |> one) to_be 1001
+    | expect (span 1 9 |> grown |> last_item |> one) to_be 2004
+    | expect (span 1 9 |> evens |> nth_item 2 |> one) to_be 6
+    | expect (span 1 4 |> nth_item 3 |> one) to_be 1001
+    | expect (span 2 9 |> grown |> nth_item 2 |> one) to_be 2004
+    | expect (span 1 9 |> evens |> position_of (equal_to 6) |> one) to_be 2
+    | expect (span 1 9 |> position_of (equal_to 9) |> one) to_be 1001
+    | expect (span 2 9 |> grown |> position_of (equal_to 9) |> one) to_be 2004
+    | expect (span 1 9 |> pulls_to 3) to_be 203
+    | expect (span 1 9 |> pulls_to 1) to_be 1
+
+  | it "tests against zero and against the item itself"
+    | expect (span 0 3 |> count_passing (multiple_of 0)) to_be 1
+    | expect (span 0 9 |> count_passing (equal_to    4)) to_be 1
+    | expect (span 0 9 |> count_passing (at_least    4)) to_be 5
+    | expect (span 0 9 |> count_passing (below       4)) to_be 4
+
+  | it "answers for all items and for one"
+    | expect (span 1 9 |> evens |> all_items (multiple_of 2) |> told) to_be 1
+    | expect (span 1 9 |> all_items (below 8) |> told) to_be 0
+    | expect (span 1 1 |> all_items (below 0) |> told) to_be 1
+    | expect (span 2 9 |> grown |> all_items (at_least 9) |> told) to_be 2004
+    | expect (span 1 9 |> any_item (equal_to 8) |> told) to_be 1
+    | expect (span 1 1 |> any_item (at_least 0) |> told) to_be 0
+    | expect (span 2 9 |> grown |> any_item (below 9) |> told) to_be 2004
+
+  | it "takes the first of the smallest keys and the last of the largest"
+    | expect (three_words 3 5 4 |> max_by_key (distance_to 4) |> one) to_be 5
+    | expect (three_words 3 5 9 |> min_by_key (distance_to 4) |> one) to_be 3
+    | expect (three_words 9 5 3 |> min_by_key (distance_to 4) |> one) to_be 5
+    | expect (three_words 9 5 3 |> max_by_key (distance_to 4) |> one) to_be 9
+    | expect (span 1 9 |> evens |> max_by_key (distance_to 9) |> one) to_be 2
+    | expect (span 1 1 |> max_by_key squared |> one) to_be 1001
+    | expect (span 2 9 |> max_by_key (scaled 1000000000) |> one) to_be 2005
+    | expect (span 5 9 |> min_by_key (scaled 1000000000) |> one) to_be 2005
+    | expect (span 4 9 |> grown |> min_by_key (distance_to 9) |> one) to_be 2004
+    | expect (span 2 9 |> grown |> min_by_key (distance_to 9) |> one) to_be 2004
+    | expect (span 2 9 |> evens |> min_item |> one) to_be 2
+    | expect (span 2 9 |> evens |> max_item |> one) to_be 8
+    | expect (three_words 0 1 0 |> max_item |> one) to_be 1
+    | expect (span 4 9 |> grown |> max_item |> one) to_be 2004
+    | expect (span 2 9 |> grown |> min_item |> one) to_be 2004
+
+  | it "orders two traversals"
+    | expect (span 1 5 |> evens |> compare_items (evens (span 1 5)) |> order_of) to_be 2
+    | expect (span 1 5 |> evens |> compare_items (span 2 3) |> order_of) to_be 3
+    | expect (span 1 5 |> compare_items (span 1 4) |> order_of) to_be 3
+    | expect (span 1 5 |> compare_items (span 2 3) |> order_of) to_be 1
+    | expect (span 4 9 |> grown |> compare_items (span 1 4) |> order_of) to_be 2004
+    | expect (span 1 4 |> compare_items (grown (span 4 9)) |> order_of) to_be 2004
+    | expect (span 1 1 |> compare_items (grown (span 4 9)) |> order_of) to_be 2004
+    | expect (relations (span 1 4) (span 1 4)) to_be 2010101
+    | expect (relations (span 1 4) (span 1 5)) to_be 2101100
+    | expect (relations (span 2 4) (span 1 5)) to_be 2100011
+    | expect (span 1 4 |> equal_items (grown (span 4 9)) |> told) to_be 2004
+    | expect (span 1 4 |> less_or_equal_items (grown (span 4 9)) |> told) to_be 2004
+
+  | it "knows what is sorted"
+    | expect (span 1 9 |> evens |> is_sorted |> told) to_be 1
+    | expect (three_words 0 0 1 |> is_sorted |> told) to_be 1
+    | expect (span 2 9 |> grown |> is_sorted |> told) to_be 2004
+    | expect (three_words 9 5 4 |> is_sorted_by_key (distance_to 9) |> told) to_be 1
+    | expect (three_words 4 5 9 |> is_sorted_by_key (distance_to 9) |> told) to_be 0
+
+  | it "parts the items that pass a test from the others"
+    | expect (span 1 6 |> partition (multiple_of 2) |> parts) to_be 240135
+    | expect (span 1 9 |> partition (at_least    1) |> parts) to_be 123456780
+    | expect (span 1 9 |> partition (below       1) |> parts) to_be 12345678
+    | expect (span 1 9 |> evens |> partition (below 5) |> parts) to_be 24068
+    | expect (span 1 9 |> grown |> partition (below 5) |> parts) to_be 2004
+)
