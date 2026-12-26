@@ -297,4 +297,10 @@ in this repository. The old advice about the column repaired none of them, and f
 the new message repairs all.
 
 Next: `unlisted_effect` with 17, then `owned_text`, `unseen_end` and `wrong_argument`
-with 20.
+with 20. It says `The body has an effect that its type does not name` and leaves out
+which one. The judges took a point each off *cause*, *place* and *action*, and one took
+both off *action*. The words for such an effect are there: `row_text` in
+[reasons.lyr](../../lyren/lsp/reasons.lyr) writes `Write / log behind the result type` if
+the checker also notes the type of the body. Here it only notes the written one,
+`slice u32 -> u32 -> () / log`, so the way to start is the
+[reason](../../lyren/elaborate/README.md#reasons) `row`.
