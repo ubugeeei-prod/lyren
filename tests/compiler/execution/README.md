@@ -357,8 +357,8 @@ Each case changes one thing next to a row or another case.
 | [bound_unread](cases/bound_unread.lyr) | bound_dangling | Without that use the run completes. |
 | [bound_capture](cases/bound_capture.lyr) | capture | A clause value keeps the `n` it was made with, not a later `n`: 4 + 9. |
 | [bound_inside](cases/bound_inside.lyr) | capture_lend | The lending walk goes past a local inside the clause value, so it still lends `h`. |
-| [bound_hiding](cases/bound_hiding.lyr) | bound_inside | A local inside that takes the owner's name leaves the use untold: `unsupported 5`. |
-| [bound_beside](cases/bound_beside.lyr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
+| [bound_hiding](cases/bound_hiding.lyr) | bound_inside | A local inside that takes the owner's name is what `close` gets, so the outer handle stays with `main`. |
+| [bound_beside](cases/bound_beside.lyr) | bound_hiding | Such a local beside a `mut` input leaves the use untold: `unsupported 5`, not a false conflict. |
 | [bound_future](cases/bound_future.lyr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker rejects it. |
 | [bound_cancelled](cases/bound_cancelled.lyr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
 | [bound_moved_arm](cases/bound_moved_arm.lyr) | bound_cancelled | One arm moves `c`, the other ends a loan it seemed to keep, and a later call takes `c` again: `invalid 1`. The checker rejects it. |

@@ -118,28 +118,64 @@ let captures_type :=
 // Parts of a captured owner. The lending walk of values.lyr meets p.x and p.y := e in a
 // body that did not run yet.
 
-// Whether a place is p.x or p.x.y for the name p.
+// Whether a place is a part of the name p, as p.x, p[i] and p.x[i].y are.
 let starts_part :=
-  | (b : bytes) (name place : u32) : bool -> match node_kind b place = tree_select with
-    | true  -> starts_place b name place
-    | false -> false
+  | (b : bytes) (name place : u32) : bool -> match node_kind b place with
+    | 26 -> starts_place b name (inside_parentheses b (first_child b place))
+    | 30 -> starts_place b name (inside_parentheses b (first_child b place))
+    | _  -> false
 
 let starts_place :=
-  | (b : bytes) (name place : u32) : bool -> (
-    let root := written_root b place;
-    match node_kind b root = tree_name with
-      | true  -> same_name b name root
-      | false -> false
-  )
+  | (b : bytes) (name place : u32) : bool -> match node_kind b place = tree_name with
+    | true  -> same_name b name place
+    | false -> starts_part b name place
 
 // Whether a node writes the name or a part of it, which lends the place. The place keeps
 // its record at such a write, so the capture sees the new value.
 let writes_name :=
-  | (b : bytes) (name node : u32) : bool -> match true with
+  | (b : bytes) (name node : u32) : bool ->
+    match node_with b node tree_assignment role_update with
+      | true  -> starts_place b name (inside_parentheses b (first_child b node))
+      | false -> false
+
+// Whether a node is x := e in the call of a constructor, where x names a field.
+let gives_field :=
+  | (b : bytes) (node : u32) : bool -> match true with
     | _ when node = 0 -> false
     | _ when opposite (node_kind b node = tree_assignment) -> false
-    | _ when opposite (node_detail b node = role_update)   -> false
-    | _ -> starts_place b name (inside_parentheses b (first_child b node))
+    | _ -> opposite (node_detail b node = role_update)
+
+// Whether a statement is let p := e for the name p.
+let hides_name :=
+  | (b : bytes) (name node : u32) : bool -> match node_with b node tree_binding 0 with
+    | false -> false
+    | true  -> (
+      let local := first_child b (first_child b node);
+      match true with
+        | _ when 0 < next_sibling b local                 -> false
+        | _ when opposite (node_kind b local = tree_name) -> false
+        | _                                               -> same_name b name local
+    )
+
+// Whether a node is the label y of a select x.y, which names no local.
+let labels_part :=
+  | (b : bytes) (select node : u32) : bool -> match select with
+    | 0 -> false
+    | _ -> match node_kind b select = tree_select with
+      | true  -> next_sibling b (first_child b select) = node
+      | false -> false
+
+// The use of the name in the indices of such a place, which run each time.
+let use_indices :=
+  | (b v : bytes) (place name node depth : u32) : u32 -> (
+    let inner := inside_parentheses b place;
+    let atom  := first_child b inner;
+    match node_kind b inner with
+      | 26 -> use_indices b v atom name node depth
+      | 30 -> joined_use (use_indices b v atom name node depth)
+        (use_walk b v (next_sibling b atom) name node 0 0 (depth + 1) 1)
+      | _  -> 1
+  )
 
 // What a use that lends and one that only copies a part out give in the walk of a body,
 // see joined_use.
@@ -154,14 +190,15 @@ let lent_use :=
 
 // How a use of a part takes it. A number, a truth value or a text owns nothing,
 // whatever the place holds later, so its use copies it, unless it goes to an input that
-// may write it. Any other part must be lent to an input.
+// may write it. Any other part must be lent to an input. All elements have one type, so
+// the first one tells for any index.
 let part_use :=
   | (b v : bytes) (place head k node : u32) : u32 -> (
-    let whole := held_value b v (written_root b place);
-    let part  := match whole with
-      | 0 -> 0
-      | _ -> place_part b v place whole;
+    let part  := captured_part b v place;
     let lent  := use_here b v head k node = 1;
+    let taken := match copies_path b v place with
+      | true  -> use_copied
+      | false -> use_lent;
     let plain := match true with
       | _ when part = 0              -> false
       | _ when value_kind v part = 3 -> true
@@ -169,10 +206,10 @@ let part_use :=
     match true with
       | _ when part = 0                          -> 0
       | _ when opposite lent                     -> match plain with
-        | true  -> use_copied
+        | true  -> taken
         | false -> 0
       | _ when opposite plain                    -> use_lent
-      | _ when reads_input b v head (k - 1) node -> use_copied
+      | _ when reads_input b v head (k - 1) node -> taken
       | _                                        -> use_lent
   )
 
@@ -238,6 +275,59 @@ let unowned_links :=
           made
         )
     )
+
+// Whether a clause holds a copy of such a part, as the checker has it: every index is a
+// numeral and names an element of an array. With any other index it holds a loan.
+let copies_path :=
+  | (b v : bytes) (place : u32) : bool -> (
+    let inner := inside_parentheses b place;
+    let atom  := first_child b inner;
+    match node_kind b inner with
+      | 26 -> copies_path b v atom
+      | 30 -> (
+        let index := inside_parentheses b (first_child b (next_sibling b atom));
+        let held  := captured_part b v atom;
+        match true with
+          | _ when opposite (node_kind b index = tree_number) -> false
+          | _ when held = 0                                   -> false
+          | _ when opposite (value_kind v held = value_array) -> false
+          | _ -> copies_path b v atom
+      )
+      | _  -> true
+  )
+
+// The value of a part where the clause is made, or zero.
+let captured_part :=
+  | (b v : bytes) (place : u32) : u32 -> (
+    let inner := inside_parentheses b place;
+    let atom  := first_child b inner;
+    match node_kind b inner with
+      | 1  -> held_value b v inner
+      | 26 -> field_of b v (captured_part b v atom) (next_sibling b atom)
+      | 30 -> (
+        let (from, _) := range_bounds b inner;
+        match from with
+          | 0 -> first_held v (captured_part b v atom)
+          | _ -> 0
+      )
+      | _  -> 0
+  )
+
+// The first element of an array or a vector that has a record for each, or zero.
+let first_held :=
+  | (v : bytes) (held : u32) : u32 -> (
+    let array := match held with
+      | 0 -> 0
+      | _ -> match value_kind v held = value_vector with
+        | true  -> value_first v held
+        | false -> held;
+    match true with
+      | _ when array = 0                      -> 0
+      | _ when opposite (whole_array v array) -> 0
+      | _ when stored_array v array           -> 0
+      | _ when value_second v array = 0       -> 0
+      | _ -> value_first v (value_first v array)
+  )
 
 // The use of the name inside the clause value or future at node. A
 // clause's inputs bind nothing of its surroundings, so the walk starts

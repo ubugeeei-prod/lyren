@@ -393,14 +393,15 @@ let input_use :=
       )
   )
 
-// Whether head is an operation of the prelude's cell or of its atomic. Their first
-// argument is lent.
+// Whether head is an operation of the prelude's cell, vector or atomic that is lent an
+// argument, the first one but for vector.push.
 let prelude_set :=
   | (b v : bytes) (head node : u32) : bool -> (
     let atom  := first_child b head;
     let lends := match word_code b atom with
       | 22 -> lends_cell b atom
       | 97 -> names_exchange b atom
+      | 46 -> true
       | 81 -> lends_atomic b (next_sibling b atom)
       | _  -> false;
     match true with
@@ -417,6 +418,7 @@ let position_use :=
     | _ when node_kind b head = tree_name -> input_use b v head k node
     | _ when opposite (node_kind b head = tree_select) -> 0
     | _ when opposite (prelude_set b v head node)      -> 0
+    | _ when word_code b (first_child b head) = word_vector -> vector_use b head k
     | _ when k = 0 -> 1
     | _ when k = 1 -> second_use b (first_child b head)
     | _            -> 0
@@ -445,7 +447,8 @@ let use_here :=
 // so far. Each level of nesting takes one native frame, and the siblings
 // none. When head is an application's head, each argument may be in
 // parentheses, and one in braces is a type, which has no position. A
-// pattern, kind 14, uses nothing unless it spells the name.
+// pattern, kind 14, uses nothing unless it spells the name. In x.y the select is the head. After let of the
+// name itself the siblings mean that local.
 let use_walk :=
   | (b v : bytes) (at name node head k depth seen : u32) : u32 -> (
     let _        := take_steps v 1;
@@ -462,6 +465,7 @@ let use_walk :=
     let found := match true with
       | _ when at = 0 -> 1
       | _ when typed  -> 1
+      | _ when labels_part b head at  -> 1
       | _ when node_kind b place = 14 -> match spelled_in b name (node_start b place)
         (node_end b place) with
           | true  -> 0
@@ -471,17 +475,22 @@ let use_walk :=
         | true  -> lent_use (use_here b v head k node)
       | _ when inner = 0                -> 1
       | _ when awaits_name b name place -> 2
-      | _ when starts_part b name place -> part_use b v place head k node
       | _ when depth = lend_depth       -> 0
-      | _ when writes_name b name place -> joined_use use_lent (use_walk b v
+      | _ when writes_name b name place -> joined_use use_lent (joined_use (use_walk b v
         (next_sibling b inner) name node 0 0 (depth + 1) 1)
+        (use_indices b v inner name node depth))
+      | _ when starts_part b name place -> joined_use (part_use b v place head k node)
+        (use_indices b v place name node depth)
       | _ when node_kind b place = tree_apply ->
         use_walk b v inner name node inner 0 (depth + 1) 1
+      | _ when node_kind b place = tree_select ->
+        use_walk b v inner name node place 0 (depth + 1) 1
       | _ -> use_walk b v inner name node 0 0 (depth + 1) 1;
     let joined := joined_use seen found;
     match true with
       | _ when at = 0     -> seen
       | _ when joined = 0 -> 0
+      | _ when hides_name b name at -> joined
       | _ when typed -> use_walk b v (next_sibling b at) name node head k depth seen
       | _ -> use_walk b v (next_sibling b at) name node head (k + 1) depth joined
   )
