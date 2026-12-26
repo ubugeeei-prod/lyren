@@ -14,8 +14,8 @@ evaluator say of them.
 | slice_failure | A call fails while a slice lends the array of its caller. | `fail zero_divisor` |
 | slice_loop | 100,000 turns that pass a slice on. | `value 250000` |
 | slice_hidden | An index of a `slice u32` that nothing bounds, so the program checks it. | `value 4` |
-| slice_unproved | `xs[n..4]` where nothing bounds `n`. | unsupported expression at `n` |
-| slice_open | `xs[1..n & 3]`, whose bounds nothing compares. | unsupported expression at `1` |
+| slice_unproved | `xs[n..4]` where nothing bounds `n`, so the program checks the range. The checker asks for a row that names the failure. | `value 0` |
+| slice_open | `xs[1..n & 3]`, whose bounds nothing compares, so the program does. The checker asks for a row here too. | `value 0` |
 | slice_past | `xs[1..3]` of two elements. | rejected type at `3` |
 | slice_backwards | `xs[3..2]`. | rejected type at `3` |
 | slice_longer | Two elements for a `slice u32 3`. | rejected type at `xs` |

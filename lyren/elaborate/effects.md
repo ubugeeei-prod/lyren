@@ -209,8 +209,8 @@ in a guard or in the value of a declaration, which have no effects, and in the f
 with which a [handler](handlers.md) answers a request, which may not fail.
 
 The prover answers only when all types are known, so a row that the body gives cannot
-wait for it. Where no row is written, an index, the count of a shift or a number to
-convert gets a check if it is an input or a name of an arm and nothing in scope speaks
+wait for it. Where no row is written, an index, a bound of a range, the count of a shift
+or a number to convert gets a check if it is an input or a name of an arm and nothing in scope speaks
 of its value: `| (i : u32) -> xs[i]` has `fail bounds` in its row, and
 `with attempt (xs[i])` catches it. `| (n : u32) -> u8 n` has `fail out_of_range`. Any
 other place there without a proof is unsupported, and so is one beside a value that has
@@ -222,6 +222,6 @@ what the row of the clause around it names, and a place there gets its check. Th
 an `attempt` without a type tells nothing, since the failures in it fix the type of the
 result.
 
-An index fails with `bounds`, a divisor with `zero_divisor`, a count with
+An index and a [range](slices.md) fail with `bounds`, a divisor with `zero_divisor`, a count with
 `invalid_shift` and a conversion with `out_of_range`. RUN.PROG shows the
 [checks](../.x/tests/evaluation/programs/checks.lyr) in the evaluator and the program.

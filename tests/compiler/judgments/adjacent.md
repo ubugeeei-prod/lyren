@@ -279,7 +279,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [octet_end](cases/octet_end.lyr) | octet_plain | `i ≤ slice.len b` lets the length itself through. |
 | [octet_wrapped](cases/octet_wrapped.lyr) | octet_end | `i + 1` wraps to 0 for the largest `i`, so the guard says nothing about `i`. |
 | [octet_other](cases/octet_other.lyr) | octet_end | The length of `c` proves nothing about `b`. |
-| [octet_backwards](cases/octet_backwards.lyr) | octet_end | Both bounds lie in the slice, but `i` may be above `j`: unsupported at `i`. |
+| [octet_backwards](cases/octet_backwards.lyr) | octet_end | Both bounds lie in the slice, but `i` may be above `j`, and the pure result names no failure: an effect error at `i`. |
 | [octet_later](cases/octet_later.lyr) | octet_other | What a future compares holds inside it alone. |
 | [octet_written](cases/octet_written.lyr) | octet_end | An exclusive slice may be replaced between two reads, so its length proves nothing yet. |
 | [vector_below](cases/vector_below.lyr) | taken | An index of -2 ** 64 ends the read with `bounds`. Before: its lowest 64 bits, which are zero, read the first element. |

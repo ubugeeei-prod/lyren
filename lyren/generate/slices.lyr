@@ -24,8 +24,7 @@ let lower_range :=
         let (low, high) := proved_bounds g b from;
         (low, high, stepped_length g b from)
       )
-      | _ when extent = 0 -> unranged g (node_start b from)
-      | _                 -> lower_bounds g b from extent;
+      | _                          -> lower_bounds g b from (length_from extent place);
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when opposite (still_lent g b operand) ->
@@ -77,32 +76,105 @@ let unranged :=
     (0, 0, 0)
   )
 
-// The operands of both bounds and the length of the slice, counted from one, or
-// zero where it is hidden. extent is the length of what the range selects from,
-// counted from one. The checker proves two numerals, 0..n for an n up to the length
-// and i..c for an i up to the numeral c, and so does this, see lower_place.
+// The operands of both bounds and the length of the slice, counted from one, or zero
+// where it is hidden. limit is the length of what the range selects from. Two numerals
+// below a known one, 0..n for an n up to it and i..c for an i up to the numeral c need no
+// check, as for the checker, which names every other range that it proved.
 let lower_bounds :=
-  | (g b : bytes) (from extent : u32) : (u32, u32, u32) -> (
+  | (g b : bytes) (from : u32) (limit : index_limit) : (u32, u32, u32) -> (
     let to   := next_sibling b from;
-    let low  := unwrapped b from;
-    let high := unwrapped b to;
-    let (_, least) := match numeral_node b low with
-      | true  -> numeral_bits b low
-      | false -> (0, 1);
+    let past := match limit with
+      | fixed_limit length -> length + 1
+      | named_limit _      -> 4294967295;
+    let above := match numeral_node b (unwrapped b to) with
+      | true  -> bound_number b (unwrapped b to) + 1
+      | false -> past;
+    let (first_type, first) := range_bound g b from above;
+    let (last_type, last)   := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> range_bound g b to past;
+    let settled := match limit with
+      | fixed_limit _ -> match generation_failed g with
+        | true  -> true
+        | false -> settled_bounds g b from first_type last_type past
+      | named_limit _ -> generation_failed g;
+    let _ := match settled with
+      | true  -> 0
+      | false ->
+        check_ends g b (first_type, first) (last_type, last) limit (node_start b from);
+    (first, last, told_length g b from)
+  )
+
+// Whether the bounds themselves show that they are in order and below past, the first
+// number after a known length.
+let settled_bounds :=
+  | (g b : bytes) (from first_type last_type past : u32) : bool -> (
+    let to    := next_sibling b from;
+    let low   := unwrapped b from;
+    let high  := unwrapped b to;
+    let plain := numeral_node b low;
     match numeral_node b high with
-      | true  -> (
-        let last := lower_place g b to extent;
-        let (_, most) := numeral_bits b high;
-        let first := match generation_failed g with
-          | true  -> 0
-          | false -> lower_place g b from (most + 1);
-        match numeral_node b low with
-          | true  -> (first, last, most - least + 1)
-          | false -> (first, last, 0)
-      )
-      | false -> match least with
-        | 0 -> (low, lower_place g b to extent, 0)
-        | _ -> unranged g (node_start b from)
+      | true  -> match plain with
+        | true  -> true
+        | false -> known_below g b from first_type (bound_number b high + 1)
+      | false -> match plain with
+        | true  -> match bound_number b low with
+          | 0 -> known_below g b to last_type past
+          | _ -> false
+        | false -> false
+  )
+
+// The length that the bounds alone tell, counted from one, or zero.
+let told_length :=
+  | (g b : bytes) (from : u32) : u32 -> (
+    let low  := unwrapped b from;
+    let high := unwrapped b (next_sibling b from);
+    match true with
+      | _ when opposite (numeral_node b high) -> stepped_length g b from
+      | _ when opposite (numeral_node b low)  -> 0
+      | _ -> bound_number b high - bound_number b low + 1
+  )
+
+// The type and the operand of a bound. A numeral that is not below past is a type error.
+let range_bound :=
+  | (g b : bytes) (bound past : u32) : (u32, u32) ->
+    match numeral_node b (unwrapped b bound) with
+      | true  ->
+        (type_word, bounded_numeral g b (unwrapped b bound) past (node_start b bound))
+      | false -> lower_bound g b bound
+
+let bound_number :=
+  | (b : bytes) (numeral : u32) : u32 -> (
+    let (_, value) := numeral_bits b numeral;
+    value
+  )
+
+// The step that fails with bounds unless first is at most last and last at most the
+// length. It gives nothing that is read. An upper word that is not zero passes every
+// length, as for an index.
+let check_ends :=
+  | (g b : bytes) (from to : (u32, u32)) (limit : index_limit) (at : u32) : u32 -> (
+    let (first_type, first) := from;
+    let (last_type, last)   := to;
+    let _ := note_effect g;
+    let _ := note_reason g reason_bounds;
+    let (status, _) := begin_step g at;
+    let _ := emit_upper g b (first + 1) (words_of first_type - 1) reason_bounds;
+    let _ := emit_upper g b (last  + 1) (words_of last_type  - 1) reason_bounds;
+    let _ := emit_text g "match ";
+    let _ := emit_limit g b limit;
+    let _ := emit_text g " < ";
+    let _ := emit_operand g b last;
+    let _ := emit_text   g " with | true -> ";
+    let _ := emit_failed g reason_bounds;
+    let _ := emit_text   g " | false -> match ";
+    let _ := emit_operand g b last;
+    let _ := emit_text g " < ";
+    let _ := emit_operand g b first;
+    let _ := emit_text   g " with | true -> ";
+    let _ := emit_failed g reason_bounds;
+    let _ := emit_text   g " | false -> (0, 0)";
+    end_step g status at
   )
 
 // A slice where another type is expected, or another value where a slice is. The two
