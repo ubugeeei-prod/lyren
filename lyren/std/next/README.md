@@ -611,10 +611,10 @@ These laws hold for every finite number:
 huge ones. It suits a test whose rounding is known. For a measured value compare
 the difference with what the measurement allows.
 
-Three programs show it: the [edges](../../../tests/next/float_edges.lyr) of `f64`,
-the [scales, steps and conversions](../../../tests/next/float_moves.lyr), both
-against Python's `math` module, and the [laws](../../../tests/next/float_laws.lyr) on
-2,000 numbers each. The [transcript](../../../tests/next/transcript.txt) runs them
+Three programs show it: the [edges](../../../tests/next/floats/float_edges.lyr) of `f64`,
+the [scales, steps and conversions](../../../tests/next/floats/float_moves.lyr), both
+against Python's `math` module, and the [laws](../../../tests/next/floats/float_laws.lyr) on
+2,000 numbers each. The [transcript](../../../tests/next/floats/transcript.txt) runs them
 as native programs, and the first two in the reference evaluator.
 
 ## Still missing
