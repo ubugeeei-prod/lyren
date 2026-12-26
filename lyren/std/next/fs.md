@@ -24,7 +24,7 @@ let main : () -> exit / fs.read, fs.write, io :=
         failure 1
       )
 
-let kept : string -> result () io_error / fs.read, fs.write :=
+let kept : ref string -> result () io_error / fs.read, fs.write :=
   | file -> match fs.create_dir_all "kept" with
     | err cause -> err cause
     | ok _      -> fs.copy file ("kept" |> path.join (path.name (string.view file)))
