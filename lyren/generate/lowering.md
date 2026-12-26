@@ -380,8 +380,8 @@ value. Status 1 means it failed and already dropped what it held.
   `add 4` the word 4. A clause holds a copy of each local that it names, but
   neither `_` nor a name that one of its inputs takes. A name that its body
   binds still counts as the local around it. Of a place that it writes or hands to a
-  [`mut` input](lending.lyr) it holds the records, as that does, except of an element,
-  which is unsupported. A function that takes one is a template, so `apply inc 3` calls an
+  [`mut` input](lending.lyr) it holds the records, as that does. An array that it writes
+  or exchanges elements of stays where it is, and the clause has a loan. A function that takes one is a template, so `apply inc 3` calls an
   instance of `apply` for `inc`, in which `f x` is `lr_inc m v1`. A clause is a
   template too. Its instance has what the clause holds as its first parameters and the
   name of the function around it, as `lr1_main`. S0 sees neither a function value nor
