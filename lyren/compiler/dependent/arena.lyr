@@ -150,9 +150,52 @@ let {super} leave :=
     | 0 -> result
     | _ -> 0
 
+// Hash-cons an immutable semantic record with pos = 0, byte 2 = 0 and
+// obligation = 0 in the 32 KiB direct-mapped table behind the global buckets
+// of wide arenas. Checking live bytes in [base, cursor) prevents stale hits
+// after rollback with zero clearing overhead.
+let {super} shared :=
+  | (b : bytes) (kind x y z : u32) : u32 -> match size b with
+    | 3936904 -> (
+      let p    := load32 b 20;
+      let top  := load32 b 3900016;
+      let h    := (kind * 2654435761 + x) * 2246822519 + y * 3266489917 + z;
+      let slot := 3904136 + h % 8192 * 4;
+      let cand := load32 b slot;
+      let hit  := match cand - top < p - top with
+        | false -> false
+        | true  -> shared_match b cand kind x y z;
+      match hit with
+        | true  -> cand
+        | false -> (
+          let _ := store32 b slot p;
+          node b kind 0 x y z
+        )
+    )
+    | _ -> node b kind 0 x y z
+
+let shared_match :=
+  | (b : bytes) (cand kind x y z : u32) : bool -> match get (b, cand) = kind with
+    | false -> false
+    | true  -> match get (b, cand + 2) with
+      | 0 -> shared_words b cand x y z
+      | _ -> false
+
+let shared_words :=
+  | (b : bytes) (cand x y z : u32) : bool -> match load32 b (cand + 4) with
+    | 0 -> match load32 b (cand + 8) = x with
+      | false -> false
+      | true  -> shared_tail b cand y z
+    | _ -> false
+
+let shared_tail :=
+  | (b : bytes) (cand y z : u32) : bool -> match load32 b (cand + 12) = y with
+    | true  -> load32 b (cand + 16) = z
+    | false -> false
+
 // Fixed-size records end before the open blocks and the 1024 top-level name buckets.
 let {super} node :=
-  | (b : bytes) (kind pos x y z : u32) -> (
+  | (b : bytes) (kind pos x y z : u32) : u32 -> (
     let p := load32 b 20;
     match true with
       | _ when failed b          -> 0
@@ -174,53 +217,62 @@ let {super} node :=
 // before the buckets. The value of a declaration can stand in one block more than its
 // expressions. A record can end exactly here.
 let {super} blocks :=
-  | (b : bytes) : u32 -> size b - 7376
+  | (b : bytes) : u32 -> match size b with
+    | 3936904 -> 3896760
+    | _       -> size b - 7376
 
 // The last module that closed, or zero. It names the one before it, see modules.lyr.
 let {super} modules :=
-  | (b : bytes) : u32 -> size b - 4100
+  | (b : bytes) : u32 -> data_size b - 4100
 
 // The chain of the levels that a signature inserts, or zero.
 let {super} levels :=
-  | (b : bytes) : u32 -> size b - 4104
+  | (b : bytes) : u32 -> data_size b - 4104
 
 // Where the text of the modules ends that the kernel has accepted in another run, or
 // zero. Only the driver can say so, see modules.md.
 let {super} accepted :=
-  | (b : bytes) : u32 -> size b - 4108
+  | (b : bytes) : u32 -> data_size b - 4108
 
 // The first record that the kernel has to see.
 let {super} unseen :=
-  | (b : bytes) : u32 -> size b - 4112
+  | (b : bytes) : u32 -> data_size b - 4112
 
 // Where the reader of an accepted theorem leaves out the proof, or zero.
 let {super} proofless :=
-  | (b : bytes) : u32 -> size b - 4116
+  | (b : bytes) : u32 -> data_size b - 4116
 
 // The first record of the unit.
 let {super} base :=
-  | (b : bytes) : u32 -> size b - 4120
+  | (b : bytes) : u32 -> data_size b - 4120
 
 // The editor's cursor, then the term, the scope and the type that check.lyr finds there.
 let {super} probed :=
-  | (b : bytes) : u32 -> size b - 4136
+  | (b : bytes) : u32 -> data_size b - 4136
 
 // Whether a statement is read without its proof (1), so that no input is used.
 let {super} outline :=
-  | (b : bytes) : u32 -> size b - 4140
+  | (b : bytes) : u32 -> data_size b - 4140
 
 // Whether nobody asks for the types inside of proofs (1). Then the records of a proof make
 // room for the next one as soon as the kernel has seen them.
 let {super} brief :=
-  | (b : bytes) : u32 -> size b - 4144
+  | (b : bytes) : u32 -> data_size b - 4144
 
-// The buckets of the global names are the last 4,096 bytes.
+// The buckets of the global names are the last 4,096 bytes of the record arena.
 let {pub} buckets :=
-  | (b : bytes) : u32 -> size b - 4096
+  | (b : bytes) : u32 -> data_size b - 4096
+
+// The byte length of the arena without its hash-consing table.
+let {super} data_size :=
+  | (b : bytes) : u32 -> match size b with
+    | 3936904 -> 3904136
+    | _       -> size b
 
 // A program chooses the room of its checker. All need four MiB of memory for this one
-// but the reporter of goals, which is also a WebAssembly module and has one MiB.
-let {pub} wide : u32    := 3904136
+// (including the 32 KiB hash-consing table behind the buckets) but the reporter of
+// goals, which is also a WebAssembly module and has one MiB.
+let {pub} wide : u32    := 3936904
 
 let {super} narrow : u32   := 964136
 
