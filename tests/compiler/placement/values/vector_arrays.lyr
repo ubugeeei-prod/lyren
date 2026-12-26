@@ -1,0 +1,103 @@
+// An array in an element of a vector is lent to calls, written, exchanged and replaced
+// where the element has it. The index runs once. A new value that fails leaves what
+// stood there, and a call that fails leaves what it wrote.
+let r := arena 4096
+
+let crate := (tag : u8, xs : array u32 3)
+
+let outer := (n : u32, c : crate, o : option (array u8 2))
+
+let shelf := (n : u32, vs : vector crate)
+
+let make : u32 -> crate :=
+  | n -> crate (tag := 1, xs := [n, n + 1, n + 2])
+
+let whole : u32 -> outer :=
+  | n -> outer (n := n, c := make n, o := some [1, 2])
+
+let look : ref crate -> u32 :=
+  | c -> c.xs[0] * 100 + c.xs[2]
+
+let bump : mut (array u32 3) -> u32 -> u32 / fail string, state :=
+  | xs k -> (
+    xs[0] := xs[0] + k;
+    match k with
+      | 9 -> fail "nine"
+      | _ -> xs[2]
+  )
+
+let both : mut (array u32 3) -> mut (array u32 3) -> () / state :=
+  | x y -> (
+    x[0] := y[2];
+    y[2] := 40;
+  )
+
+let hard : u32 -> array u32 3 / fail string :=
+  | k -> match k with
+    | 0 -> fail "zero"
+    | _ -> [k, k, k]
+
+let tick : mut u32 -> u64 / state :=
+  | n -> (
+    n := n + 1;
+    1
+  )
+
+let two : () -> vector crate / alloc, fail oom, state :=
+  | () -> (
+    let vs := mut (vector.empty_in r ());
+    vector.push (make 1) vs;
+    vector.push (make 2) vs;
+    vs
+  )
+
+let lent : () -> (u32, u32, result u32 string, result u32 string)
+  / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let vs := mut (two ());
+    both vs[0].xs vs[1].xs;
+    let a := with (attempt string) (bump vs[0].xs 9);
+    let b := with (attempt string) (bump vs[1].xs 5);
+    (look vs[0], look vs[1], a, b)
+  )
+
+let written : () -> (u32, u32, u32, result u32 string)
+  / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let vs := mut (two ());
+    let n  := mut 0;
+    vs[tick n].xs := [7, 8, 9];
+    vs[0].xs      := vs[1].xs;
+    let e := with (attempt string) (
+      vs[0].xs := hard 0;
+      1
+    );
+    let old := mem.replace vs[tick n].xs [4, 5, 6];
+    (n * 1000 + old[1], look vs[0], look vs[1], e)
+  )
+
+let traded : () -> (u32, u32, u32) / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let p  := mut (shelf (n := 1, vs := two ()));
+    let xs := mut [u32 5, 6, 7];
+    mem.swap p.vs[0].xs p.vs[1].xs;
+    mem.swap xs p.vs[1].xs;
+    (look p.vs[0], look p.vs[1], xs[0])
+  )
+
+let deep : () -> (u32, u32, u32) / alloc, fail bounds, fail oom, state :=
+  | () -> (
+    let vs : vector outer := mut (vector.empty_in r ());
+    vector.push (whole 1) vs;
+    vector.push (whole 2) vs;
+    vs[0].c.xs := [3, 3, 3];
+    mem.swap vs[0].c.xs vs[1].c.xs;
+    vs[0].o := none;
+    let k := match vs[0].o with
+      | some _ -> 1
+      | none   -> 0;
+    (look vs[0].c, look vs[1].c, k)
+  )
+
+let main :=
+  | () -> (lent (), written (), traded (), deep ())
