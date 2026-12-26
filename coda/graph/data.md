@@ -29,5 +29,8 @@ each segment takes eight bytes more there:
 | `optimize`, `narrow`, `compile`, `compile_wasi` | 1,599,992 | `unsupported size` |
 | `evaluate` | 341,256 | `inconclusive room` |
 
-No lowerer for a processor gives a program its start data yet. Each of them says
-`unsupported data`, before it looks at the functions.
+The lowerers keep as many bytes as `optimize`. Their programs for Linux and macOS bring the
+segments along and [copy them](../system/README.md#start-data) before `main` runs. A program
+for a board does not have them yet, so that lowerer says `unsupported data`. Functions for C
+have no memory, so the [lowerer for them](../arch/aarch64/README.md#object-file) leaves the
+segments out.

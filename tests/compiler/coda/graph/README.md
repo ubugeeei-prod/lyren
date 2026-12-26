@@ -41,6 +41,8 @@ hold.
 | [sends](modules/sends.json) | Bytes for a stream from each end of the memory, behind waiting output and in the middle of units, and a run that ends with a status |
 | [flat](modules/flat.json) | Accesses of two and eight bytes, `copy` and `fill` at each end of the memory, over each other and between other actions |
 | [data](modules/data.json) | Start data at both ends of the memory, two segments that touch, and the zeros around them |
+| [scattered](modules/scattered.json) | Segments a few bytes apart, on both sides of the distance at which [programs](../../../../coda/system/README.md#start-data) copy them apart, over the end of a page and at the end of the memory |
+| [unread](modules/unread.json) | Start data in a module without a load |
 | [ranges](modules/ranges.json) | `copy` and `fill` of words and single bytes, up, down and at both ends of the memory, with all registers in use, and the wide accesses with values in registers, in slots and as literals |
 | [most](modules/most.json) | The largest memory and its last bytes |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
@@ -111,11 +113,12 @@ an end of the memory. The suite also builds it with a copy that overwrites bytes
 reads them, and it has to notice that.
 
 Those of [data.txt](data.txt) read the [start
-data](../../../../coda/graph/data.md) of the module [data](modules/data.json) and go
+data](../../../../coda/graph/data.md) of [data](modules/data.json) and
+[scattered](modules/scattered.json) and go
 all of these ways, too. The suite also gives the interpreter the longest segment that it can
-keep and one with a byte more. No lowerer has start data yet, and the tables of refusals for
-[Linux](../linux/README.md), [macOS](../machine/README.md) and a [board](../board/README.md)
-each have a line for it.
+keep and one with a byte more. The programs for [Linux](../linux/README.md) and
+[macOS](../machine/README.md) have start data as well, and the one for a
+[board](../board/README.md) is refused.
 
 [numbers.json](numbers.json) has 532 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the

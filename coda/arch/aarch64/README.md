@@ -295,6 +295,7 @@ The programs for this processor are in [targets](../../targets/README.md#program
 | [lower.lyr](lower.lyr) | The names of the [shared lowerer](../../machine/README.md#registers-only) |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [ranges.lyr](ranges.lyr) | The routines that copy and fill a range of the memory |
+| [start_data.lyr](start_data.lyr) | The loop that copies the [start data](../../system/README.md#start-data) into the memory |
 | [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |
