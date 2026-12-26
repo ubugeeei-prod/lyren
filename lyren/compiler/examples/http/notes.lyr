@@ -1,0 +1,67 @@
+// The notes of the server, as a log that only grows. A step puts one entry on top and
+// changes none, so the arena that never gives a slot back is the right place for it.
+let {pub} log_book := (
+  | blank
+  | wrote   (u32, string, log_book)
+  | removed (u32, u32,    log_book)
+)
+
+let shelf := arena 1000
+
+// The number of the newest entry, which is how many there are.
+let {pub} count : ref log_book -> u32 :=
+  | blank               -> 0
+  | (wrote   (n, _, _)) -> u32 n
+  | (removed (n, _, _)) -> u32 n
+
+// Put a note on top and tell its number, or none once the shelf is full.
+let {pub} add : ref (cell log_book) -> string -> option u32 / state, alloc, fail oom :=
+  | book text -> (
+    let before := cell.replace book blank;
+    let n      := count before;
+    match n < 1000 with
+      | true  -> (
+        cell.set book (with (alloc shelf) (wrote (n + 1, text, before)));
+        some (n + 1)
+      )
+      | false -> (
+        cell.set book before;
+        none
+      )
+  )
+
+let {pub} remove : ref (cell log_book) -> u32 -> bool / state, alloc, fail oom :=
+  | book id -> (
+    let before := cell.replace book blank;
+    let n      := count before;
+    match n < 1000 with
+      | true  -> (
+        cell.set book (with (alloc shelf) (removed (n + 1, id, before)));
+        true
+      )
+      | false -> (
+        cell.set book before;
+        false
+      )
+  )
+
+// Lend the log to a function. A cell gives no loan of what it holds, so the log leaves
+// it for that long. The row of look says that no other task can run meanwhile, since
+// async is not in it, and that only a full heap keeps the log from coming back.
+let {pub} read :
+  ref (cell log_book) -> (ref log_book -> a / (alloc, fail oom)) ->
+    a / state, alloc, fail oom :=
+  | book look -> (
+    let whole := cell.replace book blank;
+    let found := look whole;
+    cell.set book whole;
+    found
+  )
+
+// The text of a note, unless it was removed. The newest entry about it decides.
+let {pub} find : u32 -> ref log_book -> option string :=
+  | _ blank -> none
+  | id (wrote   (n, text, _)) when u32 n    = id -> some "${string.view text}"
+  | id (removed (_, gone, _)) when u32 gone = id -> none
+  | id (wrote   (_, _, before)) -> find id before
+  | id (removed (_, _, before)) -> find id before

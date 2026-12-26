@@ -1,0 +1,160 @@
+// Requests and replies of HTTP/1.1 as values. Nothing here knows of a connection, so
+// every function is pure or fails with a refusal, which is the answer to the client.
+let env.std.parse
+let env.std.text
+let env.std.text.ascii
+
+let {pub} method := (
+  | get
+  | post
+  | delete
+  | other
+)
+
+// The part of a request before its body. length counts the bytes of the body,
+// keep says that the client may ask again, and bare that it wants no body back.
+let {pub} head := (
+  method : method,
+  target : string,
+  length : u32,
+  keep   : bool,
+  bare   : bool,
+)
+
+// more holds further header fields, each with its line end. The server waits so many
+// milliseconds before it sends the reply.
+let {pub} reply := (
+  delay  : u32,
+  status : u32,
+  more   : string,
+  kind   : string,
+  body   : string,
+)
+
+// Why a request gets no better answer. Its row says which function may fail with one.
+let {pub} refusal := (
+  status : u32,
+  more   : string,
+  why    : string,
+)
+
+let {pub} refuse : u32 -> string -> a / fail refusal :=
+  | status why -> fail (refusal (status := status, more := "", why := why))
+
+let {pub} refused : refusal -> reply :=
+  | (refusal (status := status, more := more, why := why)) ->
+    reply (
+      delay  := 0,
+      status := status,
+      more   := more,
+      kind   := "text/plain",
+      body   := "${why}\n",
+    )
+
+// The offset behind the empty line that ends a head.
+let {pub} head_end : bytes -> u32 -> option u32 :=
+  | data i when i < slice.len data ∧ 3 < slice.len data - i -> (
+    match (data[i], data[i + 1], data[i + 2], data[i + 3]) with
+      | (13, 10, 13, 10) -> some (i + 4)
+      | _                -> head_end data (i + 1)
+  )
+  | _ _ -> none
+
+// What the header fields of a request say, as far as this server looks at them.
+let fields := (
+  length : option u32,
+  keep   : bool,
+  hosts  : u32,
+)
+
+let {pub} read_head : str -> head / fail refusal :=
+  | whole -> match text.cut "\r\n" whole with
+    | none -> refuse 400 "no request line"
+    | some (line, rest) -> (
+      let (verb, target) := request_line line;
+      let start := fields (length := none, keep := true, hosts := 0);
+      let found := text.lines field start rest;
+      match found.hosts with
+        | 1 ->
+          head (
+            method := method_of verb,
+            target := "${target}",
+            length := size found.length,
+            keep   := found.keep,
+            bare   := decide_bool (verb = "HEAD"),
+          )
+        | _ -> refuse 400 "one Host field is needed"
+    )
+
+let size : option u32 -> u32 :=
+  | none     -> 0
+  | (some n) -> n
+
+let request_line : str -> (str, str) / fail refusal :=
+  | line -> match text.cut " " line with
+    | none -> refuse 400 "no target"
+    | some (verb, rest) -> match text.cut " " rest with
+      | some (target, "HTTP/1.1") when text.starts "/" target -> (verb, target)
+      | some (_, "HTTP/1.1") -> refuse 400 "the target is no path"
+      | _                    -> refuse 505 "HTTP/1.1 only"
+
+let method_of : str -> method :=
+  | "GET"    -> get
+  | "HEAD"   -> get
+  | "POST"   -> post
+  | "DELETE" -> delete
+  | _        -> other
+
+let field : fields -> str -> fields / fail refusal :=
+  | so_far ""   -> so_far
+  | so_far line -> match text.cut ":" line with
+    | none               -> refuse 400 "a field without a colon"
+    | some (name, value) -> taken (ascii.lower name) (text.trim value) so_far
+
+let taken : string -> str -> fields -> fields / fail refusal :=
+  | name value (fields (length := length, keep := keep, hosts := hosts)) ->
+    match string.view name with
+      | "host" -> fields (length := length, keep := keep, hosts := hosts + 1)
+      | "content-length" ->
+        fields (length := some (only value length), keep := keep, hosts := hosts)
+      | "connection" when ascii.same "close" value ->
+        fields (length := length, keep := false, hosts := hosts)
+      | "transfer-encoding" -> refuse 501 "send a Content-Length instead"
+      | word when text.has " " word ∨ text.has "\t" word ->
+        refuse 400 "a blank in a name"
+      | _ -> fields (length := length, keep := keep, hosts := hosts)
+
+// Two lengths would let two readers of one connection see different requests.
+let only : str -> option u32 -> u32 / fail refusal :=
+  | _ (some _) -> refuse 400 "two lengths"
+  | value none -> match parse.natural 65536 value with
+    | ok n when n ≤ 65536  -> u32 n
+    | err (parse.stray _)  -> refuse 400 "a length that is no number"
+    | err parse.unfinished -> refuse 400 "a length that is no number"
+    | _                    -> refuse 413 "a body has at most 65536 bytes"
+
+let {pub} written : ref reply -> bool -> bool -> string :=
+  | r keep bare -> (
+    let size := str.len (string.view r.body);
+    let top  := "HTTP/1.1 ${r.status} ${reason r.status}\r\n${r.more}";
+    let all  := "${top}Content-Type: ${r.kind}\r\nContent-Length: ${size}\r\n";
+    let last := match keep with
+      | true  -> "Connection: keep-alive\r\n\r\n"
+      | false -> "Connection: close\r\n\r\n";
+    match bare with
+      | true  -> "${all}${last}"
+      | false -> "${all}${last}${r.body}"
+  )
+
+let reason : u32 -> string :=
+  | 200 -> "OK"
+  | 201 -> "Created"
+  | 400 -> "Bad Request"
+  | 404 -> "Not Found"
+  | 405 -> "Method Not Allowed"
+  | 413 -> "Content Too Large"
+  | 431 -> "Request Header Fields Too Large"
+  | 501 -> "Not Implemented"
+  | 505 -> "HTTP Version Not Supported"
+  | 507 -> "Insufficient Storage"
+  | _   -> "Unknown"

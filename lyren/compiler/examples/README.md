@@ -42,6 +42,9 @@ lyr check lyren/compiler/examples/next/reject/tasks.lyr
 [transcript](next/transcript.txt) holds each command with its exact output. [Everyday
 programs](../../.x/tests/evaluation/programs/) show what the dialect still lacks.
 
+[An HTTP server](http/README.md) is a larger program in several files, with a list of
+what the language still lacks for it.
+
 ## Dependent checker
 
 `lyr check --dependent FILE` checks the types and proofs of a file without

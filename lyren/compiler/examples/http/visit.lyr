@@ -1,0 +1,49 @@
+// A seat of the server and a client in one program. The race ends with the client,
+// since the seat never does.
+let env.package.examples.http.connection.(seat)
+let env.package.examples.http.notes
+let env.std.net.tcp
+
+let pass_time : u32 -> u32 -> () / async
+
+// Send the parts with a pause between them, so the server gets them apart.
+let say : tcp.stream -> bytes -> () / net, async, diverge :=
+  | peer part -> (
+    let _ := tcp.write peer part;
+    pass_time 0 30000000
+  )
+
+let show : tcp.stream -> () / net, async, log, diverge :=
+  | peer -> match tcp.read peer 65536 with
+    | ok part when 0 < slice.len part -> (
+      let _ := match str.from_utf8 part with
+        | ok text -> log "${text}"
+        | err _   -> log "no text";
+      show peer
+    )
+    | _                               -> ()
+
+// A letter is cut between two writes, and the second request comes with the end of the
+// first one.
+let talk : tcp.stream -> () / net, async, log, diverge :=
+  | peer -> (
+    say peer (bytes "POST /notes HTTP/1.1\r\nHost: a\r\nContent-Le");
+    say peer (bytes "ngth: 6\r\n\r\ntea \xc3");
+    say peer (bytes "\xa9GET /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+    show peer
+  )
+
+let client : u32 -> () / net, async, log, diverge :=
+  | port -> match tcp.connect "127.0.0.1" port talk with
+    | ok _  -> ()
+    | err _ -> log "nobody answers"
+
+let main :=
+  | () -> tcp.listen "127.0.0.1" 0 (
+    | at -> match tcp.port_of at with
+      | err _   -> ()
+      | ok port -> (
+        let book := cell notes.blank;
+        (race (future (seat at book), future (client port))).await
+      )
+  )

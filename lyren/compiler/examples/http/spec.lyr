@@ -1,0 +1,81 @@
+// What the server answers, without a connection.
+let env.package.examples.http.app
+let env.package.examples.http.json
+let env.package.examples.http.message
+let env.package.examples.http.message.(method, reply)
+let env.package.examples.http.notes
+let env.package.examples.http.notes.(log_book)
+let env.std.list.(cons, nil)
+let env.std.testing.(expect, it, missed, suite)
+
+let ask :
+  ref (cell log_book) -> method -> string -> str ->
+    string / state, alloc, fail oom, diverge :=
+  | book verb path body -> (
+    let asked := message.head (
+      method := verb,
+      target := path,
+      length := 0,
+      keep   := true,
+      bare   := false,
+    );
+    let answer := app.answer book asked body;
+    "${answer.status} ${answer.body}"
+  )
+
+let read : str -> string :=
+  | text -> match with attempt (message.read_head text) with
+    | ok h  -> "${h.target} ${h.length}"
+    | err r -> "${r.status} ${r.why}"
+
+let heads : () -> () / missed :=
+  | () -> (
+    expect (read "GET /a HTTP/1.1\r\nHost: x\r\n\r\n") "/a 0";
+    expect (read "GET /a HTTP/1.1\r\nhost:x\r\ncontent-length: 12\r\n\r\n") "/a 12";
+    expect (read "GET /a HTTP/1.1\r\n\r\n") "400 one Host field is needed";
+    expect (read "GET /a HTTP/1.0\r\n\r\n") "505 HTTP/1.1 only";
+    expect (read "GET a HTTP/1.1\r\n\r\n")  "400 the target is no path"
+  )
+
+let lengths : () -> () / missed :=
+  | () -> (
+    expect (
+      read "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\n"
+    ) "400 two lengths";
+    expect (
+      read "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: +1\r\n\r\n"
+    ) "400 a length that is no number";
+    expect (
+      read "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 65537\r\n\r\n"
+    ) "413 a body has at most 65536 bytes"
+  )
+
+let shelf : () -> () / missed, state, alloc, fail oom, diverge :=
+  | () -> (
+    let book := cell notes.blank;
+    expect (ask book message.post "/notes" "tea")  "201 {\"id\":1,\"text\":\"tea\"}\n";
+    expect (ask book message.post "/notes" "milk") "201 {\"id\":2,\"text\":\"milk\"}\n";
+    expect (ask book message.delete "/notes/1" "") "200 {\"id\":1,\"text\":\"tea\"}\n";
+    expect (ask book message.get    "/notes/1" "") "404 no such note\n";
+    expect (ask book message.get "/notes" "") "200 [{\"id\":2,\"text\":\"milk\"}]\n"
+  )
+
+let routes : () -> () / missed, state, alloc, fail oom, diverge :=
+  | () -> (
+    let book := cell notes.blank;
+    expect (ask book message.post  "/notes"   "") "400 a note needs a text\n";
+    expect (ask book message.get   "/tea"     "") "404 nothing is here\n";
+    expect (ask book message.get   "/notes/x" "") "404 a note has a number\n";
+    expect (ask book message.other "/notes/1" "") "405 try GET, HEAD, DELETE\n"
+  )
+
+let main :=
+  | () -> with suite (
+    with (it "reads a head") (heads ());
+    with (it "is strict about a length") (lengths ());
+    with (it "keeps notes") (shelf ());
+    with (it "refuses what is wrong") (routes ());
+    with (
+      it "escapes a text"
+    ) (expect (json.show (json.words "a\"\\\n\0é")) "\"a\\\"\\\\\\n\\u0000é\"")
+  )

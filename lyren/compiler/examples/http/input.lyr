@@ -1,0 +1,67 @@
+// The bytes that a client sent, in the pieces in which they came. A text is made of
+// them once all of it is there, so a letter may be cut between two pieces.
+let env.package.examples.http.message
+
+let {pub} pieces := (
+  | start
+  | after (pieces, bytes)
+)
+
+let {pub} size : ref pieces -> u32 :=
+  | start                 -> 0
+  | (after (front, last)) -> size front + slice.len last
+
+// Where the head of the first request ends, once it is there. One piece is read where it
+// lies. Several are poured into one vector first, whose arena ends with the function.
+let {pub} head_size : ref pieces -> option u32 / alloc, state :=
+  | start                -> none
+  | (after (start, one)) -> message.head_end one 0
+  | parts -> (
+    let desk  := arena 400000;
+    let whole := mut (vector.empty_in desk ());
+    pour parts whole;
+    message.head_end (vector.view whole) 0
+  )
+
+// The bytes between two offsets as a text, or none if they are no UTF-8.
+let {pub} text : u32 -> u32 -> ref pieces -> option string / alloc, state :=
+  | from to (after (start, one)) -> cut_text from to one
+  | from to parts -> (
+    let desk  := arena 400000;
+    let whole := mut (vector.empty_in desk ());
+    pour parts whole;
+    cut_text from to (vector.view whole)
+  )
+
+let cut_text : u32 -> u32 -> bytes -> option string :=
+  | from to data when to ≤ slice.len data ∧ from ≤ to -> (
+    match str.from_utf8 data[from..to] with
+      | ok found -> some "${found}"
+      | err _    -> none
+  )
+  | _ _ _ -> none
+
+// What came behind the first n bytes. They ended in the last piece, since nobody reads
+// on while a request is complete.
+let {pub} behind : u32 -> pieces -> pieces / alloc, fail oom :=
+  | _ start -> start
+  | n (after (front, last)) -> (
+    let from := n - size front;
+    match from < slice.len last with
+      | true  -> after (start, last[from..slice.len last])
+      | false -> start
+  )
+
+let pour : ref pieces -> mut (vector u8) -> () / alloc, state :=
+  | start _ -> ()
+  | (after (front, last)) whole -> (
+    pour front whole;
+    put 0 last whole
+  )
+
+let put : u32 -> bytes -> mut (vector u8) -> () / alloc, state :=
+  | i data whole when i < slice.len data -> (
+    let _ := vector.push data[i] whole;
+    put (i + 1) data whole
+  )
+  | _ _ _ -> ()
