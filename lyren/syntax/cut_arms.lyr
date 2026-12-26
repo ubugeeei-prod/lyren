@@ -1,0 +1,110 @@
+// An arm of several steps needs parentheses of its own. Inside of others its first ;
+// ends the whole match, and the bar of the next arm is an operator. That is how a
+// source reads whose tree is complete. In one that is broken anyway, such a bar is most
+// likely an arm if it starts a line at the column of the arms before the ;. So the
+// parser reads that source once more, and there block_split ends the steps in front of
+// the bar.
+
+// What the last word of the first entry says of a reading.
+let split_none := 0
+
+let split_seen := 1
+
+let split_bars := 2
+
+// The column of the arms that a ; of a group ended, counted from one, or zero.
+let block_cut :=
+  | (b : bytes) (group : u32) : u32 -> load_word b (group + 16)
+
+let block_set_cut :=
+  | (b : bytes) (group column : u32) : u32 -> store_word b (group + 16) column
+
+// Keep the column of the innermost list that a ; ends, unless none of its bars started
+// a line. A step without a list keeps the column of the one before it.
+let block_keep_list :=
+  | (b : bytes) (entry : u32) : u32 -> match true with
+    | _ when entry = syntax_node_base -> 0
+    | _ when get (b, entry + 9) = 2   ->
+      block_set_cut b (block_group b entry) (block_bars b entry)
+    | _ when block_column b entry = 0 -> 0
+    | _                               -> block_keep_list b (entry - block_entry_size)
+
+// Note a bar that is most likely the next arm of a match that a ; ended, or split the
+// steps in front of it.
+let block_meet_bar :=
+  | (b : bytes) (start : u32) : u32 -> match block_cuts b start with
+    | false -> 0
+    | true  -> match block_cut b syntax_node_base with
+      | 2 -> block_split b start
+      | _ -> block_set_cut b syntax_node_base split_seen
+
+// At column 0 a bar tells nothing, since each token can stand on a line of its own.
+let block_cuts :=
+  | (b : bytes) (start : u32) : bool -> (
+    let entry  := load_word b block_innermost;
+    let group  := block_group b entry;
+    let column := block_cut   b group;
+    match true with
+      | _ when group = syntax_node_base -> false
+      | _ when column < 2               -> false
+      | _ when 0 < block_head b entry   -> false
+      | _ when opposite (block_line b start start 0 = column)         -> false
+      | _ when opposite (token_kind b (load_word b (group + 4)) = 40) -> false
+      | _ when block_lists (token_kind b (token_count b - 1))         -> false
+      | _ when block_in_list b entry -> false
+      | _                            -> leads_arm b (start + 1) 0
+  )
+
+let block_in_list :=
+  | (b : bytes) (entry : u32) : bool -> match true with
+    | _ when block_listed b entry     -> true
+    | _ when block_column b entry = 0 -> false
+    | _                               -> block_in_list b (entry - block_entry_size)
+
+// Whether an arrow or a guard follows from i on before the next line that starts with a
+// bar, as behind the pattern of an arm.
+let leads_arm :=
+  | (b : bytes) (i depth : u32) : bool -> (
+    let (kind, start, end) := lex_next b i (source_length b);
+    match kind with
+      | 0                -> false
+      | 40               -> leads_arm b end (depth + 1)
+      | 91               -> leads_arm b end (depth + 1)
+      | 123              -> leads_arm b end (depth + 1)
+      | 41               -> leads_outside b end depth
+      | 93               -> leads_outside b end depth
+      | 125              -> leads_outside b end depth
+      | _ when 0 < depth -> leads_arm     b end depth
+      | 8                -> true
+      | 10               -> true
+      | 5                -> false
+      | 6                -> false
+      | 9                -> false
+      | 44               -> false
+      | 59               -> false
+      | 124 when 0 < block_line b start start 0 -> false
+      | _                                       -> leads_arm b end depth
+  )
+
+let leads_outside :=
+  | (b : bytes) (i depth : u32) : bool -> match depth with
+    | 0 -> false
+    | _ -> leads_arm b i (depth - 1)
+
+let block_split :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let _     := store_word b block_reached start;
+    let group := block_close b (block_group b (load_word b block_innermost));
+    let place := token_end b (token_count b - 1);
+    let _     := block_clear b group;
+    let _     := block_sign b token_split place;
+    block_sign b 59 place
+  )
+
+// The place where the arms of a match go on behind the steps of one. A hidden ;
+// follows.
+let parse_split :=
+  | (b : bytes) : u32 -> (
+    let _ := cursor_skip b;
+    parse_missing b missing_group
+  )

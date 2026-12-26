@@ -1,0 +1,408 @@
+// An arm of several steps needs parentheses of its own. Inside of others its first ;
+// ends the match, so the bar of the next arm is an operator: in (match x with | 0 -> a;
+// b, a line break and | _ -> c) the second step is b | _ -> c. That is a tree without
+// an error, and the checker rejects it for what the match lacks then, or for its second
+// step. No value has such a step. So a verdict around one says this first and keeps its
+// code. lyren/syntax/cut_arms.lyr finds the same arms in a source that is broken
+// anyway.
+
+// Write an item for each cut arm among the steps around a verdict and return whether
+// there are any.
+let cut_items :=
+  | (out b : bytes) (root code offset : u32) : bool -> (
+    let step := cut_around b root offset 0;
+    match step with
+      | 0 -> false
+      | _ -> (
+        let _ := cut_from out b code step 0 false;
+        true
+      )
+  )
+
+// The first step of the outermost sequence around an offset that holds a cut arm, or
+// zero.
+let cut_around :=
+  | (b : bytes) (node offset steps : u32) : u32 -> (
+    let (child, taken) := holding b (inner_parts b node offset) offset (steps + 1);
+    let step := first_child b child;
+    match node_kind b child with
+      | _ when child = 0           -> 0
+      | 10 when holds_cut b step 0 -> step
+      | _                          -> cut_around b child offset taken
+  )
+
+// Whether a bar follows an open arm, before.
+let holds_cut :=
+  | (b : bytes) (step before : u32) : bool -> match step with
+    | 0 -> false
+    | _ -> (
+      let (arm, _) := open_arm b step 0 false;
+      match before with
+        | 0 -> holds_cut b (next_sibling b step) arm
+        | _ when 0 < stray_bar b step -> true
+        | _                           -> holds_cut b (next_sibling b step) before
+    )
+
+// The operator | in front of the pattern of an arm in a step, or zero: on the left of
+// an arrow the first one that starts a line, or else the first of all. What has
+// parentheses or bars of its own is no part of the step.
+let stray_bar :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node with
+    | _ when holds_arms b node -> 0
+    | 6 when node_detail b node = 10 -> (
+      let left := first_child b node;
+      let bar  := bar_below b left true;
+      match bar with
+        | 0 -> bar_below b left false
+        | _ -> bar
+    )
+    | _                              -> stray_among b (first_child b node)
+
+let stray_among :=
+  | (b : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let bar := stray_bar b part;
+      match bar with
+        | 0 -> stray_among b (next_sibling b part)
+        | _ -> bar
+    )
+
+let holds_arms :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 8  -> true
+    | 9  -> true
+    | 12 -> true
+    | 17 -> true
+    | 29 -> true
+    | _  -> false
+
+let bar_below :=
+  | (b : bytes) (node : u32) (leads : bool) : u32 -> match true with
+    | _ when node = 0          -> 0
+    | _ when holds_arms b node -> 0
+    | _ -> (
+      let before := bar_below b (first_child b node) leads;
+      match true with
+        | _ when 0 < before             -> before
+        | _ when is_bar b node leads    -> node
+        | _ when first_child b node = 0 -> 0
+        | _ -> bar_among b (next_sibling b (first_child b node)) leads
+    )
+
+let bar_among :=
+  | (b : bytes) (part : u32) (leads : bool) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let bar := bar_below b part leads;
+      match bar with
+        | 0 -> bar_among b (next_sibling b part) leads
+        | _ -> bar
+    )
+
+let is_bar :=
+  | (b : bytes) (node : u32) (leads : bool) : bool -> match node_kind b node with
+    | 6 when node_detail b node = 124 -> match leads with
+      | true  -> 0 < bar_column b node
+      | false -> true
+    | _                               -> false
+
+// The column of an operator |, counted from one, or zero behind other text.
+let bar_column :=
+  | (b : bytes) (bar : u32) : u32 -> (
+    let right := next_sibling b (first_child b bar);
+    let at    := spaces_start b (node_start b right) - 1;
+    line_column b at at 0
+  )
+
+// Write the items of the steps from one on. The arm to tell of is the last one of the
+// step before, and matches tells whether that is an arm of a match or a clause.
+let cut_from :=
+  | (out b : bytes) (code step before : u32) (matches : bool) : u32 -> match step with
+    | 0 -> 0
+    | _ when opposite (item_room out) -> 0
+    | _ -> (
+      let bar := stray_bar b step;
+      let _   := match bar with
+        | 0                 -> 0
+        | _ when before = 0 -> 0
+        | _ -> (
+          let (cut, _) := open_arm b before (bar_column b bar) matches;
+          let end   := node_end b (first_child b bar);
+          let after := next_sibling b before;
+          cut_item out b code cut (after, next_sibling b step, end) matches
+        );
+      let (arm, kind) := open_arm b step 0 matches;
+      let next := next_sibling b step;
+      match arm with
+        | 0 -> cut_from out b code next before matches
+        | _ -> cut_from out b code next step   kind
+    )
+
+// The missing parentheses of an arm in a source that is broken anyway. The parser
+// leaves a node where the steps of the arm end and goes on with the next one.
+let report_cut :=
+  | (out b : bytes) (node parent : u32) : u32 -> (
+    let (before, matches) := last_open b (first_child b parent) node (0, false);
+    let (arm, _) := match before with
+      | 0 -> (0, false)
+      | _ -> open_arm b before (own_column b (next_sibling b node)) matches;
+    match true with
+      | _ when arm = 0 -> (
+        let _ := item_start out b 18 (node_start b node) (node_start b node);
+        let _ := put_needing out 18 true;
+        item_end out
+      )
+      | _ when is_update b (next_sibling b arm) -> 0
+      | _ -> (
+        let steps := (next_sibling b before, node, node_start b node);
+        cut_item out b 18 arm steps matches
+      )
+  )
+
+// The last step in front of a node that an arm ends, and whether that is one of a
+// match. Clauses that are a step of their own go on with the arms in front of them.
+let last_open :=
+  | (b : bytes) (step stop : u32) (found : (u32, bool)) : (u32, bool) -> match step with
+    | _ when step = stop -> found
+    | _ -> (
+      let (_, matches) := found;
+      let (arm, kind)  := open_arm b step 0 matches;
+      let next := next_sibling b step;
+      match arm with
+        | 0 -> last_open b next stop found
+        | _ -> last_open b next stop (step, kind)
+    )
+
+// The := of an update that is the first step of an arm. An arm of no other step lacks
+// the parentheses of a step alone.
+let report_update :=
+  | (out b : bytes) (node depth : u32) : u32 -> (
+    let level := step_level out b (depth - 1);
+    let step  := on_path out level;
+    let after := next_sibling b step;
+    let (_, matches) := match level with
+      | 0 -> (0, false)
+      | _ -> last_open b (first_child b (on_path out (level - 1))) after (0, false);
+    let (arm, _)     := open_arm b step 0 matches;
+    match true with
+      | _ when level = 0 -> lone_update out b node
+      | _ when opposite (next_sibling b arm = node)    -> lone_update out b node
+      | _ when steps_behind out b arm after 14 matches -> 0
+      | _                                              -> lone_update out b node
+  )
+
+let lone_update :=
+  | (out b : bytes) (node : u32) : u32 ->
+    item out b 14 (node_start b node) (node_end b node)
+      "An update is a step, as in (place := value;)"
+
+// Where on the path to a node the step of a sequence stands that ends without a sign,
+// or zero.
+let step_level :=
+  | (out b : bytes) (depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ when bracketed b (on_path out depth) -> 0
+    | _ -> match node_kind b (on_path out (depth - 1)) with
+      | 10 -> depth
+      | _  -> step_level out b (depth - 1)
+
+let on_path :=
+  | (out : bytes) (depth : u32) : u32 -> load_word out (editor_path + depth * 4)
+
+let bracketed :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 8  -> true
+    | 9  -> true
+    | 29 -> true
+    | _  -> false
+
+// The arm whose body ends a step without a sign, as the last one of match x with | 0 ->
+// a does, or zero, and whether it is one of a match. Of several such arms inside of
+// each other the first counts whose bars have this column, or else the innermost.
+let open_arm :=
+  | (b : bytes) (node column : u32) (known : bool) : (u32, bool) -> (
+    let first := first_child b node;
+    let last  := last_sibling b first;
+    match node_kind b node with
+      | _ when first = 0 -> (0, false)
+      | _ when opposite (reached_end b last = node_end b node) -> (0, false)
+      | 12 when made_clause b first       -> open_arm b (arm_body b first) column false
+      | 12 when has_column b first column -> (last_clause b first first, known)
+      | 12 -> innermost_arm b (last_clause b first first) column known
+      | 17 -> open_arm b last column (node_detail b node = 0)
+      | 6 when 0 < stray_bar b node -> innermost_arm b node column known
+      | _                           -> open_arm b last column false
+  )
+
+// The checker reads the clauses of a function with a type as the arms of a match on its
+// input. lyren/elaborate/arms.lyr puts one clause around them, and none is written.
+let made_clause :=
+  | (b : bytes) (clause : u32) : bool -> (
+    let body := arm_body b clause;
+    match node_kind b body with
+      | 17 -> node_detail b body = 1
+      | _  -> false
+  )
+
+// An error ends behind its token, and what follows that is its child.
+let reached_end :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node with
+    | 4 when 0 < first_child b node -> node_end b (last_sibling b (first_child b node))
+    | _                             -> node_end b node
+
+// An error may stand behind the last clause.
+let last_clause :=
+  | (b : bytes) (node found : u32) : u32 -> match node with
+    | 0 -> found
+    | _ -> match node_kind b node with
+      | 13 -> last_clause b (next_sibling b node) node
+      | _  -> last_clause b (next_sibling b node) found
+
+let has_column :=
+  | (b : bytes) (clause column : u32) : bool -> match true with
+    | _ when clause = 0 -> false
+    | _ when column = 0 -> false
+    | _ when own_column b clause = column -> true
+    | _                                   -> has_column b (next_sibling b clause) column
+
+let innermost_arm :=
+  | (b : bytes) (arm column : u32) (known : bool) : (u32, bool) -> (
+    let (inner, kind) := open_arm b (arm_body b arm) column false;
+    match inner with
+      | 0 -> (arm, known)
+      | _ -> (inner, kind)
+  )
+
+let arm_body :=
+  | (b : bytes) (arm : u32) : u32 -> last_sibling b (first_child b arm)
+
+// The column of a node that starts its line, counted from one, or zero.
+let own_column :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    line_column b start start 0
+  )
+
+// Say which parentheses an arm lacks. The steps behind its body are the first one, the
+// first that is none of its own and the place where the last of its own ends. If each
+// of them stands on a line of its own at one column, the line breaks separate them.
+let cut_item :=
+  | (out b : bytes) (code arm : u32) (steps : (u32, u32, u32)) (matches : bool)
+    : u32 -> (
+    let (after, stop, end) := steps;
+    let body   := arm_body b arm;
+    let column := own_column b body;
+    let ends   := is_update b (last_before b after stop);
+    let lines  := match column with
+      | 0           -> false
+      | _ when ends -> false
+      | _           -> lines_apart b body after stop column;
+    let _ := match lines with
+      | true  -> (
+        let sign := node_end b body;
+        let _    := item_start out b code sign (sign + 1);
+        let _    := put_ending out code matches;
+        let _ := put_text out ". Steps on lines of their own need none, so remove " 0;
+        match next_sibling b after = stop with
+          | true  -> put_text out "it" 0
+          | false -> put_text out "each ; behind them" 0
+      )
+      | false -> (
+        let start := node_start b body;
+        let _     := item_start out b code start end;
+        let _     := put_needing out code matches;
+        match ends with
+          | true  -> put_wrapping out b start (end + 1) "the ; of its last step"
+          | false -> put_wrapping out b start end "its last step"
+      );
+    item_end out
+  )
+
+let last_before :=
+  | (b : bytes) (step stop : u32) : u32 -> match next_sibling b step with
+    | _ when step = stop -> 0
+    | 0 -> step
+    | _ when next_sibling b step = stop -> step
+    | _                                 -> last_before b (next_sibling b step) stop
+
+// Whether a node is an update, or an error for the := of one.
+let is_update :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | _ when node = 0 -> false
+    | 4               -> node_detail b node = 9
+    | 25              -> true
+    | _               -> false
+
+let lines_apart :=
+  | (b : bytes) (last step stop column : u32) : bool -> match true with
+    | _ when step = stop                 -> true
+    | _ when opposite (separated b last) -> false
+    | _ when own_column b step = column ->
+      lines_apart b step (next_sibling b step) stop column
+    | _                                 -> false
+
+let separated :=
+  | (b : bytes) (step : u32) : bool -> source_byte b (node_end b step) = 59
+
+let put_ending :=
+  | (out : bytes) (code : u32) (matches : bool) : u32 -> (
+    let _ := put_lead out code "This" "this";
+    match matches with
+      | true  -> put_text out " ; ends the match"    0
+      | false -> put_text out " ; ends the function" 0
+  )
+
+// The first words of a message. That of an unsupported form starts with others.
+let put_lead :=
+  | (out : bytes) (code : u32) (first behind : bytes) : u32 -> match code with
+    | 31 -> (
+      let _ := put_text out "Not checked yet: " 0;
+      put_text out behind 0
+    )
+    | _  -> put_text out first 0
+
+let put_needing :=
+  | (out : bytes) (code : u32) (matches : bool) : u32 -> (
+    let _ := match matches with
+      | true  -> put_lead out code "An arm" "an arm"
+      | false -> put_lead out code "A clause" "a clause";
+    let _ := put_text out " with several steps needs parentheses" 0;
+    let _ := put_text out ", since a ; ends the " 0;
+    match matches with
+      | true  -> put_text out "match"    0
+      | false -> put_text out "function" 0
+  )
+
+let put_wrapping :=
+  | (out b : bytes) (start end : u32) (last : bytes) : u32 ->
+    match fits_line b start end 48 with
+      | false -> (
+        let _ := put_text out ". Write ( here and ) behind " 0;
+        put_text out last 0
+      )
+      | true  -> (
+        let _ := put_text out ". Write (" 0;
+        let _ := put_steps out b start end;
+        put_byte out 41
+      )
+
+// Some text of the source with its quotes. The content of a JSON string has a backslash
+// in front of them.
+let put_steps :=
+  | (out b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let c := source_byte b i;
+      let _ := match c with
+        | 34 -> put_escape out
+        | 92 -> put_escape out
+        | _  -> 0;
+      let _ := put_byte out c;
+      put_steps out b (i + 1) end
+    )
+
+let put_escape :=
+  | (out : bytes) : u32 -> match form_of out with
+    | json_items -> put_byte out 92
+    | row_items  -> 0

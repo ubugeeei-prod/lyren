@@ -161,7 +161,8 @@ A missing node has zero width at the end of the token before it. For
 and `g` keeps no error.
 
 The [next-dialect checker](../elaborate/) then checks a complete tree
-without running it, and its first verdict adds one item. The item covers
+without running it, and its first verdict adds one item, or one for each arm
+that [lacks its parentheses](../syntax/ungrouped.md#arms-of-several-steps). It covers
 the outermost node that starts at the verdict's offset, or the operator
 there that the dialect does not have, `==` or `!=`. So for
 `let f := | (x : u32) : u32 -> x` and `let n : bool := f 1` two lines
@@ -205,6 +206,19 @@ another number of inputs than the written type or the clause beside it, since wh
 checker finds after that seldom names the cause. In `| cons (h, t) d` it says `This clause
 takes 3 inputs, and the written type has 2. A pattern with a payload stands in parentheses:
 write (cons (h, t))`. This also holds for N31, and the code of the verdict stays.
+
+Even before that [cut_arms.lyr](cut_arms.lyr) and [last_arms.lyr](last_arms.lyr) look for an
+arm whose `;` ends the `match` or the function around it, since its other steps
+[need parentheses](../syntax/ungrouped.md#arms-of-several-steps). The first one knows it by
+the bar of the next arm. The second one takes what the checker found, such as an arm that
+gives `()` and not the value of the `match`. Each such arm has an item, so here a verdict
+may add several. They name the change that fits the lines:
+
+```text
+An arm with several steps needs parentheses, since a ; ends the match. Write (log "a"; log "b")
+This ; ends the match. Steps on lines of their own need none, so remove it
+This ; ends the match. An arm ends without one, so remove each ; in front of a |
+```
 
 Only a message without any of them names the check, as in `Rejected by the type check`.
 If the place is an input that starts its line at the column of the step around it,
@@ -251,11 +265,11 @@ URI over 4,096 bytes have none.
 | Code | Error |
 | --- | --- |
 | N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon. A `=` in place of `:=` is N9 at the `=`. The body of a [handler scope](../syntax/README.md#grammar) is the one in parentheses after its handler |
-| N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2`. An update alone in an arm, as in `\| 0 -> x := 1`, is N14 at its `:=`, since only `(x := 1;)` is a sequence. A `;` in no parentheses is N14 too, and the message says [what makes it needless](../syntax/ungrouped.md), as `A clause ends without a ;. Remove it` |
+| N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2`. An update alone in an arm, as in `\| 0 -> x := 1`, is N14 at its `:=`, since only `(x := 1;)` is a sequence. If other steps of the arm follow it, the message asks for parentheses around all of them. A `;` in no parentheses is N14 too, and the message says [what makes it needless](../syntax/ungrouped.md), as `A clause ends without a ;. Remove it` |
 | N15 | An invalid token: an unsupported character, or a string that the [lexer](../syntax/README.md) cannot finish, which spans from its quote or `raw` prefix. Such a string is unterminated, a run of three quotes without a line break, a multiline string with a line indented less than its closing quotes, or one without a closing line, which runs to the end of the input. A printable ASCII character names itself, as in `Unsupported character $`, and any other its code point, as in `Unsupported character U+00A0` for a no-break space. A character that reorders the text around it is invalid in a comment, a string and a name, and the message gives the escape, as `U+202E reorders the text around it. Write \u{202E} in a string` |
 | N16 | A missing handler after `with`, as in `with 3 (x)` |
 | N17 | A line in a [block](../.x/spec/03-syntax.md#layout-of-sequences) that starts at the column of no step, or behind a tab, at its first token. A bar, a `\|>` or a body further left than what it continues names the column to use |
-| N18 | A missing `(` in front of the constructors of a type, or of several steps whose first one stands on the line of the `->` or the `:=`. The message says where the `)` belongs, as `The constructors of a type stand in parentheses. Write ( here and ) behind the last one, line u32` |
+| N18 | A missing `(` in front of the constructors of a type, or of several steps whose first one stands on the line of the `->` or the `:=`, or of an arm whose first `;` ends the `match` around it. The message says where the `)` belongs, as `The constructors of a type stand in parentheses. Write ( here and ) behind the last one, line u32` |
 | N19 | A missing node of a kind the editor does not name yet |
 | N20 | The parser stopped without a result |
 | N21 to N28 | A [parser limit](../syntax/README.md#limits-and-cost), numbered 20 plus its reason, at the offset where the parse failed |

@@ -1,0 +1,179 @@
+// Arms of several steps without parentheses, as in cut_arms.lyr, where no bar of a next
+// arm becomes an operator. The word of the reason tells what the checker found at the
+// offset:
+//
+//   the match lacks an arm that stands right behind the ; as clauses of their own;
+//   the last arm gives () and not the value of the match, and steps follow it;
+//   a step behind the last arm uses a name that only the pattern of the arm binds;
+//   clauses are a step, and others follow it.
+let cut_last :=
+  | (out b text : bytes) (node code offset steps : u32) (reason : (u32, u32))
+    : bool -> (
+    let (step, taken) := holding b (inner_parts b node offset) offset (steps + 1);
+    match node_kind b node with
+      | _ when step = 0 -> false
+      | 10 when last_item out b text node step code offset reason  -> true
+      | 10 when lone_function out b (first_child b node) step code -> true
+      | _ -> cut_last out b text step code offset taken reason
+  )
+
+let last_item :=
+  | (out b text : bytes) (node step code offset : u32) (reason : (u32, u32)) : bool -> (
+    let (from, end)    := reason;
+    let word           := told_part text from end 0;
+    let (arm, matches) := open_arm b step 0 false;
+    let next           := next_sibling b step;
+    match true with
+      | _ when part_is text word "unknown" -> uses_bound out b node step code offset
+      | _ when arm = 0                     -> false
+      | _ when next = 0                    -> false
+      | _ when part_is text word "expects" -> (
+        let found := told_part text from end 2;
+        match true with
+          | _ when opposite (node_start b (arm_body b arm) = offset) -> false
+          | _ when opposite (part_is text found "()")                -> false
+          | _ -> steps_behind out b arm next code matches
+      )
+      | _ when part_is text word "left_out" -> arms_behind out b code step matches false
+      | _                                   -> false
+  )
+
+// Clauses that are a step with others behind it do nothing. The function was to hold
+// them.
+let lone_function :=
+  | (out b : bytes) (step last code : u32) : bool -> (
+    let next := next_sibling b step;
+    match node_kind b step with
+      | _ when next = 0 -> false
+      | 12 -> (
+        let (arm, matches) := open_arm b step 0 false;
+        match node_kind b next with
+          | 12 -> arms_behind out b code step matches false
+          | _  -> steps_behind out b arm next code matches
+      )
+      | _ when step = last -> false
+      | _                  -> lone_function out b next last code
+  )
+
+// Write an item for each arm in front of a later clause list and return whether there
+// is any. told says that one with nothing between them has its item.
+let arms_behind :=
+  | (out b : bytes) (code step : u32) (matches told : bool) : bool -> (
+    let next     := next_sibling b step;
+    let arms     := next_arms b next;
+    let column   := match arms with
+      | 0 -> 0
+      | _ -> own_column b arms;
+    let (arm, _) := open_arm b step column matches;
+    let last     := last_before b next arms;
+    let direct   := arms = next;
+    let _        := match true with
+      | _ when arms = 0 -> 0
+      | _ when direct   -> match told with
+        | true  -> 0
+        | false -> ending_item out b code arm matches arms
+      | _ when opposite (own_column b arm = column) -> 0
+      | _ -> cut_item out b code arm (next, arms, node_end b last) matches;
+    match true with
+      | _ when arms = 0                 -> told
+      | _ when opposite (item_room out) -> true
+      | _ when direct -> arms_behind out b code arms matches true
+      | _ when opposite (own_column b arm = column) -> told
+      | _ -> arms_behind out b code arms matches true
+  )
+
+let next_arms :=
+  | (b : bytes) (step : u32) : u32 -> match node_kind b step with
+    | _ when step = 0 -> 0
+    | 12              -> step
+    | _               -> next_arms b (next_sibling b step)
+
+// Say that an arm ends without a ; and which others are too many. The one behind the
+// last arm separates it from the next step, if there is any.
+let ending_item :=
+  | (out b : bytes) (code arm : u32) (matches : bool) (arms : u32) : u32 -> (
+    let sign := node_end b (arm_body b arm);
+    let last := last_arms b arms;
+    let _    := item_start out b code sign (sign + 1);
+    let _    := put_ending out code matches;
+    let _    := put_text out ". An arm ends without one, so remove " 0;
+    let _    := match next_sibling b last with
+      | 0 when separated b last -> put_text out "each ; behind an arm" 0
+      | _ when last = arms      -> put_text out "it" 0
+      | _                       -> put_text out "each ; in front of a |" 0;
+    item_end out
+  )
+
+let last_arms :=
+  | (b : bytes) (arms : u32) : u32 -> (
+    let next := next_sibling b arms;
+    match node_kind b next with
+      | _ when next = 0 -> arms
+      | 12              -> last_arms b next
+      | _               -> arms
+  )
+
+// The steps that belong to an arm stand on the line of the ; or further right than its
+// bar.
+let steps_behind :=
+  | (out b : bytes) (arm step code : u32) (matches : bool) : bool -> (
+    let (stop, end) := belonging b step 0 (own_column b arm);
+    match end with
+      | 0 -> false
+      | _ -> (
+        let _ := cut_item out b code arm (step, stop, end) matches;
+        true
+      )
+  )
+
+let belonging :=
+  | (b : bytes) (step end column : u32) : (u32, u32) -> (
+    let own := own_column b step;
+    match true with
+      | _ when step = 0      -> (step, end)
+      | _ when broken b step -> (step, end)
+      | _ when own = 0    -> belonging b (next_sibling b step) (node_end b step) column
+      | _ when column = 0 -> (step, end)
+      | _ when column < own ->
+        belonging b (next_sibling b step) (node_end b step) column
+      | _ -> (step, end)
+  )
+
+let broken :=
+  | (b : bytes) (node : u32) : bool -> node_kind b node - 4 < 2
+
+let uses_bound :=
+  | (out b : bytes) (node step code offset : u32) : bool -> (
+    let (before, _)    := last_open b (first_child b node) step (0, false);
+    let (arm, matches) := match before with
+      | 0 -> (0, false)
+      | _ -> open_arm b before 0 false;
+    let name           := leaf_at b node offset 0;
+    let (_, end)       := match arm with
+      | 0 -> (0, 0)
+      | _ -> belonging b (next_sibling b before) 0 (own_column b arm);
+    match true with
+      | _ when end < offset + 1 -> false
+      | _ when binds_name b (first_child b arm) name ->
+        steps_behind out b arm (next_sibling b before) code matches
+      | _                                            -> false
+  )
+
+let leaf_at :=
+  | (b : bytes) (node offset steps : u32) : u32 -> (
+    let (part, taken) := holding b (inner_parts b node offset) offset (steps + 1);
+    match part with
+      | 0 -> node
+      | _ -> leaf_at b part offset taken
+  )
+
+let binds_name :=
+  | (b : bytes) (node name : u32) : bool -> match node_kind b node with
+    | 1 -> same_text b name node
+    | _ -> binds_among b (first_child b node) name
+
+let binds_among :=
+  | (b : bytes) (part name : u32) : bool -> match part with
+    | 0 -> false
+    | _ when binds_name b part name -> true
+    | _                             -> binds_among b (next_sibling b part) name

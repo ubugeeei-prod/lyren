@@ -429,8 +429,9 @@ source if there is any.
 ## Recovery
 
 Recovery scans ahead for an arrow only to tell
-[constructors without parentheses](ungrouped.md) from clauses. It never consumes the next `let`. Each missing node has zero width at the end of the last token
-before it.
+[constructors without parentheses](ungrouped.md) from clauses and the
+[bar of an arm](ungrouped.md#arms-of-several-steps) from an operator. It never consumes the
+next `let`. Each missing node has zero width at the end of the last token before it.
 
 | Input | Tree |
 | --- | --- |
@@ -465,6 +466,7 @@ before it.
 | `let f : u32 -> u32` | the declaration keeps `(missing define)` and `(missing value)` |
 | `let x = 1` | `(error =)` stands for the `:=`, and the value stays |
 | `\| x -> a; b` | a group [holds `(missing open)`](ungrouped.md) and both steps |
+| `(match x with \| 0 -> a; b` above `\| _ -> 1 +)` with the bars at one column | the steps keep [`(missing group)`](ungrouped.md#arms-of-several-steps) between `b` and `\| _` |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the
