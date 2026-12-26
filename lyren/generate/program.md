@@ -39,6 +39,12 @@ ends in `workers`, and the program, and build a
 them. The line `let env.memory := 15` of program.lyr must come first. The program asks for
 [more](../build/native/README.md#more-than-15-mib) with the constant `host_memory`.
 
+The second line of the program is `// It asks the host.` if a function that main reaches
+calls an [operation of the host](../elaborate/host.md), waits for a time or has tasks on
+other workers. A program without this line writes its log and the line that says how it
+ended, and touches nothing else. A [mutation test](../test/mutation.md#the-full-dialect)
+starts only such programs.
+
 Its status says how it ended, as that of `lyr exec` does:
 
 | Status | Standard error | The program |

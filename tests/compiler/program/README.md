@@ -56,3 +56,6 @@ Each of these changes makes the suite fail:
   that may leave.
 - A task that leaves although a call of it writes to a place around it or waits: at_home
   prints other numbers and counts more tasks.
+- A program with tasks on other workers, with files or with other programs that does not
+  say so in its [second line](../../../lyren/generate/program.md), or one with log entries
+  alone that does: the replay names it.
