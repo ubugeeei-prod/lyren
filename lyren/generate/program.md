@@ -101,9 +101,13 @@ with a step that waits for a call first asks how many more calls can nest, and w
 less than 20 the program ends with `Not completed: the call stack is full`. The
 runtime nests 15 to write out a log entry. A tail call takes no frame, see
 [lowering](lowering.md), so a function whose only calls are such ones, as most
-loops are, takes a single frame and counts nothing. The fuel of B0 grows with the memory,
-five billion instructions for each MiB. After 1,280 billion a program with 256 MiB says
-`Out of fuel` and has status 1.
+loops are, takes a single frame and counts nothing.
+
+A program that comes [through Coda](#through-coda) runs as long as it likes. One that
+`link` makes has the fuel of B0, five billion instructions for each MiB. After 1,280
+billion a program with 256 MiB says `Out of fuel` and has status 1. These are the
+instructions of a stack machine that reads a word from its bytes, so a loop through a
+vector can take them in some seconds.
 
 ## Operations of the host
 
@@ -169,11 +173,14 @@ On Linux `lyr build` gives what `bind` made to the passes of [Coda](../../coda/R
 instead of `link`. In place of the last line but one that is:
 
 ```bash
-awk 1 "${runtime[@]}" "$work/text" | "$t/bind" | "$t/lift" > "$work/module"
+awk 1 "${runtime[@]}" "$work/text" | "$t/bind" > "$work/bound"
+printf F | cat - "$work/bound" | "$t/lift" > "$work/module"
 { echo all; cat "$work/module"; } | "$t/optimize" | "$t/x64_linux" > "$work/program"
 ```
 
-The program does the same, has about a third of the bytes and is
+The `F` asks the lifter for a module that [counts no
+units](../../coda/lift/README.md#programs-of-c0-as-modules). The program does the same, has
+about a third of the bytes and is
 [2.2 to 5.8 times as fast](../../.x/bench/performance.md#generated-programs-through-coda--2026-12-25).
 A program that calls more of the system than to write and to end, such as one that reads a
 file or its arguments, has no module. The [lifter](../../coda/lift/README.md#processes)

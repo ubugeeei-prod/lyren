@@ -20,6 +20,11 @@ This runs the verifier in the interpreter, on an example. It prints `return`,
 since the example is valid, and `spent` with the number of records that the
 image runs.
 
+An `F` in front of the image asks for a module that counts no units. It has no `spend`,
+so nothing ends it for lack of them. `lyr build` asks for
+[a program of the full dialect](../../lyren/generate/program.md#through-coda) so, since
+[Lyren gives none a budget](../.x/spec/memory.md#11-budgets).
+
 ## What becomes of an image
 
 An image of C0 starts with 246 records: a trap, seven routines and the entry.
@@ -42,7 +47,7 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | A byte that is stored or written | A `check` that it is less than 256 before it |
 | A word of a sum or a list in the arena | `load32` or `store32` |
 | The two bytes at address 0 that count the free bytes for frames | A room of 64,512 bytes, with `enter N` and `leave N` for a frame of N bytes, and `room` where `slack ()` reads them |
-| The units that the records take | One `spend` for each segment |
+| The units that the records take | One `spend` for each segment, or nothing behind an `F` |
 
 No function of an image says how many words it gives back. The lifter follows its records
 to the end. If each way there calls a function for which that is not known either, none
