@@ -1,0 +1,204 @@
+// How lyr test --mutate runs an S0 suite with each of its changes. A compilation takes
+// longer than most runs, so many changes share a program, each of them behind a switch
+// (lyren/compiler/inspect/switches.lyr). The input of the program starts with the number
+// of the change and how many turns the run may take. With number 0 it does what the suite
+// does as it is.
+//
+// A change gets a program of its own if a switch cannot say it, or if C0 refuses the
+// program of its group, which one change can cause.
+
+// Two programs cost less than two runs of a long suite, and a lane may wait for the last
+// group of a short one.
+let most_together : u32 := 64
+
+let group_size :=
+  | (trial : changed_suite) (count : u32) : u32 -> match trial with
+    | in_image _   -> chunk (count / 16 + 1, most_together)
+    | in_source _  -> 1
+    | in_program _ -> 1
+
+// Count the turns of the suite as it is. A changed one may take twice as many and a
+// million, which is enough for a loop over 16 bits to end that stands still at first.
+let image_trial :=
+  | (unit cases : u32) : changed_suite -> (
+    let early := failing_early unit;
+    let (_, image) := switched_image early (literal "");
+    let _        := ensure (0 < image) changes_need_pass;
+    let counting := changed_runs (early, 0, cases, false);
+    let program  := ready_change (coded_change image false);
+    let rest     := run_change counting program 0 2 |> output_of_pass;
+    let _        := close_change program;
+    let taken    := 0 - load_word (buffer rest) (length rest - 4);
+    let limit    := match taken < 2146959360 with
+      | true  -> 2 * taken + 1048576
+      | false -> 0;
+    in_image (changed_runs (early, limit, cases, pays_coda image taken))
+  )
+
+let output_of_pass :=
+  | (run : u32) : u32 -> match end_of run with
+    | finished output -> output
+    | stopped _       -> fail changes_need_pass
+
+// Coda takes about as long for a record of an image as its program saves in 300 turns, and
+// a group has 64 changes, of which some end a run soon.
+let pays_coda :=
+  | (image taken : u32) : bool -> length image / 5 * 12 < taken
+
+// The first wrong expectation ends the run of a changed suite, which keeps its length.
+let failing_early :=
+  | (guarded : u32) : u32 -> (
+    let b      := buffer guarded;
+    let needle := bytes "put (suite_run, 12, 1)";
+    let at     := text_place b needle 0;
+    let trap   := literal "write 256             ";
+    cat (slice guarded 0 at) trap (slice guarded (at + size needle) (length guarded))
+  )
+
+let text_place :=
+  | (b needle : bytes) (i : u32) : u32 -> match i with
+    | _ when size b < i + size needle -> fail "The suite runtime has another form."
+    | _ when equal_chunk b i needle 0 (size needle) -> i
+    | _                                             -> text_place b needle (i + 1)
+
+// The unit with a switch for each row: the signs of the rows, and the image, or 0 if C0
+// refuses it.
+let switched_image :=
+  | (unit rows : u32) : (u32, u32) -> (
+    let text  := cat rows (literal ".\n") unit |> inspection "arms" "g";
+    let first := buffer (clipped text 256);
+    let signs := slice text 2 (line_end first 0);
+    match end_of (run_image (tool "c0_wide") text) with
+      | stopped _      -> (signs, 0)
+      | finished image -> (signs, image)
+  )
+
+// The program of such an image for this machine.
+let coded_change :=
+  | (image : u32) (quick : bool) : u32 -> (
+    let code := match quick with
+      | true  -> inspection "cover" "p" image |> quick_code
+      | false -> 0;
+    match code with
+      | 0 -> inspection "cover" "q" image |> lower_image
+      | _ -> code
+  )
+
+let try_group :=
+  | (runs : changed_runs) (rows : u32) : u32 -> (
+    let changed_runs (unit, _, _, quick) := runs;
+    let (signs, image) := switched_image unit rows;
+    match image with
+      | 0 -> try_alone runs rows (buffer rows) 0
+      | _ -> (
+        let program := ready_change (coded_change image quick);
+        let words   := io_result (host_memfd "error\x00");
+        match letter_of_run runs program 0 words with
+          | 83 -> try_rows runs program (buffer signs) rows (buffer rows) words 0 0
+          | _  -> try_alone runs rows (buffer rows) 0
+      )
+  )
+
+let try_rows :=
+  | (runs : changed_runs) (program : change_program) (signs : bytes) (rows : u32)
+    (b : bytes) (words i n : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let end := line_end b i + 1;
+      let _   := match get (signs, n) with
+        | 43 -> letter_of_run runs program (n + 1) words |> write_letter
+        | _  -> slice rows i end |> try_one runs;
+      try_rows runs program signs rows b words end (n + 1)
+    )
+
+let try_alone :=
+  | (runs : changed_runs) (rows : u32) (b : bytes) (i : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> 0
+      | _ -> (
+        let end := line_end b i + 1;
+        let _   := slice rows i end |> try_one runs;
+        try_alone runs rows b end
+      )
+
+let try_one :=
+  | (runs : changed_runs) (row : u32) : u32 -> (
+    let changed_runs (unit, _, _, _) := runs;
+    let (_, image) := switched_image unit row;
+    match image with
+      | 0 -> write_letter 82
+      | _ -> (
+        let program := ready_change (coded_change image false);
+        let words   := io_result (host_memfd "error\x00");
+        let letter  := letter_of_run runs program 1 words;
+        let _       := io_result (host_close words);
+        let _       := close_change program;
+        write_letter letter
+      )
+  )
+
+let write_letter :=
+  | (letter : u32) : u32 -> (
+    let one := alloc 1;
+    let _   := put (one, 0, letter);
+    out (literal one)
+  )
+
+// S for a run that passes, K for one that does not, and T for one without an end. That
+// has written 255 and 0 last, or it has spent the budget of its program and says so in
+// words, which nothing else does.
+let letter_of_run :=
+  | (runs : changed_runs) (program : change_program) (n words : u32) : u32 -> (
+    let said := extent words;
+    match end_of (run_change runs program n words) with
+      | finished _  -> 83
+      | stopped run -> match extent words - said with
+        | 0 -> letter_of_stop run
+        | _ -> 84
+  )
+
+let letter_of_stop :=
+  | (run : u32) : u32 -> match length run with
+    | 0 -> 75
+    | 1 -> 75
+    | _ when last_two run = 65280 -> 84
+    | _                           -> 75
+
+let last_two :=
+  | (run : u32) : u32 -> (
+    let end := length run;
+    record_byte run (end - 2) * 256 + record_byte run (end - 1)
+  )
+
+let run_change :=
+  | (runs : changed_runs) (program : change_program) (n words : u32) : u32 -> (
+    let changed_runs (_, limit, cases, _) := runs;
+    let head := alloc 5;
+    let _    := put (head, 0, n);
+    let _    := store_word head 1 limit;
+    let text := match cases with
+      | 0 -> literal head
+      | _ -> append (literal head) cases;
+    let src := input_fd text;
+    let run := match program with
+      | from_memory ready -> run_streams ready src words
+      | from_file path    -> filter_streams path src words;
+    let _ := io_result (host_close src);
+    run
+  )
+
+// A program that starts many times. Under --linked it has a file.
+let change_program := (
+  | from_memory ready_program
+  | from_file   bytes
+)
+
+let ready_change :=
+  | (code : u32) : change_program -> match program_place 0 with
+    | in_memory -> from_memory (prepared code)
+    | in_file   -> from_file (buffer (linked_file code))
+
+let close_change :=
+  | (program : change_program) : u32 -> match program with
+    | from_memory ready -> close_prepared ready
+    | from_file _       -> 0

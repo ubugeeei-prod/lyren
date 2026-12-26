@@ -122,21 +122,33 @@ For a suite in S0, [mutants.lyr](../compiler/inspect/mutants.lyr) lists the chan
 [expanded suite](README.md#expansion) by the tokens and arms that it already finds for
 the coverage, and [mutation.lyr](../compiler/inspect/mutation.lyr) chooses those that are
 worth a run: they lie in a file that counts, in an arm that this suite takes, and no
-earlier suite noticed them. The driver puts each into the unit, compiles that with C0 and
-runs it. `--jobs N` says how many of these runs go on at once, and does not change the
-report. For the full dialect [next_changes.lyr](../compiler/inspect/next_changes.lyr) lists
-the changes of the joined source, and the driver runs the checks and the evaluator again
-for each. Then [native_changes.lyr](../cli/native_changes.lyr) decides those that the
+earlier suite noticed them. A compilation takes longer than most runs, so up to 64 changes
+share a program, where [switches.lyr](../compiler/inspect/switches.lyr) puts each of them
+behind a switch. The input of the program starts with the number of the change. The run
+without a change has to pass there too. A change that no switch can say has a program of
+its own, and so has each change of a group that C0 refuses. The programs of a long suite
+go through [Coda](../../coda/README.md) on Linux, which takes longer to make them and
+saves more than that. `--jobs N` says how many of these groups go on at once, and does not
+change the report. [groups.lyr](../../tests/coverage/groups.lyr) has changes that stand
+inside of each other or have no switch.
+
+For the full dialect [next_changes.lyr](../compiler/inspect/next_changes.lyr) lists the
+changes of the joined source, and the driver runs the checks and the evaluator again for
+each. Then [native_changes.lyr](../cli/native_changes.lyr) decides those that the
 evaluator could not.
 
 - A run in S0 ends at the first expectation that fails.
-- Each arm that a run in S0 takes is counted. A run is endless when it takes more than twice as
-  many as the suite without a change, and a million on top.
+- A function in S0 that calls itself, or one above it, takes a turn each time it starts. A
+  run is endless when it takes more than twice as many turns as the suite without a
+  change, and a million on top. Every loop of S0 takes turns, so this does not depend on
+  the machine.
 
-A change costs a compilation and a run of the suite, and one that needs a native program
-30 ms more. `//std/compress:spec` with its 549 changes takes 11 seconds on four
-processors. All 46 suites of this repository with 19,472 changes take 3 minutes and 40
-seconds there, most of it for the long suites of `std/regex` and `std/text/unicode`.
+A change costs a run of the suite and its share of a compilation. In the full dialect it
+has a compilation of its own, and one that needs a native program takes 30 ms more.
+`//std/compress:spec` with its 549 changes takes 3 seconds on four processors. All 54
+suites of this repository with 19,776 changes take 66 seconds there, most of it for the
+long suites of `std/regex`. See the [measurements](../../.x/bench/performance.md#changed-suites--2026-12-26)
+for what sharing a program saves.
 
 ## Limits
 

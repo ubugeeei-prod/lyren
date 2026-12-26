@@ -2,7 +2,8 @@
 // arm is a clause of a function or a case of a match. Standard input holds a request
 // byte and the unit. Request s writes the unit with a probe in front of each arm's
 // body, a call of suite_arm with the number of the arm. Request t writes a table of the
-// arms, and request m the changes for a mutation test, see mutants.lyr.
+// arms, and request m the changes for a mutation test, see mutants.lyr. Request g writes
+// the unit with some of these changes, each behind a switch, see switches.lyr.
 //
 // The unit follows the lexer of C0, which draws the parentheses and semicolons of
 // blocks. So each token stands in its explicit place here, and the bars alone tell
@@ -26,13 +27,13 @@ let arm_mark  := 3052874387
 
 let arm_limit := 16384
 
-// The state of the walk, a word each: the request, the end of the source that is
-// written, what the next token needs in front of it, how many arms and lists there are,
-// the entries of the stack, the bar whose arrow is still to come with its depth and
-// list, and the name of the declaration. The last ones are the line of the place that
-// was written last. Then the stack: lists and arms that are open, 16 bytes each: the
-// depth, the list, one more than the arm or 0 for a list, and whether the probe opened
-// a parenthesis.
+// The state of the walk, a word each: the request, or 119 while switched.lyr writes, the
+// end of the source that is written, what the next token needs in front of it, how many
+// arms and lists there are, the entries of the stack, the bar whose arrow is still to
+// come with its depth and list, and the name of the declaration. The last ones are the
+// line of the place that was written last. Then the stack: lists and arms that are open,
+// 16 bytes each: the depth, the list, one more than the arm or 0 for a list, and whether
+// the probe opened a parenthesis.
 let walk_request    := 0
 
 let walk_end        := 4
@@ -74,11 +75,12 @@ let stack_limit  := 1024
 let main :=
   | (_ : u32) -> (
     let request := read 0;
-    let _       := match request with
-      | 109 -> 0
-      | 115 -> 0
-      | 116 -> 0
-      | _   -> reject 1 0;
+    let wanted  := match request with
+      | 103 -> read_wanted (alloc (wanted_limit * 12 + 12)) 0
+      | 109 -> ""
+      | 115 -> ""
+      | 116 -> ""
+      | _   -> (let _ := reject 1 0; "");
     let b      := alloc instruction_rows;
     let _      := ingest b 0;
     let source := kept_unit b;
@@ -94,6 +96,7 @@ let main :=
     let _      := walk_tokens b w source token_rows 0;
     match request with
       | 109 -> list_changes b w source token_rows
+      | 103 -> write_switched (walked (b, w, source)) wanted start
       | _   -> 0
   )
 
@@ -122,10 +125,13 @@ let prelude :=
     let _ := say w "suite_index * ";
     let _ := say_number w arm_mark;
     let _ := say w "\n\n";
-    match word b at_headers with
-      | 0 -> 0
-      | _ -> say w "let env.module := env.deps.test.arms\n\n"
+    own_module b w
   )
+
+let own_module :=
+  | (b w : bytes) : u32 -> match word b at_headers with
+    | 0 -> 0
+    | _ -> say w "let env.module := env.deps.test.arms\n\n"
 
 let say :=
   | (w text : bytes) : u32 -> say_part w text 0 (size text)
@@ -133,6 +139,7 @@ let say :=
 let say_part :=
   | (w text : bytes) (from to : u32) : u32 -> match word w walk_request with
     | 115 -> flush (text, from, to)
+    | 119 -> flush (text, from, to)
     | _   -> count_written w (to - from)
 
 let count_written :=
@@ -141,6 +148,7 @@ let count_written :=
 let say_number :=
   | (w : bytes) (n : u32) : u32 -> match word w walk_request with
     | 115 -> print_num n
+    | 119 -> print_num n
     | _   -> count_written w (digits_of n)
 
 let digits_of :=
@@ -186,9 +194,10 @@ let walk_tokens :=
   )
 
 let refuse_mark :=
-  | (b : bytes) (p : u32) : u32 -> match word b (p + 4) = arm_mark with
-    | true  -> reject 2 (word b (p + 8))
-    | false -> 0
+  | (b : bytes) (p : u32) : u32 -> match word b (p + 4) with
+    | _ when word b (p + 4) = arm_mark    -> reject 2 (word b (p + 8))
+    | _ when word b (p + 4) = switch_mark -> reject 2 (word b (p + 8))
+    | _                                   -> 0
 
 // The first declaration of each module, if there are modules, has a word that says so.
 // The pass that links them takes their headers away and leaves the word. Imports stand
@@ -332,15 +341,19 @@ let say_behind :=
 // A literal takes memory every time, and a unit can have many drawn signs.
 let say_sign :=
   | (w : bytes) (kind : u32) : u32 -> match word w walk_request with
-    | 115 -> (
-      let _ := match kind with
-        | 40 -> write 32
-        | _  -> 0;
-      write kind
-    )
+    | 115 -> write_sign kind
+    | 119 -> write_sign kind
     | _   -> match kind with
       | 40 -> count_written w 2
       | _  -> count_written w 1
+
+let write_sign :=
+  | (kind : u32) : u32 -> (
+    let _ := match kind with
+      | 40 -> write 32
+      | _  -> 0;
+    write kind
+  )
 
 // The token behind -> or := goes on in its line, and so does the one behind a
 // parenthesis that a block has there.
@@ -402,7 +415,10 @@ let until_rest := 4294967294
 // are.
 let open_list :=
   | (b w : bytes) (p depth : u32) : u32 -> match word b (p + 12) with
-    | 124 -> new_list w depth (arms_ahead b (word b (p + 24)))
+    | 124 -> (
+      let _ := note_list w p;
+      new_list w depth (arms_ahead b (word b (p + 24)))
+    )
     | _   -> 0
 
 let new_list :=
@@ -442,11 +458,15 @@ let open_bar :=
     let _ := leave_complete w depth;
     let _ := match has_list w depth with
       | true  -> 0
-      | false -> new_list w depth endless;
+      | false -> (
+        let _ := note_list w 0;
+        new_list w depth endless
+      );
     let top  := walk_stack + word w walk_open * 16 - 16;
     let left := arms_left b p (word w (top + 12));
     let _    := save w (top + 12) left;
     let _    := save w walk_list (word w (top + 4));
+    let _    := note_bar w p;
     let _    := save w walk_depth depth;
     let _    := save w walk_when  0;
     save w walk_bar (word b (p + 8) + 1)

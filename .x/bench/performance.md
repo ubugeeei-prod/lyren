@@ -365,3 +365,41 @@ before, and take 14.0 MB together instead of 37.4 MB.
 A build takes longer, since three filters do what `link` did in about 1 ms: 7 to 8 ms more
 for a small program and 15 ms for `kept`, the shortest of 15 builds. A program that asks
 for a file goes to `link` as before, and the lifter finds that out in 1 to 4 ms.
+
+## Changed suites · 2026-12-26
+
+The machine of the boots on Linux above. [`lyr test --mutate`](../../lyren/test/mutation.md)
+compiled a suite in S0 for each change and ran it. Now up to 64 changes share a program
+with a [switch](../../lyren/compiler/inspect/README.md#changes-of-the-code) for each, and
+those of a long suite come from [Coda](../../coda/arch/x64/README.md). Times are one run
+with `--jobs 4` in seconds.
+
+| Suites | Changes | Before | After |
+| --- | ---: | ---: | ---: |
+| All 54 in one command | 19,979 and 19,776 | 261.3 | 65.9 |
+| `//std/regex:drawn_spec` | 2,154 | 79.2 | 15.1 |
+| `//std/regex:both_spec` | 2,317 | 66.0 | 10.7 |
+| `//std/regex:back_spec` | 2,871 | 62.7 | 12.7 |
+| `//std/regex:sweep_spec` | 2,319 | 48.0 | 8.3 |
+| `//std/text/unicode:case_spec` | 552 | 23.3 | 4.9 |
+| `//std/regex:spec` | 2,257 | 18.0 | 2.5 |
+| `//std/compress:spec` | 549 | 12.9 | 2.8 |
+| `//bootstrap:spec` | 4,497 | 10.0 | 1.5 |
+| `//std/encoding:json_spec` | 593 | 1.8 | 0.4 |
+| The 39 suites that took less than 2 seconds, one after the other | | 27.8 | 8.1 |
+
+The two numbers in the first row differ because `std/web` changed between the two
+revisions. No suite got slower. Half of them gained a factor of 3.4 or more. Those with
+few changes gained the least, since the run without a change takes as long as before.
+
+The programs of a group cost more per run than the suite alone, 2.7 ms instead of 1.8 ms
+for `json` and 308 ms instead of 180 ms for `drawn`. Coda brings the latter down to 67 ms
+and takes about 180 ms to make the program. So it makes those of a suite with more than
+12 turns for each record of its image.
+
+The reports name the same survivors for 52 suites. `//std/text:table_spec` has five more
+and `//std/regex:sweep_spec` three more. Their runs end and pass, but took more than twice
+as many arms as the suite alone, which is what counted before. They stay below twice the
+turns and a million. The numbers of `endless` differ in 19 suites, since turns end other
+runs than arms do, and a run that spent the budget of its program only counted as noticed
+before.

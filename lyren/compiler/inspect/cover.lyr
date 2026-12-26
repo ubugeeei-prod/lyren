@@ -4,8 +4,8 @@
 //   i  the image of a unit from arms.lyr: write it with a memory for its arms
 //   h  the output of its run: write a line h N for each arm N that the run took
 //   o  the output of its run: write the program's own bytes
-//   n  the image of a unit from arms.lyr: write it with a count of its arms at the end
-//   l  a number, LF and such an image: write it with an end after so many arms
+//   p  the image of a unit from switches.lyr: write it with a place for its numbers
+//   q  the same with direct ways to them, for a lowerer that compiles record by record
 //
 // C0 compiles suite_arm n to n and the two records Const arm_mark and Mul, in a
 // function of its own or wherever it copies that. They become a Call of the routine
@@ -14,8 +14,13 @@
 // than before, and the routine keeps a byte for each arm above what the program knows.
 // A program that has 15 MiB already gets 16 KiB less instead. The routine writes an arm
 // once, when the run takes it for the first time. So the output of a suite that stops
-// with a trap still has all arms up to there. For n and l the routine of steps.lyr
-// stands behind the program instead, and nothing escapes.
+// with a trap still has all arms up to there.
+//
+// suite_region is Const switch_mark and a Call of the allocator, which leaves an address
+// and a size. These become two Consts, the start of the arena and 8. The program takes
+// these bytes before anything else. For q a byte of them comes with a Load, and
+// suite_turn has the routine of turns.lyr in front of it. Coda finds such ways itself,
+// and its lifter follows no other access than those that C0 writes.
 let env.memory := 4
 
 let env.package.inspect.words
@@ -24,10 +29,17 @@ let env.package.inspect.say
 
 let env.package.inspect.codes
 
-let env.package.inspect.steps
+let env.package.inspect.turns
 
 // The factor of suite_arm in arms.lyr.
-let arm_mark     := 3052874387
+let arm_mark := 3052874387
+
+// What suite_region in switches.lyr asks for, and what it gets.
+let switch_mark  := 3052874389
+
+let arena_start  := 65536
+
+let region_size  := 8
 
 let image_limit  := 2293764
 
@@ -46,47 +58,24 @@ let part := (
   | arm_rows
 )
 
-// What the probes do: keep the arms, or count them and stop at a limit.
-let probe := (
-  | kept_arms
-  | counted_arms u32
-)
-
 let main :=
   | (_ : u32) -> match read 0 with
-    | 105 -> instrument kept_arms
-    | 110 -> instrument (counted_arms 65535)
-    | 108 -> instrument (counted_arms (read_number 0))
+    | 105 -> instrument 0
+    | 112 -> place_region checked
+    | 113 -> place_region direct
     | 104 -> split_run arm_rows
     | 111 -> split_run own_bytes
     | _   -> say.refuse_at "malformed request@" 0
 
 let instrument :=
-  | (probes : probe) : u32 -> (
+  | (_ : u32) : u32 -> (
     let image   := alloc image_limit;
     let records := records_of image (read_image image 0);
-    let table   := table_of image;
     let _       := write_bytes 76 66 48;
     let _       := write (more_memory (get (image, 3)));
-    let _       := write_program image records probes 0;
-    match probes with
-      | kept_arms -> (
-        let _ := write_escape records 0;
-        write_visit (records + codes.escape_records) table 0
-      )
-      | counted_arms limit -> (
-        let _ := write_steps records table limit 0;
-        write_end table 0
-      )
-  )
-
-let read_number :=
-  | (n : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 10                 -> n
-      | _ when x - 48 < 10 -> read_number (n * 10 + x - 48)
-      | _                  -> say.refuse "malformed limit"
+    let _       := write_program image records 0;
+    let _       := write_escape records 0;
+    write_visit (records + codes.escape_records) (table_of image) 0
   )
 
 let read_image :=
@@ -122,10 +111,12 @@ let operand_of :=
   | (image : bytes) (i : u32) : u32 -> words.load image (5 + i * 5)
 
 // One MiB more, as long as the lowerers take that many.
+let most_memory := 15
+
 let more_memory :=
   | (n : u32) : u32 -> match n with
-    | 15 -> 15
-    | _  -> n + 1
+    | _ when n = most_memory -> n
+    | _                      -> n + 1
 
 // Where the bytes of the arms start. A program that has all of the memory already gets
 // less of it: the allocator ends in front of them.
@@ -143,38 +134,21 @@ let write_bytes :=
 
 // The records from i on. The routines follow the last one.
 let write_program :=
-  | (image : bytes) (records : u32) (probes : probe) (i : u32) : u32 -> match i with
+  | (image : bytes) (records i : u32) : u32 -> match i with
     | _ when i = records -> 0
     | _ when is_visit image records i -> (
-      let _ := write_record 14 (records + before_visit probes);
+      let _ := write_record 14 (records + codes.escape_records);
       let _ := write_record 12 (i + 2);
-      write_program image records probes (i + 2)
+      write_program image records (i + 2)
     )
     | _ -> (
       let op := opcode_of image i;
       let _  := match op with
         | 1  -> write_record 1 (constant_of image i)
-        | 19 -> write_byte records probes
-        | _ when i = last_record -> write_last image records probes
-        | _                      -> write_record op (operand_of image i);
-      write_program image records probes (i + 1)
+        | 19 -> write_record 14 records
+        | _  -> write_record op (operand_of image i);
+      write_program image records (i + 1)
     )
-
-let before_visit :=
-  | (probes : probe) : u32 -> match probes with
-    | kept_arms      -> codes.escape_records
-    | counted_arms _ -> 0
-
-let write_byte :=
-  | (records : u32) (probes : probe) : u32 -> match probes with
-    | kept_arms      -> write_record 14 records
-    | counted_arms _ -> write_record 19 0
-
-// The runtime of C0 calls main, drops its result and halts.
-let write_last :=
-  | (image : bytes) (records : u32) (probes : probe) : u32 -> match probes with
-    | kept_arms      -> write_record (opcode_of image last_record) 0
-    | counted_arms _ -> write_record 12 (records + steps.step_records)
 
 let write_record :=
   | (op operand : u32) : u32 -> (
@@ -197,11 +171,118 @@ let constant_of :=
   )
 
 let is_visit :=
-  | (image : bytes) (records i : u32) : bool -> match i + 1 < records with
-    | false -> false
-    | true  -> match operand_of image i = arm_mark with
-      | true  -> opcode_of image i * 256 + opcode_of image (i + 1) = 263
+  | (image : bytes) (records i : u32) : bool -> is_marked image records i arm_mark 7
+
+// Whether the record is a Const of the mark and this operation follows.
+let is_marked :=
+  | (image : bytes) (records i mark operation : u32) : bool -> match i + 1 with
+    | _ when i + 1 < records -> match operand_of image i = mark with
+      | true  -> opcode_of image i * 256 + opcode_of image (i + 1) = 256 + operation
       | false -> false
+    | _                      -> false
+
+let region_ways := (
+  | checked
+  | direct
+)
+
+let place_region :=
+  | (ways : region_ways) : u32 -> (
+    let image   := alloc image_limit;
+    let records := records_of image (read_image image 0);
+    let _       := write_bytes 76 66 48;
+    match ways with
+      | checked -> (
+        let _ := write (get (image, 3));
+        write_placed image records records 0
+      )
+      | direct  -> (
+        let turn := find_turn image records runtime_records;
+        let _    := write most_memory;
+        let _    := write_direct image records turn 0;
+        write_turn records turn 0
+      )
+  )
+
+// The records from i on up to stop.
+let write_placed :=
+  | (image : bytes) (records stop i : u32) : u32 -> match i with
+    | _ when i = stop -> 0
+    | _ when is_marked image records i switch_mark 14 -> (
+      let _ := write_record 1 arena_start;
+      let _ := write_record 1 region_size;
+      write_placed image records stop (i + 2)
+    )
+    | _ -> (
+      let _ := write_record (opcode_of image i) (operand_of image i);
+      write_placed image records stop (i + 1)
+    )
+
+// The function suite_turn is the only one that takes its frame and starts with the
+// region twice and a 4 between them. Without it the answer is the number of records.
+let find_turn :=
+  | (image : bytes) (records i : u32) : u32 -> match i with
+    | _ when i = records -> i
+    | _ when is_marked image records (i + 5) switch_mark 14 ->
+      match is_marked image records (i + 2) switch_mark 14 with
+        | false -> find_turn image records (i + 1)
+        | true  -> match operand_of image (i + 4) * 256 + operand_of image (i + 1) with
+          | 1120 -> i
+          | _    -> find_turn image records (i + 1)
+    | _ -> find_turn image records (i + 1)
+
+// The budget of a program grows with its memory, and the turns should be what ends a
+// long run. So it has all that the lowerers take, and its trap loads from behind that.
+// The allocator still ends where C0 has written it.
+let write_direct :=
+  | (image : bytes) (records turn i : u32) : u32 -> match i with
+    | _ when i = records -> 0
+    | 1 -> (
+      let _ := write_record 1 (most_memory * 1048576);
+      write_direct image records turn 2
+    )
+    | _ when reads_region image records i -> (
+      let _ := write_record 1 (arena_start + operand_of image (i + 2));
+      let _ := write_record 16 0;
+      let _ := write_record 12 (i + 5);
+      let _ := write_record 12 (i + 5);
+      let _ := write_record 12 (i + 5);
+      write_direct image records turn (i + 5)
+    )
+    | _ when opcode_of image i = 14 -> (
+      let to := operand_of image i;
+      let _  := match to with
+        | _ when to = turn -> write_record 14 records
+        | _                -> write_record 14 to;
+      write_direct image records turn (i + 1)
+    )
+    | _ when is_marked image records i switch_mark 14 -> (
+      let _ := write_placed image records (i + 2) i;
+      write_direct image records turn (i + 2)
+    )
+    | _ -> (
+      let _ := write_record (opcode_of image i) (operand_of image i);
+      write_direct image records turn (i + 1)
+    )
+
+// Whether a byte of the region comes from here: the region, a Const for its place, a
+// Call of the check and a Load.
+let reads_region :=
+  | (image : bytes) (records i : u32) : bool ->
+    match is_marked image records i switch_mark 14 with
+      | false -> false
+      | true  -> match opcode_of image (i + 3) * 256 + operand_of image (i + 3) with
+        | 3700 -> opcode_of image (i + 2) * 256 + opcode_of image (i + 4) = 272
+        | _    -> false
+
+let write_turn :=
+  | (records turn i : u32) : u32 -> match i < turns.turn_records with
+    | false -> 0
+    | true  -> (
+      let (op, operand) := turns.turn_record records (arena_start + 4) turn i;
+      let _ := write_record op operand;
+      write_turn records turn (i + 1)
+    )
 
 let write_escape :=
   | (base i : u32) : u32 -> match i < codes.escape_records with
@@ -221,24 +302,6 @@ let write_visit :=
       let (op, operand) := codes.visit_record base table i;
       let _ := write_record op operand;
       write_visit base table (i + 1)
-    )
-
-let write_steps :=
-  | (base table limit i : u32) : u32 -> match i < steps.step_records with
-    | false -> 0
-    | true  -> (
-      let (op, operand) := steps.step_record base table limit i;
-      let _ := write_record op operand;
-      write_steps base table limit (i + 1)
-    )
-
-let write_end :=
-  | (table i : u32) : u32 -> match i < steps.end_records with
-    | false -> 0
-    | true  -> (
-      let (op, operand) := steps.end_record table i;
-      let _ := write_record op operand;
-      write_end table (i + 1)
     )
 
 // Every byte of a run belongs to exactly one code, see codes.lyr.

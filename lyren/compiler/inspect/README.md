@@ -14,8 +14,8 @@ for the images C0 emits, one declared function at a time.
 | [sizes.lyr](sizes.lyr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lyr](profile.lyr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
 | [report.lyr](report.lyr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
-| [arms.lyr](arms.lyr) | a request and an S0 unit | the unit with a probe in each case of a match and each clause, the table of these arms, or a list of changes |
-| [cover.lyr](cover.lyr) | a request, then an image with probes or a run's output | the image that writes each arm it takes, those arms, the program's own output, or the image that counts its arms |
+| [arms.lyr](arms.lyr) | a request and an S0 unit | the unit with a probe in each case of a match and each clause, the table of these arms, a list of changes, or the unit with a switch for each of some changes |
+| [cover.lyr](cover.lyr) | a request, then an image with probes or a run's output | the image that writes each arm it takes, those arms, the program's own output, or the image that has a place for its switches |
 | [next_arms.lyr](next_arms.lyr) | a request and a unit in the full dialect, with the marks of the [evaluator](../../interpret/README.md) or without | the table of its arms with those that ran, or a list of changes |
 | [coverage.lyr](coverage.lyr) | a request and a record for each run | the report of [`lyr test --coverage`](../../test/coverage.md) or its facts in the format of lcov |
 | [mutation.lyr](mutation.lyr) | a request, results so far and the record of a run with a list of changes | the changes that need a run, or the report of [`lyr test --mutate`](../../test/mutation.md) |
@@ -523,11 +523,11 @@ file, line and column. [tests/coverage](../../../tests/coverage/) replays all th
 [mutation test](../../test/mutation.md) can make. These are all for the unit above:
 
 ```text
-x 1 30 0 0 150 156 true     condition becomes true
-x 1 30 0 0 150 156 false     condition becomes false
-x 1 32 0 0 152 153 < 1 +     < becomes <=
-x 1 34 0 0 154 155 10    9 becomes 10
-x 3 16 2 0 242 243 10    9 becomes 10
+x 1 30 0 0 147 153 true     condition becomes true
+x 1 30 0 0 147 153 false     condition becomes false
+x 1 32 0 0 149 150 < 1 +     < becomes <=
+x 1 34 0 0 151 152 10    9 becomes 10
+x 3 16 2 0 239 240 10    9 becomes 10
 ```
 
 The numbers are line, column and arm, then 1 if the change stands in the pattern or the
@@ -536,11 +536,30 @@ the one behind the last, both counted in the answer to request `s`, and the new 
 tab stands before the last field, which is for the report. [mutants.lyr](mutants.lyr) has
 the rules.
 
-A change can make a loop endless. `cover` answers request `n` with an image that counts
-the arms it takes and ends its output with two bytes, the number of times 65,536 went into
-them, low byte first. For request `l` a line with a number stands before the image. The
-result is an image that stops when it has taken that many times 65,536 arms, and the bytes
-255 and 0 are then its last ones. [steps.lyr](steps.lyr) has the routine.
+Request `g` is followed by rows such as `x 151 152 10`, which leave out the four fields in
+front of the bytes, then a line with a dot and the unit. The answer is the unit with a
+switch at the place of each row. This has the last two rows above:
+
+```text
+//++
+    | false -> (match suite_chosen () with | 2 -> 10 | _ -> 9)
+```
+
+The first line has a sign for each row: `+` if it has a switch and `-` if it needs a
+program of its own. As the only row of a request it gets the sign `=`, and the unit has
+the change without a switch. [switches.lyr](switches.lyr) has the rules, and
+[switched.lyr](switched.lyr) writes the unit. The input of such a program starts with five
+bytes: the number of the change, or 0 for none, and how many turns the run may take, low
+byte first. A change can make a loop endless, so a function that calls itself or one above
+it takes a turn when it starts. A run without a turn left writes 255 and 0 and stops. Any
+other run that comes to its end writes the turns that are left as its last four bytes.
+
+These two numbers stand in the first bytes of the arena, and S0 cannot name a place. So
+the unit asks for memory of a size that nobody means, and `cover` puts the place there:
+request `p` keeps every access as C0 writes it, for the
+[lifter](../../../coda/lift/README.md), and request `q` gives the direct way to them, for
+a lowerer that compiles record by record. [turns.lyr](turns.lyr) has its routine for a
+turn.
 
 `next_arms` does both for the full dialect, on the tree of the
 [parser](../../syntax/). Request `t` is followed by what request `T` of the evaluator gives
@@ -618,8 +637,8 @@ files after the modules go behind `--`.
 | `size` | the reader, `functions` | `sizes.lyr` |
 | `profile` | the reader, `functions emit codes` | `profile.lyr` |
 | `report` | the reader, `memory functions codes` | `report.lyr` |
-| `arms` | | `arms.lyr`, `mutants.lyr`, the C0 core |
-| `cover` | `words say codes steps` | `cover.lyr` |
+| `arms` | | `arms.lyr`, `mutants.lyr`, `switches.lyr`, `switched.lyr`, the C0 core |
+| `cover` | `words say codes turns` | `cover.lyr` |
 | `next_arms` | | the files of [next_arms.files](next_arms.files) |
 | `coverage` | `words say hits lcov` | `coverage.lyr` |
 | `mutation` | `words say hits` | `mutation.lyr` |

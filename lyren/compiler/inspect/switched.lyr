@@ -1,0 +1,384 @@
+// Write a unit with the edits that switches.lyr has planned. This file belongs to the
+// tool arms, too.
+//
+// The routines of the switches. An operand may stop the program, so the operators that
+// need both get them as they are.
+let say_switches :=
+  | (w : bytes) : u32 -> (
+    let _ := say w "\nlet suite_region :=\n  | () : bytes -> alloc ";
+    let _ := say_number w switch_mark;
+    let _ := say w "\n\nlet {pub} suite_chosen :=\n  | () : u32 -> ";
+    let _ := say w "get (suite_region (), 0)\n\n";
+    let _ := say w "let {pub} suite_turn :=\n  | () : u32 -> ";
+    let _ := say w "put4 (suite_region (), 4, get4 (suite_region (), 4) - 1)";
+    let _ := say_ends w;
+    let _ := say_choice w "times" "u32"  "/" "*";
+    let _ := say_choice w "over"  "u32"  "*" "/";
+    let _ := say_choice w "rest"  "u32"  "/" "%";
+    let _ := say_choice w "same"  "bool" "<" "=";
+    let _ := say w "\n\nlet {pub} suite_swap :=\n  | (suite_row suite_one suite_two ";
+    let _ := say w "suite_value : u32) : u32 -> match suite_value with\n";
+    let _ := say w "    | _ when suite_value = suite_one -> ";
+    let _ := say w "suite_other suite_row suite_one suite_two\n";
+    let _ := say w "    | _ when suite_value = suite_two -> ";
+    let _ := say w "suite_other suite_row suite_two suite_one\n";
+    let _ := say w "    | _ -> suite_value\n\nlet suite_other :=\n";
+    let _ := say w "  | (suite_row suite_one suite_two : u32) : u32 ->\n";
+    let _ := say w "    match suite_chosen () = suite_row with\n";
+    say w "    | true -> suite_two\n    | false -> suite_one\n\n"
+  )
+
+// The start of the program is the first that takes memory, so it gets the region.
+let say_ends :=
+  | (w : bytes) : u32 -> (
+    let _ := say w "\n\nlet {pub} suite_halt :=\n  | () : u32 -> (";
+    let _ := say w "let _ := write 255; let _ := write 0; write 256)";
+    let _ := say w "\n\nlet {pub} suite_begin :=\n  | () : u32 -> (";
+    let _ := say w "let suite_numbers := alloc 8; ";
+    let _ := say w "let _ := put (suite_numbers, 0, read 0); ";
+    let _ := say w "let _ := put (suite_numbers, 4, read 0); ";
+    let _ := say w "let _ := put (suite_numbers, 5, read 0); ";
+    let _ := say w "let _ := put (suite_numbers, 6, read 0); ";
+    let _ := say w "put (suite_numbers, 7, read 0))";
+    let _ := say w "\n\nlet {pub} suite_finish :=\n  | () : u32 -> (";
+    let _ := say w "let _ := write (get (suite_region (), 4)); ";
+    let _ := say w "let _ := write (get (suite_region (), 5)); ";
+    let _ := say w "let _ := write (get (suite_region (), 6)); ";
+    say w "write (get (suite_region (), 7)))"
+  )
+
+let say_choice :=
+  | (w title result changed plain : bytes) : u32 -> (
+    let _ := say w "\n\nlet {pub} suite_";
+    let _ := say w title;
+    let _ := say w " :=\n  | (suite_row suite_one suite_two : u32) : ";
+    let _ := say w result;
+    let _ := say w " ->\n    match suite_chosen () = suite_row with\n";
+    let _ := say w "    | true -> suite_one ";
+    let _ := say w changed;
+    let _ := say w " suite_two\n    | false -> suite_one ";
+    let _ := say w plain;
+    say w " suite_two"
+  )
+
+// What a clause of a declaration gets around its body.
+let clause_care := (
+  | untouched
+  | takes_turn
+  | starts_run
+)
+
+// Where the walk is within a clause: outside of its body, behind its bar, or within
+// a body that has something around it.
+let clause_place := (
+  | no_arm
+  | at_head
+  | in_body
+)
+
+let write_tokens :=
+  | (unit : walked) (nodes : bytes) (p depth : u32) (at : (clause_place, clause_care))
+    : u32 -> (
+    let walked (b, w, source) := unit;
+    let (place, care) := at;
+    let kind := word b p;
+    let ends := starts_clause b w p depth;
+    let _    := match ends with
+      | true  -> close_body place care
+      | false -> 0;
+    let next := match kind with
+      | 128 when depth = 0 -> (
+        let _ := import_switches b w source p;
+        (no_arm, care_of b w p)
+      )
+      | _ when ends -> (at_head, care)
+      | _           -> (place,   care);
+    match kind with
+      | 0 -> write 10
+      | _ -> (
+        let _      := write_token unit nodes p kind;
+        let behind := match kind with
+          | 137 when depth = 0 -> open_body next
+          | _                  -> next;
+        let deeper := match kind with
+          | 40 -> depth + 1
+          | 91 -> depth + 1
+          | 41 -> depth - 1
+          | 93 -> depth - 1
+          | _  -> depth;
+        write_tokens unit nodes (p + 12) deeper behind
+      )
+  )
+
+// Whether a clause or a declaration starts at p, or the unit ends there.
+let starts_clause :=
+  | (b w : bytes) (p depth : u32) : bool -> match word b p with
+    | 0 -> true
+    | 128 when depth = 0 -> true
+    | 124 when depth + word w (mark_of p + 4) = 0 -> true
+    | _                                           -> false
+
+let open_body :=
+  | (at : (clause_place, clause_care)) : (clause_place, clause_care) -> (
+    let (place, care) := at;
+    match place with
+      | no_arm  -> at
+      | in_body -> at
+      | at_head -> (
+        let _ := match care with
+          | untouched  -> 0
+          | takes_turn -> (
+            let _ := whole " (let _ := match suite_turn () with | 0 -> suite_halt ()";
+            whole " | _ -> 0;"
+          )
+          | starts_run -> (
+            whole " (let _ := suite_begin (); let suite_result :="
+          );
+        (in_body, care)
+      )
+  )
+
+let close_body :=
+  | (place : clause_place) (care : clause_care) : u32 -> match place with
+    | no_arm  -> 0
+    | at_head -> 0
+    | in_body -> match care with
+      | untouched  -> 0
+      | takes_turn -> write 41
+      | starts_run -> whole "; let _ := suite_finish (); suite_result)"
+
+// Only a function has clauses. The row of its name keeps that it is behind the walk. The
+// walk of arms.lyr has left the rows of all names but those of constructors.
+let behind_mark := 4294967295
+
+let care_of :=
+  | (b w : bytes) (p : u32) : clause_care -> (
+    let name := p + 12;
+    match has_clause b w name 0 with
+      | false -> untouched
+      | true  -> (
+        let _ := save b (word b name + 12) behind_mark;
+        match true with
+          | _ when same_text b (word b (p + 20)) "main"       -> starts_run
+          | _ when starts_text b (word b (p + 20)) "suite_" 0 -> untouched
+          | _ when calls_back b (p + 24) 0 -> takes_turn
+          | _                              -> untouched
+      )
+  )
+
+let has_clause :=
+  | (b w : bytes) (p depth : u32) : bool -> match word b p with
+    | 0 -> false
+    | 128 when depth = 0 -> false
+    | 40                 -> has_clause b w (p + 12) (depth + 1)
+    | 91                 -> has_clause b w (p + 12) (depth + 1)
+    | 41                 -> has_clause b w (p + 12) (depth - 1)
+    | 93                 -> has_clause b w (p + 12) (depth - 1)
+    | 124 when depth + word w (mark_of p + 4) = 0 -> true
+    | _                                           -> has_clause b w (p + 12) depth
+
+let calls_back :=
+  | (b : bytes) (p depth : u32) : bool -> match word b p with
+    | 0 -> false
+    | 128 when depth = 0 -> false
+    | 40                 -> calls_back b (p + 12) (depth + 1)
+    | 91                 -> calls_back b (p + 12) (depth + 1)
+    | 41                 -> calls_back b (p + 12) (depth - 1)
+    | 93                 -> calls_back b (p + 12) (depth - 1)
+    | _ when last_mark < word b p -> match word b (word b p + 12) = behind_mark with
+      | true  -> true
+      | false -> calls_back b (p + 12) depth
+    | _                           -> calls_back b (p + 12) depth
+
+let import_switches :=
+  | (b w source : bytes) (p : u32) : u32 -> match word b (p + 4) with
+    | 0 -> 0
+    | _ -> (
+      let at := word b (p + 8);
+      let _  := say_part w source (word w walk_end) at;
+      let _  := save w walk_end at;
+      let _  := say w "let env.deps.test.arms.(suite_chosen, suite_times, suite_over)";
+      let _  := say w "\nlet env.deps.test.arms.(suite_rest, suite_same, suite_swap)";
+      let _  := say w "\nlet env.deps.test.arms.(suite_turn, suite_halt)";
+      say w "\nlet env.deps.test.arms.(suite_begin, suite_finish)\n\n"
+    )
+
+// As copy_token does it, with the edits of the token around it. A bar has none.
+let write_token :=
+  | (unit : walked) (nodes : bytes) (p kind : u32) : u32 -> (
+    let walked (b, w, source) := unit;
+    let _ := match is_drawn b source p kind (word b (p + 8)) with
+      | true  -> 0
+      | false -> write_space b w source p;
+    let edited := match kind with
+      | 124 -> 0
+      | _   -> word w (mark_of p + 4);
+    let _ := match edited with
+      | 0 -> write_plain b w source p kind
+      | _ -> write_edited unit nodes p kind;
+    save w walk_joins (joins kind (word w walk_joins))
+  )
+
+// What stands in front of a token, but not the modules that lead to a name. The two
+// dots of a list are no such path.
+let write_space :=
+  | (b w source : bytes) (p : u32) : u32 -> (
+    let at    := word b (p + 8);
+    let end   := word w walk_end;
+    let start := match at - path_before source at < end with
+      | true  -> end
+      | false -> at - path_before source at;
+    let _ := match word w walk_joins with
+      | 0 -> say_part w source end start
+      | _ -> say_behind w source start;
+    save w walk_end start
+  )
+
+let write_plain :=
+  | (b w source : bytes) (p kind : u32) : u32 -> (
+    let at := word b (p + 8);
+    match is_drawn b source p kind at with
+      | true  -> say_sign w kind
+      | false -> (
+        let end := text_end source at kind;
+        let _   := say_part w source (word w walk_end) end;
+        save w walk_end end
+      )
+  )
+
+let write_edited :=
+  | (unit : walked) (nodes : bytes) (p kind : u32) : u32 -> (
+    let walked (b, w, source) := unit;
+    let _   := write_opens nodes (edit_field w nodes p edit_opens);
+    let at  := word b (p + 8);
+    let row := edit_field w nodes p edit_row;
+    let _   := match row with
+      | 0 -> write_plain b w source p kind
+      | _ -> (
+        let _ := match is_drawn b source p kind at with
+          | true  -> 0
+          | false -> save w walk_end (text_end source at kind);
+        write_changed b p kind row
+      );
+    let _ := write_closes (edit_field w nodes p edit_closes);
+    write_behind w nodes p kind
+  )
+
+let write_opens :=
+  | (nodes : bytes) (row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let number := get4 (nodes, row * 16 + 4);
+      let _      := match get4 (nodes, row * 16) with
+        | 37 -> write_call "(suite_rest "  row
+        | 42 -> write_call "(suite_times " row
+        | 47 -> write_call "(suite_over "  row
+        | 61 -> write_call "(suite_same "  row
+        | _  -> (
+          let _ := write_call "(suite_swap " row;
+          let _ := print_num number;
+          let _ := write 32;
+          let _ := print_num (next_number number);
+          write 32
+        );
+      let _ := write 40;
+      write_opens nodes (get4 (nodes, row * 16 + 8))
+    )
+
+let write_call :=
+  | (text : bytes) (row : u32) : u32 -> (
+    let _ := whole text;
+    let _ := print_num row;
+    write 32
+  )
+
+let write_closes :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 41;
+      write_closes (n - 1)
+    )
+
+let write_changed :=
+  | (b : bytes) (p kind row : u32) : u32 -> match kind with
+    | 1   -> (
+      let number := word b (p + 4);
+      match is_pattern b p with
+        | true  -> print_num (next_number number)
+        | false -> choose_number row (next_number number) number
+    )
+    | 43  -> scale_operand kind row
+    | 45  -> scale_operand kind row
+    | 59  -> whole "; 0);"
+    | 60  -> (
+      let _ := whole "< ";
+      let _ := choose_number row 1 0;
+      whole " +"
+    )
+    | 134 -> choose_text row "false" "true"
+    | 135 -> choose_text row "true"  "false"
+    | _   -> whole ") ("
+
+let scale_operand :=
+  | (kind row : u32) : u32 -> (
+    let _ := write kind;
+    let _ := write 32;
+    let _ := choose_number row 4294967295 1;
+    whole " * ("
+  )
+
+let choose_number :=
+  | (row changed plain : u32) : u32 -> (
+    let _ := write_case "(match suite_chosen () with" row;
+    let _ := print_num changed;
+    let _ := whole " | _ -> ";
+    let _ := print_num plain;
+    write 41
+  )
+
+let choose_text :=
+  | (row : u32) (changed plain : bytes) : u32 -> (
+    let _ := write_case "(match suite_chosen () with" row;
+    let _ := whole changed;
+    let _ := whole " | _ -> ";
+    let _ := whole plain;
+    write 41
+  )
+
+let write_case :=
+  | (text : bytes) (row : u32) : u32 -> (
+    let _ := whole text;
+    let _ := whole " | ";
+    let _ := print_num row;
+    whole " -> "
+  )
+
+// What opens behind := of a step, and behind match and when.
+let write_behind :=
+  | (w nodes : bytes) (p kind : u32) : u32 -> (
+    let yes := edit_field w nodes p edit_yes;
+    let no  := edit_field w nodes p edit_no;
+    match kind with
+      | _ when yes + no = 0 -> 0
+      | 139 -> (
+        let _ := write_case " match suite_chosen () with" yes;
+        whole "0 | _ -> (let _ :="
+      )
+      | _   -> (
+        let _ := whole " (match suite_chosen () with";
+        let _ := match yes with
+          | 0 -> 0
+          | _ -> (
+            let _ := write_case "" yes;
+            whole "true"
+          );
+        let _ := match no with
+          | 0 -> 0
+          | _ -> (
+            let _ := write_case "" no;
+            whole "false"
+          );
+        whole " | _ -> ("
+      )
+  )

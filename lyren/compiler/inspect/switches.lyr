@@ -1,0 +1,385 @@
+// Put many changes of a mutation test into one program, so that a compilation serves all
+// of them. This file belongs to the tool arms. Request g reads rows x FROM TO TEXT, as
+// the tool mutation makes them of those of request m, a line with a dot and the unit. It
+// writes the unit with a switch at the place of each row, and none of the probes of
+// request s:
+//
+//   256        (match suite_chosen () with | 5 -> 257 | _ -> 256)
+//   a + b      a + (match suite_chosen () with | 6 -> 4294967295 | _ -> 1) * (b)
+//   a < b      a < (match suite_chosen () with | 7 -> 1 | _ -> 0) + b
+//   a * b      (suite_times 8 (a) (b)), and so with /, % and =
+//   when c     when (match suite_chosen () with | 9 -> true | 10 -> false | _ -> (c))
+//   let _ := e let _ := match suite_chosen () with | 11 -> 0 | _ -> (let _ := e; 0)
+//
+// The first of the rows is number 1, and the unit does what it always does with number 0.
+// A changed pattern shows in what its match looks at. Where 3 becomes 4, that swaps these
+// two numbers, so 4 takes the arm and 3 takes the arm that it would take without this
+// one. That holds if no other arm of the match has one of them as its pattern.
+//
+// The first line of the output has a sign for each row behind //: a plus if the program
+// has the change behind a switch, and a minus if the row needs a program of its own. If
+// it is the only row, it has the sign = and the program has the change in any case.
+//
+// The input of the program starts with five bytes: the number of the change, and how many
+// turns a run may take. A function takes a turn when it starts, if it calls one that the
+// unit defines before it, or itself. Every loop of S0 has such a call, so a run without
+// an end stops, too, on any machine after the same turn. Then the last bytes of its output
+// are 255 and 0. Any other end writes how many turns are left behind everything else.
+//
+// Both numbers stand in the first eight bytes of the arena. No value of S0 can name a
+// place, so suite_region asks for a size that nobody means, and cover.lyr puts the place
+// there.
+let wanted_limit := 255
+
+// What suite_region asks for.
+let switch_mark := 3052874389
+
+// What a row of the input says: FROM, TO and the first byte of TEXT.
+let read_wanted :=
+  | (wanted : bytes) (n : u32) : bytes -> match read 0 with
+    | 46 -> (
+      let _ := read 0;
+      let _ := put4 (wanted, n * 12, 0);
+      wanted
+    )
+    | 120 when n < wanted_limit -> (
+      let _ := read 0;
+      let _ := put4 (wanted, n * 12, read_decimal 0);
+      let _ := put4 (wanted, n * 12 + 4, read_decimal 0);
+      let _ := put4 (wanted, n * 12 + 8, read 0);
+      let _ := pass_line 0;
+      read_wanted wanted (n + 1)
+    )
+    | _ -> (
+      let _ := reject 1 0;
+      wanted
+    )
+
+let read_decimal :=
+  | (n : u32) : u32 -> (
+    let x := read 0;
+    match x - 48 < 10 with
+      | true  -> read_decimal (n * 10 + x - 48)
+      | false -> n
+  )
+
+let pass_line :=
+  | (_ : u32) : u32 -> match read 0 with
+    | 10         -> 0
+    | 4294967295 -> 0
+    | _          -> pass_line 0
+
+// The second word of the mark of a token has the number of its edit here, and on a bar
+// the token of the with that its match has, or 0 in a clause. An edit has five words:
+//
+//   0   the row that changes the token itself, or the end of a step on its semicolon
+//   4   the last node of what opens in front of it
+//   8   how many parentheses close behind it
+//   12  the row that makes the condition behind it true, or that leaves out its step
+//   16  the row that makes the condition behind it false
+//
+// Node N belongs to row N. It has the kind of the sign that opens there, the number that
+// changes and the node in front of it. The last one opens first, since a sign or a
+// pattern behind another one with the same start has that in its operand. The first
+// node is free and counts the edits, which stand behind the nodes.
+let edit_row    := 0
+
+let edit_opens  := 4
+
+let edit_closes := 8
+
+let edit_yes    := 12
+
+let edit_no     := 16
+
+let edit_bytes  := 20
+
+let edit_place  := 4096
+
+// A row edits up to three tokens.
+let edit_limit := 768
+
+// The walk numbers the lists of arms with this.
+let note_list :=
+  | (w : bytes) (p : u32) : u32 -> match word w walk_request with
+    | 103 -> save w walk_lists p
+    | _   -> 0
+
+let note_bar :=
+  | (w : bytes) (p : u32) : u32 -> match word w walk_request with
+    | 103 -> save w (mark_of p + 4) (word w walk_list)
+    | _   -> 0
+
+let write_switched :=
+  | (unit : walked) (wanted : bytes) (start : u32) : u32 -> (
+    let walked (b, w, source) := unit;
+    let nodes := alloc (edit_place + edit_limit * edit_bytes + edit_bytes);
+    let _     := write 47;
+    let _     := write 47;
+    let _     := plan_rows unit wanted nodes token_rows 0;
+    let _     := write 10;
+    let _     := save w walk_request 119;
+    let _     := save w walk_end     start;
+    let _     := save w walk_joins   0;
+    let _     := say_part w source 0 start;
+    let _     := say_switches w;
+    let _     := own_module b w;
+    write_tokens unit nodes token_rows 0 (no_arm, untouched)
+  )
+
+// The rows have the order of their tokens, and two that share a token have it, too. So
+// one walk finds all of them.
+let plan_rows :=
+  | (unit : walked) (wanted nodes : bytes) (p n : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    match word b p with
+      | _ when get4 (wanted, n * 12) = 0 -> 0
+      | 0 -> reject 1 0
+      | _ -> match is_wanted unit wanted p n with
+        | true  -> (
+          let initial := get4 (wanted, n * 12 + 8);
+          let sign    := plan_change unit nodes p (n + 1) initial;
+          let _       := match sign with
+            | 45 when get4 (wanted, 12) = 0 -> (
+              let _ := set_edit w nodes p edit_row 1;
+              write 61
+            )
+            | _                             -> write sign;
+          plan_rows unit wanted nodes p (n + 1)
+        )
+        | false -> plan_rows unit wanted nodes (p + 12) n
+  )
+
+let set_edit :=
+  | (w nodes : bytes) (p field value : u32) : u32 -> (
+    let n := match word w (mark_of p + 4) with
+      | 0 -> (
+        let next := get4 (nodes, 0) + 1;
+        let _    := put4 (nodes, 0, next);
+        save w (mark_of p + 4) next
+      )
+      | _ -> word w (mark_of p + 4);
+    put4 (nodes, edit_place + n * edit_bytes + field, value)
+  )
+
+let is_wanted :=
+  | (unit : walked) (wanted : bytes) (p n : u32) : bool -> (
+    let walked (b, w, _) := unit;
+    let (first, end)     := changed_part b p (get4 (wanted, n * 12 + 8));
+    match word w (mark_of first) = get4 (wanted, n * 12) with
+      | true  -> place_end unit first end = get4 (wanted, n * 12 + 4)
+      | false -> false
+  )
+
+// The first token that a change at p replaces and the one behind the last. A condition
+// belongs to the match or when in front of it, and its text is true or false.
+let changed_part :=
+  | (b : bytes) (p initial : u32) : (u32, u32) -> match word b p with
+    | 128 when is_step b p      -> (p + 36, sign_ahead b (p + 36) 0 59)
+    | 129 when is_truth initial -> (p + 12, sign_ahead b (p + 12) 0 130)
+    | 147 when is_truth initial -> (p + 12, sign_ahead b (p + 12) 0 137)
+    | _                         -> (p, p + 12)
+
+// As leave_step_out has it.
+let is_step :=
+  | (b : bytes) (p : u32) : bool -> match word b (p + 12) with
+    | 136 -> match sign_ahead b (p + 36) 0 59 with
+      | 0 -> false
+      | _ when word b (p + 48) = 59 -> false
+      | _                           -> true
+    | _   -> false
+
+let is_truth :=
+  | (initial : u32) : bool -> match initial with
+    | 102 -> true
+    | 116 -> true
+    | _   -> false
+
+// Give the sign for the first line.
+let plan_change :=
+  | (unit : walked) (nodes : bytes) (p row initial : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    match word b p with
+      | 1 when is_pattern b p -> swap_numbers unit nodes p row
+      | 37  -> join_operands unit nodes p row
+      | 42  -> join_operands unit nodes p row
+      | 47  -> join_operands unit nodes p row
+      | 61  -> join_operands unit nodes p row
+      | 43  -> scale_right unit nodes p row
+      | 45  -> scale_right unit nodes p row
+      | 128 -> skip_step unit nodes p row
+      | 129 -> set_truth unit nodes p (sign_ahead b (p + 12) 0 130) row initial
+      | 147 -> set_truth unit nodes p (sign_ahead b (p + 12) 0 137) row initial
+      | _   -> (
+        let _ := set_edit w nodes p edit_row row;
+        43
+      )
+  )
+
+// Whether the number stands between a bar and its arrow or condition.
+let is_pattern :=
+  | (b : bytes) (p : u32) : bool -> match word b p with
+    | 124 -> true
+    | 128 -> false
+    | 137 -> false
+    | 139 -> false
+    | 147 -> false
+    | _   -> is_pattern b (p - 12)
+
+// The arms of the match have other numbers than these two, or the change needs a
+// program of its own. So does the one of a clause, which has no match.
+let swap_numbers :=
+  | (unit : walked) (nodes : bytes) (p row : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    let list := match word b (p - 12) with
+      | 124 -> word w (mark_of (p - 12) + 4)
+      | _   -> 0;
+    match list with
+      | 0 -> 45
+      | _ when has_other b w p list (list + 12) 0 -> 45
+      | _ -> (
+        let first := operand_start b (list - 12) 0 1;
+        let _     := open_at w nodes first row 124 (word b (p + 4));
+        let _     := close_behind w nodes (list - 12) 2;
+        43
+      )
+  )
+
+// Whether another arm of the list has the number at p or the next one.
+let has_other :=
+  | (b w : bytes) (p list q depth : u32) : bool -> match word b q with
+    | 0 -> false
+    | 128 when depth = 0 -> false
+    | 41 when depth = 0  -> false
+    | 93 when depth = 0  -> false
+    | 40                 -> has_other b w p list (q + 12) (depth + 1)
+    | 91                 -> has_other b w p list (q + 12) (depth + 1)
+    | 41                 -> has_other b w p list (q + 12) (depth - 1)
+    | 93                 -> has_other b w p list (q + 12) (depth - 1)
+    | 124 when is_other b w p list q -> true
+    | _                              -> has_other b w p list (q + 12) depth
+
+let is_other :=
+  | (b w : bytes) (p list q : u32) : bool -> match q + 12 = p with
+    | true  -> false
+    | false -> match word w (mark_of q + 4) = list with
+      | true  -> has_number b (q + 12) (word b (p + 4))
+      | false -> false
+
+let has_number :=
+  | (b : bytes) (q n : u32) : bool -> match word b q with
+    | 1 -> match word b (q + 4) with
+      | _ when word b (q + 4) = n -> true
+      | _                         -> word b (q + 4) = next_number n
+    | _ -> false
+
+let open_at :=
+  | (w nodes : bytes) (p row kind number : u32) : u32 -> (
+    let _ := put4 (nodes, row * 16, kind);
+    let _ := put4 (nodes, row * 16 + 4, number);
+    let _ := put4 (nodes, row * 16 + 8, edit_field w nodes p edit_opens);
+    set_edit w nodes p edit_opens row
+  )
+
+let edit_field :=
+  | (w nodes : bytes) (p field : u32) : u32 -> match word w (mark_of p + 4) with
+    | 0 -> 0
+    | _ -> get4 (nodes, edit_place + word w (mark_of p + 4) * edit_bytes + field)
+
+let close_behind :=
+  | (w nodes : bytes) (p n : u32) : u32 ->
+    set_edit w nodes p edit_closes (edit_field w nodes p edit_closes + n)
+
+// The first token of the operand that ends with p. All of its tokens have at least that
+// rank.
+let operand_start :=
+  | (b : bytes) (p depth rank : u32) : u32 -> match word b p with
+    | 41                -> operand_start b (p - 12) (depth + 1) rank
+    | 93                -> operand_start b (p - 12) (depth + 1) rank
+    | 40 when depth = 0 -> p + 12
+    | 91 when depth = 0 -> p + 12
+    | 40                -> operand_start b (p - 12) (depth - 1) rank
+    | 91                -> operand_start b (p - 12) (depth - 1) rank
+    | _ when 0 < depth  -> operand_start b (p - 12) depth rank
+    | _ when rank_of (word b p) < rank -> p + 12
+    | _                                -> operand_start b (p - 12) 0 rank
+
+// How tight a token holds what is around it: 5 within an operand, then the operators,
+// and 0 where every expression ends.
+let rank_of :=
+  | (kind : u32) : u32 -> match kind with
+    | 0   -> 0
+    | 37  -> 4
+    | 42  -> 4
+    | 43  -> 3
+    | 44  -> 0
+    | 45  -> 3
+    | 47  -> 4
+    | 59  -> 0
+    | 60  -> 2
+    | 61  -> 2
+    | 124 -> 0
+    | 128 -> 0
+    | 129 -> 0
+    | 130 -> 0
+    | 137 -> 0
+    | 139 -> 0
+    | 147 -> 0
+    | 148 -> 1
+    | 149 -> 0
+    | _   -> 5
+
+// Operators of one rank group from the left.
+let join_operands :=
+  | (unit : walked) (nodes : bytes) (p row : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    let kind  := word b p;
+    let first := operand_start b (p - 12) 0 (rank_of kind);
+    let _     := open_at w nodes first row kind 0;
+    let last  := operand_end b (p + 12) 0 (rank_of kind + 1);
+    let _     := close_behind w nodes last 2;
+    let _     := set_edit w nodes p edit_row row;
+    43
+  )
+
+// The last token of such an operand that begins with p.
+let operand_end :=
+  | (b : bytes) (p depth rank : u32) : u32 -> match word b p with
+    | 40                -> operand_end b (p + 12) (depth + 1) rank
+    | 91                -> operand_end b (p + 12) (depth + 1) rank
+    | 41 when depth = 0 -> p - 12
+    | 93 when depth = 0 -> p - 12
+    | 41                -> operand_end b (p + 12) (depth - 1) rank
+    | 93                -> operand_end b (p + 12) (depth - 1) rank
+    | _ when 0 < depth  -> operand_end b (p + 12) depth rank
+    | _ when rank_of (word b p) < rank -> p - 12
+    | _                                -> operand_end b (p + 12) 0 rank
+
+let scale_right :=
+  | (unit : walked) (nodes : bytes) (p row : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    let _ := close_behind w nodes (operand_end b (p + 12) 0 4) 1;
+    let _ := set_edit w nodes p edit_row row;
+    43
+  )
+
+let skip_step :=
+  | (unit : walked) (nodes : bytes) (p row : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    let _ := set_edit w nodes (p + 24) edit_yes row;
+    let _ := set_edit w nodes (sign_ahead b (p + 36) 0 59) edit_row row;
+    43
+  )
+
+// The parentheses close once for both rows of a condition.
+let set_truth :=
+  | (unit : walked) (nodes : bytes) (p end row initial : u32) : u32 -> (
+    let walked (_, w, _) := unit;
+    let _ := match edit_field w nodes p edit_yes + edit_field w nodes p edit_no with
+      | 0 -> close_behind w nodes (end - 12) 2
+      | _ -> 0;
+    let _ := match initial with
+      | 116 -> set_edit w nodes p edit_yes row
+      | _   -> set_edit w nodes p edit_no  row;
+    43
+  )
