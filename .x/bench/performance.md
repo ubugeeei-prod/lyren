@@ -403,3 +403,33 @@ as many arms as the suite alone, which is what counted before. They stay below t
 turns and a million. The numbers of `endless` differ in 19 suites, since turns end other
 runs than arms do, and a run that spent the budget of its program only counted as noticed
 before.
+
+## A vector in place · 2026-12-26
+
+The [programs of the library probe](std/README.md) on a virtual machine with Linux x86-64
+and four processors. Both columns run the same sources of
+[env.std.vector](../../lyren/std/next/vector.lyr). The compiler before the change is the
+one of `6306c1f5` with the two rules of the checker that these sources need, and both
+programs come out of the lifter without charges. Times are the shortest of 9 runs in turn
+and in brackets the median, with the start of the process.
+
+| Program | Before (ms) | After (ms) | Bytes before | After |
+| --- | ---: | ---: | ---: | ---: |
+| `sort` | 1,408.7 (1,530.9) | 250.6 (258.3) | 32,713 | 17,901 |
+| `stable` | 2,152.5 (2,184.8) | 362.7 (407.6) | 32,975 | 16,291 |
+| `search` | 2,297.3 (2,595.6) | 426.4 (556.8) | 16,571 | 11,907 |
+| `sweep` | 275.5 (277.3) | 106.0 (107.8) | 24,570 | 14,544 |
+
+Three changes make the difference, in the order of what they save:
+
+1. A local that is only read through its loan stays [a
+   variable](../../lyren/generate/pointers.lyr). It had a cell for its place, and each
+   comparison made one. This alone halves the time of a sort.
+2. Coda [threads jumps](../../coda/graph/README.md) through a block that only asks again
+   for the 0 or 1 which the way to it settles, as behind each comparison.
+3. An index that the checker proved [reads at once](../../lyren/generate/vectors.md).
+
+With charges, as `lyr build` made its programs until now, `sort`, `search` and `sweep`
+took 5 to 8 percent longer. `stable` showed no difference beyond the noise. A program of
+the older compiler with charges does not get to the end of three of the four: it ran out
+of 1,280 billion instructions of B0. Now a program that Coda compiles counts none.

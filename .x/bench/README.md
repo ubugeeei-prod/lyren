@@ -3,6 +3,7 @@
 For incremental builds, see the [synthetic DAG](scale.md) and the
 [real workspace probe](workspace.md). The latter runs the packed CLI
 against generated packages and checks cache reuse and failure behavior.
+The [library probe](std/README.md) times programs that use `lyren/std`.
 
 ## Native process probe
 
