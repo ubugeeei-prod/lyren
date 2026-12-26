@@ -1,6 +1,6 @@
 # A Worker site as Lyren data
 
-[The site declaration](demo.lyr) owns four resources. Each dependency is a
+[The site declaration](site.lyr) owns four resources. Each dependency is a
 value passed to a constructor. A service name and a binding have distinct
 types, even if they hold the same text. The order of declarations does not
 affect reference resolution.
@@ -24,6 +24,11 @@ The worker takes a service name, a local module path, a compatibility
 date and the bindings its code expects. The asset bundle takes its binding,
 a local directory and the paths that must reach the worker first. A domain
 points to the service. A second domain is another entry in the same list.
+
+The [configuration example](demo.lyr) and the [Worker entry
+generator](../../../site/ui/worker.lyr) share this declaration. The generator
+checks the entry path and the names of the version and asset bindings before
+linking the four Wasm modules. A missing or duplicate module fails the build.
 
 ## Inspect the site offline
 

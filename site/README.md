@@ -18,18 +18,30 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory site/public
 ```
 
 Open <http://127.0.0.1:8787/ja/>. Serve over HTTP for ES modules and workers.
-The build checks the existing Linux seed, rebuilds the host filter, and
-compiles the browser tools, server components, and local fixtures from the
-same checkout. Test binaries stay in `site/.work` and server modules in
-`site/.generated`. Only public browser assets and static output go into
-`site/public`. There is no browser dependency in the default test run.
+The default tests run without a browser.
+
+[The launcher](build.sh) verifies the Linux seed and uses the repository's
+[first stage](../.x/first_stage.sh) to compile the [Lyren build](tools/build.lyr).
+It builds the Playground tools, then the [static generator](tools/ssg.lyr)
+expands the UI sources and renders both languages. Generated files in
+`site/public` are served directly. Server Wasm modules stay in `site/.generated`
+and local test fixtures in `site/.work`.
+
+The build runs the native [macro tests](tests/macros.lyr) before rendering
+and [asset tests](tests/assets.lyr) after all 30 pages are written. Run the
+Node command above for the browser adapters, Worker and Wasm tests.
+
+For the Playground toolchain alone, run `bash site/build_wasm.sh`. It
+updates `public/playground/wasm/` and the compiler examples without rebuilding
+the pages. Pass an optional directory to retain the Linux host tools, for
+example `bash site/build_wasm.sh .work/playground-tools`.
 
 ## Edit an article
 
 Start with [hello.en.md](guide/hello.en.md) or [hello.ja.md](guide/hello.ja.md).
 Use one plain level-one title and explicit stable IDs for linked subheadings.
 The [Markdown dialect](../lyren/std/doc/README.md) includes runnable examples,
-answers and citations. Keep the example files in `guide/examples/` in sync.
+expandable hints, answers and citations. Keep the example files in `guide/examples/` in sync.
 The site suite checks the printed program against its executable source.
 
 ## Implementation
@@ -44,19 +56,20 @@ The site suite checks the printed program against its executable source.
   [its stylesheet](ui/styles.lyr). The reader preserves static links. On
   supported clients, changing chapters replaces the reader and disposes
   its effects, listeners and worker.
-- Keep the chapter order in `guide/index.json`, `ui/contents.lyr` and
-  `pages.sh` together. The native renderer writes all 30 static pages.
-  [The Worker](worker.js) uses the same Markdown, contents and shell modules
+- Keep the chapter order in [the catalog](guide/index.json),
+  [contents](ui/contents.lyr) and [the static generator](tools/ssg.lyr) in sync.
+  [The Worker](ui/worker.lyr) uses the same Markdown, contents and shell modules
   for the 24 localized chapters. [Server tests](tests/server.mjs) check
   byte equality between both renderers and exercise cache transitions.
 - The [optional browser suite](../lyren/std/web/probe/journeys.md) runs a
   Lyren journey through Playwright, mocks a failed tutorial request and
   compares screenshots with Lyren. See [native views](../lyren/std/web/native/README.md)
   for the Linux desktop launcher.
-- `build_wasm.sh` packages C0, wasm1, the Linux native backend, formatter,
-  linter, locator, diagnostics and the S0 programs in `tools/`. JavaScript
-  handles browser APIs, graphics, DOM events, file downloads and worker
-  lifetime. See [the visual system](DESIGN.md).
+- [The build](tools/build.lyr) packages C0, wasm1, the Linux native backend,
+  formatter, linter, locator, diagnostics, listing, motion, symbols and tokens.
+  [Language switching](ui/bindings.lyr) uses the [browser library](../lyren/std/web/browser.lyr)
+  to generate `public/bindings.js`. JavaScript handles browser APIs, graphics,
+  DOM events, file downloads and worker lifetime. See [the visual system](DESIGN.md).
 - The editor accepts the [S0 dialect](../lyren/playground/README.md).
   More advanced guide examples use the local full dialect or the independent
   dependent checker. They link to their sources and give local commands.
@@ -78,8 +91,12 @@ The site suite checks the printed program against its executable source.
 
 ## Deploy to Cloudflare
 
-The [infrastructure example](../lyren/std/infra/demo.lyr) emits the checked-in
-[Wrangler configuration](wrangler.jsonc). Compare the two after a build.
+The [site declaration](../lyren/std/infra/site.lyr) defines the Worker,
+assets, version metadata and domain. The [infrastructure example](../lyren/std/infra/demo.lyr)
+emits the checked-in [Wrangler configuration](wrangler.jsonc). The build
+checks that the bindings used by [the handler](edge.js) match the declaration
+and generates `site/worker.js` from [the entry module](ui/worker.lyr).
+Compare the configuration after a build.
 
 ```sh
 site/.work/infra_demo </dev/null | cmp - site/wrangler.jsonc

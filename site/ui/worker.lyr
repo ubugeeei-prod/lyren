@@ -1,0 +1,87 @@
+// Link the chapter handler with a closed set of Wasm modules. The compiler
+// owns every JavaScript identifier and import path in the generated entry.
+let env.std.infra.site.(desired)
+let env.std.infra.check.(validate)
+let env.std.infra.stack.(binding, binding_name, resource, find_name, equal)
+let env.std.infra.stack.(worker, version_metadata, assets, custom_domain)
+let env.std.web.server.(web_raw, web_text)
+
+let component := (
+  | markdown
+  | contents
+  | shell
+  | decision
+)
+
+let main :=
+  | () -> (
+    let site := desired ();
+    let _ := check_host site (binding "VERSION") (binding "ASSETS");
+    let modules := [markdown, contents, shell, decision];
+    let _ := imports modules 0;
+    let _ := template """
+      import chapters from './guide/index.json'
+      import { guideWorker } from './edge.js'
+
+      export default guideWorker({
+    """;
+    let _ := fields modules;
+    web_raw " }, chapters)\n"
+  )
+
+// edge.js reads these two bindings directly. Renaming a provider in the
+// deployment graph must fail the build before Wrangler bundles the entry.
+let check_host :=
+  | (site : [resource]) (version files : binding) : u32 -> match true with
+    | _ when 0 < size (validate site) -> write 256
+    | _ when equal (find_name site 0) (binding_name version) ->
+      match equal (find_name site 1) (binding_name files) with
+        | true  -> check_entry site
+        | false -> write 256
+    | _ -> write 256
+
+let check_entry :=
+  | (site : [resource]) : u32 -> match site with
+    | [] -> write 256
+    | [item, ..rest] -> match item with
+      | worker (_, path, _, _) -> match equal path "./worker.js" with
+        | true  -> 0
+        | false -> write 256
+      | version_metadata _ -> check_entry rest
+      | assets _           -> check_entry rest
+      | custom_domain _    -> check_entry rest
+
+// One bit per required export. Reject duplicates and incomplete sets.
+let imports :=
+  | (parts : [component]) (seen : u32) : u32 -> match parts with
+    | [] -> match seen with
+      | 15 -> 0
+      | _  -> write 256
+    | [part, ..rest] -> (
+      let (bit, name) := symbol part;
+      let _ := match seen / bit % 2 with
+        | 0 -> template """import {{name}} from './.generated/{{name}}.wasm'"""
+        | _ -> write 256;
+      let _ := write 10;
+      imports rest (seen + bit)
+    )
+
+let symbol :=
+  | (part : component) : (u32, bytes) -> match part with
+    | markdown -> (1, "markdown")
+    | contents -> (2, "contents")
+    | shell    -> (4, "shell")
+    | decision -> (8, "decision")
+
+let fields :=
+  | (parts : [component]) : u32 -> match parts with
+    | [] -> 0
+    | [part, ..rest] -> (
+      let (_, name) := symbol part;
+      let _ := write 32;
+      let _ := web_raw name;
+      let _ := match rest with
+        | [] -> 0
+        | [_, .._] -> write 44;
+      fields rest
+    )

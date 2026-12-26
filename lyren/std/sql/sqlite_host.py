@@ -1,70 +1,37 @@
 """SQLite adapter for plans produced by trusted, successfully run Lyren code."""
 import json
+from pathlib import Path
 import sqlite3
 import struct
 import subprocess
 import sys
 
 
-def execute(db, plan):
-    """Execute one bound statement or an ordered migration plan."""
-    if not plan or len(plan) > 1048576:
-        raise ValueError("empty or oversized plan")
-    if plan[0:1] == b"M":
-        return migrate(db, migration_steps(plan))
-    mode = plan[0:1]
-    sql, cursor = statement(plan, 1)
-    verbs = {b"S": ("SELECT ",), b"D": ("INSERT INTO ", "UPDATE ", "DELETE FROM ")}
-    if mode not in verbs or not sql.startswith(verbs[mode]):
-        raise ValueError("unexpected statement")
-    args = []
-    while cursor < len(plan):
-        tag = plan[cursor]
-        cursor += 1
-        if tag == 0 and cursor == len(plan):
-            result = db.execute(sql, args)
-            return result.fetchall() if mode == b"S" else result.rowcount
-        if tag == 1:
-            value, cursor = word(plan, cursor)
-        elif tag == 2:
-            width, cursor = word(plan, cursor)
-            end = cursor + width
-            if end >= len(plan):
-                raise ValueError("truncated text")
-            value, cursor = plan[cursor:end].decode("utf-8"), end
-        elif tag == 3 and cursor < len(plan) and plan[cursor] < 2:
-            value, cursor = plan[cursor], cursor + 1
-        else:
-            raise ValueError("invalid parameter")
-        args.append(value)
-    raise ValueError("missing parameter terminator")
+_DEFAULT = Path(__file__).resolve().parents[3] / "site/.work/sql_demo"
 
 
-def migration_steps(plan):
-    cursor = 0
-    steps = []
-    while cursor < len(plan):
-        if plan[cursor:cursor + 1] != b"M":
-            raise ValueError("cannot mix statements and migrations")
-        version, cursor = word(plan, cursor + 1)
-        sql, cursor = statement(plan, cursor)
-        if version != len(steps) + 1:
-            raise ValueError("migration sequence must start at one without gaps")
-        if not sql.startswith(("CREATE TABLE ", "CREATE INDEX ")):
-            raise ValueError("unsupported migration")
-        steps.append((version, sql))
-    return steps
+def execute(db, plan, *, binary=_DEFAULT):
+    """Use the Lyren decoder before touching a caller-owned connection."""
+    if len(plan) > 1048576:
+        raise ValueError("oversized plan")
+    # Apply the returned offsets to the same bytes even for a mutable caller.
+    plan = bytes(plan)
+    payload = struct.pack("<BI", 8, len(plan)) + plan
+    result = subprocess.run([binary], input=payload, timeout=5, stdout=subprocess.PIPE)
+    if result.returncode:
+        raise ValueError("invalid SQLite plan")
 
+    def bindings():
+        for tag, pos, width in struct.iter_unpack("<BII", result.stdout):
+            yield tag, pos if tag == 1 else plan[pos:pos + width].decode("utf-8")
 
-def statement(plan, cursor):
-    end = plan.index(0, cursor)
-    return plan[cursor:end].decode("ascii"), end + 1
-
-
-def word(data, pos):
-    if pos + 4 > len(data):
-        raise ValueError("truncated integer")
-    return int.from_bytes(data[pos:pos + 4], "little"), pos + 4
+    records = bindings()
+    mode, sql = next(records)
+    if mode == ord("M"):
+        statements = [sql, *(ddl for _, ddl in records)]
+        return migrate(db, list(enumerate(statements, 1)))
+    cursor = db.execute(sql, tuple(value for _, value in records))
+    return cursor.fetchall() if mode == ord("S") else cursor.rowcount
 
 
 def migrate(db, steps):
@@ -117,12 +84,12 @@ def demo(binary):
 
     db = sqlite3.connect(":memory:")
     try:
-        execute(db, compile_request(bytes([0])))
+        execute(db, compile_request(bytes([0])), binary=binary)
         with db:
             record = project_frame(7, "Lyren's orbit", True)
-            execute(db, compile_request(bytes([1]) + record))
+            execute(db, compile_request(bytes([1]) + record), binary=binary)
         query = compile_request(struct.pack("<BI", 2, 7))
-        for row in execute(db, query):
+        for row in execute(db, query, binary=binary):
             rendered = compile_request(bytes([7]) + project_frame(*row))
             print(rendered.decode("utf-8"))
     finally:

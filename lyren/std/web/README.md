@@ -11,10 +11,11 @@ let env.std.web.island.(signal, click, add, set, text)
 let main :=
   | () -> (
     let label := "Count a pulse";
-    let _ := template!(`
-<button id="tick">{{label}}</button>
-<button id="clear">Reset</button>
-<output id="ticks">0</output>`);
+    let _ := template """
+      <button id="tick">{{label}}</button>
+      <button id="clear">Reset</button>
+      <output id="ticks">0</output>
+    """;
     signal 0 [click ("tick", add 1), click ("clear", set 0), text "ticks"]
   )
 ~~~
@@ -54,9 +55,10 @@ No internal component tree is sent to readers. This first version supports
 HTML composition and explicit bindings. There is no client component
 serialization protocol or automatic capture of server closures.
 
-The [static builder](../../../site/pages.sh) runs Linux executables. The
-[edge entry](../../../site/worker.js) imports the same component programs
-as Wasm. [The host](server.js) runs one instance per component call, with
+The [static builder](../../../site/tools/ssg.lyr) runs Linux executables. The
+[edge entry generator](../../../site/ui/worker.lyr) links the corresponding
+Wasm modules to the [request handler](../../../site/edge.js) and the chapter
+catalog. [The host](server.js) runs one instance per component call, with
 bounded output. Cache decisions are taken by [server.lyr](server.lyr).
 The [integration test](../../../site/tests/server.mjs) compares the two
 paths byte for byte in both languages.

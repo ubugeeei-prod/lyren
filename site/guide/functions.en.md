@@ -2,6 +2,10 @@
 
 Encode two Boolean values as visible marks. Each clause covers one possible input.
 
+:::hint Which symbol comes first?
+Start with `signal true`. Follow the matching clause and see which character the byte 43 prints.
+:::
+
 ```lyren
 let main :=
   | () -> (

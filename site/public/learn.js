@@ -1,54 +1,33 @@
-import { currentPage } from './site.js'
 import { createClient } from './client.js'
 
+const encoder = new TextEncoder()
 function mount(reader, app, lifetime) {
   const { signal } = lifetime
   const article = reader.querySelector('article')
-  const nav = reader.querySelector('.contents')
-  const ja = document.documentElement.lang.startsWith('ja') || location.pathname.startsWith('/ja/')
-  const local = (en, jp) => ja ? jp : en
-  function node(tag, className, text) {
-    const element = document.createElement(tag)
-    if (className) element.className = className
-    if (text) element.textContent = text
-    return element
-  }
+  const search = reader.querySelector('.learn-search')
+  const chapters = reader.querySelector('.learn-chapters')
+  const ja = document.documentElement.lang === 'ja'
 
-  // Filter the server-rendered titles, preserving each section's original order.
-  if (nav) {
-    const search = node('input', 'learn-search')
-    search.type = 'search'
-    search.placeholder = local('Search chapters', '章のタイトルを検索')
-    search.setAttribute('aria-label', search.placeholder)
-    const empty = node('span', 'learn-empty', local('No matching chapters', '一致する章はありません'))
-    empty.setAttribute('role', 'status')
-    empty.hidden = true
-    const rows = Array.from(nav.querySelectorAll('b, a'))
-    nav.prepend(search)
-    nav.append(empty)
-    const normalize = text => text.normalize('NFKC').toLocaleLowerCase().trim()
+  // The same Lyren component emits the markup and its row visibility bytes.
+  if (catalog && search && chapters) {
+    const rows = chapters.children
     const query = app?.signal('')
     function filter() {
-      const needle = query ? query.get() : normalize(search.value)
-      let group
-      let matches = 0
-      for (const row of rows) {
-        if (row.tagName === 'B') {
-          group = row
-          row.hidden = true
-        } else {
-          const title = row.textContent + ' ' + row.pathname.split('/').at(-2)
-          row.hidden = !normalize(title).includes(needle)
-          if (!row.hidden) {
-            matches += 1
-            if (group) group.hidden = false
-          }
-        }
+      const value = query ? query.get() : search.value
+      const bytes = encoder.encode(value.normalize('NFKC').trim())
+      let at = -1, row = 0
+      const read = () => at < 0 ? (++at, ja ? 65 : 64) : bytes[at++] ?? -1
+      const write = visible => { rows[row++].hidden = !visible }
+      new WebAssembly.Instance(catalog, { env: { read, write } }).exports.run()
+      if (chapters.scrollWidth > chapters.clientWidth) {
+        const current = bytes.length ? null : chapters.querySelector('[aria-current]')
+        chapters.scrollLeft = current ? current.offsetLeft - 12 : 0
       }
-      empty.hidden = matches > 0
     }
-    const update = () => query ? query.set(normalize(search.value)) : filter()
-    app?.effect(filter)
+    const update = () => query ? query.set(search.value) : filter()
+    if (app) app.effect(filter)
+    else filter()
+    search.hidden = false
     search.addEventListener('input', update)
     search.addEventListener('keydown', event => {
       if (event.isComposing) return
@@ -57,24 +36,14 @@ function mount(reader, app, lifetime) {
         update()
       } else if (event.key === 'Enter') {
         event.preventDefault()
-        nav.querySelector('a:not([hidden])')?.click()
+        chapters.querySelector('a:not([hidden])')?.click()
       }
     })
   }
 
-  const sections = Array.from(article.querySelectorAll('h2[id]'))
-  if (sections.length) {
-    const label = local('On this page', 'このページの内容')
-    const toc = node('aside', 'toc')
-    toc.setAttribute('aria-label', label)
-    toc.append(node('b', '', label))
-    const anchors = sections.map(heading => {
-      const link = node('a', '', heading.textContent)
-      link.href = '#' + heading.id
-      toc.append(link)
-      return link
-    })
-    reader.append(toc)
+  const sections = article.querySelectorAll('h2[id]')
+  const anchors = reader.querySelectorAll('.toc a')
+  if (sections.length && sections.length === anchors.length) {
     let last = -1
     let queued = false
     function activeHeading() {
@@ -108,32 +77,30 @@ function mount(reader, app, lifetime) {
   }
 
   const play = article.querySelector('[data-play]')
-  if (!play) return
+  const sample = article.querySelector('pre > code.language-lyren')
+  const controls = article.querySelector('.learn-actions')
+  if (!play || !sample || !controls) return
   const slug = play.dataset.play
-  const pre = article.querySelector('pre')
-  const source = pre.querySelector('code.language-lyren').textContent
-  const edit = node('button','learn-edit',local('Edit', '編集'))
-  const code = node('textarea','learn-code')
-  const inputLabel = node('label','learn-input',local('Standard input','標準入力'))
-  const stdin = node('textarea','')
-  inputLabel.append(stdin)
+  const pre = sample.parentElement
+  const source = sample.textContent
+  const edit = controls.querySelector('.learn-edit')
+  const editLabel = edit.textContent
+  const code = article.querySelector('.learn-code')
+  const inputLabel = article.querySelector('.learn-input')
+  const stdin = inputLabel.querySelector('textarea')
+  const run = controls.querySelector('.learn-run')
+  const runLabel = run.textContent
+  const result = article.querySelector('.learn-result')
+  const caption = result.querySelector('span')
+  const output = result.querySelector('pre')
+  const labels = result.dataset
+  controls.hidden = false
   code.value = source
-  code.setAttribute('aria-label', local('Lyren S0 program','Lyren S0 プログラム'))
   code.rows = Math.min(21,source.trimEnd().split('\n').length + 1)
-  stdin.rows = 2
-  stdin.maxLength = 65536
-  for (const field of [stdin,code]) {
-    field.spellcheck = false
-    field.autocapitalize = 'off'
-    field.setAttribute('autocorrect','off')
-    field.wrap = 'off'
-  }
-  inputLabel.hidden = code.hidden = true
-  pre.after(code,inputLabel)
   const loadInput = async () => {
     const file = '/playground/examples/' + encodeURIComponent(slug) + '.in'
     const response = await fetch(file, { signal })
-    if (!response.ok) throw Error(local('Cannot load example input.', '入力例を読み込めません。'))
+    if (!response.ok) throw Error(controls.dataset.loadError)
     return response.text()
   }
   let original
@@ -150,43 +117,28 @@ function mount(reader, app, lifetime) {
       try {
         original = stdin.value = await loadInput()
       } catch (e) {
-        report(local('Cannot edit','編集できません'),e.message,true)
+        report(edit.dataset.error,e.message,true)
         return
       } finally { edit.disabled = false }
       inputLabel.hidden = code.hidden = false
-      edit.textContent = local('Reset','元に戻す')
+      edit.textContent = edit.dataset.reset
       pre.hidden = true
       code.focus({preventScroll:true})
     } else {
       if ((code.value !== source || stdin.value !== original) &&
-          !confirm(local('Discard your edits?', '編集を破棄しますか？'))) return
+          !confirm(edit.dataset.discard)) return
       code.value = source
       pre.hidden = false
       inputLabel.hidden = code.hidden = true
-      edit.textContent = local('Edit','編集')
+      edit.textContent = editLabel
       result.hidden = true
     }
   })
   play.addEventListener('click', () => {
-    const target = (ja ? '/ja' : '') + '/playground/'
+    const target = controls.dataset.playground
     location.assign(target + (code.hidden ? '?example=' + encodeURIComponent(slug) :
       '#' + new URLSearchParams({code:code.value,input:stdin.value})))
   })
-
-  const controls = node('div', 'learn-actions')
-  const runLabel = local('Run', '実行')
-  const run = node('button', 'learn-run', runLabel)
-  run.type = 'button'
-  const result = node('div', 'learn-result')
-  result.setAttribute('role', 'status')
-  result.setAttribute('aria-live', 'polite')
-  result.hidden = true
-  const caption = node('span')
-  const output = node('pre')
-  result.append(caption, output)
-  play.before(controls)
-  controls.append(run, edit, play)
-  controls.after(result)
 
   code.oninput = stdin.oninput = () => { result.hidden = true }
   let stop
@@ -201,7 +153,7 @@ function mount(reader, app, lifetime) {
     if (stop) return
     let worker
     let closed = false
-    const limit = setTimeout(() => fail(local('Execution exceeded 10 seconds.', '実行時間が 10 秒を超えました。')), 10000)
+    const limit = setTimeout(() => fail(labels.timeout), 10000)
     function close() {
       closed = true
       clearTimeout(limit)
@@ -213,18 +165,18 @@ function mount(reader, app, lifetime) {
     function fail(message) {
       if (closed) return
       close()
-      run.textContent = local('Retry', '再試行')
-      report(local('Execution failed', '実行できませんでした'), message, true)
+      run.textContent = labels.retry
+      report(labels.failed, message, true)
     }
     stop = close
     run.disabled = edit.disabled = code.readOnly = stdin.readOnly = true
-    run.textContent = local('Running…', '実行中…')
-    report(local('Compiling S0…', 'S0 をコンパイル中…'), '')
+    run.textContent = labels.running
+    report(labels.compiling, '')
     try {
       const input = code.hidden ? await loadInput() : stdin.value
       if (closed) return
       worker = new Worker('/playground/worker.js')
-      worker.onerror = worker.onmessageerror = () => fail(local('The worker stopped.', 'ワーカーが停止しました。'))
+      worker.onerror = worker.onmessageerror = () => fail(labels.stopped)
       worker.onmessage = ({ data }) => {
         if (closed) return
         if (!data.ok) {
@@ -232,7 +184,7 @@ function mount(reader, app, lifetime) {
           return fail(issue ? [issue.code, issue.line + ':' + issue.column, issue.message].filter(Boolean).join('  ') : data.error)
         }
         close()
-        report(local('Standard output', '標準出力'), data.output || local('(empty)', '（空）'))
+        report(labels.output, data.output || labels.empty)
       }
       worker.postMessage({ action: 'run', source:code.value, input })
     } catch (error) {
@@ -243,7 +195,10 @@ function mount(reader, app, lifetime) {
   signal.addEventListener('abort', () => stop?.())
 }
 
-const app = await createClient().catch(() => null)
+const [app, catalog] = await Promise.all([
+  createClient().catch(() => null),
+  fetch('/contents.wasm').then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)).catch(() => null)
+])
 let reader = document.querySelector('.reader')
 let session
 function attach() {
@@ -268,20 +223,19 @@ if (app) {
       }
       const page = new DOMParser().parseFromString(await response.text(), 'text/html')
       const next = page.querySelector('main.reader')
-      const other = page.querySelector('a.lang')?.getAttribute('href')
-      if (!next || !next.querySelector('article h1') || !other ||
+      const mast = page.querySelector('header.mast')
+      if (!next || !next.querySelector('article h1') || !mast?.querySelector('a[hreflang]') ||
           page.documentElement.lang !== lang) throw Error('Expected a chapter')
-      return {next, title:page.title, other}
+      return {next, title:page.title, mast}
     },
-    render({next,title,other}, url) {
+    render({next,title,mast}, url) {
       // Edits made during a slow fetch must go through the native leave prompt.
       if (session.dirty()) throw Error('Editor changed during navigation')
       session.stop()
       reader.replaceWith(next)
       reader = next
       document.title = title
-      document.querySelector('a.lang').href = other
-      currentPage()
+      document.querySelector('header.mast').replaceWith(mast)
       attach()
       const target = document.getElementById(url.hash.slice(1)) || reader.querySelector('h1')
       target.tabIndex = -1

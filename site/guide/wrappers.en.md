@@ -2,6 +2,10 @@
 
 A pitch and a volume can both be 65. Give them distinct types so passing a volume to a pitch function becomes a compiler error.
 
+:::hint Can you swap the two 65s?
+Try replacing `play note` with `play loud`. The type names let the compiler catch a mix-up between equal numbers.
+:::
+
 ```lyren
 let pitch := new u32
 

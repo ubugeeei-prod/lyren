@@ -42,19 +42,52 @@ function text(value) {
 function sqlite(plans, script) {
   const source = `
 import json, sqlite3, sys
+from functools import partial
 from sqlite_host import execute, project_frame
+execute = partial(execute, binary=sys.argv[1])
 db = sqlite3.connect(":memory:")
 plans = [bytes.fromhex(value) for value in json.load(sys.stdin)]
 def run(i):
     return execute(db, plans[i])
 `
-  const result = spawnSync('python3', ['-B', '-c', source + script], {
+  const result = spawnSync('python3', ['-B', '-c', source + script, binary], {
     input: JSON.stringify(plans.map(p => p.toString('hex'))),
     cwd: adapter, encoding: 'utf8', timeout: 10000
   })
   assert.equal(result.status, 0, result.stderr)
   return result.stdout.trim()
 }
+
+test('Lyren checks the complete plan before exposing spans to SQLite', () => {
+  const title = '光\0?'
+  const insert = request(1, word(4294967295), text(title), Buffer.of(1))
+  function inspect(plan) {
+    return request(8, word(plan.length), plan)
+  }
+  const records = inspect(insert)
+  assert.equal(records.length, 36)
+  const span = i => {
+    const start = records.readUInt32LE(i + 1)
+    return insert.subarray(start, start + records.readUInt32LE(i + 5)).toString()
+  }
+  assert.equal(span(0), insert.subarray(1, insert.indexOf(0)).toString())
+  assert.equal(records.readUInt32LE(10), 4294967295)
+  assert.equal(span(18), title)
+  assert.equal(records.readUInt32LE(28), 1)
+  const plan = request(0)
+  assert.equal(inspect(plan).length, 18)
+  const first = plan.subarray(0, plan.indexOf(0, 5) + 1)
+  for (const bad of [
+    Buffer.alloc(0), Buffer.from('SUPDATE t\0\0'), Buffer.from('DSELECT 1\0\0'),
+    Buffer.from('SSELECT 1\0\x02\xff\xff\xff\xff\0','latin1'),
+    Buffer.from('SSELECT \xff\0\0','latin1'), Buffer.from('SSELECT 1\0\x03\x02\0'),
+    Buffer.from('SSELECT 1\0\x01\x00'), Buffer.from('SSELECT 1\0\0x'),
+    Buffer.concat([first, first]), Buffer.concat([first, insert]),
+    plan.subarray(first.length), plan.subarray(0, -1), insert.subarray(0, -1),
+  ]) assert.throws(() => inspect(bad), RangeError)
+  assert.throws(() => request(8, word(1048577)), RangeError)
+  assert.throws(() => request(8, word(insert.length + 1), insert), RangeError)
+})
 
 test('real SQLite CRUD, placeholder separation and row decoding', () => {
   const title = "Vega's 光\0?\n"

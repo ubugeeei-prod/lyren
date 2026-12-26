@@ -6,39 +6,6 @@ import { runInNewContext } from 'node:vm'
 
 const published = process.env.LYREN_PUBLIC || 'site/public'
 const file = path => readFileSync(resolve(published, path), 'utf8')
-const names = ['accordion', 'badge', 'button', 'dialog', 'input', 'switch', 'tabs']
-
-test('each download is exactly the source that generated the preview', () => {
-  const css = file('ui.css')
-  for (const name of names) {
-    const path = 'lyren/std/web/ui/' + name + '.lyr'
-    const source = readFileSync(path, 'utf8')
-    assert.equal(file('ui/' + name + '.lyr'), source)
-    assert.ok(source.includes('template!'))
-    assert.ok(css.includes(source.split('style!(`')[1].split('`)')[0]))
-  }
-})
-
-for (const lang of ['en', 'ja']) {
-  test(lang + ' components, keyboard controls and labels', () => {
-    const html = file((lang === 'en' ? '' : 'ja/') + 'ui/index.html')
-    assert.ok(html.includes(lang === 'ja' ? 'コンポーネント' : 'Components'))
-    assert.ok(html.includes('href="/ui.css"'))
-    assert.ok(html.includes('src="/ui.js"'))
-    assert.ok(html.includes('role="switch"'))
-    assert.ok(html.includes('method="dialog"'))
-    assert.ok(html.includes('&lt;span class=&quot;ly-badge&quot;&gt;'))
-    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1])
-    assert.equal(ids.length, new Set(ids).size)
-    for (const [, id] of html.matchAll(/aria-(?:controls|labelledby|describedby)="([^"]+)"/g)) {
-      assert.ok(ids.includes(id), id)
-    }
-    for (const name of names) {
-      assert.ok(html.includes('href="/ui/' + name + '.lyr" download'))
-      assert.ok(html.includes('data-copy="' + name + '"'))
-    }
-  })
-}
 
 test('keyboard selection keeps tabs, visible panels and focus synchronized', async () => {
   const document = { documentElement: { lang: 'en' }, querySelector: () => null }

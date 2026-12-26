@@ -135,12 +135,16 @@ The renderer implements a small Markdown dialect for documentation.
   lowercase letters, digits or hyphens. ASCII controls other than LF and
   horizontal tab are invalid. There is no raw HTML passthrough.
 
-Three fenced extensions keep UI markup out of the articles. Write the
-button text and answer summary in the article's language. Each body is
+Four fenced extensions keep UI markup out of the articles. Write the
+button text, hint question and answer summary in the article's language. Each body is
 one paragraph. The reader binds a button to the example with that name.
 The renderer never executes an example.
 
 ~~~markdown
+:::hint Which byte changes the letter?
+Try replacing 76 with 77.
+:::
+
 :::play hello
 Open in Playground
 :::

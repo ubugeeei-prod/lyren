@@ -2,6 +2,10 @@
 
 Make the S0 compiler write the letter L. The two numbers in this program have very different jobs.
 
+:::hint What if you change 76 to 77?
+M follows L in ASCII. Change just the first number, then run the code. Does the line break stay?
+:::
+
 ```lyren
 let main :=
   | () -> (

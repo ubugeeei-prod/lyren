@@ -6,13 +6,8 @@ import { ribbons } from '../../lyren/std/shader/webgl.js'
 
 const read = name => readFileSync(new URL('../public/' + name,import.meta.url),'utf8')
 
-test('both generated stages share the same varyings and the GL host batches segments', () => {
+test('the WebGL host batches segments and notices context loss', () => {
   const vert = read('field.vert'), frag = read('field.frag')
-  for (const text of [vert,frag]) assert.ok(text.startsWith('#version 300 es\n'))
-  for (const field of ['vec4 ink;', 'vec2 edge;']) {
-    assert.ok(vert.includes('out ' + field))
-    assert.ok(frag.includes('in ' + field))
-  }
   const calls = []
   const gl = new Proxy({
     getProgramParameter: () => true,

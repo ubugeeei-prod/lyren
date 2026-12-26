@@ -1,0 +1,505 @@
+// Verify the published bytes against the source catalog and the Linux
+// desktop protocol. The same private build directory serves all probes.
+let env.memory := 12
+
+let env.site.tools.ssg_io.(load, save, filter, scratch, octet, stop_build)
+let env.deps.driver.native.host.(append_bytes, equal_prefix, open_file, host_error)
+let env.deps.driver.native.host.(compare_files, transfer)
+let env.deps.compiler.backends.native.file_process.(host_entries)
+let env.deps.compiler.backends.native.host_process.(host_close)
+
+let components := ["accordion", "badge", "button", "dialog", "input", "switch", "tabs"]
+
+let main :=
+  | () -> (
+    let _ := desktop false;
+    let _ := desktop true;
+    let _ := rejected ["", "x.js", "//x.js", "/../", "/.hidden.html", "/%2e/a.js",
+      "/a\\b.js", "/_headers", "/a\x00b.txt", "/code.sh", long_path ()];
+    let _ := expect (resolve "/ja/playground/?example=hello")
+      "text/html\nja/playground/index.html";
+    let _ := expect (resolve "/a.wasm") "application/wasm\na.wasm";
+    let _ := walk "";
+    let path := "site/public/playground/examples/index.json";
+    let _ := require (compare_files "site/guide/index.json" path = 0) path;
+    let index := file path;
+    let _ := edition index false;
+    let _ := edition index true;
+    let _ := shaders ();
+    let _ := samples components (file "site/public/ui.css");
+    let _ := data ();
+    let _ := infrastructure ();
+    let _ := transfer false 1 "Native and published assets passed.\n" 0;
+    0
+  )
+
+// Independent wire check. Every byte is consumed, including container
+// boundaries, empty action payloads, all button labels and the single view.
+let desktop :=
+  | (ja : bool) : u32 -> (
+    let home := local ja "/" "/ja/";
+    let back := local ja "Back" "\xe6\x88\xbb\xe3\x82\x8b";
+    let next := local ja "Forward" "\xe9\x80\xb2\xe3\x82\x80";
+    let reload := local ja "Reload" "\xe5\x86\x8d\xe8\xaa\xad\xe8\xbe\xbc";
+    let start := local ja "Home" "\xe3\x83\x9b\xe3\x83\xbc\xe3\x83\xa0";
+    let guide := local ja "Guide" "\xe5\xad\xa6\xe3\x81\xb6";
+    let tree := probe "desktop" (local ja "\x00" "\x01");
+    let n := parts tree 0 [
+      "W", field "Lyren", wire_word 1280, wire_word 840, "C", wire_word 0,
+      "I", wire_word 8, "R", wire_word 10, "R", wire_word 4,
+      "B", field back, wire_word 1, field "",
+      "B", field next, wire_word 2, field "",
+      "B", field reload, wire_word 3, field "",
+      ".+L", field "Lyren", "R", wire_word 4,
+      "B", field start, wire_word 0, field home,
+      "B", field guide, wire_word 0, field (append_bytes home "learn/hello/"),
+      "B", field "Playground", wire_word 0, field (append_bytes home "playground/"),
+      "B", field "UI", wire_word 0, field (append_bytes home "ui/"),
+      "B", field (local ja "JA" "EN"), wire_word 0, field (local ja "/ja/" "/"),
+      "..+V", field home, ".",
+    ];
+    require (n = size tree) "trailing desktop bytes"
+  )
+
+let local :=
+  | (ja : bool) (en jp : bytes) : bytes -> match ja with
+    | true  -> jp
+    | false -> en
+
+let field :=
+  | (s : bytes) : bytes -> append_bytes (wire_word (size s)) s
+
+let wire_word :=
+  | (n : u32) : bytes -> (
+    let b := alloc 4;
+    let _ := put4 (b, 0, n);
+    b
+  )
+
+let parts :=
+  | (s : bytes) (i : u32) (items : [bytes]) : u32 -> match items with
+    | [] -> i
+    | [first, ..rest] -> (
+      let _ := require (starts s i first) "malformed desktop tree";
+      parts s (i + size first) rest
+    )
+
+let long_path :=
+  | () : bytes -> (
+    let name := alloc 513;
+    let _ := fill name 0;
+    wrap "/" name ".js"
+  )
+
+let fill :=
+  | (b : bytes) (i : u32) : u32 -> match i = size b with
+    | true  -> 0
+    | false -> (let _ := put (b, i, 97); fill b (i + 1))
+
+let rejected :=
+  | (paths : [bytes]) : u32 -> match paths with
+    | [] -> 0
+    | [path, ..rest] -> (
+      let _ := require (size (resolve path) = 0) path;
+      rejected rest
+    )
+
+let resolve :=
+  | (path : bytes) : bytes -> probe "desktop" (append_bytes (octet 2) path)
+
+// Walk the actual build, including all generated modules and chapter files.
+let walk :=
+  | (dir : bytes) : u32 -> (
+    let fd := open_file (append_bytes "site/public/" dir) 65536 0;
+    let _ := valid fd dir;
+    let _ := entries dir fd (alloc 8192);
+    valid (host_close fd) dir
+  )
+
+let entries :=
+  | (dir : bytes) (fd : u32) (buf : bytes) : u32 -> (
+    let n := host_entries (fd, 0, size buf, buf);
+    match n with
+      | 0 -> 0
+      | _ -> (
+        let _ := valid n dir;
+        let _ := records dir buf 0 n (get (buf, 0));
+        entries dir fd buf
+      )
+  )
+
+let records :=
+  | (dir buf : bytes) (i n offset : u32) : u32 -> match i = n with
+    | true  -> 0
+    | false -> (
+      let len  := get (buf, i + 16) + get (buf, i + 17) * 256;
+      let kind := get (buf, i + offset - 1);
+      let at   := i + offset;
+      let path := append_bytes dir (slice buf at (find buf at "\x00"));
+      let _ := match get (buf, at) with
+        | 46 -> 0
+        | 95 -> 0
+        | _ when kind = 4 -> walk (append_bytes path "/")
+        | _ when kind = 8 -> (
+          let answer := resolve (append_bytes "/" path);
+          let start  := after answer 0 "\n";
+          expect (slice answer start (size answer)) path
+        )
+        | _ -> stop_build "unexpected directory entry" path;
+      records dir buf (i + len) n offset
+    )
+
+let edition :=
+  | (index : bytes) (ja : bool) : u32 -> (
+    let _ := page ja "";
+    let _ := page ja "playground/";
+    let _ := gallery (page ja "ui/") ja;
+    chapters index 0 ja "" 0
+  )
+
+// The compact catalog has a fixed field order. Verify each slug, title
+// and neighboring route independently of the site generator's slug list.
+let chapters :=
+  | (index : bytes) (i : u32) (ja : bool) (prev : bytes) (n : u32) : u32 -> (
+    let start := find index i "{\"slug\":\"";
+    match start = size index with
+      | true -> require (n = 12) "chapter count"
+      | false -> (
+        let slug := quoted index start "\"slug\":\"";
+        let end := after index start "}";
+        let next := match find index end "\"slug\":\"" = size index with
+          | true  -> ""
+          | false -> quoted index end "\"slug\":\"";
+        let title := quoted index start (local ja "\"en\":\"" "\"ja\":\"");
+        let route := wrap "learn/" slug "/";
+        let html := page ja route;
+        let _ := contains html (wrap "<h1>" title "</h1>");
+        let _ := contains html "https://github.com/ubugeeei-prod/lyren/";
+        let left := neighbor html ja prev "prev" 0;
+        let _ := neighbor html ja next "next" left;
+        let section := quoted index start "\"section\":\"";
+        let _ := match n < 6 with
+          | true -> (
+            let _ := expect section "tutorial";
+            tutorial html slug ja
+          )
+          | false -> (
+            let _ := expect section "guide";
+            require (find html 0 "<details class=\"hint\">" = size html) slug
+          );
+        chapters index end ja slug (n + 1)
+      )
+  )
+
+let neighbor :=
+  | (html : bytes) (ja : bool) (slug rel : bytes) (low : u32) : u32 -> (
+    let attr := wrap "\" rel=\"" rel "\"";
+    let i := find html 0 attr;
+    match size slug with
+      | 0 -> require (i = size html) attr
+      | _ -> (
+        let prefix := local ja "href=\"/learn/" "href=\"/ja/learn/";
+        let href := wrap prefix slug "/";
+        let _ := require (low < i) "chapter order";
+        let _ := contains html (append_bytes href attr);
+        let _ := require (find html (i + 1) attr = size html) attr;
+        i
+      )
+  )
+
+let tutorial :=
+  | (html slug : bytes) (ja : bool) : u32 -> (
+    let path := wrap "site/public/playground/examples/" slug ".lyr";
+    let suffix := local ja ".en.md" ".ja.md";
+    let md := file (wrap "site/guide/" slug suffix);
+    let _ := hint html md slug;
+    let first := after html 0 "<code class=\"language-lyren\">";
+    let play := after html first (wrap "data-play=\"" slug "\"");
+    let _ := after html play "<details><summary>";
+    code html first (file path) 0
+  )
+
+// One localized prompt between the introduction and the executable sample.
+// The learner's answer is a second disclosure, below the Playground button.
+let hint :=
+  | (html md slug : bytes) : u32 -> (
+    let start := after md 0 "\n:::hint ";
+    let end := find md start "\n";
+    let _ := require (start < end) slug;
+    let _ := require (find md end "\n:::hint " = size md) slug;
+    let title := slice md start end;
+    let marker := "<details class=\"hint\">";
+    let intro := after html 0 "<p class=\"lede\">";
+    let at := after html 0 marker;
+    let _ := require (intro < at) slug;
+    let _ := require (find html at marker = size html) slug;
+    let prompt := wrap "<summary><span>" title "</span></summary><p>";
+    let _ := require (starts html at prompt) slug;
+    let body := at + size prompt;
+    let close := find html body "</p></details>";
+    let _ := require (body < close) slug;
+    require (close < find html 0 "<pre>") slug
+  )
+
+let code :=
+  | (html : bytes) (at : u32) (src : bytes) (i : u32) : u32 -> match i = size src with
+    | true  -> require (starts html at "</code>") "sample length"
+    | false -> (
+      let c := get (src, i);
+      let escaped := match c with
+        | 38 -> "&amp;"
+        | 60 -> "&lt;"
+        | 62 -> "&gt;"
+        | _ -> octet c;
+      let _ := require (starts html at escaped) "tutorial source";
+      code html (at + size escaped) src (i + 1)
+    )
+
+let page :=
+  | (ja : bool) (route : bytes) : bytes -> (
+    let root := local ja "site/public/" "site/public/ja/";
+    let html := file (wrap root route "index.html");
+    let _ := contains html (local ja "<html lang=\"en\">" "<html lang=\"ja\">");
+    let _ := links html "href=\"/" 0;
+    let _ := links html "src=\"/" 0;
+    html
+  )
+
+let links :=
+  | (html key : bytes) (i : u32) : u32 -> (
+    let at := find html i key;
+    match at = size html with
+      | true -> 0
+      | false -> (
+        let start := at + size key;
+        let end := path_end html start;
+        let tail := match get (html, end - 1) with
+          | 47 -> "index.html"
+          | _ -> "";
+        let path := wrap "site/public/" (slice html start end) tail;
+        let fd := open_file path 0 0;
+        let _ := valid fd path;
+        let _ := valid (host_close fd) path;
+        links html key end
+      )
+  )
+
+let path_end :=
+  | (html : bytes) (i : u32) : u32 -> match get (html, i) with
+    | 34 -> i
+    | 35 -> i
+    | 63 -> i
+    | _  -> path_end html (i + 1)
+
+
+let shaders :=
+  | () : u32 -> (
+    let vert := file "site/public/field.vert";
+    let frag := file "site/public/field.frag";
+    let version := "#version 300 es\n";
+    let _ := require (starts vert 0 version) "vertex shader version";
+    let _ := require (starts frag 0 version) "fragment shader version";
+    let _ := varying vert frag "vec4 ink;";
+    varying vert frag "vec2 edge;"
+  )
+
+let varying :=
+  | (vert frag field_type : bytes) : u32 -> (
+    let _ := contains vert (append_bytes "out " field_type);
+    contains frag (append_bytes "in " field_type)
+  )
+
+let gallery :=
+  | (html : bytes) (ja : bool) : u32 -> (
+    let first := "\xe3\x82\xb3\xe3\x83\xb3\xe3\x83\x9d\xe3\x83\xbc";
+    let last := "\xe3\x83\x8d\xe3\x83\xb3\xe3\x83\x88";
+    let _ := contains html (local ja "Components" (append_bytes first last));
+    let _ := contains html "href=\"/ui.css\"";
+    let _ := contains html "src=\"/ui.js\"";
+    let _ := contains html "role=\"switch\"";
+    let _ := contains html "method=\"dialog\"";
+    let _ := contains html "&lt;span class=&quot;ly-badge&quot;&gt;";
+    let _ := references html " id=\"" 0 true;
+    let _ := references html "aria-controls=\"" 0 false;
+    let _ := references html "aria-labelledby=\"" 0 false;
+    let _ := references html "aria-describedby=\"" 0 false;
+    downloads html components
+  )
+
+let references :=
+  | (html key : bytes) (i : u32) (unique : bool) : u32 -> (
+    let at := find html i key;
+    match at = size html with
+      | true -> 0
+      | false -> (
+        let value := quoted html at key;
+        let id := wrap " id=\"" value "\"";
+        let _ := match unique with
+          | true  -> require (find html (at + 1) id = size html) id
+          | false -> contains html id;
+        references html key (at + size key) unique
+      )
+  )
+
+let downloads :=
+  | (html : bytes) (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let _ := contains html (wrap "href=\"/ui/" name ".lyr\" download");
+      let _ := contains html (wrap "data-copy=\"" name "\"");
+      downloads html rest
+    )
+
+let samples :=
+  | (names : [bytes]) (css : bytes) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let src := wrap "lyren/std/web/ui/" name ".lyr";
+      let copy := wrap "site/public/ui/" name ".lyr";
+      let _ := require (compare_files src copy = 0) copy;
+      let source := file src;
+      let _ := contains source "template ";
+      let start := after source 0 "style \"\"\"\n";
+      let end := find source start "\n  \"\"\"";
+      let _ := require (end < size source) src;
+      let out := alloc (size source);
+      let n := unindent source start end out 0 true;
+      let _ := contains css (slice out 0 n);
+      samples rest css
+    )
+
+let unindent :=
+  | (src : bytes) (i end : u32) (out : bytes) (n : u32) (first : bool) : u32 ->
+    match i with
+      | _ when i = end -> n
+      | _ -> (
+        let from := match first with
+          | false -> i
+          | true  -> match starts src i "    " with
+            | true  -> i + 4
+            | false -> i;
+        let c := get (src, from);
+        let _ := put (out, n, c);
+        unindent src (from + 1) end out (n + 1) (c = 10)
+      )
+
+// Verify native fixture semantics here. The browser tests compare Wasm
+// outputs with these same executables and exercise traps on both targets.
+let data :=
+  | () : u32 -> (
+    let _ := expect (probe "data_probe" (octet 0)) "\x00\x00\x32\x00\x64\x00";
+    expect (probe "data_probe" (octet 1)) "\x00\x00\x64\x00\x32\x00"
+  )
+
+let infrastructure :=
+  | () : u32 -> (
+    let manifest := file "site/wrangler.jsonc";
+    let _ := expect (probe "infra_demo" "") manifest;
+    let _ := expect (probe "infra_demo" (octet 0)) manifest;
+    let create := append_bytes "+ version_metadata VERSION\n+ assets ASSETS\n"
+      "+ worker lyren-cc\n+ custom_domain lyren.cc\n";
+    let remove := append_bytes "- custom_domain lyren.cc\n- worker lyren-cc\n"
+      "- assets ASSETS\n- version_metadata VERSION\n";
+    let delta := append_bytes "~ assets ASSETS\n~ worker lyren-cc\n"
+      "+ custom_domain lyren.cc\n- custom_domain preview.example\n";
+    let _ := expect (probe "infra_demo" (octet 1)) create;
+    let _ := expect (probe "infra_demo" (octet 2)) "";
+    let _ := expect (probe "infra_demo" (octet 3)) delta;
+    let _ := expect (probe "infra_demo" (octet 4)) remove;
+    issues 7 [
+      "duplicate resource", "unknown worker", "duplicate binding",
+      "unknown binding", "invalid asset path", "invalid compatibility date",
+      "invalid domain", "duplicate resource", "missing custom domain",
+    ]
+  )
+
+let issues :=
+  | (i : u32) (errors : [bytes]) : u32 -> match errors with
+    | [] -> 0
+    | [message, ..rest] -> (
+      let _ := expect (probe "infra_demo" (octet i)) message;
+      issues (i + 1) rest
+    )
+
+let probe :=
+  | (tool input : bytes) : bytes -> (
+    let path := scratch "asset.in";
+    let out := scratch "asset.out";
+    let _ := save path input "" 0;
+    let _ := filter (append_bytes "site/.work/" tool) path out;
+    let b := alloc 2048;
+    slice b 0 (load out b)
+  )
+
+let file :=
+  | (path : bytes) : bytes -> (
+    let b := alloc 32768;
+    slice b 0 (load path b)
+  )
+
+let valid :=
+  | (status : u32) (path : bytes) : u32 -> match host_error status with
+    | true  -> stop_build "file check failed" path
+    | false -> status
+
+let wrap :=
+  | (left s right : bytes) : bytes -> append_bytes left (append_bytes s right)
+
+let quoted :=
+  | (s : bytes) (i : u32) (prefix : bytes) : bytes -> (
+    let start := after s i prefix;
+    let end := find s start "\"";
+    let _ := require (end < size s) prefix;
+    slice s start end
+  )
+
+let slice :=
+  | (s : bytes) (i end : u32) : bytes -> extract s i (alloc (end - i)) 0
+
+let extract :=
+  | (s : bytes) (i : u32) (out : bytes) (j : u32) : bytes -> match j = size out with
+    | true  -> out
+    | false -> (
+      let _ := put (out, j, get (s, i + j));
+      extract s i out (j + 1)
+    )
+
+let contains :=
+  | (s word : bytes) : u32 -> after s 0 word
+
+let after :=
+  | (s : bytes) (i : u32) (word : bytes) : u32 -> (
+    let at := find s i word;
+    let _ := require (at < size s) word;
+    at + size word
+  )
+
+let find :=
+  | (s : bytes) (i : u32) (word : bytes) : u32 -> match i with
+    | _ when i = size s -> i
+    | _ when starts s i word -> i
+    | _ -> find s (i + 1) word
+
+let starts :=
+  | (s : bytes) (i : u32) (word : bytes) : bool -> match size s - i < size word with
+    | true  -> false
+    | false -> matches s i word 0
+
+let matches :=
+  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match j with
+    | _ when j = size word -> true
+    | _ when get (s, i + j) = get (word, j) -> matches s i word (j + 1)
+    | _ -> false
+
+let expect :=
+  | (actual expected : bytes) : u32 -> require (equal actual expected) expected
+
+let equal :=
+  | (a b : bytes) : bool -> match size a = size b with
+    | true  -> equal_prefix a b (size a)
+    | false -> false
+
+let require :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> stop_build "asset test failed" message

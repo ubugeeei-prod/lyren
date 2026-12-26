@@ -2,6 +2,10 @@
 
 Transform a whole input one byte at a time. Keep a counter and let the next call take over the work.
 
+:::hint What happens at each dot?
+Byte 46 means a dot and 35 means #. Predict the output by replacing only the dots in the input.
+:::
+
 ```lyren
 let main :=
   | () -> scan 0

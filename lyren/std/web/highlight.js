@@ -1,21 +1,16 @@
 // The S0 scanner resets at each LF, including inside unfinished literals.
-// offsets and classes here are in JavaScript string and DOM units.
+// Ask the scanner for DOM offsets with a leading FF outside the UTF-8 stream.
 const encode = new TextEncoder()
 
 export function tokenize(module, source) {
   const input = encode.encode(source)
   if (input.length > 81919) throw RangeError('S0 source exceeds 81,919 bytes')
   const classes = new Uint8Array(source.length)
-  let cursor = 0, byte = 0, unit = 0
-  const read = () => input[cursor++] ?? -1
-  const write = kind => {
-    const lead = input[byte++]
-    if ((lead & 192) === 128) return
-    classes[unit++] = kind
-    if (lead >= 240) classes[unit++] = kind
-  }
+  let cursor = -1, unit = 0
+  const read = () => ++cursor === 0 ? 0xff : input[cursor - 1] ?? -1
+  const write = kind => { classes[unit++] = kind }
   new WebAssembly.Instance(module, { env: { read, write } }).exports.run()
-  if (byte !== input.length || unit !== source.length) throw Error('Invalid token stream')
+  if (cursor !== input.length + 1 || unit !== source.length) throw Error('Invalid token stream')
   return classes
 }
 

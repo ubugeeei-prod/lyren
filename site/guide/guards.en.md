@@ -2,6 +2,10 @@
 
 Read one byte and decide whether it is an ASCII digit. The order of the guards lets you test one boundary at a time.
 
+:::hint Which branch handles empty input?
+The end of the stream is 4294967295. Look for the branch that handles it before comparing byte values.
+:::
+
 ```lyren
 let main :=
   | () -> (

@@ -5,11 +5,11 @@ The toolbar and its buttons are GTK widgets. Lyren chooses their layout,
 labels, actions and the initial page. The two locales share one view function.
 
 Run these commands from the repository root on Linux x86-64. The site build
-produces the desktop executable together with the pages.
+produces the desktop executable together with the pages and runs the
+[asset checks](../../../../site/tests/assets.lyr) on the result.
 
 ```sh
 bash site/build.sh
-node --test site/tests/native.mjs
 python3 lyren/std/web/native/host.py site/.work/desktop site/public --check
 python3 lyren/std/web/native/host.py site/.work/desktop site/public --ja
 ```

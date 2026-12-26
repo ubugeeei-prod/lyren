@@ -39,9 +39,11 @@ The [server library](../server.lyr) escapes labels and bodies as HTML text.
 
 ## Client behavior
 
-The switch and accordion use native HTML. For keyboard tabs and dialogs,
-copy the two exported functions from [ui.js](../../../../site/public/ui.js)
-and pass a [client](../client.js) and the relevant elements.
+The switch and accordion use native HTML. The dialog trigger uses
+`commandfor` and `command="show-modal"`. Its binding restores focus and
+provides a click handler on browsers without native command support.
+For keyboard tabs and dialogs, use `attachTabs` and `attachDialog` from
+[ui.js](../../../../site/public/ui.js) with a [client](../client.js).
 
 ~~~js
 const app = await createClient()
@@ -49,8 +51,30 @@ for (const box of document.querySelectorAll('.ly-tabs')) attachTabs(app, box)
 for (const button of document.querySelectorAll('.ly-open')) attachDialog(app, button)
 ~~~
 
-Dispose the client when removing its controls. The gallery also shows
-a live counter and a validated project field. It sends no form data.
-Without the client both tab bodies stay visible. Build with
-[pages.sh](../../../../site/pages.sh), then run
-`node --test site/tests/ui.mjs` from the repository root.
+Dispose the client when removing its controls. Without the client both
+tab bodies stay visible.
+
+## Validation
+
+The [gallery](../../../../site/ui/showcase.lyr) pairs each
+[validation rule](../validate.lyr) with its localized message. Put the
+field and its validation declaration in the same form. For example,
+the gallery's `validation` writer accepts the following ordered rules.
+
+~~~lyren
+validation "project" "Valid project name." [
+  (required, "Enter a name."),
+  (minimum 3, "Use at least 3 bytes."),
+  (maximum 32, "Use at most 32 bytes."),
+  (slug, "Use lowercase letters, digits and single hyphens."),
+]
+~~~
+
+The writer produces an inert HTML template. The gallery passes it to
+`attachField`, which binds the existing input to the Wasm validator.
+The first failed rule determines the message. Limits count UTF-8 bytes.
+Feedback appears on blur or submit and updates while editing. The
+gallery handles submission locally.
+
+Run `bash site/build.sh` and then `node --test site/tests/ui.mjs`
+from the repository root.

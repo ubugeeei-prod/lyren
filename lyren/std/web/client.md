@@ -140,9 +140,10 @@ are memoized by exact protocol input. Form data stays outside this cache.
 
 ## Incremental syntax highlighting
 
-`tokens.lyr` assigns S0 token classes to UTF-8 bytes. `highlight.js` converts
-them to one class per UTF-16 unit. Both units of a surrogate pair receive the
-same class. The scanner resets on every line feed. This invariant permits the
+`tokens.lyr` emits one S0 token class per UTF-8 byte by default. To get DOM
+offsets, `highlight.js` sends a single `0xff` marker before the UTF-8 source.
+The scanner then emits one class per UTF-16 unit, including both units of
+a surrogate pair. The scanner resets on every line feed. This invariant permits the
 worker to combine only pending lines in one call. A language with multiline
 lexical state would also have to propagate changes to subsequent lines.
 

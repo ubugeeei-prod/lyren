@@ -1,5 +1,6 @@
-// A forgiving, byte-aligned syntax layer. Only C0 accepts or rejects a file.
-// One class byte per input byte. No intermediate token allocation.
+// A forgiving syntax layer. Only C0 accepts or rejects a file. Normally emit
+// one class per source byte. A leading FF, impossible in UTF-8, selects DOM
+// offsets for TextEncoder input. Both paths use the same scanner.
 let main :=
   | () -> (
     let s := alloc 81922;
@@ -12,8 +13,27 @@ let fill :=
     let c := read 0;
     match c with
     | 4294967295 -> i
+    | 255 when i = 0 -> dom s 0 0
     | _ when i = 81919 -> write 256
     | _ -> (let _ := put (s, i, c); fill s (i + 1))
+  )
+
+// S0 syntax is ASCII. A non-ASCII scalar preserves its first byte as an
+// opaque character, repeated for a surrogate pair. Count source bytes
+// separately so the compiler's input limit applies in either mode.
+let dom :=
+  | (s : bytes) (i at : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295          -> at
+      | _ when i = 81919    -> write 256
+      | _ when c - 128 < 64 -> dom s (i + 1) at
+      | _ when 239 < c -> (
+        let _ := put (s, at, c);
+        let _ := put (s, at + 1, c);
+        dom s (i + 1) (at + 2)
+      )
+      | _ -> (let _ := put (s, at, c); dom s (i + 1) (at + 1))
   )
 
 let scan :=

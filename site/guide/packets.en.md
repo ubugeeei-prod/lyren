@@ -2,6 +2,10 @@
 
 Treat two bytes as a single record. Return the larger byte on success and a separate case when input ends too soon.
 
+:::hint What if only one byte arrives?
+Give the program just A, without a newline. Which symbol will it print when the second read leads to `missing`?
+:::
+
 ```lyren
 let result := (
   | complete u32

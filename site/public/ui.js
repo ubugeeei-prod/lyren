@@ -1,7 +1,5 @@
 import { createClient } from '/client.js'
 
-const ja = document.documentElement.lang === 'ja'
-
 export function attachTabs(app, box) {
   const [list, ...panels] = box.children
   const buttons = [...list.children]
@@ -29,30 +27,26 @@ export function attachTabs(app, box) {
 
 export function attachDialog(app, button) {
   const dialog = document.getElementById(button.getAttribute('aria-controls'))
-  app.on(button, 'click', () => dialog.showModal())
+  if (button.commandForElement !== dialog || button.command !== 'show-modal') {
+    app.on(button, 'click', () => dialog.showModal())
+  }
   app.on(dialog, 'close', () => button.focus())
 }
 
-function project(app, form) {
-  const input = form.elements.project
-  const field = app.field(input, [{ required: true }, { min: 3 }, { max: 32 },
-    { slug: true }])
-  const labels = ja ? {
-    required: '名前を入力してください。',
-    min: '3 バイト以上で入力してください。',
-    max: '32 バイト以内で入力してください。',
-    slug: '英小文字と数字を使い、単語をハイフンで区切ります。',
-    ok: 'この名前は正しい形式です。'
-  } : {
-    required: 'Enter a name.',
-    min: 'Use at least 3 bytes.',
-    max: 'Use at most 32 bytes.',
-    slug: 'Use a–z and 0–9. Separate words with a single hyphen.',
-    ok: 'Valid project name.'
-  }
+export function attachField(app, block) {
+  const form = block.closest('form')
+  const input = form.elements.namedItem(block.dataset.lyrenField)
+  const status = document.getElementById(input.getAttribute('aria-describedby'))
+  const labels = new Map()
+  const rules = Array.from(block.content.children, row => {
+    const {rule, limit} = row.dataset
+    labels.set(rule, row.textContent)
+    return { [rule]: limit === undefined ? true : Number(limit) }
+  })
+  const field = app.field(input, rules)
   app.attr(input, 'aria-invalid', () => field.error.get() !== null)
-  app.text(form.querySelector('[role=status]'), () =>
-    field.touched.get() ? labels[field.error.get() ?? 'ok'] : '')
+  app.text(status, () => field.touched.get()
+    ? labels.get(field.error.get()) ?? block.dataset.ok : '')
   app.on(form, 'submit', event => {
     event.preventDefault()
     if (!field.check()) input.focus()
@@ -74,9 +68,9 @@ function copyButton(button) {
         throw Error('Unexpected response')
       }
       await navigator.clipboard.writeText(source)
-      button.textContent = ja ? 'コピーしました' : 'Copied'
+      button.textContent = gallery.dataset.copied
     } catch {
-      button.textContent = ja ? '左のリンクで保存' : 'Use download link'
+      button.textContent = gallery.dataset.download
     } finally {
       button.disabled = false
       timer = setTimeout(() => { button.textContent = ready }, 2300)
@@ -89,19 +83,16 @@ async function mount() {
   app.bind(document)
   for (const tabs of document.querySelectorAll('.ly-tabs')) attachTabs(app, tabs)
   for (const button of document.querySelectorAll('.ly-open')) attachDialog(app, button)
-  project(app, document.getElementById('slug-demo'))
+  for (const block of gallery.querySelectorAll('template[data-lyren-field]')) attachField(app, block)
   window.addEventListener('pagehide', event => {
     if (!event.persisted) app.dispose()
   })
 }
 
-if (document.querySelector('.ui-page')) {
+const gallery = document.querySelector('.ui-page')
+if (gallery) {
   for (const button of document.querySelectorAll('[data-copy]')) copyButton(button)
   mount().catch(() => {
-    const notice = document.createElement('p')
-    notice.setAttribute('role', 'alert')
-    notice.textContent = ja ? '操作デモを起動できませんでした。' :
-      'Interactive examples could not start.'
-    document.querySelector('.ui-intro').append(notice)
+    gallery.querySelector('.ui-intro [role=alert]').hidden = false
   })
 }

@@ -3,8 +3,10 @@
 Define a model in Lyren, compile a prepared statement and its separate
 arguments, then run it against a connection owned by the host. The
 [example model](project.lyr) maps a project to an unsigned ID, a text
-name and an active flag. The [SQLite adapter](sqlite_host.py) uses only
-the Python standard library. Its example creates an in-memory database.
+name and an active flag. The [plan decoder](plan.lyr) validates and indexes
+each plan before execution. The [SQLite adapter](sqlite_host.py) calls
+the native decoder and Python's standard `sqlite3` driver. Its example
+creates an in-memory database.
 SQLite 3.37 or later is required for STRICT tables.
 
 ## Try it
@@ -75,7 +77,10 @@ SQLite checks actual schema constraints and primary key uniqueness.
 ## Transactions and migrations
 
 Use `execute(connection, plan)` with a complete plan from a successful,
-trusted Lyren program. The adapter accepts SQL from that program and is
+trusted Lyren program. Each call runs the decoder in a fresh process.
+It defaults to `site/.work/sql_demo` in this checkout. For another build
+location, pass `binary=path` as a keyword argument. The adapter accepts
+SQL from that program and is
 **not a parser for requests from network clients**. Only the application
 supplies models and identifiers. Bind request values through the typed
 parameters. Discard all output when the compiler, native program or Wasm
@@ -116,11 +121,23 @@ text and flag in that order.
 | 5 | ID | archive |
 | 6 | ID | delete |
 | 7 | project | render a returned row as text |
+| 8 | byte count and plan | validate a plan and index its bindings |
 
 A statement plan starts with S or D and a zero-terminated ASCII statement,
 then tagged parameters and a final zero. Tags 1, 2 and 3 denote integers,
 text and flags. A migration emits one or more M records with a version
 and zero-terminated DDL each. The adapter caps plans at one MiB.
+
+Opcode 8 checks statement verbs, ASCII framing, the entire migration
+sequence and the type and width of each argument. It reads one pass
+over the plan and keeps only the statement prefix. The result is a
+sequence of nine-byte descriptors. Each starts with a tag and ends
+with two little-endian words. Tags S, D, M and 2 identify the offset
+and byte length of SQL or text in the original plan. Tag 1 holds an
+integer or a checked flag followed by a zero word. Offsets start at
+the plan's first byte. The driver decodes the selected spans, binds
+values separately from SQL, and owns the SQLite transaction. It uses
+the descriptors only when the entire check succeeds.
 
 See [SQLite parameter binding](https://www.sqlite.org/c3ref/bind_blob.html),
 [STRICT tables](https://www.sqlite.org/stricttables.html) and
