@@ -63,7 +63,10 @@ let main :=
   the last one: nothing behind it names the value, and no other local in scope may lead
   into it. Any other use by value copies its words and the blocks of its arrays, see
   [value_copies.lyr](value_copies.lyr). A sum of the unit with an array lies in a slot.
-  Nothing copies that yet, so such a use is unsupported.
+  Its copy is a call of a helper, one for each such sum, as in `copy_u2 m v6`. The
+  helper gives a constructor with a payload a slot and blocks of its own. A match on a
+  local that is named later copies the sum only if an arm names an owner in it. Any
+  other match reads it where it is.
 - **Names of a literal.** The words of the elements take names of the generated function
   until the block has them. A literal with six of them or more, the block's included,
   gives them back and keeps one for its handle, so later values can have them. The cost

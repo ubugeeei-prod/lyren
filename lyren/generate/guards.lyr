@@ -123,11 +123,49 @@ let open_shape :=
       | _                                           -> emit_byte g 40
   )
 
+// While a guard binds the names of a value that no loan gives, a name for a sum or an
+// array that copies has the type of the value, and any use by value gets a copy. Where
+// a loan gives the value, such a name is a loan as well.
+let generate_guard_names := 40660
+
+let guard_binds := 1
+
+let guard_lent  := 2
+
+let hold_guard :=
+  | (g : bytes) (lent : bool) : u32 -> (
+    let outer := load_word g generate_guard_names;
+    let _     := match lent with
+      | true  -> store_word g generate_guard_names guard_lent
+      | false -> store_word g generate_guard_names 0;
+    outer
+  )
+
+let names_copy :=
+  | (g b : bytes) (ty : u32) : bool ->
+    match load_word g generate_guard_names = guard_binds with
+      | true  -> arrays_own g b ty 0 0 32
+      | false -> false
+
+// A name for an owner of one word that stays where it is. The entry of one that copies
+// is none on the unwind stack: local_storage and 65,535.
+let local_shown := 327679
+
+let push_shown :=
+  | (g b : bytes) (name ty operand at : u32) : u32 -> match names_copy g b ty with
+    | true  -> push_local g name ty operand local_shown at
+    | false -> push_local g name (loan_type ty) operand 0 at
+
 // The guard with the names of its arm, as its type and its word.
 let lower_named :=
   | (g b : bytes) (ty operand clause : u32) : (u32, u32) -> (
     let mark      := local_count g;
+    let reads     := load_word g generate_guard_names;
+    let _         := match reads with
+      | 0 -> store_word g generate_guard_names guard_binds
+      | _ -> 0;
     let _         := bind_names g b clause ty operand false;
+    let _         := store_word g generate_guard_names reads;
     let condition := first_child b (arm_guard b clause);
     let (kind, holds) := lower_condition g b condition;
     let _ := store_word g 20 mark;
