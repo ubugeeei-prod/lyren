@@ -1,0 +1,81 @@
+// The steps of coda/machine/floats.lyr on riscv64, with the extensions F and D. Each NaN
+// that an instruction makes has the bits that the format states, so no result needs a
+// test.
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.decide
+
+let env.package.machine.jumps
+
+let env.package.machine.limits
+
+let env.package.machine.tables
+
+// The two float registers.
+let {pub} first  := 0
+
+let {pub} second := 1
+
+// Whether a word has a sign.
+let {pub} unsigned := 0
+
+let {pub} signed   := 1
+
+let {pub} load :=
+  | (b : bytes) (type f x to : u32) : u32 -> encoder.load_float b type f x to
+
+let {pub} compute :=
+  | (b : bytes) (op type to : u32) : u32 ->
+    encoder.compute_float b op type first first second to
+
+let {pub} root :=
+  | (b : bytes) (type to : u32) : u32 -> encoder.root b type first first to
+
+// Take the bits of a result, or of a number that is no NaN.
+let {pub} result :=
+  | (b : bytes) (type d to : u32) : u32 -> take b type d to
+
+let {pub} take :=
+  | (b : bytes) (type d to : u32) : u32 -> encoder.float_bits b type d first to
+
+let {pub} relate :=
+  | (b : bytes) (which type d to : u32) : u32 ->
+    encoder.relate_floats b which type d first second to
+
+let {pub} resize :=
+  | (b : bytes) (from to : u32) : u32 -> encoder.other_width b from first first to
+
+let {pub} float_of :=
+  | (b : bytes) (way type wide x to : u32) : u32 ->
+    encoder.float_of b way type wide first x to
+
+// The processor would take the nearest word for a float that does not fit.
+let {pub} word_of :=
+  | (b : bytes) (way from type d to : u32) : u32 ->
+    bring_limit b from (limits.upper way from type) to
+      |> encoder.relate_floats b encoder.float_less from bank.spare first second
+      |> trap_if_not b
+      |> bring_limit b from (limits.lower way from type)
+      |> encoder.relate_floats b encoder.float_less from bank.spare second first
+      |> trap_if_not b
+      |> encoder.word_of b way from type d first
+
+// Bring a limit into the second register. If only its upper half has ones, a shift brings
+// that there, which the encoder would have to find out bit by bit.
+let bring_limit :=
+  | (b : bytes) (from : u32) (limit : (u32, u32)) (to : u32) : u32 -> (
+    let (low, high) := limit;
+    let next := match low with
+      | 0 -> encoder.literal b bank.spare high (0 - high / 2147483648) to
+        |> encoder.shift_left b 1 bank.spare bank.spare 32
+      | _ -> encoder.literal b bank.spare low high to;
+    encoder.load_float b from second bank.spare next
+  )
+
+let trap_if_not :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let (w, next) := decide.zero b 1 bank.spare to;
+    jumps.to_known b w tables.trap next
+  )

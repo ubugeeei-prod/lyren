@@ -173,7 +173,10 @@ they spent 92 % of the price at most.
 
 An instruction for [floats](../graph/floats.md) takes more steps of the machine than one for
 words, and so it has a price of its own. Modules with 800 of each kind and up to 200 values
-at once took up to 111 % of what they would pay for words.
+at once took up to 111 % of what they would pay for words. A conversion to a word can trap,
+and its test takes up to three times as many instructions as another operation. So it has a
+price of its own, too. The same modules on all processors with floats spend up to 98 % of
+theirs, and riscv64 is the closest with an `f64` that becomes an `i32`.
 
 A run has 75,000 million units and pays with 72,000 million. If a change makes a lowerer
 slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
@@ -318,8 +321,10 @@ of the program. The last two also import its
 | [rest.lyr](rest.lyr) | What one run hands to the next one |
 | [foreign.lyr](foreign.lyr) | What foreign code gets for each input of an import, and what has to hold for a range |
 | [bridgeless.lyr](bridgeless.lyr) | The answers of a processor that cannot call an import yet |
-| [floatless.lyr](floatless.lyr) | Those of one that cannot compute with floats yet |
+| [floatless.lyr](floatless.lyr) | Those of one that cannot compute with floats |
 | [linkless.lyr](linkless.lyr) | Those of one whose programs go to no linker |
+| [floats.lyr](floats.lyr) | Operations on floats, for all processors with them but aarch64 and x86-64 |
+| [limits.lyr](limits.lyr) | The floats right outside of the numbers that a word has |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [main.lyr](main.lyr) | The function that a program starts |

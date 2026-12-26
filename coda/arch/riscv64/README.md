@@ -1,8 +1,8 @@
 # riscv64
 
 This directory writes programs for [Linux](../../system/README.md#linux) on riscv64. The
-code uses rv64im: 64-bit registers, multiplication and division. A program needs no other
-[extension](#extensions). The directory has what this processor does its own way. The rest
+code uses rv64im: 64-bit registers, multiplication and division. Only a module with
+[floats](#floats) needs another [extension](#extensions). The directory has what this processor does its own way. The rest
 is [shared](../../machine/README.md#without-flags) with the other processors that have no
 flags.
 
@@ -45,6 +45,25 @@ One function can still be too large. If a jump inside of it goes forward by more
 1 MiB, the answer is `unsupported size`. The same happens if a call waits in front of a
 function that long.
 
+## Floats
+
+A [float](../../graph/floats.md) is its bits in a register or slot for words, and an `f32`
+has copies of its highest bit above it, like an i32. The [shared
+file](../../machine/floats.lyr) brings operands into f0 and f1 and takes the result out
+again, and [scalars.lyr](scalars.lyr) has the steps.
+
+- The instructions are those of the extensions F and D, which each processor for a usual
+  Linux distribution has. A program of a module without floats has none of them. On a
+  processor without F and D the first such instruction ends the program with the signal
+  `SIGILL`.
+- Each instruction that can round says that it takes the nearest number and a tie to the
+  even one, or that it goes toward zero. So no program sets a mode, and there is none that
+  loses subnormal numbers.
+- The processor gives each NaN that it makes the bits of the format. So a result needs no
+  test.
+- A conversion to a word takes the nearest one if the float has none. So the float is
+  compared with the [numbers right outside](../../machine/limits.lyr) of the word before.
+
 ## Programs
 
 `//coda/targets:riscv64_linux` reads a module and writes a program that needs no linker and no
@@ -74,7 +93,8 @@ There is no measurement of this target, since an emulator says nothing about spe
 
 A processor for Linux often has more than rv64im. Whoever builds has to
 [name such an extension](../../../lyren/.x/spec/35-abi.md#features-of-the-processor) before
-code may use it, and none has a name yet, since no code uses one. These would help first:
+code may use it, and none has a name yet. F and D are the exception: a module with
+[floats](#floats) asks for them itself. These would help first:
 
 | Extension | Instructions | Use |
 | --- | --- | --- |
