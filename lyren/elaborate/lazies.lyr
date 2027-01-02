@@ -11,9 +11,8 @@
 // of a lazy input goes on as it is where another one is expected. force consumes the
 // computation, so the arrow says that it runs once,.
 //
-// The pass sees an input only through the name of its function. So a function that some
-// expression names without calling it with every lazy input keeps the word lazy, which
-// the checker finds unsupported, and so does lazy in any other place of a type.
+// lazy_callees.lyr finds the calls by the written types of the functions. Any other place
+// of a type keeps the word lazy, which the checker finds unsupported.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, put)
@@ -33,9 +32,10 @@ let open_lazies : bytes -> u32 -> u32 -> u32 :=
       | _ when opposite (spells_lazy b syntax_node_base last) -> 0
       | _ when declares_lazy b first -> 0
       | _ -> (
-        let _ := mark_functions b first last;
+        let _ := note_declarations b first first;
         let _ := delay_locals b first syntax_node_base last;
-        let _ := delay_functions b first last;
+        let _ := delay_calls  b first syntax_node_base last;
+        let _ := write_waiting b first;
         let _ := open_payloads_of b first first;
         let _ := force_names b first first;
         measure_tree b unit
@@ -136,33 +136,6 @@ let input_type_at : bytes -> u32 -> u32 -> u32 :=
     | 0 -> input_type b pattern
     | _ -> input_type_at b (next_sibling b pattern) (i - 1)
 
-// One more than the number of the last lazy input of a function, or zero without one.
-let lazy_reach : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b declaration i found -> (
-    let ty := written_input_type b declaration i;
-    match true with
-      | _ when ty = 0         -> found
-      | _ when lazy_type b ty -> lazy_reach b declaration (i + 1) (i + 1)
-      | _                     -> lazy_reach b declaration (i + 1) found
-  )
-
-// The same for a function that every expression calls with all its lazy inputs. Its own
-// name is the one use beside the calls.
-let delayed_reach : bytes -> u32 -> u32 -> u32 :=
-  | b declaration last -> (
-    let name  := bound_pattern b declaration;
-    let reach := match node_kind b name with
-      | syntax_tag when opposite (syntax_tag = tree_name)            -> 0
-      | _ when opposite (clauses_agree b declaration)                -> 0
-      | _ when binds_word b (first_child b declaration) delayed_type -> 0
-      | _ -> lazy_reach b declaration 0 0;
-    match reach with
-      | 0 -> 0
-      | _ -> match count_uses b name reach syntax_node_base last 0 with
-        | 1 -> reach
-        | _ -> 0
-  )
-
 // Whether the clauses of a function without a signature have lazy inputs in the same
 // places. Those of an overload set need not, and a call does not tell yet which it means.
 let clauses_agree : bytes -> u32 -> bool :=
@@ -198,105 +171,47 @@ let delays_alike : bytes -> u32 -> u32 -> bool :=
         | true  -> false
         | false -> delays_alike b (next_sibling b input) (next_sibling b other)
 
-// The names that stand for a declaration, less the calls that give it enough inputs.
-let count_uses : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b name reach node last count -> match node < last with
-    | false -> count
-    | true  -> (
-      let change := match node_kind b node with
-        | 1 when same_binding b name (denoted_name b node) -> 1
-        | 7 when calls_fully b name reach node             -> 4294967295
-        | _                                                -> 0;
-      count_uses b name reach (node + 20) last (count + change)
-    )
-
-let calls_fully : bytes -> u32 -> u32 -> u32 -> bool :=
-  | b name reach call -> (
-    let head := first_child b call;
-    match node_kind b head = tree_name with
-      | false -> false
-      | true  -> match same_binding b name (denoted_name b head) with
-        | true  -> reach < node_count b head 0
-        | false -> false
-  )
-
-// Mark the uses of each input that waits, in every clause of each function that delays.
-let mark_functions : bytes -> u32 -> u32 -> u32 :=
-  | b declaration last -> match declaration with
-    | 0 -> 0
-    | _ -> (
-      let _ := match delayed_reach b declaration last with
-        | 0 -> 0
-        | _ -> mark_waiting b declaration (first_clause b declaration);
-      mark_functions b (next_sibling b declaration) last
-    )
-
-let first_clause : bytes -> u32 -> u32 :=
-  | b declaration -> (
-    let value := declared_value b declaration;
-    let set   := match node_kind b value = tree_signature with
-      | true  -> next_sibling b value
-      | false -> value;
-    match node_kind b set = tree_clauses with
-      | true  -> first_child b set
-      | false -> 0
-  )
-
-let mark_waiting : bytes -> u32 -> u32 -> u32 :=
-  | b declaration clause -> match clause with
-    | 0 -> 0
-    | _ -> (
-      let patterns := first_child b clause;
-      let rest     := next_sibling b patterns;
-      let _        := mark_inputs b declaration rest (first_child b patterns) 0;
-      mark_waiting b declaration (next_sibling b clause)
-    )
-
-let mark_inputs : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b declaration rest pattern i -> match true with
-    | _ when pattern = 0 -> 0
-    | _ when in_braces b pattern ->
-      mark_inputs b declaration rest (next_sibling b pattern) i
-    | _ -> (
-      let name := input_name b pattern;
-      let _    := match true with
-        | _ when name = 0 -> 0
-        | _ when lazy_type b (written_input_type b declaration i) ->
-          mark_name b rest name
-        | _                                                       -> 0;
-      mark_inputs b declaration rest (next_sibling b pattern) (i + 1)
-    )
-
-// Mark the name in a node and in what follows it, as far as nothing binds it again.
+// Mark the name of a lazy input in a node and in what follows it, as far as nothing binds
+// it again.
 let mark_name : bytes -> u32 -> u32 -> u32 :=
-  | b node name -> match node with
-    | 0 -> 0
-    | _ -> mark_part b node name (first_child b node) (next_sibling b node)
+  | b node name -> mark_uses b node name name_waits 0
 
-let mark_part : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b node name inner after -> (
-    let kind := node_kind b node;
-    match true with
-      | _ when kind = tree_clause  -> (
-        let _ := match mentions b (first_child b inner) name with
-          | true  -> 0
-          | false -> mark_name b (next_sibling b inner) name;
-        mark_name b after name
-      )
-      | _ when kind = tree_binding -> (
-        let _ := mark_name b (next_sibling b inner) name;
-        match mentions b (first_child b inner) name with
-          | true  -> 0
-          | false -> mark_name b after name
-      )
-      | _ -> (
-        let _ := match kind with
-          | 1 when alike b node name -> match name_module b node with
-            | 0 -> put (b, node + 1, name_waits)
-            | _ -> 0
-          | _                        -> mark_name b inner name;
-        mark_name b after name
-      )
+// Give each such use a detail and a node behind it.
+let mark_uses : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b node name detail held -> match node with
+    | 0 -> 0
+    | _ -> (
+      let inner := first_child b node;
+      let after := next_sibling b node;
+      match node_kind b node with
+        | kind when kind = tree_clause  -> (
+          let _ := match mentions b (first_child b inner) name with
+            | true  -> 0
+            | false -> mark_uses b (next_sibling b inner) name detail held;
+          mark_uses b after name detail held
+        )
+        | kind when kind = tree_binding -> (
+          let _ := mark_uses b (next_sibling b inner) name detail held;
+          match mentions b (first_child b inner) name with
+            | true  -> 0
+            | false -> mark_uses b after name detail held
+        )
+        | 1 when alike b node name -> (
+          let _ := match name_module b node with
+            | 0 -> mark_use b node detail held
+            | _ -> 0;
+          mark_uses b after name detail held
+        )
+        | _ -> (
+          let _ := mark_uses b inner name detail held;
+          mark_uses b after name detail held
+        )
+    )
+
+let mark_use : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b node detail held -> (
+    let _ := put (b, node + 1, detail);
+    store_word b (node + 12) held
   )
 
 // Each let x : lazy t := e; of a sequence. e becomes the computation, and what follows
@@ -337,47 +252,6 @@ let binds_around : bytes -> u32 -> u32 -> delayed_word -> bool :=
       binds_around b (next_sibling b declaration) at word
     | _ -> binds_word b (first_child b declaration) word
 
-let delay_functions : bytes -> u32 -> u32 -> u32 :=
-  | b declaration last -> match declaration with
-    | 0 -> 0
-    | _ -> (
-      let reach := delayed_reach b declaration last;
-      let _     := match reach with
-        | 0 -> 0
-        | _ -> (
-          let _ := delay_calls b declaration reach syntax_node_base last;
-          let _ := delay_domains b declaration reach;
-          delay_inputs b (first_clause b declaration)
-        );
-      delay_functions b (next_sibling b declaration) last
-    )
-
-let delay_calls : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b declaration reach node last -> match node < last with
-    | false -> 0
-    | true  -> (
-      let name := bound_pattern b declaration;
-      let _    := match node_kind b node with
-        | 7 when calls_fully b name reach node ->
-          delay_arguments b declaration (first_child b node + 16) 0
-        | _                                    -> 0;
-      delay_calls b declaration reach (node + 20) last
-    )
-
-let delay_arguments : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b declaration slot i -> (
-    let ty := written_input_type b declaration i;
-    match true with
-      | _ when load_word b slot = 0 -> 0
-      | _ when ty = 0               -> 0
-      | _ -> (
-        let _ := match lazy_type b ty with
-          | true  -> delay_argument b slot
-          | false -> 0;
-        delay_arguments b declaration (load_word b slot + 16) (i + 1)
-      )
-  )
-
 // The node that slot leads to becomes the clause that waits for unit. A name that waits
 // already stays.
 let delay_argument : bytes -> u32 -> u32 :=
@@ -413,31 +287,6 @@ let waits : bytes -> u32 -> bool :=
       | true  -> node_detail b place = name_waits
       | false -> false
   )
-
-let delay_domains : bytes -> u32 -> u32 -> u32 :=
-  | b declaration reach -> match reach with
-    | 0 -> 0
-    | _ -> (
-      let _ := delay_type b (written_input_type b declaration (reach - 1));
-      delay_domains b declaration (reach - 1)
-    )
-
-// The clauses of the function may write the types of their inputs again.
-let delay_inputs : bytes -> u32 -> u32 :=
-  | b clause -> match clause with
-    | 0 -> 0
-    | _ -> (
-      let _ := delay_patterns b (first_child b (first_child b clause));
-      delay_inputs b (next_sibling b clause)
-    )
-
-let delay_patterns : bytes -> u32 -> u32 :=
-  | b pattern -> match pattern with
-    | 0 -> 0
-    | _ -> (
-      let _ := delay_type b (input_type b pattern);
-      delay_patterns b (next_sibling b pattern)
-    )
 
 let delay_type : bytes -> u32 -> u32 :=
   | b ty -> match lazy_node b ty with
@@ -552,9 +401,10 @@ let measure_tree : bytes -> u32 -> u32 :=
     | _ -> (
       let _ := measure_tree b (held_nodes b node);
       let _ := match node_kind b node = tree_name with
-        | true  -> match node_detail b node = name_waits with
-          | true  -> put (b, node + 1, 0)
-          | false -> 0
+        | true  -> match node_detail b node with
+          | detail when detail = name_waits                -> put (b, node + 1, 0)
+          | detail when detail - first_callee < most_given -> mark_use b node 0 0
+          | _                                              -> 0
         | false -> 0;
       let _ := measure_node b node;
       measure_tree b (next_sibling b node)
