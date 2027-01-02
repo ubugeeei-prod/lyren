@@ -124,7 +124,7 @@ Nothing, or a proof by the name of the input, behind the arguments:
 - `f 3 {h := positive 2}` for a [lemma](#lemmas) `positive`.
 
 The proof may also stand in front of the arguments or between them, as in
-`f {h := refl} 3` ([RUN.PROG.148 and 150](../.x/tests/evaluation/programs/proofs.lyr)).
+`f {h := refl} 3` ([RUN.PROG.148 and 150](../.x/tests/evaluation/programs/owner_proofs.lyr)).
 [leading_proofs.lyr](leading_proofs.lyr) moves it behind the last one before the check, if
 the only clause of `f` asks for a proof with this name. Other braces in front of the
 arguments give a type or an index and stay.

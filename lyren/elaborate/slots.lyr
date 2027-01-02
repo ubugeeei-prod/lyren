@@ -22,7 +22,7 @@ let check_slots : bytes -> bytes -> u32 -> u32 :=
     | 2 -> (
       let s := alloc slots_size;
       let _ := store_word s slots_limit limit;
-      let _ := store_word e 32 0;
+      let _ := store_word e steps_slot  0;
       check_bodies b e s 0
     )
     | _ -> 0
@@ -67,8 +67,8 @@ let body_needs : bytes -> bytes -> bytes -> u32 -> u32 :=
 // Walk an expression. Give the tasks that its value is, as far as they are known and of
 // one scope, and else zero.
 let walk_slots : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e s node -> match true with
-    | _ when node = 0           -> 0
+  | b e s node -> match node with
+    | 0 -> 0
     | _ when elaborate_failed e -> 0
     | _ when mask_has (load_word s slots_marks) slots_ended -> 0
     | _ when slots_task < load_word s slots_places + 2 ->
@@ -116,8 +116,8 @@ let sequence_slots : bytes -> bytes -> bytes -> u32 -> u32 :=
     let task   := match opened with
       | 0 -> walk_slots b e s node
       | _ -> 0;
-    match true with
-      | _ when after = 0  -> task
+    match after with
+      | 0                 -> task
       | _ when opened = 0 -> sequence_slots b e s after
       | _ when keeps_work b opened -> (
         let _ := walk_attempt b e s after true;
@@ -144,7 +144,7 @@ let binding_slots : bytes -> bytes -> bytes -> u32 -> u32 :=
     let task    := walk_slots b e s (last_sibling b patterns);
     let pattern := unwrapped b (first_child b patterns);
     let single  := next_sibling b (first_child b patterns) = 0;
-    match true with
+    match task with
       | _ when opposite single -> lose_task s task
       | _ when opposite (node_is b pattern tree_name) -> lose_task s task
       | _ when wildcard b pattern -> 0
@@ -170,8 +170,8 @@ let gather_tasks : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     | 0 -> tasks
     | _ -> (
       let task := walk_slots b e s node;
-      let all  := match true with
-        | _ when task = 0  -> tasks
+      let all  := match task with
+        | 0                -> tasks
         | _ when tasks = 0 -> task
         | _ when task % slots_task = tasks % slots_task ->
           tasks + task - task % slots_task
@@ -192,15 +192,16 @@ let lose_all : bytes -> bytes -> bytes -> u32 -> u32 :=
 let named_slots : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e s name at -> match spawns_as b e s name with
     | 0     -> match meaning_mark e name with
-      | local when local - 1 < syntax_node_limit -> load_word s (slots_names + local * 4)
-      | _ -> 0
+      | local when local - 1 < syntax_node_limit ->
+        load_word s (slots_names + local * 4)
+      | _                                        -> 0
     | found -> call_slots b e s (found - 1) at
 
 // The function that a name stands for if it spawns for its caller, counted from one.
 let spawns_as : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e s name -> (
     let meaning := meaning_mark e name;
-    let found   := match true with
+    let found   := match name with
       | _ when opposite (node_is b name tree_name) -> 0
       | _ when meaning = 0 -> find_declaration b e name
       | _ when meaning < declared_mark ->
@@ -251,7 +252,7 @@ let take_slots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let over  := match top = slots_most with
       | true  -> true
       | false -> load_word s slots_limit < top;
-    match true with
+    match marks with
       | _ when opposite over -> 0
       | _ when opposite (mask_has marks slots_checked) -> 0
       | _ when mask_has marks slots_unsure -> unsupported e missing_expression at
@@ -335,9 +336,9 @@ let arms_slots : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       let left   := match ends with
         | true  -> 0
         | false -> load_word s slots_live + 1;
-      let same := match true with
-        | _ when ends         -> task
-        | _ when most = 0     -> given
+      let same := match most with
+        | _ when ends -> task
+        | 0           -> given
         | _ when given = task -> task
         | _                   -> lose_task s task + lose_task s given;
       let _ := set_slots s slots_live start;
@@ -345,8 +346,8 @@ let arms_slots : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     )
 
 let guard_slots : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e s node -> match true with
-    | _ when node = 0 -> 0
+  | b e s node -> match node with
+    | 0 -> 0
     | _ when node_is b node tree_guard -> lose_all b e s (first_child b node)
     | _                                -> guard_slots b e s (next_sibling b node)
 
@@ -379,11 +380,11 @@ let walk_turns : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | false -> load_word s slots_live + 1;
     let all   := newer most left;
     let turn  := load_word s slots_turn;
-    let grows := match true with
-      | _ when elaborate_failed e -> false
-      | _ when turn < start + 2   -> false
-      | _ when turn = slots_most  -> false
-      | _                         -> turn < load_word s slots_limit + 2;
+    let grows := match verdict e with
+      | failure_code when 0 < failure_code -> false
+      | _ when turn < start + 2            -> false
+      | _ when turn = slots_most           -> false
+      | _                                  -> turn < load_word s slots_limit + 2;
     match grows with
       | true  -> (
         let _ := set_slots s slots_live (turn - 1);
@@ -450,10 +451,10 @@ let walk_handled : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
         | true  -> unwrapped b (first_child b given)
         | false -> given;
       let _ := lose_task s (walk_slots b e s given);
-      match true with
-        | _ when own_word b e head = word_alloc -> walk_slots b e s body
-        | _ when node_is b body tree_clauses    -> walk_apart b e s body
-        | _                                     -> walk_attempt b e s body false
+      match own_word b e head with
+        | spelled when spelled = word_alloc  -> walk_slots b e s body
+        | _ when node_is b body tree_clauses -> walk_apart b e s body
+        | _                                  -> walk_attempt b e s body false
     )
 
 // What a failure leaves live stays so behind the attempt. That it happens is not known.
@@ -490,8 +491,8 @@ let walk_member : bytes -> bytes -> bytes -> u32 -> u32 :=
     let tasks := walk_slots b e s subject;
     let count := tasks / slots_task;
     let live  := load_word s slots_live;
-    let _     := match true with
-      | _ when tasks = 0 -> 0
+    let _     := match tasks with
+      | 0 -> 0
       | _ when opposite (word_code b (next_sibling b subject) = word_await) ->
         lose_task s tasks
       | _ when opposite (tasks % slots_task = load_word s slots_place) ->

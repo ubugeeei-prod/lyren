@@ -74,7 +74,7 @@ these functions as implicit realizers for rule 3. In this profile there is
 no direct executable `transport (ua e)` of an owner. Keep the pure
 [computation laws](#checked-examples), including Boolean negation.
 See [#10255](https://github.com/lyren-lang/lyren/issues/10255) and
-[RUN.PROG.148–149](../tests/evaluation/programs/proofs.lyr).
+[RUN.PROG.148–149](../tests/evaluation/programs/owner_proofs.lyr).
 
 ## Preservation obligations
 
