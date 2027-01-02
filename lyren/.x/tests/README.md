@@ -78,7 +78,7 @@ Cases from `tests/cases` retain their IDs and observations as
 | ABI.CPU | [Features of the processor](../spec/35-abi.md#features-of-the-processor) | [Tests and evidence](abi/cpu/features.lyr), [evidence of a feature](abi/cpu/evidence.lyr) |
 | ABI.DYN | [Dynamic linking](../spec/36-freestanding.md#dynamic-linking-and-plugins) | [Models](abi/dynamic/models.lyr), [provider cases](abi/dynamic/providers.lyr) |
 | ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lyr), [fields](abi/link/fields.lyr), [libraries](abi/link/libraries.lyr), [types](abi/link/types.lyr), [pairs](abi/link/pairs.lyr), [profiles](abi/link/profiles.lyr), [metadata](abi/link/metadata.lyr), [shapes](abi/link/shapes.lyr), [slices](abi/link/spans.lyr), [lengths](abi/link/lengths.lyr), [loans](abi/link/loans.lyr), [lenders](abi/link/lenders.lyr), [extents](abi/link/extents.lyr), [entries](abi/link/entries.lyr), [statuses](abi/link/statuses.lyr), [gaps](abi/link/gaps.lyr), [headers](abi/link/headers.lyr), [repeated imports](abi/link/repeated.lyr) and [their fields](abi/link/repeated_fields.lyr) |
-| ABI.WEB | [Web hosts](../spec/36-freestanding.md#web-hosts) | [Host contracts](abi/web/hosts.lyr) |
+| ABI.WEB | [Web hosts](../spec/36-freestanding.md#web-hosts) | [Host contracts](abi/web/hosts.lyr), [loans and owners](abi/web/loans.lyr) |
 | SYN.GOAL | [Open goals](../spec/55-laws-and-goals.md#open-goals) | [Postfix marks and recovery](syntax/goals/boundaries.lyr) |
 | SYN.GRAMMAR | [Operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes), [editing and conformance](../spec/32-toolchain.md#editing-and-conformance) | Legacy [scope](syntax/grammars/scope.lyr), [expansion](syntax/grammars/expansion.lyr), [parsing](syntax/grammars/parsing.lyr), [runtime](syntax/grammars/runtime.lyr) |
 | SYN.OP | [Tokens and source spans](../spec/03-syntax.md#tokens-and-source-spans), [operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes) | [Tokens](syntax/operators/tokens.lyr), [comments](syntax/operators/comments.lyr), legacy [names](syntax/operators/names.lyr), [precedence](syntax/operators/precedence.lyr), [resolution](syntax/operators/resolution.lyr) |
@@ -392,7 +392,7 @@ adapter rejected abi_signature at 1:25, check pass`).
 | Environment | Source | Adapter |
 | --- | --- | --- |
 | `c_header` | `let header :=` and one literal without escapes, followed only by an optional LF. It holds a preprocessed C17 header that declares `ly_f` | The [importer](../../headers/README.md). Its answer is a module, which `next` has to accept too ([headers](abi/link/headers.lyr)) |
-| `web_host` | `let plan :=` and its fields | The [hosts for JavaScript](../../../tests/compiler/wasm/plans/README.md) that `lyr build` writes. Its answer is what a host did ([hosts](abi/web/hosts.lyr)) |
+| `web_host` | `let plan :=` and its fields | The [hosts for JavaScript](../../../tests/compiler/wasm/plans/README.md) that `lyr build` writes. Its answer is what a host or `lyr build` did ([hosts](abi/web/hosts.lyr), [loans](abi/web/loans.lyr)) |
 | `core32` | A unit with `main` and without the imports of the prelude | The [builds for WebAssembly](../../../tests/compiler/wasm/plans/README.md#layouts-of-a-module). Its answer is what a command and a module of the poll host both print ([references](abi/boundaries/signatures.lyr)) |
 
 ## Reproduce

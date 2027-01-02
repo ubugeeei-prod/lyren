@@ -9,6 +9,7 @@ import { answer } from '../plans/adapter.mjs'
 import { coreProfile, sliceProfile } from '../plans/core.mjs'
 import { replay } from '../plans/corpus.mjs'
 import { jspiProfile } from '../plans/jspi.mjs'
+import { isOwnerPlan, ownerProfile } from '../plans/owners.mjs'
 import { pollProfile } from '../plans/poll.mjs'
 import { worldProfile } from '../plans/world.mjs'
 
@@ -16,7 +17,7 @@ const dir = mkdtempSync('.work/test-plans-')
 after(() => rmSync(dir, { recursive: true, force: true }))
 writeFileSync(dir + '/package.json', '{"type":"module"}\n')
 const lyr = resolve(process.env.LYREN || readFileSync('.work/boot-path', 'utf8').trim())
-const shard = 'lyren/.x/tests/abi/web/hosts.lyr'
+const shards = 'lyren/.x/tests/abi/web/'
 const plans = 'tests/compiler/wasm/plans/'
 
 async function host(name, source, ...flags) {
@@ -41,9 +42,27 @@ function component(world) {
   return spawnSync(lyr, [...args, '--out', dir + '/plan.wasm'], { encoding: 'utf8' })
 }
 
-const plansOf = { dir, lyr, environment: 'web_host', shard }
+// Build a guest that a plan wrote. lyr may refuse it.
+let guests = 0
+async function owner(source) {
+  const stem = dir + '/owner' + guests++
+  writeFileSync(stem + '.lyr', source)
+  const wasm = stem + '.wasm'
+  const args = ['build', '--dialect', 'full', '--wasm-poll', '--js', stem + '.lyr']
+  const { status, stderr } = spawnSync(lyr, [...args, '--out', wasm], { encoding: 'utf8' })
+  if (status !== 0) return { stderr }
+  return { ...await import(pathToFileURL(stem + '.js')), wasm: readFileSync(wasm) }
+}
 
-replay('the hosts answer each plan as its case says', plansOf, async () => {
+// Both shards use the same hosts.
+let started
+const hosts = () => started ??= start()
+for (const name of ['hosts', 'loans']) {
+  const plansOf = { dir, lyr, environment: 'web_host', shard: shards + name + '.lyr' }
+  replay(`the hosts answer each plan of ${name} as its case says`, plansOf, hosts)
+}
+
+async function start() {
   const [core, poll, jspi, jspiPoll] = await Promise.all([
     host('core', plans + 'core.lyr', '--wasm-core', '--abi'),
     host('poll', plans + 'poll.lyr', '--wasm-poll'),
@@ -52,13 +71,15 @@ replay('the hosts answer each plan as its case says', plansOf, async () => {
   ])
   const { exports: map } = JSON.parse(readFileSync(dir + '/core.abi.json'))
 
+  const [onPoll, onOwners] = [pollProfile(poll), ownerProfile(owner)]
   const profiles = {
     slice: sliceProfile(core),
     core: coreProfile({ ...core, tagColumn: map.sample.tagColumn }),
-    poll: pollProfile(poll),
+    poll: (fields, place) =>
+      (isOwnerPlan(fields) ? onOwners : onPoll)(fields, place),
     jspi: jspiProfile({ ...jspi, pollRun: jspiPoll.run }),
     wasip2: worldProfile('0.2', component),
     wasip3: worldProfile('0.3', component),
   }
   return text => answer(text, profiles)
-})
+}
