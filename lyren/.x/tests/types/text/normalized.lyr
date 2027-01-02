@@ -1,23 +1,40 @@
 // TYP.STR - chapter 49, Normalized views. Use the current text module
 // to observe the spelling and lifetime separately from the inferred
-// signature in INF.TEXT.049–054. The first two use stage-only tags
-// to inspect which alternative nfc chose.
+// signature in INF.TEXT.049–054. The tags of the result are private, so
+// the first two run nfc again with an arena that has no room. Only a
+// rewrite asks for room, which then fails.
 
 // An input in NFC uses the borrowed alternative. Neither its fullwidth
 // letter nor its ligature changes under canonical normalization.
 let already := (
   id := "TYP.STR.050",
   source := raw """
-    let env.std.(text.(as_str, equal, is_nfc, nfc), text.normal.(unchanged, rewritten))
+    let env.core.(
+      effect.(attempt),
+      failure.(oom),
+      mem.(alloc, arena),
+      num.(u32),
+      result.(err, ok),
+      text.(str),
+    )
+    let env.std.text.(as_str, equal, is_nfc, nfc)
+
+    let rewrites : str -> u32 / alloc :=
+      | s -> (
+        let full  := arena 0;
+        let tried := with alloc full
+          with attempt oom
+            nfc s;
+        match tried with
+          | ok _  -> 0
+          | err _ -> 1
+      )
 
     let main :=
       | () -> (
-        let s     := "Ａﬁ";
-        let v     := nfc s;
-        let facts := (is_nfc (as_str v), equal s (as_str v));
-        match v with
-          | unchanged _ -> (0, facts)
-          | rewritten _ -> (1, facts)
+        let s := "Ａﬁ";
+        let v := nfc s;
+        (rewrites s, (is_nfc (as_str v), equal s (as_str v)))
       )
     """,
   check := (status := pass, checker := next, verdict := accept),
@@ -29,29 +46,38 @@ let already := (
   ),
 )
 
-// The first normalization must own a rewrite. The second borrows
+// The first normalization must own a rewrite. A second one borrows
 // those same bytes. The original remains a distinct spelling.
 let canonical := (
   id := "TYP.STR.051",
   source := raw """
-    let env.std.(
-      text.(as_str, canonical_equal, equal, nfc),
-      text.normal.(unchanged, rewritten),
+    let env.core.(
+      effect.(attempt),
+      failure.(oom),
+      mem.(alloc, arena),
+      num.(u32),
+      result.(err, ok),
+      text.(str),
     )
+    let env.std.text.(as_str, canonical_equal, equal, nfc)
+
+    let rewrites : str -> u32 / alloc :=
+      | s -> (
+        let full  := arena 0;
+        let tried := with alloc full
+          with attempt oom
+            nfc s;
+        match tried with
+          | ok _  -> 0
+          | err _ -> 1
+      )
 
     let main :=
       | () -> (
-        let s     := "か\u{3099}";
-        let made  := nfc s;
-        let t     := as_str made;
-        let again := nfc t;
-        let facts := (equal t "が", equal s t, canonical_equal s t);
-        let kept  := match again with
-          | unchanged _ -> 0
-          | rewritten _ -> 1;
-        match made with
-          | unchanged _ -> (0, kept, facts)
-          | rewritten _ -> (1, kept, facts)
+        let s    := "か\u{3099}";
+        let made := nfc s;
+        let t    := as_str made;
+        (rewrites s, rewrites t, (equal t "が", equal s t, canonical_equal s t))
       )
     """,
   check := (status := pass, checker := next, verdict := accept),
