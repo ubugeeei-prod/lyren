@@ -184,8 +184,14 @@ rebuilds tree-walk frames across supported suspension points:
   original box across repeated pauses: a cancelled product drops completed components as
   usual except a held input stays with the queue, released only when a successful answer
   returns a distinct box (and the payload must have no ownership of its own).
+  Any other clause takes the boxes of its handler as owners. At cancellation
+  [kept_owners.lyr](kept_owners.lyr) marks each box that the handler had, and the ones
+  that the unwinding reaches come back ([EFF.HANDLE.949–951,
+  966–972](../.x/tests/effects/handlers/cancelled_owners.lyr)). If the clause had lost
+  one, whatever asks the handler for its inputs next is `unsupported 2`.
 - **Unsupported pauses:** other arguments, guards, indices, traced writes, synchronous
-  destructors, deferred descriptor closes, shared handlers with moving inputs or
+  destructors, deferred descriptor closes, shared handlers with moving inputs other than
+  [boxes](../elaborate/handlers.md#turns-of-a-clause) or
   non-returning operations, and in-construction values holding an arena (bound arenas
   may wait).
 

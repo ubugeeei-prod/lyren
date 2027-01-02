@@ -1,0 +1,540 @@
+// Cancelled clauses, chapter 28. A handler gets its owners back from a clause that is
+// cancelled while it waits. So no clause may wait once it has used one of them up.
+//
+// This follows each owner through the checked body in the order of evaluation. Where it
+// is takes two words. The first one is the binder that holds it, in_value, or zero if
+// nothing here tells. The second one is the head of the call or the pattern that used
+// it up, and else zero. One more there says that the clause may have waited while
+// nothing told where the owner was. In a function that the clause calls, the word has
+// inside_call more for each call on the way.
+//
+// Nothing follows an owner into a function value, a mutable loan or a future, and a use
+// within a called function rejects nothing. So a clause that passes can still lose its
+// owner. The evaluator sees that when it happens, see lyren/interpret/kept_owners.lyr.
+// The generator cannot, and runs only clauses that surely keep their owners whole while
+// they wait, see keep_owners.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The owner is whole in a value that has no name yet.
+let in_value    := 1
+
+let inside_call := 16777216
+
+// How many calls on the way the owner is followed through.
+let calls_followed := 4
+
+let used_up : u32 -> bool :=
+  | user -> 3 < user % inside_call
+
+// The same without the use, and with the doubt that the clause may have waited.
+let without_use : u32 -> u32 :=
+  | user -> user / inside_call * inside_call + user % 2
+
+let in_doubt : u32 -> u32 :=
+  | user -> without_use user / 2 * 2 + 1
+
+// Check the clauses of an operation, set, and tell the later stages if they surely give
+// back what the handler holds, whose types stand in held. It may wait if its row, word,
+// says so.
+let check_cancelled : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e set held word -> (
+    let sure := match may_suspend e word with
+      | true  -> gives_back b e (first_child b set) held true
+      | false -> true;
+    match held with
+      | _ when opposite sure               -> 0
+      | _ when has_verdict e               -> 0
+      | _ when opposite (owns_some e held) -> 0
+      | _ when told_row e set 0 true       -> 0
+      | _                                  -> keep_owners b e set
+  )
+
+// The row of an owner that ends with itself stands for these clauses, see lasting.lyr.
+// Without room for it only the generator does not take them.
+let keep_owners : bytes -> bytes -> u32 -> u32 :=
+  | b e set -> (
+    let count := resolution_count e + load_word e captured_field_count;
+    match count < elaborate_resolution_limit - 1 with
+      | true  -> add_resolution e set 0 (set + 1) (node_start b set)
+      | false -> 0
+  )
+
+let owns_some : bytes -> u32 -> bool :=
+  | e held -> match held with
+    | 0 -> false
+    | _ -> match holds_none e (resolve e (type_first e held)) with
+      | true  -> owns_some e (type_second e held)
+      | false -> true
+
+// A clause takes what the handler holds in front of the inputs of the request.
+let gives_back : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
+  | b e clause held sure -> match clause with
+    | 0 -> sure
+    | _ -> (
+      let patterns := first_child b clause;
+      let body     := last_sibling b patterns;
+      let now      := inputs_last b e (first_child b patterns) held body sure;
+      gives_back b e (next_sibling b clause) held now
+    )
+
+let inputs_last : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> bool :=
+  | b e pattern held body sure -> match held with
+    | 0 -> sure
+    | _ when pattern = 0   -> false
+    | _ when has_verdict e -> false
+    | _ -> (
+      let ty    := resolve e (type_first e held);
+      let whole := match holds_none e ty with
+        | true  -> true
+        | false -> match runs_owning e ty = runs_once with
+          | false -> false
+          | true  -> (
+            let (_, user) := owner_after b e body (owner_behind b e pattern);
+            user % 2 = 0
+          );
+      let next := match whole with
+        | true  -> sure
+        | false -> false;
+      inputs_last b e (next_sibling b pattern) (type_second e held) body next
+    )
+
+// Where the owner is once this node has run.
+let owner_after : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e node (name, user) -> match node_kind b node with
+    | _ when used_up user    -> (name, used_at b e name user (first_wait b e node))
+    | _ when name = 0        -> lost_in b e node user
+    | _ when name = in_value -> (name,     user)
+    | _ when opposite (uses_owner b e node name) -> (name,     user)
+    | 1  -> (in_value, user)
+    | 6  -> after_operands b e node (name, user)
+    | 7  -> after_call     b e node (name, user)
+    | 8  -> owner_after b e (first_child b node) (name, user)
+    | 9  -> after_parts b e (first_child b node) (name, user)
+    | 10 -> leaving name (after_steps b e (first_child b node) (name, user))
+    | 16 -> owner_after b e (first_child b node) (name, user)
+    | 17 -> after_match    b e node (name, user)
+    | 22 -> after_binding  b e node (name, user)
+    | 27 -> after_operands b e node (name, user)
+    | 28 when prelude_head b e (first_child b node) word_attempt ->
+      after_attempt name (after_parts b e (second_child b node) (name, user))
+    | 31 -> after_operands b e node (name, user)
+    | _  -> lost_in b e node user
+
+// Nothing tells where the owner is any more.
+let lost_in : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e node user -> match first_wait b e node with
+    | 0 -> (0, without_use user)
+    | _ -> (0, in_doubt    user)
+
+let after_parts : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e part (name, user) -> match part with
+    | 0 -> (name, user)
+    | _ -> after_parts b e (next_sibling b part) (owner_after b e part (name, user))
+
+// A step that is not the last one has nobody who takes its value.
+let after_steps : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e step (name, user) -> match next_sibling b step with
+    | 0    -> owner_after b e step (name, user)
+    | next -> after_steps b e next (not_kept name (owner_after b e step (name, user)))
+
+// Nothing keeps a value without a name that was made here.
+let not_kept : u32 -> (u32, u32) -> (u32, u32) :=
+  | name (now, user) -> match now - name with
+    | 0 -> (now, user)
+    | _ -> match now with
+      | 1 -> (0,   user)
+      | _ -> (now, user)
+
+// A failure within ends what the computation has taken.
+let after_attempt : u32 -> (u32, u32) -> (u32, u32) :=
+  | name (now, user) -> match used_up user with
+    | true  -> (now, user)
+    | false -> match now = name with
+      | true  -> (name, user)
+      | false -> (0,    user)
+
+// An operator may lend its operand or take it apart.
+let after_operands : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e node (name, user) -> match part_carries b e (first_child b node) name with
+    | true  -> lost_in b e node user
+    | false -> not_kept name (after_parts b e (first_child b node) (name, user))
+
+// A name ends with its block, and the owner with it unless that gives it back.
+let leaving : u32 -> (u32, u32) -> (u32, u32) :=
+  | name (now, user) -> match user with
+    | _ when used_up user   -> (now, user)
+    | _ when now = name     -> (now, user)
+    | _ when now = in_value -> (now, user)
+    | _                     -> (0,   user)
+
+let after_binding : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e binding (name, user) -> (
+    let patterns := first_child b binding;
+    let value    := last_sibling b patterns;
+    match carries b e value name with
+      | true  -> (
+        let (now, last) := owner_behind b e (facing b e value patterns name);
+        (now, last + user)
+      )
+      | false -> (
+        let (now, last) := owner_after b e value (name, user);
+        match now = in_value with
+          | true  -> (named_by b e (facing b e value patterns name), last)
+          | false -> (now, last)
+      )
+  )
+
+// A call gave the owner back, perhaps beside others. So a box that the pattern opens
+// may be another one.
+let named_by : bytes -> bytes -> u32 -> u32 :=
+  | b e pattern -> (
+    let (now, used) := owner_behind b e pattern;
+    match used with
+      | 0 -> now
+      | _ -> 0
+  )
+
+// The arguments run first, and then the call takes the owner if one of them is it.
+let after_call : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e call (name, user) -> (
+    let head := first_child b call;
+    let args := next_sibling b head;
+    match head with
+      | _ when prelude_head b e head word_ref    -> (name, user)
+      | _ when prelude_head b e head word_future -> lost_in b e call user
+      | _ when uses_owner b e head name          -> lost_in b e call user
+      | _ when build_constructor b e head        -> after_parts b e args (name, user)
+      | _ when noted_type e head = 0             -> lost_in b e call user
+      | _ -> (
+        let (now, last) := behind_arguments b e args name (name, user);
+        match used_up last with
+          | true  -> match call_waits b e call with
+            | true  -> (now, used_at b e now last call)
+            | false -> (now, last)
+          | false -> match now = name with
+            | false -> lost_in b e call last
+            | true  -> left_by b e call args (noted_type e head) (name, last)
+      )
+  )
+
+let behind_arguments : bytes -> bytes -> u32 -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e arg name (now, user) -> match arg with
+    | 0 -> (now, user)
+    | _ -> (
+      let (then, last) := match user with
+        | _ when used_up user         -> owner_after b e arg (now, user)
+        | _ when carries b e arg name -> (now, user)
+        | _                           -> owner_after b e arg (now, user);
+      behind_arguments b e (next_sibling b arg) name (then, last)
+    )
+
+// What a call does with the owner in one of its arguments. ty is the type of the
+// function from this argument on.
+let left_by : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e call arg ty (name, user) -> match arg with
+    | 0 -> (name, user)
+    | _ when opposite (is_arrow e ty) -> lost_in b e call user
+    | _ when opposite (carries b e arg name) -> (
+      let rest := resolve e (type_second e ty);
+      left_by b e call (next_sibling b arg) rest (name, user)
+    )
+    | _ when type_kind e (resolve e (type_first e ty)) = type_ref -> (name, user)
+    | _ when type_kind e (resolve e (type_first e ty)) = type_mut ->
+      lost_in b e call user
+    | _ -> (
+      let (now, last) := behind_function b e call arg user;
+      let doubt := without_use user / 2 * 2 + last % 2;
+      match call with
+        | _ when holds_none e (noted_type e call) -> (name, first_child b call + doubt)
+        | _ when used_up last   -> (0,        doubt)
+        | _ when now = in_value -> (in_value, doubt)
+        | _                     -> (0,        doubt)
+    )
+
+// Where the function of a call leaves the owner that this argument gives it. Nothing
+// tells that of a function without clauses here, or of one that is not checked yet.
+let behind_function : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e call arg user -> (
+    let head  := first_child b call;
+    let index := meaning_mark e head - declared_mark - 1;
+    let value := match user / inside_call with
+      | calls when calls = calls_followed             -> 0
+      | _ when node_is_not b head tree_name           -> 0
+      | _ when opposite (index < declaration_count e) -> 0
+      | _ when opposite (declaration_kind e index = kind_function) -> 0
+      | _ when opposite (declaration_state e index = 2)            -> 0
+      | _ -> declaration_value e index;
+    match node_is b value tree_clauses with
+      | true  ->
+        behind_clauses b e (first_child b value) head arg
+          (without_use user + inside_call)
+      | false -> match call_waits b e call with
+        | true  -> (0, in_doubt user)
+        | false -> (0, user)
+  )
+
+// The names of a clause end with it, and the owner with them unless the result has it.
+let behind_clauses : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e clause head arg user -> (
+    let patterns := first_child b clause;
+    let taker    := taker_of b (first_child b patterns) (next_sibling b head) arg;
+    let (start, first) := owner_behind b e taker;
+    let steps := next_sibling b patterns;
+    let (own, spent)   := after_parts b e steps (start, first + user);
+    let ended := match used_up spent with
+      | true  -> (own, spent)
+      | false -> match own < in_value + 1 with
+        | true  -> (own, spent)
+        | false -> (own, own + spent);
+    match next_sibling b clause with
+      | 0     -> ended
+      | later -> behind_clauses b e later head arg user |> met_arms ended true
+  )
+
+// The pattern of a clause for an argument of a call, or zero.
+let taker_of : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b pattern given arg -> match pattern with
+    | 0                -> 0
+    | _ when given = 0 -> 0
+    | _ when braced b pattern -> 0
+    | _ when braced b given   -> 0
+    | _ when given = arg      -> pattern
+    | _ -> taker_of b (next_sibling b pattern) (next_sibling b given) arg
+
+// Whether a value of this type surely holds no owner.
+let holds_none : bytes -> u32 -> bool :=
+  | e ty -> match ty with
+    | 0 -> false
+    | _ when is_arrow e ty -> false
+    | _                    -> runs_owning e ty = runs_again
+
+// Each arm starts from where the match has left the owner.
+let after_match : bytes -> bytes -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b e node (name, user) -> (
+    let subject := first_child b node;
+    let arm     := first_child b (next_sibling b subject);
+    let taken   := carries b e subject name;
+    let (now, last) := match taken with
+      | true  -> (name, user)
+      | false -> owner_after b e subject (name, user);
+    match taken with
+      | true  -> leaving name (after_arms b e subject arm true (name, user))
+      | false -> match now = in_value with
+        | true  -> lost_in b e node last
+        | false -> leaving name (after_arms b e subject arm false (now, last))
+  )
+
+let after_arms :
+  bytes -> bytes -> u32 -> u32 -> bool -> (u32, u32) -> (u32, u32) :=
+  | b e subject arm taken (name, user) -> (
+    let patterns := first_child b arm;
+    let (start, first) := match taken with
+      | true  -> owner_behind b e (facing b e subject patterns name)
+      | false -> (name, 0);
+    let (own, spent) := after_parts b e (next_sibling b patterns) (start, first + user);
+    let returns := can_return b e (last_sibling b patterns);
+    match next_sibling b arm with
+      | 0     -> met_arms (own, spent) returns (own, without_use spent)
+      | later -> after_arms b e subject later taken (name, user)
+        |> met_arms (own, spent) returns
+  )
+
+// The owner is gone if one arm that comes back has used it up.
+let met_arms : (u32, u32) -> bool -> (u32, u32) -> (u32, u32) :=
+  | (own, spent) returns (other, last) -> (
+    let doubt := match spent % 2 with
+      | 0 -> 0
+      | _ -> 1 - last % 2;
+    let unused := without_use last + doubt;
+    match last with
+      | _ when used_up last  -> (other, last + doubt)
+      | _ when used_up spent -> match returns with
+        | true  -> (own, spent / 2 * 2 + unused % 2)
+        | false -> (0, unused)
+      | _ when own = other   -> (own, unused)
+      | _                    -> (0,   unused)
+  )
+
+// Whether the value of a node can come from a call that returns.
+let can_return : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match node_kind b node with
+    | 7  -> (
+      let head := first_child b node;
+      match meaning_mark e head - declared_mark - 1 with
+        | index when index < declaration_count e -> match declaration_kind e index with
+          | kind when kind = kind_function -> true
+          | kind -> kind = kind_constructor
+        | _ -> opposite (prelude_head b e head word_fail)
+    )
+    | 8  -> can_return b e (first_child b node)
+    | 10 -> can_return b e (last_sibling b (first_child b node))
+    | _  -> true
+
+// The part of a pattern that takes the part of a value with the owner. The patterns of
+// a clause stand side by side, and so do a constructor and what it holds in an arm.
+let facing : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e value patterns name -> (
+    let inner := unwrapped b value;
+    let first := first_child b patterns;
+    let parts := match next_sibling b first with
+      | 0 -> (
+        let pattern := unwrapped b first;
+        match node_is b pattern tree_tuple with
+          | true  -> first_child b pattern
+          | false -> 0
+      )
+      | _ -> first;
+    match parts with
+      | 0 -> first
+      | _ when opposite (node_is b inner tree_tuple) -> patterns
+      | _ -> beside b e (first_child b inner) parts name
+  )
+
+let beside : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e part pattern name -> match part with
+    | 0 -> 0
+    | _ when pattern = 0           -> 0
+    | _ when carries b e part name -> pattern
+    | _ -> beside b e (next_sibling b part) (next_sibling b pattern) name
+
+// Where a pattern leaves the owner that it meets: under the one name of an owner in it,
+// or nowhere if it opens a box. A constructor without a payload leaves nothing to lose.
+let owner_behind : bytes -> bytes -> u32 -> (u32, u32) :=
+  | b e pattern -> match pattern with
+    | 0 -> (0, 0)
+    | _ when opens_box b e pattern -> (pattern, pattern)
+    | _ -> match sole_owner b e pattern pattern 0 with
+      | 2 -> (in_value, 0)
+      | name when name < syntax_node_base -> (0,        0)
+      | name -> (name,     0)
+
+let opens_box : bytes -> bytes -> u32 -> bool :=
+  | b e pattern -> match node_kind b pattern with
+    | 1 -> false
+    | 8 -> opens_box  b e (first_child b pattern)
+    | 9 -> opens_some b e (first_child b pattern)
+    | _ when prelude_head b e (first_child b pattern) word_box -> true
+    | _ -> opens_some b e (behind_head b pattern)
+
+let opens_some : bytes -> bytes -> u32 -> bool :=
+  | b e pattern -> match pattern with
+    | 0 -> false
+    | _ when opens_box b e pattern -> true
+    | _                            -> opens_some b e (next_sibling b pattern)
+
+// The only name of an owner in this node, and in its later siblings unless it is the
+// whole pattern: zero for none, one for several or for one that is dropped at once, and
+// two for none beside a constructor without a payload.
+let sole_owner : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e whole node found -> match node with
+    | 0 -> found
+    | _ -> (
+      let now := match node_kind b node with
+        | kind when opposite (kind = tree_name)   ->
+          sole_owner b e whole (behind_head b node) found
+        | _ when names_constructor_now b e node   -> match found with
+          | 0 -> 2
+          | _ -> found
+        | _ when holds_none e (noted_type e node) -> found
+        | _ when found % 2 = 1   -> 1
+        | _ when 2 < found       -> 1
+        | _ when wildcard b node -> 1
+        | _                      -> node;
+      match node = whole with
+        | true  -> now
+        | false -> sole_owner b e whole (next_sibling b node) now
+    )
+
+// The parts of a pattern without the constructor.
+let behind_head : bytes -> u32 -> u32 :=
+  | b pattern -> match second_child b pattern with
+    | 0 -> first_child b pattern
+    | _ when node_is b pattern tree_tuple -> first_child b pattern
+    | part -> part
+
+// Whether a value is the owner itself or holds it in a product or behind a constructor.
+let carries : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e value name -> (
+    let inner := unwrapped b value;
+    let first := first_child b inner;
+    match node_kind b inner with
+      | 1 -> names_owner e inner name
+      | 9 -> part_carries b e first name
+      | 7 when build_constructor b e first ->
+        part_carries b e (next_sibling b first) name
+      | _                                  -> false
+  )
+
+let part_carries : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e part name -> match part with
+    | 0 -> false
+    | _ when carries b e part name -> true
+    | _                            -> part_carries b e (next_sibling b part) name
+
+// Whether the owner has a use in a node.
+let uses_owner : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e node name -> match node_is b node tree_name with
+    | true  -> names_owner e node name
+    | false -> part_uses b e (first_child b node) name
+
+let part_uses : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e part name -> match part with
+    | 0 -> false
+    | _ when uses_owner b e part name -> true
+    | _                               -> part_uses b e (next_sibling b part) name
+
+let names_owner : bytes -> u32 -> u32 -> bool :=
+  | e use name -> meaning_mark e use = (name - syntax_node_base) / 20 + 1
+
+// The first call or await in a node that may wait, or zero. A function and the work of
+// a future do not run here.
+let first_wait : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node with
+    | 1  -> 0
+    | 12 -> 0
+    | 15 -> 0
+    | 17 -> (
+      let subject := first_child b node;
+      match first_wait b e subject with
+        | 0    -> wait_among b e (first_child b (next_sibling b subject))
+        | wait -> wait
+    )
+    | _ when prelude_head b e (first_child b node) word_future -> 0
+    | _ -> match wait_among b e (first_child b node) with
+      | 0 when call_waits b e node -> node
+      | wait -> wait
+
+let wait_among : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node with
+    | 0 -> 0
+    | _ -> match first_wait b e node with
+      | 0    -> wait_among b e (next_sibling b node)
+      | wait -> wait
+
+let call_waits : bytes -> bytes -> u32 -> bool :=
+  | b e node -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 26 -> word_code b (next_sibling b first) = word_await
+      | 7  -> match noted_type e first with
+        | 0 -> false
+        | _ when is_arrow e (noted_type e node) -> false
+        | ty when is_arrow e ty                 -> may_suspend e (last_effects e ty)
+        | _                                     -> false
+      | _  -> false
+  )
+
+// A wait, or zero, behind the use of an owner. The clause itself may not do so. Of one
+// in a function that it calls, only the run tells whether the handler loses something.
+let used_at : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e name user wait -> match wait with
+    | 0 -> user
+    | _ when has_verdict e          -> user
+    | _ when inside_call - 1 < user -> user / 2 * 2 + 1
+    | _ -> (
+      let _ := note_reason e reason_cancelled name (user / 4 * 4);
+      let _ := reject_rule e rule_ownership (node_start b wait);
+      user
+    )

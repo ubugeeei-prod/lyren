@@ -1,0 +1,69 @@
+// A shared handler whose inputs are boxes, or options of boxes, that its clauses take
+// as owners. A clause that is cancelled while it waits has them all whole, since the
+// checker says so of each operation, see lyren/elaborate/spent_owners.lyr. The link
+// keeps the words of the inputs while a clause runs. So a hold keeps the boxes live
+// while the frames of the clause go, and the link owns them again. Any other turn of
+// the clause has no hold, and there each box goes when the clause drops it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Behind the ways of retained_inputs.lyr to hand a clause its input.
+let box_recovered := 5
+
+// Whether the checker says so of this operation and of all behind it.
+let all_kept : bytes -> bytes -> u32 -> bool :=
+  | g b set -> match set with
+    | 0 -> true
+    | _ when opposite (is_kind b set tree_clauses)             -> false
+    | _ when opposite (load_word g (known_place set + 16) = 1) -> false
+    | _ -> all_kept g b (next_sibling b set)
+
+// Whether each input from i on is plain, or a box of something plain behind an option
+// or not. Its last word is the box then, and zero without one.
+let only_boxes : bytes -> u32 -> u32 -> bool :=
+  | g states i -> match i < part_count g states with
+    | false -> true
+    | true  -> (
+      let ty  := part_type g states i;
+      let box := match is_option ty with
+        | true  -> option_payload g ty
+        | false -> ty;
+      match ty with
+        | _ when opposite (owned ty)    -> only_boxes g states (i + 1)
+        | _ when opposite (is_box box)  -> false
+        | _ when owned (box_held g box) -> false
+        | _                             -> only_boxes g states (i + 1)
+    )
+
+// Around the turn of a clause: before it with the name of hold_kept, and behind it with
+// that of return_kept in runtime_elements.lyr.
+let emit_kept_inputs : bytes -> u32 -> bool -> u32 :=
+  | g row before -> match answer_delivery g row = box_recovered with
+    | false -> 0
+    | true  -> (
+      let whole := declared_meaning g (load_word g (row + 8));
+      emit_kept_from g whole (part_count g whole - 1) 0 link_inputs before
+    )
+
+// A clause gives the next inputs in front of the answer, with the types of these.
+let emit_kept_from : bytes -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | g whole count i word before -> match i < count with
+    | false -> 0
+    | true  -> (
+      let ty   := part_type g whole i;
+      let next := word + words_of ty;
+      let _    := match owned ty with
+        | false -> 0
+        | true  -> (
+          let _ := match before with
+            | true  -> emit_text g "\n      let _ := hold_kept"
+            | false -> emit_text g "\n      let _ := return_kept";
+          let _ := emit_text g " m w (block_word m link ";
+          let _ := emit_decimal g (next - 1);
+          match before with
+            | true  -> emit_text g ");"
+            | false -> emit_text g ") status;"
+        );
+      emit_kept_from g whole count (i + 1) next before
+    )
