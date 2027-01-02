@@ -25,6 +25,18 @@ lint_changes() {
     done
 }
 
+# Compare the booted driver with the same three fixtures as root_tasks
+# in suite 9. Previewing a plan never starts the tasks it lists.
+check_root_tasks() {
+    local data=$1 name
+    "$lyr" tasks > "$work/list" || return 1
+    diff -u "$data/root_tasks.txt" "$work/list" || return 1
+    for name in check precheck; do
+        "$lyr" run "$name" --dry-run > "$work/list" || return 1
+        diff -u "$data/$name.txt" "$work/list" || return 1
+    done
+}
+
 # Match the components job's serial execution. Older builds of Node 24
 # have no JSPI. The other poll files can still exercise the generated host.
 wasm_tests() {
@@ -237,6 +249,10 @@ fi
 tr '\0' '\n' < "$work/paths" > "$work/changed"
 check_runners
 check_units
+if [[ $host == Darwin-arm64 ]] && selected 9; then
+    echo 'precheck: Darwin suite 9 (root tasks)'
+    if ! "$dry"; then check_root_tasks tests/compiler/workspace/data; fi
+fi
 task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do

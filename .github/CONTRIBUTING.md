@@ -108,6 +108,8 @@ graph tools or derivative tests run `derivatives` on the host.
 Precheck binds native runners whose sources changed and checks the
 Playground and conformance joiners when their inputs change. On Apple
 silicon this uses the ordinary binder limits of Linux on the Mac.
+For suite 9, the Mac compares the root task names and the plans for
+`check` and `precheck` with the [workspace fixtures](../tests/compiler/workspace/data).
 The default also runs the [memory layout check](../tests/compiler/places/README.md)
 when suite 72 is selected. For suite 86 it assembles and disassembles
 changed `.coda` files in `tests/compiler/coda/graph/modules` and
