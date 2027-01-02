@@ -2,26 +2,34 @@
 // to give the address, or none may: a number that is read as an address is a wrong
 // result. So this walk comes before the change, and writes down what the change takes.
 //
-// A step can be in a tuple or in an option. Its path is 0 for the value itself, and
-// otherwise the number of the part, from 1 on, and 16 times the path in that part. What
-// some holds has the number 15, so a tuple has 14 such parts at most.
+// A path is zero for the value itself. Its low digit selects a part and the
+// remaining digits give the path within it. Tuple parts start at one and stop
+// before place_elem. The last three digits select an array element, the result
+// of a function and the value held by some.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
 // The number of steps, and then a row for each: what it is, its node or its number among
 // the declarations, its path and the inputs in front of it.
-let place_rows  := 8
+let place_rows      := 8
 
-let place_most  := 1024
+let place_most      := 1024
 
-let place_table := place_rows + place_most * 16
+let place_row_bytes := 16
 
-let place_elem  := 13
+let place_table     := place_rows + place_most * place_row_bytes
 
-let place_ret   := 14
+let place_radix     := 16
 
-let place_held  := 15
+// Only a tail of at most four digits can take another step.
+let place_tail_limit := place_radix * place_radix * place_radix * place_radix
+
+let place_elem       := 13
+
+let place_ret        := 14
+
+let place_held       := 15
 
 // The constructors of an option among the words of the prelude, see word_code.
 let place_some := 1
@@ -59,18 +67,18 @@ let place_leads : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
           | 26              -> place_leads_field b e s node  path
           | 9 when 0 < path -> place_leads_part  b e s first path
           | 10              -> place_leads b e s (last_sibling b first) path
-          | 12 when path % 16 = place_ret -> place_leads_lambda b e s node path
+          | 12 when path % place_radix = place_ret -> place_leads_lambda b e s node path
           | 17 -> place_leads_arms b e s (first_arm b node) path
-          | 29 when path % 16 = place_elem -> (
+          | 29 when path % place_radix = place_elem -> (
             let inner := match node_kind b first = tree_tuple with
               | true  -> first_child b first
               | false -> first;
             match inner with
               | 0 -> false
-              | _ -> place_leads_elems b e s inner (path / 16)
+              | _ -> place_leads_elems b e s inner (path / place_radix)
           )
-          | 30 when opposite (selects_range b node) -> match path < 65536 with
-            | true  -> place_leads b e s first (place_elem + 16 * path)
+          | 30 when opposite (selects_range b node) -> match path < place_tail_limit with
+            | true  -> place_leads b e s first (place_elem + place_radix * path)
             | false -> false
           | 7 when place_holds b node path ->
             place_leads_part b e s (second_child b node) (path - place_held + 1)
@@ -137,8 +145,8 @@ let place_note_both : bytes -> u32 -> u32 -> u32 -> bool :=
 let place_leads_part : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e s part path -> match part with
     | 0 -> false
-    | _ when 1 < path % 16 -> place_leads_part b e s (next_sibling b part) (path - 1)
-    | _ when 15 < path     -> place_leads b e s part (path / 16)
+    | _ when 1 < path % place_radix -> place_leads_part b e s (next_sibling b part) (path - 1)
+    | _ when opposite (path < place_radix) -> place_leads b e s part (path / place_radix)
     | _ -> match place_lent e (marked_type b e part) with
       | false -> false
       | true  -> match place_leads b e s part 0 with
@@ -162,7 +170,7 @@ let place_note : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
       match n < place_most with
         | false -> false
         | true  -> (
-          let row := place_rows + 16 * n;
+          let row := place_rows + place_row_bytes * n;
           let _   := store_word s row kind;
           let _   := store_word s (row + 4)  what;
           let _   := store_word s (row + 8)  path;
@@ -176,7 +184,7 @@ let place_noted : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
   | s kind what path count k -> match k < load_word s 0 with
     | false -> false
     | true  -> (
-      let row := place_rows + 16 * k;
+      let row := place_rows + place_row_bytes * k;
       match true with
         | _ when opposite (load_word s row = kind) ->
           place_noted s kind what path count (k + 1)
@@ -219,17 +227,17 @@ let place_leads_uses : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
     let total := place_use_count b e binder syntax_node_base 0;
     match total with
       | _ when total < 2 -> true
-      | _ when path % 16 = place_ret -> (
+      | _ when path % place_radix = place_ret -> (
         let (depth, rest) := place_ret_parts path 0;
         place_note_calls b e s binder path depth rest syntax_node_base 0 = total
       )
-      | _                            -> false
+      | _                                     -> false
   )
 
 let place_ret_parts : u32 -> u32 -> (u32, u32) :=
-  | path depth -> match path % 16 = place_ret with
+  | path depth -> match path % place_radix = place_ret with
     | false -> (depth, path)
-    | true  -> place_ret_parts (path / 16) (depth + 1)
+    | true  -> place_ret_parts (path / place_radix) (depth + 1)
 
 let place_note_calls :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
@@ -252,7 +260,7 @@ let place_note_calls :
 
 // Whether a node or a pattern is some e, and the path goes on in e.
 let place_holds : bytes -> u32 -> u32 -> bool :=
-  | b node path -> match path % 16 = place_held with
+  | b node path -> match path % place_radix = place_held with
     | false -> false
     | true  -> word_code b (first_child b node) = place_some
 
@@ -295,11 +303,11 @@ let place_within : u32 -> u32 -> (u32, bool) :=
   | outer inner -> match outer with
     | 0 -> (inner, true)
     | _ -> (
-      let (rest, fits) := place_within (outer / 16) inner;
+      let (rest, fits) := place_within (outer / place_radix) inner;
       match true with
         | _ when opposite fits -> (0, false)
-        | _ when rest < 65536  -> (outer % 16 + 16 * rest, true)
-        | _                    -> (0, false)
+        | _ when rest < place_tail_limit -> (outer % place_radix + place_radix * rest, true)
+        | _ -> (0, false)
     )
 
 let place_leads_match : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
@@ -325,9 +333,9 @@ let place_path : bytes -> bytes -> u32 -> u32 -> u32 :=
       | _ when 0 < held -> match word_code b head = place_some with
         | false -> 0
         | true  -> match place_path b e held binder with
-          | 0                -> 0
-          | m when m < 65536 -> 1 + place_held + 16 * (m - 1)
-          | _                -> 0
+          | 0 -> 0
+          | m when m < place_tail_limit -> 1 + place_held + place_radix * (m - 1)
+          | _                           -> 0
       | _ when node_kind b head = tree_tuple ->
         place_path_in b e (first_child b head) binder 1
       | _                                    -> 0
@@ -338,9 +346,9 @@ let place_path_in : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ when n = place_elem -> 0
     | _ -> match place_path b e part binder with
-      | 0                -> place_path_in b e (next_sibling b part) binder (n + 1)
-      | m when m < 65536 -> 1 + n + 16 * (m - 1)
-      | _                -> 0
+      | 0 -> place_path_in b e (next_sibling b part) binder (n + 1)
+      | m when m < place_tail_limit -> 1 + n + place_radix * (m - 1)
+      | _                           -> 0
 
 let place_arm_path : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e arm binder -> match arm with
@@ -370,7 +378,7 @@ let place_arm_takes : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
       | _ when 0 < name -> place_noted s place_is_node name path 0 0
       | _ when 0 < held -> match word_code b head = place_some with
         | false -> false
-        | true  -> match path % 16 = place_held with
+        | true  -> match path % place_radix = place_held with
           | true  -> place_part_takes b e s held (path - place_held + 1)
           | false -> false
       | _ when word_code b head = place_none -> true
@@ -382,8 +390,8 @@ let place_arm_takes : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
 let place_part_takes : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e s part path -> match part with
     | 0 -> false
-    | _ when 1 < path % 16 -> place_part_takes b e s (next_sibling b part) (path - 1)
-    | _ when 15 < path     -> place_arm_takes b e s part (path / 16)
+    | _ when 1 < path % place_radix -> place_part_takes b e s (next_sibling b part) (path - 1)
+    | _ when opposite (path < place_radix) -> place_arm_takes b e s part (path / place_radix)
     | _ -> (
       let (head, held) := pattern_parts b part;
       match true with
@@ -474,9 +482,9 @@ let place_wrap_ret : u32 -> u32 -> (u32, bool) :=
     | _ -> (
       let (rest, fits) := place_wrap_ret (count - 1) path;
       match true with
-        | _ when opposite fits -> (0, false)
-        | _ when rest < 65536  -> (place_ret + 16 * rest, true)
-        | _                    -> (0, false)
+        | _ when opposite fits           -> (0, false)
+        | _ when rest < place_tail_limit -> (place_ret + place_radix * rest, true)
+        | _                              -> (0, false)
     )
 
 let place_leads_end : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
@@ -508,7 +516,7 @@ let place_leads_lambda : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
 let place_lambda_params : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, bool) :=
   | b e s pat path -> match pat with
     | 0 -> (path, true)
-    | _ when opposite (path % 16 = place_ret) -> (0, false)
+    | _ when opposite (path % place_radix = place_ret) -> (0, false)
     | _ -> (
       let ok := match coda_param_binder b e pat with
         | 0 -> match unit_group b (unwrapped b pat) with
@@ -519,7 +527,7 @@ let place_lambda_params : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, bool) :
           | true  -> place_note s place_is_node binder 0 0;
       match ok with
         | false -> (0, false)
-        | true  -> place_lambda_params b e s (coda_next_explicit b pat) (path / 16)
+        | true -> place_lambda_params b e s (coda_next_explicit b pat) (path / place_radix)
     )
 
 let place_leads_elems : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
@@ -565,8 +573,8 @@ let place_ready : bytes -> u32 -> u32 -> bool :=
   | e given path -> (
     let ty   := resolve e given;
     let kind := type_kind e ty;
-    let step := path % 16;
-    let tail := path / 16;
+    let step := path % place_radix;
+    let tail := path / place_radix;
     match path with
       | 0 -> kind = type_mut
       | _ when kind = type_option -> match step = place_held with
