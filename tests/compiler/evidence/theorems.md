@@ -156,6 +156,7 @@ must fail in its last line:
 | `reject/ring` | E38 at the signature of member j for a ring of j + u members, which stops one member short of the ring of j + 1 + u members that passes |
 | `reject/feldman` | E38 at the value of the polynomial for a share that passes when g may be 1, although with g = 1 a wrong share passes |
 | `reject/pedersen_vss` | E38 at the committed polynomial for each polynomial that fits pairs that pass, although modulo 7 the forged pair 1, 1 at 1 and the honest pair at 2 pass and fit the line 1 (`not_bound`) |
+| `reject/threshold` | E38 at the weights of the holders at 1 and 2 for the holders at 1 and 3, although modulo 11 they turn the values at 1 and 3 into `12 * c 0 + 32 * c 1`, which is `c 0 + 10 * c 1` and not `c 0` |
 | `reject/pohlig_hellman` | E38 at a logarithm of y from a logarithm in one part, although modulo 7 the logarithm 1 of `5 ^ 3` to the base `3 ^ 3` has `3 ^ 1` = 3, not 5 (`not_enough`) |
 | `reject/baby_giant` | E38 at the logarithm `i * m + j` from a match, although modulo 7 the match i = 2, j = 1 of `3 ^ 6` and `5 * 3` gives `3 ^ 7`, which leaves 3, not 5 (`not_plus`) |
 | `reject/p_minus_one` | E38 at a gcd below n from the prime k + 1 alone, although with a = 2 and m = 4 the gcd of `2 ^ 4 - 1` and 15 is 15 itself (`whole`) |
