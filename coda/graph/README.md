@@ -138,11 +138,12 @@ For example, 8,192 definitions plus one import exceed the table. With
 all other limits met, 8,193 through 65,536 give `unsupported size` on
 this reader. A count of 65,537 at the wire check gives `D7`.
 
-Keep the space for 2,400,000 code cells. To support 16,384 names, ask for
-[32 MiB](../../lyren/.x/spec/s0/README.md#filter-memory-and-module-capacity) or use
-tables sized to the input. Neither route may displace previously accepted large bodies. Check both
-many small functions and a few large ones, and measure peak storage and
-work on the same inputs before switching.
+The [assembler](asm_main.lyr) and [verifier](check_main.lyr) already request
+[32 MiB](../../lyren/.x/spec/s0/README.md#filter-memory-and-module-capacity).
+When a module needs more than 8,192 names, test a table of 16,384.
+Keep space for 2,400,000 code cells and accept every large body that fit
+before. Test both many small functions and a few large ones. Measure peak
+storage and work on the same inputs before and after changing the tables.
 
 For a boundary check with the [tools above](#wire-v2), assemble one
 export and a sequence of short functions. At 8,192 the module must pass
