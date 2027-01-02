@@ -1,8 +1,44 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { withImport } from './sockets.mjs'
 import { tupleTimers } from './tuples.mjs'
 
-export function timerTests(run, built) {
+// Drive the same Preview 2 poll list that delivers socket and lookup events.
+function pollDeadlines(component) {
+  const module = withImport(component, i => i.module === 'x' && i.name === 'p')
+  const m = new WebAssembly.Memory({ initial: 1 })
+  const view = new DataView(m.buffer)
+  const timers = [], drops = [], lists = []
+  let ready = [0]
+  const { exports: poll } = new WebAssembly.Instance(module, { x: {
+    m, a: () => 512, f() {},
+    t(when) { timers.push(when); return 0 },
+    d(handle) { drops.push(handle) },
+    p(from, count, at) {
+      lists.push([...new Uint32Array(m.buffer, from, count)])
+      view.setUint32(at, 768, true)
+      view.setUint32(at + 4, ready.length, true)
+      new Uint32Array(m.buffer, 768, ready.length).set(ready)
+    },
+  } })
+  const never = 1n << 61n
+  assert.equal(poll['9'](never), 0) // Nothing to wait for.
+  assert.equal(poll['9'](0n), 0) // Poll without blocking.
+  poll.w(128, 41)
+  poll.w(144, 42)
+  ready = [2, 1] // The clock is listed first. Deliver the older socket.
+  assert.equal(poll['9'](never - 1n), 128)
+  ready = [0]
+  assert.equal(poll['9'](never), 144)
+  assert.deepEqual(lists, [[0], [42, 41, 0], [42]])
+  assert.deepEqual(timers, [0n, never - 1n])
+  assert.deepEqual(drops, [0, 0, 41, 42])
+}
+
+export function timerTests(run, built, buildCommand) {
+  test('WASI two polls finite deadlines and prefers a ready socket on ties', () =>
+    pollDeadlines(buildCommand('two', 'redial', 'tests/compiler/wasm/commands')))
+
   // A late wake puts both children in the same ready batch. The first
   // argument then wins even if its deadline was the later one.
   function timers(wake, name = 'paired', writeTime = 0n, now = 2n ** 53n + 7n, limit = 10) {

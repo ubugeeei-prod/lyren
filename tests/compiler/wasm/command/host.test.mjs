@@ -340,7 +340,7 @@ test('the time comes from a clock that never goes back', () => {
   assert.ok(built.moment.size < 600, String(built.moment.size))
 })
 
-timerTests(run, built)
+timerTests(run, built, buildCommand)
 
 test('random bytes go behind those of the program, or the host says why not', () => {
   const hash = bytes => bytes.reduce((sum, x) => (Math.imul(sum, 31) + x) >>> 0, 0)

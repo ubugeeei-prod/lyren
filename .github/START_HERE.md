@@ -191,10 +191,12 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
 - Refs, closures, and Wire v2: [ref_plan.lyr](../lyren/coda/ref_plan.lyr) & [refs.lyr](../lyren/coda/refs.lyr) (`ref_visits`, 254-spaced buckets, `ref_domains`/`ref_prefix`/`ref_alternate` `tail_ref`, [closure_emit](../lyren/coda/closure_emit.lyr) `ref_dispatch` 32/64-bit, `ref_frame` 20 inputs, `ref_signatures` 8 KiB / 32-bit hash collision), [wire2.lyr](../lyren/coda/wire2.lyr) (`wire_constants`), [wire2_tables.lyr](../lyren/coda/wire2_tables.lyr) (`wire_prefixes`, `wire_order`), [owner_cycles.lyr](../lyren/coda/owner_cycles.lyr) (`kept_inner_box` in [`entry_refusals.lyr`](../tests/compiler/coda/next/entry_refusals.lyr)), [closures.lyr](../lyren/coda/closures.lyr) (`fn_targets` in [`closure_programs.txt`](../tests/compiler/coda/next/closure_programs.txt), `ref_registry`), [captures.lyr](../lyren/coda/captures.lyr) (`inst_captures`), [dispatch.lyr](../lyren/coda/dispatch.lyr) (`fn_candidates`), and [direct native staged `u64`](../lyren/coda/README.md).
 - After rebasing on `fc71a07859`, [the direct WASI lowerer](../lyren/coda/lower.commands.lyr)
   has 90,478 instructions free in `./x room`. The [joined dials](../tests/compiler/wasm/commands/redial.lyr)
-  take 11,584 bytes with WASI 0.2 and 9,728 with 0.3. Calling them through
+  take 11,559 bytes with WASI 0.2 and 9,728 with 0.3. Calling them through
   [async helpers](../tests/compiler/wasm/command/helper_dials.lyr) gives identical bytes.
-  The [nested winner](../tests/compiler/wasm/command/joined_winner.lyr) takes 11,419
-  and 9,402 bytes. See [command sizes](../lyren/build/wasm.md#connections) for
+  The [nested winner](../tests/compiler/wasm/command/joined_winner.lyr) takes 11,394
+  and 9,402 bytes. Check the [poll list](../coda/component/glue/sync_poll.wat)
+  with `node --test --test-name-pattern='polls finite deadlines' tests/compiler/wasm/command/host.test.mjs`.
+  See [command sizes](../lyren/build/wasm.md#connections) for
   current measurements. Earlier measurements below predate this rebase.
 - WASI [task groups](../lyren/coda/command.md) now pass through
   [tuple helpers](../tests/compiler/wasm/command/wrapped_group.lyr) that can

@@ -262,29 +262,29 @@ $ wasmtime run -S inherit-network --dir . .work/wasip3/app/sends.wasm app/pi.lyr
   listens, connects, reads and writes. [meeting.lyr](../../tests/compiler/wasm/commands/meeting.lyr)
   joins a listener and a caller and races an accept against a timer.
   [clients.lyr](../../tests/compiler/wasm/commands/clients.lyr) joins a server and two
-  callers in one step. It takes 8,638 bytes with `wasip2` and 6,904 with `wasip3`.
-  The file transfer in `sends` takes 13,317 bytes with `wasip2` and
+  callers in one step. It takes 8,613 bytes with `wasip2` and 6,904 with `wasip3`.
+  The file transfer in `sends` takes 13,292 bytes with `wasip2` and
   11,422 with `wasip3`. The nested joins and timeouts in `talks` take
-  22,010 and 20,301 bytes respectively. In
+  21,985 and 20,301 bytes respectively. In
   [cancel.lyr](../../tests/compiler/wasm/commands/cancel.lyr) a failed child
   cancels the server while it waits for a byte.
   [finds.lyr](../../tests/compiler/wasm/commands/finds.lyr) joins two name
-  lookups and prints their results in order. It takes 13,644 bytes
+  lookups and prints their results in order. It takes 13,619 bytes
   with `wasip2` and 12,677 with `wasip3`.
   [reclaim.lyr](../../tests/compiler/wasm/commands/reclaim.lyr) releases the results
-  of nested joins on failure in 7,479 and 6,518 bytes respectively.
+  of nested joins on failure in 7,454 and 6,518 bytes respectively.
   [ipv6.lyr](../../tests/compiler/wasm/commands/ipv6.lyr) opens two listeners
-  and joins the connections on each in 11,347 and 9,616 bytes respectively.
+  and joins the connections on each in 11,322 and 9,616 bytes respectively.
   [redial.lyr](../../tests/compiler/wasm/commands/redial.lyr) joins two connections
   that can each wait for a name and try several addresses. One callback
   returns a pair of integers and the other returns a string. It takes
-  11,584 bytes with `wasip2` and 9,728 with `wasip3`. Passing the names
+  11,559 bytes with `wasip2` and 9,728 with `wasip3`. Passing the names
   through [helpers](../../tests/compiler/wasm/command/helper_dials.lyr)
   produces identical components.
   [sprint.lyr](../../tests/compiler/wasm/commands/sprint.lyr) races two such
-  connections in 10,183 and 8,312 bytes respectively.
+  connections in 10,158 and 8,312 bytes respectively.
   [standby.lyr](../../tests/compiler/wasm/commands/standby.lyr) races two accepts
-  inside a join in 8,832 and 7,098 bytes respectively.
+  inside a join in 8,807 and 7,098 bytes respectively.
 - **The host gives the network.** Wasmtime does it with `-S inherit-network`. Without that
   `listen` and `connect` fail with `denied`.
 - **Preview 1 cannot have them.** It has no function that opens a port or calls one, so
