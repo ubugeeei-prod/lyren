@@ -346,51 +346,60 @@ let check_destructors : bytes -> bytes -> u32 -> u32 :=
     )
     | _                                             -> check_destructors b e (index + 1)
 
+// The header holds the next free address. Each record spans five words.
+let owner_node_cursor := 20
+
+let owner_node_stride := 20
+
 // The plan is made before type checking. Check the resolved head of
 // each cleanup call, so a local named drop cannot take its place. A
 // construction without a destination, for instance through an alias,
 // makes the declaration unsupported.
 let check_owner_sites : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e index owner node at -> match true with
-    | _ when node = load_word b 20 -> 0
-    | _ when elaborate_step e at   -> (
+  | b e index owner node at -> match node with
+    | _ when node = load_word b owner_node_cursor -> 0
+    | _ when elaborate_step e at -> (
       let ty     := noted_type e node;
       let fact   := node_fact b node;
       let head   := first_child b node;
       let builds := builds_owner b e head owner;
       let same_o := destroyed_index e ty = owner;
+      let kind   := node_kind b node;
       let call_c := match fact with
-        | 3 -> true
-        | 7 -> 0 < ty
-        | _ -> false;
-      let bad := match node_kind b node with
+        | _ when fact = cleanup_call    -> true
+        | _ when fact = cleanup_failure -> 0 < ty
+        | _                             -> false;
+      let holder := match fact = cleanup_holder with
+        | true  -> true
+        | false -> fact = cleanup_capture;
+      let bad := match fact with
         | _ when builds_owner b e (next_sibling b node) owner -> true
-        | 7 when fact = cleanup_value -> match true with
+        | _ when kind = tree_tuple -> match builds with
+          | true  -> true
+          | false -> same_o
+        | _ when opposite (kind = tree_apply) -> builds
+        | _ when fact = cleanup_value -> match ty with
           | _ when same_o -> opposite (makes_owner b e head owner)
-          | _ when ty = 0 -> false
+          | 0             -> false
           | _             -> builds
-        | 7 when builds -> match true with
-          | _ when opposite same_o -> true
-          | _ when makes_owner b e head owner ->
-            opposite (planned_owner_use b e index node false)
-          | _ when returns_parameter b e node ->
-            opposite (planned_owner_use b e index node true)
-          | _                                 -> true
-        | 7 when fact = cleanup_transfer   -> opposite (makes_owner b e head 0)
-        | 7 when fact - cleanup_holder < 2 -> (
+        | _ when builds -> match same_o with
+          | false -> true
+          | true  -> opposite (planned_construction b e index node head owner)
+        | _ when fact = cleanup_transfer -> opposite (makes_owner b e head 0)
+        | _ when holder -> (
           let dty   := resolve e (declaration_type e index);
-          let input := resolve e (type_first e dty);
-          match true with
+          let input := first_type e dty;
+          match input with
             | _ when opposite (own_record e input) -> true
             | _ when holder_prelude_head b e head  ->
               opposite (harmless_cleanup (type_effects e dty))
             | _                                    -> true
         )
-        | 7 when call_c -> match same_global b head (declaration_name e index) with
-          | true  ->
-            0 < meaning_mark e head - (declared_mark + index + 1)
-          | false -> false
-        | 7 when fact = cleanup_field   -> (
+        | _ when call_c ->
+          match same_global b head (declaration_name e index) with
+            | true  -> 0 < meaning_mark e head - (declared_mark + index + 1)
+            | false -> false
+        | _ when fact = cleanup_field   -> (
           let clause := first_child b (declaration_value e index);
           let body   := unwrapped b (clause_body b clause);
           let target := meaning_mark e head;
@@ -400,26 +409,22 @@ let check_owner_sites : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           let path   := next_sibling b head;
           let root   := path_start b path;
           let actual := destroyed_index e (noted_type e root);
-          match true with
+          match actual with
             | _ when declaration_count e - 1 < target - declared_mark - 1 -> true
-            | _ when actual = 0         -> true
+            | 0 -> true
             | _ when 0 < actual - owner -> 0 < fhead
             | _ when fhead = 0          -> true
             | _ when 0 < meaning_mark e fhead - target -> true
             | _ -> wrong_field_inputs b e path (noted_type e head)
         )
         // initial_value checked the wrapper. Its operand owns the construction.
-        | 7 when fact = cleanup_mutable -> false
-        | 7 -> same_o
-        | 9 -> match builds with
-          | true  -> true
-          | false -> same_o
-        | _ -> builds;
+        | _ when fact = cleanup_mutable -> false
+        | _                             -> same_o;
       match bad with
         | true  -> unsupported e missing_destructor at
-        | false -> check_owner_sites b e index owner (node + 20) at
+        | false -> check_owner_sites b e index owner (node + owner_node_stride) at
     )
-    | _                            -> 0
+    | _                          -> 0
 
 // A type of its own, or a record with parameters.
 let own_record : bytes -> u32 -> bool :=

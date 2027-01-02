@@ -12,8 +12,8 @@ let returns_parameter : bytes -> bytes -> u32 -> bool :=
   | b e node -> (
     let head := first_child    b node;
     let arg  := first_argument b head;
-    match true with
-      | _ when arg = 0 -> false
+    match arg with
+      | 0 -> false
       | _ when opposite (call_keeps_owner b e node (unwrapped b arg)) -> false
       | _ -> (
         let decl := meaning_mark e head - declared_mark - 1;
@@ -22,31 +22,43 @@ let returns_parameter : bytes -> bytes -> u32 -> bool :=
       )
   )
 
+let planned_construction : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e index node head owner -> match makes_owner b e head owner with
+    | true  -> planned_owner_use b e index node false
+    | false -> match returns_parameter b e node with
+      | true  -> planned_owner_use b e index node true
+      | false -> false
+
 // An ordinary construction may open into a linear pattern. A returned
 // input can enter a local whose instantiated type carries the cleanup.
 let planned_owner_use : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
   | b e index node returned -> (
     let dty   := resolve e (declaration_type e index);
     let input := first_type e dty;
-    match true with
-      | _ when find_opening b e index node syntax_node_base -> true
-      | _ when opposite (own_record e input)                -> false
-      | _ when opposite (harmless_cleanup (type_effects e dty)) -> false
-      | _ -> find_owner_call b e node syntax_node_base returned
+    match find_opening b e index node syntax_node_base with
+      | true  -> true
+      | false -> match own_record e input with
+        | false -> false
+        | true  -> match harmless_cleanup (type_effects e dty) with
+          | false -> false
+          | true  -> find_owner_call b e node syntax_node_base returned
   )
 
 let find_owner_call : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
-  | b e node scan returned -> match true with
-    | _ when scan = load_word b 20 -> false
-    | _ when opposite (elaborate_step e (node_start b node)) -> false
-    | _ -> (
-      let found := match node_kind b scan with
-        | 22 when returned -> cleanup_subject b scan = node
-        | _                -> call_keeps_owner b e scan node;
-      match found with
-        | true  -> true
-        | false -> find_owner_call b e node (scan + 20) returned
-    )
+  | b e node scan returned -> match scan = load_word b owner_node_cursor with
+    | true  -> false
+    | false -> match elaborate_step e (node_start b node) with
+      | false -> false
+      | true  -> (
+        let kind  := node_kind b scan;
+        let found := match kind with
+          | _ when opposite (kind = tree_binding) -> call_keeps_owner b e scan node
+          | _ when returned -> cleanup_subject b scan = node
+          | _               -> false;
+        match found with
+          | true  -> true
+          | false -> find_owner_call b e node (scan + owner_node_stride) returned
+      )
 
 let call_keeps_owner : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e call node -> match node_kind b call = tree_apply with
@@ -58,7 +70,7 @@ let call_keeps_owner : bytes -> bytes -> u32 -> u32 -> bool :=
         | true  -> meaning_mark e chead
         | false -> 0;
       let decl := target - declared_mark - 1;
-      match true with
+      match decl with
         | _ when opposite (decl < declaration_count e) -> false
         | _ when 0 < node_kind b (declaration_value e decl) - tree_clauses -> false
         | _ -> (
@@ -77,18 +89,21 @@ let call_keeps_owner : bytes -> bytes -> u32 -> u32 -> bool :=
 // Check the declared parameter and its instance. A type argument
 // can make the input a loan. No later argument may fail before entry.
 let generic_owner_input : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e decl arrow arg node -> match true with
-    | _ when arg = 0                -> false
-    | _ when 0 < next_sibling b arg -> false
+  | b e decl arrow arg node -> match arg with
+    | 0 -> false
+    | _ when 0 < next_sibling b arg      -> false
     | _ when 0 < unwrapped b arg - node  -> false
     | _ when opposite (is_arrow e arrow) -> false
     | _ -> (
       let ty := resolve e (declaration_type e decl);
-      match true with
-        | _ when opposite (is_arrow e ty) -> false
-        | _ when type_kind e (first_type e ty) = type_parameter ->
-          destroyed_index e (first_type e arrow) = destroyed_index e (noted_type e node)
-        | _                                                     -> false
+      match is_arrow e ty with
+        | false -> false
+        | true  -> match type_kind e (first_type e ty) = type_parameter with
+          | false -> false
+          | true  -> (
+            let input := first_type e arrow;
+            destroyed_index e input = destroyed_index e (noted_type e node)
+          )
     )
 
 let all_clauses_remain : bytes -> u32 -> u32 -> bool :=
@@ -99,10 +114,14 @@ let all_clauses_remain : bytes -> u32 -> u32 -> bool :=
       | false -> false
 
 let partial_arg_lent : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e arg fn_ty node -> match true with
-    | _ when arg = 0 -> false
-    | _ when 0 < type_kind e fn_ty - type_arrow -> false
-    | _ when unwrapped b arg = node ->
-      type_kind e (resolve e (type_first e fn_ty)) - 8 < 2
+  | b e arg fn_ty node -> match arg with
+    | 0 -> false
+    | _ when opposite (is_arrow e fn_ty) -> false
+    | _ when unwrapped b arg = node -> (
+      let kind := type_kind e (first_type e fn_ty);
+      match kind = type_ref with
+        | true  -> true
+        | false -> kind = type_mut
+    )
     | _ -> partial_arg_lent b e (explicit_from b (next_sibling b arg))
       (resolve e (type_second e fn_ty)) node
