@@ -1,67 +1,24 @@
-// The characters that no source holds unescaped. An editor obeys them and shows a line in
-// another order than the compiler reads it. The lexer refuses them, and the editor, which
-// has no lexer beside a finished tree, names them with this rule.
-// The same UTF-8 reader serves the lexer, the editor and the readers of a tree.
-let env.core.bool.(bool, true)
+// The reader of UTF-8 for the files of this scope, whose source starts at the place
+// syntax_source_base of their bytes. It serves the lexer, the editor and the readers of a
+// tree. The rules are in scalars/scalars.lyr, a module of Lyren that stands in front of
+// this file. It finds places in the bytes, and these functions offsets in the source.
+let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// The controls and marks for text that runs from right to left: U+061C, U+200E, U+200F,
-// U+202A to U+202E and U+2066 to U+2069. A string writes one as \u{202E}.
-let lex_reorders : u32 -> bool :=
-  | x -> match x with
-    | 1564                -> true
-    | _ when x - 8206 < 2 -> true
-    | _ when x - 8234 < 5 -> true
-    | _                   -> x - 8294 < 4
-
-// The end of the valid UTF-8 sequence at i, or i itself for a malformed
-// one. A lead lies in 0xc2..0xf4, and four leads restrict the second byte
-// to exclude overlong forms, surrogates and values past U+10FFFF.
+// The end of the valid UTF-8 sequence at i, or i itself for a malformed one. The source's
+// zero sentinel is no continuation byte, so it ends a sequence cut short by the end of the
+// source.
 let lex_sequence_end : bytes -> u32 -> u32 :=
   | b i -> (
-    let lead   := source_byte b i;
-    let second := source_byte b (i + 1);
-    match lead with
-      | _ when 50 < lead - 194   -> i
-      | _ when 63 < second - 128 -> i
-      | _ when lead < 224        -> i + 2
-      | 224 when second < 160    -> i
-      | 237 when 159 < second    -> i
-      | 240 when second < 144    -> i
-      | 244 when 143 < second    -> i
-      | _                        -> lex_tail b i lead
+    let (valid, end) := span_sequence b (i + syntax_source_base);
+    match valid with
+      | true  -> end - syntax_source_base
+      | false -> i
   )
 
-// The checks follow lyren/bootstrap/text/utf8.lyr over the arena, so the syntax sources
-// need nothing else. The source's zero sentinel is no continuation byte, so
-// it ends a sequence cut short by the end of the source.
-let lex_tail : bytes -> u32 -> u32 -> u32 :=
-  | b i lead -> match true with
-    | _ when 63 < source_byte b (i + 2) - 128 -> i
-    | _ when lead < 240 -> i + 3
-    | _ when 63 < source_byte b (i + 3) - 128 -> i
-    | _                                       -> i + 4
-
-// Decode a validated two-, three- or four-byte sequence. The lexer
-// also calls this with an empty span on malformed input, and the editor
-// can pass a one-byte error token. Keep the old lead value in both
-// cases without reading a continuation byte.
+// Decode a validated two-, three- or four-byte sequence. The lexer also calls this with an
+// empty span on malformed input, and the editor can pass a one-byte error token.
 let lex_scalar : bytes -> u32 -> u32 -> u32 :=
-  | b start end -> (
-    let lead  := source_byte b start;
-    let width := end - start;
-    match 2 < width - 2 with
-      | true  -> lead - 240
-      | false -> (
-        let tail := source_byte b (start + 1) - 128;
-        match width with
-          | 2 -> (lead - 192) * 64 + tail
-          | 3 -> ((lead - 224) * 64 + tail) * 64 + source_byte b (start + 2) - 128
-          | _ -> (
-            let head := (lead - 240) * 64 + tail;
-            let body := head * 64 + source_byte b (start + 2) - 128;
-            body * 64 + source_byte b (start + 3) - 128
-          )
-      )
-  )
+  | b start end ->
+    span_scalar b (start + syntax_source_base) (end + syntax_source_base)

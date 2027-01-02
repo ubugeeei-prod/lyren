@@ -32,7 +32,7 @@ The source keeps its bytes, so a message, a hover and an edit show the name as i
 written there. The filter also gives names to nodes that it makes itself. Such a node gets
 the number of a name of the source only if it covers this name and no more.
 
-The table holds the letters that [names.lyr](../syntax/names.lyr) accepts.
+The table holds the letters that [scalars.lyr](../syntax/scalars/scalars.lyr) accepts.
 [composed.lyr](../../tests/compiler/syntax/composed.lyr) of the syntax tests compares them
 and the order of all pairs of marks with the tables of
 [std](../bootstrap/text/unicode/normal.lyr).

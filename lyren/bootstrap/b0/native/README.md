@@ -187,7 +187,8 @@ boot lowers a module only once for all texts. A `needs NAME PATH` row in `unit_f
 records each full-dialect source the writer reads to check an import of `NAME`, even
 through another module. An edit to that source invalidates the importer too. After an
 edit of a filter the boot lowers these modules again. A text stays if all of its
-modules come out as before.
+modules come out as before. The modules that the filters contain are never lowered
+here. Their rows in `unit_files` name the [S0 in the tree](../../pinned/README.md) too.
 
 ### Coda in a boot
 

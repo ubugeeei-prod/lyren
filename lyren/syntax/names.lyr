@@ -1,299 +1,44 @@
-// Names and the scalars that they are made of, and where a number ends. lexer.lyr asks
-// this file where a name or a number ends, and so do the editor's messages, which link
-// it without any token.
+// Names, numbers and the scalars of a source, by offsets in it. lexer.lyr asks this file
+// where a name or a number ends, and so do the editor's messages, which link it without
+// any token. The rules are in scalars/scalars.lyr, as for reorder.lyr.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// A name continues with a name start, a decimal digit, the middle dot
-// U+00B7 or a combining mark except U+034F. That grapheme joiner is
-// a default ignorable, which the source profile keeps out of names.
 let lex_name_end : bytes -> u32 -> u32 :=
-  | b i -> (
-    let c := source_byte b i;
-    match c with
-      | _ when c - 97 < 26 -> lex_name_end b (i + 1)
-      | _ when c < 48      -> i
-      | _ when c - 65 < 26 -> lex_name_end b (i + 1)
-      | _ when c - 48 < 10 -> lex_name_end b (i + 1)
-      | _ when c = 95      -> lex_name_end b (i + 1)
-      | _ when c < 128     -> i
-      | _ -> (
-        let end := lex_name_step b i;
-        match end with
-          | _ when end = i -> i
-          | _              -> lex_name_end b end
-      )
-  )
+  | b i -> span_name b (i + syntax_source_base) - syntax_source_base
 
 // The end of the scalar outside ASCII at i if a name can go on with it, or i.
-// A reader that looks at ASCII itself asks this for the other bytes.
 let lex_name_step : bytes -> u32 -> u32 :=
   | b i -> (
-    let end := lex_sequence_end b i;
-    match end with
-      | _ when end = i -> i
-      | _ -> (
-        let x := lex_scalar b i end;
-        match x with
-          | 183 -> end
-          | 847 -> i
-          | _ when lex_combining x   -> end
-          | _ when lex_name_scalar x -> end
-          | _ when lex_decimal x     -> end
-          | _                        -> i
-      )
+    let (found, end) := span_letter b (i + syntax_source_base);
+    match found with
+      | true  -> end - syntax_source_base
+      | false -> i
   )
 
-// Letters outside ASCII that can start a name: Latin-1, Latin Extended and
-// Latin Extended Additional, spacing modifier letters, Greek with accented
-// capitals, Cyrillic with its supplement U+048A to U+052F, kana, Han,
-// Hangul, Deseret, Armenian, Georgian and Cherokee. Kana take U+309D to
-// U+309F and U+30FC to U+30FF and Han U+3005 to U+3007, all XID_Start,
-// unlike the sound marks U+309B and U+309C, which NFKC splits into
-// a space and a combining mark.
-// Full Unicode identifier tables are not here yet.
-let lex_name_scalar : u32 -> bool :=
-  | x -> match x with
-    | _ when x - 192 < 23  -> true
-    | _ when x - 216 < 31  -> true
-    | _ when x - 248 < 458 -> true
-    | 902                 -> true
-    | _ when x - 904 < 3  -> true
-    | 908                 -> true
-    | _ when x - 910 < 20 -> true
-    | _ when x - 931 < 44 -> true
-    | _ when x - 1024 < 130     -> true
-    | _ when x - 1162 < 166     -> true
-    | _ when x - 7680 < 256     -> true
-    | _ when x - 12293 < 3      -> true
-    | _ when x - 12353 < 86     -> true
-    | _ when x - 12445 < 3      -> true
-    | _ when x - 12449 < 90     -> true
-    | _ when x - 12540 < 4      -> true
-    | _ when x - 13312 < 6592   -> true
-    | _ when x - 19968 < 20992  -> true
-    | _ when x - 44032 < 11172  -> true
-    | _ when x - 66560 < 80     -> true
-    // Unified Han ideographs in planes two and three, without unassigned
-    // gaps or compatibility ideographs that normalize to another letter.
-    | _ when x - 131072 < 42720 -> true
-    | _ when x - 173824 < 4382  -> true
-    | _ when x - 178208 < 5774  -> true
-    | _ when x - 183984 < 7473  -> true
-    | _ when x - 191472 < 622   -> true
-    | _ when x - 196608 < 4939  -> true
-    | _ when x - 201552 < 8490  -> true
-    // Armenian, Georgian and Cherokee, including their supplements.
-    | _ when x - 1329 < 38      -> true
-    | 1369                 -> true
-    | _ when x - 1376 < 41 -> true
-    | _ when x - 4256 < 38 -> true
-    | 4295                 -> true
-    | 4301                 -> true
-    | _ when x - 4304 < 43 -> true
-    | _ when x - 4348 < 4  -> true
-    | _ when x - 5024 < 86 -> true
-    | _ when x - 5112 < 6  -> true
-    | _ when x - 7312 < 43 -> true
-    | _ when x - 7357 < 3  -> true
-    // Nuskhuri and Asomtavruli have the same gaps.
-    | _ when x - 11520 < 48 -> lex_name_scalar (4256 + (x - 11520))
-    | _ when x - 43888 < 80 -> true
-    // The ordinals, micro sign and remaining spacing modifier letters.
-    | 170                 -> true
-    | 181                 -> true
-    | 186                 -> true
-    | _ when x - 710 < 12 -> true
-    | 748                 -> true
-    | 750                 -> true
-    | _                   -> x - 736 < 5
-
-// The zeroes of the 76 non-ASCII decimal systems in Unicode 17.0.0.
-// tests/compiler/syntax/composed.lyr checks them against std.text.unicode.
-let lex_decimal : u32 -> bool :=
-  | x -> match x - 2406 with
-    // From Devanagari to Sinhala, ten zeroes lie 128 scalars apart.
-    | offset when offset < 9 * 128 + 10 -> offset % 128 < 10
-    | _                                 -> decimal_range x 0 66
-
-let decimal_range : u32 -> u32 -> u32 -> bool :=
-  | x low high -> match low = high with
-    | true  -> false
-    | false -> (
-      let mid  := (low + high) / 2;
-      let zero := decimal_zero mid;
-      match x with
-        | _ when x < zero      -> decimal_range x low mid
-        | _ when x - zero < 10 -> true
-        | _                    -> decimal_range x (mid + 1) high
-    )
-
-// Two zeroes to a word, each relative to the start of its plane. Pair 13
-// is the first one of plane one. A table of byte strings would allocate
-// at each probe in S0, including on the second reading of a template.
-let decimal_zero : u32 -> u32 :=
-  | i -> (
-    let pair   := decimal_pair (i / 2);
-    let offset := match i % 2 with
-      | 0 -> pair % 65536
-      | _ -> pair / 65536;
-    match i < 26 with
-      | true  -> offset
-      | false -> offset + 65536
-  )
-
-let decimal_pair : u32 -> u32 :=
-  | i -> match i with
-    | 0  -> 1632 + 1776 * 65536
-    | 1  -> 1984 + 3664 * 65536
-    | 2  -> 3792 + 3872 * 65536
-    | 3  -> 4160 + 4240 * 65536
-    | 4  -> 6112 + 6160 * 65536
-    | 5  -> 6470 + 6608 * 65536
-    | 6  -> 6784 + 6800 * 65536
-    | 7  -> 6992 + 7088 * 65536
-    | 8  -> 7232 + 7248 * 65536
-    | 9  -> 42528 + 43216 * 65536
-    | 10 -> 43264 + 43472 * 65536
-    | 11 -> 43504 + 43600 * 65536
-    | 12 -> 44016 + 65296 * 65536
-    | 13 -> 1184 + 3376 * 65536
-    | 14 -> 3392 + 4198 * 65536
-    | 15 -> 4336 + 4406 * 65536
-    | 16 -> 4560 + 4848 * 65536
-    | 17 -> 5200 + 5328 * 65536
-    | 18 -> 5712 + 5824 * 65536
-    | 19 -> 5840 + 5850 * 65536
-    | 20 -> 5936 + 6368 * 65536
-    | 21 -> 6480 + 7152 * 65536
-    | 22 -> 7248 + 7504 * 65536
-    | 23 -> 7584 + 7648 * 65536
-    | 24 -> 8016 + 24880 * 65536
-    | 25 -> 27232 + 27328 * 65536
-    | 26 -> 27472 + 28016 * 65536
-    | 27 -> 52464 + 55246 * 65536
-    | 28 -> 55256 + 55266 * 65536
-    | 29 -> 55276 + 55286 * 65536
-    | 30 -> 57664 + 58096 * 65536
-    | 31 -> 58608 + 58865 * 65536
-    | _  -> 59728 + 64496 * 65536
-
-// The UTF-8 spellings of lex_combining, except CD 8F (U+034F).
-// Test the lead before loading any continuation byte. A search for
-// a mark visits every byte of a name, including continuation bytes.
 let lex_mark : bytes -> u32 -> bool :=
-  | b i -> match source_byte b i with
-    | 204 -> source_byte b (i + 1) - 128 < 64
-    | 205 -> match source_byte b (i + 1) with
-      | 143 -> false
-      | c   -> c - 128 < 48
-    | 227 -> match source_byte b (i + 1) with
-      | 130 -> source_byte b (i + 2) - 153 < 2
-      | _   -> false
-    | _   -> false
-
-// Combining diacritical marks, U+0300 to U+036F, and the combining kana
-// voicing marks U+3099 and U+309A. Each one extends the grapheme before it,
-// so e and U+0301 are one grapheme of two scalars.
-let lex_combining : u32 -> bool :=
-  | x -> match x with
-    | _ when x - 768 < 112 -> true
-    | _                    -> x - 12441 < 2
+  | b i -> span_mark b (i + syntax_source_base)
 
 // The end of the scalar at i, or i itself where no source may hold what stands there:
-// malformed UTF-8 or a control that reorders text. Comments and texts take any other
-// scalar, and names have their own rule above. So this is the only place that decides.
+// malformed UTF-8 or a control that reorders text.
 let lex_source_end : bytes -> u32 -> u32 :=
   | b i -> (
-    let end := lex_sequence_end b i;
-    match end with
-      | _ when end = i -> i
-      | _ when lex_reorders (lex_scalar b i end) -> i
-      | _                                        -> end
+    let (allowed, end) := span_source b (i + syntax_source_base);
+    match allowed with
+      | true  -> end - syntax_source_base
+      | false -> i
   )
 
-// Digits after a point belong to the number, as in 0.0, so 0..10 keeps its
-// dots, and the dot of pair.0 follows a name. An exponent may follow e or
-// E, or in hex p or P.
 let lex_number_end : bytes -> u32 -> u32 :=
+  | b i -> span_number b (i + syntax_source_base) - syntax_source_base
+
+// The radix of the number at i and the offset of its first digit.
+let lex_radix : bytes -> u32 -> (lex_radix_kind, u32) :=
   | b i -> (
-    let (radix, first) := lex_radix b i;
-    let whole := lex_digits_end b first radix;
-    let point := match source_byte b whole with
-      | 46 when lex_figure (source_byte b (whole + 1)) radix ->
-        lex_digits_end b (whole + 1) radix
-      | _                                                    -> whole;
-    let mark := match radix with
-      | 16 -> 112
-      | _  -> 101;
-    let c := source_byte b point;
-    match c with
-      | _ when c = mark      -> lex_exponent_end b point
-      | _ when c = mark - 32 -> lex_exponent_end b point
-      | _                    -> point
+    let (radix, first) := span_radix b (i + syntax_source_base);
+    (radix, first - syntax_source_base)
   )
 
-// The radix of the number at i and its first digit. 0x and a hex digit
-// start a number in radix 16.
-let lex_radix : bytes -> u32 -> (u32, u32) :=
-  | b i -> match source_byte b (i + 1) with
-    | 120 when source_byte b i = 48 -> match i with
-      | _ when lex_figure (source_byte b (i + 2)) 16 -> (16, i + 2)
-      | _                                            -> (10, i)
-    | _                             -> (10, i)
-
-// A digit in radix 10 or 16, where a letter of either case is one.
-let lex_figure : u32 -> u32 -> bool :=
-  | c radix -> match radix with
-    | _ when c - 48 < 10 -> true
-    | 10                 -> false
-    | _ when c - 97 < 6  -> true
-    | _                  -> c - 65 < 6
-
-// Inspect four digits from the low byte up, leaving the first
-// non-digit at the start of the next part of the token.
-let lex_digits_end : bytes -> u32 -> u32 -> u32 :=
-  | b i radix -> match i with
-    | _ when i + 3 < source_length b -> (
-      let word := load_word b (syntax_source_base + i);
-      match radix with
-        | 10 -> (
-          // Subtract 0x30303030. Any borrow only affects bytes
-          // after the first failure, which the scan never tests.
-          let diff := word - 808464432;
-          match true with
-            | _ when 9 < diff % 256         -> i
-            | _ when 9 < diff / 256 % 256   -> i + 1
-            | _ when 9 < diff / 65536 % 256 -> i + 2
-            | _ when 9 < diff / 16777216    -> i + 3
-            | _                             -> lex_digits_end b (i + 4) 10
-        )
-        | _  -> match true with
-          | _ when lex_digit_stop (word % 256) radix         -> i
-          | _ when lex_digit_stop (word / 256 % 256) radix   -> i + 1
-          | _ when lex_digit_stop (word / 65536 % 256) radix -> i + 2
-          | _ when lex_digit_stop (word / 16777216) radix    -> i + 3
-          | _ -> lex_digits_end b (i + 4) radix
-    )
-    | _ when lex_figure (source_byte b i) radix -> lex_digits_end b (i + 1) radix
-    | _                                         -> i
-
-let lex_digit_stop : u32 -> u32 -> bool :=
-  | c radix -> match lex_figure c radix with
-    | true  -> false
-    | false -> true
-
-// An optional sign and digits after the exponent mark at i, or i itself,
-// which leaves the mark out of the number, when no digit follows.
-let lex_exponent_end : bytes -> u32 -> u32 :=
-  | b i -> (
-    let first := match source_byte b (i + 1) with
-      | 43 -> i + 2
-      | 45 -> i + 2
-      | _  -> i + 1;
-    let stop := lex_digits_end b first 10;
-    match stop with
-      | _ when stop = first -> i
-      | _                   -> stop
-  )
+let lex_digits_end : bytes -> u32 -> lex_radix_kind -> u32 :=
+  | b i radix -> span_digits b (i + syntax_source_base) radix - syntax_source_base

@@ -23,6 +23,9 @@ printf C | cat - marked tree > request && lsp_settle < request # accepted
 cat marked tree | next_module > written.lyr
 ```
 
+Five filters do this, and some of them contain modules of Lyren themselves. The
+[S0 of those](../bootstrap/pinned/README.md) stands in the tree.
+
 A form that is not in the table below ends the filter with exit 1 and one line with the
 place of the form, as `unsupported type@40`. The writer never guesses.
 

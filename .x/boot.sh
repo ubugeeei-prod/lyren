@@ -171,6 +171,7 @@ find_previous() {
         ')
     } > "$w/toolchain"
     wait "$sources_job"
+    pins_are_fresh
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 ]] || return 0
     current=$(current_install)
     name=${current##*/}
@@ -193,6 +194,21 @@ find_previous() {
         finish "$prior"
         exit 0
     done
+}
+
+# The filters that lower the modules of the full dialect are made of pinned S0 where they
+# have such modules themselves. This boot cannot lower them anew, so it stops if somebody
+# has edited one without its S0. Each line of sources.sha256 has to be among the sources.
+pins_are_fresh() {
+    local stale
+    stale=$(LC_ALL=C comm -23 lyren/bootstrap/pinned/sources.sha256 "$w/sources")
+    [[ -n $stale ]] || return 0
+    echo 'These modules differ from the S0 in lyren/bootstrap/pinned:' >&2
+    cut -c 67- <<< "$stale" | sed 's/^/  /' >&2
+    echo 'Write it with the tools of the boot before, and then boot again:' >&2
+    # shellcheck disable=SC2016
+    echo '  "$(cat .work/boot-path)" exec --native .x/ci/pins.lyr -- write' >&2
+    exit 1
 }
 
 # Read what takes a while from the disk while the first units come together: the sources,
@@ -227,6 +243,7 @@ source_files() {
     if [[ $host == Darwin-arm64 ]]; then trees+=(.x/lyre)
     else trees+=(.x/ci/.config.lyr); fi
     find "${trees[@]}" -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \
+        -o -name '*.s0' \
         -o -path '.x/*.awk' -o -path 'lyren/build/web/*.js' \
         -o -path 'lyren/build/web/*.d.ts' \) "$@"
 }

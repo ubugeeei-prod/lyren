@@ -42,7 +42,7 @@ the difference from the divisor. The 1,024-digit negative dividend in
 
 The [decimal scanner](rounding/decimal.lyr)
 takes either `e` or `E` followed by an optional sign and at least one digit,
-as in [the lexer](../../lyren/syntax/names.lyr). An incomplete exponent
+as in [the lexer](../../lyren/syntax/scalars/scalars.lyr). An incomplete exponent
 is unsupported. The scanner caps its magnitude at 5,000. Even a 4,096-byte
 source cannot move the point far enough to change the result beyond that
 limit, and the biased position stays positive after skipping leading zeroes.

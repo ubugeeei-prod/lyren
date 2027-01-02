@@ -286,8 +286,9 @@ The token suite uses the source header in [arena.lyr](../../../lyren/syntax/aren
 The CLI, Playground and [case runner](../document/shards.lyr) also compile
 [names.lyr](../../../lyren/syntax/names.lyr), but their source starts at byte
 zero. [links.lyr](../../../lyren/cli/links.lyr) supplies that base, length
-and byte access. A new helper in the scanner must resolve in both layouts,
-even when a reader only calls the name functions.
+and byte access. The rules in [scalars.lyr](../../../lyren/syntax/scalars/scalars.lyr)
+take places in the bytes. Only names.lyr and reorder.lyr add the base, so a new
+function there must resolve in both layouts.
 
 After editing the scanner, run this from the root in Bash on Apple
 silicon with a working local boot. It compiles the current sources using
@@ -312,7 +313,7 @@ check_reader() {
       return 1
     }
 }
-awk '$1 != "full"' "$boot/unit_files/lyr" > "$work/cli.files"
+awk '$1 != "full" && !/[.]s0$/' "$boot/unit_files/lyr" > "$work/cli.files"
 check_reader cli "$boot/bind" "$work/cli.files"
 check_reader playground "$boot/bind" lyren/playground/unit.files
 check_reader imports "$boot/bind" lyren/playground/imports.files

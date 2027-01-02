@@ -15,6 +15,8 @@
 # If there are any such lines the last line is `full`. The text stays the same
 # until a listed file or configuration changes, or a source comes or goes.
 #
+# Modules in lyren/bootstrap/pinned come from the S0 there, also with --raw.
+#
 # With --lowered DIR it keeps the S0 of each such module in DIR under that name, and takes
 # it from there if it finds it. Without a directory of this name it does nothing else.
 # So does the directory lowered in that of --tools, since a suite has no room to name it.
@@ -105,26 +107,15 @@ find_next_tools() {
     if [ -n "$given" ] && [ ! -x "$given/next_module" ] && [ -x "$given/fast/next_module" ]; then
         given="$given/fast"
     fi
-    if [ -n "$given" ] && [ -x "$given/next_module" ]; then
-        printf '%s\n' "$given"
-        return 0
-    fi
-    if [ -n "${LYREN_NEXT_TOOLS:-}" ] && [ -x "$LYREN_NEXT_TOOLS/next_module" ]; then
-        printf '%s\n' "$LYREN_NEXT_TOOLS"
-        return 0
-    fi
-    if [ -n "${LYREN_TOOLS:-}" ] && [ -x "$LYREN_TOOLS/next_module" ]; then
-        printf '%s\n' "$LYREN_TOOLS"
-        return 0
-    fi
-    if [ -f .work/boot-path ]; then
-        driver=$(cat .work/boot-path 2>/dev/null || true)
-        dir=${driver%/lyr}/workspace-tools
-        if [ -n "$driver" ] && [ -x "$dir/next_module" ]; then
+    driver=$(cat .work/boot-path 2>/dev/null || true)
+    for dir in "$given" "${LYREN_NEXT_TOOLS:-}" "${LYREN_TOOLS:-}" \
+        "${driver:+${driver%/lyr}/workspace-tools}"
+    do
+        if [ -n "$dir" ] && [ -x "$dir/next_module" ]; then
             printf '%s\n' "$dir"
             return 0
         fi
-    fi
+    done
     build_next_tools >&2 || return 1
     printf '%s\n' ".work/next-tools"
 }
@@ -492,12 +483,19 @@ function file_name(path) {
     return path
 }
 
+# The file in the tree that keeps the S0 of a module, or nothing.
+function pin_of(path, pin) {
+    pin = "lyren/bootstrap/pinned/" file_name(path)
+    return sub(/[.]lyr$/, ".s0", pin) && exists(pin) ? pin : ""
+}
+
 # Write what the text of the unit comes from.
-function write_list(i, full) {
+function write_list(i, full, pin) {
     for (i = 1; i <= lists; i++) print opened[i] > list_to
     for (i = 1; i <= units; i++) {
         print unit[i] > list_to
-        if (is_full(unit[i])) full = full "full " file_name(unit[i]) "\n"
+        if ((pin = pin_of(unit[i])) != "") print pin > list_to
+        else if (is_full(unit[i])) full = full "full " file_name(unit[i]) "\n"
     }
     if (full != "") print full needs "full" > list_to
     close(list_to)
@@ -629,26 +627,28 @@ END {
     if (modular) check_paths()
     first[files + 1] = blocks + 1
     for (i = 1; i <= files; i++) {
-        if (!raw_mode && is_full(name[i])) {
+        stored = pin_of(name[i])
+        if (stored != "" || !raw_mode && is_full(name[i])) {
             key = file_name(name[i])
             deps = ""
-            dependencies(i)
+            if (stored == "") dependencies(i)
             earlier[module[i]] = i
-            if (lowered != "") {
+            cmd = stored
+            if (stored == "" && lowered != "") {
                 # Close a failed probe before the writer publishes this file.
-                cmd = lowered "/" key
+                cmd = stored = lowered "/" key
                 if (!exists(cmd)) {
                     close(cmd)
                     store = "bash .x/join.sh --store-module " sq(lowered)
                     if (system(store " " sq(tools_dir) " " sq(key) deps) != 0) exit 1
                 }
-            } else {
+            } else if (stored == "") {
                 cmd = "bash .x/join.sh --lower-file " sq(tools_dir) " " sq(name[i]) deps
                 # Some awk versions lose the status of the writer. A unit separator tells it.
                 cmd = cmd " || printf " sq("\\n\\037\\n")
             }
             for (;;) {
-                rc = lowered == "" ? (cmd | getline row) : (getline row < cmd)
+                rc = stored == "" ? (cmd | getline row) : (getline row < cmd)
                 if (rc <= 0) break
                 if (row == "\037") exit 1
                 put(row ~ /^[ \t]*\/\// ? "\n" : row "\n")

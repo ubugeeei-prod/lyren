@@ -101,8 +101,9 @@ retire a route at its last consumer. Require the following evidence.
   from the pinned successor image with C0 tools unavailable. Audit the
   image's origin independently. Trace configuration evaluation, tool builds,
   tests, editor requests, templates and release packaging. Require no
-  active S0 reader, joined S0 unit, full-to-S0 module bridge or S0 code
-  generator, including on a refusal or a cache miss.
+  active S0 reader, joined S0 unit, full-to-S0 module bridge,
+  [pinned S0](../../bootstrap/pinned/README.md) or S0 code generator,
+  including on a refusal or a cache miss.
 
 Retain original inputs and expected observations for historical replay.
 Remove live selection of S0, its templates and bridges with their last

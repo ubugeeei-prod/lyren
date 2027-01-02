@@ -1,0 +1,170 @@
+// Lower the modules whose S0 stands in lyren/bootstrap/pinned with the tools of the boot.
+// These tools contain that S0 themselves, so they have to give it back byte for byte.
+//
+//     lyr exec --native .x/ci/pins.lyr [-- write [MODULE...]]
+//
+// With write their answers take its place, and the modules named here join the others. A
+// module leaves if its S0 is removed before.
+let env.core.(
+  effect.(attempt, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  option.(none, some),
+  result.(err, ok),
+  task.(async),
+  text.(str, string),
+)
+
+let env.std.(
+  fs,
+  host.(
+    arguments, command, exit, failure, print, print_error, reason, success, tool,
+    with_argument, with_environment, with_input, with_variable,
+  ),
+  list,
+  list.(cons, list, nil),
+  process, text,
+)
+
+let home : str := "lyren/bootstrap/pinned"
+
+let table : str := "lyren/bootstrap/pinned/sources.sha256"
+
+// A module in the full dialect and the S0 that the tools make of it.
+let pin := (
+  path : string,
+  code : string,
+)
+
+// Why the pins are not what they have to be.
+let refusal := (
+  | wrong string
+)
+
+let main : () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom :=
+  | () -> match with (attempt refusal) (chosen (arguments ())) with
+    | ok said -> (
+      let _ := print "${said}.\n";
+      success
+    )
+    | err (wrong why) -> (
+      let _ := print_error "pins: ${why}.\n";
+      failure 1
+    )
+
+let chosen :
+  list string ->
+    string / async, fs.read, fs.write, process, alloc, fail oom, fail refusal :=
+  | nil -> check (pinned ())
+  | cons (word, more) -> match string.view word with
+    | "write" -> write (list.append more (pinned ()))
+    | _       -> fail (wrong "Expected nothing, or write and the paths of modules")
+
+let check :
+  list string -> string / async, fs.read, process, alloc, fail oom, fail refusal :=
+  | paths -> (
+    let sums := summed (ref paths);
+    let _    := same table (string.view sums);
+    let from := tools ();
+    let pins := list.map (| path -> lower from path) paths;
+    let _    := list.each compare (ref pins);
+    "The tools of this boot give ${list.size (ref pins)} modules as in ${home}"
+  )
+
+// All tools have given their answers before the first file changes.
+let write :
+  list string ->
+    string / async, fs.read, fs.write, process, alloc, fail oom, fail refusal :=
+  | paths -> (
+    let from := tools ();
+    let pins := list.map (| path -> lower from path) paths;
+    let _    := list.each keep (ref pins);
+    let kept := pinned ();
+    let sums := summed (ref kept);
+    let _    := stored table (string.view sums);
+    "${home} has the S0 of ${list.size (ref kept)} modules"
+  )
+
+// The modules in the dialect whose S0 stands there. The names of these files tell them,
+// so there is none without a sum.
+let pinned : () -> list string / fs.read, alloc, fail oom, fail refusal :=
+  | () -> match fs.glob "*.s0" "${home}" with
+    | err cause -> fail (wrong "${home}: ${reason cause}")
+    | ok files  -> list.map module_of files
+
+let module_of : string -> string / alloc, fail oom :=
+  | file -> match text.cut_last "/" (string.view file) with
+    | none -> file
+    | some (_, name) -> match text.drop_end ".s0" name with
+      | none      -> file
+      | some path -> "${text.replace "+" "/" path}.lyr"
+
+let tools : () -> string / fs.read, alloc, fail oom, fail refusal :=
+  | () -> match fs.read_to_string ".work/boot-path" with
+    | err _  -> fail (wrong "Run ./x boot first")
+    | ok lyr -> match text.cut_last "/" (string.view lyr) with
+      | none           -> fail (wrong "Run ./x boot first")
+      | some (work, _) -> "${work}/workspace-tools"
+
+let lower :
+  ref string -> string -> pin / async, process, alloc, fail oom, fail refusal :=
+  | tools path -> (
+    let start :=
+      tool "bash"
+        |> with_environment
+        |> with_argument ".x/join.sh"
+        |> with_argument "--lower-file"
+        |> with_argument tools
+        |> with_argument path;
+    match process.output start with
+      | ok done when done.status = 0 ∧ 0 < str.len (string.view done.text) ->
+        pin (path := path, code := done.text)
+      | _ -> fail (wrong "${path} cannot become S0")
+  )
+
+let compare : ref pin -> () / fs.read, alloc, fail oom, fail refusal :=
+  | pin -> same (string.view (file_of (string.view pin.path))) (string.view pin.code)
+
+let file_of : str -> string / alloc, fail oom :=
+  | path -> match text.drop_end ".lyr" path with
+    | none      -> "${home}/${path}"
+    | some stem -> "${home}/${text.replace "/" "+" stem}.s0"
+
+let keep : ref pin -> () / fs.write, alloc, fail oom, fail refusal :=
+  | pin -> stored (string.view (file_of (string.view pin.path))) (string.view pin.code)
+
+let same : str -> str -> () / fs.read, alloc, fail oom, fail refusal :=
+  | file wanted -> match fs.read_to_string "${file}" with
+    | ok found when string.view found = wanted -> ()
+    | ok _      -> fail (wrong "${file} differs from what its modules give")
+    | err cause -> fail (wrong "${file}: ${reason cause}")
+
+let stored : str -> str -> () / fs.write, alloc, fail oom, fail refusal :=
+  | file made -> match fs.write_text "${file}" "${made}" with
+    | ok _      -> ()
+    | err cause -> fail (wrong "${file}: ${reason cause}")
+
+// The sums of these modules in the order of the boot, which compares the lines.
+let summed :
+  ref (list string) -> string / async, process, alloc, fail oom, fail refusal :=
+  | paths -> (
+    let sums := match process.output (list.look with_path (tool "sha256sum") paths) with
+      // A Mac has no program of this name.
+      | ok done when done.status = 127 ->
+        text_of (list.look with_path (tool "shasum" |> with_argument "-a256") paths)
+      | ok done when done.status = 0   -> done.text
+      | _ -> fail (wrong "The sums of the modules are missing");
+    text_of (
+      tool "sort"
+        |> with_variable "LC_ALL" "C"
+        |> with_input sums
+    )
+  )
+
+let with_path : command -> ref string -> command / alloc, fail oom :=
+  | start path -> with_argument path start
+
+let text_of : command -> string / async, process, alloc, fail oom, fail refusal :=
+  | start -> match process.output start with
+    | ok done when done.status = 0 -> done.text
+    | _                            -> fail (wrong "The sums of the modules are missing")

@@ -42,6 +42,10 @@ to the same runner.
 [tables](../../tests/compiler/coda/grad/README.md). No boot has these filters, so they go
 beside a copy of `lyr` that ends with the step.
 
+[pins.lyr](pins.lyr) is the step `pins`. It lowers the modules of
+[bootstrap/pinned](../../lyren/bootstrap/pinned/README.md) with the tools of the boot and
+compares the answers with the S0 in that directory. With `write` it replaces them.
+
 ## Conditional proofs
 
 Run `./x theorem_audit --jobs 1` after boot. The `check` job runs this task

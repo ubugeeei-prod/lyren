@@ -43,7 +43,8 @@ this for the generation of the seed and the last one.
 ## Moving the toolchain to Lyren
 
 Use Lyren for new language tools. Keep parsing, type checking, code
-generation and build policy in Lyren.
+generation and build policy in Lyren. The tools that lower a module to S0
+contain such modules themselves, whose [S0 is in the tree](pinned/README.md).
 
 See [retiring S0](../.x/spec/32-toolchain.md#retiring-s0) for the comparisons
 required at each switch and the clean builds with the successor seed.
