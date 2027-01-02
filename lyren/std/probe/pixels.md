@@ -12,25 +12,29 @@ From the repository root, build the complete caller with
 `./x build //std/probe:pixel_probe --profile dev`.
 
 ```lyren
+let env.core.bool.(bool)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, size)
 let env.std.probe.pixels.(difference)
 
 let bytes_per_pixel := 4
 
-let changes : bytes -> bytes -> u32 -> (u32, bytes) :=
+let changes : bytes -> bytes -> u32 -> ((bool, u32), bytes) :=
   | before after tolerance -> (
     let mask := alloc (size before / bytes_per_pixel);
-    let n    := difference before after mask tolerance;
-    (n, mask)
+    (difference before after mask tolerance, mask)
   )
 ```
 
 Use separate buffers. A changed pixel writes 255 at its index in the mask.
 An unchanged pixel writes 0, even if the destination already held a value.
-The result is the changed pixel count. The function returns 4294967295
-before writing if the input sizes differ, a pixel is incomplete, the mask is
-too short or the tolerance exceeds 255.
+The [S0 option](../../modules/README.md#the-border) is a pair. A result of
+`(true, count)` gives the number of changed pixels, including zero for
+empty or identical images. If the input sizes differ, a pixel is incomplete,
+the mask is too short or the tolerance exceeds 255, the flag is false and
+the mask stays untouched. Read the count only when the flag is true.
+The [direct tests](../../../site/tests/pixel_counts.lyr) cover these cases
+before the site build exercises the wire format.
 
 ## Choosing a tolerance
 
