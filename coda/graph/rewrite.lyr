@@ -20,7 +20,9 @@ let env.package.graph.plain
 let env.package.graph.plain.(literal, operands, trace_of)
 let env.package.graph.reduction
 let env.package.graph.regroup
-let env.package.graph.loop_shape.(add, multiply)
+let env.package.graph.loop_shape.(
+  add, jump, jump_args, left_of, multiply, right_of, width
+)
 let env.package.graph.gates
 let env.package.graph.chains
 let env.package.graph.strides
@@ -551,29 +553,13 @@ let given_from : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // The ending of a block, or a function in the place of its tail call.
 let last_code : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
   | b n at to value -> match code.operation b at with
-    | 23 when stand.mark_of b (at + 2) = regroup.with_distance -> (
-      let h := cells.load b (at + 2);
-      distances.enter b n h (cells.load b (number_at h)) to value
-    )
-    | 23 when stand.mark_of b (at + 2) = regroup.with_counter  -> (
-      let h     := cells.load b (at + 2);
-      let test  := cells.load b (flow.ending b h + 2);
-      let d     := stand.definition b test;
-      let i     := cells.load b (d + 2);
-      let limit := cells.load b (d + 4);
-      let place := at + 6 + 2 * (i - flow.first_value b h);
-      let first := cells.load b place;
-      let start := stand.word_of b limit - stand.word_of b first;
-      let end   := code.after_edge b (at + 2);
-      let next  := number b 0 start to
-        |> cell b 23
-        |> cell b (cells.load b (number_at h))
-        |> cell b (cells.load b (at + 4))
-        |> operands b (at + 6) place
-        |> cell b value
-        |> operands b (place + 2) end;
-      (next, value + 1)
-    )
+    | op when op = jump -> match stand.mark_of b (at + width) with
+      | mark when mark = regroup.with_distance -> (
+        let h := left_of b at;
+        distances.enter b n h (cells.load b (number_at h)) to value
+      )
+      | mark when mark = regroup.with_counter  -> counter_entry b at to value
+      | _                                      -> (ending b n at to, value)
     | op when op = chains.switch_op -> match stand.mark_of b at with
       | mark when mark = regroup.with_chain -> match stand.way b n with
         | 0 -> chain_switch b at to value
@@ -586,6 +572,27 @@ let last_code : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
         | false -> graft.tail_call b at g to value
     )
     | _  -> (ending b n at to, value)
+
+let counter_entry : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b at to value -> (
+    let h     := left_of b at;
+    let test  := left_of b (flow.ending b h);
+    let d     := stand.definition b test;
+    let i     := left_of b d;
+    let limit := right_of b d;
+    let place := at + jump_args + width * (i - flow.first_value b h);
+    let first := cells.load b place;
+    let start := stand.word_of b limit - stand.word_of b first;
+    let end   := code.after_edge b (at + width);
+    let next  := number b 0 start to
+      |> cell b jump
+      |> cell b (cells.load b (number_at h))
+      |> cell b (right_of b at)
+      |> operands b (at + jump_args) place
+      |> cell b value
+      |> operands b (place + width) end;
+    (next, value + 1)
+  )
 
 let chain_switch : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
   | b at to value -> (
