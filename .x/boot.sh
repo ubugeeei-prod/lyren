@@ -224,7 +224,8 @@ source_files() {
     # Bash 3.2 makes one string of an array after `local` if it has braces.
     local trees=(.config.lyr .x/called.awk .x/used.awk lyren coda tono)
     # A boot that reuses all tools stops before it links the lyre of a Mac.
-    [[ $host != Darwin-arm64 ]] || trees+=(.x/lyre)
+    if [[ $host == Darwin-arm64 ]]; then trees+=(.x/lyre)
+    else trees+=(.x/ci/.config.lyr); fi
     find "${trees[@]}" -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \
         -o -path '.x/*.awk' -o -path 'lyren/build/web/*.js' \
         -o -path 'lyren/build/web/*.d.ts' \) "$@"
@@ -351,7 +352,7 @@ write_digests() {
     made=("${own[@]}" bind link lyr units/* unit_files/* lowered/*)
     made+=($(find workspace-tools start modules -type f) *.lyr)
     if [[ $host == Darwin-arm64 ]]; then made+=(links/*)
-    else made+=(c0 lower first/*); fi
+    else made+=(c0 lower first/* .config.lyr tool_sizes workspace-tools.sizes.tsv); fi
     if [[ $way == coda ]]; then made+=(coda/*); fi
     mkdir shares
     printf '%s\n' "${made[@]}" | awk -v parts="$jobs" '{ print > ("shares/" NR % parts) }'
@@ -386,8 +387,9 @@ linux_units() {
     first_linker > "$w/link.lyr" & joins+=($!)
     join "${api[@]}" .x/{build_steps,workspace,coda_tools}.lyr \
         .x/{pack,workers,coda_queue,early_tools,reuse}.lyr > "$w/pack.lyr" & joins+=($!)
-    join "${api[@]}" .x/{build_steps,workspace,tool_sizes}.lyr \
-        > "$w/tool_sizes.lyr" & joins+=($!)
+    # Keep the size checker in the CI package when staging its source.
+    # Its text participates in find_previous, but it needs the finished driver.
+    cp .x/ci/.config.lyr .x/tool_sizes.lyr "$w/"
     join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr" & joins+=($!)
     display > "$w/task_display.lyr" & joins+=($!)
     compiler layout_wide "$c/b0_entry.lyr" > "$w/c0_wide.lyr" & joins+=($!)
@@ -433,7 +435,6 @@ else
     seed=$linux_seed
     sum=(sha256sum)
     make=linux_make
-    own+=(tool_sizes)
     step='Joining the first units'
     read_ahead
     linux_units
@@ -452,8 +453,13 @@ fi
 rm -r "$w/slow"
 # A driver locks this file while it runs, and so its install stays.
 : > "$w/workspace-tools/lock"
+if [[ $host != Darwin-arm64 ]]; then
+    step 'Building tool_sizes'
+    # Require direct compilation, even on a boot that used the fallback linker.
+    "$w/lyr" build --frame-room 256 "$w/tool_sizes.lyr" --out "$w/tool_sizes"
+    "$w/tool_sizes" "$w/workspace-tools"
+fi
 write_digests & digests_job=$!
-[[ $host == Darwin-arm64 ]] || "$w/tool_sizes" "$w/workspace-tools"
 step 'Checking lyr tasks'
 "$w/lyr" tasks >/dev/null
 wait "$digests_job"

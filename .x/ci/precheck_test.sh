@@ -59,7 +59,7 @@ MODULE
     dry=true
     printf '%s\0' "$module" "$example" > paths
     check_coda_texts "$graph" < paths > expected
-    [[ $(wc -l < expected) == 2 && ! -e coda_asm ]]
+    [[ $(wc -l < expected) -eq 2 && ! -e coda_asm ]]
     dry=false
     echo 'bad' > unrelated.coda
     printf '%s\0' coda/examples/{gone,link}.coda unrelated.coda > skipped
@@ -113,6 +113,35 @@ test_wasm_tests() (
     grep -Fq 'skipped Wasm command (Node.js unavailable)' <<< "$missing"
 )
 
+# Replay the Linux size check on a Mac without executing the sample images.
+test_tool_sizes() (
+    work=$(mktemp -d "$PWD/.work/precheck-sizes.XXXXXXXX")
+    trap 'rm -r "$work"' EXIT
+    cp .x/ci/.config.lyr .x/tool_sizes.lyr "$work/"
+    "$(cat .work/boot-path)" build --frame-room 256 "$work/tool_sizes.lyr" \
+        --out "$work/tool_sizes"
+    cd "$work"
+    mkdir tools
+    awk -F'"' '/^ *\("[a-z0-9_-]+", [0-9]+\),$/ {
+        split($3, n, " ")
+        printf "4\t%d\t%s\n", n[2] * 1024, $2
+    }' tool_sizes.lyr > expected
+    test -s expected
+    while read -r _ _ name; do printf '\177ELF' > "tools/$name"; done < expected
+    echo metadata > tools/driver.id
+    chmod +x tools/driver.id
+    ./tool_sizes tools
+    cmp expected tools.sizes.tsv
+    printf '\177ELF' > tools/aaa
+    status=0
+    ./tool_sizes tools 2> error || status=$?
+    [[ $status == 1 ]]
+    first=$(head -1 expected | cut -f3)
+    echo "The package goes on with \"aaa\" and .x/tool_sizes.lyr with \"$first\"." > wanted
+    cmp wanted error
+    cmp expected tools.sizes.tsv
+)
+
 test_units() (
     # shellcheck source=.x/ci/precheck.sh
     source .x/ci/precheck.sh
@@ -146,6 +175,7 @@ test_runners() (
 
 if [[ $1 == --darwin ]]; then
     test_units
+    test_tool_sizes
     test_coda_texts
     test_lint_changes
     test_wasm_tests
