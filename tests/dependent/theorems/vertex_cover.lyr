@@ -1,6 +1,6 @@
 let env.core.(
   num.(nat),
-  proof.(elim, refl),
+  proof.(elim, omega, refl),
   universe.(type),
 )
 let env.std.proof.numbers.(otherwise, back, same_number, at_most, at_least)
@@ -15,7 +15,8 @@ let env.sets.(
 // least one is hard to find, but one pass over the edges finds one at most twice as
 // large. It keeps an edge if neither end is in the cover yet, and then puts both ends
 // in. No two kept edges share an end, and each cover has an end of each, so no cover is
-// smaller than half of the greedy one. sets.lyr has the sets and their counts.
+// smaller than half of the greedy one. The rest of a least cover is a largest
+// independent set. sets.lyr has the sets and their counts.
 //
 // Edge e below m goes from u e to v e, both below n.
 let {pub} ends : (nat -> nat) -> (nat -> nat) -> nat -> nat -> type 0 :=
@@ -305,3 +306,88 @@ let {pub} tight :
     | e l -> refl,
     refl,
   )
+
+// The rest of an independent set is a cover, and the rest of a cover is independent
+// (SimpleGraph.isIndepSet_compl_iff_isVertexCover). So a largest independent set and a
+// least cover have n members together (Gallai, 1959).
+let {pub} flip : flag -> flag := elim (| (b : flag) -> flag) on off
+
+// The numbers that s leaves out.
+let {pub} other : (nat -> flag) -> nat -> flag :=
+  | s i -> flip (s i)
+
+let flip_weight : ∀ (b : flag) -> weight b + weight (flip b) = 1 := opaque elim (
+  | (b : flag) -> weight b + weight (flip b) = 1
+) refl refl
+
+let {pub} count_other :
+  ∀ (s : nat -> flag) (n : nat) -> count n s + count n (other s) = n := opaque
+    | s ->
+      elim (| (n : nat) -> count n s + count n (other s) = n) refl (
+        | (n : nat) (r : count n s + count n (other s) = n) ->
+          omega (r, flip_weight (s n))
+      )
+
+let flip_on : ∀ (b : flag) -> (is_on b -> void) -> is_on (flip b) := opaque elim (
+  | (b : flag) -> (is_on b -> void) -> is_on (flip b)
+) (| k -> refl) (| (k : is_on on -> void) -> k refl)
+
+let flip_off : ∀ (b : flag) -> is_on b -> is_on (flip b) -> void := opaque elim (
+  | (b : flag) -> is_on b -> is_on (flip b) -> void
+) (| x y -> x) (| x y -> y)
+
+// s has no edge with both ends in it.
+let {pub} independent :
+  (nat -> nat) -> (nat -> nat) -> nat -> (nat -> flag) -> type 0 :=
+  | u v m s -> ∀ (e : nat) -> e < m -> is_on (both (s (u e)) (s (v e))) -> void
+
+let {pub} free_covers :
+  ∀ (u v : nat -> nat) (m : nat) (s : nat -> flag) ->
+    independent u v m s -> covers u v m (other s) := opaque
+      | u v m s h e l ->
+        elim (
+          | (b : flag) ->
+            (is_on (both b (s (v e))) -> void) ->
+              is_on (either (flip b) (flip (s (v e))))
+        ) (| k -> refl) (| k -> flip_on (s (v e)) k) (s (u e)) (h e l)
+
+let {pub} cover_free :
+  ∀ (u v : nat -> nat) (m : nat) (c : nat -> flag) ->
+    covers u v m c -> independent u v m (other c) := opaque
+      | u v m c h e l ->
+        elim (
+          | (b : flag) ->
+            is_on (either b (c (v e))) -> is_on (both (flip b) (flip (c (v e)))) -> void
+        ) (| x y -> flip_off (c (v e)) x y) (| x y -> y) (c (u e)) (h e l)
+
+// The rest of a largest independent set is a least cover, and the rest of a least
+// cover is a largest independent set.
+let {pub} largest_rest :
+  ∀ (u v : nat -> nat) (n m : nat) (s : nat -> flag) ->
+    (∀ (t : nat -> flag) -> independent u v m t -> count n t ≤ count n s) ->
+    ∀ (c : nat -> flag) -> covers u v m c -> count n (other s) ≤ count n c := opaque
+      | u v n m s g c k ->
+        omega (g (other c) (cover_free u v m c k), count_other s n, count_other c n)
+
+let {pub} least_rest :
+  ∀ (u v : nat -> nat) (n m : nat) (c : nat -> flag) ->
+    (∀ (d : nat -> flag) -> covers u v m d -> count n c ≤ count n d) ->
+    ∀ (t : nat -> flag) -> independent u v m t -> count n t ≤ count n (other c) :=
+  opaque
+    | u v n m c g t k ->
+      omega (g (other t) (free_covers u v m t k), count_other t n, count_other c n)
+
+let {pub} gallai_vertices :
+  ∀ (u v : nat -> nat) (n m : nat) (s c : nat -> flag) ->
+    independent u v m s ->
+    (∀ (t : nat -> flag) -> independent u v m t -> count n t ≤ count n s) ->
+    covers u v m c ->
+    (∀ (d : nat -> flag) -> covers u v m d -> count n c ≤ count n d) ->
+    count n s + count n c = n := opaque
+      | u v n m s c h g k f ->
+        omega (
+          largest_rest u v n m s g c k,
+          least_rest u v n m c f s h,
+          count_other s n,
+          count_other c n,
+        )
