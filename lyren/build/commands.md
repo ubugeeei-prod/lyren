@@ -125,9 +125,15 @@ Pruning and limits ([cli/joined.lyr](../cli/joined.lyr), [cli/named.lyr](../cli/
   `81,920` tokens (`N22`), `65,520` nodes (`N23`, also emitted by checker). Above `96` KiB,
   comment-only program lines (except malformed UTF-8 / [forbidden controls](../.x/spec/03-syntax.md#tokens-and-source-spans)
   reporting `N15`) and unused coverage decls are pruned ([tests/cli/units](../../tests/cli/units)).
-  Multi-file `check` and native builds [process modules separately](../cli/separate.lyr)
-  above the byte limit, when the joined parse runs out of tokens, nodes or
-  [closed module IDs](tests/dialects.lyr) (more than 160 source files), or
+  A file or project target [uses module interfaces](../cli/separate.lyr)
+  for independent imports. The driver prepares the parts once without
+  copying their combined text into a parser request. A package header
+  alone does not count as a provider. A cycle needs a joint termination
+  check. Explicit lists and files with their own module headers keep
+  joint syntax recovery and import suggestions. As in a native build,
+  a joint check splits above the byte limit, when the joined parse runs
+  out of tokens, nodes or [closed module IDs](tests/dialects.lyr)
+  (more than 160 source files), or
   when the group checker exhausts its [4,096 declarations](tests/separate_declarations.lyr)
   or `lsp_settle` its [steps](tests/separate_steps.lyr).
   Each file and its cut with imported interfaces must still fit, including
@@ -158,7 +164,9 @@ well, since [cuts have stubs](../coda/split/README.md#what-another-module-gets) 
 functions. So the room that a program has does not depend on how large the library is that it
 imports. If every provider contributes only text, the root cut can
 [run the whole program](../coda/split/README.md#ownership) with the default
-stack budget. Workspace checks and file checks use the same split limits.
+stack budget. The [small importer test](tests/separate_frames.lyr) checks
+the signature at a call site and an unused private binding in the provider.
+Both checks use the same extraction and selection requests as a large tool.
 `lyr check` takes the modules of the standard library as they are.
 Only those cuts ask `lsp_check M` for type marks. The others use
 `lsp_check C`, keeping the same scope, type, settlement and staging
@@ -175,7 +183,9 @@ reaches the arena of another module. `arena 4294967295` never runs out: each obj
 reaches one, such as that of `env.std.num.limbs`, has a counter of its own.
 
 A cut with `comptime` expressions uses the solution from `lsp_settle u`,
-which admits the generated foreign declarations. On a native build a
+which admits the generated foreign declarations. Requests `U` and `u`
+read the prefix length as a little-endian u32 before the checked image.
+A declaration in the source itself cannot claim an object binding. On a native build a
 successful solution also proves the cut passed settlement. If it stops,
 the driver asks `U` for the reason. Checks still use `U` first for
 warnings. Unstaged cuts only need `U`. Both `next_run S` and `next_run K`

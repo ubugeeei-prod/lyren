@@ -47,6 +47,15 @@ native execution and WASI. In the [dependency replay](../../build/tests/undeclar
 `lyr run --interpret --bin main` prints `42`. Selecting `bare` instead
 rejects the same file with E26 in both run modes.
 
+For a file or project target with independent imports, `lyr check` prepares an
+[interface per module](../../coda/split/README.md). It checks each
+application module with the declarations selected by its imports.
+[Small units](../../build/tests/separate_frames.lyr) use the same
+interfaces as units beyond the parser limits. Standard library modules
+are supplied as dependencies. A cycle keeps its joint termination check.
+Explicit lists and files with their own module headers keep joint
+diagnostics while they fit the parser and checker.
+
 The [driver](../../cli/next.lyr) settles the checked tree before execution.
 The [reference evaluator](../../interpret/) reads the tree and its solution.
 Direct [native](../../cli/program.lyr) and [WASI](../../cli/webassembly.lyr)

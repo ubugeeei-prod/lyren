@@ -1,9 +1,10 @@
 # Modules built apart
 
-[lyr](../../build/commands.md) joins the modules of a program. A program that is too long for
-that is [built apart](../../cli/separate.lyr), one object for each module. `next_split`
-gives each module the interfaces of the others, and `coda_link` puts the objects
-together. Both ways [have to agree](../../.x/spec/32-toolchain.md#modules-built-apart).
+[lyr check](../../build/commands.md) uses `next_split` to give each module the
+interfaces of its imports, even for a small target with a single entry file.
+Native builds can join the modules or [build them apart](../../cli/separate.lyr).
+The linker `coda_link` puts the objects together. Both ways
+[have to agree](../../.x/spec/32-toolchain.md#modules-built-apart).
 
 ## What another module gets
 
@@ -47,6 +48,11 @@ reason:
 Everything else that a caller and its callee agree on is a word at a fixed place or
 follows from the type alone. The [provider in place](../providers.md#the-word-of-the-provider-in-place)
 is such a word: an object always reads it, since the scope can be in another one.
+
+A canonical dictionary has a second lookup key, the head of its type.
+A client of `max` asks for `ord` through the signature. This also selects
+the dictionaries, including `ord_u32`, even when the client names none.
+The checker still chooses the one for the argument type.
 
 ## Tasks
 

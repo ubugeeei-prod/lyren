@@ -267,3 +267,72 @@ let small_inputs : u32 -> u32 -> u32 -> u32 :=
       let _    := save (join dir name) (cat body (digits i) (lf 0));
       cat name (literal "\t") (small_inputs dir body (i + 1))
     )
+
+// No parser limit forces a split here. Check the importer's argument
+// against the signature, and the unused private binding in its own file.
+let check_small_interfaces : u32 -> u32 -> u32 :=
+  | dir check -> (
+    let provider := join dir (literal "kit.lyr");
+    let consumer := join dir (literal "user.lyr");
+    let core     := literal "let env.core.num.(u32)\n";
+    let twice    := literal "let {pub} twice : u32 -> u32 := | n -> n + n\n";
+    let good     := append core twice;
+    let use      := literal "let env.kit.(twice)\nlet main := | () -> twice ";
+    let _        := save provider good;
+    let _        := save consumer (append use (literal "21\n"));
+    let run      := join dir (append check (literal "user.lyr"));
+    let _        := check_result dir run 0;
+    let _        := was_asked dir "next_split" "1\n1\n";
+    let _        := save consumer (append use (literal "\"x\"\n"));
+    let problem  := check_result dir run 1;
+    let _        := ensure (contains (buffer problem) 0 "user.lyr:2:27  error[N30]")
+      "Expected the argument in the importer.\n";
+    let _     := was_asked dir "next_split" "1\n1\n";
+    let _     := save provider (append good (literal "let bad : u32 := \"wrong\"\n"));
+    let alone := check_result dir (join dir (append check (literal "kit.lyr"))) 1;
+    let both  := check_result dir run 1;
+    let _     := ensure (same alone both) "Expected the provider's own error.\n";
+    let _     := was_asked dir "next_split" "1\n1\n";
+    let _     := save provider good;
+    let _     := check_interface_scope dir consumer core run;
+    check_recursive_imports dir consumer core run
+  )
+
+let check_interface_scope : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | dir consumer core run -> (
+    let bad    := literal "let f : u32 -> u32 := foreign (unit := \"p0_1_f\",)\n";
+    let _      := save consumer (cat core (literal "let env.kit.(twice)\n") bad);
+    let denied := check_result dir run 2;
+    let _      := ensure (contains (buffer denied) 0 "user.lyr:3:23  warning[N31]")
+      "Only the generated interface may supply a unit stub.\n";
+    // A generic signature selects the dictionaries of its protocol.
+    let order := literal "let env.std.cmp.(max)\n";
+    let main  := literal "let main : () -> u32 := | () -> max (u32 2) (u32 1)\n";
+    let _     := save consumer (cat core order main);
+    let _     := check_result dir run 0;
+    was_asked dir "next_split" "1\n1\n1\n1\n"
+  )
+
+// The generic middle function cannot hide the return to start across
+// the module boundary. Keep the diagnostic of the joint judgment.
+let check_recursive_imports : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | dir consumer core run -> (
+    let first := literal "let env.b.(pass)\n";
+    let start := literal "let {pub} start : u32 -> u32 := | n -> pass n\n";
+    let via   := literal "let env.c.(again)\nlet {pub} pass := | n -> again n\n";
+    let last  := literal "let env.a.(start)\n";
+    let back  := literal "let {pub} again : u32 -> u32 := | n -> start n\n";
+    let main  := literal "let main := | () -> start 1\n";
+    let _     := save (join dir (literal "a.lyr")) (cat core first start);
+    let _     := save (join dir (literal "b.lyr")) via;
+    let path  := join dir (literal "c.lyr");
+    let _     := save path (cat core last back);
+    let _     := save consumer (append last main);
+    let bad   := check_result dir run 1;
+    let _     := ensure (contains (buffer bad) 0 "c.lyr:3:40  error[N30]")
+      "Expected the unproved call closing the cycle.\n";
+    let done := literal "let {pub} again : u32 -> u32 := | n -> n\n";
+    let _    := save path (append core done);
+    let _    := check_result dir run 0;
+    was_asked dir "next_split" "1\n1\n"
+  )

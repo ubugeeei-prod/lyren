@@ -22,13 +22,16 @@ let most_modules      := 4096
 let unit_import_limit := most_modules - 1
 
 let unit_files : u32 -> bytes :=
+  | files -> unit_from (unit_paths files) 0
+
+let unit_paths : u32 -> bytes :=
   | files -> (
     let count := count_files files 0;
     let _     := match count with
       | 0 -> wants "a source file"
       | _ when most_modules < count -> too_many_files count
       | _                           -> 0;
-    unit_from (named_paths files (alloc (4 * count)) 0) 0
+    named_paths files (alloc (4 * count)) 0
   )
 
 // Refuse before reading any file. Behind the limit the driver could end without a word.
@@ -151,9 +154,13 @@ let tally_bare   := 8
 let tally_expression := 12
 
 // The files that import from env.deps, for ../build/dependencies.lyr.
-let tally_foreign   := 16
+let tally_foreign := 16
 
-let tally_size      := 20
+// Checks also track whether the imports form a cycle. A cycle needs
+// one termination judgment across the modules that take part in it.
+let tally_separate := 20
+
+let tally_size : u32 := tally_separate + 4
 
 let unit_byte_limit := 3000000
 
@@ -338,7 +345,7 @@ let file_search := new (unit_place, bytes, bytes, bytes)
 // it. They end where a file does, so no list is copied again after each of its files.
 let find_files : file_search -> u32 -> u32 -> bytes -> u32 -> bytes -> u32 :=
   | walk n depth lines i known -> (
-    let file_search (_, found, pending, _) := walk;
+    let file_search (place, found, pending, _) := walk;
     match get (lines, i) with
       | 0 -> match depth with
         | 0 -> n
@@ -352,7 +359,10 @@ let find_files : file_search -> u32 -> u32 -> bytes -> u32 -> bytes -> u32 :=
       | _ -> (
         let end := line_end lines i;
         let (more, now) := match has_name known lines i (end - i) with
-          | true  -> (0, known)
+          | true  -> (
+            let _ := note_cycle (tally_of place) pending depth lines i (end - i);
+            (0, known)
+          )
           | false -> find_file walk (n + depth) depth (column lines i) known;
         match more with
           | 0 -> find_files walk n depth lines (end + 1) now
@@ -364,6 +374,26 @@ let find_files : file_search -> u32 -> u32 -> bytes -> u32 -> bytes -> u32 :=
           )
       )
   )
+
+// A shared dependency is already complete. Only an import of a file
+// still on the search stack closes a cycle. Each return position is
+// just past the newline of the import that opened that file.
+let note_cycle : bytes -> bytes -> u32 -> bytes -> u32 -> u32 -> u32 :=
+  | tally pending depth lines i n -> match depth with
+    | 0 -> 0
+    | _ when load_word tally tally_separate = 0 -> 0
+    | _ -> (
+      let end  := load_word pending ((depth - 1) * 20 + 16) - 1;
+      let same := match end with
+        | _ when end < n -> false
+        | _ when end = n -> equal_chunk lines 0 lines i n
+        | _ -> match get (lines, end - n - 1) with
+          | 10 -> equal_chunk lines (end - n) lines i n
+          | _  -> false;
+      match same with
+        | true  -> store_word tally tally_separate 0
+        | false -> note_cycle tally pending (depth - 1) lines i n
+    )
 
 // Save a matching file and return its imports, or 0 if there is no such file. A file for
 // another module leaves no copy, since its bytes do not count.
@@ -386,7 +416,14 @@ let find_file : file_search -> u32 -> u32 -> u32 -> bytes -> (u32, bytes) :=
             let _     := note_foreign (tally_of place) path links;
             let close := match length own with
               | 0 -> header_of module
-              | _ -> literal "";
+              // names_module found the requested name. Its newline
+              // accounts for the last byte when it is the only header.
+              | n when n = length module + 1 -> literal ""
+              | _ -> (
+                // A file can close several modules under different names.
+                let _ := store_word (tally_of place) tally_separate 0;
+                literal ""
+              );
             let at := 20 * depth;
             let _  := store_word pending at path;
             let _  := store_word pending (at + 4) source;
