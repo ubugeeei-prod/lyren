@@ -250,3 +250,113 @@ These are the standalone entries. For example, the packaged
 S0 requests. The workspace labels leave installed tool rebuilds, site
 resolution, separate compilation, other hosts and the two successor
 generations open.
+
+## Checking the Darwin joins
+
+At `7b4a88c618` the Darwin boot retained 95 lists. Replaying the joins
+reproduced every list and every joined text byte for byte. The first
+pass through 33 lists invoked `next_module`. A second join using the same
+lowered files invoked it zero times. These are join observations. They
+do not cover object selection or final linking by the packer.
+
+To repeat the check, boot that revision, keep the installation intact
+and use a separate source archive for edits. Record calls to the five
+module writers in a private copy of `$boot/start` as described
+[above](#observe-actual-filter-calls). Use the original arguments from
+[darwin_paths](../../.x/darwin_units.lyr),
+[the workspace lists](../../.x/workspace.lyr) and
+[the runtime lists](../../.x/build_steps.lyr). Preserve the position of
+`--`. For example, `origins` puts `identity.lyr` **before** that separator.
+Moving it after the separator preserves the path list but changes the
+module boundary and breaks compilation.
+
+For example, from the source archive with absolute paths in `boot` and
+`writers`, repeat the join for the direct Coda producer.
+
+```bash
+mkdir -p .work
+trial=$(mktemp -d "$PWD/.work/producer.XXXXXXXX")
+mkdir "$trial/lowered"
+join_producer() {
+  bash .x/join.sh --tools "$writers" --lowered "$trial/lowered" \
+    --list "$trial/list" lyren/compiler/backends/native/process.lyr \
+    lyren/coda/coda.files > "$trial/unit"
+}
+join_producer
+cmp "$trial/list" "$boot/unit_files/next_coda"
+cmp "$trial/unit" "$boot/units/next_coda"
+"$boot/workspace-tools/c0_wide" < "$trial/unit" > "$trial/image"
+```
+
+Use a separate lowered directory per list. Repeat with an unchanged
+tree, a comment on the final source, the broken declaration from the
+[workspace exercise](#exercise-a-source-change-and-a-refusal) and the
+original source. Keep the lowered files for these S0 entry edits.
+
+- The 75 filters compiled with `c0_wide`. The driver, LSP and editor
+  compiled with `$boot/bind`. All 78 emitted the same bytes on the
+  initial join, reuse, comment edit and restoration. The other 17 lists
+  describe 15 installed texts and two fragments of `lyr-tools`. For
+  those, only the join was checked.
+- The broken declaration caused 70 compiler refusals. In `next_coda`,
+  `coda_lower`, `coda_close`, `coda_finish`, `lsp_check`, `next_load`,
+  `next_generate` and `next_finish`, the
+  [unused declaration pass](../../.x/used.awk) removed it before C0.
+  In each of these eight, inserting `)` immediately after `:=` in the
+  definition of `main` reached C0 and produced E10 with exit status 1.
+- For each of the 33 mixed lists, repeat with **empty** lowered
+  directories for each trial. Edit the first module marked `full PATH`
+  in the list, replacing `+` with `/` to get its path. A comment and
+  subsequent restoration both produced the original joined text via
+  `next_module`. The broken declaration stopped all 33 joins in
+  `next_groups` with exit status 1 before any call to `next_module`.
+
+## File commands under `.x`
+
+Using the same driver and source tree as the
+[workspace products](#which-workspace-products-still-need-s0), build each
+entry below with `lyr build PATH --out PROGRAM`. Use a different output
+path for each entry. Repeat the five edits on the entry itself. These
+results concern file builds, including check programs. They say nothing
+about the programs' runtime inputs.
+
+For 64 entries, the first build and the edit both ran `next_coda`,
+`coda_lower`, `coda_close`, `coda_finish`, `optimize` and `aarch64_macos`.
+
+| Directory under `.x` | Entries |
+| --- | --- |
+| `clean` | `guards.lyr` |
+| `languages` | `check_selection.lyr`, `dialects.lyr`, `languages.lyr` |
+| `lint/core` | The 14 `check_*.lyr` other than `check_rules.lyr`, plus `code_width.lyr`, `lines.lyr`, `order.lyr` and `style.lyr` |
+| `nightly/core` | `check_cases.lyr`, `check_endpoints.lyr`, `check_listings.lyr`, `check_refs.lyr`, `check_replies.lyr` |
+| `profile` | `functions.lyr` |
+| `progress/parse` | All 35 `check_*.lyr` |
+| `wasi` | `generated_copy.lyr` |
+
+Ten more entries started with `next_coda` and `coda_lower`, then ran
+`next_collect`, `next_load`, `next_generate`, `next_finish`, `bind`, `lift`
+and `link` on both builds. The driver reported `through the generator`.
+On a fresh run the failed direct filters all returned `unsupported effects`.
+The presence of `next_coda` in a trace does not establish that the build
+avoided [S0 generation](../generate/README.md).
+
+- `ci/credits.lyr`, `ci/derivatives.lyr`, `ci/fetch.lyr`, `ci/pages.lyr`,
+  `ci/program.lyr`, `ci/wasm_sizes.lyr`
+- `display/launcher/tasks.lyr`, `lint/core/check_rules.lyr`
+- `profile/compare.lyr`, `profile/named.lyr`
+
+All 74 reused the original bytes on the unchanged and restored builds.
+The broken entries all failed with N10 and exit status 1 before either
+backend ran. The previous executable remained on disk.
+
+The [viewer](../../x) and two [nightly checks](../../.x/nightly/README.md)
+need multiple sources. Their isolated entries reported N31 and exit
+status 2. With the five files supplied by the launcher, the viewer built
+through Coda on the first build and the edit. The nightly recipes need
+the original package configuration next to the joined source. Without
+it the S0 reader rejected the packing test with E67 and the dispatch
+test with E10. Both tests passed with the configuration in place.
+
+The file command also rejected `.x/room.lyr` and the 12
+`site/tools` entries as S0. These attempts do not exercise the room task
+or the [Linux site bootstrap](../../site/BOOT.md).
