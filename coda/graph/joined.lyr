@@ -1,5 +1,5 @@
-// Loads that become an input of their block, behind those that it has, see checks.md.
-// loads.lyr finds one for a block, and rewrite.lyr asks here what to write.
+// A load or a running address becomes the last input of a block.
+// loads.lyr or walking.lyr finds it and rewrite.lyr asks here what to write.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
@@ -23,7 +23,7 @@ let env.package.graph.pen.(cell)
 
 let env.package.graph.graft.(number_of, set_number)
 
-// Two bytes for each block: the value of the load plus one, or 0. No function is written
+// Two bytes for each block: the value to replace plus one, or 0. No function is written
 // in place of a call at the same time, so the table of that has the room.
 let loads := stand.grafted
 
@@ -33,7 +33,13 @@ let gifts := loads + 2 * places.block_room
 // The block whose ending is written.
 let source := gifts + 2 * places.block_room
 
+// For one running address, its old number and the literal scale.
+let stride := source + 2
+
 let wanted := 2
+
+// The wire reader accepts up to 128 types or operands on an edge.
+let {pub} most_inputs := 128
 
 let {pub} begin : bytes -> u32 -> u32 :=
   | b count -> (
@@ -42,7 +48,7 @@ let {pub} begin : bytes -> u32 -> u32 :=
     put (b, stand.pairs, 0)
   )
 
-// Ask the ways into block n for what the load v reads.
+// Ask the ways into block n for the value that replaces v.
 let {pub} ask : bytes -> u32 -> u32 -> u32 :=
   | b n v -> cells.store b (loads + 2 * n) (v + 1)
 
@@ -63,7 +69,7 @@ let {pub} answer : bytes -> u32 -> u32 -> u32 -> u32 :=
       | _                    -> give_up b n
   )
 
-// The load of block n becomes an input. Return 1.
+// Replace the instruction at this position with a block input.
 let {pub} take : bytes -> u32 -> u32 :=
   | b at -> (
     let _ := put (b, stand.pairs, wanted);
@@ -71,9 +77,21 @@ let {pub} take : bytes -> u32 -> u32 :=
     1
   )
 
+let {pub} active : bytes -> bool :=
+  | b -> get (b, stand.pairs) = wanted
+
+let {pub} advance : bytes -> u32 -> u32 -> u32 :=
+  | b addr scale -> (
+    let _ := cells.store b stride addr;
+    cells.store b (stride + 2) scale
+  )
+
+let {pub} addends : bytes -> (u32, u32) :=
+  | b -> (number_of b (cells.load b stride), number_of b (cells.load b (stride + 2)))
+
 // How many inputs block n gets.
 let {pub} more : bytes -> u32 -> u32 :=
-  | b n -> match get (b, stand.pairs) = wanted with
+  | b n -> match active b with
     | false -> match stand.marked_loops b with
       | 0 -> 0
       | k when k = writers.fused   -> fusion.extra b n
@@ -87,7 +105,7 @@ let {pub} more : bytes -> u32 -> u32 :=
       | 0 -> 0
       | _ -> 1
 
-// Write the type of the new input and give its number to the load.
+// Write the type of the new input and give its number to the old value.
 let {pub} input : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
   | b n to value -> match more b n with
     | _ when stand.marked_loops b = writers.splits -> splits.inputs b n to value
