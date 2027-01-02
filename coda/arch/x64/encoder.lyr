@@ -185,15 +185,26 @@ let beneath : bytes -> u32 -> u32 -> u32 -> u32 :=
     next
   )
 
+// Group 1 uses the register field to select an arithmetic operation.
+let byte_immediate := 128
+
+let wide_immediate := byte_immediate + 1
+
+let accumulator_form : u32 -> u32 -> bool :=
+  | op x -> match op = wide_immediate with
+    | true  -> x = rax
+    | false -> false
+
 // Add 2 for a short immediate. With imm32, group 1 (0x81) can omit the ModR/M
 // byte on eax or rax. For imul the row is a register and must stay explicit.
 let {pub} on_number : bytes -> u32 -> u32 -> u32 -> place -> u32 -> u32 -> u32 :=
   | b op type r it n to -> match is_short n with
       | true  -> on_it b (op + 2) type r it to |> byte b n
       | false -> match it with
-        | register x -> match op with
-          | 129 when x = rax -> opcode b (prefix_of type 0 0) (5 + 8 * r) to |> word b n
-          | _                -> on_one b op type r x to |> word b n
+        | register x -> match accumulator_form op x with
+          | true  ->
+            opcode b (prefix_of type 0 0) (5 + 8 * r) to |> word b n
+          | false -> on_one b op type r x to |> word b n
         | _          -> on_it b op type r it to |> word b n
 
 // `op x, y` puts the result into x. A comparison only sets the flags.
@@ -224,7 +235,7 @@ let {pub} operation_number :
 // `op [place], #n`, but for a product.
 let {pub} change_number :
   bytes -> words.arithmetic -> u32 -> place -> u32 -> u32 -> u32 :=
-  | b op type it n to -> on_number b 129 type (row_of op) it n to
+  | b op type it n to -> on_number b wide_immediate type (row_of op) it n to
 
 // Arithmetic opcode rows. A product has its own form.
 let {pub} row_of : words.arithmetic -> u32 :=
@@ -406,11 +417,13 @@ let {pub} store_two_bytes_number : bytes -> u32 -> place -> u32 -> u32 :=
   | b n it to -> byte b half_width to |> on_it b 199 0 0 it |> some_bytes b n 2
 
 let {pub} compare_byte : bytes -> place -> u32 -> u32 -> u32 :=
-  | b it n to -> on_it b 128 0 comparison it to |> byte b n
+  | b it n to -> on_it b byte_immediate 0 comparison it to |> byte b n
 
 let {pub} compare_two_bytes : bytes -> place -> u32 -> u32 -> u32 :=
   | b it n to ->
-    byte b half_width to |> on_it b 129 0 comparison it |> some_bytes b n 2
+    byte b half_width to
+      |> on_it b wide_immediate 0 comparison it
+      |> some_bytes b n 2
 
 // `test byte [place], #n` sets the flags of `n and` the lowest byte there.
 let {pub} test_byte : bytes -> place -> u32 -> u32 -> u32 :=

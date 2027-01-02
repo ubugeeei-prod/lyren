@@ -30,17 +30,19 @@ let env.package.arch.segments
 let {pub} defer : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b at stop v i -> match code.form b at with
     | words.pair -> match segments.way b v with
-      | 0 when cells.load b (scales.address v) = 4 -> leave_sum b at v
+      | 0 when cells.load b (scales.address v) = scales.for_add -> leave_sum b at v
       | 0    -> false
       | left -> defer_pair b at stop v i left
     | _          -> false
+
+let no_register := 16
 
 let defer_pair : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b at stop v i left -> (
     let (x, y, _) := parts b at;
     match y with
-      | 16 -> false
-      | _  -> match reaches b (code.after b at) stop v (v + 1) (x, y) (i + 2) with
+      | r when r = no_register -> false
+      | _ -> match reaches b (code.after b at) stop v (v + 1) (x, y) (i + 2) with
         | false -> false
         | true  -> (let _ := cells.store b (scales.address v) left; true)
   )
@@ -49,9 +51,9 @@ let {pub} parts : bytes -> u32 -> (u32, u32, u32) :=
   | b at -> (
     let x := values.register b (cells.load b (at + 2));
     match code.operation b at with
-      | _ when x = 16 -> (16, 16, 0)
+      | _ when x = no_register -> (no_register, no_register, 0)
       | 1 -> (x, values.register b (cells.load b (at + 4)), code.type b at / 2)
-      | _ -> (16, x, scales.factor b at)
+      | _ -> (no_register, x, scales.factor b at)
   )
 
 // A fused reader may copy its other operand before it reads memory.
@@ -70,7 +72,7 @@ let leave_sum : bytes -> u32 -> u32 -> bool :=
   | b at v -> (
     let (base, other) := scales.addends b at;
     match values.register b base with
-      | 16 -> false
+      | r when r = no_register            -> false
       | _ when constants.is_known b base  -> false
       // A sum already left to this one has no value in its assigned register.
       | _ when scales.left_for_add b base -> false
@@ -79,14 +81,17 @@ let leave_sum : bytes -> u32 -> u32 -> bool :=
         | 0 -> hold_for_sum b at v (x, x)
         | _ -> false
       | x -> match values.register b other with
-        | 16 -> false
-        | y  -> hold_for_sum b at v (x, y)
+        | r when r = no_register -> false
+        | y -> hold_for_sum b at v (x, y)
   )
 
 let hold_for_sum : bytes -> u32 -> u32 -> (u32, u32) -> bool :=
   | b at v held -> match literals_pass b (code.after b at) (v + 1) held with
     | false -> false
-    | true  -> (let _ := cells.store b (scales.address v) 5; true)
+    | true  -> (
+      let _ := cells.store b (scales.address v) scales.deferred_add;
+      true
+    )
 
 // Without a spot for its result the `add` writes nothing, and whoever reads that makes
 // it again from the sum, see remat.lyr of the machine. Then the sum has to be there.
