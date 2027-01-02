@@ -72,6 +72,7 @@ checker and are no translations. A comment gives the name in Lean where there is
 | [parity.lyr](parity.lyr) | abstraction.lyr, sets.lyr | The parity analysis of a counter that starts at 0 and adds 2 stops within two rounds, so the counter reaches only even numbers |
 | [rewriting.lyr](rewriting.lyr) | cases.lyr, path.lyr | If two steps from a term can be joined with at most one step after the first, so can any two runs of steps (Church and Rosser), and then terms that are equal by the steps in either direction reach a common term. If no run goes on forever, joined single steps are enough (Newman), but not without that. With either, the normal form of a term does not depend on the order of the steps, as for an evaluator or the rules of an optimizer |
 | [combinators.lyr](combinators.lyr) | rewriting.lyr, cases.lyr, path.lyr | Combinatory logic with S and K (`SKI` of Cslib): K x y steps to x and S x y z to x z (y z). Its terms have no binders, so running them needs no substitution. Yet bracket abstraction turns a term with a variable into one that, applied to a term, runs to the first with the variable replaced (combinatory completeness), which is how Turner compiled lazy functional languages to combinators. Turing's Theta gives each term f a fixed point, since Theta f runs to f (Theta f). Parallel steps have the diamond property (Tait and Martin-Lof), so the steps are confluent (Church and Rosser) and a term has at most one normal form. S and K are not convertible, so combinatory logic is consistent |
+| [normalization.lyr](normalization.lyr) | cases.lyr, path.lyr | Simply typed combinatory logic: K has the types a -> b -> a and S the types (a -> b -> c) -> (a -> b) -> a -> c of Curry, and a variable has the type that a context gives it. A step keeps each type of a term (subject reduction), and each term with a type runs to a normal form (weak normalization), by the reducibility of Tait that Cslib uses for `Stlc.strong_norm`. So typed programs of combinators end with a value of their type. I = S K K has the type a -> a, and a variable applied to itself has no type in any context |
 | [hoare.lyr](hoare.lyr) | sets.lyr | The rules of Hoare derive only valid triples `{p} c {q}` of a language with assignments, sequences, conditionals and while loops: if p holds before c and c ends, q holds after it. With Dijkstra's weakest precondition, which is its own loop invariant, they derive each valid triple (Cook's relative completeness). So a verifier that checks the side conditions of the rules proves what the programs do. Swapping through a third variable swaps, adding m to a sum n times computes n * m, and the rule for assignments holds backwards but not forwards |
 | [octets.lyr](octets.lyr) | cases.lyr | [Chapter 41](../../../lyren/.x/spec/41-semantics.md#first-proof-target) for closed octets and Booleans. Inference after erasure returns the original sort. Successful inference reconstructs a tree with the given erasure and yields a run to a value of the inferred sort. A typed term is a value or steps. Each prefix preserves the inferred sort. A value cannot step. All runs to values agree with direct evaluation of the syntax. Each step has a unique result and reduces the number of additions and choices. Wrapping 255 + 1 gives 0. A literal 256 in the unselected arm prevents typing the whole choice |
 | [type_safety.lyr](type_safety.lyr) | cases.lyr, path.lyr | A term of the typed arithmetic expressions of Pierce, with booleans, numbers, a test and the successor, predecessor and zero test of a number, that has a type is a value or takes a step (progress), and a step keeps its type (preservation). So no run of a term with a type gets stuck, while `succ true` is stuck and has no type. A term has at most one type, a step leads to one term, and a term runs to at most one value. A step back need not keep the type: `if true then 0 else false` steps to 0 but has no type |
@@ -826,6 +827,20 @@ fails, the log shows the first line of the reply of the checker below its name.
   bare numerals such as 1 = 3 is a path in `u32`, which `omega` does not read, and its
   E71 names such a fact since [#11044](https://github.com/lyren-lang/lyren/issues/11044)
   was fixed.
+- **Typed combinators.** normalization.lyr repeats the terms and steps of
+  combinators.lyr, since one request with both files and rewriting.lyr would be longer
+  than 65,535 bytes. `typed g` is a family of types with the context g as a parameter
+  and a constructor for each rule. `good` is defined by recursion on the type, as
+  `Stlc.semanticMap` in Cslib. The terms have no binders, so the method of Tait needs no
+  substitution lemma. Beside normal forms, it needs only that a term is good if it runs
+  to a good one (`expand`). Cslib shows strong normalization of the lambda calculus,
+  which also needs saturated sets. `neutral` holds for a variable applied to terms,
+  whose steps keep the variable at the head, so such a term with a normal form is good
+  at each type. `shape` reads the premises of a typing as in type_safety.lyr, and
+  `split` passes those of an application on. `dom` and `cod` read the parts of a
+  function type, so an equation between the type of S or K and the one of its use gives
+  the types that subject reduction needs. `size` shows that no type is a function type
+  on itself. No typed combinatory logic was found in Mathlib or Cslib.
 - **Programs.** hoare.lyr has a state as a function from the variables, which are
   numbers, to their values, and an expression or a test as a function of the state. So
   an assertion is any property of states, and completeness is relative to what proves

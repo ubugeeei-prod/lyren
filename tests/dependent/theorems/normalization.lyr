@@ -1,0 +1,546 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.std.proof.path.(cong, symm, trans)
+let env.cases.(void, absurd, or, left, right, by_cases)
+
+// Simply typed combinatory logic: S and K have the types of Curry, and the variables
+// take theirs from a context. A step keeps each type of a term (subject reduction), and
+// each term with a type runs to a normal form (weak normalization), by the method of
+// Tait that Cslib uses for the lambda calculus (`Stlc.semanticMap`,
+// `Stlc.strong_norm`): a term is good at the base type if it runs to a normal form, and
+// good at a -> b if it also takes good terms at a to good terms at b. Typed functional
+// programs thus end with a value of their type, while a variable applied to itself has
+// no type.
+// The terms and steps are those of combinators.lyr, repeated here since a request with
+// both files and rewriting.lyr would be too long.
+let {pub} term : type 0 := (
+  | sc
+  | kc
+  | var nat
+  | app (term, term)
+)
+
+let {pub} red : term -> term -> type 0 := (
+  | k_red  {x y : term} : red (app (app (kc, x), y)) x
+  | s_red {x y z : term} :
+    red (app (app (app (sc, x), y), z)) (app (app (x, z), app (y, z)))
+  | on_fun {x w y : term} (red x w) : red (app (x, y)) (app (w, y))
+  | on_arg {x y w : term} (red y w) : red (app (x, y)) (app (x, w))
+)
+
+// Zero or more steps, the last one at the end.
+let {pub} runs : term -> term -> type 0 := (
+  | stay {x : term} : runs x x
+  | more {x y z : term} (runs x y, red y z) : runs x z
+)
+
+let {pub} chain : ∀ (x y z : term) -> runs x y -> runs y z -> runs x z := opaque
+  | x y z s t ->
+    elim (
+      | (y z : term) (t : runs y z) -> runs x y -> runs x z
+    ) (| {y : term} (s : runs x y) -> s) (
+      | {y v z : term} (p : (runs y v, red v z)) (h : runs x y -> runs x v)
+        (s : runs x y) -> more (h s, p.1)
+    ) t s
+
+let {pub} one : ∀ (x y : term) -> red x y -> runs x y :=
+  | x y k -> more (stay, k)
+
+// A map that carries each step carries each run.
+let {pub} lifted :
+  ∀ (g : term -> term) ->
+    (∀ (x y : term) -> red x y -> red (g x) (g y)) ->
+    ∀ (x y : term) -> runs x y -> runs (g x) (g y) := opaque
+      | g l x y s ->
+        elim (
+          | (x y : term) (s : runs x y) -> runs (g x) (g y)
+        ) (| {x : term} -> stay) (
+          | {x v y : term} (p : (runs x v, red v y)) (h : runs (g x) (g v)) ->
+            more (h, l v y p.1)
+        ) s
+
+let {pub} runs_left : ∀ (x w y : term) -> runs x w -> runs (app (x, y)) (app (w, y)) :=
+  | x w y -> lifted (| (t : term) -> app (t, y)) (| a b k -> on_fun k) x w
+
+let {pub} runs_right : ∀ (x y w : term) -> runs y w -> runs (app (x, y)) (app (x, w)) :=
+  | x y w -> lifted (| (t : term) -> app (x, t)) (| a b k -> on_arg k) y w
+
+let {pub} runs_app :
+  ∀ (x w y v : term) -> runs x w -> runs y v -> runs (app (x, y)) (app (w, v)) :=
+  | x w y v s t ->
+    chain (app (x, y)) (app (w, y)) (app (w, v)) (runs_left x w y s) (
+      runs_right w y v t
+    )
+
+// No step leaves n.
+let {pub} normal : term -> type 0 :=
+  | n -> ∀ (y : term) -> red n y -> void
+
+// x runs to a normal form.
+let {pub} norms : term -> type 0 :=
+  | x -> (n : term, runs x n, normal n)
+
+let along : ∀ (p : term -> type 0) (x y : term) -> x = y -> p x -> p y := opaque
+  | p x y e h -> elim (| (z : term) (q : x = z) -> p z) h e
+
+// Holds for S, K and the variables, and fails for an application.
+let atom : term -> type 0 := elim (
+  | (t : term) -> type 0
+) (0 ≤ 0) (0 ≤ 0) (| (n : nat) -> 0 ≤ 0) (| (p : (term, term)) (f g : type 0) -> void)
+
+// Holds for S alone.
+let is_s : term -> type 0 := elim (
+  | (t : term) -> type 0
+) (0 ≤ 0) void (| (n : nat) -> void) (| (p : (term, term)) (f g : type 0) -> void)
+
+// A variable applied to terms.
+let {pub} neutral : term -> type 0 := elim (
+  | (t : term) -> type 0
+) void void (| (n : nat) -> 0 ≤ 0) (| (p : (term, term)) (f g : type 0) -> f)
+
+let fun_part : term -> term := elim (| (t : term) -> term) sc kc (
+  | (n : nat) -> var n
+) (| (p : (term, term)) (f g : term) -> p.0)
+
+let no_step : ∀ (x y : term) -> red x y -> atom x -> void := opaque
+  | x y k ->
+    elim (
+      | (x y : term) (k : red x y) -> atom x -> void
+    ) (| {x y : term} (h : void) -> h) (| {x y z : term} (h : void) -> h) (
+      | {x w y : term} (l : red x w) (r : atom x -> void) (h : void) -> h
+    ) (| {x y w : term} (l : red y w) (r : atom y -> void) (h : void) -> h) k
+
+let atom_normal : ∀ (c : term) -> atom c -> normal c :=
+  | c a y k -> no_step c y k a
+
+// The step of K or of S at the top of p q, or one inside p or q.
+let from_k : term -> term -> type 0 :=
+  | p n -> p = app (kc, n)
+
+let from_s : term -> term -> term -> type 0 :=
+  | p q n -> (
+    x : term,
+    y : term,
+    p = app (app (sc, x), y),
+    n = app (app (x, q), app (y, q)),
+  )
+
+let inside : term -> term -> term -> type 0 :=
+  | p q n -> or (w : term, red p w, n = app (w, q)) (w : term, red q w, n = app (p, w))
+
+// What one step from m can give.
+let {pub} results : term -> term -> type 0 := elim (
+  | (m : term) -> term -> type 0
+) (| (n : term) -> void) (| (n : term) -> void) (| (x : nat) (n : term) -> void) (
+  | (p : (term, term)) (f g : term -> type 0) (n : term) ->
+    or (or (from_k p.0 n) (from_s p.0 p.1 n)) (inside p.0 p.1 n)
+)
+
+let {pub} invert : ∀ (m n : term) -> red m n -> results m n := opaque
+  | m n k ->
+    elim (
+      | (m n : term) (k : red m n) -> results m n
+    ) (| {x y : term} -> left (left refl)) (
+      | {x y z : term} -> left (right (x, y, refl, refl))
+    ) (| {x w y : term} (l : red x w) (h : results x w) -> right (left (w, l, refl))) (
+      | {x y w : term} (l : red y w) (h : results y w) -> right (right (w, l, refl))
+    ) k
+
+// t u is normal if t and u are and t is neither K x nor S x y.
+let app_normal :
+  ∀ (t u : term) ->
+    normal t -> normal u -> (∀ (n : term) -> from_k t n -> void) ->
+    (∀ (q n : term) -> from_s t q n -> void) -> normal (app (t, u)) :=
+  | t u nt nu hk hs y k ->
+    by_cases void (invert (app (t, u)) y k) (
+      | (o : or (from_k t y) (from_s t u y)) ->
+        by_cases void o (| (e : from_k t y) -> hk y e) (
+          | (e : from_s t u y) -> hs u y e
+        )
+    ) (
+      | (o : inside t u y) ->
+        by_cases void o (| (b : (w : term, red t w, y = app (w, u))) -> nt b.0 b.1.0) (
+          | (b : (w : term, red u w, y = app (t, w))) -> nu b.0 b.1.0
+        )
+    )
+
+let atom_app : ∀ (c u : term) -> atom c -> normal u -> normal (app (c, u)) :=
+  | c u a h ->
+    app_normal c u (atom_normal c a) h (| n e -> along atom c (app (kc, n)) e a) (
+      | q n e -> along atom c (app (app (sc, e.0), e.1.0)) e.1.1.0 a
+    )
+
+let s_two_normal :
+  ∀ (x y : term) -> normal x -> normal y -> normal (app (app (sc, x), y)) :=
+  | x y h l ->
+    app_normal (app (sc, x)) y (atom_app sc x refl h) l (
+      | n e -> along is_s sc kc (cong fun_part e) refl
+    ) (| q n e -> along atom sc (app (sc, e.0)) (cong fun_part e.1.1.0) refl)
+
+let atom_norms : ∀ (c x : term) -> atom c -> norms x -> norms (app (c, x)) :=
+  | c x a h -> (app (c, h.0), runs_right c x h.0 h.1.0, atom_app c h.0 a h.1.1)
+
+let s_norms : ∀ (x y : term) -> norms x -> norms y -> norms (app (app (sc, x), y)) :=
+  | x y h l -> (
+    app (app (sc, h.0), l.0),
+    runs_app (app (sc, x)) (app (sc, h.0)) y l.0 (runs_right sc x h.0 h.1.0) l.1.0,
+    s_two_normal h.0 l.0 h.1.1 l.1.1,
+  )
+
+// A step keeps a variable at the head.
+let red_neutral : ∀ (x y : term) -> red x y -> neutral x -> neutral y := opaque
+  | x y k ->
+    elim (
+      | (x y : term) (k : red x y) -> neutral x -> neutral y
+    ) (| {x y : term} (h : void) -> absurd (neutral x) h) (
+      | {x y z : term} (h : void) -> absurd (neutral (app (app (x, z), app (y, z)))) h
+    ) (
+      | {x w y : term} (l : red x w) (r : neutral x -> neutral w) (h : neutral x) -> r h
+    ) (
+      | {x y w : term} (l : red y w) (r : neutral y -> neutral w) (h : neutral x) -> h
+    ) k
+
+let runs_neutral : ∀ (x y : term) -> runs x y -> neutral x -> neutral y := opaque
+  | x y s ->
+    elim (
+      | (x y : term) (s : runs x y) -> neutral x -> neutral y
+    ) (| {x : term} (h : neutral x) -> h) (
+      | {x v y : term} (p : (runs x v, red v y)) (r : neutral x -> neutral v)
+        (h : neutral x) -> red_neutral v y p.1 (r h)
+    ) s
+
+// A variable applied to terms with normal forms has one.
+let neutral_norms :
+  ∀ (t u : term) -> neutral t -> norms t -> norms u -> norms (app (t, u)) :=
+  | t u h a b -> (
+    app (a.0, b.0),
+    runs_app t a.0 u b.0 a.1.0 b.1.0,
+    app_normal a.0 b.0 a.1.1 b.1.1 (
+      | n e -> along neutral a.0 (app (kc, n)) e (runs_neutral t a.0 a.1.0 h)
+    ) (
+      | q n e ->
+        along neutral a.0 (app (app (sc, e.0), e.1.0)) e.1.1.0 (
+          runs_neutral t a.0 a.1.0 h
+        )
+    ),
+  )
+
+let {pub} ty : type 0 := (
+  | base
+  | arrow (ty, ty)
+)
+
+// The types of Curry for K and S, and those of the context g for the variables.
+let {pub} typed :=
+  | (g : nat -> ty) : (term -> ty -> type 0) -> (
+    | t_var {n : nat} : typed g (var n) (g n)
+    | t_k   {a b : ty} : typed g kc (arrow (a, arrow (b, a)))
+    | t_s {a b c : ty} :
+      typed g sc (arrow (arrow (a, arrow (b, c)), arrow (arrow (a, b), arrow (a, c))))
+    | t_app {x y : term} {a b : ty} (typed g x (arrow (a, b)), typed g y a) :
+      typed g (app (x, y)) b
+  )
+
+// Good at the base type: a normal form. Good at a -> b: also a good result for each
+// good argument.
+let {pub} good : ty -> term -> type 0 := elim (| (a : ty) -> term -> type 0) norms (
+  | (p : (ty, ty)) (f h : term -> type 0) (t : term) -> (
+    norms t,
+    ∀ (u : term) -> f u -> h (app (t, u)),
+  )
+)
+
+let {pub} good_norms : ∀ (a : ty) (t : term) -> good a t -> norms t := opaque
+  | a ->
+    elim (| (a : ty) -> ∀ (t : term) -> good a t -> norms t) (| t h -> h) (
+      | (p : (ty, ty)) (f : ∀ (t : term) -> good p.0 t -> norms t)
+        (g : ∀ (t : term) -> good p.1 t -> norms t) (t : term) (h : good (arrow p) t) ->
+          h.0
+    ) a
+
+let back : ∀ (t w : term) -> runs t w -> norms w -> norms t :=
+  | t w s h -> (h.0, chain t w h.0 s h.1.0, h.1.1)
+
+// A term that runs to a good one is good.
+let {pub} expand : ∀ (a : ty) (t w : term) -> runs t w -> good a w -> good a t := opaque
+  | a ->
+    elim (
+      | (a : ty) -> ∀ (t w : term) -> runs t w -> good a w -> good a t
+    ) (| t w s h -> back t w s h) (
+      | (p : (ty, ty)) (f : ∀ (t w : term) -> runs t w -> good p.0 w -> good p.0 t)
+        (g : ∀ (t w : term) -> runs t w -> good p.1 w -> good p.1 t) (t w : term)
+        (s : runs t w) (h : good (arrow p) w) -> (
+          back t w s h.0,
+          (| u k -> g (app (t, u)) (app (w, u)) (runs_left t w u s) (h.1 u k)),
+        )
+    ) a
+
+// A variable applied to terms with normal forms is good at each type.
+let {pub} neutral_good : ∀ (a : ty) (t : term) -> neutral t -> norms t -> good a t :=
+  opaque
+    | a ->
+      elim (
+        | (a : ty) -> ∀ (t : term) -> neutral t -> norms t -> good a t
+      ) (| t n h -> h) (
+        | (p : (ty, ty)) (f : ∀ (t : term) -> neutral t -> norms t -> good p.0 t)
+          (g : ∀ (t : term) -> neutral t -> norms t -> good p.1 t) (t : term)
+          (n : neutral t) (h : norms t) -> (
+            h,
+            (| u k -> g (app (t, u)) n (neutral_norms t u n h (good_norms p.0 u k))),
+          )
+      ) a
+
+let {pub} good_k : ∀ (a b : ty) -> good (arrow (a, arrow (b, a))) kc :=
+  | a b -> (
+    (kc, stay, atom_normal kc refl),
+    (
+      | x h -> (
+        atom_norms kc x refl (good_norms a x h),
+        (
+          | y l ->
+            expand a (app (app (kc, x), y)) x (one (app (app (kc, x), y)) x k_red) h
+        ),
+      )
+    ),
+  )
+
+// S x y z is good when x, y and z are good at the types that S asks for.
+let s_applied :
+  ∀ (a b c : ty) (x y z : term) ->
+    good (arrow (a, arrow (b, c))) x -> good (arrow (a, b)) y -> good a z ->
+    good c (app (app (app (sc, x), y), z)) :=
+  | a b c x y z h l m ->
+    expand c (app (app (app (sc, x), y), z)) (app (app (x, z), app (y, z))) (
+      one (app (app (app (sc, x), y), z)) (app (app (x, z), app (y, z))) s_red
+    ) ((h.1 z m).1 (app (y, z)) (l.1 z m))
+
+let {pub} good_s :
+  ∀ (a b c : ty) ->
+    good (arrow (arrow (a, arrow (b, c)), arrow (arrow (a, b), arrow (a, c)))) sc :=
+  | a b c -> (
+    (sc, stay, atom_normal sc refl),
+    (
+      | x h -> (
+        atom_norms sc x refl (good_norms (arrow (a, arrow (b, c))) x h),
+        (
+          | y l -> (
+            s_norms x y (
+              good_norms (arrow (a, arrow (b, c))) x h
+            ) (good_norms (arrow (a, b)) y l),
+            (| z m -> s_applied a b c x y z h l m),
+          )
+        ),
+      )
+    ),
+  )
+
+// Each term is good at each of its types.
+let {pub} sound : ∀ (g : nat -> ty) (x : term) (a : ty) -> typed g x a -> good a x :=
+  opaque
+    | g x a d ->
+      elim (| (x : term) (a : ty) (d : typed g x a) -> good a x) (
+        | {n : nat} ->
+          neutral_good (g n) (var n) refl (var n, stay, atom_normal (var n) refl)
+      ) (| {a b : ty} -> good_k a b) (| {a b c : ty} -> good_s a b c) (
+        | {x y : term} {a b : ty} (p : (typed g x (arrow (a, b)), typed g y a))
+          (f : good (arrow (a, b)) x) (h : good a y) -> f.1 y h
+      ) d
+
+// Weak normalization: a term with a type runs to a normal form.
+let {pub} normalizing :
+  ∀ (g : nat -> ty) (x : term) (a : ty) -> typed g x a -> norms x :=
+  | g x a d -> good_norms a x (sound g x a d)
+
+let k_at : ∀ (g : nat -> ty) (a b : ty) -> typed g kc (arrow (a, arrow (b, a))) :=
+  | g a b -> t_k
+
+let s_at :
+  ∀ (g : nat -> ty) (a b c : ty) ->
+    typed g sc (arrow (arrow (a, arrow (b, c)), arrow (arrow (a, b), arrow (a, c)))) :=
+  | g a b c -> t_s
+
+// I = S K K has the type a -> a.
+let {pub} i_typed :
+  ∀ (g : nat -> ty) (a : ty) -> typed g (app (app (sc, kc), kc)) (arrow (a, a)) :=
+  | g a ->
+    t_app (t_app (s_at g a (arrow (a, a)) a, k_at g a (arrow (a, a))), k_at g a a)
+
+let size : ty -> nat := elim (| (a : ty) -> nat) 0 (
+  | (p : (ty, ty)) (m n : nat) -> m + n + 1
+)
+
+// No type is a function type on itself.
+let cyclic : ∀ (c b : ty) -> arrow (c, b) = c -> void :=
+  | c b e -> omega (cong size e)
+
+// What a type of m tells about the parts of m.
+let shape : (nat -> ty) -> term -> ty -> type 0 :=
+  | g ->
+    elim (| (m : term) -> ty -> type 0) (
+      | (a : ty) -> (
+        p : ty,
+        q : ty,
+        r : ty,
+        a = arrow (arrow (p, arrow (q, r)), arrow (arrow (p, q), arrow (p, r))),
+      )
+    ) (
+      | (a : ty) -> (p : ty, q : ty, a = arrow (p, arrow (q, p)))
+    ) (| (n : nat) (a : ty) -> a = g n) (
+      | (p : (term, term)) (f h : ty -> type 0) (a : ty) -> (
+        c : ty,
+        typed g p.0 (arrow (c, a)),
+        typed g p.1 c,
+      )
+    )
+
+let shaped : ∀ (g : nat -> ty) (m : term) (a : ty) -> typed g m a -> shape g m a :=
+  opaque
+    | g m a d ->
+      elim (
+        | (m : term) (a : ty) (d : typed g m a) -> shape g m a
+      ) (| {n : nat} -> refl) (| {a b : ty} -> (a, b, refl)) (
+        | {a b c : ty} -> (a, b, c, refl)
+      ) (
+        | {x y : term} {a b : ty} (p : (typed g x (arrow (a, b)), typed g y a))
+          (f : shape g x (arrow (a, b))) (h : shape g y a) -> (a, p.0, p.1)
+      ) d
+
+// The premises of a typing of x y.
+let split :
+  ∀ (g : nat -> ty) (x y : term) (a : ty) (r : type 0) ->
+    typed g (app (x, y)) a ->
+    (∀ (c : ty) -> typed g x (arrow (c, a)) -> typed g y c -> r) -> r :=
+  | g x y a r d k ->
+    k (
+      shaped g (app (x, y)) a d
+    ).0 (shaped g (app (x, y)) a d).1.0 (shaped g (app (x, y)) a d).1.1
+
+let twice :
+  ∀ (g : nat -> ty) (n : nat) (c b : ty) ->
+    typed g (var n) (arrow (c, b)) -> typed g (var n) c -> void :=
+  | g n c b d e ->
+    cyclic c b (trans (shaped g (var n) (arrow (c, b)) d) (symm (shaped g (var n) c e)))
+
+// A variable applied to itself has no type in any context: its type would be a function
+// type on itself.
+let {pub} no_self_application :
+  ∀ (g : nat -> ty) (n : nat) (b : ty) -> typed g (app (var n, var n)) b -> void :=
+  | g n b d -> split g (var n) (var n) b void d (| c l m -> twice g n c b l m)
+
+let dom : ty -> ty := elim (| (a : ty) -> ty) base (| (p : (ty, ty)) (m n : ty) -> p.0)
+
+let cod : ty -> ty := elim (| (a : ty) -> ty) base (| (p : (ty, ty)) (m n : ty) -> p.1)
+
+let carry : ∀ (p : ty -> type 0) (a b : ty) -> a = b -> p a -> p b := opaque
+  | p a b e h -> elim (| (c : ty) (q : a = c) -> p c) h e
+
+// K x y and x have the same types.
+let k_fit :
+  ∀ (g : nat -> ty) (x : term) (a c e : ty) ->
+    shape g kc (arrow (e, arrow (c, a))) -> typed g x e -> typed g x a :=
+  | g x a c e h d ->
+    carry (| (t : ty) -> typed g x t) e a (
+      trans (cong dom h.1.1) (symm (cong (| (t : ty) -> cod (cod t)) h.1.1))
+    ) d
+
+// S x y z and x z (y z) have the same types.
+let s_fit :
+  ∀ (g : nat -> ty) (x y z : term) (a c e f : ty) ->
+    shape g sc (arrow (f, arrow (e, arrow (c, a)))) -> typed g x f -> typed g y e ->
+    typed g z c -> typed g (app (app (x, z), app (y, z))) a :=
+  | g x y z a c e f h dx dy dz ->
+    carry (
+      | (t : ty) -> typed g (app (app (x, z), app (y, z))) t
+    ) h.1.1.0 a (symm (cong (| (t : ty) -> cod (cod (cod t))) h.1.1.1)) (
+      t_app (
+        t_app (
+          carry (| (t : ty) -> typed g x t) f (
+            arrow (h.0, arrow (h.1.0, h.1.1.0))
+          ) (cong dom h.1.1.1) dx,
+          carry (| (t : ty) -> typed g z t) c h.0 (
+            cong (| (t : ty) -> dom (cod (cod t))) h.1.1.1
+          ) dz,
+        ),
+        t_app (
+          carry (| (t : ty) -> typed g y t) e (arrow (h.0, h.1.0)) (
+            cong (| (t : ty) -> dom (cod t)) h.1.1.1
+          ) dy,
+          carry (| (t : ty) -> typed g z t) c h.0 (
+            cong (| (t : ty) -> dom (cod (cod t))) h.1.1.1
+          ) dz,
+        ),
+      )
+    )
+
+// A step keeps each type of a term (subject reduction).
+let {pub} kept :
+  ∀ (g : nat -> ty) (x y : term) ->
+    red x y -> ∀ (a : ty) -> typed g x a -> typed g y a := opaque
+      | g x y k ->
+        elim (
+          | (x y : term) (k : red x y) -> ∀ (a : ty) -> typed g x a -> typed g y a
+        ) (
+          | {x y : term} (a : ty) (d : typed g (app (app (kc, x), y)) a) ->
+            split g (app (kc, x)) y a (typed g x a) d (
+              | c l m ->
+                split g kc x (arrow (c, a)) (typed g x a) l (
+                  | e n o -> k_fit g x a c e (shaped g kc (arrow (e, arrow (c, a))) n) o
+                )
+            )
+        ) (
+          | {x y z : term} (a : ty) (d : typed g (app (app (app (sc, x), y), z)) a) ->
+            split g (app (app (sc, x), y)) z a (
+              typed g (app (app (x, z), app (y, z))) a
+            ) d (
+              | c l m ->
+                split g (app (sc, x)) y (arrow (c, a)) (
+                  typed g (app (app (x, z), app (y, z))) a
+                ) l (
+                  | e n o ->
+                    split g sc x (arrow (e, arrow (c, a))) (
+                      typed g (app (app (x, z), app (y, z))) a
+                    ) n (
+                      | f p q ->
+                        s_fit g x y z a c e f (
+                          shaped g sc (arrow (f, arrow (e, arrow (c, a)))) p
+                        ) q o m
+                    )
+                )
+            )
+        ) (
+          | {x w y : term} (l : red x w) (r : ∀ (a : ty) -> typed g x a -> typed g w a)
+            (a : ty) (d : typed g (app (x, y)) a) ->
+              split g x y a (typed g (app (w, y)) a) d (
+                | c m n -> t_app (r (arrow (c, a)) m, n)
+              )
+        ) (
+          | {x y w : term} (l : red y w) (r : ∀ (a : ty) -> typed g y a -> typed g w a)
+            (a : ty) (d : typed g (app (x, y)) a) ->
+              split g x y a (typed g (app (x, w)) a) d (| c m n -> t_app (m, r c n))
+        ) k
+
+let {pub} kept_runs :
+  ∀ (g : nat -> ty) (x y : term) ->
+    runs x y -> ∀ (a : ty) -> typed g x a -> typed g y a := opaque
+      | g x y s ->
+        elim (
+          | (x y : term) (s : runs x y) -> ∀ (a : ty) -> typed g x a -> typed g y a
+        ) (| {x : term} (a : ty) (d : typed g x a) -> d) (
+          | {x v y : term} (p : (runs x v, red v y))
+            (h : ∀ (a : ty) -> typed g x a -> typed g v a) (a : ty) (d : typed g x a) ->
+              kept g v y p.1 a (h a d)
+        ) s
+
+// A term with a type runs to a normal form with the same type.
+let {pub} typed_normal :
+  ∀ (g : nat -> ty) (x : term) (a : ty) ->
+    typed g x a -> (n : term, runs x n, normal n, typed g n a) :=
+  | g x a d -> (
+    (normalizing g x a d).0,
+    (normalizing g x a d).1.0,
+    (normalizing g x a d).1.1,
+    kept_runs g x (normalizing g x a d).0 (normalizing g x a d).1.0 a d,
+  )

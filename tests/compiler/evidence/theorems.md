@@ -51,6 +51,7 @@ must fail in its last line:
 | `reject/simply_typed` | E38 at progress for a term with free variables, although the variable 0 has the type Bool where the context gives it Bool and is stuck (`free`) |
 | `reject/lwe` | E38 at the ciphertext of 0 from the first and the last sample of the noisy key as one of 0, although their errors 9 and 9 add up to 18, which is above 10 (`noisy`) |
 | `reject/combinators` | E38 at `refl` for a count of 0 of the variable 0 in [1] (0 1), although bracket abstraction removes only the variable it abstracts, so 0 occurs there once (`fresh`) |
+| `reject/normalization` | E38 at `t_k` for K with the type a -> b -> b, although K x y steps to x, so K has the type a -> b -> a (`k_at`) |
 | `reject/crdt` | E38 at a replica above another one as if it were where the other one is, although a counter that got no state is below one that got a state |
 | `reject/bisimulation` | E38 at `refl` for coffee from the way to tea_only, the move after the coin that no bisimulation of the two vending machines can match |
 | `reject/hennessy_milner` | E38 at the formula of both drinks after the coin for the second machine, although it chooses the drink when it takes the coin (`eager_not`) |
