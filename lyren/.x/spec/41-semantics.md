@@ -137,3 +137,62 @@ trap and live obligations. For lowering connect the erased machine to
 relation, including finite internal steps and a well-founded stutter
 measure. A proved pure fragment cannot certify an imported foreign call.
 Publish the strongest verified fragment, listing omitted rules explicitly.
+
+## Theorem ledger
+
+[Schema 1](theorems.json) records claims in dependency order. A claim names
+its kind, exact statement, fragment and rule IDs. A rule ID names a
+definition in the fragment's model. Read a dependent type in that file's
+scope, including its private definitions. For example, `result` packages a
+finite run, a typing derivation and a value witness. `outcome` adds equality
+of observations. Neither type identifies a compiler implementation.
+
+A fragment lists its features, exclusions, universe and transparency policy.
+Each claim lists earlier claim IDs in `depends_on`. These edges connect the
+published results. The proof unit and its imports also bind the private
+lemmas between them. The [assumption audit](../../compiler/dependent/modules.md#assumption-audits)
+checks all declarations, including those absent from the graph.
+
+| Status | Evidence for this claim |
+| --- | --- |
+| `stated` | A target with no replayable evidence yet |
+| `conditional` | A derivation under the named trust or model hypotheses |
+| `finite_replay` | Exactly the listed cases and observations |
+| `machine_checked` | Independent replay of the statement and its proof dependencies |
+| `unsupported` | A boundary outside the certified fragment |
+
+No edge copies a status. Keep admitted Lyren declarations, metatheory axioms
+and external hypotheses separate. Empty axiom lists do not remove trust in
+the checker. The constructive target permits no admitted Lyren axioms.
+No entry in this edition has an independent certificate. The
+[second kernel experiment](https://github.com/lyren-lang/lyren/issues/8198)
+and [package law checks](https://github.com/lyren-lang/lyren/issues/11221)
+have separate scopes. Neither grants blanket coverage of a fragment.
+
+Resolve paths from the repository root at `revision`. Each entry in `inputs`
+pins a Git blob. The same revision pins the checker source and driver.
+`imports` records direct module edges in the proof, excluding built-in
+`env.core` primitives, which belong to the checker's trusted base. A
+missing input, changed resolution, stale statement, unknown rule, cycle or
+failed replay invalidates the affected entry and all its dependents.
+Report invalidation separately from the recorded evidence.
+
+### Replaying the octet fragment
+
+Use a driver built from the recorded revision. Run from the repository root.
+
+```sh
+src=tests/dependent/theorems/octets.lyr
+ledger=$(mktemp)
+lyr check --dependent "$src"
+lyr types --dependent --allow-axioms package "$src" > "$ledger"
+lyr check --dependent --verify-ledger "$ledger" "$src"
+```
+
+Both assumption columns must be `-` on every row. Compare each named
+declaration with the pinned source as well. The displayed type can be
+abbreviated. Inventing an assumption for `root.agreement` must fail
+[ledger verification](../../compiler/dependent/modules.md#verify-a-saved-ledger).
+[Suite 92](../../../tests/compiler/evidence/theorems.md) also checks the
+false literal claim. [Suite 45](../../../tests/compiler/judgments/README.md)
+compares concrete executions. Neither suite certifies the production checker.
