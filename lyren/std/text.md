@@ -158,7 +158,7 @@ let append : string -> str -> string / alloc, fail oom :=
 
 ### One spelling for each text
 
-`text.nfc` produces a `normalized` value usable for bytewise map keys ([map.md](map.md)): already-NFC inputs return `unchanged` (zero-copy loan); others copy the unchanged prefix and normalize linearly (100–200 ns/char on Linux x86-64 NFD, even with thousands of marks; may grow length, e.g., U+0958 -> 2 chars; fails with `oom` if out of space). `as_str` lends a view tied to `normalized`. Because the checker does not yet hide public constructors (`unchanged`, `rewritten`), construct `normalized` only via `nfc` (or recheck `is_nfc`); the [full profile](../.x/spec/49-unicode.md#normalized-views) makes constructors private.
+`text.nfc` produces a `normalized` value usable for bytewise map keys ([map.md](map.md)): already-NFC inputs return `unchanged` (zero-copy loan); others copy the unchanged prefix and normalize linearly (100–200 ns/char on Linux x86-64 NFD, even with thousands of marks; may grow length, e.g., U+0958 -> 2 chars; fails with `oom` if out of space). `as_str` lends a view tied to `normalized`. Its constructors [stay in the module](../.x/spec/18-interfaces.md#types-without-their-constructors), so only `nfc` makes a `normalized`.
 
 ### Choosing storage for NFC
 

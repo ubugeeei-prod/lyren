@@ -127,8 +127,8 @@ let undecided : u32 -> u32 -> bool :=
 // which reads its places through shared loans, fields of a record in place
 // as well, so r.title in a hole leaves r where it is. Its value renders as
 // text: an integer in decimal, as R220 renders a sum, a truth value as
-// true or false, and text as it is, as R221 renders a nested string. No
-// other type renders in this fragment. Numerals alone are an int there,
+// true or false, a character as its UTF-8 and text as it is, as R221 renders a nested
+// string. No other type renders in this fragment. Numerals alone are an int there,
 // since nothing after the hole can fix their type. The text is read after every hole
 // has run. A call has dropped what was lent to it by then, so a loan of that is
 // unsupported.
@@ -153,6 +153,7 @@ let renders : bytes -> bytes -> u32 -> bool :=
       | _ when integer_type e shown -> true
       | _ when float_type e shown   -> type_first e shown = 0
       | _ when kind = type_bool     -> true
+      | _ when kind = type_char     -> true
       | _ when kind = type_string   -> lend_place b e inner
       | _ when kind = type_str      -> true
       | _ when kind = type_ref  -> match lent with
@@ -165,6 +166,7 @@ let renders : bytes -> bytes -> u32 -> bool :=
           false
         )
       | _ when lent = type_bool -> true
+      | _ when lent = type_char -> true
       | _ -> (
         let _ := match load_word e hidden_hole with
           | 0 -> store_word e hidden_hole shown
@@ -172,6 +174,26 @@ let renders : bytes -> bytes -> u32 -> bool :=
         false
       )
   )
+
+// Whether chapter 14 renders no value of this type, so that the hole is an error. A
+// number that this fragment cannot show yet, or a loan of one, is unsupported instead.
+let never_shown : bytes -> u32 -> bool :=
+  | e shown -> match type_kind e shown with
+    | kind when kind = type_unit    -> true
+    | kind when kind = type_nominal -> true
+    | kind when kind = type_option  -> true
+    | kind when kind = type_arrow   -> true
+    | kind when kind = type_future  -> true
+    | kind when kind = type_cell    -> true
+    | kind when kind = type_record  -> true
+    | kind when kind = type_slice   -> true
+    | kind when kind = type_box     -> true
+    | kind when kind = type_vec     -> true
+    | kind when kind = type_result  -> true
+    | kind when kind = type_sum     -> true
+    | kind when kind = type_product -> true
+    | kind when kind = type_array   -> true
+    | _                             -> false
 
 let defer_text : bytes -> bytes -> u32 -> u32 -> escapes -> u32 :=
   | b e i end named -> (
@@ -185,7 +207,7 @@ let defer_text : bytes -> bytes -> u32 -> u32 -> escapes -> u32 :=
 
 // Check the parts of a literal in source order, its text from i and its
 // holes from hole on, and return the offset of the first hole that does
-// not render, plus one, or zero. Such a hole is unsupported, so an error
+// not render, plus one, or zero. Such a hole may be unsupported, so an error
 // in any later part wins over it. Each hole must end past the parts
 // before it, so holes linked into a ring, which only a crafted image
 // holds, stop at the first one met again. No chapter says what a hole of a
@@ -227,9 +249,10 @@ let text_literal : bytes -> bytes -> u32 -> u32 -> u32 :=
     let unrendered := match source_byte b start with
       | 114 -> 0
       | _   -> text_parts b e holes (start + 1) (node_end b node - 1) 0 named;
-    let _ := match unrendered with
+    let shown := load_word e hidden_hole;
+    let _     := match unrendered with
       | 0 -> 0
-      | _ -> note_reason e reason_shown (load_word e hidden_hole) 0;
+      | _ -> note_reason e reason_shown shown 0;
     let _ := store_word e hidden_hole around;
     match holes with
       | _ when elaborate_failed e -> 0
@@ -244,12 +267,18 @@ let text_literal : bytes -> bytes -> u32 -> u32 -> u32 :=
       )
       | _ when is_octets e ty ->
         unsupported e missing_expression (node_start b holes)
-      | _ when 0 < unrendered -> unsupported e missing_expression (unrendered - 1)
-      | _ -> (
-        let _ := check_served_text b e node start;
-        let _ := add_effect_word e (text_row b e node);
-        ty
-      )
+      | _ when unrendered = 0 -> owned_literal b e node ty
+      | _ when shown = 0           -> unsupported e missing_expression (unrendered - 1)
+      | _ when never_shown e shown -> reject_rule e rule_type (unrendered - 1)
+      | _                          -> unsupported e missing_expression (unrendered - 1)
+  )
+
+// A literal with holes requests the storage of a new text.
+let owned_literal : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node ty -> (
+    let _ := check_served_text b e node (node_start b node);
+    let _ := add_effect_word e (text_row b e node);
+    ty
   )
 
 // The type of a literal where nothing expects one, chapter 14. It borrows from the

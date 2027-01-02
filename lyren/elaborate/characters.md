@@ -31,7 +31,7 @@ and any other scalar as its escape.
   width from 21 bits, or from 22 with a sign. `u8 'a'` is unsupported, as is `char 97`,
   since not every number is a scalar.
 - A pattern matches one character, and a match needs an arm for the rest.
-- A hole of a text shows no character yet.
+- A hole of a text shows a character as its UTF-8, so `"${'🍵'}"` has four bytes.
 
 The settling filter writes the answer `char_form`, so the evaluator and the generator
 keep a character in one word of 21 bits. [values.lyr](../interpret/values.lyr) and

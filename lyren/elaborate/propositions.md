@@ -312,6 +312,9 @@ unsupported `expression`:
 When the program runs, `cast h t` is `t`. [erased_casts.lyr](../syntax/erased_casts.lyr)
 opens the calls for the evaluator, the generator and Coda. It has no scopes, so a unit that
 also uses the name `cast` for something else is unsupported there.
+[erased_indices.lyr](../syntax/erased_indices.lyr) does the same for the index that the
+clause of a type takes, as in `| (n : nat) -> new u32`, for the evaluator and the
+generator. Coda does not have it yet.
 
 An equation of types, as in `(h @ 0 : u32 = u32)`, is the type of an input and nothing
 more. No argument proves it yet.

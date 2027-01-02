@@ -1,0 +1,176 @@
+// A type such as
+//
+//   let token :=
+//     | (n : nat) -> new u32
+//
+// has an index that says nothing about the words of its values. So where the program
+// runs, token is new u32, token 2 (u32 3) is token (u32 3) and the type token 2 is token.
+//
+// A tree does not say what a name means. So this holds only if the name stands at the
+// head of an application wherever the unit has it. A local of that name leaves the type
+// as it is, and the tool refuses the unit.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The code of new, which the generator has no name for, see words.lyr.
+let nominal_word_code := 11
+
+let erase_indices : bytes -> u32 -> u32 :=
+  | b root -> match root with
+    | 0 -> 0
+    | _ -> erase_declared b root (first_child b root)
+
+let erase_declared : bytes -> u32 -> u32 -> u32 :=
+  | b root declaration -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let name  := first_child b declaration;
+      let value := next_sibling b name;
+      let _     := match indexed_body b value with
+        | 0    -> 0
+        | body -> match stands_free b name root with
+          | true  -> 0
+          | false -> (
+            let inputs := first_child b (first_child b (first_child b value));
+            let count  := index_inputs b inputs 0;
+            let _      := set_sibling b name body;
+            let _      := drop_indices b name count syntax_node_base;
+            bare_types b name count syntax_node_base
+          );
+      erase_declared b root (next_sibling b declaration)
+    )
+
+// The new t of a declaration whose only clause has indexes as its inputs, or zero.
+let indexed_body : bytes -> u32 -> u32 :=
+  | b value -> (
+    let clause  := first_child b value;
+    let header  := first_child b clause;
+    let body    := next_sibling b header;
+    let carrier := second_child b body;
+    match node_kind b value with
+      | kind when opposite (kind = tree_clauses) -> 0
+      | _ when 0 < next_sibling b clause         -> 0
+      | _ when opposite (node_kind b header = tree_patterns) -> 0
+      | _ when index_inputs b (first_child b header) 0 = 0   -> 0
+      | _ when opposite (node_kind b body = tree_apply)      -> 0
+      | _ when opposite (denoted_word b (first_child b body) = nominal_word_code) -> 0
+      | _ when 0 < next_sibling b carrier -> 0
+      | _ when 0 < next_sibling b body    -> 0
+      | _                                 -> body
+  )
+
+// How many inputs (n : t) there are, or zero if one has another form.
+let index_inputs : bytes -> u32 -> u32 -> u32 :=
+  | b pattern count -> match pattern with
+    | 0 -> count
+    | _ when opposite (node_kind b pattern = tree_group) -> 0
+    | _ when in_braces b pattern -> 0
+    | _ when opposite (node_kind b (first_child b pattern) = tree_ascription) -> 0
+    | _ -> index_inputs b (next_sibling b pattern) (count + 1)
+
+// Whether the name stands anywhere in these siblings but at the head of an application
+// or as the name of a declaration.
+let stands_free : bytes -> u32 -> u32 -> bool :=
+  | b name node -> match node with
+    | 0 -> false
+    | _ when named_as b name node -> true
+    | _ -> (
+      let first := first_child b node;
+      let kind  := node_kind b node;
+      let skips := match named_as b name first with
+        | false -> false
+        | true  -> match kind = tree_apply with
+          | true  -> true
+          | false -> kind = tree_declaration;
+      let behind := match skips with
+        | true  -> next_sibling b first
+        | false -> first;
+      match stands_free b name behind with
+        | true  -> true
+        | false -> stands_free b name (next_sibling b node)
+    )
+
+let named_as : bytes -> u32 -> u32 -> bool :=
+  | b name node -> match node_kind b node = tree_name with
+    | false -> false
+    | true  -> spelled_same b name node
+
+let drop_indices : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b name count node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let head  := first_child b node;
+      let given := next_sibling b head;
+      let _     := match node_kind b node with
+        | kind when opposite (kind = tree_apply) -> 0
+        | _ when opposite (named_as b name head) -> 0
+        | _ -> match behind_indices b given count with
+          | 0     -> 0
+          | value -> set_sibling b head value;
+      drop_indices b name count (node + 20)
+    )
+
+// The last argument, if exactly count arguments stand before it, or zero.
+let behind_indices : bytes -> u32 -> u32 -> u32 :=
+  | b argument count -> match argument with
+    | 0 -> 0
+    | _ when in_braces b argument -> 0
+    | _ -> match count with
+      | 0 -> match next_sibling b argument with
+        | 0 -> argument
+        | _ -> 0
+      | _ -> behind_indices b (next_sibling b argument) (count - 1)
+
+// The types that the source writes: in signatures, behind a colon, as results and as
+// the payloads of a sum. Elsewhere token n is a pattern.
+let bare_types : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b name count node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let first := match node_kind b node with
+        | 11 -> second_child b node
+        | 15 -> first_child b node
+        | 19 -> first_child b node
+        | 24 -> first_child b node
+        | _  -> 0;
+      let _ := bare_heads b name count first;
+      bare_types b name count (node + 20)
+    )
+
+let bare_heads : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b name count node -> match node with
+    | 0 -> 0
+    | _ -> (
+      let head := first_child b node;
+      let _    := match indexes b name count node with
+        | true  -> name_onto b node head
+        | false -> bare_heads b name count head;
+      bare_heads b name count (next_sibling b node)
+    )
+
+let indexes : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b name count node -> (
+    let head := first_child b node;
+    match node_kind b node = tree_apply with
+      | false -> false
+      | true  -> match named_as b name head with
+        | false -> false
+        | true  -> fills b (next_sibling b head) count
+  )
+
+// Whether there are exactly count arguments.
+let fills : bytes -> u32 -> u32 -> bool :=
+  | b argument count -> match argument with
+    | 0                -> count = 0
+    | _ when count = 0 -> false
+    | _                -> fills b (next_sibling b argument) (count - 1)
+
+// Put a name in the place of a node.
+let name_onto : bytes -> u32 -> u32 -> u32 :=
+  | b node name -> (
+    let _ := store_word b node (load_word b name);
+    let _ := store_word b (node + 4) (load_word b (name + 4));
+    let _ := store_word b (node + 8) (load_word b (name + 8));
+    store_word b (node + 12) (first_child b name)
+  )

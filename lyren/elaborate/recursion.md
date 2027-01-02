@@ -153,7 +153,8 @@ An `async` function keeps its locals and what is left to do in a state, and whoe
 | --- | --- |
 | `1 + (future (down (n - 1))).await`, `(down (n - 1); 3)`, below `with defer`, `with scope` or an argument | `rejected frame` at the `.await` or the call |
 | `down (n - 1)` or `(future (down (n - 1))).await` in the [returned place](#coinductive-productivity) | Accepted. It takes the state of its caller |
-| In a future with a name, or one that `spawn`, `join` or `race` takes | Accepted here even with work left. The [target rule](../.x/spec/28-computation.md#boxed-futures) requires a cut in every retained cycle ([#10069](https://github.com/lyren-lang/lyren/issues/10069)) |
+| `let t := future (down (n - 1))` with `t.await` later in the same block | As if the future stood at the `.await` (EFF.TASK.867) |
+| In a future that `spawn`, `join` or `race` takes, or one whose name goes elsewhere | Accepted here even with work left. The [target rule](../.x/spec/28-computation.md#boxed-futures) requires a cut in every retained cycle ([#10069](https://github.com/lyren-lang/lyren/issues/10069)) |
 
 A row of `async` that is only inferred, an owner that is dropped behind a call in the returned place, and a member used as a value are not seen. The lowering refuses what is left ([task_recursion](../../tests/compiler/coda/next/program_refusals.txt)).
 
