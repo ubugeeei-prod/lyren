@@ -39,6 +39,16 @@ A top-level single-clause function omitting its result type (`let name_of := | (
 
 Partial applications retain given loans; closures retain captured loans; futures retain loans until awaited or dropped. Consuming a captured place transfers ownership instead of lending; reading a copyable part (`v.count`, `v[0]`) borrows `v` while in scope and leaves with a copy.
 
+Dropping a closure that owns a pending future also drops the future. This
+counts as a use of the future's loans, even if nobody calls the closure.
+For example, `let q := future (size h)` borrows `h`. With
+`let f := | () -> q.await`, moving `h` while `f` still owns `q` is an error.
+Calling `f ()` first ends that loan. A partial application that owns `q`
+has the same duty. A separate borrow used only in the closure body can
+end earlier. See
+[MEM.BORROW.271–274](../.x/tests/ownership/borrows/held.lyr) and
+[the rule for dropping a pending future](../.x/spec/26-destruction.md#loans-of-results-callbacks-and-failures).
+
 - **Re-entry**: because closures may run multiple times, captured loans must survive the whole body (`| () -> size v + edit x` is an ownership error at `x`, as is `future (size v + shut x)`; sequential `| () -> size x + edit x` is fine).
 - **Call/await results**: calling a closure or awaiting a future keeps only the body result's loans (unless the result holds a function returning a future, which keeps the outer loans). `join (f, g)` keeps each child's loans in its component; `race (f, g)` unions both; tasks match their futures.
 - **Exclusive capture**: functions returning an exclusive loan of captures or mutating captures (`| () -> bump x`) borrow themselves exclusively per call ([chapter 28](../.x/spec/28-computation.md#functions)): results cannot overlap (`both f f` and concurrent `future (f ())` fail), though sequential calls and outliving the function work.
