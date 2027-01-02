@@ -7,10 +7,15 @@
 // Only a call in the place that the function returns can take the state of its caller,
 // and so can the future that is awaited there.
 //
+// A future that is not awaited where it is made has the state of a call in it. Whoever
+// awaits it by its name has that one within its own state too. A box cuts this, since
+// only its handle is held. So a name stands for such a future only if its value is one
+// without a box around it, or another such name.
+//
 // This looks at rows that the source writes. It does not see an owner that is dropped
-// behind such a call, nor a member that is used as a value. A call in a future that has
-// a name, or that a scope takes, is let through as well: nothing yet can store the
-// states of any number of tasks, and env.std.process starts them this way.
+// behind such a call, nor a member that is used as a value, nor a future that a call
+// gives back or a product holds. A future that a scope, a join or a race takes is let
+// through as well: env.std.process starts its programs this way.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -20,6 +25,27 @@ let word_async := 14
 
 // This rule stands behind that of destructors.lyr.
 let rule_frame := 20
+
+// The `future e` around the call at hand and where its `.await` is, or 0.
+let group_future_at := group_retained_base
+
+let group_await_at  := group_retained_base + 4
+
+// The nearest future around the call that is not awaited where it is made, or 0.
+let group_kept_at := group_retained_base + 8
+
+// How many such futures have the state of a member, and the last of them.
+let holder_count_at := group_retained_base + 12
+
+let holder_base     := group_retained_base + 16
+
+let holder_limit    := 32
+
+// What a name has in place of a size if its value has such a state. No input has it.
+let size_held := 8
+
+let clear_retained : bytes -> u32 :=
+  | g -> clear_words g group_future_at holder_base
 
 let member_waits : bytes -> u32 -> bool :=
   | g index -> has_flag g index flag_waits
@@ -61,11 +87,63 @@ let keeps_caller : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e g callee returned -> match true with
     | _ when 0 < returned -> false
     | _ when opposite (member_waits g callee) -> false
-    | _ when is_kept_future g                 -> false
     | _ -> match member_waits g (load_word g 48) with
       | false -> false
-      | true  ->
-        opposite (spawns_apart b e (first_child b (declaration_value e callee)) false)
+      | true  -> match first_child b (declaration_value e callee) with
+        | body when spawns_apart b e body false -> false
+        | _                                     -> opposite (note_holder g)
+
+// The nearest future that waits for its own await holds the state of the call, if there
+// is one. Return whether there is.
+let note_holder : bytes -> bool :=
+  | g -> match load_word g group_kept_at with
+    | 0    -> false
+    | made -> (
+      let count := load_word g holder_count_at;
+      let _     := store_word g (holder_base + count % holder_limit * 4) made;
+      let _     := store_word g holder_count_at (count + 1);
+      true
+    )
+
+// Whether one of the last futures, the newest first, is this one.
+let is_holder : bytes -> u32 -> u32 -> bool :=
+  | g made back -> (
+    let count := load_word g holder_count_at;
+    match back with
+      | _ when back = holder_limit     -> false
+      | _ when opposite (back < count) -> false
+      | _ when load_word g (holder_base + (count - back - 1) % holder_limit * 4) = made
+        -> true
+      | _ -> is_holder g made (back + 1)
+  )
+
+// Whether an expression gives a future that holds the state of a member, once it has
+// been walked. A sequence gives its last part, a match one of its arms, and a name what
+// its binding took.
+let gives_holder : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e g node -> (
+    let inner := alone b node;
+    let first := first_child b inner;
+    match node_kind b inner with
+      | 1  -> size_unless b e g inner 0 = size_held
+      | 7  -> is_holder g inner 0
+      | 10 -> gives_holder b e g (last_sibling b first)
+      | 17 -> arms_give_holder b e g (first_child b (next_sibling b first))
+      | _  -> false
+  )
+
+let arms_give_holder : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e g arm -> match arm with
+    | 0 -> false
+    | _ -> match gives_holder b e g (last_sibling b (first_child b arm)) with
+      | true  -> true
+      | false -> arms_give_holder b e g (next_sibling b arm)
+
+// The size that a pattern binds: that of the value, or the mark of such a future.
+let bound_size : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e g value -> match gives_holder b e g value with
+    | true  -> size_held
+    | false -> size_at b e g value
 
 // Whether a member hands tasks to the scope of its caller, at this node of its body or
 // behind it. Then the call has a verdict of its own, see submissions.lyr.
@@ -93,12 +171,6 @@ let spawns_inside : bytes -> bytes -> u32 -> bool -> bool :=
     | false -> false
     | true  -> ascended e (spawns_apart b e (first_child b node) arms)
 
-// Whether the call stands in a future that is not awaited where it is made.
-let is_kept_future : bytes -> bool :=
-  | g -> match load_word g group_future_at with
-    | 0 -> false
-    | _ -> load_word g group_await_at = 0
-
 // Whether the values of the group whose calls are read may go on forever. Its members
 // then have a place that they return, as those of a group that can stop do.
 let group_yields : bytes -> bool :=
@@ -118,7 +190,14 @@ let walk_awaited : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let made := first_child b node;
     let work := future_work b e (alone b made);
     match work with
-      | 0 -> walk b e g made
+      | 0 -> (
+        let _ := walk b e g made;
+        match returned with
+          | 0 when gives_holder b e g made -> match note_holder g with
+            | true  -> 0
+            | false -> reject_rule e rule_frame (node_end b made)
+          | _                              -> 0
+      )
       | _ -> (
         let _ := carry_place g work returned;
         walk_future b e g made (alone b made) (node_end b made)
@@ -130,11 +209,16 @@ let walk_future : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e g node made at -> (
     let around := load_word g group_future_at;
     let before := load_word g group_await_at;
+    let kept   := load_word g group_kept_at;
     let _      := store_word g group_future_at made;
     let _      := store_word g group_await_at  at;
-    let _      := walk b e g node;
-    let _      := store_word g group_future_at around;
-    store_word g group_await_at before
+    let _      := match at with
+      | 0 -> store_word g group_kept_at made
+      | _ -> 0;
+    let _ := walk b e g node;
+    let _ := store_word g group_future_at around;
+    let _ := store_word g group_await_at  before;
+    store_word g group_kept_at kept
   )
 
 let walk_applied : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=

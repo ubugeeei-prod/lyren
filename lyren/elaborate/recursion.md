@@ -153,11 +153,15 @@ An `async` function keeps its locals and what is left to do in a state, and whoe
 | --- | --- |
 | `1 + (future (down (n - 1))).await`, `(down (n - 1); 3)`, below `with defer`, `with scope` or an argument | `rejected frame` at the `.await` or the call |
 | `down (n - 1)` or `(future (down (n - 1))).await` in the [returned place](#coinductive-productivity) | Accepted. It takes the state of its caller |
-| In a future with a name, or one that `spawn`, `join` or `race` takes | Accepted here even with work left. The [target rule](../.x/spec/28-computation.md#boxed-futures) requires a cut in every retained cycle ([#10069](https://github.com/lyren-lang/lyren/issues/10069)) |
+| `let later := future (down (n - 1));`, then `1 + later.await`, also by another name for it, a part of a product or a future around that await | `rejected frame` at the `.await` |
+| The same with `later.await` in the returned place, or without an await | Accepted |
+| In a future that `spawn`, `join` or `race` takes | Accepted here even with work left. The [target rule](../.x/spec/28-computation.md#boxed-futures) requires a cut in every retained cycle ([#10069](https://github.com/lyren-lang/lyren/issues/10069)) |
 
-A row of `async` that is only inferred, an owner that is dropped behind a call in the returned place, and a member used as a value are not seen. The lowering refuses what is left ([task_recursion](../../tests/compiler/coda/next/program_refusals.txt)).
+A name counts if its value is such a future, a sequence or a match that gives one, or another such name. A box around the future cuts the cycle.
 
-Examples: [EFF.TASK.885–890](../.x/tests/effects/tasks/retention.lyr).
+A row of `async` that is only inferred, an owner that is dropped behind a call in the returned place, a member used as a value, and a future that a lambda gives back are not seen. The lowering refuses what is left ([task_recursion](../../tests/compiler/coda/next/program_refusals.txt)).
+
+Examples: [EFF.TASK.867 and 885–890](../.x/tests/effects/tasks/retention.lyr), and [826–832](../.x/tests/effects/tasks/held_futures.lyr) for names.
 
 ## Tasks for the scope of a caller
 
