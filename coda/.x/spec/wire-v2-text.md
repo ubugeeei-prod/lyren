@@ -194,7 +194,7 @@ operands in record order separated by commas.
 | --- | --- | --- |
 | Int conversions | `wrap %a`, `zext %a`, `sext %a` | `i32`, `i64`, `i64` |
 | Float conversions (F1) | `bits %a`, `fbits %a`, `u2f.f32 %a`, `u2f.f64 %a`, `s2f.f32 %a`, `s2f.f64 %a`, `widen %a`, `narrow %a`, `f2u.i32 %a`, `f2u.i64 %a`, `f2s.i32 %a`, `f2s.i64 %a` | Matching word/float |
-| Calls & refs | `@f(%a, %b)`, `%p := &@f`, `(%p)(%a, %b)` | Callee results / `fn` ref |
+| Calls & refs | `@f(%a, %b)`, `%p := &@f`, `(%p)(%a, %b)`, `%a := addr_of @f` | Callee results / `fn` ref / `i64` |
 | Flat memory | `ld8 [%a]`, `ld16 [%a]`, `ld32 [%a]`, `ld64 [%a]`, `st8 [%a], %v`, `st16 [%a], %v`, `st32 [%a], %v`, `st64 [%a], %v`, `mcpy [%dst], [%src], %n`, `mfill [%dst], %v, %n` | `ld8..32`: `i32` (zero-ext), `ld64`: `i64`, stores/bulk: none |
 | Actions & charges | `read`, `write %b`, `send %fd, [%a], %n`, `stop %c`, `chk %c`, `spend <n>`, `enter <n>`, `leave <n>`, `room` | `read`/`send`/`room`: `i32`, others: none |
 | Flat F3 | `ald.<W>.<ord> [%a]`, `ast.<W>.<ord> [%a], %v`, `armw.<op>.<W>.<ord> [%a], %v`, `acas.<W>.<yes>.<no> [%a], %e, %n`, `fence.<ord>`, `spawn @f(<args>)`, `join %h`, `wait [%a], %b, %t`, `wake [%a], %k` | `spawn` gives an i32 handle, `join` consumes it, `wait` and `wake` give i32. `W` in `i8`/`i16`/`i32`/`i64`; `ord` in `rlx`/`acq`/`rel`/`ar`/`sc`; `acas` returns `(old, ok: i32)` |
