@@ -130,8 +130,9 @@ These rules differ from those of a member:
 
 - Only the libraries of the package count. Its programs, suites and
   [generators](generated.md) are left out, so nothing of it runs in a build. A library
-  whose source comes from a generator needs that file in its repository. C code cannot come
-  along, since an [object](objects.md) needs its generator. A program that calls it stops.
+  whose source comes from a generator needs that file in its repository. An
+  [object](objects.md) cannot come along, since it needs its generator. A program that
+  needs one stops.
 - A package without a [dialect](commands.md#dialects) of its own is in the full one,
   whatever the workspace around it says.
 - `lyr lint` and `lyr fmt` leave its files alone.
