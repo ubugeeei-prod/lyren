@@ -69,11 +69,33 @@ and its rules must occur in the live module. Removing a rule from `agreement`,
 adding an axiom, changing the trust hypothesis or promoting a claim to
 `machine_checked` must fail. No independent verifier is installed.
 
-The audit checks the proof unit and both imports against the Git blob IDs
-in `inputs`. It reads the files with `git hash-object --no-filters` in the
-[SHA-256 checkout](../setup.md). A shallow clone is sufficient. Only the
-three reviewed paths participate. A change to a runtime scenario has no
-bearing on these proofs.
+The audit checks the current proof unit and both imports against the Git
+blob IDs in `inputs`. It reads the files with `git hash-object --no-filters`
+in the [SHA-256 checkout](../setup.md). Suite 45 owns the current runtime
+examples. Changes to those examples do not invalidate a proof.
+
+The historical record includes all eight inputs. The audit reconstructs
+their Git tree listing in the order of `paths` and checks its identity
+together with `revision`. A full checkout also compares the listing with
+the commit itself. A shallow checkout uses the reviewed `snapshot` without
+fetching the commit. The output identifies which check ran.
+
+To update the record, review the original inputs and driver in a full
+checkout. Set `rev` to the full commit ID. Reproduce `snapshot` from the
+commit, keeping the final newline of the listing.
+
+```bash
+set -eo pipefail
+rev=$(git rev-parse --verify 'ead0536b13^{commit}')
+{
+  printf '%s\n' "$rev"
+  git --no-replace-objects ls-tree -r "$rev" -- \
+    lyren/.x/tests/judgments.jsonl \
+    lyren/.x/tests/judgments/judgments_{max,range,wrap}.lyr \
+    lyren/std/proof/numbers.lyr tests/compiler/judgments/rows.txt \
+    tests/dependent/theorems/{cases,octets}.lyr
+} | git hash-object --stdin
+```
 
 Check the direct imports and claim dependencies against chapter 41. Each
 ID must be unique and appear before its dependents. Each conditional claim
@@ -88,11 +110,14 @@ that change too. Restore the ledger between tests. Remove `typed` from
 `fragments.octets.rules`, change the kind of `reconstructed` to
 `kernel_soundness` or add `--allow-axioms` to the recorded command.
 Each change must fail even though the proof source still checks.
-Review proof changes before updating the pins and their revision.
+Changing a proof input and its ledger blob ID together must also fail
+while the recorded revision stays the same. Reordering the keys in
+`inputs` must pass.
 
-The task uses the current driver. It does not fetch history or establish
-that a particular commit contained the recorded blobs. For the original
-driver and proof inputs, follow the [pinned replay procedure](../../lyren/.x/spec/41-semantics.md#replaying-the-octet-fragment).
+The task uses the current driver. For the original driver and proof
+inputs, follow the [pinned replay procedure][pinned-replay].
+
+[pinned-replay]: ../../lyren/.x/spec/41-semantics.md#replaying-the-octet-fragment
 
 ## Predicative reference proofs
 

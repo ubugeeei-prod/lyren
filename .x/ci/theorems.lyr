@@ -17,7 +17,7 @@ let env.std.(
   fs,
   host.(
     command, exit, failure, print, print_error, program, success, tool, with_argument,
-    with_environment,
+    with_environment, with_input,
   ),
   list,
   list.(cons, list, nil),
@@ -124,8 +124,105 @@ let validate :
   | audit doc claims -> match (json.member "inputs" doc, json.member "imports" doc) with
     | (some pins, some edges) when imports_match edges -> match changed_input pins with
       | some path -> refused "Invalidated octet proofs. Check the blob of ${path}"
-      | none      -> validate_claims audit doc claims
+      | none -> match historical doc pins with
+        | true  -> validate_claims audit doc claims
+        | false -> refused "Check the reviewed revision and its input tree"
     | _ -> refused "Check the direct imports of the octet proof"
+
+// The proof and the finite examples share a revision. Review the complete
+// ls-tree listing at that commit. Shallow checkouts use its pinned identity.
+let revision : str := "ead0536b13a1ddb4e93c822398bbb82770c0afb8357fb451d8c50478192e34b1"
+
+let snapshot : str := "0fdb30fc07d04dd8d0fb66a613a554adc0d6f54e8027af1eab0f7cf9144ad9c9"
+
+let paths := raw """
+  lyren/.x/tests/judgments.jsonl
+  lyren/.x/tests/judgments/judgments_max.lyr
+  lyren/.x/tests/judgments/judgments_range.lyr
+  lyren/.x/tests/judgments/judgments_wrap.lyr
+  lyren/std/proof/numbers.lyr
+  tests/compiler/judgments/rows.txt
+  tests/dependent/theorems/cases.lyr
+  tests/dependent/theorems/octets.lyr
+  """
+
+let historical : ref json -> ref json -> bool / async, process, io, alloc, fail oom :=
+  | doc pins -> match pins with
+    | json.members rows when field "revision" doc = revision -> (
+      let (n, listing) := text.lines (entry pins) (0, "") paths;
+      match list.size rows with
+        | count when count = n -> verify_history listing
+        | _                    -> false
+    )
+    | _                                                      -> false
+
+// Use the Git format for regular files. Sorting by the reviewed paths also
+// makes the comparison independent of the order of JSON object members.
+let entry : ref json -> (u32, string) -> str -> (u32, string) / alloc, fail oom :=
+  | pins (n, rows) path -> (
+    let id := field path pins;
+    (n + 1, "${rows}100644 blob ${id}\t${path}\n")
+  )
+
+let verify_history : ref string -> bool / async, process, io, alloc, fail oom :=
+  | listing -> (
+    let hash :=
+      tool "git"
+        |> with_environment
+        |> with_argument "hash-object"
+        |> with_argument "--stdin"
+        |> with_input "${revision}\n${listing}";
+    match output hash with
+      | some id when text.trim (string.view id) = snapshot -> compare_history listing
+      | _                                                  -> false
+  )
+
+let compare_history : ref string -> bool / async, process, io, alloc, fail oom :=
+  | listing -> (
+    let depth :=
+      tool "git"
+        |> with_environment
+        |> with_argument "rev-parse"
+        |> with_argument "--is-shallow-repository";
+    match output depth with
+      | some answer -> match text.trim (string.view answer) with
+        | "true"  -> (
+          let _ := print "Shallow checkout. Matched the pins at ${revision}\n";
+          true
+        )
+        | "false" -> check_tree listing
+        | _       -> false
+      | none -> false
+  )
+
+let check_tree : ref string -> bool / async, process, io, alloc, fail oom :=
+  | listing -> match output (tree ()) with
+    | some actual when actual = listing -> (
+      let _ := print "Matched the input tree at ${revision}\n";
+      true
+    )
+    | _                                 -> false
+
+let output : command -> option string / async, process, alloc, fail oom :=
+  | cmd -> match process.output cmd with
+    | ok done when done.status = 0 -> some done.text
+    | _                            -> none
+
+let tree : () -> command / alloc, fail oom :=
+  | () -> (
+    let start :=
+      tool "git"
+        |> with_environment
+        |> with_argument "--no-replace-objects"
+        |> with_argument "ls-tree"
+        |> with_argument "-r"
+        |> with_argument "${revision}"
+        |> with_argument "--";
+    text.lines add_path start paths
+  )
+
+let add_path : command -> str -> command / alloc, fail oom :=
+  | cmd path -> with_argument "${path}" cmd
 
 let validate_claims :
   str -> ref json -> ref (list json) -> exit / fs.read, io, alloc, fail oom :=
@@ -156,11 +253,11 @@ let changed_input : ref json -> option string / async, process, alloc, fail oom 
 // Hash the checkout bytes even in a shallow clone. Never take a file name
 // or a command from the ledger.
 let check_blob : ref json -> str -> option string / async, process, alloc, fail oom :=
-  | pins path -> match process.output (blob_command path) with
-    | ok done when done.status = 0 -> match text.trim (string.view done.text) with
+  | pins path -> match output (blob_command path) with
+    | some blob -> match text.trim (string.view blob) with
       | id when str.len id > 0 ∧ id = field path pins -> none
       | _                                             -> some "${path}"
-    | _                            -> some "${path}"
+    | none -> some "${path}"
 
 let blob_command : str -> command / alloc, fail oom :=
   | path ->
