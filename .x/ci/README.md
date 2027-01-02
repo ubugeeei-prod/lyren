@@ -239,6 +239,12 @@ For example, `lyren/cli/joined.lyr` selects all three. On a Mac the check
 uses the ordinary binder from boot or rebuilds it from its saved source.
 This checks compilation limits and missing declarations before a replay.
 
+On Apple silicon, changes to the [WASI driver](wasi.files), the root
+configuration, the ignore rules, the component tasks or dialect lint
+also run [workspace lint in a private copy](../wasi/README.md).
+This exercises the driver's Git index and the generated configuration
+without the network or a Linux guest.
+
 Changes to conformance shards, either shard list, the case reader, the
 progress collector or the launcher select [`./x progress --check`](../progress/README.md).
 It checks the combined inventory on the host. Two branches can each add

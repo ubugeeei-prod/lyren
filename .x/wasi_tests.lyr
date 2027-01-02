@@ -14,9 +14,11 @@ let driver_mode : u32 -> u32 :=
   | _ -> match true with
     | _ when is (arg 1) (bytes "--link-probe") -> link_probe 0
     | _ when 0 < arg 4 -> fail (bytes "Unexpected extra driver argument.")
-    | _ when is (arg 3) (bytes "--linker-only")   -> linker_tests (arg 2)
-    | _ when is (arg 3) (bytes "--native-only")   -> native_tests (arg 2)
-    | _ when is (arg 3) (bytes "--manifest-only") -> manifest_tests (arg 2)
+    | _ when is (arg 3) (bytes "--linker-only")    -> linker_tests (arg 2)
+    | _ when is (arg 3) (bytes "--native-only")    -> native_tests (arg 2)
+    | _ when is (arg 3) (bytes "--manifest-only")  -> manifest_tests (arg 2)
+    | _ when is (arg 3) (bytes "--workspace-only") ->
+      workspace (folder_below (arg 2) "workspace")
     | _ when 0 < arg 3 -> fail (bytes "Unknown driver mode.")
     | _                -> replay 0
 
@@ -58,7 +60,7 @@ let replay : u32 -> u32 :=
         "Wrong or missing wasi:cli/run export") (bytes
           ".work/wasip3/compiler/example.wasm");
     let _        := save (join dir (literal ".work/boot-path")) (arg 1);
-    let checked  := command dir (lyr (bytes "run\tcheck"));
+    let checked  := in_workspace dir (lyr (bytes "run\tcheck"));
     let compiler := file (join dir (literal ".work/dev/bootstrap/compiler.b0"));
     let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let _        := ensure (same compiler expected) "Packed compiler differs.\n";
@@ -158,7 +160,8 @@ let command_workspace : u32 -> u32 :=
 // that those tasks use are imported by the repository's root.
 let workspace : u32 -> u32 :=
   | dir -> (
-    let inputs   := literal "cp\t-R\tlyren\tcoda\ttono\tqy\t.x\ttests\t";
+    let sources  := literal "lyren\tcoda\ttono\tqy\t.x\ttests";
+    let inputs   := cat (literal "cp\t-R\t.gitignore\t") sources (literal "\t");
     let _        := command 0 (append inputs dir);
     let config   := literal ".config.lyr";
     let root     := file config;
@@ -167,7 +170,20 @@ let workspace : u32 -> u32 :=
     let rest     := slice root (at + size exported) (length root);
     let helper   := cat (slice root 0 at) (literal "let lyr") rest;
     let tasks    := append (lf 0) (file (literal ".x/wasi_tasks.lyr"));
-    save (join dir config) (append helper tasks)
+    let _        := save (join dir config) (append helper tasks);
+
+    // Lint reads tracked working files. Give the copy its own index without
+    // storing their contents or including the downloaded tools and build outputs.
+    let _     := in_workspace dir (literal "git\tinit\t-q");
+    let track := literal "git\tadd\t--intent-to-add\t--\t.config.lyr\t";
+    in_workspace dir (append track sources)
+  )
+
+// A caller running in a Git hook may have exported its own index and worktree.
+let in_workspace : u32 -> u32 -> u32 :=
+  | dir argv -> (
+    let clean := literal "env\t-u\tGIT_DIR\t-u\tGIT_WORK_TREE\t-u\tGIT_INDEX_FILE\t";
+    command dir (append clean argv)
   )
 
 // The caller checks a right formula to the end. It traps on a wrong one.
