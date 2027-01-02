@@ -49,9 +49,11 @@ another type than `entry sysv64 u32 u32`. The programs of
 - **Between two conventions.** Nothing converts an entry. Code of the other convention
   that calls the first one, as a C compiler makes for `__attribute__((ms_abi))`, has an
   address of its own.
-- **In a foreign call.** A [foreign signature](../elaborate/bindings.md#foreign-functions)
-  has no place for an entry yet, only for the number that `address` gives. So write one
-  function around such an import that takes the entry.
+- **In a foreign signature.** An entry has a
+  [place](../elaborate/bindings.md#foreign-functions) in the signature of a binding,
+  where C has a pointer to a function, and as a field under `layout c`, as in a table of
+  operations. This is a check alone. No generator calls such a function yet, so a program
+  that does takes an import with a `u64` there and gives it the number of `address`.
 
 A record of the module can be built by every other module, since the checker cannot seal a
 type. So `entry (at := n,)` is a way around `unsafe` that no check finds yet.

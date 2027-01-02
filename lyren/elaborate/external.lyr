@@ -129,8 +129,8 @@ let c_record : bytes -> u32 -> u32 :=
 // keeps the answer for the native profile and the later half of its third the one
 // for the board, plus one, so records that share fields are walked once. The other
 // half has what loan_types.lyr keeps.
-let c_type : bytes -> u32 -> bool -> u32 :=
-  | e ty board -> (
+let c_type : bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e ty board -> (
     let t     := resolve e ty;
     let first := c_record e t;
     let word  := match board with
@@ -138,28 +138,29 @@ let c_type : bytes -> u32 -> bool -> u32 :=
       | false -> 8;
     let kept := type_second e t + word;
     match first with
+      | 0 when is_entry b e t -> place_of_entry e t board
       | 0 -> c_scalar e t board
       | _ when type_kind e t = type_nominal -> c_refused
       | _ -> match load_half e kept with
         | 0 -> (
-          let found := c_fields e first board;
+          let found := c_fields b e first board;
           let _     := store_half e kept (found + 1);
           found
         )
         | _ -> load_half e kept - 1
   )
 
-let c_fields : bytes -> u32 -> bool -> u32 :=
-  | e field board -> match field with
+let c_fields : bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e field board -> match field with
     | 0 -> c_placed
     | _ -> match elaborate_step e 0 with
       | false -> c_unknown
       | true  -> (
         let found := match descend e 0 with
-          | true  -> ascend e (c_type e (field_type e field) board)
+          | true  -> ascend e (c_type b e (field_type e field) board)
           | false -> c_unknown;
         match found with
-          | 0 -> c_fields e (next_field e field) board
+          | 0 -> c_fields b e (next_field e field) board
           | _ -> found
       )
 
@@ -171,30 +172,30 @@ let crosses : u32 -> bool :=
     | false -> row_has word effect_async
 
 // Raise what a type's place in a signature amounts to.
-let place_type : bytes -> u32 -> u32 -> bool -> u32 :=
-  | e ty at board -> match c_type e ty board with
+let place_type : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e ty at board -> match c_type b e ty board with
       | 0 -> 0
       | 1 -> reject_rule e rule_type at
       | _ -> unsupported e missing_type_form at
 
 // The elements of a slice lie where C reads them, so each is a C value itself. Those of
 // a text are octets.
-let place_carried : bytes -> u32 -> u32 -> bool -> u32 :=
-  | e input at board -> (
+let place_carried : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e input at board -> (
     let element := span_element e input;
     match element with
       | _ when text_span e input -> 0
-      | 0 -> place_whole_input e input at board
-      | _ -> place_type e element at board
+      | 0 -> place_whole_input b e input at board
+      | _ -> place_type b e element at board
   )
 
 // An owner crosses as a pointer, a count and what releases them, and its elements are C
 // values as those of a slice. Chapter 36 has no such form for the board.
-let place_whole_input : bytes -> u32 -> u32 -> bool -> u32 :=
-  | e input at board -> match owned_element e input with
-    | 0            -> place_type e input at board
+let place_whole_input : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e input at board -> match owned_element e input with
+    | 0            -> place_type b e input at board
     | _ when board -> unsupported e missing_type_form at
-    | element      -> place_type e element at board
+    | element      -> place_type b e element at board
 
 // The arrow that the first input of a written signature has in parentheses, or zero.
 // Chapter 35 takes it for a callback, and so no alias of an arrow, which declares none.
@@ -233,19 +234,19 @@ let check_callback_rows : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // no callbacks: written is zero there.
 let place_parameter : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
   | b e written input at board -> match written_callback b written with
-    | 0 -> place_carried e input at board
+    | 0 -> place_carried b e input at board
     | callback -> (
       let _ := check_callback_rows b e callback input at;
       let _ := check_c_signature b e 0 input input 0 at board;
-      place_returned e (given_back e input) at board
+      place_returned b e (given_back e input) at board
     )
 
 // A callback lends nothing beyond its own call, so what it gives back is no view. A unit
 // result states no value.
-let place_returned : bytes -> u32 -> u32 -> bool -> u32 :=
-  | e given at board -> match given = prim type_unit with
+let place_returned : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e given at board -> match given = prim type_unit with
     | true  -> 0
-    | false -> place_type e given at board
+    | false -> place_type b e given at board
 
 // Check the inputs and the rows of a signature from its input number i on. A unit is no
 // C value, but a lone unit input states no parameters. written is what a foreign function
@@ -276,12 +277,12 @@ let check_c_signature :
   )
 
 // A function of C gives back nothing, a value or a view of what went in.
-let check_given : bytes -> u32 -> u32 -> bool -> u32 :=
-  | e arrow at board -> (
+let check_given : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e arrow at board -> (
     let given := given_back e arrow;
     match given = prim type_unit with
       | true  -> 0
-      | false -> place_result e arrow given at board
+      | false -> place_result b e arrow given at board
   )
 
 // A row names what a handler may answer, chapter 28, and nobody answers for a function

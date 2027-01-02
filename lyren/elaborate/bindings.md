@@ -33,8 +33,8 @@ target and symbol is a type error at that symbol.
 The subject must name a function that the unit declares. A value that is no
 function is a type error, and a constructor or a clause value is
 unsupported. Every input and the result must have a place in a C signature:
-an integer of 8, 16, 32 or 64 bits, `f32`, `f64`, a raw pointer or a record
-of these under `layout c`. A lone unit input states no parameters
+an integer of 8, 16, 32 or 64 bits, `f32`, `f64`, a raw pointer, an
+[entry](../std/code.md) of env.std.ptr.code or a record of these under `layout c`. A lone unit input states no parameters
 and a unit result no value. A `bool`, an option, a `fin`, any other number
 type, a packed record and a type parameter, also below a pointer, have no
 place, a type error at the subject. An effect that stays open below pointers, as in
