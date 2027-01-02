@@ -267,6 +267,79 @@ let generic_prompt : bytes -> u32 -> u32 -> u32 -> u32 :=
       call_prompt e (names_of (used_effects e word names base at 0 0))
     )
 
+// The requests of a default that need an immediate answer belong to each construction
+// that runs it. The arrow with its effects gives a second one that lists them.
+let asking_type : bytes -> u32 -> u32 -> u32 :=
+  | e names at -> match names with
+    | 0 -> prim type_unit
+    | _ -> (
+      let unit := prim type_unit;
+      new_type e type_arrow unit unit (with_names effect_asks names) at
+    )
+
+// The step from one type record to the next.
+let type_stride := 16
+
+let initializer_arrow : bytes -> u32 -> u32 :=
+  | e field -> match load_half e (field + 1) with
+    | 0     -> 0
+    | count -> elaborate_type_base + (count - 1) * type_stride
+
+// Hand on what the initializer of an omitted field asks, and return its effects.
+let run_initializer : bytes -> u32 -> u32 :=
+  | e field -> match initializer_arrow e field with
+    | 0     -> 0
+    | arrow -> (
+      let _ := add_prompt e (names_of (latent_effects e (type_second e arrow)));
+      type_effects e arrow
+    )
+
+// The word of a clause record that lists what the clauses of its candidate ask.
+let asked_slot := 12
+
+// The record behind a candidate that names its first clause and lists what its clauses
+// ask, or zero for a candidate without clauses, see candidates.
+let clause_record : bytes -> u32 -> u32 :=
+  | e chosen -> (
+    let row := chosen + type_stride;
+    match row < load_word e next_type_slot with
+      | false -> 0
+      | true  -> match load_word e row with
+        | 0 when type_second e row = chosen -> row
+        | _                                 -> 0
+  )
+
+// Check a clause and return its arrow, its guard and what it asks. The declaration
+// around it still asks for that as well, for a use of its name.
+let asking_clause : bytes -> bytes -> u32 -> clause_goal -> (u32, u32, u32) :=
+  | b e clause goal -> (
+    let before := swap_prompt e (0, 0);
+    let (arrow, guard) := check_clause b e clause goal;
+    let (asked, owed)  := swap_prompt e before;
+    let _ := call_prompt e owed + add_prompt e asked;
+    (arrow, guard, asked)
+  )
+
+// Further clauses of a candidate ask together with its first one. Return the list.
+let join_asked : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e candidate names list -> (
+    let row := clause_record e candidate;
+    let _   := match row with
+      | 0 -> 0
+      | _ -> (
+        let asked := load_word e (row + asked_slot);
+        store_word e (row + asked_slot) (join_names e asked names)
+      );
+    list
+  )
+
+// A call carries the requests of the selected candidate, including all its guarded
+// clauses.
+let ask_candidate : bytes -> u32 -> u32 :=
+  | e chosen -> match clause_record e chosen with
+    | 0   -> 0
+    | row -> add_prompt e (load_word e (row + asked_slot))
+
 // A handler answers only requests made inside its body, even when the same
 // operation was requested before it.
 let swap_prompt : bytes -> (u32, u32) -> (u32, u32) :=

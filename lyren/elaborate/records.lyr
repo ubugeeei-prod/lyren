@@ -17,12 +17,9 @@ let env.s0.mem.(bytes, get)
 // The effects of a field's initializer. They fill a word, and a field has two bytes
 // left, which count the types up to an arrow that has them, or are zero for none.
 let initializer_effects : bytes -> u32 -> u32 :=
-  | e field -> (
-    let count := load_half e (field + 1);
-    match count with
-      | 0 -> 0
-      | _ -> type_effects e (elaborate_type_base + (count - 1) * 16)
-  )
+  | e field -> match initializer_arrow e field with
+    | 0     -> 0
+    | arrow -> type_effects e arrow
 
 // The type a field states, or an unknown that its initializer fixes.
 let stated_type : bytes -> bytes -> u32 -> u32 :=
@@ -62,14 +59,15 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
       // Isolate effects and the group root, keeping earlier fields and parameters.
       // A value can replace an initializer that fails, so it ends no path of the next.
       // It made no value either, whose duty could wait there.
-      let word := match init with
-        | 0 -> 0
+      let (word, asked) := match init with
+        | 0 -> (0, 0)
         | _ -> (
           let saved_root    := load_word e sums_together;
           let _             := store_word e sums_together 0;
           let saved_effects := own_effects e;
           let flow          := own_flow    e;
           let duty          := get (e, carried_duty);
+          let before        := swap_prompt e (0, 0);
           let around        := open_given e;
           let _             := match check_against b e init ty use_consume with
             | true  -> check_hidden e ty (node_start b init)
@@ -85,9 +83,10 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
           let _    := close_given e around;
           let own  := body_effects e;
           let _    := end_effects e saved_effects;
+          let (asked, _) := swap_prompt e before;
           match names_open e own with
-            | false -> own
-            | true  -> unsupported e missing_effect_set (node_start b init)
+            | false -> (own, asked)
+            | true  -> (unsupported e missing_effect_set (node_start b init), 0)
         );
       let _ := match mark < find_local b e name with
         | true  -> reject_because e reason_taken 0 rule_scope (node_start b name)
@@ -103,7 +102,7 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
         | _ when word = 0  -> 0
         | _ -> (
           let unit  := prim type_unit;
-          let arrow := new_type e type_arrow unit unit word at;
+          let arrow := new_type e type_arrow unit (asking_type e asked at) word at;
           match arrow with
             | 0 -> 0
             | _ -> store_half e (field + 1) ((arrow - elaborate_type_base) / 16 + 1)
@@ -538,7 +537,7 @@ let omitted_effects : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let joined  := match true with
         | _ when 0 < given -> word
         | _ when 0 < field_initializer b element -> (
-          let row := initializer_effects e field;
+          let row := run_initializer e field;
           let _   := note_default_storage e field row at;
           merge_words e word row
         )
@@ -587,7 +586,7 @@ let record_unit : bytes -> bytes -> u32 -> u32 -> (bool, u32) :=
     | _ -> match field_initializer b (field_element e field) with
       | 0 -> (false, 0)
       | _ -> (
-        let joined := merge_words e word (initializer_effects e field);
+        let joined := merge_words e word (run_initializer e field);
         record_unit b e (next_field e field) joined
       )
 
@@ -618,7 +617,10 @@ let unit_operation : bytes -> bytes -> u32 -> u32 -> (bool, u32) :=
           let entry := constructor_for e listed (prim type_unit);
           match entry with
             | 0 -> (false, 0)
-            | _ -> (true, type_effects e (type_first e entry))
+            | _ -> (
+              let _ := ask_candidate e entry;
+              (true, type_effects e (type_first e entry))
+            )
         )
       | _ -> (false, 0)
   )

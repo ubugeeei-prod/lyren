@@ -83,6 +83,13 @@ an effect error. The exclusion follows the letter throughout the signature.
 The immediate answer to a named operation belongs to the arrow that
 spells the exclusion. Other operations beside `e` in the result may wait.
 
+A default of a record asks for each construction that leaves its field out, in
+whatever way it is written, as `settings (size := 7,)`, `let r : settings :=
+(size := 7,)` or `default ()`. If the field is given, the default asks for nothing
+([asked_by_default_second_twin](../../tests/soundness/ownership/asked_by_default_second_twin.lyr)).
+In the same way a call of a constructor carries the requests of the selected candidate,
+including all its guarded clauses ([asked_by_clause_twin](../../tests/soundness/ownership/asked_by_clause_twin.lyr)).
+
 The checker records the request when that arrow runs. In `with late (f ())`,
 the clause of `late` must therefore answer at once, even if the caller has
 another handler for the same operation. A handler by clauses checks its
