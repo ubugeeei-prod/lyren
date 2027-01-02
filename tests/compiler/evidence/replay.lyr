@@ -84,6 +84,8 @@ let prepare_entries : bytes -> bytes -> bytes -> u32 :=
     let _       := join buffer cli pass "" (dependent_file "executable.lyr");
     let dialect := dependent_file "dialect.lyr";
     let _       := build_filter dir buffer "cli" dialect core cli;
+    let _       := build_filter
+      dir buffer "residual" core pass (dependent_file "residual_main.lyr");
     let library := dependent_file "tests/function_entry.lyr";
     let _       := build_filter dir buffer "function" core pass library;
     let _       := build_filter
@@ -194,6 +196,8 @@ let verify_zero_inputs : bytes -> u32 :=
     let core     := "let env.core.proof.(elim)\nlet main := | (h @ 0 : 1 <= 0) ";
     let absurd   := append_bytes core "(x : u32) -> elim (| (q : 1 <= 0) -> u32) h";
     let _        := observe dir stage absurd 1 "E47@0\n";
+    let graph    := append_bytes dir "evidence-residual";
+    let _        := observe dir graph absurd 1 "E47@0\n";
 
     let linear  := "let main := | {n @ 0 : nat} (x @ 1 : u32) (e @ 0 : bool) -> x";
     let _       := observe dir stage linear 0 identity;
@@ -476,7 +480,10 @@ let verify_trees : bytes -> u32 :=
 
     // The slot limit points at main. append_files writes one LF before it.
     let limit := tree_source dir "limit.lyr";
-    observe_file dir stage limit 1 "E39@598\n"
+    let _     := observe_file dir stage limit 1 "E39@598\n";
+    // The same graph fits when the consumer needs no local slots.
+    let graph := append_bytes dir "evidence-residual";
+    run dir graph limit (append_bytes dir "wide.out") 0
   )
 
 let verify_tree : bytes -> bytes -> bytes -> bytes -> u32 :=
@@ -494,11 +501,32 @@ let verify_tree : bytes -> bytes -> bytes -> bytes -> u32 :=
 
 let verify_erased : bytes -> [bytes] -> u32 :=
   | dir inputs -> match inputs with
-    | [] -> 0
+    | [] -> verify_graph dir
     | [input, ..rest] -> (
-      let _ := emit_fixture dir input "input_s0.out";
+      let _     := emit_fixture dir input "input_s0.out";
+      let stage := append_bytes dir "evidence-residual";
+      let want  := "residual 1\ninput p0 u32\nreturn p0 u32\n";
+      let _     := observe_file dir stage (specialize_fixture input) 0 want;
       verify_erased dir rest
     )
+
+// Both users of the shared composition refer to v1. Applying the first
+// argument of the binary operation still leaves one scalar input.
+let verify_graph : bytes -> u32 :=
+  | dir -> (
+    let stage   := append_bytes dir "evidence-residual";
+    let body    := append_bytes dir "pipeline.out";
+    let _       := run dir stage (specialize_fixture "pipeline.lyr") body 0;
+    let _       := identical (specialize_fixture "pipeline.out") body;
+    let head    := "let main := | (f : forall (p @ 0 : 0 = 0) -> u32 -> bool) ";
+    let source  := append_bytes head "(x : u32) -> f refl x";
+    let inputs  := "residual 1\noperation p0 u32 bool\ninput p1 u32\n";
+    let result  := "apply v0 p0 p1 bool\nreturn v0 bool\n";
+    let _       := observe dir stage source 0 (append_bytes inputs result);
+    let literal := "residual 1\ninput p0 u32\nliteral v0 true bool\nreturn v0 bool\n";
+    let _       := observe dir stage "let main := | (x : u32) -> true" 0 literal;
+    observe dir stage "let main := | (x : u32) -> x let dead : u32 := false" 1 "E38@47\n"
+  )
 
 // Run the function stage on a fixture and require its exact S0.
 let emit_fixture : bytes -> bytes -> bytes -> bytes :=

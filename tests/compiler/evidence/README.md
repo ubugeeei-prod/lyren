@@ -20,6 +20,7 @@ The checker accepts 8 sources (scalar stage 5, function stage 6; missing `main` 
 | Filter | Files in order |
 | --- | --- |
 | `check` / `stage` | `core`, `main.lyr` / `pass`, `specialize_main.lyr` |
+| [`residual`](../../../lyren/compiler/dependent/specialize.md#typed-residual-graph) | `pass`, `residual_main.lyr` |
 | `function` / `rejection` | `pass`, `tests/function_entry.lyr` / `pass`, `tests/rejection.lyr` |
 | `cli` / `render` | `dialect.lyr`, `pass`, `executable.lyr` / `editor prefix`, `core`, `lyren/lsp/render.lyr` |
 | `drawn` / `ledger` | `core`, `tests/arithmetic.lyr` / `core`, [`tests/ledger.lyr`](mutations.md#assumption-ledgers) |

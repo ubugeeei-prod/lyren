@@ -1,4 +1,4 @@
-# Specializing a checked unit to S0
+# Specializing a checked unit
 
 Build the [standalone target](../.config.lyr) with
 `lyr build //compiler:specialize --profile release`.
@@ -68,9 +68,67 @@ The pass puts in its body where code calls it, as in
 [opaque.lyr](../../../tests/dependent/specialize/opaque.lyr). An induction that has to
 look into an opaque value has no code yet (E47).
 
+## Typed residual graph
+
+[The graph entry](residual_main.lyr) takes the same dependent unit as the
+[function entry](tests/function_entry.lyr). Both use the graph produced by
+[`checked_graph`](specialize.lyr). The graph entry writes it before S0
+local assignment or source emission. For example, from the repository root
+after boot on Apple silicon, run
+
+```bash
+lyr=$(cat .work/boot-path)
+tools=$(dirname "$lyr")/workspace-tools
+"$lyr" build //compiler:residual
+"$tools/darwin_arm64" < .work/dev/compiler/residual.b0 > .work/residual.o
+sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o .work/residual .work/residual.o
+t=tests/dependent/specialize
+graph=.work/residual
+"$graph" < "$t/partial.lyr"
+"$graph" < "$t/pipeline.lyr" > .work/pipeline.out
+cmp .work/pipeline.out "$t/pipeline.out"
+```
+
+The first run prints exactly the following three lines.
+
+```text
+residual 1
+input p0 u32
+return p0 u32
+```
+
+Each line ends with LF. A single space separates fields. The header gives
+the format version. The remaining rows have these forms.
+
+| Row | Meaning |
+| --- | --- |
+| `input pN T` | A scalar argument at source position N, starting at zero. |
+| `operation pN T...` | A supplied operation. Its last type is its result. |
+| `literal vN L T` | An unsigned decimal word or a Boolean (`true` or `false`). |
+| `apply vN F X T...` | Apply F to X. The types give the remaining signature. |
+| `return V T` | Final row. V has scalar type T. |
+
+Types are `u32` and `bool`. A signature lists the retained domains in order
+followed by the result. An operation with every argument erased therefore
+has only a result type. F, X and V refer to earlier `pN` or `vN` rows.
+The signature of F begins with the scalar type of X and continues with
+the signature of the application. The graph numbers literals and applications
+together from zero in construction order. In the
+[pipeline graph](../../../tests/dependent/specialize/pipeline.out) two
+edges use `v1`. A consumer can evaluate it once.
+
+[Suite 20](../../../tests/compiler/evidence/replay.lyr) compares both entries
+on the erasure fixtures, checks the pipeline and rejects an unsupported
+elimination with E47 before any graph header. The input and operation limits
+below still apply. The graph can represent the [limit case](#shared-trees-and-binder-scope)
+whose S0 output would exceed the local frame. Lowering these rows to Coda
+remains open.
+
 ## Erased inputs of main
 
-Both entries omit a [written zero](../../.x/spec/10-elaboration.md#checking-relevance)
+All three entries omit a [written zero](../../.x/spec/10-elaboration.md#checking-relevance)
 on the checked type of `main` before testing which domains S0 can take. For example,
 `let main := | {n @ 0 : nat} (x : u32) -> x` leaves just `(x1 : u32)`.
 Positions still count every input, so a wrapper keeps its operation names.
@@ -343,13 +401,13 @@ The test checks a closed formula at every byte and at `4294967295`.
 | `scope.lyr` | `s` | `20*x - 84` | 2 |
 
 With `limit.lyr` as the suffix, eight distinct trees need 64 locals.
-Expect `function` to exit 1 with only `E39@556` and a newline. The offset
+Expect `function` to exit 1 with only `E39@597` and a newline. The offset
 points at `main`, as for an unsupported signature. The rejection suite
 also checks error order, an ignored argument and two different indices
 of the same type family.
 
 The [native replay](../../../tests/compiler/evidence/replay.lyr) joins each
-pair with one extra LF, so its limit case reports `E39@557`.
+pair with one extra LF, so its limit case reports `E39@598`.
 
 On Darwin arm64, seven alternating launches per version gave these median
 times and peak RSS readings for the native function stage. Each launch

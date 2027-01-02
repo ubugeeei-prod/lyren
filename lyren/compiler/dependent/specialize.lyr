@@ -13,6 +13,23 @@ let env.package.dependent.substitution.(apply, cached_application, save_applicat
 let env.package.dependent.syntax.(split_nat)
 let env.package.dependent.terms.(fresh, globals, scalar_type)
 
+// Record tags shared with the checker and the two graph consumers.
+let parameter_node := 40
+
+let literal_node   := 41
+
+let call_node      := 42
+
+let arrow_type     := 11
+
+let true_literal   := 7
+
+let false_literal  := 8
+
+let bucket_bytes   := 2048
+
+let frame_slots    := 62
+
 // The root parameter list is fresh even when the body is an alias.
 // Reuse the checker's application cache for this walk alone.
 let residual_call : bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -52,7 +69,7 @@ let residual_parts : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b table params term -> (
     let head := residual b table params (first  b term);
     let arg  := residual b table params (second b term);
-    intern b table 42 head arg
+    intern b table call_node head arg
   )
 
 let residual : bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -64,10 +81,10 @@ let residual : bytes -> bytes -> u32 -> u32 -> u32 :=
       | 1               -> bound_parameter b params term
       | 2  -> (
         let (low, high) := split_nat b (first b term);
-        intern b table 41 tag (low + high * 1000000000)
+        intern b table literal_node tag (low + high * 1000000000)
       )
-      | 7  -> intern b table 41 tag 0
-      | 8  -> intern b table 41 tag 0
+      | 7  -> intern b table literal_node tag 0
+      | 8  -> intern b table literal_node tag 0
       | 10 -> residual_call b table params term
       | 67 -> residual b table params (first b term)
       | _  -> arena.reject_at b 47 term;
@@ -117,17 +134,43 @@ let {super} run_specializer : bool -> u32 :=
       | false -> 0
   )
 
+// A checked root retains the typed parameters and the interned scalar graph.
+// Only the S0 consumer chooses locals and imposes its frame limit.
+let graph := new (
+  params : u32, result : u32, inputs : u32, body : u32, start : u32, main_at : u32
+)
+
+let signature_kind := (
+  | unary_entry
+  | scalar_function
+)
+
+let selection := (
+  | rejected
+  | ready graph
+)
+
 let {super} specialize : bytes -> u32 -> bool -> u32 :=
   | b n library -> (
-    let checked_unit := declarations.check_all b n;
+    let kind := match library with
+      | true  -> scalar_function
+      | false -> unary_entry;
+    match checked_graph b n kind with
+      | rejected   -> 0
+      | ready root -> lower_root b library root
+  )
+
+let checked_graph : bytes -> u32 -> signature_kind -> selection :=
+  | b n kind -> (
+    let _ := declarations.check_all b n;
     // Base 37 with leading one, as in identifier. Check the exact spelling too.
     let bucket_slot := globals b 2534366;
     let entry       := match failed b with
       | true  -> 0
       | false -> main_binding b (load32 b bucket_slot);
     match failed b with
-      | true  -> 0
-      | false -> specialize_root b entry library
+      | true  -> rejected
+      | false -> specialize_root b entry kind
   )
 
 let main_binding : bytes -> u32 -> u32 :=
@@ -142,21 +185,34 @@ let main_binding : bytes -> u32 -> u32 :=
         | _                                  -> main_binding b (third b env)
     )
 
-let specialize_root : bytes -> u32 -> bool -> u32 :=
-  | b root library -> (
+let specialize_root : bytes -> u32 -> signature_kind -> selection :=
+  | b root kind -> (
     let entry   := second b root;
     let ty      := second b entry;
     let main_at := at_pos b (first b root);
     let (params, value, inputs, result) := open_root b ty (first b entry) 0 0 0;
-    let valid := match true with
-      | _ when inputs = 0         -> false
-      | _ when library            -> true
-      | _ when 0 < third b params -> false
-      | _ when result = 5         -> tag_of b (second b params) = 5
-      | _                         -> false;
+    let valid := match kind with
+      | scalar_function -> 0 < inputs
+      | unary_entry     -> match inputs with
+        | 0 -> false
+        | _ when 0 < third b params -> false
+        | _ when result = 5         -> tag_of b (second b params) = 5
+        | _                         -> false;
     match valid with
-      | false -> arena.reject b 46 main_at
-      | true  -> lower_root b library params value inputs result main_at
+      | false -> (
+        let _ := arena.reject b 46 main_at;
+        rejected
+      )
+      | true  -> (
+        let start := load32 b arena.arena_cursor;
+        let body  := residual b (alloc bucket_bytes) params value;
+        match failed b with
+          | true  -> rejected
+          | false -> ready (graph (
+            params := params, result := result, inputs := inputs,
+            body   := body, start := start, main_at := main_at
+          ))
+      )
   )
 
 // 40 = retained parameter (neutral key, domain, previous), position = source index.
@@ -178,7 +234,7 @@ let open_root : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32)
       )
       | 11 when operation_type b domain 0 -> (
         let (key, body) := open_parameter b value;
-        let next  := arena.node b 40 i key domain params;
+        let next  := arena.node b parameter_node i key domain params;
         let count := match scalar_type (tag_of b domain) with
           | true  -> inputs + 1
           | false -> inputs;
@@ -222,20 +278,18 @@ let open_parameter : bytes -> u32 -> (u32, u32) :=
     )
 
 // Report a limit of the emitted function at main, as for its signature.
-let lower_root : bytes -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b library params value inputs result main_at -> (
-    let start  := load32 b 20;
-    let body   := residual b (alloc 2048) params value;
-    let locals := match failed b with
-      | true  -> 0
-      | false -> (
-        let uses := count_uses b body false;
-        name_calls b start (load32 b 20) 0
-      );
-    match true with
-      | _ when failed b             -> 0
-      | _ when 62 < inputs + locals -> arena.reject b 39 main_at
-      | _ -> output_root b library params result body start locals
+let lower_root : bytes -> bool -> graph -> u32 :=
+  | b library root -> (
+    let graph (
+      params := params, result := result, inputs := inputs,
+      body   := body, start := start, main_at := main_at
+    ) := root;
+    let _      := count_uses b body false;
+    let locals := name_calls b start (load32 b arena.arena_cursor) 0;
+    match inputs + locals with
+      | _ when failed b        -> 0
+      | n when frame_slots < n -> arena.reject b 39 main_at
+      | _                      -> output_root b library params result body start locals
   )
 
 // A curried prefix can feed several different calls. Count uses of calls
@@ -378,3 +432,120 @@ let {super} output_locals : bytes -> u32 -> u32 -> u32 :=
       output_locals b (p + 20) end
     )
     | _                      -> output_locals b (p + 20) end
+
+// Export the checked graph before assigning S0 locals. A parameter keeps
+// its source position. Every other node receives a dense number in order
+// of construction, so shared subterms always point to an earlier row.
+let {super} run_residual : u32 -> u32 :=
+  | _ -> (
+    let b := alloc arena.wide;
+    let n := ingest b 0;
+    match checked_graph b n scalar_function with
+      | rejected   -> report_error (load32 b 28) (load32 b 32)
+      | ready root -> write_graph b root
+  )
+
+let write_graph : bytes -> graph -> u32 :=
+  | b root -> (
+    let graph (params := params, result := result, body := body, start := start, ..)
+      := root;
+    let _ := print_text "residual 1\n";
+    let _ := write_inputs b params;
+    let _ := write_nodes b start (load32 b arena.arena_cursor) 0;
+    let _ := print_text "return ";
+    let _ := reference b body;
+    let _ := output_type result;
+    print_text "\n"
+  )
+
+let write_inputs : bytes -> u32 -> u32 :=
+  | b p -> match p with
+    | 0 -> 0
+    | _ -> (
+      let _  := write_inputs b (third b p);
+      let ty := second b p;
+      let _  := match scalar_type (tag_of b ty) with
+        | true  -> print_text "input "
+        | false -> print_text "operation ";
+      let _ := reference b p;
+      signature b ty
+    )
+
+let reference : bytes -> u32 -> u32 :=
+  | b term -> (
+    let _ := match tag_of b term = parameter_node with
+      | true  -> print_text "p"
+      | false -> print_text "v";
+    let _ := arena.print_num (at_pos b term);
+    print_text " "
+  )
+
+// The final word of the signature is the result. Leave no slot for a
+// written zero, even in the middle or at the end of a supplied operation.
+let signature : bytes -> u32 -> u32 :=
+  | b ty -> match tag_of b ty with
+    | kind when kind = arrow_type -> (
+      let _ := match erased_input b ty with
+        | true  -> 0
+        | false -> (
+          let _ := output_type (tag_of b (second b ty));
+          print_text " "
+        );
+      signature b (third b ty)
+    )
+    | kind -> (
+      let _ := output_type kind;
+      print_text "\n"
+    )
+
+// Opening an opaque definition can also allocate checker terms between
+// two residual nodes. Only literals and applications have rows here.
+let write_nodes : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b p end i -> match residual_tag b p end with
+    | _ when p = end -> 0
+    | kind when kind = literal_node -> (
+      let _ := arena.store32 b (p + arena.position_offset) i;
+      let _ := write_constant b p;
+      write_nodes b (p + arena.record_bytes) end (i + 1)
+    )
+    | kind when kind = call_node    -> (
+      let _ := arena.store32 b (p + arena.position_offset) i;
+      let _ := write_application b p;
+      write_nodes b (p + arena.record_bytes) end (i + 1)
+    )
+    | _                             -> write_nodes b (p + arena.record_bytes) end i
+
+let write_constant : bytes -> u32 -> u32 :=
+  | b p -> (
+    let _ := print_text "literal ";
+    let _ := reference b p;
+    match first b p with
+      | x when x = true_literal  -> print_text "true bool\n"
+      | x when x = false_literal -> print_text "false bool\n"
+      | _ -> (
+        let _ := arena.print_num (second b p);
+        print_text " u32\n"
+      )
+  )
+
+// Once interning is over the chain word of an application can hold
+// its remaining type. The next application consumes one retained input.
+let write_application : bytes -> u32 -> u32 :=
+  | b p -> (
+    let head := first b p;
+    let ty   := match tag_of b head = parameter_node with
+      | true  -> second b head
+      | false -> third b head;
+    let tail := after_argument b ty;
+    let _    := arena.store32 b (p + arena.third_offset) tail;
+    let _    := print_text "apply ";
+    let _    := reference b p;
+    let _    := reference b head;
+    let _    := reference b (second b p);
+    signature b tail
+  )
+
+let after_argument : bytes -> u32 -> u32 :=
+  | b ty -> match erased_input b ty with
+    | true  -> after_argument b (third b ty)
+    | false -> third b ty
