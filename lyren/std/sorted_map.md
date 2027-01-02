@@ -123,6 +123,11 @@ will occupy that slot. A leaf has no child and the root has no parent, so
 at the time of the search. Search again after an edit. Taking an item from
 a vacant slot returns `none` and leaves its neighbours in place.
 
+Use `root_of` and `first_spare` for the root and the first unused node. Both return `none`
+on a fresh tree. The [packed links](btree.lyr) stay private. This lets the
+[editor](btree_edit.lyr) append a row of child positions in one step without
+exposing a number for a missing node.
+
 The lines of twelve [walks](../../tests/stdlib/sorted_maps/walks.lyr), each of a thousand
 changes to a map and to a set, come from a model in Python. After each change the program
 checks the rules of the tree. [Laws](../../tests/stdlib/sorted_maps/laws.lyr) runs what
