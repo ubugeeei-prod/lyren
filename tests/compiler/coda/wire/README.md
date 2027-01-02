@@ -9,6 +9,11 @@ shares no code with the reader, and it has to write the bytes of the
 [cw01.hex](cw01.hex). [frames.lyr](frames.lyr) reads the module. The tables from
 graphs.txt on give modules to the tools themselves.
 
+In [imports.txt](imports.txt), origin 05 takes two string indices for the
+library name and the symbol. The original C origin takes just the symbol.
+Changing only the tag consumes the parameter count as a second index and
+leaves a malformed signature. Origin 06 is the first unknown tag.
+
 | Table | A line | What it states |
 | --- | --- | --- |
 | [cases.txt](cases.txt) | `NAME \| MODULE \| EDITS \| BYTES \| ANSWER` | `framed`, which is silence, or the whole refusal |
