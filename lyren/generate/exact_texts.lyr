@@ -1,0 +1,159 @@
+// The exact fraction of numerals in the hole of a text, as in "${0.1 + 0.2}", which has
+// no type. The program gets it in lowest terms, see put_ratio of runtime_fractions.lyr.
+// A step that leaves 32 bits leaves the hole unsupported.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The lower number of a fraction that the program can still multiply by ten.
+let most_parts := 429496729
+
+// A whole numeral alone keeps its own way, which holds longer ones.
+let shows_ratio : bytes -> u32 -> bool :=
+  | b expression -> (
+    let (known, _, _, low) := exact_ratio b expression;
+    let numeral := unsigned_number b (unwrapped b expression);
+    let (status, _) := literal_value b (node_start b numeral) (node_end b numeral) 0;
+    match known with
+      | 0 -> false
+      | _ when most_parts < low               -> false
+      | _ when computed_numerals b expression -> true
+      | _                                     -> 0 < status
+  )
+
+// 1, whether the number is negative, and the two numbers of the fraction, or zeros.
+let exact_ratio : bytes -> u32 -> (u32, u32, u32, u32) :=
+  | b expression -> (
+    let node  := unwrapped b expression;
+    let first := child_of b node;
+    match node_kind b node with
+      | 2 -> match open_operand b node with
+        | true  -> spelled_ratio b (node_start b node) (node_end b node)
+        | false -> (0, 0, 0, 0)
+      | 27 when node_detail b node = 45 -> (
+        let (known, negative, top, low) := exact_ratio b first;
+        match top with
+          | 0 -> (known, 0, 0, low)
+          | _ -> (known, 1 - negative, top, low)
+      )
+      | 6 -> joined_ratio (node_detail b node) (exact_ratio b first)
+        (exact_ratio b (next_sibling b first))
+      | _ -> (0, 0, 0, 0)
+  )
+
+let joined_ratio :
+  u32 -> (u32, u32, u32, u32) -> (u32, u32, u32, u32) -> (u32, u32, u32, u32) :=
+  | operator left right -> (
+    let (known, negative, top, low)   := left;
+    let (other, minus,    over, under) := right;
+    let signs := (negative + minus) % 2;
+    match operator with
+      | _ when known * other = 0 -> (0, 0, 0, 0)
+      | 42 -> reduced signs (fitting top over)  (fitting low under)
+      | 47 -> reduced signs (fitting top under) (fitting low over)
+      | 43 -> summed negative (fitting top under) minus (fitting over low)
+        (fitting low under)
+      | 45 -> summed negative (fitting top under) (1 - minus) (fitting over low)
+        (fitting low under)
+      | _  -> (0, 0, 0, 0)
+  )
+
+let summed :
+  u32 -> (u32, u32) -> u32 -> (u32, u32) -> (u32, u32) -> (u32, u32, u32, u32) :=
+  | negative first minus second low -> (
+    let (known, left)  := first;
+    let (other, right) := second;
+    let both := known * other;
+    match negative with
+      | _ when negative = minus -> match left + right < left with
+        | true  -> (0, 0, 0, 0)
+        | false -> reduced negative (both, left + right) low
+      | _ when left < right     -> reduced minus    (both, right - left)  low
+      | _                       -> reduced negative (both, left  - right) low
+  )
+
+// A product, if it fits a word.
+let fitting : u32 -> u32 -> (u32, u32) :=
+  | a b -> match b with
+    | 0 -> (1, 0)
+    | _ when 4294967295 / b < a -> (0, 0)
+    | _                         -> (1, a * b)
+
+let reduced : u32 -> (u32, u32) -> (u32, u32) -> (u32, u32, u32, u32) :=
+  | negative above below -> (
+    let (known, top) := above;
+    let (other, low) := below;
+    match known * other * low with
+      | 0 -> (0, 0, 0, 0)
+      | _ -> (
+        let common := shared_factor top low;
+        match top with
+          | 0 -> (1, 0, 0, 1)
+          | _ -> (1, negative, top / common, low / common)
+      )
+  )
+
+let shared_factor : u32 -> u32 -> u32 :=
+  | a b -> match b with
+    | 0 -> a
+    | _ -> shared_factor b (a % b)
+
+// Decimal digits with a point and an exponent. Any other numeral gives zeros.
+let spelled_ratio : bytes -> u32 -> u32 -> (u32, u32, u32, u32) :=
+  | b i stop -> (
+    let (whole,  point, _)    := ratio_digits b i stop 0 0;
+    let dotted := match point < stop with
+      | true  -> source_byte b point = 46
+      | false -> false;
+    let (digits, mark, places) := match dotted with
+      | true  -> ratio_digits b (point + 1) stop whole 0
+      | false -> (whole, point, 0);
+    let (power, minus, end) := read_power b mark stop;
+    let up := match minus with
+      | 0 -> power
+      | _ -> 0;
+    let down := match minus with
+      | 0 -> places
+      | _ -> places + power;
+    match end with
+      | _ when opposite (end = stop) -> (0, 0, 0, 0)
+      | _ when 9 < up                -> (0, 0, 0, 0)
+      | _ when 9 < down              -> (0, 0, 0, 0)
+      | _ -> reduced 0 (fitting digits (power_of_ten up)) (1, power_of_ten down)
+  )
+
+// The number so far, where its digits stop, and how many there were. Past a word it
+// stops at once, so no numeral ends there.
+let ratio_digits : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | b i stop number count -> match i < stop with
+    | false -> (number, i, count)
+    | true  -> match source_byte b i with
+      | 95 -> ratio_digits b (i + 1) stop number count
+      | byte when byte - 48 < 10 -> match 429496728 < number with
+        | true  -> (number, stop + 1, count)
+        | false ->
+          ratio_digits b (i + 1) stop (number * 10 + byte - 48) (count + 1)
+      | _                        -> (number, i, count)
+
+// What an exponent says, whether it is negative, and where it ends.
+let read_power : bytes -> u32 -> u32 -> (u32, u32, u32) :=
+  | b i stop -> match i < stop with
+    | false -> (0, 0, i)
+    | true  -> match source_byte b i % 32 with
+      | 5 -> (
+        let sign  := source_byte b (i + 1);
+        let first := match sign with
+          | 43 -> i + 2
+          | 45 -> i + 2
+          | _  -> i + 1;
+        let (power, end, _) := ratio_digits b first stop 0 0;
+        match sign with
+          | 45 -> (power, 1, end)
+          | _  -> (power, 0, end)
+      )
+      | _ -> (0, 0, i)
+
+let power_of_ten : u32 -> u32 :=
+  | n -> match n with
+    | 0 -> 1
+    | _ -> 10 * power_of_ten (n - 1)

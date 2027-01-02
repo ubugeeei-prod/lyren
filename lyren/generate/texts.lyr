@@ -418,17 +418,23 @@ let hole_values : bytes -> bytes -> u32 -> u32 :=
       let _          := shorten_numeral g b (unwrapped b expression);
       let exact      := computed_numerals b expression;
       let before     := unwind_count g;
-      let (ty, operand) := match grows_text g b hole with
-        | true  -> taken_text g b expression
-        | false -> read_value g b expression;
+      let ratio      := shows_ratio b expression;
+      let (ty, operand) := match ratio with
+        | true  -> (noted_type g type_f64, 0)
+        | false -> match grows_text g b hole with
+          | true  -> taken_text g b expression
+          | false -> read_value g b expression;
       let made := unwind_count g - before;
       let _    := pop_unwind g made;
       let _    := match generation_verdict g with
         | fault when 0 < fault   -> 0
         | _ when is_text ty      -> 0
         | _ when ty = type_bool  -> 0
+        | _ when ty = type_char  -> 0
+        | _ when ratio           -> 0
         | _ when exact           -> lacking g lacking_expression at
         | _ when integer_type ty -> 0
+        | _ when shown_float ty  -> noted_type g ty
         | _                      -> lacking g lacking_expression at;
       let _ := push_unwind g 0 ty at;
       let _ := push_unwind g (made * unwind_text) operand at;
@@ -475,11 +481,15 @@ let put_fragments : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | _ -> (
         let ty      := unwind_operand g entry;
         let operand := unwind_operand g (entry + 1);
-        let _       := match begun with
-          | 0 -> emit_put g (hole_step ty) (node_start b hole)
+        let ratio   := shows_ratio b (first_child b hole);
+        let step    := match ratio with
+          | true  -> "put_ratio m"
+          | false -> hole_step ty;
+        let _ := match begun with
+          | 0 -> emit_put g step (node_start b hole)
           | _ -> (
             let _ := emit_text g " + ";
-            emit_text g (hole_step ty)
+            emit_text g step
           );
         let _ := match 2 < words_of ty with
           | true  -> (
@@ -487,26 +497,50 @@ let put_fragments : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
             emit_text g " m"
           )
           | false -> 0;
-        let _ := emit_values g b operand (words_of ty);
+        let _ := match ratio with
+          | true  -> emit_ratio g b (first_child b hole)
+          | false -> emit_values g b operand (words_of ty);
         let _ := emit_byte g s0_semicolon;
         put_fragments g b node (next_sibling b hole) (entry + 2)
       )
   )
 
+let emit_ratio : bytes -> bytes -> u32 -> u32 :=
+  | g b expression -> (
+    let (_, negative, top, low) := exact_ratio b expression;
+    let _ := emit_byte    g 32;
+    let _ := emit_decimal g negative;
+    let _ := emit_byte    g 32;
+    let _ := emit_decimal g top;
+    let _ := emit_byte    g 32;
+    emit_decimal g low
+  )
+
 // What adds the value of a hole to the text being built: a text as it is, a
-// truth value as true or false, and an integer in decimal, a signed one with
-// its minus. One of more than two words asks for a helper.
+// truth value as true or false, a character as its UTF-8, and an integer in decimal, a
+// signed one with its minus. One of more than two words asks for a helper.
 let hole_step : u32 -> bytes :=
   | ty -> match ty with
-    | _ when ty = type_str   -> "part_put m"
-    | _ when is_text ty      -> "text_put m"
-    | _ when ty = type_bool  -> "put_bool m"
-    | _ when 2 < words_of ty -> ""
+    | _ when shown_float ty -> match float_storage ty with
+      | kind when kind = type_f16 -> "put_f16 m"
+      | kind when kind = type_f32 -> "put_f32 m"
+      | _                         -> "put_f64 m"
+    | _ when ty = type_str  -> "part_put m"
+    | _ when is_text ty     -> "text_put m"
+    | _ when ty = type_bool -> "put_bool m"
+    | _ when ty = type_char -> "put_char m"
+    | _ when 2 < words_of ty   -> ""
     | _ when words_of ty = 2   -> match signed_integer ty with
       | true  -> "put_wide_signed m"
       | false -> "put_wide m"
     | _ when signed_integer ty -> "put_signed m"
     | _                        -> "put_decimal m"
+
+// An f128 would need more room for its digits than a program keeps free.
+let shown_float : u32 -> bool :=
+  | ty -> match float_type ty with
+    | true  -> opposite (ty = type_f128)
+    | false -> false
 
 let emit_put : bytes -> bytes -> u32 -> u32 :=
   | g step at -> (

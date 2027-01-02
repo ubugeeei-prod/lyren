@@ -8,15 +8,19 @@
 // and so can the future that is awaited there.
 //
 // This looks at rows that the source writes. It does not see an owner that is dropped
-// behind such a call, nor a member that is used as a value. A call in a future that has
-// a name, or that a scope takes, is let through as well: nothing yet can store the
-// states of any number of tasks, and env.std.process starts them this way.
+// behind such a call, nor a member that is used as a value. A call in a future that a
+// scope takes is let through as well: nothing yet can store the states of any number of
+// tasks, and env.std.process starts them this way. One that has a name counts where the
+// same block awaits the name.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
 // The code of async, see words.lyr.
 let word_async := 14
+
+// The code of await, which expressions.lyr has for the units that check types.
+let word_awaited := 21
 
 // This rule stands behind that of destructors.lyr.
 let rule_frame := 20
@@ -136,6 +140,96 @@ let walk_future : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let _      := store_word g group_future_at around;
     store_word g group_await_at before
   )
+
+// Where the steps behind let name := future e; await the name while something is left to
+// do, or zero. Such a future waits as (future e).await does there.
+let awaited_later : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e patterns value next returned -> (
+    let name := first_child b patterns;
+    match node_kind b name with
+      | kind when opposite (kind = tree_name)      -> 0
+      | _ when 0 < next_sibling b name             -> 0
+      | _ when future_work b e (alone b value) = 0 -> 0
+      | _ -> held_await b e name next (0 < returned)
+  )
+
+// The first such `.await` in a node or behind it. The last node is in the place that the
+// function returns if tail holds. Another binding of the name ends its scope.
+let held_await : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e name node tail -> match node with
+    | 0 -> 0
+    | _ -> (
+      let next := next_sibling b node;
+      let last := match next with
+        | 0 -> tail
+        | _ -> false;
+      let found := await_within b e name node last;
+      let binds := match node_kind b node = tree_binding with
+        | true  -> rebinds b e name (first_child b node)
+        | false -> false;
+      match found with
+        | 0 when opposite binds -> held_await b e name next tail
+        | _                     -> found
+    )
+
+let await_within : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e name node tail -> match branch e (node_start b node) with
+    | false -> 0
+    | true  -> ascend e (await_inside b e name node tail)
+
+let await_inside : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e name node tail -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 12 -> 0
+      | 26 when awaits_name b name node -> match tail with
+        | true  -> 0
+        | false -> node_end b first
+      | 8  -> held_await b e name first tail
+      | 10 -> held_await b e name first tail
+      | 17 -> match await_within b e name first false with
+        | 0     -> await_arm b e name (first_arm b node) tail
+        | found -> found
+      | 22 -> held_await b e name (next_sibling b first) false
+      | _  -> held_await b e name first false
+  )
+
+// Whether a pattern, or one behind it in the same list, has the name.
+let rebinds : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e name pattern -> match first_child b pattern with
+    | _ when same_name b name pattern -> true
+    | 0    -> false
+    | part -> match branch e (node_start b pattern) with
+      | false -> false
+      | true  -> ascended e (rebinds_part b e name part)
+
+let rebinds_part : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e name part -> match part with
+    | 0 -> false
+    | _ when rebinds b e name part -> true
+    | _                            -> rebinds_part b e name (next_sibling b part)
+
+let awaits_name : bytes -> u32 -> u32 -> bool :=
+  | b name node -> (
+    let receiver := alone b (first_child b node);
+    match node_kind b receiver with
+      | kind when opposite (kind = tree_name)       -> false
+      | _ when opposite (same_name b receiver name) -> false
+      | _ -> word_code b (last_sibling b (first_child b node)) = word_awaited
+  )
+
+let await_arm : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e name arm tail -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let pattern := first_child b arm;
+      let found   := match rebinds b e name pattern with
+        | true  -> 0
+        | false -> held_await b e name (next_sibling b pattern) tail;
+      match found with
+        | 0 -> await_arm b e name (next_sibling b arm) tail
+        | _ -> found
+    )
 
 let walk_applied : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g node returned -> match true with

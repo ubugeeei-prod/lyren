@@ -1,0 +1,430 @@
+// Owners that a handler cannot get back from a cancelled clause, chapter 28. A clause
+// that waits can be cancelled there, and the next request then finds the inputs that the
+// handler had before. So no clause may wait behind a use that takes such an input apart,
+// destroys it or gives it away.
+//
+// The walk follows one input in the order of evaluation once the unit is checked. An
+// expression holds it surely, maybe or not at all, and so does a name that is bound to
+// one. Where a wait stands behind a use of what only may hold it, that is unsupported.
+// A call that waits itself may take its input apart before or behind that wait, which
+// its type does not tell. Nor does the type tell whether a function gives back what it
+// took, as replace in k (replace s n) (give_turn (); n). Both are let through, and the
+// evaluator and the generator refuse what they cannot restore.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes)
+
+// A wait stands behind the use of an input of its handler.
+let reason_cancelled := 206
+
+let holds_none       := 0
+
+let holds_maybe      := 1
+
+let holds_surely     := 2
+
+// How surely the input is gone, the count of names that hold it and, from held_names on,
+// the number of each binder as meaning_mark has it with what it holds.
+let held_gone  := 0
+
+let held_count := 4
+
+let held_names := 8
+
+let held_limit := 32
+
+let held_size  := 264
+
+// Scan the nodes in place of the tree, which may be as deep as the checker can go.
+let check_cancelled : bytes -> bytes -> u32 :=
+  | b e -> cancelled_from b e (alloc held_size) syntax_node_base (load_word b 20)
+
+let cancelled_from : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e h node stop -> match node with
+    | _ when node = stop   -> 0
+    | _ when has_verdict e -> 0
+    | _ -> (
+      let _ := match node_is b node tree_name with
+        | false -> 0
+        | true  -> match word_code b node = word_answers with
+          | true  -> cancelled_sets b e h node
+          | false -> 0;
+      cancelled_from b e h (node + 20) stop
+    )
+
+let cancelled_sets : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h word -> (
+    let inputs := kept_inputs b (next_sibling b (next_sibling b word)) 0;
+    match inputs with
+      | 0 -> 0
+      | _ -> cancelled_set b e h inputs (first_child b word)
+        (first_set b (next_sibling b word))
+  )
+
+// How many inputs a handler keeps, which stand between what it runs and the clauses.
+let kept_inputs : bytes -> u32 -> u32 -> u32 :=
+  | b input count -> match input with
+    | 0 -> count
+    | _ when node_is b input tree_clauses -> count
+    | _ -> kept_inputs b (next_sibling b input) (count + 1)
+
+let cancelled_set : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e h inputs name set -> match set with
+    | 0               -> 0
+    | _ when name = 0 -> 0
+    | _ when has_verdict e -> 0
+    | _ -> (
+      let waits := match word_code b name = word_lost with
+        | true  -> false
+        | false -> may_suspend e (last_effects e (noted_type e set));
+      let _ := match waits with
+        | false -> 0
+        | true  -> cancelled_clauses b e h inputs (first_child b set);
+      cancelled_set b e h inputs (next_sibling b name) (next_sibling b set)
+    )
+
+let cancelled_clauses : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e h inputs clause -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let patterns := first_child b clause;
+      let _        := cancelled_inputs b e h inputs (first_child b patterns)
+        (clause_body b clause);
+      cancelled_clauses b e h inputs (next_sibling b clause)
+    )
+
+let cancelled_inputs : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e h inputs pattern body -> match inputs with
+    | 0 -> 0
+    | _ when pattern = 0   -> 0
+    | _ when has_verdict e -> 0
+    | _ -> (
+      let _ := store_word h held_gone  0;
+      let _ := store_word h held_count 0;
+      let _ := match moves_whole e (noted_type e pattern) with
+        | false -> 0
+        | true  -> (
+          let _ := bind_held b e h pattern holds_surely;
+          held_by b e h body
+        );
+      cancelled_inputs b e h (inputs - 1) (next_sibling b pattern) body
+    )
+
+// Whether a value of this type is an owner and no loan of one.
+let moves_whole : bytes -> u32 -> bool :=
+  | e ty -> match ty with
+    | 0 -> false
+    | _ -> match lends_whole e ty with
+      | true  -> false
+      | false -> opposite (copyable e ty)
+
+let lends_whole : bytes -> u32 -> bool :=
+  | e ty -> match type_kind e (resolve e ty) with
+    | 8 -> true
+    | 9 -> true
+    | _ -> false
+
+// The input is gone. A later use does not make that less sure.
+let lose_held : bytes -> u32 -> u32 :=
+  | h holds -> match load_word h held_gone < holds with
+    | true  -> store_word h held_gone holds
+    | false -> 0
+
+// A pattern takes a value that holds the input. A name keeps it and a tuple hands it to
+// one of its parts. Any other pattern with parts takes it apart.
+let bind_held : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e h written holds -> (
+    let pattern := unwrapped b written;
+    match node_kind b pattern with
+      | _ when holds = holds_none -> 0
+      | 1 when opposite (stands_as_case b e pattern) -> name_held e h pattern holds
+      | 1  -> 0
+      | 2  -> 0
+      | 9  -> bind_each_part b e h (first_child b pattern)
+      | 11 -> bind_held b e h (first_child b pattern) holds
+      | _  -> lose_held h holds
+  )
+
+let bind_each_part : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h part -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := bind_held b e h part holds_maybe;
+      bind_each_part b e h (next_sibling b part)
+    )
+
+let name_held : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e h name holds -> (
+    let count := load_word h held_count;
+    match count with
+      | _ when opposite (moves_whole e (noted_type e name)) -> 0
+      | _ when count = held_limit -> lose_held h holds_maybe
+      | _ -> (
+        let row := held_names + count * 8;
+        let _   := store_word h row ((name - syntax_node_base) / 20 + 1);
+        let _   := store_word h (row + 4) holds;
+        store_word h held_count (count + 1)
+      )
+  )
+
+// What a name holds, from the latest binder on.
+let held_under : bytes -> u32 -> u32 -> u32 :=
+  | h mark count -> match count with
+    | 0 -> holds_none
+    | _ -> (
+      let row := held_names + (count - 1) * 8;
+      match load_word h row = mark with
+        | true  -> load_word h (row + 4)
+        | false -> held_under h mark (count - 1)
+    )
+
+// Evaluate a node and return what its value holds.
+let held_by : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h node -> match node with
+    | 0 -> holds_none
+    | _ when has_verdict e -> holds_none
+    | _ -> match branch e (node_start b node) with
+      | false -> holds_none
+      | true  -> (
+        let holds := held_inside b e h node;
+        let ty    := noted_type e node;
+        let moves := match ty with
+          | 0 -> true
+          | _ -> moves_whole e ty;
+        match moves with
+          | true  -> ascend e holds
+          | false -> ascend e holds_none
+      )
+
+let held_inside : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h node -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 1  -> held_under h (meaning_mark e node) (load_word h held_count)
+      | 2  -> holds_none
+      | 3  -> held_parts b e h first holds_none
+      | 7  -> held_call b e h node
+      | 8  -> held_by   b e h first
+      | 9  -> held_parts b e h first holds_none
+      | 10 -> held_steps b e h first
+      | 11 -> held_by    b e h first
+      | 12 -> mentioned b e h first
+      | 17 -> held_match b e h node
+      | 22 -> (
+        let value := last_sibling b first;
+        let _     := bind_value b e h (alone_pattern b first) value;
+        holds_none
+      )
+      // A field of a record. The other form writes to a place.
+      | 25 when node_detail b node = 1 -> held_by b e h (last_sibling b first)
+      | 26 when word_code b (last_sibling b first) = word_await -> (
+        let holds := held_by b e h first;
+        let _     := wait_held b e h node;
+        given_away e h node holds
+      )
+      | 26 -> given_away e h node (held_by b e h first)
+      | _  -> given_away e h node (held_parts b e h first holds_none)
+  )
+
+// The pattern of a binding, or its whole list if there are several.
+let alone_pattern : bytes -> u32 -> u32 :=
+  | b patterns -> (
+    let pattern := first_child b patterns;
+    match pattern with
+      | 0 -> patterns
+      | _ when 0 < next_sibling b pattern -> patterns
+      | _                                 -> pattern
+  )
+
+// A tuple for a tuple pattern gives each part to its own pattern.
+let bind_value : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e h pattern value -> (
+    let target := unwrapped b pattern;
+    let source := unwrapped b value;
+    let pairs  := match node_is b target tree_tuple with
+      | true  -> node_is b source tree_tuple
+      | false -> false;
+    match pairs with
+      | true  -> bind_each b e h (first_child b target) (first_child b source)
+      | false -> bind_held b e h target (held_by b e h source)
+  )
+
+let bind_each : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e h pattern value -> match value with
+    | 0 -> 0
+    | _ when pattern = 0 -> 0
+    | _ -> (
+      let _ := bind_value b e h pattern value;
+      bind_each b e h (next_sibling b pattern) (next_sibling b value)
+    )
+
+// The parts run in order, and the value may hold what any of them does.
+let held_parts : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e h part before -> match part with
+    | 0 -> before
+    | _ -> (
+      let holds := held_by b e h part;
+      held_parts b e h (next_sibling b part) (more_held before holds)
+    )
+
+let more_held : u32 -> u32 -> u32 :=
+  | first other -> match first < other with
+    | true  -> other
+    | false -> first
+
+// The steps of a block. The value of each one but the last is destroyed.
+let held_steps : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h step -> match step with
+    | 0 -> holds_none
+    | _ -> (
+      let holds := held_by b e h step;
+      match next_sibling b step with
+        | 0    -> holds
+        | next -> (
+          let _ := lose_held h holds;
+          held_steps b e h next
+        )
+    )
+
+// Something took a value that may hold the input. If its own value copies, the input is
+// not in there any more. Else it may be, and a back end that can restore it does so.
+let given_away : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e h node holds -> match holds with
+    | 0 -> holds_none
+    | _ -> match moves_whole e (noted_type e node) with
+      | true  -> holds_maybe
+      | false -> (
+        let _ := lose_held h holds;
+        holds_none
+      )
+
+// A wait at this node.
+let wait_held : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h node -> match load_word h held_gone with
+    | 0 -> 0
+    | 1 -> unsupported e missing_effect_set (node_start b node)
+    | _ ->
+      reject_because e reason_cancelled 0 rule_ownership (node_start b node)
+
+// A future and a function only keep what they name until they run.
+let held_call : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h node -> (
+    let head  := unwrapped b (first_child b node);
+    let first := second_child b node;
+    match head with
+      | _ when prelude_head b e head word_future -> mentioned b e h first
+      | _ when builds_value b e head             -> held_parts b e h first holds_none
+      | _ -> (
+        let callee := held_by b e h head;
+        let given  := held_given b e h first (noted_type e head) callee;
+        let _      := match call_waits b e first (noted_type e head) with
+          | true  -> wait_held b e h node
+          | false -> 0;
+        given_away e h node given
+      )
+  )
+
+let builds_value : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match node_is b head tree_name with
+    | false -> false
+    | true  -> match stands_as_case b e head with
+      | true  -> true
+      | false -> word_code b head = word_box
+
+// Whether a name is a constructor, of the prelude as some, none, true, false, ok and err
+// or of a declaration.
+let stands_as_case : bytes -> bytes -> u32 -> bool :=
+  | b e name -> match find_declaration b e name with
+    | 0     -> match word_code b name with
+      | 1  -> true
+      | 2  -> true
+      | 3  -> true
+      | 4  -> true
+      | 69 -> true
+      | 70 -> true
+      | _  -> false
+    | found -> declaration_kind e (found - 1) = kind_constructor
+
+// The arguments. An input that takes a loan leaves the owner where it is.
+let held_given : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e h argument ty before -> match argument with
+    | 0 -> before
+    | _ when braced b argument ->
+      held_given b e h (next_sibling b argument) ty before
+    | _ -> (
+      let arrow := resolve e ty;
+      let known := match ty with
+        | 0 -> false
+        | _ -> type_kind e arrow = type_arrow;
+      let holds := held_by b e h argument;
+      let lends := match known with
+        | true  -> lends_whole e (type_first e arrow)
+        | false -> false;
+      let next := match known with
+        | true  -> type_second e arrow
+        | false -> 0;
+      let more := match lends with
+        | true  -> before
+        | false -> more_held before holds;
+      held_given b e h (next_sibling b argument) next more
+    )
+
+// Whether the call runs with effects that may wait. One with too few arguments runs
+// nothing yet.
+let call_waits : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e argument ty -> match ty with
+    | 0 -> false
+    | _ when argument = 0 -> false
+    | _ when braced b argument ->
+      call_waits b e (next_sibling b argument) ty
+    | _ -> (
+      let arrow := resolve e ty;
+      match type_kind e arrow = type_arrow with
+        | false -> false
+        | true  -> match may_suspend e (type_effects e arrow) with
+          | true  -> true
+          | false -> call_waits b e (next_sibling b argument) (type_second e arrow)
+    )
+
+// The arms begin with the same names and losses. Behind the match the input is as surely
+// gone as in the arm that says most.
+let held_match : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h node -> (
+    let subject := unwrapped b (first_child b node);
+    let holds   := match node_is b subject tree_tuple with
+      | true  -> holds_none
+      | false -> held_by b e h subject;
+    let before := load_word h held_gone;
+    held_arms b e h subject holds (first_arm b node) before before holds_none
+  )
+
+let held_arms :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e h subject holds arm before gone given -> match arm with
+    | 0 -> (
+      let _ := store_word h held_gone gone;
+      given
+    )
+    | _ -> (
+      let _       := store_word h held_gone before;
+      let pattern := alone_pattern b (first_child b arm);
+      let _       := match node_is b subject tree_tuple with
+        | true  -> bind_value b e h pattern subject
+        | false -> bind_held  b e h pattern holds;
+      let value := held_parts b e h (next_sibling b (first_child b arm)) holds_none;
+      held_arms b e h subject holds (next_sibling b arm) before
+        (more_held gone (load_word h held_gone)) (more_held given value)
+    )
+
+// What a function or a future holds that is not run here.
+let mentioned : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e h node -> match node with
+    | 0 -> holds_none
+    | _ -> (
+      let own := match node_is b node tree_name with
+        | true  -> held_under h (meaning_mark e node) (load_word h held_count)
+        | false -> match branch e (node_start b node) with
+          | false -> holds_none
+          | true  -> ascend e (mentioned b e h (first_child b node));
+      more_held own (mentioned b e h (next_sibling b node))
+    )
