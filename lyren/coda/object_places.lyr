@@ -1,0 +1,137 @@
+// One row per lent constant. Names are qualified by the cut's provider
+// ranges in the driver. Known bytes can stay in the static data pool.
+// The other rows include room for the state word and any saved words.
+let env.core.bool.(bool, true, false)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+let env.s0.io.(read, write)
+
+let sep_layout_tag       := 67
+
+let sep_layout_alignment := 64
+
+let sep_slot_alignment   := 16
+
+let sep_table_alignment  := 8
+
+let sep_byte_end         := 256
+
+let sep_relocate : bytes -> bytes -> bytes -> u32 :=
+  | b e f -> match read 0 with
+    | tag when tag = sep_layout_tag            -> sep_apply_layout b e f
+    | byte when opposite (byte < sep_byte_end) -> sep_report_places b e f 0 false
+    | _                                        -> unsupported e missing_memory 0
+
+let sep_report_places : bytes -> bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e f i started -> match i < declaration_count e with
+    | false -> match started with
+      | true  -> write 256
+      | false -> match load_word f fr_place_room_off = line_bytes f with
+        | true  -> 0
+        | false -> unsupported e missing_memory 0
+    | true  -> match load_word f (fr_place_word i) with
+      | 0    -> sep_report_places b e f (i + 1) started
+      | word -> (
+        let _ := match started with
+          | false -> (
+            let _ := coda_write_text "places@" 0;
+            write_word (load_word f data_used_off)
+          )
+          | true  -> 0;
+        let name  := declaration_name e i;
+        let start := node_start b name;
+        let size  := node_end b name - start;
+        let _     := write_word start;
+        let _     := write_word size;
+        let _     := sep_write_range b (syntax_source_base + start) size;
+        let _     := match word with
+          | v when v = table_bit -> (
+            let n := table_fill b e f i data_buf_base start;
+            let _ := write_word (table_bit + n);
+            sep_write_range f data_buf_base n
+          )
+          | _                    -> write_word (sep_place_size e f i);
+        sep_report_places b e f (i + 1) true
+      )
+
+let sep_place_size : bytes -> bytes -> u32 -> u32 :=
+  | e f index -> (
+    let ty         := resolve e (declaration_type e index);
+    let need       := fr_place_bytes e index 0;
+    let bytes_used := shared_words need;
+    match need with
+      | 0 -> bytes_used
+      | _ when fr_is_array e ty -> bytes_used
+      | _                       -> bytes_used + 16 * coda_flat_count e f ty 0
+  )
+
+let sep_write_range : bytes -> u32 -> u32 -> u32 :=
+  | buf from left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (buf, from));
+      sep_write_range buf (from + 1) (left - 1)
+    )
+
+// The driver includes the shared region in the agreed text reservation.
+// Return its last bytes to the place table before emitting any address.
+let sep_apply_layout : bytes -> bytes -> bytes -> u32 :=
+  | b e f -> (
+    let room := read_image_word 0;
+    match room with
+      | _ when fr_place_limit - line_bytes f < room -> unsupported e missing_memory 0
+      | _ when 0 < room % sep_layout_alignment      -> unsupported e missing_memory 0
+      | _ when sep_text_room f < room               -> unsupported e missing_memory 0
+      | _ -> (
+        let _ := store_word f fr_place_room_off (room + line_bytes f);
+        let _ := store_word f fr_sep_text_room_off (sep_text_room f - room);
+        sep_assign b e f room 0
+      )
+  )
+
+let sep_assign : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f room i -> match i < declaration_count e with
+    | false -> match read 0 with
+      | byte when opposite (byte < sep_byte_end) -> 0
+      | _                                        -> unsupported e missing_memory 0
+    | true  -> match load_word f (fr_place_word i) with
+      | 0    -> sep_assign b e f room (i + 1)
+      | word -> (
+        let at     := node_start b (declaration_name e i);
+        let pos    := read_image_word 0;
+        let off    := read_image_word 0;
+        let mapped := match word with
+          | _ when opposite (pos = at) -> unsupported e missing_memory at
+          | v when v = table_bit       -> sep_table_at b e f i off at
+          | _ when room < off          -> unsupported e missing_memory at
+          | _ when room - off < sep_place_size e f i -> unsupported e missing_memory at
+          | _ when 0 < off % sep_slot_alignment      -> unsupported e missing_memory at
+          | _                                        -> line_bytes f + off + 1;
+        let _ := store_word f (fr_place_word i) mapped;
+        sep_assign b e f room (i + 1)
+      )
+
+// The first object writes the bytes once, before any private texts.
+// Exclude this prefix from the search for an existing string or bytes,
+// as for the mutable arena counters in front of it.
+let sep_table_at : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f i off at -> (
+    let base := sep_data_offset f;
+    let used := load_word f data_used_off;
+    let n    := table_bytes b e f i at;
+    let addr := table_bit + data_prog_base + off;
+    match off with
+      | _ when 0 < off % sep_table_alignment -> unsupported e missing_memory at
+      | _ when off < base -> match base - off < n with
+        | true  -> unsupported e missing_memory at
+        | false -> addr
+      | _ when opposite (off = base + used) -> unsupported e missing_memory at
+      | _ when data_pool_limit - used < n   -> unsupported e missing_memory at
+      | _ -> (
+        let _ := table_fill b e f i (data_buf_base + used) at;
+        let _ := store_word f fr_sep_counters_off (used + n);
+        let _ := store_word f data_last_off       (used + n);
+        let _ := store_word f data_used_off       (used + n);
+        addr
+      )
+  )

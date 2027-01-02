@@ -130,8 +130,8 @@ table, the general table or the table for files only. The general
 table covers files too. [Each object](../clocks.lyr) starts with this
 descriptor and scans its declarations. When the set grows, the driver
 restarts with the new descriptor in every object's cache key. This
-gives the same layout in either order. Only the line table can occupy
-the space between the shared texts and the headers.
+gives the same layout in either order. The line table precedes any
+[shared constants](#shared-constants) between the texts and the headers.
 
 **Agreement.** Each object has a function
 `agrees_MODULE_tTHREADS_kHOLDS_bHEADERS_hHEAP_ePAGES_wWAITS` that
@@ -144,6 +144,42 @@ reverse order and checks refusals for differing or missing descriptors.
 
 A function that opens a scope without `async` in its type is refused if only another module
 shows that. An interface is made from one tree, so its callers have a stub.
+
+## Shared constants
+
+A loan of a constant aggregate must keep its address wherever it is
+read. A program can return the loan from one module and compare it
+with a loan of the same declaration from another. The name alone
+cannot identify it. Each cut reports the source offset of the declaration
+and its spelling. The [driver](../../cli/places.lyr) uses the provider
+ranges of `D` (or `J` for an individual cut) to recover the defining
+module. A declaration past the prefix belongs to the target itself.
+
+When a cut needs a place, [the lowerer](../object_places.lyr) replies
+with `places@`, the bytes reserved for local arena counters, then one
+row per loaned constant in declaration order. Each row gives the source
+offset, the length and bytes of the name, and the size of the place.
+A high bit on the size means that the known bytes of a table follow.
+
+- For a [table](../tables.lyr) the first consumer emits the bytes
+  behind its own arena counters and before its texts. Later consumers
+  address that same data segment. The order in which the linker reads
+  the objects has no bearing on the address.
+- For a [computed value](../shared_places.lyr) all consumers share
+  one slot including its initialization word. The first loan fills it
+  using the same protocol as a joined program, also with workers.
+
+The driver retries with the same total reservation in every request
+`O`. After the tree it appends `C`, the room for computed places rounded
+up to 64 bytes, and pairs of declaration and storage offsets for this
+object. All numbers here are little-endian words. These bytes are part
+of the object cache key. The lowerer checks the offsets before use.
+
+[The comparison](../../build/tests/separate_agrees.lyr) runs
+[tables](../../build/tests/apart/tables.lyr) joined, apart, with the
+same objects linked in reverse order, and after edits of the same
+length. Two private declarations with the same spelling have distinct
+values.
 
 ## Ownership
 

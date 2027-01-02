@@ -196,6 +196,10 @@ A loan passed across modules keeps the address of the original place
 and the same lifetime. Coda lowers [address-taking functions](../../coda/split/README.md#addresses-of-inputs)
 with their callers when an effect or a local call reveals that need.
 
+Loans of the same [constant aggregate](../../coda/split/README.md#shared-constants)
+share one place across objects. Reordering the objects at link time
+preserves the contents, address identity and initialization of the value.
+
 The [current implementation](../../coda/split/README.md) refuses these only apart. The
 first rows need a step that changes functions together with all their callers, and no
 object has them all:
@@ -207,7 +211,6 @@ object has them all:
 | A clause that answers an operation of the host | Another object asks the host itself |
 | A constructor or a word of the language as a value, where it needs a function around it | That function belongs to the program |
 | A function value that would have to cross a raw object interface | A [returned closure](../../coda/split/README.md#returned-closures) can instead be built in the caller from the maker’s body. Closure tags and environment layouts are local to an object. |
-| A constant whose value lies in memory | Its place is that of the program |
 | A constant arena that two modules reach, also through a generic function | Its slots are counted for the whole program |
 | A cycle through stubs alone without `diverge` | No module sees what ends it |
 | A public function whose type hides a function or an operation of the program behind a name of another module | A function value and a handler hold for one object |

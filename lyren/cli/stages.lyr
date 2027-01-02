@@ -53,7 +53,7 @@ let sep_check_cycle : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let table  := match ask "next_split" "T" [sep_u32 count, ..rows] with
       | finished out -> out
       | stopped why  -> fatal 0 0 why;
-    let cut   := sep_read_cut count pkg table (count - 1) source close;
+    let cut   := sep_read_cut "C" count pkg table (count - 1) source close;
     let split := 4 + sep_rec_u32 cut 0 % sep_group_flag;
     let unit  := append (slice cut split (length cut)) (slice cut 4 split);
     let image := match ask next_parser "I" [unit] with
@@ -278,7 +278,7 @@ let sep_frames : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // D reports the end of each provider in the prefix. Keep those ranges
 // beside the prefetched tree, even when several cuts share a parser run.
 let range_frame : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | mods at h end -> match scheme_mode mods with
+  | mods at h end -> match indexed_cuts mods with
     | false -> h
     | true  -> (
       let _ := io_ensure (h + 3 < end) "Missing provider ranges.";
@@ -291,6 +291,7 @@ let range_frame : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 let inspect_imports : bytes -> u32 -> u32 -> u32 -> unit_aim -> tree_checks :=
   | mods at prefix image aim -> match load_word mods (at + sep_ranges) with
+    | _ when load_word mods (size mods - 4) = object_ranges -> inspect_tree image aim
     | 0 -> inspect_tree image aim
     | ranges -> (
       let scopes := start_tool "next_groups" "D" [image];
@@ -342,6 +343,52 @@ let take_schemes : bytes -> u32 -> u32 -> u32 :=
     slice reply 0 cut
   )
 
-// A trailing word selects provider ranges for non-staged checks only.
+// Both checking and building need provider ranges. Only non-staged
+// checks also send the inferred schemes.
+let object_ranges := 2
+
+let indexed_cuts : bytes -> bool :=
+  | mods -> 0 < load_word mods (size mods - 4)
+
 let scheme_mode : bytes -> bool :=
   | mods -> load_word mods (size mods - 4) = 1
+
+// A cycle or a large batch can require a single cut. J preserves the
+// same provider intervals as D when only one object is requested.
+let sep_single : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | mods mcnt pkg_hdr ifaces_blob m source close -> (
+    let mode := match load_word mods (size mods - 4) with
+      | kind when kind = object_ranges -> "J"
+      | _                              -> "C";
+    let reply := sep_read_cut mode mcnt pkg_hdr ifaces_blob m source close;
+    let cut   := match load_word mods (size mods - 4) with
+      | kind when kind = object_ranges -> (
+        let start := reply + 4;
+        let end   := start + length_only reply;
+        let part  := range_frame mods (m * sep_stride) start end;
+        slice reply (part - start) (end - start)
+      )
+      | _                              -> reply;
+    let tag := sep_rec_u32 cut 0;
+    let _   := match tag < sep_group_flag with
+      | true  -> 0
+      | false -> sep_check_cycle mods mcnt pkg_hdr m source close;
+    (tag % sep_group_flag, slice cut 4 (length cut))
+  )
+
+let sep_group_flag := 2147483648
+
+let sep_read_cut : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | mode mcnt pkg_hdr ifaces_blob m source close -> (
+    let cut_req := [
+      sep_u32 m, sep_u32 mcnt,
+      sep_u32 (length pkg_hdr), pkg_hdr,
+      sep_u32 (length close), close,
+      ifaces_blob,
+      sep_u32 (length source), source
+    ];
+    match ask "next_split" mode cut_req with
+      | finished out -> out
+      | stopped why  ->
+        fatal 0 0 (append (literal "Separate compilation refused: ") why)
+  )
