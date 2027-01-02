@@ -7,7 +7,7 @@ What stops the [checker](README.md) with a limit, and what a check costs.
 | `declarations` | 4,096 per unit in 1,024 name buckets |
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 32,768 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable. A use of a record or a sum with parameters makes the types inside it for its arguments and shares equal ones, see [shared_types.lyr](shared_types.lyr): [walks.lyr](../../tests/stdlib/sorted_maps/walks.lyr) comes to 8,566 with the B-tree it imports, and to more than the limit without sharing. [`next_coda`](../coda/README.md) adds the types that substitution makes for each instance of a generic function, and shares them [the same way](../coda/shared_types.lyr) |
-| `steps` | 400,000 in each filter. A step through a [layout](layouts.md#layout-queries) takes eight of them |
+| `steps` | 600,000 in each filter. The joined unit of [std/smt](../std/smt/README.md) takes 400,000 of them in the checker. A step through a [layout](layouts.md#layout-queries) takes eight of them |
 | `depth` | room for 24 more calls in a filter, and 48 levels of a type or a parameter summary |
 | `snapshots` | 4,096 bytes for branches and [loops](updates.md#loop-headers). A loop adds 28 bytes and two rows of one byte per name to the two rows of a match. Each saved state has a two-byte field mask in a parallel table. Loop arm binding-type deferral keeps 32 active bind rows and 64 deferred exit rows, pinning live writes into the header if either fills. |
 | `nesting` | 16 declarations checked within one another, also in a [second](#a-second-reading) and a [third reading](#a-third-reading) |

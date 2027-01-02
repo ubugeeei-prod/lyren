@@ -260,8 +260,8 @@ The programs beside the scenarios of the [replay](README.md).
 | [packed_position](cases/packed_position.lyr) | product_position | A loan of `t.q.1` still needs positional selection. |
 | [packed_product](cases/packed_product.lyr) | packed_position | Lending the whole product `t.q` needs an alignment the checker does not know. |
 | [layout_budget](cases/layout_budget.lyr) | judgments_max | The offset of a field after 8^4 bytes takes more steps than a layout query has: unsupported, and never the number of a walk that was cut short. |
-| [layout_queries](cases/layout_queries.lyr) | layout_budget | 64 queries of a nested record take more steps than those of a unit have together: `limit steps`, where the checker used to run out of native fuel and print nothing. |
-| [layout_forms](cases/layout_forms.lyr) | layout_queries | Two alignments of a record of 4^6 C records take more steps than a unit has: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [layout_queries](cases/layout_queries.lyr) | layout_budget | 128 queries of a nested record take more steps than those of a unit have together: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [layout_forms](cases/layout_forms.lyr) | layout_queries | Three alignments of a record of 4^6 C records take more steps than a unit has: `limit steps`, where the checker used to run out of native fuel and print nothing. |
 | [layout_extent](cases/layout_extent.lyr) | layout_budget | Four fields of 2^30 bytes each: unsupported, and never a size that wrapped to 0. |
 | [layout_payload](cases/layout_payload.lyr) | layout_budget | The third alternative of a sum has a pair, whose parts no chapter orders: unsupported, and never the size of the alternatives before it. |
 | [layout_names](cases/layout_names.lyr) | layout_payload | A sum of 257 names, one more than a byte tells apart: unsupported, since the alignment of a wider tag is open. |
@@ -271,7 +271,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [layout_room](cases/layout_room.lyr) | layout_extent | A `u8` beside a payload with the alignment 2^31 makes a sum of 2^32 bytes: unsupported, and never a size that wrapped to 0. |
 | [layout_half](cases/layout_half.lyr) | layout_extent | The same at 2^30 makes 2^31 bytes, twice the largest size that the walk gives: unsupported. |
 | [arms_deep](cases/arms_deep.lyr) | judgments_sort | Eight arms split a tree of three levels, and an arm meets a case 7,371 times: accepted, with the program of [pattern_steps](../placement/values/pattern_steps.lyr). |
-| [arms_budget](cases/arms_budget.lyr) | arms_deep | Six arms split a deeper tree, and an arm would meet a case 15,047 times: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [arms_budget](cases/arms_budget.lyr) | arms_deep | Seven arms split a deeper tree, and an arm would meet a case more often than the steps pay for: `limit steps`, where the checker used to run out of native fuel and print nothing. |
 | [many_types](cases/many_types.lyr) | arms_deep | 120 calls of a generic function make more than 4,096 types: accepted, where they used to end with `limit types`. |
 | [many_fields](cases/many_fields.lyr) | many_types | 64 uses of the fields of a record with parameters make 501 types: accepted, where each used to make those of all eight fields anew and the case ended with `limit types`. |
 | [parameter_piped](cases/parameter_piped.lyr) | applied_parameter | `x \|> x` for an `x : a` is unsupported, as every stage whose type is no function known before the input. |
