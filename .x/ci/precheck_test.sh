@@ -131,6 +131,7 @@ for input in prepare.lyr log.jsonl.xz tasks/01_plus_succ/laws.lyr; do
 done
 [[ $("$choose" tests/experiments/run/main.lyr) == experiment=all ]]
 expect tests/experiments/window/model.lyr experiment=4072 keys
+expect tests/experiments/window/driver/main.lyr experiment=4072 keys
 expect tests/experiments/paired.lyr 73 75
 expect tests/experiments/run/laws.lyr experiment=4073 experiment=4076 experiment=4078
 expect lyren/std/proof/numbers.lyr experiment=4076 sizes

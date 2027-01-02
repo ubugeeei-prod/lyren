@@ -36,7 +36,9 @@ Output columns are length, base-3 input code (LSB first), sort, unstable sort, d
 
 [run/window.lyr](run/window.lyr) feeds [run/graphs.lyr](run/graphs.lyr) 5-block graphs (`G`, `M`, `J`, `W`) proposing to replace `x + 3 < n` with `1`: `G` dominates with both tests; `M` branches on a flag instead of `3 < n`; `J` lets the flag bypass `3 < n`; `W` replaces `x < n - 3` with the flag. Over all byte pairs, `x < n - 3` has 759 counterexamples unguarded and 0 guarded.
 
-The runner `cmp`s 32-bit `ranges` output byte-for-byte (proposal in `G`, input in `M`/`J`/`W`), verifies all 12 modules, and compares 9 executions per graph (`x = n = 0`, flag `1` witnesses `M`/`J`; `x = 1, n = 4`, flag `1` witnesses `W`). [Suite 52](../compiler/coda/graph/README.md#passes) compiles [window.lyr](window.lyr) with C0 and compares wrapping bytes in [window/model.lyr](window/model.lyr) (listed in [inputs.lyr](../compiler/inputs.lyr)). Keep both generators identical across shapes (`G`/`M`/`J`/`W`) and requests (`I`/`P`/`V`); verify exact pre-assembly text with [run/window_cases.lyr](run/window_cases.lyr):
+The runner `cmp`s 32-bit `ranges` output byte-for-byte (proposal in `G`, input in `M`/`J`/`W`), verifies all 12 modules, and compares 9 executions per graph (`x = n = 0`, flag `1` witnesses `M`/`J`; `x = 1, n = 4`, flag `1` witnesses `W`). [Suite 52](../compiler/coda/graph/README.md#passes) compiles [the window generator](window/driver/main.lyr) with C0 and compares wrapping bytes in [window/model.lyr](window/model.lyr) (listed in [inputs.lyr](../compiler/inputs.lyr)).
+
+The [driver package](window/driver/.config.lyr) selects S0 for the generator. Leave the command dialect unset so the model and imported arithmetic keep their own dialects. Keep both generators identical across shapes (`G`/`M`/`J`/`W`) and requests (`I`/`P`/`V`); verify exact pre-assembly text with [run/window_cases.lyr](run/window_cases.lyr):
 
 ```sh
 "$(cat .work/boot-path)" exec --native tests/experiments/run/window_cases.lyr
@@ -84,9 +86,10 @@ printf 3P | "$lyr" exec --native tests/experiments/turns.lyr
 | --- | --- | --- | --- | --- |
 | Explicit (`E`) | 29 / 112 | 61 / 146 | 125 / 210 | `K` / `E38` |
 | Double (`S`) | 40 / 212 | 53 / 227 | 67 / 241 | `K` / `E38` |
-| Reflect (`R`) | 20 / 2086 | 22 / 2090 | 22 / 2090 | `K` / `E37` at 8, `E39` / `E39` above |
+| Reflect (`R`) | 20 / 2098 | 22 / 2102 | 22 / 2102 | `K` / `E37` at 8, `E39` / `E39` above |
 
 Sizes are body / complete UTF-8 source bytes (not peak arena usage; [wide checker](../../lyren/compiler/dependent/README.md) holds 191,557 records, 200 levels).
+The complete reflection source includes the comparison definitions and all of [reflect.lyr](reflect.lyr), including whitespace.
 
 ### When sharing changes the verdict
 

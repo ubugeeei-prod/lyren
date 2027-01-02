@@ -3,7 +3,7 @@
 [Suite 52](README.md#passes) runs these edits with the other [pass cases](passes.txt).
 
 For the module `window`, [windows.lyr](windows.lyr) gives the edit to the
-[generator](../../../experiments/window.lyr) from
+[generator](../../../experiments/window/driver/main.lyr) from
 [#4072](https://github.com/lyren-lang/lyren/issues/4072). It proposes
 replacing `x + 3 < n` by 1 after `x < n - 3`. Removing each true edge in
 turn tests whether a path can reach the comparison without it.
