@@ -8,7 +8,7 @@ A real number is a class of sequences of fractions that come as close as one lik
 | --- | --- |
 | [sequence.lyr](sequence.lyr) | The sequences, and `below`, which compares two of them |
 | [operations.lyr](operations.lyr) | Sums, negatives and products value by value, and where they settle |
-| [number.lyr](number.lyr) | The numbers, the laws of a commutative ring, and the rational numbers in them |
+| [number.lyr](number.lyr) | The numbers, the laws of a commutative ring (all in `laws`, for [`grind laws`](../../../compiler/dependent/search.md#commutative-rings)), and the rational numbers in them |
 | [comparison.lyr](comparison.lyr) | `at_most` and its laws. Rational numbers keep their order, and different ones stay different |
 | [limits.lyr](limits.lyr) | `exceeds d x y`, which is `x ≤ y + d`, and the distance of a number from its values |
 | [complete.lyr](complete.lyr) | Limits of sequences of real numbers |
