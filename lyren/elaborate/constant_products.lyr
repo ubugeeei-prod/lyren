@@ -1,0 +1,63 @@
+// Both the settling filter and the bootstrap writer need the value of a
+// closed product. Follow only marked declaration names, literals and
+// unsigned multiplication. No calls, mutable reads or guessed widths.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let constant_depth := 8
+
+let product_symbol := 42
+
+let product_bits   := 32
+
+let folded_word    := (
+  | not_folded
+  | folded u32
+)
+
+// Every name and product spends a level, including both sides of a
+// repeated square. Keep zero distinct from running out of evidence.
+let product_operand : bytes -> bytes -> u32 -> u32 -> folded_word :=
+  | b e written left -> (
+    let node := unwrapped b written;
+    match node_kind b node with
+      | _ when left = 0 -> not_folded
+      | kind when kind = tree_number -> match word_numeral b node with
+        | true  -> folded (word_value b node)
+        | false -> not_folded
+      | kind when kind = tree_name   -> match product_initializer b e node with
+        | 0     -> not_folded
+        | value -> product_operand b e value (left - 1)
+      | _ when node_with b node tree_infix product_symbol ->
+        fold_product b e node (left - 1)
+      | _                                                 -> not_folded
+  )
+
+let fold_product : bytes -> bytes -> u32 -> u32 -> folded_word :=
+  | b e node left -> match marked_type b e node with
+    | 0  -> not_folded
+    | ty -> match integer_form e ty with
+      | 0 -> not_folded
+      | width when product_bits < width -> not_folded
+      | width -> (
+        let first  := first_child b node;
+        let second := next_sibling b first;
+        match product_operand b e first left with
+          | not_folded -> not_folded
+          | folded x   -> multiply_factor (product_operand b e second left) x width
+      )
+
+// The multiplication already wraps at 32 bits. Reduce it to the
+// checked width before using it as an operand of a larger expression.
+let multiply_factor : folded_word -> u32 -> u32 -> folded_word :=
+  | factor x width -> match factor with
+    | not_folded -> not_folded
+    | folded y   -> match width = product_bits with
+      | true  -> folded (x * y)
+      | false -> folded (x * y % product_span width)
+
+let product_span : u32 -> u32 :=
+  | width -> match width with
+    | 0 -> 1
+    | _ -> 2 * product_span (width - 1)

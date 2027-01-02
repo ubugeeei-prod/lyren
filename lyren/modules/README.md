@@ -88,7 +88,9 @@ and returns either the word or `()`. The writer emits `put4` and discards
 its result for `()`. A pair of unused reads of the first and last bytes
 can precede the stores. The combined store checks the whole range before
 changing any byte. A check of a different index must stay. A scale can
-be a literal or the name of a literal constant.
+be a literal or a [closed product](../elaborate/constant_products.lyr)
+of unsigned constants through 32 bits. The writer follows the same
+bindings and width rules as the settling filter.
 
 A call in last position stays one, so C0 makes a loop of it.
 
