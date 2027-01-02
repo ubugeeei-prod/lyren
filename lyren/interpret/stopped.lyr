@@ -8,14 +8,20 @@
 //                      declaration with that place, or ? for none
 //   local NAME VALUE   for each name that the frame above it sees, a capture first
 //
+// A nonempty record or array adds a last column, its key in this trace. V takes
+// one such key as a little-endian word and the saved B trace, including the B.
+// It prints local rows for just the immediate children.
+//
 // A name that a later one hides has no row. A value that no output shows is unavailable,
 // with a reason if there is one. A run that ended before it stopped prints what P does.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(read, write)
-let env.s0.mem.(bytes)
+let env.s0.mem.(alloc, bytes)
 
-let request_points := 87
+let request_points   := 87
+
+let request_children := 86
 
 // The walk is that of the run: a body or an element runs through reach in watch.lyr. A
 // point comes before those inside it. A future runs what it is given as a body, unless
@@ -224,7 +230,7 @@ let print_local : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let _ := write 9;
     let _ := match value with
       | 0 -> print_text "unavailable: moved or empty" 0
-      | _ -> print_held b v out value;
+      | _ -> print_variable b v out value;
     write 10
   )
 
@@ -250,3 +256,83 @@ let print_held : bytes -> bytes -> bytes -> u32 -> u32 :=
     | 48 -> print_text "unavailable: a pointer"      0
     | 68 -> print_text "unavailable: moved or empty" 0
     | _  -> print_result b v out value
+
+// Print a value as before. Only the optional last column names its children.
+let print_variable : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b v out value -> (
+    let _ := print_held b v out value;
+    match child_source v value with
+      | 0   -> 0
+      | key -> (
+        let _ := write 9;
+        print_decimal key
+      )
+  )
+
+let child_source : bytes -> u32 -> u32 :=
+  | v value -> match value_kind v value with
+    | _ when value = 0         -> 0
+    | k when k = value_nominal -> child_source v (value_second v value)
+    | k when k = value_loan    -> child_source v (value_first  v value)
+    | k when k = value_cell    -> child_source v (value_first  v value)
+    | k when k = value_vec     -> child_source v (value_first  v value)
+    | k when k = value_record  -> nonempty_key v value
+    | k when k = value_array   -> nonempty_key v value
+    | _                        -> 0
+
+let nonempty_key : bytes -> u32 -> u32 :=
+  | v value -> match value_second v value with
+    | 0 -> 0
+    | _ -> value
+
+let key_width := 4
+
+// V prefixes the same B trace. Read it through the usual tree and trace
+// readers. A zero key is reserved for a request without a prefix.
+let observer_request : u32 -> (u32, u32) :=
+  | request -> match request = request_children with
+    | false -> (request, 0)
+    | true  -> (
+      let word := alloc key_width;
+      match read_image_short word 0 key_width with
+        | true  -> (0, 0)
+        | false -> match load_word word 0 with
+          | 0 -> (0, 0)
+          | key when read 0 = request_stop -> (request_stop, key)
+          | _                              -> (0, 0)
+    )
+
+// A key must select an existing record in the live part of the value table.
+let print_children : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b v out key -> match key with
+    | _ when key < run_value_base -> write 256
+    | _ when key < load_word v run_free_at ->
+      match (key - run_value_base) % value_stride with
+        | 0 -> match value_kind v key with
+          | k when k = value_record -> child_fields b v out (value_first v key)
+          | k when k = value_array  -> child_elements b v out key 0
+          | _                       -> write 256
+        | _ -> write 256
+    | _                                    -> write 256
+
+let child_fields : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b v out field -> match field with
+    | 0 -> 0
+    | _ -> (
+      let _ := print_local b v out (value_third v field) (value_first v field);
+      child_fields b v out (value_second v field)
+    )
+
+let child_elements : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v out array i -> match i = value_second v array with
+    | true  -> 0
+    | false -> (
+      let _ := print_text "local\t" 0;
+      let _ := print_decimal i;
+      let _ := write 9;
+      let _ := match seen_element v array i with
+        | 0       -> print_text "0" 0
+        | element -> print_variable b v out element;
+      let _ := write 10;
+      child_elements b v out array (i + 1)
+    )

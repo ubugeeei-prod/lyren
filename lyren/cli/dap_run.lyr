@@ -11,7 +11,7 @@ let run_on : debugger -> u32 -> bytes -> u32 :=
     let image  := kept_part debugged slot_image;
     let solved := kept_part debugged slot_solution;
     let record := kept_part debugged slot_record;
-    let told   := match debug_word debugged stops_never with
+    let (told, trace) := match debug_word debugged stops_never with
       | 0 -> observed_run "B" [stop_request debugged depth, image, solved, record]
       | _ -> observed_run "P" [image, solved, record];
     let b     := buffer told;
@@ -20,18 +20,18 @@ let run_on : debugger -> u32 -> bytes -> u32 :=
     let _     := set_debug_word debugged output_shown (place - 1);
     let rows  := slice told place (length told);
     match starts rows "stop\t" with
-      | true  -> stop_run debugged rows depth reason
+      | true  -> stop_run debugged rows depth reason trace
       | false -> end_run debugged rows
   )
 
 // What the observer reads out of the trace of a run, see reported in next.lyr. If one of
 // the two stops early, that is a finding at the start of the program.
-let observed_run : bytes -> [u32] -> u32 :=
+let observed_run : bytes -> [u32] -> (u32, u32) :=
   | request texts -> match ask next_runner request texts with
-    | stopped _ -> literal "\x00N36@0 The evaluator stopped without a result.\n"
+    | stopped _ -> (literal "\x00N36@0 The evaluator stopped without a result.\n", 0)
     | finished trace -> match end_of (run_image (tool "next_observe") trace) with
-      | stopped _     -> literal "\x00N36@0 The observer stopped without a result.\n"
-      | finished told -> told
+      | stopped _ -> (literal "\x00N36@0 The observer stopped without a result.\n", 0)
+      | finished told -> (told, trace)
 
 // What read_stop in ../interpret/watch.lyr takes: how many points to pass, the depth, and
 // the marks behind their number.
@@ -100,8 +100,8 @@ let character_start : bytes -> u32 -> u32 :=
 // The rows are those of print_stopped in ../interpret/stopped.lyr. A run stops at every
 // mark, so each of those stops counts as a hit. One that waits for a later hit and that
 // no step asked for goes on.
-let stop_run : debugger -> u32 -> u32 -> bytes -> u32 :=
-  | debugged rows depth reason -> (
+let stop_run : debugger -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | debugged rows depth reason trace -> (
     let b := buffer rows;
     let (count, gap)  := decimal_from b 5 0;
     let (calls, feed) := decimal_from b (gap + 1) 0;
@@ -120,6 +120,7 @@ let stop_run : debugger -> u32 -> u32 -> bytes -> u32 :=
         let shown := match hit with
           | true  -> literal "breakpoint"
           | false -> literal reason;
+        let _    := save_snapshot debugged trace;
         let _    := set_debug_word debugged stop_calls calls;
         let _    := set_debug_word debugged run_phase  phase_stopped;
         let _    := keep_part debugged slot_rows (slice rows (feed + 1) (length rows));
@@ -246,10 +247,27 @@ let show_stopped : debugger -> debug_request -> stopped_view -> u32 :=
         | the_locals -> (
           let frame := argument_word request "/arguments/variablesReference";
           match frame_row rows 0 frame with
-            | 0 -> refuse_request debugged request (literal "No frame has these names.")
-            | i -> respond debugged request (locals_body rows i)
+            | 0 -> expand_variable debugged request frame
+            | i -> respond debugged request (locals_body debugged rows i)
         )
         | one_local  -> evaluate_name debugged request rows
+    )
+
+// Ask the observer for one layer of the saved trace, never the evaluator.
+let expand_variable : debugger -> debug_request -> u32 -> u32 :=
+  | debugged request id -> match referenced_key debugged id with
+    | 0 when reserved_frames < id ->
+      refuse_request debugged request (literal "No value at this stop.")
+    | 0   -> refuse_request debugged request (literal "No frame has these names.")
+    | key -> (
+      let word  := alloc reference_bytes;
+      let _     := store_word word 0 key;
+      let trace := kept_part debugged slot_trace;
+      match ask "next_observe" "V" [literal word, trace] with
+        | stopped _     ->
+          refuse_request debugged request (literal "No value at this stop.")
+        | finished rows ->
+          respond debugged request (locals_body debugged (buffer rows) 0)
     )
 
 // An expression is the name of a local of the frame, which an editor asks for when the
@@ -268,10 +286,10 @@ let evaluate_name : debugger -> debug_request -> bytes -> u32 :=
             (literal "This call has no local of this name.")
         | row -> (
           let gap   := stop rows (row + 6);
-          let value := record_bytes rows (gap + 1) (line_end rows gap);
+          let value := record_bytes rows (gap + 1) (stop rows (gap + 1));
           let body  := append (literal "{\"result\":") (json_text (shown_value value));
           respond debugged request
-            (append body (literal ",\"variablesReference\":0}"))
+            (append body (reference_member debugged rows (gap + 1)))
         )
   )
 
@@ -455,27 +473,27 @@ let scope_body : u32 -> u32 :=
 // A long value is shown up to this many bytes.
 let value_limit := 4096
 
-let locals_body : bytes -> u32 -> u32 :=
-  | rows i -> (
+let locals_body : debugger -> bytes -> u32 -> u32 :=
+  | debugged rows i -> (
     let fd := scratch_file 0;
-    let _  := write_locals rows fd i i;
+    let _  := write_locals debugged rows fd i i;
     cat (literal "{\"variables\":[") (read_fd fd) (literal "]}")
   )
 
-let write_locals : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | rows fd first i -> match get (rows, i) with
+let write_locals : debugger -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | debugged rows fd first i -> match get (rows, i) with
     | 108 -> (
       let gap   := stop rows (i + 6);
       let end   := line_end rows gap;
       let name  := record_bytes rows (i + 6) gap;
-      let value := shown_value (record_bytes rows (gap + 1) end);
+      let value := shown_value (record_bytes rows (gap + 1) (stop rows (gap + 1)));
       let _     := match i = first with
         | true  -> 0
         | false -> emit_data fd (literal ",");
       let _ := emit_data fd (append (literal "{\"name\":")  (json_text name));
       let _ := emit_data fd (append (literal ",\"value\":") (json_text value));
-      let _ := emit_data fd (literal ",\"variablesReference\":0}");
-      write_locals rows fd first (end + 1)
+      let _ := emit_data fd (reference_member debugged rows (gap + 1));
+      write_locals debugged rows fd first (end + 1)
     )
     | _   -> 0
 
@@ -483,3 +501,15 @@ let shown_value : u32 -> u32 :=
   | value -> match value_limit < length value with
     | false -> value
     | true  -> append (slice value 0 (boundary value value_limit)) (literal "...")
+
+let reference_member : debugger -> bytes -> u32 -> u32 :=
+  | debugged rows start -> (
+    let gap := stop rows start;
+    let id  := match get (rows, gap) = get ("\t", 0) with
+      | false -> 0
+      | true  -> (
+        let (key, _) := decimal_from rows (gap + 1) 0;
+        variable_reference debugged key
+      );
+    cat (literal ",\"variablesReference\":") (digits id) (literal "}")
+  )
