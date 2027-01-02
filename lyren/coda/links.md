@@ -102,7 +102,8 @@ A pointer can also start at a loan with another name: that of a `let` or an arm,
 a tuple or of `some`, or what a call, a block or a `match` gives
 ([place_loans.lyr](place_loans.lyr)). Each step from there back to the place has to give
 the address, or none may, since a number that is read as an address is a wrong result. So
-[place_sources.lyr](place_sources.lyr) walks all steps before one of them changes. A
+[place_sources.lyr](place_sources.lyr) walks all steps before one of them changes. One of
+them is `ref v.r.a`, the place behind the loan in `v.r`, so `v` itself needs no place. A
 tuple or an option takes the place of a part where a pattern opens it and each call writes
 it itself, or where its name has no other use. An input that is a function gives a place
 if each call hands over the same function ([place_callees.lyr](place_callees.lyr)).
