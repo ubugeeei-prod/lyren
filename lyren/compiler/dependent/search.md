@@ -133,8 +133,26 @@ reach it took the place of 1,500 random parts of [the theorems](../../../tests/d
 with the names in that part as its arguments. Of the 838 that are claims and that the
 checker could read, it proved 314.
 
-A goal whose elements can be data is refused, as `nat` or `list a`. Any number would fit
-there, and a search should not choose what a program computes.
+A goal that is known to be data is refused: a primitive type as `nat`, a universe, a pair
+of these, and a sum as `list a`. Any number would fit there, and a search should not
+choose what a program computes. A sum is a goal only if each constructor has an input and
+one of them takes nothing but possible proofs, as in `or p q`.
+
+Three kinds of goals pass although a program can compute with their elements:
+
+- **An unknown type**, as `a` or `p x` for inputs a and p. It may be a claim, and the
+  search cannot know what an instance puts there.
+- **A witness pair**, as `(z : nat, f z = y)`. The claim limits z, but several numbers can
+  satisfy it.
+- **A sum**, as `or p q`. If both p and q hold, its constructor tells which one the search
+  has proved.
+
+The kernel checks that the element has the type, but not which one it is. With
+`let choose := | (a : type 0) (x y : a) : a -> grind`, the term `choose nat 1 2` is a
+number that a program can compute with, and with nat in place of a the same search is
+`E78`. Which element or constructor a search takes, if several fit, is not specified and
+can change with the checker. So write the element if the choice matters, or state in the
+type what it has to be.
 
 ## Limits
 
