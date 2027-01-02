@@ -1,0 +1,251 @@
+// A block can fail while it owns a box. Two forms also take a live box
+// from the enclosing step, on opposite sides of the call that may fail.
+let env.core.(
+  array.(array),
+  effect.(diverge, fail, state),
+  failure.(bounds),
+  mem.(mut),
+  num.(u32),
+)
+let env.package.program.writer.(
+  after, atom, draw, generator, live_boxes, moved, need_box, note, pick, say_failed,
+  say_in, show, value,
+)
+
+let shape := (
+  | bind_before_take
+  | take_in_sum
+  | carry_in_tuple
+  | record_field
+  | branch_call
+  | pass_to_hand
+  | recursive_drain
+  | optional_result
+  | box_result
+  | take_before_call
+  | take_after_call
+  | consume_in_lambda
+  | array_element
+  | line_payload
+  | rebind_owner
+  | mutate_box
+  | fail_argument
+  | fail_operand
+  | fail_pipeline
+  | array_index
+  | fail_branch
+  | replace_cell
+  | pass_to_sink
+  | nested_owners
+  | fail_sum
+)
+
+// Keep this order stable. Each slot selects the same form for an existing seed.
+let shape_count    := 25
+
+let note_frequency := 3
+
+let {pub} attempt_form : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    let choices := forms ();
+    let slot    := draw b shape_count;
+    let form    := choices[slot];
+    match form with
+      | take_before_call -> need_box b
+      | take_after_call  -> need_box b
+      | _                -> ();
+    value b;
+    show "match with (attempt u32) (\n      let c := box ";
+    atom b;
+    show ";\n      ";
+    let log := draw b note_frequency;
+    match log with
+      | 0 -> (
+        show "let _ := ";
+        note b say_in;
+        show ";\n      "
+      )
+      | _ -> ();
+    body b form;
+    show "\n    ) with\n      | ok x -> x\n      | err e -> (let _ := ";
+    note b say_failed;
+    after b "; e + ";
+    show ")"
+  )
+
+let body : mut generator -> shape -> () / io, state, diverge :=
+  | b bind_before_take -> (
+    show "let x := ";
+    fails b;
+    show ";\n      take c + x"
+  )
+  | b take_in_sum     -> (
+    show "add3 (take c) (";
+    fails b;
+    after b ") "
+  )
+  | b carry_in_tuple  -> (
+    show "let (d, x) := (c, ";
+    fails b;
+    show ");\n      take d + x"
+  )
+  | b record_field    -> (
+    show "let p := pair (left := ";
+    fails b;
+    show ",);\n      p.right + take c"
+  )
+  | b branch_call     -> (
+    after b "match mod ";
+    show " 2 with\n        | 0 -> take c + ";
+    fails b;
+    show "\n        | _ -> ";
+    fails b
+  )
+  | b pass_to_hand    -> after b "hand c "
+  | b recursive_drain -> (
+    after b "drain (mod ";
+    show " 3) c"
+  )
+  | b optional_result -> (
+    show "let o := some (";
+    fails b;
+    show ");\n      match o with\n        | some x -> x + take c";
+    show "\n        | none -> take c"
+  )
+  | b box_result -> (
+    show "let d := box (";
+    fails b;
+    show ");\n      take c + take d"
+  )
+  | b take_before_call  -> (
+    show "let y := take ";
+    move_box b;
+    show " + ";
+    fails b;
+    show ";\n      y + take c"
+  )
+  | b take_after_call   -> (
+    show "let y := ";
+    fails b;
+    show " + take ";
+    move_box b;
+    show ";\n      y + take c"
+  )
+  | b consume_in_lambda -> (
+    show "let f : box u32 -> u32 := | x -> take x;\n      let x := ";
+    fails b;
+    show ";\n      f c + x"
+  )
+  | b array_element     -> (
+    after b "match with (attempt bounds) ([";
+    show ", ";
+    fails b;
+    after b "][mod ";
+    show " 2]) with\n        | ok x -> x + take c";
+    show "\n        | err _ -> take c"
+  )
+  | b line_payload  -> (
+    show "let w := line (";
+    fails b;
+    show ");\n      match w with\n        | line k -> k + take c";
+    show "\n        | _ -> take c"
+  )
+  | b rebind_owner  -> (
+    show "let d := give c;\n      let x := ";
+    fails b;
+    show ";\n      take d + x"
+  )
+  | b mutate_box    -> (
+    after b "let m := mut (box ";
+    show ");\n      let _ := poke m (";
+    fails b;
+    show ");\n      take m + take c"
+  )
+  | b fail_argument -> (
+    after b "add3 (take c) (fail ";
+    after b ") "
+  )
+  | b fail_operand  -> after b "take c + fail "
+  | b fail_pipeline -> (
+    after b "(fail ";
+    after b ") |> add3 (take c) "
+  )
+  | b array_index   -> (
+    after b "let xs : array u32 2 := [";
+    after b ", ";
+    show "];\n      match with (attempt bounds) (xs[go ";
+    atom b;
+    show "]) with\n        | ok x -> x + take c";
+    show "\n        | err _ -> take c"
+  )
+  | b fail_branch   -> (
+    after b "add3 (take c) (match mod ";
+    after b " 2 with | 0 -> fail ";
+    after b " | _ -> ";
+    after b ") "
+  )
+  | b replace_cell  -> (
+    show "let k := cell c;\n      let _ := cell.set k (box (";
+    fails b;
+    show "));\n      take (cell.replace k (box (";
+    fails b;
+    show ")))"
+  )
+  | b pass_to_sink  -> (
+    after b "sink (mod ";
+    show " 4) c"
+  )
+  | b nested_owners -> (
+    after b "add3 (take (give c)) (hand (box ";
+    after b ") ";
+    show ") (";
+    fails b;
+    show ")"
+  )
+  | b fail_sum -> (
+    after b "take c + fail (add3 ";
+    show " (";
+    fails b;
+    after b ") ";
+    show ")"
+  )
+
+let forms : () -> array shape shape_count :=
+  | () -> [
+    bind_before_take,
+    take_in_sum,
+    carry_in_tuple,
+    record_field,
+    branch_call,
+    pass_to_hand,
+    recursive_drain,
+    optional_result,
+    box_result,
+    take_before_call,
+    take_after_call,
+    consume_in_lambda,
+    array_element,
+    line_payload,
+    rebind_owner,
+    mutate_box,
+    fail_argument,
+    fail_operand,
+    fail_pipeline,
+    array_index,
+    fail_branch,
+    replace_cell,
+    pass_to_sink,
+    nested_owners,
+    fail_sum,
+  ]
+
+// A call of go fails for a multiple of three.
+let fails : mut generator -> () / io, state, diverge :=
+  | b -> after b "go "
+
+let move_box : mut generator -> () / io, state, diverge :=
+  | b -> (
+    let count := live_boxes b;
+    let index := pick b count;
+    moved b index
+  )

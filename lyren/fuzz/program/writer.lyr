@@ -1,0 +1,225 @@
+// The numbered boxes and values of one step fit in two bit sets.
+// Only the loop's box outlives the step.
+let env.core.(
+  arith.(div, rem),
+  array.(slice),
+  bool.(false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32),
+  text.(str),
+)
+let env.std.host.(write_output)
+
+let {pub} generator := (
+  seed    : u32,
+  random  : u32,
+  boxes   : u32,
+  numbers : u32,
+  step    : u32,
+  here    : u32,
+)
+
+let {pub} steps      := 3
+
+let {pub} statements := 6
+
+let {pub} kept       := 30
+
+let {pub} current : ref generator -> u32 :=
+  | b -> b.here
+
+let {pub} live_boxes : ref generator -> u32 :=
+  | b -> b.boxes
+
+let {pub} show : str -> () / io :=
+  | text -> (
+    let _ := write_output (str.bytes text);
+    ()
+  )
+
+let digits : str := "0123456789"
+
+let {pub} radix := 10
+
+let {pub} decimal : u32 -> () / io, diverge :=
+  | n -> (
+    match div n radix with
+      | 0    -> ()
+      | rest -> decimal rest;
+    let digit := rem n radix;
+    let data  := str.bytes digits;
+    match digit < slice.len data with
+      | true  -> (
+        let _ := write_output data[digit..digit + 1];
+        ()
+      )
+      | false -> ()
+  )
+
+let {pub} name : str -> u32 -> () / io, diverge :=
+  | letter i -> (
+    show letter;
+    decimal i
+  )
+
+// Draw from the upper half of a linear congruential sequence.
+let multiplier := 1664525
+
+let increment  := 1013904223
+
+let half       := 65536
+
+let {pub} advance : mut generator -> () / state :=
+  | b -> (
+    b.random := b.random * multiplier + increment;
+    ()
+  )
+
+let {pub} draw : mut generator -> u32 -> u32 / state :=
+  | _ 0 -> 0
+  | b n -> (
+    advance b;
+    rem (div b.random half) n
+  )
+
+let {pub} binary := 2
+
+let {pub} bit : u32 -> u32 / diverge :=
+  | 0 -> 1
+  | k -> binary * bit (k - 1)
+
+let {pub} pick : mut generator -> u32 -> u32 / state, diverge :=
+  | b mask -> nth mask (draw b (count mask)) 0
+
+let count : u32 -> u32 / diverge :=
+  | 0    -> 0
+  | mask -> rem mask binary + count (div mask binary)
+
+// The place of the set bit with n others below it.
+let nth : u32 -> u32 -> u32 -> u32 / diverge :=
+  | mask n k -> match rem mask binary with
+    | 0 -> nth (div mask binary) n (k + 1)
+    | _ -> match n with
+      | 0 -> k
+      | _ -> nth (div mask binary) (n - 1) (k + 1)
+
+let operand_slots := 4
+
+let {pub} atom : mut generator -> () / io, state, diverge :=
+  | b -> match draw b operand_slots with
+    | 0 -> show "n"
+    | 1 -> (
+      show "(u32 ";
+      decimal (draw b radix);
+      show ")"
+    )
+    | _ -> match b.numbers with
+      | 0     -> show "n"
+      | known -> name "v" (pick b known)
+
+let {pub} after : mut generator -> str -> () / io, state, diverge :=
+  | b text -> (
+    show text;
+    atom b
+  )
+
+let {pub} mine : ref generator -> str -> () / io, diverge :=
+  | b prefix -> name prefix b.here
+
+let {pub} local : ref generator -> str -> () / io, diverge :=
+  | b letter -> (
+    show "    let ";
+    mine b letter
+  )
+
+let {pub} value : ref generator -> () / io, diverge :=
+  | b -> (
+    local b "v";
+    show " := "
+  )
+
+let {pub} moved : mut generator -> u32 -> () / io, state, diverge :=
+  | b k -> (
+    b.boxes := b.boxes - bit k;
+    box_name k
+  )
+
+let {pub} lent : mut generator -> () / io, state, diverge :=
+  | b -> (
+    let live := b.boxes;
+    box_name (pick b live)
+  )
+
+let {pub} remember_box : mut generator -> () / state, diverge :=
+  | b -> (
+    b.boxes := b.boxes + bit b.here;
+    ()
+  )
+
+let {pub} new_box : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "b";
+    after b " := box ";
+    show ";\n";
+    remember_box b
+  )
+
+let {pub} need_box : mut generator -> () / io, state, diverge :=
+  | b -> match b.boxes with
+    | 0 -> new_box b
+    | _ -> ()
+
+let fresh_frequency := 3
+
+// Supply a new box or transfer one that still has an owner.
+let {pub} owner : mut generator -> () / io, state, diverge :=
+  | b -> (
+    let live  := b.boxes;
+    let fresh := match live with
+      | 0 -> true
+      | _ -> match draw b fresh_frequency with
+        | 0 -> true
+        | _ -> false;
+    match fresh with
+      | true  -> (
+        after b "(box ";
+        show ")"
+      )
+      | false -> (
+        let index := pick b live;
+        moved b index
+      )
+  )
+
+let {pub} event := (
+  | say_in
+  | say_failed
+  | say_even
+  | say_odd
+)
+
+// The preamble emits in, failed, even and odd in that order.
+let even_slot := 2
+
+let odd_slot  := 3
+
+let messages  := 4
+
+// Only the last two turns log events.
+let {pub} note : ref generator -> event -> () / io, diverge :=
+  | b word -> (
+    let index := match word with
+      | say_in     -> 0
+      | say_failed -> 1
+      | say_even   -> even_slot
+      | say_odd    -> odd_slot;
+    let own := b.step * statements + b.here;
+    show "match n < 3 with | true -> say ";
+    decimal (own * messages + index);
+    show " | false -> ()"
+  )
+
+let box_name : u32 -> () / io, diverge :=
+  | k when k = kept -> show "kept"
+  | k               -> name "b" k

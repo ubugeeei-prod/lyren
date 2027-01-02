@@ -1,0 +1,211 @@
+// Each owner form preserves the draw order of the program generator.
+let env.core.(
+  array.(array),
+  effect.(diverge, fail, state),
+  failure.(bounds),
+  mem.(mut),
+  num.(u32),
+)
+let env.package.program.writer.(
+  after, current, decimal, draw, generator, local, mine, owner, show, value,
+)
+
+let {pub} ownership := (
+  | in_arena
+  | in_record
+  | box_pair
+  | split_moves
+  | in_vector
+  | initialize_box
+  | nested_calls
+  | cross_owners
+  | drip_owner
+)
+
+let {pub} owner_form :
+  mut generator -> ownership -> () / io, state, diverge, fail bounds :=
+  | b in_arena    -> arena_form b
+  | b in_record   -> holder_form b
+  | b box_pair    -> pair_of_boxes b
+  | b split_moves -> two_arms b
+  | b in_vector   -> vec_form b
+  | b initialize_box -> (
+    local b "i";
+    show " := box.init (take ";
+    owner b;
+    after b " + ";
+    show ");\n";
+    value b;
+    mine b "take i"
+  )
+  | b nested_calls   -> (
+    value b;
+    show "add3 (take (give ";
+    owner b;
+    after b ")) (choose ";
+    show " (take ";
+    owner b;
+    after b ")) (spin (mod ";
+    show " 3) (give ";
+    owner b;
+    show "))"
+  )
+  | b cross_owners   -> (
+    value b;
+    after b "cross (mod ";
+    show " 3) ";
+    owner b;
+    show " ";
+    owner b
+  )
+  | b drip_owner     -> (
+    value b;
+    after b "drip (mod ";
+    show " 4) ";
+    owner b
+  )
+
+// The scope has zero to six slots. An allocation can exhaust them.
+let arena_sizes := 7
+
+let allocation  := (
+  | allocate_pair
+  | add_boxes
+  | renew_box
+  | bring_owner
+)
+
+let allocation_count := 4
+
+let arena_form : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    local b "r";
+    show " := arena ";
+    let slots := draw b arena_sizes;
+    decimal slots;
+    show ";\n";
+    value b;
+    mine b "match with (attempt oom) (with (alloc r";
+    show ") (";
+    let options : array allocation allocation_count := [
+      allocate_pair,
+      add_boxes,
+      renew_box,
+      bring_owner,
+    ];
+    let index := draw b allocation_count;
+    match options[index] with
+      | allocate_pair -> (
+        after b "let c := box ";
+        after b "; let d := box ";
+        show "; take c + take d"
+      )
+      | add_boxes     -> (
+        after b "take (box ";
+        after b ") + two "
+      )
+      | renew_box     -> (
+        after b "renew (mod ";
+        after b " 4) (box ";
+        show ")"
+      )
+      | bring_owner   -> (
+        after b "let c := box ";
+        show "; take c + take ";
+        owner b
+      );
+    show ")) with\n      | ok x -> x";
+    after b "\n      | err _ -> "
+  )
+
+let holder_use := (
+  | move_field
+  | borrow_field
+)
+
+let holder_choices := 2
+
+let holder_form : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    local b "h";
+    show " := holder (owned := ";
+    owner b;
+    after b ", plain := ";
+    show ");\n";
+    value b;
+    let options : array holder_use holder_choices := [move_field, borrow_field];
+    let index := draw b holder_choices;
+    match options[index] with
+      | move_field   -> (
+        mine b "match h";
+        show " with\n      | (owned := o, plain := p) -> take o + p"
+      )
+      | borrow_field -> (
+        mine b "h";
+        mine b ".plain + look h";
+        show ".owned"
+      )
+  )
+
+let pair_of_boxes : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "t";
+    show " := (";
+    owner b;
+    after b ", box ";
+    show ");\n";
+    mine b "    let (g";
+    mine b ", q";
+    mine b ") := t";
+    show ";\n";
+    value b;
+    mine b "take g";
+    mine b " + take q"
+  )
+
+// Each arm moves a different box.
+let two_arms : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "g";
+    after b " := box ";
+    show ";\n";
+    local b "q";
+    after b " := box ";
+    show ";\n";
+    value b;
+    after b "match mod ";
+    mine b " 2 with\n      | 0 -> take g";
+    mine b "\n      | _ -> take q"
+  )
+
+// Push one to three boxes into a vector, then try to pop one.
+let push_counts := 3
+
+let vec_form : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "r";
+    show " := arena ";
+    let slots := draw b arena_sizes;
+    decimal slots;
+    show ";\n";
+    local b "w";
+    mine b " : vec (box u32) := mut (vec.empty_in r";
+    show " ());\n";
+    let extra := draw b push_counts;
+    pushes b (1 + extra);
+    value b;
+    mine b "match vec.pop w";
+    show " with\n      | some x -> take x\n      | none -> vec.len w";
+    decimal (current b)
+  )
+
+let pushes : mut generator -> u32 -> () / io, state, diverge :=
+  | b left -> match left with
+    | 0 -> ()
+    | _ -> (
+      show "    let _ := match vec.push ";
+      owner b;
+      mine b " w";
+      show " with\n      | ok _ -> 0\n      | err (x, _) -> take x;\n";
+      pushes b (left - 1)
+    )
