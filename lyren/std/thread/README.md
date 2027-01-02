@@ -2,20 +2,28 @@
 
 [thread.lyr](thread.lyr) is the module `env.std.thread`. It runs jobs on
 [worker threads](../../compiler/backends/native/workers.md), so that a program
-can use several processors at once. S0 passes no functions. So a program numbers
-its jobs from 0 and asks its team for one step after the other:
+can use several processors at once. The [bootstrap example](#build-a-program-with-workers)
+uses S0, which cannot pass a function to a worker. It numbers the jobs from
+zero and asks the team for one step at a time.
 
 ```lyren
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes)
 let env.deps.bootstrap.codec.little
 let env.deps.bootstrap.io.print
+let env.deps.compiler.backends.native.process.(process_exit)
 let env.std.thread
+
+let bytes_per_square := 4
+
+let workers          := 4
+
+let jobs             := 20
 
 let main : () -> () :=
   | () -> (
-    let region := alloc 4;
-    let team   := thread.team_of 4 region 20;
+    let region := alloc bytes_per_square;
+    let team   := thread.team_of workers region jobs;
     let _      := summed team region 0 |> print.decimal;
     let _      := print.line "";
     ()
@@ -24,18 +32,26 @@ let main : () -> () :=
 let summed : thread.team -> bytes -> u32 -> u32 :=
   | team region sum ->
     match thread.next team with
-      | thread.work job    -> (
+      | thread.work job  -> (
         little.store region (job * job) 0 |> thread.finish team;
         0
       )
-      | thread.done   (..) -> summed team region (sum + little.load region 0)
-      | thread.failed (..) -> summed team region sum
+      | thread.done (..) -> summed team region (sum + little.load region 0)
+      | thread.failed (job := job, ..) -> (
+        let _ := thread.close team;
+        let _ := print.text    "No square for job ";
+        let _ := print.decimal job;
+        let _ := print.line    "";
+        process_exit 1
+      )
       | thread.over -> sum
 ```
 
 This program squares the numbers from 0 to 19, each in a worker of its own and
 four of them at a time, and prints 2470. A worker leaves its result in the
 region, and the program finds it there when it hears that the job is done.
+If a job fails, the program closes the team, names the missing job and exits
+with status 1 without printing a partial sum.
 
 | Function | What it does |
 | --- | --- |
@@ -100,22 +116,41 @@ gets `no_thread`, and so do all jobs of a team that a worker makes.
 
 ## Build a program with workers
 
-Only a native program has threads, and `lyr build` makes none that has them
-yet. In a program of `lyr build`, `lyr exec` or `lyr test` the first job
-traps. The tools of the workspace make one from the four files with the calls of
-the system and the file of the program:
+From the repository root, run `./x boot --jobs 1` if you have not built
+the workspace tools yet. Save the first example as `.work/squares.lyr`.
+Use Bash for these commands on Apple silicon or Linux x86-64.
 
-```sh
-t=$(dirname "$(cat .work/boot-path)")/workspace-tools work=$(mktemp -d)
-n=lyren/compiler/backends/native
-bash .x/join.sh "$n"/{process,host_process,report_process,thread_process}.lyr \
-  -- squares.lyr | "$t/bind" | "$t/link" > "$work/squares"
-chmod 700 "$work/squares" && "$work/squares"
+The four runtime modules give this S0 program the worker calls of
+[LRP5](../../build/native_darwin.md#process-boundary). The linker on Linux
+writes an executable. On macOS it writes an arm64 object, which the system
+linker combines with `libSystem`.
+
+```bash
+set -eo pipefail
+tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
+work=$(mktemp -d .work/squares.XXXXXXXX)
+native=lyren/compiler/backends/native
+bash .x/join.sh --tools "$tools" \
+  "$native"/{process,host_process,report_process,thread_process}.lyr \
+  -- .work/squares.lyr | "$tools/bind" > "$work/squares.link"
+
+case $(uname -s) in
+  Darwin)
+    "$tools/link" < "$work/squares.link" > "$work/squares.o"
+    sdk=$(xcrun --sdk macosx --show-sdk-path)
+    /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+      -syslibroot "$sdk" -lSystem -o "$work/squares" "$work/squares.o"
+    ;;
+  Linux)
+    "$tools/link" < "$work/squares.link" > "$work/squares"
+    chmod 700 "$work/squares"
+    ;;
+esac
+"$work/squares"
 ```
 
-On Linux `link` writes the program. On a Mac it writes an object, which the
-system linker takes with the options that
-[native_darwin.md](../../build/native_darwin.md#build-lyr) shows.
+The program prints `2470`. For the Linux build through Coda, see
+[programs of Coda](../../compiler/backends/native/workers.md#programs-of-coda).
 
 ## What it saves
 
