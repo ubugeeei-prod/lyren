@@ -123,6 +123,53 @@ Compare output bytes after warmup and on each of seven alternating pairs.
 Both outputs matched their respective baseline. As with frame planning,
 repeat the measurements on a quiet host before reporting performance.
 
+## Clearing optimizer tables
+
+On 3 January 2027 we changed how much memory the optimizer clears before
+reusing its tables. Each pass clears the entries it can read.
+
+- [Register pressure](../../coda/graph/lifetimes.lyr) needs two bytes per
+  value for its reader and one for the number of outstanding reads.
+  Start this count at zero even for the first block since other passes
+  share this space. Reordering instructions introduces no new values.
+- [Loop guards](../../coda/graph/assured.lyr) use a block number plus one
+  as a loop stamp. The index after removing the tag can reach the last
+  block even if some earlier blocks are unreachable. Use the full block
+  count, rounding each byte array up to a whole two-byte cell.
+- [Call arguments](../../coda/graph/given.lyr) need one four-byte link
+  head per input. Wait until the last import has a row. Clear the reader
+  flags earlier because the imports themselves set those flags. The
+  [pass test](../../tests/compiler/coda/graph/passes.txt)
+  `imports_given_forwarded` checks that an unknown argument passed on to
+  foreign code stays in the call.
+
+On an Apple M2 Max we replayed the same [stable sort](std/stable.lyr)
+request with the optimizer at `f6b68edb54` and with the change.
+
+| Table | Resets | Bytes before | Bytes after |
+| --- | ---: | ---: | ---: |
+| Readers and outstanding reads | 20 | 655,360 | 4,946 |
+| Link heads | 3 | 393,216 | 784 |
+| Loop stamps and flags | 51 | 835,584 | 3,584 |
+
+To reproduce, save the request starting with
+`wide memo core bare lanes aarch64` and a newline on the way to the
+optimizer when building the sort at `ed0c8783fa` as in the
+[merge experiment](std/probes.md). The request had 9,466 bytes. Keep the same
+request for both tools. In a separate diagnostic build record the value
+count in `lifetimes.function`, the row count in `given.choose` and the
+block count at each call of `assured.clear_loops`. Count only the bytes
+passed to the affected clears. Compare the complete response, including
+the memo log, with the unmodified tool.
+
+Build both optimizers with the same [boot](../coda_tools.lyr) as for
+[frame planning](#planning-frames), using `MRP8192` and LF before the
+optimizer's B0 image. Warm each once and alternate pairs in groups of
+four (AB, BA, BA, AB). Check the bytes of every response. In 32 pairs
+with `/usr/bin/time -l` at a one-minute load of 16.65 the median paired
+change in retired instructions was −0.69%. The elapsed times showed no
+clear difference.
+
 ## Timing the library and Are We Fast Yet
 
 The [heading writer](core/headings.lyr) supplies both timing tables, the
