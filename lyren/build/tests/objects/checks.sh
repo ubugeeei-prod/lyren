@@ -311,7 +311,10 @@ kit; built app
 said "the linker and no one before it refuses an object that ends too early"
 # The driver reads the symbols for two files, which define one symbol here. The second of the
 # last three has too few bytes for it. In the third one the name ends where all names end,
-# without a zero, and the linker of macOS takes it. Each host has its words for a failed link.
+# without a zero, and the linker of macOS takes it. That of Linux can take the second and
+# drop the symbol. So no other object has kit_add here, and the link fails on each host,
+# which has its own words for that.
+echo "$same" > kit/same.c
 app 'add, other'; adds 'a * b' | sed 's/^/unsigned kit_same(unsigned a) { return a; } /' > kit/add.c
 for kind in cut end full short open; do
   kit "s/\\[\"c\", \"here.o\"/[\"$kind\", \"here.o\"/"
