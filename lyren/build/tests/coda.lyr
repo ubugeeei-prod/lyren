@@ -4,7 +4,7 @@
 // which keeps these paths out of the fixture's instruction budget. Its
 // arguments are the tools and the work directory.
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(alloc, bytes)
 
 let main : u32 -> u32 :=
   | _ -> (
@@ -17,6 +17,7 @@ let main : u32 -> u32 :=
     let wasm     := must_run (coda_tool driver "graph" "compile") example 0;
     let header   := slice wasm 0 8;
     let _        := ensure (is header "\x00asm\x01\x00\x00\x00") "No Wasm module.\n";
+    let _        := check_library_roots driver work (under (arg 1) "coda_link");
     let sum      := answer_to driver work example "evaluate" "100 sum 5\n";
     let _        := ensure (is sum "return 15\n") "Wrong answer of the interpreter.\n";
     let text     := answer_to driver work example "optimize" "write fold\n";
@@ -69,4 +70,84 @@ let answer_to : u32 -> u32 -> u32 -> bytes -> bytes -> u32 :=
     let input := under work "coda-request";
     let _     := append (literal request) (file module) |> save input;
     must_run (coda_tool driver "graph" tool) input 0
+  )
+
+// Use the same graph tools that the package test has just built.
+// Each request has a build key. The member records keep their own
+// keys, even if another build uses exactly the same memory layout.
+let check_library_roots : u32 -> u32 -> u32 -> u32 :=
+  | driver work linker -> (
+    let asm       := coda_tool driver "graph" "coda_asm";
+    let evaluator := coda_tool driver "graph" "evaluate";
+    let input     := under work "library-request";
+    let first     := root_object asm "first.coda";
+    let second    := root_object asm "second.coda";
+    let shared    := root_object asm "shared.coda";
+    let key       := literal "0123456789abcdef0123456789abcdef";
+    let other     := literal "0123456789abcdef0123456789abcde0";
+    let a         := member_record key 1 0 first;
+    let b         := member_record key 1 1 second;
+    let c         := member_record key 0 2 shared;
+    let plan      := cat (literal "LIB1") key (link_word 3);
+    let forward   := link_members linker input plan (cat a b c);
+    let reverse   := link_members linker input plan (cat c b a);
+    let _         := ensure (same forward reverse) "Root order changed the library.\n";
+    let joined    := root_object asm "joined.coda";
+    let _         := ensure (same forward joined) "Different definitions or exports.\n";
+    let _         := check_library evaluator input joined;
+    let _         := check_library evaluator input forward;
+    let _         := check_library evaluator input reverse;
+    let dup       := member_record key   1 1 first;
+    let foreign_member := member_record other 1 1 second;
+    let _              := refuse_members linker input plan (cat a dup c)
+      "coda_link: duplicate function symbol\n";
+    let _ := refuse_members linker input plan (cat a a c)
+      "coda_link: duplicate member slot\n";
+    let hidden := cat (member_record key 0 0 first) (member_record key 0 1 second) c;
+    let _      := refuse_members linker input plan hidden
+      "coda_link: library has no exports\n";
+    refuse_members linker input plan (cat a foreign_member c)
+      "coda_link: object from another build\n"
+  )
+
+let root_object : u32 -> bytes -> u32 :=
+  | asm name -> must_run asm (under (literal "lyren/build/tests/roots") name) 0
+
+let member_record : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | key root slot body -> (
+    let identity := cat (link_word root) key (link_word slot);
+    cat identity (link_word (length body)) body
+  )
+
+let link_word : u32 -> u32 :=
+  | n -> (
+    let word := alloc 4;
+    let _    := store_word word 0 n;
+    record_bytes word 0 4
+  )
+
+let link_members : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | linker input plan members -> (
+    let _ := save input (append plan members);
+    must_run linker input 0
+  )
+
+let refuse_members : u32 -> u32 -> u32 -> u32 -> bytes -> u32 :=
+  | linker input plan members reason -> (
+    let _ := save input (append plan members);
+    let _ := ensure (capture_in linker input 0 = 1) "Linked an invalid library.\n";
+    ensure (is (stream 1) reason) "Unexpected library refusal.\n"
+  )
+
+// first calls second after handling the failure. The second result
+// counts initializations in tens and releases in units. Calling second
+// alone starts with fresh memory and must initialize without releasing.
+let check_library : u32 -> u32 -> u32 -> u32 :=
+  | evaluator input code -> (
+    let _      := save input (append (literal "1000 first 41\n") code);
+    let first  := must_run evaluator input 0;
+    let _      := ensure (is first "return 42 11\n") "Wrong callback or cleanup.\n";
+    let _      := save input (append (literal "1000 second\n") code);
+    let second := must_run evaluator input 0;
+    ensure (is second "return 10\n") "Lost the other root.\n"
   )
