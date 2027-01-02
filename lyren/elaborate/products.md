@@ -270,6 +270,13 @@ corresponding product in the value. In `let (p, n) := (point (x := 3, y := 4), 8
 its source gives no labels. See
 [TYP.PROD.228–232](../.x/tests/types/products/labeled_patterns.lyr).
 
+If the name is bound to a `match`, the filter looks through its arms in order.
+The first body that shows the labels supplies them for the spread. The checker
+still requires all arms to agree on the result type. In
+[TYP.PROD.316](../.x/tests/types/products/spread_defaults.lyr), the first arm
+returns a pattern variable and the second returns a parameter whose signature
+gives the labels.
+
 A field counts whether it has a default or not, as in `(floor : i8, moved : u64 := 0)`.
 What the spread supplies keeps its default from running, and a default fills a field
 that `p` lacks, see [TYP.PROD.300–314](../.x/tests/types/products/spread_defaults.lyr).
