@@ -432,6 +432,14 @@ expect coda/component/world.lyr wasm_poll
 [[ $("$choose" tests/compiler/wasm/core/js.test.mjs) == wasm_core ]]
 expect tests/compiler/darwin/loaded.lyr darwin keys
 expect .x/tool_sizes.lyr sizes
+expect .x/ci/wasm_sizes.lyr wasm_sizes
+expect tests/compiler/wasm/sizes.tsv wasm_sizes
+expect tests/compiler/wasm/commands/gunzip.lyr wasm_sizes wasm_command
+expect .x/bench/awfy/bounce.lyr wasm_sizes
+expect lyren/examples/realworld/physics/flat.wit wasm_sizes
+expect lyren/std/compress/huffman.lyr wasm_sizes sizes
+expect lyren/generate/generate.files wasm_sizes
+expect .config.lyr wasm_sizes
 expect x.sh launcher progress
 expect .x/display/launcher/tasks.lyr launcher
 [[ $("$choose" .x/languages/languages.lyr) == 7 ]]
@@ -451,6 +459,6 @@ expect $'lyren/std/name with\na break.lyr' 53
 
 docs=$("$choose" README.md .github/CONTRIBUTING.md coda/graph/README.md \
     tests/compiler/coda/grad/README.md \
-    tests/compiler/wasm/poll/README.md \
+    tests/compiler/wasm/poll/README.md .x/bench/awfy/README.md \
     tests/experiments/goals/README.md tests/compiler/guards/README.md)
 [[ -z $docs ]]

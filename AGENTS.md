@@ -83,6 +83,8 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
    [`./x precheck`](.github/CONTRIBUTING.md#before-pushing) selects checks
    from changed paths, including guide examples for changes under
    `lyren/std` and derivative tests for Coda graph and gradient changes.
+   Toolchain changes and changes to the inputs of the
+   [Wasm size table](tests/compiler/wasm/sizes.tsv) run `wasm_sizes` on the host.
    Changes to a native runner or a standalone joiner also check the
    ordinary binder limits locally. Check the reported skips for missing
    Wasm host tools. On Apple silicon, selected checks include LSP name
