@@ -408,6 +408,18 @@ access. If the inputs stay in their registers that long, each access takes
 the base, index and scale directly
 ([shared_scale](../../../tests/compiler/coda/graph/modules/shared_scale.coda)). A fixed table needs only the scaled
 index and displacement. The access keeps its original fault and fuel point.
+
+When a product crosses a call, the index may already have a register
+that survives the call. If every reader uses the product as an address
+in the same block and the index lives at least as long, the allocator
+pins that register and gives the product no spot. The witness checks
+the index at every access. The scale must fit at every use. In
+[kept_index](../../../tests/compiler/coda/graph/modules/kept_index.coda),
+the jumps in `both` make block layout overwrite the allocation traits
+before emission. The address table and final spot survive that reuse.
+The first load in `later` wraps to byte 16 and writes A before the next
+check traps. That check can justify only the second load.
+
 When a sum takes its second input from the carry flag, [scales.lyr](scales.lyr)
 withdraws the address candidate. The sum must consume the flag before a
 [load or store](../../../tests/compiler/coda/graph/modules/deferred_index.coda)

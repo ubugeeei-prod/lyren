@@ -9,6 +9,7 @@
 // High bits of `tables.traits + v` cache per-value state during spot selection:
 //   bit 2 (4): pinned base register (never evicted to a slot)
 //   bits 3..4: 0 = unchecked, 8 = ineligible, 16 = structurally eligible
+//   bit 5 (32): every reader can scale the first operand as its index
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
@@ -90,10 +91,36 @@ let step : bytes -> u32 -> (u32, u32, u32) :=
   )
 
 let {pub} base : bytes -> u32 -> u32 :=
-  | b v -> (
-    let (x, _, _) := parts b v;
-    x
-  )
+  | b v -> match offered b v with
+    | true  -> cells.load b (constants.definition b v + 2)
+    | false -> (let (x, _, _) := parts b v; x)
+
+let {pub} offer_index : bytes -> u32 -> u32 :=
+  | b v -> put (b, tables.traits + v, get (b, tables.traits + v) + 32)
+
+let offered : bytes -> u32 -> bool :=
+  | b v -> get (b, tables.traits + v) / 32 % 2 = 1
+
+// The witness checks either base for spot zero. Only an add or a
+// subtraction can be remade as a word.
+let {pub} needs_base : bytes -> u32 -> bool :=
+  | b v -> match offered b v with
+    | true  -> true
+    | false -> is_remat b v
+
+// Keep the index only if its register already survives every reader.
+// A last use beyond this block would need a proof in the successors too.
+let {pub} keep_index : bytes -> u32 -> bool :=
+  | b v -> match offered b v with
+    | false -> false
+    | true  -> (
+      let x := base b v;
+      match lasts.of b v with
+        | i when i = lasts.beyond -> false
+        | i when lasts.of b x < i -> false
+        | _ when base_ready b v x -> (let _ := pin b x; true)
+        | _                       -> false
+    )
 
 // Whether value x is pinned in its register because a remat value reads it.
 let {pub} is_pinned : bytes -> u32 -> bool :=

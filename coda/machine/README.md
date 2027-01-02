@@ -34,11 +34,17 @@ On [x86-64 AVX2](../arch/x64/README.md#avx2), [pairs.lyr](pairs.lyr) joins two v
 
 | Code | Meaning (always a lowerer bug, never a module error) |
 | --- | --- |
-| `W1` | Operand missing from its spot, or unspotted non-literal |
+| `W1` | Operand missing from its spot, or an unspotted operand without a literal or a live base |
 | `W2` | Simultaneously defined values share a spot |
 | `W3` | Invalid register, undeclared frame register, or out-of-frame slot |
 | `W4` | Edge fails to deliver a value expected by target block's live-in list |
 | `W5` | [Parallel move ordering](#moves) delivers the wrong value |
+
+For a word that [remat.lyr](remat.lyr) can rebuild from a register and
+a literal, the witness checks the base register at each use. It checks
+the same condition for an [x86-64 index](../arch/x64/scales.lyr) kept
+across a call. Only the memory operand can use that index in place of
+the product.
 
 ## What a call leaves alone
 

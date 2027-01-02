@@ -34,6 +34,12 @@ let env.package.machine.byte_swaps
 
 let env.package.machine.bit_counts
 
+let env.package.machine.remat
+
+let env.package.machine.widths
+
+let env.package.machine.wishes
+
 let env.package.arch.forms
 
 let env.package.arch.values
@@ -215,6 +221,10 @@ let blocks : bytes -> u32 -> u32 -> u32 :=
 let {pub} address : u32 -> u32 :=
   | v -> places.homes + 1024 + 2 * v
 
+// Block layout reuses the allocation traits. Keep the offer here as
+// well so emission can tell from the final spot whether it was taken.
+let offered_index := 13
+
 let {pub} is_cleared : bytes -> u32 -> bool :=
   | b v -> cells.load b (address v) = 3
 
@@ -225,9 +235,10 @@ let {pub} deferred_add := 5
 let {pub} left_for_add : bytes -> u32 -> bool :=
   | b v -> cells.load b (address v) = deferred_add
 
-// Whether emission left the sum to the accesses.
+// Whether allocation or emission left the address to the accesses.
 let {pub} is_left : bytes -> u32 -> bool :=
   | b v -> match cells.load b (address v) with
+    | n when n = offered_index -> tables.spot b v = 0
     | 2  -> true
     | 11 -> true
     | _  -> false
@@ -421,8 +432,44 @@ let only_literals : bytes -> u32 -> u32 -> bool :=
     | _ when code.operation b at = 0 -> only_literals b (code.after b at) stop
     | _                              -> false
 
+// An access needs wrapping and the target has no free segment for it.
+let {pub} cannot_index := 255
+
 let candidate : bytes -> u32 -> u32 :=
-  | b v -> cells.store b (address v) (proof_of b v)
+  | b v -> match tables.spot b v with
+    | p when p = cannot_index -> cells.store b (address v) 0
+    | _                       -> cells.store b (address v) (proof_of b v)
+
+// A kept index is enough for every access when only addresses read a
+// proven product. Offer it after wishes has found the calls it crosses.
+let {pub} across_calls : bytes -> u32 :=
+  | b -> match cells.load b tables.calls with
+    | 0 -> 0
+    | _ when widths.is_wide b -> 0
+    | _                       -> offer b (cells.load b places.value_count)
+
+let offer : bytes -> u32 -> u32 :=
+  | b count -> match count with
+    | 0 -> 0
+    | _ -> (
+      let v := count - 1;
+      let _ := match cells.load b (address v) with
+        | 1 -> match wishes.trait_of b v with
+          | wishes.crossing -> offer_product b v (constants.definition b v)
+          | _               -> 0
+        | _ -> 0;
+      offer b v
+    )
+
+let offer_product : bytes -> u32 -> u32 -> u32 :=
+  | b v at -> match at with
+    | 0 -> 0
+    | _ when 0 < code.type b at -> 0
+    | _ when factor b at = 0    -> 0
+    | _ -> (
+      let _ := remat.offer_index b v;
+      cells.store b (address v) offered_index
+    )
 
 let proof_of : bytes -> u32 -> u32 :=
   | b v -> match cells.load b (reads v) with
