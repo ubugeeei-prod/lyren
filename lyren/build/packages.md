@@ -4,7 +4,8 @@
 
 ## Local packages and frozen builds
 
-Run these commands from anywhere in the workspace.
+Run these commands from anywhere in the workspace. They ask no network. Packages of
+other projects come [from Git](#packages-from-git).
 
 ```
 lyr pkg list
@@ -64,6 +65,83 @@ cmp lyr.lock "$OLDPWD/lyren/build/tests/packages/lyr.lock"
 lyr pkg lock
 lyr pkg verify
 ```
+
+## Packages from Git
+
+A workspace can use a package of another project. It names a Git repository, the
+directory of the package in there and a commit:
+
+```lyren
+let env.s0.mem.(bytes)
+let env.std.build.(git, member, native, profile, workspace)
+
+let xlibs : bytes -> bytes -> git :=
+  | name path -> git (
+    name       := name,
+    repository := "https://github.com/lyren-lang/xlibs",
+    path       := path,
+    commit     := "0565ee666f90560934e6b8de855ea2a284509bc261f514e71bb16ab2305fc1cc",
+  )
+
+let {pub} root := workspace (
+  members  := [member (name := "app", path := "app")],
+  packages := [xlibs "fletcher" "pkgs/fletcher"],
+  profiles := [profile (name := "dev", backend := native)],
+)
+```
+
+```sh
+lyr pkg fetch
+lyr pkg lock
+lyr build //app:main
+```
+
+The name labels the targets of the package, as that of a member does. A target of `app`
+depends on `external (package := "fletcher", name := "fletcher")`, and its source
+imports `env.deps.fletcher`.
+
+| Field | Rule |
+| --- | --- |
+| `name` | No member and no other package has it |
+| `repository` | A URL that starts with `https://`, `ssh://` or `file:///`. The lock has it, so one of `https` cannot hold a user or a password |
+| `path` | The directory with the `.config.lyr` of the package, as a path without `.`, `..` and `+`. The default is `.`, the root of the repository |
+| `commit` | All 40 or 64 lowercase hex digits. Branches, tags and short forms are errors |
+
+`lyr pkg fetch` is the only command that runs Git. It writes each package that is not
+there yet to `.work/.packages/COMMIT+PATH`, with a `+` for each slash, and says `Fetched`
+or `Reused`. Git signs in as it does for the user, so a private repository needs nothing
+here. Packages of one commit share one download. It needs Git 2.29 or later. No other
+command fetches, so a build that lacks a package stops and names the command:
+
+```text
+lyr: Package fletcher is not here yet. Run lyr pkg fetch.
+```
+
+Git checks the digest of everything in a commit. The files have the bytes of the commit,
+whatever its `.gitattributes` say about line ends, encodings and filters. A symbolic link
+becomes a file with its target. A failed fetch leaves no package behind.
+
+`lyr.lock` records the repository, the commit, the path and the inputs of each
+package. Commit it and run `lyr pkg fetch` before a build with `--frozen`, which then
+also stops after an edit below `.work/.packages`. To get the packages anew, remove that
+directory. The [budget of the cache](README.md#budget-of-the-cache) leaves it alone.
+
+These rules differ from those of a member:
+
+- Only the libraries of the package count. Its programs, suites and
+  [generators](generated.md) are left out, so nothing of it runs in a build. A library
+  whose source comes from a generator needs that file in its repository.
+- A package without a [dialect](commands.md#dialects) of its own is in the full one,
+  whatever the workspace around it says.
+- `lyr lint` and `lyr fmt` leave its files alone.
+- Nothing else of its project comes along. If it depends on another package there, list
+  that one, too, under the name that the package uses. Otherwise the planner says that it
+  needs a package which nobody has named.
+
+There are no versions yet. Two projects that want different commits of one package have
+to agree on one name and one commit in the root. The
+[specification](../.x/spec/44-packages.md#github-package-paths-and-commit-pins) has the
+plan for releases.
 
 ## Modules
 

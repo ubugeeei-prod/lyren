@@ -1,0 +1,69 @@
+// What a build sees of the packages that lyr pkg fetch gets. Their member rows lead
+// into one directory of .work, and the git row behind each says where it comes from.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+// The host of a workspace root publishes the same place (compiler/build/fetched.lyr).
+let fetched_place := ".work/.packages/"
+
+// Such a package gives its libraries alone. Its programs and its suites belong to its
+// own project, and no generator of it runs here.
+let library_rows : u32 -> bytes -> u32 -> u32 -> u32 :=
+  | graph rows i end -> match i = end with
+    | true  -> 0
+    | false -> (
+      let next  := line_end rows i + 1;
+      let after := match stays_home rows i with
+        | true  -> past_target rows next
+        | false -> (
+          let _ := write_all graph rows i (next - i);
+          next
+        );
+      library_rows graph rows after end
+    )
+
+let stays_home : bytes -> u32 -> bool :=
+  | rows i -> match true with
+    | _ when column_is rows i "binary"   -> true
+    | _ when column_is rows i "suite"    -> true
+    | _ when column_is rows i "generate" -> true
+    | _                                  -> false
+
+// Where the rows end that say more about the target in front of i.
+let past_target : bytes -> u32 -> u32 :=
+  | rows i -> match true with
+    | _ when column_is rows i "depends" -> past_target rows (line_end rows i + 1)
+    | _ when column_is rows i "expects" -> past_target rows (line_end rows i + 1)
+    | _ when column_is rows i "input"   -> past_target rows (line_end rows i + 1)
+    | _                                 -> i
+
+// Report a member path the walk could not open. ENOENT names the missing
+// module, or the command that gets its package. Any other failure, including an
+// unusable or overlong path or one entering a development scope, is a path error.
+let rejected_member : bytes -> u32 -> u32 -> u32 -> bytes -> u32 :=
+  | b first member fd leaf -> match fd with
+    | 4294967294 when unfetched b first (stop b first) member -> (
+      let advice := literal " is not here yet. Run lyr pkg fetch.";
+      fatal 0 0 (cat (literal "Package ") (column b first) advice)
+    )
+    | 4294967294 -> (
+      let input := append member (literal leaf);
+      fatal 0 0 (append (literal "Missing package configuration: ") input)
+    )
+    | _          -> invalid_workspace_path 0
+
+// A package comes as a whole, so only one without a directory can still come. One with
+// a slash in its name is nested in another, which is here.
+let unfetched : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b i end member -> match i = end with
+    | false -> match get (b, i) with
+      | 47 -> false
+      | _  -> unfetched b (i + 1) end member
+    | true  -> match is_fetched b (end + 1) with
+      | true  -> standing_kind member = 0
+      | false -> false
+
+// Whether the path at byte i of a row leads there.
+let is_fetched : bytes -> u32 -> bool :=
+  | b i -> starts_at b i fetched_place 0

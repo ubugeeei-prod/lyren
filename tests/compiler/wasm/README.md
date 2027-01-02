@@ -297,7 +297,7 @@ and `lyren/compiler/.config.lyr` in that order to the request line, run
 `plan` on it and check its output with `eID`. Evaluate each file as a
 [module](../../../lyren/compiler/build/#evaluate-a-module) for its member
 name, `x86_64` and `x86_64`, with `lyren/std/build/build.lyr` and
-`host.lyr`, `layout.lyr` and `workspace.lyr` of `lyren/compiler/build/`
+`host.lyr`, `layout.lyr`, `fetched.lyr` and `workspace.lyr` of `lyren/compiler/build/`
 before it. The root is evaluated for `package`, and only its rows before
 the `cache` row belong to the graph. As in [make_graph](replay.lyr), leave
 out the `child` rows consumed during discovery and dependencies on packages

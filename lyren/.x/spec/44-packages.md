@@ -86,8 +86,9 @@ Editor hover shows declared origin, constraint and locked version; opening resol
 
 ## GitHub package paths and commit pins
 
-**Proposal for the full build library.** The [current driver](../../build/packages.md)
-only resolves local packages. A repository can publish several packages,
+**Proposal for the full build library.** The [current driver](../../build/packages.md#packages-from-git)
+has neither releases nor versions. Its `git` takes a repository, a path and a commit, with
+the rules for both below, and the commit alone says what the package is. A repository can publish several packages,
 each with its own release history. A consumer can also pin the Git commit
 that a particular release must come from.
 
