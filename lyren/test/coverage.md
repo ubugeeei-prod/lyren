@@ -4,7 +4,10 @@
 
 `lyr test --coverage TARGET...` runs suites in [S0](README.md) or in
 [Lyren](#lyren) and shows which branches of the code under test none of
-them took. Take [the package store](../../tests/coverage/store/):
+them took. Run the examples from `tests/coverage`, the workspace for the
+[report tests](../../tests/coverage/transcript.txt). The first example checks
+[store/table.lyr](../../tests/coverage/store/table.lyr) and
+[store/inner/parity.lyr](../../tests/coverage/store/inner/parity.lyr).
 
 ```text
 $ lyr test --coverage //store:spec //store:more //store/inner:spec
@@ -17,9 +20,9 @@ ok takes the lower bound
 == //store/inner:spec
 ok names an odd number
 1 passed
-missed function opposite store/inner/parity.lyr:11:14
-missed branch width store/table.lyr:11:7
-missed branch clamp store/table.lyr:17:5
+missed function opposite store/inner/parity.lyr:13:11
+missed branch width store/table.lyr:12:7
+missed branch clamp store/table.lyr:18:5
 file 2 of 4 store/inner/parity.lyr
 file 3 of 5 store/table.lyr
 functions 3 of 4 (75%)
@@ -72,9 +75,9 @@ ok keeps an even width
 == //branches:more
 ok takes the lower bound
 1 passed
-missed branch of branches/shelf/inner/parity.lyr:9:5
-missed branch width branches/shelf/shelf.lyr:12:7
-missed branch clamp branches/shelf/shelf.lyr:17:3
+missed branch of branches/shelf/inner/parity.lyr:11:5
+missed branch width branches/shelf/shelf.lyr:17:7
+missed branch clamp branches/shelf/shelf.lyr:22:3
 file 1 of 2 branches/shelf/inner/parity.lyr
 file 3 of 5 branches/shelf/shelf.lyr
 functions 3 of 3 (100%)
