@@ -291,6 +291,13 @@ other status is success.
   [MEM.ADDR.281](../.x/tests/ownership/pointers/hidden_names.lyr) compares
   that address with a loan of the original field, even when both patterns
   hide the names of their options.
+  For a callback stored directly in a record initializer, a written
+  application of the same record type can supply its single type argument.
+  Each part of the callback domain must be an owned type or that parameter
+  instantiated with an owned type. The parts get distinct places even when
+  they come from the same source field
+  ([MEM.ADDR.202](../.x/tests/ownership/pointers/callbacks.lyr),
+  [MEM.ADDR.282](../.x/tests/ownership/pointers/later_functions.lyr)).
   The single input of a callback gets its own places when the receiving arrow
   names a concrete scalar or product free of loans, including destructured
   inputs ([MEM.ADDR.199](../.x/tests/ownership/pointers/callbacks.lyr),
