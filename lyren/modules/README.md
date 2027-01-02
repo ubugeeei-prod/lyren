@@ -48,6 +48,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `ref (array u8 n)`, `mut (array u8 n)`, `slice u8` | `bytes`. A fixed length is checked on entry. |
 | An exported alias for `array u8 n` | An alias for `bytes`. Passing the array by value is refused because `bytes` does not copy. |
 | `slice.len`, `len` on octets | `size` |
+| Four octets that hold a word, [joined or stored](#words-in-octets) | `get4` or `put4` |
 | `str.bytes "abc"` | An S0 [byte literal](../.x/spec/s0/README.md#byte-literals-in-revision-3) with the decoded UTF-8 bytes of a fixed string |
 | `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
 | `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok`. A sum without a name, `(t \| e)`, is unsupported |
@@ -76,6 +77,25 @@ quotes, so the depth check can skip the literal.
 checks the decoded bytes and refuses a computed string or another member of `str`.
 
 A call in last position stays one, so C0 makes a loop of it.
+
+## Words in octets
+
+Lyren has no operation for a word in a buffer of octets. It joins four octets, or it
+stores them in four statements one behind the other:
+
+```lyren
+u32 b[i] | (u32 b[i + 1] << 8) | (u32 b[i + 2] << 16) | (u32 b[i + 3] << 24)
+
+b[i] := u8 (n & 255);
+b[i + 1] := u8 (n >> 8 & 255);
+b[i + 2] := u8 (n >> 16 & 255);
+b[i + 3] := u8 (n >> 24);
+```
+
+[words.lyr](words.lyr) writes `get4 (b, i)` and `put4 (b, i, n)` for them. `b`, `i` and
+`n` have to be locals, `i` and `n` of 32 bits, and the octets have to stand in this
+order. Any other form stays as it is, with a call for each octet. The
+tables of C0 consist of such words.
 
 Either operand of a `checked`, `overflowing` or `saturating` operation can be a
 [shared loan](../.x/spec/26-destruction.md#numbers-behind-a-loan). The checker
@@ -241,9 +261,10 @@ have fewer values than their S0 types becomes two: one with its name checks what
 and ends the program with exit 1 if the type has no such value, and a private one with the
 body, which every call inside the module takes. The checks look into tuples, records, new
 types, options and sums, and ask an array or a fixed-length slice for its length.
-An unsized read-only byte slice already has the S0 representation. If no input
-requires a check, the writer emits the body directly under its public name.
-Mutable buffers and record updates still go through the border.
+An unsized byte slice already has the S0 representation. If no input requires a
+check, the writer emits the body directly under its public name. So it does for a
+function that writes to its only buffer, which has no alias. Record updates still go
+through the border.
 For a character the checks exclude the surrogates U+D800 through U+DFFF and values above
 U+10FFFF. An absent `option char` has no scalar to check.
 
@@ -283,6 +304,7 @@ there and these.
 5. [options.lyr](options.lyr) writes options, results and values that nobody reads.
 6. [sums.lyr](sums.lyr) writes sums whose payloads need no memory.
 7. [expressions.lyr](expressions.lyr) writes expressions, operators and bindings.
+   [words.lyr](words.lyr) finds the words in octets.
 8. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
    [helpers.lyr](helpers.lyr) records which arithmetic operations need helpers
    and writes each requested definition once, after the declarations.

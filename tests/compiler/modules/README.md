@@ -38,6 +38,12 @@ reads through `ref quartet`. Inputs `i` and `j` pass three and five bytes to
 `second`. Both must trap. The writer refuses a copy of the array at
 `read_copy` and refuses an alias for an array of wider elements at `words`.
 
+The `octets` case has the two forms that the writer turns into
+[`get4` and `put4`](../../../lyren/modules/README.md#words-in-octets), and next to them
+forms that differ in one place, as an octet from another buffer. The suite counts both
+words in the text. The driver gives each function a buffer and compares what it reads
+or leaves there, also at the last places where a word fits and does not fit.
+
 The border case checks that a borrowed slice with no fixed length goes
 straight to `ref_count`. The driver also checks the length required by
 `fixed_count`. Input `s` gives `tagged_count` a valid slice and an invalid
@@ -87,6 +93,8 @@ Each of these changes to the writer made the suite fail:
 | Leave out the check of any one kind of input | a run with a letter |
 | Check a signed number as an unsigned one | the last run |
 | Count no buffer that a function writes to | `buffers_at_border` |
+| Join or store octets of another buffer, place, shift, value or mask as a word | `octets` |
+| Give a function that writes to its only buffer a twin | `octets` |
 | Turn `≤` into `>` | `order_of_operands` |
 | Give a test of a payload the answer true | `options_at_any_depth`, `guard_on_constructor` |
 | Test only the first part of a tuple | `clauses_by_two_inputs` |

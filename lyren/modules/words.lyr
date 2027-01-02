@@ -1,0 +1,242 @@
+// Four octets that hold a word, the lowest one first. S0 reads and writes them at once,
+// with get4 and put4. Lyren spells them out:
+//
+//   u32 b[i] | (u32 b[i + 1] << 8) | (u32 b[i + 2] << 16) | (u32 b[i + 3] << 24)
+//
+//   b[i] := u8 (n & 255);
+//   b[i + 1] := u8 (n >> 8 & 255);
+//   b[i + 2] := u8 (n >> 16 & 255);
+//   b[i + 3] := u8 (n >> 24);
+//
+// Only names stand for b, i and n, so nothing runs between the four. The checker has
+// shown each index to be below the length. Hence i + 3 does not wrap.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let octet_bits      := 8
+
+let last_shift      := 24
+
+let lowest_octet    := 255
+
+let shift_right_tag := 21
+
+// Write get4 for a | that joins four octets. Zero if this one does not.
+let say_joined_word : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e o node -> match joined_octets b e node last_shift with
+    | 0     -> 0
+    | index -> (
+      let _ := say o "get4 (";
+      let _ := say_expression b e o (first_child b index);
+      let _ := say o ", ";
+      let _ := say_expression b e o (index_place b index);
+      put_byte o close_paren_byte
+    )
+
+// node joins the octets up to the one shifted by so many bits. The result is the index
+// that reads the first one, or zero.
+let joined_octets : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node shift -> (
+    let whole := unwrapped b node;
+    match shift with
+      | 0 -> read_octet b e whole
+      | _ when is_joined_by b whole infix_bar -> (
+        let rest  := first_child b whole;
+        let first := joined_octets b e rest (shift - octet_bits);
+        let index := raised_octet b e (unwrapped b (next_sibling b rest)) shift;
+        match first with
+          | 0 -> 0
+          | _ when follows b e first index (shift / octet_bits) -> first
+          | _                                                   -> 0
+      )
+      | _                                     -> 0
+  )
+
+// The index in u32 b[i] << shift, or zero.
+let raised_octet : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node shift -> match is_joined_by b node shift_left_tag with
+    | false -> 0
+    | true  -> (
+      let octet := first_child b node;
+      match is_count b (next_sibling b octet) shift with
+        | true  -> read_octet b e (unwrapped b octet)
+        | false -> 0
+    )
+
+// The index in u32 b[i], or zero.
+let read_octet : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match converted b e node word_u32 with
+    | 0     -> 0
+    | value -> octet_index b e value
+
+// The value that node converts to the type with this code of the prelude, or zero.
+let converted : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node code -> match node_kind b node = tree_apply with
+    | false -> 0
+    | true  -> (
+      let head  := first_child b node;
+      let value := next_sibling b head;
+      match next_sibling b value with
+        | 0 when prelude_code b e head = code -> unwrapped b value
+        | _                                   -> 0
+    )
+
+// The node itself if it is b[i] with octets and a name for b, or zero.
+let octet_index : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_index with
+    | false -> 0
+    | true  -> (
+      let base := first_child b node;
+      match local_mark b e base with
+        | 0 -> 0
+        | _ when of_octets e (node_type b e base) -> node
+        | _                                       -> 0
+    )
+
+let index_place : bytes -> u32 -> u32 :=
+  | b index -> unwrapped b (first_child b (next_sibling b (first_child b index)))
+
+// Whether index names the octet so many places behind that of first.
+let follows : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e first index places -> match index with
+    | 0 -> false
+    | _ when same_local b e (first_child b first) (first_child b index) -> (
+      let place := index_place b index;
+      match is_joined_by b place plus_byte with
+        | false -> false
+        | true  -> match is_count b (next_sibling b (first_child b place)) places with
+          | false -> false
+          | true  -> is_start_of b e (first_child b place) first
+    )
+    | _                                                                 -> false
+
+// Whether start is the place of the octet that index names, in full words.
+let is_start_of : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e start index -> match is_full_local b e start with
+    | false -> false
+    | true  -> same_local b e (index_place b index) start
+
+let same_local : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e one other -> match local_mark b e one with
+    | 0    -> false
+    | mark -> mark = local_mark b e other
+
+// What tells one local from another, or zero for anything else.
+let local_mark : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> match marked_meaning e node with
+      | means_local binder -> binder
+      | _                  -> 0
+
+// A local of 32 bits. An index of a narrower type wraps sooner.
+let is_full_local : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match local_mark b e node with
+    | 0 -> false
+    | _ when is_fixed_word e (node_type b e node) ->
+      word_span e (node_type b e node) = 0
+    | _                                           -> false
+
+let is_joined_by : bytes -> u32 -> u32 -> bool :=
+  | b node operator -> match node with
+    | 0 -> false
+    | _ when node_kind b node = tree_infix -> node_detail b node = operator
+    | _                                    -> false
+
+let is_count : bytes -> u32 -> u32 -> bool :=
+  | b node number -> match numeral_node b node with
+    | false -> false
+    | true  -> (
+      let (fits, value) := module_word_value b node;
+      match fits with
+        | true  -> value = number
+        | false -> false
+    )
+
+// The statement to write for the one at step. The last of four that store a word stands
+// for them all, and word_store tells say_store.
+let whole_store : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e o step -> match node_kind b step = tree_assignment with
+    | false -> step
+    | true  -> (
+      let (first, value) := stored_octet b e step 0;
+      let last := match first with
+        | 0 -> 0
+        | _ -> stored_rest b e step first value 1;
+      match last with
+        | 0 -> step
+        | _ -> (
+          let _ := store_word o word_store last;
+          last
+        )
+    )
+
+// The last of the statements behind before that store the other octets of value, or
+// zero.
+let stored_rest : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e before first value places -> (
+    let step := next_sibling b before;
+    let (index, part) := match step with
+      | 0 -> (0, 0)
+      | _ -> stored_octet b e step (places * octet_bits);
+    match follows b e first index places with
+      | false -> 0
+      | true  -> match same_local b e value part with
+        | false -> 0
+        | true  -> match places with
+          | _ when places * octet_bits = last_shift -> step
+          | _ -> stored_rest b e step first value (places + 1)
+  )
+
+// The index and the name n in b[i] := u8 (n >> shift & 255), or two zeros. The highest
+// octet needs no mask and the lowest one no shift.
+let stored_octet : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e step shift -> match node_kind b step = tree_assignment with
+    | false -> (0, 0)
+    | true  -> (
+      let target := first_child b step;
+      let part   := converted b e (unwrapped b (next_sibling b target)) word_u8;
+      let value  := match shift with
+        | 0 -> below_mask b part
+        | _ when shift = last_shift -> lowered b part shift
+        | _                         -> lowered b (below_mask b part) shift;
+      match value with
+        | 0 -> (0, 0)
+        | _ when is_full_local b e value ->
+          (octet_index b e (unwrapped b target), value)
+        | _                              -> (0, 0)
+    )
+
+// The value in v & 255, or zero.
+let below_mask : bytes -> u32 -> u32 :=
+  | b node -> match is_joined_by b node ampersand_byte with
+    | false -> 0
+    | true  -> operand_before b node lowest_octet
+
+// The value in n >> shift, or zero.
+let lowered : bytes -> u32 -> u32 -> u32 :=
+  | b node shift -> match is_joined_by b node shift_right_tag with
+    | false -> 0
+    | true  -> operand_before b node shift
+
+let operand_before : bytes -> u32 -> u32 -> u32 :=
+  | b node number -> (
+    let value := first_child b node;
+    match is_count b (next_sibling b value) number with
+      | true  -> unwrapped b value
+      | false -> 0
+  )
+
+// put4 for the four statements that end with node.
+let say_stored_word : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e o node -> (
+    let (index, value) := stored_octet b e node last_shift;
+    let _ := say o "(let _ := put4 (";
+    let _ := say_expression b e o (first_child b index);
+    let _ := say o ", ";
+    let _ := say_expression b e o (first_child b (index_place b index));
+    let _ := say o ", ";
+    let _ := say_expression b e o value;
+    say o "); ())"
+  )
