@@ -1,0 +1,209 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.std.proof.numbers.(compared, compare)
+let env.cases.(or, left, right, void, absurd, by_cases)
+
+// Two-phase locking (Eswaran, Gray, Lorie and Traiger, 1976). holds i x t says that
+// transaction i holds the lock on item x at time t, and access i x s that it reads or
+// writes x at time s, which it does only with the lock. A transaction holds each lock
+// over one interval of time, and two transactions hold the lock on an item at one time
+// only if neither of them writes it. i and j conflict if both access an item, i first,
+// and one of them writes it. If each transaction takes all of its locks before it gives
+// one back, it holds all of them at a lock point, and each conflict goes from the
+// transaction with the lower lock point to the one with the higher. So the order of
+// the lock points is a serial order with the same conflicts, and the graph of the
+// conflicts has no cycle. Databases take locks so, in the strict form that keeps them
+// to the end, for serializable transactions. A transaction that gives a lock back
+// before it takes another one can be part of a schedule that no serial order explains.
+
+// A transaction holds the lock on an item over one interval of time.
+let {pub} intervals : (nat -> nat -> nat -> type 0) -> type 0 :=
+  | holds ->
+    ∀ (i x s t u : nat) -> holds i x s -> holds i x u -> s ≤ t -> t ≤ u -> holds i x t
+
+// Two transactions that hold the lock on an item at one time only read the item.
+let {pub} exclusive :
+  (nat -> nat -> nat -> type 0) -> (nat -> nat -> type 0) -> type 0 :=
+  | holds writes ->
+    ∀ (i j x t : nat) ->
+      holds i x t -> holds j x t -> or (writes i x) (writes j x) -> i = j
+
+// Each transaction i holds all of its locks at its lock point p i, so it takes no lock
+// after it gives one back.
+let {pub} two_phase : (nat -> nat -> nat -> type 0) -> (nat -> nat) -> type 0 :=
+  | holds p -> ∀ (i x t : nat) -> holds i x t -> holds i x (p i)
+
+// A transaction reads or writes an item only while it holds the lock.
+let {pub} locked :
+  (nat -> nat -> nat -> type 0) -> (nat -> nat -> nat -> type 0) -> type 0 :=
+  | holds access -> ∀ (i x s : nat) -> access i x s -> holds i x s
+
+// i and j access x at the times s and u with s < u, and one of them writes x.
+let {pub} conflict :
+  (nat -> nat -> type 0) -> (nat -> nat -> nat -> type 0) -> nat -> nat -> type 0 :=
+  | writes access i j -> (
+    x : nat,
+    s : nat,
+    u : nat,
+    access i x s,
+    access j x u,
+    s < u,
+    i = j -> void,
+    or (writes i x) (writes j x),
+  )
+
+// If i holds x at s and at its lock point, and j at u and at its lock point, one of
+// them at the other time too, so they hold it together.
+let apart :
+  ∀ (holds : nat -> nat -> nat -> type 0) (writes : nat -> nat -> type 0)
+      (p : nat -> nat) ->
+    intervals holds -> exclusive holds writes ->
+    ∀ (i j x s u : nat) ->
+    holds i x s -> holds j x u -> holds i x (p i) -> holds j x (p j) -> s < u ->
+    (i = j -> void) -> or (writes i x) (writes j x) -> p i < p j := opaque
+      | holds writes p v e i j x s u a b f g l d w ->
+        elim (| (z : compared (p i + 1) (p j)) -> p i < p j) (| z -> z) (
+          | z ->
+            absurd (p i < p j) (
+              d (
+                elim (| (y : compared s (p j)) -> i = j) (
+                  | y -> e i j x (p j) (v i x s (p j) (p i) a f y z) g w
+                ) (| y -> e i j x s a (v j x (p j) s u g b y l) w) (compare s (p j))
+              )
+            )
+        ) (compare (p i + 1) (p j))
+
+// Each conflict goes from the lower lock point to the higher one.
+let {pub} before :
+  ∀ (holds access : nat -> nat -> nat -> type 0) (writes : nat -> nat -> type 0)
+      (p : nat -> nat) ->
+    intervals holds -> exclusive holds writes -> two_phase holds p ->
+    locked holds access -> ∀ (i j : nat) -> conflict writes access i j -> p i < p j :=
+  opaque
+    | holds access writes p v e t k i j c ->
+      apart holds writes p v e i j c.0 c.1.0 c.1.1.0 (k i c.0 c.1.0 c.1.1.1.0) (
+        k j c.0 c.1.1.0 c.1.1.1.1.0
+      ) (t i c.0 c.1.0 (k i c.0 c.1.0 c.1.1.1.0)) (
+        t j c.0 c.1.1.0 (k j c.0 c.1.1.0 c.1.1.1.1.0)
+      ) c.1.1.1.1.1.0 c.1.1.1.1.1.1.0 c.1.1.1.1.1.1.1
+
+// A schedule is conflict-serializable if an order of the transactions by a rank r puts
+// each conflict forward. The serial schedule in that order has the same conflicts.
+let {pub} serializable :
+  (nat -> nat -> type 0) -> (nat -> nat -> nat -> type 0) -> type 0 :=
+  | writes access -> (
+    r : nat -> nat,
+    ∀ (i j : nat) -> conflict writes access i j -> r i < r j,
+  )
+
+// With two-phase locking the order of the lock points is such an order.
+let {pub} serial :
+  ∀ (holds access : nat -> nat -> nat -> type 0) (writes : nat -> nat -> type 0)
+      (p : nat -> nat) ->
+    intervals holds -> exclusive holds writes -> two_phase holds p ->
+    locked holds access -> serializable writes access := opaque
+      | holds access writes p v e t k -> (p, before holds access writes p v e t k)
+
+// s 0, s 1, ..., s k are transactions, and each conflicts with the next one.
+let {pub} chain :
+  (nat -> nat -> type 0) -> (nat -> nat -> nat -> type 0) -> (nat -> nat) -> nat ->
+    type 0 :=
+  | writes access s k ->
+    ∀ (t : nat) -> t < k -> conflict writes access (s t) (s (t + 1))
+
+// Equal transactions have equal ranks.
+let at_rank : ∀ (r : nat -> nat) (x y : nat) -> x = y -> r x ≤ r y := opaque
+  | r x y e -> elim (| (z : nat) (q : x = z) -> r x ≤ r z) omega e
+
+// Along a chain of k conflicts the rank rises by k at least.
+let {pub} rising :
+  ∀ (writes : nat -> nat -> type 0) (access : nat -> nat -> nat -> type 0)
+      (z : serializable writes access) (s : nat -> nat) (k : nat) ->
+    chain writes access s k -> z.0 (s 0) + k ≤ z.0 (s k) := opaque
+      | writes access z s k ->
+        elim (
+          | (k : nat) -> chain writes access s k -> z.0 (s 0) + k ≤ z.0 (s k)
+        ) (| c -> omega) (
+          | k q c -> q (| t l -> c t l) + z.1 (s k) (s (k + 1)) (c k omega)
+        ) k
+
+// So the graph of the conflicts of a serializable schedule has no cycle.
+let {pub} acyclic :
+  ∀ (writes : nat -> nat -> type 0) (access : nat -> nat -> nat -> type 0) ->
+    serializable writes access ->
+    ∀ (s : nat -> nat) (k : nat) ->
+    1 ≤ k -> chain writes access s k -> s k = s 0 -> void := opaque
+      | writes access z s k l c e ->
+        l + rising writes access z s k c + at_rank z.0 (s k) (s 0) e
+
+// Transaction 0 reads item 0 at time 0, transaction 1 writes it at time 1 and item 1
+// at time 2, and transaction 0 reads item 1 at time 3. Each holds a lock for the step
+// that needs it.
+let {pub} early_holds : nat -> nat -> nat -> type 0 :=
+  | i x t -> (i < 2, or (x = 0, t = i) (x = 1, t + i = 3))
+
+let {pub} early_writes : nat -> nat -> type 0 :=
+  | i x -> i = 1
+
+let {pub} early_intervals : intervals early_holds := opaque
+  | i x s t u a b g h ->
+    by_cases (early_holds i x t) a.1 (
+      | f ->
+        by_cases (early_holds i x t) b.1 (
+          | q -> (a.0, left (f.0, omega (f.1, q.1, g, h)))
+        ) (| q -> absurd (early_holds i x t) (omega (f.0, q.0)))
+    ) (
+      | f ->
+        by_cases (early_holds i x t) b.1 (
+          | q -> absurd (early_holds i x t) (omega (f.0, q.0))
+        ) (| q -> (a.0, right (f.0, omega (f.1, q.1, g, h))))
+    )
+
+let {pub} early_exclusive : exclusive early_holds early_writes := opaque
+  | i j x t a b w ->
+    by_cases (i = j) a.1 (
+      | f -> by_cases (i = j) b.1 (| q -> omega (f.1, q.1)) (| q -> omega (f.0, q.0))
+    ) (| f -> by_cases (i = j) b.1 (| q -> omega (f.0, q.0)) (| q -> omega (f.1, q.1)))
+
+let early_locked : locked early_holds early_holds := opaque
+  | i x s a -> a
+
+// Transaction 0 comes first at item 0 and transaction 1 at item 1.
+let {pub} early_forward : conflict early_writes early_holds 0 1 := (
+  0,
+  0,
+  1,
+  (omega, left (refl, refl)),
+  (omega, left (refl, refl)),
+  omega,
+  (| e -> omega (e)),
+  right refl,
+)
+
+let {pub} early_backward : conflict early_writes early_holds 1 0 := (
+  1,
+  2,
+  3,
+  (omega, right (refl, refl)),
+  (omega, right (refl, refl)),
+  omega,
+  (| e -> omega (e)),
+  left refl,
+)
+
+// So no serial order explains the schedule.
+let {pub} early_unserializable : serializable early_writes early_holds -> void := opaque
+  | z -> z.1 0 1 early_forward + z.1 1 0 early_backward
+
+// And no lock points exist: transaction 0 gives item 0 back before it takes item 1.
+let {pub} early_not_two_phase : ∀ (p : nat -> nat) -> two_phase early_holds p -> void :=
+  opaque
+    | p t ->
+      early_unserializable (
+        serial
+          early_holds early_holds early_writes p early_intervals early_exclusive t
+          early_locked
+      )
