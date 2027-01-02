@@ -150,9 +150,14 @@ let turn_emit : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // with as many bytes there, where they stay, and the rest is a smaller block.
 let turn_few := 128
 
+// The loop carries the start of the longer part, the number of bytes still
+// to turn, the side of the shorter part and the lengths after and before
+// the saved piece. One length is zero and the other is the longer part.
+let turn_inputs := 5
+
 let turn_emit_round : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | e f head done step -> (
-    let ends  := ir_new_ptr_block e f 2;
+    let ends  := ir_new_ptr_block e f turn_inputs;
     let trade := ir_new_ptr_block e f 6;
     let fore  := ir_empty_block e f;
     let back  := ir_empty_block e f;
@@ -163,26 +168,42 @@ let turn_emit_round : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let split := emit_binary e f op_add place left 0;
     let _     := host_when e f (emit_binary e f op_lt_u left right 0) fore back;
     let _     := ir_enter_block f fore;
-    let _     := turn_when_few e f ends left 0;
+    let _     := turn_when_few e f ends left split 0 right;
     let after := emit_binary e f op_sub right left 0;
     let _     := turn_to_trade e f trade place left left split left after;
     let _     := ir_enter_block f back;
-    let _     := turn_when_few e f ends right 1;
+    let _     := turn_when_few e f ends right place 1 left;
     let start := emit_binary e f op_sub split right 0;
     let rest  := emit_binary e f op_sub left  right 0;
     let _     := turn_to_trade e f trade start right right place rest right;
     let _     := turn_emit_trade e f trade head done step;
-    turn_emit_ends e f ends done place step
+    turn_emit_ends e f ends done step
   )
 
 // Go to `ends` if a part has few bytes, and otherwise on.
-let turn_when_few : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | e f ends count right -> (
+let turn_when_few :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f ends count old right other -> (
     let many := ir_empty_block e f;
     let few  := emit_binary e f op_lt_u count (emit_const_ptr e f (turn_few + 1) 0) 0;
-    let args := command_pair e f count (emit_const_ptr e f right 0);
-    let _    := ir_end_test e f few ends args 2 many 0 0;
+    let zero := emit_const_ptr e f 0 0;
+    let (before, after) := match right with
+      | 0 -> (zero, other)
+      | _ -> (other, zero);
+    let side := emit_const_ptr e f right 0;
+    let args := turn_inputs_at e f old count side after before;
+    let _    := ir_end_test e f few ends args turn_inputs many 0 0;
     ir_enter_block f many
+  )
+
+let turn_inputs_at :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f old count side after before -> (
+    let args := command_pair e f old count;
+    let _    := ir_vlist_push e f side   0;
+    let _    := ir_vlist_push e f after  0;
+    let _    := ir_vlist_push e f before 0;
+    args
   )
 
 // `count` bytes from `from` on trade places with those `apart` bytes behind them. Then the
@@ -263,16 +284,20 @@ let turn_store : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | 4 -> emit_store32 e f at word 0
     | _ -> emit_store8  e f at word 0
 
-// ends(count, right): the last `count` bytes of the block come to its front if `right` is
-// 1, and otherwise the first ones to its end. Up to 16 of them wait in values while one
-// copy moves all others.
-let turn_emit_ends : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f ends done place step -> (
+// Take up to 16 bytes x next to the longer part. With a short left part,
+// L x R becomes L R x. With a short right part, L x R becomes x L R.
+// In both cases x is final and only the longer part slides again.
+// Its new start is `to`. The next piece stays inside the remaining range.
+let turn_emit_ends : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f ends done step -> (
     let part   := ir_new_ptr_block e f 1;
     let later  := ir_empty_block e f;
     let _      := ir_enter_block     f ends;
-    let count  := ir_blk_args_vstart f ends;
-    let right  := count + 1;
+    let old    := ir_blk_args_vstart f ends;
+    let count  := old + 1;
+    let right  := old + 2;
+    let after  := old + 3;
+    let before := old + 4;
     let most   := emit_const_ptr e f 16 0;
     let some   := ir_vlist_push e f most  0;
     let all    := ir_vlist_push e f count 0;
@@ -280,20 +305,17 @@ let turn_emit_ends : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let _      := ir_end_test e f over part some 1 part all 1;
     let _      := ir_enter_block     f part;
     let n      := ir_blk_args_vstart f part;
-    let whole  := emit_binary e f op_add (place + 1) (place + 2) 0;
-    let others := emit_binary e f op_sub whole  n      0;
-    let ahead  := emit_binary e f op_mul others right  0;
-    let shift  := emit_binary e f op_mul n      right  0;
-    let from   := emit_binary e f op_add place  ahead  0;
-    let to     := emit_binary e f op_add place  shift  0;
-    let behind := emit_binary e f op_sub others ahead  0;
-    let onto   := emit_binary e f op_add place  behind 0;
-    let old    := emit_binary e f op_add place (emit_binary e f op_sub n shift 0) 0;
+    let others := emit_binary e f op_add before after 0;
+    let shift  := emit_binary e f op_mul n right 0;
+    let start  := emit_binary e f op_sub old (emit_binary e f op_sub n shift 0) 0;
+    let from   := emit_binary e f op_add start before 0;
+    let onto   := emit_binary e f op_add start after  0;
+    let to     := emit_binary e f op_add start shift  0;
     let _      := turn_emit_sizes e f (from, onto, to, old) others n step later;
     let _      := ir_enter_block f later;
     let left   := emit_binary e f op_sub count n 0;
-    let args   := command_pair e f left right;
-    emit_if_ptr e f left ends args 2 done 0 0 0
+    let args   := turn_inputs_at e f to left right after before;
+    emit_if_ptr e f left ends args turn_inputs done 0 0 0
   )
 
 // The two words at both ends of the part have all its bytes, and may share some.

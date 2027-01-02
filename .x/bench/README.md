@@ -61,6 +61,8 @@ On 3 January 2027 the [NBody and Bounce profile](awfy/bodies.md) separated
 startup from repeated work and counted the instructions on each loop path.
 The [key comparison study](std/probes.md) on the same day measured
 stable sorting and binary search with matching probes in Rust and Lyren.
+[Leaving finished pieces in place](std/probes.md#leave-each-finished-piece-in-place)
+then cut stable sort time by a median 2.59% across 72 pairs.
 On 3 January 2027, [comparisons through memory](float_stores.md) cut
 the Wasm size of nine functions from 613 to 567 bytes. The same page
 measures the compiler pass and checks when the bits must remain visible.
