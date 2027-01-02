@@ -1,0 +1,665 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl, simp),
+  universe.(type),
+)
+let env.std.(
+  proof.path.(cong, symm, trans),
+  proof.numbers.(compared, compare, same, otherwise),
+)
+let env.cases.(or, left, right, void, absurd, same_or_not, by_cases)
+
+// Vector clocks (Fidge, Mattern). Processes send each other messages, and event e
+// happened before event f if steps on one process and messages lead from e to f
+// (Lamport). Each process counts the events of each process that it knows of. An event
+// counts one more of its own, and a receive first takes the larger of the count of its
+// process and the count in the stamp that the message carries. Then e happened before f
+// if and only if e is not f and no count in the stamp of e is larger than in the stamp
+// of f (`causal`, `vector_order`). One count decides it, the one for the process of e
+// (`decides`), so debuggers, version vectors and race detectors read causality off the
+// stamps. Two events are concurrent if and only if each stamp counts more events of its
+// own process than the other (`concurrent_of`, `concurrent_stamps`), and no single
+// number per event tells this (`no_scalar`). No counterpart in Mathlib was found.
+
+let along : ∀ (p : nat -> type 0) {x y : nat} -> x = y -> p x -> p y := opaque
+  | p e h -> elim (| (z : nat) (q : x = z) -> p z) h e
+
+// A number below k + 1 is k or below k.
+let below_next : ∀ (j k : nat) -> j < k + 1 -> or (j = k) (j < k) := opaque
+  | j k h ->
+    elim (| (c : compared k j) -> or (j = k) (j < k)) (
+      | (l : k ≤ j) -> left (symm (same l (omega (h))))
+    ) (| (l : j < k) -> right l) (compare k j)
+
+// The larger of two numbers.
+let {pub} larger : nat -> nat -> nat := elim (
+  | (x : nat) -> nat -> nat
+) (| (y : nat) -> y) (
+  | (x : nat) (r : nat -> nat) (y : nat) ->
+    elim (| (k : nat) -> nat) (x + 1) (| (k z : nat) -> r k + 1) y
+)
+
+// The larger of two numbers is the one that is not below the other.
+let ordered : nat -> nat -> type 0 :=
+  | x y -> or (larger x y = x, y ≤ x) (larger x y = y, x ≤ y)
+
+let larger_cases : ∀ (x y : nat) -> ordered x y := opaque
+  | x ->
+    elim (| (x : nat) -> ∀ (y : nat) -> ordered x y) (| y -> right (refl, omega)) (
+      | (x : nat) (h : ∀ (y : nat) -> ordered x y) (y : nat) ->
+        elim (| (k : nat) -> ordered (x + 1) k) (left (refl, omega)) (
+          | k g ->
+            by_cases (ordered (x + 1) (k + 1)) (h k) (
+              | e -> left (omega (e), omega (e))
+            ) (| e -> right (omega (e), omega (e)))
+        ) y
+    ) x
+
+let larger_above : ∀ (x y : nat) -> (x ≤ larger x y, y ≤ larger x y) := opaque
+  | x y ->
+    by_cases (
+      x ≤ larger x y,
+      y ≤ larger x y,
+    ) (larger_cases x y) (| e -> (omega (e), omega (e))) (| e -> (omega (e), omega (e)))
+
+// A number at most the larger of two is at most one of them, and the larger is at most
+// each number above both.
+let larger_split : ∀ (x y z : nat) -> z ≤ larger x y -> or (z ≤ x) (z ≤ y) := opaque
+  | x y z h ->
+    by_cases (or (z ≤ x) (z ≤ y)) (larger_cases x y) (| e -> left (omega (h, e))) (
+      | e -> right (omega (h, e))
+    )
+
+let larger_below : ∀ (x y w : nat) -> x ≤ w -> y ≤ w -> larger x y ≤ w := opaque
+  | x y w h g ->
+    by_cases (larger x y ≤ w) (larger_cases x y) (| e -> omega (h, e)) (
+      | e -> omega (g, e)
+    )
+
+// x at p and y elsewhere.
+let {pub} pick : nat -> nat -> nat -> nat -> nat := elim (
+  | (j : nat) -> nat -> nat -> nat -> nat
+) (
+  | (i : nat) ->
+    elim (| (k : nat) -> nat -> nat -> nat) (| x y -> x) (
+      | (k : nat) (z : nat -> nat -> nat) (x y : nat) -> y
+    ) i
+) (
+  | (j : nat) (r : nat -> nat -> nat -> nat) (i : nat) ->
+    elim (| (k : nat) -> nat -> nat -> nat) (| x y -> y) (
+      | (k : nat) (z : nat -> nat -> nat) -> r k
+    ) i
+)
+
+let pick_same : ∀ (p x y : nat) -> pick p p x y = x := opaque
+  | p ->
+    elim (| (p : nat) -> ∀ (x y : nat) -> pick p p x y = x) (| x y -> refl) (
+      | (j : nat) (h : ∀ (x y : nat) -> pick j j x y = x) (x y : nat) -> h x y
+    ) p
+
+let pick_other : ∀ (p q x y : nat) -> (q = p -> void) -> pick p q x y = y := opaque
+  | p ->
+    elim (| (p : nat) -> ∀ (q x y : nat) -> (q = p -> void) -> pick p q x y = y) (
+      | q ->
+        elim (
+          | (q : nat) -> ∀ (x y : nat) -> (q = 0 -> void) -> pick 0 q x y = y
+        ) (| x y n -> absurd (x = y) (n refl)) (| k r x y n -> refl) q
+    ) (
+      | (j : nat) (h : ∀ (q x y : nat) -> (q = j -> void) -> pick j q x y = y)
+        (q : nat) ->
+          elim (
+            | (q : nat) ->
+              ∀ (x y : nat) -> (q = j + 1 -> void) -> pick (j + 1) q x y = y
+          ) (| x y n -> refl) (
+            | k r x y n -> h k x y (| e -> n (cong (| (z : nat) -> z + 1) e))
+          ) q
+    ) p
+
+// An event happens on its process alone or receives the message of an earlier event.
+let {pub} action : type 0 := (
+  | inner
+  | receive nat
+)
+
+// The event whose message a receive hears.
+let {pub} hears : action -> nat -> type 0 :=
+  | a s -> elim (| (a : action) -> type 0) void (| (t : nat) -> t = s) a
+
+// A run: event k is on process `at k`, does `does k` and hears only earlier events.
+let {pub} run : type 0 := (
+  at   : nat -> nat,
+  does : nat -> action,
+  sent : ∀ (k s : nat) -> hears (does k) s -> s < k,
+)
+
+// Event e happened before event f (Lamport): e came earlier on the same process, f
+// received the message of e, or a chain of such steps leads from e to f.
+let {pub} before :=
+  | (r : run) : (nat -> nat -> type 0) -> (
+    | order   {e f : nat} (e < f, r.at e = r.at f) : before r e f
+    | message {s f : nat} (hears (r.does f) s) : before r s f
+    | chain   {e g f : nat} (before r e g, before r g f) : before r e f
+  )
+
+let {pub} upto : run -> nat -> nat -> type 0 :=
+  | r e f -> or (e = f) (before r e f)
+
+// Each process keeps a count of the events of each process that it knows of, and each
+// event keeps the counts of its process as its stamp.
+let {pub} state : type 0 := (
+  clock : nat -> nat -> nat,
+  stamp : nat -> nat -> nat,
+)
+
+// What process p knows of q when its event starts: its own count, or the larger of it
+// and the count in the stamp of the message that it receives.
+let {pub} heard : action -> state -> nat -> nat -> nat :=
+  | a c p q ->
+    elim (| (a : action) -> nat) (c.clock p q) (
+      | (s : nat) -> larger (c.clock p q) (c.stamp s q)
+    ) a
+
+// An event of p counts one more event of p (Fidge, Mattern).
+let {pub} fresh : action -> state -> nat -> nat -> nat :=
+  | a c p q -> heard a c p q + pick p q 1 0
+
+// Event k on process p: p keeps the new counts, and so does the stamp of k.
+let {pub} next : nat -> nat -> action -> state -> state :=
+  | k p a c -> (
+    | i q -> pick p i (fresh a c p q) (c.clock i q),
+    | j q -> pick k j (fresh a c p q) (c.stamp j q),
+  )
+
+let {pub} clocks : run -> nat -> state :=
+  | r ->
+    elim (| (k : nat) -> state) ((| i q -> 0), (| j q -> 0)) (
+      | (k : nat) (c : state) -> next k (r.at k) (r.does k) c
+    )
+
+let {pub} clock : run -> nat -> nat -> nat -> nat :=
+  | r k -> (clocks r k).clock
+
+let {pub} stamp : run -> nat -> nat -> nat :=
+  | r e -> fresh (r.does e) (clocks r e) (r.at e)
+
+// Two processes. Process 1 has events 1 and 2. Process 0 has event 0, receives the
+// message of event 2 with event 3 and then has events 4, 5 and so on.
+let {pub} sample_at : nat -> nat :=
+  | k -> pick 1 k 1 (pick 2 k 1 0)
+
+let sample_code : nat -> action :=
+  | n -> elim (| (n : nat) -> action) inner (| n z -> receive 2) n
+
+let {pub} sample_does : nat -> action :=
+  | k -> sample_code (pick 3 k 1 0)
+
+let sample_sent : ∀ (k s : nat) -> hears (sample_does k) s -> s < k := opaque
+  | k s h ->
+    by_cases (s < k) (same_or_not k 3) (
+      | e ->
+        along (| m -> hears (sample_does m) s -> s < m) (symm e) (| g -> omega (g)) h
+    ) (
+      | n ->
+        absurd (s < k) (along (| m -> hears (sample_code m) s) (pick_other 3 k 1 0 n) h)
+    )
+
+let {pub} sample : run := (sample_at, sample_does, sample_sent)
+
+// Event 3 counts two events of each process.
+let {pub} sample_stamps : (stamp sample 3 0 = 2, stamp sample 3 1 = 2) := (refl, refl)
+
+let kept : run -> nat -> nat -> nat -> nat :=
+  | r k -> (clocks r k).stamp
+
+// An event hears at least what its process knew.
+let heard_above :
+  ∀ (a : action) (c : state) (p q : nat) -> c.clock p q ≤ heard a c p q := opaque
+    | a c p q ->
+      elim (| (a : action) -> c.clock p q ≤ heard a c p q) omega (
+        | (s : nat) -> (larger_above (c.clock p q) (c.stamp s q)).0
+      ) a
+
+// After event k its process knows what the stamp of k says.
+let after_own : ∀ (r : run) (k q : nat) -> clock r (k + 1) (r.at k) q = stamp r k q :=
+  opaque
+    | r k q -> pick_same (r.at k) (stamp r k q) (clock r k (r.at k) q)
+
+// An event counts itself.
+let counts_self :
+  ∀ (r : run) (e : nat) -> clock r e (r.at e) (r.at e) < stamp r e (r.at e) := opaque
+    | r e ->
+      omega (
+        heard_above (r.does e) (clocks r e) (r.at e) (r.at e),
+        pick_same (r.at e) 1 0,
+      )
+
+let own_below : ∀ (r : run) (k q : nat) -> clock r k (r.at k) q ≤ stamp r k q := opaque
+  | r k q -> omega (heard_above (r.does k) (clocks r k) (r.at k) q)
+
+// A process never forgets.
+let rises : ∀ (r : run) (k i q : nat) -> clock r k i q ≤ clock r (k + 1) i q := opaque
+  | r k i q ->
+    by_cases (clock r k i q ≤ clock r (k + 1) i q) (same_or_not i (r.at k)) (
+      | e -> simp (e, after_own r k q, own_below r k q)
+    ) (| n -> omega (pick_other (r.at k) i (stamp r k q) (clock r k i q) n))
+
+let rising_to : ∀ (r : run) (i q m k : nat) -> k ≤ m -> clock r k i q ≤ clock r m i q :=
+  opaque
+    | r i q m ->
+      elim (
+        | (m : nat) -> ∀ (k : nat) -> k ≤ m -> clock r k i q ≤ clock r m i q
+      ) (| k h -> simp (same h (omega))) (
+        | (m : nat) (g : ∀ (k : nat) -> k ≤ m -> clock r k i q ≤ clock r m i q)
+          (k : nat) (h : k ≤ m + 1) ->
+            elim (
+              | (c : compared (m + 1) k) -> clock r k i q ≤ clock r (m + 1) i q
+            ) (| (l : m + 1 ≤ k) -> simp (same h l)) (
+              | (l : k < m + 1) -> omega (g k (omega (l)), rises r m i q)
+            ) (compare (m + 1) k)
+      ) m
+
+// The state keeps the stamp of each event so far.
+let stored : ∀ (r : run) (k j q : nat) -> j < k -> kept r k j q = stamp r j q := opaque
+  | r k ->
+    elim (
+      | (k : nat) -> ∀ (j q : nat) -> j < k -> kept r k j q = stamp r j q
+    ) (| j q h -> absurd (kept r 0 j q = stamp r j q) (omega (h))) (
+      | (k : nat) (g : ∀ (j q : nat) -> j < k -> kept r k j q = stamp r j q) (j q : nat)
+        (h : j < k + 1) ->
+          by_cases (kept r (k + 1) j q = stamp r j q) (below_next j k h) (
+            | e -> simp (e, pick_same k (stamp r k q) (kept r k k q))
+          ) (
+            | l ->
+              trans (
+                pick_other k j (stamp r k q) (kept r k j q) (| e -> omega (e, l))
+              ) (g j q l)
+          )
+    ) k
+
+// No process knows of more events of q than q itself, and neither does a stamp.
+let {pub} bounded : run -> nat -> type 0 :=
+  | r k -> (
+    ∀ (p q : nat) -> clock r k p q ≤ clock r k q q,
+    ∀ (j q : nat) -> j < k -> stamp r j q ≤ clock r k q q,
+  )
+
+let heard_below :
+  ∀ (r : run) (k : nat) ->
+    bounded r k ->
+    ∀ (q : nat) -> heard (r.does k) (clocks r k) (r.at k) q ≤ clock r k q q := opaque
+      | r k b q ->
+        elim (
+          | (a : action) ->
+            (∀ (s : nat) -> hears a s -> s < k) ->
+              heard a (clocks r k) (r.at k) q ≤ clock r k q q
+        ) (| h -> b.0 (r.at k) q) (
+          | (s : nat) (h : ∀ (t : nat) -> hears (receive s) t -> t < k) ->
+            larger_below (
+              clock r k (r.at k) q
+            ) (kept r k s q) (clock r k q q) (b.0 (r.at k) q) (
+              omega (stored r k s q (h s refl), b.1 s q (h s refl))
+            )
+        ) (r.does k) (r.sent k)
+
+let new_below :
+  ∀ (r : run) (k : nat) ->
+    bounded r k -> ∀ (q : nat) -> stamp r k q ≤ clock r (k + 1) q q := opaque
+      | r k b q ->
+        by_cases (stamp r k q ≤ clock r (k + 1) q q) (same_or_not q (r.at k)) (
+          | e -> simp (e, after_own r k (r.at k))
+        ) (
+          | n ->
+            omega (
+              heard_below r k b q,
+              pick_other (r.at k) q 1 0 n,
+              pick_other (r.at k) q (stamp r k q) (clock r k q q) n,
+            )
+        )
+
+let bounded_next : ∀ (r : run) (k : nat) -> bounded r k -> bounded r (k + 1) := opaque
+  | r k b -> (
+    | p q   ->
+      by_cases (clock r (k + 1) p q ≤ clock r (k + 1) q q) (same_or_not p (r.at k)) (
+        | e -> simp (e, after_own r k q, new_below r k b q)
+      ) (
+        | n ->
+          omega (
+            pick_other (r.at k) p (stamp r k q) (clock r k p q) n,
+            b.0 p q,
+            rises r k q q,
+          )
+      ),
+    | j q h ->
+      by_cases (stamp r j q ≤ clock r (k + 1) q q) (below_next j k h) (
+        | e -> simp (e, new_below r k b q)
+      ) (| l -> omega (b.1 j q l, rises r k q q)),
+  )
+
+let bounded_all : ∀ (r : run) (k : nat) -> bounded r k := opaque
+  | r k ->
+    elim (| (k : nat) -> bounded r k) (
+      (| p q -> omega),
+      (| j q h -> absurd (stamp r j q ≤ 0) (omega (h))),
+    ) (| (k : nat) (b : bounded r k) -> bounded_next r k b) k
+
+// A later event of a process counts more of its events than any earlier stamp.
+let later_more :
+  ∀ (r : run) (s e : nat) -> s < e -> stamp r s (r.at e) < stamp r e (r.at e) := opaque
+    | r s e l ->
+      omega (
+        (bounded_all r (s + 1)).1 s (r.at e) (omega),
+        rising_to r (r.at e) (r.at e) e (s + 1) (omega (l)),
+        counts_self r e,
+      )
+
+// A step after e, or e itself, leads on to f.
+let onward : ∀ (r : run) (e g f : nat) -> upto r e g -> before r g f -> before r e f :=
+  opaque
+    | r e g f u b ->
+      by_cases (before r e f) u (| x -> simp (x, b)) (| c -> chain (c, b))
+
+let upto_trans : ∀ (r : run) (e g f : nat) -> upto r e g -> upto r g f -> upto r e f :=
+  opaque
+    | r e g f u w ->
+      by_cases (upto r e f) w (| x -> simp (x, u)) (| b -> right (onward r e g f u b))
+
+// Events of one process follow each other.
+let in_turn : ∀ (r : run) (g f : nat) -> g < f + 1 -> r.at g = r.at f -> upto r g f :=
+  opaque
+    | r g f h x ->
+      by_cases (upto r g f) (below_next g f h) (| e -> left e) (
+        | l -> right (order (l, x))
+      )
+
+// Some event of p before time k is e or came after it.
+let {pub} known : run -> nat -> nat -> nat -> type 0 :=
+  | r k p e -> (g : nat, g < k, r.at g = p, upto r e g)
+
+let known_later : ∀ (r : run) (k p e : nat) -> known r k p e -> known r (k + 1) p e :=
+  opaque
+    | r k p e w -> (w.0, omega (w.1.0), w.1.1.0, w.1.1.1)
+
+// What the process of f knew right after f is f or came before it.
+let seen : ∀ (r : run) (f e : nat) -> known r (f + 1) (r.at f) e -> upto r e f := opaque
+  | r f e w -> upto_trans r e w.0 f w.1.1.1 (in_turn r w.0 f w.1.0 w.1.1.0)
+
+// If p counts as many events of the process of e as e does, p has heard of e.
+let knows : run -> nat -> type 0 :=
+  | r k ->
+    ∀ (p e : nat) -> e < k -> stamp r e (r.at e) ≤ clock r k p (r.at e) -> known r k p e
+
+let knows_below : run -> nat -> type 0 :=
+  | r k -> ∀ (m : nat) -> m ≤ k -> knows r m
+
+// What p knew before event k.
+let from_clock :
+  ∀ (r : run) (k : nat) ->
+    knows_below r k ->
+    ∀ (e : nat) ->
+    e < k -> stamp r e (r.at e) ≤ clock r k (r.at k) (r.at e) -> before r e k := opaque
+      | r k i e l h ->
+        (
+          | (w : known r k (r.at k) e) ->
+            onward r e w.0 k w.1.1.1 (order (w.1.0, w.1.1.0))
+        ) (i k (omega) (r.at k) e l h)
+
+// What the message of t told.
+let from_message :
+  ∀ (r : run) (k : nat) ->
+    knows_below r k ->
+    ∀ (e t : nat) ->
+    hears (r.does k) t -> stamp r e (r.at e) ≤ stamp r t (r.at e) -> before r e k :=
+  opaque
+    | r k i e t w h ->
+      elim (| (c : compared e t) -> before r e k) (
+        | (l : e ≤ t) ->
+          onward r e t k (
+            seen r t e (
+              i (t + 1) (omega (r.sent k t w)) (r.at t) e (omega (l)) (
+                omega (h, after_own r t (r.at e))
+              )
+            )
+          ) (message w)
+      ) (
+        | (l : t < e) -> absurd (before r e k) (omega (h, later_more r t e l))
+      ) (compare e t)
+
+let from_heard :
+  ∀ (r : run) (k : nat) ->
+    knows_below r k ->
+    ∀ (e : nat) ->
+    e < k -> stamp r e (r.at e) ≤ heard (r.does k) (clocks r k) (r.at k) (r.at e) ->
+    before r e k := opaque
+      | r k i e l ->
+        elim (
+          | (a : action) ->
+            (∀ (t : nat) -> hears a t -> hears (r.does k) t) ->
+              stamp r e (r.at e) ≤ heard a (clocks r k) (r.at k) (r.at e) ->
+              before r e k
+        ) (| w h -> from_clock r k i e l h) (
+          | t w h ->
+            by_cases (before r e k) (
+              larger_split (
+                clock r k (r.at k) (r.at e)
+              ) (kept r k t (r.at e)) (stamp r e (r.at e)) h
+            ) (| g -> from_clock r k i e l g) (
+              | g ->
+                from_message r k i e t (w t refl) (
+                  omega (g, stored r k t (r.at e) (r.sent k t (w t refl)))
+                )
+            )
+        ) (r.does k) (| s h -> h)
+
+// If event k counts e, then e is k or happened before it.
+let known_own :
+  ∀ (r : run) (k : nat) ->
+    knows_below r k ->
+    ∀ (e : nat) ->
+    e < k + 1 -> stamp r e (r.at e) ≤ stamp r k (r.at e) ->
+    known r (k + 1) (r.at k) e := opaque
+      | r k i e l g -> (
+        k,
+        omega,
+        refl,
+        by_cases (upto r e k) (below_next e k l) (| y -> left y) (
+          | m ->
+            right (
+              by_cases (before r e k) (
+                same_or_not (r.at e) (r.at k)
+              ) (| y -> order (m, y)) (
+                | n ->
+                  from_heard r k i e m (omega (g, pick_other (r.at k) (r.at e) 1 0 n))
+              )
+            )
+        ),
+      )
+
+// A process other than that of event k knows after k what it knew before.
+let other_clock :
+  ∀ (r : run) (k p : nat) ->
+    (p = r.at k -> void) -> ∀ (q : nat) -> clock r (k + 1) p q = clock r k p q := opaque
+      | r k p n q -> pick_other (r.at k) p (stamp r k q) (clock r k p q) n
+
+// No process counts more events of q than q.
+let not_ahead :
+  ∀ (r : run) (k p : nat) -> stamp r k (r.at k) ≤ clock r k p (r.at k) -> void := opaque
+    | r k p g -> omega (g, counts_self r k, (bounded_all r k).0 p (r.at k))
+
+let knows_next : ∀ (r : run) (k : nat) -> knows_below r k -> knows r (k + 1) := opaque
+  | r k i p e l h ->
+    by_cases (known r (k + 1) p e) (same_or_not p (r.at k)) (
+      | x ->
+        along (| z -> known r (k + 1) z e) (symm x) (
+          known_own r k i e l (simp (x, after_own r k (r.at e), h))
+        )
+    ) (
+      | n ->
+        by_cases (known r (k + 1) p e) (below_next e k l) (
+          | y ->
+            absurd (known r (k + 1) p e) (
+              not_ahead r k p (simp (y, other_clock r k p n, h))
+            )
+        ) (
+          | m -> known_later r k p e (i k (omega) p e m (simp (other_clock r k p n, h)))
+        )
+    )
+
+let knows_all : ∀ (r : run) (k : nat) -> knows_below r k := opaque
+  | r k ->
+    elim (| (k : nat) -> knows_below r k) (
+      | m h ->
+        along (knows r) (symm (same h (omega))) (
+          | p e l g -> absurd (known r 0 p e) (omega (l))
+        )
+    ) (
+      | (k : nat) (i : knows_below r k) (m : nat) (h : m ≤ k + 1) ->
+        elim (| (c : compared (k + 1) m) -> knows r m) (
+          | (l : k + 1 ≤ m) -> along (knows r) (symm (same h l)) (knows_next r k i)
+        ) (| (l : m < k + 1) -> i m (omega (l))) (compare (k + 1) m)
+    ) k
+
+// One entry decides causality: e is f or happened before f if and only if the stamp of
+// f counts as many events of the process of e as the stamp of e (Fidge, Mattern).
+let {pub} decides :
+  ∀ (r : run) (e f : nat) -> stamp r e (r.at e) ≤ stamp r f (r.at e) -> upto r e f :=
+  opaque
+    | r e f h ->
+      elim (| (c : compared e f) -> upto r e f) (
+        | (l : e ≤ f) ->
+          seen r f e (
+            knows_all r (f + 1) (f + 1) (omega) (r.at f) e (omega (l)) (
+              omega (h, after_own r f (r.at e))
+            )
+          )
+      ) (
+        | (l : f < e) -> absurd (upto r e f) (omega (h, later_more r f e l))
+      ) (compare e f)
+
+// A message carries its stamp into the stamp of the event that receives it.
+let heard_message :
+  ∀ (r : run) (s f q : nat) ->
+    hears (r.does f) s -> stamp r s q ≤ heard (r.does f) (clocks r f) (r.at f) q :=
+  opaque
+    | r s f q ->
+      elim (
+        | (a : action) ->
+          (∀ (t : nat) -> hears a t -> t < f) -> hears a s ->
+            stamp r s q ≤ heard a (clocks r f) (r.at f) q
+      ) (| w h -> absurd (stamp r s q ≤ clock r f (r.at f) q) h) (
+        | t w h ->
+          simp (
+            symm h,
+            stored r f t q (w t refl),
+            (larger_above (clock r f (r.at f) q) (kept r f t q)).1,
+          )
+      ) (r.does f) (r.sent f)
+
+// The clock condition (Lamport): if e happened before f, then e came earlier and no
+// entry of the stamp of e is larger than that of f.
+let {pub} causal :
+  ∀ (r : run) (e f : nat) ->
+    before r e f -> (e < f, ∀ (q : nat) -> stamp r e q ≤ stamp r f q) := opaque
+      | r e f b ->
+        elim (
+          | (e f : nat) (b : before r e f) -> (
+            e < f,
+            ∀ (q : nat) -> stamp r e q ≤ stamp r f q,
+          )
+        ) (
+          | {e f : nat} (p : (e < f, r.at e = r.at f)) -> (
+            p.0,
+            | q ->
+              omega (
+                after_own r e q,
+                rising_to r (r.at e) q f (e + 1) (omega (p.0)),
+                along (| z -> clock r f (r.at e) q ≤ clock r f z q) p.1 omega,
+                heard_above (r.does f) (clocks r f) (r.at f) q,
+              ),
+          )
+        ) (
+          | {s f : nat} (h : hears (r.does f) s) -> (
+            r.sent f s h,
+            | q -> omega (heard_message r s f q h),
+          )
+        ) (
+          | {e g f : nat} (p : (before r e g, before r g f))
+            (x : (e < g, ∀ (q : nat) -> stamp r e q ≤ stamp r g q))
+            (y : (g < f, ∀ (q : nat) -> stamp r g q ≤ stamp r f q)) -> (
+              omega (x.0, y.0),
+              | q -> omega (x.1 q, y.1 q),
+            )
+        ) b
+
+// So e happened before f if and only if e is not f and no entry of its stamp is larger.
+let {pub} vector_order :
+  ∀ (r : run) (e f : nat) ->
+    (e = f -> void) -> (∀ (q : nat) -> stamp r e q ≤ stamp r f q) -> before r e f :=
+  opaque
+    | r e f n h ->
+      by_cases (before r e f) (decides r e f (h (r.at e))) (
+        | x -> absurd (before r e f) (n x)
+      ) (| b -> b)
+
+// Neither event is the other or happened before it.
+let {pub} concurrent : run -> nat -> nat -> type 0 :=
+  | r e f -> (upto r e f -> void, upto r f e -> void)
+
+// Two events are concurrent if and only if each stamp counts more events of its own
+// process than the other stamp does.
+let {pub} concurrent_of :
+  ∀ (r : run) (e f : nat) ->
+    stamp r f (r.at e) < stamp r e (r.at e) ->
+    stamp r e (r.at f) < stamp r f (r.at f) -> concurrent r e f := opaque
+      | r e f h g -> (
+        | u ->
+          by_cases void u (| x -> simp (symm x, h)) (
+            | b -> omega (h, (causal r e f b).1 (r.at e))
+          ),
+        | u ->
+          by_cases void u (| x -> simp (symm x, g)) (
+            | b -> omega (g, (causal r f e b).1 (r.at f))
+          ),
+      )
+
+let {pub} concurrent_stamps :
+  ∀ (r : run) (e f : nat) ->
+    concurrent r e f ->
+    (
+      stamp r f (r.at e) < stamp r e (r.at e),
+      stamp r e (r.at f) < stamp r f (r.at f),
+    ) :=
+  opaque
+    | r e f c -> (
+      otherwise (stamp r f (r.at e) + 1) (stamp r e (r.at e)) (
+        | h -> c.0 (decides r e f (omega (h)))
+      ),
+      otherwise (stamp r e (r.at f) + 1) (stamp r f (r.at f)) (
+        | h -> c.1 (decides r f e (omega (h)))
+      ),
+    )
+
+// In the sample, event 1 happened before event 3 through the message, and event 0 is
+// concurrent with events 1 and 2, as their stamps tell.
+let {pub} sample_before : before sample 1 3 := opaque by_cases (before sample 1 3) (
+  decides sample 1 3 omega
+) (| x -> absurd (before sample 1 3) (omega (x))) (| b -> b)
+
+let {pub} sample_concurrent : (concurrent sample 0 1, concurrent sample 0 2) := opaque (
+  concurrent_of sample 0 1 omega omega,
+  concurrent_of sample 0 2 omega omega,
+)
+
+// No single number per event tells causality (Lamport): event 0 is concurrent with 1
+// and 2, so the numbers of all three would be equal, but 1 happened before 2.
+let {pub} no_scalar :
+  ∀ (l : nat -> nat) ->
+    (∀ (e f : nat) -> before sample e f -> l e < l f) ->
+    (∀ (e f : nat) -> l e < l f -> before sample e f) -> void := opaque
+      | l up down ->
+        omega (
+          otherwise (l 0) (l 1) (| h -> sample_concurrent.0.1 (right (down 1 0 h))),
+          otherwise (l 1) (l 0) (| h -> sample_concurrent.0.0 (right (down 0 1 h))),
+          otherwise (l 0) (l 2) (| h -> sample_concurrent.1.1 (right (down 2 0 h))),
+          otherwise (l 2) (l 0) (| h -> sample_concurrent.1.0 (right (down 0 2 h))),
+          up 1 2 (order (omega, refl)),
+        )
