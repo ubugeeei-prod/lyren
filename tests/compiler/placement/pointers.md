@@ -44,6 +44,7 @@ say of them.
 | place_lent_owner | A call borrows y. Leaving it alone or updating its box keeps x newest. Writing or replacing the whole y makes it newest. | `heap-1 heap-2`, then `heap-2 heap-1 heap-3`, `heap-2 heap-4 heap-1` and `heap-2 heap-5 heap-1`, then `value 6` |
 | place_lent_swap | Swap a slice element with a whole field, directly and through a returned loan. In both directions the new field drops first. | `r-4 r-1 r-2` twice, then `value 1` |
 | place_arms | Each arm fills the same two fields in its own order. | `heap+2 heap+1 heap-1 heap-2 heap+3 heap+4 heap-4 heap-3`, then `value 12` |
+| place_array | The second call gets the block of the first for an array that nothing writes. The third call writes behind a move and once more. | `heap+1 heap+2 heap-2 heap-1 heap+3 heap+4 heap-4 heap-3 heap+5 heap+6 heap+7 heap+8 heap-6 heap-5 heap-8 heap-7`, then `value 123` |
 | place_failed | The last write fails before publication. | `heap+2 heap+1 heap-1 heap-2`, then `value 9` |
 | place_cancel | Cancellation drops the unfinished replacement before the live fields and before the parent returns. | `heap+2 heap+1 heap+4 log ready log winner heap-4 heap-1 heap-2 log returned`, then `value 4` |
 | place_replace | The old fields end newest first and the new record ends in reverse declaration order. | `heap+2 heap+1 heap+3 heap+4 heap-1 heap-2 heap-4 heap-3`, then `value 7` |
