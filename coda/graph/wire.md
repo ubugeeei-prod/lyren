@@ -266,10 +266,10 @@ not give a code to each fault, so the reader takes these:
 | A type that breaks a rule for [owned memory](#owned-memory) | D8 at the field |
 | A count of 0 for pages, room or blocks, as well as one above its limit | D7 |
 | `cfg_flags` of 0 or with a reserved bit | D4 |
-| A string, a type or a flag of `FUNC_SIGS` that is not there or has the wrong kind | D8 |
+| A string that is not there, and a type or a flag of `FUNC_SIGS` that is not there or has the wrong kind | D8 |
 | Two functions with one name | D8 |
 | No export, an export of an import or of no function, or a second one of a function | D10 |
-| An export for C with a wrong symbol or type, or with the symbol of another one | D10 |
+| An export for C whose symbol is no identifier of C or that of another one, or with a type that is not there or may not cross | D10 |
 | A body that is longer than what is left of its section | D1 at its length |
 | A directory whose section has another length than its counts need | D9 at that length |
 | A body with another number of values or instructions than it says | D9 at that number |
