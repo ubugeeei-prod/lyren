@@ -154,3 +154,99 @@ The two folders produced the expected images of all 22
 65,536 constant instructions and rejected one extra byte with
 `image limit` and exit 1. The native build did not launch `next_module` or
 `c0_wide`. Constructing the driver still requires the bootstrap tools.
+
+## Which workspace products still need S0?
+
+On Darwin arm64, the driver booted at `7b4a88c618` built 111 B0 products
+from `8c9cc826ff` with the patch from `40432c7035` applied. All 111 went
+through `c0_wide`. For 54 of them, `next_module` first produced S0.
+An example, test or demo that has a build label counts here only as a
+build observation. The counts say nothing about its use in a release.
+
+To reproduce the source tree, apply `git show --format= 40432c7035` with
+`git apply --index` in a clean checkout of `8c9cc826ff`. The tree ID from
+`git write-tree` should start with `172e7e3df767`. Use the
+[filter log](#observe-actual-filter-calls) and the
+[five builds](#exercise-a-source-change-and-a-refusal) above with these changes.
+
+1. Archive that tree once. In a separate copy, run `lyr build --jobs 1`.
+   List the `.work/dev/MEMBER/NAME.b0.key` files. Replace each `+` in
+   MEMBER with `/` to get the member in `//MEMBER:NAME`. Take the last
+   source row in each key as the entry. The path precedes its tab-separated
+   ordinal, starting at 1. Check the ordinal sequence and the paths in
+   the checkout. This revision had 4,430 rows and 1,285 distinct paths.
+2. In the fresh archive, start with `//compiler:fold`, then the other
+   labels in key path order, saving the `coda/` members for last. Run all
+   five steps for one label before moving on. Each product must be absent
+   at the start. Configuration and dependency caches can carry over
+   between labels. Give each trace and invocation log a separate name.
+3. Save the cold B0 image outside the archive. Compare it byte for byte
+   with the product after **each** command. Check the command status even
+   when the bytes match.
+
+| Step | Trace | Filter observations |
+| --- | --- | --- |
+| First build | `action.built` | All ran `plan`, `interfaces`, `specialize`, `c0_wide` and `evict`. |
+| Unchanged | `action.exact` | Only `//driver:evict` and `//driver:plan` ran filters. Both ran `interfaces`, `configure` and `darwin_arm64`. |
+| Comment appended | `action.built` | All ran `interfaces`, `specialize` and `c0_wide`. |
+| Broken entry | Only `run.start` | All reached `c0_wide` and `diagnostics`. Exit 1 with E10 except for `//driver:plan` with E19 at 11:3. |
+| Original restored | `action.built` | Same compiler path as the comment edit. |
+
+In all 111 cases the broken build left the previous image in place.
+The edit and the restoration each produced the cold bytes. The two
+columns below distinguish the compiler paths on **all four** invocations
+that reached `c0_wide`. The right column also ran `lsp_parse`, `next_groups`,
+`lsp_check`, `lsp_settle` and `next_module`.
+
+| Member | Without module lowering (57) | With module lowering (54) |
+| --- | --- | --- |
+| `bootstrap` | compiler | – |
+| `bootstrap/text/unicode` | – | make_cases make_clusters make_forms make_kinds make_searched |
+| `ci` | – | ci |
+| `coda/component` | compile_component | – |
+| `coda/graph` | coda_asm coda_dis compile compile_wasi evaluate narrow optimize verify | – |
+| `coda/lift` | lift write_reals | – |
+| `coda/ownership` | lower pair | – |
+| `coda/spirv` | compile_spirv trips | – |
+| `coda/targets` | – | aarch64_linux aarch64_macos exports loongarch64_linux ppc64le_linux riscv64_linux s390x_linux spots thumbv7m_board x64_linux x64_linux_named x64_windows |
+| `compiler` | check cost darwin_object example fold lib linux_arm64 lower native types wasi wasm1 wasm_poll wasm_worker | dependent residual specialize |
+| `documentation` | – | docs |
+| `driver` | help scaffold tasks | evict interfaces json_rows plan trim |
+| `editor` | – | overloads render server |
+| `editors` | editor | – |
+| `error_quality` | – | collect replay score |
+| `formatter` | – | fmt |
+| `goals` | – | files_main host_main session_main vsix_main |
+| `linter` | – | lint |
+| `playground` | inspect share | codes locate page scripts worker_main |
+| `std/doc` | markdown_main source | – |
+| `std/infra` | – | demo |
+| `std/ml` | – | data_probe demo ml_spec |
+| `std/native` | – | layout_spec |
+| `std/probe` | scenario | pixel_probe |
+| `std/shader` | alternate dispatch field pipeline product repeat transpose tune wide | – |
+| `std/web` | idl idl_client idl_live idl_probe lab_bindings picker_bindings search_bindings text_bindings tokens | decision runtime |
+| `test` | – | assertions |
+| `tono` | – | solver |
+
+### Source input and output of the compiler tools
+
+The [compiler targets](../compiler/.config.lyr) above all include S0
+implementation files. Their own stream contracts differ from the paths
+taken to build them.
+
+| Targets under `//compiler` | Input | Output |
+| --- | --- | --- |
+| `check`, `cost`, `types`, `native` | S0 unit | Validation, cost rows, type facts or executable |
+| `lib` | Implementation names and S0 unit | Library image |
+| `dependent`, `residual` | Dependent unit | Validation or scalar graph |
+| [`specialize`](../compiler/dependent/specialize.md) | Dependent unit | S0 program |
+| `fold` | B0 image | B0 image |
+| `darwin_object`, `linux_arm64`, `lower`, `wasi`, `wasm1`, `wasm_poll`, `wasm_worker` | B0 image | Object, executable or Wasm module |
+| [`example`](../compiler/examples/example.lyr) | No source | Teaching example |
+
+These are the standalone entries. For example, the packaged
+[dependent filter](../compiler/dependent/executable.lyr) also dispatches
+S0 requests. The workspace labels leave installed tool rebuilds, site
+resolution, separate compilation, other hosts and the two successor
+generations open.
