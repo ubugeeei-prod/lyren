@@ -91,7 +91,7 @@ patterns ending in `/*`. It excludes hidden segments, traversal, quotes,
 and other characters outside the accepted grammars. HTML handling is
 fixed to `auto-trailing-slash`.
 
-The [native and Wasm checks](../../../site/tests/infra.lyr) exercise the
+The [native and Wasm checks](../../../site/tests/content/infra.lyr) exercise the
 same one-byte input protocol. EOF or 0 renders the site. Modes 1 through 4
 plan creation, no change, migration and removal. Mode 5 renders the earlier
 fixture. Mode 6 traps before output. Modes 7 through 15 report invalid

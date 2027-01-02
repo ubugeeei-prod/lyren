@@ -1,0 +1,70 @@
+// Every input runs in a fresh native process and a fresh Wasm instance.
+let env.core.(
+  array.(slice),
+  mem.(ref),
+  num.(u8, u32),
+  text.(str),
+)
+let env.site.core.card_text.(starts)
+let env.std.num.words.(decimal_span)
+
+let {pub} outcome := (
+  | returns
+  | rejects
+)
+
+let {pub} verdict := (
+  | agrees
+  | mismatch (slice u8)
+)
+
+// A letter, ten decimal digits and LF follow the guest bytes.
+let trailer : u32 := 12
+
+let lf : u8 := 10
+
+let halted : u8 := 72
+
+let trapped : u8 := 84
+
+let limited : u8 := 76
+
+let unsupported : u8 := 85
+
+let {pub} compare : ref (slice u8) -> ref (slice u8) -> outcome -> verdict :=
+  | native wasm expected when trailer ≤ slice.len wasm -> (
+    let end := slice.len wasm - trailer;
+    match status wasm end expected with
+      | mismatch reason -> mismatch reason
+      | agrees when ¬(end = slice.len native) ->
+        mismatch (str.bytes "different Wasm output size")
+      | agrees when ¬starts wasm 0 end native ->
+        mismatch (str.bytes "different Wasm bytes")
+      | agrees -> match expected with
+        | rejects when 0 < end -> mismatch (str.bytes "partial output on rejection")
+        | _                    -> agrees
+  )
+  | _ _ _ -> mismatch (str.bytes "missing Wasm outcome")
+
+let status : ref (slice u8) -> u32 -> outcome -> verdict :=
+  | wasm at expected when at < slice.len wasm -> (
+    let (_, end) := decimal_span wasm (at + 1);
+    match end with
+      | i when i + 1 = slice.len wasm ∧ i < slice.len wasm -> (
+        match wasm[i] with
+          | c when c = lf -> letter wasm[at] expected
+          | _             -> mismatch (str.bytes "malformed Wasm outcome")
+      )
+      | _ -> mismatch (str.bytes "malformed Wasm step count")
+  )
+  | _ _ _ -> mismatch (str.bytes "missing Wasm outcome")
+
+// H and T are guest outcomes. L and U cannot stand in for a guest trap.
+let letter : u8 -> outcome -> verdict :=
+  | c returns when c = halted      -> agrees
+  | c rejects when c = trapped     -> agrees
+  | c _       when c = halted      -> mismatch (str.bytes "Wasm accepted invalid input")
+  | c _       when c = trapped     -> mismatch (str.bytes "unexpected Wasm trap")
+  | c _       when c = limited     -> mismatch (str.bytes "Wasm engine limit")
+  | c _       when c = unsupported -> mismatch (str.bytes "unsupported Wasm module")
+  | _ _ -> mismatch (str.bytes "unknown Wasm outcome")

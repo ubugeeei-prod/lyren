@@ -129,5 +129,5 @@ the linear model.
 [ml_spec.lyr](ml_spec.lyr) checks tensor operations, activations and
 training. [The host tests](../../../site/tests/ml.mjs) compare native
 and Wasm output to an independent matrix calculation and run each
-rejection case in isolation. [The data tests](../../../site/tests/dataset.lyr)
+rejection case in isolation. [The data tests](../../../site/tests/content/dataset.lyr)
 exercise the [data probe](data_probe.lyr).

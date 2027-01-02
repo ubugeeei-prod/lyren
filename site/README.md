@@ -30,9 +30,12 @@ The generator renders both languages. Serve `site/public` at the HTTP origin roo
 
 The native build runs [resolver](tests/resolution.lyr), [macro](tests/macros.lyr),
 [client protocol](tests/protocol.lyr), [frame](tests/frames.lyr), [asset](tests/assets.lyr),
-[dataset](tests/dataset.lyr), and [infrastructure](tests/infra.lyr) tests plus the
-[markup linter](../lyren/std/doc/markup.md). [The probe driver](tests/probes.lyr)
-compares native results against interpreted Wasm, including malformed inputs and traps.
+[dataset](tests/content/dataset.lyr), and [infrastructure](tests/content/infra.lyr)
+tests plus the [markup linter](../lyren/std/doc/markup.md).
+[The probe driver](tests/probes.lyr) runs each input in a new native process and
+a fresh Wasm instance. [The verifier](tests/content/wasm_fixture.lyr) checks the
+interpreter trailer and compares the output bytes. An engine limit or an unsupported
+module fails even when the guest is expected to trap.
 For browser adapters, Worker, and Wasm tests, run `node --test site/tests/*.cjs site/tests/*.mjs`
 with Node 22.14+ (`node:sqlite`).
 

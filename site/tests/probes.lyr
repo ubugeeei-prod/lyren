@@ -2,26 +2,45 @@
 // compiler suite keeps its own 180,000-step limit and original executable.
 let env.memory := 8
 
-let env.core.bool.(true)
+let env.core.bool.(false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, put4, size)
-let env.site.tests.dataset
-let env.site.tests.infra
-let env.site.tools.ssg_io.(join, scratch, filter, run, load, save, stop_build)
-let env.deps.driver.native.host.(arg, no_args)
+let env.s0.mem.(alloc, bytes, get, put4, size)
+let env.deps.bootstrap.codec.json
 let env.deps.bootstrap.int.digits
 let env.deps.bootstrap.text.copy
 let env.deps.bootstrap.text.find
+let env.deps.driver.native.host.(arg, no_args, spawn, wait_process)
+let env.deps.driver.native.host.(exited, signaled, failed)
+let env.site.tests.content.dataset
+let env.site.tests.content.infra
+let env.site.tests.content.wasm_fixture.(outcome, returns, rejects, agrees, mismatch)
+let env.site.tests.content.wasm_fixture
+let env.site.tools.ssg_io.(join, scratch, filter, run, load, save, stop_build, octet)
+let env.std.order.cmp.(same)
+
+let fixture := new (name : bytes, request : bytes)
 
 let main :=
   | () -> (
-    let _ := build_engine ();
-    let _ := dataset.check ();
-    infra.check ()
+    let _     := build_engine ();
+    let probe := open_fixture "data_probe";
+    let _     := batch probe dataset.normalized;
+    let _     := batch probe dataset.shuffled;
+    let _     := batch probe dataset.past_end;
+    let _     := batch probe dataset.bad_bounds;
+    let _     := batch probe dataset.missing_mode;
+    let _     := batch probe dataset.unknown_mode;
+    modes (open_fixture "infra_demo") 0
   )
 
 // The migration plan takes about 4.9 million guest instructions.
-let guest_millions := 8
+let guest_millions       := 8
+
+let million              := 1000000
+
+let billions_per_million := 20
+
+let source_limit         := 262144
 
 let build_engine : () -> u32 :=
   | () -> (
@@ -29,13 +48,13 @@ let build_engine : () -> u32 :=
     let process := "lyren/compiler/backends/native/process.lyr";
     let files   := arg (engine, arg (process, no_args));
     let _       := join (arg ("--raw", arg ("--", files)));
-    let buf     := alloc 262144;
+    let buf     := alloc source_limit;
     let source  := copy.take (load (scratch "joined") buf) buf;
     let limit   := "\nlet step_budget := 180000\n";
     let _       := match find.count limit source with
       | 1 -> 0
       | _ -> stop_build "check the interpreter step budget in" engine;
-    let steps      := digits.decimal (guest_millions * 1000000);
+    let steps      := digits.decimal (guest_millions * million);
     let configured := copy.replace limit
       (copy.concat ["\nlet step_budget := ", steps, "\n"]) source;
     let unit  := scratch "probe_engine.lyr";
@@ -45,8 +64,121 @@ let build_engine : () -> u32 :=
     // LRF0 counts billions of B0 instructions. The site allocates
     // 20,000 per guest instruction, or 20 billion per million.
     let header := copy.append "LRF0" (alloc 4);
-    let _      := put4 (header, 4, guest_millions * 20);
+    let _      := put4 (header, 4, guest_millions * billions_per_million);
     let n      := load table buf;
     let _      := save table header buf n;
     run (scratch "link") no_args table (scratch "probe_engine") true
+  )
+
+let open_fixture : bytes -> fixture :=
+  | name -> (
+    let buf     := alloc source_limit;
+    let path    := copy.concat ["site/.generated/", name, ".wasm"];
+    let n       := load path buf;
+    let request := copy.concat [digits.decimal n, "\n", copy.take n buf];
+    fixture (name := name, request := request)
+  )
+
+let batch : fixture -> dataset.sample -> u32 :=
+  | probe sample -> match dataset.probe sample with
+    | dataset.batch (code, expected) -> (
+      let actual := compare probe (octet code) returns;
+      match same actual expected with
+        | true  -> 0
+        | false -> stop_build "unexpected batch" "data_probe"
+    )
+    | dataset.rejected code -> (let _ := compare probe (octet code) rejects; 0)
+    | dataset.empty         -> (let _ := compare probe "" rejects; 0)
+
+let modes : fixture -> u32 -> u32 :=
+  | demo code -> match code with
+    | _ when code = infra.mode_count -> 0
+    | _ -> (
+      let input := octet code;
+      let _     := match infra.mode code with
+        | infra.compare_default -> (
+          let default := compare demo "" returns;
+          match same default (compare demo input returns) with
+            | true  -> 0
+            | false -> stop_build "unexpected default stack" "infra_demo"
+        )
+        | infra.compare_bytes   -> (let _ := compare demo input returns; 0)
+        | infra.previous_stack  -> previous (compare demo input returns)
+        | infra.invalid_stack   -> (let _ := compare demo input rejects; 0);
+      modes demo (code + 1)
+    )
+
+let previous : bytes -> u32 :=
+  | manifest -> match json.parse manifest with
+    | json.wrong  _   -> stop_build "invalid previous manifest" "infra_demo"
+    | json.parsed doc -> (
+      let _ := expect doc infra.compatibility_date;
+      let _ := expect doc infra.route;
+      single_pattern doc
+    )
+
+let expect : json.document -> infra.field -> u32 :=
+  | doc field -> (
+    let (path, value) := infra.expected field;
+    match json.is value doc (required doc path) with
+      | true  -> 0
+      | false -> stop_build "unexpected previous stack field" path
+  )
+
+let single_pattern : json.document -> u32 :=
+  | doc -> (
+    let (path, pattern) := infra.expected infra.worker_first;
+    let array := required doc path;
+    match json.is_array doc array with
+      | false -> stop_build "expected array" path
+      | true  -> (
+        let (first, end) := json.inside doc array;
+        match first with
+          | _ when first = end                -> stop_build "missing pattern" path
+          | _ when json.after doc first < end -> stop_build "extra pattern"   path
+          | _ when json.is pattern doc first  -> 0
+          | _                                 -> stop_build "unexpected pattern" path
+      )
+  )
+
+let required : json.document -> bytes -> u32 :=
+  | doc path -> match json.find path doc json.root with
+    | json.missing   -> stop_build "missing field" path
+    | json.found row -> row
+
+let compare : fixture -> bytes -> outcome -> bytes :=
+  | (fixture (name := name, request := request)) input expected -> (
+    let label := match size input with
+      | 0 -> copy.append name " EOF"
+      | _ -> copy.concat [name, " mode ", digits.decimal (get (input, 0))];
+    let status := match expected with
+      | returns -> 0
+      | rejects -> 1;
+    let native := invoke (copy.append "site/.work/" name) label "" input status;
+    let wasm   := invoke (scratch "probe_engine") label request input 0;
+    match wasm_fixture.compare native wasm expected with
+      | agrees          -> native
+      | mismatch reason -> (let _ := stop_build reason label; "")
+  )
+
+let reply_limit := 4096
+
+let invoke : bytes -> bytes -> bytes -> bytes -> u32 -> bytes :=
+  | path label header input status -> (
+    let src := scratch "probe.in";
+    let out := scratch "probe.out";
+    let err := scratch "probe.err";
+    let _   := save src header input (size input);
+    let pid := spawn (arg (path, no_args)) src out err false;
+    let _   := match wait_process pid with
+      | failed _    -> stop_build "cannot start" path
+      | signaled _  -> stop_build "interrupted"  path
+      | exited code -> match code = status with
+        | true  -> 0
+        | false -> stop_build (copy.append "unexpected exit from " path) label;
+    let _ := match load err (alloc reply_limit) with
+      | 0 -> 0
+      | _ -> stop_build (copy.append "unexpected stderr from " path) label;
+    let buf := alloc reply_limit;
+    copy.take (load out buf) buf
   )
