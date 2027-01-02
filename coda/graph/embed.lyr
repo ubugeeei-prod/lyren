@@ -23,6 +23,7 @@ let env.package.graph.shares
 let env.package.graph.starts
 let env.package.graph.imports
 let env.package.graph.extrema.(lesser)
+let env.package.graph.favored
 
 // The most weight of a function: one for each block and for each instruction other
 // than a literal or a charge.
@@ -223,6 +224,9 @@ let choose_by : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :
     let _ := cells.store4 b work_left   work;
     let _ := decisions.choose b;
     let _ := mark_all b count prefer_leaves;
+    let _ := match table = costs with
+      | true  -> favored.choose b count weights costs
+      | false -> 0;
     let _ := outgoing.measure b needed count;
     let _ := match prefer_leaves with
       | true  -> (
@@ -233,13 +237,17 @@ let choose_by : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :
     let budget := match space < had with
       | true  -> 0
       | false -> lesser (space - had) grown;
-    let _ := forget_common b table light limit count budget prefer_leaves;
-    let _ := clear b 1;
-    let _ := bring b count prefer_leaves;
-    match space < had with
+    let _         := forget_common b table light limit count budget prefer_leaves;
+    let _         := clear b 0;
+    let _         := bring b count prefer_leaves;
+    let first     := cells.load4 b (brought_by 0);
+    let most_work := lesser (work + first + first / 2) (free + free / 2);
+    let _         := cells.store4 b work_left most_work;
+    let room      := lesser space (had + free);
+    match room < had + first with
       | true  -> forget b 0 count
       | false -> (
-        let cut := heaviest b 0 budget;
+        let cut := lesser grown (room - had - first) |> heaviest b 0;
         match prefer_leaves with
           | false -> forget b cut count
           | true  -> match cut < scaled b most_ever with
@@ -450,7 +458,7 @@ let store_costs : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | false -> 1;
     let gone := without_call b at call_gain input_gain cost;
     let _    := store_cost b (costs + f) (gone * scale);
-    match keeps_floats b at share with
+    match shares.keeps_floats b at share with
       | true  -> store_cost b (idle_costs + f) 0
       | false -> (
         let gone := without_call b at idle_call_gain idle_input_gain cost;
@@ -475,24 +483,6 @@ let loss : bytes -> u32 -> u32 -> u32 :=
   | b at stop -> match guest_marks.has_any_call b (code.blocks b at + 2) stop with
     | true  -> caller_loss
     | false -> 0
-
-// Whether a function computes with floats or vectors, or gets or gives some.
-let keeps_floats : bytes -> u32 -> u32 -> bool :=
-  | b at share -> match share with
-    | 1 -> match code.results b at |> has_floats b with
-      | true  -> true
-      | false -> code.inputs b at |> has_floats b
-    | _ -> true
-
-let has_floats : bytes -> u32 -> bool :=
-  | b list -> float_from b (list + 2) (cells.load b list)
-
-let float_from : bytes -> u32 -> u32 -> bool :=
-  | b at left -> match left with
-    | 0 -> false
-    | _ -> match cells.load b at - 2 < 3 with
-      | true  -> true
-      | false -> float_from b (at + 2) (left - 1)
 
 // The weight of a function whose blocks from number n on are light together with those
 // before them, if one of them returns, or 0.

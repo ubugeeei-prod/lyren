@@ -191,7 +191,7 @@ Playground's full-dialect checker has more than 1,600,000 work since January 202
 
 ## A program that stays short
 
-`lyr build` (`optimize`) uses `small` instead of [`all`](README.md#optimize-a-module): `spare` ([smaller inline limits](embed.md#a-module-that-stays-short)), `unread`, `given`, and `bring` ([below](#a-loop-that-stays-a-function)), ordered by benchmark search preserving speed. [lift](../lift/README.md) puts the first allocation at memory end for [engine checks](#checks-that-the-engine-makes) and drops `spend` ([host enforces timeouts](../../lyren/build/wasm.md)).
+`lyr build` (`optimize`) uses `small` instead of [`all`](README.md#optimize-a-module): `spare` ([smaller inline limits](embed.md#a-module-that-stays-short)), `unread`, `given`, and `bring` ([below](#a-loop-that-stays-a-function)), ordered by a search (2027-01-02) for the fewest bytes over 28 programs and 160 modules of tests, with 22 programs, both [physics](../../lyren/examples/realworld/physics/README.md) engines among them, that may not get slower. [lift](../lift/README.md) puts the first allocation at memory end for [engine checks](#checks-that-the-engine-makes) and drops `spend` ([host enforces timeouts](../../lyren/build/wasm.md)).
 
 ## A loop that stays a function
 

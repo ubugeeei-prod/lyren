@@ -87,6 +87,16 @@ that calls others costs 8 more, and it needs a cost of at most 8 or a product of
 of at most 32. A function with a float or a vector among its inputs and results counts as in a loop, for
 its caller would have to write all others to memory.
 
+A call empties every register with a vector, and the accessor of an array of vectors often stands
+in the innermost loop. So a function with a vector among its inputs and results whose cost is at
+most 4 goes before all others and takes no part in the
+[limit for the growth](#how-large-the-code-gets). Only the room of the module and of the passes
+behind still holds for it. Otherwise all calls of one weight stay together as soon as they are too
+many for half of the module: in the 3D engine of [physics](../../lyren/examples/realworld/physics/README.md)
+one accessor of 13 instructions stayed in 173 places and took 49 % of the time. On 2027-01-02 this
+rule alone gave that engine 4,724 bytes more (12 %) and 0.48 of the time in Wasmtime, and the 2D
+one 112 bytes more and 0.76 of the time. None of 746 other modules changed.
+
 In both places a function that calls an import costs 4 times as much. The host takes far longer
 than the call to this function, so a copy saves no time that counts, while the inputs of the
 host make it long. A function that costs nothing goes into its calls all the same.

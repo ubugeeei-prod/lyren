@@ -68,6 +68,6 @@ of `coda/graph` and its programs.
 | [memo.lyr](memo.lyr), [memo_log.lyr](memo_log.lyr), [memo_places.lyr](memo_places.lyr), [outcomes.lyr](outcomes.lyr) | [What earlier runs made](memo.md) of a function, the log with that, the tables for both, and what the optimizer says when it stops |
 | [way.lyr](way.lyr), [crew.lyr](crew.lyr), [crew.forked.lyr](crew.forked.lyr), [division.lyr](division.lyr) | The way of one function through a group of passes, and [who goes over which functions](crew.md): one process, or several that send each other what they made |
 | [decisions.lyr](decisions.lyr), [decisions.kept.lyr](decisions.kept.lyr) | [Why a pass left something as it is](decisions.md), for an optimizer that says so |
-| [comparisons.lyr](comparisons.lyr), [shares.lyr](shares.lyr) | Comparisons beside their tests for `hoist`, and what a function computes with for `embed` |
+| [comparisons.lyr](comparisons.lyr), [shares.lyr](shares.lyr), [favored.lyr](favored.lyr) | Comparisons beside their tests for `hoist`, what a function computes with for `embed`, and which functions `spare` takes first |
 | [origins.lyr](origins.lyr), [origins.kept.lyr](origins.kept.lyr) | [Where the instructions of an answer come from](origins.md), for an optimizer that says so |
 | [halves.lyr](halves.lyr), [wide.lyr](wide.lyr), [helpers.lyr](helpers.lyr), [ink.lyr](ink.lyr) | A module [without words of 64 bits](halves.md): the walk, the operations, the functions for products and divisions, and the space for new code |
