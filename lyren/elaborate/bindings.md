@@ -1,10 +1,9 @@
 # External bindings
 
-This page covers the checker. The [loan cases](../.x/tests/abi/link/loans.lyr)
-track the gap to [borrowed results](../.x/spec/35-abi.md#borrowed-results) and
-[ownership transfer](../.x/spec/35-abi.md#ownership-across-a-call). Checking a
-region-qualified span currently stops at its type or effect row. The imports of
-`env.core.abi` in those cases still stop at name resolution. The separate
+This page covers the checker. The [loan cases](../.x/tests/abi/link/loans.lyr) hold the
+rules for [borrowed results](#borrowed-results) and track the gap to
+[ownership transfer](../.x/spec/35-abi.md#ownership-across-a-call), whose imports of
+`env.core.abi` still stop at name resolution. The separate
 [native probes](../../tests/compiler/abi/README.md) exercise the callback and transfer
 state machines. Passing them does not check a foreign declaration.
 
@@ -43,6 +42,7 @@ place, a type error at the subject. An effect that stays open below pointers, as
 wrapper of the function that names it. So is a clause with a binder in braces, as
 `| {e : effect} (x : u32) -> x`. An input `slice t`, `ref (slice t)` or
 `mut (slice t)` crosses as a pointer and a length, so `t` needs a place instead.
+So does a `ref str`, whose elements are octets.
 A bare slice result is a type error. It names no input region to keep the
 loan alive. A plain record is also a type error by value, even when its
 fields happen to fit. The signature needs explicit
@@ -71,6 +71,7 @@ matching pointees and access modes. The checker compares the types behind
 each pointer, including pointers passed for slices. It resolves aliases and
 preserves nominal identity at every depth. A change of element type, pointer
 depth or permission is a type error at the later symbol.
+Results that are views follow [their own rules](#borrowed-results).
 [ABI.LINK](../.x/tests/abi/link/pairs.lyr) shows
 these too, and [lengths](../.x/tests/abi/link/lengths.lyr) those of slices.
 
@@ -79,6 +80,34 @@ The checker checks no layout or requested offset.
 [records and pointers](../.x/tests/abi/link/types.lyr) and
 [slices](../.x/tests/abi/link/spans.lyr), and its
 [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
+
+## Borrowed results
+
+A slice or a `ref str` may come back from C where the signature names its region and an
+input with that region lends the same elements, as in
+`ref {r} (slice u8) -> ref {r} (slice u8)`, see
+[chapter 35](../.x/spec/35-abi.md#borrowed-results). Without a region the loan ends at
+the return, so a bare `slice u8` is a type error there. A shared view may come from any
+input with its region, also from an exclusive one, and a caller holds all of them as
+long as it uses the view. An exclusive view needs exactly one exclusive input that can
+lend it. A raw pointer and a callback lend nothing. The error is at the signature of an
+import and at the subject of an export. [crossing_loans.lyr](crossing_loans.lyr) has
+these rules.
+
+The row may name `state r` for a region of an input, which says that C may write there.
+Without it an import promises that it does not. So an export that has `state` for a
+writable slice is a type error at the later symbol if the import leaves it out, while an
+import may say more than the export does.
+
+An import and an export agree if both give a view of the same access and elements and
+borrow from the inputs at the same places, whatever they call the regions. Whether a
+record that writes out the pointer and the length agrees with a view is unsupported,
+since it says nothing of the loan. So is a text against a slice of octets. Two imports
+may also name their regions apart, see [same_types.lyr](same_types.lyr) and
+[the cases](../.x/tests/abi/link/lenders.lyr).
+
+This is a check alone. Neither the evaluator nor a generator calls a function that gives
+a view back.
 
 ## Foreign functions
 
