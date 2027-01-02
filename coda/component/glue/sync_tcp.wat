@@ -1,6 +1,7 @@
-;; A socket owns a block of lookup_room. It starts with two events
-;; (input or connection, output), the pending byte count at 28, the socket at 32, its
-;; streams at 36 and 40, and at 44 whether it has them. Zero is a valid
+;; A socket owns a block of lookup_room. Its two events start at 0 and 16.
+;; Leave both lookup tags (12 and 28) clear for sync_lookup.wat.
+;; The socket is at 32, its streams at 36 and 40, the flag for those
+;; streams at 44 and the pending byte count at 48. Zero is a valid
 ;; resource handle. Scratch results at 32 are private to a single call.
 (module
   (import "x" "m" (memory 1))
@@ -48,8 +49,8 @@
 
   (func $new (param $s i32) (result i32)
     (local $at i32)
-    (local.set $at (call $alloc (i32.const 0) (i32.const 0) (i32.const 4) (i32.const 48)))
-    (memory.fill (local.get $at) (i32.const 0) (i32.const 48))
+    (local.set $at (call $alloc (i32.const 0) (i32.const 0) (i32.const 4) (i32.const 52)))
+    (memory.fill (local.get $at) (i32.const 0) (i32.const 52))
     (i32.store offset=32 (local.get $at) (local.get $s))
     (local.get $at))
 
@@ -169,8 +170,8 @@
     (select (i32.const -11) (i32.const 0) (i64.eqz (i64.load (i32.const 40)))))
 
   (func $take (param $at i32) (result i32)
-    (i32.load offset=28 (local.get $at))
-    (i32.store offset=28 (local.get $at) (i32.const 0)))
+    (i32.load offset=48 (local.get $at))
+    (i32.store offset=48 (local.get $at) (i32.const 0)))
 
   ;; Flush only requests delivery. Closing the stream can wait for the
   ;; peer to read, and that peer may be a sibling in the same command.
@@ -194,7 +195,7 @@
       (if (i32.lt_s (local.get $n) (i32.const 0)) (then (return (local.get $n))))
       (call $flush (local.get $out) (i32.const 32))
       (if (i32.load8_u (i32.const 32)) (then (return (call $failed (i32.const 36)))))
-      (i32.store offset=28 (local.get $at) (local.get $n))
+      (i32.store offset=48 (local.get $at) (local.get $n))
       (br $check-room)))
 
   (func (export "6") (param $at i32) (result i32)

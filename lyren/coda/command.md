@@ -406,7 +406,7 @@ that can [call the same function](../../tests/compiler/wasm/command/lookup.lyr).
 
 For the [checked loop](socket_dial_shape.lyr) in `tcp.connect`, copy up to
 [32 addresses](socket_records.lyr) and release the reply before dialing.
-Keep 16 address bytes and one family byte per 18-byte record.
+Pack each 18-byte host record into 16 address bytes and one family byte.
 [Coda loads](../../coda/.x/spec/semantics.md) need no alignment. The callback
 can reuse the 544 bytes. Keep
 [concurrent lists](../../tests/compiler/wasm/command/reuse_dials.lyr) apart.

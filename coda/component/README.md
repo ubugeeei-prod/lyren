@@ -197,6 +197,9 @@ immediately after `tcp_send` returns `-11`, before another writer runs.
 If the count is zero, retry the send when writable. Otherwise keep the
 count with that task and retry only `tcp_wait(N, 4)` until it returns
 zero or an error other than `-11`. Both paths wait on event kind `1`.
+When the command imports DNS, [sync_lookup.wat](glue/sync_lookup.wat)
+checks the word at offset 12 of every event. Keep that word zero in both
+socket events, including while a [flush is pending](../../tests/compiler/wasm/command/writers.mjs).
 [sync_bytes.wat](glue/sync_bytes.wat) uses bytes `0..11` and reads into caller memory.
 
 [sync_poll.wat](glue/sync_poll.wat) keeps one pollable per waiting socket end or [lookup](glue/sync_lookup.wat) plus an optional timer (ready events beat simultaneous timeouts; the first `tcp_wait` behind an event answers `0`; cancellation drops pollable before stream; ≤ 16,384 entries/poll). Lookups collect up to 32 host-order addresses. Both use [private storage](glue/lookup_room.wat) (1 KiB per socket/lookup). Worlds: [talks_2.wit](../../tests/compiler/coda/component/worlds/talks_2.wit), [lookup_2.wit](../../tests/compiler/coda/component/worlds/lookup_2.wit).
