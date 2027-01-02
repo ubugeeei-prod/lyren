@@ -13,7 +13,10 @@ are separate commands.
 
 `lyr editor setup` [registers the debugger](../editors/README.md#debugging) in Neovim,
 Helix, Emacs, VS Code and the editors made from it. Any other client needs the command
-`lyr dap` and a launch request with the path in `program`.
+`lyr dap` and a launch request with the path to a Lyren source file in `program`.
+An ELF or 64-bit little-endian Mach-O header makes the adapter refuse
+the launch before choosing a dialect. No breakpoint is verified and
+there is no stack to inspect after [that refusal](../../tests/tooling/debugger/native.txt).
 
 These have stopped at a breakpoint, stepped, shown the locals and run to the end on
 Linux: Neovim 0.13 with nvim-dap 0.10, Helix 25.07.1, Emacs 29.3 with dape 0.28 and
@@ -142,4 +145,9 @@ the path `/a~1b/0`.
 - Log points on breakpoints.
 - `evaluate` of anything but the name of a local.
 - `stepBack`. The runs already repeat exactly, so it needs an earlier step to stop at.
-- Native programs, which carry no line numbers.
+- Native stops. A [native origins list](../coda/origins.md#beside-a-program)
+  can lack final byte ranges, as it does after linking on macOS. Even an
+  exact match for the program digest leaves the source snapshot unverified.
+  Adding a comment can move every span while preserving the executable.
+  [Source correspondence](../.x/spec/45-inspection.md#source-correspondence)
+  requires both checks before mapping an instruction to a line.

@@ -1,7 +1,8 @@
 # Sessions with the debugger
 
 Each text here is a whole session with [`lyr dap`](../../../lyren/cli/dap.md), which
-starts in this directory. [debugger.lyr](../../../lyren/build/tests/debugger.lyr) holds
+normally starts in this directory. The native session uses a scratch directory
+with two binary headers written by the runner. [debugger.lyr](../../../lyren/build/tests/debugger.lyr) holds
 all of them again in `./x cli_tests`.
 
 | Line | Meaning |
@@ -26,6 +27,7 @@ request belong to it.
 | [imports](imports.txt) | An imported module, a recorded host, two steps on a line and UTF-16 columns |
 | [effects](effects.txt) | A place, a vec, a function, a task and a delayed cleanup |
 | [stages](stages.txt) | A function that runs at build time, where nothing stops |
+| [native](native.txt) | ELF and Mach-O input, unverified breakpoints and no stack after a refused launch |
 | [failures](failures.txt) | Programs that do not start, and one that fails |
 | [refusals](refusals.txt) | Requests out of turn, unknown ones and `noDebug` |
 | [broken](broken.txt) | A header without a length |
