@@ -121,17 +121,67 @@ among what it knows:
    premise has to follow from the facts, up to four deep. If it does not yet, the lemma
    waits for it. A lemma in which no call or projection names an input, as `∀ (x y : nat)
    -> or (x ≤ y) (y ≤ x)`, needs its inputs: `grind (order m n)`.
-4. **Elements** ([witnesses.lyr](witnesses.lyr)). For a goal such as `(x : nat, f x = y)`
+4. **Rings** ([rings.lyr](rings.lyr)). If the lemmas say that a sum is associative and
+   commutative, each term of it gets a [normal form](#commutative-rings), and terms with
+   the same one are equal. The same goes for a product that spreads over the sum.
+5. **Elements** ([witnesses.lyr](witnesses.lyr)). For a goal such as `(x : nat, f x = y)`
    the terms at hand that match `f x` are the elements to try.
-5. **Cases.** If nothing new comes, the oldest fact that is a sum, as `or p q`, splits the
+6. **Cases.** If nothing new comes, the oldest fact that is a sum, as `or p q`, splits the
    goal. Without one, the target of an induction that waits for a constructor does, and
    then a bool without a value. Each case needs a proof.
 
-There is no induction, and no way back: a case that stays open ends the search. The proof
-has each instance of a lemma that it uses and nothing of the others. As a test of its
-reach it took the place of 1,500 random parts of [the theorems](../../../tests/dependent/theorems/),
-with the names in that part as its arguments. Of the 838 that are claims and that the
-checker could read, it proved 314.
+Each round has classes and numbers first, then rings, and lemmas only if neither says
+anything new. There is no induction, and no way back: a case that stays open ends the
+search. The proof has each instance of a lemma that it uses and nothing of the others.
+
+As a test of its reach it took the place of random parts of
+[the theorems](../../../tests/dependent/theorems/), with the names in that part as its
+arguments. Of two samples of 1,500 parts it proved 413 and 408. Many of the others are
+data, or stand where the checker knows no goal.
+
+### Commutative rings
+
+The laws of a ring are lemmas that apply to their own results, and the terms that they
+give soon fill the classes. So `grind` takes them out of the lemmas and calculates with
+them instead. It knows a law by its shape ([ring_laws.lyr](ring_laws.lyr)), whatever the
+functions are called, in scope, as an argument or inside a record:
+
+| Law | Shape | Needed for |
+| --- | --- | --- |
+| Associative | `f (f x y) z = f x (f y z)` | The sum, and for a product too |
+| Commutative | `f x y = f y x` | The sum, and for a product too |
+| Spreads | `x * (y + z) = x * y + x * z` | A product |
+| Zero, one | `x + 0 = x`, `x * 1 = x` | Sums with zero, products with one |
+| Negative | `x + n x = 0` | `n (x + y)`, `n (n x)` and pairs that vanish |
+| Absorbs | `x * 0 = 0` | `x * n y = n (x * y)` |
+
+Each can also be turned around, as `x = x + 0`, and have its known part on the left, as
+`0 + x = x`. What a missing law would say is not used: without the last row, `n y` is a
+factor like any other.
+
+A normal form is a sum of products in order, each with a negative in front or not. Parts
+that are no sum or product stand in it by their class. So with `x * y = z` in scope
+`x * (y + w)` and `z + w * x` are equal, and `f (x + y) = f (y + x)` for any f. The path
+to the form ([ring_sums.lyr](ring_sums.lyr)) uses only the laws, and the kernel checks it
+like all else.
+
+With all of these laws, or all but the one for the negative, an equation holds in every
+such ring only if both sides have the same form. So `grind` proves it unless it meets a limit first.
+The laws become lemmas again once nothing else helps, which finds some sums that a fact
+names in part. With facts about sums or products the search is incomplete:
+
+- A fact joins two whole terms and is no rule for the parts of a normal form. With
+  `1 + 1 = 0` the goal `x + x = 0` stays open.
+- Nothing is taken away from both sides: `h : x + z = y + z` does not give `x = y`. Add
+  `n z` to both, as in `grind (laws, cong (| t -> plus t (negative z)) h)`.
+- A numeral is no sum of ones, and no power has a name.
+
+[commutative_ring](../../std/proof/rings.lyr) has all of these laws in one record. The
+[rational](../../std/proof/rational/README.md) and the
+[real numbers](../../std/proof/real/README.md) have it as `laws`, so that
+`grind laws` proves `(x - y) * (x * x + (x * y + y * y)) = x * x * x - y * y * y`.
+
+### Goals that it refuses
 
 A goal that is known to be data is refused: a primitive type as `nat`, a universe, a pair
 of these, and a sum as `list a`. Any number would fit there, and a search should not

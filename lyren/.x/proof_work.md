@@ -101,8 +101,9 @@ uses and leave no work in the program when its use is erased.
   before a proof can use them. Divergence cannot justify conversion.
 - **B8 · Done** in the dependent dialect, by
   [`grind (p, q)`](../compiler/dependent/search.md#classes-lemmas-and-cases). It joins
-  equal terms, lemmas, a few cases and `omega`, and writes a term that the kernel
-  checks. **Later:** rings other than `nat`, where the laws are arguments now.
+  equal terms, lemmas, a few cases and `omega`, gives the terms of a commutative ring
+  normal forms, and writes a term that the kernel checks. **Later:** equations as rules
+  inside a normal form, so that `1 + 1 = 0` gives `x + x = 0`.
 
 ### C. Libraries
 
