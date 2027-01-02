@@ -65,14 +65,14 @@ let find_keepers : bytes -> bytes -> u32 :=
   | g b -> match load_word g generate_keeper_base with
     | 0 -> (
       let notes := alloc (note_place (declared_count g + 1) 0);
-      let root  := load_word b 52;
+      let root  := load_word b root_offset;
       let _     := store_word g generate_keeper_base 1;
       let _     := add_keepers g b notes (first_declaration b);
-      let own   := weigh_nodes g b notes (root - 20) 0 0;
-      let calls := weigh_behind g b notes (root + 20) 0 own;
+      let own   := weigh_nodes  g b notes (prior_node root) 0 0;
+      let calls := weigh_behind g b notes (next_node  root) 0 own;
       let _     := settle_weights g notes (declared_count g);
       let _     := refuse_uses g b notes syntax_node_base;
-      let _     := look_behind g b notes (root + 20) 0;
+      let _     := look_behind g b notes (next_node root) 0;
       let edges := alloc (calls * 8 + 8);
       let _     := look_inside g b notes edges (first_declaration b);
       spread_refusals g notes edges
@@ -168,20 +168,20 @@ let weigh_nodes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | g b notes node row calls -> match node with
     | _ when node < syntax_node_base -> calls
     | _ when node_kind b node = tree_declaration ->
-      weigh_nodes g b notes (node - 20) (row_of_declaration g b node) calls
+      weigh_nodes g b notes (prior_node node) (row_of_declaration g b node) calls
     | _ -> (
       let more := weigh_node g b notes row node;
-      weigh_nodes g b notes (node - 20) row (calls + more)
+      weigh_nodes g b notes (prior_node node) row (calls + more)
     )
 
 // The same for what the checker has added behind the root, from the first one on.
 let weigh_behind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | g b notes node before calls -> match node < load_word b 20 with
+  | g b notes node before calls -> match node < load_word b node_cursor with
     | false -> calls
     | true  -> (
       let around := added_around b node before;
       let more   := weigh_node g b notes (row_of_declaration g b around) node;
-      weigh_behind g b notes (node + 20) around (calls + more)
+      weigh_behind g b notes (next_node node) around (calls + more)
     )
 
 // The declaration around an added node. Most of these come in the order of the
@@ -216,7 +216,7 @@ let weigh_kind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     | 12 -> add_note notes row 4 1
     | 17 -> (
       let _ := add_note notes row 4 (0 - 1);
-      match load_word b 52 < node with
+      match load_word b root_offset < node with
         | true  -> note_subject b notes row node
         | false -> 0
     )
@@ -263,8 +263,8 @@ let record_name : bytes -> bytes -> u32 -> u32 -> u32 :=
     let name    := input_name b pattern;
     let subject := note_of notes row 8;
     match name with
-      | _ when name < load_word b 52 -> name
-      | _ when subject = 0           -> 0
+      | _ when name < load_word b root_offset -> name
+      | _ when subject = 0 -> 0
       | _ when same_spelling b subject name -> note_of notes row 12
       | _                                   -> 0
   )
@@ -272,7 +272,7 @@ let record_name : bytes -> bytes -> u32 -> u32 -> u32 :=
 // An added node says itself what it holds. None may hold the record or a path into it but
 // the patterns of the clause that the checker makes of several.
 let look_behind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | g b notes node before -> match node < load_word b 20 with
+  | g b notes node before -> match node < load_word b node_cursor with
     | false -> 0
     | true  -> (
       let around := added_around b node before;
@@ -285,7 +285,7 @@ let look_behind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       let _ := match held with
         | true  -> refuse_keeper g notes row
         | false -> 0;
-      look_behind g b notes (node + 20) around
+      look_behind g b notes (next_node node) around
     )
 
 let holds_record_of : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
@@ -370,9 +370,9 @@ let inputs_stay : bytes -> bytes -> (bytes, bytes, u32) -> u32 -> u32 -> bool :=
       | 0 -> true
       | _ when opposite lent -> inputs_stay g b (notes, edges, row) declaration next
       | _ when name = 0      -> false
-      | _ when uses_stay g b (notes, edges, row) name (declaration - 20) ->
+      | _ when uses_stay g b (notes, edges, row) name (prior_node declaration) ->
         inputs_stay g b (notes, edges, row) declaration next
-      | _                                                                -> false
+      | _                                                                      -> false
   )
 
 let uses_stay : bytes -> bytes -> (bytes, bytes, u32) -> u32 -> u32 -> bool :=
@@ -380,12 +380,12 @@ let uses_stay : bytes -> bytes -> (bytes, bytes, u32) -> u32 -> u32 -> bool :=
     | _ when node < syntax_node_base             -> true
     | _ when node_kind b node = tree_declaration -> true
     | _ when 0 < node_kind b node - tree_name ->
-      uses_stay g b (notes, edges, row) name (node - 20)
-    | _ when node = name -> uses_stay g b (notes, edges, row) name (node - 20)
+      uses_stay g b (notes, edges, row) name (prior_node node)
+    | _ when node = name -> uses_stay g b (notes, edges, row) name (prior_node node)
     | _ when opposite (same_spelling b node name) ->
-      uses_stay g b (notes, edges, row) name (node - 20)
+      uses_stay g b (notes, edges, row) name (prior_node node)
     | _ when use_stays g b (notes, edges, row) node (holder_of b node) ->
-      uses_stay g b (notes, edges, row) name (node - 20)
+      uses_stay g b (notes, edges, row) name (prior_node node)
     | _                                                                -> false
 
 let holds_path : bytes -> u32 -> u32 -> bool :=
@@ -399,18 +399,18 @@ let holds_path : bytes -> u32 -> u32 -> bool :=
 // The node that holds a node of the parser, without parentheses, or zero. A node behind
 // so many others counts as held by nothing, which leaves the cells.
 let holder_of : bytes -> u32 -> u32 :=
-  | b node -> holder_from b node (node + 20) 1024
+  | b node -> holder_from b node (next_node node) 1024
 
 let holder_from : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b node next left -> match left with
     | 0 -> 0
-    | _ when opposite (next < load_word b 52) -> 0
-    | _ when node_start b node < node_start b next ->
-      holder_from b node (next + 20) (left - 1)
-    | _ when node_end b next < node_end b node     ->
-      holder_from b node (next + 20) (left - 1)
+    | _ when opposite (next < load_word b root_offset) -> 0
+    | _ when node_start b node < node_start b next     ->
+      holder_from b node (next_node next) (left - 1)
+    | _ when node_end b next < node_end b node ->
+      holder_from b node (next_node next) (left - 1)
     | _ when 0 < unwrapped b next - next ->
-      holder_from b node (next + 20) (left - 1)
+      holder_from b node (next_node next) (left - 1)
     | _                                  -> next
 
 // Whether an input stays where outside has it: before a field, in the pattern of an arm
@@ -535,14 +535,14 @@ let type_at : bytes -> u32 -> u32 -> u32 -> u32 :=
 // gives something else than a name for the record. The words of an element lie in the
 // block of another array.
 let refuse_uses : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | g b notes node -> match opposite (node < load_word b 20) with
+  | g b notes node -> match opposite (node < load_word b node_cursor) with
     | true  -> 0
     | false -> (
       let row := match node_kind b node with
         | 1 -> find_declared g b node
         | 7 -> called_plainly g b (first_child b node)
         | _ -> 0;
-      let lost := match true with
+      let lost := match row with
         | _ when opposite (is_keeper g row)       -> false
         | _ when node_kind b node = tree_apply    -> opposite (gives_names g b row node)
         | _ when declared_name g (row - 1) = node -> false
@@ -550,7 +550,7 @@ let refuse_uses : bytes -> bytes -> bytes -> u32 -> u32 :=
       let _ := match lost with
         | true  -> refuse_keeper g notes row
         | false -> 0;
-      refuse_uses g b notes (node + 20)
+      refuse_uses g b notes (next_node node)
     )
 
 let gives_names : bytes -> bytes -> u32 -> u32 -> bool :=

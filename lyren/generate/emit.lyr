@@ -52,11 +52,15 @@ let s0_z               := 122
 let generation_quiet : bytes -> bool :=
   | g -> get (g, 44) = 1
 
+let skip_output : bytes -> bool :=
+  | g -> match generation_quiet g with
+    | true  -> true
+    | false -> generation_failed g
+
 let emit_byte : bytes -> u32 -> u32 :=
-  | g c -> match true with
-    | _ when generation_quiet g  -> 0
-    | _ when generation_failed g -> 0
-    | _ -> (
+  | g c -> match skip_output g with
+    | true  -> 0
+    | false -> (
       let used := load_word g gen_output_at;
       let laid := load_word g (generate_part_base + 12);
       match used + laid = generate_output_limit with
@@ -81,10 +85,9 @@ let emit_from : bytes -> bytes -> u32 -> u32 -> u32 :=
 // It has a body of its own instead of a call of emit_all. More than a thousand places
 // call it, and Coda would write the call of emit_all with its six words into each.
 let emit_text : bytes -> bytes -> u32 :=
-  | g text -> match true with
-    | _ when generation_quiet g  -> 0
-    | _ when generation_failed g -> 0
-    | _ -> (
+  | g text -> match skip_output g with
+    | true  -> 0
+    | false -> (
       let used := load_word g gen_output_at;
       let laid := load_word g (generate_part_base + 12);
       let stop := size text;
@@ -98,7 +101,7 @@ let emit_text : bytes -> bytes -> u32 :=
 
 // A part of a text, by the same rule.
 let emit_all : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | g from start stop -> match true with
+  | g from start stop -> match start with
     | _ when opposite (start < stop) -> 0
     | _ when generation_quiet g      -> 0
     | _ when generation_failed g     -> 0
@@ -114,22 +117,28 @@ let emit_all : bytes -> bytes -> u32 -> u32 -> u32 :=
         )
     )
 
+let copy_word_bytes  := 4
+
+let copy_chunk_bytes := 16
+
 // With overlapping ranges the destination must start at or below the source.
 // A move upwards starts at the other end, in move_up.
 let copy_between : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | from to source target count -> match true with
-    | _ when 15 < count -> (
+  | from to source target count -> match count with
+    | _ when copy_chunk_bytes - 1 < count -> (
       let _ := put4 (to, target, get4 (from, source));
       let _ := put4 (to, target + 4,  get4 (from, source + 4));
       let _ := put4 (to, target + 8,  get4 (from, source + 8));
       let _ := put4 (to, target + 12, get4 (from, source + 12));
-      copy_between from to (source + 16) (target + 16) (count - 16)
+      copy_between from to (source + copy_chunk_bytes) (target + copy_chunk_bytes)
+        (count - copy_chunk_bytes)
     )
-    | _ when 3 < count  -> (
+    | _ when copy_word_bytes - 1 < count  -> (
       let _ := put4 (to, target, get4 (from, source));
-      copy_between from to (source + 4) (target + 4) (count - 4)
+      copy_between from to (source + copy_word_bytes) (target + copy_word_bytes)
+        (count - copy_word_bytes)
     )
-    | _ when 0 < count  -> (
+    | _ when 0 < count -> (
       let _ := put (to, target, get (from, source));
       let _ := match 1 < count with
         | true  -> put (to, target + 1, get (from, source + 1))
@@ -139,7 +148,7 @@ let copy_between : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         | _ -> 0;
       0
     )
-    | _                 -> 0
+    | _                -> 0
 
 let output_size : bytes -> u32 :=
   | g -> load_word g gen_output_at
@@ -275,10 +284,9 @@ let emit_named : bytes -> u32 -> u32 -> u32 :=
 // Near the limit keep the byte path so that even the final prefix and the
 // first failure are the same. A longer number also takes that path.
 let emit_variable_name : bytes -> u32 -> u32 :=
-  | g number -> match true with
-    | _ when generation_quiet g  -> 0
-    | _ when generation_failed g -> 0
-    | _ -> (
+  | g number -> match skip_output g with
+    | true  -> 0
+    | false -> (
       let used := load_word g gen_output_at;
       let laid := load_word g (generate_part_base + 12);
       let fits := match number < 100 with
@@ -465,7 +473,7 @@ let emit_hex : bytes -> u32 -> u32 :=
 let fresh_variable : bytes -> u32 -> u32 :=
   | g at -> (
     let next := load_word g gen_variables_at + 1;
-    match true with
+    match generate_variable_limit with
       | _ when generate_variable_limit < next + 1 -> exceeded g exceeded_variables at
       | _ when generate_level_limit < levels_taken g + 1 ->
         exceeded g exceeded_groups at

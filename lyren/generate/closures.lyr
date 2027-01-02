@@ -97,7 +97,7 @@ let hold_type : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when printable ty       -> true
       | _ when ty = type_provider -> true
       | _                         -> is_handler ty;
-    match true with
+    match held with
       | _ when opposite held               -> lacking g lacking_input at
       | _ when count = generate_held_limit -> exceeded g exceeded_instances at
       | _ -> (
@@ -208,23 +208,27 @@ let clause_shape : bytes -> bytes -> u32 -> u32 :=
 let walk_start : bytes -> u32 -> u32 :=
   | b node -> match node with
     | 0 -> syntax_node_base
-    | _ when node - 20 < syntax_node_base               -> node
-    | _ when node_kind b (node - 20) = tree_declaration -> node
-    | _                                                 -> walk_start b (node - 20)
+    | _ -> (
+      let prior := prior_node node;
+      match prior with
+        | _ when prior < syntax_node_base             -> node
+        | _ when node_kind b prior = tree_declaration -> node
+        | _                                           -> walk_start b prior
+    )
 
 // The declaration around the clause ends the first part of the walk. Where none is around
 // it, the walk goes through all nodes.
 let node_behind : bytes -> u32 -> u32 -> u32 :=
   | b clause node -> match parser_declaration b node with
-    | false -> node + 20
+    | false -> next_node node
     | true  -> match lies_inside b clause node with
-      | true  -> load_word b 52 + 20
-      | false -> node + 20
+      | true  -> next_node (load_word b root_offset)
+      | false -> next_node node
 
 // Every name inside the clause that is a local around it, held once.
 let hold_names : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | g b draft clause node -> match true with
-    | _ when opposite (node < load_word b 20)  -> 0
+  | g b draft clause node -> match node with
+    | _ when opposite (node < load_word b node_cursor) -> 0
     | _ when opposite (may_hold b clause node) ->
       hold_names g b draft clause (node_behind b clause node)
     | _ when generation_failed g -> 0
@@ -236,9 +240,9 @@ let hold_names : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           | true  -> 0
           | false -> hold_type g draft node part (node_start b node)
         | 0 -> 0
-        | _ when within_copied g b clause node (node + 20) -> 0
-        | _ when holds_name g b draft node 0               -> 0
-        | _ when rebound_in b clause node -> 0
+        | _ when within_copied g b clause node (next_node node) -> 0
+        | _ when holds_name g b draft node 0 -> 0
+        | _ when rebound_in b clause node    -> 0
         | _ -> (
           let _        := tell_held g b clause node (local - 1);
           let original := local_type g (local - 1);
@@ -246,7 +250,7 @@ let hold_names : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
             | true  -> owned_in original
             | false -> original;
           let _  := forward_demand g b clause node original;
-          let ty := match true with
+          let ty := match clause with
             | _ when takes_capture g b clause node            -> taken
             | _ when writes_place g b clause node (local - 1) -> original
             | _ -> borrowed_type (used_type g (local - 1));
@@ -287,11 +291,11 @@ let outer_local : bytes -> bytes -> u32 -> u32 -> u32 :=
       let stray := match node_detail b node with
         | 1 -> opposite (stands_among b (first_child b clause) node)
         | _ -> false;
-      match true with
+      match clause with
         | _ when lies_outside b clause node -> 0
         | _ when wildcard_name b node       -> 0
         | _ when stray -> 0
-        | _ when spells_field b node (node + 20)              -> 0
+        | _ when spells_field b node (next_node node)         -> 0
         | _ when binds_name g b (first_input g b clause) node -> 0
         | _                                                   -> find_local g b node
     )
@@ -299,9 +303,10 @@ let outer_local : bytes -> bytes -> u32 -> u32 -> u32 :=
 // Whether a name is the field y of x.y or of y := e in the call of a constructor. The
 // node that holds a name follows it in the arena, after what starts behind the name.
 let spells_field : bytes -> u32 -> u32 -> bool :=
-  | b name node -> match true with
-    | _ when opposite (node < load_word b 20)      -> false
-    | _ when node_start b name < node_start b node -> spells_field b name (node + 20)
+  | b name node -> match node with
+    | _ when opposite (node < load_word b node_cursor) -> false
+    | _ when node_start b name < node_start b node     ->
+      spells_field b name (next_node node)
     | _ when is_kind b node tree_select ->
       next_sibling b (first_child b node) = name
     | _ when not_kind b node tree_assignment  -> false
@@ -345,7 +350,7 @@ let sight : bytes -> u32 -> u32 -> bool -> sighting :=
       | false -> from_around
     | _ -> (
       let kind  := node_kind b node;
-      let binds := match true with
+      let binds := match hidden with
         | _ when hidden               -> true
         | _ when kind = tree_binding  -> patterns_bind b (first_child b node) name
         | _ when kind = tree_clause   -> patterns_bind b (first_child b node) name
@@ -399,7 +404,7 @@ let push_held : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let name   := load_word g (record + 20 + i * 8) / 4 * 4;
         let local  := find_local g b name - 1;
         let clause := load_word g record;
-        let (ty, operand) := match true with
+        let (ty, operand) := match name with
           | _ when part_path b name ->
             capture_path g b name (load_word g (record + 24 + i * 8)) at
           | _ when takes_capture g b clause name -> move_local g b local name
@@ -435,7 +440,7 @@ let hold_local : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
     let lt   := local_type    g index;
     let op   := local_operand g index;
     let lent := opposite (borrowed_type ty = ty);
-    match true with
+    match lt with
       | _ when is_storage lt           -> read_place g lt op at
       | _ when local_borrowed g index  -> (ty, op)
       | _ when opposite lent           -> use_local g b index name
@@ -494,7 +499,7 @@ let apply_value : bytes -> bytes -> u32 -> (u32, u32) :=
 // A pipeline keeps its evaluation order and a prelude member its own calling
 // convention. Inspect the entire prefix before changing any links.
 let grouped_dispatch : bytes -> bytes -> u32 -> bool :=
-  | g b prefix -> match true with
+  | g b prefix -> match prefix with
     | _ when opposite (node_with b prefix tree_apply 0) -> false
     | _ when 0 < node_fact b prefix -> false
     | _ -> (

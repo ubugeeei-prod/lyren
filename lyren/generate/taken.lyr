@@ -88,7 +88,7 @@ let ask_place : bytes -> bytes -> u32 -> u32 -> bool :=
 // The body of an unpolled future may never be lowered. Its planned
 // result still moves into the future when it captures the local.
 let takes_capture : bytes -> bytes -> u32 -> u32 -> bool :=
-  | g b clause name -> match true with
+  | g b clause name -> match name with
     | _ when checked_move b name          -> true
     | _ when taken_among g clause name 0  -> true
     | _ when not_kind b clause tree_apply -> false
@@ -177,9 +177,9 @@ let lower_unit : bytes -> bytes -> ending -> u32 :=
   | g b last -> (
     let rows     := row_record (instance_count g + 1);
     let declared := declared_count g * 28;
-    let nodes    := load_word b 20;
+    let nodes    := load_word b node_cursor;
     let marks    := first_kept + rows + declared;
-    let kept     := alloc (marks + (nodes - syntax_node_base) / 20);
+    let kept     := alloc (marks + (nodes - syntax_node_base) / node_width);
     let _        := store_word kept 0  rows;
     let _        := store_word kept 4  declared;
     let _        := store_word kept 8  nodes;
@@ -290,8 +290,29 @@ let move_marks : bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
             | 0 -> 0
             | _ -> note_construction g node template
         );
-      move_marks g b kept (node + 20) (at + 1) back
+      move_marks g b kept (next_node node) (at + 1) back
     )
+
+let crowded_body : bytes -> bool :=
+  | g -> match load_word g 4 with
+    | reason when reason = exceeded_variables -> true
+    | reason -> reason = exceeded_groups
+
+let split_for_limit : bytes -> u32 :=
+  | g -> match generation_verdict g = generation_limit with
+    | false -> stop_splitting
+    | true  -> match load_word g 4 with
+      | reason when reason = exceeded_variables -> split_pipeline
+      | reason when reason = exceeded_groups    -> split_returning
+      | _                                       -> stop_splitting
+
+let split_inner : u32 := 2
+
+let split_pipeline : u32 := 3
+
+let split_returning : u32 := 4
+
+let stop_splitting : u32 := 5
 
 // Whether the run recorded new place demands or ended with a move that the next one may
 // allow. Each retry adds at least one row, so the table limits end the runs too.
@@ -305,16 +326,16 @@ let note_taken : bytes -> bytes -> u32 -> bool :=
     let _ := clear_registers g (generate_taken_base + 4) (generate_taken_base + 12);
     let crowded := match generation_verdict g = generation_limit with
       | false -> false
-      | true  -> match true with
-        | _ when asks_workers g      -> false
-        | _ when taken_among g 0 2 0 -> false
-        | _ when load_word g 4 = exceeded_variables -> true
-        | _                                         -> load_word g 4 = exceeded_groups;
+      | true  -> match asks_workers g with
+        | true  -> false
+        | false -> match taken_among g 0 split_inner 0 with
+          | true  -> false
+          | false -> crowded_body g;
     let clause := match function with
       | 0 -> 0
       | _ when name - keeps_choice < row_words + 1 -> function
       | _                                          -> held_code g b (function - 1);
-    match true with
+    match place_start with
       | _ when place_start < place_cnt -> (
         let _ := store_word g (generate_demand_base + 4) place_cnt;
         true
@@ -323,7 +344,7 @@ let note_taken : bytes -> bytes -> u32 -> bool :=
       | _ when count = generate_taken_limit   -> false
       | _ when crowded    -> match parts_early g with
         | false -> add_pair g generate_taken_base 0 1
-        | true  -> add_pair g generate_taken_base 0 2
+        | true  -> add_pair g generate_taken_base 0 split_inner
       | _ when 0 < clause -> match taken_among g clause name 0 with
         | false -> (
           let _ := add_pair g generate_taken_base clause name;
@@ -353,13 +374,13 @@ let parts_early : bytes -> bool :=
 
 // Whether that did not suffice, so a sequence that ends no body has early parts too.
 let parts_inside : bytes -> bool :=
-  | g -> match taken_among g 0 2 0 with
+  | g -> match taken_among g 0 split_inner 0 with
     | false -> false
-    | true  -> opposite (taken_among g 0 5 0)
+    | true  -> opposite (taken_among g 0 stop_splitting 0)
 
 // Only the last attempt can add returning calls and tracking cells.
 let returning_parts : bytes -> bool :=
-  | g -> match taken_among g 0 4 0 with
+  | g -> match taken_among g 0 split_returning 0 with
     | false -> false
     | true  -> parts_inside g
 
@@ -369,12 +390,10 @@ let gives_up : bytes -> bool :=
   | g -> match parts_inside g with
     | false -> false
     | true  -> (
-      let next := match true with
-        | _ when taken_among g 0 4 0 -> 5
-        | _ when taken_among g 0 3 0 -> 4
-        | _ when opposite (generation_verdict g = generation_limit) -> 5
-        | _ when load_word g 4 = exceeded_variables                 -> 3
-        | _ when load_word g 4 = exceeded_groups -> 4
-        | _                                      -> 5;
+      let next := match taken_among g 0 split_returning 0 with
+        | true  -> stop_splitting
+        | false -> match taken_among g 0 split_pipeline 0 with
+          | true  -> split_returning
+          | false -> split_for_limit g;
       add_pair g generate_taken_base 0 next
     )
