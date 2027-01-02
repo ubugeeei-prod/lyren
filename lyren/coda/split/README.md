@@ -54,7 +54,9 @@ the caller may need it:
 
 Everything else that a caller and its callee agree on is a word at a fixed place or
 follows from the type alone. The [provider in place](../providers.md#the-word-of-the-provider-in-place)
-is such a word: an object always reads it, since the scope can be in another one.
+is such a word: an object always reads it, since the scope can be in another one. A refined
+or linear type becomes [the type below it](../bare_types.lyr) in every object of a program,
+also in one without `main`.
 
 A canonical dictionary has a second lookup key, the head of its type.
 A client of `max` asks for `ord` through the signature. This also selects
