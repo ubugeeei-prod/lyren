@@ -95,11 +95,13 @@ interface does not distinguish search vs. queue protocols — supply the right h
 
 ## Optional offline rule search (`search.html`)
 
-Build the [search handler](../std/web/search_target.md) as Wasm. Expand
-`reader/control.lyr` alone with the [template expander](../compiler/macros/) (stays within
-the `32,768`-byte expansion limit). Join in order with `bash .x/join.sh`: expanded control
-library, `DOC4`, `reader/{input,parse,render}.lyr`, `wasm.lyr`, `connection.lyr`,
-`reader/search.lyr`. Run the document source filter, compile with C0, and link natively.
+Build the [search handler](../std/web/search_target.md) as Wasm. The
+[search panel](controls/search.lyr) includes the offline notice, the hidden
+search field and the initial result count. Check it with
+`lyr check lyren/book/controls/search.lyr`. After boot, join these files in order
+with `bash .x/join.sh` starting with `controls/search.lyr`, then `DOC4`,
+`reader/{input,parse,render}.lyr`, `wasm.lyr`, `connection.lyr` and
+`reader/search.lyr`. Run the document source filter, compile with C0 and link natively.
 
 Feed stdin with three parts: decimal Wasm byte length (`1`–`6` digits, no padding, LF; max
 `262,144` bytes), exact module bytes, and complete draft HTML -> save stdout as
