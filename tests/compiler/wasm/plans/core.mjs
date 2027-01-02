@@ -1,5 +1,6 @@
 // The steps of the core profile, on the module that lyr build --wasm-core --js writes.
-// The host and the guest take turns in one call, so a step may run inside another one.
+// A slice lives as long as a callback, so later steps run inside an earlier one.
+import assert from 'node:assert/strict'
 import { actionOf, readTrace, refusing } from './adapter.mjs'
 
 // Only the arithmetic of the host needs to see the interval. A plan
@@ -31,12 +32,14 @@ export function coreProfile({ instantiate, withSlice, wasm, tagColumn }) {
   return async (fields, place) => {
     const words = readTrace(fields.get('trace'))
     const lines = []
-    let next = 0, inGuest, tag, sampled
+    let next = 0, inGuest, tag, sampled, raw, view, lent, loan, result
 
-    // Give the host an answer of the guest with another tag in it.
+    // Give the host an answer of the guest with another tag in it. Keep the exports
+    // that the host hides, for an application that has a view of its own.
     const { instantiate: original } = WebAssembly
     WebAssembly.instantiate = async (...args) => {
       const { exports } = await original(...args)
+      raw = exports
       const sample = (...given) => {
         const columns = exports.sample(...given)
         if (tag !== undefined) columns[tagColumn] = tag
@@ -56,24 +59,88 @@ export function coreProfile({ instantiate, withSlice, wasm, tagColumn }) {
     }
 
     const actions = {
-      // Lend three words in place. The guest keeps them until the step return.
+      // Lend three words in place to the steps behind this one, up to a return.
       lend() {
-        withSlice(app, 'u32', 3, xs => {
-          xs.copyFrom([20, 30, 40])
-          inGuest = () => follow('return')
-          const { value } = app.total(xs)
-          lines.push('the guest read ' + value)
+        withSlice(app, 'u32', numbers.length, xs => {
+          xs.copyFrom(numbers)
+          lent = xs
+          follow('return')
         })
       },
-      return() {},
-      reenter() {
-        try {
-          app.total([1, 2, 3])
-        } catch (error) {
-          refusing(/^Cannot reenter this Wasm instance$/, error)
-        }
-        lines.push('the guest was entered again')
+      return() {
+        lines.push('the guest read ' + app.total(lent).value)
       },
+      // The guest has the words while the host calls it again.
+      reenter() {
+        inGuest = () => {
+          try {
+            app.total([1, 2, 3])
+          } catch (error) {
+            refusing(/^Cannot reenter this Wasm instance$/, error)
+          }
+          lines.push('the guest was entered again')
+        }
+        app.total(lent)
+      },
+
+      return_borrow() {
+        loan = app.borrowed(lent)
+      },
+      last_use() {
+        lines.push('the loan ends with ' + loan.get(loan.length - 1))
+        loan.release()
+      },
+      overwrite() {
+        try {
+          lent.set(0, 1)
+        } catch (error) {
+          refusing(/^Slice is still on loan$/, error)
+        }
+        lines.push('the host wrote ' + lent.get(0))
+      },
+
+      // The step call writes the words there in reverse. Where the host refuses the
+      // place, it refuses this step.
+      place_result_over_input() {
+        result = { slice: lent, at: place.at }
+      },
+      place_result_beside_input() {
+        const { at } = place
+        withSlice(app, 'u32', numbers.length, slice => {
+          result = { slice, at }
+          follow()
+        })
+      },
+      call() {
+        const { slice, at } = result
+        try {
+          app.turned(lent, slice)
+        } catch (error) {
+          place.at = at
+          refusing(/^Result storage overlaps an input$/, error)
+        }
+        lines.push('the guest wrote ' + numbers.map((_, i) => slice.get(i)).join(' '))
+      },
+
+      // The application looks at the words itself and gives its view to a call.
+      view() {
+        const [base] = raw.host_buffer()
+        view = new Uint32Array(raw.memory.buffer, base >>> 0, numbers.length)
+        view.set(numbers)
+      },
+      grow() {
+        const { byteLength } = raw.memory.buffer
+        app.grow(byteLength / Uint32Array.BYTES_PER_ELEMENT)
+        assert.ok(raw.memory.buffer.byteLength > byteLength)
+      },
+      reuse_view() {
+        try {
+          lines.push('the guest read ' + app.total(view).value)
+        } catch (error) {
+          refusing(/^The view has lost its bytes$/, error)
+        }
+      },
+
       sample() {},
       tag_(number) {
         tag = Number(number)
@@ -101,3 +168,5 @@ export function coreProfile({ instantiate, withSlice, wasm, tagColumn }) {
     return lines
   }
 }
+
+const numbers = [20, 30, 40]
