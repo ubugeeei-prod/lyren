@@ -1,0 +1,161 @@
+// The default task checks the exact inputs of the reviewed reference proof.
+// Only the replay task starts Lean. It uses a fresh search path for imports.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, option, some),
+  result.(err, ok),
+  task.(async),
+  text.(str, string),
+)
+let env.std.(
+  fs,
+  host.(
+    argument, command, exit, failure, in_directory, print, print_error, success, tool,
+    with_argument, with_environment, with_variable,
+  ),
+  process, text,
+)
+
+let root : str := "tests/dependent/reference"
+
+let main : () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom :=
+  | () -> match output (inputs ()) with
+    | some ids when text.trim (string.view ids) = text.trim pins ->
+      match (argument 0, argument 1) with
+        | (none, none) -> (
+          let _ := print "Predicative reference inputs match. Lean was not run.\n";
+          success
+        )
+        | (some mode, none) when string.view mode = "replay" -> replay ()
+        | _ -> refused "Expected no arguments or replay"
+    | _ -> refused "Stale reference inputs. Review lean-toolchain and the three modules"
+
+let refused : ref string -> exit / io, alloc, fail oom :=
+  | why -> (
+    let _ := print_error "reference: ${why}\n";
+    failure 1
+  )
+
+let output : command -> option string / async, process, alloc, fail oom :=
+  | cmd -> match process.output cmd with
+    | ok done when done.status = 0 -> some done.text
+    | _                            -> none
+
+// Git blobs of lean-toolchain, scope, equations and rules, in import order.
+let pins := raw """
+  071e506ade28875bddb48c370ce9eebcbcb8d133b72725a151415ddffbb6442a
+  520c379d7c46ee44c2f24866c28fb227e1daec655ab2f2988b17ec51abeb9cad
+  99e8872485b6e71b4176d10f7ea4c70a3cda2e3e11b354e28ba579a466db9997
+  fdbf5e2b6643ab490578cc84441e8c88ab3778b2dfd2fbf3885d67352152f996
+  """
+
+let inputs : () -> command / alloc, fail oom :=
+  | () ->
+    tool "git"
+      |> with_argument "hash-object"
+      |> with_argument "--no-filters"
+      |> with_argument "--"
+      |> with_argument "lean-toolchain"
+      |> with_argument "scope.lean"
+      |> with_argument "equations.lean"
+      |> with_argument "rules.lean"
+      |> inside
+
+let replay : () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom :=
+  | () -> (
+    let version :=
+      tool "lean"
+        |> with_argument "--version"
+        |> inside;
+    match output version with
+      | some row when pinned (string.view row) -> fresh ()
+      | _ -> refused "Put the Lean 4.30.0 release or Elan on PATH"
+  )
+
+let inside : command -> command / alloc, fail oom :=
+  | cmd ->
+    cmd
+      |> with_environment
+      |> in_directory "${root}"
+
+let pinned : str -> bool :=
+  | row -> match text.drop_start "Lean (version 4.30.0, " row with
+    | some tail -> match text.cut ", commit " (text.trim tail) with
+      | some (_, "d024af099ca4bf2c86f649261ebf59565dc8c622, Release)") -> true
+      | _                                                              -> false
+    | _         -> false
+
+let fresh : () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom :=
+  | () -> (
+    let make :=
+      tool "mktemp"
+        |> with_argument "-d"
+        |> with_argument ".work/ref.XXXXXXXX";
+    match output make with
+      | none -> refused "Cannot make the reference output directory"
+      | some line -> (
+        let dir    := text.trim (string.view line);
+        let status := modules "../../../${dir}";
+        let _      := fs.remove_dir_all "${dir}";
+        status
+      )
+  )
+
+let modules : ref string -> exit / async, fs.read, io, process, alloc, fail oom :=
+  | dir -> match checked dir "scope" with
+    | false -> refused "Check scope.lean"
+    | true  -> match checked dir "equations" with
+      | false -> refused "Check equations.lean"
+      | true  -> match checked dir "rules" with
+        | false -> refused "Check rules.lean"
+        | true  -> success
+
+let checked :
+  ref string -> str -> bool / async, fs.read, io, process, alloc, fail oom :=
+  | dir name -> (
+    match fs.read_to_string "${root}/${name}.lean" with
+      | err _  -> false
+      | ok src -> (
+        let (n, expected) := text.lines declaration (0, "") (string.view src);
+        match process.output (compile dir name) with
+          | ok done when done.status = 0 ∧ n > 0 ∧ done.text = expected -> (
+            let _ := print "${name}: ${n} declarations without axiom dependencies\n";
+            true
+          )
+          | ok done -> (
+            let _ := print_error "${done.text}";
+            false
+          )
+          | err _   -> false
+      )
+  )
+
+let compile : ref string -> str -> command / alloc, fail oom :=
+  | dir name ->
+    compiler ()
+      |> with_argument "${dir}/${name}.olean"
+      |> with_argument "${name}.lean"
+      |> with_variable "LEAN_PATH" dir
+      |> inside
+
+let compiler : () -> command / alloc, fail oom :=
+  | () ->
+    tool "lean"
+      |> with_argument "-j"
+      |> with_argument "1"
+      |> with_argument "-DwarningAsError=true"
+      |> with_argument "-o"
+
+// Require each requested name, in order, and no other output. A successful
+// Lean exit alone also admits declarations depending on axioms.
+let declaration : (u32, string) -> str -> (u32, string) / alloc, fail oom :=
+  | state row -> match text.drop_start "#print axioms " row with
+    | none -> state
+    | some name -> (
+      let (count, log) := state;
+      (count + 1, "${log}'Lyren.${name}' does not depend on any axioms\n")
+    )

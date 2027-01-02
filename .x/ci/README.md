@@ -94,6 +94,36 @@ The task uses the current driver. It does not fetch history or establish
 that a particular commit contained the recorded blobs. For the original
 driver and proof inputs, follow the [pinned replay procedure](../../lyren/.x/spec/41-semantics.md#replaying-the-octet-fragment).
 
+## Predicative reference proofs
+
+`./x reference_audit --jobs 1` checks the Git blob IDs of the
+[toolchain and three Lean modules](../../tests/dependent/reference/README.md)
+against the reviewed inputs in [reference.lyr](reference.lyr). Both `ci`
+and `ci_checks` run this offline step. Precheck selects it on changes to
+the inputs, the runner or the root tasks. Passing this step establishes
+input identity only. It neither installs nor runs Lean.
+
+Use `./x reference_replay --jobs 1` with Elan or the Lean 4.30.0 release
+on PATH to check the proof itself. The task checks the release commit,
+builds the modules in import order with a fresh output directory, and
+treats warnings as errors. Each `#print axioms` line must give exactly
+the named declaration with no axiom dependencies. Lean can exit with
+success even when a declaration depends on an axiom.
+
+Review changes to the model and its coverage together. Run the
+[module commands](../../tests/dependent/reference/README.md) first and
+check that all public theorems have a matching `#print axioms`. Compare
+the following output with `pins` before updating the affected lines.
+Run both tasks again after updating the pins.
+
+```sh
+git -C tests/dependent/reference hash-object --no-filters -- \
+  lean-toolchain scope.lean equations.lean rules.lean
+```
+
+The proofs cover the stated structural rules. They give no evidence for
+the production checker or the octet claims above.
+
 ## Sizes of WebAssembly
 
 [wasm_sizes.lyr](wasm_sizes.lyr) is the step `wasm_sizes`. It builds the
