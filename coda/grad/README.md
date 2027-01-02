@@ -62,7 +62,7 @@ $T/coda_dis < .work/before.cw | $T/grad_flatten | $T/grad_settle |
 | [grad_settle](settle_main.lyr) | Turns that into Coda |
 
 The programs are three because one would have more nodes than a
-[unit](../../lyren/build/next.md) can. They are in the full dialect, so the
+[unit](../../lyren/build/commands.md) can. They are in the full dialect, so the
 [package](.config.lyr) needs the profile `native`, and a `lyr build` of everything leaves
 them out. `grad_derive` has more steps than the checker takes at once, so `lyr` checks its
 files one by one.

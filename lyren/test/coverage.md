@@ -2,8 +2,8 @@
 
 [Tests](README.md)
 
-`lyr test --coverage TARGET...` runs suites in [S0](README.md) or in the
-[full dialect](#the-full-dialect) and shows which branches of the code under test none of
+`lyr test --coverage TARGET...` runs suites in [S0](README.md) or in
+[Lyren](#lyren) and shows which branches of the code under test none of
 them took. Take [the package store](../../tests/coverage/store/):
 
 ```text
@@ -54,12 +54,12 @@ libraries, so it counts its own functions, but never the cases of `env.test`. Th
 files of a suite have probes too and no line in the report. A file that no suite of the
 command links does not appear, so it is missing from the numbers.
 
-A library in the full dialect never counts for a suite in S0. The suite runs what
+A Lyren library never counts for a suite in S0. The suite runs what
 [next_module](../modules/README.md) wrote for it, and that has other branches than the
-source. Give the library a suite in [its own dialect](#the-full-dialect), as
+source. Give the library a suite in [its own dialect](#lyren), as
 [cmp](../std/order/.config.lyr) has one.
 
-## The full dialect
+## Lyren
 
 A suite of [`env.std.testing`](../std/testing.md) gives the same report, also next to
 suites in S0. [shelf](../../tests/coverage/full/shelf/) has two for one package:
@@ -117,7 +117,7 @@ calls of a routine that writes each case once. [coverage.lyr](../compiler/inspec
 joins what the suites wrote. All suites of the standard library together take about a
 second.
 
-In the full dialect the source stays as it is, and the compiler puts the calls into the
+In Lyren the source stays as it is, and the compiler puts the calls into the
 program. The body of each clause begins with one. It writes the place of the body in the
 source to stream 99, but only when the program comes there for the first time. From then on
 it costs one load: a loop of 300,000,000 turns with two clauses each takes 554 ms under
@@ -140,6 +140,6 @@ parser and compares them with these places.
 - An expanded suite in S0 has at most 16,384 cases. The probes take fuel and space, so a suite
   close to another [limit](../build/README.md#limits-of-a-target) can fail only here. One
   that asks for 15 MiB of memory has 16 KiB less.
-- A program in the full dialect must leave stream 99 alone. It would get that number only
+- A program in Lyren must leave stream 99 alone. It would get that number only
   for its 97th open file.
 - A case that is taken says nothing about what the suite expects of it.

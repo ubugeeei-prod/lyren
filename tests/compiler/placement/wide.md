@@ -46,7 +46,7 @@ owners_past and 1004 for row_held.
 
 After [building the toolchain](../../../README.md#get-started), run this from
 the repository root to exercise the [pipeline split](../../../lyren/generate/parts.md)
-in rows_intervening. [`--generator`](../../../lyren/build/next.md#native-programs)
+in rows_intervening. [`--generator`](../../../lyren/build/commands.md#native-programs)
 selects the generator.
 
 ```sh

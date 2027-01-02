@@ -16,7 +16,7 @@ segment below it and a missing source.
 ## Write a rule
 
 `lyr run tabs` builds the rule for the build host, Darwin arm64 or Linux
-x86-64, with the packaged compiler. The [usual dialect selection](../build/next.md#dialects)
+x86-64, with the packaged compiler. The [usual dialect selection](../build/commands.md#dialects)
 applies to the rule file. For example, [this Full rule](../build/tests/rules/full/tabs.lyr)
 uses buffered input and remembers which field is in progress across reads.
 The driver recompiles the rule and its imports before checking clean file keys.

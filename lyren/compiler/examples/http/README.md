@@ -2,7 +2,7 @@
 
 [Examples](../README.md)
 
-A server that keeps notes in memory, written in the [full dialect](../../../build/next.md)
+A server that keeps notes in memory, written in the [full dialect](../../../build/commands.md)
 to see how far the language carries a program of this kind. It speaks HTTP/1.1 with
 connections that stay open, on 127.0.0.1 alone.
 

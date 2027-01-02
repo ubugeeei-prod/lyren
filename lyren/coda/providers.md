@@ -101,7 +101,7 @@ Plain words are numbers, `bool` and tuples, records, options and results of them
 matter which provider served a request, since all of them take the blocks of one heap. So the
 rule asks for no proof that a tree lies in one arena alone: a node from the heap of the
 program ends with the function as well. Anything else goes the old way, and so do a library, a
-command, a world and the objects of a [separate build](../build/next.md#modules-and-files).
+command, a world and the objects of a [separate build](../build/commands.md#modules-and-files).
 
 ### Open and close
 
@@ -184,7 +184,7 @@ whose result or failure can hold a provider or a function, is refused as
 takes in a constant with a second `arena` and one that holds providers in an array.
 
 Such a constant has its counter in the request header of the program. In a
-[separate build](../build/next.md#modules-and-files) the object of its module holds the
+[separate build](../build/commands.md#modules-and-files) the object of its module holds the
 counter instead, in front of its texts, for at most 16 of them. No text is looked up
 there, since the program writes the counter. An object whose code reaches the arena of
 another module is refused as `unsupported memory`, and a 17th arena stops at

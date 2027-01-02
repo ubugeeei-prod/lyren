@@ -114,7 +114,7 @@ supply the route, departure, duration, fare and page letters. The schedule,
 booking desk and boarding pass borrow the same voyage record. Its executable
 writes five book records to stdout. The renderer reads them through the same
 parser as Harbor. The workspace defaults to S0, so select the
-[full dialect](../../build/next.md#dialects) for the producer. Its import
+[full dialect](../../build/commands.md#dialects) for the producer. Its import
 brings in the host library. From the [scratch directory](#assemble-and-run),
 build it beside the browser with the packed driver.
 

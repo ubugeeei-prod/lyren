@@ -135,7 +135,7 @@ A function may `spawn` outside of any `with scope` in it. Then each call gives t
 | A task that takes a loan, or a function, future or other value that may hold one | `unsupported region`. Move the value into the task or await it in the scope of the owner |
 | A task that allocates, or takes what an arena may serve, where an arena inside the scope serves the call or a name | `unclear region` |
 | A result that is a task | `unclear region` |
-| Any such function in a program that needs [separate compilation](../build/next.md) | Refused by `next_split`, since an interface has only the type |
+| Any such function in a program that needs [separate compilation](../build/commands.md) | Refused by `next_split`, since an interface has only the type |
 
 Examples: [EFF.TASK.892–897 and 907–909](../.x/tests/effects/tasks/retention.lyr). 894 to 896 need an environment with a fixed number of slots, which nothing provides yet.
 

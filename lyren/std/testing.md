@@ -70,9 +70,9 @@ ones, [none.lyr](../../tests/stdlib/testing/none.lyr) has no case, and
 [effects.lyr](../../tests/stdlib/testing/effects.lyr) has a state and a failure. The
 [transcript](../../tests/stdlib/testing/transcript.txt) shows what they print.
 
-`lyr test --coverage` shows which [branches](../test/coverage.md#the-full-dialect) of
+`lyr test --coverage` shows which [branches](../test/coverage.md#lyren) of
 the code under test no case takes, and `lyr test --mutate` which
-[changes](../test/mutation.md#the-full-dialect) of it no case notices. The coverage is that
+[changes](../test/mutation.md#lyren) of it no case notices. The coverage is that
 of the native program, so a case can read files and wait for tasks. The changes run in the
 evaluator. One that comes to a limit there gets a native program.
 

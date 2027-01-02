@@ -10,7 +10,7 @@ Open [read.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/encod
 
 The same rule leads from `env.std.compress.deflate` to [compress/deflate.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/compress/deflate.lyr).
 
-Keep the files in place for the first run. The [driver](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md) consults the enclosing configuration unless you explicitly select a dialect.
+Keep the files in place for the first run. The [driver](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md) consults the enclosing configuration unless you explicitly select a dialect.
 
 ## Run the round trip {#run}
 

@@ -102,7 +102,7 @@ dispatch loop. The backend needs no external code generator.
   flushing the rest and still pays its own fuel charge. The preceding
   segment checked the slot. A marked target, constant or empty cache
   keeps the checked pop from memory.
-* A program [without a limit](../../../build/next.md#steps) charges nothing. `CMP XZR,XZR`
+* A program [without a limit](../../../build/commands.md#steps) charges nothing. `CMP XZR,XZR`
   stands for each `SUBS` below and sets the flags that the next check expects.
 * Otherwise every B0 instruction spends one fuel unit, including Halt. The program has
   5,000,000,000 of them for each MiB of its memory. A cached Zero or

@@ -9,7 +9,7 @@
 | Synchronous JS caller | [`--wasm-core --js`](web/core.md#use-the-generated-module) | `await instantiate()` and the methods in `Core` |
 | Async JS caller | [`--wasm-poll --js`](web/poll.md) or [`--wasm-jspi --js`](web/jspi.md) | The ES module's `run` and the callbacks in its `.d.ts` |
 | Custom host | [`--wasm-core`](web/core.md) or [`--wasm-poll`](web/poll.md#generate-wasm-and-drive-it-yourself) | Raw Wasm exports and optional `--types` declarations from the same build |
-| Separately built component consumer | [`--world WIT`](next.md#components) | The exports of an explicitly versioned WIT world |
+| Separately built component consumer | [`--world WIT`](commands.md#components) | The exports of an explicitly versioned WIT world |
 
 Ship generated JS, declarations, any Worker script and Wasm together.
 The JS API hides the calling convention. You can
@@ -18,7 +18,7 @@ mode, callback signatures and any JSPI result type match.
 A custom host depends on the experimental ABI of a particular build.
 Regenerate its bindings and test the host when rebuilding.
 For a separately versioned interface, check the
-[types supported by the component builder](next.md#components) first.
+[types supported by the component builder](commands.md#components) first.
 See the [WebAssembly profiles in the specification](../.x/spec/35-abi.md#webassembly).
 
 Use [`lyr build --wasm-core`](web/core.md) when your application owns the
@@ -35,7 +35,7 @@ the JSON identifies the map format only. Compare `buildId` with the
 [`lyren.build` custom section](web/core.md#compatibility) before calling.
 
 Use [`lyr build --wasm-poll`](web/poll.md) for async programs
-in the full dialect. It emits a core module, optionally with JavaScript and
+in Lyren. It emits a core module, optionally with JavaScript and
 TypeScript declarations. Add [`--workers`](web/workers.md) for parallel
 tasks and Atomics-backed locks.
 For a single loop that waits for numeric callbacks on the Wasm stack,
@@ -45,7 +45,7 @@ see [`--wasm-jspi`](web/jspi.md).
 
 Run lyr build //app:main --profile wasip1 in a new project. All four
 profiles use the .wasm suffix. Select one by its name in .config.lyr.
-A target in the full dialect takes [another way](#the-full-dialect), and
+A target in Lyren takes [another way](#lyren), and
 the rest of this section is about S0.
 
 | Name | Output | Required host |
@@ -80,12 +80,12 @@ let small := profile (name := "small", backend := wasip3 (), optimize := true)
 ~~~
 
 These profiles make commands. A component with functions for other programs comes from
-[`lyr build --world`](next.md#components), which needs the full dialect. So does one that
+[`lyr build --world`](commands.md#components), which needs Lyren. So does one that
 answers HTTP requests: a program that calls `http.serve` is a command with its own port in
 each of these profiles, and a world that exports `wasi:http/handler` makes [a component for
 `wasmtime serve`](../std/http.md#behind-a-host-of-wasi) of the same `app`.
 
-### The full dialect
+### Lyren
 
 Native and WASI commands use the same [splice expansion](../cli/spliced.lyr).
 The driver checks the expanded tree before lowering it. If expansion or direct
@@ -94,7 +94,7 @@ The [staged command](../../tests/compiler/wasm/commands/spliced.lyr) uses a loca
 `comptime` value twice. The [test](../../.x/command_tests.lyr) expects
 `42` from all three WASI profiles, the host and the reference evaluator.
 
-A target whose source is in the [full dialect](next.md) builds with a `wasip1`, a `wasip2`
+A target whose source is in [Lyren](commands.md) builds with a `wasip1`, a `wasip2`
 and a `wasip3` profile. No task, no adapter and no other tool is needed for any, and
 `optimize` changes nothing, for there is only one way. [`next_coda`](../coda/README.md) lowers the
 program itself if it can, and the line of the build ends in `through Coda` then. Any other

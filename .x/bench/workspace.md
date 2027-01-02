@@ -31,7 +31,7 @@ printf '%s\n' "$n" | lyr exec --dialect full "$probe" > "$d/input.cpio"
 printf '%s\n' "$n" | lyr --ai exec --dialect full "$probe" -- --ai | cmp - "$d/input.cpio"
 ```
 
-The first `--ai` formats driver errors as JSON; the [native program](../../lyren/build/next.md#native-programs) needs `-- --ai` for JSON on bad counts (reproducing [diagnostics.lyr](../../lyren/build/diagnostics.lyr)). Verify status 1, empty stdout and exact error text for `'9\n'`, `'1001\n'`, `'010\n'`, `'10'`, `'10\nx'` (plain: `lyr: The tool stopped early.`; JSON: `{"severity":"error","code":"CLI","message":"The tool stopped early.","hint":"Run lyr --help for command usage."}`).
+The first `--ai` formats driver errors as JSON; the [native program](../../lyren/build/commands.md#native-programs) needs `-- --ai` for JSON on bad counts (reproducing [diagnostics.lyr](../../lyren/build/diagnostics.lyr)). Verify status 1, empty stdout and exact error text for `'9\n'`, `'1001\n'`, `'010\n'`, `'10'`, `'10\nx'` (plain: `lyr: The tool stopped early.`; JSON: `{"severity":"error","code":"CLI","message":"The tool stopped early.","hint":"Run lyr --help for command usage."}`).
 
 Unpack with `/usr/bin/tar -xf "$d/input.cpio" -C "$d/tree"` and verify `N + G + 1` configs and `2N + G + 1` files (`1,011` and `2,011` at `N = 1000`), then time `lyr build //app:main` (`TIMEFMT='%*E real %M peak'`) across:
 

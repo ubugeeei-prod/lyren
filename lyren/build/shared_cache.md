@@ -118,7 +118,7 @@ local compilation; checking existing local B0s still uses op `52`).
 
 [shared_cache.lyr](shared_cache.lyr) handles S0 `B`/`T` targets: `A = SHA-256("lyren-b0-v1\0" || len_u32_le(label) || label || product_inputs)`
 where [product inputs](body_keys.lyr) include plan, framed sources, tool IDs, and for
-mixed targets full-dialect sources + [translation tools](written.lyr).
+mixed targets Lyren sources + [translation tools](written.lyr).
 
 Shared directories require an absolute path with trusted parents, atomic rename, and mode
 `0600` files: file `A` holds `64`-byte lowercase hex `SHA-256(A_ascii || B0)` followed by
@@ -148,7 +148,7 @@ ordinary local keys; revoking needs generation/policy checks under the install l
 
 ## One source capture per action
 
-[workspace.lyr](workspace.lyr) captures framed S0 sources, joined full-dialect modules,
+[workspace.lyr](workspace.lyr) captures framed S0 sources, joined Lyren modules,
 and file maps once per action for keying; on miss, [written.lyr](written.lyr) lowers from
 that captured text without re-reading disk. `publish_pinned` in
 [shared_cache.lyr](../../tests/dependent/shared_cache.lyr) binds publication to one

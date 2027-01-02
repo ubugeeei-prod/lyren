@@ -372,7 +372,7 @@ At the [repository root](#get-started), use `"$lyr"` in place of `lyr`.
 | `lyr build FILE.lyr` | Compile a Lyren program to a native executable |
 | `lyr test FILE.lyr` | Run a test suite |
 | `lyr fmt --write FILE` | Format a file in place |
-| `lyr fix --write FILE` | Add missing [imports](lyren/build/next.md#missing-imports) to a file |
+| `lyr fix --write FILE` | Add missing [imports](lyren/build/commands.md#missing-imports) to a file |
 | `lyr expand FILE` | Show what its [macros and operators](lyren/elaborate/expansions.md) stand for |
 | `lyr complete LINE COLUMN FILE` | Show in-scope [completions](lyren/lsp/completion.md) for a name |
 | `lyr reparse OLD NEW` | Show which declarations an [edit leaves alone](lyren/syntax/reread.md) |
@@ -384,13 +384,13 @@ At the [repository root](#get-started), use `"$lyr"` in place of `lyr`.
 
 | Part | How to select it | What it does |
 | --- | --- | --- |
-| [Lyren](lyren/build/next.md) | Default, or `dialect := full` inside an S0 project | Check, evaluate or compile programs like the packet parser. |
+| [Lyren](lyren/build/commands.md) | Default, or `dialect := full` inside an S0 project | Check, evaluate or compile programs like the packet parser. |
 | [Dependent checker](lyren/compiler/dependent/README.md) | `lyr check --dependent FILE` | Check types and proofs, including cubical paths. |
 | [Bootstrap](lyren/.x/spec/s0/README.md) | `dialect := s0` | Rebuild the compiler and the tools that still require S0. |
 
-You can [override the package dialect](lyren/build/next.md#dialects) with
+You can [override the package dialect](lyren/build/commands.md#dialects) with
 `--dialect full` or `--dialect s0`. A file can pass `check` and still be
-[unsupported](lyren/build/next.md#tests) by the evaluator or compiler.
+[unsupported](lyren/build/commands.md#tests) by the evaluator or compiler.
 
 The [template queue](lyren/compiler/macros/queue/slots.lyr),
 [reactive graph](lyren/std/reactive/signal.lyr), [cache policy](lyren/std/web/policy/cache.lyr)

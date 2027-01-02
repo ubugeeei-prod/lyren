@@ -89,7 +89,7 @@ Check the execution requirements of each module separately. For example,
 
 `let env.std.sized.(len)` needs no file because the stages provide [general `len`](../elaborate/slices.md#general-length).
 
-`lyr` [resolves imported module files](../build/next.md#modules-and-files) automatically. Higher-order functions forward callback effects via the effect variable `e` (e.g., `map : (a -> b / e) -> option a -> option b / e`), so a pure callback keeps the pipeline pure while a logging callback requires `/ log`. Inline closures annotate their input types and may capture surrounding bindings (e.g., `option.map (| (x : u32) -> x + n)`):
+`lyr` [resolves imported module files](../build/commands.md#modules-and-files) automatically. Higher-order functions forward callback effects via the effect variable `e` (e.g., `map : (a -> b / e) -> option a -> option b / e`), so a pure callback keeps the pipeline pure while a logging callback requires `/ log`. Inline closures annotate their input types and may capture surrounding bindings (e.g., `option.map (| (x : u32) -> x + n)`):
 
 ```text
 $ cat name.lyr
@@ -217,14 +217,14 @@ helpers and the program together.
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" exec --interpret tests/cli/laws.lyr tests/cli/container_laws.lyr
-"$lyr" exec --native tests/cli/laws.lyr tests/cli/container_laws.lyr
+"$lyr" exec --interpret tests/full/laws.lyr tests/full/container_laws.lyr
+"$lyr" exec --native tests/full/laws.lyr tests/full/container_laws.lyr
 ```
 
-Both runs print the [same nine lines](../../tests/cli/transcript.txt#L578-L601)
+Both runs print the [same nine lines](../../tests/full/transcript.txt#L578-L601)
 from `option keeps` through `first moves`, then `value ()`. The
-[negative case](../../tests/cli/container_narrow.lyr) passes a map that
-must keep the item type. Running `"$lyr" check tests/cli/container_narrow.lyr`
+[negative case](../../tests/full/container_narrow.lyr) passes a map that
+must keep the item type. Running `"$lyr" check tests/full/container_narrow.lyr`
 reports N30 at `adjust` because the law requires a map that can change it.
 
 ## Numbers

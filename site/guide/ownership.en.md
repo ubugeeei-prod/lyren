@@ -109,5 +109,5 @@ In [MEM.OWN.205](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/tests/ow
 [owners.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/owners.lyr) ·
 [N30](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/reject/owners.lyr) ·
 [Transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt) ·
-[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md)
+[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md)
 :::

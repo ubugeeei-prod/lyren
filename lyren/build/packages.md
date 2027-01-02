@@ -92,7 +92,7 @@ same names with the same types. A build with two files for one module stops with
 an import finds both `text.lyr` and `text/text.lyr` in the same directory.
 The second file in that case is `text/text.lyr`.
 
-In the [full dialect](next.md#modules-and-files), an import uses the names
+In [Lyren](commands.md#modules-and-files), an import uses the names
 derived from the path. For each directory and the file, the driver tries
 the literal spelling and these alternatives:
 
@@ -107,7 +107,7 @@ The driver tries all underscores in a component as dashes together, including
 after removing a leading escape. For example, `env._2_fast_ways` finds
 [`2-fast-ways/2-fast-ways.lyr`](../../tests/cli/scopes/near/2-fast-ways/2-fast-ways.lyr).
 It does not enumerate mixtures of dashes and underscores or arbitrary
-punctuation. Name those files explicitly in the [command](next.md#modules-and-files).
+punctuation. Name those files explicitly in the [command](commands.md#modules-and-files).
 
 The [Full name rules](names/names.lyr) supply stem and ASCII run boundaries,
 keyword checks and dash substitution for both directions. The driver keeps
@@ -172,11 +172,10 @@ library offers the names of its root file, passed on or declared.
 An import must meet these conditions.
 
 - The plan contains the file. A dependency in the configuration puts it
-  there, and a file of another package needs a direct one. A target in the
-  [full dialect](next.md#targets-tests-and-compile-time-evaluation) needs it as well.
+  there, and a file of another package needs a direct one. A [Lyren target](commands.md#targets-tests-and-compile-time-evaluation) needs it as well.
   Only its own package and `env.std` need none there, unless a build lowers a `lib` to
   S0, which then also depends on the modules that it names through `env.package`.
-- In the full dialect the source of a library has the dependencies of that library.
+- In Lyren the source of a library has the dependencies of that library.
   A file that is the source of no library has those of the target and of all libraries
   of its package.
 - The [scope](#scopes) of the name reaches the importing file. A name without a scope stays in its own file, and `{super}` reaches the
@@ -184,7 +183,7 @@ An import must meet these conditions.
 - A name that is passed on reaches no further than its own scope.
 
 The linker checks this before C0 and reports `E26` at the name in its file, also
-for a file of the full dialect at its source, not at what `next_module` wrote.
+for a Lyren file at its source, not at what `next_module` wrote.
 Then it closes each file with a header that names its module, as
 [S0](../.x/spec/s0/modules.md) says, and C0 resolves the names. Each file comes right
 after those that it imports, in the order of its
@@ -202,7 +201,7 @@ cases is added to it. That code imports from the module
 `lyr check`, `lyr types`, `lyr run`, `lyr profile` and `lyr test`
 also take a file that no target names, and a [lint task](../lint/README.md)
 takes a rule. `lyr types` and `lyr profile` read S0 and dependent files. For an S0
-file outside a workspace, [select S0](next.md#dialects) with `--dialect s0`.
+file outside a workspace, [select S0](commands.md#dialects) with `--dialect s0`.
 The imports of the file lead to the others. The workspace is the
 one around the file, or else the one around the current directory.
 
@@ -322,7 +321,7 @@ in the same table by earlier passes.
 
 ### Field move contracts
 
-In a full-dialect library, select the names of constant products in its
+In a Lyren library, select the names of constant products in its
 source through the [chapter 18 input](../.x/spec/18-interfaces.md#interface-contracts).
 For example, the [package](tests/grants/kit/.config.lyr) selects
 `stream_contract` from [files.lyr](tests/grants/kit/files.lyr).

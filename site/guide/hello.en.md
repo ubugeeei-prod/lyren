@@ -96,5 +96,5 @@ In [Functions and cases](/learn/functions/), a function chooses which text to pr
 
 :::sources
 [Lyren · Output](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/30-execution.md#output) ·
-[Playground](https://github.com/lyren-lang/lyren/blob/main/lyren/playground/README.md#programs-of-the-full-dialect)
+[Playground](https://github.com/lyren-lang/lyren/blob/main/lyren/playground/README.md#programs-of-lyren)
 :::

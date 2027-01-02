@@ -95,7 +95,7 @@ repository gave, and those of the 524 files below [tests/cli](../../tests/cli), 
 Most of a unit is the library. `map/few` has 0.7 KiB of its own and 29 KiB of four modules,
 and the check of these alone took 95 percent of the time. The answers for them could stay in
 a store, but a program names a small part of a module. So now
-[the driver leaves out](../../lyren/build/next.md#modules-and-files) what the unit does not
+[the driver leaves out](../../lyren/build/commands.md#modules-and-files) what the unit does not
 name, which it did before for units of more than 96 KiB. No store has to know when it is out
 of date.
 

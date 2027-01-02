@@ -359,7 +359,7 @@ that its call needs. [behind.lyr](behind.lyr) gets the ranges, for a file withou
 and for `execve`.
 
 At last `lyr build` makes programs of [named.lyr](named.lyr), [writes.lyr](writes.lyr)
-and [listed.lyr](listed.lyr) in the full dialect. They have to take the way through Coda.
+and [listed.lyr](listed.lyr) in Lyren. They have to take the way through Coda.
 The first one writes a file, adds to it and reads it. The second one names the error of
 a write to a closed descriptor and to a pipe that nobody reads. The third one lists a
 folder and says where a link in it leads.

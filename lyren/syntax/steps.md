@@ -20,7 +20,7 @@ recovered
 
 - A source without errors is never read again, so its columns still mean nothing. That
   leaves `log 1` above `log 2`, which is a complete call. The checker rejects its second
-  input, and [the editor](../lsp/README.md#sources-in-the-full-dialect) then names the `;` as well.
+  input, and [the editor](../lsp/README.md#sources-in-lyren) then names the `;` as well.
 - An update above another step has no error of its own: `x := 1` takes in the line below
   it up to the next `:=`, or up to the end of the group. So a step with a `:=` in front of
   a `:=` or a `)` counts as one with an error.

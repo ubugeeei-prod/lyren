@@ -10,7 +10,7 @@
 
 同じように，`env.std.compress.deflate` の定義は [compress/deflate.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/compress/deflate.lyr) にあります．
 
-まずはファイルを元の場所で実行しましょう．dialect を明示しないと，[ドライバ](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md) はファイルのあるディレクトリから親へと設定を探します．
+まずはファイルを元の場所で実行しましょう．dialect を明示しないと，[ドライバ](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md) はファイルのあるディレクトリから親へと設定を探します．
 
 ## 文字列を往復させる {#run}
 

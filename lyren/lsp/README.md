@@ -26,9 +26,9 @@ UTF-16 character offsets.
 - **Dependent checker limits.** E39 names the limit when the checker records it.
   For example, it distinguishes a walk over a term from kernel replay. A limit
   with no recorded cause keeps the general advice to reduce nesting or input size.
-- **Dialect selection.** Matches [`lyr check`](../build/next.md#dialects): nearest
+- **Dialect selection.** Matches [`lyr check`](../build/commands.md#dialects): nearest
   `.config.lyr` declaring a dialect up to the workspace root. Other sources
-  use the full dialect. Configuration files use S0. The server resolves
+  use Lyren. Configuration files use S0. The server resolves
   `untitled:` from its working directory. It queries the driver via
   [editor.lyr](../cli/editor.lyr) on open and invalidates the choice when
   `.config.lyr` saves. A broken configuration reports its error at the first
@@ -43,7 +43,7 @@ UTF-16 character offsets.
     blocks](../build/docs.md) (up to 4,096 bytes + ellipsis; Markdown-escaped; blank
     `///` separates paragraphs; tabs -> spaces; controls -> U+FFFD; placed directly
     above `let` / `let {pub}`), multi-clause signatures, and *clause k of n* at calls.
-    In the full dialect it shows [the type of each use](pattern_types.md), from what the
+    In Lyren it shows [the type of each use](pattern_types.md), from what the
     checker found. S0 top-level names resolve outside parentheses (E15 uniqueness; local `let` comments
     never shown).
   - `textDocument/definition` jumps to the same declaration or dependent parameter
@@ -73,7 +73,7 @@ terms pass, E67 points at the first use and names the import to add, such as
 `let env.core.bool.(true)`. Snippets without imports keep the checker's
 implicit prelude. The editor does not load other dependent files for this check.
 
-In the full dialect, imports join into [one unit](../build/next.md#units): errors in
+In Lyren, imports join into [one unit](../build/commands.md#units): errors in
 direct imports attach to their import line (`app/greeting.lyr:3:17  error[N30] Expected
 string, found u32`), missing modules report `N31`, and uncomputed `comptime` values
 remain `lyr check`-only.
@@ -89,7 +89,7 @@ changed diagnostic list is published even when the importer has no new edits.
 A configuration save clears this tracking with the dialect cache. The next
 open or accepted change checks the document under its new configuration.
 
-## Sources in the full dialect
+## Sources in Lyren
 
 Syntax errors report missing nodes (zero-width at preceding token end) and bad tokens
 from [lyren/syntax/](../syntax/) ([bars editor
@@ -215,7 +215,7 @@ of a surrogate pair. Otherwise each later answer would be about another text tha
 of the editor. A request that stops the router gets the error `-32603`.
 Same-line edits scan 4 ASCII bytes at a time from nearer of line start or prior edit
 (fits max batch on lines `<= 500` bytes). Built with [join.sh](../../.x/join.sh)
-(`common.lyr`, `response.lyr`; full-dialect [magnitude reader](numerals/numerals.lyr) up
+(`common.lyr`, `response.lyr`; Lyren [magnitude reader](numerals/numerals.lyr) up
 to `2^31`, tested by `lyr test //editor:magnitude_spec`).
 
 - **Filters:** router [server.lyr](server.lyr) (`packet.lyr`, `message.lyr`,
@@ -234,7 +234,7 @@ to `2^31`, tested by `lyr test //editor:magnitude_spec`).
 - **Packet protocol:** LE u32 length + bytes; router takes `(state, phase, json)`
   (`phase 0` start, `phase 1` replay after reply `5 + URI` with 4-byte version +
   snapshot, `phase 255` parse error). Replies `0`/`1`/`2` update lifecycle; `initialize`
-  returns `16 + flags` (`1` Markdown hover, `2` inlay hints, `4` full dialect, `8`
+  returns `16 + flags` (`1` Markdown hover, `2` inlay hints, `4` Lyren, `8`
   related info, `16` client-chosen dialect, `32` nested symbols, `64` [semantic token
   deltas](native/#semantic-tokens) via op `27`).
 - **Host operations:** `3`/`4` exit; `6`/`7`/`8` S0/config (`lyr lsp check`)/dependent

@@ -1,7 +1,7 @@
 # Tests
 
 This page is about suites in [S0](../.x/spec/s0/README.md). A file in the
-[full dialect](../build/next.md#tests) is a suite with
+[full dialect](../build/commands.md#tests) is a suite with
 [env.std.testing](../std/testing.md). `lyr test` takes files of both, and so do
 [branch coverage](#branch-coverage) and [mutation tests](#mutation-tests).
 

@@ -1,6 +1,6 @@
 # Lyren checking
 
-This library checks a complete Lyren tree from [syntax](../syntax/) without executing it, covering the fragment needed by [pure guards](../.x/spec/06-guards.md): typed clauses, nominal types, options, shared and exclusive loans, effects, and ownership. S0, C0, and the [dependent checker](../compiler/dependent/) keep separate rules. [`lyr check`](../build/next.md) runs the filter pipeline on one or more joined files.
+This library checks a complete Lyren tree from [syntax](../syntax/) without executing it, covering the fragment needed by [pure guards](../.x/spec/06-guards.md): typed clauses, nominal types, options, shared and exclusive loans, effects, and ownership. S0, C0, and the [dependent checker](../compiler/dependent/) keep separate rules. [`lyr check`](../build/commands.md) runs the filter pipeline on one or more joined files.
 
 ## Pipeline and filters
 

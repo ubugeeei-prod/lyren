@@ -129,7 +129,7 @@ the [memory-based fuel budget](../bootstrap/b0/README.md#memory) on both linkers
 `LRPE` gets the same budget as the program. All 32 bits set mean no limit: the program then
 has no charge of fuel. On a Mac a `CMP` that sets only the flags and a `NOP` stand in the
 places of the charges, so its layout stays. `lyr` writes that for
-[programs that a user builds](next.md#steps). Another budget is used by [mutation tests](../test/mutation.md#the-full-dialect).
+[programs that a user builds](commands.md#steps). Another budget is used by [mutation tests](../test/mutation.md#lyren).
 
 ### Extra routines
 
@@ -286,7 +286,7 @@ lowers the image and runs [lyr-run](native/tools/darwin_run.lyr) from memory:
   stderr and exit `126` before executing.
 - Resolves `dlsym` stubs into writable memory, then switches pages to `RX` (no W^X).
 - `buffered_flag = 1` adds `16,352`-byte input and `16,384`-byte output buffers (flushed
-  on full/read/exit/trap; write failure exits `1`; `0` for [mutation tests](../test/mutation.md#the-full-dialect),
+  on full/read/exit/trap; write failure exits `1`; `0` for [mutation tests](../test/mutation.md#lyren),
   where `link` supplies buffers). Preserves `NAME`, args, env, streams, exit/signals (only
   `proc_pidpath` differs).
 - Config row keys cover source through lowerer, loader, and `_main`. `lyr --linked CMD`

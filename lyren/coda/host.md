@@ -105,7 +105,7 @@ own two files into them.
 ## In a command of WASI
 
 An `I` behind the `P` of the request asks for a module that becomes a [command of
-WASI](../build/wasm.md#the-full-dialect). [command.md](command.md) describes what differs
+WASI](../build/wasm.md#lyren). [command.md](command.md) describes what differs
 there. `main` returns for `success`, and `stop` ends the program for a failure. The service
 `exit` would ask for a page of memory in Preview 1, and a component has none.
 

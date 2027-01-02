@@ -30,13 +30,13 @@ let main :=
   )
 ```
 
-`lyr run scale.lyr uses.lyr` の[実行記録](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#modules-and-files)にはログの `twice` と結果の `value 42` が並びます．ログを出すのは呼び出し側です．インポートした関数は入力を自分自身に足すだけです．
+`lyr run scale.lyr uses.lyr` の[実行記録](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#modules-and-files)にはログの `twice` と結果の `value 42` が並びます．ログを出すのは呼び出し側です．インポートした関数は入力を自分自身に足すだけです．
 
 ## env から始まるパスの解決 {#paths}
 
 `full` dialect の起点ファイルがパッケージに属していない場合，`env.text.lines` は起点のあるディレクトリから `text/lines.lyr` または `text/lines/lines.lyr` を探します．パッケージ内での `env.package.lines` の起点はインポートを書くファイルが属するパッケージです．パッケージ `kit` で `env.package` だけを指定するとルートの `kit.lyr` を選びます．
 
-ワークスペース内のパッケージ `kit` にある `lines.lyr` は `env.deps.kit.lines` です．`env.std.text.ascii` はワークスペースのメンバー `std` を使い，それがなければドライバに同梱されたライブラリを使います．[`full` dialect の解決規則](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#modules-and-files)では，ファイル名が `match.lyr` のように予約語と一致する場合のパスは `env.match_` です．
+ワークスペース内のパッケージ `kit` にある `lines.lyr` は `env.deps.kit.lines` です．`env.std.text.ascii` はワークスペースのメンバー `std` を使い，それがなければドライバに同梱されたライブラリを使います．[`full` dialect の解決規則](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#modules-and-files)では，ファイル名が `match.lyr` のように予約語と一致する場合のパスは `env.match_` です．
 
 ## 修飾名と名前を列挙するインポート {#selection}
 

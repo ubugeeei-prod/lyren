@@ -182,5 +182,5 @@ In the browser the `wasm1` module imports `env.read` and `env.write` for this ex
 :::sources
 [S0](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/s0/README.md) ·
 [Playground](https://github.com/lyren-lang/lyren/blob/main/lyren/playground/README.md) ·
-[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md)
+[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md)
 :::

@@ -80,7 +80,7 @@ writer](../modules/README.md) lowers [formats.lyr](words/formats.lyr) and
 | `L` | Same as `R`, plus `logs <entries>` |
 | `D` | Same as `L`, plus `destroys <declarations>` in drop order before `logs` |
 | `P`, `N` | [CLI reports for `lyr`](#reports-for-lyr) |
-| `T` | [`lyr test --coverage`](../test/coverage.md#the-full-dialect) header (`T`, LE u32 steps, LE u32 source length, per-byte clause-entry flags) before `P` output (not accepted by `observe`) |
+| `T` | [`lyr test --coverage`](../test/coverage.md#lyren) header (`T`, LE u32 steps, LE u32 source length, per-byte clause-entry flags) before `P` output (not accepted by `observe`) |
 | `C` | That header alone, for the expressions at build time. `lyr test --coverage` adds it to what a native program told |
 
 Checker `E` answers may follow the image: up to 1,024 `default` and

@@ -45,7 +45,7 @@ as `demo: Out of fuel after 5 billion steps`, and exits 1. The name is the
 last part of `argv[0]`, and the limit follows from the memory of the program. A program
 that has to stop earlier, or never, gets a
 [budget of its own](../../../build/native_darwin.md#a-budget). `lyr` builds the programs of
-users [without a limit](../../../build/next.md#steps).
+users [without a limit](../../../build/commands.md#steps).
 Other traps print nothing. On Linux r8 holds the fuel, and only a failed
 charge makes it negative. `code_report` in
 [linux_segments.lyr](linux_segments.lyr) checks that after every trap and

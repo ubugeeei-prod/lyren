@@ -4,7 +4,7 @@ Keep the command, source location and exit status together. The same expression 
 
 ## Look up a code by stage {#lookup}
 
-Start with the [CLI diagnostic format](https://github.com/lyren-lang/lyren/blob/main/lyren/build/README.md#cli-diagnostics-and-workspace-suites) and the [full-dialect code list](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#exit-codes). For the full dialect, N1 through N33 cover the front end, N34 through N37 come from the evaluator and N38 and N39 come from the generator. A bracketed number on its own line in a transcript records the exit status.
+Start with the [CLI diagnostic format](https://github.com/lyren-lang/lyren/blob/main/lyren/build/README.md#cli-diagnostics-and-workspace-suites) and the [full-dialect code list](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#exit-codes). For the full dialect, N1 through N33 cover the front end, N34 through N37 come from the evaluator and N38 and N39 come from the generator. A bracketed number on its own line in a transcript records the exit status.
 
 For example, the [driver transcript](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L75-L79) shows N30 at the S0-only import `env.s0.io` in `first.lyr`. An unmarked project uses full Lyren and a check stays in that dialect even on error. The [explicit check](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L218-L219) with `lyr check --dialect s0 first.lyr` ends with `[0]`. Use that override for an S0 source. For a proof checked with `lyr check --dependent`, look up the E code in the [dependent transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/dependent/transcript.txt).
 

@@ -6,7 +6,7 @@ Start with the task and the kind of failure the caller needs to handle. This map
 
 The [standard library index](https://github.com/lyren-lang/lyren/blob/main/lyren/std/modules.md) pairs files with import paths. Check the `env.module` declaration at the end of a file and the `{pub}` bindings for the names it exports. `let env.std.parse` brings in the module for calls such as `parse.natural`. A selection such as `let env.std.num.arithmetic.(less, plus, times)` makes those names available directly.
 
-The [module resolver](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md) looks for standard modules in the workspace’s `std` member or the library supplied with `lyr`. A missing module and a file in the S0 dialect can both produce N31. Check the dialect before changing the call. Use `lyr check FILE.lyr` to check a file, `lyr run FILE.lyr` for a native run and `lyr run --interpret FILE.lyr` for the reference evaluator. Look for the exact example and its exit status.
+The [module resolver](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md) looks for standard modules in the workspace’s `std` member or the library supplied with `lyr`. A missing module and a file in the S0 dialect can both produce N31. Check the dialect before changing the call. Use `lyr check FILE.lyr` to check a file, `lyr run FILE.lyr` for a native run and `lyr run --interpret FILE.lyr` for the reference evaluator. Look for the exact example and its exit status.
 
 ## option and result for missing values {#results}
 

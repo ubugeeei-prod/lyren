@@ -29,7 +29,7 @@ can say that two types are one where conversion tells them apart. In either
 case the reader withholds that declaration from search. A missing proof
 there says nothing about the budget left for the next declaration.
 
-The entry file and the [modules it imports](../build/next.md#modules-and-files)
+The entry file and the [modules it imports](../build/commands.md#modules-and-files)
 share these limits. Each constructor counts as a declaration alongside its
 sum. For example, a record, a sum with three constructors and two functions
 use seven slots. With `main`, 585 such groups fit and 586 exceed the bound,

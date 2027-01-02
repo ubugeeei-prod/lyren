@@ -98,7 +98,7 @@ This program writes `A`. The decimal count in MiB can be 1 to 15 or a power of
 two from 16 to 1,024. It is recorded in the
 [image](../../../bootstrap/b0/README.md#memory) so backends reserve that memory, bounds-check
 every access, and give the tools of the boot five billion instructions per MiB. A program
-that [`lyr` builds](../../../build/next.md#steps) has no such limit. The header is
+that [`lyr` builds](../../../build/commands.md#steps) has no such limit. The header is
 not a declaration and cannot be read at runtime. In a package, it belongs only at the top
 of a program or suite file; in a library it is E10. Out-of-range numbers are E4;
 non-decimal, duplicate, or non-top headers (other than after comments) are E10.

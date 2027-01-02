@@ -2,7 +2,7 @@
 
 The [generator](README.md) writes two kinds of programs. That of a test prints
 each request, drop and heap count. This page describes the other one, which
-[lyr build](../build/next.md#native-programs) makes. It
+[lyr build](../build/commands.md#native-programs) makes. It
 prints what `lyr run --interpret` prints: each log entry on a line, spelled as a
 value's text is, what `print` and `println` write as it is, and then `value` with main's
 value. `debug` writes such a line for any value to the error output. The program has a
@@ -10,7 +10,7 @@ helper for each type that it shows so, see [debug.lyr](debug.lyr), and all that 
 for the output goes out first. A worker hands both over in its file, where a chunk for
 the error output has the highest bit of its length.
 
-Request `P` asks for it. A [WASI command](../build/wasm.md#the-full-dialect)
+Request `P` asks for it. A [WASI command](../build/wasm.md#lyren)
 uses `C` with the same input. Its numbered scopes evaluate the count as usual.
 [Chapter 29](../.x/spec/29-concurrency.md) includes the parent in the budget
 and permits every child to stay on that worker. `C` keeps that choice across
@@ -62,7 +62,7 @@ them. The line `let env.memory := 15` of program.lyr must come first. The progra
 The second line of the program is `// It asks the host.` if a function that main reaches
 calls an [operation of the host](../elaborate/host.md), waits for a time or has tasks on
 other workers. A program without this line writes its log and the line that says how it
-ended, and touches nothing else. A [mutation test](../test/mutation.md#the-full-dialect)
+ended, and touches nothing else. A [mutation test](../test/mutation.md#lyren)
 starts only such programs.
 
 Its status says how it ended, as that of `lyr run --interpret` does:
@@ -109,7 +109,7 @@ An arena counts every request and gets no slot back, as
 [chapter 25](../.x/spec/25-placement.md) lets a bump arena do and as in a
 test. The heap serves as long as a slot is left and fails with `oom` then.
 
-The machine of a program has 256 MiB, or what [`--memory`](../build/next.md#native-programs)
+The machine of a program has 256 MiB, or what [`--memory`](../build/commands.md#native-programs)
 says, and touches only what it uses, so a small program takes 1.6 MB of a Mac. The byte behind `P` or `C` says the size as a
 power of two in bytes, from 24 for 16 MiB to 30 for 1,024. [room.lyr](room.lyr) writes the
 places that depend on it into the program as numbers, so another size costs no
@@ -142,7 +142,7 @@ runtime nests 15 to write out a log entry. A tail call takes no frame, see
 loops are, takes a single frame and counts nothing.
 
 A program runs as long as it likes, whether it comes [through Coda](#through-coda) or from
-`link`. Only `link` counts steps, and only [`--steps`](../build/next.md#steps) gives them a
+`link`. Only `link` counts steps, and only [`--steps`](../build/commands.md#steps) gives them a
 limit. These are the instructions of a stack machine that reads a word from its bytes, so a
 loop through a vec can take a thousand billion of them in some seconds.
 
@@ -268,7 +268,7 @@ program does the same, has about a third of the bytes and is
 A program that reads files, starts others, talks over a network or has
 [other workers](turns.md#tasks-on-other-workers) goes this way, too. A large unit can be too
 much for a pass, with `unsupported size`, and then `link` makes the program. If one of the filters has an error, `link`
-makes the program too, and the build [says so](../build/next.md#native-programs). The
+makes the program too, and the build [says so](../build/commands.md#native-programs). The
 report of the build does not tell the two apart, since `through Coda` stands for a unit
 that needs neither S0 nor B0. The size does.
 

@@ -125,7 +125,7 @@ explicit `dialect := s0` still gives the old program its byte stream,
 which is empty for that definition of `main`. Removing the field restores
 the full observations on a warm build. See the [project](../../build/tests/projects.lyr),
 [package](../../build/tests/dialects.lyr) and [editor](../../../tests/compiler/lsp/imports.lyr)
-checks and [migration instructions](../../build/next.md#dialects).
+checks and [migration instructions](../../build/commands.md#dialects).
 
 ## One checked program
 

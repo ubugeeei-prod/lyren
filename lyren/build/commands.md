@@ -1,7 +1,7 @@
-# Check, run and build the full dialect
+# Check, run and build Lyren programs
 
 Start a [Lyren project](README.md#native-binaries-in-new-projects) with
-`lyr new demo`. Ordinary sources use the [full language](../syntax/) by default.
+`lyr new demo`. [Lyren](../syntax/) is the default for ordinary sources.
 
 ## Run a project or a file
 
@@ -32,7 +32,7 @@ and executes one program in the caller's cwd (forwarding output and exit status)
 
 A package needs no dialect setting by default. In a workspace that explicitly
 selects the [S0 subset](../.x/spec/s0/README.md), a package can opt back into
-the [full language](../.x/spec/) with this declaration.
+[Lyren](../.x/spec/) with this declaration.
 
 ```lyren
 let env.std.build.(full, package)
@@ -52,7 +52,7 @@ in the selected dialect. The driver never retries a rejected file as S0.
    up to and including the workspace root. The search stops there even if
    that workspace has no dialect. The [driver](dialect.lyr) reads configuration
    files themselves as S0 and caches them under `.work/.config`.
-3. The full dialect for all other sources, including loose files and packages
+3. Lyren for all other sources, including loose files and packages
    outside a workspace.
 
 If a workspace or standalone package relied on the old S0 default, import
@@ -76,7 +76,7 @@ The first command runs S0 and writes no bytes. The second prints `value 65`.
 `full`; S0 `lyr run` compiles S0 and reads stdin. `lyr types` and `lyr profile` accept S0
 (pass `--dialect s0` for loose files) and the
 [dependent grammar](../compiler/dependent/README.md#selecting-a-grammar), refusing other
-full-dialect files and explicit `--dialect full`. With multiple files, the last file picks
+Lyren files and explicit `--dialect full`. With multiple files, the last file picks
 the dialect; standalone expressions ([grammar](../syntax/README.md#grammar)) report before
 joining.
 
@@ -404,27 +404,27 @@ Inspection commands (none execute the unit):
 
 ### Targets, tests, and compile-time evaluation
 
-Full-dialect package `binary` and `suite` (e.g. `//std/flags:spec`) targets list their
+Lyren package `binary` and `suite` (e.g. `//std/flags:spec`) targets list their
 root `source` and the libraries of other packages that they import from `env.deps` in
 `deps`. An import of a module that is no direct dependency stops a build, check or test
 with [`E26`](packages.md#modules) at the import, as in S0
 ([dependencies.lyr](dependencies.lyr), [transcript](tests/undeclared/transcript.txt)).
 Files of the own package and of `env.std` need no entry. A build or check
 [never searches](../.x/spec/18-interfaces.md) the disk for them, since imports lead there;
-`backend := native` or [WASI](wasm.md#the-full-dialect)
+`backend := native` or [WASI](wasm.md#lyren)
 writes `.work/PROFILE/PKG/NAME`. S0 targets and single-file S0 commands can import a
 `dialect := full` `lib` (also buildable to `.b0lib` under `b0`): the driver runs
 `lsp_parse`, `next_groups`, `lsp_check` (`M`), `lsp_settle` (`W`), and
 [`next_module`](../modules/README.md) to lower it to S0 (cache key covers transitive
-full sources + all 5 filters; refusals report `N38` exit `2` or `N39` exit `3`).
+Lyren sources and all five filters; refusals report `N38` exit `2` or `N39` exit `3`).
 
 ### Tests
 
 `lyr test` runs all declared suites/test actions (succeeding if none). `lyr test FILE...`
-accepts suites of either dialect (caches outside workspaces). Full suites use
+accepts suites of either dialect (caches outside workspaces). Lyren suites use
 [env.std.testing](../std/testing.md) and work with
-[branch coverage](../test/coverage.md#the-full-dialect) and
-[mutation tests](../test/mutation.md#the-full-dialect):
+[branch coverage](../test/coverage.md#lyren) and
+[mutation tests](../test/mutation.md#lyren):
 
 ```lyren full
 let env.package.lines.(count)
@@ -460,7 +460,7 @@ See the [transcript](../../tests/cli/transcript.txt) and [driver](../cli/next.ly
 | `2` | Unsupported by checker, evaluator, or generator | `N31`, `N35`, `N38` |
 | `3` | Parser, checker, evaluator, or generator limit | `N21`–`N28`, `N32`, `N36`, `N39`, `N43` (`> 160` closed modules) |
 
-(`N1`–`N33` [editor](../lsp/README.md#sources-in-the-full-dialect); `N34`–`N37`
+(`N1`–`N33` [editor](../lsp/README.md#sources-in-lyren); `N34`–`N37`
 [evaluator](../interpret/README.md#reports-for-lyr); `N38`–`N39` generator; `N40`
 [component](#components); `N41` [stack](#what-a-program-costs); `N42` [imports](#missing-imports).)
 
@@ -571,7 +571,7 @@ see [hello.lyr](../../tests/cli/hello.lyr), [cli/program.lyr](../cli/program.lyr
 
 ### Native block profiles
 
-On Apple silicon macOS, build a Full unit twice to use observed block
+On Apple silicon macOS, build a Lyren unit twice to use observed block
 frequencies in [register allocation](../../coda/machine/README.md#block-profiles).
 For example, from the checkout root,
 
@@ -598,7 +598,7 @@ Unvisited functions retain their usual spill costs.
 
 A program that `lyr build`, `lyr run` or `lyr exec` makes of a source runs for as long as it
 wants, so a watcher or a server needs no option. As the
-[full language](../.x/spec/30-execution.md#native-programs-and-fuel) asks, no route emits a
+[specification](../.x/spec/30-execution.md#native-programs-and-fuel) asks, no route emits a
 charge or a test of fuel: direct Coda, [lifted programs](../generate/program.md#through-coda)
 and the generator with `link`. The same holds for binaries of S0. Ctrl-C ends such a program
 as any other one. [step_limits.lyr](tests/step_limits.lyr) runs loops past the limits that
@@ -618,7 +618,7 @@ or `--generator` and with no other option of `lyr build`. Each [worker](../compi
 its steps, a worker that waits for a line, a connection or a lock
 [ends within half a second](../generate/turns.md#tasks-with-connections). One that computes
 goes on until its own steps end. So the process always ends, but it does not stop all of its
-threads at once yet, as the full language asks of a measured run.
+threads at once yet, as the specification asks of a measured run.
 
 These keep the limit of [five billion steps per MiB](../bootstrap/b0/README.md#memory): the
 tools of `lyr`, configurations, suites in S0, and rules of [lint tasks](../lint/README.md) that
@@ -688,7 +688,7 @@ can fail gets [the memory of a program](../coda/world.md#the-memory-of-a-program
 with 64 MiB and `oom`. World type mismatches report `N40` with a suggested signature
 ([transcript](../../tests/compiler/wasm/world/transcript.txt), [cli/world.lyr](../cli/world.lyr),
 [component compiler](../../coda/component/README.md)). Programs with `main` build WASI
-commands via [`wasip1`/`wasip2`/`wasip3`](wasm.md#the-full-dialect).
+commands via [`wasip1`/`wasip2`/`wasip3`](wasm.md#lyren).
 
 A world with `export wasi:http/handler@0.3.N;` makes a [handler of HTTP
 requests](../std/http.md#behind-a-host-of-wasi) of the `{pub} app` of the last file, which

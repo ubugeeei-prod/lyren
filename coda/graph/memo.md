@@ -117,7 +117,7 @@ gains 5 to 8 percent.
 
 ## Who uses it
 
-[`lyr build`](../../lyren/build/next.md#native-programs) of a program in the full dialect, by
+[`lyr build`](../../lyren/build/commands.md#native-programs) of a program in the full dialect, by
 [improved.lyr](../../lyren/cli/improved.lyr). Its file is `.work/next/.cache/optimize.log`, and
 the first line has the digest of `optimize`. Another `optimize` starts a new one.
 

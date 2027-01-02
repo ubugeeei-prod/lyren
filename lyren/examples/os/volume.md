@@ -95,7 +95,7 @@ the two-pixel caret, cleared tail and glyph palette on each row. The
 background timer and changing status caption lie outside this rectangle.
 
 From the [desktop build directory](README.md#native-build-on-apple-silicon),
-select the [full dialect](../../build/next.md#dialects) for this host tool.
+select the [full dialect](../../build/commands.md#dialects) for this host tool.
 The driver follows its import of the host library.
 
 ```bash

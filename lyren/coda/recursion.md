@@ -67,7 +67,7 @@ the first call. A unit without a function that asks needs no extra room.
 This option requires direct native compilation. It cannot be combined
 with `--memory`, separate compilation or a Wasm target. A refusal stops
 the build. The physical stack including acyclic calls and exit reserve
-must still fit the target and any [`--stack` contract](../build/next.md#what-a-program-costs).
+must still fit the target and any [`--stack` contract](../build/commands.md#what-a-program-costs).
 A larger logical allowance can exceed that bound or leave less room for
 the heap. The native cache key includes both values.
 

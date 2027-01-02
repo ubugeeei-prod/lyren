@@ -24,7 +24,7 @@ lyren/compiler/backends/native/linux_x64.lyr
 lyren/compiler/backends/native/compile_entry.lyr
 ```
 
-The [full-dialect linker](visits/links.lyr) resolves each dependency
+The [Lyren linker](visits/links.lyr) resolves each dependency
 before walking the requested subgraph. It appends the edge to its
 source's list and remembers the first edge to a non-library. This
 avoids a second scan of the graph. It finishes resolving all labels,
@@ -43,7 +43,7 @@ segments are invalid. Only a member path may be exactly `.`, which a
 standalone package uses. A source is `NAME.lyr` or a
 [variant](packages.md#modules) `NAME.VARIANT.lyr`, so `a.b.c.lyr` is invalid.
 
-The [full-dialect row scanner](visits/visits.lyr) selects the tag by the
+The [Lyren row scanner](visits/visits.lyr) selects the tag by the
 first word and returns it with three offsets in the graph. The matched
 word gives the position of the first tab without another scan. The
 offsets name the first field after the tag, the value (the same field
@@ -64,7 +64,7 @@ After indexing the graph, the scanner reads each request and returns the
 offsets of its optional profile and the following line. The two link words
 at a request hold the next line and the selected mode. Later passes follow
 those links even after label lookup has replaced the colon with a zero.
-The [full-dialect linker](visits/links.lyr) selects all profiles before
+The [Lyren linker](visits/links.lyr) selects all profiles before
 resolving any requested label. It handles built-in modes directly. For
 an unrecognized word it returns the backend offset, the next request and
 any repeated name to the driver. The driver compares the word with its
@@ -99,14 +99,14 @@ Unrequested profiles do not trigger backend diagnostics.
 [Suite 9](../../tests/compiler/workspace/plan.lyr) repeats a linker profile
 around other plans and checks its arguments twice.
 
-The [full-dialect path scanner](visits/visits.lyr) reads the member, source
+The [Lyren path scanner](visits/visits.lyr) reads the member, source
 and variant directory fields directly in the graph buffer. It stops at the
 first invalid segment or the field delimiter. A delimiter must lie inside the
 graph, before the owner table. The planner quotes the whole field on error.
 [Suite 9](../../tests/compiler/workspace/build.lyr) checks the order of
 refusals and that dots in a directory do not count against the file name.
 
-The [full-dialect trie](visits/visits.lyr) indexes members, target names,
+The [Lyren trie](visits/visits.lyr) indexes members, target names,
 profiles and variant directories. A new suffix occupies consecutive bytes
 of the input. At each byte except its last, the tag table records the next
 letter. Its child is one byte ahead. Row tags are below 32, and a backend
@@ -130,7 +130,7 @@ if the first request was bare. Nested members use the outermost member's
 slot. For each edge the linker reads the place of the linked library.
 The [renderer](plan/units.lyr) only writes these numbers.
 
-The full-dialect walk follows the dependency lists without a call frame
+The Lyren walk follows the dependency lists without a call frame
 per target. Once linking finishes, an active target keeps its parent in
 the slot that used to hold its last edge. The next word, at the second
 byte of the target tag, keeps the edge to resume in that parent. No row
@@ -143,7 +143,7 @@ so the graph byte bound also bounds the turns in one walk. [Suite
 9](../../tests/compiler/workspace/build.lyr) checks all 1,024 paths of
 a chain in reverse and the complete cycle with a final back edge.
 
-The full-dialect module checks each local transition with `refine`. At run
+The Lyren module checks each local transition with `refine`. At run
 time `advance` first checks the table bounds and the expected byte. A failed
 check leaves the buffer alone. [Suite 9](../../tests/compiler/workspace/visits.lyr)
 exercises both ends of the table, a stale phase and an invalid byte.
@@ -196,7 +196,7 @@ Each row adds tab-separated fields to the path of a unit:
 A nested package inherits variant directories from the nearest enclosing
 member, including those that member inherited. Only a complete member name
 before a slash counts. Intervening directories need no member rows.
-The [full-dialect walk](visits/visits.lyr) stores the inherited head at
+The [Lyren walk](visits/visits.lyr) stores the inherited head at
 the second byte of the member tag. New local rows go before that head.
 The first comparison indexes the enclosing member's directories in a trie.
 The saved value of a variants row points to its only field. For a member,

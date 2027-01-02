@@ -1,6 +1,6 @@
 # Tracked source languages
 
-[languages.lyr](languages.lyr) is a [full-dialect](../../lyren/build/next.md) program,
+[languages.lyr](languages.lyr) is a [Lyren](../../lyren/build/commands.md) program,
 the first tool of the repository that moved to it as a whole. From the repository root,
 with a private directory in `work`, run these commands in order. Check each exit status
 before using its output.

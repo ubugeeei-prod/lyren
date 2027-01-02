@@ -1,6 +1,6 @@
 # Components of a source
 
-[Suites of Coda](../README.md) · [World mode](../../../../lyren/coda/README.md#world-mode) · [The command](../../../../lyren/build/next.md#components)
+[Suites of Coda](../README.md) · [World mode](../../../../lyren/coda/README.md#world-mode) · [The command](../../../../lyren/build/commands.md#components)
 
 Suite 84 runs [replay.lyr](replay.lyr). It goes from a source in the full dialect to a
 component that gives the exports of a world, as `lyr build --world` does, and needs no

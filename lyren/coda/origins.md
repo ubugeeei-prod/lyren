@@ -73,7 +73,7 @@ more than 2,047 uses.
 
 ## Beside a program
 
-`lyr build --origins` writes the list of a [native program](../build/next.md#native-programs)
+`lyr build --origins` writes the list of a [native program](../build/commands.md#native-programs)
 beside it, as `PROGRAM.origins`. The program has the same bytes as without the option.
 
 ```bash
@@ -92,7 +92,7 @@ head -n 6 "$dir/pick.origins"
 | `@pick [FROM-TO] N START STOP` | A function, and with `0.1` or `0.end` a place in it, as above. In front of the first range stand the [bytes of the program](../../coda/targets/origins.md) that it became, such as `832-842`. Each range behind the first has its own `N START STOP`. The offsets count bytes of file N as it is on the disk |
 | `gone` | The last one of its kind. The functions and places behind it had a range in the module of `coda_finish`, and no instruction of the program comes from them. A function without places behind it is only gone itself: its code went where it was called |
 
-The driver joins the files and drops what [nothing names](../build/next.md#modules-and-files),
+The driver joins the files and drops what [nothing names](../build/commands.md#modules-and-files),
 so [cli/origins.lyr](../cli/origins.lyr) leads each offset back to the line of its file. The
 numbers of the places are those of the module behind the passes, as the lowerer reads it.
 [cli/origin_passes.lyr](../cli/origin_passes.lyr) sends the module of `coda_finish` through

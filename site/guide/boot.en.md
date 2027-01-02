@@ -67,7 +67,7 @@ The compiler is pre-alpha. Use the checkout’s own examples and driver together
 
 Compare the [example](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/frames.lyr) with its [recorded run](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt#L44-L53). The first `println` receives `the frame has 300 bytes` because the first view includes both header bytes. The second receives `the packet is too short` because its view ends after one byte. Both calls use the same array. Typing extra input cannot change either message.
 
-The line `value ()` reports the unit result. There is no third `println`. The transcript puts `[0]` after that line to record the exit status. Leave it out when comparing output. Likewise, `Built` or `Reused` comes from the [build command](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#native-programs). Run `.work/next/frames` separately to capture just the program's output.
+The line `value ()` reports the unit result. There is no third `println`. The transcript puts `[0]` after that line to record the exit status. Leave it out when comparing output. Likewise, `Built` or `Reused` comes from the [build command](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#native-programs). Run `.work/next/frames` separately to capture just the program's output.
 
 ## Locate a failing stage {#diagnose}
 
@@ -123,6 +123,6 @@ On Linux x86-64 this revision starts with a 183,714-byte compiler image and a 70
 
 :::sources
 [Setup](https://github.com/lyren-lang/lyren/blob/main/.x/setup.md) ·
-[Dialect selection](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#dialects) ·
+[Dialect selection](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#dialects) ·
 [Examples](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/README.md)
 :::

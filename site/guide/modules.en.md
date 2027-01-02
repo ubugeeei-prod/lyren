@@ -30,13 +30,13 @@ let main :=
   )
 ```
 
-The [recorded run](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#modules-and-files) of `lyr run scale.lyr uses.lyr` logs `twice` and reports `value 42`. The log belongs to the caller. The imported function only adds its input to itself.
+The [recorded run](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#modules-and-files) of `lyr run scale.lyr uses.lyr` logs `twice` and reports `value 42`. The log belongs to the caller. The imported function only adds its input to itself.
 
 ## Resolve an env path {#paths}
 
 For a full-dialect entry outside a package, `env.text.lines` looks for `text/lines.lyr` or `text/lines/lines.lyr` beside the entry. Inside a package, `env.package.lines` starts at the importing file's package. In package `kit`, `env.package` alone selects its root module `kit.lyr`.
 
-Use `env.deps.kit.lines` for the workspace package `kit` and its file `lines.lyr`. For `env.std.text.ascii`, the driver looks in the workspace member `std` or falls back to the library shipped with the driver. In the [full-dialect resolver](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#modules-and-files), a reserved filename such as `match.lyr` gives the path `env.match_`.
+Use `env.deps.kit.lines` for the workspace package `kit` and its file `lines.lyr`. For `env.std.text.ascii`, the driver looks in the workspace member `std` or falls back to the library shipped with the driver. In the [full-dialect resolver](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#modules-and-files), a reserved filename such as `match.lyr` gives the path `env.match_`.
 
 ## Qualified names and named imports {#selection}
 

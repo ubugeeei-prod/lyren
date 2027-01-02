@@ -292,7 +292,7 @@ At 320 px, verify profile links wrap and biographies span full width below the a
   decodes the observer's output in the private report buffer. The JSON writer
   reads only the visible prefix, leaving the diagnostic rows intact.
   [playground.lyr](tools/playground.lyr) bundles `env.std` into `library.txt`
-  ([details](../lyren/playground/README.md#programs-of-the-full-dialect)); programs come
+  ([details](../lyren/playground/README.md#programs-of-lyren)); programs come
   from [std](guide/examples/std) and match transcripts in [worker.cjs](tests/worker.cjs).
 - Remaining [S0](../lyren/playground/README.md) examples/lessons stay until migrated and
   also show types, B0, x86-64, and Wasm. Shared links carry `dialect=full` (absent = S0).

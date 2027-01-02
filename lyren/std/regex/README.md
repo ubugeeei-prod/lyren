@@ -124,7 +124,7 @@ Go reads some more, which are a `problem` here: numbers of base 8, `\p{Greek}`,
 
 Looks and references, such as `(?=x)` and `\1`, are a `problem` too, since they take more than one pass, and
 [another engine](#looks-and-references) has them. Groups lie at most 64 deep in one
-another, because each takes room on the [stack](../../build/next.md) of calls. An
+another, because each takes room on the [stack](../../build/commands.md) of calls. An
 expression has at most 65,536 steps: one for each byte of a character that it takes, each
 edge and each choice, where `x{3}` has those of `x` three times.
 

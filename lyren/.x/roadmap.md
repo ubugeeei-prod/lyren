@@ -8,7 +8,7 @@ few minutes, so look for a step in the recent commits and in the open pull
 requests before you start it.
 
 S0 is the bootstrap dialect used to build the compiler. New modules use
-Lyren by default. The [workspace settings](../build/next.md#dialects)
+Lyren by default. The [workspace settings](../build/commands.md#dialects)
 select the dialect for each package.
 
 ## The way in short

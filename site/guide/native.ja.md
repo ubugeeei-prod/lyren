@@ -148,5 +148,5 @@ Playground で[ヘッダのモデル](/ja/playground/?example=full/header_model)
 [frames.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/frames.lyr) ·
 [N30](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/reject/frames.lyr) ·
 [Transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt) ·
-[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md)
+[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md)
 :::

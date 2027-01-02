@@ -1,6 +1,6 @@
 # Link a Lyren browser client
 
-For a full-dialect client, [choose a poll host](poll.md#choose-a-host).
+For a Lyren client, [choose a poll host](poll.md#choose-a-host).
 The [two-future example](promises.md) runs with generated JavaScript or
 a custom TypeScript host.
 

@@ -165,7 +165,7 @@ So the octet 2 of R208's `bytes "\x00\x7f\xff"` comes from its `\xff`, and the
   take an arena record for each answer, which an S0 program keeps until it
   ends, so the piece is a wrapper of four words and the reason a number.
 
-The [editor's hover](../lsp/README.md#sources-in-the-full-dialect) asks
+The [editor's hover](../lsp/README.md#sources-in-lyren) asks
 `syntax_piece`, or `syntax_byte_piece` in a byte literal, for the piece under
 the cursor and shows an escape with the scalar or octet that it writes and, in
 a literal without holes, the bytes of the contents that it takes, over the
@@ -201,5 +201,5 @@ as it is or with an escape of an ordinary string:
 The first scalar that fails decides, so in `'a\q'` the decoder stops at the
 second scalar before it reads the escape. The checker gives the literal the type
 `char` and refuses one without a scalar, see [characters](../elaborate/characters.md).
-The [editor's hover](../lsp/README.md#sources-in-the-full-dialect) shows the
+The [editor's hover](../lsp/README.md#sources-in-lyren) shows the
 scalar of a `char_scalar` reading and nothing for the others.

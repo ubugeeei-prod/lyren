@@ -67,7 +67,7 @@ lyr=$(cat .work/boot-path)
 
 [サンプル](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/frames.lyr)と[実行記録](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt#L44-L53)を見比べます．最初のスライスにはヘッダーが 2 バイトとも含まれるので，最初の `println` には `the frame has 300 bytes` が渡ります．次のスライスは 1 バイトで終わるので，次の `println` には `the packet is too short` が渡ります．どちらも同じ配列を使うため，標準入力に何を打ち込んでも結果は変わりません．
 
-`value ()` は戻り値の表示です．3 回目の `println` はありません．実行記録のその下にある `[0]` は終了ステータスなので，出力を比べるときは除きます．同様に `Built` や `Reused` は[ビルドコマンド](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#native-programs)の表示です．プログラムの出力だけを記録するには `.work/next/frames` を単独で実行します．
+`value ()` は戻り値の表示です．3 回目の `println` はありません．実行記録のその下にある `[0]` は終了ステータスなので，出力を比べるときは除きます．同様に `Built` や `Reused` は[ビルドコマンド](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#native-programs)の表示です．プログラムの出力だけを記録するには `.work/next/frames` を単独で実行します．
 
 ## どの段階で止まったかを調べる {#diagnose}
 
@@ -123,6 +123,6 @@ lyr=$(cat .work/boot-path)
 
 :::sources
 [Setup](https://github.com/lyren-lang/lyren/blob/main/.x/setup.md) ·
-[Dialect selection](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#dialects) ·
+[Dialect selection](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#dialects) ·
 [Examples](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/README.md)
 :::

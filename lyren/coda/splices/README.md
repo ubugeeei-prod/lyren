@@ -59,7 +59,7 @@ The splice then stands as it was, with its maker and all splices in its argument
 others of the declaration still have their code in place (`spliced_partly_sum`). If the
 checker or the lowering refuses the new tree, all splices of the program stay.
 
-Programs that `lyr` [splits](../../build/next.md) into modules, `--origins`, the generator
+Programs that `lyr` [splits](../../build/commands.md) into modules, `--origins`, the generator
 and the evaluator always run code as functions. The evaluator is the reference for the
 [programs](../../../tests/compiler/coda/next/spliced_programs.txt) of suite 75, and each
 of them may have no closure before the optimizer.

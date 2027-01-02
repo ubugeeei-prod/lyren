@@ -15,7 +15,7 @@ The compiler and its tools are written in [S0](../../.x/spec/s0/README.md).
 
 ## Lyren
 
-`lyr run FILE.lyr` compiles a [full-dialect](../../build/next.md) file and
+`lyr run FILE.lyr` compiles a [full-dialect](../../build/commands.md) file and
 runs the native program. Use `lyr run --interpret FILE.lyr` for the
 [reference evaluator](../../interpret/README.md). In these examples the
 last line shows the value of `main`. Each file of the same name in [reject](next/reject/) makes

@@ -142,7 +142,7 @@ Training requires a flat, single-threaded module without imports, at most
 8,192 blocks, code ending before the interpreter block table and the
 usual evaluator limits. Continuation requests cannot carry a profile.
 
-For [native training](../../lyren/build/next.md#native-block-profiles)
+For [native training](../../lyren/build/commands.md#native-block-profiles)
 append a lone `T` to a single `aarch64_macos` wire request. Use the
 same flat, single-threaded layout, without owned values or roots, and
 at most 8,192 blocks. Imports contribute to the checksum and have no

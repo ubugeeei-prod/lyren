@@ -179,5 +179,5 @@ S0 の `read 0` は標準入力から 1 バイトを読みます．引数は無�
 :::sources
 [S0](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/s0/README.md) ·
 [Playground](https://github.com/lyren-lang/lyren/blob/main/lyren/playground/README.md) ·
-[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md)
+[Full dialect](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md)
 :::

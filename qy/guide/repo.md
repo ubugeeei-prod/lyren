@@ -1,7 +1,7 @@
 ## Reference
 
 Read what you need from the repository snapshot, as you would for a new
-language. Good places are `lyren/build/next.md`, `lyren/std/*.md` and
+language. Good places are `lyren/build/commands.md`, `lyren/std/*.md` and
 programs under `tests/cli/` and `lyren/std/`. S0 is a different dialect.
 Use only the following commands for reference material. The last two limit
 output to 60 matches. Every request returns at most 120 lines of 160 bytes.

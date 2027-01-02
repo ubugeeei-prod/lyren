@@ -1,7 +1,7 @@
 # Drive an asynchronous Lyren program with poll
 
 `lyr build --wasm-poll [--workers] [--js|--types] FILE... [--out NAME.wasm]` builds a
-[full-dialect unit](../next.md#units) as a core Wasm module. Choose who
+[Lyren unit](../commands.md#units) as a core Wasm module. Choose who
 resumes it. Both hosts use the same Wasm bytes.
 
 | Build option | Files for an output named `app.wasm` | Who resumes the program |
@@ -75,7 +75,7 @@ Use Bash in the repository root on Apple silicon with the Xcode command line
 tools or on Linux x86-64. Use Node.js 24 or later for the local examples.
 Run the following once, then keep the same shell for the examples.
 The repository defaults to S0, so these builds specify `--dialect full`.
-In a full-dialect project, use `lyr build --wasm-poll` directly. The
+In a Lyren project, use `lyr build --wasm-poll` directly. The
 installed driver carries the emitter, runtime and bindings. Building the
 module requires neither Node.js nor a local Lyren source checkout.
 

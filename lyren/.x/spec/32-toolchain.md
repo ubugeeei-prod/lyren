@@ -199,7 +199,7 @@ object has them all:
 | A function that opens a scope only through a function of another module, without `async` in its type | Its type does not tell, and an interface is made from one tree |
 | A program that asks for more than one feature of the processor | The linker joins one set |
 | A program that Coda refuses and the generator takes | An object has no generator |
-| A module that exceeds a [limit](../../build/next.md#modules) together with what it imports | Each module is a unit of its own |
+| A module that exceeds a [limit](../../build/commands.md#modules-and-files) together with what it imports | Each module is a unit of its own |
 | Calls in one module whose frames take more than 8 MiB without a recursion | All objects [share that room](../../coda/split/README.md#the-room-for-frames) |
 
 Removing a row is an improvement. A new one needs an entry here and a program in

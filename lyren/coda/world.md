@@ -6,7 +6,7 @@ What [World mode](README.md#world-mode) of `next_coda` puts into a module for a 
 
 - A `{pub}` declaration of the final module is offered if its [types](#types) can cross and
   it has 16 inputs at most. `u33` to `u53` and `i33` to `i53` are `f64` in the world, so
-  that a caller in JavaScript gets [no `BigInt`](../build/next.md#components) for them. A
+  that a caller in JavaScript gets [no `BigInt`](../build/commands.md#components) for them. A
   name with an upper case letter, a word that starts with a digit, or one of this filter's
   own prefixes is not offered.
 - An operation without a body that names an effect of the host is a

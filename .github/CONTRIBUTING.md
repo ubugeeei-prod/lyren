@@ -346,7 +346,7 @@ used or explained above.
 - A file starts with its header comment and its imports. What it offers comes
   next: `main`, or the functions that other files use. Helpers follow.
 - A file imports each name that another module gives, also `u32` and `some` of
-  `env.core`. `lyr fix --write FILE` [writes the lines](../lyren/build/next.md#missing-imports)
+  `env.core`. `lyr fix --write FILE` [writes the lines](../lyren/build/commands.md#missing-imports)
   that are missing. A program in a page does the same. Only a test about such an
   error leaves an import out.
 - A helper stands below its first caller, and its own helpers follow it. So a

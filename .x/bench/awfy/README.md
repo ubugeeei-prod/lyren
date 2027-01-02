@@ -276,7 +276,7 @@ asks for some differences, and a comparison should know them:
 - Havlak and CD keep one finder and one radar and empty them, where the original makes new
   ones each time.
 - Havlak numbers its blocks with a path of its own, where the original calls itself. About
-  [1,900 calls](../../../lyren/build/next.md#native-programs) can wait for one another here.
+  [1,900 calls](../../../lyren/build/commands.md#native-programs) can wait for one another here.
 - The vecs of `sieve` and `storage` get their items by `vec.append`: 40 at a time in
   `sieve`, and in `storage` all of a leaf at once. The original asks for the whole array.
   `permute`, `queens`, `towers` and `nbody` have arrays of the lengths that the original

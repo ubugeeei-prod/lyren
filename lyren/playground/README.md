@@ -106,9 +106,9 @@ every literal byte to about five instructions and a unit has at most
 text, so they use the small writer in [emit.lyr](emit.lyr) instead of the
 document library.
 
-## Programs of the full dialect
+## Programs of Lyren
 
-The [Playground of the site](../../site/README.md#implementation) runs the full dialect
+The [Playground of the site](../../site/README.md#implementation) runs Lyren
 with the filters of `lyr`. The offline page of this directory does not. Two filters here
 do what the driver of `lyr` does with files:
 

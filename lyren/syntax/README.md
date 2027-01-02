@@ -121,7 +121,7 @@ parsed
 ```
 
 - Only a clause `->`, a line-ending `:=`, or a handler end ([scopes.lyr](scopes.lyr)) opens a block. Single-step blocks add no group unless starting with `let` or a handler without parens; closing `)` is placed after trailing comments belonging to the block.
-- Misaligned columns or leading tabs emit `token_lost` (editor [N17](../lsp/README.md#sources-in-the-full-dialect)). Under-indented `|`, `|>`, or body-start tokens wrap in error nodes storing the expected 1-based column (e.g., `(|> a (error |> #5 b))`).
+- Misaligned columns or leading tabs emit `token_lost` (editor [N17](../lsp/README.md#sources-in-lyren)). Under-indented `|`, `|>`, or body-start tokens wrap in error nodes storing the expected 1-based column (e.g., `(|> a (error |> #5 b))`).
 - String holes have no blocks; unclosed groups close when indentation [leaves them](unclosed.md) (`token_unclosed`); bare `;` outside parens is `token_loose` ([ungrouped.md](ungrouped.md)).
 
 ## Recovery

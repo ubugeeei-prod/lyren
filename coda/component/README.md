@@ -111,7 +111,7 @@ world source {
 }
 ```
 
-Here a `record`, `variant` or `enum` has no name and stands where the type is. The following world may only export matching functions with identical types, and import those of the source with theirs. Names of parameters and of types may differ, and the fields of an input that is a record or a tuple can be inputs of their own, as in `far: func(x: u32, y: u32)`, which has the same words. [`next_coda`](../../lyren/coda/README.md#world-mode) generates this for [`lyr build --world`](../../lyren/build/next.md#components); mismatches fail before reading the module.
+Here a `record`, `variant` or `enum` has no name and stands where the type is. The following world may only export matching functions with identical types, and import those of the source with theirs. Names of parameters and of types may differ, and the fields of an input that is a record or a tuple can be inputs of their own, as in `far: func(x: u32, y: u32)`, which has the same words. [`next_coda`](../../lyren/coda/README.md#world-mode) generates this for [`lyr build --world`](../../lyren/build/commands.md#components); mismatches fail before reading the module.
 
 ## What stays
 

@@ -97,5 +97,5 @@ A と B の間の空白を二つにします．検査結果は `2 3 7` です．
 
 :::sources
 [Lyren · Output](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/30-execution.md#output) ·
-[Playground](https://github.com/lyren-lang/lyren/blob/main/lyren/playground/README.md#programs-of-the-full-dialect)
+[Playground](https://github.com/lyren-lang/lyren/blob/main/lyren/playground/README.md#programs-of-lyren)
 :::

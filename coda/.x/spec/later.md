@@ -114,7 +114,7 @@ Follows [Lyren][l35] (version-locked worlds, Canonical ABI, no silent Preview 1)
 - **Target & identity:** `wasm32_component` (legacy `wasm32-component`); target identity includes world, version, world digest and Canonical ABI revision.
 - **Output & ABI:** Component (`0d 00 01 00`) wrapping one core module (with small adapter modules); `foo_bar` -> `foo-bar` (collisions refused); boundary specifies WIT integer signedness for `i32` (replacing legacy `s32`-only table); `record`, `variant`, ptr+len lists; ≤16 flat inputs and ≤1 flat result else memory 0 pointer; validates UTF-8, lengths, tags, chars, alignment, handles before constructing values; `borrow` lives for call, `own` drops once; adapter provides `realloc` and non-trapping `post-return`.
 - **Refused:** 64-bit memory, async functions, unversioned worlds, `state`/`own`/refs in interface values.
-- **Main status:** [coda/component](../../component/README.md) and [`lyr build --world`](../../../lyren/build/next.md#components) handle versioned worlds, scalars, exported text, WASI 0.2 stdio and dead-code pruning; records/sums/lists/handles/imported text/world digest remain open. Legacy limits: 64 type depth, 16,777,216-byte strings/lists, 65,536 handles. Settle first: working [Core Wasm](wasm.md) with memory and pinned test host.
+- **Main status:** [coda/component](../../component/README.md) and [`lyr build --world`](../../../lyren/build/commands.md#components) handle versioned worlds, scalars, exported text, WASI 0.2 stdio and dead-code pruning; records/sums/lists/handles/imported text/world digest remain open. Legacy limits: 64 type depth, 16,777,216-byte strings/lists, 65,536 handles. Settle first: working [Core Wasm](wasm.md) with memory and pinned test host.
 
 ### 3.5 Boards (`board`)
 

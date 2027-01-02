@@ -6,7 +6,7 @@
 
 [標準ライブラリの索引](https://github.com/lyren-lang/lyren/blob/main/lyren/std/modules.md) にはファイルとインポート名の対応があります．ファイル末尾の `env.module` でモジュール名を，`{pub}` が付いた束縛で公開名を確認できます．`let env.std.parse` と書けば `parse.natural` のように呼べます．`let env.std.num.arithmetic.(less, plus, times)` と選んで取り込むと，その名前を直接使えます．
 
-[モジュールの解決処理](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md) はワークスペースの `std` メンバーか，`lyr` に付属するライブラリを探します．ファイルが見つからない場合も，見つかったファイルが S0 の場合も N31 になり得ます．呼び出しを書き換える前に dialect を確認します．検査には `lyr check FILE.lyr`，ネイティブ実行には `lyr run FILE.lyr`，参照評価器での実行には `lyr run --interpret FILE.lyr` を使います．目的の例の名前と終了状態を照合してください．
+[モジュールの解決処理](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md) はワークスペースの `std` メンバーか，`lyr` に付属するライブラリを探します．ファイルが見つからない場合も，見つかったファイルが S0 の場合も N31 になり得ます．呼び出しを書き換える前に dialect を確認します．検査には `lyr check FILE.lyr`，ネイティブ実行には `lyr run FILE.lyr`，参照評価器での実行には `lyr run --interpret FILE.lyr` を使います．目的の例の名前と終了状態を照合してください．
 
 ## 値の有無を扱う option と原因を伝える result {#results}
 

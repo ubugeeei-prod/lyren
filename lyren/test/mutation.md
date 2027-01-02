@@ -2,8 +2,8 @@
 
 [Tests](README.md)
 
-`lyr test --mutate TARGET...` finds out what suites in [S0](README.md) or in the
-[full dialect](#the-full-dialect) notice. It changes the code under test in one place, runs
+`lyr test --mutate TARGET...` finds out what suites in [S0](README.md) or in
+[Lyren](#lyren) notice. It changes the code under test in one place, runs
 the suites and takes the change back, for one place after the other. A change that every suite passes *survived*: either no case looks at what
 that place gives, or the change makes no difference. [Branch coverage](coverage.md) shows
 what the suites run, and this shows what they check. Take
@@ -47,8 +47,8 @@ without a change, so a survivor is no failure.
 - `endless N` counts changes with which a run came to no end. They are noticed.
 - `untaken N` counts changes in branches that no suite takes. They count as not noticed,
   but have no row, since `--coverage` names their branches.
-- `unclear N` counts changes of a suite in the full dialect that neither the evaluator nor
-  a [native program](#the-full-dialect) could decide. They are left out of `file` and
+- `unclear N` counts changes of a suite in Lyren that neither the evaluator nor
+  a [native program](#lyren) could decide. They are left out of `file` and
   `mutants`.
 - `rejected N` counts changes that do not compile. They are left out in the same way.
 - `mutants N of M` has the sums of the files.
@@ -75,10 +75,10 @@ It gives the same with `<=`, so that change survives any suite.
 [changes.lyr](../../tests/coverage/changes.lyr) has each of them. A row says
 `1 becomes 2`, `< becomes <=`, `condition becomes true` or `step left out`.
 
-## The full dialect
+## Lyren
 
 A suite of [`env.std.testing`](../std/testing.md) gives the same report. The
-[files that count](coverage.md#the-full-dialect) are those of its coverage. It has more
+[files that count](coverage.md#lyren) are those of its coverage. It has more
 kinds of changes, and [full/changes.lyr](../../tests/coverage/full/changes.lyr) has most of
 them:
 
@@ -132,7 +132,7 @@ saves more than that. `--jobs N` says how many of these groups go on at once, an
 change the report. [groups.lyr](../../tests/coverage/groups.lyr) has changes that stand
 inside of each other or have no switch.
 
-For the full dialect [next_changes.lyr](../compiler/inspect/next_changes.lyr) lists the
+For Lyren [next_changes.lyr](../compiler/inspect/next_changes.lyr) lists the
 changes of the joined source, and the driver runs the checks and the evaluator again for
 each. Then [native_changes.lyr](../cli/native_changes.lyr) decides those that the
 evaluator could not.
@@ -143,7 +143,7 @@ evaluator could not.
   change, and a million on top. Every loop of S0 takes turns, so this does not depend on
   the machine.
 
-A change costs a run of the suite and its share of a compilation. In the full dialect it
+A change costs a run of the suite and its share of a compilation. In Lyren it
 has a compilation of its own, and one that needs a native program takes 30 ms more.
 The 54 suites that this repository had in S0 on 2026-12-26 with 19,776 changes take 66
 seconds on four processors, most of it for the long suites of `std/regex`. See the [measurements](../../.x/bench/performance.md#changed-suites--2026-12-26)

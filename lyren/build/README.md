@@ -49,7 +49,7 @@ member order and reporting the first failing member's error. A standalone `.conf
 forms a single-member workspace `package` at `.` (labels `//package:TARGET`, no pins,
 native `dev` and `release` profiles). `lyr build` without a label builds all binaries in
 graph order with `dev`, reusing per-label plans/keys/products. It says `Left out` for one
-in the full dialect if the profile [cannot make it](next.md#native-programs), such as
+in Lyren if the profile [cannot make it](commands.md#native-programs), such as
 `dev` with images, and builds the others. Name that one with its label and the build fails.
 
 The [driver](../cli/pool.lyr) reads counts and diagnostic offsets with
@@ -156,7 +156,7 @@ waits for prior `run` and `build`; `run` (`exec`) waits for all prior steps and 
 on `lyr`'s streams with local process permissions. Output is ordered per plan (`Run  NAME`).
 On failure, exit `1`, launch only earlier plan steps, and wait for in-flight later steps
 without printing them ([`lyr ci`](../ci/README.md) prioritizes likely failures and cancels
-the rest). `lyr fmt` formats in the package [dialect](next.md#dialects) (`--blocks` uses
+the rest). `lyr fmt` formats in the package [dialect](commands.md#dialects) (`--blocks` uses
 [blocks](../fmt/blocks.md), `--write` edits in place, `--check` fails on diff).
 
 The driver invokes native tools from its own directory (keep binaries and `.id` files
@@ -197,7 +197,7 @@ e.g. `lyr --cache 64MiB build`). [SIZE](capacity/capacity.lyr) takes `1`–`9` d
 `KiB`/`MiB`/`GiB` (KiB count fits `u32`). Over-budget successful commands evict LRU then
 largest entries (` Evicted  3 entries  5 KiB` or `{"evicted":3,"kib":5}` under `--ai`):
 orphaned products/keys, unlisted package rows, lint-rule stamps, file-suite and `--linked`
-programs, and other [cached file programs](next.md). Present targets, present module rows,
+programs, and other [cached file programs](commands.md). Present targets, present module rows,
 and external files stay (budget `0` also evicts rows and plans, keeping only products).
 
 `.work/.config/use.log` tracks usage. Scan sizes only when a new entry appears,
@@ -208,7 +208,7 @@ owner directory without following links into another cache. `lyr exec --native` 
 descriptor 200. An eviction keeps each file that somebody holds, since macOS kills a
 process whose file goes.
 
-The [full-dialect helpers](capacity/capacity.lyr) compare complete notes, find
+The [Lyren helpers](capacity/capacity.lyr) compare complete notes, find
 the boundaries of a line in either direction and compact the log in place.
 The [driver](budget.lyr) keeps marks and links outside the log. It passes
 one mark at a time across the [module boundary](../modules/README.md#the-border)
@@ -269,7 +269,7 @@ lyr test
 
 Both runs print `Hello, demo!`. The first evaluates the selected target directly.
 The second builds `.work/dev/app/main`. Use `--release` for the release profile.
-See [project commands](next.md#run-a-project-or-a-file) and
+See [project commands](commands.md#run-a-project-or-a-file) and
 [which sources a check reaches](packages.md#modules).
 
 `s0` profiles under `.work/PROFILE/app/`: `dev`/`release` (host native `main`),
@@ -344,7 +344,7 @@ profiles, B0, and Wasm offline on Linux (Darwin assertions remain untested there
 - [Generated files](generated.md): a pinned tool writes a source before the build reads it.
 - [Drivers of one's own](drivers.md): a backend for a target that lyr does not know.
 - [WebAssembly targets](wasm.md): profiles, component adapters, feature switches.
-- [Lyren](next.md): `lyr check`, `lyr run`, `lyr build` results and exit codes.
+- [Lyren](commands.md): `lyr check`, `lyr run`, `lyr build` results and exit codes.
 - [Packages and public names](packages.md): local packages, `--frozen` locks,
   [public names](packages.md#public-names-of-a-library), and
   [artifact inspection](packages.md#inspect-a-standalone-artifact).
@@ -357,13 +357,13 @@ Invalid UTF-8 and bidi controls become `?`. The `--ai` option emits one JSON obj
 include expected/inferred types; lint caps at `200`/file; fuel errors print e.g.
 `fmt: Out of fuel after 5 billion steps`; missing target files append label e.g.
 `Missing source file app/core.lyr of //app:core`). Exit is `1` on failure except for
-[Lyren sources](next.md); stdout holds program bytes, formatted code, plans, help.
+[Lyren sources](commands.md); stdout holds program bytes, formatted code, plans, help.
 
 Renderer build order: (1) optional [memory.lyr](memory.lyr); (2) [common.lyr](../lsp/common.lyr)
 and [spelling.lyr](../lsp/spelling.lyr); (3) [messages.lyr](messages.lyr); (4)
 [excerpt.lyr](excerpt.lyr); (5)
 [diagnostic_lines.lyr](diagnostic_lines.lyr) and [diagnostics.lyr](diagnostics.lyr).
-The CLI and Playground both pull in the full-dialect
+The CLI and Playground both pull in the Lyren
 [line scanner and index](positions/positions.lyr). The same module finds
 the left edge of an excerpt and decodes each character for its display
 width and replacement. [The S0 writer](excerpt.lyr) emits the resulting

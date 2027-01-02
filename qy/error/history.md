@@ -315,7 +315,7 @@ comparable pairs per side. One *place* split on wrong `bitwise_or` after the cha
 
 ## Round 21, 30 December 2026
 
-For `| n -> n | 1`, the [editor](../../lyren/lsp/README.md#sources-in-the-full-dialect)
+For `| n -> n | 1`, the [editor](../../lyren/lsp/README.md#sources-in-lyren)
 now reports N2 alone when offering the `(n | 1)` hint; the parser keeps both holes, and
 a written arrow without a body still gets N3 (even in the next clause on the same line).
 

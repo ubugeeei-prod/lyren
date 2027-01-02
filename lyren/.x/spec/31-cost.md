@@ -340,7 +340,7 @@ spills, foreign calls, interrupts and the way out. If the target cannot
 provide that space, reject the image. A physical stack stop reported as
 inconclusive by a stage cannot satisfy this obligation.
 
-[`--stack KIB`](../../build/next.md#native-programs) additionally requires
+[`--stack KIB`](../../build/commands.md#native-programs) additionally requires
 the proven physical peak including the exit reserve to fit KIB × 1024 bytes.
 An excess or unknown bound fails the build. This option neither changes
 the logical capacity nor adds a failure to the row. Never shrink the

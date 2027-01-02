@@ -7,7 +7,7 @@ access and leaves the image untouched.
 
 From the repository root after `./x boot`, build the reader and run its
 five test groups. The [reader package](.config.lyr) selects the
-[full dialect](../../../build/next.md#dialects) for both commands.
+[full dialect](../../../build/commands.md#dialects) for both commands.
 
 ```bash
 lyr=$(cat .work/boot-path)

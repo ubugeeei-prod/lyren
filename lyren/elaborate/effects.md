@@ -360,7 +360,7 @@ let main :=
 ```
 
 The program means what it says, so it is accepted, and `lyr check` and the editor give the
-warning [`N44`](../build/next.md) at the second arm. With the timer first both arms
+warning [`N44`](../build/commands.md) at the second arm. With the timer first both arms
 start, but it still cannot stop `count`, which has no place to wait. Only a
 `give_turn ()` in the loop makes one.
 
@@ -391,7 +391,7 @@ let second : u32 -> u32 -> u32 / fail u8, diverge :=
   | _ m -> m
 ```
 
-`lyr check` and the editor give the warning [`N45`](../build/next.md) at `fail` and at
+`lyr check` and the editor give the warning [`N45`](../build/commands.md) at `fail` and at
 `diverge`. The program is accepted all the same, and `build` and `exec` say nothing.
 
 The warning is about `fail`, `diverge`, `state` and `alloc` in the row behind the last input

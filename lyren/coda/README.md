@@ -125,7 +125,7 @@ can still exceed the [reader's limits](../../coda/graph/wire.md#answers).
 
 ## World mode
 
-`printf W | cat - marked tree api.wit | next_coda | coda_lower | coda_close | coda_finish` emits a component's offered world followed by its Wire v2 module for [`compile_component`](../../coda/component/README.md#the-world-of-the-source) (`api.wit` is read in between; see [components](../build/next.md#components) and [world.md](world.md)).
+`printf W | cat - marked tree api.wit | next_coda | coda_lower | coda_close | coda_finish` emits a component's offered world followed by its Wire v2 module for [`compile_component`](../../coda/component/README.md#the-world-of-the-source) (`api.wit` is read in between; see [components](../build/commands.md#components) and [world.md](world.md)).
 
 `WP` in place of `W` gives the module [the memory of a program](world.md#the-memory-of-a-program), for which an `R` or a page count can follow as behind `P`.
 

@@ -26,7 +26,7 @@ cmp "$out/step.wasm" "$out/typed.wasm"
 cat "$out/typed.d.ts"
 ```
 
-`cmp` succeeds silently; the second build adds `typed.d.ts` (neither writes a JS loader). Without `--out`, output goes to `.work/next/NAME.wasm` (named after the last input). Full-dialect projects can omit `--dialect full`.
+`cmp` succeeds silently; the second build adds `typed.d.ts` (neither writes a JS loader). Without `--out`, output goes to `.work/next/NAME.wasm` (named after the last input). Omit `--dialect full` outside S0 workspaces.
 
 ## Profile internal functions
 

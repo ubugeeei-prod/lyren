@@ -334,7 +334,7 @@ stay local ([arena_grants.lyr](../../tests/compiler/program/arena_grants.lyr)). 
 tasks hitting table limits or enclosing arenas fall back and re-run locally (reducing
 scope worker budget by 1); shared-count/mutex tasks never retry once started. Workers
 close a completion pipe (always awaited, even on scope failure). With
-[`--steps`](../build/next.md#steps) each has as many steps as the program (exit status 1
+[`--steps`](../build/commands.md#steps) each has as many steps as the program (exit status 1
 on exhaustion).
 
 ### Tasks with connections

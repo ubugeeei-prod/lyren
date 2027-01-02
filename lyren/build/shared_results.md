@@ -16,7 +16,7 @@ Neither the HTTP endpoints nor their batch protocol accept these entries.
 | `lyren-s0-test-v3` | target, B0 image, case filter, `suite_key`, `suite`, `interfaces`, `c0_wide`, runner identities | Successful suite stdout |
 
 For an [optimized profile](optimize.lyr) the hit skips lifting and optimization.
-For a [full-dialect program](../cli/improved.lyr) the lookup follows module
+For a [Lyren program](../cli/improved.lyr) the lookup follows module
 construction. A miss can still reuse the [per-function log](../../coda/graph/memo.md).
 Both paths run the requested lowerer, including any stack limit. Only a complete
 `CODA` answer can be published. A refusal, a continuation and plain fallback
@@ -24,7 +24,7 @@ code never fill a module slot.
 
 ### Separate compilation
 
-[Separate compilation](next.md#modules-and-files) can reuse a provider after
+[Separate compilation](commands.md#modules-and-files) can reuse a provider after
 an edit to the entry point. Each object lookup follows checking, settlement
 and staging. Request `O` includes the host selector, module number, entry
 flag, data offset, text room, memory pages, marks and tree in that order.

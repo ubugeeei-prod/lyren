@@ -4,7 +4,7 @@
 
 ## 処理段階から診断コードを引く {#lookup}
 
-まず [CLI の診断形式](https://github.com/lyren-lang/lyren/blob/main/lyren/build/README.md#cli-diagnostics-and-workspace-suites)と[`full` dialect のコード一覧](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#exit-codes)を参照します．`full` dialect では N1 から N33 がフロントエンド，N34 から N37 が評価器，N38 と N39 がコード生成器の診断です．実行記録で角括弧に入った数字だけが並ぶ行は終了値です．
+まず [CLI の診断形式](https://github.com/lyren-lang/lyren/blob/main/lyren/build/README.md#cli-diagnostics-and-workspace-suites)と[`full` dialect のコード一覧](https://github.com/lyren-lang/lyren/blob/main/lyren/build/commands.md#exit-codes)を参照します．`full` dialect では N1 から N33 がフロントエンド，N34 から N37 が評価器，N38 と N39 がコード生成器の診断です．実行記録で角括弧に入った数字だけが並ぶ行は終了値です．
 
 例えば[ドライバの記録](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L75-L79)では `first.lyr` の `env.s0.io` に N30 が出ます．このモジュールは S0 専用です．指定のないプロジェクトでは `full` が選ばれ，エラーが起きても言語は切り替わりません．`lyr check --dialect s0 first.lyr` のように[dialect を明示した検査](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L218-L219)は `[0]` で終わります．S0 のソースにはこの指定を使えます．`lyr check --dependent` で証明を検査した場合は[依存型検査器の記録](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/dependent/transcript.txt)で E コードを探します．
 

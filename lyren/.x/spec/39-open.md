@@ -116,7 +116,7 @@ separately from the cases exercised by this stage.
 
 [Measured runs](30-execution.md#native-programs-and-fuel) end with one report after
 every thread has stopped. Here the process ends too, but a worker that computes
-[first spends its own budget](../../build/next.md#steps) and may report a second time.
+[first spends its own budget](../../build/commands.md#steps) and may report a second time.
 
 | Issue | Contract | Cases |
 | --- | --- | --- |

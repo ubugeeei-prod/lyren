@@ -173,7 +173,7 @@ let read : option u32 -> u32 :=
   [needed.lyr](needed.lyr) reads them on the walk that looks for recursive groups, so a
   local or a declaration of that name goes before the word, as in every check, and so does
   an imported module in front of a dot, as in `vec.push`. `lyr fix` [writes the
-  imports](../build/next.md#missing-imports). A module that declares a word itself is one
+  imports](../build/commands.md#missing-imports). A module that declares a word itself is one
   of `env.core` and has no line.
 - Request `N` writes those lines and behind them the verdict of `W`. `lyr check` and each
   other command [turns a line into an error](../cli/unimported.lyr).
@@ -237,7 +237,7 @@ A unit holds at most 160 closed modules and one open module. The first 126 retai
 module numbers 128 through 253. The next 34 use 92 through 125 on name nodes. The linker
 keeps the rows in source order. Detail 127 still marks a text binder.
 The parse filter stops at the first header beyond that bound with `L9`
-([N43](../build/next.md)). The last two
+([N43](../build/commands.md)). The last two
 module numbers stand for built-in and unresolved names. Leaving the tail
 unlinked would make the checker report a missing import even for a built-in.
 LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr),

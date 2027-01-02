@@ -30,7 +30,7 @@ name is immaterial.
 
 | Value | Fields | Meaning |
 | --- | --- | --- |
-| `package` | `targets`, `packages`, `variants`, `dialect`, `axioms` | All targets in the order of the build plan, the nested packages, the [directories of variants](../../build/packages.md#modules) and the [dialect](../../build/next.md#dialects) of the sources, `full` or `s0` |
+| `package` | `targets`, `packages`, `variants`, `dialect`, `axioms` | All targets in the order of the build plan, the nested packages, the [directories of variants](../../build/packages.md#modules) and the [dialect](../../build/commands.md#dialects) of the sources, `full` or `s0` |
 | `lib` | `name`, `source`, `deps` | Code that other targets join |
 | `binary` | `name`, `source`, `deps` | A program |
 | `suite` | `name`, `source`, `deps` | A test suite |
@@ -136,7 +136,7 @@ declaration type registers anything by itself.
 | --- | --- | --- |
 | `workspace` | `members`, `tools`, `profiles`, `tasks` | Lists that default to `[]` |
 |  | `cache` | The [budget](../../build/README.md#budget-of-the-cache) of `.work`, such as `kib 64`, `mib 512` or `gib 2`. The default is `mib 512` |
-|  | `dialect` | The [dialect](../../build/next.md#dialects) inherited by packages without a nearer declaration. Defaults to `full`. Pin `s0` for bootstrap sources |
+|  | `dialect` | The [dialect](../../build/commands.md#dialects) inherited by packages without a nearer declaration. Defaults to `full`. Pin `s0` for bootstrap sources |
 |  | `verbatim` | Files and directories below the root, as paths without `.` and `..`, that [`lyr fmt`](../../fmt/README.md) leaves out when it lays out the workspace |
 |  | `embedded` | The [programs in raw texts](../../fmt/README.md#programs-in-raw-texts) that `lyr fmt` lays out, a `raw_text` for each label |
 | `raw_text` | `path`, `label` | A file or a directory below the root, and the name in front of its raw texts that are programs |

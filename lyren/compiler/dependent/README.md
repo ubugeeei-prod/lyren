@@ -53,7 +53,7 @@ Because combined units exceed plain C0's 33,097-token limit, `lyr build` uses th
 
 ## Selecting a grammar
 
-After [dialect selection](../../build/next.md#dialects), S0-routed files run [dialect.lyr](dialect.lyr) (`--dependent` bypasses it; `.config.lyr` uses [config front end](../build/)). The scanner skips comments, escaped quotes, and whitespace:
+After [dialect selection](../../build/commands.md#dialects), S0-routed files run [dialect.lyr](dialect.lyr) (`--dependent` bypasses it; `.config.lyr` uses [config front end](../build/)). The scanner skips comments, escaped quotes, and whitespace:
 
 * **Dependent markers**: ranked `type`, `: level`, `: nat`, `: usage`, `∀ (`/`forall (`, Greek letters in names, `@`, braces, `:= opaque` before a clause. S0 bindings of `level`/`nat`/`usage` (including forward refs, e.g. [contracts.lyr](../../.x/spec/contracts.lyr)) keep all three annotations in S0; untyped `type` param (`| b type x -> x`) binds `type`; ranked `: type 0` still forces dependent ([s0_names.lyr](../../../tests/dependent/s0_names.lyr)).
 * **S0 markers** (without stronger dependent marker): literal patterns, wildcards (lone `_` even in `(_ : u32)`, unlike `_input`), untyped arms, strings, commas, semicolons, arithmetic, multi-step [blocks](../../.x/spec/s0/blocks.md) (via [steps.lyr](../steps.lyr)), forward applications before later declarations, and first calls to `size`/`alloc` (shadowed by params like `(next x : u32)`). First-occurrence tracking probes `<= 16` slots per exact spelling (`384` bytes below `512` source bytes, else `6,144`, plus `1,036` for open blocks; no scope resolution).

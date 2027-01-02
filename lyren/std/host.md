@@ -11,7 +11,7 @@ caller.
 | `arguments ()` | `list string / alloc, fail oom, io` | All arguments in their order |
 | `read_input_into most data` | `result u32 io_error / alloc, fail oom, io, state` | Puts the next bytes of the standard input, at most `most` or 262,144, behind those of `data`, a `mut (vec u8)`. The answer is how many came, and 0 is the end. The vec first makes room for `most` more bytes, or for 262,144 if that is less. If its provider refuses that, the function fails with `oom` and has taken nothing |
 | `gather_input data` | `result () io_error / io, state, alloc, fail oom, diverge` | Puts the rest of the standard input into a `mut (vec u8)`, behind what it holds |
-| `input.read_into most data` of `env.std.host.input` | `result u32 io_error / alloc, async, fail oom, io, state` | The same as `read_input_into` for a task, whose others go on until there is some input. A read that is given up has taken nothing, so the next one gets the bytes. A component has it only if the line of its build ends in [`through Coda`](../build/wasm.md#the-full-dialect). One that goes through the generator gets `failed` from each such read. See [hears.lyr](../../tests/compiler/wasm/commands/hears.lyr) |
+| `input.read_into most data` of `env.std.host.input` | `result u32 io_error / alloc, async, fail oom, io, state` | The same as `read_input_into` for a task, whose others go on until there is some input. A read that is given up has taken nothing, so the next one gets the bytes. A component has it only if the line of its build ends in [`through Coda`](../build/wasm.md#lyren). One that goes through the generator gets `failed` from each such read. See [hears.lyr](../../tests/compiler/wasm/commands/hears.lyr) |
 | `write_output data`, `write_error data` | `result () io_error / io` | Writes bytes to the output or to the error stream |
 | `print text`, `print_error text` | `result () io_error / io` | The same for a text, without a line break of its own |
 | `warn text` | `() / io` | A line on the error stream. It says nothing if that is closed |
@@ -22,7 +22,7 @@ caller.
 
 On Linux `variable` reads `/proc/self/environ` and starts no program. macOS has no such
 file, so it runs `/usr/bin/printenv` there, whatever `PATH` says.
-A [WASI command](../build/wasm.md#the-full-dialect)
+A [WASI command](../build/wasm.md#lyren)
 reads only the environment its host supplied. Pass a name with
 `wasmtime run --env NAME=value`. A name with a zero byte or an equals sign
 gives an error on every profile.

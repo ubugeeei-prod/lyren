@@ -1,6 +1,6 @@
 # Modules built apart
 
-[lyr](../../build/next.md) joins the modules of a program. A program that is too long for
+[lyr](../../build/commands.md) joins the modules of a program. A program that is too long for
 that is [built apart](../../cli/separate.lyr), one object for each module. `next_split`
 gives each module the interfaces of the others, and `coda_link` puts the objects
 together. Both ways [have to agree](../../.x/spec/32-toolchain.md#modules-built-apart).

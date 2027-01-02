@@ -150,7 +150,7 @@ new services; never let pull requests write to a cache trusted by main):
 | --- | --- |
 | Config / discovery | Always re-evaluate locally (old graph cannot prove no new file exists) |
 | S0 binary / suite | Full [B0 action](shared_cache.md#action-key-and-directory-format) (`B`, `T`): exact toolchain + framed inputs |
-| B0 / full -> Coda | Preserve [lift request, passes, tool IDs](shared_results.md); require complete checked module; distinct key for full-dialect optimizer |
+| B0 / Lyren -> Coda | Preserve [lift request, passes, tool IDs](shared_results.md); require complete checked module; distinct key for Lyren optimizer |
 | Suite -> report | [S0 report rules](shared_results.md#when-to-save-a-test-report): actual image, filter, runner, purity, full coverage |
 | Lowering / linking | Initially local (missing SDK/invalid module/unsupported target cannot substitute) |
 

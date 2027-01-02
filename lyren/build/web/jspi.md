@@ -75,7 +75,7 @@ read it as unsigned.
 
 ## Choose the target
 
-The full-dialect entry takes `()` and returns one number. Declare numeric
+The Lyren entry takes `()` and returns one number. Declare numeric
 callbacks in the entry file with `async` and a host effect. Each callback
 needs a distinct name that [Coda](#coda) can use
 unchanged. Call it from an async function or await a future immediately,

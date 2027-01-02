@@ -2,7 +2,7 @@
 
 `lyr fmt FILE` formats source to stdout without modifying `FILE`. Separate formatters
 exist for S0 and the full dialect; dialect comes from the [file's
-package](../build/next.md#dialects) or `--dialect full` / `--dialect s0` before `FILE`,
+package](../build/commands.md#dialects) or `--dialect full` / `--dialect s0` before `FILE`,
 never from file contents. `lyr fmt --blocks FILE` formats S0 sequences as
 [blocks](blocks.md). [Markdown](markdown.md) files have their Lyren blocks formatted.
 

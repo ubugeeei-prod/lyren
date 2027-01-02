@@ -60,7 +60,7 @@ in any language there. A tool that stays in the repository is in Lyren.
 5. Make sure that it is a bug. Name the rule in the
    [specification](../../../lyren/.x/spec/) or the sentence in a guide that it
    breaks. N31, N35 and N38 say unsupported, and N32, N36 and N39 name a
-   [limit](../../../lyren/build/next.md). Such a report is a bug only if a guide
+   [limit](../../../lyren/build/commands.md). Such a report is a bug only if a guide
    promises more or the reason is wrong. Search the issues for the message, the
    function and the symptom. Fetch main, boot it and run the program again.
 
