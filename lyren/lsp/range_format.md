@@ -40,5 +40,11 @@ unchanged. The router still validates the coordinates before every lookup.
 An edit followed by undo may restore a verified result with its source.
 The [cache budget](native/README.md) applies.
 
-See [the projection](range_format.lyr), [the host](native/render.lyr) and
+[The projection](ranges/projection.lyr) reads two windows of one borrowed
+buffer. It returns either no edit or four offsets for the original prefix,
+replacement and original suffix. [The snapshot adapter](snapshots.lyr)
+reads the packet bounds and writes a proposal only after all four offsets
+are known. Run `lyr exec lyren/lsp/ranges/check.lyr` to check both directions,
+gaps crossing either endpoint, mismatches and the snapshot limit.
+[The host](native/render.lyr) checks the second layout in
 [the native client tests](../../tests/compiler/lsp/main.lyr).

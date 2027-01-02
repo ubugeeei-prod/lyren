@@ -218,8 +218,9 @@ Same-line edits scan 4 ASCII bytes at a time from nearer of line start or prior 
 (`common.lyr`, `response.lyr`; Lyren [magnitude reader](numerals/numerals.lyr) up
 to `2^31`, tested by `lyr test //editor:magnitude_spec`).
 
-- **Filters:** router [server.lyr](server.lyr) (`packet.lyr`, `message.lyr`,
-  `position.lyr`, `snapshots.lyr`, `next.lyr`, `docs.lyr`, `hints.lyr` and
+- **Filters:** router [server.lyr](server.lyr) ([shared packet reader](common.lyr),
+  `message.lyr`, `position.lyr`, `snapshots.lyr`, [range projection](ranges/projection.lyr),
+  `next.lyr`, `docs.lyr`, `hints.lyr` and
   [the standard JSON reader](../bootstrap/codec/json/json.lyr)). The book and corpus
   use [the arena reader](json.lyr). Both readers use the
   [Full number scanner](../std/encoding/json_numbers/json_numbers.lyr).

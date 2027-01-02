@@ -17,9 +17,7 @@ let env.package.message.(
   string_at, success, success_in, unread, unready, value_at, whole, write_state,
 )
 let env.package.next
-let env.package.packet
 let env.package.position
-let env.package.range_format
 let env.package.response
 let env.package.s0_completion
 let env.package.snapshots
@@ -36,7 +34,7 @@ let env.deps.bootstrap.text.find
 // queries here for their JSON-RPC replies.
 let main : u32 -> u32 :=
   | _ -> (
-    let tag := packet.next_byte 0;
+    let tag := common.byte 0;
     match tag with
       | 0  -> client_message unready   0
       | 2  -> client_message shut_down 0
@@ -49,7 +47,7 @@ let main : u32 -> u32 :=
   )
 
 // The formatter's text or error comes back as operation 10 or 11, and
-// the rows of a query as 12.
+// the rows of a query as 12 and a layout for selection projection as 13.
 let tool_reply : bytes -> u32 -> u32 :=
   | b op -> (
     let cursor := match op with
@@ -73,11 +71,11 @@ let tool_reply : bytes -> u32 -> u32 :=
           | _ -> hover_rows b cursor n left id
       )
       | _  -> (
-        let m   := common.packet b 540000 262144;
+        let m   := common.packet b snapshots.layout_at text_limit;
         let tab := response.find b 1 (1 + id) 9;
-        let (first, past) := range_format.bounds b tab (1 + id) n;
+        let (first, past) := snapshots.bounds b tab (1 + id) n;
         match op with
-          | 13 -> range_format.project b n m first past
+          | 13 -> snapshots.propose b n m first past
           | _  -> (
             let _ := response.start b (tab - 1);
             format_result b op n m first past
@@ -95,16 +93,16 @@ let rows_size     : u32 := 240000
 // reply to one that is no UTF-8 or that stopped this program.
 let client_message : lifecycle -> u32 -> u32 :=
   | state flags -> (
-    let phase := packet.next_byte 0;
+    let phase := common.byte 0;
     match phase with
       | 255 -> failure (unread state) 32700 "Parse error"
       | _   -> (
-        let width := packet.next_word 0;
+        let width := common.read_word 0;
         match width with
           | _ when message_limit < width ->
             failure (unread state) 32600 "Message exceeds the server limit"
           | _ -> (
-            let text := packet.take width;
+            let text := snapshots.read_text width;
             match json.parse_into (alloc rows_size) text 0 width with
               | json.wrong  _   -> failure (unread state) 32700 "Parse error"
               | json.parsed doc -> route phase state flags doc
@@ -153,9 +151,9 @@ let reply_of : json.document -> call :=
 let is_framed : json.document -> bool :=
   | doc -> match json.member "jsonrpc" doc json.root with
     | json.missing -> false
-    | json.found version -> match true with
-      | _ when json.is "2.0" doc version -> valid_id doc
-      | _                                -> false
+    | json.found version -> match json.is "2.0" doc version with
+      | true  -> valid_id doc
+      | false -> false
 
 // An id is a string or an integer, and a notification has none.
 let valid_id : json.document -> bool :=
@@ -172,9 +170,9 @@ let dispatch : u32 -> message -> u32 :=
     let message (state := state, method := method, id := id, ..) := request;
     match id with
       | json.found _ -> answer phase request
-      | json.missing -> match true with
-        | _ when cmp.same method "exit" -> leave state
-        | _                             -> notified phase state request
+      | json.missing -> match cmp.same method "exit" with
+        | true  -> leave state
+        | false -> notified phase state request
   )
 
 let leave : lifecycle -> u32 :=
@@ -244,7 +242,7 @@ let event : message -> u32 -> u32 :=
       | json.found _ -> match snapshots.stored_text 0 with
         | snapshots.absent -> failure request 32602 "Document is not open"
         | snapshots.kept (width := width, ..) ->
-          packet.take width |> asked request dialect uri
+          snapshots.read_text width |> asked request dialect uri
   )
 
 // A saved configuration can name another dialect for the documents around it.
@@ -449,7 +447,7 @@ let query : message -> bytes -> u32 -> u32 -> u32 :=
         | _ when cursor = size text -> success request "null"
         | _ -> (
           let _ := rows_operation text |> write;
-          let _ := packet.write_word (cursor + query_flags request kind * 262144);
+          let _ := common.write_word (cursor + query_flags request kind * 262144);
           let _ := identifier request;
           match kind with
             | _ when kind - 1 < 2 -> (
@@ -504,7 +502,7 @@ let hint_query : message -> next.reader -> bytes -> u32 :=
 let row_hints : message -> bytes -> u32 :=
   | request text -> (
     let _ := rows_operation text |> write;
-    let _ := packet.write_word (query_flags request 4 * 262144);
+    let _ := common.write_word (query_flags request 4 * 262144);
     identifier request
   )
 

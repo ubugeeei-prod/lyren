@@ -7,12 +7,12 @@ let env.s0.io.(write)
 let env.s0.mem.(alloc, bytes, get, size)
 let env.deps.compiler.dependent.dialect.(dependent_source, imports)
 let env.package.common
+let env.package.common.(require)
 let env.package.message.(array_at, doc_of, message, string_at)
 let env.package.next
 let env.package.numerals.versions.(next_version)
-let env.package.packet
-let env.package.packet.(require)
 let env.package.position
+let env.package.ranges.projection.(no_edit, project, replace_span)
 let env.deps.bootstrap.codec.json
 let env.deps.bootstrap.io.print
 let env.deps.bootstrap.text.copy
@@ -24,6 +24,50 @@ let env.deps.bootstrap.text.scan
 // a larger source outside the snapshot protocol.
 let {package} text_limit : u32 := 262144
 
+// A range request appends a tab and two little-endian offsets to the ID.
+// A request for the whole document ends at the ID.
+let {package} bounds : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b tab end n -> match end - tab with
+    | 0 -> (0, n)
+    | _ -> (
+      let _     := require (end - tab = 1 + word_size + word_size);
+      let first := common.word b (tab + 1);
+      let past  := common.word b (tab + 1 + word_size);
+      let _     := require (past  < n    + 1);
+      let _     := require (first < past + 1);
+      (first, past)
+    )
+
+// The three windows of response.input. A proposal includes the original
+// version stamp. Silence asks the host to leave the document unchanged.
+let {package} propose : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b n m first past -> (
+    let source := stamp_at + word_size;
+    let text   := (source, n);
+    let result := (layout_at, m);
+    match project b text result (first, past) text_limit with
+      | no_edit -> 0
+      | replace_span (prefix, first_byte, past_byte, suffix) -> (
+        let _ := common.send (b, stamp_at,   prefix    - stamp_at);
+        let _ := common.send (b, first_byte, past_byte - first_byte);
+        common.send (b, suffix, source + n - suffix)
+      )
+  )
+
+let word_size           := 4
+
+let stamp_at            := 270000
+
+let {package} layout_at := 540000
+
+// The body of a client message or an entire snapshot without its stamp.
+let {package} read_text : u32 -> bytes :=
+  | width -> (
+    let text := alloc width;
+    let _    := common.receive text 0 width;
+    text
+  )
+
 // What the host keeps for a document: nothing before the client opens it, and
 // then its version and its text.
 let {package} stored := (
@@ -34,12 +78,12 @@ let {package} stored := (
 // Read what the host sends up to the text, which has width bytes.
 let {package} stored_text : u32 -> stored :=
   | _ -> (
-    let n := packet.next_word 0;
+    let n := common.read_word 0;
     match n with
       | 0 -> absent
       | _ -> (
-        let _ := require (n - 4 < text_limit + 1);
-        kept (version := packet.next_word 0, width := n - 4)
+        let _ := require (n - word_size < text_limit + 1);
+        kept (version := common.read_word 0, width := n - word_size)
       )
   )
 
@@ -65,7 +109,7 @@ let {package} change : message -> next.reader -> u32 -> u32 -> u32 -> u32 :=
           | true  -> (
             let region := alloc (2 * text_limit);
             let right  := size region - width;
-            let _      := packet.fill region right;
+            let _      := common.receive region right width;
             let edited := line_gap 0 right 0 |> changes region doc last item;
             match overflows edited with
               | true  -> refuse request long
@@ -283,7 +327,7 @@ let without_gap : bytes -> gap -> bytes :=
 let {package} snapshot : message -> next.reader -> u32 -> bytes -> u32 :=
   | request dialect version text -> (
     let _ := operation request dialect text |> write;
-    let _ := packet.write_word version;
+    let _ := common.write_word version;
     print.text text
   )
 
@@ -291,14 +335,15 @@ let operation : message -> next.reader -> bytes -> u32 :=
   | request dialect text -> match dialect with
       | next.configuration -> 7
       | next.next_dialect  -> next.operation request
-      | next.first_dialect -> match true with
-        | _ when dependent_source text 0 (size text) ->
-          match imports text 0 (size text) with
+      | next.first_dialect -> match size text with
+        | n when dependent_source text 0 n -> (
+          match imports text 0 n with
             | true  -> 29
             | false -> 8
-        | _ when holds_suite "env.test (" text 0     -> 14
-        | _ when imports text 0 (size text) -> 20
-        | _                                 -> 6
+        )
+        | _ when holds_suite "env.test (" text 0 -> 14
+        | n when imports text 0 n                -> 20
+        | _                                      -> 6
 
 // Whether the marker is all that a line from an index on holds.
 let holds_suite : bytes -> bytes -> u32 -> bool :=

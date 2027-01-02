@@ -1,0 +1,101 @@
+// Match both sides of the selection against the complete formatted text.
+// The host lays out the proposed document again to check strings and comments.
+let env.core.(
+  array.(slice),
+  bool.(false, true),
+  effect.(diverge),
+  mem.(ref),
+  num.(u8, u32),
+  option.(none, option, some),
+)
+let env.std.text.rules.ascii.(layout)
+
+// Keep the prefix and suffix of the source. The middle two offsets enclose
+// the bytes to insert from the layout. All four address the host buffer.
+let {pub} proposal := (
+  | no_edit
+  | replace_span (u32, u32, u32, u32)
+)
+
+let {pub} project :
+  ref (slice u8) -> (u32, u32) -> (u32, u32) -> (u32, u32) -> u32 ->
+    proposal / diverge :=
+  | b (src, n) (dst, m) (first, past) limit
+    when first ≤ past
+      ∧ past ≤ n
+      ∧ n ≤ limit
+      ∧ src ≤ slice.len b
+      ∧ n ≤ slice.len b - src
+      ∧ dst ≤ slice.len b
+      ∧ m ≤ slice.len b - dst -> (
+        let start := src + first;
+        let end   := src + past;
+        match forward b src start dst (dst + m) with
+          | none -> no_edit
+          | some left -> match backward b end (src + n) dst (dst + m) with
+            | none -> no_edit
+            | some right -> (
+              let (i, j) := leading b src start end dst left (dst + m);
+              let (k, l) := trailing b start end (src + n) dst right (dst + m);
+              match k with
+                | _ when i ≤ k ∧ j ≤ l ∧ l - j ≤ limit - (n - (k - i)) ->
+                  replace_span (i, j, l, k)
+                | _                                                    -> no_edit
+            )
+      )
+  | _ _ _ _ _ -> no_edit
+
+// A gap crossing an endpoint belongs to the surrounding source. Keep the
+// original bytes up to the next token, or back to the preceding token.
+let leading :
+  ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | _ src start _ dst _ _ when start = src -> (src, dst)
+  | b _ start end _ left limit when 0 < start ∧ start ≤ slice.len b -> (
+    match layout b[start - 1] with
+      | true  -> (next b start end, next b left limit)
+      | false -> (start, left)
+  )
+  | _ _ start _ _ left _ -> (start, left)
+
+let trailing :
+  ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | _ _ end stop _ _ limit when end = stop -> (stop, limit)
+  | b start end _ dst right _ when end < slice.len b -> (
+    match layout b[end] with
+      | true  -> (previous b start end, previous b dst right)
+      | false -> (end, right)
+  )
+  | _ _ end _ _ right _ -> (end, right)
+
+// Never search past a discrepancy, even if a later token would match.
+let forward : ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> option u32 / diverge :=
+  | _ i end j _ when i = end -> some j
+  | b i end j limit when i < slice.len b -> match layout b[i] with
+    | true  -> forward b (i + 1) end j limit
+    | false -> match next b j limit with
+      | at when at < limit ∧ at < slice.len b ∧ b[i] = b[at] ->
+        forward b (i + 1) end (at + 1) limit
+      | _                                                    -> none
+  | _ _ _ _ _ -> none
+
+let backward : ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> option u32 / diverge :=
+  | _ start i _ j when i = start -> some j
+  | b start i base j when 0 < i ∧ i ≤ slice.len b -> match layout b[i - 1] with
+    | true  -> backward b start (i - 1) base j
+    | false -> match previous b base j with
+      | at when base < at ∧ at ≤ slice.len b ∧ b[i - 1] = b[at - 1] ->
+        backward b start (i - 1) base (at - 1)
+      | _                                                           -> none
+  | _ _ _ _ _ -> none
+
+let next : ref (slice u8) -> u32 -> u32 -> u32 / diverge :=
+  | b i end when i < end ∧ i < slice.len b -> match layout b[i] with
+    | true  -> next b (i + 1) end
+    | false -> i
+  | _ i _ -> i
+
+let previous : ref (slice u8) -> u32 -> u32 -> u32 / diverge :=
+  | b start i when start < i ∧ i ≤ slice.len b -> match layout b[i - 1] with
+    | true  -> previous b start (i - 1)
+    | false -> i
+  | _ _ i -> i
