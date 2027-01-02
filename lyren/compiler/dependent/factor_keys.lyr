@@ -2,7 +2,7 @@
 // A private link keeps the source term separate from its key.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(alloc, bytes)
 let env.package.dependent.arena
 let env.package.dependent.arena.(first, load32, node, second, store32, tag_of, third)
 let env.package.dependent.arithmetic.(
@@ -55,46 +55,42 @@ let by_lists : bytes -> u32 -> u32 -> bool :=
       | false -> by_removal b x y
     | false -> by_removal b x y
 
-let factor_list := (
-  | unavailable
-  | remainder [u32]
+// The variable table can fill up. Otherwise there is at most one
+// nonvariable per record in the strictly descending chain checked by degree.
+let factor_count := (
+  | table_full
+  | others u32
 )
 
-// Bound both the nesting while keeping factors in source order and the
-// number of conversions required to match them.
-let other_limit := 16
-
-// Compare the remaining calls or projections only after the last table
-// read. Conversion can overwrite the table.
+// Conversions can overwrite the table. Finish every count before the
+// first conversion and give the unmatched factors their own storage.
 let compare_counts : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b x y table end -> match tally b x table end left_count other_limit with
-    | unavailable -> by_lists b x y
-    | remainder p -> match tally b y table end right_count other_limit with
-      | unavailable -> by_lists b x y
-      | remainder q -> match balanced b table end with
-        | true  -> same_others b p q
+  | b x y table end -> match tally b x table end left_count 0 with
+    | table_full -> by_lists b x y
+    | others _   -> match tally b y table end right_count 0 with
+      | table_full -> by_lists b x y
+      | others n   -> match balanced b table end with
+        // Equal degrees and variable counts leave equally many other factors.
+        | true  -> same_others b x y n
         | false -> false
 
-// degree checked both chains. Only nonvariables need a pending call.
-let tally : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> factor_list :=
-  | b p table end side room -> match tag_of b p with
-    | 0    -> remainder []
-    | kind -> (
-      let (v, rest) := match kind = product_tag with
-        | true  -> (first b p, second b p)
-        | false -> (p, 0);
+let tally : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> factor_count :=
+  | b p table end side count -> match p with
+    | 0 -> others count
+    | _ -> (
+      let (v, rest) := split_factor b p;
       match tag_of b v with
         | t when t = variable_tag -> match increment b v table end side with
-          | true  -> tally b rest table end side room
-          | false -> unavailable
-        | _ when room = 0 -> unavailable
-        | _               -> kept_factor v (tally b rest table end side (room - 1))
+          | true  -> tally b rest table end side count
+          | false -> table_full
+        | _                       -> tally b rest table end side (count + 1)
     )
 
-let kept_factor : u32 -> factor_list -> factor_list :=
-  | v factors -> match factors with
-    | unavailable    -> unavailable
-    | remainder rest -> remainder [v, ..rest]
+// degree has checked both chains, including their final single factors.
+let split_factor : bytes -> u32 -> (u32, u32) :=
+  | b p -> match tag_of b p = product_tag with
+    | true  -> (first b p, second b p)
+    | false -> (p, 0)
 
 let increment : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b v at end side -> match at = end with
@@ -120,23 +116,56 @@ let balanced : bytes -> u32 -> u32 -> bool :=
         | true  -> balanced b (at + slot_bytes) end
         | false -> false
 
-// Remove the first convertible copy as in by_removal. Keep the short
-// lists outside the arena so no temporary product can exhaust it.
-let same_others : bytes -> [u32] -> [u32] -> bool :=
-  | b xs ys -> match xs with
-    | [] -> match ys with
-      | []       -> true
-      | [_, .._] -> false
-    | [x, ..rest] -> match take_factor b x ys with
-      | unavailable    -> false
-      | remainder next -> same_others b rest next
+// The first word points to the first unmatched factor. Each link has
+// the offset of its successor and the original right factor. Keeping
+// these links outside the arena lets conversion use all its scratch.
+let link_bytes := 2 * word_bytes
 
-let take_factor : bytes -> u32 -> [u32] -> factor_list :=
-  | b x ys -> match ys with
-    | [] -> unavailable
-    | [y, ..rest] -> match convertible b x y with
-      | true  -> remainder rest
-      | false -> kept_factor y (take_factor b x rest)
+let same_others : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b x y count -> match count with
+    | 0 -> true
+    | _ -> (
+      let links := alloc (word_bytes + count * link_bytes);
+      let _     := link_factors b y links 0 word_bytes;
+      consume_factors b x links
+    )
+
+let link_factors : bytes -> u32 -> bytes -> u32 -> u32 -> u32 :=
+  | b p links prev at -> match p with
+    | 0 -> store32 links prev 0
+    | _ -> (
+      let (v, rest) := split_factor b p;
+      match tag_of b v = variable_tag with
+        | true  -> link_factors b rest links prev at
+        | false -> (
+          let _ := store32 links prev at;
+          let _ := store32 links (at + word_bytes) v;
+          link_factors b rest links at (at + link_bytes)
+        )
+    )
+
+let consume_factors : bytes -> u32 -> bytes -> bool :=
+  | b p links -> match p with
+    | 0 -> load32 links 0 = 0
+    | _ -> (
+      let (v, rest) := split_factor b p;
+      match tag_of b v = variable_tag with
+        | true  -> consume_factors b rest links
+        | false -> match take_factor b v links 0 with
+          | true  -> consume_factors b rest links
+          | false -> false
+    )
+
+// Remove only the first convertible copy without rebuilding the prefix.
+let take_factor : bytes -> u32 -> bytes -> u32 -> bool :=
+  | b x links prev -> match load32 links prev with
+    | 0  -> false
+    | at -> match convertible b x (load32 links (at + word_bytes)) with
+      | true  -> (
+        let _ := store32 links prev (load32 links at);
+        true
+      )
+      | false -> take_factor b x links at
 
 // Consume each occurrence once, independent of factor order.
 let {super} product_root : bytes -> u32 -> u32 :=

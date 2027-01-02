@@ -697,11 +697,12 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
 
 #### Dependent checker internals and operations
 - [Direct product comparison](../lyren/compiler/dependent/numbers.md#indexing-products)
-  counts alternating blocks before matching the remaining calls.
-  The Darwin `proofs` replay checks both outcomes at 4,002 factors and
-  at 16 and 17 calls in [suite 96](../tests/compiler/evidence/places.lyr).
-  For more than 16 calls, measure repeated spellings separately from
-  distinct calls before changing the list comparison.
+  counts variables before unlinking each matched call in source order.
+  Darwin `proofs` [suite 96](../tests/compiler/evidence/places.lyr) swaps
+  4,000 variable factors with 16 and 17 repeated, alternating or distinct
+  calls. Check both verdicts and the position of `refl`. For longer products,
+  compare reversed distinct calls with and without the variable blocks.
+  Measure peak RSS separately from allocations in the checker arena.
 - [Typed residual graph](../lyren/compiler/dependent/specialize.md#typed-residual-graph)
   — `lyr build //compiler:residual` builds a filter for checked scalar functions.
   Suite 20 compares erased inputs and shared calls, including E47 before output.
