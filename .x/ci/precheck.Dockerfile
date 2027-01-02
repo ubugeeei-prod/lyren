@@ -7,7 +7,7 @@ WORKDIR /work
 # On arm64, boot an x86-64 kernel. Translating individual processes can
 # fail on the static seed or on tools produced by the seed.
 FROM tools AS system
-RUN apt-get update && apt-get install -y --no-install-recommends cpio && \
+RUN apt-get update && apt-get install -y --no-install-recommends cpio iproute2 && \
     kernel=$(apt-cache depends linux-image-virtual | \
         awk '/Depends: linux-image-[0-9]/{print $2; exit}') && \
     test -n "$kernel" && apt-get download "$kernel" && \

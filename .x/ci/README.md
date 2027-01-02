@@ -96,7 +96,9 @@ with amd64 image support for the first Linux run. The [guest builder](precheck.D
 downloads Ubuntu packages and caches a Linux kernel and userspace in
 `.work`. Subsequent runs can use the cached image offline. The
 [guest](precheck_vm.sh) runs with one CPU and 4 GiB of RAM and receives
-only private copies of the inputs. Emulating individual processes can
+only private copies of the inputs. It brings up the loopback interface for
+tests such as `worker_peers` in suite 95. QEMU supplies no network card.
+Emulating individual processes can
 crash on the seed or generated tools. An x86-64 Docker engine can run the
 container directly. A missing comparison base, unavailable Linux runtime
 or failed boot stops the check. A preview does not count as a pass.

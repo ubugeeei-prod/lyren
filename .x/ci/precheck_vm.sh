@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The kernel and userspace are immutable. Each run appends only its own
-# inputs to a private initramfs. No network, shared directory or disk.
+# inputs to a private initramfs. No external network, shared directory or disk.
 set -euo pipefail
 repo=$1
 suites=$2
@@ -30,6 +30,8 @@ set -e
 mount -t proc proc /proc
 trap finish EXIT
 mount -t sysfs sysfs /sys
+# The worker tests connect to a server inside this guest.
+ip link set dev lo up
 mkdir -p /dev/shm /dev/pts
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
