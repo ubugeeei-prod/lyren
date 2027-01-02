@@ -407,6 +407,8 @@ link it with the object file of the module [symbols](../graph/modules/symbols.co
   whose functions give records in two registers, and
   [x64_linux.records.txt](x64_linux.records.txt) a mistake in that. A target without such
   a bridge refuses [records_refused.txt](records_refused.txt).
+  [mixed_records.txt](mixed_records.txt) has the records with a float beside a word, for
+  x86-64 only, since aarch64 gives both in registers for words.
 - `TARGET.symbols.txt` has [mistakes](#mistakes) in lines `NAME | OLD => NEW | REQUEST | END`.
 - [symbols_refused.txt](symbols_refused.txt) has imports that no program can call.
 
@@ -418,7 +420,10 @@ On `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux` and
 installed, and otherwise validates every emitted ELF64 relocatable object file (headers,
 endianness, `e_machine`, `e_flags`, sections, `main` symbol and `st_other`, call
 relocations and addends, ELFv2 `.TOC.` relocations on ppc64le, and multi-turn
-equivalence). [Suite 64](../machine/README.md#programs) also executes `aarch64_linux`
+equivalence). QEMU also needs the loader and the libraries of that target at the place that
+its `--help` shows for `QEMU_LD_PREFIX`. This can be a link to the directory of the
+cross-compiler, for example `/usr/aarch64-linux-gnu` for `aarch64_linux`.
+[Suite 64](../machine/README.md#programs) also executes `aarch64_linux`
 ELF64 object files on the aarch64 processor model with AAPCS64 8-byte stack slots.
 
 Every other target has to refuse the programs of [linkless.txt](linkless.txt).
