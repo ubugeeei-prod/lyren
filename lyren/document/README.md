@@ -19,7 +19,8 @@ Each file is a module that imports what it takes from the others and from the
 [standard library](../std/README.md). They stand here in the order of their
 imports.
 
-1. [scalar.lyr](scalar.lyr) reads validated UTF-8 and counts UTF-16 units.
+1. [scan/scan.lyr](scan/scan.lyr) reads validated UTF-8, counts UTF-16 units
+   and identifies tokens in a borrowed slice.
 2. [snapshot.lyr](snapshot.lyr)
 3. [tokens.lyr](tokens.lyr)
 4. [recovery.lyr](recovery.lyr)
@@ -36,13 +37,18 @@ of these files. A build joins every library after its dependencies.
 
 | Library | Depends on | Public functions |
 | --- | --- | --- |
-| `snapshot` | | `slot` and the 15 readers below |
-| `tokens` | snapshot | `token_end` |
-| `recovery` | tokens | `hole_label` |
-| `document` | snapshot, tokens, recovery | `open`, `reload`, `edit` |
-| `format` | recovery | `format` |
+| `scalar` | | Package-private scanner |
+| `snapshot` | scalar | `slot` and the 15 readers below |
+| `tokens` | scalar, snapshot | `token_end` |
+| `recovery` | scalar, snapshot | `hole_label` |
+| `document` | scalar, snapshot, tokens, recovery | `open`, `reload`, `edit` |
+| `format` | scalar, snapshot, recovery | `format` |
 
-Each one also lists the libraries of std that its file imports.
+The table shows dependencies within this package. The scanner uses
+[Lyren](scan/.config.lyr) and returns a mark and the next byte offset.
+Recovery owns the writes to the mark buffer. This keeps the source loan
+and the mutable destination separate at the
+[module boundary](../modules/README.md#the-border).
 
 The readers of `snapshot` are `position`, `offset_at`, `byte_count`,
 `unit_count`, `line_count`, `text_copy`, `source`, `byte_start`, `marks`,

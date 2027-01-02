@@ -1,0 +1,237 @@
+// The document validates UTF-8 before building the index or scanning tokens.
+// Only unit_width accepts a byte inside a scalar.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge),
+  mem.(ref),
+  num.(u8, u32),
+  text.(char),
+)
+let env.std.text.rules.ascii.(digit, letter)
+
+let ascii_limit       := 128
+
+let two_byte_prefix   := 192
+
+let three_byte_prefix := 224
+
+let four_byte_prefix  := 240
+
+let payload_radix     := 64
+
+let pair_width        := 2
+
+let triple_width      := 3
+
+let scalar_max_bytes  := 4
+
+let surrogate_units   := 2
+
+// Charge all UTF-16 units to the leading byte, including a surrogate pair.
+let {package} unit_width : u32 -> u32 :=
+  | lead when lead < ascii_limit      -> 1
+  | lead when lead < two_byte_prefix  -> 0
+  | lead when lead < four_byte_prefix -> 1
+  | _                                 -> surrogate_units
+
+// A mark is a byte in the document index. Only the first byte of a token
+// has a mark. Single ASCII operators occupy their own byte values.
+let {package} whitespace    := 1
+
+let {package} comment       := 2
+
+let {package} identifier    := 3
+
+let {package} decimal_token := 4
+
+let quoted               := 5
+
+let {package} open_quote := 6
+
+let {package} arrow      := 7
+
+let comparison           := 8
+
+let other_token          := 9
+
+let {package} next_mark : ref (slice u8) -> u32 -> u32 -> u32 / diverge :=
+  | tokens i end when i < end ∧ i < slice.len tokens -> (
+    match tokens[i] with
+      | 0 -> next_mark tokens (i + 1) end
+      | _ -> i
+  )
+  | _ i _ -> i
+
+let {package} scan_token : ref (slice u8) -> u32 -> u32 -> (u8, u32) / diverge :=
+  | text i end -> (
+    match codepoint text i with
+      | x when x = u32 '"' ∨ x = u32 '\'' -> quote_token text i end x
+      | x when blank      x               -> (whitespace,    run_end text i end blanks)
+      | x when name_start x               -> (identifier,    run_end text i end name)
+      | x when is_digit   x               -> (decimal_token, run_end text i end digits)
+      | x -> punctuation text i end x
+  )
+
+let quote_token : ref (slice u8) -> u32 -> u32 -> u32 -> (u8, u32) / diverge :=
+  | text i end delimiter -> (
+    match quote_end text (i + 1) end delimiter with
+      | stop when stop = i + 1 -> (open_quote, stop)
+      | stop when byte text (stop - 1) = delimiter -> (quoted,     stop)
+      | stop -> (open_quote, stop)
+  )
+
+// An orphan backslash stays outside the string. The prototype checks
+// the final token byte for a closing quote, including an escaped one.
+let quote_end : ref (slice u8) -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | _ i end _ when i = end -> end
+  | text i end delimiter   -> (
+    match byte text i with
+      | x when line_break x               -> i
+      | x when x = delimiter              -> i + 1
+      | x when x = u32 '\\' ∧ i + 1 = end -> i
+      | x when x = u32 '\\' -> (
+        let next := i + 1;
+        match codepoint text next with
+          | x when line_break     x -> i
+          | x when line_separator x -> i
+          | _ -> quote_end text (next_scalar text next) end delimiter
+      )
+      | _                   -> quote_end text (i + 1) end delimiter
+  )
+
+let {package} line_break : u32 -> bool :=
+  | x -> decide_bool (x = u32 '\n' ∨ x = u32 '\r')
+
+let {package} next_scalar : ref (slice u8) -> u32 -> u32 :=
+  | text i -> (
+    match byte text i with
+      | lead when lead < ascii_limit       -> i + 1
+      | lead when lead < three_byte_prefix -> i + pair_width
+      | lead when lead < four_byte_prefix  -> i + triple_width
+      | _                                  -> i + scalar_max_bytes
+  )
+
+// Each scalar fits in the validated source. Return zero for an offset
+// past the end of the backing slice.
+let byte : ref (slice u8) -> u32 -> u32 :=
+  | text i when i < slice.len text -> u32 text[i]
+  | _ _ -> 0
+
+// Subtract the prefix bits from the first byte before appending payloads.
+let {package} codepoint : ref (slice u8) -> u32 -> u32 :=
+  | text i -> (
+    match byte text i with
+      | x when x < ascii_limit       -> x
+      | x when x < three_byte_prefix -> continuation text (i + 1) (x - two_byte_prefix)
+      | x when x < four_byte_prefix -> (
+        let prefix := continuation text (i + 1) (x - three_byte_prefix);
+        continuation text (i + pair_width) prefix
+      )
+      | x -> (
+        let high   := continuation text (i + 1) (x - four_byte_prefix);
+        let prefix := continuation text (i + pair_width) high;
+        continuation text (i + triple_width) prefix
+      )
+  )
+
+let continuation : ref (slice u8) -> u32 -> u32 -> u32 :=
+  | text i prefix -> prefix * payload_radix + (byte text i - ascii_limit)
+
+let line_separator : u32 -> bool :=
+  | x -> decide_bool (x = u32 '\u{2028}' ∨ x = u32 '\u{2029}')
+
+// The prototype treats the byte order mark as space and excludes NEL.
+let blank : u32 -> bool :=
+  | x when x = u32 ' '     -> true
+  | x when x < ascii_limit -> between x '\t' '\r'
+  | x ->
+    line_separator x
+      ∨ between x '\u{2000}' '\u{200a}'
+      ∨ decide_bool (x = u32 '\u{a0}' ∨ x = u32 '\u{1680}' ∨ x = u32 '\u{202f}')
+      ∨ decide_bool (x = u32 '\u{205f}' ∨ x = u32 '\u{3000}' ∨ x = u32 '\u{feff}')
+
+let between : u32 -> char -> char -> bool :=
+  | x first last -> u32 first ≤ x ∧ x ≤ u32 last
+
+let run := (
+  | blanks
+  | name
+  | digits
+)
+
+let run_end : ref (slice u8) -> u32 -> u32 -> run -> u32 / diverge :=
+  | text i end kind when i < end ∧ continues kind (codepoint text i) ->
+    run_end text (next_scalar text i) end kind
+  | _ i _ _ -> i
+
+let continues : run -> u32 -> bool :=
+  | blanks x -> blank x
+  | digits x -> is_digit x
+  | name x   -> is_digit x ∨ between x '\u{300}' '\u{36f}' ∨ name_start x
+
+let is_digit : u32 -> bool :=
+  | x -> x < ascii_limit ∧ digit (u8 x)
+
+// Keep unsupported scalars lossless and separate from the identifier
+// ranges recognized by the line grammar.
+let name_start : u32 -> bool :=
+  | x when x = u32 '_'     -> true
+  | x when x < ascii_limit -> letter (u8 x)
+  | x ->
+    between x '\u{c0}' '\u{d6}'
+      ∨ between x '\u{d8}' '\u{f6}'
+      ∨ between x '\u{f8}' '\u{2af}'
+      ∨ between x '\u{391}' '\u{3a1}'
+      ∨ between x '\u{3a3}' '\u{3ce}'
+      ∨ between x '\u{400}' '\u{481}'
+      ∨ between x '\u{3041}' '\u{3096}'
+      ∨ between x '\u{30a1}' '\u{30fa}'
+      ∨ between x '\u{3400}' '\u{4dbf}'
+      ∨ between x '\u{4e00}' '\u{9fff}'
+      ∨ between x '\u{ac00}' '\u{d7a3}'
+      ∨ between x '\u{10400}' '\u{1044f}'
+      ∨ between x '\u{20000}' '\u{2a6df}'
+
+let punctuation : ref (slice u8) -> u32 -> u32 -> u32 -> (u8, u32) / diverge :=
+  | text i end x -> (
+    let next := i + 1;
+    let pair := match next < end with
+      | true  -> operator_pair x (byte text next)
+      | false -> single;
+    match pair with
+      | starts_comment          -> (comment, comment_end text (i + pair_width) end)
+      | thin_arrow              -> (arrow, i + pair_width)
+      | compares                -> (comparison, i + pair_width)
+      | single when x < u32 ' ' -> (other_token, next)
+      | single when x < ascii_limit -> (u8 x, next)
+      | single -> (other_token, next_scalar text i)
+  )
+
+let operator := (
+  | single
+  | starts_comment
+  | thin_arrow
+  | compares
+)
+
+let operator_pair : u32 -> u32 -> operator :=
+  | x y when x = u32 '/' ∧ y = u32 '/' -> starts_comment
+  | x y when x = u32 '-' ∧ y = u32 '>' -> thin_arrow
+  | x y when x = u32 '=' ∧ y = u32 '>' -> compares
+  | x y when y = u32 '=' ∧ (x = u32 '=' ∨ x = u32 '!' ∨ x = u32 '<' ∨ x = u32 '>') ->
+    compares
+  | _ _ -> single
+
+let comment_end : ref (slice u8) -> u32 -> u32 -> u32 / diverge :=
+  | text i end when i < end ∧ ¬line_break (byte text i) -> comment_end text (i + 1) end
+  | _ i _ -> i
+
+let {package} keyword_let : ref (slice u8) -> u32 -> u32 -> bool :=
+  | text i end when end - i = triple_width ∧ end ≤ slice.len text ->
+    decide_bool (
+      byte text i = u32 'l'
+        ∧ byte text (i + 1) = u32 'e'
+        ∧ byte text (i + pair_width) = u32 't'
+    )
+  | _ _ _ -> false
