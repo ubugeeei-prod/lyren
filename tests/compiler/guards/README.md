@@ -35,6 +35,13 @@ without a separate termination check. For `unannotated_recursion` it reports
 It rejects the unchanged argument at `probe x`, even though the other arm
 returns `true`.
 
+[The countdown](cases/inferred_recursion.lyr) reaches zero with an inferred
+result type. The evaluator and the default native driver both return `1`.
+The [generator](../../../lyren/generate/lowering.md) used by the
+[soundness replay](../../soundness/README.md) requires a written result type
+for recursive calls. Its [listing](../soundness/evaluated.txt) records
+`unsupported recursion` for this probe.
+
 The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs. Its output must match
 [rows.txt](rows.txt). Neither tool shares a unit with the comparison, so
