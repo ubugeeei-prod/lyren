@@ -13,7 +13,8 @@ Schemas extend [library profile 1](19-services.md) under `env.std`. The last dat
 | `iter.zip_exact` | `len eq`, `exact[B,N,F]`, `exact[A,N,E]` | `exact[(A,B), N, E union F]` |
 | `iter.enumerate` | `iter[A,E]` | `iter[(nat,A), E]` (index storage accounted) |
 | `iter.fold` | init `B`, `(B,A) -> B / F`, `iter[A,E]` | `B / E union F` |
-| [`iter.sum_ops.sum`](../../std/iter/sum_ops.lyr) | pull source of `u32` with effects `E` | `u32 / diverge, fail overflow, E` by [checked left fold](46-library-laws.md#pull-operations) |
+| [`iter.fields.split`](../../std/iter/fields.lyr) | delimiter `char` or `str`, input `str` | pull source of [fields](46-library-laws.md#pull-operations) |
+| [`iter.sum_ops.sum`](../../std/iter/sum_ops.lyr) | pull source of `A` with effects `E`, `summable A` | `A / diverge, fail overflow, E` by [checked left fold](46-library-laws.md#pull-operations) |
 | `iter.any` | `ref A -> bool / F`, `iter[A,E]` | `bool / E union F` |
 | `iter.find` | `ref A -> bool / F`, `iter[A,E]` | `option A / E union F` |
 | `iter.count` | `iter[A,E]` | `nat / E` + required exact arithmetic |

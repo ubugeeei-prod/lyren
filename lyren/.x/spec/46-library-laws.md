@@ -97,12 +97,20 @@ Sinks consume sources ignoring skips (effects include pulls, callbacks, cleanup,
 - `reduce join` (see [left reduction](#fold-consumers)) and `last` (picks later item): `none` on empty.
 - `min_by order` / `max_by order`: reduce with `smaller`/`larger` using pure `order` (first min / last max; `none` on empty).
 - `is_sorted_by order`: compares adjacent pairs once (earlier first), stops `false` on `greater`, propagates comparison failure, `true` on `<= 1` items.
-- [`sum`](../../std/iter/sum_ops.lyr) on a pull source of `u32` is
-  `fold 0 plus` with [checked addition](../../std/num/arithmetic.lyr).
-  Start at zero. A skip preserves the accumulator. An emission adds the item
-  or raises `fail too_large` before the next pull. On exhaustion return the
-  accumulator. Preserve source failures and drop the successor once on overflow.
-  The sum itself needs no allocation.
+- [`iter.fields.split gap text`](../../std/iter/fields.lyr) yields the fields
+  between leftmost non-overlapping occurrences of `gap` in order. Keep
+  empty fields, including the first and last. A `char` delimiter matches
+  one Unicode scalar, like a `str` containing just that scalar. An empty or
+  absent delimiter yields the input once, even when the input is empty.
+  Each pull searches only as far as the next delimiter or the end.
+- [`sum`](../../std/iter/sum_ops.lyr) with evidence `d : summable A` is
+  `fold (d.zero ()) d.add`. The fixed-width signed and unsigned integers
+  use zero and checked addition in the item type. A skip leaves the sum
+  unchanged. Each emission adds one item. A result above the maximum
+  raises `fail too_large`, one below the minimum raises `fail too_small`.
+  Stop at the first overflow, dropping the successor once without another
+  pull. Preserve source failures. Return the accumulator on exhaustion,
+  including zero for an empty source. The sum itself needs no allocation.
 - `for_each visit`: moves each item to `visit` in order, returning `()`.
 
 ## Items in place

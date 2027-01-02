@@ -139,10 +139,29 @@ It never asks for 2. A [visitor failure](../../tests/full/iter/owned_steps.lyr)
 stops the pull. Its [effects](../../tests/full/iter/inspect_effect.lyr)
 belong to the consumer.
 
+## Splitting text into fields
+
+Use [`split`](iter/fields.lyr) to read one field at a time. The next
+stage decides how to interpret each field. Use a character for a single
+scalar or text for a sequence, as in `split "::"`.
+
+```text
+let env.std.(iter.fields.(split), iter.pull.(map, collect), num.u32.(parse))
+
+let numbers := "2,,40,7" |> split ',' |> map parse |> collect
+```
+
+Each field gives one parse result. The empty field gives `err unfinished`
+and keeps its place in the vec.
+In `",a,,b,"`, the first, middle and last fields are empty. An empty
+delimiter leaves the input whole. To stop early, use `take` before
+`collect`. The source only looks for a delimiter when pulled.
+
 ## Summing a pull source
 
-Import [`sum`](iter/sum_ops.lyr) to add the emitted `u32` values as they
-arrive. For the [range from 2 up to 7](../.x/spec/19-services.md#traversal-and-transfer),
+Import [`sum`](iter/sum_ops.lyr) to add values as they arrive.
+The item type selects checked addition for any fixed-width integer.
+For the [range from 2 up to 7](../.x/spec/19-services.md#traversal-and-transfer),
 this gives `4 + 16 + 36 = 56`.
 
 ```text
@@ -154,12 +173,14 @@ let total := items |> filter even |> map square |> sum
 In [squares.lyr](../../tests/full/iter/squares.lyr), the range emits
 `u32` items. A second source emits a single `u8`. Both use `map square`.
 The item type selects the clause, and the byte clause widens its input
-before squaring it. Both clauses return the `u32` that `sum` expects.
+before squaring it. Both clauses return `u32`, so both sums use that width.
 
 The [checked sum](../.x/spec/46-library-laws.md#pull-operations)
 returns zero for an empty source. Admit `fail overflow` alongside the pull
 effects and `diverge`, or handle overflow with `with attempt`. The first
-addition that exceeds 4294967295 stops the traversal without another pull.
+addition outside the item type’s range stops the traversal without another
+pull. The error is `too_large` above the maximum and `too_small` below
+the signed minimum.
 The [unchecked example](../../tests/full/iter/unchecked_sum.lyr) declares
 only `diverge`. Checking it gives N30 at the signature of `total`, even
 though the particular call in `main` sums only the numbers 1 through 10.
