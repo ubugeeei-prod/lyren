@@ -139,6 +139,8 @@ while read -r leaf <&3; do
   for ((k = 0; ; k++)); do
     printf 'A%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/given"
     test -s "$work/given" || break
+    # The hosts of the other environment need Node.js, see tests/compiler/wasm/plans.
+    test "$(head -n 1 "$work/given")" = c_header || continue
     # The importer prints a module or the reason why there is none.
     tail -n +2 "$work/given" > "$work/source"
     if "$work/import" < "$work/source" > "$work/answer"; then

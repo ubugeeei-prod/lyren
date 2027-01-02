@@ -32,6 +32,8 @@ it.
 A case that names an environment gives no unit of Lyren, and [adapted.lyr](adapted.lyr)
 pairs it with what the adapter of that environment makes of it. For `c_header` that is the
 [importer](../../../lyren/headers/README.md), whose module then goes through the checker.
+For `web_host` it is a host in JavaScript. The suite only names these cases, and the
+[plans of web hosts](../wasm/plans/README.md) replay them with Node.js.
 
 An offset that a filter prints counts from the start of the unit, so
 [linked.lyr](linked.lyr) moves it back into the source. If it lies in a module, the line
