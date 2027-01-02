@@ -252,6 +252,12 @@ expect .x/ci/pages.lyr page_examples
 for path in tests/compiler/coda/grad/{replay.lyr,values.txt,programs/loss.lyr}; do
     [[ $("$choose" "$path") == derivatives ]]
 done
+expect .x/ci/theorems.lyr theorem_audit
+expect lyren/.x/spec/theorems.json theorem_audit
+expect tests/dependent/theorems/octets.lyr theorem_audit
+expect tests/dependent/theorems/cases.lyr theorem_audit
+expect lyren/std/proof/numbers.lyr theorem_audit
+expect lyren/compiler/dependent/kernel.lyr theorem_audit
 expect .x/ci/derivatives.lyr derivatives
 expect coda/grad/derive.lyr derivatives
 expect coda/graph/state.lyr derivatives experiment=4072 keys

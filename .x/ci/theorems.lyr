@@ -1,0 +1,220 @@
+// Check the live octet proof and its imports. A successful audit of this
+// checker does not make the checker an independent certificate verifier.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, option, some),
+  result.(err, ok),
+  task.(async),
+  text.(str, string),
+)
+let env.std.(
+  encoding.json,
+  encoding.json.(items, json, whole),
+  fs,
+  host.(
+    command, exit, failure, print, print_error, program, success, with_argument,
+    with_environment,
+  ),
+  list,
+  list.(cons, list, nil),
+  process, text,
+)
+
+let source : str := "tests/dependent/theorems/octets.lyr"
+
+let table : str := "lyren/.x/spec/theorems.json"
+
+let main : () -> exit / async, fs.read, io, process, alloc, fail oom :=
+  | () -> match (fs.read_to_string ".work/boot-path", fs.read_to_string "${table}") with
+    | (err _, _) -> refused "Run ./x boot first"
+    | (_, err _) -> refused "Cannot read ${table}"
+    | (ok lyr, ok rows) -> match controls () with
+      | true  -> audit "${text.trim (string.view lyr)}" (string.view rows)
+      | false -> refused "The assumption controls failed"
+
+let refused : ref string -> exit / io, alloc, fail oom :=
+  | why -> (
+    let _ := print_error "theorems: ${why}\n";
+    failure 1
+  )
+
+// First check without permissions. Then ask for the assumptions of every
+// declaration, including the private lemmas and the imported modules.
+let audit : ref string -> str -> exit / async, process, io, alloc, fail oom :=
+  | lyr rows ->
+    match process.run (dependent lyr "check" |> with_argument "${source}") with
+      | ok 0 -> (
+        let cmd :=
+          dependent lyr "types"
+            |> with_argument "--allow-axioms"
+            |> with_argument "package"
+            |> with_argument "${source}";
+        match process.output cmd with
+          | ok done when done.status = 0 -> compare (string.view done.text) rows
+          | _                            -> refused "Cannot read the assumption ledger"
+      )
+      | _    -> refused "The octet proof failed"
+
+let dependent : ref string -> ref string -> command / alloc, fail oom :=
+  | lyr action ->
+    program lyr
+      |> with_environment
+      |> with_argument action
+      |> with_argument "--dependent"
+
+let compare : str -> str -> exit / io, alloc, fail oom :=
+  | audit rows -> (
+    let ledger := with attempt json.problem
+      json.parse rows;
+    match ledger with
+      | err why -> refused "${json.message why}"
+      | ok doc  -> match (json.member "schema" doc, json.member "claims" doc) with
+        | (some (whole 1), some (items claims)) -> report audit doc claims
+        | _ -> refused "Expected schema 1 and its claims"
+  )
+
+let trusted : str := "lyren/compiler/dependent/trusted.md"
+
+let report : str -> ref json -> ref (list json) -> exit / io, alloc, fail oom :=
+  | audit doc claims -> match text.lines declaration (some 0) audit with
+    | some n when n > 0 -> match json.find "/checkers/dependent" doc with
+      | some checker when trusted_checker checker -> match coverage audit claims with
+        | some count -> (
+          let _ := print "octets: ${n} declarations without assumptions\n";
+          let _ :=
+            print "octets: ${count} conditional proofs, trusted base ${trusted}\n";
+          let _ := print "Independent certificates: none\n";
+          success
+        )
+        | none -> refused "Check the claims, rule mappings and assumption lists"
+      | _ -> refused "Unknown trust policy for the dependent checker"
+    | _ -> refused "Missing or malformed declarations or unapproved assumptions"
+
+// Keep both columns significant even on a tree with no admitted axioms.
+let controls : () -> bool :=
+  | () -> match declaration (some 0) "root.test\ttype 0\t-\t-" with
+    | some 1 -> (
+      let axiom  := declaration (some 0) "root.test\ttype 0\troot.admit\t-";
+      let schema := declaration (some 0) "root.test\ttype 0\t-\troot.rule";
+      match (axiom, schema) with
+        | (none, none) -> true
+        | _            -> false
+    )
+    | _      -> false
+
+let declaration : option u32 -> str -> option u32 :=
+  | none _ -> none
+  | (some n) row -> match text.cut "\t" row with
+    | some (name, rest) when str.len name > 0 -> match text.cut "\t" rest with
+      | some (ty, "-\t-") when str.len ty > 0 -> some (n + 1)
+      | _                                     -> none
+    | _                                       -> none
+
+let trusted_checker : ref json -> bool :=
+  | checker -> match json.member "independent" checker with
+    | some (json.flag false) when field "trusted_base" checker = trusted -> true
+    | _                                                                  -> false
+
+let field : str -> ref json -> str :=
+  | key doc -> match json.member key doc with
+    | some (json.text value) -> string.view value
+    | _                      -> ""
+
+// The mapping to review alongside chapter 41. A rule that is merely a
+// declaration of the model cannot replace one of the required premises.
+let mappings := raw """
+  reconstructed typed infer
+  evaluates typed step runs value
+  inferred_run typed step runs value infer
+  same_result step runs meaning
+  agreement typed step runs value infer meaning
+  """
+
+let coverage : str -> ref (list json) -> option u32 / alloc, fail oom :=
+  | audit claims -> match count_proofs 0 claims with
+    | none -> none
+    | some count -> match text.lines (mapping audit claims) (some 0) mappings with
+      | some n when n = count -> some n
+      | _                     -> none
+
+// Count just the conditional proofs. The other statuses have no bearing
+// on coverage. There is no independent certificate checker in this edition.
+let count_proofs : u32 -> ref (list json) -> option u32 :=
+  | count nil -> some count
+  | count (cons (claim, rest)) -> match no_axioms claim with
+    | false -> none
+    | true  -> match field "status" claim with
+      | "conditional"   -> count_proofs (count + 1) rest
+      | "finite_replay" -> count_proofs count rest
+      | "stated"        -> count_proofs count rest
+      | "unsupported"   -> count_proofs count rest
+      | _               -> none
+
+let no_axioms : ref json -> bool :=
+  | claim -> (
+    let local := json.member "lyren_axioms" claim;
+    let outer := json.member "metatheory_axioms" claim;
+    match (local, outer) with
+      | (some (items nil), some (items nil)) -> true
+      | _                                    -> false
+  )
+
+let mapping :
+  str -> ref (list json) -> option u32 -> str -> option u32 / alloc, fail oom :=
+  | _ _ none _ -> none
+  | audit claims (some n) row -> match text.cut " " row with
+    | none -> none
+    | some (name, rules) -> (
+      let root     := "root.${name}";
+      let expected := text.parts " " rules;
+      match list.any (implements name (string.view root) expected) claims with
+        | true when declared audit (string.view root) ->
+          match list.all (known audit) expected with
+            | true  -> some (n + 1)
+            | false -> none
+        | _                                           -> none
+    )
+
+let hypothesis :
+  str :=
+  "The dependent checker implements the typing and conversion rules for this module and its imports."
+
+let implements : str -> str -> ref (list string) -> ref json -> bool :=
+  | name root rules claim -> match field "status" claim with
+    | "conditional"
+      when field "id" claim = name
+        ∧ stated_trust claim = true
+        ∧ field "fragment" claim = "octets"
+        ∧ field "checker" claim = "dependent"
+        ∧ field "artifact" claim = source
+        ∧ field "declaration" claim = root -> match json.member "rules" claim with
+          | some (items actual) -> same_rules rules actual
+          | _                   -> false
+    | _ -> false
+
+let stated_trust : ref json -> bool :=
+  | claim -> match json.member "hypotheses" claim with
+    | some (items (cons (json.text why, nil))) when string.view why = hypothesis -> true
+    | _ -> false
+
+let same_rules : ref (list string) -> ref (list json) -> bool :=
+  | nil nil -> true
+  | (cons (rule, rest)) (cons (json.text name, more))
+    when string.view rule = string.view name -> same_rules rest more
+  | _ _ -> false
+
+let known : str -> ref string -> bool / alloc, fail oom :=
+  | audit name -> declared audit (string.view "root.${name}")
+
+let declared : str -> str -> bool :=
+  | audit name -> text.lines (has_name name) false audit
+
+let has_name : str -> bool -> str -> bool :=
+  | _ true _ -> true
+  | name false row -> match text.cut "\t" row with
+    | some (found, _) when found = name -> true
+    | _                                 -> false
