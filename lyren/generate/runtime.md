@@ -63,7 +63,16 @@ and `machine_full` for a full table, which the shared files and the helpers of
 [cells.lyr](cells.lyr) call. So a change of the shared part needs both. A test whose
 first line ends in `with host` also joins [test_host.lyr](test_host.lyr), which
 answers the operations of the host from a
-[recorded run](../interpret/record.md#who-reads-it).
+[recorded run](../interpret/record.md#who-reads-it). If the record has a
+[line that is alive](../interpret/record.md#a-line-that-is-alive), the files of
+[test_lines.files](test_lines.files) stand in front of the runtime. They hold the
+queue of a user's program and the calls of a process, so bind and link build such a
+test. Any other joins [test_no_lines.lyr](test_no_lines.lyr).
+
+[runtime_rooms.lyr](runtime_rooms.lyr) says how much room the machine has for built
+texts and arrays. In a test with a live line [test_rooms.lyr](test_rooms.lyr) stands in
+its place, with 524,288 bytes of built texts and 256 KiB of arrays. A text that the
+queue of a line cannot hold is longer than all built texts of another test.
 
 A machine holds the providers, the slots they granted and the provider
 that serves the next request. The heap is provider zero. A request on a

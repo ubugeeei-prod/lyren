@@ -40,6 +40,39 @@ It ends in the same way at `main` when the program is done and lines are left. A
 answer of another form than the operation gives counts as none too. An entry of
 `log` is no request, so the record does not have it.
 
+## A line that is alive
+
+An answer `line` to `pair_peers` gives no numbers. The run then has a real line of
+[env.std.channel](../std/channel.md), and its sends and receives ask the record for
+nothing more:
+
+```text
+pair_peers () = line, cut receive
+```
+
+Scripted answers could not show what a cancelled transfer leaves behind, since each
+of them would say so itself. Behind `line` may stand where one operation stops:
+
+| Cut | What it holds |
+| --- | --- |
+| `cut receive` | The first receive that has read the length of a text, before it takes a byte of it |
+| `cut send 60000` | The first send of a text that is longer than the queue and than 60,000 bytes, once exactly so many are on their way |
+
+The operation stays there until its task gives it up, as the loser of a race does.
+Until the cut is reached, `give_turn` lasts, so a race against
+`give_turn (); "quick"` ends at the cut and not before it. A run that ends before its
+cut has no value. It is unsupported at `main`, and a compiled test says
+`fault: the run ended before its cut`.
+
+Only such a line is alive. `pair_peers () = ok (4, 5)` still answers each operation
+from the record, as [cleanup.run](../../tests/stdlib/channel/cleanup.run) does.
+
+The evaluator has a model of the line in [lines.lyr](lines.lyr). A compiled test runs
+the queue of every native program, [program_lines.lyr](../generate/program_lines.lyr)
+and [program_messages.lyr](../generate/program_messages.lyr), behind
+[test_lines.lyr](../generate/test_lines.lyr), with more
+[room](../generate/runtime.md) for texts than other tests have. Both have one worker.
+
 ## Who reads it
 
 [record.lyr](record.lyr) reads the record octet by octet while the program runs,

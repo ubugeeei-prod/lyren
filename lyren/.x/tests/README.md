@@ -195,7 +195,9 @@ also reads `"law": "R146"` from six older suites), optional `dialect := draft` (
 optional `environment` (`callback` for INF.USE, parsed but unchecked; `syntax_scope` for
 scoped-declaration parse recovery; `one_slot` and `two_slots` for a
 [limit of the tasks in a scope](../../elaborate/recursion.md#a-limit-of-the-tasks-in-a-scope)
-of one or two; `law_gate` and `granted_law_gate` for the
+of one or two; `live_line`, `interrupted_receive` and `interrupted_send` for the recorded
+run of a [line that is alive](../../interpret/record.md#a-line-that-is-alive), without and
+with a cut, so such a case has no `host` of its own; `law_gate` and `granted_law_gate` for the
 [law check](../spec/55-laws-and-goals.md#the-gate) without and with a grant,
 both pending; `c_header` for a [header of C](#environment-adapters)), `source`, and applicable phase products in order:
 

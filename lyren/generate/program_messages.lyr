@@ -1,6 +1,8 @@
 // Complete texts on native lines. The end number carries a private request kind
 // above its generation. Ordinary byte requests and TCP descriptors use none of
-// these tags. See env.std.channel and the layout in program_lines.lyr.
+// these tags. See env.std.channel, the layout in program_lines.lyr and the waits
+// in program_line_waits.lyr. line_part and line_takes stand there too: a test
+// stops a transfer between two of its steps with them, see test_lines.lyr.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -57,14 +59,6 @@ let waits_to_send : u32 -> bool :=
     | 0 -> false
     | 5 -> false
     | _ -> true
-
-let send_ready : bytes -> u32 -> u32 :=
-  | m request -> (
-    let called := block_word m request 7;
-    match waits_to_send called with
-      | false -> answer_net m request 0 0 0
-      | true  -> settle_net m request (worker_line m called 0 0)
-  )
 
 // The generator supplies worker_line. Only a program asking for a pair
 // reaches this entry. The take passes a vec handle in place of a byte address.
@@ -225,31 +219,16 @@ let line_supply : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when opposite_of (sent = shared_word (way + 12)) -> 0 - 11
       | _ when count < sent -> 0 - 22
       | _ -> (
-        let part := match count - sent < line_room with
+        let most := match count - sent < line_room with
           | true  -> count - sent
           | false -> line_room;
-        let _ := line_copy m 2049 ring 0 (at + sent) part;
-        let _ := shared_put (way + 4) count;
-        let _ := shared_put (way + 8) (sent + part);
-        let _ := line_wake (way + 128);
+        let part := line_part way count sent most;
+        let _    := line_copy m 2049 ring 0 (at + sent) part;
+        let _    := shared_put (way + 4) count;
+        let _    := shared_put (way + 8) (sent + part);
+        let _    := line_wake (way + 128);
         0 - 11
       )
-  )
-
-// The receiver keeps its private destination across waits. The vec is on loan
-// to this request. Its backing may move, so look it up again for each copy.
-// A count of one means a text, including the empty text. Zero means end.
-let receive_ready : bytes -> u32 -> u32 :=
-  | m request -> (
-    let called := block_word m request 7;
-    match line_command called with
-      | 6 -> (
-        let answer := worker_line m called (block_word m request 9) 0;
-        match nothing_yet answer with
-          | true  -> wait_ready m request
-          | false -> settle_net m request answer
-      )
-      | _ -> pour_octets m request
   )
 
 let line_take_text : bytes -> u32 -> u32 -> u32 :=
@@ -272,7 +251,7 @@ let line_take_text : bytes -> u32 -> u32 -> u32 :=
 let line_take_head : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | m vec way ring taken -> (
     let count := line_read_size ring taken;
-    match vec_reserve m vec 1 count with
+    match line_room_for m vec way count with
       | 0 -> (
         let _ := match count with
           | 0 -> 0
@@ -283,8 +262,16 @@ let line_take_head : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let _ := line_wake (way + 132);
         1
       )
-      | _ -> 0 - 12
+      | n -> 0 - n
   )
+
+// Zero once the vec can take the text, or why the receive goes no further.
+let line_room_for : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | m vec way count -> match line_takes way with
+    | false -> 11
+    | true  -> match vec_reserve m vec 1 count with
+      | 0 -> 0
+      | _ -> 12
 
 // Only the last fragment makes the text visible and acknowledges the send.
 let line_meet : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -292,7 +279,7 @@ let line_meet : bytes -> u32 -> u32 -> u32 -> u32 :=
     let count := shared_word (way + 4);
     let sent  := shared_word (way + 8);
     let heard := shared_word (way + 12);
-    match vec_reserve m vec 1 count with
+    match line_room_for m vec way count with
       | 0 -> (
         let at     := block_start m (vec_buffer m vec);
         let _      := line_copy m 2051 ring 0 (at + heard) (sent - heard);
@@ -307,20 +294,21 @@ let line_meet : bytes -> u32 -> u32 -> u32 -> u32 :=
         let _ := line_wake (way + 132);
         answer
       )
-      | _ -> 0 - 12
+      | n -> 0 - n
   )
 
 // The waiter has already installed its mark. Read the same state that decides
-// whether another attempt can do useful work, including a withdrawal.
-let message_waits : bytes -> u32 -> u32 -> bool :=
-  | m request called -> (
+// whether another attempt can do useful work, including a withdrawal. Only an
+// offer has a count.
+let message_waits : u32 -> u32 -> bool :=
+  | called count -> (
     let number := message_end called;
     let _      := line_lock number;
     let waits  := match true with
       | _ when opposite_of (line_stands number) -> false
       | _ when line_ends_there number           -> false
       | _ when line_command called = 5 ->
-        send_blocked (line_way number (line_side number)) (block_word m request 8)
+        send_blocked (line_way number (line_side number)) count
       | _ -> receive_blocked (line_way number (1 - line_side number));
     let _ := line_unlock number;
     waits

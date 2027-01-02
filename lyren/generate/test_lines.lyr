@@ -1,0 +1,234 @@
+// Live lines of a test. The record of a run has the answers of the host, but what a line
+// gives after a task was given up is the very thing under test. So its record says
+// only that there is a line, and maybe where to stop it:
+//
+//   pair_peers () = line
+//   pair_peers () = line, cut receive
+//   pair_peers () = line, cut send 60000
+//
+// The queue, the rights and the withdrawal are those of a user's program:
+// program_lines.lyr and program_messages.lyr as they are, on the shared memory of its
+// process. This file takes the place of program_line_waits.lyr. There is one thread
+// here, so a request looks at its line each time that its task has a turn.
+//
+// A cut holds one operation until its task gives it up. Then the line goes on as any
+// other. cut receive holds the first receive that has read the length of a text, before
+// it takes an octet of it. cut send 60000 holds the first send of a text that is longer
+// than both the queue and 60,000 octets, once the line has just so many of them. A run
+// that ends before this happened is a fault.
+//
+// The cut also says when a task may give the operation up. So give_turn lasts until each
+// line has come to its cut, and the tasks that do not wait for that have their turns
+// meanwhile.
+//
+// Three words of a line that nobody else uses keep the cut: what it stops, after how
+// many octets, and the end that it holds or zero. They follow the mode at 32. Two words
+// between the workers and the lines count the cuts that no operation has come to, and
+// those that none was given up at.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let cuts_receive := 1
+
+let cuts_send    := 2
+
+let cuts_to_come := 3072
+
+let cuts_to_end  := 3076
+
+// The kind of a request that waits for a live line. Word 7 has the number with the
+// command, 8 the count of an offer and 9 the vec of a take.
+let waits_live := 13
+
+let cut_of : u32 -> u32 :=
+  | number -> line_place number + 36
+
+let live_pair : bytes -> (u32, u32, u32) :=
+  | m -> (
+    let _ := expect m "line";
+    let (kind, count) := match upcoming m with
+      | 44 -> recorded_cut m
+      | _  -> (0, 0);
+    let _     := end_answer m "pair_peers";
+    let first := line_open 0;
+    match first with
+      | 0 -> (1, 24, 0)
+      | _ -> (
+        let cut := cut_of first;
+        let _   := shared_put cut kind;
+        let _   := shared_put (cut + 4) count;
+        let _   := shared_put (cut + 8) 0;
+        let _   := match kind with
+          | 0 -> 0
+          | _ -> (
+            let _ := shared_put cuts_to_come (shared_word cuts_to_come + 1);
+            shared_put cuts_to_end (shared_word cuts_to_end + 1)
+          );
+        (0, first, first + 1)
+      )
+  )
+
+let recorded_cut : bytes -> (u32, u32) :=
+  | m -> (
+    let _ := expect m ", cut ";
+    match upcoming m with
+      | 114 -> (
+        let _ := expect m "receive";
+        (cuts_receive, 0)
+      )
+      | _   -> (
+        let _ := expect m "send ";
+        (cuts_send, recorded_number m)
+      )
+  )
+
+// Whether the number is one of a live line, be it still open or not. Every other number
+// has its answers in the record.
+let is_live : bytes -> u32 -> bool :=
+  | _ number -> match is_line number with
+    | false -> false
+    | true  -> match number / 2 % 128 < line_count with
+      | false -> false
+      | true  -> (
+        let times := (message_end number - line_mark) / 256;
+        times - 1 < shared_word (line_place number + 4)
+      )
+
+// Only what env.std.channel asks for. Nobody gives raw octets to a live line or takes
+// some from it.
+let live_asks : bytes -> u32 -> u32 -> bool :=
+  | m request number -> match is_live m number with
+    | false -> false
+    | true  -> match line_command number with
+      | 0 -> false
+      | 6 -> block_word m request 5 = 10
+      | _ -> block_word m request 5 = 7
+
+// The octets of an offer lie in the store of the task, where they may move while it
+// waits. So they go at once, and a task that waits offers them again.
+let live_ask : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | m request number second third -> (
+    let _ := block_put m request 5 waits_live;
+    let _ := block_put m request 7 number;
+    let _ := block_put m request 8 third;
+    let _ := block_put m request 9 third;
+    let _ := match line_command number with
+      | 5 -> settle_live m request (line_transfer m number second third)
+      | _ -> false;
+    0
+  )
+
+let live_ready : bytes -> u32 -> bool :=
+  | m request -> match block_word m request 5 = waits_live with
+    | true  -> line_ready m request
+    | false -> true
+
+let line_ready : bytes -> u32 -> bool :=
+  | m request -> (
+    let number := block_word m request 7;
+    match line_command number with
+      | _ when shared_word (cut_of number + 8) = message_end number -> false
+      | 5 -> match message_waits number (block_word m request 8) with
+        | true  -> false
+        | false -> settle_live m request 0
+      | 6 -> settle_live m request (
+        line_transfer m number (block_word m request 9) 0
+      )
+      | _ -> settle_live m request (line_transfer m number 0 0)
+  )
+
+// Whether this is an answer. Without one the request waits on.
+let settle_live : bytes -> u32 -> u32 -> bool :=
+  | m request given -> match 0 - given with
+    | 11 -> false
+    | _  -> (
+      let _ := match host_failed given with
+        | true  -> settle_pour m request 1 (0 - given)
+        | false -> settle_pour m request 0 given;
+      true
+    )
+
+// The steps of a transfer that program_messages.lyr asks for. way is the one that the
+// text goes on.
+let line_part : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | way count sent most -> (
+    let last := shared_word (cut_on way + 4);
+    match most with
+      | _ when opposite_of (still_cuts way cuts_send) -> most
+      | _ when count < last + 1   -> most
+      | _ when most < last - sent -> most
+      | _ -> (
+        let _ := hold_end way (sending_side way);
+        last - sent
+      )
+  )
+
+let line_takes : u32 -> bool :=
+  | way -> match still_cuts way cuts_receive with
+    | false -> true
+    | true  -> (
+      let _ := hold_end way (1 - sending_side way);
+      false
+    )
+
+let cut_on : u32 -> u32 :=
+  | way -> way - way % 512 + 36
+
+let sending_side : u32 -> u32 :=
+  | way -> way % 512 / 320
+
+let still_cuts : u32 -> u32 -> bool :=
+  | way kind -> match shared_word (cut_on way) = kind with
+    | false -> false
+    | true  -> shared_word (cut_on way + 8) = 0
+
+let hold_end : u32 -> u32 -> u32 :=
+  | way side -> (
+    let number := shared_word (way - way % 512 + 8 + 4 * side);
+    let _      := shared_put cuts_to_come (shared_word cuts_to_come - 1);
+    shared_put (cut_on way + 8) number
+  )
+
+// The right of the operation that the cut holds ends with it. The same end may hold the
+// other right still.
+let live_drop : bytes -> u32 -> (u32, u32) :=
+  | _ number -> match line_command number with
+    | 0 -> line_close number
+    | rights -> (
+      let cut     := cut_of number;
+      let held    := shared_word (cut + 8) = message_end number;
+      let with_it := match shared_word cut with
+        | 1 -> rights / 2
+        | _ -> rights % 2;
+      let _ := match held with
+        | false -> 0
+        | true  -> match with_it with
+          | 0 -> 0
+          | _ -> (
+            let _ := shared_put cut 0;
+            let _ := shared_put (cut + 8) 0;
+            shared_put cuts_to_end (shared_word cuts_to_end - 1)
+          );
+      line_release (message_end number) rights
+    )
+
+// Whether a task that gave its turn, or that is given up for 1, still waits.
+let live_turn : bytes -> u32 -> bool :=
+  | _ w -> match w with
+    | 0 -> 0 < shared_word cuts_to_come
+    | _ -> false
+
+let live_end : bytes -> u32 :=
+  | m -> match shared_word cuts_to_end with
+    | 0 -> 0
+    | _ -> machine_fault m "the run ended before its cut"
+
+// Two helpers of a user's program that the queue needs too.
+let host_failed : u32 -> bool :=
+  | answer -> 4294963200 < answer
+
+let opposite_of : bool -> bool :=
+  | found -> match found with
+    | true  -> false
+    | false -> true

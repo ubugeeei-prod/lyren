@@ -58,8 +58,9 @@ Both ends can send. The table describes native programs.
   `with attempt oom` around that.
 - **What a program receives stays in its memory** until it ends, as with
   [connections](tcp.md#what-this-version-does-not-do).
-- **The evaluator does not run it yet**, since `receive` pauses inside of an `attempt`. Use
-  `lyr run`.
+- **The evaluator needs a recorded run**, as for every operation of the host. With
+  [`pair_peers () = line`](../interpret/record.md#a-line-that-is-alive) it runs a model of
+  the line.
 
 ## Cancellation
 
@@ -81,6 +82,8 @@ The [native tests](../../tests/stdlib/channel/transcript.txt) cover cancellation
 with a waiting peer, a full queue, an idle peer and a retry of a long transfer.
 A recorded host with ordinary descriptor numbers retains the legacy ten-digit
 framing for byte scripts. Those scripts cannot model these cancellation points.
+A [line that is alive](../interpret/record.md#a-line-that-is-alive) can, and its
+record names the cut.
 
 The [scheduled probes](../.x/tests/effects/tasks/channel.lyr) compare
 each interrupted run with its uninterrupted partner. On Linux x86-64 at
@@ -89,10 +92,14 @@ gave `"hi"` in place of `"1000000002hi"`. In the [#7807](https://github.com/lyre
 program the first 60,000 bytes and `"after"` arrived as one text of 60,005
 bytes. Both controls delivered the original texts.
 
+The evaluator and a compiled test now run the probes with their cuts enforced. Both
+issues stay open all the same. [Chapter 51](../.x/spec/51-channels.md#stage-and-acceptance)
+asks for both schedules on the drivers of every target, and these runs have the queue
+on one worker of a test machine.
+
 For a live probe, use the `cases` reader built by the
 [replay recipe](../.x/tests/reproduce.md) in `$work`. Extract the
-sources without the schedule annotations in a pipe. Leave the checked-in
-claims pending until a driver can enforce and observe the specified cut.
+sources without the schedule annotations in a pipe. Such a run enforces no cut.
 
 ```bash
 shard=lyren/.x/tests/effects/tasks/channel.lyr

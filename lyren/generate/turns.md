@@ -380,7 +380,8 @@ across workers. Because external I/O cannot replay:
 
 ### Lines between workers
 
-`pair_peers` ([program_lines.lyr](program_lines.lyr)) allocates two 32,768-byte
+`pair_peers` ([program_lines.lyr](program_lines.lyr),
+[program_line_waits.lyr](program_line_waits.lyr)) allocates two 32,768-byte
 [shared-memory](../compiler/backends/native/workers.md#shared-memory) rings per channel
 even with 1 worker. [program_messages.lyr](program_messages.lyr) locks per copy, queues
 full texts or [rendezvous](../std/channel.md#cancellation), re-checks after marking

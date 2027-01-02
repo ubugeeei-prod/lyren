@@ -274,7 +274,9 @@ schedule can make a different choice.
 
 The [finite model](../tests/models.md#line-model) checks transitions with
 a small budget. The [programs](../tests/effects/tasks/channel.lyr) exercise
-the public operations. Keep the two implementation issues open until
+the public operations. Their record puts both cuts on a [line that is
+alive](../../interpret/record.md#a-line-that-is-alive), for the evaluator and for the
+native queue on one worker of a test. Keep the two implementation issues open until
 the target drivers reproduce the schedules and the controls, including
 a peer that makes no further progress during cancellation. The public
 numeric constructor remains a stage limitation.

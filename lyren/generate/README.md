@@ -231,7 +231,7 @@ the arguments run. Without its answer the generator refuses these calls.
 
 | Request | Mode | Runtime joined |
 | --- | --- | --- |
-| `G`, `H`, `A` | Unrestricted / `no_heap` / `no_alloc` (no value report) | Placement runtime (`runtime.lyr`, `runtime_texts.lyr`, `runtime_integers.lyr`, `runtime_quotients.lyr`, `runtime_marks.lyr`, `runtime_utf8.lyr`, `runtime_elements.lyr`, `runtime_vecs.lyr`, `runtime_turns.lyr`, `runtime_counts.lyr`, `runtime_events.lyr`, `runtime_trace.lyr`) |
+| `G`, `H`, `A` | Unrestricted / `no_heap` / `no_alloc` (no value report) | Placement runtime (`runtime.lyr`, `runtime_texts.lyr`, `runtime_integers.lyr`, `runtime_quotients.lyr`, `runtime_marks.lyr`, `runtime_utf8.lyr`, `runtime_elements.lyr`, `runtime_vecs.lyr`, `runtime_turns.lyr`, `runtime_counts.lyr`, `runtime_rooms.lyr`, `runtime_events.lyr`, `runtime_trace.lyr`) |
 | `V`, `W` | Print [`main`'s value](#values) / + [poll workers](../build/web/workers.md) | Placement runtime |
 | `S`, `R` | Program [that rests](turns.md#a-program-that-rests) / Worker variant | Rest/poll runtime |
 | `P`, `C` | User program (requires `main`) / single-worker | [Program runtime](program.md) |

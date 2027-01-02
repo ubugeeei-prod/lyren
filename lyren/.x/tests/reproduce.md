@@ -173,16 +173,25 @@ while read -r leaf <&3; do
         if head -n 1 "$work/program" | grep -q 'with floats'; then
           runtime+=($(grep -v '^//' "$g/floats.files"))
         fi
-        runtime+=("$g"/runtime_{elements,vecs,turns,counts,events,trace}.lyr)
+        runtime+=("$g"/runtime_{elements,vecs,repeats,turns,counts,events,trace}.lyr)
+        front=("$g/runtime_rooms.lyr")
+        # C0 has too little room for a long program and its runtime, see generated.lyr.
+        compile=$work/c0_wide lower=$work/lower
         if head -n 1 "$work/program" | grep -q 'with host$'; then
           runtime+=(lyren/interpret/record.lyr "$g/test_host.lyr")
+          # A live line needs the calls of a process, which the binder knows.
+          if grep -q '^pair_peers () = line' "$work/record"; then
+            front=($(grep -v '^//' "$g/test_lines.files"))
+            compile=$t/../bind lower=$t/../link
+          else
+            front+=("$g/test_no_lines.lyr")
+          fi
         fi
-        # C0 has too little room for a long program and its runtime, see generated.lyr.
-        cat "${runtime[@]}" "$work/program" > "$work/whole"
-        if ! "$work/c0_wide" < "$work/whole" > "$work/compiled"; then
+        cat "${front[@]}" "${runtime[@]}" "$work/program" > "$work/whole"
+        if ! "$compile" < "$work/whole" > "$work/compiled"; then
           head -n 1 "$work/compiled" | sed 's/^/compile /; s/@/ at byte /' >> "$work/lines"
         else
-          "$work/lower" < "$work/compiled" > "$work/native"
+          "$lower" < "$work/compiled" > "$work/native"
           chmod 700 "$work/native"
           "$work/native" < "$work/record" | paste -s -d ' ' - >> "$work/lines"
         fi
