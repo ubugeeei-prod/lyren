@@ -226,6 +226,12 @@ theorem rename_subst (δ : Fin u → Level v) (t : Term u d n)
       | exact lift_ren_sub h
       | exact lift_ren_sub (lift_ren_sub h)
 
+theorem subst_weaken (δ : Fin u → Level v) (σ : Sub v d n m) (t : Term u d n) :
+    subst δ (lift_sub σ) (weaken t) = weaken (subst δ σ t) := by
+  apply Eq.trans (b := subst δ (fun i => weaken (σ i)) t)
+  · exact subst_rename δ t (ρ := Fin.succ) (τ := lift_sub σ) (fun _ => rfl)
+  · exact (rename_subst δ t (σ := σ) (τ := Fin.succ) (fun _ => rfl)).symm
+
 private theorem lift_sub_comp (ε : Fin v → Level w)
     {σ : Sub v d n m} {τ : Sub w d m k} {θ : Sub w d n k}
     (h : ∀ i, subst ε τ (σ i) = θ i) :
@@ -236,9 +242,7 @@ private theorem lift_sub_comp (ε : Fin v → Level w)
   | succ j =>
     change subst ε (lift_sub τ) (weaken (σ j)) = weaken (θ j)
     rw [← h]
-    apply Eq.trans (b := subst ε (fun i => weaken (τ i)) (σ j))
-    · exact subst_rename ε (σ j) (ρ := Fin.succ) (τ := lift_sub τ) (fun _ => rfl)
-    · exact (rename_subst ε (σ j) (σ := τ) (τ := Fin.succ) (fun _ => rfl)).symm
+    exact subst_weaken ε τ (σ j)
 
 theorem subst_comp (δ : Fin u → Level v) (ε : Fin v → Level w) (t : Term u d n)
     {σ : Sub v d n m} {τ : Sub w d m k} {θ : Sub w d n k}
@@ -322,21 +326,79 @@ theorem rename_instantiate (ρ : Ren n m) (body : Term u d (n + 1)) (a : Term u 
     intro i
     cases i using split_index <;> rfl
 
-theorem subst_instantiate (σ : Sub u d n m) (body : Term u d (n + 1))
-    (a : Term u d n) :
-    subst Level.var σ (instantiate body a) =
-      instantiate (subst Level.var (lift_sub σ) body) (subst Level.var σ a) := by
+-- Composing an arbitrary level map with the identity on the left only
+-- gives pointwise equality. Insert an identity term substitution on the
+-- right to obtain the same composite map without function extensionality.
+theorem subst_before (δ : Fin u → Level v) (t : Term u d n)
+    {k : Nat} {σ : Sub v d n k} {τ : Sub v d k m} {θ : Sub v d n m}
+    (h : ∀ i, subst Level.var τ (σ i) = θ i) :
+    subst Level.var τ (subst δ σ t) = subst δ θ t := by
+  rw [subst_comp δ Level.var t h]
+  have id_image (i) : subst Level.var var (θ i) = θ i :=
+    subst_id _ (fun _ => rfl)
+  rw [← subst_comp δ Level.var t id_image]
+  exact subst_id _ (fun _ => rfl)
+
+theorem subst_instantiate (δ : Fin u → Level v) (σ : Sub v d n m)
+    (p : Term u d (n + 1)) (a : Term u d n) :
+    subst δ σ (instantiate p a) =
+      instantiate (subst δ (lift_sub σ) p) (subst δ σ a) := by
   unfold instantiate
-  apply Eq.trans (b := subst Level.var (split_index (subst Level.var σ a) σ) body)
-  · apply subst_comp Level.var Level.var
+  apply Eq.trans (b := subst δ (split_index (subst δ σ a) σ) p)
+  · apply subst_comp Level.var δ
     intro i
     cases i using split_index <;> rfl
   · symm
-    apply subst_comp Level.var Level.var
+    apply subst_before
     intro i
     cases i using split_index with
     | zero => rfl
-    | succ j => exact instantiate_weaken (σ j) (subst Level.var σ a)
+    | succ j => exact instantiate_weaken (σ j) (subst δ σ a)
+
+-- In Γ, k : Nat, ih : P k the result is P (succ k). First replace k
+-- in the motive, then shift the result past the induction hypothesis.
+def advance : Sub u d (n + 1) (n + 1) :=
+  split_index (.succ (.var newest)) (fun i => .var i.succ)
+
+def step_type (p : Term u d (n + 1)) : Term u d (n + 2) :=
+  weaken (subst Level.var advance p)
+
+theorem rename_step (ρ : Ren n m) (p : Term u d (n + 1)) :
+    rename (lift_ren (lift_ren ρ)) (step_type p) =
+      step_type (rename (lift_ren ρ) p) := by
+  unfold step_type
+  rw [rename_weaken]
+  apply congrArg weaken
+  apply Eq.trans (b := subst Level.var (fun i => advance (lift_ren ρ i)) p)
+  · apply rename_subst
+    intro i
+    cases i using split_index <;> rfl
+  · exact (subst_rename Level.var p (ρ := lift_ren ρ) (τ := advance)
+      (fun _ => rfl)).symm
+
+theorem subst_step (δ : Fin u → Level v) (σ : Sub v d n m)
+    (p : Term u d (n + 1)) :
+    subst δ (lift_sub (lift_sub σ)) (step_type p) =
+      step_type (subst δ (lift_sub σ) p) := by
+  unfold step_type
+  rw [subst_weaken]
+  apply congrArg weaken
+  apply Eq.trans (b := subst δ (fun i => subst δ (lift_sub σ) (advance i)) p)
+  · apply subst_comp Level.var δ
+    intro i
+    rfl
+  · symm
+    apply subst_before
+    intro i
+    cases i using split_index with
+    | zero => rfl
+    | succ j =>
+      change subst Level.var advance (weaken (σ j)) = weaken (σ j)
+      unfold weaken
+      rw [subst_rename Level.var (σ j) (ρ := Fin.succ) (τ := advance)
+        (θ := fun i => var i.succ) (fun _ => rfl)]
+      exact (rename_subst Level.var (σ j) (σ := var) (τ := Fin.succ)
+        (fun _ => rfl)).symm.trans (congrArg weaken (subst_id _ (fun _ => rfl)))
 
 def levels (δ : Fin u → Level v) (t : Term u d n) : Term v d n :=
   subst δ var t
@@ -442,7 +504,11 @@ end Context
 #print axioms Term.subst_comp
 #print axioms Term.rename_weaken
 #print axioms Term.rename_instantiate
+#print axioms Term.subst_weaken
+#print axioms Term.subst_before
 #print axioms Term.subst_instantiate
+#print axioms Term.rename_step
+#print axioms Term.subst_step
 #print axioms Term.levels_rename
 #print axioms Context.identity
 #print axioms Context.weakening

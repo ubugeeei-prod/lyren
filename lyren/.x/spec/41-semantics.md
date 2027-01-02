@@ -48,9 +48,14 @@ The model proves that lookup commutes with level substitution. A renaming
 that preserves lookup extends across a binder whose target type is the
 renamed domain.
 
-The proofs concern scoped syntax, including the two binders of the natural
-induction step. The typing, conversion and implementation obligations in
-the table above remain open for this fragment.
+The model pairs exact typing with a separate context formation judgment.
+In a well-formed telescope every type returned by lookup has a universe.
+A typed substitution gives each replacement the substituted type of its
+source variable. Such a substitution preserves the typing derivation,
+including the two binders of the natural induction step. The proof covers
+simultaneous substitution of levels and terms. It also gives substitution
+of one argument into a body. Conversion, preservation under reduction
+and the implementation obligations above remain open for this fragment.
 
 ## First proof target
 
