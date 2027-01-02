@@ -19,7 +19,7 @@ let place_readers : bytes -> bytes -> bytes -> u32 -> bool :=
     | true  -> (
       let row  := place_rows + 16 * k;
       let kind := load_word s row;
-      let fine := match true with
+      let fine := match kind with
         | _ when kind = place_is_field     -> place_field_read b e s row
         | _ when load_word s (row + 8) = 0 -> true
         | _ when kind = place_is_end       -> place_opened b e s row syntax_node_base 0
@@ -55,21 +55,24 @@ let place_part_read : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
 // Whether any node updates this field, borrows it as `mut`, or binds a `mut` pattern to
 // it behind a loan. Whole-record writes (`v := view (...)`) and reads stay allowed.
 let place_field_mutated : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e ty fields label node -> match node < load_word b 20 with
+  | b e ty fields label node -> match node < load_word b next_node_slot with
     | false -> false
     | true  -> (
-      let hit := match true with
-        | _ when node_with b node tree_assignment role_update ->
-          place_selects b e fields label (unwrapped b (first_child b node))
-        | _ when place_mutes_field b e fields label node -> true
-        | _ when place_selects b e fields label node     ->
-          type_kind e (resolve e (marked_type b e node)) = type_mut
-        | _ when place_unpacks b e ty node ->
-          place_labeled_lends b e (first_child b node) label
-        | _                                -> false;
+      let hit := match node_kind b node with
+        | k when k = tree_assignment -> match node_detail b node = role_update with
+          | false -> false
+          | true  -> place_selects b e fields label (unwrapped b (first_child b node))
+        | k when k = tree_apply  -> place_mutes_field b e fields label node
+        | k when k = tree_select -> match place_selects b e fields label node with
+          | false -> false
+          | true  -> type_kind e (resolve e (marked_type b e node)) = type_mut
+        | k when k = tree_tuple  -> match place_unpacks b e ty node with
+          | false -> false
+          | true  -> place_labeled_lends b e (first_child b node) label
+        | _                      -> false;
       match hit with
         | true  -> true
-        | false -> place_field_mutated b e ty fields label (node + 20)
+        | false -> place_field_mutated b e ty fields label (node + node_step)
     )
 
 // Whether a node is `mut e` where `e` selects this field. A user function named `mut`
@@ -80,8 +83,8 @@ let place_mutes_field : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     | true  -> (
       let head := unwrapped b (first_child b node);
       let arg  := next_sibling b (first_child b node);
-      match true with
-        | _ when arg = 0 -> false
+      match arg with
+        | 0 -> false
         | _ when opposite (word_code b head = word_mut) -> false
         | _ -> match marked_meaning e head with
           | means_prelude    -> place_selects b e fields label (unwrapped b arg)
@@ -99,7 +102,7 @@ let place_labeled_lends : bytes -> bytes -> u32 -> u32 -> bool :=
     | _ -> place_labeled_lends b e (next_sibling b part) label
 
 let place_unpacked : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e s row label node -> match node < load_word b 20 with
+  | b e s row label node -> match node < load_word b next_node_slot with
     | false -> true
     | true  -> (
       let fine := match place_unpacks b e (load_word s (row + 12)) node with
@@ -107,21 +110,22 @@ let place_unpacked : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
         | true  -> place_labeled_takes b e s (first_child b node) label
           (load_word s (row + 8));
       match fine with
-        | true  -> place_unpacked b e s row label (node + 20)
+        | true  -> place_unpacked b e s row label (node + node_step)
         | false -> false
     )
 
 // Whether a node is the pattern of such a record behind a loan. That of the record
 // itself has the same type as a maker, and place_field_makers looks at both.
 let place_unpacks : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e ty node -> (
-    let given := resolve e (marked_type b e node);
-    let held  := coda_unloan e given;
-    match true with
-      | _ when opposite (node_kind b node = tree_tuple) -> false
-      | _ when held = given -> false
-      | _ -> coda_fields_of e (coda_labeled_type e held) = coda_fields_of e ty
-  )
+  | b e ty node -> match node_kind b node = tree_tuple with
+    | false -> false
+    | true  -> (
+      let given := resolve e (marked_type b e node);
+      let held  := coda_unloan e given;
+      match held = given with
+        | true  -> false
+        | false -> coda_fields_of e (coda_labeled_type e held) = coda_fields_of e ty
+    )
 
 let place_labeled_takes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e s part label path -> match part with
@@ -133,7 +137,7 @@ let place_labeled_takes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :
 
 // Count the readers that are no steps, less those that a pattern opens.
 let place_opened : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e s row node left -> match node < load_word b 20 with
+  | b e s row node left -> match node < load_word b next_node_slot with
     | false -> left = 0
     | true  -> (
       let here := match place_reads b e s row node with
@@ -144,9 +148,9 @@ let place_opened : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
         | 0 -> false
         | _ -> place_reads b e s row value;
       match opens with
-        | false -> place_opened b e s row (node + 20) here
+        | false -> place_opened b e s row (node + node_step) here
         | true  -> match place_opens b e s node (load_word s (row + 8)) with
-          | true  -> place_opened b e s row (node + 20) (here - 1)
+          | true  -> place_opened b e s row (node + node_step) (here - 1)
           | false -> false
     )
 
@@ -167,11 +171,12 @@ let place_reads : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
 
 // What a match or a let takes apart, or zero.
 let place_opened_value : bytes -> u32 -> u32 :=
-  | b node -> match true with
-    | _ when node_kind b node = tree_match   -> unwrapped b (first_child b node)
-    | _ when node_with b node tree_binding 0 ->
-      unwrapped b (last_sibling b (first_child b node))
-    | _                                      -> 0
+  | b node -> match node_kind b node with
+    | k when k = tree_match   -> unwrapped b (first_child b node)
+    | k when k = tree_binding -> match node_detail b node with
+      | 0 -> unwrapped b (last_sibling b (first_child b node))
+      | _ -> 0
+    | _                       -> 0
 
 let place_opens : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e s node path -> match node_kind b node = tree_match with
