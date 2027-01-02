@@ -291,6 +291,13 @@ other status is success.
   [MEM.ADDR.281](../.x/tests/ownership/pointers/hidden_names.lyr) compares
   that address with a loan of the original field, even when both patterns
   hide the names of their options.
+  A helper passing loans to a literal callback must preserve the caller's
+  places when a parameter of the callback reaches an address observation.
+  Check the formal at that call and trace the callback's own bindings.
+  This covers a tuple, an option and a call after partial application
+  ([MEM.ADDR.193, 197 and 204](../.x/tests/ownership/pointers/callbacks.lyr)).
+  [MEM.ADDR.283](../.x/tests/ownership/pointers/later_functions.lyr) checks
+  which of two equal fields each callback receives.
   For a callback stored directly in a record initializer, a written
   application of the same record type can supply its single type argument.
   Each part of the callback domain must be an owned type or that parameter
