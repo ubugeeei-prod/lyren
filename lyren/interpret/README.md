@@ -3,7 +3,10 @@
 Runs a Lyren unit accepted by the [Lyren checker](../elaborate/) and
 records guard entries, selected arms, and resource destructions ([pure
 guards](../.x/spec/06-guards.md), [checked execution](../.x/spec/30-execution.md)).
-Trusts the checker's verdict—run the checker first.
+Trusts the checker's verdict—run the checker first. So no rule stands in two places: the
+evaluator does not look for a conflict of loans, and `lyr run --interpret` stops at one
+before a run starts. [MEM.BORROW.850–853](../.x/tests/ownership/borrows/through_letters.lyr)
+have exclusive loans that go through type letters, closures and function values.
 
 ## Filter architecture and requests
 
@@ -308,13 +311,9 @@ steps/turn (30 steps/turn hits limit at 66,000 turns).
   of owning closures; capturing future views; suspension itself.
 - Loans stored in values outside [ownership.md](ownership.md)
   (array/shared-owner/exclusive-scalar loans in options, shared-owner loans in
-  results/unnamed sums); braced loan calls beyond checker-marked complete calls;
-  exclusivity of `mut` loans passed as values or via type letters.
+  results/unnamed sums); braced loan calls beyond checker-marked complete calls.
 - Unregistered labeled-product patterns; moving non-copyable fields by value; untyped
   leading-dot projections; unsupported [program handlers](../elaborate/handlers.md);
   destructors after partial moves or constructor clauses.
 - Overload selection between same-class heads (`u8` vs `u32`) for untyped numerals or
   other integer widths; [scaled integers](floats.md#literals) `> 64` bits.
-- Liveness-based loan conflicts for bound closure values and post-mutation view reads
-  (`let v := view x; bump x; size v`), which the [checker
-  rejects](../elaborate/loans.md) while the evaluator completes.
