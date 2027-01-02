@@ -37,13 +37,9 @@
 # // and is a comment. The sources of the list stand in its place, in its order. A line
 # --used or --called hands the unit to .x/used.awk or .x/called.awk, see there.
 #
-# A unit names the files of one tool, or only its last one. The modules that
-# a file imports from its package, another member or std, and those that these
-# import, come right before it without being listed. That is the order of
-# lyr build, so both make the same image.
-#
-# C0 knows the words of S0, as u32 and write, by itself. So the imports of them from
-# env.core and env.s0 come out empty, and no source of these modules is joined.
+# A unit can name just its last file. As in lyr build, imports from the package,
+# other members and std precede their first users. C0 supplies env.core and
+# env.s0 names such as u32 and write without any source files.
 #
 # A line that holds only a comment comes out empty. C0 reads a limited number of
 # bytes, and every line keeps its number. The lines of a multiline string stay.
@@ -355,7 +351,7 @@ function follow(path, row, rows, i, n, file, own, around, found, r) {
             if (file == "") continue
             if (!(file in logical)) locate(file)
             found = logical[file]
-            imports[path, found] = 1
+            imports[path, ++import_count[path]] = found
             if (found in known) continue
             known[found] = 1
             follow(file)
@@ -611,6 +607,19 @@ function check_paths(i) {
     }
 }
 
+# A cached module must see its own import order even if another part of the
+# unit reached a shared dependency first. Match the walk of --lower-once.
+function dependencies(at, r, j) {
+    for (r = 1; r <= import_count[name[at]]; r++) {
+        j = earlier[imports[name[at], r]]
+        if (!j || j >= at || sent[j] == key) continue
+        sent[j] = key
+        dependencies(j)
+        deps = deps " " sq(name[j]) " " sq(module[j])
+        needs = needs "needs " key " " name[j] "\n"
+    }
+}
+
 END {
     if (failed) exit 1
     if (listing) exit
@@ -621,19 +630,10 @@ END {
     first[files + 1] = blocks + 1
     for (i = 1; i <= files; i++) {
         if (!raw_mode && is_full(name[i])) {
-            # Pass the original full sources in unit order for import checks.
-            for (j = i - 1; j > 0; j--) {
-                if (!((name[i], module[j]) in imports) || !is_full(name[j])) continue
-                for (k = 1; k < j; k++)
-                    if ((name[j], module[k]) in imports) imports[name[i], module[k]] = 1
-            }
-            deps = ""
             key = file_name(name[i])
-            for (j = 1; j < i; j++) {
-                if (!((name[i], module[j]) in imports) || !is_full(name[j])) continue
-                deps = deps " " sq(name[j]) " " sq(module[j])
-                needs = needs "needs " key " " name[j] "\n"
-            }
+            deps = ""
+            dependencies(i)
+            earlier[module[i]] = i
             if (lowered != "") {
                 # Close a failed probe before the writer publishes this file.
                 cmd = lowered "/" key
