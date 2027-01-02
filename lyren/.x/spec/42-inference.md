@@ -73,6 +73,13 @@ cannot satisfy the selected clause's `option u32` input. Stopping before
 the distinguishing input leaves the choice ambiguous. When both clauses
 take the same `option u32`, the next input can distinguish them.
 
+A sum keeps the head of its declaration when applied to type arguments.
+In [INF.PIPE.127–131](../tests/inference/pipelines/overloads.lyr),
+`parcel u32` and `message u32` distinguish two clauses after a shared
+callback. Two applications of `parcel` have the same head. Their type
+arguments must agree to continue past this input, and a call still has
+to match the full type of the selected clause.
+
 For a known head, share the scoped unknowns of **one instantiation**
 across the entire application, including earlier callbacks, later
 arguments and the expected type. A curried prefix inside this application
