@@ -64,6 +64,45 @@ wasm_tests() {
     fi
 }
 
+darwin_link() {
+    /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+        -syslibroot "$sdk" -lSystem -o "$1" "$1.o"
+}
+
+darwin_program() {
+    "$tools/workspace-tools/darwin_arm64" > "$1.o"
+    darwin_link "$1"
+}
+
+# Suite 86 assembles each text found by graph/found.lyr and checks that
+# disassembly reproduces the original bytes. Link the two tools from the
+# host build only for the first surviving text.
+check_coda_texts() {
+    local graph=$1 path
+    while IFS= read -r -d '' path; do
+        case $path in
+            tests/compiler/coda/graph/modules/*.coda|coda/examples/*.coda) ;;
+            *) continue ;;
+        esac
+        [[ -f $path && ! -L $path ]] || continue
+        echo "precheck: Darwin suite 86 (text) $path"
+        if "$dry"; then continue; fi
+        if [[ ! -x $work/coda_dis ]]; then
+            darwin_program "$work/coda_asm" < "$graph/coda_asm.b0"
+            darwin_program "$work/coda_dis" < "$graph/coda_dis.b0"
+        fi
+        if ! "$work/coda_asm" < "$path" > "$work/module.cw"; then
+            cat "$work/module.cw" >&2
+            return 1
+        fi
+        if ! "$work/coda_dis" < "$work/module.cw" > "$work/text"; then
+            cat "$work/text" >&2
+            return 1
+        fi
+        diff -u "$path" "$work/text" || return 1
+    done
+}
+
 # Linux binds the runners with ordinary limits. A Darwin boot keeps that
 # binder's source even when it reuses the wide executable.
 bind_inputs() {
@@ -73,10 +112,7 @@ bind_inputs() {
         if [[ ! -x $binder ]]; then binder=$work/plain_bind; fi
     fi
     if [[ ! -x $binder && $binder == "$work/plain_bind" ]]; then
-        "$tools/workspace-tools/c0" < "$tools/plain_bind.lyr" |
-            "$tools/workspace-tools/darwin_arm64" > "$binder.o"
-        /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-            -syslibroot "$sdk" -lSystem -o "$binder" "$binder.o"
+        "$tools/workspace-tools/c0" < "$tools/plain_bind.lyr" | darwin_program "$binder"
     fi
     bash .x/join.sh --tools "$tools/workspace-tools" "$@" < /dev/null |
         "$binder" > "$work/bound" || {
@@ -172,8 +208,7 @@ native() {
     local exe=$work/$1
     "$tools/bind" | "$tools/link" > "$exe.o"
     if [[ $host == Darwin-arm64 ]]; then
-        /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-            -syslibroot "$sdk" -lSystem -o "$exe" "$exe.o"
+        darwin_link "$exe"
     else
         mv "$exe.o" "$exe"
     fi
@@ -236,6 +271,9 @@ darwin=()
 if [[ $host == Darwin-arm64 ]]; then
     echo 'precheck: Darwin build'
     if ! "$dry"; then ./x build --jobs 1; fi
+    if selected 86; then
+        check_coda_texts .work/dev/coda+graph < "$work/paths"
+    fi
     # Suite 72 reads the joined sources and needs no target executable.
     if selected 72; then
         echo 'precheck: Darwin suite 72 (places)'

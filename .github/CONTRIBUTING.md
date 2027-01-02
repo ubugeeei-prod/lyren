@@ -109,10 +109,13 @@ Precheck binds native runners whose sources changed and checks the
 Playground and conformance joiners when their inputs change. On Apple
 silicon this uses the ordinary binder limits of Linux on the Mac.
 The default also runs the [memory layout check](../tests/compiler/places/README.md)
-when suite 72 is selected. Only `./x precheck --linux` can start a Linux
-guest. A full Linux run is optional
-for local review. For Wasm host changes, use Node.js with WebAssembly JSPI
-and put `tsc` on `PATH` to include the declaration checks. See the
+when suite 72 is selected. For suite 86 it assembles and disassembles
+changed `.coda` files in `tests/compiler/coda/graph/modules` and
+`coda/examples` and reports any byte differences.
+Only `./x precheck --linux` can start a Linux guest.
+A full Linux run is optional for local review. For Wasm host changes, use
+Node.js with WebAssembly JSPI and put `tsc` on `PATH` to include the
+declaration checks. See the
 [CI guide](../.x/ci/README.md#choose-checks-before-pushing)
 for prerequisites and the checks available on each host.
 
