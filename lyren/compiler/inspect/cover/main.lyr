@@ -1,0 +1,433 @@
+// Instrument an LB0 image or split the output of an instrumented run.
+// Keep every original record at its PC. The routines follow the last one.
+let env.core.(
+  arith.(div, rem),
+  array.(slice, vec),
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.(inspect.cover.escapes, inspect.cover.turns, inspect.cover.visits)
+let env.std.(
+  encoding.binary.(little, u32_at),
+  host.(failure, read_input_into, success, write_output),
+  vec,
+)
+
+let problem := (
+  | bad_request
+  | bad_image
+  | too_long
+  | bad_run
+  | stopped
+)
+
+let pass := (
+  | instrument
+  | checked
+  | direct
+)
+
+let part := (
+  | own_bytes
+  | arm_rows
+)
+
+let record_limit := 655360
+
+let image_limit  := 4 + 5 * record_limit
+
+let chunk        := 65536
+
+let capacity     := 16777216
+
+let room         := arena capacity
+
+let main :=
+  | () -> (
+    let input : vec u8 := mut (vec.empty_in room ());
+    let out   : vec u8 := mut (vec.empty_in room ());
+    match with (attempt problem) (
+      request input out;
+      flush out
+    ) with
+      | ok () -> success
+      | err reason -> (
+        let _ := write_output (vec.view out);
+        let _ := write_output (message reason);
+        failure 1
+      )
+  )
+
+let message : problem -> bytes :=
+  | bad_request -> str.bytes "malformed request@0\n"
+  | bad_image   -> str.bytes "malformed image\n"
+  | too_long    -> str.bytes "image limit\n"
+  | bad_run     -> str.bytes "malformed run\n"
+  | stopped     -> str.bytes ""
+
+let request :
+  mut (vec u8) -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail oom, fail problem :=
+  | input out -> match read_input_into 1 input with
+    | ok 1 -> (
+      let command := first (vec.view input);
+      vec.truncate 0 input;
+      match command with
+        | 105 -> rewrite instrument input out
+        | 112 -> rewrite checked    input out
+        | 113 -> rewrite direct     input out
+        | 104 -> runs arm_rows  input out plain
+        | 111 -> runs own_bytes input out plain
+        | _   -> fail bad_request
+    )
+    | _    -> fail bad_request
+
+let first : bytes -> u8 :=
+  | data when 0 < slice.len data -> data[0]
+  | _                            -> 0
+
+let flush : mut (vec u8) -> () / io, state, fail problem :=
+  | out -> match write_output (vec.view out) with
+    | ok () -> vec.truncate 0 out
+    | err _ -> (
+      vec.truncate 0 out;
+      fail stopped
+    )
+
+// A code may cross any read boundary. Program bytes below 128 stand
+// alone. A 255 introduces an escaped byte or a two-byte arm number.
+let prefix := (
+  | plain
+  | escaped
+  | high u32
+)
+
+let runs :
+  part -> mut (vec u8) -> mut (vec u8) -> prefix ->
+    () / alloc, io, state, diverge, fail oom, fail problem :=
+  | wanted input out pending -> match read_input_into chunk input with
+    | err _ -> fail stopped
+    | ok 0  -> match pending with
+      | plain   -> ()
+      | escaped -> fail bad_run
+      // The last read of a long code historically adds the EOF word.
+      | high n  -> arm wanted (n - 1) out
+    | ok _  -> (
+      let next := split wanted (vec.view input) out pending 0;
+      vec.truncate 0 input;
+      flush out;
+      runs wanted input out next
+    )
+
+let half := 128
+
+let split :
+  part -> bytes -> mut (vec u8) -> prefix -> u32 ->
+    prefix / alloc, state, diverge, fail oom, fail problem :=
+  | wanted data out pending at when at < slice.len data -> (
+    let x    := u32 data[at];
+    let next := match pending with
+      | plain when x < half                -> own wanted x out
+      | plain when x = escapes.escape_code -> escaped
+      | plain                 -> fail bad_run
+      | escaped when x < half -> own wanted (half + x) out
+      | escaped               -> high ((x - half) * half)
+      | high n -> (
+        arm wanted (n + x) out;
+        plain
+      );
+    split wanted data out next (at + 1)
+  )
+  | _ _ _ pending _ -> pending
+
+let own : part -> u32 -> mut (vec u8) -> prefix / alloc, state, fail oom :=
+  | arm_rows _ _    -> plain
+  | own_bytes x out -> (
+    push (u8 (x & 255)) out;
+    plain
+  )
+
+let push : u8 -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | byte out -> match vec.push byte out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let arm : part -> u32 -> mut (vec u8) -> () / alloc, state, fail oom, diverge :=
+  | own_bytes _ _  -> ()
+  | arm_rows n out -> (
+    push 104 out;
+    push 32  out;
+    decimal n out;
+    push 10 out
+  )
+
+let decimal : u32 -> mut (vec u8) -> () / alloc, state, fail oom, diverge :=
+  | n out -> (
+    match n with
+      | _ when n < 10 -> ()
+      | _             -> decimal (div n 10) out;
+    let digit := 48 + rem n 10;
+    push (u8 (digit & 255)) out
+  )
+
+let rewrite :
+  pass -> mut (vec u8) -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail oom, fail problem :=
+  | mode input out -> (
+    reserve (image_limit + 1) input;
+    load input;
+    let data    := vec.view input;
+    let records := count data;
+    let extra   := escapes.escape_records + visits.visit_records;
+    reserve (slice.len data + width * extra) out;
+    transform mode data records out
+  )
+
+let reserve : u32 -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | n data -> match vec.reserve n data with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let load : mut (vec u8) -> () / io, alloc, state, diverge, fail oom, fail problem :=
+  | input when vec.len input ≤ image_limit ->
+    match read_input_into (image_limit + 1 - vec.len input) input with
+      | ok 0  -> ()
+      | ok _  -> load input
+      | err _ -> fail stopped
+  | _                                      -> fail too_long
+
+let header          := 4
+
+let width           := 5
+
+let runtime_records := 246
+
+let mib             := 1048576
+
+let most_memory     := 15
+
+let arm_limit       := 16384
+
+let arena_start     := 65536
+
+let region_size     := 8
+
+let arm_mark        := 3052874387
+
+let switch_mark     := 3052874389
+
+let constant        := 1
+
+let multiply        := 7
+
+let jump            := 12
+
+let call            := 14
+
+let fetch           := 16
+
+let write           := 19
+
+// The trap loads the first address outside memory. Keep accepting
+// the historical input header and always emit the canonical LB0.
+let count : bytes -> u32 / fail problem :=
+  | data when header + runtime_records * width ≤ slice.len data -> (
+    let n := slice.len data - header;
+    match rem n width with
+      | 0
+        when opcode data 1 = constant
+          ∧ opcode data 2 = fetch
+          ∧ word data 1 = u32 data[3] * mib -> div n width
+      | _ -> fail bad_image
+  )
+  | _                                                           -> fail bad_image
+
+let opcode : bytes -> u32 -> u32 :=
+  | data pc when header + pc * width < slice.len data -> u32 data[header + pc * width]
+  | _ _ -> 0
+
+let word : bytes -> u32 -> u32 :=
+  | data pc -> match u32_at little (header + pc * width + 1) data with
+    | some x -> x
+    | none   -> 0
+
+let transform :
+  pass -> bytes -> u32 -> mut (vec u8) ->
+    () / alloc, state, fail oom, fail problem, diverge :=
+  | mode data n out when header ≤ slice.len data -> (
+    push 76 out;
+    push 66 out;
+    push 48 out;
+    let memory := u32 data[3];
+    let size   := match mode with
+      | checked -> memory
+      | direct  -> most_memory
+      | instrument when memory = most_memory -> memory
+      | instrument -> memory + 1;
+    push (u8 (size & 255)) out;
+    match mode with
+      | instrument -> (
+        let table := match memory with
+          | 15 -> word data 1 - arm_limit
+          | _  -> word data 1;
+        trace data n (size * mib) table out 0;
+        escape_code n out 0;
+        visit_code (n + escapes.escape_records) table out 0
+      )
+      | checked    -> place data n normal out 0
+      | direct     -> (
+        let turn := find_turn data n runtime_records;
+        place data n (fast turn) out 0;
+        turn_code n turn out 0
+      )
+  )
+  | _ _ _ _ -> ()
+
+// Replace the multiply by a call and a jump. The allocator stops just
+// before the arm table, even if there was no room to add another MiB.
+let trace :
+  bytes -> u32 -> u32 -> u32 -> mut (vec u8) -> u32 ->
+    () / alloc, state, fail oom, diverge :=
+  | data n limit table out pc when pc < n -> (
+    match marked data pc arm_mark multiply with
+      | true  -> (
+        record (call, n + escapes.escape_records) out;
+        record (jump, pc + 2) out;
+        trace data n limit table out (pc + 2)
+      )
+      | false -> (
+        let x         := word data pc;
+        let old_limit := word data 1 + 1;
+        let next      := match opcode data pc with
+          | op when op = write             -> (call, n)
+          | op when op = constant ∧ pc = 1 -> (constant, limit)
+          | op when op = constant ∧ pc ≤ runtime_records ∧ x = old_limit -> (
+            constant,
+            table + 1,
+          )
+          | op -> (op, x);
+        record next out;
+        trace data n limit table out (pc + 1)
+      )
+  )
+  | _ _ _ _ _ _ -> ()
+
+let marked : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b i mark op when opcode b i = constant ∧ word b i = mark ->
+    match opcode b (i + 1) with
+      | next when next = op -> true
+      | _                   -> false
+  | _ _ _ _ -> false
+
+let record : (u32, u32) -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | (op, x) out -> (
+    push (u8 (op & 255)) out;
+    push (u8 (x  & 255)) out;
+    push (u8 (x >> 8  & 255)) out;
+    push (u8 (x >> 16 & 255)) out;
+    push (u8 (x >> 24)) out
+  )
+
+// Only suite_turn starts its frame with two region references and
+// the offset of the turn counter between them.
+let turn_signature := 4 * 256 + 96
+
+let find_turn : bytes -> u32 -> u32 -> u32 / diverge :=
+  | data n pc
+    when pc + 6 < n
+      ∧ region data (pc + 2) = true
+      ∧ region data (pc + 5) = true
+      ∧ word data (pc + 4) * 256 + word data (pc + 1) = turn_signature -> pc
+  | data n pc when pc + 6 < n -> find_turn data n (pc + 1)
+  | _ n _ -> n
+
+let region : bytes -> u32 -> bool :=
+  | data pc -> marked data pc switch_mark call
+
+let path := (
+  | normal
+  | fast u32
+)
+
+let place :
+  bytes -> u32 -> path -> mut (vec u8) -> u32 ->
+    () / alloc, state, fail oom, fail problem, diverge :=
+  | data n route out pc when pc < n -> (
+    let op       := opcode data pc;
+    let x        := word data pc;
+    let use_load := match route with
+      | fast _ when region data pc -> reads data pc
+      | _                          -> false;
+    let step := match route with
+      | fast _ when pc = 1   -> (
+        record (constant, most_memory * mib) out;
+        1
+      )
+      | fast _ when use_load -> (
+        record (constant, arena_start + word data (pc + 2)) out;
+        record (fetch, 0) out;
+        record (jump, pc + 5) out;
+        record (jump, pc + 5) out;
+        record (jump, pc + 5) out;
+        5
+      )
+      | fast turn when op = call ∧ x = turn -> (
+        record (call, n) out;
+        1
+      )
+      | _ when region data pc -> (
+        record (constant, arena_start) out;
+        record (constant, region_size) out;
+        2
+      )
+      | _ -> (
+        record (op, x) out;
+        1
+      );
+    place data n route out (pc + step)
+  )
+  | _ _ _ _ _ -> ()
+
+// A direct access has two records for the region, a Const offset,
+// a call to the bounds check and a Load. At the image limit the old
+// reader stopped before emitting the region if a probe left its arena.
+// Preserve that prefix and failure without reading outside the slice.
+let check_signature := 14 * 256 + 116
+
+let reads : bytes -> u32 -> bool / fail problem :=
+  | _ pc when record_limit ≤ pc + 3 -> fail stopped
+  | data pc when opcode data (pc + 3) * 256 + word data (pc + 3) = check_signature ->
+    match pc + 4 with
+      | at when record_limit ≤ at -> fail stopped
+      | at when opcode data (pc + 2) = constant ∧ opcode data at = fetch -> true
+      | _                                                                -> false
+  | _ _ -> false
+
+let escape_code : u32 -> mut (vec u8) -> u32 -> () / alloc, state, fail oom, diverge :=
+  | base out i when i < escapes.escape_records -> (
+    record (escapes.escape_record base i) out;
+    escape_code base out (i + 1)
+  )
+  | _ _ _ -> ()
+
+let visit_code :
+  u32 -> u32 -> mut (vec u8) -> u32 -> () / alloc, state, fail oom, diverge :=
+  | base table out i when i < visits.visit_records -> (
+    record (visits.visit_record base table i) out;
+    visit_code base table out (i + 1)
+  )
+  | _ _ _ _ -> ()
+
+let turn_code :
+  u32 -> u32 -> mut (vec u8) -> u32 -> () / alloc, state, fail oom, diverge :=
+  | base slow out i when i < turns.turn_records -> (
+    record (turns.turn_record base (arena_start + 4) slow i) out;
+    turn_code base slow out (i + 1)
+  )
+  | _ _ _ _ -> ()
