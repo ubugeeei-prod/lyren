@@ -1,0 +1,187 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.cases.(void)
+let env.divisors.(dvd, prime, times)
+let env.residues.(near, near_back, near_chain, inverse, inverse_law)
+let env.bls.(verifies, sign, signed, total)
+
+// Identity-based encryption of Boneh and Franklin (BasicIdent), in the form that
+// multiplies the message by the mask. As in bls.lyr, numbers are the exponents of group
+// elements modulo the prime n + 1, and a pairing multiplies exponents. The identity i
+// of a user, such as an address of mail, is the key: it hashes to the element with the
+// exponent q i, which nobody knows. The center has the master key s and publishes
+// g ^ s. It gives the user the key Q_i ^ s, the BLS signature of i under s. A sender
+// who knows only i and g ^ s sends g ^ r and m * e(Q_i, g ^ s) ^ r, and the user takes
+// the mask e(d, g ^ r) away.
+
+// The key of identity i is its BLS signature under the master key, so the user checks
+// it as a signature.
+let {pub} extract : (nat -> nat) -> nat -> nat -> nat :=
+  | q s i -> sign q s i
+
+let {pub} key_checks :
+  ∀ (n : nat) (q : nat -> nat) (s i : nat) -> verifies n q s i (extract q s i) := opaque
+    | n q s i -> signed n q s i
+
+// The exponents of g ^ r and m * e(Q_i, g ^ p) ^ r.
+let {pub} cipher : type 0 := (
+  u : nat,
+  v : nat,
+)
+
+let {pub} encrypt : (nat -> nat) -> nat -> nat -> nat -> nat -> cipher :=
+  | q p i r m -> (r, m + q i * p * r)
+
+// v / e(d, u), since n is -1.
+let {pub} decrypt : nat -> nat -> cipher -> nat :=
+  | n d c -> c.v + n * (d * c.u)
+
+// The key of i decrypts what anybody encrypts for i.
+let {pub} decrypts :
+  ∀ (n : nat) (q : nat -> nat) (s i r m : nat) ->
+    near n (decrypt n (extract q s i) (encrypt q s i r m)) m := opaque
+      | n q s i r m -> (0, q i * s * r, omega)
+
+// Each key that passes the check as a signature decrypts as well.
+let {pub} checked_decrypts :
+  ∀ (n : nat) (q : nat -> nat) (p i d r m : nat) ->
+    verifies n q p i d -> near n (decrypt n d (encrypt q p i r m)) m := opaque
+      | n q p i d r m w -> (
+        n * r * w.0,
+        q i * p * r + n * r * w.1.0,
+        omega (times w.1.1 (n * r)),
+      )
+
+// c * r * v is c if v is the inverse of r.
+let scaled : ∀ (n r v c : nat) -> near n (r * v) 1 -> near n (c * r * v) c := opaque
+  | n r v c e -> (c * e.0, c * e.1.0, omega (times e.1.1 c))
+
+// d * r = x * r cancels r if r has an inverse.
+let cancelled :
+  ∀ (n v d x r : nat) -> near n (r * v) 1 -> near n (d * r) (x * r) -> near n d x :=
+  opaque
+    | n v d x r e w ->
+      near_chain n d (d * r * v) x (near_back n (d * r * v) d (scaled n r v d e)) (
+        near_chain n (d * r * v) (x * r * v) x (
+          (w.0 * v, w.1.0 * v, omega (times w.1.1 v))
+        ) (scaled n r v x e)
+      )
+
+// A key that decrypts one ciphertext whose r is no multiple of the prime n + 1 passes
+// the check. So the check is a trial decryption, and identity-based encryption gives
+// signatures, with the key of the message as its signature (Naor).
+let {pub} trial :
+  ∀ (n : nat) (q : nat -> nat) (p i d r m : nat) ->
+    prime (n + 1) -> (dvd (n + 1) r -> void) ->
+    near n (decrypt n d (encrypt q p i r m)) m -> verifies n q p i d := opaque
+      | n q p i d r m h no w ->
+        cancelled n (inverse n r) d (q i * p) r (inverse_law n r h no) (
+          (w.1.0, d * r + w.0, omega w.1.1)
+        )
+
+// The product of two ciphertexts for one identity encrypts the product of their
+// messages, the sum of the exponents.
+let {pub} multiply : cipher -> cipher -> cipher :=
+  | a b -> (a.u + b.u, a.v + b.v)
+
+let {pub} combined :
+  ∀ (n : nat) (q : nat -> nat) (s i r t m k : nat) ->
+    near n (
+      decrypt n (extract q s i) (multiply (encrypt q s i r m) (encrypt q s i t k))
+    ) (m + k) :=
+  opaque
+    | n q s i r t m k -> (0, q i * s * (r + t), omega)
+
+// Anybody can change the message by c without the key, so BasicIdent does not resist
+// chosen ciphertexts, and FullIdent adds the transform of Fujisaki and Okamoto.
+let {pub} shifted : nat -> cipher -> cipher :=
+  | c a -> (a.u, a.v + c)
+
+let {pub} malleable :
+  ∀ (n : nat) (q : nat -> nat) (s i r m c : nat) ->
+    near n (decrypt n (extract q s i) (shifted c (encrypt q s i r m))) (m + c) := opaque
+      | n q s i r m c -> (0, q i * s * r, omega)
+
+// One random number for two messages to one identity gives their quotient away.
+let {pub} reused :
+  ∀ (n : nat) (q : nat -> nat) (p i r m k : nat) ->
+    near n ((encrypt q p i r m).v + n * (encrypt q p i r k).v) (m + n * k) := opaque
+      | n q p i r m k -> (0, q i * p * r, omega)
+
+// The key of j gives the key of i to anybody who knows c with Q_i = Q_j ^ c, so the
+// hash must hide how the points of two identities relate. With a hash that is linear
+// in the identity, the key of 1 gives all of them.
+let {pub} related :
+  ∀ (n : nat) (q : nat -> nat) (s i j c d : nat) ->
+    near n (q i) (c * q j) -> verifies n q s j d -> verifies n q s i (c * d) := opaque
+      | n q s i j c d e w -> (
+        c * w.0 + e.1.0 * s,
+        e.0 * s + c * w.1.0,
+        omega (times w.1.1 c, times e.1.1 s),
+      )
+
+let {pub} linear :
+  ∀ (a s i : nat) ->
+    extract (| (j : nat) -> a * j) s i = i * extract (| (j : nat) -> a * j) s 1 :=
+  opaque
+    | a s i -> omega
+
+// Servers that hold shares y j of the master key with weights l j that give s back,
+// as those of Lagrange in threshold.lyr, send the keys of i under their shares. Their
+// combination with the weights is the key of i, so no server learns s (as drand signs
+// its rounds with shares of BLS keys).
+let pulled :
+  ∀ (q l y : nat -> nat) (i t : nat) ->
+    total t (| (j : nat) -> l j * extract q (y j) i)
+      = q i * total t (| (j : nat) -> l j * y j) :=
+  opaque
+    | q l y i 0       -> omega
+    | q l y i (t + 1) -> omega (pulled q l y i t)
+
+let {pub} shared :
+  ∀ (n : nat) (q l y : nat -> nat) (s t i : nat) ->
+    near n (total t (| (j : nat) -> l j * y j)) s ->
+    verifies n q s i (total t (| (j : nat) -> l j * extract q (y j) i)) := opaque
+      | n q l y s t i w -> (
+        w.0 * q i,
+        w.1.0 * q i,
+        omega (times w.1.1 (q i), pulled q l y i t),
+      )
+
+// Modulo 11 with the hash i + 2 and the master key 3, identity 4 has the key 18. The
+// message 5 with r = 7 becomes 7 and 131, which its key decrypts and the key 21 of
+// identity 5 turns into 6. With r = 0 the ciphertext is the message, which any key
+// decrypts, so `trial` needs an r that is no multiple of n + 1. The shares 8 and 13 of
+// 3 by `3 + 5 * x` at 1 and 2, with the weights 2 and 10, give the keys 48 and 78,
+// which combine to 876, that is 18.
+let tag : nat -> nat :=
+  | i -> i + 2
+
+let weights : nat -> nat :=
+  | 0       -> 2
+  | (j + 1) -> 10
+
+let shares : nat -> nat :=
+  | 0       -> 8
+  | (j + 1) -> 13
+
+let {pub} example :
+  (
+    extract tag 3 4 = 18,
+    encrypt tag 3 4 7 5 = (7, 131),
+    near 10 (decrypt 10 (extract tag 3 4) (encrypt tag 3 4 7 5)) 5,
+    near 10 (decrypt 10 (extract tag 3 5) (encrypt tag 3 4 7 5)) 5 -> 1 ≤ 0,
+    near 10 (decrypt 10 (extract tag 3 5) (encrypt tag 3 4 0 5)) 5,
+    verifies 10 tag 3 4 (total 2 (| (j : nat) -> weights j * extract tag (shares j) 4)),
+  ) :=
+  (
+    refl,
+    refl,
+    decrypts 10 tag 3 4 7 5,
+    | w -> omega w.1.1,
+    (0, 0, refl),
+    shared 10 tag weights shares 3 2 4 (0, 13, refl),
+  )
