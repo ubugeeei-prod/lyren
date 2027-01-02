@@ -9,7 +9,7 @@ Comparing S0 library bodies in lyren/build/body_keys.lyr brings lyr to
 Every executable of the package has a row, in the order of the bytes of the
 names. The number is its limit in KiB, a quarter or more above its size of
 2026-12-25. check and lyr-check are one file. The statement forms of fuzz_program,
-see lyren/fuzz/program_forms.lyr, take a third more than it had below 64 KiB.
+see lyren/fuzz/program/forms.lyr, take a third more than it had below 64 KiB.
 What lsp_check tells of a verdict, see
 lyren/elaborate/refusals.lyr, takes a few KiB, and the words for it 40 KiB of
 lsp_syntax. Those for a private part of a public name take 2 KiB more, which its

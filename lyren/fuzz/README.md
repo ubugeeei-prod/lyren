@@ -40,7 +40,7 @@ declaration. After an operand, one draw in sixteen is trivia on purpose.
 One source in eight takes up to 512 pieces, which reaches the parser's
 depth limit. Pieces join with or without a space. A 32-bit linear congruential generator draws
 them, and the seed is multiplied by 2654435761 first so that neighboring
-seeds start far apart. [command.lyr](command.lyr) makes the expression the
+seeds start far apart. [the command](../cli/fuzz.lyr) makes the expression the
 body of `let x :=` and runs the target.
 
 ## Smaller sources
@@ -53,8 +53,9 @@ split a character. Each try is one more run of the target.
 
 ## Programs
 
-[program.lyr](program.lyr) with [its forms](program_forms.lyr),
-[more of them](program_owners.lyr) and [declarations](program_preamble.lyr) is
+[program.lyr](program.lyr) with [its forms](program/forms.lyr),
+[ownership cases](program/owners.lyr), [failure cases](program/attempts.lyr)
+and [declarations](program/preamble.lyr) is
 the `fuzz_program` tool, the generator of `native`. It draws programs that own
 boxes: three steps of six statements, run in a loop that carries one box from
 step to step. The statements make, give back, lend, change and consume boxes
@@ -78,7 +79,7 @@ accepts it, and from a seed of its own. Some forms are not drawn:
 
 ## Native programs
 
-[native.lyr](native.lyr) runs a program with `lyr exec` and as a native
+[the native runner](../cli/fuzz_native.lyr) runs a program with `lyr exec` and as a native
 program through `next_coda`, the passes and the lowerer of the host, and
 compares the status and stdout. It asks these filters itself, since `lyr
 build` has no option for the memory of this way. A unit that `lyr build` would
@@ -121,15 +122,16 @@ fuzz native: 64 runs from seed 0, 64 passed, 0 stopped at a limit, 0 refused, 0 
 
 ## Package
 
-[.config.lyr](.config.lyr) declares the generator as the binary
-`fuzz_source`. It needs no other target, so a copy of this directory with
-no workspace above it builds alone as a standalone package. There
-`lyr build //package:fuzz_source` gives a program that draws the same
-sources as the tool beside `lyr`. Both use the same ordered table of pieces.
-The package build reads the dialect of the expressions directory. The packer
-builds that file directly once the driver has its standard modules.
-`command.lyr` is part of `lyr` itself, which
-the workspace builds with its other commands, so it is not a target.
+[.config.lyr](.config.lyr) declares both generators. The packer builds
+them directly after installing the standard modules. The CLI runs them
+as filters. To build the same tools in a copy of this directory with no
+workspace above it, run `lyr build //package:fuzz_source` and
+`lyr build //package:fuzz_program`.
+
+The [program writer](program/writer.lyr) tracks live boxes and values by
+statement number. Each statement starts a new random sequence determined
+by its position and the seed. Skipping a statement leaves the random draws
+of later statements unchanged. The set of available owners can still differ.
 
 ## Targets
 

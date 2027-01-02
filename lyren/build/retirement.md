@@ -172,6 +172,7 @@ compilation cannot silently introduce a dependency on generated S0.
 | [scaffold](scaffold/main.lyr) | `lyren/build/scaffold/main.lyr` | Template and name | Project files, including S0 for the bootstrap template |
 | [help](help/main.lyr) | `lyren/build/help/main.lyr` | Reader and command or diagnostic | Usage, JSON or explanation |
 | [fuzz_source](../fuzz/expressions/main.lyr) | `lyren/fuzz/expressions/main.lyr` | Decimal seed | Expression pieces |
+| [fuzz_program](../fuzz/program.lyr) | `lyren/fuzz/program.lyr` | Seed and optional reduction settings | Program with owned memory |
 | [tool_sizes](../../.x/tool_sizes.lyr) | Staged `tool_sizes.lyr` | Installed package directory | Size table or refusal |
 
 To observe the routes, use the private driver copy described above.
@@ -187,13 +188,15 @@ separately, keeping the staged configuration beside the size checker.
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/coverage/main.lyr" --out coverage
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/mutation/main.lyr" --out mutation
 "$lyr" build --frame-room 256 "$root/lyren/fuzz/expressions/main.lyr" --out fuzz_source
+"$lyr" build --frame-room 256 "$root/lyren/fuzz/program.lyr" --out fuzz_program
 cp "$root/.x/ci/.config.lyr" "$root/.x/tool_sizes.lyr" .
 "$lyr" build --frame-room 256 tool_sizes.lyr --out tool_sizes
 ```
 
 ### File builds and refusals
 
-On Apple silicon at `ab1169328b`, all eight cold builds and comment
+On Apple silicon at `ab1169328b`, before the addition of `fuzz_program`
+to this list, all eight cold builds and comment
 edits reached `next_coda` and produced identical executables for the
 same command. The first seven also matched the installed binaries.
 The size checker here targets the Mac. Linux runs it after packaging.

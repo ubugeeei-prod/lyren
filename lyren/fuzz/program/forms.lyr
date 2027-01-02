@@ -1,0 +1,563 @@
+// Each form writes the declarations before its value and the value itself.
+// The caller supplies the final semicolon.
+let env.core.(
+  array.(array),
+  bool.(bool, false, true),
+  effect.(diverge, fail, state),
+  failure.(bounds),
+  mem.(mut),
+  num.(u32),
+)
+let env.package.(
+  program.attempts.(attempt_form),
+  program.owners.(
+    box_pair, cross_owners, drip_owner, in_arena, in_record, in_vector, initialize_box,
+    nested_calls, owner_form, ownership, split_moves,
+  ),
+  program.writer.(
+    after, atom, draw, generator, lent, live_boxes, local, mine, moved, need_box,
+    new_box, note, owner, pick, remember_box, say_even, say_odd, show, value,
+  ),
+)
+
+let statement := (
+  | make_box
+  | take_owner
+  | give_owner
+  | taking_closure
+  | lending_closure
+  | record_method
+  | partial_call
+  | apply_or_pipe
+  | arm_move
+  | optional_box
+  | boxed_result
+  | tuple_binding
+  | record_pair
+  | indexed_array
+  | boxed_array
+  | sum_value
+  | plain_cell
+  | boxed_cell
+  | mutable_box
+  | tail_call
+  | write_log
+  | drop_box
+  | borrow_twice
+  | attempt_block
+  | owning ownership
+  | nested_box
+)
+
+// The seed chooses one slot. Seven consecutive slots draw an attempt form.
+let ordinary_count := 23
+
+let first_owner    := 30
+
+let owner_count    := 9
+
+let form_count     := 40
+
+let {pub} form : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    let ordinary : array statement ordinary_count := [
+      make_box,
+      take_owner,
+      give_owner,
+      taking_closure,
+      lending_closure,
+      record_method,
+      partial_call,
+      apply_or_pipe,
+      arm_move,
+      optional_box,
+      boxed_result,
+      tuple_binding,
+      record_pair,
+      indexed_array,
+      boxed_array,
+      sum_value,
+      plain_cell,
+      boxed_cell,
+      mutable_box,
+      tail_call,
+      write_log,
+      drop_box,
+      borrow_twice,
+    ];
+    let owners : array ownership owner_count := [
+      in_arena,
+      in_record,
+      box_pair,
+      split_moves,
+      in_vector,
+      initialize_box,
+      nested_calls,
+      cross_owners,
+      drip_owner,
+    ];
+    let slot   := draw b form_count;
+    let chosen := match slot with
+      | n when n < ordinary_count -> ordinary[n]
+      | n when n < first_owner    -> attempt_block
+      | n when n < form_count - 1 -> owning owners[n - first_owner]
+      | _                         -> nested_box;
+    emit b chosen
+  )
+
+let emit : mut generator -> statement -> () / io, state, diverge, fail bounds :=
+  | b make_box   -> (
+    new_box b;
+    value b;
+    mine b "look b";
+    after b " + "
+  )
+  | b take_owner -> (
+    value b;
+    show "take ";
+    owner b
+  )
+  | b give_owner -> (
+    local b "b";
+    show " := give ";
+    owner b;
+    show ";\n";
+    remember_box b;
+    value b;
+    mine b "look b"
+  )
+  | b taking_closure  -> closure_takes b
+  | b lending_closure -> closure_lends b
+  | b record_method   -> record_closure b
+  | b partial_call    -> partial b
+  | b apply_or_pipe   -> call_or_pipe b
+  | b arm_move        -> move_in_arm b
+  | b optional_box    -> option_form b
+  | b boxed_result    -> result_form b
+  | b tuple_binding   -> tuple_form b
+  | b record_pair   -> (
+    local b "r";
+    after b " := pair (left := ";
+    show ",);\n";
+    value b;
+    mine b "r";
+    mine b ".left * 3 + r";
+    show ".right"
+  )
+  | b indexed_array -> array_form b
+  | b boxed_array   -> box_array b
+  | b sum_value     -> sum_form b
+  | b plain_cell    -> (
+    local b "c";
+    after b " := cell ";
+    mine b ";\n    let _ := cell.set c";
+    mine b " (cell.get c";
+    after b " + ";
+    show ");\n";
+    value b;
+    mine b "cell.get c"
+  )
+  | b boxed_cell    -> cell_box b
+  | b mutable_box   -> mut_box b
+  | b tail_call     -> (
+    value b;
+    match first_choice b with
+      | true  -> after b "spin (mod "
+      | false -> after b "renew (mod ";
+    show " 4) ";
+    owner b
+  )
+  | b write_log     -> (
+    show "    let _ := match mod ";
+    atom b;
+    show " 2 with\n      | 0 -> (";
+    note b say_even;
+    show ")\n      | _ -> (";
+    note b say_odd;
+    show ");\n";
+    value b;
+    atom b
+  )
+  | b drop_box     -> (
+    need_box b;
+    show "    let _ := drop ";
+    let mask := live_boxes b;
+    let k    := pick b mask;
+    moved b k;
+    show ";\n";
+    value b;
+    atom b
+  )
+  | b borrow_twice -> (
+    need_box b;
+    value b;
+    show "look ";
+    lent b;
+    show " * 7 + look ";
+    lent b
+  )
+  | b attempt_block -> attempt_form b
+  | b (owning kind) -> owner_form b kind
+  | b nested_box    -> deep_box b
+
+let application := (
+  | over_apply
+  | pipe_box
+  | pipe_value
+)
+
+let application_count := 3
+
+let call_or_pipe : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    let options : array application application_count := [
+      over_apply,
+      pipe_box,
+      pipe_value,
+    ];
+    let index := draw b application_count;
+    match options[index] with
+      | over_apply -> (
+        value b;
+        after b "choose ";
+        after b " "
+      )
+      | pipe_box   -> (
+        value b;
+        owner b;
+        show " |> give |> take"
+      )
+      | pipe_value -> (
+        value b;
+        atom b;
+        after b " |> add3 ";
+        after b " "
+      )
+  )
+
+let closure_takes : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "f";
+    show " : box u32 -> u32 := | x -> take x";
+    match first_choice b with
+      | true  -> ()
+      | false -> after b " + ";
+    show ";\n";
+    value b;
+    mine b "f";
+    show " ";
+    owner b
+  )
+
+let closure_lends : mut generator -> () / io, state, diverge :=
+  | b -> match first_choice b with
+    | true  -> (
+      need_box b;
+      local b "f";
+      show " : ref (box u32) -> u32 := | x -> look x;\n";
+      value b;
+      mine b "f";
+      show " ";
+      lent b;
+      mine b " + f";
+      show " ";
+      lent b
+    )
+    | false -> (
+      local b "f";
+      show " : box u32 -> box u32 := | x -> x;\n";
+      value b;
+      mine b "take (f";
+      show " ";
+      owner b;
+      show ")"
+    )
+
+let method := (
+  | run_hook
+  | capture
+  | open_box
+)
+
+let method_count := 3
+
+let record_closure : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    let options : array method method_count := [run_hook, capture, open_box];
+    let index := draw b method_count;
+    match options[index] with
+      | run_hook -> (
+        local b "h";
+        after b " := hook (run := | x -> x + ";
+        after b ", base := ";
+        show ");\n";
+        value b;
+        mine b "h";
+        mine b ".run h";
+        show ".base"
+      )
+      | taken    -> (
+        local b "h";
+        match taken with
+          | capture -> after b " := opener (open := | x -> take x + "
+          | _       -> show " := opener (open := take";
+        after b ", base := ";
+        show ");\n";
+        value b;
+        mine b "h";
+        show ".open ";
+        owner b;
+        mine b " + h";
+        show ".base"
+      )
+  )
+
+let partial : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "p";
+    show " : u32 -> u32 := add3 ";
+    match first_choice b with
+      | true  -> atom b
+      | false -> (
+        show "(take ";
+        owner b;
+        show ")"
+      );
+    after b " ";
+    show ";\n";
+    value b;
+    mine b "p";
+    after b " ";
+    mine b " + p";
+    after b " "
+  )
+
+let move_in_arm : mut generator -> () / io, state, diverge :=
+  | b -> (
+    need_box b;
+    let mask := live_boxes b;
+    let k    := pick b mask;
+    value b;
+    match first_choice b with
+      | true  -> (
+        after b "match mod ";
+        show " 2 with\n      | 0 -> take ";
+        moved b k;
+        after b "\n      | _ -> "
+      )
+      | false -> (
+        after b "match ";
+        show " < 5 && take ";
+        moved b k;
+        after b " < ";
+        show " with\n      | true -> 1\n      | false -> 2"
+      )
+  )
+
+let option_form : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "o";
+    after b " : option (box u32) := match mod ";
+    show " 3 with\n      | 0 -> none\n      | _ -> some ";
+    owner b;
+    show ";\n";
+    value b;
+    mine b "match o";
+    show " with\n      | some (box k) when k < 4 -> k";
+    show "\n      | some x -> take x + 1";
+    after b "\n      | none -> "
+  )
+
+let result_form : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "r";
+    after b " : result (box u32) u32 := match mod ";
+    show " 2 with\n      | 0 -> ok ";
+    owner b;
+    after b "\n      | _ -> err ";
+    show ";\n";
+    value b;
+    mine b "match r";
+    show " with\n      | ok x -> take x\n      | err e -> e"
+  )
+
+let tuple_form : mut generator -> () / io, state, diverge :=
+  | b -> match first_choice b with
+    | true  -> (
+      local b "t";
+      after b " : (u32, box u32) := (";
+      show ", ";
+      owner b;
+      show ");\n";
+      value b;
+      mine b "match t";
+      show " with\n      | (a, box c) -> a + c"
+    )
+    | false -> (
+      mine b "    let (a";
+      mine b ", c";
+      after b ") := (";
+      show ", ";
+      owner b;
+      show ");\n";
+      value b;
+      mine b "a";
+      mine b " + take c"
+    )
+
+let array_form : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "a";
+    after b " : array u32 3 := [";
+    after b ", ";
+    after b ", ";
+    show "];\n";
+    value b;
+    mine b "match with (attempt bounds) (a";
+    // A constant index past the array would be refused.
+    after b "[mod (n + ";
+    show ") 4]) with\n      | ok x -> x";
+    after b "\n      | err _ -> "
+  )
+
+let box_array : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "a";
+    show " : array (box u32) 2 := [";
+    owner b;
+    after b ", box ";
+    show "];\n";
+    value b;
+    mine b "look a";
+    after b "[mod ";
+    show " 2]"
+  )
+
+let sum_form : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "w";
+    after b " := match mod ";
+    show " 3 with\n      | 0 -> dot";
+    after b "\n      | 1 -> line ";
+    show "\n      | _ -> full ";
+    owner b;
+    show ";\n";
+    value b;
+    mine b "match w";
+    after b " with\n      | dot -> ";
+    show "\n      | line k -> k\n      | full x -> take x"
+  )
+
+// cell.set drops the old box. cell.replace returns it.
+let cell_box : mut generator -> () / io, state, diverge :=
+  | b -> (
+    local b "c";
+    show " := cell ";
+    owner b;
+    show ";\n";
+    match first_choice b with
+      | true  -> ()
+      | false -> (
+        mine b "    let _ := cell.set c";
+        after b " (box ";
+        show ");\n"
+      );
+    value b;
+    mine b "take (cell.replace c";
+    after b " (box ";
+    after b ")) + "
+  )
+
+let update := (
+  | assign_box
+  | call_poke
+  | guard_poke
+)
+
+let update_count := 3
+
+let mut_box : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    local b "m";
+    after b " := mut (box ";
+    show ");\n";
+    let options : array update update_count := [assign_box, call_poke, guard_poke];
+    let index := draw b update_count;
+    match options[index] with
+      | assign_box -> (
+        mine b "    (m";
+        after b " := box ";
+        show ";);\n"
+      )
+      | call_poke  -> (
+        mine b "    let _ := poke m";
+        after b " ";
+        show ";\n"
+      )
+      | guard_poke -> (
+        after b "    let _ := match mod ";
+        mine b " 2 with\n      | 0 -> poke m";
+        after b " ";
+        show "\n      | _ -> ();\n"
+      );
+    value b;
+    mine b "take m"
+  )
+
+// Dropping the outer box also ends the owners inside it.
+let nesting := (
+  | wrap_pair
+  | wrap_box
+  | wrap_both
+  | drop_nested
+)
+
+let nesting_count := 4
+
+let deep_box : mut generator -> () / io, state, diverge, fail bounds :=
+  | b -> (
+    let options : array nesting nesting_count := [
+      wrap_pair,
+      wrap_box,
+      wrap_both,
+      drop_nested,
+    ];
+    let index := draw b nesting_count;
+    match options[index] with
+      | wrap_pair   -> (
+        value b;
+        after b "both (box (";
+        after b ", ";
+        show "))"
+      )
+      | wrap_box    -> (
+        value b;
+        show "inner (box ";
+        owner b;
+        show ")"
+      )
+      | wrap_both   -> (
+        value b;
+        after b "beside (box (";
+        show ", ";
+        owner b;
+        show "))"
+      )
+      | drop_nested -> (
+        show "    let _ := drop (box (box ";
+        owner b;
+        show "));\n";
+        value b;
+        atom b
+      )
+  )
+
+let alternatives := 2
+
+let first_choice : mut generator -> bool / state :=
+  | b -> (
+    let choice := draw b alternatives;
+    match choice with
+      | 0 -> true
+      | _ -> false
+  )
