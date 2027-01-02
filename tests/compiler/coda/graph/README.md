@@ -241,6 +241,13 @@ results keep output and units; (2) [sweep.lyr](sweep.lyr) ([sweep.txt](sweep.txt
 negative last line) checks all 8-bit `x` ± 8 values on literal vs input ops for both
 types; (3) every generated module runs before and after.
 
+[Gather with an early exit](modules/gather_exit.coda) reads at most one
+index when its last argument is one. A seventeenth four-byte index at
+base 65472 would start at 65536. [The guarded copy](modules/gather_checked.coda)
+must return 7 when the early exit skips that index and trap when the loop
+actually reads it. At 65468 the last word fits. [Passes](passes.txt) checks
+the exact rewrite and [loop actions](loop_actions.txt) run both versions.
+
 [Complete rows](modules/complete_rows.coda) checks that `ahead` produces
 [one loop](modules/flat_rows.coda) when only the combined index matters.
 The second reduction adds the column and must restart it on each row.

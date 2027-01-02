@@ -327,6 +327,18 @@ Max request price is `72,000,000` (32× with [`wide`](groups.md#a-wide-request))
 | `merge` | Redirects direct and tail calls of structurally identical internal functions (modulo self-recursion and merged callees) to one canonical function so `uncalled` drops duplicates; preserves exports, `&@f` references, `spawn` targets and feature requirements | [I8](../optimizations/program.md) |
 | `rank` | Moves [hot functions](webassembly.md#one-place-for-many-functions) first when > 120 functions exist | – |
 
+The [prefetch pass](prefetch.lyr) can add a non-faulting hint on x86-64
+and AArch64. After [matching the loop](gathers.lyr), it also needs a load
+of the future index, even on paths that might leave the loop earlier.
+It excludes threads, calls and stores. For a memory of M bytes, index
+base B, width W and positive limit L, the entry guard requires
+`B <= M - W` and `L - 1 <= (M - W - B) >> log2(W)`.
+Thus every index below L starts at or before the last legal byte address
+for a load of that width. A zero-page memory gets no copy. The value
+`M - W` fits even for a full 32-bit memory. Each turn requires
+`i < L - 16` with `L > 16`, so the lookahead cannot wrap. Otherwise
+the original loop takes the same inputs and retains its own exits and traps.
+
 Report counts: calls (`inline`/`embed`/`spare`/`absorb`/`move`/`bring`/`jumps`/`loop`/`merge`), edges (`thread`), loops (`once`), truncated blocks (`halt`), dropped params/args/loads (`given`), results (`unread`), call answers (`answers`), removed functions (`uncalled`). `too large` enforces ≤ 131,072 cell bytes/fn, ≤ 4,096 blocks/fn, and ≤ 3× module growth per pass.
 
 ### Quiet calls

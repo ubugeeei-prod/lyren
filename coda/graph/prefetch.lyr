@@ -19,12 +19,19 @@ let env.package.graph.gathers.(
   analyze_loop, block_sum, chain_new, chain_v, collect_chain, copied, copy_of, cur_exit,
   cur_idx_bs, cur_idx_op, cur_idx_sh, cur_idx_v, cur_iv, cur_iv_nxt, cur_limit, cur_m,
   cur_ng, cur_pref_l, cur_stamp, gather_at, is_inside, lit_u32_val, lookahead,
-  loop_count, max_loops, min_bytes, moved, moved_to, rows, ways
+  loop_count, max_loops, min_bytes, moved, moved_to, rows, stride_of, ways
 )
+
+let guard_blocks := 1
 
 // Find all eligible indirect-gather loops in the function.
 let {pub} function : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b reached count _ -> match is_left_out b with
+  | b reached count _ -> match cells.load4 b places.memory with
+    | 0 -> 0
+    | _ -> eligible b reached count
+
+let eligible : bytes -> u32 -> u32 -> u32 :=
+  | b reached count -> match is_left_out b with
     | 0 -> match rings.find b reached count with
       | 0 -> 0
       | _ -> (
@@ -68,12 +75,13 @@ let add_loop : bytes -> u32 -> u32 -> u32 -> u32 :=
           let head := match cells.load b cur_exit = h with
             | true  -> 1
             | false -> 0;
-          let added := 5 + head + 2 * cells.load b cur_ng + cells.load b cur_m;
-          let sum   := cells.load b block_sum;
-          let _     := cells.store b (ways + 2 * h) (count + sum);
-          let _     := cells.store b (rows + 2 * found) h;
-          let _     := cells.store b loop_count (found + 1);
-          let _     := cells.store b block_sum  (sum   + added);
+          let added :=
+            guard_blocks + head + 2 * cells.load b cur_ng + cells.load b cur_m;
+          let sum := cells.load b block_sum;
+          let _   := cells.store b (ways + 2 * h) (count + sum);
+          let _   := cells.store b (rows + 2 * found) h;
+          let _   := cells.store b loop_count (found + 1);
+          let _   := cells.store b block_sum  (sum   + added);
           stamp + 1
         )
   )
@@ -84,7 +92,10 @@ let {pub} rewrite : bytes -> u32 -> u32 -> u32 :=
     | places.fits -> (
       let more := cells.load b block_sum;
       let _    := annex.lead b ways at to;
-      let _    := emit_loops b (cells.load b loop_count) 0 100;
+      // Analysis may have visited more than a hundred headers. Start
+      // with fresh membership tags before reconstructing selected loops.
+      let _ := rings.forget b (annex.block_count b at);
+      let _ := emit_loops b (cells.load b loop_count) 0 1;
       annex.finish b at to (annex.block_count b at + more)
     )
 
@@ -100,10 +111,11 @@ let emit_loops : bytes -> u32 -> u32 -> u32 -> u32 :=
       let hdr_x := match cells.load b cur_exit = h with
         | true  -> 1
         | false -> 0;
-      let body := way + 6 + hdr_x + 2 * ng;
-      let _    := number_loop_blocks b h (flow.order b 0) 0 (way + 5) body;
-      let _    := emit_guards b h way;
-      let _    := emit_loop_body b h (flow.order b 0) 0 (way + 5);
+      let head  := way + guard_blocks;
+      let after := head + 1 + hdr_x + 2 * ng;
+      let _     := number_loop_blocks b h (flow.order b 0) 0 head after;
+      let _     := emit_guards b h way;
+      let _     := emit_loop_body b h (flow.order b 0) 0 head;
       emit_loops b found (k + 1) (stamp + 1)
     )
 
@@ -145,9 +157,8 @@ let own_values : bytes -> u32 -> u32 -> u32 :=
       own_values b (v + 1) (count - 1)
     )
 
-let jump_with_range : bytes -> u32 -> u32 -> u32 -> u32 :=
+let edge_with_range : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b target first count -> (
-    let _ := put_cell b 23;
     let _ := put_cell b target;
     let _ := put_cell b count;
     put_range b first (first + count)
@@ -161,47 +172,68 @@ let put_range : bytes -> u32 -> u32 -> u32 :=
       put_range b (v + 1) stop
     )
 
-// Emit the 5 guard blocks: G0 (tbl >= 8 MiB), G1 (limit > 16), G2 (iv < limit - 16),
-// G_new (jump h_pref), G_old (jump h).
+let page_bytes  := 65536
+
+let subtract    := 2
+
+let both        := 8
+
+let either      := 9
+
+let shift_right := 12
+
+let equal       := 14
+
+let below       := 16
+
+let jump        := 23
+
+// The original loop can leave before it reads a future index. Prove
+// the entire index range readable once, before taking the fast path.
+// The last legal start of a load is memory_bytes - width, even at
+// 65536 pages where the product wraps to zero. Zero pages cannot enter.
+// If base fits, the second difference cannot wrap. Division by width
+// then gives the last index. Only a nonzero limit can pass.
+let outside_memory : bytes -> u32 -> u32 :=
+  | b limit -> (
+    let base   := cells.load b cur_idx_bs;
+    let shift  := cells.load b cur_idx_sh;
+    let width  := stride_of shift;
+    let last   := cells.load4 b places.memory * page_bytes - width |> annex.number b;
+    let beyond := pair b below    last base;
+    let bytes  := pair b subtract last base;
+    let index  := match shift with
+      | 0 -> bytes
+      | _ -> pair b shift_right bytes (annex.number b shift);
+    let needed := pair b subtract limit (annex.number b 1);
+    pair b either beyond (pair b below index needed)
+  )
+
+// Check the table size, trip count, starting index and address range.
+// A failed check takes the original loop with all its inputs intact.
 let emit_guards : bytes -> u32 -> u32 -> u32 :=
   | b h way -> (
-    let first := open_like b h;
-    let nin   := flow.start b h |> cells.load b;
-    let g_old := way + 4;
-    let g_new := way + 3;
-    // G0: min_elems - 1 <u tbl_len_0
-    let sh0   := cells.load b (gather_at 0 + 2);
-    let len0  := cells.load b (gather_at 0 + 6);
-    let min_e := match sh0 with
-      | 0 -> min_bytes
-      | 1 -> min_bytes / 2
-      | 2 -> min_bytes / 4
-      | _ -> min_bytes / 8;
-    let c_min := annex.number b (min_e - 1);
-    let c_big := pair b 16 c_min len0;
-    let _     := annex.choose_alone b c_big g_old;
-    let _     := annex.edge_alone b (way + 1);
-    // G1: 16 <u limit
-    let _     := put_cell b 0;
-    let lim   := cells.load b cur_limit;
-    let c16   := annex.number b lookahead;
-    let c_lng := pair b 16 c16 lim;
-    let _     := annex.choose_alone b c_lng g_old;
-    let _     := annex.edge_alone b (way + 2);
-    // G2: pref_lim = limit - 16; iv_in <u pref_lim
-    let _     := put_cell b 0;
-    let plim  := pair b 2 lim c16;
-    let _     := cells.store b cur_pref_l plim;
-    let iv_in := first + (cells.load b cur_iv - flow.first_value b h);
-    let c_rm  := pair b 16 iv_in plim;
-    let _     := annex.choose_alone b c_rm g_old;
-    let _     := annex.edge_alone b g_new;
-    // G_new: jump h_pref(first..)
-    let _ := put_cell b 0;
-    let _ := jump_with_range b (way + 5) first nin;
-    // G_old: jump h(first..)
-    let _ := put_cell b 0;
-    jump_with_range b h first nin
+    let first     := open_like b h;
+    let nin       := flow.start b h |> cells.load b;
+    let sh        := cells.load b (gather_at 0 + 2);
+    let table     := cells.load b (gather_at 0 + 6);
+    let threshold := annex.number b (min_bytes / stride_of sh - 1);
+    let large     := pair b below threshold table;
+    let limit     := cells.load b cur_limit;
+    let distance  := annex.number b lookahead;
+    let long      := pair b below distance limit;
+    // The subtraction can wrap only when long is false.
+    let stop     := pair b subtract limit distance;
+    let _        := cells.store b cur_pref_l stop;
+    let iv       := first + (cells.load b cur_iv - flow.first_value b h);
+    let before   := pair b below iv stop;
+    let bad      := outside_memory b limit;
+    let readable := pair b equal bad (annex.number b 0);
+    let eligible := pair b both large  long;
+    let safe     := pair b both before readable;
+    let _        := pair b both eligible safe |> annex.open_switch b;
+    let _        := edge_with_range b h first nin;
+    edge_with_range b (way + guard_blocks) first nin
   )
 
 let emit_scaled : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -301,7 +333,7 @@ let emit_gather_prefetches : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let t_ad := emit_scaled b t_bs k_ah t_sh;
       let _    := put_cell b words.prefetch_op;
       let _    := put_cell b t_ad;
-      let _    := put_cell b 23;
+      let _    := put_cell b jump;
       let _    := annex.edge_alone b j_blk;
       // Open join_blk (0 inputs).
       let _ := put_cell b 0;
@@ -379,7 +411,7 @@ let emit_ending : bytes -> u32 -> u32 -> u32 -> u32 :=
         | _ -> at + 10;
       match n = h with
         | true  -> (
-          let _ := put_cell b 23;
+          let _ := put_cell b jump;
           emit_edge b e1
         )
         | false -> (
@@ -403,7 +435,7 @@ let emit_ending : bytes -> u32 -> u32 -> u32 -> u32 :=
         emit_cases b (at + 6) cnt
       )
       | _  -> (
-        let _ := put_cell b 23;
+        let _ := put_cell b jump;
         emit_edge b (at + 2)
       )
 
