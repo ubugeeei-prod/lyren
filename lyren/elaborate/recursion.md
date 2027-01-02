@@ -42,7 +42,7 @@ uses the same words for CLI and LSP diagnostics.
 
 Every sum constructor field, stated record field type, and nominal representation may reference its group only strictly positively (offending offset reported):
 
-- **Direct & product**: a group member, a member applied to group-free arguments (`tree a`), and products (including labeled fields) are positive; `tree (tree a)` is rejected.
+- **Direct & product**: a group member, a member applied to group-free arguments (`tree a`), and products (including labeled fields) are positive; `tree (tree a)` is rejected. The arguments may differ from the parameters, as in `node (nest (a, a))` for `nest a`, whether or not the clause writes its sorts. The kernel checker asks for uniform parameters and refuses these ([PRF.SUM.025, 040 and 041](../.x/tests/evidence/sums/)).
 - **Functions**: domains must be group-free (`tree -> nat` and `(tree -> nat) -> nat` are rejected); codomains and failure payloads (`/ fail (knot -> u32)`) are checked positively; other effect arguments are opaque.
 - **Aliases**: transparent aliases referencing the group join it and expand in place (`(tree, tree)`, `| (a : type) -> (a, a)`, constructor aliases like `let maybe := option`); bare-param clauses stay functions.
 - **Summaries**: applied type constructors must keep the argument's parameter strictly positive (`option`, `result`, `array`, `box`, `vec`, `future`, `lazy` per [chapter 08](../.x/spec/08-recursion.md#inductive-declarations); `ref`, `mut`, `cell`, non-type declarations, and type-constructor params like `f` have no summary). Only the first 4 parameters store a 1-byte summary (later param -> `unsupported recursion`; value-indexed family param -> `unsupported type`).
