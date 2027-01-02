@@ -1,0 +1,120 @@
+// INF.RANK - 10, Higher rank parameters, and 24: a use of a polymorphic input gives a loan
+// for a type parameter. The clause behind the input writes no type. It works for every
+// type, so the loan comes back with the region that it had.
+
+let lent_and_owned := (
+  id := "INF.RANK.063",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32, u8),
+      universe.(type),
+    )
+
+    let use : ({a : type} -> a -> a) -> ref u32 -> (u32, u8) :=
+      | f r -> (
+        let lent  := f r;
+        let owned := f (u8 3);
+        (lent + 1, owned)
+      )
+
+    let main :=
+      | () -> (
+        let x := u32 7;
+        use (| y -> y) (ref x)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+    observation := "a is ref u32 in the first use and u8 in the second one.",
+  ),
+  execute := (status := pass, value := "(8, 3)", native := pass),
+)
+
+// The callback drops what it gets. That ends the loan, and only the second use drops
+// the box.
+let lent_then_moved := (
+  id := "INF.RANK.064",
+  source := raw """
+    let env.core.(
+      effect.(fail),
+      failure.(oom),
+      mem.(alloc, box, ref),
+      num.(u32),
+      universe.(type),
+    )
+
+    let use : ({a : type} -> a -> u32) -> box u32 -> u32 :=
+      | f b -> f (ref b) + f b
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> use (| _ -> 2) (box 9)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+// One parameter for both inputs, so the result may be the loan of y, which ends with
+// the block. What the callback gives does not matter.
+let lent_past_block := (
+  id := "INF.RANK.065",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      universe.(type),
+    )
+
+    let use : ({a : type} -> a -> a -> a) -> u32 :=
+      | f -> (
+        let x := u32 1;
+        let r := (
+          let y := u32 2;
+          f (ref x) (ref y)
+        );
+        r + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "f (ref x) (ref y)"),
+    message := "f may give back the loan of y, and y ends with the block.",
+  ),
+)
+
+// The result of the callback keeps the exclusive loan, so x is not free.
+let lent_still_used := (
+  id := "INF.RANK.066",
+  source := raw """
+    let env.core.(
+      mem.(mut, ref),
+      num.(u32),
+      universe.(type),
+    )
+
+    let use : ({a : type} -> a -> a) -> u32 / state :=
+      | f -> (
+        let x : u32 := mut 7;
+        let y := f (ref x);
+        x := 2;
+        y + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "x := 2"),
+    message := "y is the loan of x that f gave back, and it is used behind the write.",
+  ),
+)

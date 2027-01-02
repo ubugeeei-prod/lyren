@@ -91,9 +91,10 @@ let binders_fit : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
       | _ -> binders_fit b e (type_second e parameter) body (left - 1)
   )
 
-// A use passes its non-zero polymorphic type address (telling which unknowns may
-// stand for loans); zero opens rigid parameters for an argument, as chapter 10
-// asks. No signature has rigid parameters and their third word holds any_type.
+// A use passes its non-zero polymorphic type address, and then each parameter is an
+// unknown that may stand for a loan: the region of the loan reaches the result through
+// it. Zero opens rigid parameters for an argument, as chapter 10 asks. No signature has
+// rigid parameters and their third word holds any_type.
 let any_type := 1
 
 // The function type of a polymorphic type, opened. The parameters keep in their
@@ -123,13 +124,9 @@ let open_parameters : bytes -> u32 -> u32 -> u32 -> u32 :=
       | _ -> (
         let made := match way with
           | 0 -> any_parameter e parameter at
-          | t -> (
-            let unknown := match true with
-              | _ when type_effects e t = parameter -> fresh_meta e at
-              | _ when option_inputs e (type_first e t) parameter false ->
-                fresh_meta e at
-              | _ -> new_type e (type_meta + owned_only) 0 0 0 at;
-            let _ := match owes_low e parameter with
+          | _ -> (
+            let unknown := fresh_meta e at;
+            let _       := match owes_low e parameter with
               | true  -> add_note e unknown note_low
               | false -> 0;
             unknown
@@ -137,25 +134,6 @@ let open_parameters : bytes -> u32 -> u32 -> u32 -> u32 :=
         let _ := store_word e (parameter + 12) made;
         open_parameters e (type_second e parameter) way at
       )
-
-// An input of type option a takes the option even when a is a loan. Require
-// at least one such input and check the rest: in option a -> a -> a the
-// second input still needs a written type to lend.
-let option_inputs : bytes -> u32 -> u32 -> bool -> bool :=
-  | e ty parameter found -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | checked_tag when 0 < checked_tag - type_arrow -> found
-      | _ when opposite (elaborate_step e 0)          -> false
-      | _ -> (
-        let input := resolve e (type_first e t);
-        let rest  := type_second e t;
-        match type_kind e input with
-          | 7 when type_first e input = parameter -> option_inputs e rest parameter true
-          | _ when holds e input parameter        -> false
-          | _ -> option_inputs e rest parameter found
-      )
-  )
 
 let any_parameter : bytes -> u32 -> u32 -> u32 :=
   | e parameter at ->
@@ -205,11 +183,8 @@ let copied_parameters : bytes -> u32 -> u32 -> u32 :=
       store_word e (parameter + 12) made
     )
 
-// The second byte of an unknown that stands for no loan. The clause that a
-// polymorphic input gets may write no type, and then the stages after this one
-// let it take its argument, see takes_whole.
-let owned_only := 256
-
+// An untyped method of a dictionary takes its input by value, see dictionary_owned. The
+// second byte of its unknown says that this one stands for no loan.
 let stays_owned : bytes -> u32 -> u32 -> bool :=
   | e unknown ty -> match get (e, unknown + 1) % step_mark with
     | 0 -> true
