@@ -163,25 +163,25 @@ C0 compiles each filter as one unit, for which it reads at most 585,982 tokens a
 
 ```bash
 ./x room
-# optimize: 2700817 of 3000000 bytes of sources, 299183 free
-# next_coda: 244284 of 653000 instructions, 408716 free
-# next_coda: 196380 of 585982 tokens, 389602 free
-# next_coda: 2706 of 8190 functions, 5484 free
-# coda_lower: 559534 of 653000 instructions, 93466 free
-# coda_lower: 449897 of 585982 tokens, 136085 free
-# coda_lower: 4811 of 8190 functions, 3379 free
-# coda_command: 562522 of 653000 instructions, 90478 free
-# coda_command: 451979 of 585982 tokens, 134003 free
-# coda_command: 4762 of 8190 functions, 3428 free
-# optimize: 582611 of 653000 instructions, 70389 free
-# optimize: 519651 of 585982 tokens, 66331 free
-# optimize: 5264 of 8190 functions, 2926 free
-# coda_close: 380246 of 653000 instructions, 272754 free
-# coda_close: 300482 of 585982 tokens, 285500 free
-# coda_close: 3792 of 8190 functions, 4398 free
-# coda_finish: 332495 of 653000 instructions, 320505 free
-# coda_finish: 232191 of 585982 tokens, 353791 free
-# coda_finish: 2560 of 8190 functions, 5630 free
+# optimize: 2777710 of 3000000 bytes of sources, 222290 free
+# next_coda: 234203 of 653000 instructions, 418797 free
+# next_coda: 188730 of 585982 tokens, 397252 free
+# next_coda: 2609 of 8190 functions, 5581 free
+# coda_lower: 568544 of 653000 instructions, 84456 free
+# coda_lower: 456766 of 585982 tokens, 129216 free
+# coda_lower: 4892 of 8190 functions, 3298 free
+# coda_command: 571323 of 653000 instructions, 81677 free
+# coda_command: 458844 of 585982 tokens, 127138 free
+# coda_command: 4842 of 8190 functions, 3348 free
+# optimize: 589860 of 653000 instructions, 63140 free
+# optimize: 526313 of 585982 tokens, 59669 free
+# optimize: 5333 of 8190 functions, 2857 free
+# coda_close: 380786 of 653000 instructions, 272214 free
+# coda_close: 301034 of 585982 tokens, 284948 free
+# coda_close: 3802 of 8190 functions, 4388 free
+# coda_finish: 333052 of 653000 instructions, 319948 free
+# coda_finish: 232746 of 585982 tokens, 353236 free
+# coda_finish: 2570 of 8190 functions, 5620 free
 ```
 
 The first line adds up the sources of `//coda/graph:optimize` with their comments, as [`lyr build`](../build/README.md) reads at most 3,000,000 bytes for a target. It takes 256 bytes for the record of each source, which is a little more than they have.
