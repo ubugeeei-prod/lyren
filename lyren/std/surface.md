@@ -32,13 +32,18 @@ and [macOS libraries](../.x/spec/35-abi.md#macos-libraries). The
 [SDK example](../../tests/compiler/coda/linked/library.lyr) imports a
 symbol from `z` and leaves another library unused.
 
+The `failure` dependency in the inventory is available. A function can declare
+[several failure types](../elaborate/effects.md) in one row, and
+[`?` propagates the error](../elaborate/results.md) of a `result`.
+The [failure cases](../../tests/compiler/modules/cases/failures.txt) exercise
+handling one type while passing another to the caller.
+
 | Name | Missing capability | Observed | Issue |
 | --- | --- | --- | --- |
 | `base` | Multi-clause generics without patterns; in gen: options/sums beyond `u32`, unmentioned type params | `unsupported generic`, gen `unsupported instance` | [#239](https://github.com/lyren-lang/lyren/issues/239) |
 | `parameters` | Generic records in gen (multi-param sums like `map k v` run) | gen `unsupported expression` | [#10](https://github.com/lyren-lang/lyren/issues/10) |
 | `closures` | Closures capturing owners alongside others in gen | checker/eval run; gen `unsupported expression` | [#232](https://github.com/lyren-lang/lyren/issues/232) |
 | `dictionaries` | Generic records of operations (e.g. `option a`); [monomorphic ones](../elaborate/dictionaries.md) work | `unsupported binder` | [#72](https://github.com/lyren-lang/lyren/issues/72) |
-| `failure` | Multi-type failure rows (`fail oom, fail closed`) | `unsupported effects` | [#11](https://github.com/lyren-lang/lyren/issues/11) |
 | `integers` | Computed/guard-proven divisors, non-literal shifts; non-8/16/32/64 widths in gen | `div a (b + 1)`/`a << n` `unsupported expression`; gen `u128` `unsupported name` | [#64](https://github.com/lyren-lang/lyren/issues/64), [#16](https://github.com/lyren-lang/lyren/issues/16) |
 | `storage` | Guard-checked array indexing, slice construction; [arrays](../elaborate/arrays.md), byte literals, [vecs](../elaborate/vecs.md) in gen | `xs[i]` `unsupported expression`; gen `array`/`bytes` `unsupported name` | [#70](https://github.com/lyren-lang/lyren/issues/70) |
 | `views` | Returned values borrowing from inputs (like text slices) | [all cases](../.x/tests/inference/views/) pass | [Chapter 10](../.x/spec/10-elaboration.md#borrowed-views) |
