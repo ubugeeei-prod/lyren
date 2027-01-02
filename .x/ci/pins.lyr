@@ -109,18 +109,41 @@ let tools : () -> string / fs.read, alloc, fail oom, fail refusal :=
 let lower :
   ref string -> string -> pin / async, process, alloc, fail oom, fail refusal :=
   | tools path -> (
+    let listed :=
+      joiner ()
+        |> with_argument "--files"
+        |> with_argument path
+        |> process.output;
+    let unit := match listed with
+      | ok done when done.status = 0 -> done.text
+      | _                            -> fail (wrong "${path} has no unit");
     let start :=
-      tool "bash"
-        |> with_environment
-        |> with_argument ".x/join.sh"
+      joiner ()
         |> with_argument "--lower-file"
         |> with_argument tools
         |> with_argument path;
+    let start := text.lines (with_import path) start (string.view unit);
     match process.output start with
       | ok done when done.status = 0 ∧ 0 < str.len (string.view done.text) ->
         pin (path := path, code := done.text)
       | _ -> fail (wrong "${path} cannot become S0")
   )
+
+let joiner : () -> command / alloc, fail oom :=
+  | () ->
+    tool "bash"
+      |> with_environment
+      |> with_argument ".x/join.sh"
+
+// The writer takes what the module imports in front of it, each file with its name. That
+// is the unit without its last line. So it never reads the S0 of another pin.
+let with_import : ref string -> command -> str -> command / alloc, fail oom :=
+  | path start line -> match text.parts " " line with
+    | cons (file, cons (name, _)) when ¬(string.view file = string.view path) ->
+      start
+        |> with_argument file
+        |> with_argument name
+    | _                                                                       -> start
 
 let compare : ref pin -> () / fs.read, alloc, fail oom, fail refusal :=
   | pin -> same (string.view (file_of (string.view pin.path))) (string.view pin.code)

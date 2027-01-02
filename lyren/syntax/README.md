@@ -6,7 +6,7 @@ Join sources in order with [join.sh](../../.x/join.sh) and append [main.lyr](mai
 
 1. [arena.lyr](arena.lyr): arena layout, source and node table (sufficient for tree-image readers).
 2. [tokens.lyr](tokens.lyr): token kinds/table, failure/depth registers, limits (parser only).
-3. [scalars.lyr](scalars/scalars.lyr): UTF-8 decoding, bidi controls, and where a name or a number ends. It is a module of Lyren with [S0 in the tree](../bootstrap/pinned/README.md), so an edit needs one more step before the boot. [reorder.lyr](reorder.lyr) and [names.lyr](names.lyr) give its functions offsets in the source.
+3. [scalars.lyr](scalars/scalars.lyr): UTF-8 decoding, bidi controls, and where a name or a number ends. It is a module of Lyren with [S0 in the tree](../bootstrap/pinned/README.md), so an edit needs one more step before the boot. [reorder.lyr](reorder.lyr) and [names.lyr](names.lyr) give its functions offsets in the source. [characters.lyr](scalars/characters.lyr) beside it reads [character literals and escapes](literals.md#characters) in the same way.
 4. [lexer.lyr](lexer.lyr), [multiline.lyr](multiline.lyr), [composed.lyr](composed.lyr): tokenization, multiline strings, and decomposition for the [checker](../elaborate/names.md).
 5. [blocks.lyr](blocks.lyr): inserts implicit [block](#blocks) tokens. [lists.lyr](lists.lyr) ends inner lists at an outer bar.
 6. [kinds.lyr](kinds.lyr), [expressions.lyr](expressions.lyr), [groups.lyr](groups.lyr), [clauses.lyr](clauses.lyr), [loops.lyr](loops.lyr): node kinds/builders/budgets, operands, groups, effect rows, clauses, matches, loops, declarations.

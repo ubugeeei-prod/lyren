@@ -29,12 +29,12 @@ chmod 700 "$work/c0_wide"
 common=(lyren/syntax/{memory.lyr,parser.files,output.lyr,observe.lyr})
 helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 bash .x/join.sh \
-  lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
+  lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.files,text.lyr} \
   tests/compiler/syntax/checks.lyr \
   lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,runs,aliases,previews,pairs}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/cases"
 bash .x/join.sh \
-  lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
+  lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.files,text.lyr} \
   tests/compiler/syntax/checks.lyr lyren/.x/runner/{summary,tally}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/tally"
 bash .x/join.sh "${common[@]}" "${helpers[@]}" \

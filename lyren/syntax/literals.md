@@ -1,14 +1,19 @@
 # Literal contents, fragments, origins and characters
 
-Three files of the [syntax library](README.md) read the text of a literal from
+Four files of the [syntax library](README.md) read the text of a literal from
 its token span. [characters.lyr](characters.lyr) reads the scalar of a
-[character literal](#characters), [text.lyr](text.lyr) after it the contents of a
-string literal without holes, [fragments.lyr](fragments.lyr), after both, the text
-between the holes of a string, and [origins.lyr](origins.lyr), after fragments.lyr,
-the [piece of source](#origins) that wrote each byte of that text. None needs more
-than [arena.lyr](arena.lyr), so a unit that holds a tree image but no parser
-can append them. [The literal tests](../../tests/compiler/syntax/literals.md)
-check all of them.
+[character literal](#characters) and the escapes of every text. After it,
+[text.lyr](text.lyr) reads the contents of a string literal without holes,
+[fragments.lyr](fragments.lyr), after both, the text between the holes of a string, and
+[origins.lyr](origins.lyr), after fragments.lyr, the [piece of source](#origins) that
+wrote each byte of that text. None needs more than [arena.lyr](arena.lyr),
+[scalars.lyr](scalars/scalars.lyr) and [reorder.lyr](reorder.lyr), so a unit that holds
+a tree image but no parser can append them.
+[The literal tests](../../tests/compiler/syntax/literals.md) check all of them.
+
+The rules of characters.lyr are in a [module of Lyren](scalars/characters.lyr), which
+counts places in the bytes instead of offsets in the source. Name
+[characters.files](characters.files) in a unit to take both.
 
 ## Contents
 
@@ -197,6 +202,10 @@ as it is or with an escape of an ordinary string:
 | `char_empty` | the closing quote | `''` |
 | `char_malformed` | the byte | a byte outside valid UTF-8, which only a span that no token has holds |
 | `char_unquoted` | `start` | a span that two quotes do not frame |
+
+`syntax_escape b i` reads the escape whose backslash is at `i`, one of the eight simple
+ones or `\u{H}`, and gives the offset behind it with its scalar, or two zeros. The
+contents, origins and checks of a string ask it too, so they all take the same escapes.
 
 The first scalar that fails decides, so in `'a\q'` the decoder stops at the
 second scalar before it reads the escape. The checker gives the literal the type

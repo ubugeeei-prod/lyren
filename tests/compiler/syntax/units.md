@@ -26,15 +26,15 @@ builds them with the [wide compiler](../../../lyren/bootstrap/c0/core/README.md#
 | Aligned | [format.lyr](format.lyr), [kept.lyr](kept.lyr), [reparsed.lyr](reparsed.lyr), [levels.lyr](levels.lyr), [laid.lyr](laid.lyr), [aligned.lyr](aligned.lyr), without the observation | None |
 | Fixtures | [rewrite.lyr](rewrite.lyr), [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [fixtures.lyr](fixtures.lyr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens_random.lyr](tokens_random.lyr), [token_cases.lyr](token_cases.lyr), [tokens.lyr](tokens.lyr), without the layout or the observation | One byte per run, `c` or `s` |
-| Contents | [characters.lyr](../../../lyren/syntax/characters.lyr), [text.lyr](../../../lyren/syntax/text.lyr), [contents.lyr](contents.lyr), without the layout or the observation | None |
-| Fragments | [characters.lyr](../../../lyren/syntax/characters.lyr), [text.lyr](../../../lyren/syntax/text.lyr), [lyren/syntax/fragments.lyr](../../../lyren/syntax/fragments.lyr), [fragments.lyr](fragments.lyr), without the layout or the observation | None |
-| Origins | [characters.lyr](../../../lyren/syntax/characters.lyr), [text.lyr](../../../lyren/syntax/text.lyr), [lyren/syntax/fragments.lyr](../../../lyren/syntax/fragments.lyr), [lyren/syntax/origins.lyr](../../../lyren/syntax/origins.lyr), [origins.lyr](origins.lyr), without the layout or the observation | None |
+| Contents | [characters.files](../../../lyren/syntax/characters.files), [text.lyr](../../../lyren/syntax/text.lyr), [contents.lyr](contents.lyr), without the layout or the observation | None |
+| Fragments | [characters.files](../../../lyren/syntax/characters.files), [text.lyr](../../../lyren/syntax/text.lyr), [lyren/syntax/fragments.lyr](../../../lyren/syntax/fragments.lyr), [fragments.lyr](fragments.lyr), without the layout or the observation | None |
+| Origins | [characters.files](../../../lyren/syntax/characters.files), [text.lyr](../../../lyren/syntax/text.lyr), [lyren/syntax/fragments.lyr](../../../lyren/syntax/fragments.lyr), [lyren/syntax/origins.lyr](../../../lyren/syntax/origins.lyr), [origins.lyr](origins.lyr), without the layout or the observation | None |
 | Nested | [nested.lyr](nested.lyr), without the layout or the observation | None |
-| Characters | [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [characters.lyr](../../../lyren/syntax/characters.lyr), [chars.lyr](chars.lyr) | None |
+| Characters | [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [characters.files](../../../lyren/syntax/characters.files), [chars.lyr](chars.lyr) | None |
 | Bits | [integers.lyr](../../../lyren/syntax/integers.lyr), [numerals.lyr](../../../lyren/syntax/numerals.lyr), [bits.lyr](bits.lyr), after the arena, its tokens, the lexer and the output buffer alone | None |
 | Agreement | [integers.lyr](../../../lyren/syntax/integers.lyr), [numerals.lyr](../../../lyren/syntax/numerals.lyr), [agree.lyr](agree.lyr), after the arena, its tokens, the lexer and the output buffer alone | None |
 | Decimals | [integers.lyr](../../../lyren/syntax/integers.lyr), [numerals.lyr](../../../lyren/syntax/numerals.lyr), [decimal.lyr](../../../lyren/syntax/decimal.lyr), [decimals.lyr](decimals.lyr), after the arena, its tokens, the lexer and the output buffer alone | None |
-| Composed | [composed.lyr](composed.lyr), then the arena, its tokens and the lexer, [characters.lyr](../../../lyren/syntax/characters.lyr) and [lyren/syntax/composed.lyr](../../../lyren/syntax/composed.lyr) alone | None |
+| Composed | [composed.lyr](composed.lyr), then the arena, its tokens and the lexer, [characters.files](../../../lyren/syntax/characters.files) and [lyren/syntax/composed.lyr](../../../lyren/syntax/composed.lyr) alone | None |
 | Lexical | [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [lexical.lyr](lexical.lyr) | None |
 | Lines | [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [lines.lyr](lines.lyr) | None |
 | Brackets | [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [brackets.lyr](brackets.lyr) | None |
@@ -176,7 +176,7 @@ build_unit() {
     -syslibroot "$sdk" -lSystem -o "$work/$name" "$work/$name.o"
 }
 build_unit cases \
-  lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
+  lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.files,text.lyr} \
   tests/compiler/syntax/checks.lyr \
   lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,runs,aliases,previews,pairs}.lyr
 build_unit bars lyren/syntax/{memory.lyr,parser.files,output.lyr,observe.lyr} \

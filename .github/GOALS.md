@@ -99,9 +99,10 @@ lines did not. Most of the rest is `lyren/elaborate`, `lyren/coda`, `coda/graph`
    and the site, then `lyren/std`, `lyren/lsp`, `lyren/build` and `lyren/cli`, then the
    compiler. Where S0 tells cases apart by a number or a flag, the port has a sum first.
    A module that the five filters of the [bridge](../lyren/modules/README.md) contain also
-   needs its [S0 in the tree](../lyren/bootstrap/pinned/README.md). The first one is
-   [scalars.lyr](../lyren/syntax/scalars/scalars.lyr). Next come the other readers of
-   literals in `lyren/syntax`, and then the lexer.
+   needs its [S0 in the tree](../lyren/bootstrap/pinned/README.md). The first ones
+   are [scalars.lyr](../lyren/syntax/scalars/scalars.lyr) and
+   [characters.lyr](../lyren/syntax/scalars/characters.lyr). Next come the contents of
+   strings and the numerals in `lyren/syntax`, and then the lexer.
 5. The compiler of the full dialect builds itself, and its image takes the place of C0.
 
 `lyren/std/collections/words.lyr` stays until `lyren/build` moves.

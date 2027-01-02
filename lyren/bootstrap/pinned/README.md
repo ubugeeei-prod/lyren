@@ -29,7 +29,11 @@ the S0 by hand.
 
 1. Port the file to a package with `dialect := full`. It has to keep to what
    [`next_module` writes](../../modules/README.md#what-it-writes) and can import
-   `env.core`, but no other module of the full dialect.
+   `env.core` and other modules that stand here, as
+   [characters.lyr](../../syntax/scalars/characters.lyr) does with
+   `env.deps.syntax.scalars`. In S0 such a name stands in front of each word of the
+   other module. Where both share one scope, `join.sh` takes the import and that name
+   away.
 2. Put its path into the lists in front of its first caller. These units have one scope
    for all names, so a private name must not occur in any of them.
 3. Name it behind `write` in the command above, as in

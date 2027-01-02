@@ -60,13 +60,8 @@ build_next_tools() (
         sleep 0.1
     done
     # Only the shell that acquired the lock releases it, including on early exit.
-    trap '
-        [ -z "$tmp" ] || rm -rf "$tmp"
-        rmdir "$lock" 2>/dev/null || true
-    ' EXIT
-    if [ -x "$dest/next_module" ]; then
-        return 0
-    fi
+    trap '[ -z "$tmp" ] || rm -rf "$tmp"; rmdir "$lock" 2>/dev/null || true' EXIT
+    [ ! -x "$dest/next_module" ] || return 0
     if [ ! -x ./c0 ] || [ ! -x ./filter ]; then
         echo ".x/join.sh: no next_module tools and no ./c0 + ./filter to build them" >&2
         return 1
@@ -94,9 +89,7 @@ build_next_tools() (
         pids="$pids $!"
     done
     local pid status=0
-    for pid in $pids; do
-        wait "$pid" || status=$?
-    done
+    for pid in $pids; do wait "$pid" || status=$?; done
     [ "$status" -eq 0 ] || return "$status"
     rm -rf "$dest" && mv "$tmp" "$dest" || return 1
     tmp=""
@@ -121,32 +114,26 @@ find_next_tools() {
 }
 
 lower_full_file() {
-    local tools_arg=$1 file=$2 tools groups settled dep mod
+    local file=$2 tools groups settled
+    tools=$(find_next_tools "$1") || exit 1
     shift 2
-    tools=$(find_next_tools "$tools_arg") || exit 1
     lower_work=$(mktemp -d "${TMPDIR:-/tmp}/lyren-join.XXXXXX")
     trap 'rm -rf "${lower_work:-}"' EXIT
     : > "$lower_work/unit.lyr"
     while [ $# -ge 2 ]; do
-        dep=$1
-        mod=$2
+        cat "$1" >> "$lower_work/unit.lyr"
+        printf '\nlet env.module := env.%s\n\n' "$2" >> "$lower_work/unit.lyr"
         shift 2
-        cat "$dep" >> "$lower_work/unit.lyr"
-        printf '\nlet env.module := env.%s\n\n' "$mod" >> "$lower_work/unit.lyr"
     done
     cat "$file" >> "$lower_work/unit.lyr"
     printf I | cat - "$lower_work/unit.lyr" | "$tools/lsp_parse" > "$lower_work/tree"
     groups=$(printf W | cat - "$lower_work/tree" | "$tools/next_groups")
-    if [[ $groups != accepted* ]]; then
-        echo ".x/join.sh: next_groups refused $file: $groups" >&2
-        exit 1
-    fi
+    [[ $groups == accepted* ]] ||
+        { echo ".x/join.sh: next_groups refused $file: $groups" >&2; exit 1; }
     printf M | cat - "$lower_work/tree" | "$tools/lsp_check" > "$lower_work/marked"
     settled=$(printf W | cat - "$lower_work/marked" "$lower_work/tree" | "$tools/lsp_settle")
-    if [[ $settled != accepted* ]]; then
-        echo ".x/join.sh: lsp_settle refused $file: $settled" >&2
-        exit 1
-    fi
+    [[ $settled == accepted* ]] ||
+        { echo ".x/join.sh: lsp_settle refused $file: $settled" >&2; exit 1; }
     # next_module ends before the last byte, so a pipe from a cat with small writes fails.
     cat "$lower_work/tree" >> "$lower_work/marked"
     "$tools/next_module" < "$lower_work/marked"
@@ -169,17 +156,10 @@ if [ "${1:-}" = "--lower-once" ]; then
     exec bash .x/join.sh --lowered "$2" --tools "$3" "${4//+//}" > /dev/null
 fi
 
-if [ "${1:-}" = "--store-module" ]; then
-    shift
-    lower_once "$@"
-    exit 0
-fi
-
-if [ "${1:-}" = "--lower-file" ] || [ "${1:-}" = "--lower-full" ]; then
-    shift
-    lower_full_file "$@"
-    exit 0
-fi
+case "${1:-}" in
+    --store-module) lower_once "${@:2}"; exit 0 ;;
+    --lower-file|--lower-full) lower_full_file "${@:2}"; exit 0 ;;
+esac
 
 listing=0 raw=0 tools_dir="" list_to="" lowered=""
 while [ $# -gt 0 ]; do
@@ -618,6 +598,24 @@ function dependencies(at, r, j) {
     }
 }
 
+# S0 of the dialect puts an imported module in front of its names. Where both share one
+# scope, that import goes and so do these words, except in a text.
+function shared(row, before, word, part) {
+    if (row ~ /^let env[.][a-z0-9_.]+$/ && (word = substr(row, 9)) in earlier) {
+        if (modular && earlier[word] < open) return row
+        sub(/.*[.]/, "", word)
+        beside[word] = 1
+        return ""
+    }
+    while (match(row, /"([^"\\]|\\.)*"|[a-z0-9_.]+[.]/)) {
+        split(word = substr(row, RSTART, RLENGTH), part, ".")
+        if (part[1] in beside) word = substr(word, length(part[1]) + 2)
+        before = before substr(row, 1, RSTART - 1) word
+        row = substr(row, RSTART + RLENGTH)
+    }
+    return before row
+}
+
 END {
     if (failed) exit 1
     if (listing) exit
@@ -633,6 +631,7 @@ END {
             deps = ""
             if (stored == "") dependencies(i)
             earlier[module[i]] = i
+            split("", beside)
             cmd = stored
             if (stored == "" && lowered != "") {
                 # Close a failed probe before the writer publishes this file.
@@ -651,6 +650,7 @@ END {
                 rc = stored == "" ? (cmd | getline row) : (getline row < cmd)
                 if (rc <= 0) break
                 if (row == "\037") exit 1
+                if (!modular || i >= open) row = shared(row)
                 put(row ~ /^[ \t]*\/\// ? "\n" : row "\n")
             }
             if (rc < 0 || close(cmd) != 0) exit 1

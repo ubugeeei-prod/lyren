@@ -1,0 +1,104 @@
+// A character literal, chapter 14, and the escapes that a string shares with it. A place
+// is an index into the bytes that the caller has, as in scalars.lyr.
+//
+// The compiler and the editor reach this module through ../characters.lyr.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  mem.(ref),
+  num.(u8, u32),
+  option.(none, option, some),
+)
+let env.deps.syntax.scalars.(span_octet, span_scalar, span_sequence)
+
+// What a literal holds: one scalar, or the reason that it has none.
+let {pub} char_reading := (
+  | char_scalar
+  | char_malformed
+  | char_escape
+  | char_empty
+  | char_several
+  | char_unquoted
+)
+
+// The scalar of a literal where a word has to say it all. Another number of scalars than
+// one and an escape that no text has are two numbers past the last scalar.
+let {pub} span_char_value : ref (slice u8) -> u32 -> u32 -> u32 :=
+  | b start end -> match span_char b start end with
+    | (char_scalar, scalar) -> scalar
+    | (char_escape, _)      -> 0x110001
+    | _                     -> 0x110000
+
+// The scalar of the literal from its quote at start to the quote before end, which the
+// lexer gave one token. Otherwise the reason and the place of it: a byte outside valid
+// UTF-8, the backslash of an escape that the text rules reject, the closing quote of '',
+// the second scalar of 'ab', or start for a span that two quotes do not frame.
+let {pub} span_char : ref (slice u8) -> u32 -> u32 -> (char_reading, u32) :=
+  | b start end
+    when start + 1 < end ∧ span_octet b start = 39 ∧ span_octet b (end - 1) = 39 ->
+      char_alone b (start + 1) (end - 1)
+  | _ start _ -> (char_unquoted, start)
+
+// The scalar at i has to end at stop, the closing quote. An escape can take that quote
+// as well, as in '\', and then it is none.
+let char_alone : ref (slice u8) -> u32 -> u32 -> (char_reading, u32) :=
+  | _ i stop when i = stop -> (char_empty, stop)
+  | b i stop -> match char_at b i with
+    | some (next, scalar) when next = stop -> (char_scalar, scalar)
+    | some (next, _) when next < stop      -> (char_several, next)
+    | _ -> match span_octet b i with
+      | 92 -> (char_escape,    i)
+      | _  -> (char_malformed, i)
+
+// Behind the scalar at i, written as it is or as an escape, and that scalar.
+let char_at : ref (slice u8) -> u32 -> option (u32, u32) :=
+  | b i -> match span_octet b i with
+    | 92             -> span_escape b i
+    | c when c < 128 -> some (i + 1, c)
+    | _ -> match span_sequence b i with
+      | some end -> some (end, span_scalar b i end)
+      | none     -> none
+
+// Behind the escape whose backslash is at i, and the scalar that it names. All texts and
+// characters have these escapes. A byte literal adds \xHH, which names no scalar.
+let {pub} span_escape : ref (slice u8) -> u32 -> option (u32, u32) :=
+  | b i -> match span_octet b (i + 1) with
+    | 117 when span_octet b (i + 2) = 123 -> char_braces b (i + 3)
+    | e -> match char_named e with
+      | some scalar -> some (i + 2, scalar)
+      | none        -> none
+
+let char_named : u32 -> option u32 :=
+  | 34  -> some 34
+  | 36  -> some 36
+  | 39  -> some 39
+  | 92  -> some 92
+  | 48  -> some 0
+  | 110 -> some 10
+  | 114 -> some 13
+  | 116 -> some 9
+  | _   -> none
+
+// The digits of \u{H} from i, one to six, with the brace behind them. A surrogate is no
+// scalar.
+let char_braces : ref (slice u8) -> u32 -> option (u32, u32) :=
+  | b i -> (
+    let (stop, value) := char_digits 6 b i 0;
+    match span_octet b stop with
+      | 125 when i < stop ∧ value < 0x110000 ∧ 2047 < value - 0xd800 ->
+        some (stop + 1, value)
+      | _                                                            -> none
+  )
+
+let char_digits : u32 -> ref (slice u8) -> u32 -> u32 -> (u32, u32) :=
+  | 0 _ i value    -> (i, value)
+  | left b i value -> match lex_hexadecimal (span_octet b i) with
+    | some digit -> char_digits (left - 1) b (i + 1) (value * 16 + digit)
+    | none       -> (i, value)
+
+// What a hex digit of either case counts.
+let {pub} lex_hexadecimal : u32 -> option u32 :=
+  | c when c - 48 < 10 -> some (c - 48)
+  | c when c - 97 < 6  -> some (c - 87)
+  | c when c - 65 < 6  -> some (c - 55)
+  | _                  -> none

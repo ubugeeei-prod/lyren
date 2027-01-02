@@ -231,7 +231,7 @@ origins: 17 cases, 8 refusals, 5 byte literals, 500 drawn literals with 4490 pie
 ## Characters
 
 [chars.lyr](chars.lyr) reads [character literals](../../../lyren/syntax/literals.md#characters)
-in a process of its own, built from the whole library, [characters.lyr](../../../lyren/syntax/characters.lyr)
+in a process of its own, built from the whole library, [characters.files](../../../lyren/syntax/characters.files)
 and the settling checks that [holes.lyr](holes.lyr) uses. Its 16 located trees were written
 from the rules before the parser ran: R194's `'😀'`, literals as arguments, a product with
 both quotes and the backslash escaped, patterns, holes, where `'}'` and `'{'` leave the

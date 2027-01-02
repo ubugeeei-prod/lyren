@@ -13,6 +13,7 @@ let main : u32 -> u32 :=
     let _ := check_join "called.files" "called.out";
     let _ := workspace_dialect (arg 2);
     let _ := local_imports (arg 2);
+    let _ := shared_scope (arg 2);
     let _ := used_only (arg 2) "let kind := (" " ";
     let _ := used_only (arg 2) "let kind:=("   " ";
     let _ := used_only (arg 2) "let kind // name\n  :=\n  (" " ";
@@ -64,6 +65,54 @@ let workspace_dialect : u32 -> u32 :=
     let _      := save root (cat words start (literal "dialect := s0,)\n"));
     let old    := system_call joiner source;
     ensure (same old (append (lf 0) body)) "Kept an S0 import.\n"
+  )
+
+// S0 of Lyren names an import in front of each of its words. In one scope the join takes
+// the import and that name away, but not in a text, a field or the name of another module.
+// A closed module keeps its name.
+let shared_scope : u32 -> u32 :=
+  | work -> (
+    let dir    := under work "join-scope/.x";
+    let kept   := under work "join-scope/kept";
+    let _      := system_call "mkdir\t-p\t" (cat dir (literal "\t") kept);
+    let start  := literal "let env.std.build.(workspace)\n\n";
+    let root   := literal "let {pub} root := workspace (members := [])\n";
+    let _      := save (under work "join-scope/.config.lyr") (append start root);
+    let below  := literal "let {pub} twice :=\n  | n -> n + n\n";
+    let above  := naming_s0 "let env.x.low\n" "low.twice";
+    let end    := literal "let one := 1\n";
+    let low    := with_s0 dir kept "low.lyr" "// Nothing\n" below;
+    let high   := with_s0 dir kept "high.lyr" "let env.x.low.(twice)\n" above;
+    let last   := with_s0 dir kept "last.lyr" "// Nothing\n" end;
+    let paths  := cat high (literal "\t") last;
+    let joiner := "bash\t.x/join.sh\t--lowered\t";
+    let actual := system_call joiner (cat kept (literal "\t") paths);
+    let expect := cat below (naming_s0 "\n" "twice") end;
+    let _      := ensure (same actual expect) "Wrong names in one scope.\n";
+    let apart  := cat low (literal "\t--\t") paths;
+    let actual := system_call joiner (cat kept (literal "\t") apart);
+    let marker := literal "\nlet env.module := env.x.low\n\n";
+    let expect := cat below marker (append above end);
+    ensure (same actual expect) "A closed module lost its name.\n"
+  )
+
+// Only the last word names a declaration of the import.
+let naming_s0 : bytes -> bytes -> u32 :=
+  | import word -> (
+    let said  := literal "let said := \"low.twice \\\" low.\"\n";
+    let other := literal "let held :=\n  | p -> p.low.at + below.twice (";
+    append (cat (literal import) said other) (append (literal word) (literal " 1)\n"))
+  )
+
+// A module of Lyren in dir with its S0 in kept, where the join looks for it under its
+// path with + for each /. Return the path.
+let with_s0 : u32 -> u32 -> bytes -> bytes -> u32 -> u32 :=
+  | dir kept leaf source lowered -> (
+    let path := under dir leaf;
+    let _    := save path (literal source);
+    let name := system_call "bash\t-c\tprintf %s \"${0//\\//+}\"\t" path;
+    let _    := save (join kept name) lowered;
+    path
   )
 
 // A list with --used keeps what main reaches, by a constructor too, and every line.

@@ -1,131 +1,40 @@
-// A character literal, after arena.lyr and reorder.lyr, and what it shares
-// with the contents of a string: the simple escapes, \u{H} and valid UTF-8, which
-// text.lyr reads as well. Read a span that the lexer gave one token.
-let env.core.bool.(bool, false, true)
+// A character literal and the escapes of a text, by offsets in the source. text.lyr and
+// the readers of a tree ask this file, after arena.lyr. The rules are in
+// scalars/characters.lyr, as for reorder.lyr. Read a span that the lexer gave one token.
+let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// What a character literal holds, chapter 14: one scalar, or the reason that
-// it has none. Its escapes are those of an ordinary string, so \xHH, which
-// only a byte literal holds, is no escape here.
-let char_reading := (
-  | char_scalar
-  | char_malformed
-  | char_escape
-  | char_empty
-  | char_several
-  | char_unquoted
-)
-
-// What stands for a literal without a scalar where a word has to say it: another number
-// of scalars than one, or an escape that no text has. Both lie past the last scalar.
-let char_many   := 1114112
-
-let char_unread := 1114113
-
+// The scalar of the literal from start to end, or a number behind the last scalar.
 let char_value : bytes -> u32 -> u32 -> u32 :=
-  | b start end -> (
-    let (found, value) := syntax_char b start end;
-    match found with
-      | char_scalar -> value
-      | char_escape -> char_unread
-      | _           -> char_many
-  )
+  | b start end ->
+    span_char_value b (start + syntax_source_base) (end + syntax_source_base)
 
-// The scalar of the character literal from its quote at start to the quote
-// before end, which the lexer gave one token. Otherwise the reason and where
-// it fails: at a byte outside valid UTF-8, at the backslash of an escape that
-// the text rules reject, at the closing quote of '', at the second scalar of
-// 'ab', or at start for a span that two quotes do not frame.
+// The same scalar, or the reason that there is none and the offset where it fails.
 let syntax_char : bytes -> u32 -> u32 -> (char_reading, u32) :=
-  | b start end -> match char_framed b start end with
-    | true  -> char_alone b (start + 1) (end - 1)
-    | false -> (char_unquoted, start)
-
-let char_framed : bytes -> u32 -> u32 -> bool :=
-  | b start end -> match end with
-    | _ when end < start + 2          -> false
-    | _ when source_byte b start = 39 -> source_byte b (end - 1) = 39
-    | _                               -> false
-
-// The scalar at i must end at stop, the closing quote.
-let char_alone : bytes -> u32 -> u32 -> (char_reading, u32) :=
-  | b i stop -> match i with
-    | _ when i = stop -> (char_empty, stop)
-    | _ -> (
-      let (found, next, scalar) := char_at b i stop;
-      match found with
-        | char_scalar -> match next = stop with
-          | true  -> (char_scalar, scalar)
-          | false -> (char_several, next)
-        | _           -> (found, next)
-    )
-
-// The scalar at i, written as it is or as an escape, with the offset after it,
-// or the reason that it is none with the offset where it fails.
-let char_at : bytes -> u32 -> u32 -> (char_reading, u32, u32) :=
-  | b i stop -> match source_byte b i with
-    | 92             -> char_escaped b i stop
-    | c when 127 < c -> char_encoded b i (lex_sequence_end b i)
-    | c              -> (char_scalar, i + 1, c)
-
-// A simple escape names its byte and \u{H} a scalar, as contents_escape reads
-// them. An escape that would take the closing quote fails too.
-let char_escaped : bytes -> u32 -> u32 -> (char_reading, u32, u32) :=
-  | b i stop -> (
-    let e      := source_byte b (i + 1);
-    let simple := contents_simple e;
-    let (next, scalar) := match e with
-      | _ when simple < 256 -> (i + 2, simple)
-      | 117 when source_byte b (i + 2) = 123 -> contents_hex b (i + 3) 0 0
-      | _                                    -> (0, 0);
-    match next with
-      | 0 -> (char_escape, i, 0)
-      | _ when stop < next -> (char_escape, i, 0)
-      | _                  -> (char_scalar, next, scalar)
+  | b start end -> (
+    let (found, value) :=
+      span_char b (start + syntax_source_base) (end + syntax_source_base);
+    match found with
+      | char_scalar -> (found, value)
+      | _           -> (found, value - syntax_source_base)
   )
 
-// The byte an escape after a backslash names, or 256 for \u and for an
-// escape the text rules reject, \xHH among them.
-let contents_simple : u32 -> u32 :=
-  | e -> match e with
-    | 92  -> 92
-    | 34  -> 34
-    | 39  -> 39
-    | 36  -> 36
-    | 110 -> 10
-    | 114 -> 13
-    | 116 -> 9
-    | 48  -> 0
-    | _   -> 256
-
-// The digits of \u{H} from i: one to six, naming a scalar outside the
-// surrogates. Return the offset after the brace and the scalar, or zeros.
-let contents_hex : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b i count value -> (
-    let digit := contents_digit (source_byte b i);
-    match digit with
-      | _ when digit < 16 -> match count with
-        | 6 -> (0, 0)
-        | _ -> contents_hex b (i + 1) (count + 1) (value * 16 + digit)
-      | _ when count = 0  -> (0, 0)
-      | _ when 1114111 < value       -> (0, 0)
-      | _ when value - 55296 < 2048  -> (0, 0)
-      | _ when source_byte b i = 125 -> (i + 1, value)
-      | _                            -> (0, 0)
+// The offset after the escape whose backslash is at i and the scalar that it names, or
+// zeros for one that no text has. \xHH is such a one, which only a byte literal takes.
+let syntax_escape : bytes -> u32 -> (u32, u32) :=
+  | b i -> (
+    let (named, (next, scalar)) := span_escape b (i + syntax_source_base);
+    match named with
+      | true  -> (next - syntax_source_base, scalar)
+      | false -> (0, 0)
   )
 
+// What a hex digit counts, or 16 for another byte.
 let contents_digit : u32 -> u32 :=
-  | c -> match c with
-    | _ when c - 48 < 10 -> c - 48
-    | _ when c - 97 < 6  -> c - 87
-    | _ when c - 65 < 6  -> c - 55
-    | _                  -> 16
-
-// The scalar of the UTF-8 sequence from i to end, which lex_sequence_end
-// checked, or a malformed byte at i, where the sequence ends before it starts.
-// The lexer and a reader of a tree share the decoder in reorder.lyr.
-let char_encoded : bytes -> u32 -> u32 -> (char_reading, u32, u32) :=
-  | b i end -> match i = end with
-    | true  -> (char_malformed, i, 0)
-    | false -> (char_scalar, end, lex_scalar b i end)
+  | c -> (
+    let (found, digit) := lex_hexadecimal c;
+    match found with
+      | true  -> digit
+      | false -> 16
+  )
