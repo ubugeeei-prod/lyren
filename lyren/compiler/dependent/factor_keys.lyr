@@ -22,18 +22,30 @@ let env.package.dependent.terms.(fresh)
 
 // Each slot holds a variable record and its two multiplicities. The
 // bound limits every lookup even when all the variables differ.
-let variable_slots := 16
+let variable_slots  := 16
+
+let slot_words      := 3
+
+let word_bytes      := 4
+
+let slot_bytes      := slot_words * word_bytes
+
+let left_count      := word_bytes
+
+let right_count     := 2 * word_bytes
+
+let count_threshold := 32
 
 // Count long products before searching for individual copies. Keep
 // the original lists for short products and when the table cannot help.
 let {super} same_counts : bytes -> u32 -> u32 -> bool :=
   | b x y -> match degree b x 0 with
-    | d when d < 32 -> by_lists b x y
+    | d when d < count_threshold -> by_lists b x y
     | d -> match degree b y 0 with
       | 0 -> by_lists b x y
-      | n when n = d -> match arena.scratch_words b (3 * variable_slots) with
+      | n when n = d -> match arena.scratch_words b (slot_words * variable_slots) with
         | 0     -> by_lists b x y
-        | table -> compare_counts b x y table (table + 12 * variable_slots)
+        | table -> compare_counts b x y table (table + slot_bytes * variable_slots)
       | _            -> false
 
 let by_lists : bytes -> u32 -> u32 -> bool :=
@@ -51,9 +63,9 @@ let tally_result := (
 // Compare the remaining calls or projections only after the last table
 // read. Conversion can overwrite the table. Zero means no such factor.
 let compare_counts : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b x y table end -> match tally b x table end 4 0 with
+  | b x y table end -> match tally b x table end left_count 0 with
     | uncounted   -> by_lists b x y
-    | remainder p -> match tally b y table end 8 0 with
+    | remainder p -> match tally b y table end right_count 0 with
       | uncounted   -> by_lists b x y
       | remainder q -> match balanced b table end with
         | true  -> convertible b p q
@@ -88,15 +100,16 @@ let increment : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
         let _ := store32 b (at + side) (load32 b (at + side) + 1);
         true
       )
-      | _                -> increment b v (at + 12) end side
+      | _                -> increment b v (at + slot_bytes) end side
 
 let balanced : bytes -> u32 -> u32 -> bool :=
   | b at end -> match at = end with
     | true  -> true
     | false -> match load32 b at with
       | 0 -> true
-      | _ when load32 b (at + 4) = load32 b (at + 8) -> balanced b (at + 12) end
-      | _                                            -> false
+      | _ -> match load32 b (at + left_count) = load32 b (at + right_count) with
+        | true  -> balanced b (at + slot_bytes) end
+        | false -> false
 
 // Consume each occurrence once, independent of factor order.
 let {super} product_root : bytes -> u32 -> u32 :=
