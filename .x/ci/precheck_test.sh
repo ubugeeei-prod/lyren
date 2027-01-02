@@ -69,10 +69,11 @@ if [[ $1 == --darwin ]]; then
     test_wasm_tests
     # Exercise the public command without building a guest or running CLI
     # suites. Explicit tasks make this work on a clean tree as well.
-    tasks=(cli_tests library_tests page_examples page_examples)
+    tasks=(cli_tests library_tests page_examples page_examples derivatives derivatives)
     host=$(./x precheck --dry-run "${tasks[@]}")
     both=$(./x precheck --dry-run --linux "${tasks[@]}")
     [[ $(grep -Fxc 'precheck: page_examples' <<< "$host") == 1 ]]
+    [[ $(grep -Fxc 'precheck: derivatives' <<< "$host") == 1 ]]
     grep -Fx 'precheck: skipped Linux (requires --linux) cli_tests' <<< "$host"
     grep -Fx 'precheck: Linux cli_tests' <<< "$both"
     grep -E '^precheck: Darwin replay .*cli_builds .*cli_library' <<< "$host"
@@ -110,6 +111,15 @@ expect lyren/std/time/time.lyr 53 binaries sizes page_examples
 [[ $("$choose" lyren/std/time.md) == page_examples ]]
 [[ $("$choose" lyren/std/proof/tla/README.md) == page_examples ]]
 expect .x/ci/pages.lyr page_examples
+for path in tests/compiler/coda/grad/{replay.lyr,values.txt,programs/loss.lyr}; do
+    [[ $("$choose" "$path") == derivatives ]]
+done
+expect .x/ci/derivatives.lyr derivatives
+expect coda/grad/derive.lyr derivatives
+expect coda/graph/state.lyr derivatives experiment=4072 keys
+expect lyren/cli/gradient.lyr derivatives
+expect lyren/coda/gradients.lyr derivatives
+expect lyren/elaborate/gradient_rules.lyr derivatives
 expect lyren/build/workspace.lyr 9 32 cli_tests library_tests
 runtime=lyren/test/test_runtime.lyr
 expect "$runtime" 7 9 32 57 72 keys cli_tests library_tests binaries sizes
@@ -174,6 +184,7 @@ expect coda/README.md keys
 expect $'lyren/std/name with\na break.lyr' 53
 
 docs=$("$choose" README.md .github/CONTRIBUTING.md coda/graph/README.md \
+    tests/compiler/coda/grad/README.md \
     tests/compiler/wasm/poll/README.md \
     tests/experiments/goals/README.md tests/compiler/guards/README.md)
 [[ -z $docs ]]

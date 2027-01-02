@@ -146,11 +146,13 @@ task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do
     case $name in
-        cli_tests|library_tests|binaries|page_examples) echo "$name" >> "$work/plan" ;;
+        cli_tests|library_tests|binaries|page_examples|derivatives)
+            echo "$name" >> "$work/plan" ;;
         launcher) if ! selected launcher; then task launcher; fi ;;
         *) task "$name" ;;
     esac
 done
+if selected derivatives; then task derivatives; fi
 
 suites=$(sed -n '/^[0-9][0-9]*$/p' "$work/plan" | sort -n | paste -sd ' ' -)
 label=Linux

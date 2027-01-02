@@ -103,7 +103,9 @@ Fetch and rebase onto `origin/main`. [Boot](../.x/setup.md), build, lint
 and run the affected tests in a trusted checkout. Use `./x precheck` to
 select checks from changed paths or `./x precheck --dry-run` to see the
 plan. Changes under `lyren/std` also check the examples in the standard
-library guides selected by `page_examples`. On Apple silicon the default
+library guides selected by `page_examples`. Changes to gradient filters,
+graph tools or derivative tests run `derivatives` on the host.
+On Apple silicon the default
 runs on the Mac, including the [memory layout check](../tests/compiler/places/README.md)
 when suite 72 is selected. Only `./x precheck --linux` can start a Linux
 guest. A full Linux run is optional

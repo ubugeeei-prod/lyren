@@ -80,7 +80,8 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
    Boot, build, lint and run the affected tests on the host.
    [`./x precheck`](.github/CONTRIBUTING.md#before-pushing) selects checks
    from changed paths, including guide examples for changes under
-   `lyren/std`. Check the reported skips for missing Wasm host
+   `lyren/std` and derivative tests for Coda graph and gradient changes.
+   Check the reported skips for missing Wasm host
    tools. Apple silicon runs selected memory layout checks (suite 72)
    locally. Linux checks on a Mac require an explicit `--linux`.
    Publish a topic branch and use Rebase and merge.

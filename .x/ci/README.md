@@ -92,6 +92,11 @@ experiments. A change to the window model selects both 4072 and the native
 suites that use it. Keep report names and their readers in the selector
 together when adding an experiment.
 
+Changes to `coda/grad`, `coda/graph`, the gradient compiler and CLI files,
+the task definition, [runner](derivatives.lyr) or its
+[tables](../../tests/compiler/coda/grad/README.md) select `derivatives`
+on the host. Editing only the tables selects no numbered native suites.
+
 The [Wasm host tests](../../tests/compiler/wasm/) run on Node.js, one file
 at a time. The preview names the selected groups (`command`, `core`, `poll`).
 For example, editing `poll/binary.lyr` selects the poll tests. The native
