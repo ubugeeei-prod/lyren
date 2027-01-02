@@ -71,6 +71,7 @@ checker and are no translations. A comment gives the name in Lean where there is
 | [abstraction.lyr](abstraction.lyr) | fixed_points.lyr | The laws of Galois connections. If an abstract step describes the concrete one, then an abstract element that it takes no higher stands for one above the least fixed point and above each round of the concrete step, and the best abstract step is below each such one (abstract interpretation). So a static analysis that stops covers each state that a program reaches |
 | [parity.lyr](parity.lyr) | abstraction.lyr, sets.lyr | The parity analysis of a counter that starts at 0 and adds 2 stops within two rounds, so the counter reaches only even numbers |
 | [rewriting.lyr](rewriting.lyr) | cases.lyr, path.lyr | If two steps from a term can be joined with at most one step after the first, so can any two runs of steps (Church and Rosser), and then terms that are equal by the steps in either direction reach a common term. If no run goes on forever, joined single steps are enough (Newman), but not without that. With either, the normal form of a term does not depend on the order of the steps, as for an evaluator or the rules of an optimizer |
+| [combinators.lyr](combinators.lyr) | rewriting.lyr, cases.lyr, path.lyr | Combinatory logic with S and K (`SKI` of Cslib): K x y steps to x and S x y z to x z (y z). Its terms have no binders, so running them needs no substitution. Yet bracket abstraction turns a term with a variable into one that, applied to a term, runs to the first with the variable replaced (combinatory completeness), which is how Turner compiled lazy functional languages to combinators. Turing's Theta gives each term f a fixed point, since Theta f runs to f (Theta f). Parallel steps have the diamond property (Tait and Martin-Lof), so the steps are confluent (Church and Rosser) and a term has at most one normal form. S and K are not convertible, so combinatory logic is consistent |
 | [hoare.lyr](hoare.lyr) | sets.lyr | The rules of Hoare derive only valid triples `{p} c {q}` of a language with assignments, sequences, conditionals and while loops: if p holds before c and c ends, q holds after it. With Dijkstra's weakest precondition, which is its own loop invariant, they derive each valid triple (Cook's relative completeness). So a verifier that checks the side conditions of the rules proves what the programs do. Swapping through a third variable swaps, adding m to a sum n times computes n * m, and the rule for assignments holds backwards but not forwards |
 | [octets.lyr](octets.lyr) | cases.lyr | [Chapter 41](../../../lyren/.x/spec/41-semantics.md#first-proof-target) for closed octets and Booleans. Inference after erasure returns the original sort. Successful inference reconstructs a tree with the given erasure and yields a run to a value of the inferred sort. A typed term is a value or steps. Each prefix preserves the inferred sort. A value cannot step. All runs to values agree with direct evaluation of the syntax. Each step has a unique result and reduces the number of additions and choices. Wrapping 255 + 1 gives 0. A literal 256 in the unselected arm prevents typing the whole choice |
 | [type_safety.lyr](type_safety.lyr) | cases.lyr, path.lyr | A term of the typed arithmetic expressions of Pierce, with booleans, numbers, a test and the successor, predecessor and zero test of a number, that has a type is a value or takes a step (progress), and a step keeps its type (preservation). So no run of a term with a type gets stuck, while `succ true` is stuck and has no type. A term has at most one type, a step leads to one term, and a term runs to at most one value. A step back need not keep the type: `if true then 0 else false` steps to 0 but has no type |
@@ -810,6 +811,21 @@ fails, the log shows the first line of the reply of the checker below its name.
   accessible along its steps (`acc`), and a measure that each step lowers shows that.
   Newman's lemma is proved by recursion on `acc`. It was not found in Mathlib.
   `needs_termination` shows with four terms that the lemma needs termination.
+- **Combinatory logic.** combinators.lyr has variables as numbers beside S and K, and I
+  is S K K, where Cslib takes S, K and I as atoms and `SKI.Polynomial n` for terms with
+  n variables. `lam` abstracts one variable by I, K and S, without the shortcuts of
+  Turner, and `complete` is its correctness (`SKI.Polynomial.elimVar_correct`).
+  `fixed_point` runs A 7 8 once and then puts Theta for 7 and f for 8 (`runs_subst`). A
+  parallel step `par` reduces any set of redexes at once (`SKI.ParallelReduction`).
+  `invert` tells what one gives from an application. The diamond property follows by
+  induction on the term with the claim for each subterm (`meets`), since a step of K or
+  S at the top meets steps inside its arguments. `atom` and `is_s` are types that hold
+  for some constructors and are `void` for the others, so carrying one along a path of
+  terms refutes an equation between different constructors. `church_rosser` comes from
+  `diamond` of rewriting.lyr, and Cslib states it as `SKI.MRed.diamond`. An equality of
+  bare numerals such as 1 = 3 is a path in `u32`, which `omega` does not read, and its
+  E71 names such a fact since [#11044](https://github.com/lyren-lang/lyren/issues/11044)
+  was fixed.
 - **Programs.** hoare.lyr has a state as a function from the variables, which are
   numbers, to their values, and an expression or a test as a function of the state. So
   an assertion is any property of states, and completeness is relative to what proves

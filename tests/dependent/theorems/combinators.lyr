@@ -1,0 +1,660 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.std.proof.path.(cong, symm, trans)
+let env.cases.(void, absurd, or, left, right, by_cases)
+let env.rewriting.(
+  steps, stay, tail, single, after, joins, confluent, diamond, rests, converts,
+  equal_joins,
+)
+
+// Combinatory logic, as in `SKI` of Cslib. Its terms are built from S and K by
+// application alone, without binders, so a machine needs no substitution to run them.
+// Yet each lambda term has a combinator that behaves like it (bracket abstraction,
+// used by Turner to compile lazy functional languages), and a combinator finds fixed
+// points of all terms (Turing's Theta).
+let {pub} term : type 0 := (
+  | sc
+  | kc
+  | var nat
+  | app (term, term)
+)
+
+// One step (`SKI.Red`): K x y becomes x, S x y z becomes x z (y z), and a step may
+// happen on either side of an application.
+let {pub} red : term -> term -> type 0 := (
+  | k_red  {x y : term} : red (app (app (kc, x), y)) x
+  | s_red {x y z : term} :
+    red (app (app (app (sc, x), y), z)) (app (app (x, z), app (y, z)))
+  | on_fun {x w y : term} (red x w) : red (app (x, y)) (app (w, y))
+  | on_arg {x y w : term} (red y w) : red (app (x, y)) (app (x, w))
+)
+
+// Zero or more steps (`SKI.MRed`).
+let {pub} runs : term -> term -> type 0 :=
+  | x y -> steps term red x y
+
+let {pub} one : ∀ (x y : term) -> red x y -> runs x y :=
+  | x y k -> single term red x y k
+
+let {pub} chain : ∀ (x y z : term) -> runs x y -> runs y z -> runs x z :=
+  | x y z s t -> after term red x y z s t
+
+// A map that carries each step carries each run.
+let {pub} lifted :
+  ∀ (g : term -> term) ->
+    (∀ (x y : term) -> red x y -> red (g x) (g y)) ->
+    ∀ (x y : term) -> runs x y -> runs (g x) (g y) := opaque
+      | g l x y s ->
+        elim (
+          | (x y : term) (s : steps term red x y) -> steps term red (g x) (g y)
+        ) (| {x : term} -> stay) (
+          | {x v y : term} (p : (steps term red x v, red v y))
+            (h : steps term red (g x) (g v)) -> tail (h, l v y p.1)
+        ) s
+
+let {pub} runs_left : ∀ (x w y : term) -> runs x w -> runs (app (x, y)) (app (w, y)) :=
+  | x w y -> lifted (| (t : term) -> app (t, y)) (| a b k -> on_fun k) x w
+
+let {pub} runs_right : ∀ (x y w : term) -> runs y w -> runs (app (x, y)) (app (x, w)) :=
+  | x y w -> lifted (| (t : term) -> app (x, t)) (| a b k -> on_arg k) y w
+
+let {pub} runs_app :
+  ∀ (x w y v : term) -> runs x w -> runs y v -> runs (app (x, y)) (app (w, v)) :=
+  | x w y v s t ->
+    chain (app (x, y)) (app (w, y)) (app (w, v)) (runs_left x w y s) (
+      runs_right w y v t
+    )
+
+// S f g n runs to w v when f n runs to w and g n runs to v.
+let {pub} s_runs :
+  ∀ (f g n w v : term) ->
+    runs (app (f, n)) w -> runs (app (g, n)) v ->
+    runs (app (app (app (sc, f), g), n)) (app (w, v)) :=
+  | f g n w v s t ->
+    chain (app (app (app (sc, f), g), n)) (app (app (f, n), app (g, n))) (app (w, v)) (
+      one (app (app (app (sc, f), g), n)) (app (app (f, n), app (g, n))) s_red
+    ) (runs_app (app (f, n)) w (app (g, n)) v s t)
+
+// I is S K K: S K K x becomes K x (K x) and then x.
+let {pub} ic : term := app (app (sc, kc), kc)
+
+let {pub} ic_runs : ∀ (x : term) -> runs (app (ic, x)) x :=
+  | x ->
+    chain (app (ic, x)) (app (app (kc, x), app (kc, x))) x (
+      one (app (ic, x)) (app (app (kc, x), app (kc, x))) s_red
+    ) (one (app (app (kc, x), app (kc, x))) x k_red)
+
+// 1 if m = n and 0 otherwise.
+let {pub} equal : nat -> nat -> nat := elim (| (m : nat) -> nat -> nat) (
+  elim (| (n : nat) -> nat) 1 (| (n r : nat) -> 0)
+) (| (m : nat) (r : nat -> nat) -> elim (| (n : nat) -> nat) 0 (| (n q : nat) -> r n))
+
+let {pub} equal_self : ∀ (x : nat) -> equal x x = 1 := opaque
+  | x ->
+    elim (| (x : nat) -> equal x x = 1) refl (| (m : nat) (r : equal m m = 1) -> r) x
+
+// t if b is not 0, and e if it is.
+let {pub} choose : nat -> term -> term -> term :=
+  | b t e -> elim (| (b : nat) -> term) e (| (c : nat) (r : term) -> t) b
+
+// n in place of the variable z.
+let {pub} subst : nat -> term -> term -> term :=
+  | z n m ->
+    elim (| (m : term) -> term) sc kc (| (x : nat) -> choose (equal z x) n (var x)) (
+      | (p : (term, term)) (f g : term) -> app (f, g)
+    ) m
+
+let {pub} subst_self : ∀ (z : nat) (n : term) -> subst z n (var z) = n :=
+  | z n -> cong (| (b : nat) -> choose b n (var z)) (equal_self z)
+
+// Bracket abstraction [z] m: I for z, K x for another atom x, and S [z] f [z] g for
+// an application f g.
+let {pub} lam : nat -> term -> term :=
+  | z m ->
+    elim (| (m : term) -> term) (app (kc, sc)) (app (kc, kc)) (
+      | (x : nat) -> choose (equal z x) ic (app (kc, var x))
+    ) (| (p : (term, term)) (f g : term) -> app (app (sc, f), g)) m
+
+// The number of times that the variable z occurs in m.
+let {pub} occurs : nat -> term -> nat :=
+  | z m ->
+    elim (| (m : term) -> nat) 0 0 (| (x : nat) -> equal z x) (
+      | (p : (term, term)) (f g : nat) -> f + g
+    ) m
+
+let unseen :
+  ∀ (z x b : nat) -> equal z x = b -> occurs z (choose b ic (app (kc, var x))) = 0 :=
+  opaque
+    | z x b ->
+      elim (
+        | (b : nat) -> equal z x = b -> occurs z (choose b ic (app (kc, var x))) = 0
+      ) (| e -> omega (e)) (| c r e -> refl) b
+
+// [z] m has no z.
+let {pub} fresh : ∀ (z : nat) (m : term) -> occurs z (lam z m) = 0 := opaque
+  | z m ->
+    elim (| (m : term) -> occurs z (lam z m) = 0) refl refl (
+      | (x : nat) -> unseen z x (equal z x) refl
+    ) (
+      | (p : (term, term)) (f : occurs z (lam z p.0) = 0)
+        (g : occurs z (lam z p.1) = 0) -> omega (f, g)
+    ) m
+
+let picked :
+  ∀ (b x : nat) (n : term) ->
+    runs (app (choose b ic (app (kc, var x)), n)) (choose b n (var x)) := opaque
+      | b x n ->
+        elim (
+          | (b : nat) ->
+            runs (app (choose b ic (app (kc, var x)), n)) (choose b n (var x))
+        ) (one (app (app (kc, var x), n)) (var x) k_red) (| c r -> ic_runs n) b
+
+// Combinatory completeness: [z] m applied to n runs to m with n in place of z
+// (`SKI.Polynomial.elimVar_correct`).
+let {pub} complete :
+  ∀ (z : nat) (m n : term) -> runs (app (lam z m, n)) (subst z n m) := opaque
+    | z m n ->
+      elim (
+        | (m : term) -> runs (app (lam z m, n)) (subst z n m)
+      ) (one (app (app (kc, sc), n)) sc k_red) (one (app (app (kc, kc), n)) kc k_red) (
+        | (x : nat) -> picked (equal z x) x n
+      ) (
+        | (p : (term, term)) (f : runs (app (lam z p.0, n)) (subst z n p.0))
+          (g : runs (app (lam z p.1, n)) (subst z n p.1)) ->
+            s_runs (lam z p.0) (lam z p.1) n (subst z n p.0) (subst z n p.1) f g
+      ) m
+
+// A step stays a step when a term replaces a variable on both sides.
+let {pub} red_subst :
+  ∀ (z : nat) (n x y : term) -> red x y -> red (subst z n x) (subst z n y) := opaque
+    | z n x y k ->
+      elim (
+        | (x y : term) (k : red x y) -> red (subst z n x) (subst z n y)
+      ) (| {x y : term} -> k_red) (| {x y w : term} -> s_red) (
+        | {x w y : term} (l : red x w) (h : red (subst z n x) (subst z n w)) -> on_fun h
+      ) (
+        | {x y w : term} (l : red y w) (h : red (subst z n y) (subst z n w)) -> on_arg h
+      ) k
+
+let {pub} runs_subst :
+  ∀ (z : nat) (n x y : term) -> runs x y -> runs (subst z n x) (subst z n y) :=
+  | z n -> lifted (subst z n) (red_subst z n)
+
+// Turing's Theta is A A with A = [x] [y] y (x x y), for x = 0 and y = 1.
+let body : term -> term :=
+  | x -> app (var 1, app (app (x, x), var 1))
+
+let {pub} turing_half : term := lam 0 (lam 1 (body (var 0)))
+
+let {pub} turing : term := app (turing_half, turing_half)
+
+// A applied to the variables 7 and 8 runs to 8 (7 7 8).
+let applied :
+  runs (app (app (turing_half, var 7), var 8)) (subst 1 (var 8) (body (var 7))) :=
+  chain (
+    app (app (turing_half, var 7), var 8)
+  ) (app (lam 1 (body (var 7)), var 8)) (subst 1 (var 8) (body (var 7))) (
+    runs_left (app (turing_half, var 7)) (lam 1 (body (var 7))) (var 8) (
+      complete 0 (lam 1 (body (var 0))) (var 7)
+    )
+  ) (complete 1 (body (var 7)) (var 8))
+
+// Theta f runs to f (Theta f) for every term f (`SKI.Th_correct` of Cslib).
+let {pub} fixed_point :
+  ∀ (f : term) -> runs (app (turing, f)) (app (f, app (turing, f))) :=
+  | f ->
+    runs_subst 8 f (app (turing, var 8)) (app (var 8, app (turing, var 8))) (
+      runs_subst 7 turing_half (
+        app (app (turing_half, var 7), var 8)
+      ) (subst 1 (var 8) (body (var 7))) applied
+    )
+
+// Parallel steps (Tait and Martin-Lof, `SKI.ParallelReduction`): any set of redexes
+// at once. Two of them from a term can always be joined by one more each, which single
+// steps cannot, since a step can copy a redex.
+let {pub} par : term -> term -> type 0 := (
+  | p_s : par sc sc
+  | p_k : par kc kc
+  | p_var   {n : nat} : par (var n) (var n)
+  | p_app   {x w y v : term} (par x w, par y v) : par (app (x, y)) (app (w, v))
+  | p_k_red {x w y : term} (par x w) : par (app (app (kc, x), y)) w
+  | p_s_red {x w y v z u : term} (par x w, par y v, par z u) :
+    par (app (app (app (sc, x), y), z)) (app (app (w, u), app (v, u)))
+)
+
+let {pub} par_refl : ∀ (x : term) -> par x x := opaque
+  | x ->
+    elim (| (x : term) -> par x x) p_s p_k (| (n : nat) -> p_var) (
+      | (p : (term, term)) (f : par p.0 p.0) (g : par p.1 p.1) -> p_app (f, g)
+    ) x
+
+let {pub} red_par : ∀ (x y : term) -> red x y -> par x y := opaque
+  | x y k ->
+    elim (
+      | (x y : term) (k : red x y) -> par x y
+    ) (| {x y : term} -> p_k_red (par_refl x)) (
+      | {x y z : term} -> p_s_red (par_refl x, par_refl y, par_refl z)
+    ) (| {x w y : term} (l : red x w) (h : par x w) -> p_app (h, par_refl y)) (
+      | {x y w : term} (l : red y w) (h : par y w) -> p_app (par_refl x, h)
+    ) k
+
+let {pub} par_runs : ∀ (x y : term) -> par x y -> runs x y := opaque
+  | x y h ->
+    elim (| (x y : term) (h : par x y) -> runs x y) stay stay (| {n : nat} -> stay) (
+      | {x w y v : term} (p : (par x w, par y v)) (f : runs x w) (g : runs y v) ->
+        runs_app x w y v f g
+    ) (
+      | {x w y : term} (l : par x w) (f : runs x w) ->
+        chain (app (app (kc, x), y)) x w (one (app (app (kc, x), y)) x k_red) f
+    ) (
+      | {x w y v z u : term} (p : (par x w, par y v, par z u)) (f : runs x w)
+        (g : runs y v) (h : runs z u) ->
+          s_runs x y z (app (w, u)) (app (v, u)) (runs_app x w z u f h) (
+            runs_app y v z u g h
+          )
+    ) h
+
+// The three rules that give a parallel step from p q to n.
+let {pub} by_args : term -> term -> term -> type 0 :=
+  | p q n -> (w : term, v : term, n = app (w, v), par p w, par q v)
+
+let {pub} by_k : term -> term -> type 0 :=
+  | p n -> (x : term, p = app (kc, x), par x n)
+
+let {pub} by_s : term -> term -> term -> type 0 :=
+  | p q n -> (
+    x : term,
+    y : term,
+    w : term,
+    v : term,
+    u : term,
+    p = app (app (sc, x), y),
+    n = app (app (w, u), app (v, u)),
+    par x w,
+    par y v,
+    par q u,
+  )
+
+// What a parallel step from m can give: an atom itself, or one of the three rules.
+let {pub} results : term -> term -> type 0 := elim (
+  | (m : term) -> term -> type 0
+) (| (n : term) -> n = sc) (| (n : term) -> n = kc) (
+  | (x : nat) (n : term) -> n = var x
+) (
+  | (p : (term, term)) (f g : term -> type 0) (n : term) ->
+    or (by_args p.0 p.1 n) (or (by_k p.0 n) (by_s p.0 p.1 n))
+)
+
+let {pub} invert : ∀ (m n : term) -> par m n -> results m n := opaque
+  | m n h ->
+    elim (| (m n : term) (h : par m n) -> results m n) refl refl (| {x : nat} -> refl) (
+      | {x w y v : term} (p : (par x w, par y v)) (f : results x w) (g : results y v) ->
+        left (w, v, refl, p.0, p.1)
+    ) (| {x w y : term} (l : par x w) (f : results x w) -> right (left (x, refl, l))) (
+      | {x w y v z u : term} (p : (par x w, par y v, par z u)) (f : results x w)
+        (g : results y v) (e : results z u) ->
+          right (right (x, y, w, v, u, refl, refl, p.0, p.1.0, p.1.1))
+    ) h
+
+let along : ∀ (p : term -> type 0) (x y : term) -> x = y -> p x -> p y := opaque
+  | p x y e h -> elim (| (z : term) (q : x = z) -> p z) h e
+
+let moved : ∀ (n m w : term) -> n = m -> par m w -> par n w :=
+  | n m w e h -> along (| (t : term) -> par t w) m n (symm e) h
+
+// Holds for S, K and the variables, and fails for an application.
+let atom : term -> type 0 := elim (
+  | (t : term) -> type 0
+) (0 ≤ 0) (0 ≤ 0) (| (n : nat) -> 0 ≤ 0) (| (p : (term, term)) (f g : type 0) -> void)
+
+// Holds for S alone.
+let is_s : term -> type 0 := elim (
+  | (t : term) -> type 0
+) (0 ≤ 0) void (| (n : nat) -> void) (| (p : (term, term)) (f g : type 0) -> void)
+
+let fun_part : term -> term := elim (| (t : term) -> term) sc kc (
+  | (n : nat) -> var n
+) (| (p : (term, term)) (f g : term) -> p.0)
+
+let arg_part : term -> term := elim (| (t : term) -> term) sc kc (
+  | (n : nat) -> var n
+) (| (p : (term, term)) (f g : term) -> p.1)
+
+// A parallel step from c x that keeps c.
+let keeps : term -> term -> term -> type 0 :=
+  | c x n -> (w : term, n = app (c, w), par x w)
+
+// c x for an atom c is no redex, so a parallel step from it keeps c.
+let par_atom_one :
+  ∀ (c x n : term) ->
+    atom c -> (∀ (w : term) -> par c w -> w = c) -> par (app (c, x)) n -> keeps c x n :=
+  opaque
+    | c x n a s h ->
+      by_cases (keeps c x n) (invert (app (c, x)) n h) (
+        | (b : by_args c x n) -> (
+          b.1.0,
+          trans b.1.1.0 (cong (| (t : term) -> app (t, b.1.0)) (s b.0 b.1.1.1.0)),
+          b.1.1.1.1,
+        )
+      ) (
+        | r ->
+          by_cases (keeps c x n) r (
+            | (b : by_k c n) ->
+              absurd (keeps c x n) (along atom c (app (kc, b.0)) b.1.0 a)
+          ) (
+            | (b : by_s c x n) ->
+              absurd (keeps c x n) (
+                along atom c (app (app (sc, b.0), b.1.0)) b.1.1.1.1.1.0 a
+              )
+          )
+      )
+
+let par_s_one : ∀ (x n : term) -> par (app (sc, x)) n -> keeps sc x n :=
+  | x n h -> par_atom_one sc x n refl (| (w : term) (k : par sc w) -> invert sc w k) h
+
+let par_k_one : ∀ (x n : term) -> par (app (kc, x)) n -> keeps kc x n :=
+  | x n h -> par_atom_one kc x n refl (| (w : term) (k : par kc w) -> invert kc w k) h
+
+// A parallel step from S x y that keeps S.
+let s_two : term -> term -> term -> type 0 :=
+  | x y n -> (w : term, v : term, n = app (app (sc, w), v), par x w, par y v)
+
+// Neither is S x y a redex.
+let par_s_two : ∀ (x y n : term) -> par (app (app (sc, x), y)) n -> s_two x y n :=
+  opaque
+    | x y n h ->
+      by_cases (s_two x y n) (invert (app (app (sc, x), y)) n h) (
+        | (b : by_args (app (sc, x)) y n) -> (
+          (par_s_one x b.0 b.1.1.1.0).0,
+          b.1.0,
+          trans b.1.1.0 (
+            cong (| (t : term) -> app (t, b.1.0)) (par_s_one x b.0 b.1.1.1.0).1.0
+          ),
+          (par_s_one x b.0 b.1.1.1.0).1.1,
+          b.1.1.1.1,
+        )
+      ) (
+        | r ->
+          by_cases (s_two x y n) r (
+            | (b : by_k (app (sc, x)) n) ->
+              absurd (s_two x y n) (along is_s sc kc (cong fun_part b.1.0) refl)
+          ) (
+            | (b : by_s (app (sc, x)) y n) ->
+              absurd (s_two x y n) (
+                along atom sc (app (sc, b.0)) (cong fun_part b.1.1.1.1.1.0) refl
+              )
+          )
+      )
+
+// n and o meet after one parallel step each.
+let {pub} joins_at : term -> term -> type 0 :=
+  | n o -> (w : term, par n w, par o w)
+
+let {pub} meet : term -> type 0 :=
+  | m -> ∀ (n o : term) -> par m n -> par m o -> joins_at n o
+
+// The claim for a term and each of its subterms.
+let meets : term -> type 0 := elim (| (m : term) -> type 0) (meet sc) (meet kc) (
+  | (x : nat) -> meet (var x)
+) (| (p : (term, term)) (f g : type 0) -> (meet (app p), f, g))
+
+let met : ∀ (m : term) -> meets m -> meet m := opaque
+  | m ->
+    elim (
+      | (m : term) -> meets m -> meet m
+    ) (| (h : meet sc) -> h) (| (h : meet kc) -> h) (
+      | (x : nat) (h : meet (var x)) -> h
+    ) (
+      | (p : (term, term)) (f : meets p.0 -> meet p.0) (g : meets p.1 -> meet p.1)
+        (h : meets (app p)) -> h.0
+    ) m
+
+let swapped : ∀ (n o : term) -> joins_at n o -> joins_at o n :=
+  | n o j -> (j.0, j.1.1, j.1.0)
+
+let args_join :
+  ∀ (n o w1 v1 w2 v2 : term) ->
+    n = app (w1, v1) -> o = app (w2, v2) -> joins_at w1 w2 -> joins_at v1 v2 ->
+    joins_at n o :=
+  | n o w1 v1 w2 v2 e f j k -> (
+    app (j.0, k.0),
+    moved n (app (w1, v1)) (app (j.0, k.0)) e (p_app (j.1.0, k.1.0)),
+    moved o (app (w2, v2)) (app (j.0, k.0)) f (p_app (j.1.1, k.1.1)),
+  )
+
+// Both sides of S x y z after its step.
+let spread_join :
+  ∀ (n o w1 v1 u1 w2 v2 u2 : term) ->
+    joins_at w1 w2 -> joins_at v1 v2 -> joins_at u1 u2 ->
+    n = app (app (w1, u1), app (v1, u1)) -> o = app (app (w2, u2), app (v2, u2)) ->
+    joins_at n o :=
+  | n o w1 v1 u1 w2 v2 u2 j k l e f ->
+    args_join n o (app (w1, u1)) (app (v1, u1)) (app (w2, u2)) (app (v2, u2)) e f (
+      args_join (app (w1, u1)) (app (w2, u2)) w1 u1 w2 u2 refl refl j l
+    ) (args_join (app (v1, u1)) (app (v2, u2)) v1 u1 v2 u2 refl refl k l)
+
+// One side kept K x, and the other took the step of K.
+let arg_k_at :
+  ∀ (n o x w1 v1 : term) ->
+    n = app (w1, v1) -> keeps kc x w1 -> meet x -> par x o -> joins_at n o :=
+  | n o x w1 v1 e k m l -> (
+    (m k.0 o k.1.1 l).0,
+    moved n (app (app (kc, k.0), v1)) (m k.0 o k.1.1 l).0 (
+      trans e (cong (| (t : term) -> app (t, v1)) k.1.0)
+    ) (p_k_red (m k.0 o k.1.1 l).1.0),
+    (m k.0 o k.1.1 l).1.1,
+  )
+
+let arg_k :
+  ∀ (p q n o : term) -> meets p -> by_args p q n -> by_k p o -> joins_at n o :=
+  | p q n o h a b ->
+    arg_k_at n o b.0 a.0 a.1.0 a.1.1.0 (
+      par_k_one b.0 a.0 (
+        along (| (t : term) -> par t a.0) p (app (kc, b.0)) b.1.0 a.1.1.1.0
+      )
+    ) (met b.0 (along meets p (app (kc, b.0)) b.1.0 h).1.1) b.1.1
+
+// One side kept S x y, and the other took the step of S.
+let arg_s_at :
+  ∀ (n o x y g h u w1 v1 : term) ->
+    n = app (w1, v1) -> s_two x y w1 -> meet x -> meet y -> joins_at v1 u -> par x g ->
+    par y h -> o = app (app (g, u), app (h, u)) -> joins_at n o :=
+  | n o x y g h u w1 v1 e s mx my j px py f -> (
+    app (app ((mx s.0 g s.1.1.1.0 px).0, j.0), app ((my s.1.0 h s.1.1.1.1 py).0, j.0)),
+    moved n (app (app (app (sc, s.0), s.1.0), v1)) (
+      app (app ((mx s.0 g s.1.1.1.0 px).0, j.0), app ((my s.1.0 h s.1.1.1.1 py).0, j.0))
+    ) (trans e (cong (| (t : term) -> app (t, v1)) s.1.1.0)) (
+      p_s_red ((mx s.0 g s.1.1.1.0 px).1.0, (my s.1.0 h s.1.1.1.1 py).1.0, j.1.0)
+    ),
+    moved o (app (app (g, u), app (h, u))) (
+      app (app ((mx s.0 g s.1.1.1.0 px).0, j.0), app ((my s.1.0 h s.1.1.1.1 py).0, j.0))
+    ) f (
+      p_app (
+        p_app ((mx s.0 g s.1.1.1.0 px).1.1, j.1.1),
+        p_app ((my s.1.0 h s.1.1.1.1 py).1.1, j.1.1),
+      )
+    ),
+  )
+
+let arg_s :
+  ∀ (p q n o : term) ->
+    meets p -> meet q -> by_args p q n -> by_s p q o -> joins_at n o :=
+  | p q n o h mq a c ->
+    arg_s_at n o c.0 c.1.0 c.1.1.0 c.1.1.1.0 c.1.1.1.1.0 a.0 a.1.0 a.1.1.0 (
+      par_s_two c.0 c.1.0 a.0 (
+        along (| (t : term) -> par t a.0) p (
+          app (app (sc, c.0), c.1.0)
+        ) c.1.1.1.1.1.0 a.1.1.1.0
+      )
+    ) (
+      met c.0 (along meets p (app (app (sc, c.0), c.1.0)) c.1.1.1.1.1.0 h).1.0.1.1
+    ) (
+      met c.1.0 (along meets p (app (app (sc, c.0), c.1.0)) c.1.1.1.1.1.0 h).1.1
+    ) (
+      mq a.1.0 c.1.1.1.1.0 a.1.1.1.1 c.1.1.1.1.1.1.1.1.1
+    ) c.1.1.1.1.1.1.1.0 c.1.1.1.1.1.1.1.1.0 c.1.1.1.1.1.1.0
+
+// Both sides took the step of K on the same K x.
+let k_k : ∀ (p n o : term) -> meets p -> by_k p n -> by_k p o -> joins_at n o :=
+  | p n o h b d ->
+    met b.0 (along meets p (app (kc, b.0)) b.1.0 h).1.1 n o b.1.1 (
+      along (| (t : term) -> par t o) d.0 b.0 (
+        symm (cong arg_part (trans (symm b.1.0) d.1.0))
+      ) d.1.1
+    )
+
+// Both sides took the step of S on the same S x y z.
+let s_s :
+  ∀ (p q n o : term) -> meets p -> meet q -> by_s p q n -> by_s p q o -> joins_at n o :=
+  | p q n o h mq c d ->
+    spread_join n o c.1.1.0 c.1.1.1.0 c.1.1.1.1.0 d.1.1.0 d.1.1.1.0 d.1.1.1.1.0 (
+      met c.0 (
+        along meets p (app (app (sc, c.0), c.1.0)) c.1.1.1.1.1.0 h
+      ).1.0.1.1 c.1.1.0 d.1.1.0 c.1.1.1.1.1.1.1.0 (
+        along (| (t : term) -> par t d.1.1.0) d.0 c.0 (
+          symm (
+            cong arg_part (cong fun_part (trans (symm c.1.1.1.1.1.0) d.1.1.1.1.1.0))
+          )
+        ) d.1.1.1.1.1.1.1.0
+      )
+    ) (
+      met c.1.0 (
+        along meets p (app (app (sc, c.0), c.1.0)) c.1.1.1.1.1.0 h
+      ).1.1 c.1.1.1.0 d.1.1.1.0 c.1.1.1.1.1.1.1.1.0 (
+        along (| (t : term) -> par t d.1.1.1.0) d.1.0 c.1.0 (
+          symm (cong arg_part (trans (symm c.1.1.1.1.1.0) d.1.1.1.1.1.0))
+        ) d.1.1.1.1.1.1.1.1.0
+      )
+    ) (
+      mq c.1.1.1.1.0 d.1.1.1.1.0 c.1.1.1.1.1.1.1.1.1 d.1.1.1.1.1.1.1.1.1
+    ) c.1.1.1.1.1.1.0 d.1.1.1.1.1.1.0
+
+// K x is not S x y.
+let k_not_s : ∀ (p q n o : term) -> by_k p n -> by_s p q o -> void :=
+  | p q n o b c ->
+    along atom kc (app (sc, c.0)) (
+      cong fun_part (trans (symm b.1.0) c.1.1.1.1.1.0)
+    ) refl
+
+let first_args :
+  ∀ (p q n o : term) ->
+    meets p -> meets q -> by_args p q n -> results (app (p, q)) o -> joins_at n o :=
+  | p q n o h g a r ->
+    by_cases (joins_at n o) r (
+      | (b : by_args p q o) ->
+        args_join n o a.0 a.1.0 b.0 b.1.0 a.1.1.0 b.1.1.0 (
+          met p h a.0 b.0 a.1.1.1.0 b.1.1.1.0
+        ) (met q g a.1.0 b.1.0 a.1.1.1.1 b.1.1.1.1)
+    ) (
+      | t ->
+        by_cases (joins_at n o) t (| (b : by_k p o) -> arg_k p q n o h a b) (
+          | (c : by_s p q o) -> arg_s p q n o h (met q g) a c
+        )
+    )
+
+let first_k :
+  ∀ (p q n o : term) -> meets p -> by_k p n -> results (app (p, q)) o -> joins_at n o :=
+  | p q n o h b r ->
+    by_cases (joins_at n o) r (
+      | (a : by_args p q o) -> swapped o n (arg_k p q o n h a b)
+    ) (
+      | t ->
+        by_cases (joins_at n o) t (| (d : by_k p o) -> k_k p n o h b d) (
+          | (c : by_s p q o) -> absurd (joins_at n o) (k_not_s p q n o b c)
+        )
+    )
+
+let first_s :
+  ∀ (p q n o : term) ->
+    meets p -> meets q -> by_s p q n -> results (app (p, q)) o -> joins_at n o :=
+  | p q n o h g c r ->
+    by_cases (joins_at n o) r (
+      | (a : by_args p q o) -> swapped o n (arg_s p q o n h (met q g) a c)
+    ) (
+      | t ->
+        by_cases (joins_at n o) t (
+          | (b : by_k p o) -> absurd (joins_at n o) (k_not_s p q o n b c)
+        ) (| (d : by_s p q o) -> s_s p q n o h (met q g) c d)
+    )
+
+let app_meet : ∀ (p q : term) -> meets p -> meets q -> meet (app (p, q)) :=
+  | p q h g n o k l ->
+    by_cases (joins_at n o) (invert (app (p, q)) n k) (
+      | (a : by_args p q n) -> first_args p q n o h g a (invert (app (p, q)) o l)
+    ) (
+      | t ->
+        by_cases (joins_at n o) t (
+          | (b : by_k p n) -> first_k p q n o h b (invert (app (p, q)) o l)
+        ) (| (c : by_s p q n) -> first_s p q n o h g c (invert (app (p, q)) o l))
+    )
+
+let atom_meet :
+  ∀ (c : term) -> par c c -> (∀ (w : term) -> par c w -> w = c) -> meet c :=
+  | c z s n o k l -> (c, moved n c c (s n k) z, moved o c c (s o l) z)
+
+let all_meet : ∀ (m : term) -> meets m := opaque
+  | m ->
+    elim (| (m : term) -> meets m) (atom_meet sc p_s (| w k -> invert sc w k)) (
+      atom_meet kc p_k (| w k -> invert kc w k)
+    ) (| (x : nat) -> atom_meet (var x) p_var (| w k -> invert (var x) w k)) (
+      | (p : (term, term)) (f : meets p.0) (g : meets p.1) -> (
+        app_meet p.0 p.1 f g,
+        f,
+        g,
+      )
+    ) m
+
+// Two parallel steps from a term meet again (`SKI.parallelReduction_diamond`).
+let {pub} par_diamond :
+  ∀ (m n o : term) -> par m n -> par m o -> (w : term, par n w, par o w) :=
+  | m -> met m (all_meet m)
+
+let runs_par : ∀ (x y : term) -> runs x y -> steps term par x y := opaque
+  | x y s ->
+    elim (
+      | (x y : term) (s : steps term red x y) -> steps term par x y
+    ) (| {x : term} -> stay) (
+      | {x v y : term} (p : (steps term red x v, red v y)) (h : steps term par x v) ->
+        tail (h, red_par v y p.1)
+    ) s
+
+let par_steps_runs : ∀ (x y : term) -> steps term par x y -> runs x y := opaque
+  | x y s ->
+    elim (| (x y : term) (s : steps term par x y) -> runs x y) (| {x : term} -> stay) (
+      | {x v y : term} (p : (steps term par x v, par v y)) (h : runs x v) ->
+        chain x v y h (par_runs v y p.1)
+    ) s
+
+let carried : ∀ (y z : term) -> joins term par y z -> joins term red y z :=
+  | y z j -> (j.0, par_steps_runs y j.0 j.1.0, par_steps_runs z j.0 j.1.1)
+
+// The theorem of Church and Rosser for combinatory logic (`SKI.MRed.diamond`): two
+// runs from a term meet again. So a term has at most one normal form.
+let {pub} church_rosser : confluent term red :=
+  | x y z s t ->
+    carried y z (diamond term par par_diamond x y z (runs_par x y s) (runs_par x z t))
+
+let no_step : ∀ (x y : term) -> red x y -> atom x -> void := opaque
+  | x y k ->
+    elim (
+      | (x y : term) (k : red x y) -> atom x -> void
+    ) (| {x y : term} (h : void) -> h) (| {x y z : term} (h : void) -> h) (
+      | {x w y : term} (l : red x w) (r : atom x -> void) (h : void) -> h
+    ) (| {x y w : term} (l : red y w) (r : atom y -> void) (h : void) -> h) k
+
+// An atom takes no step, so it runs only to itself.
+let stays : ∀ (c y : term) -> atom c -> runs c y -> c = y :=
+  | c y a s -> rests term red c y (| w k -> no_step c w k a) s
+
+let apart : joins term red sc kc -> void :=
+  | j ->
+    along is_s sc kc (
+      trans (stays sc j.0 refl j.1.0) (symm (stays kc j.0 refl j.1.1))
+    ) refl
+
+// So S and K are not convertible: combinatory logic is consistent.
+let {pub} consistent : converts term red sc kc -> void :=
+  | v -> apart (equal_joins term red church_rosser sc kc v)
