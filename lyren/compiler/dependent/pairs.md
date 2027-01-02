@@ -178,7 +178,7 @@ actual ellipsis the printer follows equally labelled pairs to their last
 component. It compares calls, projections and the two visible fields of
 a pair in print order. A shared sum or constructor name costs one node.
 For example, in `r t (app (k, x)) w` and `r t (app (k, y)) w` the
-[comparison](../../../tests/compiler/evidence/rows.lyr) passes the
+[comparison](../../../tests/compiler/evidence/places.lyr) passes the
 common type `t` and constructors `app` and `k` to reach `x` and `y`.
 Only a difference found within the budget prompts another preview
 of the last component on both sides. The enclosing keys count
