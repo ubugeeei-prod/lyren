@@ -469,29 +469,43 @@ let mark_offload : bytes -> u32 -> u32 -> u32 :=
       | false -> mark_offload b (next_sibling b node) header
 
 // A type of its own is the one of its declaration. So the signature of status says that
-// it is the one of env.core.abi, which chapter 35 asks for in the place of an error.
-let keep_status_origin : bytes -> u32 -> u32 -> u32 -> u32 :=
+// it is the one of env.core.abi, which chapter 35 asks for in the place of an error, and
+// that of entry that it is the address of code in env.std.ptr.code.
+let keep_foreign_origin : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b path first header -> match node_kind b path = tree_select with
     | false -> 0
     | true  -> (
       let above := first_child b path;
-      match true with
-        | _ when opposite (leads_to_core b above) -> 0
-        | _ when spells_short b (next_sibling b above) 3 (packed 97 98 105 0) ->
-          mark_status b first header
-        | _                                                                   -> 0
+      let last  := next_sibling b above;
+      match last with
+        | _ when leads_to_core b above -> match spells_one b last "abi " 0 with
+          | true  -> mark_signature b first header "status " declaration_status
+          | false -> 0
+        | _ when opposite (spells_one b last "code " 0) -> 0
+        | _ when leads_to_pointers b above ->
+          mark_signature b first header "entry " declaration_entry
+        | _                                -> 0
     )
 
-let mark_status : bytes -> u32 -> u32 -> u32 :=
-  | b node header -> match node = header with
+// Whether the path in front of a module is env.std.ptr.
+let leads_to_pointers : bytes -> u32 -> bool :=
+  | b above -> (
+    let origin := first_child b above;
+    match first_part b origin 3 (packed 115 116 100 0) with
+      | true  -> spells_one b (next_sibling b origin) "ptr " 0
+      | false -> false
+  )
+
+let mark_signature : bytes -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | b node header word mark -> match node = header with
     | true  -> 0
     | false -> (
       let name := bound_pattern b node;
       let sign := next_sibling b name;
-      match spells_one b name "status " 0 with
-        | false -> mark_status b (next_sibling b node) header
+      match spells_one b name word 0 with
+        | false -> mark_signature b (next_sibling b node) header word mark
         | true  -> match node_kind b sign = tree_signature with
-          | true  -> put (b, sign + 1, declaration_status)
+          | true  -> put (b, sign + 1, mark)
           | false -> 0
     )
 
@@ -506,7 +520,7 @@ let link_modules : bytes -> bytes -> u32 -> u32 :=
       let _      := link_module b l first header (row_module row);
       let _      := keep_gpu_origin      b path first header;
       let _      := keep_gradient_origin b path first header;
-      let _      := keep_status_origin   b path first header;
+      let _      := keep_foreign_origin  b path first header;
       let _      := match first_of_path b l row with
         | true  -> mark_linked b header
         | false -> mark_misplaced b (first_child b header);

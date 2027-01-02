@@ -14,7 +14,8 @@ while `packed` or `c` around one is `unsupported type`.
 
 The fields of `layout c t` must be ones that
 [chapter 35](../.x/spec/35-abi.md#native) permits in a C record: integers
-of 8, 16, 32 and 64 bits, `f32`, `f64`, thin pointers, `new t` over one of
+of 8, 16, 32 and 64 bits, `f32`, `f64`, thin pointers, an [entry](../std/code.md) of
+env.std.ptr.code, which is a pointer to a function, `new t` over one of
 these and records under `layout c`. A field of any other type, as a `bool`,
 whose place a `u8` takes there, an option, a text, a sum, a plain record or
 a packed one, is rejected at its type. No chapter says whether a pointer to
