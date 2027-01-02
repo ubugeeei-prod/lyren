@@ -21,7 +21,10 @@ let pending_guard  := 65536
 
 let duties_pending := 152940
 
-let duties_around  := 152944
+// Whether a construction in the default at hand ran one that gives back a payload.
+let payload_made  := 152936
+
+let duties_around := 152944
 
 let is_linear : bytes -> u32 -> bool :=
   | e ty -> type_kind e (resolve e ty) = type_linear
@@ -163,7 +166,7 @@ let bind_linear : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       let ty   := owned_type e subject;
       let _    := bind_payload b e payload ty;
       let _    := mark_type e payload ty;
-      inherit_duty e mark duty_linear
+      inherit_duty e mark duty_new
     )
 
 // A clause value may run once, more often or never. A future owns any linear
@@ -219,6 +222,49 @@ let wait_owned : bytes -> u32 -> u32 :=
     match extra with
       | 0 -> 0
       | _ -> store_word e duties_pending (load_word e duties_pending + extra)
+  )
+
+// A payload that a default gives back is linear, and its field's type does not say so.
+// It waits like a part of a tuple while the later defaults run, unless the default
+// always fails and made none. What a record in the default got in the same way waits
+// too. Only what is new in the default counts for it. Return what to restore.
+let open_default : bytes -> (u32, u32) :=
+  | e -> (
+    let made := load_word e payload_made;
+    let _    := store_word e payload_made 0;
+    (made, age_duty e)
+  )
+
+let wait_default : bytes -> (u32, u32) -> u32 :=
+  | e before -> (
+    let (made, held) := before;
+    let ran   := load_word e payload_made;
+    let _     := store_word e payload_made made;
+    let waits := match holds_new (get (e, carried_duty)) with
+      | true  -> 1
+      | false -> ran;
+    match flow_ended e with
+      | true  -> take_up e held
+      | false -> store_word e duties_pending (load_word e duties_pending + waits)
+  )
+
+// The last byte of a field says that its default gave back what then waited.
+let payload_byte := 3
+
+let note_payload : bytes -> u32 -> u32 -> u32 :=
+  | e field before -> match field with
+    | 0 -> 0
+    | _ when load_word e duties_pending = before -> 0
+    | _                                          -> put (e, field + payload_byte, 1)
+
+// A construction runs the initializer of a field that it leaves out. Return the
+// effects of it.
+let run_default : bytes -> u32 -> u32 :=
+  | e field -> (
+    let _ := match get (e, field + payload_byte) with
+      | 0 -> 0
+      | _ -> store_word e payload_made 1;
+    run_initializer e field
   )
 
 let take_owned : bytes -> bytes -> u32 -> u32 -> bool :=
@@ -356,19 +402,22 @@ let duty_waits : bytes -> u32 -> bool :=
 
 // The body of a declaration, a clause value or a future runs apart from the calls
 // around it.
-let own_duties : bytes -> (u32, u32) :=
+let own_duties : bytes -> (u32, u32, u32, u32) :=
   | e -> (
     let pending := load_word e duties_pending;
     let around  := load_word e duties_around;
     let _       := store_word e duties_pending 0;
     let _       := store_word e duties_around  0;
-    (pending, around)
+    let (made, held) := open_default e;
+    (pending, around, made, held)
   )
 
-let restore_duties : bytes -> (u32, u32) -> u32 :=
+let restore_duties : bytes -> (u32, u32, u32, u32) -> u32 :=
   | e duties -> (
-    let (pending, around) := duties;
+    let (pending, around, made, held) := duties;
     let _ := store_word e duties_pending pending;
+    let _ := store_word e payload_made   made;
+    let _ := renew_duty e held;
     store_word e duties_around around
   )
 

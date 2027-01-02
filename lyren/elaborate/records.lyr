@@ -56,6 +56,7 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
     | name -> (
       let ty   := stated_type b e element;
       let init := field_initializer b element;
+      let owed := load_word e duties_pending;
       // Isolate effects and the group root, keeping earlier fields and parameters.
       // A value can replace an initializer that fails, so it ends no path of the next.
       // It made no value either, whose duty could wait there.
@@ -66,15 +67,13 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
           let _             := store_word e sums_together 0;
           let saved_effects := own_effects e;
           let flow          := own_flow    e;
-          let duty          := get (e, carried_duty);
+          let duty          := open_default e;
           let before        := swap_prompt e (0, 0);
           let around        := open_given e;
           let _             := match check_against b e init ty use_consume with
             | true  -> check_hidden e ty (node_start b init)
             | false -> reject_rule e rule_type (node_start b init);
-          let _ := match flow_ended e with
-            | true  -> take_up e duty
-            | false -> 0;
+          let _ := wait_default e duty;
           let _ := restore_flow e flow;
           // Only groups deferred to an enclosing declaration still have a root.
           let root := load_word e sums_together;
@@ -97,6 +96,7 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
         | false -> 0;
       let at    := node_start b element;
       let field := new_type e type_field element ty 0 at;
+      let _     := note_payload e field owed;
       let _     := match true with
         | _ when field = 0 -> 0
         | _ when word = 0  -> 0
@@ -139,8 +139,10 @@ let fields_kept : bytes -> bytes -> u32 -> u32 -> u32 :=
 let record_type : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e index value -> (
     let _      := store_word e constructor_slot 0;
+    let waits  := load_word e duties_pending;
     let mark   := binding_count e;
     let first  := record_fields b e (record_elements b value) mark 0 0;
+    let _      := store_word e duties_pending waits;
     let _      := fields_kept b e mark first;
     let _      := pop_bindings b e mark;
     let _      := defer b e (declares_record index) first;
@@ -540,7 +542,7 @@ let omitted_effects : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let joined  := match true with
         | _ when 0 < given -> word
         | _ when 0 < field_initializer b element -> (
-          let row := run_initializer e field;
+          let row := run_default e field;
           let _   := note_default_storage e field row at;
           merge_words e word row
         )
@@ -588,10 +590,8 @@ let record_unit : bytes -> bytes -> u32 -> u32 -> (bool, u32) :=
     | 0 -> (true, word)
     | _ -> match field_initializer b (field_element e field) with
       | 0 -> (false, 0)
-      | _ -> (
-        let joined := merge_words e word (run_initializer e field);
-        record_unit b e (next_field e field) joined
-      )
+      | _ ->
+        record_unit b e (next_field e field) (merge_words e word (run_default e field))
 
 // The unit operation of a nominal type: its unit entry, or for a record
 // the empty input when every field has an initializer. Return whether it
