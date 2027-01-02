@@ -8,8 +8,8 @@ writes, and answers with what this host did. The
 the answer.
 
 The test is [plans.test.mjs](../poll/plans.test.mjs). It stands with the tests of the poll
-host, where CI and `./x precheck` look for it. On Linux x86-64 with Node.js 24, from the
-root of the repository:
+host, where CI and `./x precheck` look for it. With Node.js 24 or newer, run these commands
+from the root on Linux x86-64 or Apple silicon:
 
 ```bash
 ./x boot
@@ -17,7 +17,9 @@ node --test tests/compiler/wasm/poll/plans.test.mjs
 ```
 
 Each case prints one line, such as `ABI.WEB.012 adapter rejected abi_signature at 3:20, check
-pass`. Elsewhere the test is skipped, since the first compiler writes the reader for Linux.
+pass`. On Apple silicon the boot supplies `c0_wide` and `darwin_arm64` to build the same
+reader as the first compiler on Linux. Other platforms skip the test before building
+any host. A replay with no plans fails.
 
 ## Steps
 
