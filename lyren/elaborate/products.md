@@ -240,8 +240,9 @@ the generator read a product without a spread:
 | `(..p, x := e)` with the same `p` | `(let b := p.y; (x := e, y := b))` |
 | `point (..p, x := e)` | `(let b := p.y; point (x := e, y := b))` |
 | `(..p, 0)` with `p := (2, 1)` | `(let (a, b) := p; (a, b, 0))` |
+| `(..f (), y := e)` | `(let s := f (); (..s, y := e))` |
 
-No source spells `a` and `b`, the names that the filter gives.
+No source spells `a`, `b` and `s`, the names that the filter gives.
 
 - A component after the spread replaces the one of its label in its place, so nothing
   reads or moves that field of `p`.
@@ -286,8 +287,11 @@ spread of a `held t` is unsupported as well if it moves a field of type `t`, as
 `held (item := h.item, n := 6)` is. A type of its own has no defaults yet: `new (a : u8 := 1,
 b : u8)` is an unsupported type.
 A record, `ref` and `mut` lead to the product, and so does a path as `p.from`.
-Everything else stays an unsupported expression: a value that is no name and no path,
-as in `(..f (), x := 1)`, a pattern without a visible product, a generic value and a
+Another value, as `f ()` in `(..f (), x := 1)`, gets a name in front of the product if
+only numbers and texts stand before the dots, and then its labels come from what `f`
+gives ([TYP.PROD.316 and 317](../.x/tests/types/products/spread_values.lyr)). Everything
+else stays an unsupported expression: such a value behind a component that runs or
+reads something, a spread of a product with a spread, a pattern without a visible product, a generic value and a
 product without labels after a component that runs something.
 The programs in [tests/elaboration/rules/products](../../tests/elaboration/rules/products/filled.lyr)
 show each rule.
