@@ -98,7 +98,8 @@ each object keeps them, since it may hold texts that another object joins.
 - [text_parts.lyr](text_parts.lyr) knows all parts of a text before it asks for the room, so
   each byte is written once. A text in a hole, as in `"[${"${a}:${b}"}]"`, adds its parts to
   those of the outer one, and the digits of a number of at most 64 bits go to
-  [their place](text_digits.lyr) as well. A local that names a text for one later text only
+  [their place](text_digits.lyr) as well, as do the one to four bytes of a
+  [character](text_letters.lyr). A local that names a text for one later text only
   [moves there](text_locals.lyr). Both need that nothing but reads runs in between, so a
   refused room is the only thing that can come later. In a program with an arena each text
   keeps its own request, as the arena counts them.

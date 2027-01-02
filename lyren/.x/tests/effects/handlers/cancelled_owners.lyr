@@ -23,7 +23,8 @@ let spent_before_wait := (
       | s x -> (x, s)
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := use_after_move,
     at := (line := 13, text := "give_turn ();"),
@@ -59,11 +60,14 @@ let spent_behind_wait := (
         (n, spend b)
       )
     """,
-  check := (status := pending, verdict := accept),
+  check := (status := pass, checker := next, verdict := accept),
   execute := (
-    status := pending,
+    status := pass,
     value := "(6, 3)",
-    native := pending,
+    drops := ("spend",),
+    destroys := ("box",),
+    native := pass,
+    heap := "1",
   ),
 )
 
@@ -96,10 +100,290 @@ let held_over_wait := (
         (n, spend b)
       )
     """,
-  check := (status := pending, verdict := accept),
+  check := (status := pass, checker := next, verdict := accept),
   execute := (
-    status := pending,
+    status := pass,
     value := "(6, 3)",
-    native := pending,
+    drops := ("spend",),
+    destroys := ("box",),
+    native := pass,
+    heap := "1",
+  ),
+)
+
+// The pattern of the clause takes the box apart before its first step.
+let opened_by_clause := (
+  id := "EFF.HANDLE.966",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let keep :
+      option (box u32) -> (() -> a / (ask, e)) -> (a, option (box u32)) / async, e :=
+      | (some (box m)) (ask n k) -> (
+        give_turn ();
+        k none (n + m)
+      )
+      | none (ask n k) -> k none n
+      | s x            -> (x, s)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "give_turn ();"),
+    message :=
+      "A cancelled clause has to give this box back. Open it behind this wait.",
+  ),
+)
+
+// An arm is enough, since the clause may wait behind it.
+let opened_by_arm := (
+  id := "EFF.HANDLE.967",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let keep :
+      option (box u32) -> (() -> a / (ask, e)) -> (a, option (box u32)) / async, e :=
+      | s (ask n k) -> (
+        let m := match s with
+          | some (box x) -> x
+          | none         -> 0;
+        give_turn ();
+        k none (n + m)
+      )
+      | s x -> (x, s)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 11, text := "give_turn ();"),
+    message :=
+      "A cancelled clause has to give this box back. Open it behind this wait.",
+  ),
+)
+
+// The operands run from the left, so the call waits behind the use.
+let waiting_argument := (
+  id := "EFF.HANDLE.968",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let slow : () -> u32 / async :=
+      | () -> (
+        give_turn ();
+        1
+      )
+
+    let spend : option (box u32) -> u32 :=
+      | some (box n) -> n
+      | none         -> 0
+
+    let keep :
+      option (box u32) -> (() -> a / (ask, e)) -> (a, option (box u32)) / async, e :=
+      | s (ask n k) -> k none (n + (spend s + slow ()))
+      | s x         -> (x, s)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 17, text := "slow ()"),
+    message := "A cancelled clause cannot give s back. Call spend behind this wait.",
+  ),
+)
+
+// Each input comes back by itself.
+let two_owners_back := (
+  id := "EFF.HANDLE.969",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let spend : option (box u32) -> u32 :=
+      | some (box n) -> n
+      | none         -> 0
+
+    let keep :
+      option (box u32) -> box u32 -> (() -> a / (ask, e)) ->
+        (a, option (box u32), box u32) / async, e :=
+      | s t (ask n k) -> (
+        give_turn ();
+        k s t n
+      )
+      | s t x -> (x, s, t)
+
+    let main : () -> (u32, u32, u32) / async, alloc, fail oom :=
+      | () -> (
+        let (n, b, box c) := with keep (some (box (u32 3))) (box (u32 9))
+          (race (future (ask 4), future (u32 6))).await;
+        (n, spend b, c)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(6, 3, 9)",
+    drops := ("spend", "main",),
+    destroys := ("box", "box",),
+    native := pass,
+    heap := "2",
+  ),
+)
+
+// The next request finds the box in its place, whichever wait was the last one.
+let second_wait := (
+  id := "EFF.HANDLE.970",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let spend : option (box u32) -> u32 :=
+      | some (box n) -> n
+      | none         -> 0
+
+    let held : ref (option (box u32)) -> u32 / async :=
+      | some _ -> (
+        give_turn ();
+        1
+      )
+      | none   -> 0
+
+    let keep :
+      option (box u32) -> (() -> a / (ask, e)) -> (a, option (box u32)) / async, e :=
+      | s (ask n k) -> (
+        give_turn ();
+        let m := held (ref s);
+        k s (n + m)
+      )
+      | s x -> (x, s)
+
+    let work : () -> (u32, u32) / async, ask :=
+      | () -> (
+        let n := (race (future (ask 4), future (u32 6))).await;
+        let m := ask 7;
+        (n, m)
+      )
+
+    let main : () -> (u32, u32, u32) / async, alloc, fail oom :=
+      | () -> (
+        let ((n, m), b) := with keep (some (box (u32 3)))
+          work ();
+        (n, m, spend b)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(6, 8, 3)",
+    drops := ("spend",),
+    destroys := ("box",),
+    native := pass,
+    heap := "1",
+  ),
+)
+
+// The call waits before it takes the owner apart.
+let waiting_call := (
+  id := "EFF.HANDLE.971",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let spend : option (box u32) -> u32 :=
+      | some (box n) -> n
+      | none         -> 0
+
+    let slow_spend : option (box u32) -> u32 / async :=
+      | s -> (
+        give_turn ();
+        spend s
+      )
+
+    let keep :
+      option (box u32) -> (() -> a / (ask, e)) -> (a, option (box u32)) / async, e :=
+      | s (ask n k) -> k none (n + slow_spend s)
+      | s x         -> (x, s)
+
+    let main : () -> (u32, u32) / async, alloc, fail oom :=
+      | () -> (
+        let (n, b) := with keep (some (box (u32 3)))
+          (race (future (ask 4), future (u32 6))).await;
+        (n, spend b)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(6, 3)",
+    drops := ("spend",),
+    destroys := ("box",),
+    native := pass,
+    heap := "1",
+  ),
+)
+
+// A call that gives the owner back does not use it up.
+let handed_through_call := (
+  id := "EFF.HANDLE.972",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let ask : u32 -> u32 / ask
+
+    let spend : option (box u32) -> u32 :=
+      | some (box n) -> n
+      | none         -> 0
+
+    let pass_on : option (box u32) -> u32 -> (option (box u32), u32) / async :=
+      | (some b) n -> (
+        give_turn ();
+        (some b, n + 1)
+      )
+      | none n     -> (none, n)
+
+    let keep :
+      option (box u32) -> (() -> a / (ask, e)) -> (a, option (box u32)) / async, e :=
+      | s (ask n k) -> (
+        let (t, m) := pass_on s n;
+        give_turn ();
+        k t m
+      )
+      | s x -> (x, s)
+
+    let work : () -> (u32, u32) / async, ask :=
+      | () -> (
+        let n := (race (future (ask 4), future (u32 6))).await;
+        let m := ask 7;
+        (n, m)
+      )
+
+    let main : () -> (u32, u32, u32) / async, alloc, fail oom :=
+      | () -> (
+        let ((n, m), b) := with keep (some (box (u32 3)))
+          work ();
+        (n, m, spend b)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(6, 8, 3)",
+    drops := ("spend",),
+    destroys := ("box",),
+    native := pass,
+    heap := "1",
   ),
 )

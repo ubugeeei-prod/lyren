@@ -123,6 +123,12 @@ Nothing, or a proof by the name of the input, behind the arguments:
 - `f i {h := k}` where `k` is a [witness](#decisions) that an arm around the call names.
 - `f 3 {h := positive 2}` for a [lemma](#lemmas) `positive`.
 
+The proof may also stand in front of the arguments or between them, as in
+`f {h := refl} 3` ([RUN.PROG.148 and 150](../.x/tests/evaluation/programs/owner_proofs.lyr)).
+[leading_proofs.lyr](leading_proofs.lyr) moves it behind the last one before the check, if
+the only clause of `f` asks for a proof with this name. Other braces in front of the
+arguments give a type or an index and stay.
+
 What is written stands for itself. A guard around the call does not help `refl`, and a
 proof that does not show the proposition is `rejected type` at its place. Without one the
 prover uses everything that holds at the call, see
@@ -332,7 +338,5 @@ more. No argument proves it yet.
 - A proof other than those of the [list](#what-a-call-gives): `expression` at the proof.
 - A lemma with a signature, as `let positive : (n : nat) -> 0 < n + 1`, `type` at the
   proposition, or with an index in braces, `binder` there.
-- [RUN.PROG.148](../.x/tests/evaluation/programs/proofs.lyr), which opens a `token n` by
-  value. As any `new` of an owner it opens behind a loan only, and the evaluator and the
-  generator do not run a [nominal type with an index](declarations.md) yet. Coda does
-  ([#10255](https://github.com/lyren-lang/lyren/issues/10255)).
+- A proof in front of the arguments where the call gives no other argument, as in
+  `3 |> f {h := refl}`, or where `f` is an input or a local: `expression` at the call.

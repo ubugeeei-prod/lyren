@@ -1,0 +1,100 @@
+// A hole of numerals alone, as in "${6 / 4}", has one text in every run. An exact number
+// with a fraction has no words in the program that the generator writes, so request K puts
+// the text in the place of the numerals, as chapter 14 folds the static parts of a text.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let fold_texts : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v node last -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 3 -> fold_holes b v (first_child b node)
+        | _ -> 0;
+      fold_texts b v (node + 20) last
+    )
+
+let fold_holes : bytes -> bytes -> u32 -> u32 :=
+  | b v hole -> match hole with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let expression := first_child b hole;
+      let _          := match fixed_numeral b v expression with
+        | 0 -> match numerals_alone b expression with
+          | true  -> fold_hole b v hole expression
+          | false -> 0
+        | numeral -> match other_fixed b syntax_node_base with
+          | false -> fold_scaled b v hole expression numeral
+          | true  -> 0;
+      fold_holes b v (next_sibling b hole)
+    )
+
+// A hole of whole numbers keeps them, which the generator writes as digits.
+let fold_hole : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v hole expression -> (
+    let at    := node_start b expression;
+    let value := stage_result b v expression;
+    let ratio := match run_halted v with
+      | true  -> false
+      | false -> match value_kind v value = value_float with
+        | true  -> value_second v value = word_rational
+        | false -> false;
+    match ratio with
+      | false -> 0
+      | true  -> put_folded b v hole (ratio_text v value at) at
+  )
+
+// No frame tells here whether a local is called fixed. So the name may stand nowhere in
+// the unit but in front of its arguments, where nothing binds it.
+let other_fixed : bytes -> u32 -> bool :=
+  | b node -> match node < load_word b 20 with
+    | false -> false
+    | true  -> (
+      let first := first_child b node;
+      let named := match node_kind b node with
+        | 7 -> fixed_among b (next_sibling b first)
+        | _ -> fixed_among b first;
+      match named with
+        | true  -> true
+        | false -> other_fixed b (node + 20)
+    )
+
+let fixed_among : bytes -> u32 -> bool :=
+  | b node -> match node with
+    | 0 -> false
+    | _ when names_fixed b node -> true
+    | _                         -> fixed_among b (next_sibling b node)
+
+let fold_scaled : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v hole expression numeral -> (
+    let at    := node_start b expression;
+    let value := stage_result b v numeral;
+    match run_halted v with
+      | true  -> 0
+      | false -> put_folded b v hole (scaled_text b v expression value at) at
+  )
+
+let put_folded : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v hole text at -> (
+    let literal := match run_halted v with
+      | true  -> 0
+      | false -> literal_of b v at text 0;
+    match literal with
+      | 0 -> 0
+      | _ -> store_word b (hole + 12) literal
+  )
+
+let numerals_alone : bytes -> u32 -> bool :=
+  | b node -> match node_kind b node with
+    | 2 -> true
+    | 6 -> (
+      let left := first_child b node;
+      match numerals_alone b left with
+        | true  -> numerals_alone b (next_sibling b left)
+        | false -> false
+    )
+    | 8 when next_sibling b (first_child b node) = 0 ->
+      numerals_alone b (first_child b node)
+    | _                                              -> numeral_pattern b node

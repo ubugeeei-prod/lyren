@@ -35,7 +35,7 @@ writer](../modules/README.md) lowers [formats.lyr](words/formats.lyr) and
      [quadruple.lyr](quadruple.lyr) ([quotient.lyr](words/quotient.lyr)),
      [fused.lyr](fused.lyr), [roots.lyr](roots.lyr), [lanes.lyr](lanes.lyr)
      ([lanes](operators.md#lanes)).
-  3. *Records, handlers, memory:* [records.lyr](records.lyr), [cells.lyr](cells.lyr),
+  3. *Records, handlers, memory:* [nominals.lyr](nominals.lyr), [records.lyr](records.lyr), [cells.lyr](cells.lyr),
      [updates.lyr](updates.lyr), [exchanges.lyr](exchanges.lyr),
      [empty_places.lyr](empty_places.lyr) ([places.md](places.md)),
      [handlers.lyr](handlers.lyr), [caught_types.lyr](caught_types.lyr) ([several
@@ -166,6 +166,9 @@ Closure and future captures, lending walks, and unsupported cases are in
   (ambiguous untyped numeral heads report unsupported rather than guessing; single-head
   clauses form guarded groups). Resolved `default ()` calls the unit constructor
   directly (else unsupported). Prints as `value retry_count 3`.
+  The constructor of a [type with an
+  index](../elaborate/declarations.md) evaluates each index in front of the content and
+  drops it. `token 2` without the content is unsupported.
 - **Records.** Two-pass construction: explicit fields evaluate left-to-right in caller
   scope, then fields initialize in declaration order seeing only prior fields
   (overridden initializers never run; written field types set numeric widths). Records

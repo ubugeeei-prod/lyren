@@ -62,6 +62,7 @@ let lower_function : bytes -> bytes -> u32 -> u32 :=
     let scope  := task_register g 4;
     let tasks  := task_register g 12;
     let before := part_tasks g;
+    let given  := enter_given g;
     let _      := set_task_register g 4 0;
     let flat   := load_word g generate_flat_words;
     let (noted, flags, outer, node) := enter_failures g 0;
@@ -71,6 +72,7 @@ let lower_function : bytes -> bytes -> u32 -> u32 :=
     let _  := set_task_register g 12 tasks;
     let _  := store_word g generate_flat_words flat;
     let _  := record_failures g index;
+    let _  := leave_given g index given;
     let _  := leave_failures g noted flags outer node;
     let _  := enter_attempt g around;
     ty
@@ -396,6 +398,7 @@ let emit_function : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let _      := store_word g generate_flat_words (words - deeper);
     let _      := begin_pauses g words;
     let _      := ask_room g (node_start b body);
+    let _      := take_scope g index (node_start b body);
     let _      := store_word g gen_tail_at (last_step b body);
     let _      := keep_inputs g b floor own_in first body;
     let _      := open_destructor_inputs g b floor (local_count g);
@@ -407,6 +410,7 @@ let emit_function : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | false -> mark_tail g b body 1;
     let _ := bind_captured g b (captured_literal g b index) first body;
     let (raw_ty, raw_op) := lower g b body;
+    let _       := note_given_tasks g b (node_start b body);
     let written := load_word g gen_result_type_at;
     let (ty, operand) := match generation_verdict g with
       | fault when 0 < fault -> (raw_ty, raw_op)
@@ -482,10 +486,10 @@ let lower_functions : bytes -> bytes -> u32 -> u32 :=
 
 // The first line of the program. Whoever joins it with its runtime adds
 // runtime_floats.lyr when the line says with floats, workers.files when it says
-// workers, and for a test that asks the
-// host interpret/record.lyr and test_host.lyr when it ends in with host. A
-// second line marks the subset that poll can answer. In a user's program
-// it says whether a run can touch or wait for what is outside of it.
+// workers, and for a test that asks the host interpret/record.lyr, test_host.lyr and
+// its lines when it ends in with host, see runtime.md. A second line marks the subset
+// that poll can answer. In a user's program it says whether a run can touch or wait
+// for what is outside of it.
 let emit_title : bytes -> ending -> u32 :=
   | g last -> (
     let _      := emit_text g "// Generated from a full-dialect unit";
@@ -524,6 +528,15 @@ let reads_record : bytes -> ending -> bool :=
   | g last -> match last with
     | program_ended _ -> false
     | _               -> 0 < load_word g generate_asks
+
+// What stands before the end of give_turn. In a test whose record may have a live line
+// that may let the task wait longer, see test_lines.lyr.
+let turn_over : bytes -> ending -> bytes :=
+  | g last -> match reads_record g last with
+    | false -> ""
+    | true  -> match pause_register g net_register with
+      | 0 -> ""
+      | _ -> "match live_turn m w with | true -> (3, 0, 0) | false -> "
 
 // Lower the unit from the loaded tables, see taken.lyr for a second run. What follows from
 // the tables behind the last run is left to next_finish, see finish.lyr.
@@ -582,7 +595,7 @@ let lower_loaded : bytes -> bytes -> ending -> u32 :=
           | _                          -> 0;
         let _ := emit_map g b last;
         let _ := lower_functions g b 0;
-        let _ := emit_resumes g b;
+        let _ := emit_resumes g b (turn_over g last);
         lower_tables g b
       );
     next

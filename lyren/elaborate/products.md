@@ -196,6 +196,51 @@ bound inside the tuple is unsupported. So are writing or exclusively
 borrowing a label that another component uses, exclusively borrowing a
 dependent component, and destructuring a `mut` loan of a dependent product.
 
+## A field that gives a length
+
+```lyren full
+let env.core.(
+  array.(array),
+  mem.(ref),
+  num.(u32),
+)
+
+let row := (
+  size  : u32,
+  items : array u32 size,
+)
+
+let last : ref row -> u32 :=
+  | (size := n, items := xs) when 0 < n -> xs[n - 1]
+  | _                                   -> 0
+
+let main :=
+  | () -> last (row (size := 2, items := [3, 4]))
+```
+
+[own_lengths.lyr](own_lengths.lyr) gives such a field a number of its own in the type,
+as for the `n` of a product. The field may be a `nat` or an unsigned integer.
+
+- **Construction.** A later field is checked against its type with the number that the
+  field was given: a numeral, `u32 2`, a declared number, the name of a local, or the
+  initializer where the construction leaves the field out. The name that a pattern gave
+  the number also fits the array beside it. Any other value is a number that nobody
+  knows, so no array fits it.
+- **Patterns.** Each pattern opens the record with a new number, which the name of the
+  field stands for. So a guard on it proves an index, and the arrays of two records
+  differ in length until a guard says `n = m`.
+- **Writes.** A whole record takes the place of another one, whatever their lengths are.
+  Neither the number nor what depends on it can be written, exchanged or lent
+  exclusively by a path. A pattern can lend the array as `(xs : mut (array u32 n))`,
+  which keeps its length.
+
+Reading such an array as `r.items`, a spread of such a record and its use as the fields
+of a `row` parameter are unsupported. No chapter says how a record holds in line an
+array whose length only the program knows, so its size, its alignment and its offsets
+are unsupported, too. See [the cases](../.x/tests/evaluation/programs/own_lengths.lyr),
+[what they refuse](../.x/tests/evaluation/programs/own_length_refusals.lyr) and the
+[attacks](../../tests/soundness/types/own_length_write.lyr).
+
 ## Values with their types
 
 `(e : t)` is `e` checked against `t`, and `(x : u32, y : u32)` can be a pair of two such

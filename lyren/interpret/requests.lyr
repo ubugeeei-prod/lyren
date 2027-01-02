@@ -122,8 +122,9 @@ let finish_answers : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let name := value_first v frame;
     let left := value_first v (frame + 16);
     match frame with
-      | _ when left_to v frame -> taken_request b v name left at
-      | _ when run_halted v    -> drop_inputs b v left at
+      | _ when left_to v frame      -> taken_request b v name left at
+      | _ when run_halted v         -> drop_inputs b v left at
+      | _ when moved_inputs v frame -> lacking v lacking_call at
       | _ -> (
         let whole := match left with
           | 0 -> value
@@ -388,13 +389,6 @@ let answer_mode : bytes -> u32 -> u32 :=
     | true  -> 0
     | false -> load_word v queue
 
-// The last word is zero for no inputs, one for ordinary inputs and
-// otherwise a queue with recoverable inputs.
-let moved_inputs : bytes -> u32 -> bool :=
-  | v frame -> match value_third v (frame + 32) with
-    | 1 -> value_first v (frame + 16) = 0
-    | _ -> false
-
 let answer_request : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b v input frame answering open at -> (
     let base    := run_binding_count v;
@@ -457,11 +451,12 @@ let retry_answer : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
     let previous := value_second v item;
     let next     := value_third  v item;
     match true with
-      | _ when cancelled    -> (
+      | _ when cancelled -> (
         let _ := unlink_request v queue previous next;
         drop_inputs b v (value_third v request) at
       )
-      | _ when 0 < previous -> pause
+      | _ when moved_inputs v frame -> lacking v lacking_call at
+      | _ when 0 < previous         -> pause
       | _ when value_first v (frame + 16) = 0 -> pause
       | _ -> (
         let _ := unlink_request v queue previous next;
@@ -483,16 +478,18 @@ let unlink_request : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 let start_answer : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b v frame answering given open at -> (
-    let held := value_first v (frame + 16);
-    let last := match held with
+    let held  := value_first v (frame + 16);
+    let queue := value_third v (frame + 32);
+    let last  := match held with
       | 0               -> 0
       | _ when open = 0 -> 0
-      | _ when owns_supplied v held -> 0
       | _ when 0 < lost_among b (value_first v frame) 0 -> 0
       | _                                               -> chain_end v held;
+    let saved := match last with
+      | 0 -> 0
+      | _ -> saved_inputs v frame held at;
     // A clause passing its box straight through receives a placeholder.
     // For a replacement keep the input list separate from the arguments.
-    let queue     := value_third v (frame + 32);
     let box_input := match answer_mode v queue with
       | kind when kind = retainable_box  -> shared_value shared_unit
       | kind when kind = replaceable_box -> value_first v held
@@ -513,13 +510,13 @@ let start_answer : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | true  -> (
         // Detach the operation's arguments. Only the old inputs survive
         // cancellation, and only if the call did not move them.
-        let _ := match last with
+        let _ := match saved with
           | 0 -> 0
           | _ -> (
             let _ := store_word v (last + 8) 0;
             match value_third v (frame + 32) with
-              | 1 -> store_word v (frame + 44) (new_value v value_rest held 0 0 at)
-              | q -> store_word v (q + 4) held
+              | 1 -> store_word v (frame + 44) (new_value v value_rest saved 0 0 at)
+              | q -> store_word v (q + 4) saved
           );
         pause_step v step_answer frame result at
       )
@@ -529,16 +526,19 @@ let continue_answer : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
   | b v pause cancelled at -> (
     let frame := value_first v pause;
     let child := value_third v pause;
-    let _     := match cancelled with
+    let queue := value_third v (frame + 32);
+    let boxes := match cancelled with
       | false -> 0
-      | true  -> check_answer_box v frame child true at;
+      | true  -> (
+        let _ := check_answer_box v frame child true at;
+        armed_inputs v queue at
+      );
     let result := call_outside b v child frame in_open cancelled at;
     match true with
       | _ when cancelled -> (
-        let _ := match value_third v (frame + 32) with
-          | 0 -> 0
-          | 1 -> 0
-          | q -> store_word v (frame + 20) (value_first v q);
+        let _ := match queue < 2 with
+          | true  -> 0
+          | false -> store_word v (frame + 20) (returned_inputs b v queue boxes at);
         0
       )
       | _ when paused v result -> wait_again v pause result

@@ -1,0 +1,116 @@
+// What a function promises of a place at its return, see promises.md and chapter 9:
+//
+//   let clear_contract := (
+//     subject := clear,
+//     post    := (input := 0, on_ok := (| _ new -> new = 0)),
+//   )
+//
+// The input is an exclusive loan of an integer or of a state. A promise is a condition
+// over the value that the call finds in the place and the one that it leaves there, so
+// it is checked as the second condition of a refinement is, see refinements.lyr. The
+// settling filter proves it at each exit, see returned.lyr. A promise that this file
+// does not read is unsupported, since nothing would check it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let contract_post : bytes -> u32 -> u32 :=
+  | b value -> (
+    let element :=
+      labeled_element b (record_elements b value) 4 (packed 112 111 115 116) 0;
+    match element with
+      | 0 -> 0
+      | _ -> component_value b element
+  )
+
+// The first element of a post that names an exit, or zero for a value that is no
+// contract. A record may have fields of these names, see contract_bounds.
+let contract_promise : bytes -> bytes -> u32 -> u32 :=
+  | b e value -> (
+    let post  := contract_post b value;
+    let first := match post with
+      | 0 -> 0
+      | _ when contract_function b e value = 0 -> 0
+      | _                                      -> record_elements b post;
+    match promised_exit b first 0 + promised_exit b first 1 with
+      | 0 -> 0
+      | _ -> first
+  )
+
+// The element on_ok for 0 and on_err for 1, or zero.
+let promised_exit : bytes -> u32 -> u32 -> u32 :=
+  | b first exit -> match exit with
+    | 0 -> labeled_element b first 5 (packed 111 110 95 111) 107
+    | _ -> labeled_element b first 6 (packed 111 110 95 101) (packed 114 114 0 0)
+
+// A row can count so many inputs, see promise_row.
+let promised_inputs := 16
+
+let check_promise : bytes -> bytes -> u32 -> u32 :=
+  | b e value -> (
+    let first   := contract_promise b e value;
+    let input   := labeled_element b first 5 (packed 105 110 112 117) 116;
+    let on_ok   := promised_exit b first 0;
+    let on_err  := promised_exit b first 1;
+    let named   := is_there input + is_there on_ok + is_there on_err;
+    let index   := contract_function b e value - 1;
+    let written := element_value b input;
+    let place   := match written with
+      | 0 -> 0
+      | _ -> small_numeral b written;
+    let held := match place with
+      | 0 -> 0
+      | _ -> lent_by_input e (resolve e (declaration_type e index)) place;
+    let at := node_start b first;
+    match input with
+      | 0 -> unsupported e missing_type_form at
+      | _ when opposite (count_arguments b first 0 = named) ->
+        unsupported e missing_type_form at
+      | _ when held = 0 -> unsupported e missing_type_form (node_start b written)
+      | _ when promised_inputs < place ->
+        unsupported e missing_type_form (node_start b written)
+      | _ when opposite (refines_part e (carrier_of e held)) ->
+        unsupported e missing_type_form (node_start b written)
+      // A destructor runs behind the value that a body gives, and may write too.
+      | _ when opposite (load_word e first_cleanup = declaration_count e) ->
+        unsupported e missing_expression at
+      | _ when promised_before b e index value 0 ->
+        unsupported e missing_clause_set (node_start b value)
+      | _ -> (
+        let row := promise_row index (place - 1);
+        let _   := check_exit b e (element_value b on_ok) held row;
+        check_exit b e (element_value b on_err) held (row + 1)
+      )
+  )
+
+let is_there : u32 -> u32 :=
+  | element -> match element with
+    | 0 -> 0
+    | _ -> 1
+
+// A call may use the promise of its function, so there is one for each function. This
+// looks for another one from declaration i on.
+let promised_before : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e index value i -> (
+    let other := match i < declaration_count e with
+      | false -> value
+      | true  -> declaration_value e i;
+    match other with
+      | _ when other = value -> false
+      | _ when opposite (declaration_kind e i = kind_library) ->
+        promised_before b e index value (i + 1)
+      | _ when contract_promise b e other = 0 ->
+        promised_before b e index value (i + 1)
+      | _ when contract_function b e other = index + 1 -> true
+      | _ -> promised_before b e index value (i + 1)
+  )
+
+let check_exit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e clauses held row -> match clauses with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let _ := check_predicate b e clauses (carrier_of e held) 2;
+      let _ := store_word e elaborate_unproved 1;
+      defer b e (keeps_promise clauses) row
+    )

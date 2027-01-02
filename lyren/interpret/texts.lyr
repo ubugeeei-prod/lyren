@@ -62,9 +62,15 @@ let hole_values : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | 0 -> first
     | _ when run_halted v -> 0
     | _ -> (
-      let held  := evaluate b v (first_child b hole) take_loan;
+      let given  := first_child b hole;
+      let scaled := fixed_numeral b v given;
+      let held   := match scaled with
+        | 0 -> evaluate b v given  take_loan
+        | _ -> evaluate b v scaled take_loan;
       let item  := read_loan v held (node_start b hole);
       let value := match value_kind v item with
+        | _ when run_halted v -> item
+        | _ when 0 < scaled   -> scaled_text b v given item (node_start b hole)
         | 24 when value_second v item = word_rational ->
           ratio_text v item (node_start b hole)
         | 24 when float_word (value_second v item)    ->
@@ -268,7 +274,9 @@ let write_fragment : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // A literal in a hole that nobody read is written where it belongs.
 let write_hole : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b v value at -> match value_kind v value with
-    | 1 -> write_truth  v value at
+    | 1 -> write_truth v value at
+    | 2 when value_second v value = word_char ->
+      write_scalar v (value_first v value) at
     | 2 -> write_number v value at
     | 3 when opposite (text_known v value) -> (
       let node := value_first v value;
@@ -288,6 +296,17 @@ let write_hole : bytes -> bytes -> u32 -> u32 -> u32 :=
         )
     )
     | _ -> lacking v lacking_expression at
+
+// A character is its octets, without the quotes of its literal.
+let write_scalar : bytes -> u32 -> u32 -> u32 :=
+  | v scalar at -> match take_room v 4 at with
+    | false -> 0
+    | true  -> (
+      let used := text_used v;
+      let (octets, count) := scalar_octets scalar;
+      let _ := store_word v (byte_place used) octets;
+      store_word v run_text_base (used + count)
+    )
 
 // A truth value as "true" or "false".
 let write_truth : bytes -> u32 -> u32 -> u32 :=

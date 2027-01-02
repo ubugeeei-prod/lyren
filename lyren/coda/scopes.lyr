@@ -33,6 +33,9 @@ let scope_all := 1
 // The tasks had their turn already, see group_tasks.lyr.
 let scope_skip := 2
 
+// The row of a scope has the one around it and this times the calls that are open.
+let scope_depth_unit := 65536
+
 let scope_tasks :
   bytes -> bytes -> bytes -> u32 -> (u32, u32) -> bool -> u32 -> (u32, u32) :=
   | b e f body workers tail at -> match true with
@@ -48,9 +51,10 @@ let scope_tasks :
       let start  := round_up (load_word f fr_used_off) 8;
       let rec    := heap_addr_at e f (fr_alloc_slot e f (scope_record_bytes f) 8 at)
         (wide_word f 16) at;
-      let _      := store_word f row (inst_cur f);
-      let _      := store_word f (row + 4) (start + 8 + wide_word f 16);
-      let _      := store_word f (row + 8) around;
+      let _ := store_word f row (inst_cur f);
+      let _ := store_word f (row + 4) (start + 8 + wide_word f 16);
+      let _ := store_word f (row + 8)
+        (around + scope_depth_unit * load_word f inl_count_off);
       let needs  := st_new_name e f;
       let _      := store_word f (st_function e f needs + 8) 1;
       let _      := store_word f (row + 12) needs;
@@ -81,6 +85,20 @@ let scope_tasks :
       let _ := st_wait_for e f (load_word f (row + 16));
       finish_tail e f res tail
     )
+
+// Whether the scope stands in the body of a call that the scope around it makes, which is
+// lowered there, see inlined.lyr.
+let st_scope_called : bytes -> u32 -> bool :=
+  | f row -> match st_scope_around f row with
+    | 0 -> false
+    | around -> (
+      let outer := load_word f (st_scope_row (around - 1) + 8) / scope_depth_unit;
+      outer < load_word f (row + 8) / scope_depth_unit
+    )
+
+// The scope around this one plus one, or 0.
+let st_scope_around : bytes -> u32 -> u32 :=
+  | f row -> load_word f (row + 8) % scope_depth_unit
 
 let scope_open : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | e f rec needs at -> (

@@ -1,0 +1,143 @@
+// A cancelled clause gives its handler back what it got, chapter 28. Nothing is put
+// aside for that while the clause runs, since most clauses are never cancelled. Its
+// queue keeps the inputs of the last commit, see requests.lyr. A cancellation arms the
+// boxes among them before it unwinds the clause. An armed box survives the cleanup,
+// which only leaves a mark on it. So a box with a mark was whole and still belonged to
+// the clause.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+
+// The byte behind the kind of a box counts the handlers that hold it, see storage.lyr.
+// In front of this count stands zero or one of these.
+let box_armed  := 32
+
+let box_marked := 64
+
+// The mode of a queue whose clause was cancelled after it gave an owner away.
+let lost_inputs : u32 := value_answers + 1280
+
+// The last word is zero for no inputs, one for ordinary inputs and
+// otherwise a queue with recoverable inputs.
+let moved_inputs : bytes -> u32 -> bool :=
+  | v frame -> match value_third v (frame + 32) with
+    | 1 -> value_first v (frame + 16) = 0
+    | q -> answer_mode v q = lost_inputs
+
+// The inputs that a cancelled clause gives back, or zero if nothing can. The clause
+// takes owners out of their list, so these get a second one. A queue for a single box
+// keeps that in another way. Nobody is left to ask a handler that no child shares, so
+// the owner then ends with the clause.
+let saved_inputs : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v frame held at -> match held with
+    | _ when opposite (owns_supplied v held) -> held
+    | _ when opposite (load_word v frame = inherited_answers)        -> 0
+    | _ when value_rest < answer_mode v (value_third v (frame + 32)) -> 0
+    | _ when opposite (gives_back v held) -> 0
+    | _                                   -> listed_again v held at
+
+let listed_again : bytes -> u32 -> u32 -> u32 :=
+  | v held at -> match held with
+    | 0 -> 0
+    | _ -> (
+      let later := listed_again v (value_second v held) at;
+      new_value v value_supplied (value_first v held) later held_owner at
+    )
+
+let gives_back : bytes -> u32 -> bool :=
+  | v held -> match held with
+    | 0 -> true
+    | _ -> match whole_owner v (value_first v held) with
+      | true  -> gives_back v (value_second v held)
+      | false -> false
+
+// Whether a value owns nothing but boxes that are still live, behind some, the
+// constructors of a sum and the parts of a product.
+let whole_owner : bytes -> u32 -> bool :=
+  | v value -> (
+    let _ := take_steps v 1;
+    match value_kind v value with
+      | 7  -> whole_owner v (value_first  v value)
+      | 22 -> whole_owner v (value_second v value)
+      | 23 -> match whole_owner v (value_first v value) with
+        | false -> false
+        | true  -> match value_second v value with
+          | 0    -> true
+          | rest -> whole_owner v rest
+      | 29 -> match resource_state v (value_third v value) = resource_live with
+        | true  -> whole_owner v (value_first v value)
+        | false -> false
+      | _  -> opposite (bears_resource v value)
+  )
+
+let armed_inputs : bytes -> u32 -> u32 -> u32 :=
+  | v queue at -> match answer_mode v queue = value_rest with
+    | true  -> arm_inputs v (value_first v queue) 0 at
+    | false -> 0
+
+// Arm the boxes of the inputs and return them in a list, each with what stood in front
+// of its count. A cleanup inside another one can find a box that is armed already.
+let arm_inputs : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v held boxes at -> match held with
+    | 0 -> boxes
+    | _ -> arm_boxes v (value_first v held) boxes at
+      |> arm_later v (value_second v held) at
+
+let arm_later : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v held at boxes -> arm_inputs v held boxes at
+
+// A box inside another one comes back with it.
+let arm_boxes : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v value boxes at -> match value_kind v value with
+    | 7  -> arm_boxes v (value_first  v value) boxes at
+    | 22 -> arm_boxes v (value_second v value) boxes at
+    | 23 -> (
+      let found := arm_boxes v (value_first v value) boxes at;
+      match value_second v value with
+        | 0    -> found
+        | rest -> arm_boxes v rest found at
+    )
+    | 29 -> (
+      let state := get (v, value + 1);
+      let _     := put (v, value + 1, state % box_armed + box_armed);
+      new_value v value_rest value (state - state % box_armed) boxes at
+    )
+    | _  -> boxes
+
+// What the handler has after the cleanup. If a box got no mark, the clause had given it
+// away, so nothing comes back and the other boxes end here. The queue then says that no
+// further request has an answer.
+let returned_inputs : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v queue boxes at -> match disarm_boxes v boxes with
+    | true  -> value_first v queue
+    | false -> (
+      let _ := drop_marked b v boxes at;
+      let _ := store_word v queue lost_inputs;
+      0
+    )
+
+// Put each box back as it was, and say whether the cleanup left a mark on all of them.
+let disarm_boxes : bytes -> u32 -> bool :=
+  | v boxes -> match boxes with
+    | 0 -> true
+    | _ -> (
+      let box    := value_first v boxes;
+      let state  := get (v, box + 1);
+      let marked := state / box_marked;
+      let _      := put (v, box + 1, state % box_armed + value_second v boxes);
+      let _      := store_word v (boxes + 8) marked;
+      let later  := disarm_boxes v (value_third v boxes);
+      match marked with
+        | 0 -> false
+        | _ -> later
+    )
+
+let drop_marked : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v boxes at -> match boxes with
+    | 0 -> 0
+    | _ -> (
+      let _ := match value_second v boxes with
+        | 0 -> 0
+        | _ -> drop_box b v (value_first v boxes) at;
+      drop_marked b v (value_third v boxes) at
+    )

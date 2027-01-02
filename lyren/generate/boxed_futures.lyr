@@ -1,0 +1,83 @@
+// Boxes of futures, chapter 28. A future holds its captures and has not run, so the box
+// has those as its payload. Its await takes them out, runs the code and returns the slot
+// once the run has ended, also where it fails or is cancelled.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The type that a box has of its contents. What a future owns leaves as the only part of
+// a product, whose row tells the drop of the slot what to do.
+let future_payload : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | g b ty at -> match owned ty with
+    | false -> ty
+    | true  -> match waits_run g b ty with
+      | false -> ty
+      | true  -> (
+        let _ := wait_part g ty at;
+        close_product g 0 1 lacking_field at
+      )
+
+let waits_run : bytes -> bytes -> u32 -> bool :=
+  | g b ty -> match returned_future g b ty with
+    | true  -> true
+    | false -> stored_future g ty
+
+// The future that the contents of a box are, or zero.
+let unboxed_future : bytes -> bytes -> u32 -> u32 :=
+  | g b inner -> (
+    let held := unpacked_part g inner;
+    match waits_run g b held with
+      | true  -> held
+      | false -> 0
+  )
+
+let unpacked_part : bytes -> u32 -> u32 :=
+  | g inner -> match inner with
+    | _ when opposite (is_product inner) -> inner
+    | _ when 0 < record_owner g inner    -> inner
+    | _ when 1 < part_count g inner      -> inner
+    | _                                  -> part_type g inner 0
+
+// What a pattern takes out of a box. A future is no longer part of a product there.
+let taken_payload : bytes -> bytes -> u32 -> u32 :=
+  | g b inner -> match unboxed_future g b inner with
+    | 0      -> inner
+    | future -> future
+
+// The argument stands for the one of the call, see run_future.
+let await_box : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | g b ty handle argument at -> (
+    let inner  := box_held g ty;
+    let future := match unboxed_future g b inner with
+      | 0    -> 0
+      | held -> known_future g b held at;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> match future with
+        | 0 -> not_lowered g at
+        | _ -> (
+          let whole := place_at g 0 0;
+          let start := payload_start g (box_head + inner) 1;
+          let held  := read_field g b handle whole start (words_of future) at;
+          let reach := region_of g handle |> doubted_region;
+          let _     := reach_words g held (words_of future) reach;
+          // What a payload without owners leaves in the slot is a copy.
+          let shell := match owned future with
+            | true  -> unwind_free
+            | false -> unwind_drop;
+          let _ := push_unwind g shell handle at;
+          let (result, value) := run_code g b future held argument at;
+          let _ := emit_statement g shell handle at;
+          let _ := pop_unwind g 1;
+          (result, value)
+        )
+  )
+
+// Two futures in boxes have the types of their code, where full Lyren knows one type.
+let boxed_apart : bytes -> u32 -> u32 -> bool :=
+  | g ty expected -> match boxed_code g ty with
+    | true  -> boxed_code g expected
+    | false -> guessed_apart g ty expected
+
+let boxed_code : bytes -> u32 -> bool :=
+  | g inner -> is_function (unpacked_part g inner)

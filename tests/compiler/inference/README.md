@@ -274,7 +274,7 @@ a rejection.
 | [hole_type](cases/hole_type.lyr) | holes | `f true` in a hole is a type error at `true`. |
 | [hole_nested](cases/hole_nested.lyr) | holes | A string in a hole has holes of its own, checked in turn. |
 | [hole_escape](cases/hole_escape.lyr) | holes | The escape `\q` before the hole is a literal error first. |
-| [hole_twice](cases/hole_twice.lyr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move. A handle has no rendering in this fragment: unsupported, not an ownership error. |
+| [hole_twice](cases/hole_twice.lyr) | holes | A hole reads its places through shared loans, so the owner `s` in two holes is no use after a move: accepted. |
 | [hole_deep](cases/hole_deep.lyr) | holes | Holes nested 15 deep, as deep as the parser reads them, are checked to the innermost one, whose unknown name is a scope error. |
 | [hole_ambiguous](cases/hole_ambiguous.lyr) | holes | A hole expects no type, so `pick 1` between u8 and u32 candidates is ambiguous there as anywhere else. |
 | [hole_chosen](cases/hole_chosen.lyr) | holes | `pick true` in a hole chooses the bool candidate, whose `u32` result renders: accepted. |

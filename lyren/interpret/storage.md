@@ -36,6 +36,10 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
   it names out of the box, whose own drop follows at the end of the arm.
   main's value prints as its constructor applies, as `value box 7` or
   `value some (box 7)`.
+- **Boxed futures.** `.await` of a [box of a future](../.x/spec/28-computation.md#boxed-futures)
+  takes the future out and runs it. The box drops after the run, also when the run
+  fails or is cancelled. Without an await the box drops the captures
+  ([EFF.TASK.833–837](../.x/tests/effects/tasks/boxed_futures.lyr)).
 - **Order of a request.** `box e` runs `e` and then requests the slot, so
   a failed request drops the payload. `box.init e` requests the slot
   first, so a failed request skips `e`.

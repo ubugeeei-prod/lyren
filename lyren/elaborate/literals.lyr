@@ -127,14 +127,22 @@ let undecided : u32 -> u32 -> bool :=
 // which reads its places through shared loans, fields of a record in place
 // as well, so r.title in a hole leaves r where it is. Its value renders as
 // text: an integer in decimal, as R220 renders a sum, a truth value as
-// true or false, and text as it is, as R221 renders a nested string. No
-// other type renders in this fragment. Numerals alone are an int there,
+// true or false, a character as itself, and text as it is, as R221 renders a nested
+// string. A value with parts or a name of its own never shows, which is a type error, and
+// any other type is unsupported. Numerals alone are an int there,
 // since nothing after the hole can fix their type. The text is read after every hole
 // has run. A call has dropped what was lent to it by then, so a loan of that is
 // unsupported.
 let renders : bytes -> bytes -> u32 -> bool :=
   | b e hole -> (
-    let inner := first_child b hole;
+    let given  := first_child b hole;
+    let scaled := scaled_by b e given;
+    let inner  := match scaled with
+      | 0 -> given
+      | _ -> scaled;
+    let held := match scaled with
+      | 0 -> true
+      | _ -> scale_holds b given scaled;
     let base  := loan_count e;
     let shown := resolve e (read_number e (synth b e inner use_shared));
     let _     := use_inside b e base shown inner (inner_start b inner);
@@ -143,6 +151,8 @@ let renders : bytes -> bytes -> u32 -> bool :=
       | true  -> type_first e shown |> resolve e |> type_kind e
       | false -> 0;
     match shown with
+      | _ when opposite held ->
+        0 < unsupported e missing_expression (node_start b given)
       | _ when leaves_open e shown  -> true
       | _ when kind = type_rational -> true
       | _ when is_open e shown -> match numerals_alone b e inner with
@@ -153,18 +163,24 @@ let renders : bytes -> bytes -> u32 -> bool :=
       | _ when integer_type e shown -> true
       | _ when float_type e shown   -> type_first e shown = 0
       | _ when kind = type_bool     -> true
+      | _ when kind = type_char     -> true
       | _ when kind = type_string   -> lend_place b e inner
       | _ when kind = type_str      -> true
-      | _ when kind = type_ref  -> match lent with
+      | _ when never_shown e shown ->
+        0 < 1 + reject_because e reason_shown shown rule_type (node_start b hole)
+      | _ when kind = type_ref     -> match lent with
         | 3 -> true
         | 1 -> true
+        | _ when lent = type_char -> true
+        | _ when lent = type_str  -> true
         | _ -> (
           let _ := match load_word e hidden_hole with
             | 0 -> store_word e hidden_hole shown
             | _ -> 0;
           false
         )
-      | _ when lent = type_bool -> true
+      | _ when lent = type_bool    -> true
+      | _ when lent = type_char    -> true
       | _ -> (
         let _ := match load_word e hidden_hole with
           | 0 -> store_word e hidden_hole shown
@@ -172,6 +188,32 @@ let renders : bytes -> bytes -> u32 -> bool :=
         false
       )
   )
+
+// The numeral whose digits fixed counts, unless the program has a fixed of its own.
+let scaled_by : bytes -> bytes -> u32 -> u32 :=
+  | b e given -> match scaled_numeral b given with
+    | 0 -> 0
+    | numeral -> match unshadowed_head b e (scale_name b given) with
+      | true  -> numeral
+      | false -> 0
+
+// A program writes the text of such a value itself, as "${shown badge}". bytes may hold
+// no text, so the program decodes them first.
+let never_shown : bytes -> u32 -> bool :=
+  | e shown -> match type_kind e shown with
+    | _ when is_octets e shown       -> true
+    | kind when kind = type_unit     -> true
+    | kind when kind = type_nominal  -> true
+    | kind when kind = type_record   -> true
+    | kind when kind = type_sum      -> true
+    | kind when kind = type_product  -> true
+    | kind when kind = type_option   -> true
+    | kind when kind = type_result   -> true
+    | kind when kind = type_function -> true
+    | kind when kind = type_arrow    -> true
+    | kind when kind = type_array    -> true
+    | kind when kind = type_vec      -> true
+    | _                              -> false
 
 let defer_text : bytes -> bytes -> u32 -> u32 -> escapes -> u32 :=
   | b e i end named -> (

@@ -37,7 +37,7 @@ for one. Each stage does what it already has the facts for.
 | Filter | Its part |
 | --- | --- |
 | parse | [stages.lyr](stages.lyr) marks `comptime e` and `comptime t`. A unit that binds the name `comptime` keeps its own meaning of it. |
-| group | [phases.lyr](phases.lyr) checks the phases by name: `e` uses no value of the running program, and a call gives each comptime input a known argument. It ends its line with ` comptime` when the unit has such an expression or input. |
+| group | [phases.lyr](phases.lyr) checks the phases by name: `e` uses no value of the running program, and a call gives each comptime input a known argument. It ends its line with ` comptime` when the unit has such an expression or input, or a text that [shows a fraction](../interpret/stages.md#what-a-text-shows) known then ([static_holes.lyr](static_holes.lyr)). |
 | checker | [constants.lyr](constants.lyr) gives `comptime e` the type of `e` and none of its effects. `e` may fail, but logs nothing and draws no entropy. |
 | evaluator | Its [stages.lyr](../interpret/stages.md) evaluates every `comptime e` of the unit, reached or not, before `main`. Request `S` does so before a check ends and request `K` before code is generated. |
 | generator | Reads the image that request `K` wrote, which holds the values. What it finds at such a value, it reports at `comptime`. |

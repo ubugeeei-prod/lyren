@@ -1,0 +1,83 @@
+// fixed k of chapter 14, in a hole such as "${1.5 |> fixed 2}". It writes a numeral with
+// exactly k digits after the point, 1.50 here, for the checker and for the evaluator.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The numeral of fixed k x or x |> fixed k, or zero. The reader makes sure that nothing of
+// the program is called fixed here, by the name that scale_name gives.
+let scaled_numeral : bytes -> u32 -> u32 :=
+  | b written -> (
+    let head  := scale_name b written;
+    let scale := next_sibling b head;
+    let given := next_sibling b scale;
+    match node_kind b (within_group b written) - 7 with
+      | kind when 0 < kind -> 0
+      | _ when opposite (names_fixed b head) -> 0
+      | _ when given = 0                 -> 0
+      | _ when 0 < next_sibling b given  -> 0
+      | _ when 0 < node_kind b scale - 2 -> 0
+      | _                                -> within_group b given
+  )
+
+let scale_name : bytes -> u32 -> u32 :=
+  | b written -> first_child b (within_group b written)
+
+// The evaluator joins no other reader of parentheses.
+let within_group : bytes -> u32 -> u32 :=
+  | b node -> match node_kind b node with
+    | 8 when node_detail b node = 40 -> match first_child b node with
+      | 0 -> node
+      | inner when next_sibling b inner = 0 -> within_group b inner
+      | _                                   -> node
+    | _                              -> node
+
+let names_fixed : bytes -> u32 -> bool :=
+  | b head -> match node_kind b head with
+    | 1 when node_fact b head + name_module b head = 0 ->
+      text_is b head 5 (packed 102 105 120 101) (packed 100 0 0 0)
+    | _                                                -> false
+
+// How many digits the call asks for, one or two digits themselves. decimal p s has 38 at
+// most, and a longer or another numeral gives more here.
+let scale_digits : bytes -> u32 -> u32 :=
+  | b written -> (
+    let scale := next_sibling b (scale_name b written);
+    let first := node_start b scale;
+    let ones  := source_byte b (first + 1) - 48;
+    let tens  := source_byte b first - 48;
+    match node_end b scale - first with
+      | 1                -> tens
+      | 2 when ones < 10 -> tens * 10 + ones
+      | _                -> 255
+  )
+
+// Whether the numeral has no more digits after its point than the call writes, apart from
+// zeros at its end. Nothing says yet how another number would round, and one with an
+// exponent or in base 16 is not read here.
+let scale_holds : bytes -> u32 -> u32 -> bool :=
+  | b written numeral -> (
+    let scale  := scale_digits b written;
+    let number := match node_kind b numeral with
+      | 27 -> first_child b numeral
+      | _  -> numeral;
+    match scale with
+      | _ when 38 < scale                 -> false
+      | _ when 0 < node_kind b number - 2 -> false
+      | _ ->
+        fraction_digits b (node_start b number) (node_end b number) 255 0 < scale + 1
+  )
+
+// place is that of the next digit, from one behind the point on and 255 in front of it.
+let fraction_digits : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b i end place count -> match i < end with
+    | false -> count
+    | true  -> match source_byte b i with
+      | 46 -> fraction_digits b (i + 1) end 1     count
+      | 95 -> fraction_digits b (i + 1) end place count
+      | 48 when place < 255 -> fraction_digits b (i + 1) end (place + 1) count
+      | 48 -> fraction_digits b (i + 1) end place count
+      | c when c - 48 < 10 -> match place with
+        | 255 -> fraction_digits b (i + 1) end 255 count
+        | _   -> fraction_digits b (i + 1) end (place + 1) place
+      | _                  -> 255

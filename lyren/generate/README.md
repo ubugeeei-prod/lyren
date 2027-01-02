@@ -110,7 +110,8 @@ See [the room check](../coda/README.md#room-for-next_coda).
   [declarations.lyr](declarations.lyr), [written_types.lyr](written_types.lyr),
   [rows.lyr](rows.lyr), [applied.lyr](applied.lyr), [kinds.lyr](kinds.lyr),
   [products.lyr](products.lyr), [labels.lyr](labels.lyr), [targets.lyr](targets.lyr),
-  [composed.lyr](composed.lyr), [indices.lyr](indices.lyr), [usages.lyr](usages.lyr),
+  [composed.lyr](composed.lyr), [indices.lyr](indices.lyr),
+  [own_lengths.lyr](own_lengths.lyr), [usages.lyr](usages.lyr),
   [erased_proofs.lyr](../syntax/erased_proofs.lyr), [letters.lyr](letters.lyr),
   [named_products.lyr](named_products.lyr), [report.lyr](report.lyr).
 - **Collect only:** [text.lyr](../syntax/text.lyr),
@@ -144,7 +145,8 @@ See [the room check](../coda/README.md#room-for-next_coda).
     [taken.lyr](taken.lyr), [one_of.lyr](one_of.lyr)
     ([stored.md](stored.md#arms-that-give-different-functions)), [moves.lyr](moves.lyr),
     [value_copies.lyr](value_copies.lyr), [patterns.lyr](patterns.lyr),
-    [decisions.lyr](decisions.lyr), [guards.lyr](guards.lyr) ([guards.md](guards.md)).
+    [kept_lengths.lyr](kept_lengths.lyr), [decisions.lyr](decisions.lyr),
+    [guards.lyr](guards.lyr) ([guards.md](guards.md)).
   - *Generics, closures & effects:* [instances.lyr](instances.lyr),
     [uses.lyr](uses.lyr), [applied_results.lyr](applied_results.lyr),
     [closures.lyr](closures.lyr), [lending.lyr](lending.lyr),
@@ -166,8 +168,9 @@ See [the room check](../coda/README.md#room-for-next_coda).
     ([turns.md](turns.md)), [resumes.lyr](resumes.lyr), [tasks.lyr](tasks.lyr),
     [joins.lyr](joins.lyr), [loops.lyr](loops.lyr), [away.lyr](away.lyr),
     [regions.lyr](regions.lyr), [result_places.lyr](result_places.lyr),
-    [boxes.lyr](boxes.lyr), [counts.lyr](counts.lyr) ([counts.md](counts.md)),
-    [cells.lyr](cells.lyr), [atomics.lyr](atomics.lyr), [mutexes.lyr](mutexes.lyr)
+    [boxes.lyr](boxes.lyr), [boxed_futures.lyr](boxed_futures.lyr),
+    [counts.lyr](counts.lyr) ([counts.md](counts.md)), [cells.lyr](cells.lyr),
+    [atomics.lyr](atomics.lyr), [mutexes.lyr](mutexes.lyr)
     ([local](counts.md#local-mutexes)/[shared](counts.md#shared-mutexes)),
     [channels.lyr](channels.lyr), [met_items.lyr](met_items.lyr).
   - *Numbers & layout:* [comparisons.lyr](comparisons.lyr),
@@ -229,7 +232,7 @@ the arguments run. Without its answer the generator refuses these calls.
 
 | Request | Mode | Runtime joined |
 | --- | --- | --- |
-| `G`, `H`, `A` | Unrestricted / `no_heap` / `no_alloc` (no value report) | Placement runtime (`runtime.lyr`, `runtime_texts.lyr`, `runtime_integers.lyr`, `runtime_quotients.lyr`, `runtime_marks.lyr`, `runtime_utf8.lyr`, `runtime_elements.lyr`, `runtime_vecs.lyr`, `runtime_turns.lyr`, `runtime_counts.lyr`, `runtime_events.lyr`, `runtime_trace.lyr`) |
+| `G`, `H`, `A` | Unrestricted / `no_heap` / `no_alloc` (no value report) | Placement runtime (`runtime.lyr`, `runtime_texts.lyr`, `runtime_integers.lyr`, `runtime_quotients.lyr`, `runtime_marks.lyr`, `runtime_utf8.lyr`, `runtime_elements.lyr`, `runtime_vecs.lyr`, `runtime_turns.lyr`, `runtime_counts.lyr`, `runtime_rooms.lyr`, `runtime_events.lyr`, `runtime_trace.lyr`) |
 | `V`, `W` | Print [`main`'s value](#values) / + [poll workers](../build/web/workers.md) | Placement runtime |
 | `S`, `R` | Program [that rests](turns.md#a-program-that-rests) / Worker variant | Rest/poll runtime |
 | `P`, `C` | User program (requires `main`) / single-worker | [Program runtime](program.md) |
@@ -343,6 +346,7 @@ native path alone cannot establish that claim.
 | `let word := u32`, `let start := next` | Type, function, or value alias |
 | `let pair := (u64, u64)` | Product type alias (also with `: type`) |
 | `let words := chain u32` | [Applied type alias](../.x/tests/types/identity/applied_names.lyr). The generator reads the type arguments at each use. |
+| `let token := \| (n : nat) -> new u32` | [Type with an index](../elaborate/declarations.md) (lowers as `new u32`; a number before the content runs and is dropped, any other index is `unsupported input`) |
 | `let positive := refine u32 (\| x -> x > 0)` | [Refinement](../elaborate/refinements.md) (erased; carrier is number, sum, or tuple; [second predicate](../elaborate/transitions.md) also erased) |
 | `let limit : u32 := next 5` | Pure top-level value (recomputed at use; accepts `{a := u32}` or expected type) |
 | `let port := new u16` | Nominal wrapper around tuple-part type |
@@ -405,7 +409,7 @@ All declarations support [modules](../elaborate/modules.md) and visibility scope
   [The executable cases](../.x/tests/evaluation/units/constructor_values.lyr)
   store constructors in locals and records and pass them to `map`.
 - **Expressions & matches.** Covers integer/text/raw/multiline literals (interpolations
-  take integers/`bool`/texts), `string`, `()`, constructors (0, 1, or pair payloads;
+  take integers/`bool`/`char`/floats up to 64 bits/texts), `string`, `()`, constructors (0, 1, or pair payloads;
   self-recursive/owning sums use slots, others copy via [sums.md](sums.md)),
   `none`/`some`, tuples, `log`, calls, pipelines (`b |> f a` evaluates `b` before `a`),
   wrapping `+`/`-`/`*`, `checked`/`overflowing`/`saturating` arithmetic,
@@ -467,7 +471,7 @@ cannot recompute per use.
   first-class equality, `==`/`!=` ([chapter
   10](../.x/spec/10-elaboration.md#binding-update-and-equality)), non-numeric orders,
   integer `/`, printing `float 16` or `float 128`,
-  floats and types other than integers, `bool` and texts in string holes, unbounded
+  `float 128` and integers of more than two words in string holes, unbounded
   `nat`/`int` sums,
   scaled integers `> 2` words, `str`-checked matches not returning literals in all
   arms, freeing built texts, and unprintable `V` result types.

@@ -53,60 +53,6 @@ let collect_constructors : bytes -> bytes -> u32 -> u32 -> u32 :=
       collect_constructors b e (index + 1) stop
     )
 
-// The names that a sum's clause binds, as in | a b -> ( ... ), which its
-// payloads name: one parameter as it is and several as a product, see
-// families.lyr. A stated result and a guard are not read here.
-let sum_parameters : bytes -> bytes -> u32 -> u32 :=
-  | b e clause -> (
-    let patterns := first_child b clause;
-    let slot     := next_sibling b patterns;
-    match node_kind b slot with
-      | _ when first_child b patterns = 0 ->
-        unsupported e missing_binder_type (node_start b clause)
-      | 15 -> (
-        let at := match node_detail b slot = result_given with
-          | true  -> node_start b (first_child b patterns)
-          | false -> node_start b slot;
-        unsupported e missing_binder_type at
-      )
-      | 16 -> unsupported e missing_binder_type (node_start b slot)
-      | _  -> parameters_from b e (first_child b patterns) 0
-  )
-
-// The parameters from name on, where alone is zero for the first one.
-// One with a sort is not read here. Neither is one spelled as a prelude word that
-// a type could mean, as option. Each name but _ stands for one parameter.
-let parameters_from : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e name before -> (
-    let at    := node_start b name;
-    let word  := word_code b name;
-    let hides := match word with
-      | _ when relation_word word -> false
-      | 83 -> false
-      | _  -> 0 < word;
-    let earlier := match wildcard b name with
-      | true  -> 0
-      | false -> find_parameter b e name (load_word e parameter_slot);
-    let own := match at with
-      | _ when opposite (has_room e at) -> 0
-      | _ when opposite (node_kind b name = tree_name) ->
-        unsupported e missing_binder_type at
-      | _ when unresolved b name -> unknown_type_path b e name
-      | _ when hides             -> unsupported e missing_binder_type at
-      | _ when 0 < earlier       -> reject_because e reason_taken 0 rule_scope at
-      | _                        -> introduce e name sort_type at;
-    let later := next_sibling b name;
-    match before + later with
-      | _ when own = 0 -> 0
-      | 0              -> own
-      | _ -> (
-        let rest := match later with
-          | 0 -> 0
-          | _ -> parameters_from b e later 1;
-        new_type e type_product own rest 0 at
-      )
-  )
-
 // The parameter of the sum being checked that a type name spells, or zero.
 // Register 96 holds that sum, counted from one, and 100 the nesting of its
 // check, so a declaration checked within it does not see the parameter.
@@ -409,15 +355,23 @@ let read_payloads : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | _ when has_verdict e -> 0
     | _ -> (
       let header  := first_child b alternative;
-      let field   := second_child b header;
-      let stated  := next_sibling b header;
+      let letters := load_word e parameter_slot;
+      let mark    := binding_count e;
+      let field   := payload_binders b e (second_child b header);
       let payload := match field with
-        | _ when 0 < stated -> unsupported e missing_type_form (node_start b stated)
-        | 0                 -> 0
+        | _ when has_verdict e -> 0
+        | 0 -> 0
         | _ when 0 < next_sibling b field ->
           unsupported e missing_type_form (node_start b field)
         | _                               -> payload_of_tree b e index field;
-      let _ := set_declaration e constructor 1 kind_constructor payload;
+      let _    := set_declaration e constructor 1 kind_constructor payload;
+      let made := match has_verdict e with
+        | true  -> 0
+        | false -> constructor_result b e index (next_sibling b header) letters
+          (node_start b alternative);
+      // The result waits for the payloads of the other constructors.
+      let _ := store_word e (elaborate_scheme_base + constructor * 4) made;
+      let _ := pop_bindings b e mark + store_word e parameter_slot letters;
       read_payloads b e index (constructor + 1) (next_sibling b alternative)
     )
 

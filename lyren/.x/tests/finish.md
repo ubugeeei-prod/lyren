@@ -60,7 +60,7 @@ them as `pending` before the work starts, and add their names here.
 | own.15 | [`mutex`, `rw_lock`, `arc` and `rc`](../spec/21-resources.md#counted-owners-and-synchronization) | `MEM.SHARE.001-007`, `MEM.SHARE.011-279`, `MEM.SHARE.601-612` |
 | own.16 | Atomics, raw pointers and layout values | `MEM.ATOMIC`, `MEM.RAW`, `RUN.PTR`, `TYP.LAYOUT` |
 | own.17 | A fact survives a write that cannot touch it | `MEM.FACT` |
-| own.18 | An owner moves along a proof of equality | `RUN.PROG.148-149` |
+| own.18 | An owner moves along a proof of equality | `RUN.PROG.148-153` |
 
 ## Dependent types
 
@@ -73,11 +73,11 @@ them as `pending` before the work starts, and add their names here.
 | dep.5 | Lengths are inputs: `{n : nat} (xs : ref (array u8 n))` and `fin n`, with named and computed lengths | `INF.INDEX`, `TYP.INDEX`, `SYN.LIT.393-407`, `RUN.PROG.209-212`, `RUN.PROG.911-912` |
 | dep.6 | `@ 0` erases an input, and `@ 1` uses it once | `TYP.ERASE`, `TYP.USAGE`, `INF.USE`, `RUN.PROG.213-216` |
 | dep.7 | Propositions are inputs and results: `{h @ 0 : i < n}`, `refl`, `decide` and `cast` | `PRF.REL.001-010`, `PRF.REL.020-032`, `PRF.REL.040-049`, `RUN.PROG.217-221`, `RUN.PROG.340-354`, `RUN.PROG.460-473`, `INF.PIPE.097-098`, `RUN.PROG.909-910` |
-| dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | `RUN.PROG.222-225`, `RUN.PROG.230-236`, `RUN.PROG.913-961` |
+| dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | `RUN.PROG.222-225`, `RUN.PROG.230-236`, `RUN.PROG.560-576`, `RUN.PROG.580-590`, `RUN.PROG.913-961` |
 | dep.9 | A lemma is a function. The kernel checks it, and `opaque` closes it | `PRF.OPAQUE`, `RUN.PROG.226-227`, `RUN.PROG.440-453` |
 | dep.10 | CI replays in the kernel each proof that a tool uses | `PRF.NUMBER` |
 | dep.11 | Inputs with type parameters, higher kinds and levels | `INF.KIND`, `INF.RANK` |
-| dep.12 | Families with an index, as `vec a n` as a sum | `RUN.PROG.228-229` |
+| dep.12 | Families with an index, as `vec a n` as a sum | `RUN.PROG.228-229`, `RUN.PROG.500-511`, `RUN.PROG.520-531`, `RUN.PROG.540-549` |
 
 Glue and univalence, higher inductive types, reflection and the metatheory of
 the whole have a track of their own. No tool needs them.

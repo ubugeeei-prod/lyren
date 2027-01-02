@@ -1,0 +1,312 @@
+// The scopes around a step other than the innermost one: those that an attempt, an arm
+// or a short circuit lies in, and the one of the caller.
+//
+// A function that spawns without a scope of its own submits to the scope of its caller,
+// chapter 29. That scope is a block of the machine, see tasks.lyr. So the caller leaves
+// its number at machine_lent right before the call, and the function binds it first of
+// all. It counts as one more open scope from there on, the given one, whose tasks an
+// await, a join or an attempt reaches like those of any outer scope. A call from a
+// function that has no scope around it either hands the number on.
+//
+// The tasks start under the handlers of the scope. So what they fail with is none of the
+// function's own failures: the scope of the caller takes them, see add_submitted.
+//
+// A wait in such a function gives the queue of the scope its round and then pauses. The
+// scope would give a pause from its body another round. So the wait leaves 4294967295
+// at machine_lent, which the scope takes in place of the round, see emit_lent_rounds.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+
+// Where the last task without a scope in its function was submitted.
+let submitted_at := 26096
+
+// The function being lowered: the number of its given scope, and what the tasks fail
+// with that it submitted to the scope around the step, as types and as reasons. Then 1
+// for the next point if a wait for the given scope pauses there, and the function that
+// the next call may start since its scope lies at machine_lent.
+let given_scope_at    := 26100
+
+let submitted_types   := 26104
+
+let submitted_reasons := 26108
+
+let lent_point_at     := 26112
+
+let lent_callee_at    := 26116
+
+// For each declaration what the tasks fail with that it submits to its caller. Then 1
+// once a wait for a given scope may pause.
+let generate_submitted_base := generate_handoff_end + 40
+
+let generate_lent_waits     := generate_submitted_base + generate_declaration_limit * 5
+
+let generate_submitted_end  := generate_lent_waits + 4
+
+let submitted_reason : u32 -> u32 :=
+  | index -> generate_submitted_base + generate_declaration_limit * 4 + index
+
+// Beside the reasons: a task asks the provider of its scope for storage.
+let asks_storage := 64
+
+// Bit 4 beside those of queues.lyr. The function submits to the scope of its caller.
+let submits_outside := 4
+
+let submits : bytes -> u32 -> bool :=
+  | g index -> scheduled_as g index submits_outside
+
+let given_scope : bytes -> u32 :=
+  | g -> load_word g given_scope_at
+
+// A function has no task yet and no failure of one. Return what leave_given takes back.
+let enter_given : bytes -> (u32, u32, u32, u32, u32) :=
+  | g -> (
+    let around  := given_scope g;
+    let types   := load_word g submitted_types;
+    let reasons := load_word g submitted_reasons;
+    let waits   := load_word g task_awaited_count;
+    let queue   := pause_register g 28;
+    let scope   := task_register g 0 + 1;
+    let _       := set_task_register g 0 scope;
+    let _       := store_word g given_scope_at    scope;
+    let _       := store_word g submitted_types   0;
+    let _       := store_word g submitted_reasons 0;
+    (around, types, reasons, waits, queue)
+  )
+
+// The numbers of the scopes that the function opened are free again.
+let leave_given : bytes -> u32 -> (u32, u32, u32, u32, u32) -> u32 :=
+  | g index before -> (
+    let (around, types, reasons, waits, queue) := before;
+    let _ := store_word g (generate_submitted_base + index * 4)
+      (load_word g submitted_types);
+    let _ := put (g, submitted_reason index, load_word g submitted_reasons);
+    let _ := set_task_register g 0 (given_scope g - 1);
+    let _ := store_word g given_scope_at     around;
+    let _ := store_word g submitted_types    types;
+    let _ := store_word g submitted_reasons  reasons;
+    let _ := store_word g task_awaited_count waits;
+    set_pause_register g 28 queue
+  )
+
+// A spawn without a scope in the same function, or a call of a function that submits.
+// Its callers have to say which scope is theirs, so each one is lowered again.
+let note_submitter : bytes -> u32 :=
+  | g -> (
+    let index := load_word g gen_function_at - 1;
+    let _     := note_effect g;
+    let _     := match ends_draft g with
+      | true  -> keep_tasks g
+      | false -> 0;
+    match mark_scheduling g index submits_outside with
+      | 0 -> 0
+      | _ -> tell_readers g index 0
+  )
+
+// The scope that a spawn submits to.
+let submission_scope : bytes -> u32 -> u32 :=
+  | g at -> match task_register g 4 with
+    | 0     -> (
+      let _ := store_word g submitted_at at;
+      let _ := note_submitter g;
+      given_scope g
+    )
+    | scope -> scope
+
+// The first statement of a function that submits to its caller's scope.
+let take_scope : bytes -> u32 -> u32 -> u32 :=
+  | g index at -> match generation_typing g with
+    | true  -> 0
+    | false -> match submits g index with
+      | false -> set_pause_register g 28 0
+      | true  -> (
+        let scope := fresh_variable g at;
+        let _     := emit_binding g scope;
+        let _     := emit_text    g "word_at m machine_lent;";
+        let _     := store_word g (scope_var_slot (given_scope g)) scope;
+        set_pause_register g 28 scope
+      )
+
+// A call of a function that submits. The number of the scope goes in front of the call,
+// behind the arguments.
+let lend_scope : bytes -> u32 -> u32 -> u32 :=
+  | g index at -> match submits g index with
+    | false -> 0
+    | true  -> (
+      let scope := submission_scope g at;
+      let _     := note_effect g;
+      let _     := add_submitted_by g index;
+      match ends_draft g with
+        | true  -> keep_tasks g
+        | false -> match pause_register g 28 with
+          | 0     -> lacking g lacking_handler at
+          | queue -> (
+            let _ := reach_submitted g scope at;
+            let _ := reserve_wildcard g at;
+            let _ := emit_on_line g 0 "let _ := set_word m machine_lent ";
+            let _ := emit_variable g queue;
+            let _ := emit_byte     g s0_semicolon;
+            store_word g lent_callee_at (index + 1)
+          )
+    )
+
+// A function that finds the number of some other scope would submit to that one. So a
+// call that left none is refused, such as that of a task, a clause of a handler or main.
+let check_lent : bytes -> u32 -> u32 :=
+  | g index -> match index with
+    | _ when opposite (submits g index) -> 0
+    | _ when generation_typing g        -> 0
+    | _ when load_word g lent_callee_at = index + 1 -> store_word g lent_callee_at 0
+    | _ -> lacking g lacking_handler (load_word g submitted_at)
+
+let submitted_failures : bytes -> u32 -> (u32, u32) :=
+  | g index -> (
+    let types := load_word g (generate_submitted_base + index * 4);
+    (types, get (g, submitted_reason index))
+  )
+
+let same_submitted : bytes -> u32 -> u32 -> u32 -> bool :=
+  | g index types reasons -> (
+    let (now, others) := submitted_failures g index;
+    match now = types with
+      | true  -> others = reasons
+      | false -> false
+  )
+
+let add_submitted_by : bytes -> u32 -> u32 :=
+  | g index -> (
+    let (types, reasons) := submitted_failures g index;
+    add_submitted g types reasons
+  )
+
+let add_submitted : bytes -> u32 -> u32 -> u32 :=
+  | g types reasons -> (
+    let joined := joined_failures g (load_word g submitted_types) types 0;
+    let told   := union_of (load_word g submitted_reasons) reasons;
+    let _      := store_word g submitted_types joined;
+    store_word g submitted_reasons told
+  )
+
+// The body of a function is lowered, and its own tasks wait in the given scope. Note
+// what they fail with and ask for, away from what the body does itself. The passes that
+// find types lower their calls here, as the end of a scope does.
+let note_given_tasks : bytes -> bytes -> u32 -> u32 :=
+  | g b at -> match submits g (load_word g gen_function_at - 1) with
+    | false -> 0
+    | true  -> (
+      let (noted, flags, outer, node) := enter_failures g 0;
+      let first  := load_word g 72;
+      let served := load_word g 76;
+      let _      := store_word g 72 0;
+      let _      := store_word g 76 0;
+      let scope  := given_scope g;
+      let _      := set_task_register g 4 scope;
+      let _      := match ends_draft g with
+        | true  -> run_tasks g b scope 0 at
+        | false -> note_submissions g b scope 0 at;
+      let _    := set_task_register g 4 0;
+      let asks := match load_word g 76 with
+        | 0 -> 0
+        | _ -> asks_storage;
+      let _ := add_submitted g (raised_types g) (noted_reasons g + asks);
+      let _ := store_word g 72 first;
+      let _ := store_word g 76 served;
+      leave_failures g noted flags outer node
+    )
+
+// The calls in a scope start with none of the failures around it. At its end the code
+// around the scope may fail with all of theirs.
+let enter_submitted : bytes -> (u32, u32) :=
+  | g -> (
+    let types   := load_word g submitted_types;
+    let reasons := load_word g submitted_reasons;
+    let _       := store_word g submitted_types   0;
+    let _       := store_word g submitted_reasons 0;
+    (types, reasons)
+  )
+
+let leave_submitted : bytes -> (u32, u32) -> u32 -> u32 :=
+  | g before at -> (
+    let (types, reasons) := before;
+    let told := load_word g submitted_reasons;
+    let _    := note_raised g (load_word g submitted_types);
+    let _    := note_reasons g (told % asks_storage) 1;
+    let _    := match told / asks_storage with
+      | 0 -> 0
+      | _ -> note_ambient g at;
+    let _ := store_word g submitted_types types;
+    store_word g submitted_reasons reasons
+  )
+
+// Whether the scope of the caller sees a wait here as a pause of its body. Inside a scope
+// of its own the function waits as one scope in another does.
+let waits_outside : bytes -> bool :=
+  | g -> match task_register g 4 with
+    | 0 -> nested_queue g
+    | _ -> false
+
+// An await of a task of the given scope gives that one its round, also from a scope of
+// the function's own.
+let waits_for_given : bytes -> u32 -> bool :=
+  | g scope -> match given_scope g with
+    | 0 -> waits_outside g
+    | given when scope = given -> match in_cleanup g with
+      | true  -> waits_outside g
+      | false -> nested_queue g
+    | _                        -> waits_outside g
+
+// The wait that stands between these two gives the queue its round itself.
+let open_lent_wait : bytes -> u32 -> u32 :=
+  | g at -> match in_cleanup g with
+    | true  -> lacking g lacking_expression at
+    | false -> (
+      let _ := store_word g generate_lent_waits 1;
+      let _ := store_word g lent_point_at 1;
+      emit_text g "(let (s, v, t) := "
+    )
+
+let close_lent_wait : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b status value at -> (
+    let _ := emit_text g "; lent_wait m s v t)";
+    let _ := queue_point g b false status value at;
+    store_word g lent_point_at 0
+  )
+
+// The child of a point goes on. A lent wait and cleanup work hand on what it answers.
+// The first masked poll can still return a pending request.
+let resume_child : bytes -> u32 :=
+  | g -> match task_register g 4 with
+    | _ when 0 < load_word g lent_point_at -> emit_text g
+      "(let (s, v, t) := resume m (frame_child m f) w; lent_wait m s v t)"
+    | 0 when in_cleanup g -> emit_text g
+      "(let (s,v,t):=resume m (frame_child m f) 0; work_step m w s v t)"
+    | _                   -> emit_text g "resume m (frame_child m f) w"
+
+// The round of a queue that the scope gives once its body has paused.
+let emit_queue_round : bytes -> u32 :=
+  | g -> match load_word g generate_lent_waits with
+    | 0 -> emit_text g "tasks_round m scope (tasks_count m (block_word m scope 0) 0)"
+    | _ -> emit_text g "lent_round m scope"
+
+// A task may pause in such a wait too. Its turn ends there, and no scope owes it a round.
+// A cleanup takes no round at all, so the end of the wait puts the word back as well.
+let forget_lent : bytes -> u32 :=
+  | g -> match load_word g generate_lent_waits with
+    | 0 -> 0
+    | _ -> emit_text g " let _:=set_word m machine_lent 0;\n"
+
+let emit_lent_rounds : bytes -> u32 :=
+  | g -> match load_word g generate_lent_waits with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_section g
+        "\nlet lent_wait:=\n |(m:bytes)(s v t:u32):(u32,u32,u32)->(\n"
+        " let _:=set_word m machine_lent (match s with |3->4294967295 |_->0);\n"
+        " (s,v,t))\n\nlet lent_round:=\n"
+        " |(m:bytes)(scope:u32):u32->match word_at m machine_lent with\n";
+      emit_section g
+        " |4294967295->(let _:=set_word m machine_lent 0; 0)\n"
+        " |_->tasks_round m scope (tasks_count m (block_word m scope 0) 0)\n"
+        ""
+        ""
+    )

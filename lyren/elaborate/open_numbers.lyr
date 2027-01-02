@@ -7,11 +7,8 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// The third word of such a parameter. It stays below every address of a type until
-// subst_index_type supplies the number.
-let rigid_index := 2
-
-// The same while a walk is behind the input or component that binds it.
+// What the third word of such a parameter holds in place of rigid_index while a walk is
+// behind the input or component that binds it.
 let index_behind := 3
 
 // A number names one value, and other values of its type have other numbers. So where
@@ -48,6 +45,26 @@ let new_rigid_index : bytes -> u32 -> u32 -> u32 :=
     made
   )
 
+// A number that no name of the source stands for, see unnamed_mark.
+let new_unnamed_index : bytes -> u32 -> u32 -> u32 :=
+  | e name at -> (
+    let made := new_rigid_index e name at;
+    let _    := match made with
+      | 0 -> 0
+      | _ -> store_word e (made + 8) unnamed_mark;
+    made
+  )
+
+// The name that a pattern gives to the number which it opened. From here on a guard can
+// read the number by that name, and no other one has it.
+let named_by_pattern : bytes -> u32 -> u32 -> u32 :=
+  | e number name -> match type_second e number = unnamed_mark with
+    | false -> 0
+    | true  -> (
+      let _ := store_word e (number + 4) name;
+      store_word e (number + 8) 0
+    )
+
 // The numbers of the written arguments of the pipelines around the check, or zero. Each
 // record of this list holds an expression, its number and the record before it. The word
 // is one more while piped_stage adds to them.
@@ -61,7 +78,7 @@ let expression_number : bytes -> u32 -> u32 -> u32 -> u32 :=
     let kept := load_word e piped_numbers;
     match piped_number e (kept - kept % 2) node with
       | 0    -> (
-        let made := new_rigid_index e name at;
+        let made := new_unnamed_index e name at;
         let _    := match kept % 2 with
           | 0 -> 0
           | _ -> (
@@ -173,7 +190,7 @@ let opened_component : bytes -> u32 -> u32 -> u32 :=
             | false -> new_type e (noted_word e ty) head later (component_label e ty) at
         )
         | param -> (
-          let number := new_rigid_index e (type_first e param) at;
+          let number := new_unnamed_index e (type_first e param) at;
           let fresh  := subst_index_type e rest param (record_index number) at;
           let later  := match elaborate_failed e with
             | true  -> 0
@@ -237,7 +254,7 @@ let opened_numbers : bytes -> u32 -> u32 -> u32 :=
           | _ -> (
             let renewed := match is_function_number e param with
               | true  -> new_function_number e (type_first e param) at
-              | false -> new_rigid_index     e (type_first e param) at;
+              | false -> new_unnamed_index   e (type_first e param) at;
             rebound e t param renewed at
           );
         with_rest e t made (opened_numbers e (type_second e made) at) at

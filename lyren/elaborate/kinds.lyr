@@ -127,10 +127,8 @@ let means_type : bytes -> bytes -> u32 -> u32 -> bool :=
 
 // Make a parameter, the newest one in scope.
 let introduce : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | e name sort at -> (
-    let kind := type_parameter + sort * 256;
-    store_word e parameter_slot (new_type e kind name (parameter_head e) 0 at)
-  )
+  | e name sort at ->
+    store_word e parameter_slot (sorted_parameter e name sort (parameter_head e) at)
 
 // Each use of a function with type parameters instantiates those that its
 // declaration keeps.
@@ -188,12 +186,16 @@ let parameter_sort : bytes -> u32 -> u32 :=
 // level or type -> type.
 let sort_of_tree : bytes -> bytes -> u32 -> u32 :=
   | b e written -> (
-    let node := unwrapped b written;
-    let head := first_child b node;
-    let code := word_code b node;
+    let node  := unwrapped b written;
+    let head  := first_child b node;
+    let code  := word_code b node;
+    let index := match node_kind b node with
+      | 1 -> index_sort b e node
+      | _ -> 0;
     // A type of the unit can have the name nat or type. It is no sort then.
     let hidden := hidden_sort b e node;
     match node_kind b node with
+      | _ when 0 < index  -> index
       | _ when 0 < hidden -> unsupported e missing_binder_type (node_start b hidden)
       | 1 when code = word_type        -> sort_type
       | 1 when code = word_level       -> sort_level
@@ -390,7 +392,8 @@ let propose : bytes -> u32 -> u32 -> bool :=
 
 // A type as a constructor of its last argument, as option for option u8 or
 // result t for result t e, or zero for a type without one. The chapters do
-// not say it for a loan, a future, a layout or an applied parameter.
+// not say it for a loan, a future, a layout or an applied parameter. A family that
+// takes an index last makes no type of a type.
 let constructor_of : bytes -> u32 -> u32 -> u32 :=
   | e ty at -> (
     let kind   := type_kind e ty;
@@ -399,10 +402,11 @@ let constructor_of : bytes -> u32 -> u32 -> u32 :=
     let second := type_second  e ty;
     let third  := type_effects e ty;
     match kind with
-      | 43 when first = 0 -> 0
-      | 10                -> 0
-      | 46                -> 0
-      | 33                -> constructor_around e word first second third at
+      | 43 when first = 0              -> 0
+      | 43 when ends_in_index e second -> unsupported e missing_generic at
+      | 10 -> 0
+      | 46 -> 0
+      | 33 -> constructor_around e word first second third at
       | _ when wraps_one kind -> constructor_around e word first second third at
       | 27 -> unsupported e missing_generic at
       | 51 -> unclear_region e reason_task_scope at

@@ -31,7 +31,7 @@ helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 bash .x/join.sh \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
   tests/compiler/syntax/checks.lyr \
-  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,runs,aliases,previews,pairs}.lyr |
+  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,environments,runs,aliases,previews,pairs}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/cases"
 bash .x/join.sh \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
@@ -131,6 +131,7 @@ while read -r leaf <&3; do
   printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
   printf R | cat - "$shard" | "$work/cases" > "$work/requests"
   "$work/replay" < "$work/requests"
+  printf N | cat - "$shard" | "$work/cases" > "$work/asked"
   printf O > "$work/observed"
   for ((k = 0; ; k++)); do
     printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/given"
@@ -145,7 +146,10 @@ while read -r leaf <&3; do
     printf I | cat - "$work/unit" | "$t/lsp_parse" > "$work/image"
     printf G | cat - "$work/image" | "$t/next_groups" > "$work/grouped"
     cat "$work/grouped" >> "$work/lines"
-    printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
+    # Only a limit of the tasks in a scope goes with its line break, see request N.
+    asked=$(sed -n "$((k + 1))p" "$work/asked")
+    case $asked in C) printf C ;; *) printf '%s\n' "$asked" ;; esac |
+      cat - "$work/image" | "$t/lsp_check" > "$work/checked"
     # lsp_settle may answer before it reads the image, which would break a pipe.
     printf Z | cat - "$work/checked" "$work/image" > "$work/settling"
     "$t/lsp_settle" < "$work/settling" > "$work/verdict"
@@ -167,18 +171,27 @@ while read -r leaf <&3; do
         "$work/generate" > "$work/program"; then
         runtime=("$g"/runtime{,_marks,_utf8,_integers,_quotients,_texts}.lyr)
         if head -n 1 "$work/program" | grep -q 'with floats'; then
-          runtime+=("$g"/runtime_{floats,fused}.lyr "$g/binary128.lyr")
+          runtime+=($(grep -v '^//' "$g/floats.files"))
         fi
-        runtime+=("$g"/runtime_{elements,vecs,turns,counts,events,trace}.lyr)
+        runtime+=("$g"/runtime_{elements,vecs,repeats,turns,counts,events,trace}.lyr)
+        front=("$g/runtime_rooms.lyr")
+        # C0 has too little room for a long program and its runtime, see generated.lyr.
+        compile=$work/c0_wide lower=$work/lower
         if head -n 1 "$work/program" | grep -q 'with host$'; then
           runtime+=(lyren/interpret/record.lyr "$g/test_host.lyr")
+          # A live line needs the calls of a process, which the binder knows.
+          if grep -q '^pair_peers () = line' "$work/record"; then
+            front=($(grep -v '^//' "$g/test_lines.files"))
+            compile=$t/../bind lower=$t/../link
+          else
+            front+=("$g/test_no_lines.lyr")
+          fi
         fi
-        # C0 has too little room for a long program and its runtime, see generated.lyr.
-        cat "${runtime[@]}" "$work/program" > "$work/whole"
-        if ! "$work/c0_wide" < "$work/whole" > "$work/compiled"; then
+        cat "${front[@]}" "${runtime[@]}" "$work/program" > "$work/whole"
+        if ! "$compile" < "$work/whole" > "$work/compiled"; then
           head -n 1 "$work/compiled" | sed 's/^/compile /; s/@/ at byte /' >> "$work/lines"
         else
-          "$work/lower" < "$work/compiled" > "$work/native"
+          "$lower" < "$work/compiled" > "$work/native"
           chmod 700 "$work/native"
           "$work/native" < "$work/record" | paste -s -d ' ' - >> "$work/lines"
         fi

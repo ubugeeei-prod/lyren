@@ -28,8 +28,10 @@ A program that uses floats says so in its first line and joins
 [floats.files](floats.files). [runtime_floats.lyr](runtime_floats.lyr)
 implements single and double arithmetic. [runtime_fused.lyr](runtime_fused.lyr)
 adds fused operations and conversions. Both the literal reader and quadruple
-division round with [binary128.lyr](binary128.lyr). C0 leaves out functions
-that the program does not reach.
+division round with [binary128.lyr](binary128.lyr).
+[runtime_float_text.lyr](runtime_float_text.lyr) writes a hole that shows a
+`float 16`, an `f32` or an `f64`. It finds the digits with the
+[file](../interpret/float_digits.lyr) that the evaluator uses. C0 leaves out functions that the program does not reach.
 
 The rest depends on who runs it. [runtime_events.lyr](runtime_events.lyr) supplies
 the bounded machine. Tests join [runtime_trace.lyr](runtime_trace.lyr) to show
@@ -61,7 +63,16 @@ and `machine_full` for a full table, which the shared files and the helpers of
 [cells.lyr](cells.lyr) call. So a change of the shared part needs both. A test whose
 first line ends in `with host` also joins [test_host.lyr](test_host.lyr), which
 answers the operations of the host from a
-[recorded run](../interpret/record.md#who-reads-it).
+[recorded run](../interpret/record.md#who-reads-it). If the record has a
+[line that is alive](../interpret/record.md#a-line-that-is-alive), the files of
+[test_lines.files](test_lines.files) stand in front of the runtime. They hold the
+queue of a user's program and the calls of a process, so bind and link build such a
+test. Any other joins [test_no_lines.lyr](test_no_lines.lyr).
+
+[runtime_rooms.lyr](runtime_rooms.lyr) says how much room the machine has for built
+texts and arrays. In a test with a live line [test_rooms.lyr](test_rooms.lyr) stands in
+its place, with 524,288 bytes of built texts and 256 KiB of arrays. A text that the
+queue of a line cannot hold is longer than all built texts of another test.
 
 A machine holds the providers, the slots they granted and the provider
 that serves the next request. The heap is provider zero. A request on a

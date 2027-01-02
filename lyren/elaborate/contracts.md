@@ -1,10 +1,11 @@
-# State and resource contracts in the Lyren checker
+# Resource contracts in the Lyren checker
 
 [The checker of Lyren](README.md)
 
 [contracts.lyr](contracts.lyr) checks the contracts of
 [chapter 31](../.x/spec/31-cost.md#writing-a-contract). So far that is the quantity
-`requests`, as a bound over the inputs of the subject:
+`requests`, as a bound over the inputs of the subject. What a function promises of a place
+at its return is the field `post` of the same contract, see [State at return](promises.md).
 
 ```lyren full
 let env.core.(
@@ -28,40 +29,18 @@ let fills_contract := (
 )
 ```
 
-## State at return
-
-[Chapter 09](../.x/spec/09-types.md#state-at-return) lets a contract
-describe the final value of a mutable input. [The checker](posts.lyr)
-recognizes a product with a function as its `subject` and a `post` product
-with an `input` number and one or both of `on_ok` and `on_err`. As with
-costs, the declaration has no written type. The predicates are erased.
-
-The supported input is a `mut u32`, numbered from zero. A predicate
-compares the final value with the entry value or a word literal. Each
-arm starts with the entry value. A direct store of a literal replaces
-the current fact for the checked binder. Every arm must establish the
-promise for its exit. A propagated `fail` owes only `on_err`. A unit
-return owes only `on_ok`. A mismatch reports `evidence` at the equality.
-
-A direct tail call passing the same input as its sole argument can use
-a promise already checked in this unit for the same exit. The callee's
-entry value is the caller's latest store. An absent promise, an indirect
-call or a write through an unknown alias cannot supply evidence. These
-forms, handlers, general predicates and imported promises remain outside
-this checker. See [the store cases](../.x/tests/ownership/evidence/stores.lyr).
-
-## What is a resource contract
+## What is a contract
 
 A declaration without a written type is a contract if it is a product of labeled values,
 `subject` names a function of the unit, and `cost` is one clause whose product names a
-quantity or an exit of chapter 31. Any other product with these labels is an ordinary
-[record or value](products.md). A contract is no value, so a use of its name is
-unsupported `generic`.
+quantity or an exit of chapter 31, or `post` is a product with `on_ok` or `on_err`. Any
+other product with these labels is an ordinary [record or value](products.md). A contract
+is no value, so a use of its name is unsupported `generic`.
 
 Nothing would check a bound that such a value gives in another way. So the types of its
 parts are read once the unit is checked. If `subject` is a function and `cost` is or
-gives a product with a quantity, the value is unsupported `clauses`. That holds for a
-bound behind a `let`, a `match`, parentheses, a call or the name of a function, and for
+gives a product with a quantity, or `post` one with an exit, the value is unsupported
+`clauses`. That holds for a bound or a promise behind a `let`, a `match`, parentheses, a call or the name of a function, and for
 a subject that is a second name. A record such as
 `(subject := f, cost := | (n : u32) -> (price := n,))` names no quantity and stays one,
 and so does a value with a written type.
@@ -86,7 +65,7 @@ Inputs are natural numbers here, and no sum or product wraps. An input in a boun
 unsigned type or `nat` and is one of the first eight.
 
 Not yet: `infinite`, `unknown`, `cost f x`, `vec.len xs`, products of inputs, clauses
-with types or guards, fields beside `subject` and `cost`, and all other quantities.
+with types or guards, fields beside `subject`, `cost` and `post`, and all other quantities.
 
 ## The count
 

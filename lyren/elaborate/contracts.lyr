@@ -60,23 +60,29 @@ let contract_cost : bytes -> u32 -> u32 :=
 // clause that names a quantity.
 let contract_bounds : bytes -> bytes -> u32 -> u32 :=
   | b e value -> (
-    let subject := contract_subject b value;
-    let clause  := contract_cost    b value;
-    let found   := match subject with
-      | 0                 -> 0
-      | _ when clause = 0 -> 0
-      | _ when node_is_not b subject tree_name -> 0
-      | _                                      -> find_declaration b e subject;
-    let defined := match found with
+    let clause := contract_cost b value;
+    let bounds := match clause with
       | 0 -> 0
-      | _ -> declaration_value e (found - 1);
-    let bounds := match defined with
-      | 0 -> 0
-      | _ when node_is_not b defined tree_clauses -> 0
+      | _ when contract_function b e value = 0 -> 0
       | _ -> record_elements b (clause_body b clause);
     match names_quantity b bounds with
       | true  -> bounds
       | false -> 0
+  )
+
+// The declaration of the subject, counted from one, or zero if that is no function.
+let contract_function : bytes -> bytes -> u32 -> u32 :=
+  | b e value -> (
+    let subject := contract_subject b value;
+    let found   := match subject with
+      | 0 -> 0
+      | _ when node_is_not b subject tree_name -> 0
+      | _                                      -> find_declaration b e subject;
+    match found with
+      | 0 -> 0
+      | _ when declaration_value e (found - 1) = 0 -> 0
+      | _ when node_is_not b (declaration_value e (found - 1)) tree_clauses -> 0
+      | _                                                                   -> found
   )
 
 let names_quantity : bytes -> u32 -> bool :=
@@ -116,9 +122,7 @@ let is_quantity : bytes -> u32 -> bool :=
     | _ -> false
 
 let states_contract : bytes -> bytes -> u32 -> bool :=
-  | b e value -> match contract_bounds b e value with
-    | 0 -> 0 < post_subject b e value
-    | _ -> true
+  | b e value -> 0 < contract_bounds b e value + contract_promise b e value
 
 // Whether a declaration has no type of its own: a name from the standard library, or a
 // contract, which a written type would make a value of that type.
@@ -139,15 +143,14 @@ let check_contracts : bytes -> bytes -> u32 -> u32 :=
         | _ when promises_quantity b e index ->
           unsupported e missing_clause_set (promise_start b value)
         | _ when opposite (declaration_kind e index = kind_library) -> 0
-        | _ when 0 < contract_bounds b e value -> check_contract b e value
-        | _ when 0 < post_subject b e value    -> check_post b e index value
-        | _                                    -> 0;
+        | _ when states_contract b e value -> check_contract b e value
+        | _                                -> 0;
       check_contracts b e (index + 1)
     )
 
 // Whether a value without a written type gives a function as its subject and a quantity
-// in its cost, by the types of both. Only a type tells what a let, a match, a name or a
-// call gives. A record with other fields in its cost is an ordinary one.
+// in its cost or an exit in its post, by the types of both. Only a type tells what a let,
+// a match, a name or a call gives. A record with other fields there is an ordinary one.
 let promises_quantity : bytes -> bytes -> u32 -> bool :=
   | b e index -> match index with
     | _ when opposite (declaration_kind e index = kind_value)           -> false
@@ -157,12 +160,13 @@ let promises_quantity : bytes -> bytes -> u32 -> bool :=
       let whole   := value_type e index;
       let subject := labeled_type b e whole 7
         (packed 115 117 98 106) (packed 101 99 116 0);
-      let cost := labeled_type b e whole 4 (packed 99 111 115 116) 0;
+      let cost := labeled_type b e whole 4 (packed 99  111 115 116) 0;
+      let post := labeled_type b e whole 4 (packed 112 111 115 116) 0;
       match subject with
-        | 0               -> false
-        | _ when cost = 0 -> false
+        | 0 -> false
         | _ when opposite (type_kind e subject = type_arrow) -> false
-        | _                                                  -> gives_quantity b e cost
+        | _ when gives_promise b e post -> true
+        | _                             -> gives_promise b e cost
     )
 
 let value_type : bytes -> u32 -> u32 :=
@@ -183,6 +187,11 @@ let labeled_type : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | true  -> resolve e (type_first e component)
         | false -> labeled_type b e (type_second e component) length first second
     )
+
+let gives_promise : bytes -> bytes -> u32 -> bool :=
+  | b e ty -> match ty with
+    | 0 -> false
+    | _ -> gives_quantity b e ty
 
 // Whether a type is a product or a record with a quantity, or a function that gives one.
 let gives_quantity : bytes -> bytes -> u32 -> bool :=
@@ -206,35 +215,55 @@ let fields_quantity : bytes -> bytes -> u32 -> bool :=
     | _ when is_quantity b (field_name b (field_element e field)) -> true
     | _ -> fields_quantity b e (next_field e field)
 
-// The cost of such a value, or the whole value if that is no product.
+// The cost or else the post of such a value, or the whole value if that is no product.
 let promise_start : bytes -> u32 -> u32 :=
   | b value -> (
     let cost := labeled_element b (record_elements b value) 4
       (packed 99 111 115 116) 0
       |> element_value b;
-    match cost with
-      | 0 -> node_start b value
-      | _ -> node_start b cost
+    match cost + contract_post b value with
+      | 0               -> node_start b value
+      | _ when cost = 0 -> node_start b (contract_post b value)
+      | _               -> node_start b cost
   )
 
+// A field beside the ones that this file and promises.lyr check would promise something
+// that nothing checks.
 let check_contract : bytes -> bytes -> u32 -> u32 :=
   | b e value -> (
+    let bounds  := contract_bounds  b e value;
+    let promise := contract_promise b e value;
+    let index   := contract_function b e value - 1;
+    let fields  := count_arguments b (record_elements b value) 0;
+    let read    := 1 + is_there bounds + is_there promise;
+    let whole   := node_start b value;
+    match fields with
+      | _ when opposite (fields = read) -> unsupported e missing_type_form whole
+      | _ when opposite (plain_kind (declaration_kind e index)) ->
+        unsupported e missing_clause_set whole
+      | _ -> (
+        let _ := match bounds with
+          | 0 -> 0
+          | _ -> check_bound b e value index;
+        match promise with
+          | 0 -> 0
+          | _ when elaborate_failed e -> 0
+          | _                         -> check_promise b e value
+      )
+  )
+
+let check_bound : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e value index -> (
     let bounds := contract_bounds b e value;
     let clause := contract_cost b value;
-    let index  := find_declaration b e (contract_subject b value) - 1;
-    let fields := count_arguments b (record_elements b value) 0;
     let inputs := first_child b (first_child b clause);
     let count  := count_arguments b inputs 0;
     let (label, written) := labeled_value b bounds;
     let ty      := resolve e (declaration_type e index);
     let guarded := node_kind b (next_sibling b (first_child b clause)) = tree_guard;
     let at      := node_start b bounds;
-    let whole   := node_start b value;
-    match fields with
-      | _ when opposite (fields = 2) -> unsupported e missing_type_form whole
-      | _ when opposite (plain_kind (declaration_kind e index)) ->
-        unsupported e missing_clause_set whole
-      | _ when label = 0 -> unsupported e missing_type_form at
+    match label with
+      | 0 -> unsupported e missing_type_form at
       | _ when opposite (is_requests b label) -> unsupported e missing_type_form at
       | _ when 0 < next_sibling b bounds ->
         unsupported e missing_type_form (node_start b (next_sibling b bounds))

@@ -724,6 +724,13 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
   copies, E with an empty policy from 25 to 26. In `limits.lyr`, D and P
   check 31 extra uses of `product_kept`, up from 29. E with an empty policy
   exports 29, up from 28. The next copy or use exhausts fuel in each case.
+- All 44 [ticks](../lyren/.x/tests/finish.md) of ownership, dependent types and effects
+  closed on 3 January 2027, each with an accepted, a refused, an evaluated and a native
+  case. Still open behind the ticks are a live line in the drivers of every target
+  ([#7797](https://github.com/lyren-lang/lyren/issues/7797),
+  [#7807](https://github.com/lyren-lang/lyren/issues/7807)), the owners of a cancelled
+  clause in [Coda](../lyren/coda/coverage.md), and what each chapter below still calls
+  `unsupported`.
 - Priorities & ops: ownership, dependent types and effects come first ([roadmap](../lyren/.x/roadmap.md), [ticks](../lyren/.x/tests/finish.md), [issues](https://github.com/lyren-lang/lyren/issues), [profile-to-test map](../lyren/.x/spec/01-profile.md), [CI coverage](../.x/coverage.md)). [WASI guards](../lyren/build/wasi_worker.md#interrupt-a-running-guest) stop managed workers across 4 lanes; [lease simulator](../lyren/build/lease_simulation.md) checks 112 transitions; [CI](../.x/ci/README.md#keep-a-run-short) at `d3c7fa32a2` ran handoff/cache tests beside docs; the [Batch Spot trial](../lyren/build/aws_batch_spot.md) has never run on AWS and is not planned. Keep PRs open and conflict-free when authors ask to wait; [#3569](https://github.com/lyren-lang/lyren/pull/3569) follows its design steps.
 ## Lyren programs in Coda
 

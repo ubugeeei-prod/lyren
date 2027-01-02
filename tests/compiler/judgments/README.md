@@ -77,13 +77,16 @@ Each runs in a child process (as in [destruction](../destruction/README.md)). Mu
   - `400 calls that give a sum of nested sums are accepted` (5 deep × 6 wide, memoized; formerly <40) and `a call that gives a record of nested records is accepted` (6 deep × 8 wide).
   - [Implicit dictionaries](images.lyr) use all 1,024 resolutions. The next call
     stops at `limit resolutions`.
+  - `a growing loop passes every limit of tasks that is counted` ([request `L`](tasks.lyr)):
+    65,533 is rejected like a small limit. From 65,534 on the count is full and ends in
+    `limit tasks`, also where the limit has more digits than a word.
   - `a box that escapes after 1000 other writes is rejected` ([surely escapes](../../../lyren/elaborate/regions.md#a-write-that-surely-escapes) into vec/cell, single pass; formerly failed at 250).
   - Constant-alias divisor chains: `8` constants accepted, `119` unsupported (formerly ran out of native frames).
   - Unsupported type behind 120..151 constants ends cleanly with its verdict (formerly trapped at 128, 132, 148).
 
 ## Text, sequence, call, local, and region verdicts
 
-- **Quotation and interpolation** ([Ch. 14](../../../lyren/.x/spec/14-data.md#quotation-and-interpolation)): `flag_hole` (`"ready=${true}"` accepted), `borrowed_hole` (hole at `str` -> type error), `late_escape` (`\q` after hole -> literal error at backslash), `field_hole` (`"${r.id}: ${r.limit} columns"` reads fields via shared loan in place), `owner_hole` (handle field in hole has no rendering).
+- **Quotation and interpolation** ([Ch. 14](../../../lyren/.x/spec/14-data.md#quotation-and-interpolation)): `flag_hole` (`"ready=${true}"` accepted), `borrowed_hole` (hole at `str` -> type error), `late_escape` (`\q` after hole -> literal error at backslash), `field_hole` (`"${r.id}: ${r.limit} columns"` reads fields via shared loan in place), `owner_hole` (handle field in hole -> type error, since it has no rendering).
 - **Sequences & calls in checking position**: `sequence_end` (`255` under `: u8 / log` accepted), `sequence_wide` (`256` type error at byte 169); `payload_end` (`some 88` as `option u8` field accepted), `payload_wide` (`some 256` type error at byte 160); `typed_values` propagates top-level value types into `(let _ := 1; 255)` and `some 3`.
 - **Locals in sequences**: `local_text` (`let line := "hello ${name}"; let count : u8 := 3;` in scope), `local_wide` (`256` type error at byte 180), `local_itself` (`let x := x;` unknown name at byte 154), `local_numeral` (`let n := 3;` typed by uses), `local_loan` (`same k` escaping sequence -> ownership error at byte 315), `local_mut` (`let z := mut 4;` mutable place), and a ring of the two `local_text` bindings reaching the 512-binding limit.
 - **Regions**: boxes that may outlive their arena are covered in [regions.md](regions.md) (`a value of unknown region out of an arena's scope is unsupported`).

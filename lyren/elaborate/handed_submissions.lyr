@@ -1,0 +1,167 @@
+// A function that spawns for its caller, as an argument, chapter 29.
+//
+// The type of an input says nothing of such tasks, so the callee has to show where they
+// go: a declaration with one clause that names the input and only calls it, with all of
+// its inputs and in the body itself. Then each of those calls could stand where the
+// call around the argument does, and the scope there takes the tasks. In a future, a
+// lambda, a loop or below `with` the tasks could go elsewhere, so that is unsupported,
+// as is a callee that hands the input on.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let hands_submission : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e index at -> (
+    let inside := declaration_value e (load_word e submission_from - 1);
+    match declaration_kind e index with
+      | kind when kind = kind_generic -> false
+      | _ when opposite (declaration_state e index = 2) -> false
+      | _ -> match call_around b inside at with
+        | 0    -> false
+        | call -> hands_to b e index (first_child b call) at
+  )
+
+// Whether the callee with this head takes the function so.
+let hands_to : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e index first at -> (
+    let head  := unwrapped b first;
+    let found := match node_kind b head with
+      | kind when opposite (kind = tree_name) -> 0
+      | _ when 0 < find_local b e head        -> 0
+      | _                                     -> find_declaration b e head;
+    match found with
+      | 0 -> false
+      | _ when opposite (declaration_state e (found - 1) = 2) -> false
+      | _ -> match only_clause b (unwrapped b (declaration_value e (found - 1))) with
+        | 0 -> false
+        | clause -> (
+          let patterns := first_child b clause;
+          let inputs   := first_child b patterns;
+          let given    := next_sibling b first;
+          let same     := count_arguments b inputs 0 = count_arguments b given 0;
+          let name     := match same with
+            | true  -> input_for b inputs given at
+            | false -> 0;
+          match name with
+            | 0 -> false
+            | _ -> (
+              let count := written_inputs b e index;
+              calls_each b e (next_sibling b patterns) name count
+            )
+        )
+  )
+
+// How many inputs the first clause of a function takes, without those in braces.
+let written_inputs : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> (
+    let clause   := first_child b (unwrapped b (declaration_value e index));
+    let patterns := first_child b clause;
+    count_arguments b (explicit_from b (first_child b patterns)) 0
+  )
+
+// The call from this node on with an argument that starts at the offset, or zero.
+let call_around : bytes -> u32 -> u32 -> u32 :=
+  | b node at -> match node with
+    | 0 -> 0
+    | _ when at < node_start b node   -> call_around b (next_sibling b node) at
+    | _ when node_end b node < at + 1 -> call_around b (next_sibling b node) at
+    | _ -> (
+      let first := first_child b node;
+      let takes := match node_is b node tree_apply with
+        | true  -> gives_at b (next_sibling b first) at
+        | false -> false;
+      match takes with
+        | true  -> node
+        | false -> match call_around b first at with
+          | 0     -> call_around b (next_sibling b node) at
+          | found -> found
+    )
+
+let gives_at : bytes -> u32 -> u32 -> bool :=
+  | b argument at -> match argument with
+    | 0 -> false
+    | _ when node_is_not b (unwrapped b argument) tree_name ->
+      gives_at b (next_sibling b argument) at
+    | _ when node_start b (unwrapped b argument) = at -> true
+    | _ -> gives_at b (next_sibling b argument) at
+
+// The name of the input that takes the argument at the offset, or zero.
+let input_for : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b input argument at -> match argument with
+    | 0 -> 0
+    | _ when braced b input    -> 0
+    | _ when braced b argument -> 0
+    | _ when opposite (node_start b (unwrapped b argument) = at) ->
+      input_for b (next_sibling b input) (next_sibling b argument) at
+    | _                                                          -> input_name b input
+
+// Whether the nodes from this one on only call the name, each time with so many
+// arguments or more, where the body itself runs them.
+let calls_each : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e node name count -> match node with
+    | 0 -> true
+    | _ when opposite (calls_only b e node name count) -> false
+    | _ -> calls_each b e (next_sibling b node) name count
+
+let calls_only : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e node name count -> match spells_input b name node with
+    | true  -> false
+    | false -> match branch e (node_start b node) with
+      | false -> false
+      | true  -> ascended e (calls_inside b e node name count)
+
+let calls_inside : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e node name count -> (
+    let first := first_child b node;
+    let after := next_sibling b first;
+    let inner := occurs_from b name first;
+    match node_kind b node with
+      | _ when opposite inner         -> true
+      | kind when kind = tree_clauses -> false
+      | kind when kind = tree_scope   -> false
+      | kind when kind = tree_apply   -> (
+        let head := unwrapped b first;
+        match spells_input b name head with
+          | true  -> match count_arguments b after 0 with
+            | given when given < count -> false
+            | _                        -> calls_each b e after name count
+          | false -> match word_code b head = word_future with
+            | true  -> false
+            | false -> calls_each b e first name count
+      )
+      | kind when kind = tree_match   -> match calls_only b e first name count with
+        | false -> false
+        | true  -> arms_call b e (first_child b after) name count
+      | kind when kind = tree_binding -> (
+        let bound := first_child b first;
+        match occurs_from b name bound with
+          | true  -> false
+          | false -> calls_each b e after name count
+      )
+      | _                             -> calls_each b e first name count
+  )
+
+let arms_call : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e arm name count -> (
+    let inputs := first_child b arm;
+    match arm with
+      | 0 -> true
+      | _ when occurs_from b name (first_child b inputs) -> false
+      | _ when opposite (calls_each b e (next_sibling b inputs) name count) -> false
+      | _ -> arms_call b e (next_sibling b arm) name count
+  )
+
+// Whether the name stands in one of the nodes from this one on. What a linked name holds
+// stands elsewhere, see link.lyr.
+let occurs_from : bytes -> u32 -> u32 -> bool :=
+  | b name node -> match node with
+    | 0 -> false
+    | _ when spells_input b name node -> true
+    | _ when node_is b node tree_name -> occurs_from b name (next_sibling b node)
+    | _ when occurs_from b name (first_child b node) -> true
+    | _ -> occurs_from b name (next_sibling b node)
+
+let spells_input : bytes -> u32 -> u32 -> bool :=
+  | b name node -> match node_is b node tree_name with
+    | true  -> same_name b name node
+    | false -> false

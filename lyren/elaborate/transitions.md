@@ -288,7 +288,8 @@ A `mut phase` is no `mut u32`, and neither is it a loan of another refinement.
 ## What this does not say
 
 - That a state is ever reached. The conditions speak of single writes. Nothing says that a
-  loop ends or that a waiting thread goes on.
+  loop ends or that a waiting thread goes on. A function can [promise](promises.md) what
+  holds where it returns.
 - What relates two places. Put them in one product behind a mutex, as `ledger` in
   [mutexes](mutexes.md).
 

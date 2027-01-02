@@ -114,6 +114,14 @@ result fixes an unknown type.
 [INF.PIPE.009, 045–052 and 097–098](../.x/tests/inference/pipelines/inputs.lyr)
 compare pipes and calls, the numbers and their types. These are checks only.
 
+## Fields as lengths
+
+A field of a record can be the length of an array in a later one, also a field of an
+unsigned machine integer, as in `(size : u32, items : array u32 size)`. See
+[records](products.md#a-field-that-gives-a-length). Only its bare name counts there.
+What is computed from a machine integer may wrap, so `array u32 (size + 1)` is
+`unsupported type` at `size`. With `size : nat` it is a length.
+
 ## Guarded arguments
 
 In `| i when i < 4 -> at i`, a local `i : u32` can supply a `fin 4` input
@@ -171,6 +179,14 @@ own, see [open_numbers.lyr](open_numbers.lyr). It is one number that nobody know
   with different numbers. So an index of one pair does not fit the array of the other.
 - A function has other numbers in each run. Its type may not name one that its body made,
   and neither may an unknown from outside. Both are `unsupported generic`.
+- A loop has other numbers in each round. So `some i` of an index of one round is no
+  value of the next one, see the
+  [attack](../../tests/soundness/types/hidden_number_next_round.lyr).
+- Some numbers have no name that a guard could read, as the one behind `(n := _, xs)` or
+  that of a call. The prover takes each for any natural and never two for the same, so
+  they get one mark, see [factors.lyr](factors.lyr).
+  A pattern such as `(n, xs)` gives the number that it opens its own name, so the guard
+  `2 < n` proves `xs[2]`.
 - `(x : nat) -> path x 8` and `(y : nat) -> path y 8` are two types that no rule
   compares yet, so where one meets the other the verdict is `unsupported binder`. So it
   is for two pairs that were written twice, and where a generic function takes the parts

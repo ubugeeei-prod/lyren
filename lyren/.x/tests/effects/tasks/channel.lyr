@@ -1,12 +1,19 @@
 // EFF.TASK - chapter 51, cancellation of a framed text transfer.
 // live_line starts with empty queues, the ordinary 32,768-unit budget
-// in each direction and fair scheduling. Replaying independent read
-// answers would assume the very preservation of bytes under test.
+// in each direction and fair scheduling. Nothing answers the reads of
+// such a line from a script, since intact answers would assume the very
+// preservation of bytes under test. The evaluator runs a model of the
+// line, lyren/interpret/lines.lyr. The native run has the queue that
+// every native program uses, behind lyren/generate/test_lines.lyr.
 // interrupted_receive and interrupted_send use the same environment
-// and select quick while the operation is pending at the stated cut.
-// Require the cut as well as the answer. A give_turn helps exercise
-// the schedule on one worker but guarantees no particular winner.
-// Bound direct native probes with a timeout.
+// and hold the operation at the stated cut until its task gives it up.
+// give_turn lasts until the cut is there, so quick wins at the cut and
+// not before it. A run that ends without its cut has no value, so these
+// cases observe the cut as well as the answer.
+//
+// #7797 and #7807 stay open. Chapter 51 closes them only when the
+// drivers of every target reproduce both schedules, and these cases run
+// the queue on one worker of a test machine.
 
 // #7797. Cancel after reading the ten digits of the first header,
 // before committing the receive. Losing that header makes the next
@@ -71,11 +78,11 @@ let cancel_receive := (
         )
         | _           -> ("missing first", "")
     """,
-  check := (status := pending, verdict := accept),
+  check := (status := pass, checker := next, verdict := accept),
   execute := (
-    status := pending,
+    status := pass,
     value  := "ok (\"quick\", (\"1000000002hi\", \"8\"), (ok (), ok (), ok ()))",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -124,11 +131,11 @@ let receive_both := (
         )
         | _           -> ("missing first", "")
     """,
-  check := (status := pending, verdict := accept),
+  check := (status := pass, checker := next, verdict := accept),
   execute := (
-    status := pending,
+    status := pass,
     value  := "ok ((\"1000000002hi\", \"8\"), (ok (), ok (), ok ()))",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -194,11 +201,11 @@ let cancel_send := (
         )
         | _                 -> "wrong text"
     """,
-  check := (status := pending, verdict := accept),
+  check := (status := pass, checker := next, verdict := accept),
   execute := (
-    status := pending,
+    status := pass,
     value  := "ok ((\"quick\", ok (), ok ()), \"after then end\")",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -263,10 +270,225 @@ let send_both := (
         )
         | _                 -> "wrong text"
     """,
-  check := (status := pending, verdict := accept),
+  check := (status := pass, checker := next, verdict := accept),
   execute := (
-    status := pending,
+    status := pass,
     value  := "ok ((\"sent\", ok (), ok ()), \"after then end\")",
-    native := pending,
+    native := pass,
+  ),
+)
+
+// The question is sent before the ask waits for its answer. Cancelling the
+// ask then leaves the question sent, and the next receive gets the answer.
+let cancel_ask := (
+  id := "EFF.TASK.076",
+  environment := live_line,
+  source := raw """
+    let env.core.(
+      effect.(diverge, fail, state),
+      failure.(oom),
+      mem.(alloc, ref),
+      option.(none, option, some),
+      result.(ok, result),
+      task.(async, future, join, race, scope),
+      text.(string),
+    )
+    let env.std.(channel, channel.(line), host.(io_error))
+
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> channel.open work
+
+    let work :=
+      | (c : ref line) (d : ref line) -> with scope 1
+        (join (future (asks c), future (answers d))).await
+
+    let asks :
+      ref line -> (string, string) / async, net, alloc, state, diverge, fail oom :=
+      | c -> (
+        let winner := (race (future (early c), future (quick ()))).await;
+        (winner, heard (channel.receive c))
+      )
+
+    let early : ref line -> string / async, net, alloc, state, diverge, fail oom :=
+      | c -> heard (channel.ask c "question")
+
+    let quick : () -> string / async, alloc, fail oom :=
+      | () -> (
+        give_turn ();
+        "quick"
+      )
+
+    let heard : result (option string) io_error -> string / alloc, fail oom :=
+      | ok (some text) -> text
+      | _              -> "nothing"
+
+    let answers : ref line -> string / async, net, alloc, state, diverge, fail oom :=
+      | d -> match channel.receive d with
+        | ok (some text) -> (
+          let _ := channel.send d "1000000002hi";
+          text
+        )
+        | _              -> "nothing"
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value  := "ok ((\"quick\", \"1000000002hi\"), \"question\")",
+    native := pass,
+  ),
+)
+
+// A cut between the two bytes of a character, two bytes behind what the queue
+// holds. Another text of the same length then arrives whole, with no part of
+// the first. The record says what interrupted_send does, with its own cut.
+let send_other := (
+  id := "EFF.TASK.077",
+  source := raw """
+    let env.core.(
+      effect.(diverge, fail, state),
+      failure.(oom),
+      mem.(alloc, ref),
+      num.(u32),
+      option.(none, some),
+      result.(err, ok),
+      task.(async, future, join, race, scope),
+      text.(string),
+    )
+    let env.std.(channel, channel.(line))
+
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> channel.open work
+
+    let work :=
+      | (c : ref line) (d : ref line) -> with scope 1
+        (join (future (sends c), future (reads d))).await
+
+    let sends : ref line -> (string, string) / async, net, diverge, alloc, fail oom :=
+      | c -> (
+        let winner := (race (future (long c "é."), future (quick ()))).await;
+        (winner, long c "ab.")
+      )
+
+    let long : ref line -> string -> string / async, net, diverge, alloc, fail oom :=
+      | c part -> (
+        let text := doubled 14 part;
+        match channel.send c (string.view text) with
+          | ok _  -> "sent"
+          | err _ -> "error"
+      )
+
+    let quick : () -> string / async, alloc, fail oom :=
+      | () -> (
+        give_turn ();
+        "quick"
+      )
+
+    let doubled : u32 -> string -> string / diverge, alloc, fail oom :=
+      | 0 text -> text
+      | n text -> doubled (n - 1) "${text}${text}"
+
+    let reads : ref line -> string / async, net, alloc, state, diverge, fail oom :=
+      | d -> (
+        let expected := doubled 14 "ab.";
+        match channel.receive d with
+          | ok (some text) when text = expected -> "whole"
+          | _                                   -> "broken"
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    host := raw """
+      pair_peers () = line, cut send 32770
+      """,
+    value  := "ok ((\"quick\", \"sent\"), \"whole\")",
+    native := pass,
+  ),
+)
+
+// A second receiver at one end is refused and takes nothing. An empty text
+// arrives as a text. A sealed direction refuses a text, the other one goes on.
+let rights := (
+  id := "EFF.TASK.078",
+  environment := live_line,
+  source := raw """
+    let env.core.(
+      effect.(diverge, fail, state),
+      failure.(oom),
+      mem.(alloc, ref),
+      option.(none, option, some),
+      result.(err, ok, result),
+      task.(async, future, join, scope),
+      text.(string),
+    )
+    let env.std.(channel, channel.(line), host.(closed, io_error, occupied))
+
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> channel.open work
+
+    let work :=
+      | (c : ref line) (d : ref line) -> with scope 1
+        (join (future (first d), future (second c d))).await
+
+    let first : ref line -> string / async, net, alloc, state, diverge, fail oom :=
+      | d -> heard (channel.receive d)
+
+    let second :
+      ref line -> ref line ->
+        (string, string, string, string, string, string)
+          / async, net, alloc, state, diverge, fail oom :=
+      | c d -> (
+        let taken  := heard (channel.receive d);
+        let empty  := told (channel.send c "");
+        let sealed := told (channel.finish c);
+        let after  := told (channel.send c "late");
+        let back   := told (channel.send d "up");
+        (taken, empty, sealed, after, back, heard (channel.receive c))
+      )
+
+    let heard : result (option string) io_error -> string / alloc, fail oom :=
+      | ok (some text) -> "<${text}>"
+      | ok none        -> "end"
+      | err occupied   -> "occupied"
+      | err _          -> "error"
+
+    let told : result () io_error -> string / alloc, fail oom :=
+      | ok _       -> "done"
+      | err closed -> "closed"
+      | err _      -> "error"
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value  :=
+      "ok (\"<>\", (\"occupied\", \"done\", \"done\", \"closed\", \"done\", \"<up>\"))",
+    native := pass,
+  ),
+)
+
+// open closes both ends before its caller goes on, so none of them may leave.
+let end_leaves := (
+  id := "EFF.TASK.079",
+  environment := live_line,
+  source := raw """
+    let env.core.mem.(ref)
+    let env.std.(channel, channel.(line))
+
+    let main :=
+      | () -> channel.open (| (c : ref line) (d : ref line) -> c)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "c)"),
+    message := "The end c would outlive open, which closes it.",
   ),
 )

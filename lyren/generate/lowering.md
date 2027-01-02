@@ -129,7 +129,9 @@ other status is success.
   `text_moved`/`text_span`/`text_byte`/`text_part`/`text_checked`;
   `part_same`/`part_order` compare 4 bytes at a time). Interpolated strings evaluate
   holes left-to-right, then build via `text_open`/`text_put`/`put_*`/`text_closed` (using
-  `text_extend` on last-use leading string holes to avoid quadratic copies);
+  `text_extend` on last-use leading string holes to avoid quadratic copies). A
+  `rational` and [`fixed k`](../elaborate/characters.md#what-a-hole-shows) arrive as the
+  digits that [request `K`](../interpret/stages.md#what-a-text-shows) wrote;
   `str`-expected contexts lend plain literals (and matching arms). `debug e` prints and
   returns `e` ([shown_sums.lyr](shown_sums.lyr), [nested.lyr](nested.lyr);
   functions/cells unsupported; pass as `| x -> debug x`).
@@ -175,6 +177,13 @@ other status is success.
   [mixed](turns.md#mixed-groups), [nested](turns.md#nested-groups),
   [returned](turns.md#returned-groups); mismatched race arm types = `unsupported
   expression`).
+- **Boxed futures.** `box (future e)` puts the captures of the future in the slot, also
+  none. They move to a block like any payload that is wider than two words or owns
+  something ([boxed_futures.lyr](boxed_futures.lyr)). `.await` reads them, runs the code
+  and returns the slot after the run, also on a failure or a cancellation. What a
+  capture owns goes with the run, so the slot returns without a drop of its own. Boxes of
+  `join` and `race` and arms that give boxes of different futures are `unsupported
+  expression`.
 - **Recursion, infallible calls, tail calls, mutual groups.** Recursive calls require a
   written result type (else `unsupported recursion`) and iterate typing until
   first-request/region summaries converge (limit 4 at 40 passes; termination unchecked

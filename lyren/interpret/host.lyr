@@ -78,22 +78,50 @@ let calls_operation : bytes -> u32 -> bool :=
 let run_operation : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b v head argument open at -> match word_code b head with
       | 227 -> (
-        let given := give_turn b v open at;
+        let given := lasting_turn b v open at;
         let _     := note_start v given;
         given
       )
       | 228 -> pass_time b v argument open at
       | 237 -> pass_answer b v (pour_whole b v head argument at) open at
       | 250 -> pass_answer b v (pour_whole b v head argument at) open at
-      | 234 -> pass_answer b v (pour_part  b v head argument at) open at
-      | 193 -> pass_answer b v (ask_host   b v head argument at) open at
-      | 195 -> pass_answer b v (ask_host   b v head argument at) open at
+      | 234 -> ask_peer b v head argument open at
+      | 235 -> ask_peer b v head argument open at
+      | 193 -> pass_answer b v (ask_host b v head argument at) open at
+      | 195 -> pass_answer b v (ask_host b v head argument at) open at
       | 254 -> ask_now b v head argument at
       | _ when word_code b head < 232 -> ask_now b v head argument at
       | _ -> (
         let given := ask_host b v head argument at;
         pass_answer b v given open at
       )
+
+// The number of an end comes first. If it is one of a live line, its model answers.
+let ask_peer : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v head argument open at -> (
+    let first  := input_value b v argument;
+    let takes  := word_code b head = 234;
+    let number := match run_halted v with
+      | true  -> 0
+      | false -> value_first v first;
+    let line := live_line v number;
+    match line with
+      | 0 -> match takes with
+        | true  -> pass_answer b v (pour_known b v head first argument at) open at
+        | false -> pass_answer b v (ask_known  b v head first argument at) open at
+      | _ -> use_line b v line number takes (next_sibling b argument) open at
+  )
+
+let leave_peer : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v head argument at -> (
+    let first  := input_value b v argument;
+    let number := match run_halted v with
+      | true  -> 0
+      | false -> value_first v first;
+    match live_line v number with
+      | 0    -> ask_known b v head first argument at
+      | line -> leave_line b v line number at
+  )
 
 // The answer to an operation that waits for nothing.
 let ask_now : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -102,6 +130,7 @@ let ask_now : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | 201 -> end_pour b v (pour_whole b v head argument at) at
     | 202 -> end_pour b v (pour_whole b v head argument at) at
     | 208 -> end_pour b v (pour_whole b v head argument at) at
+    | 231 -> leave_peer b v head argument at
     | _   -> ask_host b v head argument at
 
 // Bytes of the record that go behind those of a vec once their task goes on: the
@@ -113,11 +142,15 @@ let value_poured := 58
 // the task waits, as in a native program. One read takes 262,144 bytes at most. The first
 // input is the number of a connection or of a file that is open.
 let pour_part : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b v head argument at -> (
+  | b v head argument at ->
+    pour_known b v head (input_value b v argument) argument at
+
+let pour_known : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v head first argument at -> (
     let second := next_sibling b argument;
     let (table, row) := recorded_form (word_code b head);
     let _      := expect_form v table row;
-    let _      := expect_next b v 110 argument;
+    let _      := expect_known b v 110 first argument;
     let wanted := expect_next b v 110 second;
     pour_behind b v head (next_sibling b second) (wanted_room v wanted 262144) at
   )
@@ -227,6 +260,17 @@ let ask_host : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     answered_request b v table answer head at
   )
 
+// The same with the value of the first input.
+let ask_known : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v head first argument at -> (
+    let (table, row) := recorded_form (word_code b head);
+    let inputs := expect_form v table row;
+    let _      := expect_known b v (get (table, inputs)) first argument;
+    let rest   := next_sibling b argument;
+    let answer := expect_inputs b v table (inputs + 1) rest;
+    answered_request b v table answer head at
+  )
+
 let answered_request : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b v table answer head at -> (
     let _     := expect v " = ";
@@ -254,15 +298,22 @@ let expect_inputs : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 
 // Return the value of the input.
 let expect_next : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b v letter argument -> (
-    let at    := node_start b argument;
-    let given := evaluate b v argument take_consume;
-    let value := match run_halted v with
-      | true  -> 0
-      | false -> read_loan v given at;
+  | b v letter argument ->
+    expect_known b v letter (input_value b v argument) argument
+
+let expect_known : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v letter value argument -> (
     let _ := expect v " ";
-    let _ := expect_input b v letter value at;
+    let _ := expect_input b v letter value (node_start b argument);
     value
+  )
+
+let input_value : bytes -> bytes -> u32 -> u32 :=
+  | b v argument -> (
+    let given := evaluate b v argument take_consume;
+    match run_halted v with
+      | true  -> 0
+      | false -> read_loan v given (node_start b argument)
   )
 
 let expect_input : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -341,6 +392,9 @@ let recorded_answer : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
         let inner := recorded_payload b v letters (i + 1) head;
         settled_result b v word_ok inner at
       )
+      | 114 when next = 108     -> match get (letters, i + 1) with
+        | 112 -> live_pair b v at
+        | _   -> mismatch v
       | 114 -> (
         let _     := expect v "err ";
         let cause := number_of v (recorded_number v) word_u32 at;

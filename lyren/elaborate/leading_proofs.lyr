@@ -1,0 +1,99 @@
+// A call may give a proof where the signature asks for it, in front of the arguments:
+//
+//   move {m := 2} {h := refl} t                move {m := 2} t {h := refl}
+//
+// Every later stage looks for the proofs of a call behind its first argument, since the
+// braces in front of it give types and indexes. Only the function that is called tells
+// the two apart. So the proof moves behind the last argument here. A local that hides
+// the function asks for no proof, and the checker finds one unsupported there.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let move_leading_proofs : bytes -> u32 -> u32 -> u32 :=
+  | b first last -> match ask_proofs b first with
+    | false -> 0
+    | true  -> move_in_calls b first syntax_node_base last
+
+let ask_proofs : bytes -> u32 -> bool :=
+  | b declaration -> match declaration with
+    | 0 -> false
+    | _ when 0 < asked_proof b (sole_patterns b declaration) 0 -> true
+    | _ -> ask_proofs b (next_sibling b declaration)
+
+// The patterns of the only clause of a function, or zero.
+let sole_patterns : bytes -> u32 -> u32 :=
+  | b declaration -> (
+    let given := declared_value b declaration;
+    let value := match node_kind b given = tree_signature with
+      | true  -> next_sibling b given
+      | false -> given;
+    let clause := first_child b value;
+    match node_kind b value = tree_clauses with
+      | false -> 0
+      | true  -> match next_sibling b clause with
+        | 0 -> first_child b (first_child b clause)
+        | _ -> 0
+  )
+
+// The pattern from this one on that asks for a proof under this name, or under any one
+// for zero.
+let asked_proof : bytes -> u32 -> u32 -> u32 :=
+  | b pattern label -> match pattern with
+    | 0 -> 0
+    | _ -> match states_proof b pattern with
+      | false -> asked_proof b (next_sibling b pattern) label
+      | true  -> match label with
+        | 0 -> pattern
+        | _ when alike b (proof_label b pattern) label -> pattern
+        | _ -> asked_proof b (next_sibling b pattern) label
+
+let move_in_calls : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b first node last -> match node < last with
+    | false -> 0
+    | true  -> (
+      let head     := first_child b node;
+      let argument := next_sibling b head;
+      let _        := match node_kind b node with
+        | kind when opposite (kind = tree_apply) -> 0
+        | _ when argument = 0 -> 0
+        | _ when opposite (in_braces b argument)         -> 0
+        | _ when opposite (node_kind b head = tree_name) -> 0
+        | _ -> move_from_front b (called_patterns b first head) head;
+      move_in_calls b first (node + 20) last
+    )
+
+let called_patterns : bytes -> u32 -> u32 -> u32 :=
+  | b declaration head -> match declaration with
+    | 0 -> 0
+    | _ when declares_as b declaration head -> sole_patterns b declaration
+    | _ -> called_patterns b (next_sibling b declaration) head
+
+// Move each such proof behind before, which leads to what the call gives next. A call
+// with nothing but braces stays as it is.
+let move_from_front : bytes -> u32 -> u32 -> u32 :=
+  | b patterns before -> (
+    let argument := next_sibling b before;
+    let given    := first_child b argument;
+    let after    := next_sibling b argument;
+    match argument with
+      | 0 -> 0
+      | _ when opposite (in_braces b argument) -> 0
+      | _ when opposite (node_kind b given = tree_assignment)   ->
+        move_from_front b patterns argument
+      | _ when asked_proof b patterns (first_child b given) = 0 ->
+        move_from_front b patterns argument
+      | _ when after = 0 -> 0
+      | _ -> (
+        // A reader walks over the arguments in the order of the source, so the braces
+        // get a place behind the start of the one before them.
+        let end := last_sibling b after;
+        let at  := node_start b end + 1;
+        let _   := store_word b (before   + 16) after;
+        let _   := store_word b (argument + 16) 0;
+        let _   := store_word b (end      + 16) argument;
+        let _   := store_word b (argument + 4)  at;
+        let _   := store_word b (argument + 8)  at;
+        move_from_front b patterns before
+      )
+  )

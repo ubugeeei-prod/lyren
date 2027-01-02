@@ -40,9 +40,9 @@ let turn_link : bytes -> u32 -> bool -> u32 -> u32 :=
     )
 
 // The functions that go on from the points of the others, those that start a task, and
-// the one that finds them by the number in a frame.
-let emit_resumes : bytes -> bytes -> u32 :=
-  | g b -> match pause_register g 32 with
+// the one that finds them by the number in a frame, see turn_over in functions.lyr.
+let emit_resumes : bytes -> bytes -> bytes -> u32 :=
+  | g b before -> match pause_register g 32 with
     | 0 -> 0
     | _ -> (
       let _      := visit_points g b false 0;
@@ -56,7 +56,9 @@ let emit_resumes : bytes -> bytes -> u32 :=
         | 0 -> 0
         | _ when asks_rest g -> 0
         | _                  -> emit_resume_room g;
-      let _ := emit_text g "    match f with\n      | 0 -> (";
+      let _ := emit_text g "    match f with\n      | 0 -> ";
+      let _ := emit_text g before;
+      let _ := emit_byte g 40;
       let _ := match waits_for_times g with
         | false -> emit_text g "w, 0, 0)"
         | true  -> emit_text g "loop_moved m w, 0, 0)";
@@ -104,8 +106,8 @@ let mark_requests : bytes -> bytes -> u32 -> u32 -> u32 :=
     )
 
 // The last word holds the input width plus one, three bits for delivery
-// (zero for a private link, 1, 2 or 4 for a box, 3 for copies) and the
-// queue slot in the high half.
+// (zero for a private link, 1, 2 or 4 for a box, 3 for copies, 5 for boxes
+// that a cancelled clause gives back) and the queue slot in the high half.
 let answer_inputs : bytes -> u32 -> u32 :=
   | g row -> load_word g (row + 20) % 8192
 
@@ -115,9 +117,9 @@ let answer_delivery : bytes -> u32 -> u32 :=
 let answer_queue : bytes -> u32 -> u32 :=
   | g row -> load_word g (row + 20) / 65536
 
-// Only links that actually need a queue grow. A moved input cannot
-// be recovered on cancellation. A non-returning request has no turn
-// at which it could wait for the inputs.
+// Only links that actually need a queue grow. Cancellation recovers a
+// moved input only in the ways of queue_delivery. A non-returning request
+// has no turn at which it could wait for the inputs.
 let prepare_answers :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | g b call start states first before left at -> match generation_verdict g with
@@ -139,8 +141,15 @@ let prepare_answers :
 
 let queue_delivery : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b states first -> match states with
-    | _ when opposite (holds_owner states)            -> 3
-    | _ when opposite (part_count g states = 1)       -> 0
+    | _ when opposite (holds_owner states) -> 3
+    | _ -> match box_passing g b states first with
+      | 0 when opposite (only_boxes g states 0) -> 0
+      | 0 when all_kept g b first               -> box_recovered
+      | mode -> mode
+
+let box_passing : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | g b states first -> match part_count g states with
+    | count when opposite (count = 1)                 -> 0
     | _ when opposite (is_box (part_type g states 0)) -> 0
     | _ -> match box_delivery b g first box_unchanged with
       | mode when mode = box_pending ->
@@ -229,10 +238,14 @@ let emit_clause_resume : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
         let _ := emit_text g "\n      let top := word_at m 36;";
         let _ := emit_text g "\n      let link := block_word m f 2;";
         let _ := restore_answer_box g row i index;
+        let _ := emit_kept_inputs g row true;
         enter_answer g index
       );
     let _ := emit_text g "\n      let (status, value, second) := ";
     let _ := emit_text g "resume m (frame_child m f) w;";
+    let _ := match waiting with
+      | true  -> 0
+      | false -> emit_kept_inputs g row false;
     let _ := match waiting with
       | true  -> emit_waiting_result g row index (load_word g (row + 4))
       | false -> leave_answer g row index;
@@ -445,6 +458,7 @@ let emit_runtime_points : bytes -> u32 :=
       | true  -> emit_text g "\n        | 65538 -> away_turn m f w";
     let _ := emit_text g "\n        | _ -> (1, 0, 0)\n  )\n";
     let _ := emit_tasks_runtime g;
+    let _ := emit_lent_rounds   g;
     let _ := match queue with
       | 0 -> 0
       | _ -> emit_queue_frames g;

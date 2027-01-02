@@ -85,16 +85,12 @@ let check_pattern : bytes -> bytes -> u32 -> u32 -> u32 :=
     let hidden := match code - 3 < 2 with
       | true  -> 0
       | false -> find_local b e head;
-    match at with
+    match node_kind b head with
       | _ when opposite (elaborate_step e at)    -> 0
-      | _ when word_code b head = word_misshaped -> match node_detail b head - 80 with
-        | 0 -> reject_because e reason_adjacent 0 rule_literal  at
-        | 1 -> reject_because e reason_rebound  0 rule_scope    at
-        | 2 -> reject_because e reason_capture  0 rule_type     at
-        | 3 -> reject_because e reason_left_out 0 rule_coverage at
-        | 4 -> refuse_shadowed b e head at
-        | _ -> reject_rule e rule_type at
-      | _ when node_with b head tree_prefix 46   ->
+      | _ when word_code b head = word_misshaped -> refuse_marked b e head
+      | 3 when word_code b (first_child b head) = word_misshaped ->
+        refuse_marked b e (first_child b head)
+      | _ when node_with b head tree_prefix 46 ->
         reject_because e reason_dotted 0 rule_type at
       | _ when 0 < stated     -> annotated_pattern b e stated subject
       | _ when ungiven b head -> reject_because e reason_unknown 0 rule_scope at
@@ -191,23 +187,6 @@ let annotated_pattern : bytes -> bytes -> u32 -> u32 -> u32 :=
       )
       | _ -> check_pattern b e pattern subject
   )
-
-// No value reaches an arm behind an extractor. The parse filter put a word for its
-// pattern and left the places of the arms that take the values as parts of the word, see
-// shadowed.lyr. Keep them for the message as takers.lyr does.
-let refuse_shadowed : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e word at -> (
-    let takers := kept_takers b e (first_child b word) 0;
-    reject_because e reason_unreached takers rule_coverage at
-  )
-
-let kept_takers : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e place found -> match place with
-    | 0 -> found
-    | _ -> (
-      let made := new_type e 0 (node_start b place) found 0 nowhere;
-      kept_takers b e (next_sibling b place) made
-    )
 
 // A numeral matches the one value that it names of an integer type, which
 // must hold it, as where it is checked as an expression. The type of a
@@ -384,9 +363,11 @@ let check_arms :
         let at       := node_start b clause;
         let base     := loan_count e;
         let letters  := load_word e parameter_slot;
+        let indices  := open_indices e;
         let _        := match first_child b patterns with
           | 0 -> unsupported e missing_pattern at
           | _ -> match_subject b e patterns subject held;
+        let _      := store_word e links_allowed 0;
         let _      := inherit_duty e mark (get (e, matched_duty));
         let _      := name_arenas b e mark at;
         let around := open_given e;
@@ -409,14 +390,10 @@ let check_arms :
         let _    := match join with
           | true  -> join_future_arm e result arm (node_start b body)
           | false -> 0;
-        let _ := forget_lost e held base;
-        let _ := leave_inputs b e mark 0 result;
-        let _ := leave_bindings e result mark at false;
-        // What an arm brings joins what the earlier ones did.
-        let (word, region) := around;
-        let _ := join_into e region_given word;
-        let _ := either_region e region (load_word e region_from)
-          |> store_word e region_from;
+        let _    := forget_lost e held base;
+        let _    := leave_inputs b e mark 0 result;
+        let _    := leave_bindings e result mark at false;
+        let _    := join_arm_given e around;
         let _    := leave_scope b e base mark result 0 (node_start b body);
         let _    := end_duties e mark (node_start b body);
         let _    := drop_stale e mark (binding_count e);
@@ -431,11 +408,19 @@ let check_arms :
         let _    := end_arm_tasks e base;
         let more := end_path e snapshot end paths;
         let _    := end_arm_types e before mark back;
+        let _    := close_indices e indices back (node_start b body);
         let next := next_sibling b clause;
         let _    := join_later e unknown next at;
         check_arms b e next subject result snapshot end held
           (node_start b clause + 1) more unknown back
       )
+
+// What an arm brings joins what the earlier ones did.
+let join_arm_given : bytes -> (u32, u32) -> u32 :=
+  | e (word, region) -> (
+    let _ := join_into e region_given word;
+    either_region e region (load_word e region_from) |> store_word e region_from
+  )
 
 let join_future_arm : bytes -> u32 -> u32 -> u32 -> u32 :=
   | e result arm at -> (
@@ -594,7 +579,7 @@ let check_match : bytes -> bytes -> u32 -> u32 -> u32 :=
         let _ := join_paths e snapshot end flow paths;
         let _ := end_value_of e held held_by_value result;
         let _ := end_match_tasks e held;
-        let _ := defer b e (covers_subject node) subject;
+        let _ := defer b e (covers_subject node) (covered_type e subject at);
         give_type e around (merged b e result at)
       )
   )

@@ -44,12 +44,13 @@ let run_future : bytes -> bytes -> u32 -> (u32, u32) :=
     match ty with
       | _ when is_task_link ty -> await_link g b ty operand at
       | _ when is_task ty      -> await_task g b (ty - type_task_base) false at
-      | _ when 0 < word -> (
+      | _ when 0 < word  -> (
         let task := unpack_group g b word ty operand atom at;
         match generation_failed g with
           | true  -> (0, 0)
           | false -> await_task g b task false at
       )
+      | _ when is_box ty -> await_box g b ty operand (next_sibling b atom) at
       | _ ->
         run_code g b (known_future g b ty at) operand (next_sibling b atom) at
   )
@@ -156,6 +157,7 @@ let tasks_within : bytes -> bytes -> u32 -> (u32, u32) -> u32 -> (u32, u32) :=
     let scope  := task_register g 0 + 1;
     let _      := set_task_register g 0 scope;
     let _      := set_task_register g 4 scope;
+    let calls  := enter_submitted g;
     let outer  := pause_register g 28;
     let before := pause_register g away_register;
     let first  := task_register g 12;
@@ -175,6 +177,7 @@ let tasks_within : bytes -> bytes -> u32 -> (u32, u32) -> u32 -> (u32, u32) :=
       | _ -> finish_tasks g b kept first at;
     let _       := pop_unwind g held;
     let _       := close_tasks g kept at;
+    let _       := leave_submitted g calls at;
     let _       := set_pause_register g 28 outer;
     let _       := set_pause_register g away_register before;
     let _       := set_task_register g 4 around;
@@ -194,11 +197,13 @@ let spawn_future : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
       | 0 -> ty
       | _ -> type_task_base + unpack_group g b word ty operand argument at;
     let known  := scheduled_future g b inner at;
-    let leaves := may_leave g b head argument known at;
-    let _      := match leaves with
+    let leaves := match task_register g 4 with
+      | 0 -> false
+      | _ -> may_leave g b head argument known at;
+    let _ := match leaves with
       | true  -> note_leaving g
       | false -> 0;
-    let scope  := task_register g 4;
+    let scope  := submission_scope g at;
     let task   := task_register g 12;
     let record := task_record task;
     let value  := match word with
@@ -206,7 +211,6 @@ let spawn_future : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
       | _ -> 0;
     match generation_verdict g with
       | fault_code when 0 < fault_code -> (0, 0)
-      | _ when scope = 0               -> failed_pair (lacking g lacking_handler at)
       | _ when opposite (prepare_submission g scope known) ->
         failed_pair (lacking g lacking_expression at)
       | _ -> (
@@ -404,6 +408,13 @@ let await_task : bytes -> bytes -> u32 -> bool -> u32 -> (u32, u32) :=
         | false -> match queue_reaches g scope with
           | true  -> await_in_machine g b record scope racing at
           | false -> failed_pair (lacking g lacking_expression at)
+      // The task still has to start in the given scope, see note_given_tasks.
+      | _ when scope = given_scope g -> match queue_reaches g scope with
+        | false -> failed_pair (lacking g lacking_expression at)
+        | true  -> (
+          let _ := ends_draft g;
+          (child_type g b (load_word g (record + 8)) at, 0)
+        )
       | _ when reaches_scope g scope -> (
         let _ := run_tasks g b scope 0 at;
         task_result g b record at

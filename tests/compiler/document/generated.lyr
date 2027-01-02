@@ -33,13 +33,43 @@ let conformance_compiled : u32 -> u32 -> u32 -> u32 :=
     let blocks   := append vecs moves;
     let numbers  := cat integers (runtime_text "_texts") (floats_runtime generated);
     let machine  := append (runtime_text "_events") (runtime_text "_trace");
-    let events   := cat machine (host_runtime generated) generated;
-    let source   := cat (append shared numbers) blocks events;
-    let (built, image) := conformance_output (under tools "c0_wide") source;
+    let asked    := asks_record generated;
+    let events   := cat machine (host_runtime asked) generated;
+    let program  := cat (append shared numbers) blocks events;
+    let living   := has_live_line asked record;
+    let front    := match living with
+      | true  -> unit_text (literal "lyren/generate/test_lines.files")
+      | false -> append (runtime_text "_rooms") (no_lines asked);
+    let (built, image) := conformance_output (compiler_of tools living) (
+      append front program
+    );
     match built with
-      | 0 -> conformance_executed tools image record
+      | 0 -> conformance_executed tools (linker_of tools living) image record
       | _ -> compile_line built image
   )
+
+// A record with a live line gives no answers of its own. The program then runs the
+// queue that the workers of a user's program share, which needs the calls of a process.
+// The last line of a record may lack its line break.
+let has_live_line : bool -> u32 -> bool :=
+  | asked record -> match asked with
+    | true  -> 0 < lines_with (append record (lf 0)) "pair_peers () = line"
+    | false -> false
+
+let compiler_of : u32 -> bool -> u32 :=
+  | tools living -> match living with
+    | true  -> under (arg 2) "bind"
+    | false -> under tools "c0_wide"
+
+let linker_of : u32 -> bool -> u32 :=
+  | tools living -> match living with
+    | true  -> under (arg 2) "link"
+    | false -> under tools "filter"
+
+let no_lines : bool -> u32 :=
+  | asked -> match asked with
+    | true  -> file (literal "lyren/generate/test_no_lines.lyr")
+    | false -> literal ""
 
 // The runtime of floating numbers, if the first line of the program that the
 // generator wrote says that it computes with them, or nothing.
@@ -51,32 +81,35 @@ let floats_runtime : u32 -> u32 :=
       | false -> literal ""
   )
 
-// The runtime of a unit that asks the host, if the first line ends in with host. It
-// reads the recorded run. A copy of the whole program for each unit would fill the
-// arena, so this one copies the start alone.
-let host_runtime : u32 -> u32 :=
+// Whether the unit asks the host, so the first line ends in with host. A copy of the
+// whole program for each unit would fill the arena, so this one copies the start alone.
+let asks_record : u32 -> bool :=
   | generated -> (
     let start := slice generated 0 70;
     let end   := line_end (buffer start) 0;
-    match is (slice start (end - 10) end) " with host" with
-      | true  -> (
-        let reader := file (literal "lyren/interpret/record.lyr");
-        append reader (file (literal "lyren/generate/test_host.lyr"))
-      )
-      | false -> literal ""
+    is (slice start (end - 10) end) " with host"
   )
+
+// The runtime of such a unit, which reads the recorded run.
+let host_runtime : bool -> u32 :=
+  | asked -> match asked with
+    | true  -> (
+      let reader := file (literal "lyren/interpret/record.lyr");
+      append reader (file (literal "lyren/generate/test_host.lyr"))
+    )
+    | false -> literal ""
 
 let runtime_text : bytes -> u32 :=
   | leaf ->
     file (cat (literal "lyren/generate/runtime") (literal leaf) (literal ".lyr"))
 
-// The B0 image of a generated program, lowered by the tools' filter and
+// The image of a generated program, lowered by the tools' filter or linked, and
 // run with the recorded run as its input: what it printed on one line, or its exit
 // status when it failed.
-let conformance_executed : u32 -> u32 -> u32 -> u32 :=
-  | tools image record -> (
+let conformance_executed : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | tools lowering image record -> (
     let native := under tools "case-native";
-    let _      := save_mode native (run_filter (under tools "filter") image) 448;
+    let _      := save_mode native (run_filter lowering image) 448;
     let (code, output) := conformance_output native record;
     match code with
       | 0 -> one_line code output

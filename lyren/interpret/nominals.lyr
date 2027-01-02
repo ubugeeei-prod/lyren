@@ -1,0 +1,139 @@
+// Nominal values are new resources, each made from its representation:
+// what a constructor clause gives, its record fields or the argument as
+// given. Construction runs as the checker reads it, a write replaces a
+// cell's contents, and destruction, at the end, runs in reverse order.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Whether a declaration's value makes a nominal type, as new u32 does.
+let nominal_declaration : bytes -> u32 -> bool :=
+  | b value -> 0 < nominal_form b value
+
+// The application new t, also behind the indices of
+// let token := | (n : nat) -> new u32, or zero.
+let nominal_form : bytes -> u32 -> u32 :=
+  | b value -> (
+    let clause := only_clause b value;
+    let form   := match clause with
+      | 0 -> value
+      | _ -> clause_body b clause;
+    match node_kind b form = tree_apply with
+      | false -> 0
+      | true  -> match word_code b (first_child b form) = word_new with
+        | true  -> form
+        | false -> 0
+  )
+
+// The constructor clauses of a nominal declaration, after with or grouped
+// as one argument, or zero when it keeps its representation constructor.
+let constructor_list : bytes -> u32 -> u32 :=
+  | b declared -> (
+    let matrix  := next_sibling b (next_sibling b (first_child b declared));
+    let grouped := match node_kind b matrix = tree_group with
+      | true  -> first_child b matrix
+      | false -> matrix;
+    first_clause b grouped
+  )
+
+// Run the clause that the argument selects, as select_clause and
+// passing_clause read it, in a frame of the nominal declaration, which
+// owns the argument there and sees no capture. Its body gives the
+// representation. When a guard halts the run, that frame drops the
+// argument.
+let run_constructor : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v index told clauses argument at -> (
+    let base   := run_binding_count v;
+    let before := load_word v run_unclaimed_at;
+    let value  := evaluate b v argument take_consume;
+    let clause := match told with
+      | 0 -> select_clause b v clauses value 0
+      | _ -> readable_group b v told;
+    match clause with
+      | 0 -> lacking v lacking_call at
+      | _ -> (
+        let _       := bind_value v 0 value held_owner at;
+        let _       := keep_arenas v before;
+        let passing := passing_clause b v index base 0 clause clause;
+        match passing with
+          | 0 -> release b v base at
+          | _ -> enter_frame b v index base 0 (clause_body b passing) 0 0
+      )
+  )
+
+// Construction takes a level of its own beside the evaluation that applies
+// the type, for the native frames that a record initializer or a constructor
+// clause nests.
+let construct : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v open index told argument at -> match run_enter v at with
+    | false -> 0
+    | true  -> run_leave v (build_nominal b v open index told argument at)
+
+// A nominal value takes its representation, from its constructor clause,
+// from its record fields or as given, in the written width of a number.
+let build_nominal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v open index told given at -> (
+    let whole    := run_declaration_value v index;
+    let record   := record_declaration b whole;
+    let declared := nominal_form b whole;
+    let argument := match record with
+      | true  -> given
+      | false -> behind_indices b v (index_inputs b whole) given at;
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    let clauses := match record with
+      | true  -> 0
+      | false -> constructor_list b declared;
+    match clauses with
+      | _ when run_halted v    -> 0
+      | _ when opposite single -> lacking v lacking_call at
+      | _ when record ->
+        finish_nominal b v index at true (construct_record b v index argument at)
+      | 0 -> given_representation b v open index argument at
+      | _ -> (
+        let written := next_sibling b (first_child b declared);
+        let made    := run_constructor b v index told clauses argument at;
+        finish_nominal b v index at false (lent_as b v written 0 made at)
+      )
+  )
+
+// The first index of let token := | (n : nat) -> new u32, or zero.
+let index_inputs : bytes -> u32 -> u32 :=
+  | b whole -> match only_clause b whole with
+    | 0      -> 0
+    | clause -> first_input b clause
+
+// The argument behind those for the indices, or zero if there are not enough. Each one
+// runs in its turn, and no value keeps what it gives.
+let behind_indices : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v input argument at -> match argument with
+    | _ when input = 0 -> argument
+    | 0                -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let index := evaluate b v argument take_consume;
+      let rest  := next_sibling b argument;
+      match paused v index with
+        | true  -> lacking v lacking_call at
+        | false -> behind_indices b v (next_sibling b input) rest at
+    )
+
+let finish_nominal : bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | b v index at record representation -> match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when value_kind v representation = value_loan -> lacking v lacking_loan at
+      | _ -> (
+        let resource := nominal_resource v at record;
+        leveled b v (new_value v value_nominal index representation resource at) at
+      )
+
+// 1200 where the type yen is expected, for which the checker found that no clause makes
+// its values.
+let nominal_number : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v index number at -> match run_halted v with
+    | true  -> 0
+    | false -> (
+      let resource := nominal_resource v at false;
+      leveled b v (new_value v value_nominal index number resource at) at
+    )

@@ -1,0 +1,97 @@
+// The length of an array whose type hides it, see own_lengths.lyr, for an index that is
+// checked while the program runs. A record holds the number in an earlier field. So
+// where a pattern names the array, the word of that field stays at hand, as n and xs of
+//
+//   | (size := n, items := xs) i -> xs[i]
+//
+// do. That holds also where the pattern has _ for the number.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// A pattern that takes the record ty apart has just bound the part that is its field
+// index, whose words start at from. If the part named an array with a hidden length,
+// the field that gives the length stands further in front. Its word becomes a local
+// behind that of the array, whose name is the written type of the field. No name is
+// spelled as one, so only length_beside finds it.
+let keep_length : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | g b part ty index from -> match hidden_part g ty index with
+    | 0 -> 0
+    | _ when opposite (named_last g b part) -> 0
+    | _ -> (
+      let first   := first_field g b ty;
+      let written := hidden_array b first index;
+      let name    := last_sibling b (child_of b written);
+      let (kind, back) := length_before g b ty first index 0 name;
+      match counts_in_word kind with
+        | false -> 0
+        | true  -> push_local g b written kind (from - back) 0 (node_start b written)
+    )
+
+// The hidden length of a part that is an array with one, or zero.
+let hidden_part : bytes -> u32 -> u32 -> u32 :=
+  | g ty index -> (
+    let own    := owner_of (part_type g ty index);
+    let length := match is_array own with
+      | true  -> told_extent g own
+      | false -> 0;
+    match hides_length length with
+      | true  -> length
+      | false -> 0
+  )
+
+// Whether the last local is a name in this part that nothing writes through.
+let named_last : bytes -> bytes -> u32 -> bool :=
+  | g b part -> match local_count g with
+    | 0     -> false
+    | count -> (
+      let (name, _) := pattern_parts b part;
+      match local_name g (count - 1) = name with
+        | false -> false
+        | true  -> opposite (is_exclusive (local_type g (count - 1)))
+    )
+
+// The written type of a field.
+let hidden_array : bytes -> u32 -> u32 -> u32 :=
+  | b field index -> match index with
+    | 0 -> unwrapped b (part_written b (written_field b field))
+    | _ -> hidden_array b (next_sibling b field) (index - 1)
+
+// The last field in front of field stop that has this name as its label: its type, and
+// how many words in front of field stop it starts.
+let length_before :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | g b ty field stop index name -> match index = stop with
+    | true  -> (0, 0)
+    | false -> (
+      let own   := part_type g ty index;
+      let later := next_sibling b field;
+      let (kind, back) := length_before g b ty later stop (index + 1) name;
+      match kind with
+        | _ when 0 < kind -> (kind, back)
+        | _ when opposite (node_kind b name = tree_name)    -> (0, 0)
+        | _ when same_spelling b (field_label b field) name ->
+          (own, back + part_span ty own)
+        | _ -> (0, back + part_span ty own)
+    )
+
+// Whether the first word of such a number is what it counts. An array in memory has fewer
+// than 2^32 elements, so the other words of a wide number or a nat are zero here.
+let counts_in_word : u32 -> bool :=
+  | kind -> match integer_type kind with
+    | false -> false
+    | true  -> opposite (signed_integer kind)
+
+// The word of the length that keep_length put behind the local that this expression
+// names, or zero.
+let length_beside : bytes -> bytes -> u32 -> u32 :=
+  | g b node -> match named_local g b (unwrapped b node) with
+    | 0 -> 0
+    | next when next = local_count g             -> 0
+    | next when opposite (keeps_length g b next) -> 0
+    | next -> local_operand g next
+
+let keeps_length : bytes -> bytes -> u32 -> bool :=
+  | g b index -> match node_kind b (local_name g index) = tree_apply with
+    | false -> false
+    | true  -> counts_in_word (local_type g index)

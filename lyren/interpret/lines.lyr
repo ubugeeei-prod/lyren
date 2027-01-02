@@ -1,0 +1,579 @@
+// Live lines of a recorded run, chapter 51. The record has the answers of the host, but
+// what a line gives after a task was given up is the very thing under test. So the
+// record says only that there is a line, and maybe where to stop it:
+//
+//   pair_peers () = line
+//   pair_peers () = line, cut receive
+//   pair_peers () = line, cut send 60000
+//
+// This file is the model of such a line. A compiled test runs the driver of a user's
+// program on the same record, see test_lines.lyr of the generator, and has to give the
+// same value. The numbers of both are equal too, see program_lines.lyr there.
+//
+// A cut holds one operation until its task gives it up. Then the line goes on as any
+// other. cut receive holds the first receive that has read the length of a text, before
+// it takes an octet of it. cut send 60000 holds the first send of a text that is longer
+// than both the queue and 60,000 octets, once the line has just so many of them. Until
+// then give_turn lasts. A run that ends before the task gave it up has no value.
+//
+// Ten records hold a line, and the loop state names the one that was made last:
+//
+//   0         the line before it, the number of its first end, what the cut stops
+//   1         after how many octets, and 1 or 2 for the end that it holds
+//   2, 3      for each end 1 while it is open, and its rights
+//   4, 7      for each way the first and the last text of its queue, and its units
+//   5, 8      the octets staged of a longer text, those copied, and the text
+//   6, 9      1 once the receiver has all of that text, and 1 behind the seal
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+let value_line := 76
+
+// In the place of a deadline: the number with the command, the text of an offer or the
+// vec of a take as a value_poured, and the answer or zero.
+let value_line_wait := 77
+
+let live_mark       := 2147483648
+
+let live_command    := 268435456
+
+let live_units      := 32768
+
+let live_slots      := 96
+
+let cuts_receive    := 1
+
+let cuts_send       := 2
+
+let command_seal    := 4
+
+let command_offer   := 5
+
+let command_take    := 6
+
+let newest_line : bytes -> u32 :=
+  | v -> match load_word v run_loop with
+    | 0     -> 0
+    | state -> value_third v (state + 16)
+
+// The line that has this end, be it still open or not, or zero. Any other number has its
+// answers in the record.
+let live_line : bytes -> u32 -> u32 :=
+  | v number -> match number < live_mark with
+    | true  -> 0
+    | false -> line_with v (newest_line v) (number % live_command / 2)
+
+let line_with : bytes -> u32 -> u32 -> u32 :=
+  | v line half -> match line with
+    | 0 -> 0
+    | _ when value_second v line % live_command / 2 = half -> line
+    | _ -> line_with v (value_first v line) half
+
+// The record says that there is a line. Its slot is the first one without an open end,
+// and the number counts how often the slot had a line.
+let live_pair : bytes -> bytes -> u32 -> u32 :=
+  | b v at -> (
+    let _ := expect v "line";
+    let (kind, count) := match upcoming v with
+      | 44 -> recorded_cut v
+      | _  -> (0, 0);
+    let state  := loop_state v at;
+    let number := match run_halted v with
+      | true  -> 0
+      | false -> free_number v 0;
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when record_differs v      -> 0
+      | _ when number = 0 ->
+        made_result b v word_err (number_of v 24 word_u32 at) at
+      | _ -> (
+        let line := new_value v value_line (newest_line v) number kind at;
+        let _    := new_value v value_rest count 0 0 at;
+        let _    := new_value v value_rest 1     0 0 at;
+        let _    := new_value v value_rest 1     0 0 at;
+        let _    := clear_records v 6 at;
+        let _    := match run_halted v with
+          | true  -> 0
+          | false -> store_word v (state + 28) line;
+        let second := number_of v (number + 1) word_u32 at;
+        let last   := new_value v value_product second 0 0 at;
+        let first  := number_of v number word_u32 at;
+        let ends   := new_value v value_product first last 0 at;
+        made_result b v word_ok ends at
+      )
+  )
+
+let recorded_cut : bytes -> (u32, u32) :=
+  | v -> (
+    let _ := expect v ", cut ";
+    match upcoming v with
+      | 114 -> (
+        let _ := expect v "receive";
+        (cuts_receive, 0)
+      )
+      | _   -> (
+        let _ := expect v "send ";
+        (cuts_send, recorded_number v)
+      )
+  )
+
+let clear_records : bytes -> u32 -> u32 -> u32 :=
+  | v count at -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := new_value v value_rest 0 0 0 at;
+      clear_records v (count - 1) at
+    )
+
+let free_number : bytes -> u32 -> u32 :=
+  | v slot -> match slot = live_slots with
+    | true  -> 0
+    | false -> (
+      let (stands, times) := slot_lines v (newest_line v) slot 0;
+      match stands with
+        | true  -> free_number v (slot + 1)
+        | false -> live_mark + (times + 1) * 256 + slot * 2
+    )
+
+// Whether a line in this slot still has an open end, and how many lines it had.
+let slot_lines : bytes -> u32 -> u32 -> u32 -> (bool, u32) :=
+  | v line slot times -> match line with
+    | 0 -> (false, times)
+    | _ when opposite (value_second v line / 2 % 128 = slot) ->
+      slot_lines v (value_first v line) slot times
+    | _ when 0 < value_first v (line_end line 0) + value_first v (line_end line 1) ->
+      (true, times)
+    | _ -> slot_lines v (value_first v line) slot (times + 1)
+
+let line_end : u32 -> u32 -> u32 :=
+  | line side -> line + 32 + side * 16
+
+// The three records of the way on which the end side sends.
+let line_way : u32 -> u32 -> u32 :=
+  | line side -> line + 64 + side * 48
+
+// An answer in one word, or zero while there is none.
+let line_gives : u32 -> u32 :=
+  | number -> number * 2 + 2
+
+let line_fails : u32 -> u32 :=
+  | cause -> cause * 2 + 3
+
+// tell_peer and pour_peer with the number of a live line. Only the operations of
+// env.std.channel have a model, and its octets do not. argument is the one behind the
+// number. An offer goes to the line at once and everything else once the task asks, as
+// in a native program, and no answer comes before the next turn.
+let use_line : bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> u32 -> u32 :=
+  | b v line number takes argument open at -> (
+    let command := number / live_command % 8;
+    let known   := match takes with
+      | true  -> command = command_take
+      | false -> command - 1 < command_offer;
+    let payload := match command with
+      | _ when opposite known -> lacking v lacking_host at
+      | _ when takes          -> wanted_text b v argument at
+      | _ when command = command_offer -> offered_text b v argument at
+      | _ -> (
+        let _ := input_value b v argument;
+        0
+      );
+    let answer := match run_halted v with
+      | true  -> 0
+      | false -> match command = command_offer with
+        | true  -> publish v line (number % 2) payload at
+        | false -> 0;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let loop := loop_state v at;
+        let _    := new_value v value_line_wait number payload answer at;
+        pass_request b v (link_request v loop at) open at
+      )
+  )
+
+let offered_text : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v argument at -> (
+    let given := input_value b v argument;
+    let (start, length) := held_octets b v given at;
+    new_value v (value_bytes + start * 256) 0 0 (length + 1) at
+  )
+
+// The vec that a take fills, which the library makes for it. The count before it says
+// nothing here.
+let wanted_text : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v argument at -> (
+    let _ := input_value b v argument;
+    let (vec, from) := match run_halted v with
+      | true  -> (0, place_lends)
+      | false -> changed_vec b v (next_sibling b argument);
+    let lent := match from with
+      | place_lends -> 0
+      | call_lends  -> 1;
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when 0 < value_second v (value_first v vec) -> lacking v lacking_host at
+      | _ -> new_value v value_poured vec 0 lent at
+  )
+
+let line_stands : bytes -> u32 -> u32 -> bool :=
+  | v line side -> value_first v (line_end line side) = 1
+
+let has_right : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v line side right -> value_second v (line_end line side) / right % 2 = 1
+
+let text_length : bytes -> u32 -> u32 :=
+  | v text -> value_third v text - 1
+
+// What a text costs of the units of its way.
+let text_units : bytes -> u32 -> u32 :=
+  | v text -> match text_length v text with
+    | 0     -> 1
+    | count -> count
+
+let way_sealed : bytes -> u32 -> bool :=
+  | v way -> value_second v (way + 32) = 1
+
+// A text that fits goes into the queue as a whole. A longer one meets a receiver over an
+// empty queue.
+let publish : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side text at -> (
+    let way  := line_way line side;
+    let used := value_third v way;
+    match line with
+      | _ when opposite (line_stands v line side)       -> line_fails 9
+      | _ when opposite (has_right v line side 1)       -> line_fails 9
+      | _ when value_first v (way + 32) = 1             -> line_gives 1
+      | _ when opposite (line_stands v line (1 - side)) -> line_fails 32
+      | _ when way_sealed v way -> line_fails 32
+      | _ when live_units < text_length v text -> match used with
+        | 0 -> stage_part v line side text at
+        | _ -> 0
+      | _ when live_units - used < text_units v text -> 0
+      | _ -> (
+        let row := new_value v value_rest text 0 0 at;
+        let _   := match value_first v way with
+          | 0 -> store_word v (way + 4) row
+          | _ -> store_word v (value_second v way + 8) row;
+        let _ := store_word v (way + 8) row;
+        let _ := store_word v (way + 12) (used + text_units v text);
+        line_gives 1
+      )
+  )
+
+// The next octets go once the receiver has all before them. A text that is offered again
+// has to be the same one, which the library sees to.
+let stage_part : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side text at -> (
+    let parts  := line_way line side + 16;
+    let staged := value_first v parts;
+    let length := text_length v text;
+    match staged with
+      | _ when opposite (staged = value_second v parts) -> 0
+      | _ when length < staged -> line_fails 22
+      | _ when 0 < staged - same_octets v text (value_third v parts) staged ->
+        lacking v lacking_host at
+      | _ -> (
+        let most := match length - staged < live_units with
+          | true  -> length - staged
+          | false -> live_units;
+        let part := cut_part v line side length staged most;
+        let _    := store_word v (parts + 4) (staged + part);
+        let _    := store_word v (parts + 12) text;
+        0
+      )
+  )
+
+// How many octets two texts of this length or more have in common, from the first on.
+let same_octets : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v text other count -> (
+    let (first, _)  := known_span v text;
+    let (second, _) := match other with
+      | 0 -> (first, 0)
+      | _ -> known_span v other;
+    let _ := take_steps v (count / 16);
+    match first = second with
+      | true  -> count
+      | false -> common_octets v (byte_place first) (byte_place second) 0 count
+  )
+
+let common_octets : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v first second i count -> match i with
+    | _ when i = count -> i
+    | _ when get (v, first + i) = get (v, second + i) ->
+      common_octets v first second (i + 1) count
+    | _                                               -> i
+
+// Whether a request of a live line has its answer.
+let line_ready : bytes -> u32 -> u32 -> bool :=
+  | v wait at -> (
+    let number := value_first v wait;
+    let line   := live_line v number;
+    let side   := number % 2;
+    let answer := match number / live_command % 8 with
+      | _ when 0 < value_third v wait                -> value_third v wait
+      | _ when value_second v (line + 16) = side + 1 -> 0
+      | 5 -> match offer_waits v line side (value_second v wait) with
+        | true  -> 0
+        | false -> line_gives 0
+      | 6 -> take_text v line side (value_second v wait) at
+      | n -> grant_rights v line side n;
+    let _ := store_word v (wait + 12) answer;
+    0 < answer
+  )
+
+// Whether the line still has no room for the text, or another part of it. Then offering
+// it again would change nothing.
+let offer_waits : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v line side text -> (
+    let way  := line_way line side;
+    let used := value_third v way;
+    match line with
+      | _ when opposite (line_stands v line side)       -> false
+      | _ when opposite (line_stands v line (1 - side)) -> false
+      | _ when way_sealed v way             -> false
+      | _ when value_first v (way + 32) = 1 -> false
+      | _ when text_length v text < live_units + 1 ->
+        live_units - used < text_units v text
+      | _ when 0 < used -> true
+      | _               -> 0 < value_first v (way + 16) - value_second v (way + 16)
+  )
+
+// 1 takes the right to send, 2 the one to receive and 3 both. 4 says that no text
+// follows, which nobody may say while the end sends.
+let grant_rights : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v line side rights -> (
+    let end  := line_end line side;
+    let held := value_second v end;
+    let both := rights % 2 * (held % 2) + rights / 2 * (held / 2);
+    match line with
+      | _ when opposite (line_stands v line side) -> line_fails 9
+      | _ when rights = command_seal              -> seal_way v line side (held % 2)
+      | _ when 0 < both -> line_fails 39
+      | _ -> (
+        let _ := store_word v (end + 8) (held + rights);
+        line_gives 0
+      )
+  )
+
+let seal_way : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v line side sends -> (
+    let way := line_way line side;
+    match sends with
+      | _ when 0 < sends        -> line_fails 39
+      | _ when way_sealed v way -> line_gives 0
+      | _ when opposite (line_stands v line (1 - side)) -> line_fails 32
+      | _ -> (
+        let _ := store_word v (way + 40) 1;
+        line_gives 0
+      )
+  )
+
+// The next text of the other end goes to the vec as a whole or not at all. wanted is
+// the value_poured of the take, which gets the text here and the vec in line_answer.
+let take_text : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side wanted at -> (
+    let way   := line_way line (1 - side);
+    let parts := way + 16;
+    match line with
+      | _ when opposite (line_stands v line side) -> line_fails 9
+      | _ when opposite (has_right v line side 2) -> line_fails 9
+      | _ when 0 < value_third v way              -> take_queued v line side wanted at
+      | _ when opposite (line_stands v line (1 - side)) -> line_gives 0
+      | _ when way_sealed v way -> line_gives 0
+      | _ when value_first v parts = value_second v parts -> 0
+      | _ -> take_longer v line side wanted at
+  )
+
+let take_queued : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side wanted at -> (
+    let way    := line_way line (1 - side);
+    let row    := value_first v way;
+    let text   := value_first v row;
+    let answer := room_for_text v line side wanted text at;
+    let _      := match answer = line_gives 1 with
+      | false -> 0
+      | true  -> (
+        let _ := store_word v (way + 4) (value_second v row);
+        let _ := store_word v (way + 12) (value_third v way - text_units v text);
+        store_word v (wanted + 8) text
+      );
+    answer
+  )
+
+let take_longer : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side wanted at -> (
+    let way    := line_way line (1 - side);
+    let text   := value_third v (way + 16);
+    let answer := room_for_text v line side wanted text at;
+    match answer = line_gives 1 with
+      | false -> answer
+      | true  -> (
+        let staged := value_first v (way + 16);
+        let _      := store_word v (way + 24) staged;
+        match staged = text_length v text with
+          | false -> 0
+          | true  -> (
+            let _ := store_word v (way    + 36) 1;
+            let _ := store_word v (wanted + 8)  text;
+            answer
+          )
+      )
+  )
+
+// 1 once the vec has room for the text, or why it does not get there.
+let room_for_text : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side wanted text at -> match still_cuts v line cuts_receive with
+    | true  -> hold_end v line side
+    | false -> match find_room v (value_first v wanted) (text_length v text) at with
+      | slot_refused -> line_fails 12
+      | slot_granted -> line_gives 1
+
+let still_cuts : bytes -> u32 -> u32 -> bool :=
+  | v line kind -> match value_third v line = kind with
+    | true  -> value_second v (line + 16) = 0
+    | false -> false
+
+// The operation of this end waits until its task gives it up.
+let hold_end : bytes -> u32 -> u32 -> u32 :=
+  | v line side -> 0 * store_word v (line + 24) (side + 1)
+
+let cut_part : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v line side length staged most -> (
+    let last := value_first v (line + 16);
+    match most with
+      | _ when opposite (still_cuts v line cuts_send) -> most
+      | _ when length < last + 1    -> most
+      | _ when most < last - staged -> most
+      | _                           -> last - staged + hold_end v line side
+  )
+
+// Whether a cut is still to come, so give_turn lasts.
+let awaits_cut : bytes -> u32 -> bool :=
+  | v line -> match line with
+    | 0 -> false
+    | _ when opposite (value_third v line + value_second v (line + 16) = 0) ->
+      match value_second v (line + 16) with
+        | 0 -> true
+        | _ -> awaits_cut v (value_first v line)
+    | _ -> awaits_cut v (value_first v line)
+
+// The call of give_turn. The tasks of a body have a turn inside of it, see go_on_turn for
+// one that is a task itself. Without any task a body waits for no cut.
+let lasting_turn : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v open at -> (
+    let given := give_turn b v open at;
+    match open with
+      | _ when run_halted v -> given
+      | _ when 0 < open     -> given
+      | _ when load_word v run_open_tasks = 0          -> given
+      | _ when opposite (awaits_cut v (newest_line v)) -> given
+      | _                                              -> lasting_turn b v open at
+  )
+
+// Whether the record has nothing left, neither a line nor a cut.
+let run_record_ends : bytes -> bool :=
+  | v -> match record_ends v with
+    | true  -> opposite (has_cut v (newest_line v))
+    | false -> false
+
+let has_cut : bytes -> u32 -> bool :=
+  | v line -> match line with
+    | 0 -> false
+    | _ when 0 < value_third v line -> true
+    | _                             -> has_cut v (value_first v line)
+
+// What a request answers once it is ready. Only a take that gives 1 changes the vec.
+let line_answer : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b v wait at -> (
+    let answer := value_third v wait;
+    let wanted := match value_first v wait / live_command % 8 = command_take with
+      | true  -> value_second v wait
+      | false -> 0;
+    let text := match wanted with
+      | 0 -> 0
+      | _ -> value_second v wanted;
+    let vec := match wanted with
+      | 0 -> 0
+      | _ -> value_first v wanted;
+    let _ := match text with
+      | 0 -> 0
+      | _ -> append_from b v (value_first v vec) text 0 (text_length v text) at;
+    let _ := match run_halted v with
+      | true  -> 0
+      | false -> match wanted with
+        | 0 -> 0
+        | _ when value_third v wanted = 0 -> 0
+        | _                               -> end_lent b v vec call_lends at;
+    let number := number_of v (answer / 2 - 1) word_u32 at;
+    match run_halted v with
+      | true  -> 0
+      | false -> match answer % 2 with
+        | 0 -> made_result b v word_ok  number at
+        | _ -> made_result b v word_err number at
+  )
+
+// drop_peer: close an end, or give rights back. A sender that gives its right back takes
+// its text with it, and a receiver what it has of one. Neither takes back a text that
+// went over as a whole.
+let leave_line : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v line number at -> (
+    let side    := number % 2;
+    let command := number / live_command % 8;
+    let stands  := line_stands v line side;
+    let _       := match command with
+      | 0 -> store_word v (line_end line side + 4) 0
+      | _ -> (
+        let _ := end_cut v line side command;
+        match stands with
+          | false -> 0
+          | true  -> release_rights v line side command
+      );
+    match stands with
+      | true  -> made_result b v word_ok (shared_value shared_unit) at
+      | false -> made_result b v word_err (number_of v 9 word_u32 at) at
+  )
+
+let end_cut : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v line side rights -> (
+    let right := match value_third v line = cuts_receive with
+      | true  -> rights / 2
+      | false -> rights % 2;
+    match value_second v (line + 16) = side + 1 with
+      | false -> 0
+      | true  -> match right with
+        | 0 -> 0
+        | _ -> (
+          let _ := store_word v (line + 12) 0;
+          store_word v (line + 24) 0
+        )
+  )
+
+let release_rights : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v line side rights -> (
+    let end  := line_end line side;
+    let held := value_second v end;
+    let own  := line_way line side;
+    match rights with
+      | _ when 3 < rights            -> 0
+      | _ when held % 2 < rights % 2 -> 0
+      | _ when held / 2 < rights / 2 -> 0
+      | _ -> (
+        let _ := match rights % 2 with
+          | 0 -> 0
+          | _ -> (
+            let _ := store_word v (own + 36) 0;
+            restart_parts v own
+          );
+        let _ := match rights / 2 with
+          | 0 -> 0
+          | _ -> restart_parts v (line_way line (1 - side));
+        store_word v (end + 8) (held - rights)
+      )
+  )
+
+let restart_parts : bytes -> u32 -> u32 :=
+  | v way -> (
+    let _ := store_word v (way + 20) 0;
+    store_word v (way + 24) 0
+  )

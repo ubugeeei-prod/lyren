@@ -69,6 +69,25 @@ success, leaving the task queued until scope exit;
 [task_handles.lyr](../.x/tests/evaluation/units/task_handles.lyr),
 [futures.md](../../tests/compiler/placement/futures.md)).
 
+## Tasks for the scope of a caller
+
+A function that [submits to its caller's
+scope](../elaborate/recursion.md#tasks-for-the-scope-of-a-caller) takes the number of that
+scope at `machine_lent` as its first statement ([submissions.lyr](submissions.lyr)). The
+caller writes it right before the call, also in front of a tail call. No other way into
+such a function exists, so `check_lent` refuses a start as a task, a clause or `main`. For
+awaits, groups and attempts in the function the scope is one more open scope around it.
+
+- What the tasks fail with is noted for each function apart from its own failures. It joins
+  those of the code around the scope, not those of an attempt around the call.
+- A wait in the function gives the queue one round and pauses. `lent_wait` says so at
+  `machine_lent`, and the scope then goes on without a round of its own. So does the await
+  of such a task in a scope that the function opens itself. A `give_turn`, or any other
+  pause in there, leaves that round to the scope. The order is that of the evaluator
+  ([submitted.lyr](../.x/tests/effects/tasks/submitted.lyr)).
+
+Only a program with such a wait has these helpers.
+
 ## Returned groups
 
 Functions and `attempt` return local `join`/`race` groups by packing child captures into
@@ -361,7 +380,8 @@ across workers. Because external I/O cannot replay:
 
 ### Lines between workers
 
-`pair_peers` ([program_lines.lyr](program_lines.lyr)) allocates two 32,768-byte
+`pair_peers` ([program_lines.lyr](program_lines.lyr),
+[program_line_waits.lyr](program_line_waits.lyr)) allocates two 32,768-byte
 [shared-memory](../compiler/backends/native/workers.md#shared-memory) rings per channel
 even with 1 worker. [program_messages.lyr](program_messages.lyr) locks per copy, queues
 full texts or [rendezvous](../std/channel.md#cancellation), re-checks after marking

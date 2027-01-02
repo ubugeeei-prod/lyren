@@ -1,0 +1,414 @@
+// What a function promises of a place at its return, see promises.lyr. The reader
+// follows the place through each clause as it follows one whose type says what may come
+// next, see current.lyr. So at each exit it knows the step of what is there now, or
+// that it does not know it, and asks for the condition over that step and the first one.
+//
+// A promise holds only if each exit was asked about. return_exits.lyr lists them before
+// the steps are written, and one that the reader did not come by leaves it open.
+//
+// A call that gets the place ends what is known of it. Then a promise of the function
+// that is called says what it may have left there. Only a function that stands before
+// this one gives such a fact, so no promise rests on itself.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Whether a function promises anything, by its declaration.
+let promises : bytes -> bytes -> u32 -> bool :=
+  | b e index -> match load_word e promises_made with
+    | 0 -> false
+    | _ -> 0 < promised_input b e index
+
+// The input of a function that it promises something of, counted from one, or zero.
+let promised_input : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> match promise_among b e index 2 0 with
+    | 0   -> 0
+    | row -> load_word b (row + 8) / 2 % 16 + 1
+
+// The condition of a function for an exit, 0 by a value and 1 by a failure, or zero.
+let promised_for : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index exit -> match promise_among b e index exit 0 with
+    | 0   -> 0
+    | row -> load_word b (row + 4)
+
+// The first row from i on with a promise of the function for this exit, or for any of
+// them where it is 2, or zero.
+let promise_among : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e index exit i -> match i < load_word e checks_left with
+    | false -> 0
+    | true  -> (
+      let row  := unsettled_row i;
+      let told := load_word b (row + 8);
+      match row_code b row with
+        | code when opposite (code = promise_check) ->
+          promise_among b e index exit (i + 1)
+        | _ when opposite (told / 32 = index) ->
+          promise_among b e index exit (i + 1)
+        | _ when exit = 2        -> row
+        | _ when told % 2 = exit -> row
+        | _                      -> promise_among b e index exit (i + 1)
+    )
+
+// The place of a condition in the source, which a verdict names.
+let promise_body : bytes -> u32 -> u32 :=
+  | b clauses -> last_sibling b (first_child b (first_child b clauses))
+
+// Read a declaration that may promise something.
+let read_subject : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e p value index -> (
+    let _ := match promises b e index with
+      | false -> 0
+      | true  -> follow_input b e p value index (promised_input b e index);
+    let step := read_value b e p value;
+    let _    := match load_word e followed_input with
+      | 0 -> 0
+      | _ -> close_exits b e p 0;
+    let _ := store_word e followed_input 0;
+    let _ := store_word e followed_now   0;
+    let _ := store_word e shared_count   0;
+    step
+  )
+
+// Start with a value for each input, which all clauses share, so each of them knows
+// that the earlier ones did not match. Without a list of the exits nothing is asked, and the
+// promise stays open.
+let follow_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e p value index input -> (
+    let ty    := resolve e (declaration_type e index);
+    let held  := lent_by_input e ty input;
+    let _     := store_word e followed_index index;
+    let _     := store_word e followed_type  held;
+    let _     := store_word e followed_input input;
+    let _     := store_word e followed_ok  (promised_for b e index 0);
+    let _     := store_word e followed_err (promised_for b e index 1);
+    let _     := store_word e exit_count   0;
+    let _     := store_word e shared_count 0;
+    let fails := type_raises e ty promised_most;
+    let _     := match fails with
+      | true  -> store_word e followed_fails 1
+      | false -> store_word e followed_fails 0;
+    let known := match held with
+      | 0 -> false
+      | _ when value_form e (carrier_of e held) = 0        -> false
+      | _ when opposite (node_kind b value = tree_clauses) -> false
+      | _ when opposite (takes_all b e value ty)           -> false
+      | _ -> list_exits b e (first_child b value);
+    match known with
+      | false -> store_word e followed_input 0
+      | true  -> (
+        let entry := first_value b e p held;
+        let _     := store_word e followed_entry entry;
+        some_inputs e p ty input |> note e value
+      )
+  )
+
+// More inputs than any function here has.
+let promised_most := 64
+
+// Whether a clause takes every input of the type, so its value is that of the function.
+let takes_all : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e value ty -> (
+    let inputs := first_child b (first_child b (first_child b value));
+    count_arguments b inputs = count_arrows e ty
+  )
+
+let count_arrows : bytes -> u32 -> u32 :=
+  | e ty -> (
+    let t := resolve e ty;
+    match type_kind e t = type_arrow with
+      | true  -> count_arrows e (type_second e t) + 1
+      | false -> 0
+  )
+
+// The value that a call finds in the place, for which a condition of its type holds.
+let first_value : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e p held -> match is_refined e held with
+    | true  -> any_refined b e p held
+    | false -> some_number e p held
+
+// The value in the place where nothing is known of it. The program may know it, so no
+// such value refutes anything.
+let any_value : bytes -> bytes -> bytes -> u32 :=
+  | b e p -> first_value b e p (load_word e followed_type) |> steps.as_result p
+
+// The values of a call, where the place has the number that stands in it.
+let some_inputs : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e p ty place -> match type_kind e ty = type_arrow with
+    | false -> 0
+    | true  -> (
+      let input := carrier_of e (type_first e ty);
+      let one   := match place with
+        | 1 -> load_word e followed_entry
+        | _ when type_kind e input = type_bool -> some_choice p
+        | _                                    -> value_of_type e p input;
+      some_inputs e p (resolve e (type_second e ty)) (place - 1)
+        |> steps.add_pair p one
+    )
+
+// Some truth value, which may be either.
+let some_choice : bytes -> u32 :=
+  | p -> (
+    let choice := steps.add_below p 2;
+    steps.add_number p 1 steps.exact_form |> steps.compare p steps.less choice
+  )
+
+// A clause starts from the value at entry, by the name that it gives the place.
+let follow_clause : bytes -> bytes -> u32 -> u32 :=
+  | b e clause -> match load_word e followed_input with
+    | 0 -> 0
+    | _ -> (
+      let _ := name_followed b e clause;
+      match load_word e followed_now with
+        | 0       -> 0
+        | meaning -> remember b e (meaning, 0) (load_word e followed_entry)
+    )
+
+// The name that a clause has for the place, or zero for one that only tests its number.
+let name_followed : bytes -> bytes -> u32 -> u32 :=
+  | b e clause -> (
+    let inputs  := first_child b (first_child b clause);
+    let pattern := nth_sibling b inputs (load_word e followed_input - 1);
+    let name    := named_input b pattern;
+    match binds_place b e name with
+      | true  -> store_word e followed_now (binder_meaning name)
+      | false -> store_word e followed_now 0
+  )
+
+// A name that a pattern binds, also one that is lent alone.
+let binds_place : bytes -> bytes -> u32 -> bool :=
+  | b e name -> match node_kind b name = tree_name with
+    | false -> false
+    | true  -> match marked_meaning e name with
+      | 0 -> opposite (wildcard b name)
+      | _ -> marked_meaning e name = lent_meaning
+
+let binder_meaning : u32 -> u32 :=
+  | name -> (name - syntax_node_base) / 20 + 1
+
+let nth_sibling : bytes -> u32 -> u32 -> u32 :=
+  | b node i -> match i with
+    | 0 -> node
+    | _ -> nth_sibling b (next_sibling b node) (i - 1)
+
+// Whether an expression is the name of the place, or another one that an arm gives it.
+let is_followed : bytes -> bytes -> u32 -> bool :=
+  | b e written -> match load_word e followed_now with
+    | 0 -> false
+    | meaning ->
+      shared_name e (named_root e b (unwrapped b written)) = meaning
+
+// The name that the clause has for the place where a local is another name of it, or
+// the local itself. See share_names.
+let shared_name : bytes -> u32 -> u32 :=
+  | e meaning -> shared_from e meaning (load_word e shared_count)
+
+let shared_from : bytes -> u32 -> u32 -> u32 :=
+  | e meaning i -> match i with
+    | 0 -> meaning
+    | _ when load_word e (shared_names + i * 4 - 4) = meaning ->
+      load_word e followed_now
+    | _ -> shared_from e meaning (i - 1)
+
+// The step of what is in the place now. Where the clause has no name for it nobody can
+// write there.
+let value_now : bytes -> bytes -> bytes -> u32 :=
+  | b e p -> match load_word e followed_now with
+    | 0 -> load_word e followed_entry
+    | meaning -> match remembered b e (meaning, 0) with
+      | 0    -> any_value b e p
+      | step -> step
+
+// x := e; without a row, see leave_known in current.lyr.
+let pass_write : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e node place kept given -> match load_word e followed_input with
+    | 0 -> leave_known b e place kept
+    | _ -> follow_write b e node place kept given
+
+// x := e; for any x while a place is followed. A name that is not known to be another
+// place may be a loan of this one. kept is what was known in front of the write.
+let follow_write : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e node place kept given -> (
+    let named := place_named b e place;
+    let (meaning, _) := named;
+    let value := next_sibling b (first_child b node);
+    match meaning with
+      | 0 -> forget_current e
+      | _ -> (
+        let _ := set_current e kept;
+        match is_followed b e place with
+          | false -> keep_fields b e named 0
+          | true  -> match 0 < place_number b e value with
+            | true  -> remember_write b e named given
+            | false -> keep_fields b e named 0
+      )
+  )
+
+// The form of a number or a state that an expression gives by value, or zero.
+let place_number : bytes -> bytes -> u32 -> u32 :=
+  | b e written -> match marked_type b e written with
+    | 0  -> match word_numeral b (unwrapped b written) with
+      | true  -> match node_kind b (unwrapped b written) = tree_number with
+        | true  -> 1
+        | false -> 0
+      | false -> 0
+    | ty -> value_form e ty
+
+// Read a node of a function that promises something. A failure leaves from the node
+// itself, so it comes before what a call that gave a value left in the place.
+let read_followed : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e p node -> (
+    let given := match find_exit e node exit_by_value 0 with
+      | 0 -> 0
+      | exit when is_followed b e node -> lend_back b e p exit
+      | exit -> exit;
+    let failed := find_exit e node exit_by_failure 0;
+    let callee := promise_of_call b e node;
+    let old    := match callee with
+      | 0 -> 0
+      | _ -> value_before b e node;
+    let step := match leaves b e node with
+      | true  -> read_children b e p node
+      | false -> read_in_order b e p node;
+    let _ := match hands_over b e node with
+      | true  -> forget_current e
+      | false -> 0;
+    let _ := match failed with
+      | 0 -> 0
+      | _ -> (
+        let kept := keep_current e;
+        let _    := steps.open_block p;
+        let _    := use_promise b e p callee 1 old;
+        let _    := ask_exit b e p failed (load_word e followed_err);
+        let _    := steps.close_block p;
+        let _    := set_current e kept;
+        drop_kept e kept
+      );
+    let _ := doubt_return b e p node;
+    let _ := match holds_number e (stated_type b e node) with
+      | false -> 0
+      | true  -> use_promise b e p callee 0 old;
+    let _ := match given with
+      | 0 -> 0
+      | _ -> ask_exit b e p given (load_word e followed_ok);
+    ask_refined b e p node step
+  )
+
+// Whether a value has no loan in it. Any other one may hold the place that the call took,
+// and then the next function that gets it can write there without a name for it.
+let holds_number : bytes -> u32 -> bool :=
+  | e ty -> match ty with
+    | 0 -> false
+    | _ when type_kind e ty = type_unit -> true
+    | _ when type_kind e ty = type_bool -> true
+    | _                                 -> 0 < value_form e ty
+
+// A function that gives its loan back. Whoever has it next may write, so the reader
+// forgets the place with the name.
+let lend_back : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e p exit -> (
+    let _ := ask_exit b e p exit (load_word e followed_ok);
+    0
+  )
+
+// Ask whether the place may leave by this exit with what is in it now.
+let ask_exit : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e p exit clauses -> (
+    let _    := store_word e (exit + 4) 0;
+    let _    := steps.open_block p;
+    let now  := value_now b e p;
+    let said := state_change b e p clauses (load_word e followed_entry) now;
+    let _    := steps.ask p steps.claimed said 0 (promise_body b clauses);
+    steps.close_block p
+  )
+
+// Behind the function: an exit that the reader did not come by leaves its promise open.
+// A promise about exits that the function does not have holds.
+let close_exits : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e p i -> match i < load_word e exit_count with
+    | false -> (
+      let _ := ask_plain b p (load_word e followed_ok) (steps.add_truth p 1);
+      ask_plain b p (load_word e followed_err) (steps.add_truth p 1)
+    )
+    | true  -> (
+      let _ := match load_word e (exit_row i + 4) with
+        | 0 -> 0
+        | 1 -> ask_plain b p (load_word e followed_ok)  (steps.add_unread p)
+        | _ -> ask_plain b p (load_word e followed_err) (steps.add_unread p);
+      close_exits b e p (i + 1)
+    )
+
+let ask_plain : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b p clauses said -> match clauses with
+    | 0 -> 0
+    | _ -> steps.ask p steps.claimed said 0 (promise_body b clauses)
+
+// The function that a node calls with the place, counted from one, if it promises
+// something and stands before this one, or zero. The input of the promise has to be the
+// one that takes it, and the call has to give all inputs.
+let promise_of_call : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_apply with
+    | false -> 0
+    | true  -> (
+      let head    := unwrapped b (first_child b node);
+      let meaning := marked_meaning e head;
+      let index   := meaning - declared_meaning - 1;
+      let first   := next_sibling b (first_child b node);
+      let input   := match meaning with
+        | _ when opposite (names_declaration meaning)          -> 0
+        | _ when opposite (index < load_word e followed_index) -> 0
+        | _ when has_braces b first -> 0
+        | _                         -> promised_input b e index;
+      match input with
+        | 0 -> 0
+        | _ -> (
+          let ty   := declaration_type e index;
+          let held := lent_by_input e (resolve e ty) input;
+          match count_arguments b first with
+            | count when opposite (count = count_arrows e ty) -> 0
+            | _ when opposite (is_followed b e (nth_sibling b first (input - 1))) -> 0
+            | _ when opposite (same_numbers e held) -> 0
+            | _                                     -> index + 1
+        )
+    )
+
+let has_braces : bytes -> u32 -> bool :=
+  | b argument -> match argument with
+    | 0 -> false
+    | _ when in_braces b argument -> true
+    | _                           -> has_braces b (next_sibling b argument)
+
+// Whether a place of this type holds the same numbers or states as the one at hand.
+let same_numbers : bytes -> u32 -> bool :=
+  | e held -> (
+    let one   := carrier_of e held;
+    let other := carrier_of e (load_word e followed_type);
+    match integer_form e one with
+      | 0    -> one = other
+      | form -> form = integer_form e other
+  )
+
+// What the place holds where the call starts, or zero. The other arguments run before
+// that, so they may run nothing that writes it.
+let value_before : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> (
+    let first := next_sibling b (first_child b node);
+    match parts_run_nothing b e first with
+      | true  -> remembered b e (load_word e followed_now, 0)
+      | false -> 0
+  )
+
+// Behind an exit of a call the place has some value for which its promise holds. The
+// caller learns nothing more of it, so a condition that does not follow is refuted.
+let use_promise : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e p callee exit old -> match callee with
+    | 0 -> 0
+    | _ -> match promised_for b e (callee - 1) exit with
+      | 0 -> 0
+      | clauses -> (
+        let before := match old with
+          | 0 -> any_value b e p
+          | _ -> old;
+        let now := first_value b e p (load_word e followed_type);
+        let _   := state_change b e p clauses before now |> steps.hold p;
+        remember b e (load_word e followed_now, 0) now
+      )

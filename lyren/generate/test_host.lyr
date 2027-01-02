@@ -1,7 +1,7 @@
 // The operations of the host in a test. A test asks nobody: it reads a recorded run
 // from its standard input, see lyren/interpret/record.lyr, which it joins together
 // with runtime_events.lyr. A request that differs from the next one of the record is
-// a fault. program_host.lyr has the same functions for the program of a user.
+// a fault. A live line is in test_lines.lyr. A user's program has program_host.lyr.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
@@ -14,7 +14,7 @@ let record_place : u32 := machine_vec_base + machine_provider_limit * 4
 // The record ends where the run does.
 let host_end : bytes -> u32 :=
   | m -> match record_ends m with
-    | true  -> 0
+    | true  -> live_end m
     | false -> machine_fault m "the run ended before its record"
 
 let unanswered : bytes -> bytes -> u32 :=
@@ -548,10 +548,12 @@ let host_watch_signals : bytes -> u32 -> (u32, u32) :=
   )
 
 let host_drop_peer : bytes -> u32 -> (u32, u32) :=
-  | m socket -> (
-    let _ := ask_number m "drop_peer" socket;
-    read_result m "drop_peer" holds_nothing
-  )
+  | m socket -> match is_live m socket with
+    | true  -> live_drop m socket
+    | false -> (
+      let _ := ask_number m "drop_peer" socket;
+      read_result m "drop_peer" holds_nothing
+    )
 
 let host_pair_peers : bytes -> (u32, u32, u32) :=
   | m -> (
@@ -565,6 +567,7 @@ let host_pair_peers : bytes -> (u32, u32, u32) :=
         let _      := end_answer m "pair_peers";
         (0, first, second)
       )
+      | 108 -> live_pair m
       | _   -> (
         let (tag, cause) := read_result m "pair_peers" holds_number;
         (tag, cause, 0)
@@ -582,6 +585,7 @@ let driver_net : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let _ := ask_unit m "take_signal";
         keep_answer m request (read_result m "take_signal" holds_number)
       )
+      | _ when live_asks m request first -> live_ask m request first second third
       // Descriptor 0 is the standard input. The bytes go into the vec as the task goes on.
       | 10 -> (
         let _ := match first with
@@ -652,7 +656,7 @@ let driver_ready : bytes -> u32 -> bool :=
         | _ -> settle_pour m request 1 12;
       true
     )
-    | _  -> true
+    | _  -> live_ready m request
 
 // 8 stands for a request with its answer, as in program_net.lyr.
 let settle_pour : bytes -> u32 -> u32 -> u32 -> u32 :=

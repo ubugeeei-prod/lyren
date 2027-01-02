@@ -1,0 +1,388 @@
+// EFF.TASK - 29, Scope requirements. Helpers without a scope of their own submit to the
+// scope around the call. What one of them waits for there has its turns as if the wait
+// stood in the scope itself. So each trace is the order of the same steps written inline.
+
+// The scope of inner belongs to a task as well as to the body of main. A wait of launch
+// gives the queue one round for each turn of its caller, not two.
+let helper_turns := (
+  id := "EFF.TASK.820",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        log "a${n}";
+        give_turn ();
+        log "b${n}";
+        n
+      )
+
+    let launch : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        let job := spawn (future (step n));
+        log "l${n}";
+        give_turn ();
+        log "m${n}";
+        job.await
+      )
+
+    let inner : u32 -> u32 / async, log, alloc, fail oom :=
+      | k -> with scope
+        let a := launch (k + 1)
+        let b := launch (k + 2)
+        a + b
+
+    let main : () -> (u32, u32) / async, log, alloc, fail oom :=
+      | () -> with scope
+        let p := spawn (future (inner 10))
+        let q := inner 20
+        (q, p.await)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := (
+      "l21",
+      "a21",
+      "l11",
+      "a11",
+      "m21",
+      "b21",
+      "l22",
+      "a22",
+      "m11",
+      "b11",
+      "l12",
+      "a12",
+      "m22",
+      "b22",
+      "m12",
+      "b12",
+    ),
+    native := pass,
+  ),
+)
+
+// x belongs to the scope of the caller and y to the one that pair opens. The await of x is
+// the round that the inner scope owes the outer one. The pair without the function runs in
+// this order too.
+let helper_own_scope := (
+  id := "EFF.TASK.821",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        log "a${n}";
+        give_turn ();
+        log "b${n}";
+        n
+      )
+
+    let pair : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        let x := spawn (future (step n));
+        with scope
+          let y := spawn (future (step (n + 1)))
+          let a := x.await
+          log "k${n}"
+          a + y.await
+      )
+
+    let inner : u32 -> u32 / async, log, alloc, fail oom :=
+      | k -> with scope
+        let r := spawn (future (step 50))
+        pair k + r.await
+
+    let main : () -> (u32, u32) / async, log, alloc, fail oom :=
+      | () -> with scope
+        let p := spawn (future (inner 30))
+        let q := inner 20
+        (q, p.await)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := (
+      "a50",
+      "a20",
+      "a50",
+      "a30",
+      "b50",
+      "b20",
+      "k20",
+      "a21",
+      "b50",
+      "b30",
+      "k30",
+      "a31",
+      "b21",
+      "b31",
+    ),
+    native := pass,
+  ),
+)
+
+// The same with one more scope in between. Neither of the two gives the outer one a second
+// round for the await of x.
+let helper_two_scopes := (
+  id := "EFF.TASK.055",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        log "a${n}";
+        give_turn ();
+        log "b${n}";
+        n
+      )
+
+    let low : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        let x := spawn (future (step n));
+        with scope
+          let y := spawn (future (step (n + 1)))
+          with scope
+            let z := spawn (future (step (n + 2)))
+            let a := x.await
+            log "k${n}"
+            a + y.await + z.await
+      )
+
+    let inner : u32 -> u32 / async, log, alloc, fail oom :=
+      | k -> with scope
+        let r := spawn (future (step 50))
+        low k + r.await
+
+    let main : () -> (u32, u32) / async, log, alloc, fail oom :=
+      | () -> with scope
+        let p := spawn (future (inner 30))
+        let q := inner 20
+        (q, p.await)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := (
+      "a50",
+      "a20",
+      "a50",
+      "a30",
+      "b50",
+      "b20",
+      "k20",
+      "a21",
+      "b50",
+      "b30",
+      "k30",
+      "a31",
+      "b21",
+      "a22",
+      "b31",
+      "a32",
+      "b22",
+      "b32",
+    ),
+    native := pass,
+  ),
+)
+
+// A race and a join of tasks that belong to the scope of the caller. The race gives no turn
+// to the other tasks of that scope, and the join gives one to all.
+let helper_race := (
+  id := "EFF.TASK.822",
+  source := raw """
+    let env.core.(
+      effect.(fail, log),
+      failure.(oom),
+      mem.(alloc),
+      num.(u32),
+      task.(async, future, join, race, scope, spawn),
+    )
+
+    let give_turn : () -> () / async
+
+    let step : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        log "a${n}";
+        give_turn ();
+        log "b${n}";
+        n
+      )
+
+    let first : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        let x := spawn (future (step n));
+        let y := spawn (future (step (n + 1)));
+        (race (y, x)).await
+      )
+
+    let both : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        let x := spawn (future (step n));
+        let (a, b) := (join (x, future (step (n + 1)))).await;
+        a * 100 + b
+      )
+
+    let inner : u32 -> u32 / async, log, alloc, fail oom :=
+      | k -> with scope
+        let r := spawn (future (step 50))
+        let a := first k
+        let b := both (k + 2)
+        a * 10000 + b + r.await
+
+    let main : () -> (u32, u32) / async, log, alloc, fail oom :=
+      | () -> with scope
+        let p := spawn (future (inner 30))
+        let q := inner 20
+        (q, p.await)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := (
+      "a21",
+      "a20",
+      "a31",
+      "a30",
+      "b21",
+      "a50",
+      "a22",
+      "a23",
+      "b31",
+      "a50",
+      "a32",
+      "a33",
+      "b50",
+      "b22",
+      "b23",
+      "b50",
+      "b32",
+      "b33",
+    ),
+    native := pass,
+  ),
+)
+
+// The attempt around the call catches the failure of start, not the one of its task. That
+// one ends the scope, also while start waits for the task.
+let helper_failure := (
+  id := "EFF.TASK.823",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let late : u32 -> u32 / async, log, fail u32 :=
+      | n -> (
+        log "late";
+        give_turn ();
+        log "fails";
+        fail n
+      )
+
+    let start : u32 -> u32 / async, log, fail bool, fail u32 :=
+      | n -> (
+        let job := spawn (future (late n));
+        give_turn ();
+        match n with
+          | 7 -> fail true
+          | _ -> job.await
+      )
+
+    let run : u32 -> u32 / async, log, fail u32 :=
+      | n -> with scope
+        let a := match (with (attempt bool) (start n)) with
+          | ok v  -> v
+          | err _ -> 5
+        log "on"
+        give_turn ()
+        log "never"
+        a
+
+    let main : () -> (u32, u32) / async, log :=
+      | () -> (
+        let a := match (with (attempt u32) (run 7)) with
+          | ok v  -> v
+          | err n -> n * 10;
+        let b := match (with (attempt u32) (run 8)) with
+          | ok v  -> v
+          | err n -> n * 10;
+        (a, b)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("late", "on", "fails", "late", "fails"),
+    native := pass,
+  ),
+)
+
+// The requests of the task reach the handler around the scope.
+let helper_handler := (
+  id := "EFF.TASK.824",
+  source := raw """
+    let next : () -> u32 / next
+
+    let give_turn : () -> () / async
+
+    let keep : u32 -> (() -> a / (next, e)) -> a / e :=
+      | s (next () k) -> k (s + 1) s
+      | _ x           -> x
+
+    let two : () -> u32 / next, async :=
+      | () -> (
+        let a := next ();
+        give_turn ();
+        a * 10 + next ()
+      )
+
+    let launch : () -> u32 / next, async :=
+      | () -> (
+        let t := spawn (future (two ()));
+        let n := next ();
+        give_turn ();
+        t.await * 10 + n
+      )
+
+    let main : () -> (u32, u32) / async :=
+      | () -> with keep 1
+        with scope
+          let a := launch ()
+          let b := launch ()
+          (a, b)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(231, 564)",
+    native := pass,
+  ),
+)
+
+// An attempt around the call does not stand around the scope, so the failure of the task
+// passes it.
+let helper_attempt := (
+  id := "EFF.TASK.825",
+  source := raw """
+    let launch : u32 -> u32 / async, fail u32 :=
+      | n -> (
+        let job := spawn (future (fail n));
+        job.await
+      )
+
+    let main : () -> u32 / async :=
+      | () -> with scope
+        match with attempt (launch 7) with
+          | ok n  -> n
+          | err _ -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 7, text := ": () -> u32"),
+    message := "The scope fails with the u32 of its task.",
+  ),
+)
