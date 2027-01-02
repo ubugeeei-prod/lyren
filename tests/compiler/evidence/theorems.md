@@ -117,6 +117,7 @@ must fail in its last line:
 | `reject/locks` | E38 at a reader that has the lock alone, although only a writer does |
 | `reject/counts` | E38 at a value that lives for a worker without a handle |
 | `reject/deadlock` | E38 at `left_first n` for philosophers in a row in a deadlock, although in a row of one the philosopher waits for fork 1, which nobody holds, and the fork on the left first is in order in each row (`row_ordered`) |
+| `reject/two_phase` | E38 at `a` for lock points at the first times of the transactions that give a lock back early, although transaction 0 holds item 1 at time 3 only (`early_unserializable`) |
 | `reject/chinese` | E38 at a number with two given remainders for divisors that may have a common factor |
 | `reject/factors` | E38 at a permutation of any two lists with one product, whose numbers need not be prime |
 | `reject/fermat` | E38 at a ^ p = a modulo p for a p that is at least 2 but need not be prime |
