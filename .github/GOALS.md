@@ -110,7 +110,9 @@ Steps 1 to 3 come before any claim about a cache of more than one user.
 predicative cubical type theory, resizing and classical axioms only where somebody names
 them. Axioms with a [ledger](../lyren/compiler/dependent/modules.md), evidence that the
 elaborator [finds](../lyren/compiler/dependent/implicits.md#registered-evidence), nested
-sums, quotients, resizing with fixed points, and choice exist.
+sums, quotients, resizing with fixed points, and choice exist. So do
+[rational](../lyren/std/proof/rational/README.md) and
+[real](../lyren/std/proof/real/README.md) numbers.
 
 1. A statement of the [kernel rules](../lyren/compiler/dependent/judgments.md) beyond
    functions, pairs, booleans and based path induction. Next come dimension and face
@@ -118,6 +120,7 @@ sums, quotients, resizing with fixed points, and choice exist.
    these rules before it can establish soundness.
 2. [Nested sums](../lyren/compiler/dependent/sums.md#nested-types) through older sums
    with paths or with nested types of their own.
+3. The inverse of a real number that stays away from zero, and then continuous functions.
 
 ## One text type
 
