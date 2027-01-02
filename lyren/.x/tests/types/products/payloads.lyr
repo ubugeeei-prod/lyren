@@ -1,0 +1,169 @@
+// TYP.PROD - chapters 2 and 21: payloads of constructors with labels, with a name and with
+// parts that wait for a force.
+
+// The payload runs at the force and not where the constructor or the match stands.
+let lazy_payload := (
+  id := "TYP.PROD.325",
+  source := raw """
+    let env.core.(
+      effect.(log),
+      lazy.(lazy),
+      num.(u32),
+      text.(str),
+    )
+
+    let loud : str -> u32 -> u32 / log :=
+      | name n -> (
+        log name;
+        n
+      )
+
+    let item := (
+      | ready u32
+      | later (lazy (u32 / log))
+    )
+
+    let take : item -> u32 / log :=
+      | ready n -> n
+      | later n -> force n
+
+    let skip : item -> u32 :=
+      | ready n -> n
+      | later _ -> 0
+
+    let main :=
+      | () -> (
+        let k    := u32 3;
+        let kept := later (loud "made" (k + 1));
+        log "first";
+        (take kept, take (ready 2), skip (later (loud "never" 3)))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("first", "made"), native := pass),
+)
+
+// A part of a product waits alone. The name of a sole payload is for the reader.
+let lazy_part := (
+  id := "TYP.PROD.326",
+  source := raw """
+    let env.core.(lazy.(lazy), num.(u32))
+
+    let pair := (
+      | both (head : u32, rest : lazy u32)
+      | one  (only : u32)
+      | wait (work : lazy u32)
+    )
+
+    let sum : pair -> u32 :=
+      | both (head := h, rest := r) -> h + force r
+      | one n  -> n
+      | wait w -> force w
+
+    let stream := (
+      | stop
+      | more (u32, lazy stream)
+    )
+
+    let first : stream -> u32 -> u32 :=
+      | stop _ -> 0
+      | (more (x, rest)) left -> match left with
+        | 0 -> x
+        | _ -> x + first (force rest) (left - 1)
+
+    let main :=
+      | () -> (
+        sum (both (head := 1, rest := 2)),
+        sum (one  3),
+        sum (wait 6),
+        first (more (1, more (2, more (4, stop)))) 1,
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 3, 6, 3)", native := pass),
+)
+
+// A force uses the payload up.
+let twice_forced_payload := (
+  id := "TYP.PROD.327",
+  source := raw """
+    let env.core.(lazy.(lazy), num.(u32))
+
+    let item := (
+      | ready u32
+      | later (lazy u32)
+    )
+
+    let twice : item -> u32 :=
+      | ready n -> n
+      | later n -> (
+        let a := force n;
+        a + force n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 12, text := "n"),
+    message := "moved n",
+  ),
+)
+
+// The labels stand in the order of the type.
+let labels_out_of_order := (
+  id := "TYP.PROD.328",
+  source := raw """
+    let env.core.num.(u32)
+
+    let tree := (
+      | leaf
+      | node (left : tree, key : u32)
+    )
+
+    let small : () -> tree :=
+      | () -> node (key := 1, left := leaf)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 9, text := "key"),
+    message := "No field key may stand here",
+  ),
+)
+
+// tree has no kee.
+let label_in_pattern := (
+  id := "TYP.PROD.329",
+  source := raw """
+    let env.core.num.(u32)
+
+    let tree := (
+      | leaf
+      | node (left : tree, key : u32)
+    )
+
+    let key : tree -> u32 :=
+      | leaf -> 0
+      | node (left := _, kee := k) -> k
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 10, text := "kee"),
+    message := "No field kee may stand here",
+  ),
+)

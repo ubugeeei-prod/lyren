@@ -196,6 +196,15 @@ The parse filter knows the callee by its name alone. So a function that an expre
 in any other way than by a call with all its lazy inputs keeps the word, which is
 `unsupported type`: a prefix such as `or_zero true`, a pipeline into the lazy input and
 the function as a value. So is `lazy` in the type of a field or of a result.
+
+The payload of a constructor can wait, too, and so can a part of its product, as in
+`later (lazy u32)` and `more (u32, lazy stream)`. The constructor is a function of it, so
+[lazy_payloads.lyr](lazy_payloads.lyr) writes `later (work ())` and `| later n -> force n`
+out in the same way. Nothing runs at the constructor or at the match
+([TYP.PROD.325–327](../.x/tests/types/products/payloads.lyr)). Each use of the constructor
+has to show the parts: a product stands there written out, and a pattern gives a lazy part
+a name or `_`.
+
 `force` takes a name. An overload set with `lazy` in some of its clauses keeps the word
 too, since a call does not tell the parse filter which clause it means.
 

@@ -1,0 +1,222 @@
+// lazy t as the payload of a constructor, or as a part of its product, chapter 21. The
+// constructor is a function of its payload, so its part waits as a lazy input does:
+//
+//   let item := (| ready u32 | later (lazy u32))     later (() -> u32,.)
+//   later (work ())                                  later (| () -> work ())
+//   | later n -> force n                             | later n -> n ()
+//
+// The pass sees such a part where the constructor stands with its payload, and with a
+// product where that is written out. A constructor used in any other way, as the function
+// that it is, keeps the word, which the checker finds unsupported.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let payload_step := (
+  | finds_uses
+  | writes_uses
+)
+
+// Open the payloads of each sum of the unit.
+let open_payloads_of : bytes -> u32 -> u32 -> u32 :=
+  | b first declaration -> match declaration with
+    | 0 -> 0
+    | _ when opposite (node_kind b declaration = tree_declaration) -> 0
+    | _ -> (
+      let _ := match node_kind b (bound_pattern b declaration) = tree_name with
+        | true  -> open_alternatives b first (first_alternative b declaration)
+        | false -> 0;
+      open_payloads_of b first (next_sibling b declaration)
+    )
+
+let open_alternatives : bytes -> u32 -> u32 -> u32 :=
+  | b first alternative -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let name    := first_child b (first_child b alternative);
+      let payload := next_sibling b name;
+      let _       := match holds_lazy b payload with
+        | false -> 0
+        | true  -> match uses_payload b first name payload finds_uses with
+          | false -> 0
+          | true  -> (
+            let _ := uses_payload b first name payload writes_uses;
+            delay_parts b payload
+          );
+      open_alternatives b first (next_sibling b alternative)
+    )
+
+// The components of a product payload from the first one on, or zero for another one.
+let payload_parts : bytes -> u32 -> u32 :=
+  | b payload -> (
+    let place := input_place b payload;
+    match node_kind b place = tree_tuple with
+      | true  -> first_child b place
+      | false -> 0
+  )
+
+let holds_lazy : bytes -> u32 -> bool :=
+  | b payload -> match payload with
+    | 0 -> false
+    | _ -> match payload_parts b payload with
+      | 0    -> lazy_type b payload
+      | part -> lazy_part b part
+
+let lazy_part : bytes -> u32 -> bool :=
+  | b part -> match part with
+    | 0 -> false
+    | _ -> match lazy_type b (stated_type b part) with
+      | true  -> true
+      | false -> lazy_part b (next_sibling b part)
+
+let delay_parts : bytes -> u32 -> u32 :=
+  | b payload -> match payload_parts b payload with
+    | 0    -> delay_type b payload
+    | part -> delay_each b part
+
+let delay_each : bytes -> u32 -> u32 :=
+  | b part -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := delay_type b (stated_type b part);
+      delay_each b (next_sibling b part)
+    )
+
+// Whether each use of the constructor in the nodes from one on shows its lazy parts. The
+// second step writes the computations and marks the names of the patterns.
+let uses_payload : bytes -> u32 -> u32 -> u32 -> payload_step -> bool :=
+  | b node name payload step -> match node with
+    | 0 -> true
+    | _ -> (
+      let here := match node_kind b node with
+        | 1 when node = name -> true
+        | 1 when same_binding b name (denoted_name b node) -> false
+        | 7  -> match applies_name b name node with
+          | true  -> delays_given b (first_child b node + 16) payload step
+          | false -> uses_payload b (first_child b node) name payload step
+        | 13 -> (
+          let patterns := first_child b node;
+          takes_payloads b patterns (next_sibling b patterns) name payload step
+        )
+        | 22 -> takes_payloads b (first_child b node) (next_sibling b node) name
+          payload step
+        | _  -> uses_payload b (held_nodes b node) name payload step;
+      let after := match node_kind b node with
+        | 7 when applies_name b name node ->
+          uses_payload b (next_sibling b (first_child b node)) name payload step
+        | _                               -> true;
+      match here with
+        | false -> false
+        | true  -> match after with
+          | false -> false
+          | true  -> uses_payload b (next_sibling b node) name payload step
+    )
+
+let applies_name : bytes -> u32 -> u32 -> bool :=
+  | b name node -> (
+    let head := first_child b node;
+    match node_kind b head = tree_name with
+      | false -> false
+      | true  -> same_binding b name (denoted_name b head)
+  )
+
+// The argument behind a constructor. Each lazy part of it becomes a computation.
+let delays_given : bytes -> u32 -> u32 -> payload_step -> bool :=
+  | b slot payload step -> match load_word b slot with
+    | 0     -> false
+    | given -> match payload_parts b payload with
+      | 0    -> match step with
+        | finds_uses  -> next_sibling b given = 0
+        | writes_uses -> (
+          let _ := delay_argument b slot;
+          true
+        )
+      | part -> match payload_parts b given with
+        | 0 -> false
+        | _ -> delays_each b (input_place b given + 12) part step
+
+// The parts of a product and those of its type stand in one order. slot leads to a part.
+let delays_each : bytes -> u32 -> u32 -> payload_step -> bool :=
+  | b slot part step -> match load_word b slot with
+    | 0     -> part = 0
+    | given -> match part with
+      | 0 -> false
+      | _ -> (
+        let _ := match lazy_type b (stated_type b part) with
+          | false -> 0
+          | true  -> delay_part b slot step;
+        delays_each b (load_word b slot + 16) (next_sibling b part) step
+      )
+
+let delay_part : bytes -> u32 -> payload_step -> u32 :=
+  | b slot step -> match step with
+    | finds_uses  -> 0
+    | writes_uses -> (
+      let given := load_word b slot;
+      match node_kind b given = tree_assignment with
+        | true  -> delay_argument b (first_child b given + 16)
+        | false -> delay_argument b slot
+    )
+
+// A clause or a binding: the patterns name lazy parts for rest, where the names hold.
+let takes_payloads : bytes -> u32 -> u32 -> u32 -> u32 -> payload_step -> bool :=
+  | b patterns rest name payload step -> (
+    let met := match applies_name b name patterns with
+      | true  -> names_given b patterns rest payload step
+      | false -> takes_each b (first_child b patterns) rest name payload step;
+    match met with
+      | false -> false
+      | true  -> uses_payload b (next_sibling b patterns) name payload step
+  )
+
+let takes_each : bytes -> u32 -> u32 -> u32 -> u32 -> payload_step -> bool :=
+  | b pattern rest name payload step -> match pattern with
+    | 0 -> true
+    | _ -> (
+      let met := match node_kind b pattern with
+        | 1 -> opposite (same_binding b name (denoted_name b pattern))
+        | 7 when applies_name b name pattern -> names_given b pattern rest payload step
+        | _ -> takes_each b (first_child b pattern) rest name payload step;
+      match met with
+        | false -> false
+        | true  -> takes_each b (next_sibling b pattern) rest name payload step
+    )
+
+let names_given : bytes -> u32 -> u32 -> u32 -> payload_step -> bool :=
+  | b pattern rest payload step -> (
+    let given := next_sibling b (first_child b pattern);
+    let part  := payload_parts b payload;
+    match given with
+      | 0               -> false
+      | _ when part = 0 -> names_part b given rest step
+      | _ -> match payload_parts b given with
+        | 0     -> node_kind b (input_place b given) = tree_name
+        | taken -> names_each b taken part rest step
+  )
+
+let names_each : bytes -> u32 -> u32 -> u32 -> payload_step -> bool :=
+  | b taken part rest step -> match taken with
+    | 0               -> true
+    | _ when part = 0 -> false
+    | _ -> (
+      let place := match node_kind b taken = tree_assignment with
+        | true  -> next_sibling b (first_child b taken)
+        | false -> taken;
+      let met := match lazy_type b (stated_type b part) with
+        | true  -> names_part b place rest step
+        | false -> true;
+      match met with
+        | false -> false
+        | true  -> names_each b (next_sibling b taken) (next_sibling b part) rest step
+    )
+
+// Only a name can take a computation.
+let names_part : bytes -> u32 -> u32 -> payload_step -> bool :=
+  | b pattern rest step -> match node_kind b (input_place b pattern) = tree_name with
+    | false -> false
+    | true  -> (
+      let _ := match step with
+        | finds_uses  -> 0
+        | writes_uses -> mark_name b rest (input_place b pattern);
+      true
+    )
