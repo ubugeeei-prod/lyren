@@ -5,7 +5,7 @@ let env.core.num.(u32)
 let env.s0.mem.(bytes, get, size)
 let env.package.dependent.arena.(
   base, blocks, clear_words, closed_type, failed, first, first_round, is_wide, load32,
-  oldest, renew_due, second, sort_code, store32, third
+  oldest, record_bytes, renew_due, second, sort_code, store32, third
 )
 
 // After 1,024 derivation slots of 12 bytes and 512 check slots of 8 bytes,
@@ -28,13 +28,10 @@ let {super} memo_begin : bytes -> u32 :=
     )
     | false -> 0
 
-// Begin with the first round again once half of them are used, if no result of an earlier
-// one can be found any more. The caller holds no scope of the kernel (30), which keeps its
-// round for the keys of memo_check. Everything else that names a round is here:
-//
-// - the word of an application (10) for the key of its last result,
-// - the key in a record (98) that a shared term points to, also in scratch that is gone,
-// - the stamps in the two tables of memos.
+// Renew between checks after half the rounds. A single large check can
+// also reach the last round with live scopes. Discard every cached key,
+// then give the surviving scopes the first round. Their record indices
+// distinguish them, and the caller advances before it reuses an address.
 let {super} renew_rounds : bytes -> u32 :=
   | b -> match renew_due b with
     | false -> 0
@@ -48,16 +45,26 @@ let {super} renew_rounds : bytes -> u32 :=
       store32 b 52 first_round
     )
 
+// In a scope header the tag and the obligation take the low two bytes.
+// Each unit of the high half names one step of the smaller arena.
+let scope_high := 65536
+
+let round_unit := 4 * scope_high
+
 let forget_keys : bytes -> u32 -> u32 -> u32 :=
   | b at end -> match at < end with
     | false -> 0
     | true  -> (
       let _ := match get (b, at) with
         | 10 -> store32 b (at + 16) 0
+        | 30 -> store32 b at (renewed_header (load32 b at))
         | 98 -> store32 b (at + 12) 0
         | _  -> 0;
       forget_keys b (at + 20) end
     )
+
+let renewed_header : u32 -> u32 :=
+  | header -> header % scope_high + first_round / round_unit * scope_high
 
 // A record that is gone has no kind, so no older word can find it. Records stand side by
 // side and each has a kind, so the first word without one is behind all that were used.
@@ -104,17 +111,17 @@ let {super} relevant_scope : bytes -> u32 -> u32 -> u32 :=
       | _ -> scope
     | _                           -> scope
 
-let {super} memo_derive_get : bytes -> u32 -> u32 :=
-  | b term -> match is_wide b with
+let {super} memo_derive_get : bytes -> u32 -> u32 -> u32 :=
+  | b term scope -> match is_wide b with
     | false -> 0
     | true  -> (
       let home := derive_home b term;
       match load32 b home with
-        | key when key = term -> derived_value b home
+        | key when key = term -> derived_value b home scope
         | _ -> (
           let other := derive_alternate b term;
           match load32 b other = term with
-            | true  -> derived_value b other
+            | true  -> derived_value b other scope
             | false -> 0
         )
     )
@@ -135,10 +142,27 @@ let derive_alternate : bytes -> u32 -> u32 :=
     derive_base b + (word + step) % derive_slots * derive_width
   )
 
-let derived_value : bytes -> u32 -> u32 :=
-  | b slot -> match current b slot with
-    | true  -> load32 b (slot + 4)
-    | false -> 0
+let derived_value : bytes -> u32 -> u32 -> u32 :=
+  | b slot scope -> (
+    let live := match scope with
+      | 0 -> current b slot
+      | _ -> load32 b (slot + 8) = check_stamp b scope;
+    match live with
+      | true  -> load32 b (slot + 4)
+      | false -> 0
+  )
+
+// An open application can outlive a rewind only in the same live scope
+// and only if the type was already present before replay.
+let {super} save_open : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b term scope res -> (
+    let _ := match in_perm b res with
+      | true  -> match failed b with
+        | true  -> 0
+        | false -> memo_derive_put b term res (check_stamp b scope)
+      | false -> 0;
+    res
+  )
 
 let current : bytes -> u32 -> bool :=
   | b slot -> match load32 b (slot + 8) with
@@ -208,9 +232,10 @@ let {super} memo_check : bytes -> u32 -> u32 -> bool -> bool :=
     )
     | false -> false
 
-// Closed formation uses the generation below first_round. An open pair
-// uses its scope's birth round and record index, independent of later rewinds.
+// Closed formation uses the generation below first_round. Open pairs and
+// applications add the nonzero scope index to its birth round. The index
+// fits between rounds, so these stamps cannot name closed derivations.
 let check_stamp : bytes -> u32 -> u32 :=
   | b scope -> match scope with
     | 0 -> load32 b (generation_at b)
-    | _ -> load32 b scope / 65536 * 262144 + scope / 20
+    | _ -> load32 b scope / scope_high * round_unit + scope / record_bytes

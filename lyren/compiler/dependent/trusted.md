@@ -119,6 +119,12 @@ same effective scope without retaining any newly derived type. A miss
 still checks formation of the pair type and both components, including
 the second at the first. A failed check leaves no entry.
 
+An open application (10) can use the derivation table if the application
+and its derived type are both permanent. Only a successful derivation in
+the same effective scope can be reused. This lets `g x v x` share the
+type of `x` when checking `v` releases scratch. The application’s own
+two cache words still expire at every rewind.
+
 A permanent pair type (46) can also save its formation check in an open
 scope. A miss still derives a universe. The cache stores just the verdict,
 so a caller that needs the universe level must derive it. The two tags
@@ -126,7 +132,7 @@ keep the judgments separate. Knowing that a pair value has a type gives
 no evidence that the value is itself a type.
 
 Each slot holds the full term address and a stamp. Closed formation uses
-a generation below `first_round`. An open pair uses the round when its
+a generation below `first_round`. An open pair or application uses the round when its
 scope (30) was allocated plus the scope's record index. The round is a
 multiple of 2^18 in an arena of 4 MB and of 2^21 in the one of `lyr check` with 32 MB. The
 index is smaller, since a record has 20 bytes. A live outer scope keeps its
@@ -138,10 +144,13 @@ distinguish the round, the scope address and the term address. Cases
 the same key a different domain, across rounds or within one round.
 
 Once half the rounds have passed, [`renew_rounds`](memos.lyr) returns to the first
-round at the next boundary with no live kernel scope. The first round stands
-above every address. Renewal forgets all that can name a round: the keys
-of applications (10) and of saved results (98), every record behind the cursor, and both
-tables. The reader does the same when it gives back its scratch.
+round at the next declaration or call boundary. A single check that reaches
+the last round renews before its next rewind. Renewal clears application
+keys (10), saved result keys (98), records behind the cursor and both tables.
+It assigns the first round to all surviving scopes (30). Their indices
+are distinct. New allocations start one round later, so a reused address
+cannot stand for the old scope. The reader also clears keys when it gives
+back its scratch.
 [Case 54](tests/cases.paths.lyr) goes round to the very same number and asks again with
 another type.
 
