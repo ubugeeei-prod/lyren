@@ -69,6 +69,10 @@ The cases `cw01` to `cw25` are those of the vectors, and `02 00` in numbers.txt 
 lines behind `cw14` hold each rule for [trees](../../../../coda/graph/roots.md). The other
 cases about one rule differ from a valid module only in what breaks it.
 
+The names of [named.txt](named.txt) take 4,194,304 bytes, the most that the reader
+copies for `coda_dis`. What C sees of an export stands right behind them, and its line has
+to come out whole. With one byte more the answer is `unsupported size`.
+
 Last, two modules of [limits.lyr](../graph/limits.lyr) are at the
 [limit of coda_dis](../../../../coda/graph/dis.md#the-limit): the text of one has to be
 whole, and the other gets `unsupported size` alone.

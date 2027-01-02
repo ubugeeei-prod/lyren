@@ -77,7 +77,7 @@ A reader of the text can rely on them.
 - The grants of a state stand in the order of the module, see
   [its grants](../.x/spec/wire-v2-records.md#types-and-grants). Two equal ones are one.
 - An `imp` line has its outcomes in place, since they stand beside `choose`.
-- The names of a module take at most 2.2 MiB, where they have 3.6 MiB without owned memory. More
+- The names of a module take at most 2.5 MiB, where they have 4 MiB without owned memory. More
   is `unsupported size`. The tables of the check stand where the rest would be.
 
 ## Answers

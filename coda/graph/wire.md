@@ -301,7 +301,7 @@ These lines are no verdict about a module:
 | `unsupported export` | An [export for C](imports.md#functions-for-c) that the tool or the graph does not take |
 | `unsupported import` | A service for the environment, or a name for WebAssembly with other characters than printable ASCII without `"` and `\` |
 | `unsupported names` | A letter outside of ASCII in a name of a value or block. The tools have no tables of Unicode |
-| `unsupported size` | More than 65,536 strings, constants of more than 512 KiB, 8,192 functions with the imports (a writer has 16,384 strings, three for each import), signatures nested deeper than 16, or 128 KiB for their lists. Outcomes of more than about 3.8 KB. A function that is too large for the graph, a number of 2^31 or more in `spend`, `enter`, `leave` or a system call, more than 256 device mappings, and more than 3.6 MiB of names |
+| `unsupported size` | More than 65,536 strings, constants of more than 512 KiB, 8,192 functions with the imports (a writer has 16,384 strings, three for each import), signatures nested deeper than 16, or 128 KiB for their lists. Outcomes of more than about 3.8 KB. A function that is too large for the graph, a number of 2^31 or more in `spend`, `enter`, `leave` or a system call, more than 256 device mappings, and more than 4 MiB of names |
 
 The writer has one of them. `unsupported size` stands for more than 65,536 constants, 2,048
 signatures, as many other types or 1 MiB of strings, for signatures nested deeper than 16 with that of the
