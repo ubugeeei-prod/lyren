@@ -1,0 +1,275 @@
+// EFF.TASK - 28, Boxed futures. A box holds a future that has not run. Its await runs
+// it once and gives the box back after that. See also bounded_store in retention.lyr.
+
+// The second future holds the box of the first. Neither runs before its await, and the
+// box of each goes after what it ran.
+let box_in_box := (
+  id := "EFF.TASK.833",
+  source := raw """
+    let main : () -> u32 / async, alloc, log, fail oom :=
+      | () -> (
+        let bs    := box 3;
+        let first := box (
+          future (
+            match bs with
+              | box n -> (
+                log "one";
+                box (n + 1)
+              )
+          )
+        );
+        let second := box (
+          future (
+            match first.await with
+              | box m -> (
+                log "two";
+                m + 1
+              )
+          )
+        );
+        log "zero";
+        second.await
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("zero", "one", "two"),
+    destroys := ("box", "box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// Both boxes wait at give_turn. The race is lost with one of them, which ends what the
+// future took.
+let boxed_and_waiting := (
+  id := "EFF.TASK.834",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        log "a${n}";
+        give_turn ();
+        log "b${n}";
+        n
+      )
+
+    let hold : u32 -> box u32 -> u32 / async, log, alloc, fail oom :=
+      | n b -> (
+        let later := box (
+          future (
+            let m := step n;
+            match b with
+              | box k -> k + m
+          )
+        );
+        let x := later.await;
+        log "h${n}";
+        x
+      )
+
+    let main : () -> u32 / async, log, alloc, fail oom :=
+      | () -> (
+        let a := (race (future (step 1), future (hold 2 (box 9)))).await;
+        let (b, c) := (join (future (step 3), future (hold 4 (box 8)))).await;
+        a + b + c
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("a1", "a2", "b1", "a3", "a4", "b3", "b4", "h4"),
+    destroys := ("box", "box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A failure inside ends the capture and the box once.
+let boxed_failure := (
+  id := "EFF.TASK.835",
+  source := raw """
+    let env.core.(
+      effect.(attempt, fail),
+      failure.(oom),
+      mem.(alloc, box),
+      num.(u32),
+      result.(err, ok),
+      task.(async, future),
+    )
+
+    let take : u32 -> box u32 -> u32 / async, alloc, fail oom, fail u32 :=
+      | n b -> (
+        let later := box (
+          future (
+            match n with
+              | 5 -> fail n
+              | _ -> (
+                match b with
+                  | box k -> k + n
+              )
+          )
+        );
+        later.await
+      )
+
+    let main : () -> (u32, u32) / async, alloc, fail oom :=
+      | () -> (
+        let run :=
+          | (n : u32) -> match with (attempt u32) (take n (box 6)) with
+            | ok x  -> x
+            | err x -> x + 100;
+        (run 5, run 4)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(105, 10)",
+    destroys := ("box", "box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// Without an await the box ends the capture, and the future does not run.
+let boxed_unused := (
+  id := "EFF.TASK.836",
+  source := raw """
+    let main : () -> u32 / async, log, alloc, fail oom :=
+      | () -> (
+        let b     := box 3;
+        let later := box (
+          future (
+            log "never";
+            match b with
+              | box n -> n
+          )
+        );
+        log "end";
+        4
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("end",),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// A pattern takes the future out of the box.
+let opened_box := (
+  id := "EFF.TASK.837",
+  source := raw """
+    let main : () -> u32 / async, alloc, fail oom :=
+      | () -> (
+        let b     := box 3;
+        let later := box (
+          future (
+            match b with
+              | box n -> n + 1
+          )
+        );
+        match later with
+          | box inner -> inner.await
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "4",
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// The await takes the box.
+let boxed_once := (
+  id := "EFF.TASK.838",
+  source := raw """
+    let main : () -> u32 / async, alloc, fail oom :=
+      | () -> (
+        let later := box (future (1 + 2));
+        let first := later.await;
+        first + later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 5, text := "later"),
+    message := "The first await took the box.",
+  ),
+)
+
+// The future in the box borrows b until its await.
+let boxed_loan := (
+  id := "EFF.TASK.839",
+  source := raw """
+    let size : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let open_box : box u32 -> u32 :=
+      | (box n) -> n
+
+    let main : () -> u32 / async, alloc, fail oom :=
+      | () -> (
+        let b     := box 4;
+        let later := box (future (size b));
+        let m     := open_box b;
+        m + later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "b;"),
+    message := "later still reads b.",
+  ),
+)
+
+// The arena ends before the await.
+let boxed_region := (
+  id := "EFF.TASK.840",
+  source := raw """
+    let main : () -> u32 / async, alloc, fail oom :=
+      | () -> (
+        let later := with alloc (arena 2)
+          box (future (1 + 2));
+        later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 3, text := "with alloc (arena 2)"),
+    message := "The box is gone with its arena.",
+  ),
+)
+
+// An await looks through one box only.
+let no_search := (
+  id := "EFF.TASK.841",
+  source := raw """
+    let main : () -> u32 / async, alloc, fail oom :=
+      | () -> (
+        let later := box (box (future (1 + 2)));
+        later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "later.await"),
+    message := "A box of a box has no awaitable.",
+  ),
+)

@@ -166,8 +166,9 @@ See [the room check](../coda/README.md#room-for-next_coda).
     ([turns.md](turns.md)), [resumes.lyr](resumes.lyr), [tasks.lyr](tasks.lyr),
     [joins.lyr](joins.lyr), [loops.lyr](loops.lyr), [away.lyr](away.lyr),
     [regions.lyr](regions.lyr), [result_places.lyr](result_places.lyr),
-    [boxes.lyr](boxes.lyr), [counts.lyr](counts.lyr) ([counts.md](counts.md)),
-    [cells.lyr](cells.lyr), [atomics.lyr](atomics.lyr), [mutexes.lyr](mutexes.lyr)
+    [boxes.lyr](boxes.lyr), [boxed_futures.lyr](boxed_futures.lyr),
+    [counts.lyr](counts.lyr) ([counts.md](counts.md)), [cells.lyr](cells.lyr),
+    [atomics.lyr](atomics.lyr), [mutexes.lyr](mutexes.lyr)
     ([local](counts.md#local-mutexes)/[shared](counts.md#shared-mutexes)),
     [channels.lyr](channels.lyr), [met_items.lyr](met_items.lyr).
   - *Numbers & layout:* [comparisons.lyr](comparisons.lyr),

@@ -177,6 +177,13 @@ other status is success.
   [mixed](turns.md#mixed-groups), [nested](turns.md#nested-groups),
   [returned](turns.md#returned-groups); mismatched race arm types = `unsupported
   expression`).
+- **Boxed futures.** `box (future e)` puts the captures of the future in the slot, also
+  none. They move to a block like any payload that is wider than two words or owns
+  something ([boxed_futures.lyr](boxed_futures.lyr)). `.await` reads them, runs the code
+  and returns the slot after the run, also on a failure or a cancellation. What a
+  capture owns goes with the run, so the slot returns without a drop of its own. Boxes of
+  `join` and `race` and arms that give boxes of different futures are `unsupported
+  expression`.
 - **Recursion, infallible calls, tail calls, mutual groups.** Recursive calls require a
   written result type (else `unsupported recursion`) and iterate typing until
   first-request/region summaries converge (limit 4 at 40 passes; termination unchecked
