@@ -55,7 +55,7 @@ Open in Playground
 
 ## Run it {#section-1}
 
-Run the example in the full dialect. Expect `A+` followed by a line break.
+Run the example. Expect `A+` followed by a line break.
 
 ## Introduce and remove a wrapper {#section-2}
 

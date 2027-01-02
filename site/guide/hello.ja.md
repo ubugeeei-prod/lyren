@@ -23,7 +23,7 @@ Playground で開く
 
 ## 実行する {#section-1}
 
-「実行」を押すと，`L` が表示されて改行されます．Playground で開いても同じ結果になります．どちらも Lyren の `full` dialect で動きます．
+「実行」を押すと，`L` が表示されて改行されます．Playground で開いても同じ結果になります．
 
 ## 名前を取り込む {#names}
 

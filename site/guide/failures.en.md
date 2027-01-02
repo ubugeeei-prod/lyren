@@ -1,6 +1,6 @@
 # Recover from failure
 
-Divide an unsigned integer into four equal parts. If a division would leave a remainder, report the number that could not be halved. In this full-dialect program each request gets its own answer, even when an earlier request fails.
+Divide an unsigned integer into four equal parts. If a division would leave a remainder, report the number that could not be halved. Each request gets its own answer, even when an earlier request fails.
 
 ## Halve only even numbers {#halve}
 

@@ -41,7 +41,7 @@ Open in Playground
 
 ## Run it {#section-1}
 
-Run the example in the full dialect. The leaves hold `"A"`, `"B"` and `"C"`. Each call to `print` writes one of them. The final `println ""` adds a newline after `ABC`.
+Run the example. The leaves hold `"A"`, `"B"` and `"C"`. Each call to `print` writes one of them. The final `println ""` adds a newline after `ABC`.
 
 ## Finish one branch at a time {#section-2}
 

@@ -23,7 +23,7 @@ Open in Playground
 
 ## Run it {#section-1}
 
-Press Run. Expect `L` followed by a line break. You can also open the program in Playground and run it there. Both use the full dialect of Lyren.
+Press Run. Expect `L` followed by a line break. You can also open the program in Playground and run it there.
 
 ## Where the names come from {#names}
 

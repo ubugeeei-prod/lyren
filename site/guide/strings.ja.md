@@ -1,6 +1,6 @@
 # 文字列とバイト列
 
-ファイルから届くバイト列には任意の値が入り得ます．一方，本の題名を文字列として読むには，正しい UTF-8 であることが必要です．Lyren の `full` モードでは，型を見ると，どこまで検証が済んでいるか，誰の記憶領域を読んでいるかが分かります．
+ファイルから届くバイト列には任意の値が入り得ます．一方，本の題名を文字列として読むには，正しい UTF-8 であることが必要です．型を見ると，どこまで検証が済んでいるか，誰の記憶領域を読んでいるかが分かります．
 
 ## string の所有者と str の借用 {#views}
 
@@ -15,7 +15,7 @@ let title : ref book -> str :=
 
 [実行記録](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt) には `Lyra` が 2 回並び，その後で `shred novel` が本を消費して 212 を返します．題名のバイト数だけが必要なら，本が手元にあるうちに `str.len (title novel)` で読み取れます．
 
-`str` 型の引数に直接渡したリテラルは借用できます．式を埋め込んだ文字列の型は `string` で，記憶領域を求めるので，`log` に渡すだけでも関数の作用に `alloc, fail oom` が要ります．埋め込みのないリテラルを型指定なしで束縛した場合の既定型は，[チェッカーの説明](https://github.com/lyren-lang/lyren/blob/main/lyren/elaborate/rules.md) では `string`，[言語仕様](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/14-data.md) では `str` です．束縛の時点で意図した型を書き，所有する文字列を読み取り用の関数に渡すときは `string.view` を明示します．
+`str` 型の引数に直接渡したリテラルは借用できます．式を埋め込んだ文字列の型は `string` で，記憶領域を求めるので，`log` に渡すだけでも関数の作用に `alloc, fail oom` が要ります．[現在のチェッカー](https://github.com/lyren-lang/lyren/blob/main/lyren/elaborate/results.md#text-literals)では，`let name := "Lyra"` の `name` は `str` です．後で `string` が必要になっても，この型は変わりません．所有する文字列が必要なら，束縛するときに `let name : string := "Lyra"` と書きます．読み取り用に貸すときは `string.view` を使います．[言語仕様が目指す表記](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/14-data.md#literal-ownership)では，ビューを `ref str`，所有する文字列を `str` と呼びます．
 
 ## bytes リテラルと UTF-8 の検証 {#bytes}
 

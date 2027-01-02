@@ -1,6 +1,6 @@
 # Text and bytes
 
-A file can contain any bytes. A title must be valid UTF-8. In the full dialect, the type tells you which check has already happened and whose storage you are reading.
+A file can contain any bytes. A title must be valid UTF-8. The type tells you which check has already happened and whose storage you are reading.
 
 ## string owners and str views {#views}
 
@@ -15,7 +15,7 @@ let title : ref book -> str :=
 
 The [run](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt) logs `Lyra` twice before `shred novel` consumes the book and returns 212. A caller that needs only the byte length can use `str.len (title novel)` while the book is available.
 
-A literal supplied directly to a `str` parameter can be borrowed. Interpolation produces a `string` and asks for its storage, so the row of the function names `alloc, fail oom`, also when the text only goes to `log`. For a plain literal bound without an expected type, the [checker guide](https://github.com/lyren-lang/lyren/blob/main/lyren/elaborate/rules.md) describes a `string` default while the [language specification](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/14-data.md) specifies `str`. Write the intended type at the binding. Use `string.view` explicitly to pass an owner to a reader.
+A literal supplied directly to a `str` parameter can be borrowed. Interpolation produces a `string` and asks for its storage, so the row of the function names `alloc, fail oom`, also when the text only goes to `log`. In the [current checker](https://github.com/lyren-lang/lyren/blob/main/lyren/elaborate/results.md#text-literals), `let name := "Lyra"` binds a `str`. A later use cannot change it into a `string`. If the caller needs an owner, write `let name : string := "Lyra"` at the binding. Use `string.view` to lend its text. The [target specification](https://github.com/lyren-lang/lyren/blob/main/lyren/.x/spec/14-data.md#literal-ownership) calls the view `ref str` and the owner `str`.
 
 ## bytes literals and UTF-8 validation {#bytes}
 

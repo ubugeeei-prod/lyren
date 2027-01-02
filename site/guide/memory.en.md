@@ -1,6 +1,6 @@
 # Memory and lifetimes
 
-This page explains when a caller can use a value again after a call, and when its storage is given back. In the full dialect three things decide: the owner of the value, the last use of each borrowed view and the arena that supplied the storage.
+This page explains when a caller can use a value again after a call, and when its storage is given back. Trace who owns the value, where each borrowed view is used for the last time and which arena supplied the storage.
 
 ## Ownership, copies and moves {#ownership}
 

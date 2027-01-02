@@ -1,6 +1,6 @@
 # Tables and lookup
 
-Use an array when the key is a position, a map when a key selects a value and a set when membership alone matters. In the full dialect the last two use a comparison function that decides both order and equality.
+Use an array when the key is a position, a map when a key selects a value and a set when membership alone matters. Maps and sets use a comparison function that decides both order and equality.
 
 ## Constant arrays and comptime {#comptime}
 

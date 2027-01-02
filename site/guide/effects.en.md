@@ -1,6 +1,6 @@
 # Effects and handlers
 
-A function can ask its caller for a value. In the full dialect, the type records the question and a handler supplies the answer.
+A function can ask its caller for a value. The function type records the question and a handler supplies the answer.
 
 ## Trace the request {#section-1}
 
@@ -41,7 +41,7 @@ lyr=$(cat .work/boot-path)
 "$lyr" check lyren/compiler/examples/next/reject/effects.lyr
 ```
 
-The rejected version omits `/ rate` from the type of `total`. The full checker reports N30. Handler support is partial. For example, a clause cannot store the continuation for later. These operations are unavailable in browser S0.
+The rejected version omits `/ rate` from the type of `total`. The checker reports N30. Handler support is partial. For example, a clause cannot store the continuation for later. These operations are unavailable in browser S0.
 
 ## Change the value passed to the continuation {#trace-rate}
 

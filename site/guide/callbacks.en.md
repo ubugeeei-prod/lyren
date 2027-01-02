@@ -1,6 +1,6 @@
 # Pass a function
 
-Build a calculation that multiplies a number by ten and adds one. Then give that calculation to another function that decides whether to use it. In this full-dialect example the same calculation handles an optional input without ever having to test whether the input exists.
+Build a calculation that multiplies a number by ten and adds one. Then give that calculation to another function that decides whether to use it. The same calculation handles an optional input without ever having to test whether the input exists.
 
 ## Split the calculation into two functions {#grow}
 
@@ -72,7 +72,7 @@ Now trace the lower pipeline. Nothing calls `grow` here, and the fallback is 7. 
 
 ## Check the sum and isolate a mistake {#sum}
 
-With the full toolchain ready, run `lyr run --interpret lyren/compiler/examples/next/functions.lyr` at the repository root. The [transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt#L11-L13) shows `value 48`. There are no calls to `println`. The evaluator displays the sum returned by `main`.
+After boot, run `lyr run --interpret lyren/compiler/examples/next/functions.lyr` at the repository root. The [transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/transcript.txt#L11-L13) shows `value 48`. There are no calls to `println`. The evaluator displays the sum returned by `main`.
 
 To see just one contribution, replace the last expression of your copy with `four` and then with `nothing`. A first answer of 50 suggests you added one before multiplying. A second answer of 71 suggests you transformed the fallback itself.
 

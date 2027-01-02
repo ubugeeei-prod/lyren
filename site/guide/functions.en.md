@@ -32,7 +32,7 @@ Open in Playground
 
 ## Run it {#section-1}
 
-Expect `+-` followed by a line break. As in [the first lesson](/learn/hello/), the program runs in the full dialect.
+Expect `+-` followed by a line break. As in [the first lesson](/learn/hello/), `println` adds the line break. Here `print` leaves the line open for the second mark.
 
 ## Read a clause from the pattern {#section-2}
 

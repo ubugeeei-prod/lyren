@@ -1,6 +1,6 @@
 # Index an array
 
-Look up the number of days in a month. Two functions in this full-dialect program read the same array and both produce 28 in the recorded run. Work out which position each reads before deciding which function belongs in a calendar.
+Look up the number of days in a month. Two functions read the same array and both produce 28 in the recorded run. Work out which position each reads before deciding which function belongs in a calendar.
 
 ## Number the positions {#days}
 
