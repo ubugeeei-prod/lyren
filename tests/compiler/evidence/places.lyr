@@ -97,12 +97,8 @@ let reversed_powers : bytes -> bytes -> u32 :=
     let other  := append_bytes right "y -> refl";
     let eq     := append_bytes left  " = ";
     let order  := append_bytes left  " <= z + ";
-    let _      := accept_unit dir cli (append_bytes eq    same);
-    let _      := accept_unit dir cli (append_bytes order same);
-    let bad    := append_bytes eq other;
-    let _      := refused_at_end dir cli "D" "changed power" bad "E38@" "refl";
-    let less   := append_bytes order other;
-    let _      := refused_at_end dir cli "D" "changed order" less "E38@" "refl";
+    let _      := product_verdicts dir cli eq    same other;
+    let _      := product_verdicts dir cli order same other;
     let _      := mixed_powers dir cli (append_bytes xs ys) (append_bytes ys xs);
     let count  := 2000;
     let pairs  := input_copies count "x*y*";
@@ -116,10 +112,62 @@ let reversed_powers : bytes -> bytes -> u32 :=
     let _      := mixed_powers dir cli first second;
     let start  := append_bytes first "f x*";
     let _      := mixed_powers dir cli start (append_bytes "f x*" second);
+    let _      := swapped_calls dir cli first  second;
+    let _      := swapped_calls dir cli second first;
     let _      := repeated_calls dir cli 16;
     let _      := repeated_calls dir cli 17;
     let _      := full_table dir cli "q";
     full_table dir cli "r"
+  )
+
+// Keep the error on the last token, even when the two products are long.
+let product_verdicts : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir cli prefix same other -> (
+    let _   := accept_unit dir cli (append_bytes prefix same);
+    let bad := append_bytes prefix other;
+    refused_at_end dir cli "D" "changed factor" bad "E38@" "refl"
+  )
+
+// Each block has 2,000 factors. Removing variables by searching across
+// the other block used to exhaust the arena at the seventeenth call.
+let swapped_calls : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir cli first second -> (
+    let head  := "let t := | (f : nat -> nat) (x y a b : nat) : ";
+    let left  := append_bytes head  first;
+    let right := append_bytes " = " second;
+    let _     := call_boundary dir cli left right 16;
+    call_boundary dir cli left right 17
+  )
+
+let call_boundary : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | dir cli left right n -> (
+    let same  := input_copies (n - 1) "f x*";
+    let _     := call_copies dir cli left right same same;
+    let pairs := input_copies ((n - 1) / 2) "f x*f y*";
+    let more  := match n % 2 with
+      | 0 -> append_bytes "f y*" pairs
+      | _ -> pairs;
+    let _ := call_copies dir cli left right more more;
+    let (up, down) := call_heads "f (x+" ")*" (n - 1) "" "";
+    call_copies dir cli left right up down
+  )
+
+// Make the same numbered calls in ascending and descending order.
+let call_heads : bytes -> bytes -> u32 -> bytes -> bytes -> (bytes, bytes) :=
+  | head tail n up down -> match n with
+    | 0 -> (up, down)
+    | _ -> (
+      let part := append_bytes head (append_bytes (digits n) tail);
+      call_heads head tail (n - 1) (append_bytes part up) (append_bytes down part)
+    )
+
+// Changing just the final argument doubles the right side at f = identity,
+// y = 2 and x = a = b = 1.
+let call_copies : bytes -> bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir cli left right xs ys -> (
+    let first := append_bytes left  (append_bytes xs    "f x");
+    let both  := append_bytes first (append_bytes right ys);
+    product_verdicts dir cli both "f x -> refl" "f y -> refl"
   )
 
 // The last f x must find its own copy. Replacing one with f y
@@ -133,9 +181,7 @@ let repeated_calls : bytes -> bytes -> u32 -> u32 :=
     let left  := append_bytes (append_bytes head xy) calls;
     let right := append_bytes "f x*f y = f y*" (append_bytes yx calls);
     let both  := append_bytes left right;
-    let _     := accept_unit dir cli (append_bytes both "f x -> refl");
-    let bad   := append_bytes both "f y -> refl";
-    refused_at_end dir cli "D" "changed copy" bad "E38@" "refl"
+    product_verdicts dir cli both "f x -> refl" "f y -> refl"
   )
 
 // Two copies of each of sixteen variables fill the table. One more
@@ -166,12 +212,8 @@ let mixed_powers : bytes -> bytes -> bytes -> bytes -> u32 :=
     let order := append_bytes (append_bytes left "f (x+y) <= z + ") right;
     let same  := "f (y+x) -> refl";
     let other := "f (x+x) -> refl";
-    let _     := accept_unit dir cli (append_bytes eq    same);
-    let _     := accept_unit dir cli (append_bytes order same);
-    let bad   := append_bytes eq other;
-    let _     := refused_at_end dir cli "D" "changed call" bad "E38@" "refl";
-    let less  := append_bytes order other;
-    refused_at_end dir cli "D" "changed call order" less "E38@" "refl"
+    let _     := product_verdicts dir cli eq same other;
+    product_verdicts dir cli order same other
   )
 
 let call_count := 48
@@ -211,7 +253,7 @@ let leading_calls : bytes -> bytes -> u32 :=
 let distinct_calls : bytes -> bytes -> bytes -> bytes -> u32 :=
   | dir cli bind many -> (
     let n := call_count;
-    let (up, down) := call_heads n "" "";
+    let (up, down) := call_heads "call " " + (" n "" "";
     let tail := append_bytes many (input_copies n    ")");
     let lhs  := append_bytes up   (append_bytes tail " = ");
     let rhs  := append_bytes down tail;
@@ -234,14 +276,6 @@ let distinct_calls : bytes -> bytes -> bytes -> bytes -> u32 :=
     let bad  := append_bytes last "2*x + b + a -> refl";
     check_rejection dir cli bad "E38@62 Expected ((2 * x + a + 3 * b) = "
   )
-
-let call_heads : u32 -> bytes -> bytes -> (bytes, bytes) :=
-  | n up down -> match n with
-    | 0 -> (up, down)
-    | _ -> (
-      let part := append_bytes "call " (append_bytes (digits n) " + (");
-      call_heads (n - 1) (append_bytes part up) (append_bytes down part)
-    )
 
 // Put the calls after the fourth power. All but the first must find
 // the same term at the far end and keep its position.
