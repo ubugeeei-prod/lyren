@@ -49,6 +49,10 @@ It learns clauses from conflicts, as [MiniSat](http://minisat.se) does. `begin`,
 | [refutation.lyr](refutation.lyr) | `refute`: as `solve`, but it notes the learnt clauses |
 | [proof.lyr](proof.lyr) | `certificate`: checks these clauses without trust in the solver |
 
+The solver keeps its packed storage private. Use `sat.value` and `sat.fixed`
+to read assignments and the trail. The refutation writer takes ownership
+of the same buffers when it records a proof.
+
 All memory of the solver is one region. `solve` fails with `oom` if the program has no more, see `--memory`.
 
 ## Why there is no answer
