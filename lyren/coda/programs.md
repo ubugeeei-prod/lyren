@@ -40,7 +40,7 @@ This design covers storage, failures, and generic instances in Program mode (see
 
 ### Layout
 
-One function computes size, alignment, stride, offsets, and tags for every memory access and `mem.size_of` ([24](../.x/spec/24-layout.md#addresses-and-offsets)): `array u8 4` is 4 bytes (`load8`), `bool` is 1 byte, tags use minimal bytes, `option (fin 255)` is 1 byte; `layout packed`/`c`/`(align n)` are cases of it. Flat-memory addresses are 4-byte offsets; visible addresses use [8-byte machine addresses](hosts.md#2-addresses-in-memory). Frame size `N` is a multiple of 8 (padded if higher alignment is needed).
+One function computes size, alignment, stride, offsets, and tags for every memory access and `mem.size_of` ([24](../.x/spec/24-layout.md#addresses-and-offsets)), except for loans, whose [declared size](../elaborate/layouts.md#layouts-of-a-webassembly-module) no address shows: `array u8 4` is 4 bytes (`load8`), `bool` is 1 byte, tags use minimal bytes, `option (fin 255)` is 1 byte; `layout packed`/`c`/`(align n)` are cases of it. Flat-memory addresses are 4-byte offsets; visible addresses use [8-byte machine addresses](hosts.md#2-addresses-in-memory). Frame size `N` is a multiple of 8 (padded if higher alignment is needed).
 
 Frame places/blocks resemble [F2](../../coda/.x/spec/memory.md#2-objects) `slot`/`alloc`, but stay in flat memory until P3 resolves tree/sum ownership ([gap 6](../../coda/.x/spec/overview.md#10-what-is-missing-for-all-of-lyren)), tail-call frame handoff, and multi-loan cell grants.
 

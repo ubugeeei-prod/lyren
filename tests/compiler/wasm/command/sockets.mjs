@@ -1,27 +1,10 @@
 import assert from 'node:assert/strict'
+import { withImport } from './modules.mjs'
 
 // Drive the command directly to control completion order without a network.
 export function socketModule(component) {
   const sockets = ['0', '1', ';', '<']
   return withImport(component, i => i.module === 'e' && sockets.includes(i.name))
-}
-
-export function withImport(component, matches) {
-  let at = 8
-  while (at < component.length) {
-    const kind = component[at++]
-    let size = 0, shift = 0
-    do {
-      size |= (component[at] & 127) << shift
-      shift += 7
-    } while (component[at++] & 128)
-    if (kind === 1) {
-      const module = new WebAssembly.Module(component.subarray(at, at + size))
-      if (WebAssembly.Module.imports(module).some(matches)) return module
-    }
-    at += size
-  }
-  assert.fail('missing socket imports')
 }
 
 export function runComponent(module, calls) {

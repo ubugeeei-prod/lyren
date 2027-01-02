@@ -12,6 +12,7 @@ import {
 } from './exchange.mjs'
 import { copyLookupRun, hostsRun } from './files.mjs'
 import { peerTests } from './peers.mjs'
+import { withImport } from './modules.mjs'
 import { timerTests } from './timers.mjs'
 import { tupleCommands } from './tuples.mjs'
 import { writersRun } from './writers.mjs'
@@ -19,7 +20,7 @@ import {
   abandonRun, addressesRun, besideRun, bracketRun, cutoffRun, deadlineRun, dialRun,
   fallbackRun, intervalsRun, labelsRun, lateRun, layersRun, listenRun, lookupRun,
   nestedRun, readersRun, redialRun, retainedRun, runComponent, secondTickRun,
-  socketModule, sprintRun, staggeredRun, taggedCases, taggedRun, timeoutRun, withImport,
+  socketModule, sprintRun, staggeredRun, taggedCases, taggedRun, timeoutRun,
 } from './sockets.mjs'
 
 const lyr = resolve(process.env.LYREN || readFileSync('.work/boot-path', 'utf8').trim())

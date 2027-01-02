@@ -311,6 +311,8 @@ expect lyren/compiler/backends/wasm/main.lyr wasm_command wasm_core wasm_poll
 expect lyren/build/web/poll.js wasm_poll wasm_core
 expect lyren/.x/tests/abi/web/hosts.lyr wasm_poll 70
 expect lyren/.x/runner/adapters.lyr wasm_poll 70
+expect lyren/.x/tests/abi/boundaries/signatures.lyr wasm_poll 70
+expect lyren/elaborate/layouts.lyr wasm_poll
 expect coda/component/world.lyr wasm_poll
 [[ $("$choose" tests/compiler/wasm/poll/binary.lyr) == wasm_poll ]]
 [[ $("$choose" tests/compiler/wasm/plans/core.lyr) == wasm_poll ]]

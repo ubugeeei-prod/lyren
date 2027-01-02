@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { answers, runComponent, socketModule, withImport } from './sockets.mjs'
+import { withImport } from './modules.mjs'
+import { answers, runComponent, socketModule } from './sockets.mjs'
 
 // Drive the Preview 2 adapter itself. The peer must be able to read
 // before the sender closes, even when the last write took every byte.

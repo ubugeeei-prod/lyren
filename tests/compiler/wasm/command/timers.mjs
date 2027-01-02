@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { withImport } from './sockets.mjs'
+import { withImport } from './modules.mjs'
 import { tupleTimers } from './tuples.mjs'
 
 // Drive the same Preview 2 poll list that delivers socket and lookup events.

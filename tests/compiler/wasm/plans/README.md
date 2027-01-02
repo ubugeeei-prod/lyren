@@ -7,6 +7,9 @@ writes, and answers with what this host did. The
 [reader of the corpus](../../../../lyren/.x/tests/README.md#environment-adapters) compares
 the answer.
 
+The cases of `core32` have an adapter here as well, see [layouts of a
+module](#layouts-of-a-module). [corpus.mjs](corpus.mjs) reads the cases for both.
+
 The test is [plans.test.mjs](../poll/plans.test.mjs). It stands with the tests of the poll
 host, where CI and `./x precheck` look for it. With Node.js 24 or newer, run these commands
 from the root on Linux x86-64 or Apple silicon:
@@ -58,3 +61,22 @@ The adapter answers `unsupported` for these, and their cases stay pending.
 | `ABI.WEB.014` | A result area that the caller places. `--js` refuses such a function |
 | `ABI.WEB.022` | An object of the poll host that another instance could name |
 | `ABI.WEB.023`, `024` | The checker refuses these programs by rules of its own, and not a host |
+
+## Layouts of a module
+
+The cases of [signatures.lyr](../../../../lyren/.x/tests/abi/boundaries/signatures.lyr) that
+name `core32` give a unit with `main`. [core32.mjs](core32.mjs) adds the imports of the
+prelude with `lyr fix` and builds the unit twice. Coda writes a `wasip1` command and the
+generator a module for the poll host. The adapter runs both, and a case has an answer only if
+they print the same. A build that refuses the unit answers `unsupported`.
+
+[core32.test.mjs](../poll/core32.test.mjs) replays the cases and needs no JSPI, so Node.js 22
+runs it as well:
+
+```bash
+node --test tests/compiler/wasm/poll/core32.test.mjs
+```
+
+It also builds [layouts.lyr](layouts.lyr) in each other way for WebAssembly and holds the
+[bytes of a module](../../../../lyren/elaborate/layouts.md#layouts-of-a-webassembly-module)
+against those of the native target. Only the JSPI library needs Node.js 24.

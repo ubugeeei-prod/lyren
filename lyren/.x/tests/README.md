@@ -379,8 +379,8 @@ unless `nat` is expected or they overflow `u32`. Cases with open types (`TYP.USA
 ## Environment adapters
 
 The source of a case with an `environment` is an input of something other than the
-checker of Lyren, so it stays `pending` until an adapter for that environment reads it.
-[adapters.lyr](../runner/adapters.lyr) lists the environments that have one. Request `A`
+checker and the native target of Lyren, so it stays `pending` until an adapter for that
+environment reads it. [adapters.lyr](../runner/adapters.lyr) lists the environments that have one. Request `A`
 writes the input of the adapter and request `B` pairs its reply (e.g. `ABI.LINK.132
 adapter rejected abi_signature at 1:25, check pass`).
 
@@ -393,6 +393,7 @@ adapter rejected abi_signature at 1:25, check pass`).
 | --- | --- | --- |
 | `c_header` | `let header :=` and one literal without escapes, followed only by an optional LF. It holds a preprocessed C17 header that declares `ly_f` | The [importer](../../headers/README.md). Its answer is a module, which `next` has to accept too ([headers](abi/link/headers.lyr)) |
 | `web_host` | `let plan :=` and its fields | The [hosts for JavaScript](../../../tests/compiler/wasm/plans/README.md) that `lyr build` writes. Its answer is what a host did ([hosts](abi/web/hosts.lyr)) |
+| `core32` | A unit with `main` and without the imports of the prelude | The [builds for WebAssembly](../../../tests/compiler/wasm/plans/README.md#layouts-of-a-module). Its answer is what a command and a module of the poll host both print ([references](abi/boundaries/signatures.lyr)) |
 
 ## Reproduce
 
