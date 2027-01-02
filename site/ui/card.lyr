@@ -8,15 +8,16 @@ let env.core.num.(u32)
 let env.site.core.locale.(local)
 let env.s0.io.(read, write)
 let env.s0.mem.(alloc, bytes, get, size)
-let env.site.ui.card_number.(number_card)
-let env.site.ui.card_path.(path)
+let env.site.core.card_labels
+let env.site.core.card_number
+let env.site.core.card_path
+let env.site.core.card_types
 let env.site.core.card_lookup.(
-  binding, comment, explained, field, line_number, local_name, lookup,
+  binding, comment, description, explained, field, line_number, local_name, lookup,
   page_line, standard_row, told, unexplained,
 )
-let env.site.core.card_text.(card_fields, find, line_end, starts)
-let env.site.ui.card_text.(begin_card, begin_note, escaped)
-let env.site.ui.wire.(receive)
+let env.site.core.card_text.(card_fields, line_end, starts)
+let env.site.ui.wire.(escaped, receive)
 let env.std.web.server.(web_number, web_raw)
 
 let main :=
@@ -40,18 +41,16 @@ let named : bytes -> bool -> u32 -> u32 -> u32 -> u32 -> u32 :=
     match lookup b name ty page with
       | unexplained -> 0
       | explained (owner, at, end) -> (
-        let seed  := hash b 0 name initial_seed;
-        let label := kind b ja owner at end;
-        let _     := header b name seed label;
-        let _     := note b ja owner source;
-        let _     := match tells b at end with
-          | true  -> path b ja page seed at end
-          | false -> 0;
+        let seed := card_labels.seed b name;
+        let (heading, label) := card_labels.describe b ja owner at end;
+        let _ := header b name seed label;
+        let _ := note b ja owner source;
+        let _ := match heading with
+          | card_labels.with_path -> path b ja page seed at end
+          | card_labels.plain     -> 0;
         origin b ja owner source
       )
   )
-
-let initial_seed : u32 := 7
 
 let header : bytes -> u32 -> u32 -> bytes -> u32 :=
   | b name seed label -> (
@@ -66,40 +65,13 @@ let header : bytes -> u32 -> u32 -> bytes -> u32 :=
     web_raw "\"/></svg></header>"
   )
 
-let kind : bytes -> bool -> binding -> u32 -> u32 -> bytes :=
-  | b ja owner at end -> match at < end with
-    | false -> (
-      let builtin := local ja "built in" "組み込み";
-      match owner with
-        | standard_row row -> (
-          let (first, last) := field b row 1;
-          match starts b first last "syntax" with
-            | true  -> local ja "syntax" "構文"
-            | false -> builtin
-        )
-        | _                -> builtin
-    )
-    | true  -> match get (b, at) with
-      | 116 when starts b at end "type"       -> local ja "type"     "型"
-      | 101 when starts b at end "effect"     -> local ja "effect"   "エフェクト"
-      | _ when find b at end " -> type" < end -> local ja "type"     "型"
-      | _ when find b at end " -> " < end     -> local ja "function" "関数"
-      | _                                     -> local ja "value"    "値"
-
-// The type of a type says nothing new.
-let tells : bytes -> u32 -> u32 -> bool :=
-  | b at end -> match at < end with
-    | false -> false
-    | true  -> match get (b, at) with
-      | 116 when starts b at end "type"   -> find b at end "->" < end
-      | 101 when starts b at end "effect" -> false
-      | _                                 -> true
-
-// Every name has its own number and by it the places of its stars and strings.
-let hash : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b at end sum -> match at < end with
-    | true  -> hash b (at + 1) end (sum * 33 + get (b, at))
-    | false -> sum % 1000003
+let begin_card : bytes -> u32 -> bytes -> u32 :=
+  | b end label -> (
+    let _ := web_raw "<header><p class=\"card-kind\">";
+    let _ := web_raw label;
+    let _ := web_raw "</p><b class=\"card-name\">";
+    escaped b 0 end
+  )
 
 // A ribbon of strings with one turn, as on the cover. Each name turns it another way.
 let ribbon : u32 -> u32 -> u32 :=
@@ -134,6 +106,9 @@ let note : bytes -> bool -> binding -> u32 -> u32 :=
         web_raw "</p>"
       )
   )
+
+let begin_note : () -> u32 :=
+  | () -> web_raw "<p class=\"card-note\">"
 
 // The lines of a comment without their slashes.
 let remarks : bytes -> u32 -> u32 -> u32 :=
@@ -200,4 +175,230 @@ let folders : bytes -> u32 -> u32 -> u32 :=
         | 46 -> write 47
         | c  -> write c;
       folders b (at + 1) end
+    )
+
+let path : bytes -> bool -> (u32, u32, u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b ja page seed at end -> (
+    let short := card_types.short_path b at end 4;
+    let _     := web_raw "<ol class=\"card-path\">";
+    // Reuse the fixed drawings even when a path has thousands of rows.
+    let line := "\"><svg class=\"string\" viewBox=\"0 0 48 100\"";
+    let fit  := " preserveAspectRatio=\"none\" aria-hidden=\"true\"><path d=\"M";
+    let head := "<svg class=\"star\" viewBox=\"0 0 48 24\" aria-hidden=\"true\">";
+    let art  := (line, fit, head, bright);
+    let _    := steps b ja page art short seed at at end 0;
+    web_raw "</ol>"
+  )
+
+// The seed gives each name its own places for the stars.
+let steps :
+  bytes -> bool -> (u32, u32, u32, u32) ->
+    (bytes, bytes, bytes, bytes) -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ja page art short seed first at end i -> (
+    let (kind, stop, next) := card_types.mark_at b at end 0;
+    let (line, fit, head, final) := art;
+    let x := card_path.column seed i;
+    let _ := match kind with
+      | card_types.arrow -> (
+        let way := card_types.way_of b at stop;
+        let y   := card_path.column seed (i + 1);
+        let (style, shape, words) := card_path.describe ja way;
+        let _ := string line fit style x y;
+        let _ := star head x shape;
+        let _ := typed b at stop;
+        label words
+      )
+      | _ -> (
+        let _ := web_raw "<li class=\"gives\">";
+        let _ := star head x final;
+        let _ := typed b at stop;
+        match i with
+          | 0 -> 0
+          | _ -> card_path.returned b ja at |> label
+      );
+    let _ := match short with
+      | true  -> meaning b ja page first at stop
+      | false -> 0;
+    let _ := web_raw "</li>";
+    match kind with
+      | card_types.ends   -> 0
+      | card_types.arrow  -> steps b ja page art short seed first next end (i + 1)
+      | card_types.slash  -> effects b ja next end head wave
+      | card_types.choice -> (
+        let _ := web_raw "<li class=\"or\">";
+        let _ := local ja "or" "または" |> web_raw;
+        let _ := web_raw "</li>";
+        steps b ja page art short seed first next end 0
+      )
+  )
+
+let string : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | line fit style x next -> (
+    let _ := web_raw "<li class=\"";
+    let _ := web_raw style;
+    let _ := web_raw line;
+    let _ := web_raw fit;
+    let _ := web_number x;
+    let _ := web_raw " 0L";
+    let _ := web_number next;
+    web_raw " 100\"/></svg>"
+  )
+
+let bright : bytes := "<circle class=\"halo\" r=\"11\"/><path d=\"M0-10Q1.2-1.2 10 0 1.2 1.2 0 10-1.2 1.2-10 0-1.2-1.2 0-10Z\"/>"
+
+let star : bytes -> u32 -> bytes -> u32 :=
+  | head x shape -> (
+    let _ := web_raw head;
+    let _ := web_raw "<g transform=\"translate(";
+    let _ := web_number x;
+    let _ := web_raw " 12)\">";
+    let _ := web_raw shape;
+    web_raw "</g></svg>"
+  )
+
+let typed : bytes -> u32 -> u32 -> u32 :=
+  | b at end -> (
+    let _ := web_raw "<code>";
+    let _ := escaped b at end;
+    web_raw "</code>"
+  )
+
+let label : bytes -> u32 :=
+  | words -> (
+    let _ := web_raw "<span>";
+    let _ := web_raw words;
+    web_raw "</span>"
+  )
+
+// Say what the first known word of a part means, once in each card.
+let meaning : bytes -> bool -> (u32, u32, u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b ja page first at end -> (
+    let (from, last) := description b ja page first at end;
+    match from with
+      | 0 -> 0
+      | _ -> (
+        let _ := web_raw "<small>";
+        let _ := escaped b from last;
+        web_raw "</small>"
+      )
+  )
+
+let wave : bytes := "<path d=\"M4 12q5-10 10 0t10 0 10 0 10 0\"/></svg>"
+
+let effects : bytes -> bool -> u32 -> u32 -> bytes -> bytes -> u32 :=
+  | b ja at end head shape -> match at < end with
+    | false -> 0
+    | true  -> (
+      let stop := card_types.comma b at end 0;
+      let _    := web_raw "<li class=\"may\">";
+      let _    := web_raw head;
+      let _    := web_raw shape;
+      let _    := typed b at stop;
+      let _    := card_path.effect_text b ja at stop |> label;
+      let _    := web_raw "</li>";
+      effects b ja (stop + 2) end head shape
+    )
+
+let number_card : bytes -> bool -> u32 -> u32 :=
+  | b ja end -> match card_number.parse b end with
+    | card_number.omitted -> 0
+    | card_number.display (n, width) -> (
+      let _ := local ja "number" "数" |> begin_card b end;
+      let _ := character n;
+      let _ := web_raw "</b></header>";
+      let _ := match card_number.explain ja n with
+        | card_number.silent     -> 0
+        | card_number.note words -> write_note words;
+      let _ := web_raw "<svg class=\"card-bits\" viewBox=\"0 0 ";
+      let _ := web_number (width * card_number.spacing);
+      let _ := web_raw " 32\" aria-hidden=\"true\"><path pathLength=\"1\" d=\"";
+      let _ := strung n width 0 "M";
+      let _ := web_raw "\"/>";
+      let _ := lights n width 0;
+      let _ := web_raw "</svg><p class=\"card-from\"><code>0x";
+      let _ := hexadecimal n (width / card_number.nibble);
+      let _ := web_raw "</code> <code>0b";
+      let _ := binary n width;
+      web_raw "</code></p>"
+    )
+
+let character : u32 -> u32 :=
+  | n -> match card_number.ascii n with
+    | card_number.hidden    -> 0
+    | card_number.printable -> (
+      let _ := web_raw "<i>";
+      let _ := write n;
+      web_raw "</i>"
+    )
+    | card_number.entity text -> (
+      let _ := web_raw "<i>";
+      let _ := web_raw text;
+      web_raw "</i>"
+    )
+
+let write_note : bytes -> u32 :=
+  | words -> (
+    let _ := begin_note ();
+    let _ := web_raw words;
+    web_raw "</p>"
+  )
+
+// Only the lit stars lie on the string. The second pass draws every star.
+let strung : u32 -> u32 -> u32 -> bytes -> u32 :=
+  | n width i sign -> match i < width with
+    | false -> 0
+    | true  -> (
+      let (state, x, y) := card_number.light n width i;
+      let next := match state with
+        | card_number.dark -> sign
+        | card_number.lit  -> (
+          let _ := web_raw sign;
+          let _ := web_number x;
+          let _ := web_raw " ";
+          let _ := web_number y;
+          "L"
+        );
+      strung n width (i + 1) next
+    )
+
+let lights : u32 -> u32 -> u32 -> u32 :=
+  | n width i -> match i < width with
+    | false -> 0
+    | true  -> (
+      let (state, x, y) := card_number.light n width i;
+      let style := match state with
+        | card_number.dark -> "class=\"off\" r=\"1.4\""
+        | card_number.lit  -> "r=\"3.2\"";
+      let _ := circle style x y;
+      lights n width (i + 1)
+    )
+
+let circle : bytes -> u32 -> u32 -> u32 :=
+  | style x y -> (
+    let _ := web_raw "<circle ";
+    let _ := web_raw style;
+    let _ := web_raw " cx=\"";
+    let _ := web_number x;
+    let _ := web_raw "\" cy=\"";
+    let _ := web_number y;
+    web_raw "\"/>"
+  )
+
+let binary : u32 -> u32 -> u32 :=
+  | n left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (card_number.binary n (left - 1));
+      let _ := match (left - 1) % card_number.nibble with
+        | 0 when 1 < left -> web_raw "_"
+        | _               -> 0;
+      binary n (left - 1)
+    )
+
+let hexadecimal : u32 -> u32 -> u32 :=
+  | n left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (card_number.hexadecimal n (left - 1));
+      hexadecimal n (left - 1)
     )

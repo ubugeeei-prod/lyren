@@ -223,6 +223,11 @@ answers, and citations; keep `guide/examples/` in sync (verified by the suite).
   The [type scanner](core/card_types.lyr) splits a card at top-level arrows,
   choices and effects. It keeps arrows inside brackets and commas inside
   effect arguments with their enclosing part.
+  The [heading](core/card_labels.lyr) decides whether to show a path.
+  Each [path row](core/card_path.lyr) describes an argument or a result.
+  [Number cards](core/card_number.lyr) group bits by four and pad to 8, 16
+  or 32 bits. The [stream writer](ui/wire.lyr) escapes each field as it
+  goes so long comments need no second buffer.
   The [lookup](core/card_lookup.lyr) reads declarations, imports and table
   fields for the cards and finds comments for the word generator. A page
   declaration shadows a standard word. An inferred type overrides the table
