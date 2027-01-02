@@ -1,0 +1,248 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.sequence.(list, nil, cons)
+let env.std.proof.path.(cong, symm, trans)
+let env.categories.(set)
+let env.lists.(
+  append, append_nil, monoid, monoid_laws_of, monoidal, keeps, homomorphism, forget,
+  lists, fold, fold_append, results,
+)
+
+// The algebras of the monad of lists are the monoids (Eilenberg and Moore). An algebra
+// reduces each list to one element. It gives back the element of a list with one
+// element, and a list of lists gives the same whether it reduces the list of all their
+// elements or first each list and then the results. So a reduction that may split its
+// input anywhere, as a parallel reduce does, is the fold of a monoid: its operation
+// reduces a list of two elements and its unit the empty list. The arrows agree too: a
+// function commutes with two reductions exactly when it keeps the operation and unit.
+
+// One list of the elements of the lists in a list.
+let flatten : ∀ (a : set) -> list (list a.carrier) -> list a.carrier :=
+  | a -> results.bind (results.at a) a (| xs -> xs)
+
+// f applied to each element.
+let each :
+  ∀ (a b : set) -> (a.carrier -> b.carrier) -> list a.carrier -> list b.carrier :=
+  | a b f -> results.bind a b (| x -> results.pure b (f x))
+
+// h does the same to a list of lists as to the list of their elements.
+let {pub} joined :
+  ∀ (a : set) -> (list a.carrier -> a.carrier) -> list (list a.carrier) -> type 0 :=
+  | a h xss -> h (flatten a xss) = h (each (results.at a) a h xss)
+
+let {pub} reduces : ∀ (a : set) -> (list a.carrier -> a.carrier) -> type 0 :=
+  | a h -> (
+    on_pure : ∀ (x : a.carrier) -> h (results.pure a x) = x,
+    on_join : ∀ (xss : list (list a.carrier)) -> joined a h xss,
+  )
+
+// Monad.Algebra
+let {pub} algebra : type 1 := (
+  carrier : set,
+  act     : list carrier.carrier -> carrier.carrier,
+  laws    : reduces carrier act,
+)
+
+// f turns the action on xs into the action on the results of f.
+let {pub} commutes_at :
+  ∀ (s t : algebra) ->
+    (s.carrier.carrier -> t.carrier.carrier) -> list s.carrier.carrier -> type 0 :=
+  | s t f xs -> f (s.act xs) = t.act (each s.carrier t.carrier f xs)
+
+// Monad.Algebra.Hom
+let {pub} commutes :
+  ∀ (s t : algebra) -> (s.carrier.carrier -> t.carrier.carrier) -> type 0 :=
+  | s t f -> ∀ (xs : list s.carrier.carrier) -> commutes_at s t f xs
+
+// The algebra of a monoid combines the elements of a list, the empty one to the unit.
+let combine : ∀ (m : monoid) -> list m.carrier -> m.carrier :=
+  | m -> fold m.carrier m (| x -> x)
+
+let combine_join :
+  ∀ (m : monoid) (xss : list (list m.carrier)) ->
+    joined (forget.at m) (combine m) xss := opaque
+      | m xss ->
+        elim (
+          | (xss : list (list m.carrier)) -> joined (forget.at m) (combine m) xss
+        ) refl (
+          | (x : (list m.carrier, list (list m.carrier)))
+            (r : joined (forget.at m) (combine m) x.1) ->
+              trans (
+                fold_append m.carrier m (| x -> x) x.0 (flatten (forget.at m) x.1)
+              ) (cong (m.op (combine m x.0)) r)
+        ) xss
+
+let {pub} of_monoid : monoid -> algebra :=
+  | m -> (forget.at m, combine m, ((monoid_laws_of m).op_unit, combine_join m))
+
+// The monoid of an algebra: it reduces x and y, and the empty list.
+let pair : ∀ {a : type 0} -> a -> a -> list a :=
+  | {a : type 0} (x y : a) -> cons (x, cons (y, nil))
+
+let unit_left :
+  ∀ (t : algebra) (x : t.carrier.carrier) -> t.act (pair (t.act nil) x) = x := opaque
+    | t x ->
+      trans (
+        symm (
+          cong (
+            | (y : t.carrier.carrier) -> t.act (pair (t.act nil) y)
+          ) (t.laws.on_pure x)
+        )
+      ) (
+        trans (
+          symm (t.laws.on_join (cons (nil, cons (cons (x, nil), nil))))
+        ) (t.laws.on_pure x)
+      )
+
+let unit_right :
+  ∀ (t : algebra) (x : t.carrier.carrier) -> t.act (pair x (t.act nil)) = x := opaque
+    | t x ->
+      trans (
+        symm (
+          cong (
+            | (y : t.carrier.carrier) -> t.act (pair y (t.act nil))
+          ) (t.laws.on_pure x)
+        )
+      ) (trans (symm (t.laws.on_join (pair (cons (x, nil)) nil))) (t.laws.on_pure x))
+
+let assoc :
+  ∀ (t : algebra) (x y z : t.carrier.carrier) ->
+    t.act (pair (t.act (pair x y)) z) = t.act (pair x (t.act (pair y z))) := opaque
+      | t x y z ->
+        trans (
+          symm (
+            cong (
+              | (w : t.carrier.carrier) -> t.act (pair (t.act (pair x y)) w)
+            ) (t.laws.on_pure z)
+          )
+        ) (
+          trans (symm (t.laws.on_join (pair (pair x y) (cons (z, nil))))) (
+            trans (t.laws.on_join (pair (cons (x, nil)) (pair y z))) (
+              cong (
+                | (w : t.carrier.carrier) -> t.act (pair w (t.act (pair y z)))
+              ) (t.laws.on_pure x)
+            )
+          )
+        )
+
+let {pub} of_algebra : algebra -> monoid :=
+  | t -> (
+    t.carrier.carrier,
+    t.carrier.unique,
+    | x y -> t.act (pair x y),
+    t.act nil,
+    monoidal (unit_left t, unit_right t, assoc t),
+  )
+
+// The operation of m comes back after the algebra of m, and the action of t after the
+// monoid of t.
+let {pub} monoid_op :
+  ∀ (m : monoid) (x y : m.carrier) -> (of_algebra (of_monoid m)).op x y = m.op x y :=
+  opaque
+    | m x y -> cong (m.op x) ((monoid_laws_of m).op_unit y)
+
+let {pub} algebra_act :
+  ∀ (t : algebra) (xs : list t.carrier.carrier) ->
+    (of_monoid (of_algebra t)).act xs = t.act xs := opaque
+      | t ->
+        elim (
+          | (xs : list t.carrier.carrier) ->
+            (of_monoid (of_algebra t)).act xs = t.act xs
+        ) refl (
+          | (x : (t.carrier.carrier, list t.carrier.carrier))
+            (r : (of_monoid (of_algebra t)).act x.1 = t.act x.1) ->
+              trans (cong (| (y : t.carrier.carrier) -> t.act (pair x.0 y)) r) (
+                trans (
+                  symm (
+                    cong (
+                      | (y : t.carrier.carrier) -> t.act (pair y (t.act x.1))
+                    ) (t.laws.on_pure x.0)
+                  )
+                ) (
+                  trans (symm (t.laws.on_join (pair (cons (x.0, nil)) x.1))) (
+                    cong (
+                      | (ys : list t.carrier.carrier) -> t.act (cons (x.0, ys))
+                    ) (append_nil x.1)
+                  )
+                )
+              )
+        )
+
+// A function keeps the operation and unit of two monoids exactly when it commutes with
+// their actions, and the same holds for two algebras and their monoids.
+let {pub} commutes_of :
+  ∀ (m n : monoid) (f : homomorphism m n) ->
+    commutes (of_monoid m) (of_monoid n) f.at := opaque
+      | m n f ->
+        elim (
+          | (xs : list m.carrier) -> commutes_at (of_monoid m) (of_monoid n) f.at xs
+        ) f.laws.on_unit (
+          | (x : (m.carrier, list m.carrier))
+            (r : commutes_at (of_monoid m) (of_monoid n) f.at x.1) ->
+              trans (f.laws.on_op x.0 (combine m x.1)) (cong (n.op (f.at x.0)) r)
+        )
+
+let {pub} keeps_of :
+  ∀ (m n : monoid) (f : m.carrier -> n.carrier) ->
+    commutes (of_monoid m) (of_monoid n) f -> keeps m n f := opaque
+      | m n f r -> (
+        r nil,
+        | x y ->
+          trans (symm (cong f (monoid_op m x y))) (
+            trans (r (pair x y)) (monoid_op n (f x) (f y))
+          ),
+      )
+
+let {pub} keeps_of_commutes :
+  ∀ (s t : algebra) (f : s.carrier.carrier -> t.carrier.carrier) ->
+    commutes s t f -> keeps (of_algebra s) (of_algebra t) f := opaque
+      | s t f r -> (
+        r nil,
+        | x y -> r (pair x y),
+      )
+
+let {pub} commutes_of_keeps :
+  ∀ (s t : algebra) (f : s.carrier.carrier -> t.carrier.carrier) ->
+    keeps (of_algebra s) (of_algebra t) f -> commutes s t f := opaque
+      | s t f k xs ->
+        trans (cong f (symm (algebra_act s xs))) (
+          trans (
+            commutes_of (of_algebra s) (of_algebra t) (f, k) xs
+          ) (algebra_act t (each s.carrier t.carrier f xs))
+        )
+
+// Flatten is the action of the free algebra, the lists of a.
+let {pub} free_act :
+  ∀ (a : set) (xss : list (list a.carrier)) ->
+    (of_monoid (lists a)).act xss = flatten a xss :=
+  | a xss -> refl
+
+// Taking the first list keeps a list with one element, but it is no action: it does not
+// commute with flatten. A list with an empty first list shows this.
+let first : ∀ (c : set) -> list (list c.carrier) -> list c.carrier :=
+  | c xss ->
+    elim (| (xss : list (list c.carrier)) -> list c.carrier) nil (
+      | (x : (list c.carrier, list (list c.carrier))) (r : list c.carrier) -> x.0
+    ) xss
+
+let filled : ∀ {a : type 0} -> list a -> nat :=
+  | {a : type 0} (xs : list a) ->
+    elim (| (xs : list a) -> nat) 0 (| (x : (a, list a)) (r : nat) -> 1) xs
+
+// An empty list, then the list of the list of y.
+let {pub} empty_first : ∀ (c : set) -> c.carrier -> list (list (list c.carrier)) :=
+  | c y -> cons (nil, cons (cons (cons (y, nil), nil), nil))
+
+let {pub} first_pure :
+  ∀ (c : set) (xs : list c.carrier) -> first c (results.pure (results.at c) xs) = xs :=
+  | c xs -> refl
+
+let {pub} first_not :
+  ∀ (c : set) (y : c.carrier) -> reduces (results.at c) (first c) -> 1 ≤ 0 := opaque
+    | c y h ->
+      elim (
+        | (ys : list c.carrier) (q : cons (y, nil) = ys) -> 1 ≤ filled ys
+      ) refl (h.on_join (empty_first c y))
