@@ -11,7 +11,7 @@ let env.s0.mem.(bytes)
 let bind_demanded : bytes -> bytes -> u32 -> u32 :=
   | b e name -> (
     let at     := node_start b name;
-    let clause := clause_around b e name (name + 20);
+    let clause := clause_around b e name (next_node name);
     let (input, kind) := inferred_subject b e clause;
     let known := match input = name with
       | false -> false
@@ -24,9 +24,9 @@ let bind_demanded : bytes -> bytes -> u32 -> u32 :=
         | _ -> bind_input b e name (new_scalar e kind 0 at)
       | _ when clause = 0      -> await_type b e name 0
       | _ when wildcard b name -> await_type b e name 0
-      | _ when binds_from b e name clause (at + 1) (name + 20) ->
+      | _ when binds_from b e name clause (at + 1) (next_node name) ->
         await_type b e name 0
-      | _ -> match demanded b e name clause (name + 20) 0 with
+      | _ -> match demanded b e name clause (next_node name) 0 with
         | 0      -> bind_untold b e name clause
         | domain -> bind_input  b e name domain
   )
@@ -41,10 +41,11 @@ let tree_clause := 13
 // a name of any of its clauses, which are arms then and hold that input no more. The
 // walk to the last input stops on a ring, see last_value in demands.lyr.
 let clause_around : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e name on -> match true with
+  | b e name on -> match on with
     | _ when opposite (elaborate_step e (node_start b name)) -> 0
-    | _ when node_is_not b on tree_clause        -> clause_around b e name (on + 20)
-    | _ when node_start b name < node_start b on -> clause_around b e name (on + 20)
+    | _ when node_is_not b on tree_clause -> clause_around b e name (next_node on)
+    | _ when node_start b name < node_start b on ->
+      clause_around b e name (next_node on)
     | _ -> (
       let patterns := first_child b on;
       let first    := first_child b patterns;
@@ -56,7 +57,7 @@ let clause_around : bytes -> bytes -> u32 -> u32 -> u32 :=
         | _ -> node_start b name < node_end b (last_value b e first);
       match holds with
         | true  -> on
-        | false -> clause_around b e name (on + 20)
+        | false -> clause_around b e name (next_node on)
     )
 
 // Whether a pattern in the clause that starts at floor or later binds the name, from
@@ -66,10 +67,10 @@ let binds_from : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
     | _ when on = clause -> false
     | _ when opposite (elaborate_step e (node_start b name)) -> false
     | _ when node_is_not b on tree_patterns ->
-      binds_from b e name clause floor (on + 20)
-    | _ when node_start b on < floor -> binds_from b e name clause floor (on + 20)
-    | _ when spells_in b e name on (on - 20) -> true
-    | _ -> binds_from b e name clause floor (on + 20)
+      binds_from b e name clause floor (next_node on)
+    | _ when node_start b on < floor -> binds_from b e name clause floor (next_node on)
+    | _ when spells_in b e name on (prior_node on) -> true
+    | _ -> binds_from b e name clause floor (next_node on)
 
 let spells_in : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e name whole on -> match on with
@@ -77,7 +78,7 @@ let spells_in : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     | _ when node_start b on < node_start b whole -> false
     | _ when opposite (elaborate_step e (node_start b name)) -> false
     | _ when names_input b name on -> true
-    | _                            -> spells_in b e name whole (on - 20)
+    | _                            -> spells_in b e name whole (prior_node on)
 
 let names_input : bytes -> u32 -> u32 -> bool :=
   | b name node -> match node_kind b node = tree_name with
@@ -94,9 +95,9 @@ let demanded : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let head  := first_child b on;
       let first := explicit_from b (next_sibling b head);
       let next  := demanded_by b e name clause head first 0 found;
-      demanded b e name clause (on + 20) next
+      demanded b e name clause (next_node on) next
     )
-    | _                                  -> demanded b e name clause (on + 20) found
+    | _ -> demanded b e name clause (next_node on) found
 
 let demanded_by : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b e name clause head argument place found -> match argument with
@@ -112,7 +113,7 @@ let demanded_by : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u3
           | _ -> (
             let ty   := check_declaration b e (declared - 1);
             let want := input_at e ty place;
-            match true with
+            match want with
               | _ when opposite (polymorphic e want) -> 0
               | _ when stands_alone e (parameters_of e (declared - 1)) want ->
                 resolve e want

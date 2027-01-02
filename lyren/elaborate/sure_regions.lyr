@@ -28,10 +28,10 @@ let sure_region : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           | _ -> binding_name e (found - 1);
         let last := match found with
           | 0 -> 0
-          | _ -> used_before b e (node - 20) name;
+          | _ -> used_before b e (prior_node node) name;
         let value := match found with
           | 0               -> 0
-          | _ when last = 0 -> let_value b e name (name + 20) node
+          | _ when last = 0 -> let_value b e name (next_node name) node
           | _               -> written_value b e last;
         match found with
           | 0 -> 0
@@ -200,13 +200,13 @@ let discarded_step : bytes -> u32 -> u32 :=
 // The value in let x := v; or let x := mut v; for the binder x, or zero where the name
 // comes from anywhere else. The binding is the node behind its value.
 let let_value : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e name node use -> match true with
+  | b e name node use -> match node with
     | _ when opposite (node < use)         -> 0
     | _ when opposite (elaborate_step e 0) -> 0
     | _ when opposite (node_with b node tree_binding 0)    ->
-      let_value b e name (node + 20) use
+      let_value b e name (next_node node) use
     | _ when 0 < first_child b (first_child b node) - name ->
-      let_value b e name (node + 20) use
+      let_value b e name (next_node node) use
     | _ when 0 < next_sibling b name -> 0
     | _ -> (
       let value := unwrapped b (last_sibling b (first_child b node));
@@ -222,11 +222,12 @@ let let_value : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // So no argument, clause value or delayed cleanup took it. No row of the table of loans
 // has a loan of it, and no input could be one, for which there is no row.
 let one_name : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e found use -> match true with
+  | b e found use -> match found with
     | _ when lent_elsewhere e found 0 -> false
     | _ when input_reaches e found 0  -> false
     | _ ->
-      only_written b e (use - 20) (binding_name e (found - 1)) 0 (node_start b use)
+      only_written b e (prior_node use) (binding_name e (found - 1)) 0
+        (node_start b use)
 
 // One walk back from the use. target is what the write around this node names, or zero.
 // around is where the first part starts that may not run in place: any but a group, a
@@ -262,17 +263,17 @@ let only_written : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
     match node with
       | _ when node < name + 1               -> true
       | _ when opposite (elaborate_step e 0) -> false
-      | _ when target = node            -> only_written b e (node - 20) name 0 around
+      | _ when target = node -> only_written b e (prior_node node) name 0 around
       | _ when uses_local b e node name -> false
-      | _ when named = 0 -> only_written b e (node - 20) name target first
+      | _ when named = 0 -> only_written b e (prior_node node) name target first
       | _ when opposite (start < around) -> false
-      | _ -> only_written b e (node - 20) name named first
+      | _ -> only_written b e (prior_node node) name named first
   )
 
 // Whether something keeps a loan of the place of a local, or the local itself keeps one
 // of another place. What the body being checked captured is the same name.
 let lent_elsewhere : bytes -> u32 -> u32 -> bool :=
-  | e found i -> match true with
+  | e found i -> match i with
     | _ when opposite (i < loan_count e)        -> false
     | _ when loan_holder e i = held_by_value    -> lent_elsewhere e found (i + 1)
     | _ when loan_holder e i = held_by_capture  -> lent_elsewhere e found (i + 1)
@@ -292,7 +293,7 @@ let input_reaches : bytes -> u32 -> u32 -> bool :=
     let from := match loan_free e own with
       | true  -> found
       | false -> 0;
-    match true with
+    match own with
       | _ when opposite (reaches_cell e own)          -> false
       | _ when type_kind e (resolve e own) = type_mut -> false
       | _ when j < from -> input_reaches e found from
@@ -316,7 +317,7 @@ let input_reaches : bytes -> u32 -> u32 -> bool :=
 // name without one is not checked yet, as in a delayed cleanup, which runs later than it
 // stands, unless it is a label.
 let uses_local : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e node name -> match true with
+  | b e node name -> match node with
     | _ when node_is_not b node tree_name     -> false
     | _ when opposite (same_name b node name) -> false
     | _ when meaning_mark e node = 0          -> opposite (labels_part b node)
@@ -325,14 +326,14 @@ let uses_local : bytes -> bytes -> u32 -> u32 -> bool :=
 // Whether a name is the label in (x := e) or in e.x.
 let labels_part : bytes -> u32 -> bool :=
   | b node -> match next_sibling b node with
-    | 0     -> match node_is b (node + 20) tree_select with
-      | true  -> next_sibling b (first_child b (node + 20)) = node
+    | 0     -> match node_is b (next_node node) tree_select with
+      | true  -> next_sibling b (first_child b (next_node node)) = node
       | false -> false
-    | value -> match node_is b (value + 20) tree_assignment with
+    | value -> match node_is b (next_node value) tree_assignment with
       | false -> false
-      | true  -> match node_detail b (value + 20) = role_update with
+      | true  -> match node_detail b (next_node value) = role_update with
         | true  -> false
-        | false -> first_child b (value + 20) = node
+        | false -> first_child b (next_node value) = node
 
 // The last use of the local before this node, or zero. Without steps for the walk that is
 // the binder, which holds no value.
@@ -341,20 +342,20 @@ let used_before : bytes -> bytes -> u32 -> u32 -> u32 :=
     | _ when node < name + 1               -> 0
     | _ when opposite (elaborate_step e 0) -> name
     | _ when uses_local b e node name      -> node
-    | _                                    -> used_before b e (node - 20) name
+    | _                                    -> used_before b e (prior_node node) name
 
 // The value that a write moves into the place that this name is, or zero where the name
 // stands for anything else. A node comes right after its last child.
 let written_value : bytes -> bytes -> u32 -> u32 :=
   | b e target -> match next_sibling b target with
     | 0     -> (
-      let call  := target + 20;
+      let call  := target + node_width;
       let head  := first_child b call;
       let value := next_sibling b head;
       let push  := match member_of b (second_child b head) with
         | pushes -> true
         | _      -> false;
-      match true with
+      match call with
         | _ when node_is_not b call tree_apply              -> 0
         | _ when opposite (family_word b e head = word_vec) -> 0
         | _ when opposite push                 -> 0
@@ -362,10 +363,10 @@ let written_value : bytes -> bytes -> u32 -> u32 :=
         | _                                    -> 0
     )
     | value -> (
-      let call := value + 20;
+      let call := value + node_width;
       let head := first_child b call;
       match node_kind b call with
-        | 7 when next_sibling b head = target -> match true with
+        | 7 when next_sibling b head = target -> match head with
           | _ when opposite (family_word b e head = word_cell) -> 0
           | _ when word_code b (second_child b head) = 23      -> value
           | _                                                  -> 0
@@ -399,19 +400,20 @@ let arena_start : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // looked up. A local that hides one of them cannot make the arena last longer, since only
 // the provider leaves, and the arena ends with its own scope.
 let stays_named : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e node name stop -> match true with
-    | _ when opposite (elaborate_step e 0)    -> false
-    | _ when node_start b node < stop         -> true
-    | _ when node_is_not b node tree_name     -> stays_named b e (node + 20) name stop
-    | _ when opposite (same_name b node name) -> stays_named b e (node + 20) name stop
+  | b e node name stop -> match node with
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when node_start b node < stop      -> true
+    | _ when node_is_not b node tree_name  -> stays_named b e (next_node node) name stop
+    | _ when opposite (same_name b node name) ->
+      stays_named b e (next_node node) name stop
     | _ -> (
-      let head  := node - 20;
+      let head  := node - node_width;
       let lends := match next_sibling b head = node with
         | false -> false
         | true  -> match prelude_head b e head word_alloc with
           | true  -> true
           | false -> vec_head b e head;
       match lends with
-        | true  -> stays_named b e (node + 20) name stop
+        | true  -> stays_named b e (next_node node) name stop
         | false -> false
     )

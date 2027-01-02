@@ -15,9 +15,9 @@ let named_text : bytes -> bytes -> u32 -> text_walk -> u32 -> text_end :=
       | _ when end < binding + 1     -> text_unclear
       | _ -> (
         let span  := (end, node_start b binding);
-        let next  := binding + 20;
+        let next  := binding + node_width;
         let moved := text_walk (owner, made, false, alone);
-        match true with
+        match name with
           | _ when wildcard b name -> text_stays
           | _ when node_is b name tree_name ->
             used_text b e next name span moved depth text_stays
@@ -37,8 +37,8 @@ let used_text :
   | b e node name span served depth found -> (
     let (end, start) := span;
     let text_walk (_, made, _, _) := served;
-    let next := node + 20;
-    match true with
+    let next := node + node_width;
+    match node with
       | _ when ends_scope b node span        -> found
       | _ when opposite (elaborate_step e 0) -> text_unclear
       | _ when node_is_not b node tree_name     ->
@@ -70,9 +70,9 @@ let used_text :
 // The later step of the same scope that binds the name again with this node, or zero.
 let bound_again : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e node end -> (
-    let head    := holder_of b e node (node + 20);
-    let binding := holder_of b e head (head + 20);
-    match true with
+    let head    := holder_of b e node (next_node node);
+    let binding := holder_of b e head (next_node head);
+    match head with
       | _ when opposite (first_child b head = node)    -> 0
       | _ when opposite (first_child b binding = head) -> 0
       | _ when node_is_not b binding tree_binding      -> 0
@@ -83,7 +83,7 @@ let bound_again : bytes -> bytes -> u32 -> u32 -> u32 :=
 // string.view s, an operand or the hole of a text.
 let only_reads_text : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e node made -> (
-    let around := holder_of b e node (node + 20);
+    let around := holder_of b e node (next_node node);
     let head   := unwrapped b (first_child b around);
     match node_kind b around with
       | _ when around = 0       -> false
@@ -99,7 +99,7 @@ let only_reads_text : bytes -> bytes -> u32 -> u32 -> bool :=
 
 let writes_place : bytes -> bytes -> u32 -> bool :=
   | b e node -> (
-    let around := holder_of b e node (node + 20);
+    let around := holder_of b e node (next_node node);
     match node_with b around tree_assignment role_update with
       | true  -> first_child b around = node
       | false -> false
@@ -119,12 +119,12 @@ let places_text : bytes -> bytes -> u32 -> u32 -> bool :=
 let holder_of : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e child node -> match child with
     | 0 -> 0
-    | _ when opposite (node < load_word b 20)       -> 0
-    | _ when opposite (elaborate_step e 0)          -> 0
-    | _ when has_child b (first_child b node) child -> node
-    | _ when delays_body b node child               -> node
-    | _ when encloses b node child -> 0
-    | _                            -> holder_of b e child (node + 20)
+    | _ when opposite (node < load_word b node_cursor) -> 0
+    | _ when opposite (elaborate_step e 0)             -> 0
+    | _ when has_child b (first_child b node) child    -> node
+    | _ when delays_body b node child -> node
+    | _ when encloses b node child    -> 0
+    | _                               -> holder_of b e child (next_node node)
 
 let encloses : bytes -> u32 -> u32 -> bool :=
   | b node inner -> match node_start b inner < node_start b node with
@@ -161,7 +161,7 @@ let ends_text : bytes -> bytes -> u32 -> u32 -> bool :=
 let type_taking : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e call input -> (
     let head := unwrapped b (first_child b call);
-    match true with
+    match call with
       | _ when first_child b call = input           -> 0
       | _ when node_is_not b head tree_name         -> 0
       | _ when 0 < find_local b e head              -> 0
@@ -253,7 +253,7 @@ let ends_scope : bytes -> u32 -> (u32, u32) -> bool :=
 // future or handler takes it along.
 let runs_here : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e node start made -> (
-    let around := holder_of b e node (node + 20);
+    let around := holder_of b e node (next_node node);
     let goes   := match node_kind b around with
       | k when k = tree_apply      -> calls_in_place b e around made
       | k when k = tree_infix      -> true
@@ -286,8 +286,8 @@ let scope_in_place : bytes -> bytes -> u32 -> u32 -> bool :=
 let reads_here : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e node start made -> (
     let around := match node_is b node hole_of_text with
-      | true  -> literal_around b e node (node - 20)
-      | false -> holder_of b e node (node + 20);
+      | true  -> literal_around b e node (prior_node node)
+      | false -> holder_of b e node (next_node node);
     let runs := match node_kind b around with
       | k when k = tree_apply   -> opposite (delays_input b e around start)
       | k when k = tree_scope   -> scope_in_place b e around made
@@ -308,9 +308,9 @@ let literal_around : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e hole node -> match node with
     | _ when node < syntax_node_base       -> 0
     | _ when opposite (elaborate_step e 0) -> 0
-    | _ when node_is_not b node tree_text  -> literal_around b e hole (node - 20)
+    | _ when node_is_not b node tree_text  -> literal_around b e hole (prior_node node)
     | _ when has_child b (first_child b node) hole -> node
-    | _ -> literal_around b e hole (node - 20)
+    | _ -> literal_around b e hole (prior_node node)
 
 // Whether a let names a function and each use of that name calls it in place.
 let called_here : bytes -> bytes -> u32 -> u32 -> bool :=
@@ -323,13 +323,13 @@ let called_here : bytes -> bytes -> u32 -> u32 -> bool :=
       | _ when 0 < next_sibling b name      -> false
       | _ -> (
         let span := (last_sibling b binding, node_start b binding);
-        calls_here b e (binding + 20) name span made
+        calls_here b e (next_node binding) name span made
       )
   )
 
 // The let that gives this value to its pattern, or zero.
 let value_holder : bytes -> bytes -> u32 -> u32 :=
-  | b e value -> match holder_of b e value (value + 20) with
+  | b e value -> match holder_of b e value (next_node value) with
     | 0 -> 0
     | around when node_is     b around tree_group   -> value_holder b e around
     | around when node_is_not b around tree_binding -> 0
@@ -340,8 +340,8 @@ let value_holder : bytes -> bytes -> u32 -> u32 :=
 let calls_here : bytes -> bytes -> u32 -> u32 -> (u32, u32) -> u32 -> bool :=
   | b e node name span made -> (
     let (_, start) := span;
-    let next := node + 20;
-    match true with
+    let next := node + node_width;
+    match node with
       | _ when ends_scope b node span           -> true
       | _ when opposite (elaborate_step e 0)    -> false
       | _ when node_is_not b node tree_name     -> calls_here b e next name span made
@@ -352,11 +352,11 @@ let calls_here : bytes -> bytes -> u32 -> u32 -> (u32, u32) -> u32 -> bool :=
   )
 
 let heads_call : bytes -> bytes -> u32 -> bool :=
-  | b e node -> parent_of b (holder_of b e node (node + 20)) tree_apply node
+  | b e node -> parent_of b (holder_of b e node (next_node node)) tree_apply node
 
 // The arms of a match stand in clauses as those of a function do.
 let arms_of_match : bytes -> bytes -> u32 -> bool :=
-  | b e clauses -> match holder_of b e clauses (clauses + 20) with
+  | b e clauses -> match holder_of b e clauses (next_node clauses) with
     | node when node_is b node tree_match ->
       next_sibling b (first_child b node) = clauses
     | _                                   -> false
@@ -365,7 +365,7 @@ let arms_of_match : bytes -> bytes -> u32 -> bool :=
 let calls_in_place : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e call made -> (
     let head := unwrapped b (first_child b call);
-    match true with
+    match head with
       | _ when node_is b head tree_apply          -> calls_in_place b e head made
       | _ when opposite (means_now b e head made) -> false
       | _ when wraps_text b e head made           -> true
@@ -416,7 +416,7 @@ let writes_line : bytes -> bytes -> u32 -> bool :=
 // begins with, so that it means what it does at the text.
 let means_now : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e head made -> match node_kind b head with
-    | k when k = tree_name   -> keeps_meaning b e head (made + 20)
+    | k when k = tree_name   -> keeps_meaning b e head (next_node made)
     | k when k = tree_select -> means_now b e (unwrapped b (first_child b head)) made
     | _                      -> true
 
@@ -426,19 +426,19 @@ let means_word : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     | false -> false
 
 let keeps_meaning : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e name node -> match true with
+  | b e name node -> match node with
     | _ when opposite (node < name)           -> true
     | _ when opposite (elaborate_step e 0)    -> false
-    | _ when node_is_not b node tree_name     -> keeps_meaning b e name (node + 20)
-    | _ when opposite (same_name b node name) -> keeps_meaning b e name (node + 20)
+    | _ when node_is_not b node tree_name     -> keeps_meaning b e name (next_node node)
+    | _ when opposite (same_name b node name) -> keeps_meaning b e name (next_node node)
     | _ when binds_later b e node (names_constructor_now b e node) -> false
-    | _ -> keeps_meaning b e name (node + 20)
+    | _ -> keeps_meaning b e name (next_node node)
 
 // Whether a name stands where a pattern binds it. An arm and a clause read a
 // constructor as such, which a let and an ascription bind as any other name.
 let binds_later : bytes -> bytes -> u32 -> bool -> bool :=
   | b e node case -> (
-    let around := holder_of b e node (node + 20);
+    let around := holder_of b e node (next_node node);
     let first  := first_child b around = node;
     match node_kind b around with
       | _ when around = 0        -> true
@@ -459,6 +459,9 @@ let binds_later : bytes -> bytes -> u32 -> bool -> bool :=
         | false -> false
       | k when k = tree_patterns   -> match case with
         | false -> true
-        | true  -> parent_of b (holder_of b e around (around + 20)) tree_binding around
+        | true  -> (
+          let holder := holder_of b e around (next_node around);
+          parent_of b holder tree_binding around
+        )
       | _                          -> binds_later b e around case
   )
