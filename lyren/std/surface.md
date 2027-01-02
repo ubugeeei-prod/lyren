@@ -379,7 +379,7 @@ Assumptions used in the tables until decided:
 | 9 | Are digests (SHA-256) crypto interface only (Ch. 32 yes except build tools)? | [32](../.x/spec/32-toolchain.md#cryptographic-providers) | Yes, interface only |
 | 10 | Default Linux crypto provider (macOS has system; Linux tools link no libc) | [19](../.x/spec/19-services.md#choosing-a-provider), [32](../.x/spec/32-toolchain.md#cryptographic-providers) | Decided ([#11255](https://github.com/lyren-lang/lyren/issues/11255)): there is none. A program selects a provider and its package. Which implementation is reviewed first stays open |
 | 11 | Time types, leap-second rules, and bundled vs system tzdata | [19](../.x/spec/19-services.md#capability-checks) | 3 types, system data |
-| 12 | Dynamic code loading (`dlopen`) outside freestanding targets | [36](../.x/spec/36-freestanding.md#capability-ladder) | Step 17 |
+| 12 | Dynamic code loading (`dlopen`) outside freestanding targets | [36](../.x/spec/36-freestanding.md#dynamic-linking-and-plugins) | Before step 17, by a loader in Lyren and without `dlopen` |
 | 13 | Signal delivery mechanism | [28](../.x/spec/28-computation.md#suspension), [29](../.x/spec/29-concurrency.md) | Awaited event |
 | 14 | Parser and checker results for external tools | [40](../.x/spec/40-reflection.md#observations-for-tools) | Decided. Version the tooling API separately in step 17. |
 | 15 | Message catalogs (`libintl.h`, `nl_types.h`, `langinfo.h`, `monetary.h`) | [14](../.x/spec/14-data.md#text-operations) | No module |

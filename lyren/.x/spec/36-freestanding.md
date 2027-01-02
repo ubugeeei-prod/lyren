@@ -104,8 +104,12 @@ Static selection specializes to direct calls with zero loader, plugin table, ver
 **Opening an image.** First hosted profile: Linux x86-64 ELF / System V with exact ELF symbol versions (no unversioned fallback, eager binding, origin/version verified transitively, hidden symbols unavailable, no default-symbol hijacking). Explicitly supplied `env.std.link` providers expose effects, storage, sync and failures:
 
 - `open`: consumes a grant for a verified artifact + dependency closure -> linear image owner or failure. Validates identity, manifest, target, versions, deps, imports and init policy before running code, binding verified bytes directly to the mapping (no verify-then-reopen, ambient search, fallbacks, implicit ctors/dtors, lazy binding, or unsupported relocations/TLS).
-- `bind`: borrows owner, resolves all slots atomically (no callable prefix on failure; releases provisional holds in reverse order; explicit init after binding with cleanup on init failure).
+- `bind`: borrows owner and lends an ordinary record of functions, `ref {r} image -> ref {r} codec`, which only `env.std.link` makes of the slots; resolves all slots atomically (no callable prefix on failure; releases provisional holds in reverse order; explicit init after binding with cleanup on init failure).
 - `close`: consumes owner on success; recoverable failure returns owner + phase for retry (providers unable to unload safely offer process lifetime only; logical close != guaranteed physical reclamation).
+
+The loader is Lyren code over operations for page protection and for a call at a checked address. It relocates the verified bytes itself and never calls `dlopen`.
+
+**Manifest.** A text file beside the image has one fact on each line in a fixed order, `schema` first: target, interface, version, ordered slots with their full normalized contracts, dependencies, init policy and the digest of the whole image file. The grant names the digest of the manifest, so grant, manifest, image and dependencies form one chain. The loader takes the digest function as a [provider](32-toolchain.md#cryptographic-providers).
 
 Check errors in order (unsupported profile, denied grant, invalid manifest, target/version mismatch, missing symbol, contract mismatch, provider failure, busy), reporting the first failing slot in declaration order without retries. Native plugins share host authority (sandbox untrusted code via an isolated provider).
 
@@ -130,6 +134,8 @@ Resolve capabilities per reachable operation (including defaults, panics, cleanu
 | `no_alloc` | No dynamic reservation (including arena suballocation); fixed local/static storage allowed. |
 | `freestanding` | `no_std`, no CRT/`libc`/host startup/OS services/dynamic loader; explicit board allocator allowed. |
 | `bare minimum` | `freestanding` + `no_alloc`, no TLS, unwinding, ambient entropy, hidden init or runtime threads. |
+
+A product selects a row by `capability := freestanding` in its [configuration](33-build.md), and no command line option changes it. A target without a host has at least `freestanding`; a product may ask for a stricter row and never for a looser one. Refuse the first reachable operation outside the row before code generation.
 
 Bounded stack remains a resource in all profiles. Linux self-host uses direct kernel services (not bare-metal); hosted Darwin linkage is separate. Unverified foreign objects never satisfy `no_alloc` without a reviewed contract and link audit.
 
