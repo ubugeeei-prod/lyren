@@ -320,6 +320,20 @@ let walk_all_spared : bytes -> bytes -> bytes -> u32 -> u32 :=
       walk_all_spared b e g (next_sibling b node)
     )
 
+// An operator on numbers reads both sides.
+let reads_operands : bytes -> u32 -> bool :=
+  | b node -> match node_detail b node with
+    | 42 -> true
+    | 43 -> true
+    | 45 -> true
+    | 21 -> true
+    | 60 -> true
+    | 62 -> true
+    | 15 -> true
+    | 16 -> true
+    | 61 -> true
+    | _  -> false
+
 // The type and the value of a let.
 let walk_bound_value : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g node -> match node with
@@ -497,39 +511,64 @@ let binding_size_offset := 4
 // The syntax tree identifies subtraction by the byte for minus.
 let subtract_operator := 45
 
-// In m := m - k the comparison must be about the entry value of m. Only a
-// direct subtraction of a literal can use this path. Neither operand can
-// hide a write. Read the proof before the assignment invalidates the place.
-let decreased_place : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+// A write m := e can bring the number behind a loan closer to its bound: the size of e
+// with one more than the binding of m, or zero. The comparison must be about the entry
+// value of m. So e takes a literal from m or adds one to it, or it is a name that holds
+// such a number. None of them can hide a write. Read the proof before the assignment
+// invalidates the place.
+let written_step : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
   | b e g node mark -> match node_with b node tree_assignment role_update with
-    | false -> 0
+    | false -> (0, 0)
     | true  -> (
       let name  := alone b (first_child b node);
       let value := alone b (next_sibling b (first_child b node));
-      let left  := first_child b value;
-      let right := alone b (next_sibling b left);
       let found := find_local b e name;
       match found with
-        | 0 -> 0
-        | _ when mark < found                -> 0
-        | _ when place_within b e g name = 0 -> 0
-        | _ when opposite (node_with b value tree_infix subtract_operator) -> 0
-        | _ when opposite (node_kind b right = tree_number)                -> 0
-        | _ when opposite (find_local b e (alone b left) = found)          -> 0
-        | _ -> match size_relation (size_at b e g value) with
-          | relation when relation = size_smaller -> found
-          | _                                     -> 0
+        | 0 -> (0, 0)
+        | _ when mark < found                -> (0, 0)
+        | _ when place_within b e g name = 0 -> (0, 0)
+        | _ when opposite (steps_from b e value found) -> (0, 0)
+        | _ -> (
+          let sized := size_at b e g value;
+          let same := size_input sized = size_input (size_of e (found - 1) % place_tag);
+          match size_relation sized with
+            | _ when opposite same -> (0, 0)
+            | relation when relation = size_smaller -> (found, sized)
+            | relation when relation = size_greater -> (found, sized)
+            | relation when relation = size_rising  -> (found, sized)
+            | relation when relation = size_falling -> (found, sized)
+            | _                                     -> (0, 0)
+        )
     )
 
+// Whether a value is the local itself with a literal added or taken, or a name for a
+// number that no one can write to.
+let steps_from : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e value found -> match node_kind b value with
+    | 1 -> match find_local b e value with
+      | 0     -> false
+      | index -> size_of e (index - 1) < place_tag
+    | 6 -> (
+      let left  := first_child b value;
+      let right := alone b (next_sibling b left);
+      match node_detail b value with
+        | _ when opposite (node_kind b right = tree_number)       -> false
+        | _ when opposite (find_local b e (alone b left) = found) -> false
+        | operator when operator = subtract_operator              -> true
+        | operator -> operator = 43
+    )
+    | _ -> false
+
 // The ordinary write lost this place and every alias. Restore just the
-// assigned name with the strict relation for the rest of this sequence.
-// Further writes still invalidate it. No branch can export this relation.
-let walk_decreased : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e g next mark returned index -> (
+// assigned name with its new size for the rest of this sequence.
+// Further writes still invalidate it. No branch can export this size.
+let walk_written_step :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e g next mark returned index sized -> (
     let old   := size_of e index;
     let place := old / place_tag;
     let slot  := binding_row index + binding_size_offset;
-    let _     := store_word e slot (strictly_smaller old);
+    let _     := store_word e slot (sized + place * place_tag);
     let _     := clear_bit g lost_sizes_at (place_bit place);
     let _     := walk_sequence b e g next mark returned;
     let _     := store_word e slot old;
