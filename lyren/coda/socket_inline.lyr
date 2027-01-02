@@ -75,18 +75,18 @@ let lane_body :
           let (n, _, _) := coda_flatten_params b e f fn pats 0 at;
           // Only a back edge needs new parameters. Binding the caller's words
           // directly keeps a constant name visible to the lookup or dial.
-          let (loop, args) := match vc = n with
-            | false -> (unsupported e missing_expression at, 0)
-            | true  -> match lane_calls_self b e body index 0 with
-              | true  -> (
-                let loop := ir_new_block e f start n at;
-                let _    := ir_end_jump f loop vs vc;
-                let _    := ir_enter_block f loop;
-                let args := ir_vlist_start f;
-                let _    := ir_vlist_push_seq e f (ir_blk_args_vstart f loop) n at;
-                (loop, args)
-              )
-              | false -> (most_word, vs);
+          let (loop, args) := match vc with
+            | count when opposite (count = n) ->
+              (unsupported e missing_expression at, 0)
+            | _ when lane_calls_self b e body index 0 -> (
+              let loop := ir_new_block e f start n at;
+              let _    := ir_end_jump f loop vs vc;
+              let _    := ir_enter_block f loop;
+              let args := ir_vlist_start f;
+              let _    := ir_vlist_push_seq e f (ir_blk_args_vstart f loop) n at;
+              (loop, args)
+            )
+            | _                                       -> (most_word, vs);
           let _      := store_word f row index;
           let _      := store_word f (row + 4) loop;
           let _      := store_word f (row + 8) mark;
@@ -165,12 +165,11 @@ let lane_checked_open :
         | 4294967295 -> (unsupported e missing_expression at, 0)
         | served     -> (
           let target := declaration_name e served;
-          match name_module b name = name_module b target with
-            | false ->
+          match name_module b target with
+            | owner when opposite (owner = name_module b name) ->
               (unsupported e missing_expression at, 0)
-            | true  -> match host_spells b target "served" with
-              | true  -> lane_open b e f node body part at
-              | false -> (unsupported e missing_expression at, 0)
+            | _ when host_spells b target "served" -> lane_open b e f node body part at
+            | _ -> (unsupported e missing_expression at, 0)
         )
   )
 
@@ -458,28 +457,26 @@ let lane_bind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     )
 
 let lane_can_bind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e f step pat value -> match in_component f with
-    | false -> false
-    | true  -> match 0 < next_sibling b pat with
-      | true  -> false
-      | false -> match coda_binds_name b e pat with
-        | false -> false
-        | true  -> (
-          let ty   := resolve e (coda_node_type b e value);
-          let node := unwrapped b value;
-          let kind := node_kind b node;
-          match type_kind e ty with
-            | v when opposite (v = type_arrow) -> false
-            | _ when opposite (type_kind e (resolve e (type_first e ty)) = type_ref) ->
-              false
-            | _ when opposite (lane_uses b e f (next_sibling b step) pat false) -> false
-            | _ when kind = tree_clauses -> lane_lambda b e f node
-            | _ when kind = tree_apply   -> 0 < partial_target b e node
-            | _ when kind = tree_name    -> match marked_meaning e node with
-              | means_declared index -> opposite (inst_decl_is_poly_cached e f index)
-              | _                    -> false
-            | _                          -> false
-        )
+  | b e f step pat value -> match pat with
+    | _ when opposite (in_component f)          -> false
+    | name when 0 < next_sibling b name         -> false
+    | _ when opposite (coda_binds_name b e pat) -> false
+    | _ -> (
+      let ty   := resolve e (coda_node_type b e value);
+      let node := unwrapped b value;
+      let kind := node_kind b node;
+      match type_kind e ty with
+        | v when opposite (v = type_arrow) -> false
+        | _ when opposite (type_kind e (resolve e (type_first e ty)) = type_ref) ->
+          false
+        | _ when opposite (lane_uses b e f (next_sibling b step) pat false) -> false
+        | _ when kind = tree_clauses -> lane_lambda b e f node
+        | _ when kind = tree_apply   -> 0 < partial_target b e node
+        | _ when kind = tree_name    -> match marked_meaning e node with
+          | means_declared index -> opposite (inst_decl_is_poly_cached e f index)
+          | _                    -> false
+        | _                          -> false
+    )
 
 // The caller retains every value used by an inline callback. A place
 // would need a snapshot at the let, and an owner a drop on cancellation.
@@ -499,15 +496,12 @@ let lane_captures : bytes -> bytes -> u32 -> u32 -> bool :=
       let row  := cl_cap_row start;
       let name := load_word f row;
       let ty   := resolve e (load_word f (row + 4));
-      match cap_owned f start with
-        | true  -> false
-        | false -> match name < known_value with
-          | false -> false
-          | true  -> match 0 < coda_subst_lookup_known e name with
-            | true  -> false
-            | false -> match lane_immutable e (fr_get_bflag f name) ty with
-              | false -> false
-              | true  -> lane_captures e f (start + 1) (count - 1)
+      match name with
+        | _ when cap_owned f start            -> false
+        | id when opposite (id < known_value) -> false
+        | _ when 0 < coda_subst_lookup_known e name -> false
+        | _ when opposite (lane_immutable e (fr_get_bflag f name) ty) -> false
+        | _ -> lane_captures e f (start + 1) (count - 1)
     )
 
 // A local string and a ref string parameter both reach the closure as
@@ -565,16 +559,13 @@ let lane_bound_child : bytes -> bytes -> u32 -> u32 :=
 // already rules it out of a single-request join. A race with a timer
 // on the right can still take the short timeout path.
 let lane_dispatches : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e f call left -> match lane_active f with
-    | true  -> true
-    | false -> match 2 < cl_count_siblings b left with
-      | true  -> true
-      | false -> match socket_part b e left = 0 with
-        | true  -> true
-        | false -> match 0 < task_argument b e call word_join with
-          | true  ->
-            socket_part b e (next_sibling b left) = 0
-          | false -> socket_rivals b e f left
+  | b e f call left -> match left with
+    | _ when lane_active f -> true
+    | first when 2 < cl_count_siblings b first -> true
+    | _ when socket_part b e left = 0          -> true
+    | _ when 0 < task_argument b e call word_join ->
+      socket_part b e (next_sibling b left) = 0
+    | _                                           -> socket_rivals b e f left
 
 // Check the other arguments too. A listener, address or port expression
 // can pass the same binding to a helper that needs a real closure.
