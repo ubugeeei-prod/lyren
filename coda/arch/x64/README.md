@@ -630,6 +630,24 @@ modulo 64 below 16 multi-byte no-operations of at most 16 bytes, up to offset 16
 address is the one that the program has when it runs, `addresses.address_of`). The
 others stay where they are, so a loop costs 0 to 16 bytes.
 
+A tight loop, of at most 24 bytes, has another rule: it only has to stay within one
+line. Loops of 9 to 15 bytes at each of the 64 offsets ran equally fast on an Intel
+Xeon (Cascade Lake) as long as the last byte was in the line of the first one. Across
+the end of a line a turn took 1.4 to 1.9 times as long, since the processor then gets
+the loop in two cycles and not in one. A loop that waits three cycles or more for a
+product does not notice, and loops of 28 bytes and more changed by less than 20% in
+both directions. So a tight loop that crosses the end moves to the start of the next
+line, by at most 23 bytes, and one that does not cross stays where it is, also in the
+first 16 bytes. The slow start of a line was seen with loops of about 100 bytes. Tight
+loops have not been measured on AMD.
+
+The nearest branch back gives the size of a loop, as code that stands behind it can go
+back to the same block.
+In [the 40 programs](../../../.x/bench/coverage/programs.tsv) 76 of 371 loops of at most
+24 bytes crossed a line before and 2 do now, for 32 bytes more in all of them together.
+`sieve` takes 26% less time and `bounce` 24%. `rows` takes 1% more, and the others
+changed by no more than the measurements of one program differ.
+
 The branch that closes a loop is written after its target, so the function is written
 once without padding to find the blocks (`loops.see`, called by `shorts.to_block`). If
 one of them stands where it should not, [lower.lyr](lower.lyr) restores the accounting
@@ -644,7 +662,13 @@ The no-operations are the nine forms of the manual and fall through into the blo
 block that follows another one runs them once. [bytes.txt](../../../tests/compiler/coda/machine/bytes.txt)
 has each form, and `small_loops` in [arithmetic.txt](../../../tests/compiler/coda/graph/arithmetic.txt)
 loops that stand at offsets below and above 16, with a branch forward that stays short
-and one that has to be written long after the padding.
+and one that has to be written long after the padding. `tight_loops` there has twelve
+loops of 11 and 19 bytes at offsets where most would cross the end of a line.
+A function starts at a multiple of 32 bytes, so at one of two places in a line. In
+[moved_count_downs](../../../tests/compiler/coda/graph/modules/moved_count_downs.coda)
+one of three loops crosses the end for either place. A mistake that only shows when
+a function is written again needs such a function (`count_down_twice` in
+[x64_linux.wrong.txt](../../../tests/compiler/coda/linux/x64_linux.wrong.txt)).
 
 ## Measurements
 

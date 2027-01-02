@@ -1,6 +1,8 @@
 // Where a small loop starts. A loop that begins in the first 16 bytes of a line of 64
 // bytes runs slower than the same loop further in (about 10 % in a loop of 100 bytes on
-// one processor), so such a loop gets no-operations in front of it up to byte 16.
+// one processor), so such a loop gets no-operations in front of it up to byte 16. A loop
+// of at most 24 bytes only has to stay within one line: across the end of one, a turn
+// that takes one cycle takes two. It moves to the start of the next line.
 //
 // The branch that closes the loop is written before its target is known to be one, so
 // the function is written again, once, with the padding. See README.md#loops.
@@ -36,6 +38,10 @@ let {pub} reserved := 128
 
 let most           := 24
 
+// The number of a block takes two bytes. Above it stands the size of a loop that has to
+// stay within a line, or 0.
+let block_room := 65536
+
 // The branch that closes a loop of this size or less is looked at.
 let reach := 256
 
@@ -43,6 +49,11 @@ let reach := 256
 let line  := 64
 
 let leave := 16
+
+// The largest loop that stays within a line, and the size of the branch that closes it.
+let tight        := 24
+
+let short_branch := 2
 
 let {pub} begin : bytes -> u32 :=
   | b -> (
@@ -54,38 +65,43 @@ let {pub} begin : bytes -> u32 :=
 let {pub} stop : bytes -> u32 :=
   | b -> cells.store4 b mode 0
 
-// How far a block at this place is from where it should start. Zero if it is far enough
-// into its line.
-let short_of : u32 -> u32 :=
-  | at -> match addresses.address_of at % line with
-    | k when k < leave -> leave - k
-    | _                -> 0
+// How far a block at this place is from where it should start: a tight loop of this size
+// within a line, and another one, with the size 0, far enough into its line.
+let short_of : u32 -> u32 -> u32 :=
+  | at size -> (
+    let k := addresses.address_of at % line;
+    match size with
+      | 0 when k < leave       -> leave - k
+      | _ when line < k + size -> line - k
+      | _                      -> 0
+  )
 
 // A branch at `to` goes to block n. Only one back to a block that stands and is close
 // counts. Every one of them is noted, also one that stands well now, since the padding
-// before an earlier one can move it.
+// before an earlier one can move it. The first branch back is the nearest, so it has the
+// size of the loop. Code that stands behind the loop can go back to it as well.
 let {pub} see : bytes -> u32 -> u32 -> u32 :=
   | b n to -> match cells.load4 b mode with
     | 1 -> match jumps.block_place b n with
       | 0 -> 0
-      | at when to - at < reach -> keep b n at
+      | at when to - at < reach -> keep b n at (to - at + short_branch)
       | _                       -> 0
     | _ -> 0
 
-let keep : bytes -> u32 -> u32 -> u32 :=
-  | b n at -> (
-    let _ := match short_of at with
-      | 0 -> 0
-      | _ -> cells.store4 b wanted 1;
-    add b n
-  )
-
-let add : bytes -> u32 -> u32 :=
-  | b n -> (
+let keep : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b n at bytes_taken -> (
     let k := cells.load4 b count;
-    match listed b n 0 k with
-      | true  -> 0
-      | false -> store b n k
+    match find b n 0 k with
+      | i when i < k -> 0
+      | _ -> (
+        let size := match tight < bytes_taken with
+          | true  -> 0
+          | false -> bytes_taken;
+        let _ := match short_of at size with
+          | 0 -> 0
+          | _ -> cells.store4 b wanted 1;
+        store b (n + block_room * size) k
+      )
   )
 
 let store : bytes -> u32 -> u32 -> u32 :=
@@ -96,12 +112,13 @@ let store : bytes -> u32 -> u32 -> u32 :=
       cells.store4 b count (k + 1)
     )
 
-let listed : bytes -> u32 -> u32 -> u32 -> bool :=
+// Where block n stands among the k blocks, or k if it does not.
+let find : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b n i k -> match i = k with
-    | true  -> false
-    | false -> match cells.load4 b (named + 4 * i) = n with
-      | true  -> true
-      | false -> listed b n (i + 1) k
+    | true  -> k
+    | false -> match cells.load4 b (named + 4 * i) % block_room = n with
+      | true  -> i
+      | false -> find b n (i + 1) k
 
 // Whether the function has to be written again, with the padding this time. Not if no
 // loop starts where it should not.
@@ -118,7 +135,13 @@ let {pub} again : bytes -> bool :=
 // Where block n starts if the code in front of it ends at `to`.
 let {pub} start : bytes -> u32 -> u32 -> u32 :=
   | b n to -> match cells.load4 b mode with
-    | 2 -> match listed b n 0 (cells.load4 b count) with
-      | true  -> nops.pad b (short_of to) to
-      | false -> to
+    | 2 -> (
+      let k := cells.load4 b count;
+      match find b n 0 k with
+        | i when i < k -> (
+          let size := cells.load4 b (named + 4 * i) / block_room;
+          nops.pad b (short_of to size) to
+        )
+        | _            -> to
+    )
     | _ -> to
