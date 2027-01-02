@@ -441,10 +441,11 @@ SUITES
         darwin+=(cli_builds cli_examples cli_refusals cli_reports)
     fi
     if selected library_tests; then darwin+=(cli_library); fi
-    # The "others" group already includes workers and files.
+    # The "others" group already includes the offline WASI modes, workers and files.
     if selected darwin; then
         darwin+=(others)
     else
+        if selected wasi_offline; then darwin+=(manifest native linker); fi
         if selected 60; then darwin+=(workers); fi
         if selected 71; then darwin+=(files); fi
     fi

@@ -9,8 +9,7 @@ test_dialects() (
     mkdir "$scratch/tree"
     cd "$scratch/tree"
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-    export GIT_CEILING_DIRECTORIES="$scratch"
-    if ../check 2> report; then
+    if GIT_CEILING_DIRECTORIES="$scratch" ../check 2> report; then
         echo 'Accepted a failed Git search' >&2
         exit 1
     fi
@@ -436,6 +435,16 @@ expect .x/tool_sizes.lyr sizes
 expect x.sh launcher progress
 expect .x/display/launcher/tasks.lyr launcher
 [[ $("$choose" .x/languages/languages.lyr) == 7 ]]
+# A driver change needs its own offline modes. A shared batch retains both plans.
+for path in .x/wasi_tests.lyr .x/ci/wasi.files; do
+    [[ $("$choose" "$path") == '7 wasi_offline' ]]
+done
+for path in .x/wasi_tasks.lyr .x/ci/dialects.lyr; do
+    [[ $("$choose" "$path") == 7 ]]
+done
+batch=$("$choose" .x/wasi_tests.lyr .x/ci/cli.files)
+grep -Fxq '7 wasi_offline' <<< "$batch"
+grep -Fxq 'cli_tests library_tests 7' <<< "$batch"
 expect .x/ci/cli.files cli_tests library_tests
 expect coda/README.md keys
 expect $'lyren/std/name with\na break.lyr' 53
