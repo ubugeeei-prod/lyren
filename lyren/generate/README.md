@@ -232,6 +232,12 @@ line ends with ` comptime` must first pass through evaluator request `K`
 on](../interpret/stages.md#owners-that-live-on)); `collect` rejects leftover `comptime`
 as `unsupported expression`.
 
+When changing a helper listed in
+[reals.files](../../tests/compiler/coda/lift/programs/reals.files),
+regenerate [Coda's instruction patterns](../../coda/lift/README.md#floating-numbers)
+and run [suite 62](../../tests/compiler/coda/lift/README.md). Even a change to a
+match subject can shift branch targets while preserving every arithmetic result.
+
 ```text
 $ printf I | cat - unit.lyr | parse > unit.image
 $ printf C | cat - unit.image | elaborate > unit.checked
