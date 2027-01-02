@@ -474,7 +474,8 @@ escapes](../.x/spec/03-syntax.md) and never calls it. `lyr check` prints them ea
 The following describes the bootstrap implementation. The [checked
 program contract](../.x/spec/33-build.md#one-checked-program) governs
 which refusals may switch lowerings. The [retirement checks](../.x/spec/32-toolchain.md#retiring-s0)
-also cover builds that still invoke the generator.
+also cover builds that still invoke the generator. See the
+[tool inventory and replay](retirement.md) for cold builds, edits and refusals.
 
 `lyr build [--train|--trained COUNTS] [--memory MIB|--generator MIB|--frame-room KIB] [--stack KIB] [--steps N] [--target NAME|--origins|--profile-generate|--profile-use FILE] FILE... [--out PROGRAM]`
 compiles
