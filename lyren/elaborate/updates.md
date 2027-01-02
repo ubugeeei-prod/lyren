@@ -152,8 +152,12 @@ beside the state of the name says that it began empty, see
   [generated code](../generate/runtime_vecs.lyr) keep three bits per field number
   to drop an unfinished record's fields in reverse acquisition order.
 - An array takes a whole value first, also as a field of such a record. Its elements can
-  change after that. An element written before it is unsupported, since `slots` is for an
-  array that fills one by one ([cases](../.x/tests/ownership/places/empty_arrays.lyr)).
+  change after that. An element written before it is an ownership error with the reason
+  `empty`, on any path that leads through an index, as `r.xs[0]` or `p.1[0]`. `slots` is
+  for an array that fills one by one. See the cases for
+  [arrays](../.x/tests/ownership/places/empty_arrays.lyr), [their
+  elements](../.x/tests/ownership/places/empty_elements.lyr) and [their
+  owners](../.x/tests/ownership/places/empty_array_owners.lyr).
 - Unsupported types include a function, a loan, a refinement and a type parameter.
 
 The cases are [the ones that run](../.x/tests/ownership/places/empty_runs.lyr), [their
