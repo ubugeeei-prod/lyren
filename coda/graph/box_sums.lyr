@@ -52,8 +52,8 @@ let {pub} find : bytes -> u32 -> u32 -> u32 -> bool :=
     | _ when misses (load4 b (code.results b f) = 1) -> false
     | _ -> (
       let at := flow.ending b 0;
-      match true with
-        | _ when misses (load b at = 23) -> false
+      match load b at with
+        | cell_value when misses (cell_value = 23) -> false
         | _ when misses (plain b (code.after_list b (flow.start b 0)) at) -> false
         | _ -> (
           // Count every block except entry, including any separate update.
@@ -88,8 +88,8 @@ let incremented : bytes -> u32 -> u32 :=
 // Both an ordinary back edge and a threaded latch must advance
 // the matching axis. Keep nonunit steps out of dependent domains.
 let latch : bytes -> u32 -> u32 -> bool :=
-  | b end h -> match true with
-    | _ when misses (load b end = 23) -> false
+  | b end h -> match load b end with
+    | cell_value when misses (cell_value = 23) -> false
     | _ when misses (load4 b (end + 2) = h + 65536 * load b (flow.start b h)) -> false
     | _ -> advance b (load b (end + 6)) (flow.first_value b h)
 
@@ -115,7 +115,7 @@ let dependent : bytes -> bool :=
   | b -> load b (axis 8 + 14) = 1
 
 let bound : bytes -> u32 -> u32 -> bool :=
-  | b k n -> match true with
+  | b k n -> match n with
     | _ when n < flow.first_value b 1 -> true
     | _ when stand.is_i32_literal b n -> true
     | _ when 0 < load b strides       -> false
@@ -139,9 +139,9 @@ let header : bytes -> u32 -> u32 -> u32 -> bool :=
     let start := flow.start       b h;
     let at    := flow.ending      b h;
     let i     := flow.first_value b h;
-    match true with
-      | _ when k = 8         -> false
-      | _ when h = 0         -> false
+    match k with
+      | 8            -> false
+      | _ when h = 0 -> false
       | _ when 1 < arity - 1 -> false
       | _ when misses (begin b k (load b (edge + 4)))      -> false
       | _ when misses (load4 b start = arity)              -> false
@@ -176,14 +176,14 @@ let returning : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b exit parent arity s -> (
     let n   := load b exit;
     let end := flow.ending b n;
-    match true with
-      | _ when 0 < load b (exit + 2) -> match true with
-        | _ when parent = 0 -> false
+    match load b (exit + 2) with
+      | cell_value when 0 < cell_value     -> match parent with
+        | 0 -> false
         | _ when misses (load4 b exit = parent + 65536 * arity) -> false
         | _ -> match arity with
           | 2 when misses (load b (exit + 6) = s) -> false
           | _ -> advance b (load b (exit + 4)) (flow.first_value b parent)
-      | _ when 0 < load b (flow.start b n)               -> false
+      | _ when 0 < load b (flow.start b n) -> false
       | _ when misses (plain b (flow.start b n + 2) end) -> false
       | _ when parent = 0 -> match load4 b end with
         | 65558 when arity = 1 -> (
@@ -211,12 +211,12 @@ let edges : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
       | 0 -> 2
       | _ -> 1;
     let left := load b (plan + 4);
-    match true with
+    match left with
       | _ when left < blocks -> false
       | _ when misses (returning b exit parent arity s) -> false
       // An index-only header can now jump straight back to itself.
-      | _ when left = blocks -> match true with
-        | _ when arity = 2 -> false
+      | _ when left = blocks -> match arity with
+        | 2 -> false
         | _ when misses (load4 b body = h + 65536)     -> false
         | _ when advance b (load b (body + 4)) (s - 1) -> invariant b
         | _                                            -> false
@@ -236,8 +236,8 @@ let update : bytes -> u32 -> u32 -> u32 -> bool :=
   | b body h s -> (
     let n  := load b body;
     let at := flow.ending b n;
-    match true with
-      | _ when 0 < load b (flow.start b n)              -> false
+    match load b (flow.start b n) with
+      | cell_value when 0 < cell_value -> false
       | _ when misses (plain b (flow.start b n + 2) at) -> false
       | _ when misses (latch b at h)       -> false
       | _ when load b (flow.start b h) = 1 -> invariant b
@@ -271,10 +271,10 @@ let dense : bytes -> u32 -> u32 -> u32 -> bool :=
     let i := load b (axis k);
     let n := load b (axis k + 2);
     let (_, upper) := expression_bits.of_value b n;
-    match true with
-      | _ when 0 < load b strides -> false
-      | _ when room < upper       -> false
-      | _ when k = 0              -> i = v
+    match load b strides with
+      | cell_value when 0 < cell_value -> false
+      | _ when room < upper            -> false
+      | _ when k = 0 -> i = v
       | _ -> match other_side b v 1 i with
         | 65535 -> false
         | x     -> match other_side b x 3 n with
@@ -290,7 +290,7 @@ let other_side : bytes -> u32 -> u32 -> u32 -> u32 :=
     | d -> (
       let x := load b (d + 2);
       let y := load b (d + 4);
-      match true with
+      match x with
         | _ when x = v -> y
         | _ when y = v -> x
         | _ when stand.is_i32_literal b v -> (
@@ -377,7 +377,7 @@ let expand : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let _     := store b (plan + 2) (left - 1);
       let count := load b (plan + 6);
       let d     := stand.definition b v;
-      let kind  := match true with
+      let kind  := match v with
         | _ when v < flow.first_value b 1 -> 0
         | _ when d = 0 -> match coordinate b v 0 with
           | 65535 -> 65535
@@ -400,8 +400,8 @@ let expand : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
             | _ -> 0 - sign;
           let x := expand b (load b (d + 2)) link degrees coefficient sign;
           let y := expand b (load b (d + 4)) link degrees coefficient other;
-          match true with
-            | _ when x = 65535 -> 65535
+          match x with
+            | 65535            -> 65535
             | _ when y = 65535 -> 65535
             | _                -> pair b op x y
         )
@@ -555,11 +555,11 @@ let additive : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
     | 0    -> (0, 65535)
     | left -> (
       let d  := stand.definition b v;
-      let op := match true with
+      let op := match v with
         | _ when v < flow.first_value b 1 -> 0
         | _ when d = 0 -> 0
         | _            -> load b d;
-      match true with
+      match v with
         | _ when v = s -> (
           let _ := store b (plan + 2) (left - 1);
           (1, node b 0 0 0)
@@ -571,8 +571,8 @@ let additive : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
             | _ -> 0 - sign;
           let (a, x) := additive b s (load b (d + 2)) sign;
           let (c, y) := additive b s (load b (d + 4)) other;
-          match true with
-            | _ when x = 65535 -> (0, 65535)
+          match x with
+            | 65535            -> (0, 65535)
             | _ when y = 65535 -> (0, 65535)
             | _ when op = 1    -> (a + c, pair b 1 x y)
             | _                -> (a - c, pair b 2 x y)
