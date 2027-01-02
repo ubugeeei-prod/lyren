@@ -1,0 +1,253 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Lower what a handler protects in its group. Return the type of the value,
+// whether an untracked outer move occurred, and the status variable. When a
+// match inside the group moves an outer entry owned by this attempt, replay once
+// with tracking cells allocated before the group.
+let enclose :
+  bytes -> bytes -> u32 -> bool -> bool -> (bool, u32) -> u32 -> (u32, bool, u32) :=
+  | g b protected rest trailing (kept, selected) at -> (
+    let pushed      := push_enclose_mark g;
+    let inner_floor := unwind_count g;
+    let floor       := unwind_floor g;
+    let groups      := load_word g gen_groups_at;
+    let prev_left   := given_word g 24;
+    let outer_given := open_given g 0;
+    let from        := given_word g 4;
+    let _           := set_given g 8 (local_count g);
+    let _           := set_given g 24 0;
+    let around      := enter_attempt g inner_floor;
+    let outer_floor := around % 65536;
+    let (status1, ty1, more1, left1, noted1, gone1, wr1, wp1) :=
+      enclose_once g b protected rest trailing inner_floor floor groups prev_left
+        selected at;
+    let _          := enter_attempt g around;
+    let need_outer := has_needed_watch g from outer_floor 0;
+    let need_here  := has_needed_watch g from inner_floor outer_floor;
+    let replay     := match generation_verdict g with
+      | fault when 0 < fault      -> false
+      | _ when opposite pushed    -> false
+      | _ when need_outer         -> false
+      | _ when opposite need_here -> false
+      | _                         -> can_watch_rows g from outer_floor inner_floor;
+    let (ty, lost, status) := match generation_verdict g with
+      | fault when 0 < fault -> (
+        let _ := clear_needed_watch g from 0 inner_floor;
+        let _ := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
+        (ty1, false, status1)
+      )
+      | _ when need_outer    -> (
+        let _ := clear_needed_watch g from outer_floor inner_floor;
+        let _ := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
+        (ty1, false, status1)
+      )
+      | _ when replay    ->
+        enclose_replay g b protected rest trailing (kept, selected) from outer_floor
+          inner_floor floor groups prev_left around at
+      | _ when need_here -> (
+        let _ := clear_needed_watch g from outer_floor inner_floor;
+        let _ := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
+        (ty1, true, status1)
+      )
+      | _ -> (
+        let _    := clear_needed_watch g from outer_floor inner_floor;
+        let _    := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
+        let _    := check_attempt g status1 (node_start b protected);
+        let _    := set_region g status1 more1;
+        let lost := restore_attempt g b inner_floor noted1 left1 status1
+          (node_start b protected) gone1;
+        (ty1, lost, status1)
+      );
+    let _ := pop_enclose_mark g pushed;
+    let _ := close_given g outer_given;
+    (ty, lost, status)
+  )
+
+let enclose_replay :
+  bytes -> bytes -> u32 -> bool -> bool -> (bool, u32) -> u32 -> u32 -> u32 -> u32 ->
+    u32 -> u32 -> u32 -> u32 -> (u32, bool, u32) :=
+  | g b protected rest trailing (kept, selected) from outer_floor inner_floor floor
+    groups prev_left around at -> (
+    let _ := restore_enclose_mark g;
+    let _ := restore_enclose_rows g from;
+    let _ := set_given g 24 0;
+    let _ := alloc_watched_rows g from outer_floor inner_floor at;
+    let _ := enter_attempt g inner_floor;
+    let (status2, ty2, more2, left2, noted2, gone2, wr2, wp2) :=
+      enclose_once g b protected rest trailing inner_floor floor groups prev_left
+        selected at;
+    let _ := enter_attempt g around;
+    let _ := leave_wrapper g false (opposite kept) status2 (status2 + 1) wr2 wp2;
+    let _ := check_attempt g status2 (node_start b protected);
+    // A pause still needs the move flags in the saved frame. Read and
+    // free them only once the protected body has ended. For a defer,
+    // unwind_after tests cancellation after the work has run.
+    let _       := bind_watched_rows g b from outer_floor inner_floor at;
+    let _       := set_region g status2 more2;
+    let skipped := match kept with
+      | true  -> false
+      | false -> wr2 < pause_register g 4;
+    let lost := match skipped with
+      | true  -> true
+      | false ->
+        restore_attempt g b inner_floor noted2 left2 status2 (node_start b protected)
+          gone2;
+    let _ := clear_watched_range g from outer_floor inner_floor;
+    (ty2, lost, status2)
+  )
+
+let enclose_once :
+  bytes -> bytes -> u32 -> bool -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 ->
+    (u32, u32, u32, u32, u32, bool, u32, u32) :=
+  | g b protected rest trailing inner_floor floor groups prev_left selected at -> (
+    let (status, _) := begin_step g at;
+    // The status and its two words are one binding, which stays behind the group.
+    let flat := load_word g generate_flat_words;
+    let _    := emit_byte g s0_open_paren;
+    let (reached, past) := enter_wrapper g false status (status + 1);
+    let _ := match selected with
+      | 0 -> 0
+      | _ when opposite (pauses_itself g) -> 0
+      | _ -> (
+        let row := wrapper_record (pause_register g 12 - 1);
+        let _   := store_word g row (status + narrowed_wrapper);
+        store_word g (row + 4) selected
+      );
+    let _     := store_word g gen_unwind_floor_at inner_floor;
+    let _     := store_word g gen_groups_at (groups + 1);
+    let tasks := enter_task_path g;
+    let part  := lower_protected g b protected rest trailing;
+    let (ty, operand) := carry_task g b part no_choice protected;
+    let _     := set_task_register g 8 tasks;
+    let more  := value_region g ty operand;
+    let _     := finish_group g b ty operand (groups + 1);
+    let left  := count_unwatched g (load_word g generate_entry_floor) inner_floor 0;
+    let noted := load_word g generate_attempt;
+    let gone  := left_since g inner_floor prev_left;
+    let _     := store_word g gen_groups_at groups;
+    let _     := store_word g gen_unwind_floor_at floor;
+    let _     := store_word g gen_variables_at (status + 2);
+    let _     := store_word g generate_flat_words flat;
+    let _     := emit_on_line g 0 ");";
+    let _     := match selected with
+      | 0 -> 0
+      | _ when past < pause_register g 8 ->
+        finish_failures g (raised_types g) 0 cancelled_failure at
+      | _                                -> 0;
+    (status, ty, more, left, noted, gone, reached, past)
+  )
+
+// The type of a text literal that is the whole body and lends its text.
+let lent_literal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b body ty wanted -> match node_kind b (unwrapped b body) with
+      | 3 when wanted = type_str -> match first_child b (unwrapped b body) with
+        | 0 -> type_str
+        | _ -> ty
+      | _                        -> ty
+
+// Note the owners of another attempt from now on, zero for none. Return the note
+// until now.
+let enter_attempt : bytes -> u32 -> u32 :=
+  | g noted -> (
+    let outer := load_word g generate_attempt;
+    let _     := store_word g generate_attempt noted;
+    outer
+  )
+
+let enclose_mark_base  := 46812
+
+let enclose_mark_limit := 16
+
+let enclose_task_base  := 48096
+
+let enclose_task_limit := 102
+
+// A mark and the live registers are disjoint. Keep both directions of
+// each transfer together so a restore cannot omit a saved field.
+let transfer_mark : bytes -> bool -> u32 -> u32 -> u32 -> u32 :=
+  | g saving live slot size -> match saving with
+    | true  -> copy_between g g live slot size
+    | false -> copy_between g g slot live size
+
+// Output, the first two pause registers and the task counts have their
+// own restore rules. The remaining fields return to their saved values.
+let transfer_enclosed : bytes -> bool -> u32 -> u32 :=
+  | g saving base -> (
+    let _ := transfer_mark g saving 36 (base + 4) 8;
+    let _ := transfer_mark g saving generate_flat_words (base + 12) 4;
+    let _ := transfer_mark g saving generate_call_rooms (base + 16) 4;
+    let _ := transfer_mark g saving (generate_part_base  + 12) (base + 20) 4;
+    let _ := transfer_mark g saving (generate_arena_size + 24) (base + 32) 4;
+    let _ := transfer_mark g saving 20 (base + 36) 4;
+    let _ := transfer_mark g saving 28 (base + 40) 8;
+    let _ := transfer_mark g saving generate_task_base  (base + 48) 4;
+    let _ := transfer_mark g saving task_awaited_count  (base + 52) 4;
+    let _ := transfer_mark g saving generate_never_seen (base + 56) 4;
+    let _ := transfer_mark g saving 68 (base + 60) 4;
+    let _ := transfer_mark g saving 84 (base + 64) 8;
+    transfer_mark g saving (generate_arena_size + 12) (base + 72) 4
+  )
+
+let transfer_enclose_tasks : bytes -> bool -> u32 -> u32 -> u32 -> u32 :=
+  | g saving i tasks saved -> match i < tasks with
+    | false -> 0
+    | true  -> (
+      let slot := enclose_task_base + 4 + (saved + i) * 12;
+      let _    := transfer_mark g saving (task_record i + 4) slot 12;
+      transfer_enclose_tasks g saving (i + 1) tasks saved
+    )
+
+let push_enclose_mark : bytes -> bool :=
+  | g -> (
+    let depth := load_word g enclose_mark_base;
+    let tasks := task_register g 12;
+    let saved := load_word g enclose_task_base;
+    match true with
+      | _ when enclose_mark_limit < depth + 1     -> false
+      | _ when enclose_task_limit < saved + tasks -> false
+      | _ -> (
+        let base := enclose_mark_base + 4 + depth * 80;
+        let _    := store_word g base (output_size g);
+        let _    := transfer_enclosed g true base;
+        let _    := store_word g (base + 24) (pause_register g 4);
+        let _    := store_word g (base + 28) (pause_register g 8);
+        let _    := store_word g (base + 76) (tasks + saved * 65536);
+        let _    := transfer_enclose_tasks g true 0 tasks saved;
+        let _    := store_word g enclose_task_base (saved + tasks);
+        let _    := store_word g enclose_mark_base (depth + 1);
+        true
+      )
+  )
+
+let pop_enclose_mark : bytes -> bool -> u32 :=
+  | g pushed -> match pushed with
+    | false -> 0
+    | true  -> (
+      let depth := load_word g enclose_mark_base - 1;
+      let base  := enclose_mark_base + 4 + depth * 80;
+      let _     := store_word g enclose_task_base (load_word g (base + 76) / 65536);
+      store_word g enclose_mark_base depth
+    )
+
+let restore_enclose_mark : bytes -> u32 :=
+  | g -> (
+    let depth := load_word g enclose_mark_base - 1;
+    let base  := enclose_mark_base + 4 + depth * 80;
+    let start := load_word g base;
+    let vars  := load_word g (base + 4);
+    let past  := load_word g (base + 28);
+    let _     := match past < pause_register g 8 with
+      | true  -> clear_registers g (absent_mark 0) (wrapper_record 0)
+      | false -> 0;
+    let _      := restart_arms g start (load_word g (base + 24)) past;
+    let _      := transfer_enclosed g false base;
+    let _      := clear_bound_above g (vars + 1);
+    let packed := load_word g (base + 76);
+    let tasks  := packed % 65536;
+    let _      := set_task_register g 12 tasks;
+    let _      := transfer_enclose_tasks g false 0 tasks (packed / 65536);
+    let _      := store_word g generate_failure_base 0;
+    store_word g (generate_failure_base + 4) 0
+  )

@@ -1,0 +1,234 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// A constructor without a payload is a value of the sum, and any other a
+// function from its payload.
+let type_constructors : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e index constructor alternative -> match alternative with
+    | 0 -> 0
+    | _ when has_verdict e -> 0
+    | _ -> (
+      let ty        := declaration_type e index;
+      let payload   := declaration_type e constructor;
+      let requested := match sum_shape e index with
+        | 1 -> storage_row e
+        | _ -> 0;
+      let made := match payload with
+        | 0 -> ty
+        | _ -> new_type e type_arrow payload ty requested (node_start b alternative);
+      let _ := set_declaration e constructor 2 kind_constructor made;
+      type_constructors b e index (constructor + 1) (next_sibling b alternative)
+    )
+
+// Check the declaration index of a sum with its constructors. The sum's
+// type stands before its payloads are read, since they may name it.
+let sum_type : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index value -> (
+    let clause := only_clause b value;
+    let first  := first_child b (declared_sum b value);
+    let own    := match clause with
+      | 0 -> 0
+      | _ -> family_parameters b e clause index;
+    let constructor := find_declaration b e (constructor_name b first);
+    let at          := node_start b value;
+    let ty          := new_type e type_sum own index (constructor * 4) at;
+    let _           := set_declaration e index 1 kind_sum ty;
+    let saved       := open_group e (index + 1) (load_word e nesting_slot);
+    let _           := read_payloads b e index (constructor - 1) first;
+    // A sum counts as a handle from the first payload that names it on. Once all are
+    // read, one that no payload holds in line needs none.
+    let _ := match true with
+      | _ when has_verdict e -> 0
+      | _ when opposite (sum_shape e index = sum_handle)      -> 0
+      | _ when held_in_line b e index (constructor - 1) first -> 0
+      | _ ->
+        store_word e (declaration_type e index + 12) (sum_record e index / 4 * 4);
+    let _ := type_constructors b e index (constructor - 1) first;
+    let _ := settle_inputs e index;
+    let _ := close_group b e index saved;
+    ty
+  )
+
+// The declaration index of a record with type parameters. As for a sum, its type
+// stands before its fields are read, and a field reads the parameters.
+let family_type : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index value -> (
+    let own := match only_clause b value with
+      | 0      -> 0
+      | clause -> family_parameters b e clause index;
+    let at    := node_start b value;
+    let ty    := new_type e type_sum own index (sum_fields + pending_record) at;
+    let _     := set_declaration e index 1 kind_sum ty;
+    let saved := open_group e (index + 1) (load_word e nesting_slot);
+    let _     := store_word e constructor_slot 0;
+    let mark  := binding_count e;
+    let parts := family_first b e index;
+    let first := match wraps_field b e index with
+      | true  -> new_type e type_field 0 (type_of_tree b e parts) 0 (node_start b parts)
+      | false -> record_fields b e parts mark 0 0;
+    let _    := fields_kept b e mark first;
+    let _    := pop_bindings b e mark;
+    let _    := closed_fields b e first;
+    let tag  := field_mark b e index + sum_fields;
+    let flag := match load_word e sums_together with
+      | 0 -> tag
+      | _ -> tag + pending_record;
+    let _ := match ty with
+      | 0 -> 0
+      | _ -> store_word e (ty + 12) (first * 4 + flag);
+    let _ := close_group b e index saved;
+    ty
+  )
+
+let closed_fields : bytes -> bytes -> u32 -> u32 :=
+  | b e field -> match field with
+    | 0 -> 0
+    | _ when has_verdict e -> 0
+    | _ -> (
+      let ty := field_type e field;
+      let at := family_field_at b e field;
+      match unsupported_payload e ty with
+        | true  -> unsupported e missing_type_form at
+        | false -> closed_fields b e (next_field e field)
+    )
+
+// Checking a sum checks its constructors. Until then a constructor holds its
+// sum's index, and once its payload is read, that payload: a function that a
+// payload names can use it before the sum is complete.
+let check_constructor : bytes -> bytes -> u32 -> u32 :=
+  | b e constructor -> (
+    let _ := match declaration_state e constructor with
+      | 0 -> check_declaration b e (declaration_type e constructor)
+      | _ -> 0;
+    match declaration_state e constructor with
+      | 2 -> declaration_type e constructor
+      | _ -> unsupported e missing_recursion
+        (node_start b (declaration_name e constructor))
+  )
+
+// Each use of a constructor makes a new value or function, so it moves
+// nothing. Register 104 records where the first one was used that requests storage.
+let constructor_value : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e constructor at -> (
+    let ty      := check_declaration b e constructor;
+    let carries := type_kind e ty = type_arrow;
+    let open    := match has_verdict e with
+      | true  -> false
+      | false -> sum_shape e (constructor_sum e constructor) = sum_open;
+    let _ := match carries with
+      | false -> 0
+      | true  -> note_storage e (type_effects e ty) at;
+    match true with
+      | _ when has_verdict e    -> 0
+      | _ when opposite carries -> used_type e ty at
+      | _ when open             -> unsupported e missing_recursion at
+      | _                       -> used_type e ty at
+  )
+
+// A constructor with a hidden handle requests storage, though nothing at its use
+// looks like that. So where the effects found fit apart from alloc, fail oom, the
+// error stands at the first such constructor of the declaration and its rule says
+// what the type leaves out.
+let effect_error : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e found bound at -> (
+    let fits := word_fits e (without_storage e found) bound;
+    let _    := note_reason e reason_row 0 0;
+    hidden_storage e fits at
+  )
+
+// A signature whose effects do not admit the declaration's. The comparison
+// with word 72 at 2 leaves out what storage requests.
+let signature_error : bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | e written found entry at -> (
+    let _    := store_word e ignored_effects_slot 2;
+    let _    := store_word e elaborate_signed     1;
+    let fits := unify_at e written found at;
+    let _    := store_word e elaborate_signed     0;
+    let _    := store_word e ignored_effects_slot 0;
+    let head := load_word e unlisted_head;
+    let name := load_word e unlisted_name;
+    let body := body_effects e;
+    let kept := match head with
+      | 0 -> false
+      | _ when name < first_request -> row_has body name
+      | _                           -> has_name e (names_of body) name;
+    let shown := match entry with
+      | false -> 0
+      | true  -> type_effects e (resolve e found);
+    let left := first_operation_in e (names_of shown);
+    let asks := match kept with
+      | false -> false
+      | true  -> is_operation name;
+    let _ := match true with
+      | _ when 0 < left -> match asks with
+        | true  -> note_open e name head
+        | false -> note_open e left 0
+      // No row of main may name unsafe, so none is to be shown.
+      | _ when row_has shown effect_unsafe -> note_reason e reason_row 0 0
+      | _ when told_partial e              -> 0
+      | _ when kept -> note_call e name found head
+      | _           -> note_reason e reason_row written found;
+    hidden_storage e fits at
+  )
+
+let note_call : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e name found head -> (
+    let _ := match has_verdict e with
+      | true  -> 0
+      | false -> store_word e told_call ((head - syntax_node_base) / 20 + 1);
+    note_reason e reason_unlisted name found
+  )
+
+// An operation that main leaves open, and the call that requests it if one is known.
+let note_open : bytes -> u32 -> u32 -> u32 :=
+  | e name head -> (
+    let known := match head with
+      | 0 -> false
+      | _ -> opposite (has_verdict e);
+    match known with
+      | false -> note_reason e reason_open name 0
+      | true  -> (
+        let _ := store_word e told_call ((head - syntax_node_base) / 20 + 1);
+        note_reason e reason_open name 1
+      )
+  )
+
+let hidden_storage : bytes -> bool -> u32 -> u32 :=
+  | e fits at -> (
+    let made := load_word e storage_use_slot;
+    match fits with
+      | false -> reject_rule e rule_effect at
+      | true  -> match made = 0 with
+        | true  -> reject_rule e rule_effect at
+        | false -> reject_because e 0 0 rule_storage (made - 1)
+  )
+
+let without_storage : bytes -> u32 -> u32 :=
+  | e word -> row_less e (row_without e word effect_alloc) (raised_failure failure_oom)
+
+// Two uses of one sum agree when their arguments do both ways. No chapter
+// says yet how a sum varies with its parameter, so arguments that agree in
+// one direction alone, as functions with different effects, are left open.
+let unify_sums : bytes -> u32 -> u32 -> bool :=
+  | e left right -> (
+    let first  := type_first e left;
+    let second := type_first e right;
+    match type_second e left = type_second e right with
+      | false -> false
+      | true  -> match first = 0 with
+        | true  -> true
+        | false -> agree_both e (compare_both e first second)
+  )
+
+let agree_both : bytes -> agreement -> bool :=
+  | e found -> match found with
+    | agrees_both  -> true
+    | agrees_once  -> 0 < unsupported e missing_effect_set nowhere
+    | agrees_never -> false
+
+// A use that needs a copy of a value that does not copy. Which verdict that
+// is depends on the payloads of every sum in its type, which the settling
+// filter walks, see settle.lyr.
+let uncopied : bytes -> u32 -> u32 -> u32 :=
+  | e ty at -> elaborate_fail e verdict_uncopied ty at

@@ -1,0 +1,253 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put)
+
+// The option that the arms of the match being lowered told the nones before them, or
+// zero. The arena keeps this word for it, see arena.lyr.
+let generate_arms_told := 49324
+
+// told is the option that a first pass found for the arms, or zero.
+let lower_choice :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | g b subject scrutinee operand first at number told -> (
+    let marked  := load_word g gen_tail_at;
+    let written := load_word g gen_result_type_at;
+    let whole   := marked = first;
+    let checked := match told with
+      | _ when 0 < told -> told
+      | _ when whole    -> written
+      | _               -> 0;
+    let direct := match handing g with
+      | true  -> false
+      | false -> match whole with
+        | false -> false
+        | true  -> live_entries g (unwind_count g) 0 = 0;
+    let counted := steps_counted g;
+    let (status, value) := open_group g direct at;
+    let _      := emit_text g "match ";
+    let _      := emit_operand g b scrutinee;
+    let _      := emit_text g " with";
+    let _      := store_word g gen_result_type_at checked;
+    let around := open_places g;
+    let (reached, past) := enter_wrapper g direct status value;
+    let choice := match_choice g first (load_word g generate_taken_base);
+    let ty := lower_arms g b first choice subject operand first value checked checked
+      number false 0;
+    let _ := cut_arms g past;
+    let _ := leave_wrapper g direct false status value reached past;
+    let _ := store_word g gen_tail_at marked;
+    let _ := store_word g gen_result_type_at written;
+    let _ := close_group g direct counted status at;
+    let (given, landed) := landed_value g ty status value direct at;
+    let _ := close_places g around landed direct;
+    (given, landed)
+  )
+
+// Every arm gives the type that the match is checked against, or else the type of the
+// first arm, as the checker checks each arm against the result the earlier arms fixed.
+// What the place of the match told a first arm stays there. After an arm of string, an
+// arm of str is unsupported (the checker accepts it only where a str is expected).
+// Where an arrow is written each arm gives a function to it; otherwise the match gives
+// a value of a place, see one_of.lyr. first is the first arm. A none that nothing typed
+// fixes no type, so the arms after it are read as the first one. Where seen holds and
+// agreed is zero, only such nones came before, see after_nones.
+// The choice row stays the same for all arms. A pending retry carries the
+// offset of the first disagreement until every arm has given its widths.
+let lower_arms :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 ->
+    u32 -> bool -> u32 -> u32 :=
+  | g b first choice subject operand clause value checked agreed number seen pending ->
+    match clause with
+      | 0 -> match pending with
+        | _ when 0 < pending -> request_choice g first choice pending
+        | _ when 0 < agreed  -> agreed
+        | _ when seen        -> type_option
+        | _                  -> type_never
+      | _ -> (
+        let body := arm_body b clause;
+        // A second pass may tell a leading none the option of this instance only.
+        let final  := unwrapped b (sequence_value b body);
+        let height := node_height b final;
+        // On retry, use the function's own place until an arm tells the arrow.
+        let _ := match choice with
+          | _ when 0 < choice -> match is_stored agreed with
+            | true  -> expect g b body agreed
+            | false -> expect g b body any_place
+          | _ when agreed = 0 -> 0
+          | _                 -> expect g b body agreed;
+        let (_, payload) := pattern_parts b (child_of b clause);
+        let _   := store_word g matched_name (bare_pattern b payload);
+        let arm := lower_arm g b subject operand clause value number seen first choice;
+        let found := agree_links g b agreed arm (node_start b body);
+        let _     := store_word g matched_name 0;
+        let at    := node_start b body;
+        let next  := sibling_of b clause;
+        let ty    := match found with
+          | _ when found = type_never          -> found
+          | _ when opposite (is_arrow checked) -> found
+          | _                                  -> checked_type g b body found checked;
+        let guessed := match agreed with
+          | 0 -> guessed_none g b body
+          | _ -> false;
+        let _ := match is_option agreed with
+          | true  -> put (b, final + 2, height)
+          | false -> 0;
+        let expected := match ty with
+          | _ when ty = type_never -> agreed
+          | _ when guessed         -> 0
+          | _ when agreed = 0      -> after_nones g ty seen at
+          | _ when is_arrow agreed -> ty
+          | _ when 0 < checked     -> agreed
+          | _                      -> joined_slice g agreed ty at;
+        let after := match number with
+          | 0 -> 0
+          | _ -> number + 1;
+        let unseen := match checked = 0 with
+          | false -> false
+          | true  -> match expected = type_string with
+            | true  -> ty = type_str
+            | false -> false;
+        match generation_verdict g with
+          | fault when 0 < fault -> 0
+          | _ when is_result ty  -> lacking g lacking_handler    at
+          | _ when unseen        -> lacking g lacking_expression at
+          | _ when ty = type_never ->
+            lower_arms g b first choice subject operand next value checked agreed
+              after seen pending
+          | _ when guessed ->
+            lower_arms g b first choice subject operand next value checked 0
+              after true pending
+          | _ when needs_choice ty expected ->
+            match gather_choice g first choice ty expected at pending with
+              | 0     -> 0
+              | retry ->
+                lower_arms g b first choice subject operand next value checked expected
+                  after true retry
+          | _ when checked_type g b body ty expected = 0 -> 0
+          | _ ->
+            lower_arms g b first choice subject operand next value checked expected
+              after true pending
+      )
+
+// One arm runs in a group whose floor is the unwind stack as the match
+// found it. Its pattern's names bind first. In a match that consumes its
+// subject, an arm that names a handle field takes the fields, and any
+// other arm holds the whole value. Either way the arm drops at its end
+// what it still holds, after its value. The step that ends the arm's body
+// may give its status and value as the arm's, so register 100 names it, see
+// last_step. What an arm moves from outside the match it owned from its start on, see
+// given.lyr. It gives no task, whose words end with it. C0 takes the frame
+// words of an arm's bindings back at its end, so the next arm reuses their
+// variables, and only the widest arm counts against limit 6.
+let lower_arm :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> u32 :=
+  | g b subject operand clause value number seen first choice -> (
+    let body      := arm_body b clause;
+    let floor     := unwind_floor g;
+    let groups    := load_word g gen_groups_at;
+    let variables := load_word g gen_variables_at;
+    let flat      := load_word g generate_flat_words;
+    let mark      := local_count g;
+    let words     := aliases_used g;
+    let outer     := held_entries g;
+    let consuming := match opens_slot subject with
+      | false -> match owned_buffer subject with
+        | true  -> true
+        | false -> holds_owner subject
+      | true  -> load_word g gen_subject_at = operand;
+    let _ := emit_on_line g 2 "| ";
+    let _ := match number with
+      | 0 -> emit_pattern g b clause
+      | _ when sibling_of b clause = 0 -> emit_byte g s0_underscore
+      | _                              -> emit_decimal g (number - 1);
+    let _     := emit_text g " -> (";
+    let _     := store_word g gen_unwind_floor_at (unwind_count g);
+    let _     := store_word g gen_groups_at (groups + 1);
+    let past  := pause_register g 8;
+    let taken := enter_arm g (node_start b body);
+    let _     := bind_names g b clause subject operand consuming;
+    let _     := keep_arm_names g b consuming operand mark body;
+    let _     := store_word g gen_tail_at (last_of_arm g b body);
+    let rows  := trust_guard g b clause;
+    let tasks := enter_task_path g;
+    let _     := mark_arm g b body;
+    let (raw, value_in_arm) := match handing g with
+      | true  -> lower g b body
+      | false -> lower_crowded_call g b body 2;
+    let select := match holds_owner raw with
+      | true  -> choice
+      | false -> match choice = no_choice with
+        | true  -> first
+        | false -> choice;
+    let (ty, result) := carry_task g b
+      (as_octets g b raw value_in_arm (load_word g 112) body) select body;
+    let _    := set_task_register g 8 tasks;
+    let _    := forget_guards g rows;
+    let _    := drop_arm g ty (node_start b body);
+    let _    := store_word g gen_unwinds_at (unwind_floor g);
+    let _    := finish_group g b ty result (groups + 1);
+    let _    := store_word g gen_groups_at       groups;
+    let _    := store_word g gen_unwind_floor_at floor;
+    let _    := store_word g gen_locals_at       mark;
+    let _    := leave_arm g ty taken;
+    let _    := emit_line g 2;
+    let _    := emit_byte g s0_close_paren;
+    let _    := keep_arm g past;
+    let more := value_region g ty result;
+    let _    := join_places     g ty result subject clause;
+    let _    := join_arm_region g ty value  seen    more;
+    let _    := store_word g gen_variables_at    variables;
+    let _    := store_word g generate_alias_base words;
+    let _    := store_word g generate_flat_words flat;
+    match generation_verdict g with
+      | fault when 0 < fault          -> remember_arm g select raw
+      | _ when outer = held_entries g -> ty
+      | _ -> lacking g lacking_expression (node_start b body)
+  )
+
+// S0 matches a numeral by its word, a constructor by its tag and a bool
+// by its word. The last arm, a catch-all or the last constructor that the
+// arms cover, is _ in S0, which needs no more: a name in a word match reads
+// the subject's operand instead of an S0 binding.
+let emit_pattern : bytes -> bytes -> u32 -> u32 :=
+  | g b clause -> (
+    let (head, _) := pattern_parts b (child_of b clause);
+    let (ty, value) := pattern_head g b (child_of b clause);
+    match sibling_of b clause with
+      | 0 -> emit_byte g s0_underscore
+      | _ when numeral_node b head -> emit_operand g b head
+      | _ when has_constructors ty ->
+        emit_decimal g (constructor_tag (declared_meaning g value))
+      | _                          -> emit_decimal g value
+  )
+
+// The names of an arm bind the subject of type ty, or what the pattern finds
+// in it: a name in a match on a number or a text the subject itself.
+let bind_names : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | g b clause ty operand consuming -> (
+    let patterns := child_of b clause;
+    let (head, _) := pattern_parts b patterns;
+    match true with
+      | _ when owned_buffer ty -> bind_buffer g b head ty operand consuming
+      | _ when is_text ty      -> bind_word g b head ty operand
+      | _ when number_type ty  -> bind_word g b head ty operand
+      | _                      -> bind_arm g b patterns ty operand consuming
+  )
+
+// A numeral names nothing.
+let bind_word : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b head ty operand -> match node_kind b head = tree_name with
+      | true  -> bind_copy g b head ty operand
+      | false -> 0
+
+// A guard has a loan of the buffer, and the arm that runs owns it.
+let bind_buffer : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | g b head ty operand consuming -> match consuming with
+    | false ->
+      bind_word g b head (loan_type ty)
+        (array_loan_operand g b ty operand (node_start b head))
+    | true  -> (
+      let mark := local_count g;
+      let _    := take_value g b head ty operand;
+      own_names g b mark
+    )

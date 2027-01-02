@@ -1,0 +1,292 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Before choosing an overload or binding a clause input, collect an independent
+// number type for the same open domain. The ordinary argument checks still see
+// every use and every literal, including those that disagree with this type.
+let meet_number : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e f argument stop open -> match argument with
+    | _ when argument = stop         -> false
+    | _ when argument = 0            -> false
+    | _ when opposite (is_arrow e f) -> false
+    | _ when opposite (elaborate_step e (node_start b argument)) -> false
+    | _ -> (
+      let domain := first_type e f;
+      let given  := unwrapped b argument;
+      let told   := match domain with
+        | _ when domain = open                -> number_given b e 0 given
+        | _ when opposite (is_arrow e domain) -> 0
+        | _ when 0 < first_type e domain - open -> 0
+        | _ when node_is b given tree_clauses   -> (
+          // Only a bare input is in scope in addition to the surrounding bindings.
+          let clause := first_child b given;
+          let name   := first_child b (first_child b clause);
+          match true with
+            | _ when 0 < next_sibling b clause    -> 0
+            | _ when 0 < next_sibling b name      -> 0
+            | _ when node_is_not b name tree_name -> 0
+            | _ when 0 < input_type b name        -> 0
+            | _ when wildcard b name              -> 0
+            | _ -> operand_demand b e name (clause_body b clause)
+        )
+        | _                                     -> 0;
+      match told with
+        | 0 -> meet_number b e (resolve e (type_second e f))
+          (next_sibling b argument) stop open
+        | _ -> meet_quietly e open told
+    )
+
+// An arithmetic operation equates the types of its two operands. Look on
+// either side, through expressions that introduce no bindings.
+let operand_demand : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e name expression -> (
+    let node  := unwrapped b expression;
+    let first := first_child b node;
+    let told  := match arithmetic_node b node with
+      | false -> 0
+      | true  -> (
+        let left  := unwrapped b first;
+        let right := unwrapped b (next_sibling b first);
+        match names_input b name left with
+          | true  -> number_given b e name right
+          | false -> match names_input b name right with
+            | true  -> number_given b e name left
+            | false -> 0
+      );
+    match told with
+      | _ when 0 < told -> told
+      | _ when node_is b node tree_infix -> demand_among b e name first
+      | _ when node_is b node tree_tuple -> demand_among b e name first
+      | _ when node_is b node tree_apply ->
+        demand_among b e name (next_sibling b first)
+      | _                                -> 0
+  )
+
+let demand_among : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e name node -> match node with
+    | 0 -> 0
+    | _ when opposite (branch e (node_start b node)) -> 0
+    | _ -> match ascend e (operand_demand b e name node) with
+      | 0  -> demand_among b e name (next_sibling b node)
+      | ty -> ty
+
+// A local or an explicit scalar constructor gives a type without using the
+// value. A bare numeral never does, whatever its range.
+let number_given : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e name node -> (
+    let head := first_child b node;
+    let ty   := match node_kind b node with
+      | 1 when opposite (hidden_input b name node) -> local_type b e node
+      | 7 when head = 0                 -> 0
+      | 7 when hidden_input b name head -> 0
+      | 7 when node_is_not  b head tree_name -> 0
+      | 7 -> match next_sibling b head with
+        | 0 -> 0
+        | arg when 0 < next_sibling b arg           -> 0
+        | arg when numeral_node b (unwrapped b arg) -> named_type b e head
+        | _                                         -> 0
+      | _ -> 0;
+    match ty with
+      | 0 -> 0
+      | _ when integer_type e ty -> ty
+      | _ when float_type e ty   -> ty
+      | _                        -> 0
+  )
+
+let hidden_input : bytes -> u32 -> u32 -> bool :=
+  | b name node -> match name with
+    | 0 -> false
+    | _ -> names_input b name node
+
+// Whether an argument from this one on or the result has a type that the open one is a
+// part of. Another bare numeral tells no more than the first one.
+let told_later : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e f argument stop open -> (
+    let t := resolve e f;
+    match argument with
+      | 0 -> holds e t open
+      | _ when opposite (is_arrow e t) -> true
+      | _ when argument = stop         -> holds e (type_second e t) open
+      | _ when numeral_node b (unwrapped b argument) ->
+        told_later b e (type_second e t) (next_sibling b argument) stop open
+      | _ when holds e (type_first e t) open -> true
+      | _ -> told_later b e (type_second e t) (next_sibling b argument) stop open
+  )
+
+// Whether an input of a clause has the letter as its type and does not write one. The
+// parts of a product that takes it apart write theirs or not. A loan of the letter asks
+// for it too, as ref a does in count : (ref a -> u32) -> list a -> u32.
+let input_asks : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e ty pattern letter -> (
+    let t := resolve e ty;
+    match pattern with
+      | 0 -> false
+      | _ when 0 < type_kind e t - type_arrow -> false
+      | _ when opposite (elaborate_step e 0)  -> false
+      | _ when 0 < input_type b pattern ->
+        input_asks b e (type_second e t) (next_sibling b pattern) letter
+      | _ -> (
+        let domain := resolve e (type_first e t);
+        let asks   := match type_kind e domain = type_product with
+          | true  -> holds e domain letter
+          | false -> match type_kind e domain - type_ref < 2 with
+            | true  -> holds e domain letter
+            | false -> domain = letter;
+        match asks with
+          | true  -> true
+          | false -> input_asks b e (type_second e t) (next_sibling b pattern) letter
+      )
+  )
+
+// How many constructors and calls deep told_part reads an argument. The first
+// element of a list tells the type of all, so a long list needs no more.
+let told_depth := 16
+
+// A clause value whose input only the last argument tells, see asks_type, in a call
+// that data_first leaves as it is written, since locals on both sides keep their uses
+// in the order in which they run, as bonus and lengths do in
+//
+//   map (| n -> n + bonus) lengths
+//
+// The clause value captures bonus before lengths goes to map. The binding of lengths
+// has its type already, though, so that type meets the input of map before any
+// argument, as an expected result does in meet_result, and n has a type once the clause
+// value is checked. A constructor applied to such arguments tells its type as well, as
+// cons (third, nil) does, see told.lyr, and so does a call of a function whose check
+// has ended, as keep p rules. So does each argument after the first, as olds
+// does for the first input of the clause value f in zip_with f olds news. Chapter 42
+// lets the type go back, but no move and no loan, and this records neither.
+// An image may link the arguments into a ring. Run asks_type first and
+// stop at the last arrow of the callee, as in data_first.
+let meet_last : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e call callee given -> match declared_clauses b e call with
+    | 0 when given = 0 -> false
+    | 0                -> meet_local b e call callee given
+    | declared -> (
+      let ty     := check_declaration b e (declared - 1);
+      let params := parameters_of e (declared - 1);
+      let _      := match load_word e applied_head = call with
+        | true  -> meet_returned b e ty params callee given
+        | false -> false;
+      let f := resolve e callee;
+      match asks_type b e ty given params with
+        | false -> false
+        | true  -> match 0 < type_kind e f - type_arrow with
+          | true  -> false
+          | false -> meet_later b e f 1 (next_sibling b given) 0
+    )
+
+// In ap pick x and (ap pick) x a local ap already has one instance.
+// Only an input still open and shared with the callback can ask for x.
+// Do not reopen or generalize the binding.
+let meet_local : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e call f given -> (
+    let next := next_sibling b given;
+    let data := match next with
+      | 0 when load_word e applied_head = call -> applied_argument_hint e
+      | 0 -> 0
+      | _ when next_sibling b next = 0 -> next
+      | _                              -> 0;
+    let rest := match data with
+      | 0 -> 0
+      | _ when opposite (is_arrow e (resolve e f))      -> 0
+      | _ when named_local b e (first_child b call) = 0 -> 0
+      | _ -> resolve e (type_second e (resolve e f));
+    match is_arrow e rest with
+      | false -> false
+      | true  -> (
+        let input := first_type e rest;
+        match true with
+          | _ when 0 < type_kind e input - type_meta -> false
+          | _ when opposite (letter_asked b e f given input (next = 0)) -> false
+          | _ -> match whole_told b e data with
+            | 0     -> false
+            | found -> meet_argument_type e rest found (node_start b data)
+      )
+  )
+
+// In (compose f g) x the call returns a function. Its declared domain can
+// share a parameter with f. Meet only the type of x with that domain in the
+// current instance. Keeping the calls separate preserves their effect order.
+let meet_returned : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e ty params callee given -> (
+    let result := after_arguments b e ty given;
+    let outer  := applied_argument_hint e;
+    match true with
+      | _ when opposite (is_arrow e result) -> false
+      | _ when opposite (some_letter_asked b e ty given
+        (first_type e result) params true) -> false
+      | _ -> match whole_told b e outer with
+        | 0     -> false
+        | found -> meet_argument_type e (after_arguments b e callee given) found
+          (node_start b outer)
+  )
+
+// Meet the later arguments up to the input already checked by apply_call. They go to
+// the inputs of f behind the passed ones. An input that names one of these waits for
+// the call, see told_past.
+let meet_later : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e f passed argument stop -> (
+    let t := after_inputs e f passed;
+    match argument with
+      | _ when argument = stop -> true
+      | _ when argument = 0    -> true
+      | _ when 0 < type_kind e t - type_arrow -> true
+      | _ when opposite (elaborate_step e (node_start b argument)) -> false
+      | _ -> (
+        let _ := match told_past e f passed (type_first e t) with
+          | 0 -> false
+          | _ -> match applied_argument b e argument told_depth with
+            | 0  -> false
+            | ty -> meet_argument_type e t ty (node_start b argument);
+        meet_later b e f (passed + 1) (next_sibling b argument) stop
+      )
+  )
+
+// The type of a local meets the input of an arrow. Passing the local to a loan input
+// lends it, so there the types of what both lend meet.
+let meet_argument_type : bytes -> u32 -> u32 -> u32 -> bool :=
+  | e arrow ty at -> match resolve e arrow with
+    | f when opposite (is_arrow e f) -> false
+    | f -> (
+      let domain := first_type e f;
+      let held   := lent_type e domain;
+      let found  := shown_type e ty;
+      // The callback may still determine the payload, but it cannot change the
+      // head of a sum. An unknown has no head yet, even when same_head is false.
+      let wrong := match type_kind e held with
+        | _ when type_kind e found = type_meta -> false
+        | _ when same_head e held found        -> false
+        | 7  -> true
+        | 33 -> true
+        | 43 -> true
+        | _  -> false;
+      match wrong with
+        | true  -> 0 < refuse_type e held found at
+        | false -> match held = domain with
+          | true  -> meet_quietly e ty domain
+          | false -> meet_quietly e (lent_type e ty) held
+    )
+
+// The argument is checked again where it stands, so a meeting that fails leaves the
+// note of the next verdict as it was. A refusal of the types is forgotten too, since an
+// argument in front of this one may be the mistake.
+let meet_quietly : bytes -> u32 -> u32 -> bool :=
+  | e expected found -> (
+    let reason := load_word e noted_reason;
+    let first  := load_word e noted_first;
+    let second := load_word e noted_second;
+    let failed := elaborate_failed e;
+    match meet_early e expected found with
+      | true  -> true
+      | false -> (
+        let _ := match failed with
+          | true  -> 0
+          | false -> match verdict e = verdict_unsupported with
+            | true  -> forget_verdict e
+            | false -> 0;
+        let _ := note_reason e reason first second;
+        false
+      )
+  )
