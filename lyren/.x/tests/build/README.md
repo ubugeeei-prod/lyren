@@ -60,13 +60,15 @@ with the same tools. A failed control or scenario exits 1.
   output cannot repeat the build and the scenario stays unsupported.
 * **First driver.** In two clean roots, one with a space in its path, the
   first driver builds the compiler, its library interface and every
-  workspace target that describes a packaged tool. The task plans, the
+  workspace target that describes a packaged tool. It builds `//driver:help`
+  with the native profile and compares the installed and rebuilt filters
+  on human and JSON help, an unknown command and diagnostics. The task plans, the
   error code for a missing target and every product byte must agree, and
   the compiler must equal the checked-in image. The same driver makes both
   builds, so this checks reproducibility and never counts as self-hosting.
 * **Second generation.** Each self-built tool image must equal the image
-  of the first driver's pinned sources in `.x/workspace.lyr`. That holds
-  for 14 of the 20 packaged filters. Where the package lowers images with
+  of the first driver's pinned sources in `.x/workspace.lyr`. The
+  [generation table](generations.lyr) lists the 15 B0 tools. Where the package lowers images with
   its own filter, as on Linux, those images and the self-built compiler
   must lower to the installed executables. The `diagnostics`, `specialize`,
   `configure`, `library`, `check` and `types` filters have no

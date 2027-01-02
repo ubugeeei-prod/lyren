@@ -47,5 +47,6 @@ build_direct trim lyren/build/trim/main.lyr
 build_direct cover lyren/compiler/inspect/cover/main.lyr
 build_direct coverage lyren/compiler/inspect/coverage/main.lyr
 build_direct mutation lyren/compiler/inspect/mutation/main.lyr
+build_direct help lyren/build/help/main.lyr
 build_direct fuzz_source lyren/fuzz/expressions/main.lyr
 echo "Built $out/lyr"
