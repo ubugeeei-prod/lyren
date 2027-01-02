@@ -66,7 +66,7 @@ let moved := (
   ),
 )
 
-// A second guard would be a reentry, which the run reports.
+// The first guard still holds m when the same name is used again.
 let twice := (
   id := "MEM.SHARE.028",
   source := raw """
@@ -86,8 +86,76 @@ let twice := (
         (inside, after)
       )
     """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "mutex.try_lock"),
+    message := "The first guard still holds this mutex.",
+  ),
+)
+
+// Use another function to test reentry that only the run can see.
+let ordinary_reentry := (
+  id := "MEM.SHARE.205",
+  source := raw """
+    let acquire :=
+      | (other : ref (mutex u32)) -> mutex.try_lock other
+
+    let main :=
+      | () -> (
+        let m := mutex.new (u32 4);
+        match mutex.try_lock m with
+          | ok g  -> (
+            match acquire m with
+              | ok _  -> 0
+              | err e -> match e with
+                | busy       -> 1
+                | reentrant  -> mutex.get g
+                | poisoned _ -> 3
+          )
+          | err _ -> 9
+      )
+    """,
   check := (status := pass, checker := next, verdict := accept),
-  execute := (status := pass, value := "(7, 7)", native := pass),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+let recovery_reentry := (
+  id := "MEM.SHARE.206",
+  source := raw """
+    let spoil : ref (mutex u32) -> u32 / state, fail u8 :=
+      | m -> match mutex.try_lock m with
+        | ok held -> (
+          let g := mut held;
+          let _ := mutex.write g 9;
+          fail (u8 1)
+        )
+        | err _   -> 0
+
+    let acquire :=
+      | (other : ref (mutex u32)) -> mutex.try_lock other
+
+    let main :=
+      | () -> (
+        let m := mutex.new (u32 1);
+        let _ := with attempt
+          spoil m;
+        match mutex.try_lock m with
+          | ok _ -> 0
+          | err (poisoned h) -> (
+            match acquire m with
+              | ok _             -> 1
+              | err busy         -> 2
+              | err reentrant    -> mutex.get h
+              | err (poisoned _) -> 3
+          )
+          | err _ -> 4
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "9", native := pass),
 )
 
 // A returned field loan makes mutable locals use records throughout the unit.
