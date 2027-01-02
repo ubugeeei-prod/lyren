@@ -263,32 +263,34 @@ let run_module : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
     output_of request answer |> observe_file dir (append_bytes dir tool) input status
   )
 
-// The access is uneven, so the run takes none of the replies.
+let reply_limit := 4096
+
+// The first reply accepts the store. The polling thread consumes all remaining
+// reply and asks for one more. Only that last read has no reply.
 let limits_replies : bytes -> u32 :=
   | dir -> (
     let run    := append_bytes dir "run";
-    let module := bare_module dir "device" "-" "-";
-    let fits   := with_request dir (request_with 4096) module;
-    let _      := observe_file dir run fits 0 "trap\n";
-    let over   := with_request dir (request_with 4097) module;
+    let module := named_module dir "flags.coda" "-" "-";
+    let fits   := with_request dir (poll_request reply_limit) module;
+    let start  := "inconclusive device\nvst.i32 8192 01000000\n";
+    let reads  := copies_of "vld.i32 8192 00000000\n" (reply_limit - 1);
+    let trace  := append_bytes (append_bytes start reads) "vld.i32 8192 ?\n";
+    let _      := observe_file dir run fits 0 trace;
+    let over   := with_request dir (poll_request (reply_limit + 1)) module;
     observe_file dir run over 1 "malformed request\n"
   )
 
-let request_with : u32 -> bytes :=
+let poll_request : u32 -> bytes :=
   | n -> (
-    let most := alloc (2 * n - 1);
-    let _    := accept_each most 0;
-    append_bytes (append_bytes "V " most) " 9 main 1"
+    let reads := copies_of ",00000000" (n - 1);
+    append_bytes (append_bytes "V -" reads) " 100000 joined 7"
   )
 
-// A reply that accepts a write, and a comma in front of the next one.
-let accept_each : bytes -> u32 -> u32 :=
-  | to at -> match at < size to with
-    | false -> 0
-    | true  -> (
-      let _ := put (to, at, 45 - at % 2);
-      accept_each to (at + 1)
-    )
+let copies_of : bytes -> u32 -> bytes :=
+  | text n -> (
+    let length := n * size text;
+    fill_with (alloc length) text 0 length
+  )
 
 // The interpreter without the rules of ownership. It has to notice by itself what a module
 // does that breaks them.
