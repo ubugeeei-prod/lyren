@@ -42,6 +42,35 @@ to the same runner.
 [tables](../../tests/compiler/coda/grad/README.md). No boot has these filters, so they go
 beside a copy of `lyr` that ends with the step.
 
+## Sizes of WebAssembly
+
+[wasm_sizes.lyr](wasm_sizes.lyr) is the step `wasm_sizes`. It builds the
+[commands](../../tests/compiler/wasm/commands) of the WASI tests, the
+[Are We Fast Yet programs](../bench/awfy/README.md) and both engines of the
+[physics example](../../lyren/examples/realworld/physics/README.md), and holds each
+to its row in [sizes.tsv](../../tests/compiler/wasm/sizes.tsv). The build takes about
+two seconds and needs no engine.
+
+The table is a ratchet:
+
+- A program that is longer than its row fails, by one byte as well.
+- One that is shorter by more than 1 % and 8 bytes fails too, until its row follows.
+  So no later change can lose the gain.
+- A program of the table that does not build fails.
+
+Write the sizes of this checkout to the table after a boot, and commit it with the
+change that made the difference:
+
+```bash
+./x boot
+./x wasm_sizes
+"$(cat .work/boot-path)" exec --native .x/ci/wasm_sizes.lyr -- write
+```
+
+A longer row needs a reason in the pull request. To add a program, put a row with the
+size 0 into the table and write it. Each name needs a row for `wasip1`, since those rows
+say what the workspace has. `world` builds `NAME_main.lyr` with the world `NAME.wit`.
+
 ## Commit credits
 
 Run `git fetch origin main` and `./x commit_credits` to check

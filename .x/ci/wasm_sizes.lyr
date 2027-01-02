@@ -1,0 +1,292 @@
+// Build programs for the Web and WASI and hold each to its size in
+// tests/compiler/wasm/sizes.tsv. One that got longer fails. So does one that got clearly
+// shorter, until its row says so, and that way no later change can lose the gain.
+//
+//     ./x wasm_sizes
+//     "$(cat .work/boot-path)" exec --native .x/ci/wasm_sizes.lyr -- write
+//
+// The second line writes the sizes of this build to the table.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(diverge, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u8, u32, u64),
+  option.(none, option, some),
+  result.(err, ok, result),
+  task.(async),
+  text.(str, string),
+)
+
+let env.std.(
+  fs,
+  host.(
+    argument, command, exit, failure, in_directory, io_error, print, print_error,
+    program, reason, success, tool, with_argument, with_environment, with_error_taken,
+  ),
+  process, text,
+)
+
+let env.std.num.u64
+
+let table : str := "tests/compiler/wasm/sizes.tsv"
+
+let main :
+  () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom, diverge :=
+  | () -> match (fs.read_to_string ".work/boot-path", fs.read_to_string "${table}") with
+    | (err _, _) -> refused "Run ./x boot first"
+    | (_, err _) -> refused "There is no ${table}"
+    | (ok lyr, ok rows) -> match said (tool "mktemp" |> with_argument "-d") with
+      | ""  -> refused "There is no directory for the programs"
+      | dir -> (
+        let path  := "${text.trim (string.view lyr)}";
+        let ended := match built path dir (string.view rows) with
+          | false -> refused "A program does not build"
+          | true  -> compared dir (string.view rows);
+        let _ := fs.remove_dir_all dir;
+        ended
+      )
+
+let refused : ref string -> exit / io, alloc, fail oom :=
+  | why -> (
+    let _ := print_error "wasm_sizes: ${why}.\n";
+    failure 1
+  )
+
+// The line that a program writes, or an empty one if it fails.
+let said : command -> string / async, process, alloc, fail oom :=
+  | start -> match process.output start with
+    | ok done when done.status = 0 -> "${text.trim (string.view done.text)}"
+    | _                            -> ""
+
+// Build the programs in all three forms. The worlds stay where they are.
+let built :
+  ref string -> ref string -> str ->
+    bool / async, fs.read, fs.write, io, process, alloc, fail oom, diverge :=
+  | lyr dir rows -> match placed dir rows with
+    | false -> false
+    | true  -> (
+      let forms := text.words (with_form lyr dir) true "wasip1 wasip2 wasip3";
+      text.lines (with_world lyr dir) forms rows
+    )
+
+// Make a workspace of the commands that the tests of WASI run and of the programs of Are
+// We Fast Yet.
+let placed :
+  ref string -> str ->
+    bool / async, fs.read, fs.write, io, process, alloc, fail oom, diverge :=
+  | dir rows -> (
+    let commands := quiet (copy_command dir);
+    let copied   := text.words (with_benchmark dir) commands benchmarks;
+    match configured dir rows with
+      | true  -> copied
+      | false -> false
+  )
+
+let copy_command : ref string -> command / alloc, fail oom :=
+  | dir ->
+    tool "cp"
+      |> with_argument "-R"
+      |> with_argument "tests/compiler/wasm/commands"
+      |> with_argument "${dir}/app"
+
+let configured :
+  ref string -> str -> bool / fs.read, fs.write, alloc, fail oom, diverge :=
+  | dir rows -> (
+    let root    := fs.write_text "${dir}/.config.lyr" "${workspace}";
+    let package := fs.write_text "${dir}/app/.config.lyr" (package_of rows);
+    let worlds  := fs.create_dir_all "${dir}/.work/world/app";
+    match (root, package, worlds) with
+      | (ok _, ok _, ok _) -> true
+      | _                  -> false
+  )
+
+// Whether a program ends well. It only shows what it wrote if it does not.
+let quiet : command -> bool / async, io, process, alloc, fail oom :=
+  | start -> match process.output (with_error_taken start) with
+    | ok done when done.status = 0 -> true
+    | ok done -> (
+      let _ := print_error "${done.text}${done.error}";
+      false
+    )
+    | err _   -> false
+
+// The programs, and then the files that they share.
+let benchmarks : str := """
+  bounce cd havlak json list mandelbrot nbody permute queens sieve storage towers
+  geometry numbers red_black som
+  """
+
+// In a package the files that stand beside a program have `package` in their names.
+let with_benchmark :
+  ref string -> bool -> str -> bool / fs.read, fs.write, alloc, fail oom, diverge :=
+  | dir made name -> match fs.read_to_string ".x/bench/awfy/${name}.lyr" with
+    | err _   -> false
+    | ok code -> (
+      let inside := text.words in_package code "geometry numbers red_black som";
+      match fs.write_text "${dir}/app/${name}.lyr" inside with
+        | ok _  -> made
+        | err _ -> false
+    )
+
+let in_package : string -> str -> string / alloc, fail oom, diverge :=
+  | code name -> (
+    let beside := "let env.${name}";
+    let inside := "let env.package.${name}";
+    string.view code |> text.replace (string.view beside) (string.view inside)
+  )
+
+let workspace : str := """
+  let env.std.build.(full, member, profile, wasip1, wasip2, wasip3, workspace)
+
+  let {pub} sizes := workspace (
+    members  := [member (name := "app", path := "app")],
+    profiles := [
+      profile (name := "wasip1", backend := wasip1 ()),
+      profile (name := "wasip2", backend := wasip2 ()),
+      profile (name := "wasip3", backend := wasip3 ()),
+    ],
+    dialect  := full,
+  )
+  """
+
+// Each program with a row for WASI 0.1 is a target.
+let package_of : str -> string / alloc, fail oom, diverge :=
+  | rows -> (
+    let targets := text.lines with_target "" rows;
+    let names   := "let env.std.build.(binary, package)\n\n";
+    "${names}let {pub} app := package (targets := [\n${targets}])\n"
+  )
+
+let with_target : string -> str -> string / alloc, fail oom :=
+  | targets row -> match row_of row with
+    | some ("wasip1", name, _) ->
+      "${targets}  binary (name := \"${name}\", source := \"${name}.lyr\"),\n"
+    | _                        -> targets
+
+// A row has the form, the name and the bytes, as in `wasip1/hello` and then 289.
+let row_of : str -> option (str, str, u64) :=
+  | row -> match text.cut "\t" row with
+    | none -> none
+    | some (path, bytes) -> match (text.cut "/" path, u64.parse bytes) with
+      | (some (form, name), ok n) -> some (form, name, n)
+      | _                         -> none
+
+let with_form :
+  ref string -> ref string -> bool -> str ->
+    bool / async, io, process, alloc, fail oom :=
+  | lyr dir made form -> (
+    let start :=
+      program lyr
+        |> with_environment
+        |> with_argument "build"
+        |> with_argument "--profile"
+        |> with_argument "${form}"
+        |> in_directory dir;
+    match quiet start with
+      | true  -> made
+      | false -> false
+  )
+
+// The engines of the physics example, each with the world that it implements.
+let with_world :
+  ref string -> ref string -> bool -> str ->
+    bool / async, io, process, alloc, fail oom :=
+  | lyr dir made row -> match row_of row with
+    | some ("world", name, _) -> match quiet (world_command lyr dir name) with
+      | true  -> made
+      | false -> false
+    | _                       -> made
+
+let world_command : ref string -> ref string -> str -> command / alloc, fail oom :=
+  | lyr dir name -> (
+    let from  := "lyren/examples/realworld/physics/${name}";
+    let start :=
+      program lyr
+        |> with_environment
+        |> with_argument "build";
+    start
+      |> with_argument "--world"
+      |> with_argument "${from}.wit"
+      |> with_argument "${from}_main.lyr"
+      |> with_argument "--out"
+      |> with_argument (path_of dir "world" name)
+  )
+
+let path_of : ref string -> str -> str -> string / alloc, fail oom :=
+  | dir form name -> "${dir}/.work/${form}/app/${name}.wasm"
+
+// How a program stands to its row.
+let change := (
+  | none_built
+  | longer  u64
+  | shorter u64
+  | as_long
+)
+
+let compared :
+  ref string -> str -> exit / fs.read, fs.write, io, alloc, fail oom, diverge :=
+  | dir rows -> match argument 0 with
+    | some word when string.view word = "write" -> (
+      match text.lines (with_size dir) (some "") rows with
+        | none     -> refused "${table} stays as it was"
+        | some new -> match fs.write_text "${table}" new with
+          | ok _      -> success
+          | err cause -> refused "${table}: ${reason cause}"
+    )
+    | some _ -> refused "Expected no word or write"
+    | none   -> match text.lines (with_change dir) 0 rows with
+      | 0 -> success
+      | n -> refused "${n} rows of ${table} do not hold, see .x/ci/README.md"
+
+// The new table up to this row, or none once a row has no size to write.
+let with_size :
+  ref string -> option string -> str -> option string / fs.read, io, alloc, fail oom :=
+  | dir before row -> match row_of row with
+    | none -> without_size (malformed row)
+    | some (form, name, _) -> match (before, size_of dir form name) with
+      | (_, none)           -> without_size (unbuilt form name)
+      | (none, _)           -> none
+      | (some rows, some n) -> some "${rows}${form}/${name}\t${n}\n"
+
+let without_size : ref string -> option string / io, alloc, fail oom :=
+  | line -> (
+    let _ := told 0 line;
+    none
+  )
+
+let malformed : str -> string / alloc, fail oom :=
+  | row -> "The row ${row} has no form, name and number of bytes"
+
+let unbuilt : str -> str -> string / alloc, fail oom :=
+  | form name -> "${form}/${name} was not built"
+
+let size_of : ref string -> str -> str -> option u64 / fs.read, alloc, fail oom :=
+  | dir form name -> match fs.metadata (path_of dir form name) with
+    | ok info -> some info.size
+    | err _   -> none
+
+// How many rows do not hold, with this one. Each of them gets a line.
+let with_change : ref string -> u32 -> str -> u32 / fs.read, io, alloc, fail oom :=
+  | dir wrong row -> match row_of row with
+    | none -> told wrong (malformed row)
+    | some (form, name, most) -> match changed most (size_of dir form name) with
+      | as_long    -> wrong
+      | none_built -> told wrong (unbuilt form name)
+      | longer n   -> told wrong "${form}/${name} has ${n} bytes, and its row ${most}"
+      | shorter n  ->
+        told wrong "${form}/${name} has only ${n} bytes. Lower its row from ${most}"
+
+let told : u32 -> ref string -> u32 / io, alloc, fail oom :=
+  | wrong line -> (
+    let _ := print "${line}.\n";
+    wrong + 1
+  )
+
+// A program may get longer by nothing. If it gets shorter by more than one percent and
+// eight bytes, its row has to follow. Smaller gains may wait for the next change of a row.
+let changed : u64 -> option u64 -> change :=
+  | _ none -> none_built
+  | most (some n) when most < n -> longer n
+  | most (some n) when (n + 8) * 100 < most * 99 -> shorter n
+  | _ _ -> as_long
