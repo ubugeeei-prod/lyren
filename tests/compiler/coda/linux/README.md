@@ -92,6 +92,8 @@ Others need two: the result goes to another place or only half of it is written,
 reads the word or the result again, or the word is what a difference takes away. In
 `behind` the value after the sum gets the register of the other operand. An update just
 outside the memory has to trap before the output.
+In [made_from_result](../graph/modules/made_from_result.coda) a difference takes the register
+of the word that it takes away, and its left side has no register but is that word plus a number.
 `counts`, `asks` and `one` end with a question about the word that was just written, and
 `passed` also hands it to a block. In [read_parts](../graph/modules/read_parts.coda) only
 [parts of words](../../../../coda/arch/x64/README.md#parts-of-words) have a reader. `first`
