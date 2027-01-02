@@ -8,12 +8,13 @@
 //
 // The tools of coda/graph take the same modules. graphs.txt has what the verifier says
 // about one. Suite 86 is about the writer. The lines of runs.txt are
-// `NAME | MODULE | EDITS | REQUEST | ANSWER` for the interpreter. Those of unchecked.txt are
+// `NAME | MODULE | EDITS | REQUEST | ANSWER` for the interpreter, where MODULE can be a file
+// of text/ that the assembler reads. Those of unchecked.txt are
 // `NAME | REQUEST | ANSWER` for the interpreter without the rules of ownership, and NAME is
 // a line of graphs.txt. Those of text.txt are
 // `NAME | MODULE | EDITS | BYTES | REQUEST | ANSWER` for coda_dis, where the answer `text`
-// stands for the file text/NAME.coda. MODULE can also be a file of text/ there, which
-// the assembler reads. Those of waits_runs.txt are `NAME | REQUEST | ANSWER`
+// stands for the file text/NAME.coda. MODULE can also be a file of text/ there.
+// Those of waits_runs.txt are `NAME | REQUEST | ANSWER`
 // for the module waits.txt. Two modules of limits.lyr hold coda_dis to its limit. `r39` has
 // a text of 4.7 MB and `r40` one of 4.9 MB.
 let env.core.bool.(false, true)
@@ -49,6 +50,8 @@ let with_tools : bytes -> u32 :=
     let _      := in_child dir "grants" many_grants;
     let runs   := every_line dir (own_file "runs.txt") evaluated;
     let _      := report runs " runs got their answers from the interpreter\n";
+    let _      := in_child dir "replies" replied;
+    let _      := show "a request has room for 4096 replies of devices\n";
     let _      := in_child dir "without rules" unruled;
     let traps  := every_line dir (own_file "unchecked.txt") unchecked;
     let _     := report traps " runs of modules with a fault did what the table says\n";
@@ -80,6 +83,7 @@ let task := (
   | verified
   | many_grants
   | evaluated
+  | replied
   | unruled
   | unchecked
   | left_out
@@ -104,6 +108,7 @@ let answer_line : bytes -> bytes -> task -> u32 :=
     | verified     -> graph_line dir line
     | many_grants  -> refuses_grants dir
     | evaluated    -> run_line dir line
+    | replied      -> limits_replies dir
     | unruled      -> build_unchecked dir
     | unchecked    -> unchecked_line dir line
     | left_out     -> refuses_waits   dir
@@ -247,12 +252,43 @@ let refuses_grants : bytes -> u32 :=
 let run_line : bytes -> bytes -> u32 :=
   | dir line -> run_module dir "run" line (part line 3) (part line 4)
 
+// A refused request ends the tool with status 1.
 let run_module : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
   | dir tool line request answer -> (
-    let input := bare_module dir (part line 1) (part line 2) "-"
+    let input := named_module dir (part line 1) (part line 2) "-"
       |> with_request dir request;
-    output_of request answer |> observe_file dir (append_bytes dir tool) input 0
+    let status := match same answer "malformed request" with
+      | true  -> 1
+      | false -> 0;
+    output_of request answer |> observe_file dir (append_bytes dir tool) input status
   )
+
+// The access is uneven, so the run takes none of the replies.
+let limits_replies : bytes -> u32 :=
+  | dir -> (
+    let run    := append_bytes dir "run";
+    let module := bare_module dir "device" "-" "-";
+    let fits   := with_request dir (request_with 4096) module;
+    let _      := observe_file dir run fits 0 "trap\n";
+    let over   := with_request dir (request_with 4097) module;
+    observe_file dir run over 1 "malformed request\n"
+  )
+
+let request_with : u32 -> bytes :=
+  | n -> (
+    let most := alloc (2 * n - 1);
+    let _    := accept_each most 0;
+    append_bytes (append_bytes "V " most) " 9 main 1"
+  )
+
+// A reply that accepts a write, and a comma in front of the next one.
+let accept_each : bytes -> u32 -> u32 :=
+  | to at -> match at < size to with
+    | false -> 0
+    | true  -> (
+      let _ := put (to, at, 45 - at % 2);
+      accept_each to (at + 1)
+    )
 
 // The interpreter without the rules of ownership. It has to notice by itself what a module
 // does that breaks them.
@@ -405,14 +441,14 @@ let text_line : bytes -> bytes -> u32 :=
       | false -> observe_file dir tool input 1 (append_bytes answer "\n")
   )
 
-// The module comes from the assembler for a file of text/, and else from builder.lyr.
 let table_module : bytes -> bytes -> bytes :=
-  | dir line -> (
-    let name := part line 1;
-    match find name 46 0 < size name with
-      | true  -> from_text dir (text_file name) "module"
-      | false -> bare_module dir name (part line 2) (part line 3)
-  )
+  | dir line -> named_module dir (part line 1) (part line 2) (part line 3)
+
+// The module comes from the assembler for a file of text/, and else from builder.lyr.
+let named_module : bytes -> bytes -> bytes -> bytes -> bytes :=
+  | dir name edits changed -> match find name 46 0 < size name with
+    | true  -> from_text dir (text_file name) "module"
+    | false -> bare_module dir name edits changed
 
 let text_file : bytes -> bytes :=
   | leaf -> append_bytes "text/" leaf |> own_file

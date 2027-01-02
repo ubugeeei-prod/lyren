@@ -173,8 +173,8 @@ range without wrapping. Refuse a forbidden width, direction or invalid
 constant offset. A dynamic bounds or alignment violation traps before
 access. Preserve exactly one ordered device access at the requested
 width. It supplies no synchronization. After checking the address, an
-interpreter without the device answers `inconclusive`. A target without
-the mapping refuses the profile.
+interpreter without a [reply of the device](../../graph/wire.md#in-the-interpreter)
+answers `inconclusive`. A target without the mapping refuses the profile.
 
 The [atomic forms](../../graph/atomics.md) and fences work on flat memory,
 including signed and unsigned minimum and maximum. See

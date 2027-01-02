@@ -27,7 +27,7 @@ leaves a malformed signature. Origin 06 is the first unknown tag.
 | [text.txt](text.txt) | `NAME \| MODULE \| EDITS \| BYTES \| REQUEST \| ANSWER` | What [coda_dis](../../../../coda/graph/dis.md) prints. REQUEST is `-` or `ascii`. ANSWER is a refusal, or `text` for the file `text/NAME.coda` |
 
 - MODULE is a text here without its extension. The head of builder.lyr has its words. In
-  text.txt a name with `.coda` is a file of [text](text/), which `coda_asm` reads.
+  text.txt and runs.txt a name with `.coda` is a file of [text](text/), which `coda_asm` reads.
 - EDITS is `-` or `OLD => NEW; OLD => NEW`, which replaces the first OLD each time before
   the module is built. So the lengths and the directory fit the change.
 - BYTES is `-`, `OFFSET BYTE` for one byte that changes afterwards, or `cut OFFSET`. The
@@ -75,6 +75,9 @@ whole, and the other gets `unsupported size` alone.
 [register pair](../../../../coda/.x/spec/wire-v2-records.md#device-operands) of the specification
 and [devices.txt](devices.txt) has three [mappings](../../../../coda/graph/wire.md#device-mappings).
 Every tool without a device has to refuse the first one, also when only the mapping is left.
+The lines `device_*` of [runs.txt](runs.txt) give the interpreter the
+[replies of a device](../../../../coda/graph/wire.md#in-the-interpreter), and the answer has each
+access. Some take [flags.coda](text/flags.coda), where a thread waits for a flag in a register.
 
 The verifier only reads start data, and most other tools keep it. A module with 1,599,985
 bytes is one more than they have room for, and each of them has to say so.
