@@ -63,6 +63,44 @@ let append_indices : bytes -> u32 -> u32 -> u32 :=
     | 0    -> store_word e (own + 8) indices
     | rest -> append_indices e rest indices
 
+// The index parameters that the signature of a sum without a clause states, as in
+//
+//   let below : num -> type 0 := (
+//     | first {n : num} : below (succ n)
+//     | next {n : num} (below n) : below (succ n)
+//   )
+//
+// or zero where it states none.
+let signed_family : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> match signs_indices b e index with
+    | false -> 0
+    | true  -> family_indices b e
+      (first_child b (declaration_signature b (declaration_name e index)))
+
+// Whether a declaration is such a sum. A signature that takes a type or a number first
+// is a sort of its own, see written_sort.
+let signs_indices : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let value := declaration_value e index;
+    let plain := match declared_sum b value with
+      | 0 -> false
+      | _ -> only_clause b value = 0;
+    match plain with
+      | false -> false
+      | true  -> match declaration_signature b (declaration_name e index) with
+        | 0 -> false
+        | _ when 0 < declared_sort b (declaration_name e index) -> false
+        | signature -> ends_in_type b (unwrapped b (first_child b signature)) false
+  )
+
+// Whether a written sort is an arrow whose last result is type 0.
+let ends_in_type : bytes -> u32 -> bool -> bool :=
+  | b sort behind -> match node_with b sort tree_infix 10 with
+    | true  -> ends_in_type b (unwrapped b (second_child b sort)) true
+    | false -> match behind with
+      | true  -> small_sort b sort
+      | false -> false
+
 // The indices in num -> type 0, each of a sum of its own. An index that is a number
 // stands in the signature of a family so far, see sorted_parameters.
 let family_indices : bytes -> bytes -> u32 -> u32 :=
@@ -76,6 +114,9 @@ let family_indices : bytes -> bytes -> u32 -> u32 :=
       | _ when opposite (node_with b node tree_infix 10) ->
         unsupported e missing_binder_type at
       | _ -> (
+        let _ := match unknown_sort b e (unwrapped b domain) with
+          | true  -> type_of_tree b e domain
+          | false -> 0;
         let sort  := sort_of_tree b e domain;
         let param := match verdict e with
           | failure_code when 0 < failure_code -> 0
@@ -85,6 +126,13 @@ let family_indices : bytes -> bytes -> u32 -> u32 :=
         new_type e type_product param rest 0 at
       )
   )
+
+// Whether a name has no meaning at all, which type_of_tree refuses as it does elsewhere.
+let unknown_sort : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match node_kind b node = tree_name with
+    | false -> false
+    | true  ->
+      find_declaration b e node + find_local b e node + word_code b node = 0
 
 // An index as a type writes it: a name that braces bind or a constructor of the sum with
 // the declaration index domain, around such indices. What a local or a function gives
@@ -202,7 +250,7 @@ let constructor_result : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let written := match stated with
       | 0 when indexed e (type_first e ty) -> reject_rule e rule_type at
       | 0 -> ty
-      | _ when states_sort b e index ->
+      | _ when takes_types b e index ->
         unsupported e missing_type_form (node_start b stated)
       | _ -> (
         let place := node_start b (first_child b stated);
@@ -223,6 +271,11 @@ let constructor_result : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when stated + own = 0            -> ty
       | _ -> new_type e type_sum (type_first e written) index own at
   )
+
+let takes_types : bytes -> bytes -> u32 -> bool :=
+  | b e index -> match signs_indices b e index with
+    | true  -> false
+    | false -> states_sort b e index
 
 // Whether a signature gives the sort of a family, as in let list : type -> type := ( … ).
 // No clause binds its parameters there, so nothing tells yet what a letter in the result

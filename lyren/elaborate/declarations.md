@@ -105,6 +105,16 @@ let vec :=
   )
 ```
 
+A family without a type parameter has no clause. Its signature states the sort, as the
+one of `vec` in chapter 12 does, and each constructor binds the indices that it names:
+
+```lyren
+let below : num -> type 0 := (
+  | first {n : num} : below (succ n)
+  | next  {n : num} (below n) : below (succ n)
+)
+```
+
 The sort of an index is a sum of the unit without type parameters. An index is a name
 that braces bind, as in `{n : num} -> vec u32 (succ n) -> u32`, or a constructor of that
 sum around such indices. [index_terms.lyr](index_terms.lyr) reads both, and
@@ -129,14 +139,14 @@ takes it out of the tree that the evaluator and the generator read, so a `vec a 
 plain list there. Where a local or a label has the name of the family, or a call gives an
 index in braces, the program runs in the evaluator and the generator refuses it.
 
-These forms are unsupported: a family with an index and no type parameter, an index that
-is a `nat`, a number or a local, one index for two places of a result, an index as a
+These forms are unsupported: a signature that takes a type and an index, an index that is
+a `nat`, a number or a local, one index for two places of a result, an index as a
 value, a parameter in parentheses whose sort is a sum, and a family as the constructor
 of a [higher kind](#higher-kinds).
 
 [RUN.PROG.228–229](../.x/tests/evaluation/programs/proofs.lyr),
-[500–511](../.x/tests/evaluation/programs/vectors.lyr) and
-[520–531](../.x/tests/evaluation/programs/vector_refusals.lyr) show each rule.
+[500–511, 540–541, 545](../.x/tests/evaluation/programs/vectors.lyr) and
+[520–531, 542–544](../.x/tests/evaluation/programs/vector_refusals.lyr) show each rule.
 
 ## Copies of a type parameter
 
