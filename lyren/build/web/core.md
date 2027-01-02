@@ -72,7 +72,9 @@ Expect `1 0.625 42`, `55.5`, and `bounds`. In a browser, `await instantiate()` f
 * `Core` types the returned object: tuples are arrays in source order, records use field names, a sole unit input takes no argument, unit returns `undefined`, booleans use `boolean`, floats and integers `<= 32` bits use `number`, and 64-bit integers use `bigint`.
 * Fallible (`fail`) functions return `{ ok: true, value }` or `{ ok: false, error }`. Prelude failures set only `error.type`; user failures also set `error.value` (e.g., `table.choice([], 9)` returns `{ ok: false, error: { type: 'u32', value: 42 } }`). Traps throw.
 * Read-only slices accept array-like inputs (including typed arrays) and copy into the [host buffer](#choose-a-buffer-size) per call (accounting for all arguments and alignment padding; element integers must be 8, 16, 32, or 64 bits). Wrong shape throws `TypeError`; out-of-range integer or insufficient buffer throws `RangeError`.
-* Use the raw host for imported memory, mutable/nested loans, borrowed results, strings, fixed arrays, or packed-record slices. Unsupported signatures or a public function named `then` fail with `N38` under `--js`. Choose either `--js` or `--types`; add `--abi` to either to inspect the map (generated JS embeds it).
+* A loan of an argument and an array of numbers [stay in the host buffer](#keep-a-result-in-the-host-buffer).
+* A view that lost its bytes, as by `memory.grow`, has the length 0. It throws a `TypeError` and is not read as an empty slice.
+* Use the raw host for imported memory, mutable/nested loans, other borrowed results, strings, other fixed arrays, or packed-record slices. Unsupported signatures or a public function named `then` fail with `N38` under `--js`. Choose either `--js` or `--types`; add `--abi` to either to inspect the map (generated JS embeds it).
 
 ### Bind methods that use `this`
 
@@ -109,6 +111,58 @@ Expect `3 10` and `11`. `copyFrom(values, offset = 0)` copies once (element offs
 * [core.d.ts](core.d.ts) types element handles (e.g., `Slice<'u32'>`: exact integer width/signedness, `f32`, `f64`; `u64`/`i64` use `bigint`).
 * Handles are valid only inside the synchronous callback on that instance, expiring on return, throw, or first async suspension (never hold across `await`; access from a log callback or getter during an active call throws).
 * Nested reservations and copied arguments share remaining space with alignment padding without overwriting live slices; increase [`--host-buffer`](#choose-a-buffer-size) if needed.
+
+## Keep a result in the host buffer
+
+Most results are copied into JS values. Two kinds stay where they are, and the host checks
+who may use their bytes. [lent.lyr](../../../tests/compiler/wasm/core/lent.lyr) has both:
+
+```lyren
+let {pub} same : ref {r} (slice u32) -> ref {r} (slice u32) :=
+  | xs -> xs
+
+let {pub} swapped : slice u32 -> array u32 2 / fail bounds :=
+  | xs -> [xs[1], xs[0]]
+```
+
+```bash
+lent=tests/compiler/wasm/core/lent.lyr
+"$lyr" build --wasm-core --js "$lent" --out "$out/lent.wasm"
+(
+  cd "$out"
+  node --input-type=module <<'JS'
+import { readFile } from 'node:fs/promises'
+import { instantiate, withSlice } from './lent.js'
+const app = await instantiate({ wasm: await readFile('./lent.wasm') })
+const refused = use => { try { use() } catch (error) { console.log(error.message) } }
+withSlice(app, 'u32', 2, xs => withSlice(app, 'u32', 2, to => {
+  xs.copyFrom([10, 20])
+  const loan = app.same(xs)
+  refused(() => xs.set(0, 1))
+  console.log(loan.get(1))
+  loan.release()
+  xs.set(0, 1)
+  console.log(app.swapped(xs, to).value.get(1))
+  refused(() => app.swapped(xs, xs))
+}))
+JS
+)
+```
+
+Expect `Slice is still on loan`, `20`, `1` and `Result storage overlaps an input`.
+
+- **A loan.** A result `ref {r} (slice t)` is a `Loan`. Its source has to be a slice of
+  `withSlice` or another loan, since the copy of an array ends with the call. Each `ref`
+  argument with this element type can be the source, and none of these takes a write before
+  `release()`. A loan expires with the first of its slices, and a second release throws.
+- **Its range.** The host compares the address and the length that the call gives with the
+  slices it lent. A range that leaves all of them throws.
+- **An array.** A result `array t n` has one more argument, a slice of `withSlice` with the
+  length `n`. The call writes there and gives the same slice back. Storage that an input
+  reads or that is on loan throws before the call. After a failure its words have no
+  meaning.
+- **Elements.** `t` is a number with a [slice type](core.d.ts). A plain `slice t` as a result
+  names no source, so `--js` refuses it.
 
 ## Reuse the instance and the buffer
 
@@ -232,10 +286,11 @@ Outputs `[ 1.25, 7 ]`, `[ 1.25, 7 ]`, and `bounds` (raw results were `[1.25, 7]`
 | `params`, `results` | Wasm word types in call order (normalize single JS return to 1-element array; unit has no words). |
 | `inputs`, `ok` | Source arguments and success return; tuples/records have source-order `fields` (labeled fields carry `name`; named types may carry `declaration`). |
 | `type`, `columns` | Leaf type and word indices in `params`/`results` (`[]` for unit; `opaque` closures/sums give raw columns only). |
+| `count` | The length of an `array`. Its only word is an address. |
 | `tagColumn`, `okTag`, `errors` | Fallible exports only: compare `results[tagColumn]` to `okTag` to read `ok` or matching `errors[i].value`; ignore inactive columns. |
 | `returnArea` | Extra parameter at `column` taking a host-buffer address of `bytes` at `alignment`, disjoint from inputs. |
 
-A `slice` has two words with `units: ["bytes","elements"]`, optional `loan` (`ref`/`mut`), `alignment`, and `stride` (`base + i * stride`). Inside `element`, fields carry byte `offset` relative to parent; packed bit fields add `bitOffset` (from low bit) and `bitWidth` (tested in [abi.test.mjs](../../../tests/compiler/wasm/core/abi.test.mjs) with a padded record and two-byte color).
+A `slice` has two words with `units: ["bytes","elements"]`, optional `loan` (`ref`/`mut`), `alignment`, and `stride` (`base + i * stride`). An `array` has the last two and `count`. Inside `element`, fields carry byte `offset` relative to parent; packed bit fields add `bitOffset` (from low bit) and `bitWidth` (tested in [abi.test.mjs](../../../tests/compiler/wasm/core/abi.test.mjs) with a padded record and two-byte color).
 
 ## Temporary storage across calls
 

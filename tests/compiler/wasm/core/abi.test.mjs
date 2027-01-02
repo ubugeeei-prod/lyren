@@ -218,6 +218,8 @@ let {pub} empty : () -> () :=
   assert.equal(result[first.columns[0]], 123)
   assert.deepEqual(second.fields.map(f => result[f.columns[0]]), [7, 55.5])
   assert.deepEqual(map.pair.returnArea, { column: 1, bytes: 8, alignment: 4 })
+  assert.deepEqual(map.pair.ok, { type: 'array', columns: [0], count: 2, stride: 4,
+    alignment: 4, element: { type: 'u32' } })
   const args = [41]
   args[map.pair.returnArea.column] = base
   assert.equal(e.pair(...args), base)
