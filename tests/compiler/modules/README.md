@@ -33,6 +33,11 @@ not have, and has to end with exit 1. The calls with the last value of each type
 before it, and a run with these alone has to end well. The checker has to accept every
 source, also those that the writer refuses.
 
+The S0 driver allocates a `border.quartet`, writes through `mut quartet` and
+reads through `ref quartet`. Inputs `i` and `j` pass three and five bytes to
+`second`. Both must trap. The writer refuses a copy of the array at
+`read_copy` and refuses an alias for an array of wider elements at `words`.
+
 The border case checks that a borrowed slice with no fixed length goes
 straight to `ref_count`. The driver also checks the length required by
 `fixed_count`. Input `s` gives `tagged_count` a valid slice and an invalid

@@ -42,7 +42,8 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | A checked [refinement](../elaborate/transitions.md) | Its carrier. Public inputs and public aliases cannot require proof. |
 | `let c := mut (cursor …)` and `c.mode := v` in the same block | A local record and a fresh binding for each [field update](#local-field-updates). |
 | A sum | A sum with the same constructors. A private one with a payload of several words is a `new` product of the number of the constructor and a place for each payload, up to 16 words, and its constructors are functions. |
-| `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |
+| `ref (array u8 n)`, `mut (array u8 n)`, `slice u8` | `bytes`. A fixed length is checked on entry. |
+| An exported alias for `array u8 n` | An alias for `bytes`. Passing the array by value is refused because `bytes` does not copy. |
 | `slice.len`, `len` on octets | `size` |
 | `str.bytes "abc"` | An S0 [byte literal](../.x/spec/s0/README.md#byte-literals-in-revision-3) with the decoded UTF-8 bytes of a fixed string |
 | `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
