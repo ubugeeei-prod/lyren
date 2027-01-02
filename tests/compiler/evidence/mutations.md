@@ -161,6 +161,13 @@ The result uses none of the three arguments. In `22`–`24`, replace each in tur
 with `true` in the saved call or its prefix. Replay must still check all three
 and reject the change at `main` (`1, E38@229`).
 
+Higher cases `25` to `29` have a sum `main` that holds the opaque definition `o`.
+Case `25` is valid (`0, K`). The value of `o` is then a younger record, `main -> nat` in
+`26` and `main` in `27`. In `28` it stays older, but names `main` in front of its arrow.
+In `29` the type of `o` is a younger record. All four give `E38@33`, at `main`, since
+only the [order of the records](../../../lyren/compiler/dependent/trust.lyr) shows that
+`o` cannot mention the sum.
+
 ## Assumption ledgers
 
 [ledger.lyr](../../../lyren/compiler/dependent/tests/ledger.lyr) checks an allowed unit, mutates grant sets or reference events, and rechecks ([cross-checking dependencies](../../../lyren/compiler/dependent/trusted.md#cross-checking-dependencies), verified in [damaged.lyr](damaged.lyr)). Axioms `a`/`b` share a type; opaque `via` uses `a`; `both` needs `a, b`; `erased` passes `via` to `drop` (still requires `a`); `diamond` converges on `a`; `choose` has two level instances; `pick` needs two levels (`done` completes it). Cases `20–28` strip sets and direct refs (kernel still finds seals); `29` keeps the set to ensure logs cannot have gaps; `30` removes `boxed` and its level-0 instance from `mixed` (where `high` supplies grant + level 1); unit 1 shares an anonymous lemma between `uses` (needs `a`) and `free`. Case `31` checks a 400-decl sharing chain (`wide`/`v000` have `f a a`, only `wide` needs `b`) without propagating `b` or overflowing stack.

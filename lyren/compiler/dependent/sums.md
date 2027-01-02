@@ -42,6 +42,11 @@ and its second one takes it from `x` to `succ x`.
   The sum can be the whole payload, a component of a pair, the result of a
   [function](#functions-into-a-sum) or a parameter of [an older sum](#nested-types).
   Any other use, as in `tree -> nat`, is rejected (E58).
+- **Opaque definitions.** A payload and an index can name an
+  [opaque definition](README.md#opaque-definitions) at any place, since one that is
+  older than the sum cannot mention it. The sum as an input of an opaque function, as
+  in `into tree`, is rejected (E58). See the
+  [cases](../../.x/tests/evidence/sums/opaque.lyr).
 - **Induction.** The motive decides what `elim` is. One that gives a type for
   an element of a declared sum starts an induction over that sum. One that
   takes a path as well is [path induction](paths.md). Then follow one method

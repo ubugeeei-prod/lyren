@@ -51,6 +51,7 @@ Kernel-only code ([kernel.lyr](kernel.lyr), [kernel_paths.lyr](kernel_paths.lyr)
 | `call_scope`, `verify_input`, `replay`, `derive_step` | Call fn/arg/result match in scope; syntax-directed typing per term kind |
 | `verify_{side,overlap,line,map,equivalence,uniqueness}`, `scope_on`, `derive_{element,unglued}`, `verify_point(s)` | Box sides/overlaps, type lines, glued equivalences, elements, and ungluing on each face cell |
 | `extend_scope`, `assumption`, `verify_cells`, `verify_chain` | In-scope unique vars/levels/dims; opaque definitions verified prior to use |
+| `occurrence`, `precedes` | An older sum, or an older opaque definition whose value and type are older than itself, mentions no sum of the group; all unknown records count as occurrences |
 | `derive_{number,order,bound,operation,refuted,cases,recursion}`, `asks`, `derive_codomain`, `step_spine` | Naturals, order proofs/refutations, effect rows (no row on call result), bool/nat elim |
 | `verify_{scope,binding,written,argument,call,lookup,context,scale,demand,occurrence,usage}`, `switch_scope`, `enter_levels`, `fresh_key`, `assigned`, `visit_*`, `require_visit` | Lexical scopes, level copies, written quantities, arg/call bindings, required child visits, lookups, multipliers, usage counts/occurrences |
 | `verify_sum`, `derive_induction` | Sum well-formedness (no param usage), induction motives and constructor methods |
