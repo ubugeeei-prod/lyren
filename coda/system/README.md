@@ -31,6 +31,8 @@ built.
 | `threads` | `must_fit` | Refuse a module with [threads](#threads) that the system cannot start |
 | | `spawn`, `join` | Write a call of the routine that starts a thread or waits for one |
 | | `open_streams`, `guard_streams` | What the streams of [aarch64](../arch/aarch64/README.md#memory-and-streams) need around their routines |
+| `devices` | `must_fit` | Refuse a module with a [mapping](#devices) that the system has no place for |
+| | `instruction` | Write an access to a device |
 
 A system asks the processor in turn. `arch/x64/linux.lyr` is what Linux has to know about
 x86-64, `arch/x64/windows.lyr` is the same for Windows, and `arch/aarch64/macos.lyr` for macOS
@@ -396,7 +398,8 @@ program leaves is its memory.
 memory are, how large they are, and how many bytes the stack gets if the caller of the lowerer
 [asks for no other size](../machine/README.md#the-size-of-the-stack). The one here is the
 MPS2 board of Arm that QEMU calls `mps2-an385`. For another board change these five
-numbers. A module that needs more than the board has is refused.
+numbers. A module that needs more than the board has is refused. Two more numbers say where
+its [devices](#devices) are.
 
 The [memory](board/regions.lyr) has three parts, the lowest one first:
 
@@ -414,7 +417,7 @@ eight. It is the first thing that a program writes, and the last one:
 | --- | --- |
 | 1 | The program runs |
 | 2 | `main` returned |
-| 3 | A trap |
+| 3 | A trap, or a [device](#devices) that did not answer |
 | 4 | Out of units |
 | 5 | The stack is full |
 | 6 | The processor found a fault. No module leads to this, so it is a mistake of Coda or of the board |
@@ -427,13 +430,29 @@ The [file](board/object.lyr) has one part for the flash, with the table of the p
 in front of the code. The start data is in that part too. If it is larger than the flash,
 the module is an `unsupported size for this board`. [start.lyr](board/start.lyr) puts
 steps of the module `board` of the processor together, as Linux does. All faults have one
-handler, which writes 6. A program never lets an interrupt in.
+handler, which writes 6, or 3 for a fault at a device. A program never lets an interrupt in.
 
 The code compares each frame with the limit of the stack before it writes, also in a module
 with a `room`, so an overflow ends with 5. The stack is at the lower end of the memory. If that test were wrong, most
 boards would find an access below their memory and end with 6.
 
 [Chapter 36](../../lyren/.x/spec/36-freestanding.md) asks for more than this. There is no
-image without the header of ELF, no map of the addresses, no handler of a program's own for
-an interrupt, and no access to the devices of a board. A descriptor is a file of Coda, and
-a profile cannot choose another one yet.
+image without the header of ELF, no map of the addresses, and no handler of a program's own
+for an interrupt. A descriptor is a file of Coda, and a profile cannot choose another one
+yet.
+
+### Devices
+
+A board is the only system here whose programs reach devices. A module names their registers
+with [mappings](../graph/wire.md#device-mappings). [devices.lyr](board/devices.lyr) refuses a
+mapping that is not between `devices` and `device_end` of the descriptor, with the line
+`unsupported device for this board`. On a Cortex-M3 these are the first 32 MiB of the
+addresses for devices, from 0x40000000. Behind them each address stands for one bit, and a
+store there would also read. The registers of the processor itself are not in that range, so
+no module can change how its program runs.
+
+The lowerer does not know which devices a board has. An access to an address where none is
+ends with 3. [The processor](../arch/thumbv7m/README.md#devices) says what an access becomes.
+
+The other systems let no program reach a device, so they refuse a module with a mapping, with
+the line `unsupported profile`. A system says so in its file `devices.lyr`.

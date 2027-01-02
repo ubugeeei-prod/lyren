@@ -102,7 +102,9 @@ NAME | MODULE | REQUEST | END
 [refused.txt](refused.txt) has modules that the lowerer refuses, and the line that says
 why. A request of a system is refused by its name, and so is a module that does not fit
 the board. The lowerer is the one without a mailbox, `plain`, or one for a small board,
-`small`. With `direct` a module goes to `plain` with its words of 64 bits.
+`small`. With `direct` a module goes to `plain` with its words of 64 bits, and with `narrow`
+that pass is the tool that refuses it. The module `devices EDIT` is the text of the
+[devices](#devices) with the change `OLD => NEW`.
 
 ```text
 NAME | MODULE | REQUEST | LOWERER | LINE
@@ -123,6 +125,41 @@ cannot be part of it.
 
 ```text
 NAME | OLD => NEW | MODULE | REQUEST
+```
+
+## Devices
+
+[devices.lyr](devices.lyr) runs the functions of [devices.coda](text/devices.coda), whose
+mappings have registers of devices that the emulator has: a timer, a serial port, the lights
+of the board and the number that says which board it is. QEMU can write a line for each
+access that reaches a device, with the address, the size and the value. So the emulator is the
+witness here and not the program.
+
+```text
+NAME | REQUEST | ANSWER
+```
+
+In [devices.txt](devices.txt) ANSWER is the end of the run and then each access, as the
+[interpreter](../../../../coda/graph/wire.md#in-the-interpreter) writes them. The board has to
+do exactly that, before the passes and behind them. Then the interpreter gets the bytes of this
+line as its replies and has to give the same answer. Two mappings have addresses without a
+device. The emulator has no line for an access there, so the suite looks for the address in
+the register where the processor says why it stopped.
+
+[wrong_devices.txt](wrong_devices.txt) puts mistakes into the accesses, as `NAME | OLD => NEW |
+REQUEST`. The accesses, the end or the output have to change.
+
+The emulator makes each access at once, and a store never waits in a buffer. So no run here
+shows that a [barrier](../../../../coda/arch/thumbv7m/README.md#devices) is missing or what the
+buffer would do. The suite looks for both in another way: each access in the code has to
+stand between two `dmb`, and the program has to set the register for the buffer.
+
+To see the accesses of one program, with `program.elf` from the
+[processor](../../../../coda/arch/thumbv7m/README.md#programs):
+
+```sh
+qemu-system-arm -M mps2-an385 -display none -kernel program.elf \
+  -trace 'memory_region_ops_*'
 ```
 
 ## A full stack

@@ -294,7 +294,7 @@ These lines are no verdict about a module:
 
 | Answer | Reason |
 | --- | --- |
-| `unsupported profile` | A module with [F4](roots.md) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, one with a [device mapping](#device-mappings) for each tool but these and `optimize`, and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
+| `unsupported profile` | A module with [F4](roots.md) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, one with a [device mapping](#device-mappings) for each tool but these, `optimize`, `narrow` and [`thumbv7m_board`](#on-a-board), and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
 | `unsupported feature` | A feature with a right name that the graph does not have |
 | `unsupported export` | An export for C. The graph has no such form |
 | `unsupported import` | A service for the environment, or a name for WebAssembly with other characters than printable ASCII without `"` and `\` |
@@ -314,9 +314,9 @@ A [mapping](../.x/spec/types.md#22-device-mappings) says where the registers of 
 and `vld` and `vst` are the only accesses to them. [devices.lyr](devices.lyr) has the table,
 [device_code.lyr](device_code.lyr) the cells of the two instructions and
 [device_rules.lyr](device_rules.lyr) their rules in the graph. `verify`, `evaluate`, `coda_asm`,
-`coda_dis` and [`optimize`](#in-the-passes) take them. Every other tool ends with
-`unsupported profile` once the reader has found no fault, also if nothing uses the mapping,
-since it has nowhere to name the device.
+`coda_dis` and [`optimize`](#in-the-passes) take them, and so do `narrow` and the lowerer for
+a [board](#on-a-board). Every other tool ends with `unsupported profile` once the reader has
+found no fault, also if nothing uses the mapping, since it has nowhere to name the device.
 
 These faults of a mapping are D8, at the field if one alone is wrong, else at the entry:
 
@@ -347,6 +347,14 @@ pass of `optimize` keeps them all, in their order and with their bytes:
 A pass can change the two operands, but never the mapping, the width or the constant offset.
 So what the mapping permits in front of a pass it permits behind it, and the
 [log](memo.md#what-it-remembers) needs no mapping in its keys.
+
+### On a board
+
+`thumbv7m_board` makes each access a [single load or store](../arch/thumbv7m/README.md#devices)
+at the address that the mapping states. The [board](../system/README.md#devices) says which
+addresses may have a device, and a mapping elsewhere is an `unsupported device for this board`.
+[narrow](halves.md#what-stays) comes before it and keeps the accesses. Both refuse one of 64
+bits with `unsupported i64`, as the processor would need two for it.
 
 ### In the interpreter
 
