@@ -44,7 +44,10 @@ and reused across updates.
 
 In [seven library workloads](../.x/bench/std/README.md#seven-library-workloads-on-2-january-2027)
 on the same host, stable sorting and binary search took 6.33 and 4.98 times
-the Rust time. Compare the generated key comparisons and the search loop.
+the Rust time. On 3 January 2027, [matching the algorithms](../.x/bench/std/probes.md)
+brought these ratios to 1.03 and 2.11 on the M2 Max. The insertion loop
+compares keys directly. Investigate how much data each rotation moves and
+keep predictable queries in the search controls.
 
 The [order of the steps](../coda/optimizations/order.md) lists the gaps. When a float
 is read only for comparison, [a covering write](../tests/compiler/coda/graph/forward.md#a-comparison-through-memory)

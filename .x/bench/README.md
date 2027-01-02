@@ -59,6 +59,8 @@ two counters with the scanner, JSON reader and JSON Pointer lookup.
 [Are We Fast Yet](awfy/README.md) compares compilers by the same 12 programs in each language.
 On 3 January 2027 the [NBody and Bounce profile](awfy/bodies.md) separated
 startup from repeated work and counted the instructions on each loop path.
+The [key comparison study](std/probes.md) on the same day measured
+stable sorting and binary search with matching probes in Rust and Lyren.
 On 3 January 2027, [comparisons through memory](float_stores.md) cut
 the Wasm size of nine functions from 613 to 567 bytes. The same page
 measures the compiler pass and checks when the bits must remain visible.

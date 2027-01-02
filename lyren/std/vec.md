@@ -193,6 +193,8 @@ compared. No sort can always do with less than 19,053 comparisons.
   moves to 10 on retry, behind all ten earlier boxes of its key.
   Sorting in place moves items more often than merging into a second vec would.
   [Speed](core.md#speed) has the times of both.
+  The [comparison counts](../../.x/bench/std/probes.md#check-the-work)
+  separate insertion from merging for half a million records.
 - A loop asks for the length once a round, since each index needs a guard. `search`
   halves its range twice in a round, and `retain` and `dedup` move no item before the
   first one that goes. `dedup` compares each new item with the last one kept.
@@ -257,6 +259,10 @@ items. It still probes the upper midpoint and finally checks the candidate for
 equality. For example, in the 17-item [test](../../tests/stdlib/vecs/search.lyr)
 the gap query compares indices 8, 13, 11, 12 and 12. The last comparison is
 observable. Another query fails on the third comparison, at index 6.
+
+[Selecting the interval](../../.x/bench/std/probes.md#binary-search)
+after a single probe preserved those calls. On an M2 Max it helped
+random queries but made six more predictable workloads slower.
 
 On an Apple M5 with macOS 26.6.2, the same build command above ran with
 `fd22e759af` and with this change, both through Coda. The numbers are
