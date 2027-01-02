@@ -1,0 +1,165 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.std.proof.numbers.(back, chained, remainder)
+let env.cases.(void)
+let env.divisors.(prime, image)
+let env.powers.(pow, modulo, modulo_times)
+let env.orders.(unity)
+let env.schnorr.(
+  extract, just_one, answers, accepts, simulated, turned, is_sound, is_simulated,
+)
+
+// The ring signatures of Abe, Ohkubo and Suzuki on the keys of schnorr.lyr, which the
+// ring signatures of Monero extend. The members 0 to k - 1 of a ring have the keys y i,
+// and one of them signs for all of them. Each member turns the challenge before them
+// and their answer into the first message that goes with both, and the hash of it is
+// the challenge after them. The verifier accepts if the challenge after the last
+// member is the first one again. The hash h takes the remainder modulo p of the first
+// message, and it stands for the hash of the message, the ring and that remainder.
+
+// The challenge after member i if e is the one before them.
+let {pub} after :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> nat ->
+    nat :=
+  | p n g h y s i e -> h (remainder (simulated n g (y i) e (s i)) p)
+
+// The challenge before member i if the ring starts with the challenge c.
+let {pub} ring :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> nat ->
+    nat :=
+  | p n g h y s c i -> elim (| (i : nat) -> nat) c (after p n g h y s) i
+
+// The first message of member i, whose hash is the challenge after them.
+let {pub} message :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> nat ->
+    nat :=
+  | p n g h y s c i -> simulated n g (y i) (ring p n g h y s c i) (s i)
+
+// The verifier accepts the signature c, s of the ring of k members with the keys y.
+let {pub} verifies :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> nat -> nat -> (nat -> nat) ->
+    type 0 :=
+  | p n g h y k c s -> ring p n g h y s c k = c
+
+// The keys or the answers of the members from a on.
+let {pub} onward : nat -> (nat -> nat) -> nat -> nat :=
+  | a f t -> f (a + t)
+
+// The ring from member a on starts with the challenge before a.
+let {pub} shifted :
+  ∀ (p n g : nat) (h y s : nat -> nat) (c a i : nat) ->
+    ring p n g h y s c (a + i)
+      = ring p n g h (onward a y) (onward a s) (ring p n g h y s c a) i :=
+  opaque
+    | p n g h y s c a ->
+      elim (
+        | (i : nat) ->
+          ring p n g h y s c (a + i)
+            = ring p n g h (onward a y) (onward a s) (ring p n g h y s c a) i
+      ) refl (| i q -> image (after p n g h y s (a + i)) q)
+
+// Member j of a ring of j + 1 + u members draws r and the answers s i of the others.
+// The hash of g ^ r is the challenge after j, and the ring from there to its end gives
+// the challenge c of the signature. The ring from c on gives the challenge before j,
+// which j answers with the secret as in schnorr.lyr.
+let {pub} signed :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> nat ->
+    nat -> nat :=
+  | p n g h y s r j u ->
+    ring p n g h (onward (j + 1) y) (onward (j + 1) s) (h (remainder (pow g r) p)) u
+
+// The ring after j with the hash of z.
+let closed :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> nat ->
+    nat -> nat :=
+  | p n g h y s j u z -> ring p n g h (onward (j + 1) y) (onward (j + 1) s) (h z) u
+
+// The signature of each member with the secret of their key passes. The first message
+// of j is g ^ r again.
+let {pub} signs :
+  ∀ (p n g : nat) (h y s : nat -> nat) (x r j u : nat) ->
+    1 ≤ p -> unity p g (n + 1) -> modulo p (pow g x) (y j) ->
+    answers n x (ring p n g h y s (signed p n g h y s r j u) j) r (s j) ->
+    verifies p n g h y (j + 1 + u) (signed p n g h y s r j u) s := opaque
+      | p n g h y s x r j u o k e a ->
+        chained (shifted p n g h y s (signed p n g h y s r j u) (j + 1) u) (
+          image (closed p n g h y s j u) (
+            back (
+              (
+                is_simulated p n g (y j) o k x (
+                  ring p n g h y s (signed p n g h y s r j u) j
+                ) (s j) e
+              ).1 r a
+            )
+          )
+        )
+
+// The signature does not tell who signed. Each member j with the secret of their key
+// could have made each signature that passes: exactly one r below n + 1 gives the
+// answer s j to the challenge before j, and with it the signature of j is c. So if the
+// signer draws r and the other answers uniformly, each member gives each signature with
+// the same probability.
+let {pub} ambiguous :
+  ∀ (p n g : nat) (h y s : nat -> nat) (x c j u : nat) ->
+    1 ≤ p -> unity p g (n + 1) -> modulo p (pow g x) (y j) ->
+    verifies p n g h y (j + 1 + u) c s ->
+    (
+      just_one n (| r -> answers n x (ring p n g h y s c j) r (s j)),
+      ∀ (r : nat) ->
+        answers n x (ring p n g h y s c j) r (s j) -> signed p n g h y s r j u = c,
+    ) :=
+  opaque
+    | p n g h y s x c j u o k e v -> (
+      (is_simulated p n g (y j) o k x (ring p n g h y s c j) (s j) e).0,
+      | r a ->
+        chained (
+          image (closed p n g h y s j u) (
+            (is_simulated p n g (y j) o k x (ring p n g h y s c j) (s j) e).1 r a
+          )
+        ) (chained (back (shifted p n g h y s c (j + 1) u)) v),
+    )
+
+// Each member gives a transcript that the verifier of schnorr.lyr accepts: their first
+// message, the challenge before them and their answer.
+let {pub} link :
+  ∀ (p n g : nat) (h y s : nat -> nat) (c i : nat) ->
+    1 ≤ p -> unity p (y i) (n + 1) ->
+    accepts p g (y i) (message p n g h y s c i) (ring p n g h y s c i) (s i) := opaque
+      | p n g h y s c i o k -> turned p n g (y i) (ring p n g h y s c i) (s i) o k
+
+// Two signatures for one ring that give member i one first message modulo p but two
+// challenges give the secret of i. The forking lemma of Pointcheval and Stern gets them
+// from a forger by a second run with other hashes after the query that closed the ring.
+let {pub} forked :
+  ∀ (p n g : nat) (h y s z : nat -> nat) (c d i : nat) ->
+    1 ≤ p -> prime (n + 1) -> unity p g (n + 1) -> unity p (y i) (n + 1) ->
+    modulo p (message p n g h y s c i) (message p n g h y z d i) ->
+    (modulo (n + 1) (ring p n g h y s c i) (ring p n g h y z d i) -> void) ->
+    modulo p (
+      pow g (extract n (ring p n g h y s c i) (s i) (ring p n g h y z d i) (z i))
+    ) (y i) :=
+  opaque
+    | p n g h y s z c d i o q u k m no ->
+      is_sound p n g (y i) o q u k (
+        message p n g h y s c i
+      ) (ring p n g h y s c i) (s i) (ring p n g h y z d i) (z i) (
+        link p n g h y s c i o k
+      ) (
+        chained (link p n g h y z d i o k) (
+          back (
+            modulo_times p (message p n g h y s c i) (message p n g h y z d i) (
+              pow (y i) (ring p n g h y z d i)
+            ) o m
+          )
+        )
+      ) no
+
+// A hash that does not depend on the first message lets anybody sign for each ring
+// with the challenge 0, without any secret.
+let {pub} constant_forges :
+  ∀ (p n g : nat) (y s : nat -> nat) (k : nat) ->
+    verifies p n g (| (z : nat) -> 0) y (k + 1) 0 s :=
+  | p n g y s k -> refl
