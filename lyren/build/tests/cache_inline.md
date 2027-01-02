@@ -214,7 +214,7 @@ In the [relocation proof](../../../tests/dependent/cache_relocation.lyr),
 widths and never exceeds the original position. Twice the raw instruction
 count must fit in a u32 so the intermediate addition fits too. Both
 [C0](../../bootstrap/c0/core/layout.lyr) and
-[wide C0](../../bootstrap/c0/core/layout_wide.lyr) have lower limits.
+[wide C0](../../bootstrap/c0/core/layout.wide.lyr) have lower limits.
 
 Given room for the raw image, `write_exact` derives the destination byte
 offset from the u32 expressions in `move_code`. The `unread` proof bounds

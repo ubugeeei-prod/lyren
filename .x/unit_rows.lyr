@@ -20,8 +20,8 @@ let main : u32 -> u32 :=
 
 let unit_rows : u32 -> u32 -> u32 :=
   | work dir -> (
-    let counter   := instruction_counter work dir "layout.lyr\t" "c0-count";
-    let wide      := instruction_counter work dir "layout_wide.lyr\t" "c0-count-wide";
+    let counter   := instruction_counter work dir (core_inputs 0) "c0-count";
+    let wide      := instruction_counter work dir (wide_inputs 0) "c0-count-wide";
     let compiler  := source_row counter "c0_wide" "tool" (c0_wide_paths 0);
     let binder    := source_row wide    "bind"    "wide" (binder_unit   0);
     let linker    := source_row counter "link"    "tool" (linker_unit   0);
@@ -35,14 +35,14 @@ let unit_rows : u32 -> u32 -> u32 :=
     let formatter := unit_row wide (literal "fmt_next") (literal "wide") layout;
     let editors   := cat lsp next editor;
     let tools     := cat filters editors (append formatter lyr);
-    cat tools (inspector_rows wide 0) (harness_rows counter wide)
+    cat tools (inspector_rows wide 0) (harness_rows wide)
   )
 
 // .x/c0_count.lyr prints the counts that C0 checks against the limits of
 // the layout it is built with.
-let instruction_counter : u32 -> u32 -> bytes -> bytes -> u32 :=
-  | work dir layout name -> (
-    let paths := append (core_laid layout) (literal "\t.x/c0_count.lyr");
+let instruction_counter : u32 -> u32 -> u32 -> bytes -> u32 :=
+  | work dir core name -> (
+    let paths := append core (literal "\t.x/c0_count.lyr");
     let image := compile_sources dir name paths;
     let _     := install_image work name image (under dir "filter");
     under work name
@@ -94,9 +94,10 @@ let inspector_rows : u32 -> u32 -> u32 :=
       append row (inspector_rows counter (i + 1))
     )
 
-// Bind these units exactly as .github/workflows/check.yml does.
-let harness_rows : u32 -> u32 -> u32 :=
-  | counter wide -> (
+// Bind these units exactly as .github/workflows/check.yml does, with the binder of the
+// first stage.
+let harness_rows : u32 -> u32 :=
+  | wide -> (
     let host          := literal ".x/native_host.lyr\t";
     let builder       := literal ".x/build_steps.lyr\t.x/workspace.lyr\t";
     let tests         := literal "lyren/build/tests/";
@@ -105,26 +106,15 @@ let harness_rows : u32 -> u32 -> u32 :=
     let third         := cat tests (literal "filter_io.lyr\t") tests;
     let suites        := cat first second (append third (literal "workspace.lyr"));
     let fixture_paths := cat host builder suites;
-    let fixtures      := fixture_row counter fixture_paths;
+    let fixtures      := process_row wide "fixtures" "wide" fixture_paths;
     let evidence      := literal ".x/report.lyr\t.x/evidence.lyr\t";
     let reports       := append evidence (literal ".x/corpus.lyr\t.x/replay.lyr\t");
     let middle        := literal ".x/standalone.lyr\t.x/resources.lyr\t.x/probes.lyr";
     let probes_paths  := cat host reports middle;
-    let probes        := process_row counter "probes" "harness" probes_paths;
-    // The joined CLI and WASI harnesses exceed the small layout. Count them with the
-    // binder's layout.
-    let cli_paths  := append host (literal ".x/ci/cli.files");
-    let cli        := process_row wide "cli" "wide" cli_paths;
-    let wasi_paths := append host (literal ".x/ci/wasi.files");
-    let wasi       := process_row wide "wasi" "wide" wasi_paths;
+    let probes        := process_row wide "probes" "wide" probes_paths;
+    let cli_paths     := append host (literal ".x/ci/cli.files");
+    let cli           := process_row wide "cli" "wide" cli_paths;
+    let wasi_paths    := append host (literal ".x/ci/wasi.files");
+    let wasi          := process_row wide "wasi" "wide" wasi_paths;
     cat (append fixtures probes) cli wasi
-  )
-
-// Measure the exact input of the first binder. Its small layout needs
-// the same condensed text here and in the bootstrap job.
-let fixture_row : u32 -> u32 -> u32 :=
-  | counter paths -> (
-    let dense := literal "bash\t-c\tsource .x/first_stage.sh && dense";
-    let text  := unit_text (append (process_sources 0) paths);
-    unit_row counter (literal "fixtures") (literal "harness") (run_filter dense text)
   )

@@ -83,21 +83,18 @@ modules. The runner uses that root as its working directory.
 set -eo pipefail
 work=$(mktemp -d)
 bash .x/first_stage.sh "$work"
-source .x/first_stage.sh
 {
   bash .x/join.sh -- tests/corpus/programs.lyr
   bash .x/join.sh lyren/lsp/{common,json}.lyr .x/audit.lyr \
     tests/corpus/{compare,request,verify}.lyr \
     lyren/.x/runner/legacy/{cases,ids,rows}.lyr tests/corpus/run.lyr
-} | dense | "$work/bind" | "$work/link" > "$work/runner"
+} | "$work/bind" | "$work/link" > "$work/runner"
 chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
 ```
 
 The first join leaves the module with the native imports open. The second
-appends the older sources in one scope. Like the binder itself, this unit
-uses `dense` to fit the first C0's 122,879-byte limit. Keep strings on one
-physical line in the joined S0.
+appends the older sources in one scope.
 
 Every run first writes `$work/rows`: the manifest, then the rows of the
 [legacy cases](../../lyren/.x/runner/legacy/README.md) that left it,

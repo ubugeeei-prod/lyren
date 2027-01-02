@@ -5,6 +5,8 @@
 #
 #     bash .x/first_stage.sh DIR
 #
+# C0 is the plain one and the binder has the wide limits, so it binds longer units.
+#
 # .x/boot.sh takes the functions and makes its own binder and linker.
 #
 # The seed does not recognize the helper functions that C0 writes today. What it
@@ -22,7 +24,7 @@
 # could take it too, see first_lowerer in tests/compiler/schedule.lyr. It could also
 # lower programs that ask for `env.memory`, such as the linker, which this seed
 # refuses.
-c=lyren/bootstrap/c0/core
+c=lyren/bootstrap/c0
 n=lyren/compiler/backends/native
 linux_seed=lyren/bootstrap/b0/native/linux0.static
 join() { bash .x/join.sh "$@"; }
@@ -70,11 +72,11 @@ refused() {
 first_pair() {
     first_program "$1/lower" "$2" "$3" &&
         first_program "$1/lower" "$1/lower" "$3" &&
-        first_program "$1/c0" "$1/lower" "$c/compiler.b0"
+        first_program "$1/c0" "$1/lower" "$c/core/compiler.b0"
 }
 
 first_lower_image() {
-    first_program "$1/seeded" "$2" "$c/compiler.b0"
+    first_program "$1/seeded" "$2" "$c/core/compiler.b0"
     first_image "$1/lower" "$1/seeded"
 }
 
@@ -97,16 +99,12 @@ first_tools() {
     first_image "$w/filter" "$w/c0"
     first_program "$w/filter" "$w/lower" "$w/filter.b0"
     first_program "$w/filter" "$w/filter" "$w/filter.b0"
-    first_program "$w/c0" "$w/filter" "$c/compiler.b0"
+    first_program "$w/c0" "$w/filter" "$c/core/compiler.b0"
     rm "$w"/{lower,filter}.b0 "$w/seeded"
 }
 
-# The text of C0 with the limits $1 and these files behind it.
-compiler() {
-    join "$c/$1.lyr" \
-        "$c"/{lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-        "${@:2}"
-}
+# The text of C0, which is core or wide, with these files behind it.
+compiler() { join "$c/$1.files" "${@:2}"; }
 
 binder() { compiler "$1" "$n/process_entry.lyr" "${@:2}"; }
 
@@ -134,7 +132,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     w=$1
     first_units "$w"
     first_tools "$w"
-    binder layout | dense > "$w/bind.lyr"
+    binder wide | dense > "$w/bind.lyr"
     first_linker > "$w/link.lyr"
     for name in bind link; do
         first_image "$w/$name" "$w/c0"

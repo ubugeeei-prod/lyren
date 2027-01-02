@@ -1,382 +1,184 @@
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(bytes)
+// Read the headers of all declarations before any body, so a body can use what stands
+// below it. predeclare comes first and makes the names of the sums.
+let env.core.(
+  array.(slice),
+  arith.(mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
 
-// Tokens are (kind, literal, byte offset). Scan headers before bodies.
-let position : bytes -> u32 :=
-  | b -> word b at_cursor
+let env.deps.bootstrap.c0.core.(
+  annotations.(arrows, clause_types, payload_type, ty),
+  arena.(
+    at_token, expect, fail, is_sum_decl, move_to, peek, position, put_word, take, word,
+  ),
+  clauses.(collect, matrix),
+  layout.(at_cursor, at_open, binding_rows, symbol_rows),
+  locals.(restore),
+  patterns.(literal_head),
+  types.(width),
+)
 
-let peek : bytes -> u32 :=
-  | b -> word b (position b)
-
-let take : bytes -> u32 :=
-  | b -> (
-    let p       := position b;
-    let advance := match word b p = 0 with
-      | true  -> p
-      | false -> save b at_cursor (p + 12);
-    word b p
-  )
-
-let fail : bytes -> u32 -> u32 :=
-  | b reason -> (
-    let cursor := position b;
-    reject reason (word b (cursor + 8))
-  )
-
-let expect : bytes -> u32 -> u32 :=
-  | b want -> match peek b = want with
-    | true  -> take b
-    | false -> fail b 10
-
-let equal_type : bytes -> u32 -> u32 -> u32 :=
-  | b a c -> (
-    let t := joined b a c;
-    match t with
-      | 0 -> fail b 11
-      | _ -> t
-  )
-
-// The type that serves both, or zero. An empty list has items of type 4,
-// so it joins every list, also inside a product.
-let joined : bytes -> u32 -> u32 -> u32 :=
-  | b a c -> match true with
-    | _ when a = c      -> a
-    | _ when is_list a  -> joined_lists    b a c
-    | _ when interned a -> joined_products b a c
-    | _                 -> 0
-
-let joined_lists : bytes -> u32 -> u32 -> u32 :=
-  | b a c -> match list_item b c with
-    | 0 -> 0
-    | 4 -> a
-    | _ when list_item b a = 4 -> c
-    | _ -> (
-      let item := joined b (list_item b a) (list_item b c);
-      match item with
-        | 0 -> 0
-        | _ -> list_type b item
-    )
-
-let joined_products : bytes -> u32 -> u32 -> u32 :=
-  | b a c -> match true with
-    | _ when interned c -> (
-      let head := joined b (word b a) (word b c);
-      let rest := joined b (word b (a + 4)) (word b (c + 4));
-      match head with
-        | 0 -> 0
-        | _ -> match rest with
-          | 0 -> 0
-          | _ -> pair (b, head, rest)
-    )
-    | _                 -> 0
-
-let interned : u32 -> bool :=
-  | t -> t - product_rows < product_room
-
-// A list is a tag word and the address of a record, zero for the empty
-// list, with the words of the first item and the rest. The list type is the
-// offset of the interned product of bytes and the item plus list_types.
-let {pub} is_list : u32 -> bool :=
-  | t -> t - list_types < curried_types
-
-let list_type : bytes -> u32 -> u32 :=
-  | b item -> list_types + pair (b, 2, item)
-
-// The type of a list's items, zero for a type that is no list.
-let {pub} list_item : bytes -> u32 -> u32 :=
-  | b t -> match true with
-    | _ when is_list t -> word b (t - list_types + 4)
-    | _                -> 0
-
-// The width of a type is not known where a list in it holds it.
-let list_record : bytes -> u32 -> u32 :=
-  | b t -> 2 + width (b, list_item b t)
-
-// 1 u32, 2 bytes, 3 bool, 5 (). Products intern ordered children, not widths.
-// Add curried_types to a pair offset for successive inputs with that layout.
-let {pub} curried : u32 -> bool :=
-  | t -> t - curried_types < curried_types
-
-// A partial points at the local let token. Its slots hold the prefix.
-let {pub} partial : u32 -> bool :=
-  | t -> t - token_rows < token_room
-
-// A labeled field interns as the pair of its label, which is the row of a
-// name, and its type. So the labels of a product are part of its identity,
-// and they take no words.
-let {pub} is_label : u32 -> bool :=
-  | t -> t - symbol_rows < symbol_end - symbol_rows
-
-let width : (bytes, u32) -> u32 :=
-  | (b, t) -> match t with
-    | 2                 -> 2
-    | _ when t < 4      -> 1
-    | _ when t < 6      -> 0
-    | _ when nominal t  -> word b (t - 2147483648 + 20)
-    | _ when is_list t  -> 2
-    | _ when wrapped t  -> word b (t - 1073741824 + 20)
-    | _ when is_label t -> 0
-    | _ when partial t -> (
-      let id   := word b (t  + 4);
-      let full := word b (id + 8);
-      width (b, full) - width (b, word b (t + 28))
-    )
-    | _                -> word b (t % curried_types + 8)
-
-let find_pair : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b a c step -> (
-    let hash := a * 131 + c * 17;
-    let slot := product_rows + (hash + step) % 2048 * 12;
-    let left := word b slot;
-    match left = 0 with
-      | true  -> (
-        let _ := save b slot a;
-        let _ := save b (slot + 4) c;
-        remeasure b slot
-      )
-      | false -> (
-        let hit := match left = a with
-          | true  -> word b (slot + 4) = c
-          | false -> false;
-        match hit with
-          | true  -> remeasure b slot
-          | false -> match step < 2047 with
-            | true  -> find_pair b a c (step + 1)
-            | false -> fail b 12
-      )
-  )
-
-// Store the width of the product in this row. A list inside a type makes the
-// product of its records before the width of that type is known. So each use of a
-// product measures it again.
-let remeasure : bytes -> u32 -> u32 :=
-  | b row -> (
-    let count := width (b, word b row) + width (b, word b (row + 4));
-    let valid := match count < 63 with
-      | true  -> 0
-      | false -> fail b 16;
-    let _ := save b (row + 8) count;
-    row
-  )
-
-let pair : (bytes, u32, u32) -> u32 :=
-  | (b, a, c) -> find_pair b a c 0
-
-let is_field : bytes -> u32 -> bool :=
-  | b t -> match simple_type t with
-    | true  -> false
-    | false -> is_label (word b t)
-
-// Whether a label and its mark come next: a colon in a type, := in a value
-// or a pattern.
-let label_waits : bytes -> u32 -> bool :=
-  | b mark -> label_at b (position b) mark
-
-let label_at : bytes -> u32 -> u32 -> bool :=
-  | b p mark -> match true with
-    | _ when is_label (word b p) -> word b (p + 12) = mark
-    | _                          -> false
-
-// The label that comes next, or zero. Linking modules leaves the name that
-// a label has in the module of its type in the token.
-let next_label : bytes -> u32 -> u32 :=
-  | b mark -> match true with
-    | _ when label_waits b mark -> (
-      let resolved := word b (position b + 4);
-      match resolved with
-        | 0 -> peek b
-        | _ -> resolved
-    )
-    | _                         -> 0
-
-// Take a label with its mark. Zero is a positional component.
-let field_label : bytes -> u32 -> u32 :=
-  | b mark -> (
-    let name := next_label b mark;
-    let _    := match name with
-      | 0 -> 0
-      | _ -> (let _ := take b; take b);
-    name
-  )
-
-// The label of a component's type, or zero.
-let label_of : bytes -> u32 -> u32 :=
-  | b t -> match true with
-    | _ when is_field b t -> word b t
-    | _                   -> 0
-
-let has_label : bytes -> u32 -> u32 -> bool :=
-  | b name t -> match simple_type t with
-    | true  -> false
-    | false -> (
-      let head := word b t;
-      match true with
-        | _ when head = name        -> true
-        | _ when is_label head      -> false
-        | _ when simple_type head   -> has_label b name (word b (t + 4))
-        | _ when word b head = name -> true
-        | _                         -> has_label b name (word b (t + 4))
-    )
-
-// Read the components of a type, or of a value when mark is :=, each with
-// an optional label. A label alone still needs its comma, and a comma may
-// follow the last labeled field. A repeated label is E15 at the first.
-let components : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b mark depth n -> (
-    let bound := match n < 62 with
-      | true  -> 0
-      | false -> fail b 16;
-    let place := position b;
-    let name  := field_label b mark;
-    let t     := match mark with
-      | 58 -> field_type b name
-      | _  -> expr b depth false;
-    let item := match name with
-      | 0 -> t
-      | _ -> pair (b, name, t);
-    match peek b with
-      | 44 -> (
-        let _ := take b;
-        match peek b with
-          | 41 when 0 < name -> item
-          | _ -> (
-            let rest := components b mark depth (n + 1);
-            match name with
-              | 0 -> pair (b, item, rest)
-              | _ when has_label b name rest -> at_token b place 15
-              | _                            -> pair (b, item, rest)
-          )
-      )
-      | _ when n = 0 -> expect b 44
-      | _            -> item
-  )
-
-let ty : bytes -> u32 :=
+// Predeclare sums for mutual recursion.
+let {pub} predeclare : mut (slice u8) -> u32 / state, diverge :=
   | b -> match peek b with
-    | 40 -> (
-      let _     := take b;
-      let items := match peek b with
-        | 41 -> 5
-        | _  -> components b 58 0 0;
-      let _ := expect b 41;
-      items
+    | 0 -> 0
+    | _ -> (
+      let sum := is_sum_decl b;
+      let _   := expect b 128;
+      let _   := match sum with
+        | false -> 0
+        | true  -> (
+          let id := new_name b;
+          let _  := put_word b (id + 8) 4294967294;
+          put_word b (id + 20) (sum_width b (position b + 24))
+        );
+      let _ := skip_body b;
+      predeclare b
     )
-    | 91 -> (
-      let _    := take b;
-      let item := match true with
-        | _ when peek b = word b at_open -> 1073741824 + take b
-        | _                              -> ty b;
-      let _ := expect b 93;
-      list_type b item
+
+// The width of the sum whose bars start at p. Each bar of an enumeration has a name
+// alone. This stands before all types, so a type can hold a sum declared after it.
+let sum_width : ref (slice u8) -> u32 -> u32 / diverge :=
+  | b p -> match word b (p + 24) with
+    | 41  -> 1
+    | 124 -> sum_width b (p + 24)
+    | _   -> 2
+
+let {pub} signatures : mut (slice u8) -> u32 / state, diverge :=
+  | b -> match peek b with
+    | 0 -> 0
+    | _ -> (
+      let p := position b;
+      let _ := match is_sum_decl b with
+        | true  -> sum_decl b
+        | false -> match header b with
+          | 0 -> 0
+          | _ -> (
+            // Cache the parameter cursor in the let token.
+            let _ := put_word b (p + 4) (position b);
+            skip_body b
+          );
+      signatures b
     )
-    | _ when peek b - 131 < 3 -> take b - 130
-    | _                       -> type_name b
+
+let header : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let p := position b;
+    match matrix b p with
+      | false -> s0_header b
+      | true  -> (
+        let _  := expect b 128;
+        let id := new_name b;
+        let _  := put_word b (id + 8) 4294967292;
+        let _  := expect b 139;
+        let _  := collect b id true;
+        0
+      )
+  )
+
+// Take the name that a declaration gives. It has no meaning so far.
+let new_name : mut (slice u8) -> u32 / state :=
+  | b -> (
+    let id := take b;
+    match word b (id + 8) with
+      | _ when id < symbol_rows -> fail b 14
+      | 0 -> id
+      | _ -> fail b 15
+  )
 
 // The header of a function or a value. Zero means that nothing is left to
 // compile. Otherwise the cursor waits at the inputs or at the value.
-let s0_header : bytes -> u32 :=
+let s0_header : mut (slice u8) -> u32 / state, diverge :=
   | b -> (
     let _  := expect b 128;
     let id := match peek b < symbol_rows with
       | true  -> fail b 14
-      | false -> take b;
-    let fresh := match word b (id + 8) with
-      | 0 -> 0
-      | _ -> fail b 15;
+      | false -> new_name b;
     match peek b with
-      | 139 -> (let assign := take b; plain_header b id)
+      | 139 -> (
+        let _ := take b;
+        plain_header b id
+      )
       | 61  -> binding_mark b
       | _   -> (
         let _ := expect b 58;
         let t := ty b;
         match peek b with
-          | 139 -> (let assign := take b; value_header b id t)
+          | 139 -> (
+            let _ := take b;
+            value_header b id t
+          )
           | 61  -> binding_mark b
           | _   -> (
             let (input, result) := arrows b t;
-            let _ := save b (id + 8)  input;
-            let _ := save b (id + 12) result;
+            let _ := put_word b (id + 8)  input;
+            let _ := put_word b (id + 12) result;
             let _ := binding_mark b;
             expect b 124
           )
       )
   )
 
-// The inputs and the result of a written type behind its first type. Each arrow but the
-// last one stands behind an input of its own, as each group of a clause does.
-let arrows : bytes -> u32 -> (u32, u32) :=
-  | b t -> (
-    let _    := expect b 137;
-    let next := ty b;
-    match peek b with
-      | 137 -> (
-        let (rest, result) := arrows b next;
-        (curried_types + pair (b, t, rest), result)
-      )
-      | _   -> (t, next)
-  )
-
 // A lone = compares, so the error at one names := as the sign that binds.
-let binding_mark : bytes -> u32 :=
+let {pub} binding_mark : mut (slice u8) -> u32 / state, diverge :=
   | b -> match peek b with
     | 61 -> fail b 9
     | _  -> expect b 139
 
-let plain_header : bytes -> u32 -> u32 :=
-  | b id -> (
-    let k := peek b;
-    match true with
-      | _ when k = 124        -> clause_header b id
-      | _ when new_marker b k -> type_def b id true
-      | _ when names_type b (lone_token b)             -> type_def b id false
-      | _ when names_type b (bracketed b (position b)) -> type_def b id false
-      | _                                              -> value_header b id 0
-  )
+let plain_header : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> match peek b with
+    | 124 -> clause_header b id
+    | k when new_marker b k              -> new_type b id
+    | _ when names_type b (lone_token b) -> type_name_for b id
+    | _ when names_type b (bracketed b (position b)) -> type_name_for b id
+    | _                                              -> value_header b id 0
 
 // Make explicit results available to earlier and recursive calls.
-let clause_header : bytes -> u32 -> u32 :=
+let clause_header : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b id -> (
     let _      := take b;
     let cursor := position b;
     let _      := restore b binding_rows 0;
     let (input, result) := clause_types b;
-    let _ := save b (id + 8)  input;
-    let _ := save b (id + 12) result;
-    save b at_cursor cursor
+    let _ := put_word b (id + 8)  input;
+    let _ := put_word b (id + 12) result;
+    move_to b cursor
   )
 
 // The next token when it is the last one of its declaration, or zero.
-let lone_token : bytes -> u32 :=
+let lone_token : ref (slice u8) -> u32 :=
   | b -> match word b (position b + 12) with
     | 0   -> peek b
     | 128 -> peek b
     | _   -> 0
 
 // The single item of a list, or zero. A list type looks like that.
-let bracketed : bytes -> u32 -> u32 :=
-  | b p -> match word b p with
+let bracketed : ref (slice u8) -> u32 -> u32 :=
+  | b p when p < 4294967000 -> match word b p with
     | 91 -> bracketed b (p + 12)
     | _  -> match word b (p + 12) with
       | 93 -> word b p
       | _  -> 0
+  | _ _ -> 0
 
 // A name that nothing declares yet is taken for a type, which type_name
 // then rejects.
-let names_type : bytes -> u32 -> bool :=
-  | b k -> match true with
+let names_type : ref (slice u8) -> u32 -> bool :=
+  | b k -> match word b (k + 8) with
     | _ when k - 131 < 3     -> true
     | _ when k < symbol_rows -> false
-    | _ -> match word b (k + 8) with
-      | 0          -> true
-      | 4294967293 -> true
-      | 4294967294 -> true
-      | _          -> false
+    | 0          -> true
+    | 4294967293 -> true
+    | 4294967294 -> true
+    | _          -> false
 
 // A literal alone shares the nullary constructor layout, with a scalar
 // result. Any other value has kind 4294967291 and compiles to a function
 // without inputs, which each use calls, see computed.
-let value_header : bytes -> u32 -> u32 -> u32 :=
+let value_header : mut (slice u8) -> u32 -> u32 -> u32 / state :=
   | b id annotation -> (
     let p := position b;
     let k := peek b;
@@ -384,13 +186,12 @@ let value_header : bytes -> u32 -> u32 -> u32 :=
       | 0   -> fail b 27
       | 128 -> fail b 27
       | _   -> 0;
-    let t := literal_head (lone_token b);
-    match t with
+    match literal_head (lone_token b) with
       | 0 -> (
-        let _ := save b (id + 12) annotation;
-        save b (id + 8) 4294967291
+        let _ := put_word b (id + 12) annotation;
+        put_word b (id + 8) 4294967291
       )
-      | _ -> (
+      | t -> (
         let _ := take b;
         let _ := match annotation with
           | 0 -> t
@@ -399,19 +200,86 @@ let value_header : bytes -> u32 -> u32 -> u32 :=
         let value := match t with
           | 1 -> word b (p + 4)
           | _ -> 135 - k;
-        let _ := save b (id + 8)  4294967295;
-        let _ := save b (id + 12) t;
-        let _ := save b (id + 16) value;
+        let _ := put_word b (id + 8)  4294967295;
+        let _ := put_word b (id + 12) t;
+        let _ := put_word b (id + 16) value;
         0
       )
   )
 
-let skip_body : bytes -> u32 :=
-  | b -> save b at_cursor (body_end b (position b) 0)
+// The low three little-endian bytes spell "new". Keep local names legal.
+let new_marker : ref (slice u8) -> u32 -> bool :=
+  | b k when symbol_rows - 1 < k ∧ word b (k + 4) = 3 ->
+    decide_bool (mod (word b (word b k)) 16777216 = 7824750)
+  | _ _ -> false
+
+// Make a new type of another one. While its definition is open, a list in it can hold it.
+let new_type : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> (
+    let _    := take b;
+    let _    := put_word b at_open id;
+    let repr := payload_type b id;
+    let _    := put_word b at_open 0;
+    let _    := put_word b (id + 16) repr;
+    let _    := put_word b (id + 20) (width b repr);
+    name_type b id (1073741824 + id)
+  )
+
+// Another name of a type.
+let type_name_for : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> ty b |> name_type b id
+
+let name_type : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b id t -> (
+    let _ := put_word b (id + 8)  4294967293;
+    let _ := put_word b (id + 12) t;
+    0
+  )
+
+let sum_decl : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let _      := take b;
+    let parent := take b;
+    let _      := match parent < symbol_rows with
+      | true  -> fail b 14
+      | false -> 0;
+    let _ := expect b 139;
+    let _ := expect b 40;
+    variants b parent 0
+  )
+
+// The constructors from the next bar on. tag is the number of those in front of them.
+let variants : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b parent tag -> match peek b with
+    | 41 when tag = 0 -> fail b 23
+    | 41  -> (
+      let _ := take b;
+      put_word b (parent + 12) tag
+    )
+    | 124 -> (
+      let _    := take b;
+      let id   := new_name b;
+      let room := match tag < 128 with
+        | true  -> 0
+        | false -> fail b 23;
+      let payload := match peek b with
+        | 41  -> 0
+        | 124 -> 0
+        | _   -> payload_type b id;
+      let _ := put_word b (id + 8) 4294967295;
+      let _ := put_word b (id + 12) (parent + 2147483648);
+      let _ := put_word b (id + 16) tag;
+      let _ := put_word b (id + 20) payload;
+      variants b parent (tag + 1)
+    )
+    | _   -> fail b 10
+
+let {pub} skip_body : mut (slice u8) -> u32 / state, diverge :=
+  | b -> body_end b (position b) 0 |> put_word b at_cursor
 
 // The next declaration behind token p, which stands in so many groups, or the
 // end of the unit.
-let body_end : bytes -> u32 -> u32 -> u32 :=
+let {pub} body_end : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b p depth -> match word b p with
     | _ when 128 < word b p -> body_end b (p + 12) depth
     | 0 -> match depth with
@@ -425,200 +293,3 @@ let body_end : bytes -> u32 -> u32 -> u32 :=
       | 0 -> at_token b (p + 12) 10
       | _ -> body_end b (p + 12) (depth - 1)
     | _  -> body_end b (p + 12) depth
-
-let signatures : bytes -> u32 :=
-  | b -> match peek b = 0 with
-    | true  -> 0
-    | false -> (
-      let p    := position b;
-      let decl := match is_sum_decl b with
-        | true  -> sum_decl b
-        | false -> match header b with
-          | 0 -> 0
-          | _ -> (
-            // Cache the parameter cursor in the let token.
-            let _ := save b (p + 4) (position b);
-            skip_body b
-          );
-      signatures b
-    )
-
-// The innermost local with the name id, or zero.
-let lookup : bytes -> u32 -> u32 :=
-  | b id -> last_row b id binding_rows (word b at_binding)
-
-let last_row : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b id first p -> match p = first with
-    | true  -> 0
-    | false -> match word b (p - 12) = id with
-      | true  -> p - 12
-      | false -> last_row b id first (p - 12)
-
-// The words that an import gives and that are no constructors. Each has a token of its
-// own, and a local can have its name.
-let {pub} is_word_token : u32 -> bool :=
-  | k -> match true with
-    | _ when k - 131 < 3 -> true
-    | _ when k - 140 < 6 -> true
-    | _                  -> k - 150 < 3
-
-let can_name : u32 -> bool :=
-  | k -> match last_mark < k with
-    | true  -> true
-    | false -> is_word_token k
-
-// Whether the token k is a word whose name a local has here.
-let shadowed : bytes -> u32 -> bool :=
-  | b k -> match true with
-    | _ when word b at_words = 0 -> false
-    | _ when is_word_token k     -> 0 < lookup b k
-    | _                          -> false
-
-// The names from here on belong to one pattern, which binds each of them once. A name
-// that an earlier local has is a new local. The result is the place of the first one.
-let open_pattern : bytes -> u32 :=
-  | b -> save b at_pattern (word b at_binding)
-
-let bind : bytes -> u32 -> u32 -> u32 :=
-  | b id t -> (
-    let p     := word b at_binding;
-    let slot  := word b at_slot;
-    let next  := slot + width (b, t);
-    let valid := match next < 63 with
-      | true  -> 0
-      | false -> fail b 16;
-    let name := match id with
-      | 136 -> 0
-      | _ when 0 < last_row b id (word b at_pattern) p ->
-        at_token b (position b - 12) 17
-      | _ when is_word_token id -> (
-        let _ := save b at_words 1;
-        id
-      )
-      | _ when id < symbol_rows -> fail b 14
-      | _                       -> id;
-    // Preserve the resolved type in the identifier token for editor queries.
-    let _ := save b (position b - 8) t;
-    let _ := save b p name;
-    let _ := save b (p + 4) slot;
-    let _ := save b (p + 8) t;
-    let _ := save b at_binding (p + 12);
-    let _ := save b at_slot next;
-    slot
-  )
-
-// Values are pushed left to right, then popped into slots in reverse.
-let store_range : bytes -> u32 -> u32 -> u32 :=
-  | b start end -> match start = end with
-    | true  -> 0
-    | false -> (
-      let _ := store_slot b (end - 1);
-      store_range b start (end - 1)
-    )
-
-let load_range : bytes -> u32 -> u32 -> u32 :=
-  | b start end -> match start = end with
-    | true  -> 0
-    | false -> (
-      let _ := load_slot b start;
-      load_range b (start + 1) end
-    )
-
-let restore : bytes -> u32 -> u32 -> u32 :=
-  | b p slot -> (
-    let _ := save b at_binding p;
-    let _ := save b at_pattern p;
-    save b at_slot slot
-  )
-
-// Defer binding until the initializer is checked in the outer scope. A :=
-// inside parentheses belongs to a labeled field.
-let binding_end : bytes -> u32 -> u32 :=
-  | b depth -> match peek b with
-    | 0  -> fail b 10
-    | 58 -> position b
-    | 61 -> position b
-    | 139 when depth = 0 -> position b
-    | 137                -> fail b 10
-    | 59                 -> fail b 10
-    | _ -> (
-      let level := match take b with
-        | 40                -> depth + 1
-        | 41 when 0 < depth -> depth - 1
-        | _                 -> depth;
-      binding_end b level
-    )
-
-let more_names : bytes -> u32 -> u32 -> u32 :=
-  | b end t -> match position b = end with
-    | true  -> 0
-    | false -> (
-      let _ := bind b (take b) t;
-      1 + more_names b end t
-    )
-
-// Resolve a wrapper or product pattern before considering shared names.
-let bind_pattern : bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
-  | b names end t shared -> (
-    let resume := position b;
-    let _      := save b at_cursor names;
-    let _      := pattern (b, t);
-    let extra  := match true with
-      | _ when position b = end -> 0
-      | _ when shared -> match position b = names + 12 with
-        | true  -> more_names b end t
-        | false -> fail b 10
-      | _             -> fail b 10;
-    let _ := save b at_cursor resume;
-    extra
-  )
-
-let parameters : bytes -> bool -> (u32, u32) :=
-  | b first -> (
-    let names  := position b;
-    let end    := binding_end b 0;
-    let _      := expect b 58;
-    let t      := ty b;
-    let single := match first with
-      | true  -> peek b = 41
-      | false -> false;
-    let extra := bind_pattern b names end t single;
-    match peek b with
-      | 44 -> (
-        let _ := take b;
-        let (rest, _) := parameters b false;
-        (pair (b, t, rest), 0)
-      )
-      | _  -> (let close := expect b 41; (t, extra))
-  )
-
-let inputs : bytes -> u32 :=
-  | b -> (
-    let _ := expect b 40;
-    let (t, extra) := match peek b with
-      | 41 -> (let _ := take b; (5, 0))
-      | _  -> parameters b true;
-    let rest := match peek b with
-      | 40 -> inputs b
-      | _  -> 0;
-    prepend b t extra rest
-  )
-
-let prepend : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b t n rest -> (
-    let input := match rest with
-      | 0 -> t
-      | _ -> curried_types + pair (b, t, rest);
-    match n with
-      | 0 -> input
-      | _ -> prepend b t (n - 1) input
-  )
-
-let clause_types : bytes -> (u32, u32) :=
-  | b -> (
-    let input  := inputs b;
-    let result := match peek b with
-      | 58 -> (let colon := take b; ty b)
-      | _  -> 0;
-    (input, result)
-  )

@@ -174,7 +174,7 @@ The filter answers `P` only if no live function contains a suspect primitive
 outside the trusted runtime. Even an untaken arm counts. An effect in a
 value or overload without a single function entry
 prevents publication. Review the filter alongside
-[primitive dispatch](../bootstrap/c0/core/expressions.lyr) when adding a primitive.
+[primitive dispatch](../bootstrap/c0/core/primitives.lyr) when adding a primitive.
 
 The saved value is the whole report for the selected cases. Mixed label
 targets, snapshots over 1 MiB, binaries, native suites, `--linked`,

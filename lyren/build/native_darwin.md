@@ -18,7 +18,7 @@ If the boot path is missing or stale, run `./x boot --jobs 1` first.
 Ask [the boot script](../../.x/boot.sh) for the same binder and linker
 sources that it compiles on a Mac. The script applies
 [`dense`](../../.x/first_stage.sh) once to each complete unit so the
-process modules also fit within plain C0's 122,879-byte limit. The
+process modules also fit within plain C0's 135,167-byte limit. The
 [wide binder](../bootstrap/c0/core/README.md#units-with-more-tokens)
 then accepts the larger driver. The [shim generator](../../.x/darwin_units.lyr)
 reads only the Mach-O and host modules before its four tool modules.
@@ -32,15 +32,15 @@ work=$(mktemp -d "$PWD/.work/darwin.XXXXXXXX")
 printf 'Work directory %s\n' "$work"
 ln -s "$boot/c0" "$work/compiler"
 ln -s "$boot/darwin_arm64" "$work/lower"
-core=lyren/bootstrap/c0/core
+c0=lyren/bootstrap/c0
 native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 link_arm64() { /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$1" "$2"; }
 
 bash .x/boot.sh --mac-units "$work" --tools "$boot"
-bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/lyr.lyr"
+bash .x/join.sh "$c0/core.files" "$native"/{linux_x64,process}.lyr \
+  lyren/build/native.lyr > "$work/lyr.lyr"
 
 for t in bind link; do
   PATH= "$work/compiler" < "$work/$t.lyr" > "$work/$t.b0"
@@ -194,7 +194,7 @@ in a private directory on a trusted filesystem:
 
 ```bash
 package=$(mktemp -d); cp "$work/link" "$package/"
-bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+bash .x/join.sh "$c0/wide.files" \
   "$native"/{process_entry,process}.lyr > "$package/bind.lyr"
 bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
   .x/{native_host,build_steps,workspace,darwin_sources,darwin_units,coda_tools}.lyr \
@@ -205,7 +205,7 @@ bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
 "$package/link" < "$package/pack.lrp" > "$package/pack.o" && link_arm64 "$package/pack" "$package/pack.o"
 "$package/pack" "$package" "$sdk" /usr/bin/ld 4 direct
 env -i PATH="$package" lyr --help && env -i "$package/lyr" task check
-cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
+cmp .work/dev/bootstrap/compiler.b0 "$c0/core/compiler.b0"
 ```
 
 [darwin_pack.lyr](../../.x/darwin_pack.lyr) reproduces `compiler.b0`, then builds buffered

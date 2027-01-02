@@ -1,0 +1,162 @@
+// S0 that was written from a module of the full dialect names each import in front of
+// its words, as in scalars.span_char. In a unit that shares one scope the import goes,
+// and so do these names and {pub}. shared in .x/join.sh follows the same rules. Both the
+// compactor and the resolver start with this file.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+
+let scope_names := (
+  | no_scopes
+  | scope_name (bytes, scope_names)
+)
+
+// Rewrite the first n bytes of b in place and give their new number. Lines stay, and so
+// do the imports of closed modules, whose paths come without env.
+let one_scope : bytes -> u32 -> scope_names -> u32 :=
+  | b n closed -> (
+    let names := scopes_from b 0 n closed no_scopes;
+    scope_lines b 0 0 n closed names
+  )
+
+let scopes_from : bytes -> u32 -> u32 -> scope_names -> scope_names -> scope_names :=
+  | b i n closed names -> match i < n with
+    | false -> names
+    | true  -> (
+      let end  := scope_line_end b i n;
+      let more := match imports_scope b i end closed with
+        | false -> names
+        | true  -> (
+          let last := last_part b end;
+          match in_scope names b last end with
+            | true  -> names
+            | false -> scope_name (scope_copy (alloc (end - last)) b last 0, names)
+        );
+      scopes_from b (end + 1) n closed more
+    )
+
+let scope_lines : bytes -> u32 -> u32 -> u32 -> scope_names -> scope_names -> u32 :=
+  | b to i n closed names -> match i < n with
+    | false -> to
+    | true  -> (
+      let end  := scope_line_end b i n;
+      let next := match imports_scope b i end closed with
+        | true  -> to
+        | false -> match scope_at b i "let {pub} " 0 with
+          | true  -> (
+            let at := scope_move b to i (i + 4);
+            scope_words b at (i + 10) end names
+          )
+          | false -> scope_words b to i end names;
+      match end < n with
+        | false -> next
+        | true  -> (
+          let _ := put (b, next, 10);
+          scope_lines b (next + 1) (end + 1) n closed names
+        )
+    )
+
+// A name that an import declares goes with the dot behind it. A string stays.
+let scope_words : bytes -> u32 -> u32 -> u32 -> scope_names -> u32 :=
+  | b to i end names -> match i < end with
+    | false -> to
+    | true  -> match get (b, i) with
+      | 34 -> (
+        let next := scope_string b (i + 1) end;
+        scope_words b (scope_move b to i next) next end names
+      )
+      | x  -> match scope_letter x with
+        | false -> (
+          let _ := put (b, to, x);
+          scope_words b (to + 1) (i + 1) end names
+        )
+        | true  -> (
+          let part := scope_part b i end false;
+          let next := scope_part b i end true;
+          let from := match part < next with
+            | false -> i
+            | true  -> match in_scope names b i part with
+              | true  -> part + 1
+              | false -> i;
+          scope_words b (scope_move b to from next) next end names
+        )
+
+let scope_line_end : bytes -> u32 -> u32 -> u32 :=
+  | b i n -> match i < n with
+    | false -> n
+    | true  -> match get (b, i) with
+      | 10 -> i
+      | _  -> scope_line_end b (i + 1) n
+
+// Whether the line imports a whole module that is not closed. An import of names ends in
+// a list.
+let imports_scope : bytes -> u32 -> u32 -> scope_names -> bool :=
+  | b i end closed -> match scope_at b i "let env." 0 with
+    | false -> false
+    | true  -> match scope_part b (i + 8) end true = end with
+      | false -> false
+      | true  -> match in_scope closed b (i + 8) end with
+        | true  -> false
+        | false -> true
+
+let scope_at : bytes -> u32 -> bytes -> u32 -> bool :=
+  | b at s i -> match i with
+    | _ when i = size s -> true
+    | _ when get (b, at + i) = get (s, i) -> scope_at b at s (i + 1)
+    | _                                   -> false
+
+// Past the letters from i on, and past dots as well if they are wanted.
+let scope_part : bytes -> u32 -> u32 -> bool -> u32 :=
+  | b i end dots -> match i < end with
+    | false -> end
+    | true  -> match get (b, i) with
+      | 46 -> match dots with
+        | true  -> scope_part b (i + 1) end dots
+        | false -> i
+      | x  -> match scope_letter x with
+        | true  -> scope_part b (i + 1) end dots
+        | false -> i
+
+let scope_letter : u32 -> bool :=
+  | x -> match x with
+    | 95                 -> true
+    | _ when x - 97 < 26 -> true
+    | _                  -> x - 48 < 10
+
+let last_part : bytes -> u32 -> u32 :=
+  | b end -> match get (b, end - 1) with
+    | 46 -> end
+    | _  -> last_part b (end - 1)
+
+let scope_string : bytes -> u32 -> u32 -> u32 :=
+  | b i end -> match i < end with
+    | false -> end
+    | true  -> match get (b, i) with
+      | 34 -> i + 1
+      | 92 -> scope_string b (i + 2) end
+      | _  -> scope_string b (i + 1) end
+
+let in_scope : scope_names -> bytes -> u32 -> u32 -> bool :=
+  | names b i end -> match names with
+    | no_scopes -> false
+    | scope_name (name, more) -> match size name = end - i with
+      | false -> in_scope more b i end
+      | true  -> match scope_at b i name 0 with
+        | true  -> true
+        | false -> in_scope more b i end
+
+let scope_copy : bytes -> bytes -> u32 -> u32 -> bytes :=
+  | dest b from i -> match i with
+    | _ when i = size dest -> dest
+    | _ -> (
+      let _ := put (dest, i, get (b, from + i));
+      scope_copy dest b from (i + 1)
+    )
+
+let scope_move : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b to i end -> match i with
+    | _ when i = end -> to
+    | _ -> (
+      let _ := put (b, to, get (b, i));
+      scope_move b (to + 1) (i + 1) end
+    )

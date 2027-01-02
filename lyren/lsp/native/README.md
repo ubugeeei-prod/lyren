@@ -24,7 +24,7 @@ The [native workspace builder](../../../.x/workspace.lyr) stages the host and fi
 | `fmt_next` | `fmt/next.files` with imported `std` modules; after `--` is one module with [syntax sources](../../syntax/) excluding `syntax/observe.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
-| `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
+| `configure` | C0 with its [wide limits](../../bootstrap/c0/wide.files), `compiler/build/root.lyr` |
 | `lint` | `compiler/steps.lyr`, `lint/lint.lyr` and imported `std` modules |
 | `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/reordering.lyr`, `fmt/spacing/gaps.lyr`, `fmt/spacing/imports.lyr`, `compiler/steps.lyr`, `fmt/tokens.lyr`, `fmt/groups.lyr`, `fmt/blocks.lyr`, `fmt/fmt.lyr` and imported `std` modules |
 

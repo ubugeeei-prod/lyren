@@ -1,0 +1,201 @@
+// Written from a module of the full dialect. Change that one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(alloc, bytes, get)
+let env.s0.mem.(get4, put, put4, size, slack)
+
+let env.deps.bootstrap.c0.core.layout
+
+let env.deps.bootstrap.c0.core.arena
+
+let {pub} curried :=
+  | (t : u32) : bool -> t - layout.curried_types < layout.curried_types
+
+let {pub} partial :=
+  | (t : u32) : bool -> t - layout.token_rows < layout.token_room
+
+let {pub} nominal :=
+  | (t : u32) : bool -> 2147483647 < t
+
+let {pub} wrapped :=
+  | (t : u32) : bool -> t - 1073741824 < 1073741824
+
+let {pub} is_list :=
+  | (t : u32) : bool -> t - layout.list_types < layout.curried_types
+
+let {pub} list_item :=
+  | (x_at2872 : bytes) (t : u32) : u32 -> (match true with
+      | _ when (is_list t) -> (arena.word x_at2872 (t - layout.list_types + 4))
+      | _ -> (0))
+
+let {pub} list_type :=
+  | (b : bytes) (item : u32) : u32 -> layout.list_types + pair b 2 item
+
+let {pub} list_record :=
+  | (b : bytes) (t : u32) : u32 -> 2 + width b (list_item b t)
+
+let {pub} is_label :=
+  | (t : u32) : bool -> t - layout.symbol_rows < layout.symbol_end - layout.symbol_rows
+
+let {pub} simple_type :=
+  | (t : u32) : bool -> (match layout.curried_types < t with
+      | true -> true
+      | false -> t < 6)
+
+let interned :=
+  | (t : u32) : bool -> t - layout.product_rows < layout.product_room
+
+let {pub} width :=
+  | (b : bytes) (t : u32) : u32 -> (match t with
+      | 2 -> 2
+      | _ when t < 4 -> 1
+      | _ when t < 6 -> 0
+      | _ when nominal t -> arena.word b (t - 2147483648 + 20)
+      | _ when is_list t -> 2
+      | _ when wrapped t -> arena.word b (t - 1073741824 + 20)
+      | _ when is_label t -> 0
+      | _ when partial t -> (
+          let id := arena.word b (t + 4);
+          let full := arena.word b (id + 8);
+          width b full - width b (arena.word b (t + 28))
+        )
+      | _ -> arena.word b ((t % layout.curried_types) + 8))
+
+let {pub} pair :=
+  | (b : bytes) (a : u32) (c : u32) : u32 -> find_pair b a c 0
+
+let find_pair :=
+  | (b : bytes) (a : u32) (c : u32) (step : u32) : u32 -> (
+      let hash := a * 131 + c * 17;
+      let slot := layout.product_rows + ((hash + step) % 2048) * 12;
+      (let it_at1832 := arena.word b slot; (match it_at1832 with
+        | 0 -> (
+            let _ := arena.put_word b slot a;
+            let _ := arena.put_word b (slot + 4) c;
+            remeasure b slot
+          )
+        | _ when (match it_at1832 = a with | true -> arena.word b (slot + 4) = c | false -> false) -> remeasure b slot
+        | _ when step < 2047 -> find_pair b a c (step + 1)
+        | _ -> arena.fail b 12))
+    )
+
+let remeasure :=
+  | (b : bytes) (row : u32) : u32 -> (
+      let count := width b (arena.word b row) + width b (arena.word b (row + 4));
+      let valid := (match count < 63 with
+        | true -> 0
+        | false -> arena.fail b 16);
+      let _ := arena.put_word b (row + 8) count;
+      row
+    )
+
+let {pub} equal_type :=
+  | (b : bytes) (a : u32) (c : u32) : u32 -> (
+      let t := joined b a c;
+      (match t with
+        | 0 -> arena.fail b 11
+        | _ -> t)
+    )
+
+let {pub} joined :=
+  | (b : bytes) (a : u32) (c : u32) : u32 -> (match a with
+      | _ when a = c -> a
+      | _ when is_list a -> joined_lists b a c
+      | _ when interned a -> joined_products b a c
+      | _ -> 0)
+
+let joined_lists :=
+  | (b : bytes) (a : u32) (c : u32) : u32 -> (match list_item b c with
+      | 0 -> 0
+      | 4 -> a
+      | _ when list_item b a = 4 -> c
+      | _ -> (
+          let item := joined b (list_item b a) (list_item b c);
+          (match item with
+            | 0 -> 0
+            | _ -> list_type b item)
+        ))
+
+let joined_products :=
+  | (b : bytes) (a : u32) (c : u32) : u32 -> (match interned c with
+      | false -> 0
+      | true -> (
+          let head := joined b (arena.word b a) (arena.word b c);
+          let rest := joined b (arena.word b (a + 4)) (arena.word b (c + 4));
+          (match rest with
+            | 0 -> 0
+            | _ -> (match head with
+                | 0 -> 0
+                | _ -> pair b head rest))
+        ))
+
+let {pub} few_components :=
+  | (b : bytes) (n : u32) : u32 -> (match n < 62 with
+      | true -> 0
+      | false -> arena.fail b 16)
+
+let {pub} labeled :=
+  | (b : bytes) (name : u32) (t : u32) : u32 -> (match name with
+      | 0 -> t
+      | _ -> pair b name t)
+
+let {pub} with_rest :=
+  | (b : bytes) (place : u32) (name : u32) (item : u32) (rest : u32) : u32 -> (match name with
+      | 0 -> pair b item rest
+      | _ -> (match has_label b name rest with
+          | true -> arena.at_token b place 15
+          | false -> pair b item rest))
+
+let has_label :=
+  | (b : bytes) (name : u32) (t : u32) : bool -> (match simple_type t with
+      | true -> false
+      | false -> (
+          let head := arena.word b t;
+          (match head with
+            | _ when head = name -> true
+            | _ when is_label head -> false
+            | _ when simple_type head -> has_label b name (arena.word b (t + 4))
+            | _ when arena.word b head = name -> true
+            | _ -> has_label b name (arena.word b (t + 4)))
+        ))
+
+let {pub} is_field :=
+  | (b : bytes) (t : u32) : bool -> (match simple_type t with
+      | true -> false
+      | false -> is_label (arena.word b t))
+
+let {pub} label_of :=
+  | (x_at2898 : bytes) (t : u32) : u32 -> (match true with
+      | _ when (is_field x_at2898 t) -> (arena.word x_at2898 t)
+      | _ -> (0))
+
+let {pub} label_waits :=
+  | (b : bytes) (mark : u32) : bool -> label_at b (arena.position b) mark
+
+let {pub} label_at :=
+  | (x_at2907 : bytes) (p : u32) (mark : u32) : bool -> (match true with
+      | _ when (is_label (arena.word x_at2907 p)) -> ((arena.word x_at2907 (p + 12) = mark))
+      | _ -> (false))
+
+let {pub} next_label :=
+  | (x_at2915 : bytes) (mark : u32) : u32 -> (match true with
+      | _ when (label_waits x_at2915 mark) -> ((let it_at2670 := arena.word x_at2915 (arena.position x_at2915 + 4); (match it_at2670 with
+          | 0 -> arena.peek x_at2915
+          | _ -> it_at2670)))
+      | _ -> (0))
+
+let {pub} field_label :=
+  | (b : bytes) (mark : u32) : u32 -> (
+      let name := next_label b mark;
+      let _ := (match name with
+        | 0 -> 0
+        | _ -> (
+            let _ := arena.take b;
+            arena.take b
+          ));
+      name
+    )
+
+let {pub} variants_of :=
+  | (b : bytes) (subject : u32) : u32 -> arena.word b (subject - 2147483648 + 12)

@@ -51,11 +51,11 @@ darwin_units() {
     {
         cat "$n"/darwin_{macho,helpers,segment,leaves,arm64,host}.lyr
     } > "$1/arm64.lyr"
-    binder layout | dense > "$1/plain_bind.lyr" & joins+=($!)
+    binder core | dense > "$1/plain_bind.lyr" & joins+=($!)
     join "${linker[@]}" | dense > "$1/plain_link.lyr" & joins+=($!)
     # The packer binds every unit with the wide limits of C0 and links the
     # longest images.
-    binder layout_wide "$n/process.lyr" | dense > "$1/bind.lyr" & joins+=($!)
+    binder wide "$n/process.lyr" | dense > "$1/bind.lyr" & joins+=($!)
     join "$n/memory.lyr" "${linker[@]}" "$n/process.lyr" | dense > "$1/link.lyr" & joins+=($!)
     # The first line of the packer asks for memory, as in the driver. One worker
     # can build every tool.
@@ -161,7 +161,7 @@ find_previous() {
     local current name prior level exact LC_ALL=C
     {
         # The texts of this directory have all of C0 but its entry.
-        "${sum[@]}" "$seed" "$c"/{compiler.b0,b0_entry.lyr} .x/{boot,first_stage,join}.sh
+        "${sum[@]}" "$seed" "$c"/{core/compiler.b0,b0_entry.lyr} .x/{boot,first_stage,join}.sh
         (cd "$w" && "${sum[@]}" *.lyr | awk '
             / (pack|c0_wide|old_installs|task_display|tool_sizes)[.]lyr$/ {
                 print > "others"; other = 1; next
@@ -347,7 +347,7 @@ darwin_tools() {
     (cd "${seed%/*}" && /usr/bin/shasum -a 256 -c darwin.sha256 >/dev/null)
     cp "$seed" "$w/seed.o"
     mach seed
-    cat "$c/compiler.b0" | "$w/seed" | collect "$w/c0.o"
+    cat "$c/core/compiler.b0" | "$w/seed" | collect "$w/c0.o"
     mach c0
     step 'Compiling bind and link'
     darwin_make plain_bind c0 seed &
@@ -400,7 +400,7 @@ darwin_lyre() {
 linux_units() {
     local joins=()
     first_units "$w" & joins+=($!)
-    binder layout | dense > "$w/bind.lyr" & joins+=($!)
+    binder wide | dense > "$w/bind.lyr" & joins+=($!)
     first_linker > "$w/link.lyr" & joins+=($!)
     join "${api[@]}" .x/{build_steps,workspace,coda_tools}.lyr \
         .x/{pack,workers,coda_queue,early_tools,reuse}.lyr > "$w/pack.lyr" & joins+=($!)
@@ -409,7 +409,7 @@ linux_units() {
     cp .x/ci/.config.lyr .x/tool_sizes.lyr "$w/"
     join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr" & joins+=($!)
     display > "$w/task_display.lyr" & joins+=($!)
-    compiler layout_wide "$c/b0_entry.lyr" > "$w/c0_wide.lyr" & joins+=($!)
+    compiler wide "$c/b0_entry.lyr" > "$w/c0_wide.lyr" & joins+=($!)
     await_joins "${joins[@]}"
 }
 

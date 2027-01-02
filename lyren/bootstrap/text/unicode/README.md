@@ -233,7 +233,7 @@ on an Apple M5 Pro at a load of about 80.
 | Two steps as they are | 47,616 bytes | 47,616 bytes | none | 20 ns |
 
 The second form saves 1.1 ms at the start and has lost them again after 2,300
-code points. The third one does not fit into a program. C0 writes at most 51,136
+code points. The third one does not fit into a program. C0 writes at most 47,872
 instructions, and a text of 40,000 bytes takes 37,920 of them and 1.1 MB of
 machine code. Smaller pages do not help, since the categories alone need 44,927
 bytes with 64 code points for each page. The first form adds 7,500 instructions

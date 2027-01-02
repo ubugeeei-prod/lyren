@@ -21,10 +21,9 @@ if [[ $3 == darwin ]]; then
   join_reader | "$tools/c0_wide" | "$tools/darwin_arm64" > "$d/cases.o"
   cc "$d/cases.o" -o "$d/cases"
 else
-  c=lyren/bootstrap/c0/core
+  c=lyren/bootstrap/c0
   bash .x/first_stage.sh "$d"
-  bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \\
-    "$c"/{variants,emit,clauses,b0_entry}.lyr | "$d/c0" | "$d/filter" > "$d/c0_wide"
+  bash .x/join.sh "$c"/{wide.files,b0_entry.lyr} | "$d/c0" | "$d/filter" > "$d/c0_wide"
   chmod 700 "$d/c0_wide"
   join_reader | "$d/c0_wide" | "$d/filter" > "$d/cases"
 fi`

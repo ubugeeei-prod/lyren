@@ -27,12 +27,14 @@ no entry. Only the [optimizer](../../../coda/graph/README.md) and its variants f
 [cases.lyr](cases.lyr) says:
 the passes take turns in the same tables on purpose. A list can be three files long and make a unit of eighty, since the imports bring the rest along.
 The suite reads the whole unit: `.x/join.sh --files LIST` prints its files, as the boot
-joins them, each with its module and package. C0 with either layout, the dependent
-checker, the native tools, Tono and this suite have no list, and cases.lyr names their
-directories.
+joins them, each with its module and package. The dependent checker, the native tools,
+Tono and this suite have no list, and cases.lyr names their directories.
 
 The search starts at the address of each `load_word`, `load_half`, `get` and `get4` and
-of the calls that store. It follows the address back through locals, the results of
+of the calls that store. C0 is full Lyren and has `word`, `octet`, `put_word` and `store`
+in its [arena.lyr](../../../lyren/bootstrap/c0/core/arena.lyr) for that. These four are
+common names, so they count only where they mean the ones of this file. An access like
+`b[i]` is no start yet. The search follows the address back through locals, the results of
 functions and the parameters of all callers, until a constant stands first in the sum.
 What is added behind it only leads through a table. `size b - 16` in a function is a register at
 the end of the state with the name of the function.
@@ -46,8 +48,8 @@ for memory accesses.
 
 Many modules have a constant with the same name, as `memory` is a register in one and a
 place in another one. [links.lyr](links.lyr) reads the imports of each file and gives a
-name the module that it has there. In a file without imports any declaration can be
-meant.
+name the module that it has there, also out of a group of imports in another one. In a
+file without imports any declaration can be meant.
 
 The [full Lyren resolver](names/names.lyr) reads the three fields of each
 line before it enters the path table. A file number is still the byte
@@ -92,6 +94,7 @@ in a comment why neither is needed while the other one is.
 - A place in the middle of a table without an end. The tables of Coda have none yet.
 - Whether two tables that share their room on purpose are ever in use at one time.
 - An address that is a number and has no name.
+- A place that only an index like `b[at]` of full Lyren uses.
 - Two purposes that share one name.
 - A constant that reaches an access through a later parameter counts only if it is 128
   or more and the program never calculates with it, since it can be a size or a kind.
@@ -108,5 +111,5 @@ in a comment why neither is needed while the other one is.
 [cases.lyr](cases.lyr) also lists the few pairs that share a byte on purpose, each with
 its reason. The suite refuses a pair of this list that is gone. At last it moves a
 constant onto another one in the checker, the generator, the evaluator, Tono and the
-lowerer for x86-64, and has to find each of these pairs. Before all that it judges some
+lowerer for x86-64 and in C0, and has to find each of these pairs. Before all that it judges some
 small programs, a few of them with several modules.

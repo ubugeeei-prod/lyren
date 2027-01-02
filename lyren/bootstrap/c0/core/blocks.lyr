@@ -1,0 +1,166 @@
+// Steps on lines of their own. They need no parentheses and semicolons. The lexer draws
+// these, so nothing behind it knows of blocks. The innermost open block is known by the
+// row of the -> or := in front of it. The literal there keeps the block around it and,
+// times link_groups, the groups that are open between the two.
+let env.core.(
+  array.(slice),
+  arith.(div, mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(octet, put_word, refuse, word),
+  layout.(at_block, block_open, link_groups),
+)
+
+let {pub} operation : u32 -> u32 :=
+  | k -> match k with
+    | 43 -> 5
+    | 45 -> 6
+    | 42 -> 7
+    | 47 -> 8
+    | 37 -> 9
+    | 61 -> 10
+    | 60 -> 11
+    | _  -> 0
+
+// At the start of a line a body or a value opens a block, further right than
+// the block around it and not with a bar. The arrow of a type opens none.
+let {pub} opens_block : ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
+  | b row from i depth -> match octet b i with
+    | _ when i - from < 2 -> false
+    | 124                 -> false
+    | _ when in_signature b row -> false
+    | _ -> match depth with
+      | 0 when 0 < octet b block_open -> block_edge b < line_spaces b i 1
+      | _                             -> 1 < line_spaces b i 1
+
+let in_signature : ref (slice u8) -> u32 -> bool :=
+  | b row when 11 < row -> match word b row with
+    | 0   -> false
+    | 124 -> false
+    | 128 -> true
+    | 139 -> false
+    | _   -> in_signature b (row - 12)
+  | _ _ -> false
+
+// A let needs a parenthesis in any case. Any other block gets one with its
+// second step.
+let {pub} open_block : mut (slice u8) -> u32 -> u32 -> u32 -> (u32, u32) / state :=
+  | b row i depth -> (
+    let _ := put_word b (row - 8) (word b at_block + depth * link_groups);
+    let _ := put_word b at_block (row - 12);
+    match word b i with
+      | 544499052 -> (draw_sign b row 40 i, 0)
+      | _         -> (row, 0)
+  )
+
+// The column of the steps of the innermost block, counted from one.
+let block_edge : ref (slice u8) -> u32 / diverge :=
+  | b -> line_spaces b (word b (word b at_block + 20)) 1
+
+// One more than the spaces before a token that starts its line, or zero.
+let line_spaces : ref (slice u8) -> u32 -> u32 -> u32 / diverge :=
+  | b i n -> match i with
+    | 0 -> n
+    | _ -> match octet b (i - 1) with
+      | 32 -> line_spaces b (i - 1) (n + 1)
+      | 10 -> n
+      | _  -> 0
+
+// Read the token at i in a block, and give the row where it belongs and the
+// groups that are open there. A sign that ends a group or an item of one ends
+// the blocks in it wherever it stands, as if it stood at the first column.
+let {pub} read_line :
+  mut (slice u8) -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | b row from i -> (
+    let column := match octet b i with
+      | 0  -> 1
+      | 41 -> 1
+      | 44 -> 1
+      | 59 -> 1
+      | 93 -> 1
+      | _  -> line_spaces b i 1;
+    match column with
+      | 0 -> (row, 0)
+      | _ -> compare_line b row from i column no_block_ended
+  )
+
+// Whether a line ended a block before it is compared with the next one.
+let line_state := (
+  | no_block_ended
+  | block_ended
+)
+
+// At the column of a block its next step begins, and further left the block
+// ends. A line that starts with a bar or a pipe goes on with a step. No other
+// line stands between two columns, and no step starts with an operator.
+let compare_line :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> line_state ->
+    (u32, u32) / state, diverge :=
+  | b row from i column state -> (
+    let edge := block_edge b;
+    match octet b i with
+      | _ when column < edge -> leave_block b row from i column
+      | 124 -> (row, 0)
+      | _ when edge < column -> match state with
+        | no_block_ended -> (row, 0)
+        | block_ended    -> (refuse b 65 i, 0)
+      | _ when 0 < operation (octet b i) -> (refuse    b 65  i,    0)
+      | _                                -> (next_step b row from, 0)
+  )
+
+let leave_block :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | b row from i column -> (
+    let first := word b at_block + 12;
+    let saved := word b (first - 8);
+    let outer := put_word b at_block (mod saved link_groups);
+    let depth := div saved link_groups;
+    let end   := match drawn b first with
+      | true  -> draw_sign b row 41 from
+      | false -> row;
+    match depth with
+      | 0 when 0 < outer  -> compare_line b end from i column block_ended
+      | 0 when 1 < column -> match octet b i with
+        | 124 -> (end, 0)
+        | _   -> (refuse b 65 i, 0)
+      | _                 -> (end, depth)
+  )
+
+let next_step : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b row from -> (
+    let first := word b at_block + 12;
+    match drawn b first with
+      | true  -> draw_sign b row 59 from
+      | false -> (
+        let _ := shift_rows b first row;
+        draw_sign b (row + 12) 59 from
+      )
+  )
+
+// The parenthesis of a block starts where the token behind it does.
+let drawn : ref (slice u8) -> u32 -> bool :=
+  | b first -> decide_bool (word b (first + 8) = word b (first + 20))
+
+// Write a sign that the source leaves out. One that ends a step stands at the
+// end of the line before.
+let draw_sign : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
+  | b row kind at -> (
+    let _ := put_word b row kind;
+    let _ := put_word b (row + 8) at;
+    row + 12
+  )
+
+// Make room for a parenthesis: move the tokens from first on by a row, the
+// last one first.
+let shift_rows : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b first end -> match end with
+    | _ when end = first -> put_word b first 40
+    | _ -> (
+      let _ := put_word b (end + 8) (word b (end - 4));
+      shift_rows b first (end - 4)
+    )

@@ -360,7 +360,7 @@ body and emission writes it first. Distances between checks in the
 same body agree in both passes. Header traps use a separate slot.
 TST for large power-of-two memories keeps its own EQ branch.
 
-[C0 word_address](../../../bootstrap/c0/core/image.lyr) follows the index
+[C0 word_address](../../../bootstrap/c0/core/primitives.lyr) follows the index
 helper with `Const 4294967293, Add`. Group 70 consumes those two records
 only if neither is a target. It charges 53 units and keeps the input,
 operand peak and return requirements of the helper. The comparison and
@@ -368,7 +368,7 @@ the store at 4 still use the original last-byte index. For a known index
 from 3 through 4098, add its value minus three to the base with one
 immediate, or keep the base at index 3. Other indices retain both steps.
 
-[C0 store_byte](../../../bootstrap/c0/core/expressions.lyr) saves the
+[C0 store_byte](../../../bootstrap/c0/core/primitives.lyr) saves the
 value at byte 2, calls the index helper and loads byte 2 before and after
 the destination store. Group 71 requires all nine records and no entry
 into the last eight. It takes four inputs and needs two free operand
@@ -503,7 +503,7 @@ of their own slot or wzr for zero. A single slot uses STUR. If the
 final store starts at x20, post-indexed STP or STR advances x20 by
 eight or four bytes in the same instruction.
 
-[C0 word_address](../../../bootstrap/c0/core/image.lyr) checks the last
+[C0 word_address](../../../bootstrap/c0/core/primitives.lyr) checks the last
 byte of a word. The eight records `Const 3, Add, Dup, Const 3, Lt, Const 3,
 Mul, Sub` keep the original index if adding three wraps. Otherwise they
 leave the sum. Group 53 uses ADDS and CSEL, or folds a known index.
@@ -684,11 +684,10 @@ run the resulting backend on the same B0. Compare the two objects with
 
 ### Frame fixtures and local comparison
 
-Append [darwin_frame_cases.lyr](darwin_frame_cases.lyr) to
-[the ordered core sources](../../../bootstrap/c0/core/) with a blank line
-between files. To reproduce suite 65, first compact the core files with
-[core_code](../../../../tests/compiler/core.lyr), then join the fixture
-and compile with the ordinary source limit of 122879 bytes. A wide build
+Join [darwin_frame_cases.lyr](darwin_frame_cases.lyr) behind the
+[files of C0](../../../bootstrap/c0/core.files) with `.x/join.sh --used`, as
+[suite 65](../../../../tests/compiler/native/behavior.lyr) does, and compile the
+unit with the ordinary source limit of 135167 bytes. A wide build
 alone can miss a source overflow here.
 Lower and link the resulting B0 as a generator. Feed the generator one
 ASCII selector, lower and link its stdout, then check the program's
@@ -769,7 +768,7 @@ writes X before the probe. A successful word comparison adds byte 01.
 | L | 58 | 0 | Halt in place of the load's Return |
 | M | 58 01 | 0 | The writer reads half of the pointer at 65537 instead of 1 |
 | N | 58 | 1 | A final load returns past the last record |
-| O | 58 01 | 0 | 51,136 records, the most of C0, with over 25,000 calls to one writer |
+| O | 58 01 | 0 | 47,872 records, the most of C0, with over 25,000 calls to one writer |
 
 Inspect the objects with `otool -tv` as well. A group accesses the first slot
 through `[x10, #0x20]`. E, F, H, J and N should each have one such instruction, and

@@ -40,7 +40,7 @@ even with zero as the other operand. At `u17`, squaring 65536 gives
 
 [The frame tests](frames.lyr) read the fixed [stress programs](stress/)
 as source files. Keep them separate from the runner so that the joined
-Linux suite stays within the ordinary C0 source limit of 122,879 bytes.
+Linux suite stays within the ordinary C0 source limit of 135,167 bytes.
 The frame tests also lower the destruction case
 [whole_loan](../../destruction/cases/whole_loan.lyr) in Library mode.
 For [#3915](https://github.com/lyren-lang/lyren/issues/3915), passing both

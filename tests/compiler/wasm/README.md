@@ -36,15 +36,14 @@ the run directory.
 ```bash
 set -euo pipefail
 H=lyren/build/native
-C=lyren/bootstrap/c0/core
+C=lyren/bootstrap/c0
 N=lyren/compiler/backends/native
 T=tests/compiler/wasm
 mkdir -p .work/wasm
 D=$(mktemp -d .work/wasm/run.XXXXXX)
 bash .x/first_stage.sh "$D"
 mkdir "$D/run"
-bash .x/join.sh "$C"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
-    "$C"/{variants,emit,clauses,b0_entry}.lyr |
+bash .x/join.sh "$C"/{wide.files,b0_entry.lyr} |
     "$D/c0" | "$D/filter" > "$D/run/c0-wide"
 chmod 700 "$D/run/c0-wide"
 

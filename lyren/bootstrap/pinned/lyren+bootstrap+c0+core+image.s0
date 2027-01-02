@@ -1,0 +1,286 @@
+// Written from a module of the full dialect. Change that one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(alloc, bytes, get)
+let env.s0.mem.(get4, put, put4, size, slack)
+
+let env.deps.bootstrap.c0.core.layout
+
+let env.deps.bootstrap.c0.core.arena
+
+let env.deps.bootstrap.c0.core.types
+
+let {pub} pc :=
+  | (b : bytes) : u32 -> ((arena.word b layout.at_emitted) % layout.words_unit)
+
+let words_now :=
+  | (b : bytes) : u32 -> ((arena.word b layout.at_emitted) / layout.words_unit)
+
+let {pub} emit :=
+  | (b : bytes) (op : u32) (arg : u32) : u32 -> emit_words b op arg (stack_change op)
+
+let emit_words :=
+  | (b : bytes) (op : u32) (arg : u32) (n : u32) : u32 -> (
+      let now := arena.word b layout.at_emitted;
+      let i := (now % layout.words_unit);
+      (match i < layout.instruction_limit with
+        | false -> arena.refuse b 6 0
+        | true -> (
+            let p := layout.instruction_rows + i * 5;
+            let next := now + 1 + n * layout.words_unit;
+            let _ := arena.store b p op;
+            let _ := arena.put_word b (p + 1) arg;
+            let _ := arena.put_word b layout.at_emitted next;
+            let _ := (match (next / layout.words_unit) < free_words with
+              | true -> 0
+              | false -> keep_most b layout.at_peak ((next / layout.words_unit)));
+            i
+          ))
+    )
+
+let stack_change :=
+  | (op : u32) : u32 -> (match op with
+      | 1 -> 1
+      | 3 -> 1
+      | 18 -> 1
+      | 17 -> 0 - 2
+      | 2 -> 0 - 1
+      | 13 -> 0 - 1
+      | 19 -> 0 - 1
+      | _ when op - 5 < 7 -> 0 - 1
+      | _ -> 0)
+
+let keep_most :=
+  | (b : bytes) (place : u32) (n : u32) : u32 -> (match arena.word b place < n with
+      | true -> arena.put_word b place n
+      | false -> 0)
+
+let {pub} larger :=
+  | (x : u32) (y : u32) : u32 -> (match x < y with
+      | true -> y
+      | false -> x)
+
+let {pub} ins :=
+  | (b : bytes) (op : u32) : u32 -> emit b op 0
+
+let {pub} lit :=
+  | (b : bytes) (x : u32) : u32 -> emit_words b 1 x 1
+
+let {pub} patch :=
+  | (b : bytes) (i : u32) (target : u32) : u32 -> arena.put_word b (layout.operand_rows + i * 5) target
+
+let {pub} zero_jump :=
+  | (b : bytes) : u32 -> emit b 13 (words_now b - 1)
+
+let {pub} land :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let here := pc b;
+      let left := set_words b (arena.word b (layout.operand_rows + i * 5));
+      patch b i here
+    )
+
+let {pub} set_words :=
+  | (b : bytes) (n : u32) : u32 -> arena.put_word b layout.at_emitted (pc b + n * layout.words_unit)
+
+let {pub} call_helper :=
+  | (b : bytes) (place : u32) (n : u32) : u32 -> emit_words b 14 (arena.word b place) n
+
+let {pub} link :=
+  | (b : bytes) (i : u32) (target : u32) : u32 -> (match (i = 0) with
+      | true -> target
+      | false -> (
+          let next := arena.word b (layout.operand_rows + i * 5);
+          let done := patch b i target;
+          link b next target
+        ))
+
+let {pub} is_word :=
+  | (b : bytes) (n : u32) : u32 -> (
+      let _ := lit b n;
+      ins b 10
+    )
+
+let {pub} add_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+      let delta := lit b n;
+      ins b 5
+    )
+
+let first_slot : u32 := 32
+
+let {pub} frame_bytes : u32 := 64512
+
+let {pub} free_words : u32 := 57
+
+let slot_offset :=
+  | (i : u32) : u32 -> first_slot + i * 4
+
+let {pub} store_slot :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let used := keep_most b layout.at_slots (i + 1);
+      let offset := lit b (slot_offset i);
+      call_helper b layout.at_store_slot (0 - 2)
+    )
+
+let {pub} load_slot :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let offset := lit b (slot_offset i);
+      call_helper b layout.at_load_slot 0
+    )
+
+let {pub} store_range :=
+  | (b : bytes) (start : u32) (end : u32) : u32 -> (match start < end with
+      | false -> 0
+      | true -> (
+          let _ := store_slot b (end - 1);
+          store_range b start (end - 1)
+        ))
+
+let {pub} load_range :=
+  | (b : bytes) (start : u32) (end : u32) : u32 -> (match start < end with
+      | false -> 0
+      | true -> (
+          let _ := load_slot b start;
+          load_range b (start + 1) end
+        ))
+
+let {pub} move_frame :=
+  | (b : bytes) (n : u32) : u32 -> (
+      let bytes_taken := lit b n;
+      call_helper b layout.at_move (0 - 1)
+    )
+
+let {pub} input_words :=
+  | (b : bytes) (id : u32) : u32 -> (match arena.word b (id + 8) with
+      | 4294967291 -> 0
+      | _ -> types.width b (arena.word b (id + 8)))
+
+let {pub} direct :=
+  | (b : bytes) (id : u32) : u32 -> (
+      let taken := input_words b id;
+      let change := types.width b (arena.word b (id + 12)) - taken;
+      let dest := arena.word b (id + 16);
+      let kept := arena.word b (id + 20);
+      (match dest with
+        | 0 -> (let given_at4013 := call_at b kept taken change; arena.put_word b (id + 20) given_at4013)
+        | _ when is_copied b id -> copy_leaf b kept change
+        | _ -> call_at b dest taken change)
+    )
+
+let {pub} is_copied :=
+  | (x_at5337 : bytes) (id : u32) : bool -> (match true with
+      | _ when ((match 0 < arena.word x_at5337 (id + 20) with | true -> 0 < arena.word x_at5337 (id + 16) | false -> false)) -> (arena.word x_at5337 (id + 8) < 4294967291)
+      | _ -> (false))
+
+let {pub} hand_over :=
+  | (b : bytes) (id : u32) : u32 -> (match (id = arena.word b layout.at_function) with
+      | true -> emit b 12 (arena.word b layout.at_reentry)
+      | false -> (
+          let change := types.width b (arena.word b (id + 12)) - input_words b id;
+          let dest := arena.word b (id + 16);
+          let _ := (let given_at4188 := lit b (arena.word b layout.at_tails); arena.put_word b layout.at_tails given_at4188);
+          let _ := call_helper b layout.at_move (0 - 1);
+          (match dest with
+            | 0 -> (let given_at4221 := emit_words b 12 (arena.word b (id + 20)) change; arena.put_word b (id + 20) given_at4221)
+            | _ -> emit_words b 12 dest change)
+        ))
+
+let call_at :=
+  | (b : bytes) (dest : u32) (taken : u32) (change : u32) : u32 -> (
+      let waiting := keep_most b layout.at_waiting (words_now b - taken);
+      emit_words b 14 dest change
+    )
+
+let {pub} enter :=
+  | (b : bytes) : u32 -> move_frame b 0
+
+let {pub} leave :=
+  | (b : bytes) : u32 -> (
+      let waiting := larger (arena.word b layout.at_waiting) (arena.word b layout.at_peak - free_words);
+      let taken := larger (arena.word b layout.at_slots * 4) (waiting * 16);
+      let valid := (match taken < frame_bytes with
+        | true -> 0
+        | false -> arena.fail b 16);
+      let id := arena.word b layout.at_function;
+      let start := arena.word b (id + 16);
+      let opened := patch b start (0 - taken);
+      let _ := link b (arena.word b layout.at_tails) taken;
+      let leaf := (match arena.word b (id + 8) with
+        | 4294967291 -> 0
+        | _ -> keep_leaf b id (start + 2));
+      let closed := move_frame b taken;
+      ins b 15
+    )
+
+let {pub} leaf_limit : u32 := 16
+
+let keep_leaf :=
+  | (b : bytes) (id : u32) (body : u32) : u32 -> (
+      let taken := input_words b id;
+      let first := (match loads_inputs b body taken 0 with
+        | true -> body + 4 * taken
+        | false -> body);
+      let count := pc b - first;
+      (match count with
+        | _ when leaf_limit < count + arena.word b layout.at_calls -> 0
+        | _ when slotless b first first count -> arena.put_word b (id + 20) (first + count * layout.words_unit)
+        | _ -> 0)
+    )
+
+let loads_inputs :=
+  | (x_at5350 : bytes) (body : u32) (n : u32) (i : u32) : bool -> (match true with
+      | _ when (i = n) -> (true)
+      | _ when ((match uses_slot x_at5350 (body + 2 * (n - i) - 2) i layout.at_store_slot with | true -> uses_slot x_at5350 (body + 2 * (n + i)) i layout.at_load_slot | false -> false)) -> (loads_inputs x_at5350 body n (i + 1))
+      | _ -> (false))
+
+let uses_slot :=
+  | (b : bytes) (at : u32) (i : u32) (routine : u32) : bool -> (
+      let next := layout.instruction_rows + (at + 1) * 5;
+      (match arena.word b (layout.operand_rows + at * 5) - slot_offset i with
+        | 0 when arena.octet b next = 14 -> (arena.word b (next + 1) = arena.word b routine)
+        | _ -> false)
+    )
+
+let slotless :=
+  | (b : bytes) (first : u32) (i : u32) (n : u32) : bool -> (match n with
+      | 0 -> true
+      | _ -> (match leaves_slots b first i with
+          | true -> slotless b first (i + 1) (n - 1)
+          | false -> false))
+
+let leaves_slots :=
+  | (b : bytes) (first : u32) (i : u32) : bool -> (
+      let target := arena.word b (layout.operand_rows + i * 5);
+      (match arena.octet b (layout.instruction_rows + i * 5) with
+        | 12 -> first < target + 1
+        | 14 when target = 0 -> false
+        | 14 when target = arena.word b layout.at_store_slot -> false
+        | 14 when target = arena.word b layout.at_load_slot -> false
+        | 14 when target = arena.word b layout.at_move -> false
+        | 14 -> target < arena.word b layout.at_runtime_end
+        | _ -> true)
+    )
+
+let copy_leaf :=
+  | (b : bytes) (leaf : u32) (change : u32) : u32 -> (
+      let first := (leaf % layout.words_unit);
+      let count := (leaf / layout.words_unit);
+      let words := words_now b;
+      let most := keep_most b layout.at_peak (words + count);
+      let copied := copy_code b first count (pc b - first);
+      set_words b (words + change)
+    )
+
+let copy_code :=
+  | (b : bytes) (i : u32) (n : u32) (shift : u32) : u32 -> (match n with
+      | 0 -> 0
+      | _ -> (
+          let op := arena.octet b (layout.instruction_rows + i * 5);
+          let arg := arena.word b (layout.operand_rows + i * 5);
+          let to := (match op - 12 < 2 with
+            | true -> arg + shift
+            | false -> arg);
+          let _ := emit_words b op to 0;
+          copy_code b (i + 1) (n - 1) shift
+        ))

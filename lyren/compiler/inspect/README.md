@@ -180,7 +180,7 @@ Request `g` takes `x START STOP NEW` rows, `.`, and the unit, emitting a header 
 | Subjects / Rows / Name bytes | 4,096 / 8,192 / 65,536 |
 | Image | 4 header bytes + 1–65,536 records |
 
-`lookup` reads each byte once into fixed tables, bisects subjects, and checksums once. `origins` supports C0 executable units up to 512 functions / 4,096 name bytes (or 5,659 / 86,448 with `layout_wide.lyr`, used in packaged `origins` alongside `c0_wide` for `lyr profile`), reserving 16,000 bytes of C0's arena (excess triggers C0 `E56`). A leading byte `2` indicates `bind` compilation (sidecar differs only in header memory size and checksum). `origins` failures print one line starting with `origins:`.
+`lookup` reads each byte once into fixed tables, bisects subjects, and checksums once. `origins` supports C0 executable units up to 512 functions / 4,096 name bytes (or 5,659 / 86,448 with the wide limits, used in packaged `origins` alongside `c0_wide` for `lyr profile`), reserving 16,000 bytes of C0's arena (excess triggers C0 `E56`). A leading byte `2` indicates `bind` compilation (sidecar differs only in header memory size and checksum). `origins` failures print one line starting with `origins:`.
 
 On Apple silicon, `origins` processed C0's 62,603-byte source + entry in 0.19 s into a 6,121-byte sidecar of 156 subjects matching [compiler.b0](../../bootstrap/c0/core/compiler.b0) (vs C0's 0.55–0.66 s for 78,679 bytes).
 
@@ -206,18 +206,18 @@ It uses the same reader and [output routines](coverage/output.lyr) as coverage.
 After the first `x` it reads changes using the last suite's file and arm indices.
 A later hit in the same list reaches the guards of earlier arms.
 
-For the remaining tools, join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, and lower. Below, `reader` = `words identity say meta sidecar`; [C0 core](../../bootstrap/c0/core/) files are not modules yet and follow `--`.
+For the remaining tools, join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, and lower. Below, `reader` = `words identity say meta sidecar`, `C0` = [core.files](../../bootstrap/c0/core.files) or [wide.files](../../bootstrap/c0/wide.files), and the trailing files follow `--`. `origins` and `arms` are too long for the plain C0, so compile them with the [wide one](../../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 | Tool | Modules | Trailing files |
 | --- | --- | --- |
-| `origins` | `identity` | `origins.lyr`, C0 core |
+| `origins` | `identity`, `C0` | `origins.lyr` |
 | Traced program | `trace` | Program |
 | `inline` | `reader`, `functions emit inline` | `inline_main.lyr` |
 | `lookup` | `reader` | `lookup.lyr` |
 | `size` | `reader`, `functions` | `sizes.lyr` |
 | `profile` | `reader`, `functions emit cover/escapes codes` | `profile.lyr` |
 | `report` | `reader`, `memory functions cover/escapes codes` | `report.lyr` |
-| `arms` | — | `arms.lyr`, `mutants.lyr`, `switches.lyr`, `switched.lyr`, C0 core |
+| `arms` | `C0` | `arms.lyr`, `mutants.lyr`, `switches.lyr`, `switched.lyr` |
 | `next_arms` | — | Files in [next_arms.files](next_arms.files) |
 | `session` | — | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr` (bound and linked) |
 

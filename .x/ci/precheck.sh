@@ -211,19 +211,9 @@ check_coda_texts() {
     done
 }
 
-# Linux binds the runners with ordinary limits. A Darwin boot keeps that
-# binder's source even when it reuses the wide executable.
 bind_inputs() {
-    local binder=$tools/bind
-    if [[ $host == Darwin-arm64 ]]; then
-        binder=$tools/plain_bind
-        if [[ ! -x $binder ]]; then binder=$work/plain_bind; fi
-    fi
-    if [[ ! -x $binder && $binder == "$work/plain_bind" ]]; then
-        "$tools/workspace-tools/c0" < "$tools/plain_bind.lyr" | darwin_program "$binder"
-    fi
     bash .x/join.sh --tools "$tools/workspace-tools" "$@" < /dev/null |
-        "$binder" > "$work/bound" || {
+        "$tools/bind" > "$work/bound" || {
             head -c 160 "$work/bound" >&2
             return 1
         }

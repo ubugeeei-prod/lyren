@@ -3,16 +3,16 @@
 // and leaves the answer in the token of the name.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes, get, get4, put4)
+let env.s0.mem.(bytes, get, get4, put, put4)
 let env.package.compiler.places.desk.(cleared, joints_base, joints_most, link_row)
-let env.package.compiler.places.desk.(links_base, links_used, most_links, paths_base)
-let env.package.compiler.places.desk.(paths_used, room)
+let env.package.compiler.places.desk.(links_base, links_used, most_links, most_text)
+let env.package.compiler.places.desk.(paths_base, paths_used, room, text_used)
 let env.package.compiler.places.names.(resolve)
 let env.package.compiler.places.units.(
   assign, code_at, file_of, first_name, first_token
 )
 let env.package.compiler.places.units.(
-  is_path, last_part, last_row, name_code, name_end
+  is_path, last_part, last_row, moved_down, name_code, name_end
 )
 let env.package.compiler.places.units.(
   partner, row_before, row_count, row_of
@@ -71,24 +71,67 @@ let is_word_module : bytes -> u32 -> bool :=
 
 let import_at : bytes -> u32 -> u32 -> u32 :=
   | m file token -> (
-    let start := value_at m token;
-    let used  := get4 (m, paths_used);
-    let from := resolve m paths_base used file (start + 4) (name_end m start) "package";
-    let _    := add_link m file 0 strict file;
+    let start := value_at m token + 4;
+    let stop  := name_end m start;
+    let _     := add_link m file 0 strict file;
     match code_at m (token + 1) with
-      | 46 -> import_names m file from (token + 3) (partner m (token + 2))
-      | _  -> add_link m file (code_at m token) whole from
+      | 46 -> import_group m file start stop (token + 2)
+      | _  -> add_link m file (code_at m token) whole (file_at m file start stop)
   )
 
-let import_names : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | m file from token end -> match token < end with
+// The file that a path of this file means, or zero. The path stands in the text.
+let file_at : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | m file start stop ->
+    resolve m paths_base (get4 (m, paths_used)) file start stop "package"
+
+// What stands in the brackets behind a path.
+let import_group : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | m file start stop open -> (
+    let from := file_at m file start stop;
+    import_names m file from start stop (open + 1) (partner m open)
+  )
+
+let import_names : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | m file from start stop token end -> match token < end with
     | false -> 0
     | true  -> (
-      let _ := match first_name < code_at m token with
-        | true  -> add_link m file (code_at m token) single from
-        | false -> 0;
-      import_names m file from (token + 1) end
+      let code := code_at m token;
+      let _    := match first_name < code with
+        | false -> 0
+        | true  -> match code_at m (token + 1) with
+          | 46 -> import_longer m file from start stop token
+          | _ when 0 < in_file m from (last_row m code) ->
+            add_link m file code single from
+          | _ -> import_longer m file from start stop token;
+      let next := match code_at m (token + 1) with
+        | 46 -> partner m (token + 2) + 1
+        | _  -> token + 1;
+      import_names m file from start stop next end
     )
+
+// A name that the module in front of the brackets does not declare itself. It can go on
+// with brackets of its own or be a module. The longer path stands behind the text until
+// it is read.
+let import_longer : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | m file from start stop token -> (
+    let name   := value_at m token;
+    let first  := get4 (m, text_used);
+    let length := stop - start + name_end m name - name;
+    let _      := room (first + length + 1) most_text;
+    let middle := moved_down m start stop first;
+    let _      := put (m, middle, 46);
+    let last   := moved_down m name (name_end m name) (middle + 1);
+    let _      := put4 (m, text_used, last);
+    let _      := match code_at m (token + 1) with
+      | 46 -> import_group m file first last (token + 2)
+      | _  -> (
+        let whole_file := file_at m file first last;
+        match whole_file with
+          | 0 -> add_link m file (code_at m token) single from
+          | _ -> add_link m file (code_at m token) whole  whole_file
+      );
+    put4 (m, text_used, first)
+  )
 
 let add_link : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | m file code kind from -> (

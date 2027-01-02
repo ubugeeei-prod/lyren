@@ -1,0 +1,112 @@
+// C0 as a program of S0: it reads a unit, writes an image and stops at a refusal. The
+// modules in core/ do none of that. They are written in the full dialect, where a
+// function cannot stop the program, so they keep the first refusal in the arena. Their S0
+// stands in lyren/bootstrap/pinned.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(bytes, get, put, put4)
+let env.package.c0.core.analysis.(compile, declared_entry, translate)
+let env.package.c0.core.arena.(word)
+let env.package.c0.core.emit.(shake_add, shake_clear, shake_queued)
+let env.package.c0.core.layout.(at_refusal, at_refused, at_runtime_end, source_limit)
+
+// Write the image of a program into the arena b. The result is the number of its
+// instructions.
+let {pub} compile_unit : bytes -> u32 :=
+  | b -> (
+    let _ := ingest b 0;
+    compile b |> accepted b
+  )
+
+// Check a unit that needs no main.
+let {pub} check_unit : bytes -> u32 :=
+  | b -> (
+    let count := analyze b false;
+    let _     := declared_entry b;
+    accepted b count
+  )
+
+// Write the instructions of all functions, for tools that choose what an image keeps.
+// Only an executable unit needs a main.
+let {pub} analyze : bytes -> bool -> u32 :=
+  | b executable -> (
+    let _ := ingest b 0;
+    translate b executable |> accepted b
+  )
+
+// Go on with n if nothing refused the unit in the arena b.
+let {pub} accepted : bytes -> u32 -> u32 :=
+  | b n -> match word b at_refusal with
+    | 0      -> n
+    | reason -> reject reason (word b at_refused)
+
+let {pub} ingest : bytes -> u32 -> u32 :=
+  | b i -> (
+    let x := read 0;
+    match x with
+      | _ when 126 < x - 1 -> match x with
+        | 4294967295              -> i
+        | _ when i < source_limit -> reject 2 i
+        | _                       -> reject 1 i
+      | _ when i < source_limit -> (
+        let _ := put (b, i, x);
+        ingest b (i + 1)
+      )
+      | _                       -> reject 1 i
+  )
+
+// Rejections produce a non-image diagnostic with a decimal byte offset.
+let {pub} reject : u32 -> u32 -> u32 :=
+  | reason pos -> (
+    let _ := write 69;
+    let _ := print_num reason;
+    let _ := write 64;
+    let _ := print_num pos;
+    let _ := write 10;
+    write 256
+  )
+
+let {pub} print_num : u32 -> u32 :=
+  | n -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> print_num (n / 10);
+    write (48 + n % 10)
+  )
+
+let {pub} flush : (bytes, u32, u32) -> u32 :=
+  | (b, pos, end) -> match end - pos with
+    | 0 -> 0
+    | _ when end - pos < 4 -> (
+      let _ := write (get (b, pos));
+      flush (b, pos + 1, end)
+    )
+    | _ -> (
+      let four := word b pos;
+      let _    := write (four % 256);
+      let _    := write (four / 256   % 256);
+      let _    := write (four / 65536 % 256);
+      let _    := write (four / 16777216);
+      flush (b, pos + 4, end)
+    )
+
+// Keep the functions that start at the n instructions in roots, and what they need.
+let {pub} shake : bytes -> u32 -> bytes -> u32 -> u32 :=
+  | b count roots n -> (
+    let _ := shake_clear b 0 count;
+    shake_roots b roots n (word b at_runtime_end) 0 |> shake_queued b count
+  )
+
+let {pub} shake_roots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b roots left base n -> match left with
+    | 0 -> n
+    | _ -> (
+      let first := word roots ((left - 1) * 4);
+      shake_add b first base n |> shake_roots b roots (left - 1) base
+    )
+
+// Keep a word in a buffer of a tool. put_word is for the arena, whose first row stays
+// empty.
+let {pub} save : bytes -> u32 -> u32 -> u32 :=
+  | b at n -> put4 (b, at, n)

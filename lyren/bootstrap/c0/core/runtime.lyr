@@ -1,0 +1,244 @@
+// The helpers at the start of every image, and the call of main. Each of them consumes its
+// operands and returns behind its caller.
+let env.core.(
+  array.(slice),
+  bool.(decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(octet, put_word, store, word),
+  image.(call_helper, emit, frame_bytes, ins, lit, move_frame, patch, pc),
+  layout.(
+    at_address, at_allocate, at_load_field, at_load_slot, at_move, at_store_slot,
+    at_trap, at_write_word, image_magic,
+  ),
+)
+
+let {pub} runtime : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let start        := ins b 12;
+    let bad          := put_word b at_trap (pc b);
+    let invalid      := lit b (memory_end b);
+    let trap         := ins b 16;
+    let stop         := ins b 0;
+    let writer       := put_word b at_store_slot (pc b);
+    let stored       := store_word b;
+    let reader       := put_word b at_load_slot (pc b);
+    let from         := address b;
+    let field_reader := put_word b at_load_field (pc b);
+    let result       := load_bytes b;
+    let mover        := put_word b at_move (pc b);
+    let moved        := move_pointer b;
+    let address_fn   := put_word b at_address (pc b);
+    let bounded      := checked_address b;
+    let end          := ins b 15;
+    let filler       := put_word b at_write_word (pc b);
+    let words        := word_writer b;
+    let allocator    := put_word b at_allocate (pc b);
+    let heap         := allocate b;
+    let entry        := patch b start (pc b);
+    let frames       := move_frame b frame_bytes;
+    let third        := lit b 10;
+    let one          := lit b 1;
+    let arena        := ins b 17;
+    let arg          := lit b 0;
+    let initial_call := ins b 14;
+    let discard      := ins b 2;
+    let halt         := ins b 0;
+    initial_call
+  )
+
+// The number of bytes that the program can address, see unit_start.
+let {pub} memory_end : ref (slice u8) -> u32 / diverge :=
+  | b -> match octet b (image_magic + 3) with
+    | mib when mib < 16 -> mib * 1048576
+    | power             -> power_size power
+
+let {pub} power_size : u32 -> u32 / diverge :=
+  | power -> match power with
+    | 0 -> 1
+    | _ -> 2 * power_size (power - 1)
+
+// Store the word on the stack in n + 1 bytes from place on. The last one
+// gets all that is left, so a number that does not fit stops the program.
+let split_number : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b place n -> match n with
+    | 0 -> store_low b place
+    | _ -> (
+      let dup     := ins b 3;
+      let radix   := lit b 256;
+      let low     := ins b 9;
+      let store   := store_low b place;
+      let divisor := lit b 256;
+      let high    := ins b 8;
+      split_number b (place + 1) (n - 1)
+    )
+
+let store_low : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b place -> (
+    let to   := lit b place;
+    let swap := ins b 4;
+    ins b 17
+  )
+
+// Put the number in n + 1 bytes from place on back on the stack.
+let {pub} join_number : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b place n -> (
+    let from := lit b (place + n);
+    let high := ins b 16;
+    join_low b place n
+  )
+
+let join_low : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b place n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let radix := lit b 256;
+      let scale := ins b 7;
+      let from  := lit b (place + n - 1);
+      let low   := ins b 16;
+      let add   := ins b 5;
+      join_low b place (n - 1)
+    )
+
+// Turn the offset of a slot into its address.
+let {pub} address : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let pointer := join_number b 0 1;
+    ins b 5
+  )
+
+// Replace an address with the little-endian halfword at that address.
+let load_half : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let copy  := ins b 3;
+    let low   := ins b 16;
+    let swap  := ins b 4;
+    let one   := lit b 1;
+    let next  := ins b 5;
+    let high  := ins b 16;
+    let radix := lit b 256;
+    let scale := ins b 7;
+    ins b 5
+  )
+
+// Keep the base under the high half, then reuse it for the low half.
+// Reading in pairs keeps the peak at four operands including the base.
+let {pub} load_bytes : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let copy  := ins b 3;
+    let two   := lit b 2;
+    let upper := ins b 5;
+    let high  := load_half b;
+    let radix := lit b 65536;
+    let scale := ins b 7;
+    let swap  := ins b 4;
+    let low   := load_half b;
+    let add   := ins b 5;
+    ins b 15
+  )
+
+// Consume a word and the offset of its slot. Only Dup and Swap reach the
+// operands, so the word goes through bytes 12 to 15.
+let {pub} store_word : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let to    := address b;
+    let swap  := ins b 4;
+    let parts := split_number b 12 3;
+    let low   := copy_word b 0 3;
+    let three := lit b 3;
+    let last  := ins b 5;
+    let from  := lit b 15;
+    let high  := ins b 16;
+    let store := ins b 17;
+    ins b 15
+  )
+
+// Take a function's frame from the free bytes, or give it back. A pointer
+// below zero does not fit in two bytes, so a call that has no room stops
+// before it writes a slot.
+let {pub} move_pointer : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let moved := address b;
+    let kept  := split_number b 0 1;
+    ins b 15
+  )
+
+// A bytes value is a base followed by its length. Consume base,len,index.
+let {pub} checked_address : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let dup   := ins b 3;
+    let keep  := split_number b 4 3;
+    let swap  := ins b 4;
+    let ok    := ins b 11;
+    let abort := emit b 13 (word b at_trap);
+    let index := join_number b 4 3;
+    ins b 5
+  )
+
+// Consume a number of bytes and leave the base of a new region and the
+// number. The arena in use ends at the word at 8.
+let allocate : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let base      := arena_top b;
+    let order     := ins b 4;
+    let copy      := ins b 3;
+    let limit     := lit b (memory_end b + 1);
+    let used      := arena_top b;
+    let remaining := ins b 6;
+    let fits      := ins b 11;
+    let check     := emit b 13 (word b at_trap);
+    let length    := ins b 3;
+    let start     := arena_top b;
+    let end       := ins b 5;
+    let to        := lit b 8;
+    let swap      := ins b 4;
+    let update    := call_helper b at_write_word (0 - 1);
+    let past      := ins b 2;
+    ins b 15
+  )
+
+let {pub} arena_top : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let from := lit b 8;
+    call_helper b at_load_field 0
+  )
+
+// Write a word of a literal or a record: consume it above an address and leave
+// the address after it. A unit then holds two instructions for four bytes of
+// a literal instead of twenty.
+let {pub} word_writer : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let parts := split_number b 12 3;
+    let copy  := copy_word b 0 4;
+    let four  := lit b 4;
+    let next  := ins b 5;
+    ins b 15
+  )
+
+// Copy the bytes from 12 + i on, up to 12 + n, to the address on the stack.
+let copy_word : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b i n -> match decide_bool (i = n) with
+    | true  -> 0
+    | false -> (
+      let to    := offset_copy b i;
+      let place := lit b (12 + i);
+      let from  := ins b 16;
+      let store := ins b 17;
+      copy_word b (i + 1) n
+    )
+
+// Copy the address on the stack and advance the copy by i.
+let {pub} offset_copy : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b i -> (
+    let copy := ins b 3;
+    match i with
+      | 0 -> 0
+      | _ -> (
+        let delta := lit b i;
+        ins b 5
+      )
+  )

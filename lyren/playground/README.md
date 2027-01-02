@@ -102,7 +102,7 @@ byte exits with status 1 and no output.
 
 The page and its two scripts are separate units because C0 compiles
 every literal byte to about five instructions and a unit has at most
-51,136 of them. The script units write only fixed
+47,872 of them. The script units write only fixed
 text, so they use the small writer in [emit.lyr](emit.lyr) instead of the
 document library.
 
@@ -232,7 +232,7 @@ The [limits module](menu/limits.lyr) supplies the bounds for input frames,
 the page and both scripts. The timer converts the displayed seconds to
 milliseconds.
 
-* Program: 81,919 bytes, and as in C0 33,097 tokens and 51,136 B0
+* Program: 81,919 bytes, and as in C0 37,498 tokens and 47,872 B0
   instructions
 * Each module run: five billion B0 steps, two stacks of 4,096 words and
   1 MiB of memory. A program that [asks for more](../.x/spec/s0/#memory)

@@ -52,8 +52,8 @@ Stage these native executables in the same trusted directory.
 
 * Build `macro-filter` and `macro-origin` as described in
   [Typed templates for literals and labels](../../compiler/macros/).
-* For `lyr-check`, append `lyren/compiler/check_entry.lyr` to the same
-  nine C0 source files and compile and lower that unit.
+* For `lyr-check`, join `lyren/compiler/check_entry.lyr` behind the same
+  [files of C0](../../bootstrap/c0/core.files) and compile and lower that unit.
 * For `--check`, signatures and editor diagnostics, build `macro-stage`
   like `macro-filter`, replacing its last file with
   [stage.lyr](../../compiler/macros/stage.lyr). Build `dependent-cli` from
@@ -77,7 +77,7 @@ launcher's path and the fixed tools next to it. Keep them stable.
 
 The driver takes one bounded snapshot. For `--check` and signatures it
 runs `macro-stage` before the dialect scanner. The C0 input limit of
-122,879 bytes applies even to a plain dependent unit. The private stage
+135,167 bytes applies even to a plain dependent unit. The private stage
 checks templates but cannot establish that their output is well typed.
 
 In [overload.lyr](../../../tests/compiler/macros/overload.lyr) the literal
@@ -119,15 +119,15 @@ In this example `status` is declared at byte 4 and called at byte 249.
 Both rows end in `(bool) -> bytes (template at byte 4)`. Only declarations
 and calls produce rows. Comments, strings and ordinary bindings do not.
 An accepted unit without templates produces no rows. The driver accepts
-up to 122,879 bytes of facts. Discard stdout on failure.
+up to 135,167 bytes of facts. Discard stdout on failure.
 
 ## Emit a folded program
 
 Use `--emit-b0` for a complete unit with a `u32 -> u32` entry point.
 In addition to the check tools above, install the native C0 compiler
 as `c0` and the [constant folder](../../compiler/opt/fold.lyr) as `fold`.
-For the compiler, use the nine C0 sources followed by
-[b0_entry.lyr](../../bootstrap/c0/core/b0_entry.lyr).
+For the compiler, join the [files of C0](../../bootstrap/c0/core.files) and
+[b0_entry.lyr](../../bootstrap/c0/b0_entry.lyr) with [join.sh](../../../.x/join.sh).
 
 ~~~text
 /absolute/path/macro-check --emit-b0 < tests/compiler/macros/labels.lyr > labels.b0

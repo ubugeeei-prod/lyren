@@ -131,10 +131,10 @@ bash .x/join.sh lyren/build/native/records.lyr \
 chmod 700 "$work/probes"
 ```
 
-Count the entire joined source against C0's 122,879-byte limit. The bound unit
-starts with `LRP7`, 33 little-endian import indices and the four-byte B0
-header. Each remaining instruction takes five bytes. C0's limit of 51,136
-instructions applies before it removes unreachable code.
+The bound unit starts with `LRP7`, 33 little-endian import indices and the four-byte B0
+header. Each remaining instruction takes five bytes. The
+[limits of the binder](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens) apply
+before it removes unreachable code.
 
 The driver starts processes with inherited environment variables and
 captures both streams to anonymous files. Handles are offsets into
@@ -149,17 +149,16 @@ packaged filter, the binder and the linker, the `lyr` and `lsp` processes
 and the harness units the checks workflow binds, as [join.sh](join.sh) writes
 them: a line that holds only a comment is empty. A row gives the
 source bytes, the instructions C0 emits before removing unreachable code and
-the tokens it reads, as counted by [c0_count.lyr](c0_count.lyr) built from the
-nine core sources. That compiles each unit once more, so only the report does it.
-The report fails a packaged tool above 121,855 bytes, 50,111 instructions or
-32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits.
+the tokens it reads, as counted by [c0_count.lyr](c0_count.lyr) behind the
+[modules of C0](../lyren/bootstrap/c0/core.files). That compiles each unit once more, so only the report does it.
+The report fails a packaged tool above 134,143 bytes, 46,847 instructions or
+36,986 tokens: 1 KiB, 1,024 and 512 below C0's limits.
 Every filter but `lower` and `link` goes through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
 which C0 compiles first, and keeps the same margins from the limits of that
 one. So do the processes `lyr`, `lsp` and `editor`, since the builder makes a
-binder with those limits first. The [CLI harness](ci/cli.files)
-also needs the wide layout. The report checks the other harnesses against
-the smaller 51,136-instruction and 33,097-token limits themselves.
+binder with those limits first. The harness units count like them, since the
+[first stage](first_stage.sh) makes its binder with the wide limits too.
 The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
 the manifest, linker, native test and WASI suites with this same package.

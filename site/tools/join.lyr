@@ -18,13 +18,16 @@ let resolve : bool -> u32 :=
     let buf   := alloc 262144;
     let roots := read_members (read_source buf ".config.lyr") 0;
     let lists := expand buf (inputs 3) no_args 0;
-    let (files, steps) := separate_steps lists;
+    let (files, steps, flat) := separate_steps lists;
     let out := match steps with
       | no_args -> alloc 0
       | arg _   -> unit_buffer ();
     let names := given roots files no_args false;
-    let (closed, opened, modular) :=
+    let (closed, opened, headers) :=
       order roots buf files names no_sources no_sources false;
+    let modular := match flat with
+      | true  -> false
+      | false -> headers;
     let header  := memory_of opened;
     let request := match size header with
       | 0 -> memory_of closed
@@ -52,19 +55,24 @@ let inputs : u32 -> argv :=
 let render : sources -> sources -> bool -> bool -> bytes -> bytes -> bytes -> u32 :=
   | files closed modular close buf work out -> match files with
       | no_sources -> 0
-      | unit_source (path, owner, name, s, needs, more) -> (
+      | unit_source (path, owner, name, s, pinned, needs, more) -> (
         let _     := render more closed modular close buf work out;
         let lower := match size work with
-          | 0 -> false
-          | _ -> is_full buf path;
-        let text := match lower with
-          | true  -> (
-            let before := match close with
-              | true  -> more
-              | false -> closed;
-            lower_module buf path (with_imports buf before needs s) work
-          )
-          | false -> s;
+          | 0             -> false
+          | _ when pinned -> false
+          | _             -> is_full buf path;
+        let text := match pinned with
+          | true  -> match close with
+            | true  -> s
+            | false -> shared_text s closed
+          | false -> match lower with
+            | true  -> (
+              let before := match close with
+                | true  -> more
+                | false -> closed;
+              lower_module buf path (with_imports buf before needs s) work
+            )
+            | false -> s;
         // A filtered unit counts words in the writer's own import rows.
         let scan := match size out with
           | 0 -> true
@@ -81,20 +89,35 @@ let render : sources -> sources -> bool -> bool -> bytes -> bytes -> bytes -> u3
           )
       )
 
+// S0 in the tree names its imports in front of their words. That only fits modules that
+// stand closed in the unit.
+let shared_text : bytes -> sources -> bytes :=
+  | s closed -> span s 0 (one_scope s (size s) (closed_scopes closed))
+
+let closed_scopes : sources -> scope_names :=
+  | files -> match files with
+    | no_sources -> no_scopes
+    | unit_source (_, _, name, _, _, _, more) -> scope_name (name, closed_scopes more)
+
 // The writer checks the original full-dialect sources together and emits
 // only the last module. Walk the reversed list once, adding the imports of
-// each needed module before reaching them.
+// each needed module before reaching them. One with S0 in the tree has the same imports
+// in its source.
 let with_imports : bytes -> sources -> argv -> bytes -> bytes :=
   | buf files needs text -> match files with
     | no_sources -> text
-    | unit_source (path, _, name, s, deps, more) -> match includes needs name with
+    | unit_source (path, _, name, s, pinned, deps, more) ->
+      match includes needs name with
       | false -> with_imports buf more needs text
       | true  -> match is_full buf path with
         | false -> with_imports buf more needs text
         | true  -> (
           let label  := append_bytes name "\n\n";
           let header := append_bytes "\nlet env.module := env." label;
-          let unit   := append_bytes s (append_bytes header text);
+          let source := match pinned with
+            | true  -> read_source buf path
+            | false -> s;
+          let unit := append_bytes source (append_bytes header text);
           with_imports buf more (add_imports deps needs) unit
         )
 

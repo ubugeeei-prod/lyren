@@ -1,53 +1,102 @@
 # C0 core
 
-The nine files below form one compilation unit. Their order in
-[the bootstrap package](../../.config.lyr) fixes the order of emitted
-functions, including forward calls between expressions and clauses.
+C0 compiles the [bootstrap dialect](../../../.x/spec/s0/) and is itself written in full
+Lyren. Its modules are the files of this directory. None of them reads, writes or stops a
+program: a function gives back what it found, and the first refusal stays in the arena.
+[host.lyr](../host.lyr) makes a program of them. That file is S0, as are its entry
+[b0_entry.lyr](../b0_entry.lyr) and the tools that append another one.
+
+C0 cannot read its own source, so the modules have their
+[S0 in the repository](../../pinned/). The [tools of a boot](../../../modules/) write that
+S0 from the files here, C0 compiles it to `compiler.b0`, and this image is the C0 that the
+next boot starts with. `./x boot` and `./x pins` check both steps byte for byte.
 
 | Source | Responsibility |
 | --- | --- |
 | [layout.lyr](layout.lyr) | Where C0 keeps its state, and with it the limits of a unit |
-| [lexer.lyr](lexer.lyr) | Arena access, source offsets, diagnostics, tokenization and the signs of blocks |
+| [arena.lyr](arena.lyr) | Words, octets and refusals in the arena |
+| [types.lyr](types.lyr) | Types as numbers, interned products and lists |
+| [image.lyr](image.lyr) | B0 instructions, the count of the stack and frames |
+| [runtime.lyr](runtime.lyr) | The helpers at the start of every image |
+| [locals.lyr](locals.lyr) | Names and slots of the open function |
+| [primitives.lyr](primitives.lyr) | The words of S0, byte literals and records |
+| [patterns.lyr](patterns.lyr) | Patterns and the slots that they name |
+| [annotations.lyr](annotations.lyr) | Written types and the inputs of a clause |
+| [clauses.lyr](clauses.lyr) | Clause groups and what they cover |
+| [signatures.lyr](signatures.lyr) | The headers of all declarations |
+| [blocks.lyr](blocks.lyr) | The signs of steps on lines of their own |
+| [calls.lyr](calls.lyr) | Calls, uses of values and tail calls |
+| [variants.lyr](variants.lyr) | Arms and the fields of a payload |
+| [expressions.lyr](expressions.lyr) | Expressions, matches and sequences |
+| [definitions.lyr](definitions.lyr) | The body of each declaration and the order of values |
+| [emit.lyr](emit.lyr) | Reachability and relocation |
+| [lexer.lyr](lexer.lyr) | Tokens and their offsets in the source |
 | [modules.lyr](modules.lyr) | Modules of a joined unit and their imports |
-| [image.lyr](image.lyr) | B0 instructions, frame slots and runtime support |
-| [signatures.lyr](signatures.lyr) | Types, function headers and local bindings |
-| [expressions.lyr](expressions.lyr) | Calls, expressions and whole-unit analysis |
-| [variants.lyr](variants.lyr) | Nominal types, constructors, guards and match arms |
-| [emit.lyr](emit.lyr) | Field layout, entry points, reachability and relocation |
-| [clauses.lyr](clauses.lyr) | Clause groups, coverage checks, static dispatch and product patterns |
+| [analysis.lyr](analysis.lyr) | The passes over one unit |
+
+[core.files](../core.files) lists them for [join.sh](../../../../.x/join.sh) in the order
+of the functions in the image, with the host behind them. A tool puts its own entry
+behind the list.
 
 ## Rebuild the compiler
 
-Append [b0_entry.lyr](b0_entry.lyr) to the core to translate [S0](../../../.x/spec/s0/)
-to a B0 image. From this directory in Bash on Linux x86-64, translate the
+[b0_entry.lyr](../b0_entry.lyr) behind the core translates [S0](../../../.x/spec/s0/) to a
+B0 image. From the root of the repository in Bash on Linux x86-64, translate the
 [initial image](compiler.b0) with the [fixed lowerer](../../b0/native/#first-boot-on-linux).
-Compare two successive generations and execute the example. With its comments the
-core is longer than a program that C0 reads, so drop the lines that hold nothing
-else. The fixed lowerer does not know the [routines](calling-convention.md#runtime)
-that C0 writes today, so its programs take about eight times the instructions of
-those that [the lowerer of the tree](../../../compiler/backends/native/) makes.
+Compare two successive generations and execute the example. `join.sh` takes the S0 of the
+modules from `pinned`. The fixed lowerer does not know the
+[routines](calling-convention.md#runtime) that C0 writes today, so its programs take about
+eight times the instructions of those that
+[the lowerer of the tree](../../../compiler/backends/native/) makes.
 `.x/first_stage.sh` builds the tools of a boot with that one.
 
-```
+```bash
 set -e
-work=$(mktemp -d)
-seed=../../b0/native/linux0.static
-sed '/^[[:space:]]*\/\//d' {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr b0_entry.lyr > "$work/c0.lyr"
-"$seed" < compiler.b0 > "$work/c0"
+work=$(mktemp -d) c=lyren/bootstrap/c0
+seed=lyren/bootstrap/b0/native/linux0.static
+bash .x/join.sh "$c"/{core.files,b0_entry.lyr} > "$work/c0.lyr"
+"$seed" < "$c/core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/c0.lyr" > "$work/c0.b0"
-cmp compiler.b0 "$work/c0.b0"
+cmp "$c/core/compiler.b0" "$work/c0.b0"
 "$seed" < "$work/c0.b0" > "$work/next"
 chmod 700 "$work/next"
 "$work/next" < "$work/c0.lyr" > "$work/next.b0"
-cmp compiler.b0 "$work/next.b0"
-"$work/next" < ../../../compiler/examples/example.lyr > "$work/example.b0"
+cmp "$c/core/compiler.b0" "$work/next.b0"
+"$work/next" < lyren/compiler/examples/example.lyr > "$work/example.b0"
 "$seed" < "$work/example.b0" > "$work/example"
 chmod 700 "$work/example"
 "$work/example"
 ```
 
 Expect A followed by a newline. Discard partial output on failure.
+
+## Change the compiler
+
+Edit a module and write its S0 with the install of the last boot. Then let the old image
+compile the new C0, and that one compile itself:
+
+```bash
+set -e
+work=$(mktemp -d) c=lyren/bootstrap/c0
+"$(cat .work/boot-path)" exec --native .x/ci/pins.lyr -- write
+bash .x/first_stage.sh "$work"
+bash .x/join.sh "$c"/{core.files,b0_entry.lyr} > "$work/c0.lyr"
+"$work/c0" < "$work/c0.lyr" > "$work/first.b0"
+"$work/filter" < "$work/first.b0" > "$work/next"
+chmod 700 "$work/next"
+"$work/next" < "$work/c0.lyr" > "$work/second.b0"
+cp "$work/second.b0" "$c/core/compiler.b0"
+```
+
+Repeat this until the image stays the same. Put its digest into
+[linux.sha256](../../b0/native/linux.sha256) and
+[boot_inputs.lyr](../../../../site/tools/boot_inputs.lyr), then run `./x boot`. Last,
+`./x pins` lowers every module with tools that the new C0 has compiled and compares the S0.
+
+The source uses only what [`next_module`](../../../modules/README.md#what-it-writes) can
+write as S0. Its state is one buffer, which every function borrows. A function that
+writes to it has the effect `state`, and one that calls itself has `diverge`.
 
 ## Scope
 
@@ -108,9 +157,9 @@ demonstrates a shared subtree. [Labels](../../../.x/spec/s0/#labeled-products)
 are part of a product's type and take no space: `components` reads types and
 values alike and interns each labeled field as its label and type. Products are interned by their ordered
 fields (2,048 distinct shapes) and flattened into at most 62 words.
-Primitive names are reserved. Program input is limited to 122,879 source bytes,
-33,097 nonterminal tokens, 4,096 interned names, bounded expression depth
-and 51,136 output instructions. Resource exhaustion can still trap.
+Primitive names are reserved. Program input is limited to 135,167 source bytes,
+37,498 nonterminal tokens, 2,048 interned names, bounded expression depth
+and 47,872 output instructions. Resource exhaustion can still trap.
 A byte literal takes two instructions for each four bytes, five or fewer
 for each byte left over and six around them. The runtime's word writer
 passes the bytes through the address 12.
@@ -128,20 +177,19 @@ Frames do not escape a call.
 ## Units with more tokens
 
 Every limit above comes from the places in layout.lyr. The arena leaves no
-room to raise one of them alone. The file [layout_wide.lyr](layout_wide.lyr)
-asks for 14 MiB of memory. It reads 2,883,583 source bytes, 585,982 tokens and
-16,384 interned names and emits up to 653,000 instructions.
-Lyren's filters need 1.1 to 1.4 for each token, so either can run out
+room to raise one of them alone. The file [layout.wide.lyr](layout.wide.lyr) and the
+[header](../memory.lyr) in front of it ask for 14 MiB of memory. That compiler reads
+2,883,583 source bytes, 585,982 tokens and 16,384 interned names and emits up to 653,000
+instructions. Lyren's filters need 1.1 to 1.4 for each token, so either can run out
 first. Not every tool takes an image of that [length](../../b0/README.md#length).
-Build that compiler from the same core and entry. The seed refuses an image that
+[wide.files](../wide.files) lists it. The seed refuses an image that
 asks for more than 1 MiB, so build the lowerer of this tree before it:
 
 ```bash
-native=../../../compiler/backends/native
+native=lyren/compiler/backends/native
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-bash ../../../../.x/join.sh {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  b0_entry.lyr > "$work/c0_wide.lyr"
+bash .x/join.sh lyren/bootstrap/c0/{wide.files,b0_entry.lyr} > "$work/c0_wide.lyr"
 "$work/c0" < "$work/c0_wide.lyr" | "$work/lower" > "$work/c0_wide"
 ```
 
@@ -185,6 +233,10 @@ The resulting 29,774-byte image compiled the nominal sum extension. That
 35,519-byte compiler compiled structural products. Each generation is checked against its own source. Rebuilding
 requires this image or an independent implementation of the subset.
 
+When the core moved to full Lyren, the C0 before it built the tools that write its S0.
+That C0 compiled this S0 to an image which then reproduced itself. So the new image comes
+from the old one as all others do.
+
 Two identical builds check reproducibility. They cannot detect a mistake
 shared by the transcription and the image. Nobody has made an
 independent translation of this image, and no person has reviewed it. The test harness also compiles the [original
@@ -215,14 +267,14 @@ Join the runner so its full module is lowered before binding.
 
 ```bash
 set -eo pipefail
-c=lyren/bootstrap/c0/core
+c=lyren/bootstrap/c0
 bash .x/first_stage.sh .
-./lower < "$c/compiler.b0" > plain_c0
+./lower < "$c/core/compiler.b0" > plain_c0
 chmod 700 plain_c0
 bash .x/join.sh tests/compiler/differential/replay.lyr | ./bind | ./link > differential
 chmod 700 differential
 work=$(mktemp -d)
-sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$c/b0_entry.lyr" > "$work/compiler.lyr"
+bash .x/join.sh "$c"/{core.files,b0_entry.lyr} > "$work/compiler.lyr"
 ./differential "$work" ./plain_c0 ./lower 0 64 1
 ```
 
@@ -247,7 +299,7 @@ See the [C0 calling convention](calling-convention.md) for argument order, layou
 
 ## Counting the compiler's work
 
-[spec.lyr](spec.lyr) is a suite that compiles a program in its own memory and
+[spec.lyr](../spec.lyr) is a suite that compiles a program in its own memory and
 runs the image. With `--profile` it shows which functions of the compiler
 that program enters, exactly and the same on every host.
 
@@ -255,10 +307,10 @@ that program enters, exactly and the same on every host.
 $ lyr test --profile //bootstrap:spec
 ok compiles a program that counts the ways to make change
 1 passed
-entries 6139
+entries 11019
 runner 39
-hot 2082 of 6139 save lyren/bootstrap/c0/core/lexer.lyr:6:14
-hot 514 of 6139 peek lyren/bootstrap/c0/core/signatures.lyr:5:5
+hot 3120 of 11019 word lyren/bootstrap/c0/core/arena.lyr:24:11
+hot 1885 of 11019 put_word lyren/bootstrap/c0/core/arena.lyr:40:11
 ...
 ```
 
@@ -271,25 +323,24 @@ and select S0 explicitly because the temporary file is outside the workspace.
 
 ```bash
 set -e
-c=lyren/bootstrap/c0/core work=$(mktemp -d)
+c=lyren/bootstrap/c0 work=$(mktemp -d)
 cat > "$work/c0.lyr" <<'EOF'
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(read, write)
 let env.s0.mem.(alloc, bytes, get, get4, put, put4, size)
 EOF
-bash .x/join.sh "$c"/{layout,lexer,modules,image,signatures,expressions}.lyr \
-  "$c"/{variants,emit,clauses,b0_entry}.lyr >> "$work/c0.lyr"
+bash .x/join.sh "$c"/{core.files,b0_entry.lyr} >> "$work/c0.lyr"
 lyr profile --dialect s0 "$work/c0.lyr" "$work/c0.b0" < "$work/c0.lyr"
-cmp "$work/c0.b0" "$c/compiler.b0"
+cmp "$work/c0.b0" "$c/core/compiler.b0"
 ```
 
 The report ends with `run completed` and `cmp` prints nothing.
 
 ## Checking a fragment
 
-For `//compiler:check`, join [the nine core sources](#c0-core) and
-[check_entry.lyr](../../../compiler/check_entry.lyr) with LF and compile
+For `//compiler:check`, join [core.files](../core.files) and
+[check_entry.lyr](../../../compiler/check_entry.lyr) and compile
 the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
 an entry point. A `main` that is there must be able to start (E46). It performs
@@ -319,7 +370,7 @@ and branch targets. It always retains the shared runtime. This works at
 function granularity. A call in an untaken arm still retains its callee.
 The instruction limit applies before compaction.
 
-For `//compiler:lib`, compile [the nine core sources](#c0-core) followed by LF and
+For `//compiler:lib`, compile [core.files](../core.files) followed by
 [library_entry.lyr](../../../compiler/library_entry.lyr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.

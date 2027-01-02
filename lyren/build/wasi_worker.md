@@ -22,11 +22,9 @@ lyr=$(cat .work/boot-path)
 tools=$(dirname "$lyr")/workspace-tools
 rt=${WASMTIME:-$(command -v wasmtime)}
 trial=$(mktemp -d "$PWD/.work/wasi-b0.XXXXXXXX")
-core=lyren/bootstrap/c0/core
 {
   printf F
-  bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures}.lyr \
-    "$core"/{expressions,variants,emit,clauses}.lyr lyren/build/wasi_entry.lyr | \
+  bash .x/join.sh lyren/bootstrap/c0/wide.files lyren/build/wasi_entry.lyr | \
     "$tools/c0_wide"
 } | "$tools/lift" | "$tools/compile_wasi" > "$trial/worker.wasm"
 "$lyr" --init-leases "$trial/store" "$trial/operator.key"

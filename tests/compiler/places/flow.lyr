@@ -9,10 +9,13 @@ let env.package.compiler.native.checks.(require)
 let env.package.compiler.places.desk.(cleared, find_row, finds_base, finds_used)
 let env.package.compiler.places.desk.(item_row, items_base, items_used, met_base)
 let env.package.compiler.places.desk.(met_most, most_finds, most_items, room)
+let env.package.compiler.places.links.(anywhere, nowhere)
+let env.package.compiler.places.programs.(ends_with, path_at)
 let env.package.compiler.places.shapes.(argument, constant_named, local, means)
 let env.package.compiler.places.shapes.(parameter, result, skip, sum_end)
 let env.package.compiler.places.units.(accessors, after_known, apart, arrow, assign)
-let env.package.compiler.places.units.(before_it, code_at, first_name)
+let env.package.compiler.places.units.(before_it, code_at, core_access, file_of)
+let env.package.compiler.places.units.(first_name)
 let env.package.compiler.places.units.(last_row, last_token, name_token, number)
 let env.package.compiler.places.units.(pair_access, partner, pipe, row_before, row_of)
 let env.package.compiler.places.units.(value_at, value_of, word_match, word_size)
@@ -36,18 +39,37 @@ let from_words : bytes -> u32 -> u32 :=
   | m word -> match after_known - word with
     | 0 -> 0
     | _ -> (
-      let _ := from_calls m word (last_token m word);
+      let home := match (word - core_access) / (pair_access - core_access) with
+        | 0 -> core_home m (last_row m word)
+        | _ -> anywhere;
+      let _ := from_calls m word home (last_token m word);
       from_words m (word + 1)
     )
 
-let from_calls : bytes -> u32 -> u32 -> u32 :=
-  | m word call -> match call with
+// The accesses of C0 have common names, so they count only where they mean those of its
+// arena. Such a word has no home in a unit without this file.
+let core_home : bytes -> u32 -> u32 :=
+  | m row -> match row with
+    | 0 -> nowhere
+    | _ -> (
+      let file := file_of m (row - 1);
+      match ends_with (path_at m file) "lyren/bootstrap/c0/core/arena.lyr" with
+        | true  -> file
+        | false -> core_home m (row_before m (row - 1))
+    )
+
+let from_calls : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | m word home call -> match call with
     | 0 -> 0
     | _ -> (
-      let _ := match word < pair_access with
-        | true  -> named_access m word call
-        | false -> pair_accessed m word call;
-      from_calls m word (before_it m call)
+      let _ := match home with
+        | _ when home = nowhere     -> 0
+        | _ when word < pair_access -> match home with
+          | _ when home = anywhere        -> named_access m word call
+          | _ when home = value_at m call -> named_access m word call
+          | _                             -> 0
+        | _                         -> pair_accessed m word call;
+      from_calls m word home (before_it m call)
     )
 
 // Loads take two arguments and stores take three. Instruction encoders of the
@@ -91,11 +113,13 @@ let first_step : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         push m (address (state, home, start, end, many, 0, 0, 1))
       )
 
-// The words of units.lyr stand in pairs that take four, two, four and one byte.
+// The words of units.lyr stand in pairs that take four, two, four, one, four and one
+// byte.
 let width : u32 -> u32 :=
   | word -> match (word - accessors) / 2 with
     | 1 -> 2
     | 3 -> 1
+    | 5 -> 1
     | _ -> 4
 
 // How many of these bytes the program looks at. `get4 (b, at) % 65536` is a number of two

@@ -1,0 +1,238 @@
+// A type is a number. u32 is 1, bytes 2, bool 3 and () 5, and 4 stands for the unknown
+// items of an empty list. Products and lists intern their parts, so equal types are
+// equal numbers.
+let env.core.(
+  array.(slice),
+  arith.(mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(at_token, fail, peek, position, put_word, take, word),
+  layout.(
+    curried_types, list_types, product_room, product_rows, symbol_end, symbol_rows,
+    token_room, token_rows,
+  ),
+)
+
+// 1 u32, 2 bytes, 3 bool, 5 (). Products intern ordered children, not widths.
+// Add curried_types to a pair offset for successive inputs with that layout.
+let {pub} curried : u32 -> bool :=
+  | t -> t - curried_types < curried_types
+
+// A partial points at the local let token. Its slots hold the prefix.
+let {pub} partial : u32 -> bool :=
+  | t -> t - token_rows < token_room
+
+// A nominal type is its interned name with the high bit set. The name keeps
+// the number of variants at +12 and the width at +20: the tag alone, or the
+// tag and one word for a payload when a variant has one.
+let {pub} nominal : u32 -> bool :=
+  | t -> 2147483647 < t
+
+// Bit 30 identifies a fresh representation wrapper. The defining symbol
+// stores its representation and width. An alias copies only its identity.
+let {pub} wrapped : u32 -> bool :=
+  | t -> t - 1073741824 < 1073741824
+
+// A list is a tag word and the address of a record, zero for the empty
+// list, with the words of the first item and the rest. The list type is the
+// offset of the interned product of bytes and the item plus list_types.
+let {pub} is_list : u32 -> bool :=
+  | t -> t - list_types < curried_types
+
+// The type of a list's items, zero for a type that is no list.
+let {pub} list_item : ref (slice u8) -> u32 -> u32 :=
+  | b t when is_list t -> word b (t - list_types + 4)
+  | _ _                -> 0
+
+let {pub} list_type : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b item -> list_types + pair b 2 item
+
+// The width of a type is not known where a list in it holds it.
+let {pub} list_record : ref (slice u8) -> u32 -> u32 / diverge :=
+  | b t -> 2 + width b (list_item b t)
+
+// A labeled field interns as the pair of its label, which is the row of a
+// name, and its type. So the labels of a product are part of its identity,
+// and they take no words.
+let {pub} is_label : u32 -> bool :=
+  | t -> t - symbol_rows < symbol_end - symbol_rows
+
+// Any type but a product.
+let {pub} simple_type : u32 -> bool :=
+  | t -> match curried_types < t with
+    | true  -> true
+    | false -> t < 6
+
+let interned : u32 -> bool :=
+  | t -> t - product_rows < product_room
+
+let {pub} width : ref (slice u8) -> u32 -> u32 / diverge :=
+  | b t -> match t with
+    | 2                 -> 2
+    | _ when t < 4      -> 1
+    | _ when t < 6      -> 0
+    | _ when nominal t  -> word b (t - 2147483648 + 20)
+    | _ when is_list t  -> 2
+    | _ when wrapped t  -> word b (t - 1073741824 + 20)
+    | _ when is_label t -> 0
+    | _ when partial t -> (
+      let id   := word b (t  + 4);
+      let full := word b (id + 8);
+      width b full - width b (word b (t + 28))
+    )
+    | _                -> word b (mod t curried_types + 8)
+
+let {pub} pair : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b a c -> find_pair b a c 0
+
+let find_pair : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b a c step -> (
+    let hash := a * 131 + c * 17;
+    let slot := product_rows + mod (hash + step) 2048 * 12;
+    match word b slot with
+      | 0 -> (
+        let _ := put_word b slot a;
+        let _ := put_word b (slot + 4) c;
+        remeasure b slot
+      )
+      | left when left = a ∧ word b (slot + 4) = c -> remeasure b slot
+      | _ when step < 2047 -> find_pair b a c (step + 1)
+      | _                  -> fail b 12
+  )
+
+// Store the width of the product in this row. A list inside a type makes the
+// product of its records before the width of that type is known. So each use of a
+// product measures it again.
+let remeasure : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b row -> (
+    let count := width b (word b row) + width b (word b (row + 4));
+    let valid := match count < 63 with
+      | true  -> 0
+      | false -> fail b 16;
+    let _ := put_word b (row + 8) count;
+    row
+  )
+
+let {pub} equal_type : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b a c -> (
+    let t := joined b a c;
+    match t with
+      | 0 -> fail b 11
+      | _ -> t
+  )
+
+// The type that serves both, or zero. An empty list has items of type 4,
+// so it joins every list, also inside a product.
+let {pub} joined : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b a c -> match a with
+    | _ when a = c      -> a
+    | _ when is_list a  -> joined_lists    b a c
+    | _ when interned a -> joined_products b a c
+    | _                 -> 0
+
+let joined_lists : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b a c -> match list_item b c with
+    | 0 -> 0
+    | 4 -> a
+    | _ when list_item b a = 4 -> c
+    | _ -> (
+      let item := joined b (list_item b a) (list_item b c);
+      match item with
+        | 0 -> 0
+        | _ -> list_type b item
+    )
+
+let joined_products : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b a c -> match interned c with
+    | false -> 0
+    | true  -> (
+      let head := joined b (word b a) (word b c);
+      let rest := joined b (word b (a + 4)) (word b (c + 4));
+      match rest with
+        | 0 -> 0
+        | _ -> match head with
+          | 0 -> 0
+          | _ -> pair b head rest
+    )
+
+// A product has at most 62 components.
+let {pub} few_components : mut (slice u8) -> u32 -> u32 / state :=
+  | b n -> match n < 62 with
+    | true  -> 0
+    | false -> fail b 16
+
+// The type of a component with this label, or with none for zero.
+let {pub} labeled : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b name t -> match name with
+    | 0 -> t
+    | _ -> pair b name t
+
+// A component in front of the rest of its product. Its label stands at token place.
+let {pub} with_rest :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b place name item rest -> match name with
+    | 0 -> pair b item rest
+    | _ -> match has_label b name rest with
+      | true  -> at_token b place 15
+      | false -> pair b item rest
+
+let has_label : ref (slice u8) -> u32 -> u32 -> bool / diverge :=
+  | b name t -> match simple_type t with
+    | true  -> false
+    | false -> (
+      let head := word b t;
+      match head with
+        | _ when head = name        -> true
+        | _ when is_label head      -> false
+        | _ when simple_type head   -> has_label b name (word b (t + 4))
+        | _ when word b head = name -> true
+        | _                         -> has_label b name (word b (t + 4))
+    )
+
+let {pub} is_field : ref (slice u8) -> u32 -> bool :=
+  | b t -> match simple_type t with
+    | true  -> false
+    | false -> is_label (word b t)
+
+// The label of a component's type, or zero.
+let {pub} label_of : ref (slice u8) -> u32 -> u32 :=
+  | b t when is_field b t -> word b t
+  | _ _ -> 0
+
+// Whether a label and its mark come next: a colon in a type, := in a value
+// or a pattern.
+let {pub} label_waits : ref (slice u8) -> u32 -> bool :=
+  | b mark -> label_at b (position b) mark
+
+let {pub} label_at : ref (slice u8) -> u32 -> u32 -> bool :=
+  | b p mark when is_label (word b p) -> decide_bool (word b (p + 12) = mark)
+  | _ _ _ -> false
+
+// The label that comes next, or zero. Linking modules leaves the name that
+// a label has in the module of its type in the token.
+let {pub} next_label : ref (slice u8) -> u32 -> u32 :=
+  | b mark when label_waits b mark -> match word b (position b + 4) with
+    | 0        -> peek b
+    | resolved -> resolved
+  | _ _ -> 0
+
+// Take a label with its mark. Zero is a positional component.
+let {pub} field_label : mut (slice u8) -> u32 -> u32 / state :=
+  | b mark -> (
+    let name := next_label b mark;
+    let _    := match name with
+      | 0 -> 0
+      | _ -> (
+        let _ := take b;
+        take b
+      );
+    name
+  )
+
+let {pub} variants_of : ref (slice u8) -> u32 -> u32 :=
+  | b subject -> word b (subject - 2147483648 + 12)

@@ -115,9 +115,7 @@ mkdir -p "$in"
 # The seed refuses the wide compiler, which asks for 5 MiB of memory.
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-c=lyren/bootstrap/c0/core
-bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$c/b0_entry.lyr" | "$work/c0" > "$in/c0_wide.b0"
+bash .x/join.sh lyren/bootstrap/c0/{wide.files,b0_entry.lyr} | "$work/c0" > "$in/c0_wide.b0"
 "$work/lower" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
 bash .x/join.sh "$e/check.files" > "$in/check.lyr"

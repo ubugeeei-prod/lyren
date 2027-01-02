@@ -8,7 +8,7 @@ stderr open. LRP2 uses direct paths and an empty environment.
 The runner builds C0 from `lyren/bootstrap/c0/core/compiler.b0`, uses C0
 to compile the core source plus LF plus `lyren/compiler/types.lyr`, and
 lowers that image to a native `types` executable. The comment lines of the
-core stay out, since with them the unit would exceed the 122,879 bytes that
+core stay out, since with them the unit would exceed the 135,167 bytes that
 C0 reads. Both seed invocations read B0 on stdin and create an executable
 from stdout. Each fixture goes to `types` as source on stdin. No entry point
 is required in a fixture.
@@ -43,7 +43,7 @@ and LF. This detects a silent trap and any facts before or after the error.
 | 22–23 | Local type error and unresolved forward result |
 | 24–27 | Wrong, missing and extra partial arguments, then a partial behind another of its name |
 | 28–30 | Invalid middle declaration, unknown name at the limit and a valid control for 5–8 |
-| 31–33 | Final occurrence and unknown name at the new 122,879 byte limit, plus rejection of one excess byte |
+| 31–33 | Final occurrence and unknown name at the new 135,167 byte limit, plus rejection of one excess byte |
 | 34 | Labels of a product in declared, inferred and singleton types |
 | 35 | Values that an expression computes, one of them the prefix of a call |
 | 36 | Lists, nested and empty, and the names that a list pattern binds |
@@ -62,12 +62,12 @@ from the repository root.
 
 ```sh
 set -e
-C=lyren/bootstrap/c0/core
+C=lyren/bootstrap/c0
 N=lyren/compiler/backends/native
 T=tests/compiler/typefacts
 mkdir -p .work/typefacts
 D=$(mktemp -d .work/typefacts/run.XXXXXX)
-sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+bash -c '. .x/first_stage.sh && binder wide | dense' > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"
 bash .x/join.sh "$T/replay.lyr" > "$D/replay.lyr"
 ```
@@ -76,7 +76,7 @@ Only the runner needs the process binder and linker. The host library's
 own replay entry is a separate program.
 
 ```sh
-"$LOWER0" < "$C/compiler.b0" > "$D/c0"
+"$LOWER0" < "$C/core/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
 "$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lyr" > "$D/link.b0"
@@ -102,11 +102,11 @@ can be used in its place.
 
 ```sh
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-"$MAC_LOWER" < "$C/compiler.b0" > "$D/c0.o"
+"$MAC_LOWER" < "$C/core/compiler.b0" > "$D/c0.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
     -lSystem -o "$D/c0" "$D/c0.o"
 
-{ sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
+bash .x/join.sh "$C/core.files" lyren/compiler/types.lyr > "$D/types.lyr"
 bash .x/join.sh "$T/probe.lyr" > "$D/probe.lyr"
 cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/lower0.lyr"
 
@@ -148,7 +148,7 @@ Cross-generate the Linux executables with the native Darwin tools.
 ```sh
 "$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
-"$D/lower0" < "$C/compiler.b0" > "$D/c0.elf"
+"$D/lower0" < "$C/core/compiler.b0" > "$D/c0.elf"
 "$D/lower0" < "$D/types.b0" > "$D/types.elf"
 od -N 68 -tx1 "$D/replay.lrp"
 file "$D/replay" "$D/c0.elf" "$D/types.elf"

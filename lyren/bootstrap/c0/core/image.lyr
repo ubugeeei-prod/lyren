@@ -1,35 +1,52 @@
 // Image builder. A patch always refers to an earlier instruction. The word at
 // at_emitted holds the number of instructions, and how many words the open
 // function has on the stack behind each of them times words_unit.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(bytes, get, put)
+let env.core.(
+  array.(slice),
+  arith.(div, mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
 
-let pc : bytes -> u32 :=
-  | b -> word b at_emitted % words_unit
+let env.deps.bootstrap.c0.core.(
+  arena.(fail, octet, put_word, refuse, store, word),
+  layout.(
+    at_calls, at_emitted, at_function, at_load_slot, at_move, at_peak, at_reentry,
+    at_runtime_end, at_slots, at_store_slot, at_tails, at_waiting, instruction_limit,
+    instruction_rows, operand_rows, words_unit,
+  ),
+  types.(width),
+)
 
-let words_now : bytes -> u32 :=
-  | b -> word b at_emitted / words_unit
+let {pub} pc : ref (slice u8) -> u32 :=
+  | b -> mod (word b at_emitted) words_unit
 
-let emit : bytes -> u32 -> u32 -> u32 :=
+let words_now : ref (slice u8) -> u32 :=
+  | b -> div (word b at_emitted) words_unit
+
+let {pub} emit : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b op arg -> emit_words b op arg (stack_change op)
 
 // Emit an instruction that adds n words to the stack.
-let emit_words : bytes -> u32 -> u32 -> u32 -> u32 :=
+let emit_words : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
   | b op arg n -> (
-    let now   := word b at_emitted;
-    let i     := now % words_unit;
-    let limit := match i < instruction_limit with
-      | true  -> 0
-      | false -> reject 6 0;
-    let p     := instruction_rows + i * 5;
-    let tag   := put (b, p, op);
-    let value := save b (p + 1) arg;
-    let next  := save b at_emitted (now + 1 + n * words_unit);
-    let most  := match next / words_unit < free_words with
-      | true  -> 0
-      | false -> keep_most b at_peak (next / words_unit);
-    i
+    let now := word b at_emitted;
+    let i   := mod now words_unit;
+    match i < instruction_limit with
+      | false -> refuse b 6 0
+      | true  -> (
+        let p    := instruction_rows + i * 5;
+        let next := now + 1 + n * words_unit;
+        let _    := store b p op;
+        let _    := put_word b (p + 1) arg;
+        let _    := put_word b at_emitted next;
+        let _    := match div next words_unit < free_words with
+          | true  -> 0
+          | false -> keep_most b at_peak (div next words_unit);
+        i
+      )
   )
 
 // How many words an instruction leaves on the stack, less those it takes. The
@@ -46,39 +63,66 @@ let stack_change : u32 -> u32 :=
     | _ when op - 5 < 7 -> 0 - 1
     | _                 -> 0
 
-let keep_most : bytes -> u32 -> u32 -> u32 :=
+let keep_most : mut (slice u8) -> u32 -> u32 -> u32 / state :=
   | b place n -> match word b place < n with
-    | true  -> save b place n
+    | true  -> put_word b place n
     | false -> 0
 
-let ins : bytes -> u32 -> u32 :=
+let {pub} larger : u32 -> u32 -> u32 :=
+  | x y -> match x < y with
+    | true  -> y
+    | false -> x
+
+let {pub} ins : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b op -> emit b op 0
 
-let lit : bytes -> u32 -> u32 :=
+let {pub} lit : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b x -> emit_words b 1 x 1
 
-let patch : bytes -> u32 -> u32 -> u32 :=
-  | b i target -> save b (operand_rows + i * 5) target
+let {pub} patch : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b i target -> put_word b (operand_rows + i * 5) target
 
 // Leave when the word on the stack is zero. Until land knows where to, the
 // jump holds how many words it leaves there.
-let zero_jump : bytes -> u32 :=
+let {pub} zero_jump : mut (slice u8) -> u32 / state, diverge :=
   | b -> emit b 13 (words_now b - 1)
 
 // What follows is for the jump at i.
-let land : bytes -> u32 -> u32 :=
+let {pub} land : mut (slice u8) -> u32 -> u32 / state :=
   | b i -> (
     let here := pc b;
     let left := set_words b (word b (operand_rows + i * 5));
     patch b i here
   )
 
-let set_words : bytes -> u32 -> u32 :=
-  | b n -> save b at_emitted (pc b + n * words_unit)
+let {pub} set_words : mut (slice u8) -> u32 -> u32 / state :=
+  | b n -> put_word b at_emitted (pc b + n * words_unit)
 
 // Call a helper of the runtime, which adds n words to the stack.
-let call_helper : bytes -> u32 -> u32 -> u32 :=
+let {pub} call_helper : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b place n -> emit_words b 14 (word b place) n
+
+// Pending calls link through their operands until the target is known.
+let {pub} link : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b i target -> match decide_bool (i = 0) with
+    | true  -> target
+    | false -> (
+      let next := word b (operand_rows + i * 5);
+      let done := patch b i target;
+      link b next target
+    )
+
+let {pub} is_word : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> (
+    let _ := lit b n;
+    ins b 10
+  )
+
+let {pub} add_number : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> (
+    let delta := lit b n;
+    ins b 5
+  )
 
 // The lowest 32 bytes of the memory belong to the runtime, little-endian:
 // 0 the frame pointer, two bytes, 2 the byte that put stores, 4 the index
@@ -89,203 +133,108 @@ let first_slot := 32
 
 // All frames together. The largest one still leaves more than 57 words of the
 // operands for the function that runs, see calling-convention.md.
-let frame_bytes := 64512
+let {pub} frame_bytes := 64512
 
-let free_words  := 57
+let {pub} free_words  := 57
 
 let slot_offset : u32 -> u32 :=
   | i -> first_slot + i * 4
 
-// Store the word on the stack in n + 1 bytes from place on. The last one
-// gets all that is left, so a number that does not fit stops the program.
-let split_number : bytes -> u32 -> u32 -> u32 :=
-  | b place n -> match n with
-    | 0 -> store_low b place
-    | _ -> (
-      let dup     := ins b 3;
-      let radix   := lit b 256;
-      let low     := ins b 9;
-      let store   := store_low b place;
-      let divisor := lit b 256;
-      let high    := ins b 8;
-      split_number b (place + 1) (n - 1)
-    )
-
-let store_low : bytes -> u32 -> u32 :=
-  | b place -> (
-    let to   := lit b place;
-    let swap := ins b 4;
-    ins b 17
-  )
-
-// Put the number in n + 1 bytes from place on back on the stack.
-let join_number : bytes -> u32 -> u32 -> u32 :=
-  | b place n -> (
-    let from := lit b (place + n);
-    let high := ins b 16;
-    join_low b place n
-  )
-
-let join_low : bytes -> u32 -> u32 -> u32 :=
-  | b place n -> match n with
-    | 0 -> 0
-    | _ -> (
-      let radix := lit b 256;
-      let scale := ins b 7;
-      let from  := lit b (place + n - 1);
-      let low   := ins b 16;
-      let add   := ins b 5;
-      join_low b place (n - 1)
-    )
-
-// Turn the offset of a slot into its address.
-let address : bytes -> u32 :=
-  | b -> (
-    let pointer := join_number b 0 1;
-    ins b 5
-  )
-
-// Replace an address with the little-endian halfword at that address.
-let load_half : bytes -> u32 :=
-  | b -> (
-    let copy  := ins b 3;
-    let low   := ins b 16;
-    let swap  := ins b 4;
-    let one   := lit b 1;
-    let next  := ins b 5;
-    let high  := ins b 16;
-    let radix := lit b 256;
-    let scale := ins b 7;
-    ins b 5
-  )
-
-// Keep the base under the high half, then reuse it for the low half.
-// Reading in pairs keeps the peak at four operands including the base.
-let load_bytes : bytes -> u32 :=
-  | b -> (
-    let copy  := ins b 3;
-    let two   := lit b 2;
-    let upper := ins b 5;
-    let high  := load_half b;
-    let radix := lit b 65536;
-    let scale := ins b 7;
-    let swap  := ins b 4;
-    let low   := load_half b;
-    let add   := ins b 5;
-    ins b 15
-  )
-
-// Consume a word and the offset of its slot. Only Dup and Swap reach the
-// operands, so the word goes through bytes 12 to 15.
-let store_word : bytes -> u32 :=
-  | b -> (
-    let to    := address b;
-    let swap  := ins b 4;
-    let parts := split_number b 12 3;
-    let low   := copy_word b 0 3;
-    let three := lit b 3;
-    let last  := ins b 5;
-    let from  := lit b 15;
-    let high  := ins b 16;
-    let store := ins b 17;
-    ins b 15
-  )
-
-let store_slot : bytes -> u32 -> u32 :=
+let {pub} store_slot : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> (
     let used   := keep_most b at_slots (i + 1);
     let offset := lit b (slot_offset i);
     call_helper b at_store_slot (0 - 2)
   )
 
-let load_slot : bytes -> u32 -> u32 :=
+let {pub} load_slot : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> (
     let offset := lit b (slot_offset i);
     call_helper b at_load_slot 0
   )
 
-// Take a function's frame from the free bytes, or give it back. A pointer
-// below zero does not fit in two bytes, so a call that has no room stops
-// before it writes a slot.
-let move_pointer : bytes -> u32 :=
-  | b -> (
-    let moved := address b;
-    let kept  := split_number b 0 1;
-    ins b 15
-  )
+// Values are pushed left to right, then popped into slots in reverse.
+let {pub} store_range : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b start end -> match start < end with
+    | false -> 0
+    | true  -> (
+      let _ := store_slot b (end - 1);
+      store_range b start (end - 1)
+    )
 
-let larger : u32 -> u32 -> u32 :=
-  | x y -> match x < y with
-    | true  -> y
-    | false -> x
+let {pub} load_range : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b start end -> match start < end with
+    | false -> 0
+    | true  -> (
+      let _ := load_slot b start;
+      load_range b (start + 1) end
+    )
 
-let move_frame : bytes -> u32 -> u32 :=
+let {pub} move_frame : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b n -> (
     let bytes_taken := lit b n;
     call_helper b at_move (0 - 1)
   )
 
+// A value of the unit takes nothing from the stack.
+let {pub} input_words : ref (slice u8) -> u32 -> u32 / diverge :=
+  | b id -> match word b (id + 8) with
+    | 4294967291 -> 0
+    | _          -> width b (word b (id + 8))
+
 // Call a function whose inputs are on the stack, or copy it, see keep_leaf. The
 // row of a value of the unit keeps its uses instead.
-let direct : bytes -> u32 -> u32 :=
+let {pub} direct : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b id -> (
     let taken  := input_words b id;
-    let change := width (b, word b (id + 12)) - taken;
+    let change := width b (word b (id + 12)) - taken;
     let dest   := word b (id + 16);
     let kept   := word b (id + 20);
     match dest with
-      | 0 -> save b (id + 20) (call_at b kept taken change)
+      | 0 -> call_at b kept taken change |> put_word b (id + 20)
       | _ when is_copied b id -> copy_leaf b kept change
       | _                     -> call_at b dest taken change
   )
 
-let is_copied : bytes -> u32 -> bool :=
-  | b id -> match 0 < word b (id + 20) with
-    | false -> false
-    | true  -> match word b (id + 16) with
-      | 0 -> false
-      | _ -> word b (id + 8) < 4294967291
+let {pub} is_copied : ref (slice u8) -> u32 -> bool :=
+  | b id when 0 < word b (id + 20) ∧ 0 < word b (id + 16) ->
+    word b (id + 8) < 4294967291
+  | _ _ -> false
 
 // The inputs for the function are on the stack. One that calls itself keeps its
 // frame. Any other call gives the frame back first and then jumps, so the function
 // returns to the caller of this one. The size of the frame is known at the end,
 // see leave.
-let hand_over : bytes -> u32 -> u32 :=
-  | b id -> match id = word b at_function with
+let {pub} hand_over : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> match decide_bool (id = word b at_function) with
     | true  -> emit b 12 (word b at_reentry)
     | false -> (
-      let change := width (b, word b (id + 12)) - input_words b id;
+      let change := width b (word b (id + 12)) - input_words b id;
       let dest   := word b (id + 16);
-      let _      := save b at_tails (lit b (word b at_tails));
+      let _      := lit b (word b at_tails) |> put_word b at_tails;
       let _      := call_helper b at_move (0 - 1);
       match dest with
-        | 0 -> save b (id + 20) (emit_words b 12 (word b (id + 20)) change)
+        | 0 -> emit_words b 12 (word b (id + 20)) change |> put_word b (id + 20)
         | _ -> emit_words b 12 dest change
     )
 
 // The words below the inputs wait until the function returns.
-let call_at : bytes -> u32 -> u32 -> u32 -> u32 :=
+let call_at : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b dest taken change -> (
     let waiting := keep_most b at_waiting (words_now b - taken);
     emit_words b 14 dest change
   )
 
-// A value of the unit takes nothing from the stack.
-let input_words : bytes -> u32 -> u32 :=
-  | b id -> match word b (id + 8) with
-    | 4294967291 -> 0
-    | _          -> width (b, word b (id + 8))
-
 // The first instruction of a function takes its frame. The size is known at
 // its end, see leave.
-let enter : bytes -> u32 :=
+let {pub} enter : mut (slice u8) -> u32 / state, diverge :=
   | b -> move_frame b 0
 
 // A frame has four bytes for each slot and also sixteen for each word that
 // waits on the stack while the function calls another. So the two stacks of B0
 // never run out before the frames do, see calling-convention.md. A frame that is
 // larger than all of them could never be taken.
-let leave : bytes -> u32 :=
+let {pub} leave : mut (slice u8) -> u32 / state, diverge :=
   | b -> (
     let waiting := larger (word b at_waiting) (word b at_peak - free_words);
     let taken   := larger (word b at_slots * 4) (waiting * 16);
@@ -295,7 +244,7 @@ let leave : bytes -> u32 :=
     let id     := word b at_function;
     let start  := word b (id + 16);
     let opened := patch b start (0 - taken);
-    let _      := link (b, word b at_tails, taken);
+    let _      := link b (word b at_tails) taken;
     let leaf   := match word b (id + 8) with
       | 4294967291 -> 0
       | _          -> keep_leaf b id (start + 2);
@@ -309,42 +258,40 @@ let leave : bytes -> u32 :=
 // of such a function keeps the first of them and words_unit times their number.
 let {pub} leaf_limit := 16
 
-let keep_leaf : bytes -> u32 -> u32 -> u32 :=
+let keep_leaf : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b id body -> (
     let taken := input_words b id;
     let first := match loads_inputs b body taken 0 with
       | true  -> body + 4 * taken
       | false -> body;
     let count := pc b - first;
-    match true with
+    match count with
       | _ when leaf_limit < count + word b at_calls -> 0
       | _ when slotless b first first count ->
-        save b (id + 20) (first + count * words_unit)
+        put_word b (id + 20) (first + count * words_unit)
       | _                                   -> 0
   )
 
 // Whether the n inputs from the i-th on are stored, the last one first, and
 // then loaded.
-let loads_inputs : bytes -> u32 -> u32 -> u32 -> bool :=
-  | b body n i -> match true with
-    | _ when i = n -> true
-    | _ when uses_slot b (body + 2 * (n - i) - 2) i at_store_slot ->
-      match uses_slot b (body + 2 * (n + i)) i at_load_slot with
-        | true  -> loads_inputs b body n (i + 1)
-        | false -> false
-    | _                                                           -> false
+let loads_inputs : ref (slice u8) -> u32 -> u32 -> u32 -> bool / diverge :=
+  | _ _ n i when i = n -> true
+  | b body n i
+    when uses_slot b (body + 2 * (n - i) - 2) i at_store_slot
+      ∧ uses_slot b (body + 2 * (n + i)) i at_load_slot -> loads_inputs b body n (i + 1)
+  | _ _ _ _ -> false
 
 // Whether instruction at and the next one use slot i through the helper.
-let uses_slot : bytes -> u32 -> u32 -> u32 -> bool :=
+let uses_slot : ref (slice u8) -> u32 -> u32 -> u32 -> bool :=
   | b at i routine -> (
     let next := instruction_rows + (at + 1) * 5;
     match word b (operand_rows + at * 5) - slot_offset i with
-      | 0 when get (b, next) = 14 -> word b (next + 1) = word b routine
-      | _                         -> false
+      | 0 when octet b next = 14 -> decide_bool (word b (next + 1) = word b routine)
+      | _                        -> false
   )
 
 // Whether the n instructions from i on use no slot and stay behind the loads.
-let slotless : bytes -> u32 -> u32 -> u32 -> bool :=
+let slotless : ref (slice u8) -> u32 -> u32 -> u32 -> bool :=
   | b first i n -> match n with
     | 0 -> true
     | _ -> match leaves_slots b first i with
@@ -353,10 +300,10 @@ let slotless : bytes -> u32 -> u32 -> u32 -> bool :=
 
 // A function that calls itself in tail position jumps to its stores. The first
 // call that waits for its function holds zero.
-let leaves_slots : bytes -> u32 -> u32 -> bool :=
+let leaves_slots : ref (slice u8) -> u32 -> u32 -> bool :=
   | b first i -> (
     let target := word b (operand_rows + i * 5);
-    match get (b, instruction_rows + i * 5) with
+    match octet b (instruction_rows + i * 5) with
       | 12                 -> first < target + 1
       | 14 when target = 0 -> false
       | 14 when target = word b at_store_slot -> false
@@ -368,10 +315,10 @@ let leaves_slots : bytes -> u32 -> u32 -> bool :=
 
 // A copy adds change words to the stack in the end, and never more than one for
 // each instruction before that.
-let copy_leaf : bytes -> u32 -> u32 -> u32 :=
+let copy_leaf : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b leaf change -> (
-    let first  := leaf % words_unit;
-    let count  := leaf / words_unit;
+    let first  := mod leaf words_unit;
+    let count  := div leaf words_unit;
     let words  := words_now b;
     let most   := keep_most b at_peak (words + count);
     let copied := copy_code b first count (pc b - first);
@@ -379,11 +326,11 @@ let copy_leaf : bytes -> u32 -> u32 -> u32 :=
   )
 
 // A jump in the copy leads as far as the one that it is made from.
-let copy_code : bytes -> u32 -> u32 -> u32 -> u32 :=
+let copy_code : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b i n shift -> match n with
     | 0 -> 0
     | _ -> (
-      let op  := get (b, instruction_rows + i * 5);
+      let op  := octet b (instruction_rows + i * 5);
       let arg := word b (operand_rows + i * 5);
       let to  := match op - 12 < 2 with
         | true  -> arg + shift
@@ -391,152 +338,3 @@ let copy_code : bytes -> u32 -> u32 -> u32 -> u32 :=
       let _ := emit_words b op to 0;
       copy_code b (i + 1) (n - 1) shift
     )
-
-// A bytes value is a base followed by its length. Consume base,len,index.
-let checked_address : bytes -> u32 :=
-  | b -> (
-    let dup   := ins b 3;
-    let keep  := split_number b 4 3;
-    let swap  := ins b 4;
-    let ok    := ins b 11;
-    let abort := emit b 13 (word b at_trap);
-    let index := join_number b 4 3;
-    ins b 5
-  )
-
-// Consume base,len,index and leave the address of the word there. Its last byte
-// is the one to check. Its index wraps to less than 3 only if the word starts at
-// one of the last three numbers, and then minus 3 puts it past any length.
-let word_address : bytes -> u32 :=
-  | b -> (
-    let last  := add_number b 3;
-    let copy  := ins b 3;
-    let three := lit b 3;
-    let wraps := ins b 11;
-    let back  := lit b 3;
-    let part  := ins b 7;
-    let index := ins b 6;
-    let ptr   := call_helper b at_address (0 - 2);
-    add_number b (0 - 3)
-  )
-
-// The word waits in a free slot, below which its address is computed.
-let store_four : bytes -> u32 :=
-  | b -> (
-    let slot := word b at_slot;
-    let room := match slot < 62 with
-      | true  -> 0
-      | false -> fail b 16;
-    let hold  := store_slot b slot;
-    let ptr   := word_address b;
-    let value := load_slot b slot;
-    let store := call_helper b at_write_word (0 - 1);
-    let past  := ins b 2;
-    load_slot b slot
-  )
-
-// The number of bytes that the program can address, see unit_start.
-let memory_end : bytes -> u32 :=
-  | b -> match get (b, image_magic + 3) with
-    | mib when mib < 16 -> mib * 1048576
-    | power             -> power_size power
-
-let power_size : u32 -> u32 :=
-  | power -> match power with
-    | 0 -> 1
-    | _ -> 2 * power_size (power - 1)
-
-// Consume a number of bytes and leave the base of a new region and the
-// number. The arena in use ends at the word at 8.
-let allocate : bytes -> u32 :=
-  | b -> (
-    let base      := arena_top b;
-    let order     := ins b 4;
-    let copy      := ins b 3;
-    let limit     := lit b (memory_end b + 1);
-    let used      := arena_top b;
-    let remaining := ins b 6;
-    let fits      := ins b 11;
-    let check     := emit b 13 (word b at_trap);
-    let length    := ins b 3;
-    let start     := arena_top b;
-    let end       := ins b 5;
-    let to        := lit b 8;
-    let swap      := ins b 4;
-    let update    := call_helper b at_write_word (0 - 1);
-    let past      := ins b 2;
-    ins b 15
-  )
-
-let arena_top : bytes -> u32 :=
-  | b -> (
-    let from := lit b 8;
-    call_helper b at_load_field 0
-  )
-
-// Write a word of a literal or a record: consume it above an address and leave
-// the address after it. A unit then holds two instructions for four bytes of
-// a literal instead of twenty.
-let word_writer : bytes -> u32 :=
-  | b -> (
-    let parts := split_number b 12 3;
-    let copy  := copy_word b 0 4;
-    let four  := lit b 4;
-    let next  := ins b 5;
-    ins b 15
-  )
-
-// Copy the bytes from 12 + i on, up to 12 + n, to the address on the stack.
-let copy_word : bytes -> u32 -> u32 -> u32 :=
-  | b i n -> match i = n with
-    | true  -> 0
-    | false -> (
-      let to    := offset_copy b i;
-      let place := lit b (12 + i);
-      let from  := ins b 16;
-      let store := ins b 17;
-      copy_word b (i + 1) n
-    )
-
-// Copy the address on the stack and advance the copy by i.
-let offset_copy : bytes -> u32 -> u32 :=
-  | b i -> (
-    let copy := ins b 3;
-    match i with
-      | 0 -> 0
-      | _ -> (let delta := lit b i; ins b 5)
-  )
-
-let runtime : bytes -> u32 :=
-  | b -> (
-    let start        := ins b 12;
-    let bad          := save b at_trap (pc b);
-    let invalid      := lit b (memory_end b);
-    let trap         := ins b 16;
-    let stop         := ins b 0;
-    let writer       := save b at_store_slot (pc b);
-    let stored       := store_word b;
-    let reader       := save b at_load_slot (pc b);
-    let from         := address b;
-    let field_reader := save b at_load_field (pc b);
-    let result       := load_bytes b;
-    let mover        := save b at_move (pc b);
-    let moved        := move_pointer b;
-    let address_fn   := save b at_address (pc b);
-    let bounded      := checked_address b;
-    let end          := ins b 15;
-    let filler       := save b at_write_word (pc b);
-    let words        := word_writer b;
-    let allocator    := save b at_allocate (pc b);
-    let heap         := allocate b;
-    let entry        := patch b start (pc b);
-    let frames       := move_frame b frame_bytes;
-    let third        := lit b 10;
-    let one          := lit b 1;
-    let arena        := ins b 17;
-    let arg          := lit b 0;
-    let initial_call := ins b 14;
-    let discard      := ins b 2;
-    let halt         := ins b 0;
-    initial_call
-  )

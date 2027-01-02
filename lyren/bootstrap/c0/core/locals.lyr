@@ -1,0 +1,114 @@
+// The local names of the open function. A row of 12 bytes at binding_rows keeps the name,
+// the first slot and the type of each.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(at_token, fail, peek, position, put_word, take, word),
+  layout.(
+    at_binding, at_pattern, at_slot, at_words, binding_rows, last_mark, symbol_rows,
+  ),
+  types.(width),
+)
+
+// The innermost local with the name id, or zero.
+let {pub} lookup : ref (slice u8) -> u32 -> u32 :=
+  | b id -> last_row b id binding_rows (word b at_binding)
+
+let last_row : ref (slice u8) -> u32 -> u32 -> u32 -> u32 :=
+  | b id first p when 11 < p ∧ first < p -> match word b (p - 12) with
+    | name when name = id -> p - 12
+    | _                   -> last_row b id first (p - 12)
+  | _ _ _ _ -> 0
+
+// The words that an import gives and that are no constructors. Each has a token of its
+// own, and a local can have its name.
+let {pub} is_word_token : u32 -> bool :=
+  | k when k - 131 < 3 -> true
+  | k when k - 140 < 6 -> true
+  | k -> k - 150 < 3
+
+let {pub} can_name : u32 -> bool :=
+  | k -> match last_mark < k with
+    | true  -> true
+    | false -> is_word_token k
+
+// Whether the token k is a word whose name a local has here.
+let {pub} shadowed : ref (slice u8) -> u32 -> bool :=
+  | b _ when word b at_words = 0 -> false
+  | b k when is_word_token k     -> 0 < lookup b k
+  | _ _ -> false
+
+// The names from here on belong to one pattern, which binds each of them once. A name
+// that an earlier local has is a new local. The result is the place of the first one.
+let {pub} open_pattern : mut (slice u8) -> u32 / state :=
+  | b -> put_word b at_pattern (word b at_binding)
+
+let {pub} bind : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b id t -> (
+    let p     := word b at_binding;
+    let slot  := word b at_slot;
+    let next  := slot + width b t;
+    let valid := match next < 63 with
+      | true  -> 0
+      | false -> fail b 16;
+    let name := match id with
+      | 136 -> 0
+      | _ when 0 < last_row b id (word b at_pattern) p ->
+        at_token b (position b - 12) 17
+      | _ when is_word_token id -> (
+        let _ := put_word b at_words 1;
+        id
+      )
+      | _ when id < symbol_rows -> fail b 14
+      | _                       -> id;
+    // Preserve the resolved type in the identifier token for editor queries.
+    let _ := put_word b (position b - 8) t;
+    let _ := put_word b p name;
+    let _ := put_word b (p + 4) slot;
+    let _ := put_word b (p + 8) t;
+    let _ := put_word b at_binding (p + 12);
+    let _ := put_word b at_slot next;
+    slot
+  )
+
+let {pub} restore : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b p slot -> (
+    let _ := put_word b at_binding p;
+    let _ := put_word b at_pattern p;
+    put_word b at_slot slot
+  )
+
+// Defer binding until the initializer is checked in the outer scope. A :=
+// inside parentheses belongs to a labeled field.
+let {pub} binding_end : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b depth -> match peek b with
+    | 0  -> fail b 10
+    | 58 -> position b
+    | 61 -> position b
+    | 139 when depth = 0 -> position b
+    | 137                -> fail b 10
+    | 59                 -> fail b 10
+    | _ -> (
+      let level := match take b with
+        | 40                -> depth + 1
+        | 41 when 0 < depth -> depth - 1
+        | _                 -> depth;
+      binding_end b level
+    )
+
+// The names behind a first one that share its type t.
+let {pub} more_names : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b end t -> match peek b with
+    | 0 -> 0
+    | _ when position b = end -> 0
+    | _ -> (
+      let name := take b;
+      let _    := bind b name t;
+      1 + more_names b end t
+    )

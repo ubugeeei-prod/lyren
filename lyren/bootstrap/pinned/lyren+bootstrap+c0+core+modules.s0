@@ -1,0 +1,445 @@
+// Written from a module of the full dialect. Change that one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(alloc, bytes, get)
+let env.s0.mem.(get4, put, put4, size, slack)
+
+let env.deps.bootstrap.c0.core.layout
+
+let env.deps.bootstrap.c0.core.arena
+
+let env.deps.bootstrap.c0.core.lexer
+
+let {pub} link_modules :=
+  | (b : bytes) : u32 -> (match arena.word b layout.at_headers with
+      | 0 -> 0
+      | _ -> (
+          let _ := declare_modules b layout.token_rows 0 0 (layout.at_headers - 16);
+          let first := open_module b (arena.word b layout.at_headers);
+          let root := link_from b layout.token_rows layout.token_rows first;
+          let _ := arena.put_word b layout.at_main (main_alias b (arena.word b layout.at_main) root);
+          clear_links b layout.symbol_rows root
+        ))
+
+let main_alias :=
+  | (b : bytes) (name : u32) (root : u32) : u32 -> (match name with
+      | 0 -> 0
+      | _ when arena.word b (name + 8) = root -> (
+          let meaning := arena.word b (name + 16);
+          (match arena.word b (meaning + 8) with
+            | 1 -> 0
+            | _ -> meaning)
+        )
+      | _ -> 0)
+
+let declare_modules :=
+  | (b : bytes) (p : u32) (depth : u32) (names : u32) (last : u32) : u32 -> (match kind_at b p with
+      | 0 -> (
+          let module := free_row b layout.symbol_rows layout.symbol_rows;
+          let _ := end_module b module names last;
+          arena.put_word b (module + 16) last
+        )
+      | 40 -> declare_modules b (p + 12) (depth + 1) names last
+      | 41 -> declare_modules b (p + 12) (depth - 1) names last
+      | 128 when depth = 0 -> (
+          let (rest, known, module) := (match arena.word b (p + 24) with
+            | 46 -> declare_header b p names last
+            | _ -> declare b p names last);
+          declare_modules b rest 0 known module
+        )
+      | _ -> declare_modules b (p + 12) depth names last)
+
+let declare_header :=
+  | (b : bytes) (p : u32) (names : u32) (last : u32) : (u32, u32, u32) -> (
+      let _ := arena.put_word b (p + 4) p;
+      let next := (match words_at b (arena.word b (p + 20)) with
+        | 0 -> path_end b (p + 24)
+        | _ -> 0);
+      (match arena.word b next with
+        | _ when next = 0 -> (p + 72, names, last)
+        | 139 -> (
+            let env := module_path b p next;
+            let rest := path_end b (env + 12);
+            let module := path_row b env rest;
+            let _ := (match arena.word b (module + 8) with
+              | 0 -> arena.put_word b (module + 8) 1
+              | _ -> arena.at_token b (rest - 12) 15);
+            let _ := arena.put_word b layout.at_module (arena.word b (env + 8));
+            let _ := end_module b module names last;
+            (rest, 0, module)
+          )
+        | _ when own_alias b names -> (arena.at_token b p 10, 0, 0)
+        | 46 -> (
+            let from := path_row b (p + 12) next;
+            let scope := scope_word b (arena.word b (p + 8));
+            (next, pass_on b (next + 24) from scope names, last)
+          )
+        | _ -> (next, names, last))
+    )
+
+let {pub} words_at :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let rest := arena.word b (i + 8);
+      (match arena.word b (i + 4) with
+        | 1701998435 -> (match rest with
+            | 1836412462 when arena.octet b (i + 12) = 46 -> 1
+            | 1869570606 when ((arena.word b (i + 12)) % 65536) = 11884 -> 28
+            | _ -> 0)
+        | 1764634739 when (rest % 65536) = 11887 -> 24576
+        | 1831743603 when (rest % 16777216) = 3042661 -> 3677698
+        | _ -> 0)
+    )
+
+let own_alias :=
+  | (b : bytes) (names : u32) : bool -> (match names with
+      | 0 -> false
+      | _ -> arena.word b (names + 4) < 256)
+
+let pass_on :=
+  | (b : bytes) (p : u32) (from : u32) (scope : u32) (names : u32) : u32 -> (match hides scope with
+      | true -> names
+      | false -> (
+          let known := declare_name b p scope names;
+          let _ := (match known with
+            | _ when known = names -> 0
+            | _ -> arena.put_word b (known + 4) from);
+          (match arena.word b (p + 12) with
+            | 44 -> pass_on b (p + 24) from scope known
+            | _ -> known)
+        ))
+
+let hides :=
+  | (x_at9064 : u32) : bool -> (match x_at9064 with
+      | 0 -> true
+      | 1718379891 -> true
+      | _ -> false)
+
+let end_module :=
+  | (b : bytes) (module : u32) (names : u32) (last : u32) : u32 -> (
+      let _ := arena.put_word b (module + 12) names;
+      let _ := own_names b names module;
+      arena.put_word b (last + 16) module
+    )
+
+let own_names :=
+  | (b : bytes) (alias : u32) (module : u32) : u32 -> (match alias with
+      | 0 -> 0
+      | _ -> (
+          let _ := arena.put_word b (alias + 20) module;
+          own_names b (arena.word b (alias + 16)) module
+        ))
+
+let declare :=
+  | (b : bytes) (p : u32) (names : u32) (last : u32) : (u32, u32, u32) -> (
+      let scope := scope_word b (arena.word b (p + 8));
+      let known := declare_name b (p + 12) scope names;
+      let _ := arena.move_to b p;
+      (match arena.is_sum_decl b with
+        | true -> (
+            let (rest, all) := declare_variants b (p + 48) 0 scope known;
+            (rest, all, last)
+          )
+        | false -> (p + 12, known, last))
+    )
+
+let declare_variants :=
+  | (b : bytes) (p : u32) (depth : u32) (scope : u32) (names : u32) : (u32, u32) -> (match arena.word b p with
+      | 0 -> (p, names)
+      | 40 -> declare_variants b (p + 12) (depth + 1) scope names
+      | 41 when depth = 0 -> (p + 12, names)
+      | 41 -> declare_variants b (p + 12) (depth - 1) scope names
+      | 124 when depth = 0 -> (
+          let known := declare_name b (p + 12) scope names;
+          declare_variants b (p + 24) 0 scope known
+        )
+      | _ -> declare_variants b (p + 12) depth scope names)
+
+let declare_name :=
+  | (b : bytes) (p : u32) (scope : u32) (names : u32) : u32 -> (match layout.last_mark < arena.word b p with
+      | false -> names
+      | true -> (
+          let name := arena.word b p;
+          let prior := arena.word b (name + 12);
+          let start := (match prior with
+            | 0 -> name
+            | _ -> prior);
+          (let it_at6502 := free_row b start name; (match it_at6502 with
+            | 0 -> names
+            | _ -> (
+                let _ := arena.put_word b it_at6502 p;
+                let _ := arena.put_word b (it_at6502 + 4) (arena.word b (name + 4));
+                let _ := arena.put_word b (it_at6502 + 8) scope;
+                let _ := arena.put_word b (it_at6502 + 12) prior;
+                let _ := arena.put_word b (it_at6502 + 16) names;
+                arena.put_word b (name + 12) it_at6502
+              )))
+        ))
+
+let free_row :=
+  | (b : bytes) (row : u32) (origin : u32) : u32 -> (
+      let next := (match row with
+        | _ when row + 24 = layout.symbol_end -> layout.symbol_rows
+        | _ -> row + 24);
+      (match arena.word b (next + 4) with
+        | 0 -> next
+        | _ when next = origin -> arena.refuse b 3 (arena.word b row)
+        | _ -> free_row b next origin)
+    )
+
+let {pub} public_header :=
+  | (b : bytes) (at : u32) : bool -> (
+      let scope := scope_word b at;
+      ((scope % 16777216) = 6452592)
+    )
+
+let scope_word :=
+  | (b : bytes) (at : u32) : u32 -> (
+      let start := lexer.skip b (at + 3);
+      (match arena.octet b start with
+        | 123 -> arena.word b (lexer.skip b (start + 1))
+        | _ -> 0)
+    )
+
+let module_path :=
+  | (b : bytes) (from : u32) (next : u32) : u32 -> (
+      let name := arena.word b (from + 36);
+      let env := next + 12;
+      (match env with
+        | _ when (match (next = from + 48) with | true -> false | false -> true) -> arena.at_token b (from + 36) 10
+        | _ when (match (spells_module b (arena.word b name) (arena.word b (name + 4))) with | true -> false | false -> true) -> arena.at_token b (from + 36) 10
+        | _ when (match (arena.word b env = arena.word b (from + 12)) with | true -> false | false -> true) -> arena.at_token b env 10
+        | _ when arena.word b (env + 12) = 46 -> env
+        | _ -> arena.at_token b (env + 12) 10)
+    )
+
+let spells_module :=
+  | (x_at9081 : bytes) (start : u32) (n : u32) : bool -> (match true with
+      | _ when ((match n = 6 with | true -> arena.word x_at9081 start = 1969516397 | false -> false)) -> ((arena.octet x_at9081 (start + 4) + 256 * arena.octet x_at9081 (start + 5) = 25964))
+      | _ -> (false))
+
+let {pub} path_end :=
+  | (b : bytes) (p : u32) : u32 -> (match arena.word b p with
+      | 46 -> (match arena.word b (p + 12) with
+          | 40 -> p
+          | _ when layout.last_mark < arena.word b (p + 12) -> path_end b (p + 24)
+          | _ -> arena.at_token b (p + 12) 14)
+      | _ -> p)
+
+let path_row :=
+  | (b : bytes) (env : u32) (end : u32) : u32 -> (
+      let last := end - 12;
+      let start := arena.word b (env + 8);
+      let after := arena.word b (last + 8) + arena.word b (arena.word b last + 4);
+      lexer.intern b start (after - start) (path_hash b start after 1) 0
+    )
+
+let path_hash :=
+  | (x_at9091 : bytes) (i : u32) (end : u32) (hash : u32) : u32 -> (match true with
+      | _ when (i < end) -> (path_hash x_at9091 (i + 1) end (hash * 37 + arena.octet x_at9091 i))
+      | _ -> (hash))
+
+let open_module :=
+  | (b : bytes) (module : u32) : u32 -> open_names b (arena.word b (module + 12)) module
+
+let open_names :=
+  | (b : bytes) (alias : u32) (module : u32) : u32 -> (match alias with
+      | 0 -> module
+      | _ -> (
+          let p := arena.word b alias;
+          let _ := arena.put_word b alias (arena.word b (p + 8));
+          let _ := (match own_alias b alias with
+            | true -> map_name b (arena.word b p) module alias
+            | false -> 0);
+          open_names b (arena.word b (alias + 16)) module
+        ))
+
+let map_name :=
+  | (b : bytes) (name : u32) (module : u32) (meaning : u32) : u32 -> (
+      let _ := arena.put_word b (name + 8) module;
+      arena.put_word b (name + 16) meaning
+    )
+
+let link_from :=
+  | (b : bytes) (from : u32) (to : u32) (module : u32) : u32 -> (
+      let _ := move_token b from to;
+      (match kind_at b from with
+        | 0 -> module
+        | 256 -> (
+            let next := link_name b from to module;
+            link_from b next (to + 12) module
+          )
+        | 128 when arena.word b (from + 4) = from -> (
+            let (rest, next) := link_header b from module;
+            link_from b rest to next
+          )
+        | _ -> link_from b (from + 12) (to + 12) module)
+    )
+
+let move_token :=
+  | (b : bytes) (from : u32) (to : u32) : u32 -> (
+      let _ := arena.put_word b to (arena.word b from);
+      let _ := arena.put_word b (to + 4) (arena.word b (from + 4));
+      arena.put_word b (to + 8) (arena.word b (from + 8))
+    )
+
+let kind_at :=
+  | (b : bytes) (p : u32) : u32 -> (match arena.octet b (p + 2) with
+      | 0 -> arena.octet b p
+      | _ -> 256)
+
+let link_name :=
+  | (b : bytes) (from : u32) (to : u32) (module : u32) : u32 -> (
+      let name := arena.word b from;
+      (match name with
+        | _ when arena.word b (name + 8) = module -> link_meaning b from to name (arena.word b (name + 16))
+        | _ -> from + 12)
+    )
+
+let link_meaning :=
+  | (b : bytes) (from : u32) (to : u32) (name : u32) (meaning : u32) : u32 -> (
+      let closed := (arena.word b (meaning + 8) = 1);
+      (match kind_at b (from + 12) with
+        | 58 -> link_label b from to name meaning
+        | 139 -> link_label b from to name meaning
+        | 46 when closed -> link_member b from to meaning
+        | _ when closed -> from + 12
+        | _ -> (
+            let _ := arena.put_word b to meaning;
+            from + 12
+          ))
+    )
+
+let link_label :=
+  | (b : bytes) (from : u32) (to : u32) (name : u32) (meaning : u32) : u32 -> (
+      let _ := arena.put_word b (to + 4) name;
+      let _ := (match arena.word b (meaning + 8) with
+        | 1 -> 0
+        | _ -> arena.put_word b to meaning);
+      from + 12
+    )
+
+let link_member :=
+  | (b : bytes) (from : u32) (to : u32) (module : u32) : u32 -> (
+      let place := from + 24;
+      let _ := (let given_at7804 := offered b place module; arena.put_word b to given_at7804);
+      let _ := arena.put_word b (to + 8) (arena.word b (place + 8));
+      from + 36
+    )
+
+let offered :=
+  | (b : bytes) (p : u32) (module : u32) : u32 -> (match layout.last_mark < arena.word b p with
+      | true -> follow_alias b p module 255
+      | false -> arena.at_token b p 14)
+
+let follow_alias :=
+  | (b : bytes) (p : u32) (module : u32) (left : u32) : u32 -> (
+      let alias := alias_in b (arena.word b p) module;
+      let scope := (match alias with
+        | 0 -> 0
+        | _ -> arena.word b (alias + 8));
+      (match left with
+        | _ when hides scope -> arena.at_token b p 19
+        | _ when own_alias b alias -> alias
+        | 0 -> arena.at_token b p 19
+        | _ -> follow_alias b p (arena.word b (alias + 4)) (left - 1))
+    )
+
+let alias_in :=
+  | (b : bytes) (row : u32) (module : u32) : u32 -> (
+      let alias := arena.word b (row + 12);
+      (match alias with
+        | 0 -> 0
+        | _ when arena.word b (alias + 20) = module -> alias
+        | _ -> alias_in b alias module)
+    )
+
+let link_header :=
+  | (b : bytes) (from : u32) (module : u32) : (u32, u32) -> (
+      let words := words_at b (arena.word b (from + 20));
+      (match words with
+        | 0 -> link_path b from module
+        | _ -> (import_words b from (from + 96) words, module))
+    )
+
+let link_path :=
+  | (b : bytes) (from : u32) (module : u32) : (u32, u32) -> (
+      let next := path_end b (from + 24);
+      (match arena.word b next with
+        | 139 -> (
+            let rest := path_end b (next + 24);
+            let follow := (match arena.word b rest with
+              | 0 -> module
+              | _ -> open_module b (arena.word b (module + 16)));
+            (rest, follow)
+          )
+        | 46 -> (
+            let path := path_row b (from + 12) next;
+            (import_names b (next + 24) path module, module)
+          )
+        | _ -> (
+            let path := path_row b (from + 12) next;
+            let _ := (match arena.word b (path + 8) with
+              | 0 -> arena.at_token b (next - 12) 19
+              | _ -> import_name b (next - 12) path module);
+            (next, module)
+          ))
+    )
+
+let import_words :=
+  | (b : bytes) (start : u32) (p : u32) (words : u32) : u32 -> (
+      let fits := (match hides (scope_word b (arena.word b (start + 8))) with
+        | true -> holds_word words (arena.word b p - 131)
+        | false -> false);
+      let _ := (match fits with
+        | true -> 0
+        | false -> arena.at_token b p 19);
+      (match arena.word b (p + 12) with
+        | 41 -> p + 24
+        | 44 -> (match arena.word b (p + 24) with
+            | 41 -> p + 36
+            | _ -> import_words b start (p + 24) words)
+        | _ -> arena.at_token b (p + 12) 10)
+    )
+
+let holds_word :=
+  | (words : u32) (n : u32) : bool -> (match words with
+      | 0 -> false
+      | _ when n = 0 -> ((words % 2) = 1)
+      | _ -> holds_word ((words / 2)) (n - 1))
+
+let import_names :=
+  | (b : bytes) (p : u32) (path : u32) (module : u32) : u32 -> (
+      let meaning := offered b p path;
+      let _ := import_name b p meaning module;
+      (match arena.word b (p + 12) with
+        | 41 -> p + 24
+        | 44 -> (match arena.word b (p + 24) with
+            | 41 -> p + 36
+            | _ -> import_names b (p + 24) path module)
+        | _ -> arena.at_token b (p + 12) 10)
+    )
+
+let import_name :=
+  | (b : bytes) (p : u32) (meaning : u32) (module : u32) : u32 -> (
+      let name := arena.word b p;
+      let known := arena.word b (name + 16);
+      (match name with
+        | _ when (match (arena.word b (name + 8) = module) with | true -> false | false -> true) -> map_name b name module meaning
+        | _ when arena.word b (known + 20) = module -> arena.refuse b 15 (arena.word b known)
+        | _ -> arena.at_token b p 15)
+    )
+
+let clear_links :=
+  | (x_at9118 : bytes) (row : u32) (root : u32) : u32 -> (match true with
+      | _ when (row < layout.symbol_end) -> ((
+          let alias := (match row with
+            | _ when arena.word x_at9118 (row + 8) = root -> arena.word x_at9118 (row + 16)
+            | _ -> 0);
+          let _ := arena.put_word x_at9118 (row + 8) 0;
+          let _ := arena.put_word x_at9118 (row + 12) alias;
+          let _ := arena.put_word x_at9118 (row + 16) 0;
+          let _ := arena.put_word x_at9118 (row + 20) 0;
+          clear_links x_at9118 (row + 24) root
+        ))
+      | _ -> (0))

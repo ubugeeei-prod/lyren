@@ -37,14 +37,15 @@
 # FILE may also be a list, a file whose name ends in .files. Each of its lines
 # names a source or another list from the root of the repository, or starts with
 # // and is a comment. The sources of the list stand in its place, in its order. A line
-# --used or --called hands the unit to .x/used.awk or .x/called.awk, see there.
+# --used or --called hands the unit to .x/used.awk or .x/called.awk, see there, and
+# --flat makes it an older unit, whatever its last file imports.
 #
 # A unit can name just its last file. As in lyr build, imports from the package,
 # other members and std precede their first users. C0 supplies env.core and
 # env.s0 names such as u32 and write without any source files.
 #
-# A line that holds only a comment comes out empty. C0 reads a limited number of
-# bytes, and every line keeps its number. The lines of a multiline string stay.
+# A line that holds only a comment comes out empty, as do imports of these names, since
+# C0 reads a limited number of bytes. Every line keeps its number, also in a string.
 set -euo pipefail
 [ -f .config.lyr ] || { echo ".x/join.sh: no .config.lyr here" >&2; exit 1; }
 
@@ -52,7 +53,7 @@ set -euo pipefail
 # neither --tools, LYREN_NEXT_TOOLS, LYREN_TOOLS nor .work/boot-path provides them
 # (for example in native replay jobs that start from .x/first_stage.sh without ./x boot).
 build_next_tools() (
-    local dest=.work/next-tools lock=.work/next-tools.lock tmp="" c=lyren/bootstrap/c0/core
+    local dest=.work/next-tools lock=.work/next-tools.lock tmp=""
     [ ! -x "$dest/next_module" ] || return 0
     mkdir -p .work || return 1
     while ! mkdir "$lock" 2>/dev/null; do
@@ -67,20 +68,17 @@ build_next_tools() (
         return 1
     fi
     tmp=$(mktemp -d "$PWD/.work/next-tools.XXXXXX") || return 1
-    bash .x/join.sh --raw "$c/layout_wide.lyr" \
-        "$c"/{lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr \
-        | ./c0 | ./filter > "$tmp/c0_wide" || return 1
-    chmod 700 "$tmp/c0_wide" || return 1
-    local spec name files pids=""
+    source .x/first_stage.sh
+    compiler wide "$c/b0_entry.lyr" | dense | ./c0 | ./filter > "$tmp/c0_wide" &&
+        chmod 700 "$tmp/c0_wide" || return 1
+    local spec name files pids="" pid status=0
     for spec in \
         "lsp_parse:lyren/elaborate/parse.files" \
         "next_groups:lyren/elaborate/groups.files" \
         "lsp_check:lyren/elaborate/check.files" \
         "lsp_settle:lyren/elaborate/settle.files" \
-        "next_module:lyren/modules/module.files"
-    do
-        name=${spec%%:*}
-        files=${spec#*:}
+        "next_module:lyren/modules/module.files"; do
+        name=${spec%%:*} files=${spec#*:}
         (
             bash .x/join.sh --raw "$files" | "$tmp/c0_wide" |
                 ./filter > "$tmp/$name" || exit 1
@@ -88,7 +86,6 @@ build_next_tools() (
         ) &
         pids="$pids $!"
     done
-    local pid status=0
     for pid in $pids; do wait "$pid" || status=$?; done
     [ "$status" -eq 0 ] || return "$status"
     rm -rf "$dest" && mv "$tmp" "$dest" || return 1
@@ -131,11 +128,12 @@ lower_full_file() {
     [[ $groups == accepted* ]] ||
         { echo ".x/join.sh: next_groups refused $file: $groups" >&2; exit 1; }
     printf M | cat - "$lower_work/tree" | "$tools/lsp_check" > "$lower_work/marked"
-    settled=$(printf W | cat - "$lower_work/marked" "$lower_work/tree" | "$tools/lsp_settle")
+    # The next two end before the last byte, and a pipe from cat would fail.
+    cat "$lower_work/tree" >> "$lower_work/marked"
+    printf W | cat - "$lower_work/marked" > "$lower_work/request"
+    settled=$("$tools/lsp_settle" < "$lower_work/request")
     [[ $settled == accepted* ]] ||
         { echo ".x/join.sh: lsp_settle refused $file: $settled" >&2; exit 1; }
-    # next_module ends before the last byte, so a pipe from a cat with small writes fails.
-    cat "$lower_work/tree" >> "$lower_work/marked"
     "$tools/next_module" < "$lower_work/marked"
 }
 
@@ -372,6 +370,7 @@ function flat(text, open, front, list, i, c, depth, part, rows, start) {
 
 # Expand nested lists. A missing source or list names its parent.
 function expand(path, list, row, state) {
+    if (path == "--flat") { older = 1; return }
     if (path ~ /^--(used|called)$/) {
         opened[++lists] = path = ".x/" substr(path, 3) ".awk"
         run = (run ? run " | " : "") "{ awk -f " path " || { echo 1 >&3; exit 1; }; }"
@@ -496,7 +495,7 @@ BEGIN {
     }
     # Every listed path is known before the first import is followed.
     for (i = 1; i < ARGC; i++) choose(ARGV[i])
-    modular = scan(ARGV[ARGC - 1]) && header_count[ARGV[ARGC - 1]] > 0
+    modular = !older && scan(ARGV[ARGC - 1]) && header_count[ARGV[ARGC - 1]] > 0
     for (i = 1; i < ARGC; i++) {
         if (ARGV[i] == "--") {
             for (j = i + 1; j < ARGC; j++) follow(ARGV[j])
@@ -651,7 +650,8 @@ END {
                 if (rc <= 0) break
                 if (row == "\037") exit 1
                 if (!modular || i >= open) row = shared(row)
-                put(row ~ /^[ \t]*\/\// ? "\n" : row "\n")
+                if (!modular) sub(/^let [{]pub[}] /, "let ", row)
+                put(row ~ /^[ \t]*\/\/|^let env[.](core|s0)[.]/ ? "\n" : row "\n")
             }
             if (rc < 0 || close(cmd) != 0) exit 1
         } else {

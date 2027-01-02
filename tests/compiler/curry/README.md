@@ -23,7 +23,7 @@ The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0. It joins
 the compiler core source and lyren/compiler/types.lyr with one extra LF,
 compiles that unit with c0 and lowers the image to DIR/types. The comment
 lines of the core stay out, since with them the unit would exceed the
-122,879 bytes that c0 reads. All test inputs and expected bytes are embedded
+135,167 bytes that c0 reads. All test inputs and expected bytes are embedded
 in the runner. An accepted program goes through c0, LOWER0 and native
 execution. A rejection stops at c0. Type queries run directly through
 DIR/types. Every command must exit normally with its expected code and
@@ -42,13 +42,13 @@ Its replay.lyr has its own main. Only the three runtime sources listed
 below belong in common.lyr. Stop on a failed build command.
 
 ```sh
-C=lyren/bootstrap/c0/core
+C=lyren/bootstrap/c0
 N=lyren/compiler/backends/native
 H=lyren/build/native
 T=tests/compiler/curry
 D=.work/curry
 mkdir -p "$D"
-sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+bash -c '. .x/first_stage.sh && binder wide | dense' > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"
 bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/boundaries.lyr" "$T/assertions.lyr" > "$D/common.lyr"
@@ -61,7 +61,7 @@ Set LOWER0 and DIR as above. The binder writes LRP2 with 15 import
 indices. The linker replaces the import traps with native process calls.
 
 ```sh
-"$LOWER0" < "$C/compiler.b0" > "$D/c0"
+"$LOWER0" < "$C/core/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
 "$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lyr" > "$D/link.b0"
@@ -112,11 +112,11 @@ The supplied Mac compiler can also compile the same source units directly.
 
 ```sh
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-"$M/lower" < "$C/compiler.b0" > "$D/c0.o"
+"$M/lower" < "$C/core/compiler.b0" > "$D/c0.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$D/c0" "$D/c0.o"
 cat "$D/common.lyr" "$T/probe.lyr" > "$D/probe.lyr"
-{ sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
+bash .x/join.sh "$C/core.files" lyren/compiler/types.lyr > "$D/types.lyr"
 cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/linux.lyr"
 ```
 

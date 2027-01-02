@@ -7,7 +7,7 @@ description: Use for S0, C0, B0, seed updates, native backends, ABI lowering or 
 
 Start at the repository root. Follow [project instructions](../../../AGENTS.md).
 
-Identify the failing layer from [C0 source order](../../../lyren/bootstrap/c0/core/README.md),
+Identify the failing layer from the [modules of C0](../../../lyren/bootstrap/c0/core/README.md),
 [S0 grammar](../../../lyren/.x/spec/s0/) and [native replay](../../../tests/compiler/native/).
 The checked-in compiler image consumes source. The Linux seed consumes a B0
 image and emits an executable. Keep these artifacts distinct.
@@ -20,9 +20,10 @@ For an unchanged compiler on Linux x86-64 after boot, check the baseline.
 cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
 ```
 
-For an intentional compiler change, record the old hashes first. Follow
-the core README from its specified directory. Build in private storage.
-Preserve source order and the exact entry point. If new syntax cannot
+For an intentional compiler change, record the old hashes first. C0 is written in full
+Lyren and compiles its [pinned S0](../../../lyren/bootstrap/pinned/README.md). Follow
+[the core README](../../../lyren/bootstrap/c0/core/README.md#change-the-compiler). Build
+in private storage. Preserve source order and the exact entry point. If new syntax cannot
 bootstrap itself, use a reviewed bridge accepted by the previous stage.
 Build the same final sources twice with successive generations. Compare
 the two new images and run the example before updating tracked inputs.
@@ -30,7 +31,7 @@ Explain differences from the old image and update the affected checksum
 only after verification. Keep the seed unchanged unless explicitly in scope.
 
 For a trap inspect compiler, binder and linker output separately with
-pipefail. Check C0's 122,879-byte limit on what [join.sh](../../../.x/join.sh)
+pipefail. Check C0's 135,167-byte limit on what [join.sh](../../../.x/join.sh)
 writes. Watch token, arena and frame limits independently. Split units by
 responsibility when needed.
 

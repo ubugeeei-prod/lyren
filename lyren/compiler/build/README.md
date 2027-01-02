@@ -22,7 +22,7 @@ each of the first five with a [header](../../.x/spec/s0/modules.md) such as
 `let env.module := env.std.build`. The paths of the others are
 `env.deps.compiler.build.host` and so on.
 The module sees only what it imports from these paths. Build the front
-end from the nine [C0 core sources](../../bootstrap/c0/core/) followed by
+end from C0 with its [wide limits](../../bootstrap/c0/wide.files) followed by
 `root.lyr`.
 The front end checks the whole unit with C0 and runs nothing in it.
 
@@ -388,4 +388,4 @@ in front only finds a damaged file. Any edit evaluates and plans again.
   module on every run.
 - Until requests carry a product target, the driver names the
   evaluating host as the target.
-- The prelude and the module share C0's limit of 122,879 bytes.
+- The prelude and the module share the 2,883,583 bytes of the wide C0.

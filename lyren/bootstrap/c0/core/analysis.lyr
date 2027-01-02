@@ -1,0 +1,140 @@
+// The passes over one unit, whose source stands at the start of the arena. No function
+// reads, writes or stops a program. That is up to the host, as in ../host.lyr.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(at_token, fail, move_to, position, put_word, refused, store, word),
+  clauses.(domain),
+  definitions.(default_values, definitions, settle_all),
+  emit.(shake_add, shake_clear, shake_queued),
+  image.(patch, pc),
+  layout.(at_defaults, at_main, at_runtime_end, at_uses, instruction_rows, token_rows),
+  lexer.(expects_any, lex, unit_start),
+  modules.(link_modules),
+  runtime.(runtime),
+  signatures.(predeclare, signatures),
+)
+
+// Write the image of a program: main and what it needs. The result is the number of its
+// instructions. It is zero if the unit is refused, here and below.
+let {pub} compile : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let count := translate b true;
+    let main  := word b (word b at_main + 16);
+    match count with
+      | 0 -> 0
+      | _ -> (
+        let _ := shake_clear b 0 count;
+        shake_add b main (word b at_runtime_end) 0 |> shake_queued b count
+      )
+  )
+
+// Write the instructions of all functions. The result is their number. Only an executable
+// unit needs a main.
+let {pub} translate : mut (slice u8) -> bool -> u32 / state, diverge :=
+  | b executable -> (
+    let start := unit_start b;
+    let end   := lex b start token_rows 0 expects_any;
+    let _     := move_to b token_rows;
+    let _     := match end with
+      | _ when end = token_rows -> fail b 10
+      | _ when refused b        -> 0
+      | _                       -> link_modules b;
+    let _    := move_to b token_rows;
+    let _    := predeclare b;
+    let _    := move_to b token_rows;
+    let _    := signatures b;
+    let call := runtime b;
+    let _    := put_word b at_runtime_end (pc b);
+    let _    := move_to b token_rows;
+    let _    := definitions b;
+    let _    := match refused b with
+      | true  -> 0
+      | false -> finish b executable call;
+    match refused b with
+      | true  -> 0
+      | false -> pc b
+  )
+
+// All declarations have their instructions. Add those of the defaults, look for values
+// that need themselves, and lead the first call to main.
+let finish : mut (slice u8) -> bool -> u32 -> u32 / state, diverge :=
+  | b executable call -> (
+    let end := position b;
+    let _   := default_values b (word b at_defaults);
+    let _   := match refused b with
+      | true  -> 0
+      | false -> settle_all b (word b at_uses);
+    let _ := move_to b end;
+    match executable with
+      | true  -> entry_point b |> start_main b call
+      | false -> 0
+  )
+
+// The runtime pushes a zero, calls main, drops its result and halts. A main
+// with () has no such word. A jump to the call then replaces the push, and a
+// halt the drop. So every image has its call at the same instruction.
+let start_main : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b call entry -> (
+    let _ := match word b (entry + 8) with
+      | 5 -> (
+        let _ := store b (instruction_rows + (call - 1) * 5) 12;
+        patch b (call - 1) call
+      )
+      | _ -> 0;
+    let _ := match word b (entry + 12) with
+      | 5 -> store b (instruction_rows + (call + 1) * 5) 0
+      | _ -> 0;
+    patch b call (word b (entry + 16))
+  )
+
+// Keep the row of main for those that look for its instructions.
+let {pub} entry_point : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let entry := declared_entry b;
+    match entry with
+      | 0 -> fail b 22
+      | _ -> put_word b at_main entry
+  )
+
+// The row of main, whose input and result are u32 or (). Zero if the unit
+// declares none, as a library does. Any other main is an error at its name,
+// since the end of the unit says nothing about it.
+let {pub} declared_entry : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let id   := word b at_main;
+    let kind := match id with
+      | 0 -> 0
+      | _ -> word b (id + 8);
+    let entry := match kind with
+      | 4294967292 -> domain b (id + 12) 1 false
+      | _          -> id;
+    match kind with
+      | 0 -> 0
+      | _ when can_start b entry -> entry
+      | _                        -> refuse_entry b id token_rows
+  )
+
+let can_start : ref (slice u8) -> u32 -> bool :=
+  | b entry -> match entry with
+    | 0 -> false
+    | _ when plain_type (word b (entry + 8)) -> plain_type (word b (entry + 12))
+    | _                                      -> false
+
+let plain_type : u32 -> bool :=
+  | 1 -> true
+  | 5 -> true
+  | _ -> false
+
+// Only a constructor of this name has no let of its own. It starts nothing.
+let refuse_entry : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b id p -> match word b p with
+    | 0 -> 0
+    | 128 when word b (p + 12) = id -> at_token b (p + 12) 46
+    | _                             -> refuse_entry b id (p + 12)

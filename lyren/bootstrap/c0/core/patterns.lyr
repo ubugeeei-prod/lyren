@@ -1,0 +1,266 @@
+// Patterns bind names to the slots of a value, in the order of its words.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(at_token, expect, fail, move_to, peek, position, take, word),
+  image.(ins, store_range),
+  layout.(at_slot, curried_types, symbol_rows),
+  locals.(bind, can_name, more_names),
+  primitives.(unbox_field),
+  types.(
+    curried, equal_type, field_label, is_field, label_of, label_waits, list_item,
+    list_record, next_label, nominal, simple_type, wrapped,
+  ),
+)
+
+let {pub} literal_head : u32 -> u32 :=
+  | k -> match k with
+    | 1   -> 1
+    | 134 -> 3
+    | 135 -> 3
+    | _   -> 0
+
+// A name for a scalar literal shares the kind of a variant.
+let {pub} is_variant : ref (slice u8) -> u32 -> bool :=
+  | _ k when k < symbol_rows             -> false
+  | b k when word b (k + 8) = 4294967295 -> nominal (word b (k + 12))
+  | _ _ -> false
+
+// Whether a pattern that starts with the token k can fail to match.
+let {pub} narrows : ref (slice u8) -> u32 -> bool :=
+  | b k -> match literal_head k with
+    | 0 when k = 91 -> true
+    | 0             -> is_variant b k
+    | _             -> true
+
+let is_type_name : ref (slice u8) -> u32 -> bool :=
+  | _ k when k < symbol_rows -> false
+  | b k -> decide_bool (word b (k + 8) = 4294967293)
+
+// Whether k names the type t that new made, or is another name of it.
+let is_wrapper : ref (slice u8) -> u32 -> u32 -> bool :=
+  | b k t when is_type_name b k -> decide_bool (word b (k + 12) = t)
+  | _ _ _ -> false
+
+// Whether a pattern starts with the token k. Behind the name of a wrapper it is the one
+// of its value. A name with nothing behind it is a new one.
+let starts_pattern : u32 -> bool :=
+  | k -> match k with
+    | 40  -> true
+    | 136 -> true
+    | _   -> can_name k
+
+let {pub} pattern : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t -> match peek b with
+    | 40 when word b (position b + 12) = 41 -> (
+      let _ := equal_type b t 5;
+      let _ := take b;
+      take b
+    )
+    | 40 -> (
+      let _     := take b;
+      let first := position b;
+      let _     := match t with
+        | _ when ends_open b first 0 -> open_items b t
+        | _ when simple_type t -> match pattern_more b first 0 with
+          | true  -> fail b 11
+          | false -> pattern b t
+        | _ when is_field b t  -> (
+          let _ := component b t;
+          expect b 44
+        )
+        | _                    -> pattern_items b t;
+      expect b 41
+    )
+    | _  -> (
+      let id    := take b;
+      let opens := match is_type_name b id with
+        | true  -> starts_pattern (peek b)
+        | false -> false;
+      match id with
+        | _ when is_variant b id -> at_token b (position b - 12) 50
+        | _ when opens -> (
+          let _ := equal_type b (word b (id + 12)) t;
+          match wrapped t with
+            | true  -> pattern b (word b (t - 1073741824 + 16))
+            | false -> fail b 11
+        )
+        | _            -> bind b id t
+    )
+
+// Whether the last token of the open product pattern is two dots.
+let ends_open : ref (slice u8) -> u32 -> u32 -> bool :=
+  | _ p _ when 4294967000 < p -> false
+  | b p depth -> match word b p with
+    | 0  -> false
+    | 40 -> ends_open b (p + 12) (depth + 1)
+    | 41 -> match depth with
+      | 0 -> decide_bool (word b (p - 12) = 149)
+      | _ -> ends_open b (p + 12) (depth - 1)
+    | _  -> ends_open b (p + 12) depth
+
+// The last binding can capture the remaining product. A wrapper has a group behind its
+// name.
+let pattern_more : ref (slice u8) -> u32 -> u32 -> bool :=
+  | _ p _ when 4294967000 < p -> false
+  | b p depth -> match word b p with
+    | 0  -> false
+    | 40 -> pattern_more b (p + 12) (depth + 1)
+    | 41 -> match depth with
+      | 0 -> false
+      | _ -> pattern_more b (p + 12) (depth - 1)
+    | _ when 0 < depth -> pattern_more b (p + 12) depth
+    | 44               -> true
+    | _ when word b (p + 12) = 40 -> pattern_more b (p + 12) 0
+    | _                           -> decide_bool (word b (p + 12) = 44)
+
+// A field's pattern names its label, in the order of the type.
+let component : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t -> match is_field b t with
+    | false -> pattern b t
+    | true  -> (
+      let place := position b;
+      match field_label b 139 with
+        | name when name = word b t -> pattern b (word b (t + 4))
+        | _                         -> at_token b place 12
+    )
+
+let pattern_items : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t when simple_type t -> fail b 11
+  | b t when is_field b t  -> (
+    let _ := component b t;
+    match peek b with
+      | 44 -> take b
+      | _  -> 0
+  )
+  | b t -> (
+    let _     := component b (word b t);
+    let _     := expect b 44;
+    let right := word b (t + 4);
+    match right with
+      | _ when label_waits b 139             -> pattern_items b right
+      | _ when pattern_more b (position b) 0 -> pattern_items b right
+      | _                                    -> pattern b right
+  )
+
+// A pattern that ends in two dots passes over the components that it leaves
+// out. The others keep their order. One that matches no component is E12.
+let open_items : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t when simple_type t -> fail b 11
+  | b t when is_field b t  -> (
+    let _ := open_item b t;
+    open_end b
+  )
+  | b t -> (
+    let _    := open_item b (word b t);
+    let rest := word b (t + 4);
+    match simple_type rest with
+      | true  -> (
+        let _ := open_item b rest;
+        open_end b
+      )
+      | false -> open_items b rest
+  )
+
+let open_item : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t -> match peek b with
+    | 149 -> bind b 136 t
+    | _ when next_label b 139 = label_of b t -> (
+      let _ := component b t;
+      expect b 44
+    )
+    | _                                      -> bind b 136 t
+
+let open_end : mut (slice u8) -> u32 / state, diverge :=
+  | b -> match peek b with
+    | 149 -> take b
+    | _   -> fail b 12
+
+// Resolve a wrapper or product pattern before considering shared names.
+let {pub} bind_pattern :
+  mut (slice u8) -> u32 -> u32 -> u32 -> bool -> u32 / state, diverge :=
+  | b names end t shared -> (
+    let resume := position b;
+    let _      := move_to b names;
+    let _      := pattern b t;
+    let extra  := match position b with
+      | p when p = end -> 0
+      | p when p = names + 12 -> match shared with
+        | true  -> more_names b end t
+        | false -> fail b 10
+      | _                     -> fail b 10;
+    let _ := move_to b resume;
+    extra
+  )
+
+// One pattern for each input. One that leaves values out needs a function with a single
+// input.
+let {pub} input_patterns : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t -> (
+    let _ := match narrows b (peek b) with
+      | true  -> fail b 50
+      | false -> 0;
+    match curried t with
+      | false -> input_pattern b t
+      | true  -> (
+        let node := t - curried_types;
+        let _    := input_pattern b (word b node);
+        input_patterns b (word b (node + 4))
+      )
+  )
+
+// What stands behind a name here is the next input, so a wrapper with its pattern
+// needs parentheses.
+let input_pattern : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b t -> (
+    let p := position b;
+    let k := peek b;
+    match word b (p + 12) with
+      | 40 when is_wrapper b k t -> at_token b p 50
+      | _ when can_name k -> (
+        let name := take b;
+        bind b name t
+      )
+      | _                 -> pattern b t
+  )
+
+// The two forms of a list, each with one arm, in any order.
+let {pub} list_form := (
+  | no_items
+  | some_items
+)
+
+let {pub} form_ahead : ref (slice u8) -> u32 -> list_form :=
+  | b p -> match word b (p + 24) with
+    | 93 -> no_items
+    | _  -> some_items
+
+let {pub} other_form : list_form -> list_form :=
+  | form -> match form with
+    | no_items   -> some_items
+    | some_items -> no_items
+
+// Bind the names of the brackets that start at place.
+let {pub} list_pattern :
+  mut (slice u8) -> u32 -> u32 -> list_form -> u32 / state, diverge :=
+  | b place subject form -> match peek b with
+    | 93 -> match form with
+      | no_items   -> ins b 2
+      | some_items -> at_token b place 25
+    | _  -> match form with
+      | no_items   -> at_token b place 25
+      | some_items -> (
+        let slot := word b at_slot;
+        let _    := pattern b (list_item b subject);
+        let _    := expect b 44;
+        let _    := expect b 149;
+        let _    := pattern b subject;
+        let _    := unbox_field b (list_record b subject);
+        store_range b slot (word b at_slot)
+      )

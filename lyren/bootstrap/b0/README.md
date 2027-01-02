@@ -65,7 +65,7 @@ with the line `image limit`. The others refuse it as any malformed image.
 | The plain [Linux lowerer](../../compiler/backends/native/README.md#linux-x86-64-lowering) | 131,072 |
 | The seeds, [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost) and the [playground](../../playground/) | 65,536 |
 | The [WebAssembly lowerer](../../compiler/backends/wasm/), which also makes the module of the [goal reporter](../../compiler/dependent/goals.md) | 81,920 |
-| C0, as output | 51,136 |
+| C0, as output | 47,872 |
 
 A unit gets 1.1 to 1.4 instructions for each token, so one with as many tokens
 as the wide C0 reads comes close to this limit or passes it. Four things depend
@@ -84,7 +84,7 @@ on the length, so check them before you raise a number of the table.
   the compact ones about eight in a program of C0 and 51 for a Store. Each
   refuses an image whose code is too long.
 * **Packed numbers.** C0 keeps the number of an instruction in one word with the words
-  on the stack, see `words_unit` in its [layout](../c0/core/layout_wide.lyr). An image
+  on the stack, see `words_unit` in its [layout](../c0/core/layout.wide.lyr). An image
   that passes that number starts again from zero and says nothing.
 
 ## Native first boot

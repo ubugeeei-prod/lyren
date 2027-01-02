@@ -172,9 +172,9 @@ rejection. They also run Call and Return programs, including both
 modules in a reference engine, and require the same status and output.
 Engine runs with a few units of fuel check every charge above. Cases 17
 and 20 fill the table to its maximum size.
-For an engine-level check, use the [C0 core](../../../bootstrap/c0/core/) files.
-Lower `compiler.b0`, run that module with [the core sources](../../../bootstrap/c0/core/), LF and `b0_entry.lyr`
-as input, and compare the output bytes to `compiler.b0`. Use an engine supporting at least 65,549 defined and
+For an engine-level check, lower `compiler.b0`, run that module with the
+[files of C0](../../../bootstrap/c0/core.files) and `b0_entry.lyr`, joined with
+[join.sh](../../../../.x/join.sh), as input, and compare the output bytes to `compiler.b0`. Use an engine supporting at least 65,549 defined and
 imported functions when testing the largest valid B0 image.
 
 [convention]: ../../../bootstrap/c0/core/calling-convention.md

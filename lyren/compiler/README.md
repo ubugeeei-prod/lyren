@@ -130,9 +130,9 @@ Effects do not list traps. At most 512 functions fit.
 
 On Linux x86-64, `lyr build //compiler:cost --profile release` at the
 root writes `.work/release/compiler/cost`, which reads one source on
-stdin. On Apple silicon, compile the nine core sources, LF and
-`cost.lyr` with the native C0, then lower and link the image with the
-[Darwin backend][darwin].
+stdin. On Apple silicon, join the [files of C0](../bootstrap/c0/core.files)
+and `cost.lyr` with [join.sh](../../.x/join.sh), compile them with the native
+C0, then lower and link the image with the [Darwin backend][darwin].
 
 ## Optional constant folding
 

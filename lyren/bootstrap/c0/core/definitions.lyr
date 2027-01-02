@@ -1,0 +1,382 @@
+// Write the instructions of each declaration: its inputs go to slots, then comes its
+// body. The groups of clauses, the defaults of fields and the order of values follow.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  annotations.(clause_types),
+  arena.(at_token, expect, fail, move_to, peek, position, put_word, take, word),
+  clauses.(group_result),
+  expressions.(body_expr, expr, match_arms),
+  image.(
+    emit, enter, free_words, input_words, ins, is_word, land, leave, link, load_range,
+    load_slot, pc, set_words, store_range, zero_jump,
+  ),
+  layout.(
+    at_cursor, at_function, at_peak, at_reentry, at_slot, at_slots, at_tails,
+    at_waiting, binding_rows,
+  ),
+  locals.(bind, restore),
+  patterns.(
+    form_ahead, input_patterns, is_variant, list_form, list_pattern, narrows, no_items,
+    pattern, some_items,
+  ),
+  primitives.(unbox_field),
+  signatures.(skip_body),
+  types.(curried, equal_type, joined, width),
+)
+
+let {pub} definitions : mut (slice u8) -> u32 / state, diverge :=
+  | b -> match peek b with
+    | 0 -> 0
+    | _ -> (
+      let p  := position b;
+      let _  := expect b 128;
+      let id := take b;
+      match clause_cursor b p id with
+        | 0 -> (
+          let _ := skip_body b;
+          definitions b
+        )
+        | _ -> (
+          let _      := open_function b id (word b (p + 4));
+          let rows   := definition_rows b p (word b (id + 8));
+          let _      := enter b;
+          let _      := put_word b at_reentry (pc b);
+          let result := definition_body b (word b (id + 8)) rows;
+          let _      := match word b (id + 12) with
+            | 0 -> put_word b (id + 12) result
+            | t -> equal_type b result t;
+          let _ := leave b;
+          definitions b
+        )
+    )
+
+// Start a function: the calls that wait for it lead here, and its source
+// begins in an empty scope.
+let open_function : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b id cursor -> (
+    let _     := put_word b at_cursor   cursor;
+    let _     := put_word b at_function id;
+    let start := put_word b (id + 16) (pc b);
+    let _     := link b (word b (id + 20)) start;
+    let _     := put_word b (id + 20) 0;
+    let _     := set_words b (input_words b id);
+    let _     := put_word b at_peak    free_words;
+    let _     := put_word b at_waiting 1;
+    let _     := put_word b at_slots   0;
+    let _     := put_word b at_tails   0;
+    restore b binding_rows 0
+  )
+
+// What follows a definition's inputs. The rows of a written type are the
+// arms of a match on its input.
+let after_inputs := (
+  | one_body
+  | input_arms
+)
+
+// Bind a definition's inputs and take its arrow. A value has neither. p is the token in
+// front of its name.
+let definition_rows : mut (slice u8) -> u32 -> u32 -> after_inputs / state, diverge :=
+  | b p input -> match input with
+    | 4294967291           -> one_body
+    | _ when curried input -> one_head b p input
+    | _ when word b (p + 24) = 139 -> one_head b p input
+    | _ when narrows b (peek b)    -> (
+      let _ := put_word b at_slot (width b input);
+      let _ := move_to b (position b - 12);
+      input_arms
+    )
+    | _                            -> one_head b p input
+
+// The groups of a clause, or patterns behind the bar of a written type.
+let one_head : mut (slice u8) -> u32 -> u32 -> after_inputs / state, diverge :=
+  | b p input -> (
+    let _ := match word b (p + 24) with
+      | 139 -> (
+        let _ := clause_types b;
+        0
+      )
+      | _ when curried input -> input_patterns b input
+      | _                    -> pattern b input;
+    let _ := expect b 137;
+    one_body
+  )
+
+let definition_body : mut (slice u8) -> u32 -> after_inputs -> u32 / state, diverge :=
+  | b input rows -> (
+    let slots := word b at_slot;
+    let _     := store_range b 0 slots;
+    match rows with
+      | one_body   -> body_expr b 0 true
+      | input_arms -> (
+        let _ := load_range b 0 slots;
+        match_arms b 0 true input
+      )
+  )
+
+// Keep C0's tail-recursive definition loop and normal skip_body path.
+let clause_cursor : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b p id -> match word b (id + 8) with
+    | 4294967292 -> (
+      let resume := position b;
+      let _      := emit_groups b (word b (id + 12));
+      let _      := move_to b resume;
+      0
+    )
+    | _          -> word b (p + 4)
+
+let emit_groups : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b g -> match g with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_group b g;
+      emit_groups b (word b g)
+    )
+
+let emit_group : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b g -> (
+    let first := word b (g + 4);
+    let t     := word b (g + 8);
+    let _     := open_function b g (position b);
+    let _     := enter b;
+    let _     := put_word b at_reentry (pc b);
+    let _     := store_range b 0 (width b t);
+    let _     := match word b (first + 12) with
+      | 0            -> 0
+      | _ when t < 4 -> load_slot b 0
+      | _            -> 0;
+    let _ := emit_rows b g first 1 0;
+    leave b
+  )
+
+// The argument stays in its slots: the tag of a sum or a list in the first
+// one, the payload or the address of the first record in the second one.
+// Several rows over a scalar keep it on the stack too, as a match does. A
+// test of a word retains it until a row wins, one of a bool consumes it.
+let emit_rows : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b g row n exits -> (
+    let t    := word b (g + 8);
+    let pat  := word b row;
+    let next := word b (row + 12);
+    let form := form_of b pat t;
+    let _    := unique_row b (word b (g + 4)) row;
+    let miss := match completes b t n form with
+      | true  -> match next with
+        | 0 -> 0
+        | _ -> at_token b (word b next) 54
+      | false -> match next with
+        | 0 -> at_token b pat 53
+        | _ -> form_test b form;
+    let _ := match t with
+      | 1 when 1 < n + next -> ins b 2
+      | _                   -> 0;
+    let _ := form_scope b pat t form;
+    let _ := row_body b g row;
+    match next with
+      | 0 -> link b exits (pc b)
+      | _ -> (
+        let jump := emit b 12 exits;
+        let _    := land b miss;
+        emit_rows b g next (n + 1) jump
+      )
+  )
+
+// What a row matches: a number, the token of a bool, the symbol of a
+// variant, a form of the list or any value. A sum can stand below the rows
+// that name its variants, so this waits for all declarations.
+let row_form := (
+  | number_form  u32
+  | flag_form    u32
+  | variant_form u32
+  | items_form   list_form
+  | any_form
+)
+
+let form_of : mut (slice u8) -> u32 -> u32 -> row_form / state :=
+  | b pat t -> (
+    let k := word b pat;
+    match k with
+      | 1  -> number_form (word b (pat + 4))
+      | 91 -> items_form (form_ahead b (pat - 12))
+      | _ when k - 134 < 2    -> flag_form k
+      | _ when is_variant b k -> (
+        let _ := match word b (k + 12) with
+          | own when own = t -> 0
+          | _                -> at_token b pat 11;
+        variant_form k
+      )
+      | _ -> (
+        let _ := match word b (pat + 12) with
+          | 58  -> 0
+          | 137 -> 0
+          | _   -> at_token b pat 24;
+        any_form
+      )
+  )
+
+// Whether the n-th row completes the ones above it, which all differ.
+let completes : ref (slice u8) -> u32 -> u32 -> row_form -> bool :=
+  | b t n form -> match form with
+    | number_form _  -> false
+    | flag_form _    -> decide_bool (n = 2)
+    | items_form _   -> decide_bool (n = 2)
+    | variant_form _ -> decide_bool (n = word b (t - 2147483648 + 12))
+    | any_form       -> true
+
+// What tells two heads apart that start with the same token.
+let head_mark : ref (slice u8) -> u32 -> u32 :=
+  | b pat -> match word b pat with
+    | 1  -> word b (pat + 4)
+    | 91 -> (
+      match word b (pat + 12) with
+        | 93 -> 0
+        | _  -> 1
+    )
+    | _  -> 0
+
+let same_head : ref (slice u8) -> u32 -> u32 -> bool :=
+  | b x y when word b x = word b y -> decide_bool (head_mark b x = head_mark b y)
+  | _ _ _ -> false
+
+let unique_row : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b above row -> match above with
+    | 0 -> 0
+    | _ when above = row -> 0
+    | _ when same_head b (word b above) (word b row) -> at_token b (word b row) 25
+    | _ -> unique_row b (word b (above + 12)) row
+
+// Leave the row for a value of another form.
+let form_test : mut (slice u8) -> row_form -> u32 / state, diverge :=
+  | b form -> (
+    let _ := match form with
+      | number_form n    -> (
+        let _ := ins b 3;
+        is_word b n
+      )
+      | variant_form id  -> (
+        let _ := load_slot b 0;
+        is_word b (word b (id + 16))
+      )
+      | items_form items -> (
+        let _ := load_slot b 0;
+        match items with
+          | no_items   -> is_word b 0
+          | some_items -> 0
+      )
+      | flag_form k -> match k with
+        | 135 -> is_word b 0
+        | _   -> 0
+      | any_form    -> 0;
+    zero_jump b
+  )
+
+// Bind the names of the head. Those of a payload follow the argument.
+let form_scope : mut (slice u8) -> u32 -> u32 -> row_form -> u32 / state, diverge :=
+  | b pat t form -> (
+    let _ := row_scope b pat t;
+    match form with
+      | number_form _ -> 0
+      | flag_form _   -> 0
+      | any_form      -> 0
+      | variant_form id  -> match word b (id + 20) with
+        | 0     -> head_end b
+        | field -> (
+          let _ := load_slot b 1;
+          let _ := pattern b field;
+          let _ := unbox_field b (width b field);
+          let _ := store_range b 2 (word b at_slot);
+          head_end b
+        )
+      | items_form items -> (
+        let _ := load_slot b 1;
+        let _ := list_pattern b pat t items;
+        let _ := expect b 93;
+        head_end b
+      )
+  )
+
+let head_end : mut (slice u8) -> u32 / state, diverge :=
+  | b -> match peek b with
+    | 58 -> 0
+    | _  -> expect b 137
+
+// C0 bind writes a type fact into the token of a name.
+let row_scope : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b pat t -> (
+    let _ := move_to b (pat + 12);
+    match narrows b (word b pat) with
+      | true  -> restore b binding_rows (width b t)
+      | false -> (
+        let _ := restore b binding_rows 0;
+        bind b (word b pat) t
+      )
+  )
+
+// The first body can infer its group's result.
+let row_body : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b g row -> (
+    let start := word b (row + 4);
+    let _     := move_to b start;
+    let t     := body_expr b 1 true;
+    match position b with
+      | end when end = word b (row + 8) -> group_result b g start t
+      | _                               -> fail b 10
+  )
+
+// Compile each default to a function without inputs, which a construction
+// that leaves out the field calls.
+let {pub} default_values : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b row -> match row with
+    | 0 -> 0
+    | _ -> (
+      let place := word b (row + 28);
+      let _     := open_function b row place;
+      let _     := enter b;
+      let _     := match expr b 0 false |> joined b (word b (row + 12)) with
+        | 0 -> at_token b place 11
+        | _ -> 0;
+      let _ := match peek b with
+        | 41 -> 0
+        | _  -> expect b 44;
+      let _ := leave b;
+      default_values b (word b row)
+    )
+
+// No value can need itself. This visits the uses of each value once: its
+// last row is 1 while they are open and zero when they are done.
+let {pub} settle_all : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b row -> match row with
+    | 0 -> 0
+    | _ -> (
+      let _ := settle b (word b (row + 4)) (word b (row + 12));
+      settle_all b (word b row)
+    )
+
+let settle : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b id place -> (
+    let last := word b (id + 20);
+    match last with
+      | 0 -> 0
+      | 1 -> at_token b place 29
+      | _ -> (
+        let _ := put_word b (id + 20) 1;
+        let _ := settle_uses b id last;
+        put_word b (id + 20) 0
+      )
+  )
+
+let settle_uses : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b id row -> match row with
+    | 0 -> 0
+    | _ when word b (row + 4) = id -> (
+      let _ := settle b (word b (row + 8)) (word b (row + 12));
+      settle_uses b id (word b row)
+    )
+    | _                            -> 0

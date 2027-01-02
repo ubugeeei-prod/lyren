@@ -23,9 +23,9 @@ The self-test requires these files, with the exact names shown.
 
 | File | Contents in concatenation order |
 | --- | --- |
-| `bind.lyr` | [C0 sources](../../bootstrap/c0/core/) with `layout_wide.lyr`, `process_entry.lyr` |
+| `bind.lyr` | C0 with its [wide limits](../../bootstrap/c0/wide.files), `process_entry.lyr` |
 | `link.lyr` | The [process linker](../../compiler/backends/native/README.md#compact-linux-programs) |
-| `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
+| `single file.lyr` | [C0](../../bootstrap/c0/core.files), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
 | `lyr` | LRP1 executable built from `single file.lyr` |
 | `replay.lyr` | [replay.lyr](replay.lyr) and what it imports, joined with [join.sh](../../../.x/join.sh) |
 | `replay` | LRP2 executable built from `replay.lyr` |
@@ -50,19 +50,19 @@ chunks at a time. As with lyr, runtime traps can also exit 1.
 
 Start from the repository root. Run each command only after the previous
 one succeeds. [join.sh](../../../.x/join.sh) empties the lines that hold only a
-comment. The driver is still longer than the 122,879 bytes that C0 reads, so the
+comment. The driver is still longer than the 135,167 bytes that C0 reads, so the
 binder has the [wide limits](../../bootstrap/c0/core/README.md#units-with-more-tokens).
 Replay uses the same file to reproduce the executable.
 
 ```
 dir=$(mktemp -d)
 n=lyren/compiler/backends/native
-c=lyren/bootstrap/c0/core
+c=lyren/bootstrap/c0
 h=lyren/build/native
-bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
+bash -c '. .x/first_stage.sh && binder wide | dense' > "$dir/bind.lyr"
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr > "$dir/link.lyr"
-bash .x/join.sh "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/single file.lyr"
+bash .x/join.sh "$c/core.files" "$n"/{linux_x64,process}.lyr \
+  lyren/build/native.lyr > "$dir/single file.lyr"
 bash .x/join.sh "$h/replay.lyr" > "$dir/replay.lyr"
 ```
 

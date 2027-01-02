@@ -87,7 +87,7 @@ let engine_result :
     let reply   := append_bytes dir "/engine.out";
     let _       := invoke (dir, emitter dir kind, data, module, false, 0);
     let buf     := alloc 98304;
-    let n       := core_checked (read_file module buf);
+    let n       := system_checked (read_file module buf);
     let _       := match fuel with
       | 0 -> 0
       | _ -> set_fuel buf (fuel_at buf n) fuel;
@@ -127,13 +127,13 @@ let fuel_search : bytes -> bytes -> u32 -> u32 -> u32 :=
 // guest's input. Stream the module from the read buffer.
 let engine_request : bytes -> bytes -> u32 -> bytes -> u32 :=
   | path buf n input -> (
-    let fd     := core_checked (open_file path 577 384);
+    let fd     := system_checked (open_file path 577 384);
     let length := decimal_text n;
-    let _      := core_write fd length 0 (size length);
-    let _      := core_write fd "\n" 0 1;
-    let _      := core_write fd buf  0 n;
-    let _      := core_write fd input 0 (size input);
-    core_checked (host_close fd)
+    let _      := write_all fd length 0 (size length);
+    let _      := write_all fd "\n" 0 1;
+    let _      := write_all fd buf  0 n;
+    let _      := write_all fd input 0 (size input);
+    system_checked (host_close fd)
   )
 
 // The engine writes the guest's output, its outcome letter, ten digits
@@ -183,29 +183,29 @@ let emit_checked : bytes -> bytes -> bytes -> bytes -> module_kind -> u32 :=
 // the image's length and LF, the image, then the module.
 let reader_request : bytes -> bytes -> bytes -> module_kind -> u32 :=
   | path b module kind -> (
-    let fd     := core_checked (open_file path 577 384);
+    let fd     := system_checked (open_file path 577 384);
     let letter := match kind with
       | core_module  -> "w"
       | wasi_command -> "i";
     let length := decimal_text (size b);
-    let _      := core_write fd letter 0 1;
-    let _      := core_write fd length 0 (size length);
-    let _      := core_write fd "\n" 0 1;
-    let _      := core_write fd b 0 (size b);
-    let input  := core_checked (open_file module 0 0);
+    let _      := write_all fd letter 0 1;
+    let _      := write_all fd length 0 (size length);
+    let _      := write_all fd "\n" 0 1;
+    let _      := write_all fd b 0 (size b);
+    let input  := system_checked (open_file module 0 0);
     let _      := copy_chunks fd input (alloc 32768);
-    core_checked (host_close fd)
+    system_checked (host_close fd)
   )
 
 // Copy the rest of a file to an open descriptor through buf, so even the
 // module of 81,920 Halts needs no copy in the arena.
 let copy_chunks : u32 -> u32 -> bytes -> u32 :=
   | fd input buf -> (
-    let n := core_checked (host_read (input, 0, size buf, buf));
+    let n := system_checked (host_read (input, 0, size buf, buf));
     match n with
-      | 0 -> core_checked (host_close input)
+      | 0 -> system_checked (host_close input)
       | _ -> (
-        let _ := core_write fd buf 0 n;
+        let _ := write_all fd buf 0 n;
         copy_chunks fd input buf
       )
   )
@@ -289,3 +289,18 @@ let check_calls : bytes -> bytes -> u32 :=
     let core     := emit_checked dir data module b core_module;
     emit_checked dir data module b wasi_command
   )
+
+let system_checked : u32 -> u32 :=
+  | n -> match host_error n with
+    | true  -> process_exit 1
+    | false -> n
+
+let write_all : u32 -> bytes -> u32 -> u32 -> u32 :=
+  | fd buf i end -> match i = end with
+    | true  -> 0
+    | false -> (
+      let n := system_checked (host_write (fd, i, end - i, buf));
+      match n with
+        | 0 -> process_exit 1
+        | _ -> write_all fd buf (i + n) end
+    )

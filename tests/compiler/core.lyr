@@ -1,138 +1,43 @@
-// Each standalone suite owns a scratch directory. Stream the compiler
-// sources into it once per request, with a single reusable input buffer.
-let env.core.bool.(bool, false, true)
+// The units of C0 with an entry behind it. A suite joins them once in its own directory.
+let env.core.bool.(false)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get, put, size)
-let env.deps.compiler.backends.native.host_process.(host_close, host_write)
+let env.s0.mem.(bytes)
 let env.deps.compiler.backends.native.process.(process_exit)
-let env.deps.driver.native.host.(append_bytes, host_error, open_file, read_file)
+let env.deps.driver.native.host.(
+  append_bytes, arg, exited, no_args, spawn, wait_process
+)
+let env.package.compiler.native.programs.(from_system)
 
-let {super} core_path : bytes -> bytes :=
-  | dir -> (
-    let path := append_bytes dir "/compiler.lyr";
-    let fd   := core_checked (open_file path 577 384);
-    let _    := core_parts fd (alloc 32768) 0;
-    path
+// C0 for .x/join.sh, without an entry.
+let {super} core_files : bytes := "lyren/bootstrap/c0/core.files"
+
+// The same with the limits of layout.wide.lyr.
+let {super} wide_core_files : bytes := "lyren/bootstrap/c0/wide.files"
+
+let {super} compiler_entry : bytes := "lyren/bootstrap/c0/b0_entry.lyr"
+
+// Compile_entry.lyr writes an ELF file with the lowerer of linux_x64.lyr.
+let {super} direct_files : bytes :=
+  append_bytes "lyren/bootstrap/c0/core.files lyren/compiler/backends/native/linux_x64.lyr "
+    "lyren/compiler/backends/native/compile_entry.lyr"
+
+// Write C0 with the file at entry behind it to unit, as short as the first binder, since
+// C0 has little room beside its own source.
+let {super} core_unit : bytes -> bytes -> bytes :=
+  | unit entry -> (
+    let script := ". .x/first_stage.sh && compiler core \"$0\" | dense";
+    let args   := arg ("-c", arg (script, arg (entry, no_args)));
+    let error  := append_bytes unit ".err";
+    let pid    := spawn (from_system "bash" args) "/dev/null" unit error false;
+    match wait_process pid with
+      | exited code -> match code with
+        | 0 -> unit
+        | _ -> no_unit unit
+      | _           -> no_unit unit
   )
 
-let {super} core_checked : u32 -> u32 :=
-  | n -> match host_error n with
-    | true  -> process_exit 1
-    | false -> n
-
-let core_parts : u32 -> bytes -> u32 -> u32 :=
-  | fd buf i -> (
-    let leaf := core_leaf i;
-    match size leaf with
-      | 0 -> core_checked (host_close fd)
-      | _ -> (
-        let path := append_bytes "lyren/bootstrap/c0/core/" leaf;
-        let full := core_checked (read_file path buf);
-        let n    := core_code buf 0 0 full;
-
-        // Match join in native/units.lyr. Each file already ends in LF.
-        let _ := match i with
-          | 0 -> 0
-          | _ -> core_write fd "\n" 0 1;
-        let _ := core_write fd buf 0 n;
-        core_parts fd buf (i + 1)
-      )
-  )
-
-let {super} core_leaf : u32 -> bytes :=
-  | 0 -> "layout.lyr"
-  | 1 -> "lexer.lyr"
-  | 2 -> "modules.lyr"
-  | 3 -> "image.lyr"
-  | 4 -> "signatures.lyr"
-  | 5 -> "expressions.lyr"
-  | 6 -> "variants.lyr"
-  | 7 -> "emit.lyr"
-  | 8 -> "clauses.lyr"
-  | _ -> ""
-
-let {super} direct_paths : u32 -> bytes :=
-  | _ -> (
-    let backend := "lyren/compiler/backends/native/linux_x64.lyr\n";
-    let entry   := "lyren/compiler/backends/native/compile_entry.lyr\n";
-    append_bytes (core_order 0) (append_bytes backend entry)
-  )
-
-// The paths of the original files, one per line, for the workspace plan
-// and for a unit that needs its own choice of indentation.
-let {super} core_order : u32 -> bytes :=
-  | i -> (
-    let leaf := core_leaf i;
-    match size leaf with
-      | 0 -> ""
-      | _ -> (
-        let path := append_bytes "lyren/bootstrap/c0/core/" leaf;
-        append_bytes path (append_bytes "\n" (core_order (i + 1)))
-      )
-  )
-
-// Keep the lines of a source that hold more than a comment, in place, with half of the
-// space in front of each. The result is their size. The image of the core depends on
-// neither, and the entry of a suite needs the room beside it.
-let core_code : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | buf out i end -> match i = end with
-    | true  -> out
-    | false -> (
-      let next := core_line buf i end;
-      let text := core_text buf i end;
-      let kept := match core_empty buf text end with
-        | true  -> out
-        | false -> core_move buf out (i + (text - i) / 2) next;
-      core_code buf kept next end
-    )
-
-let core_line : bytes -> u32 -> u32 -> u32 :=
-  | buf i end -> match i = end with
-    | true  -> i
-    | false -> match get (buf, i) with
-      | 10 -> i + 1
-      | _  -> core_line buf (i + 1) end
-
-let core_empty : bytes -> u32 -> u32 -> bool :=
-  | buf i end -> match i + 1 < end with
-    | true  -> match get (buf, i) with
-      | 10 -> true
-      | _  -> get (buf, i) * 256 + get (buf, i + 1) = 12079
-    | false -> true
-
-let core_text : bytes -> u32 -> u32 -> u32 :=
-  | buf i end -> match true with
-    | _ when i = end           -> i
-    | _ when get (buf, i) = 32 -> core_text buf (i + 1) end
-    | _                        -> i
-
-let core_move : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | buf out i end -> match i = end with
-    | true  -> out
-    | false -> (
-      let _ := put (buf, out, get (buf, i));
-      core_move buf (out + 1) (i + 1) end
-    )
-
-let {super} core_write : u32 -> bytes -> u32 -> u32 -> u32 :=
-  | fd buf i end -> match i = end with
-    | true  -> 0
-    | false -> (
-      let n := core_checked (host_write (fd, i, end - i, buf));
-      match n with
-        | 0 -> process_exit 1
-        | _ -> core_write fd buf (i + n) end
-    )
-
-// The same core with the limits of layout_wide.lyr in place of layout.lyr.
-let {super} wide_core_path : bytes -> bytes :=
-  | dir -> (
-    let path   := append_bytes dir "/compiler-wide.lyr";
-    let fd     := core_checked (open_file path 577 384);
-    let buf    := alloc 32768;
-    let layout := "lyren/bootstrap/c0/core/layout_wide.lyr";
-    let full   := core_checked (read_file layout buf);
-    let _      := core_write fd buf 0 (core_code buf 0 0 full);
-    let _      := core_parts fd buf 1;
-    path
+let no_unit : bytes -> bytes :=
+  | unit -> (
+    let _ := process_exit 1;
+    unit
   )

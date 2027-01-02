@@ -1,49 +1,21 @@
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.io.(read, write)
-let env.s0.mem.(bytes, get, get4, put, put4)
+// Turn the source into rows of tokens, which link_modules and the passes behind it read.
+let env.core.(
+  array.(slice),
+  arith.(div, mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
 
-// C0 core. All mutable compiler state lives in the invocation arena, at
-// the places layout.lyr names. Offsets and B0 operands are little endian.
-let {pub} word : bytes -> u32 -> u32 :=
-  | b p -> get4 (b, p)
-
-let {pub} save : bytes -> u32 -> u32 -> u32 :=
-  | b p n -> put4 (b, p, n)
-
-// Rejections produce a non-image diagnostic with a decimal byte offset.
-let {pub} print_num : u32 -> u32 :=
-  | n -> (
-    let prefix := match n < 10 with
-      | true  -> 0
-      | false -> print_num (n / 10);
-    write (48 + n % 10)
-  )
-
-let {pub} reject : u32 -> u32 -> u32 :=
-  | reason pos -> (
-    let mark   := write 69;
-    let code   := print_num reason;
-    let sep    := write 64;
-    let offset := print_num pos;
-    let lf     := write 10;
-    write 256
-  )
-
-let ingest : bytes -> u32 -> u32 :=
-  | b i -> (
-    let x := read 0;
-    match x with
-      | _ when 126 < x - 1 -> match x with
-        | 4294967295              -> i
-        | _ when i < source_limit -> reject 2 i
-        | _                       -> reject 1 i
-      | _ when i < source_limit -> (
-        let _ := put (b, i, x);
-        ingest b (i + 1)
-      )
-      | _                       -> reject 1 i
-  )
+let env.deps.bootstrap.c0.core.(
+  arena.(octet, put_word, refuse, store, word),
+  blocks.(open_block, opens_block, read_line),
+  layout.(
+    at_headers, at_main, at_stop, block_open, image_magic, last_probe, symbol_rows,
+    symbol_slots, token_last, token_rows,
+  ),
+)
 
 let {pub} letter : u32 -> u32 :=
   | x -> match x with
@@ -54,7 +26,7 @@ let {pub} letter : u32 -> u32 :=
 
 // Base 37 with a leading 1 is injective for words of at most five bytes. Those of
 // at most three stand first.
-let keyword : u32 -> u32 :=
+let {pub} keyword : u32 -> u32 :=
   | h -> match h with
     | _ when h < 101306 -> match h with
       | 37    -> 136
@@ -79,49 +51,49 @@ let keyword : u32 -> u32 :=
     | 105562343 -> 150
     | _         -> 0
 
-let same : bytes -> u32 -> u32 -> u32 -> bool :=
+let {pub} same : ref (slice u8) -> u32 -> u32 -> u32 -> bool :=
   | b x y n -> match n with
     | 0 -> true
-    | _ when n < 4 -> match get (b, x) = get (b, y) with
+    | _ when n < 4 -> match decide_bool (octet b x = octet b y) with
       | false -> false
       | true  -> same b (x + 1) (y + 1) (n - 1)
-    | _ -> match word b x = word b y with
+    | _ -> match decide_bool (word b x = word b y) with
       | false -> false
       | true  -> same b (x + 4) (y + 4) (n - 4)
 
-let intern : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let {pub} intern : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b start len hash step -> (
-    let slot := symbol_rows + (hash + step) % symbol_slots * 24;
+    let slot := symbol_rows + mod (hash + step) symbol_slots * 24;
     match word b (slot + 4) with
       | 0 -> (
-        let _ := save b slot start;
-        let _ := save b (slot + 4) len;
+        let _ := put_word b slot start;
+        let _ := put_word b (slot + 4) len;
         slot
       )
       | _ when is_name b slot start len -> slot
       | _ when step < last_probe        -> intern b start len hash (step + 1)
-      | _                               -> reject 3 start
+      | _                               -> refuse b 3 start
   )
 
-let is_name : bytes -> u32 -> u32 -> u32 -> bool :=
+let is_name : ref (slice u8) -> u32 -> u32 -> u32 -> bool :=
   | b slot start len -> match len with
     | _ when len = word b (slot + 4) -> same b start (word b slot) len
     | _                              -> false
 
-let {pub} identifier : bytes -> u32 -> u32 -> u32 -> u32 :=
+let {pub} identifier : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b start i hash -> (
-    let c := get (b, i);
+    let c := octet b i;
     match c with
       | _ when c - 97 < 26 -> identifier b start (i + 1) (hash * 37 + c - 96)
       | _ when c - 48 < 10 -> identifier b start (i + 1) (hash * 37 + c - 21)
       | 95                 -> identifier b start (i + 1) (hash * 37)
       | _ -> (
-        let _ := save b at_stop i;
+        let _ := put_word b at_stop i;
         name_row b start (i - start) hash
       )
   )
 
-let name_row : bytes -> u32 -> u32 -> u32 -> u32 :=
+let name_row : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b start len hash -> (
     let key := match len < 6 with
       | true  -> keyword hash
@@ -130,151 +102,153 @@ let name_row : bytes -> u32 -> u32 -> u32 -> u32 :=
       | 0 -> (
         let id    := intern b start len hash 0;
         let entry := match hash with
-          | 2534366 when len = 4 -> save b at_main id
+          | 2534366 when len = 4 -> put_word b at_main id
           | _                    -> 0;
         id
       )
       | _ -> key
   )
 
-let decimal : bytes -> u32 -> u32 -> u32 :=
+let {pub} decimal : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b i acc -> (
-    let digit := get (b, i) - 48;
+    let digit := octet b i - 48;
     let next  := acc * 10 + digit;
     match digit with
       | _ when 9 < digit -> (
-        let _ := save b at_stop i;
+        let _ := put_word b at_stop i;
         acc
       )
-      | _ when 429496729 < acc -> reject 4 i
-      | _ when next < digit    -> reject 4 i
+      | _ when 429496729 < acc -> refuse b 4 i
+      | _ when next < digit    -> refuse b 4 i
       | _                      -> decimal b (i + 1) next
   )
 
-let comment : bytes -> u32 -> u32 :=
+let comment : ref (slice u8) -> u32 -> u32 / diverge :=
   | b i -> (
-    match get (b, i) with
+    match octet b i with
       | 0  -> i
       | 10 -> i + 1
       | _  -> comment b (i + 1)
   )
 
-let skip : bytes -> u32 -> u32 :=
+let {pub} skip : ref (slice u8) -> u32 -> u32 / diverge :=
   | b i -> (
-    let x := get (b, i);
+    let x := octet b i;
     match x with
       | 32            -> skip b (i + 1)
       | _ when 47 < x -> i
       | 10            -> skip b (margin b (i + 1))
       | 13            -> skip b (i + 1)
       | 9             -> skip b (i + 1)
-      | 47 when get (b, i + 1) = 47 -> skip b (comment b (i + 2))
-      | _                           -> i
+      | 47 when octet b (i + 1) = 47 -> skip b (comment b (i + 2))
+      | _                            -> i
   )
 
 // Skip the spaces in front of a line, as long as four of them follow.
-let margin : bytes -> u32 -> u32 :=
+let margin : ref (slice u8) -> u32 -> u32 / diverge :=
   | b i -> match word b i with
     | 538976288 -> margin b (i + 4)
     | _         -> i
 
 // Use the identifier hash without interning path names or registering main.
-let pub_name : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b start i hash -> (
-    let v := letter (get (b, i));
-    match true with
-      | _ when v < 37           -> pub_name b start (i + 1) (hash * 37 + v)
-      | _ when 5 < i - start    -> i
-      | _ when keyword hash = 0 -> i
-      | _                       -> reject 14 start
-  )
+let pub_name : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b start i hash -> match letter (octet b i) with
+    | v when v < 37           -> pub_name b start (i + 1) (hash * 37 + v)
+    | _ when 5 < i - start    -> i
+    | _ when keyword hash = 0 -> i
+    | _                       -> refuse b 14 start
 
-let pub_path : bytes -> u32 -> u32 :=
+let pub_path : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> (
-    let end := match letter (get (b, i)) < 27 with
+    let end := match letter (octet b i) < 27 with
       | true  -> pub_name b i i 1
-      | false -> reject 14 i;
-    match get (b, end) with
+      | false -> refuse b 14 i;
+    match octet b end with
       | 46 -> pub_path b (end + 1)
       | _  -> end
   )
 
 // Compare little-endian source bytes directly. No allocation per scope.
-let pub_super : bytes -> u32 -> u32 :=
+let pub_super : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> match word b i with
     // "supe" followed by 'r'
-    | 1701868915 when get (b, i + 4) = 114 -> match get (b, i + 5) with
+    | 1701868915 when octet b (i + 4) = 114 -> match octet b (i + 5) with
       | 46 -> pub_super b (i + 6)
       | _  -> i + 5
-    | _                                    -> reject 10 i
+    | _                                     -> refuse b 10 i
 
 // Resolve scope words only inside a top-level binding header.
 // Leave the let token and every following source offset intact.
-let pub_scope : bytes -> u32 -> u32 :=
+let pub_scope : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> match word b i with
-    | _ when word b i % 16777216 = 6452592 -> i + 3 // pub
+    | _ when mod (word b i) 16777216 = 6452592 -> i + 3 // pub
     | 1718379891 -> i + 4 // self
-    | 1801675120 when word b (i + 4) % 16777216 = 6645601 -> i + 7
+    | 1801675120 when mod (word b (i + 4)) 16777216 = 6645601 -> i + 7
     | 1701868915 -> pub_super b i
     | 779513445  -> pub_path b (i + 4)
-    | _          -> reject 10 i
+    | _          -> refuse b 10 i
 
-let binding_scope : bytes -> u32 -> u32 -> u32 :=
-  | b i depth -> match get (b, i) with
+let binding_scope : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b i depth -> match octet b i with
     | 123 when depth = 0 -> (
-      let end := skip b (pub_scope b (skip b (i + 1)));
-      match get (b, end) with
-        | 125 -> save b at_stop (end + 1)
-        | _   -> reject 10 end
+      let end :=
+        skip b (i + 1)
+          |> pub_scope b
+          |> skip b;
+      match octet b end with
+        | 125 -> put_word b at_stop (end + 1)
+        | _   -> refuse b 10 end
     )
-    | 123 -> reject 10 i
+    | 123 -> refuse b 10 i
     | 101 when depth = 0 -> match word b i with
-      | 779513445 -> save b at_headers 1
+      | 779513445 -> put_word b at_headers 1
       | _         -> 0
     | _                  -> 0
 
-let hex_digit : bytes -> u32 -> u32 :=
+let hex_digit : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> (
-    let x := get (b, i);
+    let x := octet b i;
     match x with
       | _ when x - 48 < 10 -> x - 48
       | _ when x - 65 < 6  -> x - 55
       | _ when x - 97 < 6  -> x - 87
-      | _                  -> reject 7 i
+      | _                  -> refuse b 7 i
   )
 
-let escape_byte : u32 -> u32 -> u32 :=
-  | x i -> match x with
+let escape_byte : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b x i -> match x with
     | 110 -> 10
     | 114 -> 13
     | 116 -> 9
     | 34  -> 34
     | 92  -> 92
-    | _   -> reject 7 i
+    | _   -> refuse b 7 i
 
-let quoted : bytes -> u32 -> u32 -> u32 :=
+let quoted : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b i dst -> (
-    let x := get (b, i);
+    let x := octet b i;
     match x with
-      | _ when 94 < x - 32 -> reject 7 i
+      | _ when 94 < x - 32 -> refuse b 7 i
       | 34 -> (
-        let _ := save b at_stop (i + 1);
+        let _ := put_word b at_stop (i + 1);
         dst
       )
       | 92 -> (
-        let tag := get (b, i + 1);
+        let tag := octet b (i + 1);
         match tag with
           | 120 -> (
-            let _ := put (b, dst, hex_digit b (i + 2) * 16 + hex_digit b (i + 3));
+            let high := hex_digit b (i + 2);
+            let low  := hex_digit b (i + 3);
+            let _    := store b dst (high * 16 + low);
             quoted b (i + 4) (dst + 1)
           )
           | _   -> (
-            let _ := put (b, dst, escape_byte tag (i + 1));
+            let _ := escape_byte b tag (i + 1) |> store b dst;
             quoted b (i + 2) (dst + 1)
           )
       )
       | _  -> (
-        let _ := put (b, dst, x);
+        let _ := store b dst x;
         quoted b (i + 1) (dst + 1)
       )
   )
@@ -283,46 +257,47 @@ let quoted : bytes -> u32 -> u32 -> u32 :=
 // program runs with. The magic word of the image keeps n, which is one
 // without the header, or the power of two in bytes from 16 MiB to 1,024. The
 // header leaves no token, so lex starts behind it.
-let {pub} unit_start : bytes -> u32 :=
+let {pub} unit_start : mut (slice u8) -> u32 / state, diverge :=
   | b -> (
-    let _    := save b image_magic 19939916;
+    let _    := put_word b image_magic 19939916;
     let from := skip b 0;
     let path := skip b (from + 3);
     let sign := skip b (path + 10);
     // Compare the bytes of env.memory, then those of let and :=.
     let named := match word b path with
       | 779513445 when word b (path + 4) = 1869440365 ->
-        word b (path + 8) % 65536 = 31090
+        decide_bool (mod (word b (path + 8)) 65536 = 31090)
       | _                                             -> false;
-    match word b sign % 65536 with
-      | 15674 when named -> match word b from % 16777216 with
+    match mod (word b sign) 65536 with
+      | 15674 when named -> match mod (word b from) 16777216 with
         | 7628140 when from + 3 < path -> read_memory b (skip b (sign + 2))
         | _                            -> 0
       | _                -> 0
   )
 
-let read_memory : bytes -> u32 -> u32 :=
+let read_memory : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b i -> (
-    let n := match get (b, i) - 48 < 10 with
+    let n := match octet b i - 48 < 10 with
       | true  -> decimal b i 0
-      | false -> reject 10 i;
+      | false -> refuse b 10 i;
     let kept := match n - 1 < 15 with
       | true  -> n
-      | false -> power_of i n 16 24;
-    let _ := put (b, image_magic + 3, kept);
+      | false -> power_of b i n 16 24;
+    let _ := store b (image_magic + 3) kept;
     word b at_stop
   )
 
 // The power of two in bytes that n MiB are, for which mib MiB are the first try.
-let power_of : u32 -> u32 -> u32 -> u32 -> u32 :=
-  | place n mib power -> match mib with
-    | 2048           -> reject 4 place
+let {pub} power_of :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b place n mib power -> match mib with
+    | 2048           -> refuse b 4 place
     | _ when n = mib -> power
-    | _              -> power_of place n (mib * 2) (power + 1)
+    | _              -> power_of b place n (mib * 2) (power + 1)
 
 // What can follow a token: a body or a value behind -> and :=, which a block
 // can hold, or anything else.
-let lex_state := (
+let {pub} lex_state := (
   | expects_body
   | expects_any
 )
@@ -330,8 +305,9 @@ let lex_state := (
 // Only groups and blocks introduce local bindings. depth counts the groups that
 // are open in the innermost block, or in the unit outside of any. It goes by
 // tokens, so parentheses inside strings and comments cannot affect scope
-// placement.
-let lex : bytes -> u32 -> u32 -> u32 -> lex_state -> u32 :=
+// placement. The result is the row of the token that ends the unit.
+let {pub} lex :
+  mut (slice u8) -> u32 -> u32 -> u32 -> lex_state -> u32 / state, diverge :=
   | b from row depth state -> (
     let i     := skip b from;
     let opens := match state with
@@ -339,22 +315,27 @@ let lex : bytes -> u32 -> u32 -> u32 -> lex_state -> u32 :=
       | expects_any  -> false;
     let (p, inside) := match depth with
       | _ when opens -> open_block b row i depth
-      | 0 when 0 < get (b, block_open) -> read_line b row from i
-      | _                              -> (row, depth);
-    let room := match p < token_last with
-      | true  -> 0
-      | false -> reject 5 i;
-    let _    := save b (p + 8) i;
-    let x    := get (b, i);
+      | 0 when 0 < octet b block_open -> read_line b row from i
+      | _                             -> (row, depth);
+    match p - token_rows < token_last - token_rows with
+      | true  -> lex_token b p i inside
+      | false -> refuse b 5 i
+  )
+
+// Write the row p of the token at i, and go on behind it.
+let lex_token : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b p i inside -> (
+    let _    := put_word b (p + 8) i;
+    let x    := octet b i;
     let kind := match x with
       | _ when x - 97 < 26 -> identifier b i i 1
       | _ when x - 48 < 10 -> (
-        let _ := save b (p + 4) (decimal b i 0);
+        let _ := decimal b i 0 |> put_word b (p + 4);
         1
       )
       | 95 -> identifier b i i 1
       | _  -> punctuation b p i x;
-    let _    := save b p kind;
+    let _    := put_word b p kind;
     let next := match kind with
       | _ when 128 < kind -> inside
       | 40                -> inside + 1
@@ -362,7 +343,7 @@ let lex : bytes -> u32 -> u32 -> u32 -> lex_state -> u32 :=
       | 91                -> inside + 1
       | 93                -> inside - 1
       | 128 -> (
-        let _ := binding_scope b (skip b (i + 3)) (inside + get (b, block_open));
+        let _ := binding_scope b (skip b (i + 3)) (inside + octet b block_open);
         inside
       )
       | _   -> inside;
@@ -375,165 +356,27 @@ let lex : bytes -> u32 -> u32 -> u32 -> lex_state -> u32 :=
 
 // The token at i, whose byte x starts neither a word nor a number. Leave its
 // text in row p.
-let punctuation : bytes -> u32 -> u32 -> u32 -> u32 :=
+let punctuation : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b p i x -> match x with
     | _ when x - 40 < 5 -> put_sign b i x
     | 0                 -> put_sign b i x
-    | _ when 94 < x - 32 -> reject 2 i
+    | _ when 94 < x - 32 -> refuse b 2 i
     | 34 -> (
-      let _ := save b (p + 4) (quoted b (i + 1) i - i);
+      let size := quoted b (i + 1) i - i;
+      let _    := put_word b (p + 4) size;
       146
     )
-    | 35 -> reject 10 i
-    | _  -> match x * 256 + get (b, i + 1) with
+    | 35 -> refuse b 10 i
+    | _  -> match x * 256 + octet b (i + 1) with
       | 11582 -> put_sign b i 137
-      | 15677 -> reject 8 i
+      | 15677 -> refuse b 8 i
       | 14909 -> put_sign b i 139
       | 11822 -> put_sign b i 149
       | 31806 -> put_sign b i 148
       | _     -> put_sign b i x
 
-let put_sign : bytes -> u32 -> u32 -> u32 :=
+let put_sign : mut (slice u8) -> u32 -> u32 -> u32 / state :=
   | b i op -> (
-    let _ := save b at_stop (i + 1 + op / 128);
+    let _ := put_word b at_stop (i + 1 + div op 128);
     op
   )
-
-// A sequence can stand on lines of its own, without parentheses and
-// semicolons. The lexer draws them, so nothing behind it knows of blocks. The
-// innermost open block is known by the row of the -> or := in front of it. The
-// literal there keeps the block around it and, times link_groups, the groups
-// that are open between the two.
-
-// At the start of a line a body or a value opens a block, further right than
-// the block around it and not with a bar. The arrow of a type opens none.
-let opens_block : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b row from i depth -> match get (b, i) with
-    | _ when i - from < 2 -> false
-    | 124                 -> false
-    | _ when in_signature b row -> false
-    | _ -> match depth with
-      | 0 when 0 < get (b, block_open) -> block_edge b < line_spaces b i 1
-      | _                              -> 1 < line_spaces b i 1
-
-let in_signature : bytes -> u32 -> bool :=
-  | b row -> match word b row with
-    | 0   -> false
-    | 124 -> false
-    | 128 -> true
-    | 139 -> false
-    | _   -> in_signature b (row - 12)
-
-// A let needs a parenthesis in any case. Any other block gets one with its
-// second step.
-let open_block : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b row i depth -> (
-    let _ := save b (row - 8) (word b at_block + depth * link_groups);
-    let _ := save b at_block (row - 12);
-    match word b i with
-      | 544499052 -> (draw_sign b row 40 i, 0)
-      | _         -> (row, 0)
-  )
-
-// The column of the steps of the innermost block, counted from one.
-let block_edge : bytes -> u32 :=
-  | b -> line_spaces b (word b (word b at_block + 20)) 1
-
-// One more than the spaces before a token that starts its line, or zero.
-let line_spaces : bytes -> u32 -> u32 -> u32 :=
-  | b i n -> match i with
-    | 0 -> n
-    | _ -> match get (b, i - 1) with
-      | 32 -> line_spaces b (i - 1) (n + 1)
-      | 10 -> n
-      | _  -> 0
-
-// Read the token at i in a block, and give the row where it belongs and the
-// groups that are open there. A sign that ends a group or an item of one ends
-// the blocks in it wherever it stands, as if it stood at the first column.
-let read_line : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b row from i -> (
-    let column := match get (b, i) with
-      | 0  -> 1
-      | 41 -> 1
-      | 44 -> 1
-      | 59 -> 1
-      | 93 -> 1
-      | _  -> line_spaces b i 1;
-    match column with
-      | 0 -> (row, 0)
-      | _ -> compare_line b row from i column no_block_ended
-  )
-
-// Whether a line ended a block before it is compared with the next one.
-let line_state := (
-  | no_block_ended
-  | block_ended
-)
-
-// At the column of a block its next step begins, and further left the block
-// ends. A line that starts with a bar or a pipe goes on with a step. No other
-// line stands between two columns, and no step starts with an operator.
-let compare_line : bytes -> u32 -> u32 -> u32 -> u32 -> line_state -> (u32, u32) :=
-  | b row from i column state -> (
-    let edge := block_edge b;
-    match get (b, i) with
-      | _ when column < edge -> leave_block b row from i column
-      | 124 -> (row, 0)
-      | _ when edge < column -> match state with
-        | no_block_ended -> (row, 0)
-        | block_ended    -> (reject 65 i, 0)
-      | _ when 0 < operation (get (b, i)) -> (reject 65 i, 0)
-      | _                                 -> (next_step b row from, 0)
-  )
-
-let leave_block : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b row from i column -> (
-    let first := word b at_block + 12;
-    let saved := word b (first - 8);
-    let outer := save b at_block (saved % link_groups);
-    let depth := saved / link_groups;
-    let end   := match drawn b first with
-      | true  -> draw_sign b row 41 from
-      | false -> row;
-    match depth with
-      | 0 when 0 < outer  -> compare_line b end from i column block_ended
-      | 0 when 1 < column -> match get (b, i) with
-        | 124 -> (end, 0)
-        | _   -> (reject 65 i, 0)
-      | _                 -> (end, depth)
-  )
-
-let next_step : bytes -> u32 -> u32 -> u32 :=
-  | b row from -> (
-    let first := word b at_block + 12;
-    match drawn b first with
-      | true  -> draw_sign b row 59 from
-      | false -> (
-        let _ := shift_rows b first row;
-        draw_sign b (row + 12) 59 from
-      )
-  )
-
-// The parenthesis of a block starts where the token behind it does.
-let drawn : bytes -> u32 -> bool :=
-  | b first -> word b (first + 8) = word b (first + 20)
-
-// Write a sign that the source leaves out. One that ends a step stands at the
-// end of the line before.
-let draw_sign : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b row kind at -> (
-    let _ := save b row kind;
-    let _ := save b (row + 8) at;
-    row + 12
-  )
-
-// Make room for a parenthesis: move the tokens from first on by a row, the
-// last one first.
-let shift_rows : bytes -> u32 -> u32 -> u32 :=
-  | b first end -> match end with
-    | _ when end = first -> save b first 40
-    | _ -> (
-      let _ := save b (end + 8) (word b (end - 4));
-      shift_rows b first (end - 4)
-    )

@@ -1,0 +1,345 @@
+// Written from a module of the full dialect. Change that one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(alloc, bytes, get)
+let env.s0.mem.(get4, put, put4, size, slack)
+
+let env.deps.bootstrap.c0.core.layout
+
+let env.deps.bootstrap.c0.core.arena
+
+let env.deps.bootstrap.c0.core.blocks
+
+let {pub} letter :=
+  | (x : u32) : u32 -> (match x with
+      | _ when x - 97 < 26 -> x - 96
+      | _ when x - 48 < 10 -> x - 21
+      | 95 -> 0
+      | _ -> 37)
+
+let {pub} keyword :=
+  | (h : u32) : u32 -> (match h with
+      | _ when h < 101306 -> (match h with
+          | 37 -> 136
+          | 80541 -> 131
+          | 67286 -> 128
+          | 60441 -> 142
+          | 73354 -> 143
+          | _ -> 0)
+      | 3052249 -> 130
+      | 1996569 -> 133
+      | 2912645 -> 134
+      | 2849856 -> 141
+      | 2792801 -> 144
+      | 3050331 -> 147
+      | 2236348 -> 151
+      | 2714129 -> 152
+      | 93786202 -> 129
+      | 74386188 -> 132
+      | 80656712 -> 135
+      | 71842940 -> 140
+      | 113374480 -> 145
+      | 105562343 -> 150
+      | _ -> 0)
+
+let {pub} same :=
+  | (b : bytes) (x : u32) (y : u32) (n : u32) : bool -> (match n with
+      | 0 -> true
+      | _ when n < 4 -> (match (arena.octet b x = arena.octet b y) with
+          | false -> false
+          | true -> same b (x + 1) (y + 1) (n - 1))
+      | _ -> (match (arena.word b x = arena.word b y) with
+          | false -> false
+          | true -> same b (x + 4) (y + 4) (n - 4)))
+
+let {pub} intern :=
+  | (b : bytes) (start : u32) (len : u32) (hash : u32) (step : u32) : u32 -> (
+      let slot := layout.symbol_rows + ((hash + step) % layout.symbol_slots) * 24;
+      (match arena.word b (slot + 4) with
+        | 0 -> (
+            let _ := arena.put_word b slot start;
+            let _ := arena.put_word b (slot + 4) len;
+            slot
+          )
+        | _ when is_name b slot start len -> slot
+        | _ when step < layout.last_probe -> intern b start len hash (step + 1)
+        | _ -> arena.refuse b 3 start)
+    )
+
+let is_name :=
+  | (b : bytes) (slot : u32) (start : u32) (len : u32) : bool -> (match len with
+      | _ when len = arena.word b (slot + 4) -> same b start (arena.word b slot) len
+      | _ -> false)
+
+let {pub} identifier :=
+  | (b : bytes) (start : u32) (i : u32) (hash : u32) : u32 -> (
+      let c := arena.octet b i;
+      (match c with
+        | _ when c - 97 < 26 -> identifier b start (i + 1) (hash * 37 + c - 96)
+        | _ when c - 48 < 10 -> identifier b start (i + 1) (hash * 37 + c - 21)
+        | 95 -> identifier b start (i + 1) (hash * 37)
+        | _ -> (
+            let _ := arena.put_word b layout.at_stop i;
+            name_row b start (i - start) hash
+          ))
+    )
+
+let name_row :=
+  | (b : bytes) (start : u32) (len : u32) (hash : u32) : u32 -> (
+      let key := (match len < 6 with
+        | true -> keyword hash
+        | false -> 0);
+      (match key with
+        | 0 -> (
+            let id := intern b start len hash 0;
+            let entry := (match hash with
+              | 2534366 when len = 4 -> arena.put_word b layout.at_main id
+              | _ -> 0);
+            id
+          )
+        | _ -> key)
+    )
+
+let {pub} decimal :=
+  | (b : bytes) (i : u32) (acc : u32) : u32 -> (
+      let digit := arena.octet b i - 48;
+      let next := acc * 10 + digit;
+      (match digit with
+        | _ when 9 < digit -> (
+            let _ := arena.put_word b layout.at_stop i;
+            acc
+          )
+        | _ when 429496729 < acc -> arena.refuse b 4 i
+        | _ when next < digit -> arena.refuse b 4 i
+        | _ -> decimal b (i + 1) next)
+    )
+
+let comment :=
+  | (b : bytes) (i : u32) : u32 -> ((match arena.octet b i with
+      | 0 -> i
+      | 10 -> i + 1
+      | _ -> comment b (i + 1)))
+
+let {pub} skip :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let x := arena.octet b i;
+      (match x with
+        | 32 -> skip b (i + 1)
+        | _ when 47 < x -> i
+        | 10 -> skip b (margin b (i + 1))
+        | 13 -> skip b (i + 1)
+        | 9 -> skip b (i + 1)
+        | 47 when arena.octet b (i + 1) = 47 -> skip b (comment b (i + 2))
+        | _ -> i)
+    )
+
+let margin :=
+  | (b : bytes) (i : u32) : u32 -> (match arena.word b i with
+      | 538976288 -> margin b (i + 4)
+      | _ -> i)
+
+let pub_name :=
+  | (b : bytes) (start : u32) (i : u32) (hash : u32) : u32 -> (let it_at3425 := letter (arena.octet b i); (match it_at3425 with
+      | _ when it_at3425 < 37 -> pub_name b start (i + 1) (hash * 37 + it_at3425)
+      | _ when 5 < i - start -> i
+      | _ when keyword hash = 0 -> i
+      | _ -> arena.refuse b 14 start))
+
+let pub_path :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let end := (match letter (arena.octet b i) < 27 with
+        | true -> pub_name b i i 1
+        | false -> arena.refuse b 14 i);
+      (match arena.octet b end with
+        | 46 -> pub_path b (end + 1)
+        | _ -> end)
+    )
+
+let pub_super :=
+  | (b : bytes) (i : u32) : u32 -> (match arena.word b i with
+      | 1701868915 when arena.octet b (i + 4) = 114 -> (match arena.octet b (i + 5) with
+          | 46 -> pub_super b (i + 6)
+          | _ -> i + 5)
+      | _ -> arena.refuse b 10 i)
+
+let pub_scope :=
+  | (b : bytes) (i : u32) : u32 -> (match arena.word b i with
+      | _ when ((arena.word b i) % 16777216) = 6452592 -> i + 3
+      | 1718379891 -> i + 4
+      | 1801675120 when ((arena.word b (i + 4)) % 16777216) = 6645601 -> i + 7
+      | 1701868915 -> pub_super b i
+      | 779513445 -> pub_path b (i + 4)
+      | _ -> arena.refuse b 10 i)
+
+let binding_scope :=
+  | (b : bytes) (i : u32) (depth : u32) : u32 -> (match arena.octet b i with
+      | 123 when depth = 0 -> (
+          let end := (let given_at3718 := (let given_at3714 := skip b (i + 1); pub_scope b given_at3714); skip b given_at3718);
+          (match arena.octet b end with
+            | 125 -> arena.put_word b layout.at_stop (end + 1)
+            | _ -> arena.refuse b 10 end)
+        )
+      | 123 -> arena.refuse b 10 i
+      | 101 when depth = 0 -> (match arena.word b i with
+          | 779513445 -> arena.put_word b layout.at_headers 1
+          | _ -> 0)
+      | _ -> 0)
+
+let hex_digit :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let x := arena.octet b i;
+      (match x with
+        | _ when x - 48 < 10 -> x - 48
+        | _ when x - 65 < 6 -> x - 55
+        | _ when x - 97 < 6 -> x - 87
+        | _ -> arena.refuse b 7 i)
+    )
+
+let escape_byte :=
+  | (b : bytes) (x : u32) (i : u32) : u32 -> (match x with
+      | 110 -> 10
+      | 114 -> 13
+      | 116 -> 9
+      | 34 -> 34
+      | 92 -> 92
+      | _ -> arena.refuse b 7 i)
+
+let quoted :=
+  | (b : bytes) (i : u32) (dst : u32) : u32 -> (
+      let x := arena.octet b i;
+      (match x with
+        | _ when 94 < x - 32 -> arena.refuse b 7 i
+        | 34 -> (
+            let _ := arena.put_word b layout.at_stop (i + 1);
+            dst
+          )
+        | 92 -> (
+            let tag := arena.octet b (i + 1);
+            (match tag with
+              | 120 -> (
+                  let high := hex_digit b (i + 2);
+                  let low := hex_digit b (i + 3);
+                  let _ := arena.store b dst (high * 16 + low);
+                  quoted b (i + 4) (dst + 1)
+                )
+              | _ -> (
+                  let _ := (let given_at4062 := escape_byte b tag (i + 1); arena.store b dst given_at4062);
+                  quoted b (i + 2) (dst + 1)
+                ))
+          )
+        | _ -> (
+            let _ := arena.store b dst x;
+            quoted b (i + 1) (dst + 1)
+          ))
+    )
+
+let {pub} unit_start :=
+  | (b : bytes) : u32 -> (
+      let _ := arena.put_word b layout.image_magic 19939916;
+      let from := skip b 0;
+      let path := skip b (from + 3);
+      let sign := skip b (path + 10);
+      let named := (match arena.word b path with
+        | 779513445 when arena.word b (path + 4) = 1869440365 -> (((arena.word b (path + 8)) % 65536) = 31090)
+        | _ -> false);
+      (match ((arena.word b sign) % 65536) with
+        | 15674 when named -> (match ((arena.word b from) % 16777216) with
+            | 7628140 when from + 3 < path -> read_memory b (skip b (sign + 2))
+            | _ -> 0)
+        | _ -> 0)
+    )
+
+let read_memory :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let n := (match arena.octet b i - 48 < 10 with
+        | true -> decimal b i 0
+        | false -> arena.refuse b 10 i);
+      let kept := (match n - 1 < 15 with
+        | true -> n
+        | false -> power_of b i n 16 24);
+      let _ := arena.store b (layout.image_magic + 3) kept;
+      arena.word b layout.at_stop
+    )
+
+let {pub} power_of :=
+  | (b : bytes) (place : u32) (n : u32) (mib : u32) (power : u32) : u32 -> (match mib with
+      | 2048 -> arena.refuse b 4 place
+      | _ when n = mib -> power
+      | _ -> power_of b place n (mib * 2) (power + 1))
+
+let {pub} lex_state := (
+  | expects_body
+  | expects_any
+)
+
+let {pub} lex :=
+  | (b : bytes) (from : u32) (row : u32) (depth : u32) (state : lex_state) : u32 -> (
+      let i := skip b from;
+      let opens := (match state with
+        | expects_body -> blocks.opens_block b (row - 12) from i depth
+        | expects_any -> false);
+      let (p, inside) := (match depth with
+        | _ when opens -> blocks.open_block b row i depth
+        | 0 when 0 < arena.octet b layout.block_open -> blocks.read_line b row from i
+        | _ -> (row, depth));
+      (match p - layout.token_rows < layout.token_last - layout.token_rows with
+        | true -> lex_token b p i inside
+        | false -> arena.refuse b 5 i)
+    )
+
+let lex_token :=
+  | (b : bytes) (p : u32) (i : u32) (inside : u32) : u32 -> (
+      let _ := arena.put_word b (p + 8) i;
+      let x := arena.octet b i;
+      let kind := (match x with
+        | _ when x - 97 < 26 -> identifier b i i 1
+        | _ when x - 48 < 10 -> (
+            let _ := (let given_at4653 := decimal b i 0; arena.put_word b (p + 4) given_at4653);
+            1
+          )
+        | 95 -> identifier b i i 1
+        | _ -> punctuation b p i x);
+      let _ := arena.put_word b p kind;
+      let next := (match kind with
+        | _ when 128 < kind -> inside
+        | 40 -> inside + 1
+        | 41 -> inside - 1
+        | 91 -> inside + 1
+        | 93 -> inside - 1
+        | 128 -> (
+            let _ := binding_scope b (skip b (i + 3)) (inside + arena.octet b layout.block_open);
+            inside
+          )
+        | _ -> inside);
+      (match kind with
+        | 0 -> p
+        | 137 -> lex b (i + 2) (p + 12) next expects_body
+        | 139 -> lex b (i + 2) (p + 12) next expects_body
+        | _ -> lex b (arena.word b layout.at_stop) (p + 12) next expects_any)
+    )
+
+let punctuation :=
+  | (b : bytes) (p : u32) (i : u32) (x : u32) : u32 -> (match x with
+      | _ when x - 40 < 5 -> put_sign b i x
+      | 0 -> put_sign b i x
+      | _ when 94 < x - 32 -> arena.refuse b 2 i
+      | 34 -> (
+          let size_at4890 := quoted b (i + 1) i - i;
+          let _ := arena.put_word b (p + 4) size_at4890;
+          146
+        )
+      | 35 -> arena.refuse b 10 i
+      | _ -> (match x * 256 + arena.octet b (i + 1) with
+          | 11582 -> put_sign b i 137
+          | 15677 -> arena.refuse b 8 i
+          | 14909 -> put_sign b i 139
+          | 11822 -> put_sign b i 149
+          | 31806 -> put_sign b i 148
+          | _ -> put_sign b i x))
+
+let put_sign :=
+  | (b : bytes) (i : u32) (op : u32) : u32 -> (
+      let _ := arena.put_word b layout.at_stop (i + 1 + (op / 128));
+      op
+    )

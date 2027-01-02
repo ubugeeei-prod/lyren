@@ -1,124 +1,34 @@
-// Store one-word payloads inline. Larger payloads use a fixed-size arena
-// record. Recursive values therefore occupy two slots at every depth. The
-// words come from the stack, so the last one goes first.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get, put)
+// Drop the functions that nothing calls, and move the others together.
+let env.core.(
+  array.(slice),
+  arith.(div),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
 
-let box_field : bytes -> u32 -> u32 :=
-  | b n -> match n with
-    | 0 -> new_record b 0
-    | 1 -> 0
-    | _ -> (
-      let _    := new_record b n;
-      let last := add_number b ((n - 1) * 4);
-      pack_words b n
-    )
+let env.deps.bootstrap.c0.core.(
+  arena.(octet, put_word, store, word),
+  image.(frame_bytes, larger, link),
+  layout.(
+    at_largest, at_move, at_runtime_end, at_slack, instruction_rows, live_rows,
+    operand_rows, root_rows,
+  ),
+)
 
-let new_record : bytes -> u32 -> u32 :=
-  | b n -> (
-    let bytes_needed := lit b (n * 4);
-    let region       := call_helper b at_allocate 1;
-    ins b 2
-  )
-
-let add_number : bytes -> u32 -> u32 :=
-  | b n -> (
-    let delta := lit b n;
-    ins b 5
-  )
-
-// The writer leaves the address after its word.
-let pack_words : bytes -> u32 -> u32 :=
-  | b n -> (
-    let swap  := ins b 4;
-    let store := call_helper b at_write_word (0 - 1);
-    match n with
-      | 1 -> add_number b (0 - 4)
-      | _ -> (
-        let before := add_number b (0 - 8);
-        pack_words b (n - 1)
-      )
-  )
-
-// Replace the address of a record with its words.
-let unbox_field : bytes -> u32 -> u32 :=
-  | b n -> match n with
-    | 0 -> ins b 2
-    | 1 -> 0
-    | _ -> unpack_words b n
-
-let unpack_words : bytes -> u32 -> u32 :=
-  | b n -> match n with
-    | 1 -> call_helper b at_load_field 0
-    | _ -> (
-      let copy := ins b 3;
-      let load := call_helper b at_load_field 0;
-      let swap := ins b 4;
-      let next := add_number b 4;
-      unpack_words b (n - 1)
-    )
-
-// Keep the row of main for those that look for its instructions.
-let entry_point : bytes -> u32 :=
-  | b -> (
-    let entry := declared_entry b;
-    match entry with
-      | 0 -> fail b 22
-      | _ -> save b at_main entry
-  )
-
-// The row of main, whose input and result are u32 or (). Zero if the unit
-// declares none, as a library does. Any other main is an error at its name,
-// since the end of the unit says nothing about it.
-let {pub} declared_entry : bytes -> u32 :=
-  | b -> (
-    let id   := word b at_main;
-    let kind := match id with
-      | 0 -> 0
-      | _ -> word b (id + 8);
-    let entry := match kind with
-      | 4294967292 -> domain (b, id + 12, 1, false)
-      | _          -> id;
-    match true with
-      | _ when kind = 0          -> 0
-      | _ when can_start b entry -> entry
-      | _                        -> refuse_entry b id token_rows
-  )
-
-let can_start : bytes -> u32 -> bool :=
-  | b entry -> match entry with
-    | 0 -> false
-    | _ when plain_type (word b (entry + 8)) -> plain_type (word b (entry + 12))
-    | _                                      -> false
-
-let plain_type : u32 -> bool :=
-  | 1 -> true
-  | 5 -> true
-  | _ -> false
-
-// Only a constructor of this name has no let of its own. It starts nothing.
-let refuse_entry : bytes -> u32 -> u32 -> u32 :=
-  | b id p -> match word b p with
-    | 0 -> 0
-    | 128 when word b (p + 12) = id -> at_token b (p + 12) 46
-    | _                             -> refuse_entry b id (p + 12)
-
-// Check a unit that needs no main.
-let {pub} check_unit : bytes -> u32 :=
-  | b -> (
-    let count := analyze b false;
-    let _     := declared_entry b;
-    count
-  )
-
-let {pub} compile_unit : bytes -> u32 :=
-  | b -> (
-    let count := analyze b true;
-    let roots := alloc 4;
-    let entry := word b at_main;
-    let _     := save roots 0 (word b (entry + 16));
-    shake b count roots 1
+// Keep the functions that stand in the queue of n roots, and those that they call. The
+// live bytes of the others are zero, see shake_clear. The runtime stays in front. The
+// result is the number of instructions that are left.
+let {pub} shake_queued : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b count n -> (
+    let base := word b at_runtime_end;
+    let _    := shake_visit b base n;
+    let _    := link b (word b at_slack) (word b at_largest);
+    let left := shake_index b base count base;
+    let _    := move_code b 0 base base 0 0;
+    let _    := shake_copy b base count base;
+    left
   )
 
 // Reuse source and symbols for relocation, live bytes and roots, at the
@@ -126,45 +36,36 @@ let {pub} compile_unit : bytes -> u32 :=
 // Each function ends in its sole Return, so the passes below go from function
 // to function. Only the first instruction of one has a live byte and a word
 // for its new place. The byte of a function that stays is its length, or 255.
-let shake_clear : bytes -> u32 -> u32 -> u32 :=
+let {pub} shake_clear : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b i count -> match i < count with
     | false -> 0
     | true  -> (
-      let _ := save b (live_rows + i) 0;
+      let _ := put_word b (live_rows + i) 0;
       shake_clear b (i + 4) count
     )
 
-let shake_add : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b start base n -> match true with
+let {pub} shake_add : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
+  | b start base n -> match n with
     | _ when start < base -> n
-    | _ when 0 < get (b, live_rows + start) -> n
+    | _ when 0 < octet b (live_rows + start) -> n
     | _ -> (
-      let _ := put (b, live_rows + start, 1);
-      let _ := save b (root_rows + n * 4) start;
+      let _ := store b (live_rows + start) 1;
+      let _ := put_word b (root_rows + n * 4) start;
       n + 1
     )
 
-let shake_roots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b roots left base n -> match left with
-    | 0 -> n
-    | _ -> (
-      let first := word roots ((left - 1) * 4);
-      let next  := shake_add b first base n;
-      shake_roots b roots (left - 1) base next
-    )
-
 // Add the functions that the instructions from place p on call.
-let shake_body : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let shake_body : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b start p base n -> (
-    let op := get (b, p);
+    let op := octet b p;
     match op with
       | _ when 3 < op - 12 -> shake_body b start (p + 5) base n
       | 15 -> (
-        let length := (p - instruction_rows) / 5 + 1 - start;
+        let length := div (p - instruction_rows) 5 + 1 - start;
         let kept   := match length < 255 with
           | true  -> length
           | false -> 255;
-        let _ := put (b, live_rows + start, kept);
+        let _ := store b (live_rows + start) kept;
         n
       )
       | 14 -> shake_call b start p base n
@@ -172,64 +73,64 @@ let shake_body : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _                             -> shake_body b start (p + 5) base n
   )
 
-let shake_call : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let shake_call : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b start p base n ->
     shake_add b (word b (p + 1)) base n |> shake_body b start (p + 5) base
 
 // Whether the instruction at place p ends a frame. Only a call in tail position
 // jumps right behind that. The move that takes a frame has a distance below zero.
-let gives_frame : bytes -> u32 -> bool :=
-  | b p -> match get (b, p) with
+let gives_frame : ref (slice u8) -> u32 -> bool :=
+  | b p -> match octet b p with
     | 14 when word b (p + 1) = word b at_move -> word b (p - 4) < frame_bytes
     | _                                       -> false
 
-let shake_visit : bytes -> u32 -> u32 -> u32 :=
+let {pub} shake_visit : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b base n -> match n with
     | 0 -> 0
     | _ -> (
       let first := word b (root_rows + (n - 1) * 4);
       let taken := 0 - word b (operand_rows + first * 5);
       let large := match taken < frame_bytes with
-        | true  -> save b at_largest (larger taken (word b at_largest))
+        | true  -> put_word b at_largest (larger taken (word b at_largest))
         | false -> 0;
       let next := shake_body b first (instruction_rows + first * 5) base (n - 1);
       shake_visit b base next
     )
 
 // Where the function ends that starts with instruction i.
-let {pub} function_end : bytes -> u32 -> u32 :=
+let {pub} function_end : ref (slice u8) -> u32 -> u32 / diverge :=
   | b i -> (
-    let kept := get (b, live_rows + i);
+    let kept := octet b (live_rows + i);
     match kept with
       | 0   -> behind_return b i
       | 255 -> behind_return b (i + 254)
       | _   -> i + kept
   )
 
-let behind_return : bytes -> u32 -> u32 :=
-  | b i -> match get (b, instruction_rows + i * 5) with
+let behind_return : ref (slice u8) -> u32 -> u32 / diverge :=
+  | b i -> match octet b (instruction_rows + i * 5) with
     | 15 -> i + 1
     | _  -> behind_return b (i + 1)
 
-let shake_index : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b i count dst -> match i = count with
+let shake_index : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b i count dst -> match decide_bool (i = count) with
     | true  -> dst
     | false -> (
       let end := function_end b i;
-      match get (b, live_rows + i) with
+      match octet b (live_rows + i) with
         | 0 -> shake_index b end count dst
         | _ -> (
-          let _ := save b (i * 4) dst;
+          let _ := put_word b (i * 4) dst;
           shake_index b end count (dst + end - i)
         )
     )
 
-let shake_copy : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b i count base -> match i = count with
+let shake_copy : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b i count base -> match decide_bool (i = count) with
     | true  -> 0
     | false -> (
       let end   := function_end b i;
-      let moved := match get (b, live_rows + i) with
+      let moved := match octet b (live_rows + i) with
         | 0 -> 0
         | _ -> move_code b i (end - i) base (i - word b (i * 4)) 0;
       shake_copy b end count base
@@ -237,33 +138,20 @@ let shake_copy : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 // Move the instructions of a function down, from its k-th on. A jump inside of
 // it moves with it, and any other target is the start of a function.
-let move_code : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b first length base down k -> match k = length with
+let move_code :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b first length base down k -> match decide_bool (k = length) with
     | true  -> 0
     | false -> (
       let p     := instruction_rows + (first + k) * 5;
-      let op    := get (b, p);
+      let op    := octet b p;
       let arg   := word b (p + 1);
       let value := match op with
         | _ when 2 < op - 12          -> arg
         | _ when arg < base           -> arg
         | _ when arg - first < length -> arg - down
         | _                           -> word b (arg * 4);
-      let _ := put (b, p - down * 5, op);
-      let _ := save b (p - down * 5 + 1) value;
+      let _ := store b (p - down * 5) op;
+      let _ := put_word b (p - down * 5 + 1) value;
       move_code b first length base down (k + 1)
     )
-
-// The runtime stays in front of all functions.
-let {pub} shake : bytes -> u32 -> bytes -> u32 -> u32 :=
-  | b count roots n -> (
-    let base     := word b at_runtime_end;
-    let _        := shake_clear b 0 count;
-    let queued   := shake_roots b roots n base 0;
-    let _        := shake_visit b base queued;
-    let _        := link (b, word b at_slack, word b at_largest);
-    let size_out := shake_index b base count base;
-    let _        := move_code b 0 base base 0 0;
-    let _        := shake_copy b base count base;
-    size_out
-  )

@@ -193,7 +193,7 @@ ELF executable. Check the tool path and rebuild both units with `darwin_arm64`.
 
 Use the sources in the table above in order for each other program.
 Check the trimmed size before adding to shared helpers. The ordinary
-compiler reports `E1@122879` when a unit exceeds its input limit. A native
+compiler reports `E1@135167` when a unit exceeds its input limit. A native
 build of the line or width lint reads one file on standard input, as in
 `lint < tests/compiler/syntax/drawn.lyr`. It ignores a path argument, so a
 silent run with a path but empty input proves nothing.

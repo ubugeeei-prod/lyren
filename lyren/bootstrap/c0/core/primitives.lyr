@@ -1,0 +1,224 @@
+// The instructions of size, get, put and the other words that an import gives, of byte
+// literals and of records.
+let env.core.(
+  array.(slice),
+  bool.(false, true),
+  effect.(diverge, state),
+  mem.(mut),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(fail, octet, position, put_word, store, word),
+  image.(add_number, call_helper, ins, lit, load_slot, store_slot),
+  layout.(at_address, at_allocate, at_load_field, at_slack, at_slot, at_write_word),
+  runtime.(join_number, offset_copy),
+  types.(list_record, pair),
+)
+
+// The type of the input that a primitive takes.
+let {pub} taken_type : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> match id with
+    | 141 -> 2
+    | 142 -> pair b 2 1
+    | 143 -> pair b 1 1 |> pair b 2
+    | 150 -> 5
+    | 151 -> pair b 2 1
+    | 152 -> pair b 1 1 |> pair b 2
+    | _   -> 1
+
+// Write the instructions of a primitive behind its input. The result is its type.
+let {pub} primitive : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> (
+    let _ := match id with
+      | 140 -> call_helper b at_allocate 1
+      | 141 -> (
+        let _ := ins b 4;
+        ins b 2
+      )
+      | 142 -> (
+        let _ := call_helper b at_address (0 - 2);
+        ins b 16
+      )
+      | 143 -> store_byte b
+      | 144 -> (
+        let _ := ins b 2;
+        ins b 18
+      )
+      | 145 -> (
+        let _ := ins b 3;
+        ins b 19
+      )
+      | 151 -> (
+        let _ := word_address b;
+        call_helper b at_load_field 0
+      )
+      | 152 -> store_four b
+      | _   -> free_frames b;
+    match id with
+      | 140 -> 2
+      | _   -> 1
+  )
+
+let {pub} store_byte : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let scratch := lit b 2;
+    let swap    := ins b 4;
+    let hold    := ins b 17;
+    let ptr     := call_helper b at_address (0 - 2);
+    let src     := lit b 2;
+    let byte    := ins b 16;
+    let store   := ins b 17;
+    let result  := lit b 2;
+    ins b 16
+  )
+
+// Consume base,len,index and leave the address of the word there. Its last byte
+// is the one to check. Its index wraps to less than 3 only if the word starts at
+// one of the last three numbers, and then minus 3 puts it past any length.
+let word_address : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let last  := add_number b 3;
+    let copy  := ins b 3;
+    let three := lit b 3;
+    let wraps := ins b 11;
+    let back  := lit b 3;
+    let part  := ins b 7;
+    let index := ins b 6;
+    let ptr   := call_helper b at_address (0 - 2);
+    add_number b (0 - 3)
+  )
+
+// The word waits in a free slot, below which its address is computed.
+let store_four : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let slot := word b at_slot;
+    let room := match slot < 62 with
+      | true  -> 0
+      | false -> fail b 16;
+    let hold  := store_slot b slot;
+    let ptr   := word_address b;
+    let value := load_slot b slot;
+    let store := call_helper b at_write_word (0 - 1);
+    let past  := ins b 2;
+    load_slot b slot
+  )
+
+// The free bytes over the largest frame that the image keeps, see shake. The
+// divisors link through their operands until it is known.
+let free_frames : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let free := join_number b 0 1;
+    let _    := lit b (word b at_slack) |> put_word b at_slack;
+    ins b 8
+  )
+
+let {pub} byte_literal : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let p      := position b - 12;
+    let n      := word b (p + 4);
+    let length := lit b n;
+    let region := call_helper b at_allocate 1;
+    let swap   := ins b 4;
+    let copy   := ins b 3;
+    let _      := fill_literal b (word b (p + 8)) n;
+    let past   := ins b 2;
+    let order  := ins b 4;
+    2
+  )
+
+// Write the bytes from start on through the address on the stack, whole
+// words first. Each byte left over consumes only a copy of the address.
+let fill_literal : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b start n -> match n < 4 with
+    | true  -> fill_rest b start 0 n
+    | false -> (
+      let value  := lit b (word b start);
+      let stored := call_helper b at_write_word (0 - 1);
+      fill_literal b (start + 4) (n - 4)
+    )
+
+let fill_rest : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b start i n -> match i < n with
+    | false -> 0
+    | true  -> (
+      let _ := offset_copy b i;
+      let _ := lit b (octet b (start + i));
+      let _ := ins b 17;
+      fill_rest b start (i + 1) n
+    )
+
+let {pub} list_end : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b t n -> (
+    let _ := list_cells b (list_record b t) n;
+    t
+  )
+
+// Put each item in front of the list above it.
+let list_cells : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b words n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := box_field b words;
+      let _ := lit b 1;
+      let _ := ins b 4;
+      list_cells b words (n - 1)
+    )
+
+let {pub} box_field : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> match n with
+    | 0 -> new_record b 0
+    | 1 -> 0
+    | _ -> (
+      let _    := new_record b n;
+      let last := add_number b ((n - 1) * 4);
+      pack_words b n
+    )
+
+let new_record : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> (
+    let bytes_needed := lit b (n * 4);
+    let region       := call_helper b at_allocate 1;
+    ins b 2
+  )
+
+// The writer leaves the address after its word.
+let {pub} pack_words : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> (
+    let swap  := ins b 4;
+    let store := call_helper b at_write_word (0 - 1);
+    match n with
+      | 1 -> add_number b (0 - 4)
+      | _ -> (
+        let before := add_number b (0 - 8);
+        pack_words b (n - 1)
+      )
+  )
+
+// Replace the address of a record with its words.
+let {pub} unbox_field : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> match n with
+    | 0 -> ins b 2
+    | 1 -> 0
+    | _ -> unpack_words b n
+
+let {pub} unpack_words : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> match n with
+    | 1 -> call_helper b at_load_field 0
+    | _ -> (
+      let copy := ins b 3;
+      let load := call_helper b at_load_field 0;
+      let swap := ins b 4;
+      let next := add_number b 4;
+      unpack_words b (n - 1)
+    )
+
+// How tightly an operator of operation binds: products over sums over the
+// comparisons, and zero for no operator.
+let {pub} binding_level : u32 -> u32 :=
+  | op -> match op with
+    | 0              -> 0
+    | 5              -> 2
+    | 6              -> 2
+    | _ when op < 10 -> 3
+    | _              -> 1

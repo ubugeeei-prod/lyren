@@ -3,7 +3,9 @@
 Five filters turn a module of the full dialect into S0: `lsp_parse`, `next_groups`,
 `lsp_check`, `lsp_settle` and [`next_module`](../../modules/README.md). C0 compiles them
 at the start of a boot, when nothing can lower a module yet. So a module that one of them
-contains has its S0 here, under its path with `+` for each `/`.
+contains has its S0 here, under its path with `+` for each `/`. So do the modules of
+[C0 itself](../c0/core/), which compiles this S0 to
+[its own image](../c0/core/README.md#change-the-compiler).
 
 [join.sh](../../../.x/join.sh) takes the S0 from here for every unit, so the first
 filters and the last ones get the same text.
@@ -23,7 +25,8 @@ stays. Let that install write the S0, then boot and compare:
 The step [`pins`](../../../.x/ci/pins.lyr) lowers each module again with the tools of the
 new boot. They contain the S0, so they have to give it back byte for byte. CI runs the
 step too. If it fails after a change to the filters, write and boot once more. Never edit
-the S0 by hand.
+the S0 by hand. After a change to C0 its image needs
+[a rebuild](../c0/core/README.md#change-the-compiler) as well.
 
 ## Add a module
 

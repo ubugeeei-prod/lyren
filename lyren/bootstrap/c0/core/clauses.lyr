@@ -1,14 +1,37 @@
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(bytes, size)
-
-// Unary clause matrices. C0 tokens are (kind, payload, source offset).
+// Unary clause matrices: the clauses of one name, in a group for each type of the input.
 // predeclare has already checked delimiter depth and balanced parentheses.
-let at_token : bytes -> u32 -> u32 -> u32 :=
-  | b p code -> reject code (word b (p + 8))
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  annotations.(reserve, ty),
+  arena.(at_token, expect, fail, move_to, peek, position, put_word, take, word),
+  locals.(can_name),
+  patterns.(is_variant, literal_head, narrows),
+  types.(is_list, joined, nominal),
+)
+
+let {pub} matrix : ref (slice u8) -> u32 -> bool / diverge :=
+  | b p -> match word b (p + 24) with
+    | 139 -> clause_list b (p + 36)
+    | _   -> false
+
+// Several rows, or one whose head leaves values out.
+let clause_list : ref (slice u8) -> u32 -> bool / diverge :=
+  | b bar -> match word b bar with
+    | 124 when word b (clause_end b (bar + 12) 0) = 124 -> true
+    | 124 when word b (bar + 12) = 40 -> narrows b (word b (bar + 24))
+    | 124 -> narrows b (word b (bar + 12))
+    | _   -> false
 
 // An ungrouped match owns its bars. Leave ordinary S0 bodies to C0.
-let clause_end : bytes -> u32 -> u32 -> u32 :=
+let clause_end : ref (slice u8) -> u32 -> u32 -> u32 :=
+  | _ p _ when 4294967000 < p -> p
   | b p depth -> match word b p with
     | 0  -> p
     | 40 -> clause_end b (p + 12) (depth + 1)
@@ -18,105 +41,32 @@ let clause_end : bytes -> u32 -> u32 -> u32 :=
     | 129 when depth = 0 -> p
     | _                  -> clause_end b (p + 12) depth
 
-let literal_head : u32 -> u32 :=
-  | k -> match k with
-    | 1   -> 1
-    | 134 -> 3
-    | 135 -> 3
-    | _   -> 0
-
-let matrix : bytes -> u32 -> bool :=
-  | b p -> match true with
-    | _ when word b (p + 24) = 139 -> clause_list b (p + 36)
-    | _                            -> false
-
-// Several rows, or one whose head leaves values out.
-let clause_list : bytes -> u32 -> bool :=
-  | b bar -> match word b bar with
-    | 124 when word b (clause_end b (bar + 12) 0) = 124 -> true
-    | 124 when word b (bar + 12) = 40 -> narrows b (word b (bar + 24))
-    | 124 -> narrows b (word b (bar + 12))
-    | _   -> false
-
-// Whether a pattern that starts with the token k can fail to match.
-let narrows : bytes -> u32 -> bool :=
-  | b k -> match true with
-    | _ when k = 91             -> true
-    | _ when 0 < literal_head k -> true
-    | _                         -> is_variant b k
-
-// A name for a scalar literal shares the kind of a variant.
-let is_variant : bytes -> u32 -> bool :=
-  | b k -> match true with
-    | _ when k < symbol_rows             -> false
-    | _ when word b (k + 8) = 4294967295 -> nominal (word b (k + 12))
-    | _                                  -> false
-
-// Extra arena from clause_rows on. A group is an ordinary function
-// symbol with links to the next group, first row and last row at 0,4,24.
-// A row holds pattern token, body cursor, end cursor and next row.
-let reserve : bytes -> u32 -> u32 :=
-  | b n -> (
-    let p := word b at_reserved;
-    match clause_rows + p + n < size b + 1 with
-      | false -> fail b 56
-      | true  -> (
-        let _ := save b at_reserved (p + n);
-        clause_rows + p
-      )
+// A bare numeral or inferred default anywhere prevents a later split.
+let {pub} collect : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b id closed -> (
+    let _ := expect b 124;
+    let (pat, t, explicit) := clause_head b (word b (id + 12));
+    let split := match closed with
+      | true  -> explicit
+      | false -> false;
+    let g := domain b (id + 12) t true;
+    let _ := match split with
+      | true  -> 0
+      | false -> match word b (word b (id + 12)) with
+        | 0 -> 0
+        | _ -> at_token b pat 51;
+    let _   := annotate b g;
+    let _   := expect b 137;
+    let end := clause_end b (position b) 0;
+    let _   := append_row b g pat end;
+    let _   := move_to b end;
+    match peek b with
+      | 124 -> collect b id split
+      | 129 -> fail b 52
+      | _   -> 0
   )
 
-// The lexical name has kind 4294967292. Only declaration collection can
-// extend its list. Callers must select an existing domain by type identity.
-let domain : (bytes, u32, u32, bool) -> u32 :=
-  | (b, link_at, t, extend) -> match word b link_at with
-    | 0 when extend -> (
-      let group_id := save b link_at (reserve b 28);
-      let _        := save b (group_id + 8) t;
-      group_id
-    )
-    | 0 -> 0
-    | _ -> (
-      let g := word b link_at;
-      match word b (g + 8) = t with
-        | true  -> g
-        | false -> domain (b, g, t, extend)
-    )
-
-// The types whose rows can name a variant or a form of the list.
-let has_forms : u32 -> bool :=
-  | t -> match is_list t with
-    | true  -> true
-    | false -> nominal t
-
-// Check the head from pat to end against the type of its input.
-let head_type : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b pat end t -> (
-    let k := word b pat;
-    match true with
-      | _ when k = 91 -> match is_list t with
-        | true  -> t
-        | false -> at_token b pat 11
-      | _ when has_forms t -> match literal_head k with
-        | 0 -> t
-        | _ -> at_token b pat 11
-      | _ when 3 < t              -> at_token b pat 50
-      | _ when is_variant b k     -> at_token b pat 11
-      | _ when pat + 12 < end     -> at_token b (pat + 12) 10
-      | _ when can_name k         -> t
-      | _ when k = 136            -> t
-      | _ when literal_head k = t -> t
-      | _ when literal_head k = 0 -> at_token b pat 50
-      | _                         -> at_token b pat 11
-  )
-
-let default_type : bytes -> u32 -> u32 -> u32 :=
-  | b pat first -> match first with
-    | 0 -> at_token b pat 50
-    | _ when word b first = 0 -> word b (first + 8)
-    | _                       -> at_token b pat 51
-
-let clause_head : bytes -> u32 -> (u32, u32, bool) :=
+let clause_head : mut (slice u8) -> u32 -> (u32, u32, bool) / state, diverge :=
   | b first -> match peek b with
     | 40 -> (
       let _   := take b;
@@ -138,15 +88,47 @@ let clause_head : bytes -> u32 -> (u32, u32, bool) :=
       (pat, head_type b pat end t, 0 < own)
     )
 
+// Check the head from pat to end against the type of its input.
+let head_type : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
+  | b pat end t -> (
+    let k       := word b pat;
+    let literal := literal_head k;
+    match literal with
+      | _ when k = 91 -> match is_list t with
+        | true  -> t
+        | false -> at_token b pat 11
+      | 0 when has_forms t    -> t
+      | _ when has_forms t    -> at_token b pat 11
+      | _ when 3 < t          -> at_token b pat 50
+      | _ when is_variant b k -> at_token b pat 11
+      | _ when pat + 12 < end -> at_token b (pat + 12) 10
+      | _ when can_name k     -> t
+      | _ when k = 136        -> t
+      | _ when literal = t    -> t
+      | 0 -> at_token b pat 50
+      | _ -> at_token b pat 11
+  )
+
+// The types whose rows can name a variant or a form of the list.
+let has_forms : u32 -> bool :=
+  | t -> match is_list t with
+    | true  -> true
+    | false -> nominal t
+
+let default_type : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b pat first -> match first with
+    | 0 -> at_token b pat 50
+    | _ when word b first = 0 -> word b (first + 8)
+    | _                       -> at_token b pat 51
+
 // A Boolean and a variant can choose their group. Zero for other heads.
-let own_type : bytes -> u32 -> u32 :=
-  | b k -> match true with
-    | _ when k - 134 < 2    -> 3
-    | _ when is_variant b k -> word b (k + 12)
-    | _                     -> 0
+let own_type : ref (slice u8) -> u32 -> u32 :=
+  | _ k when k - 134 < 2    -> 3
+  | b k when is_variant b k -> word b (k + 12)
+  | _ _ -> 0
 
 // A head ends at its type or its arrow. A payload takes any pattern.
-let pass_head : bytes -> u32 -> u32 :=
+let pass_head : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b depth -> match peek b with
     | 0                 -> position b
     | 41 when depth = 0 -> position b
@@ -161,502 +143,67 @@ let pass_head : bytes -> u32 -> u32 :=
       pass_head b inner
     )
 
-let append_row : bytes -> u32 -> u32 -> u32 -> u32 :=
+// The lexical name has kind 4294967292. Only declaration collection can
+// extend its list. Callers must select an existing domain by type identity.
+let {pub} domain : mut (slice u8) -> u32 -> u32 -> bool -> u32 / state, diverge :=
+  | b link_at t extend -> match word b link_at with
+    | 0 when extend -> (
+      let group_id := reserve b 28 |> put_word b link_at;
+      let _        := put_word b (group_id + 8) t;
+      group_id
+    )
+    | 0 -> 0
+    | _ -> (
+      let g := word b link_at;
+      match decide_bool (word b (g + 8) = t) with
+        | true  -> g
+        | false -> domain b g t extend
+    )
+
+let append_row : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b g pat end -> (
     let row     := reserve b 16;
     let last    := word b (g + 24);
     let link_at := match last with
       | 0 -> g + 4
       | _ -> last + 12;
-    let _ := save b row pat;
-    let _ := save b (row + 4) (position b);
-    let _ := save b (row + 8) end;
-    let _ := save b link_at row;
-    save b (g + 24) row
+    let _ := put_word b row pat;
+    let _ := put_word b (row + 4) (position b);
+    let _ := put_word b (row + 8) end;
+    let _ := put_word b link_at row;
+    put_word b (g + 24) row
   )
 
-let group_result : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b g start t -> (
-    let known := word b (g + 12);
-    match known with
-      | 0 -> save b (g + 12) t
-      | _ when joined b known t = known -> known
-      | _                               -> at_token b start 11
-  )
-
-let annotate : bytes -> u32 -> u32 :=
+let annotate : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b g -> match peek b with
     | 58 -> (
-      let _ := take b;
-      group_result b g (position b) (ty b)
+      let _     := take b;
+      let place := position b;
+      ty b |> group_result b g place
     )
     | _  -> 0
 
-// A bare numeral or inferred default anywhere prevents a later split.
-let collect : bytes -> u32 -> bool -> u32 :=
-  | b id closed -> (
-    let _ := expect b 124;
-    let (pat, t, explicit) := clause_head b (word b (id + 12));
-    let split := match closed with
-      | true  -> explicit
-      | false -> false;
-    let g := domain (b, id + 12, t, true);
-    let _ := match true with
-      | _ when split -> 0
-      | _ when word b (word b (id + 12)) = 0 -> 0
-      | _                                    -> at_token b pat 51;
-    let _   := annotate b g;
-    let _   := expect b 137;
-    let end := clause_end b (position b) 0;
-    let _   := append_row b g pat end;
-    let _   := save b at_cursor end;
-    match peek b with
-      | 124 -> collect b id split
-      | 129 -> fail b 52
-      | _   -> 0
-  )
-
-let header : bytes -> u32 :=
-  | b -> (
-    let p := position b;
-    match matrix b p with
-      | false -> s0_header b
-      | true  -> (
-        let _  := expect b 128;
-        let id := take b;
-        let _  := match true with
-          | _ when id < symbol_rows    -> fail b 14
-          | _ when word b (id + 8) = 0 -> save b (id + 8) 4294967292
-          | _                          -> fail b 15;
-        let _ := expect b 139;
-        let _ := collect b id true;
-        0
-      )
-  )
-
-// No higher-order values in this edition. Diagnose a bare use at its name.
-// A piped value stands after the name, where no token opens an argument.
-let argument_start : bytes -> u32 -> u32 :=
-  | b depth -> match peek b with
-    | 1   -> position b
-    | 40  -> position b
-    | 91  -> position b
-    | 131 -> position b
-    | 132 -> position b
-    | 134 -> position b
-    | 135 -> position b
-    | 146 -> position b
-    | _ when peek b - 140 < 6    -> position b
-    | _ when shadowed b (peek b) -> position b
-    | _ when last_mark < peek b  -> position b
-    | _ when pipe_waits b depth  -> position b
-    | _                          -> at_token b (position b - 12) 57
-
-// One checked atom, one chosen symbol. C0 emits arguments left to right
-// before dispatch. The selection itself emits no B0 instructions.
-let call_clause : bytes -> u32 -> u32 -> bool -> u32 :=
-  | b id depth tail -> (
-    let p := argument_start b depth;
-    let t := atom b depth false;
-    let g := match domain (b, id + 12, t, false) with
-      | 0 -> list_domain b (word b (id + 12)) t p 0
-      | _ -> domain (b, id + 12, t, false);
-    match g with
-      | 0 -> at_token b p 55
-      | _ when word b (g + 12) = 0 -> at_token b (p - 12) 28
-      | _ -> (
-        // Type queries use the selected symbol at this call site.
-        let _ := save b (p - 8) g;
-        dispatch b g tail
-      )
+let {pub} group_result : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b g start t -> (
+    let known := word b (g + 12);
+    match known with
+      | 0 -> put_word b (g + 12) t
+      | _ -> match joined b known t with
+        | both when both = known -> known
+        | _                      -> at_token b start 11
   )
 
 // An empty list without a type of its items selects the group that it fits.
-let list_domain : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let {pub} list_domain :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b g t p found -> match g with
     | 0 -> found
     | _ -> (
       let known := word b (g + 8);
-      let next  := match joined b known t = known with
-        | false -> found
-        | true  -> match found with
+      let next  := match joined b known t with
+        | both when both = known -> match found with
           | 0 -> g
-          | _ -> at_token b p 51;
+          | _ -> at_token b p 51
+        | _                      -> found;
       list_domain b (word b g) t p next
     )
-
-let emit_group : bytes -> u32 -> u32 :=
-  | b g -> (
-    let first := word b (g + 4);
-    let t     := word b (g + 8);
-    let _     := open_function b g (position b);
-    let _     := enter b;
-    let _     := save b at_reentry (pc b);
-    let _     := store_range b 0 (width (b, t));
-    let _     := match word b (first + 12) with
-      | 0            -> 0
-      | _ when t < 4 -> load_slot b 0
-      | _            -> 0;
-    let _ := emit_rows b g first 1 0;
-    leave b
-  )
-
-// What a row matches: a number, the token of a bool, the symbol of a
-// variant, a form of the list or any value. A sum can stand below the rows
-// that name its variants, so this waits for all declarations.
-let row_form := (
-  | number_form  u32
-  | flag_form    u32
-  | variant_form u32
-  | items_form   list_form
-  | any_form
-)
-
-let form_of : bytes -> u32 -> u32 -> row_form :=
-  | b pat t -> (
-    let k := word b pat;
-    match true with
-      | _ when k = 1       -> number_form (word b (pat + 4))
-      | _ when k - 134 < 2 -> flag_form k
-      | _ when k = 91 -> (
-        let _ := save b at_cursor (pat - 12);
-        items_form (form_ahead b)
-      )
-      | _ when is_variant b k -> (
-        let _ := match word b (k + 12) = t with
-          | true  -> 0
-          | false -> at_token b pat 11;
-        variant_form k
-      )
-      | _ -> (
-        let _ := match word b (pat + 12) with
-          | 58  -> 0
-          | 137 -> 0
-          | _   -> at_token b pat 24;
-        any_form
-      )
-  )
-
-// Whether the n-th row completes the ones above it, which all differ.
-let completes : bytes -> u32 -> u32 -> row_form -> bool :=
-  | b t n form -> match form with
-    | number_form _  -> false
-    | flag_form _    -> n = 2
-    | items_form _   -> n = 2
-    | variant_form _ -> n = word b (t - 2147483648 + 12)
-    | any_form       -> true
-
-// What tells two heads apart that start with the same token.
-let head_mark : bytes -> u32 -> u32 :=
-  | b pat -> match word b pat with
-    | 1  -> word b (pat + 4)
-    | 91 -> (
-      match word b (pat + 12) with
-        | 93 -> 0
-        | _  -> 1
-    )
-    | _  -> 0
-
-let same_head : bytes -> u32 -> u32 -> bool :=
-  | b x y -> match word b x = word b y with
-    | true  -> head_mark b x = head_mark b y
-    | false -> false
-
-let unique_row : bytes -> u32 -> u32 -> u32 :=
-  | b above row -> match above = row with
-    | true  -> 0
-    | false -> match same_head b (word b above) (word b row) with
-      | true  -> at_token b (word b row) 25
-      | false -> unique_row b (word b (above + 12)) row
-
-// The argument stays in its slots: the tag of a sum or a list in the first
-// one, the payload or the address of the first record in the second one.
-// Several rows over a scalar keep it on the stack too, as a match does. A
-// test of a word retains it until a row wins, one of a bool consumes it.
-let emit_rows : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b g row n exits -> (
-    let t    := word b (g + 8);
-    let pat  := word b row;
-    let next := word b (row + 12);
-    let form := form_of b pat t;
-    let _    := unique_row b (word b (g + 4)) row;
-    let miss := match completes b t n form with
-      | true  -> match next with
-        | 0 -> 0
-        | _ -> at_token b (word b next) 54
-      | false -> match next with
-        | 0 -> at_token b pat 53
-        | _ -> form_test b form;
-    let _ := match t with
-      | 1 when 1 < n + next -> ins b 2
-      | _                   -> 0;
-    let _ := form_scope b pat t form;
-    let _ := row_body b g row;
-    match next with
-      | 0 -> link (b, exits, pc b)
-      | _ -> (
-        let jump := emit b 12 exits;
-        let _    := land b miss;
-        emit_rows b g next (n + 1) jump
-      )
-  )
-
-// Leave the row for a value of another form.
-let form_test : bytes -> row_form -> u32 :=
-  | b form -> (
-    let _ := match form with
-      | number_form n   -> (let _ := ins b 3; is_word b n)
-      | variant_form id -> (let _ := load_slot b 0; is_word b (word b (id + 16)))
-      | items_form some -> (
-        let _ := load_slot b 0;
-        match some with
-          | no_items   -> is_word b 0
-          | some_items -> 0
-      )
-      | flag_form k     -> match k with
-        | 135 -> is_word b 0
-        | _   -> 0
-      | any_form -> 0;
-    zero_jump b
-  )
-
-let is_word : bytes -> u32 -> u32 :=
-  | b n -> (
-    let _ := lit b n;
-    ins b 10
-  )
-
-// Bind the names of the head. Those of a payload follow the argument.
-let form_scope : bytes -> u32 -> u32 -> row_form -> u32 :=
-  | b pat t form -> (
-    let _ := row_scope b pat t;
-    match form with
-      | number_form _ -> 0
-      | flag_form _   -> 0
-      | any_form      -> 0
-      | variant_form id -> match word b (id + 20) with
-        | 0 -> head_end b
-        | _ -> (
-          let _ := load_slot b 1;
-          let _ := pattern (b, word b (id + 20));
-          let _ := unbox_field b (width (b, word b (id + 20)));
-          let _ := store_range b 2 (word b at_slot);
-          head_end b
-        )
-      | items_form some -> (
-        let _ := load_slot b 1;
-        let _ := list_pattern b t (peek b) some;
-        let _ := expect b 93;
-        head_end b
-      )
-  )
-
-let head_end : bytes -> u32 :=
-  | b -> match peek b with
-    | 58 -> 0
-    | _  -> expect b 137
-
-// C0 bind writes a type fact into the token of a name.
-let row_scope : bytes -> u32 -> u32 -> u32 :=
-  | b pat t -> (
-    let _ := save b at_cursor (pat + 12);
-    match narrows b (word b pat) with
-      | true  -> restore b binding_rows (width (b, t))
-      | false -> (let _ := restore b binding_rows 0; bind b (word b pat) t)
-  )
-
-// The first body can infer its group's result.
-let row_body : bytes -> u32 -> u32 -> u32 :=
-  | b g row -> (
-    let start := save b at_cursor (word b (row + 4));
-    let t     := body_expr b 1 true;
-    match position b = word b (row + 8) with
-      | true  -> group_result b g start t
-      | false -> fail b 10
-  )
-
-let emit_groups : bytes -> u32 -> u32 :=
-  | b g -> match g with
-    | 0 -> 0
-    | _ -> (
-      let _ := emit_group b g;
-      emit_groups b (word b g)
-    )
-
-// Keep C0's tail-recursive definition loop and normal skip_body path.
-let clause_cursor : bytes -> u32 -> u32 -> u32 :=
-  | b p id -> match word b (id + 8) with
-    | 4294967292 -> (
-      let resume := position b;
-      let _      := emit_groups b (word b (id + 12));
-      let _      := save b at_cursor resume;
-      0
-    )
-    | _          -> word b (p + 4)
-
-// The last binding can capture the remaining product. A wrapper has a group behind its
-// name.
-let pattern_more : bytes -> u32 -> u32 -> bool :=
-  | b p depth -> match word b p with
-    | 0  -> false
-    | 40 -> pattern_more b (p + 12) (depth + 1)
-    | 41 -> match depth with
-      | 0 -> false
-      | _ -> pattern_more b (p + 12) (depth - 1)
-    | _ when 0 < depth -> pattern_more b (p + 12) depth
-    | 44               -> true
-    | _ when word b (p + 12) = 40 -> pattern_more b (p + 12) 0
-    | _                           -> word b (p + 12) = 44
-
-// A field's pattern names its label, in the order of the type.
-let component : bytes -> u32 -> u32 :=
-  | b t -> match is_field b t with
-    | false -> pattern (b, t)
-    | true  -> (
-      let place := position b;
-      match field_label b 139 = word b t with
-        | true  -> pattern (b, word b (t + 4))
-        | false -> at_token b place 12
-    )
-
-let pattern_items : bytes -> u32 -> u32 :=
-  | b t -> (
-    let valid := match simple_type t with
-      | true  -> fail b 11
-      | false -> 0;
-    match is_field b t with
-      | true  -> (
-        let _ := component b t;
-        match peek b with
-          | 44 -> take b
-          | _  -> 0
-      )
-      | false -> (
-        let _     := component b (word b t);
-        let _     := expect b 44;
-        let right := word b (t + 4);
-        match true with
-          | _ when label_waits b 139             -> pattern_items b right
-          | _ when pattern_more b (position b) 0 -> pattern_items b right
-          | _                                    -> pattern (b, right)
-      )
-  )
-
-// One pattern for each input. One that leaves values out needs a function with a single
-// input.
-let input_patterns : bytes -> u32 -> u32 :=
-  | b t -> (
-    let _ := match narrows b (peek b) with
-      | true  -> at_token b (position b) 50
-      | false -> 0;
-    match curried t with
-      | false -> input_pattern b t
-      | true  -> (
-        let node := t - curried_types;
-        let _    := input_pattern b (word b node);
-        input_patterns b (word b (node + 4))
-      )
-  )
-
-// What stands behind a name here is the next input, so a wrapper with its pattern
-// needs parentheses.
-let input_pattern : bytes -> u32 -> u32 :=
-  | b t -> (
-    let p := position b;
-    let k := peek b;
-    match word b (p + 12) with
-      | 40 when is_wrapper b k t -> at_token b p 50
-      | _ when can_name k        -> bind b (take b) t
-      | _                        -> pattern (b, t)
-  )
-
-// Whether k names the type t that new made, or is another name of it.
-let is_wrapper : bytes -> u32 -> u32 -> bool :=
-  | b k t -> match is_type_name b k with
-    | true  -> word b (k + 12) = t
-    | false -> false
-
-let is_type_name : bytes -> u32 -> bool :=
-  | b k -> match k < symbol_rows with
-    | true  -> false
-    | false -> word b (k + 8) = 4294967293
-
-// Whether a pattern starts with the token k. Behind the name of a wrapper it is the one
-// of its value. A name with nothing behind it is a new one.
-let starts_pattern : u32 -> bool :=
-  | k -> match k with
-    | 40  -> true
-    | 136 -> true
-    | _   -> can_name k
-
-let pattern : (bytes, u32) -> u32 :=
-  | (b, t) -> match peek b with
-    | 40 when word b (position b + 12) = 41 -> (
-      let _ := equal_type b t 5;
-      let _ := take b;
-      take b
-    )
-    | 40 -> (
-      let _     := take b;
-      let items := match true with
-        | _ when ends_open b (position b) 0 -> open_items b t
-        | _ when simple_type t -> match pattern_more b (position b) 0 with
-          | true  -> fail b 11
-          | false -> pattern (b, t)
-        | _ when is_field b t  -> (let only := component b t; expect b 44)
-        | _                    -> pattern_items b t;
-      expect b 41
-    )
-    | _  -> (
-      let id    := take b;
-      let opens := match is_type_name b id with
-        | true  -> starts_pattern (peek b)
-        | false -> false;
-      match true with
-        | _ when is_variant b id -> at_token b (position b - 12) 50
-        | _ when opens -> (
-          let _ := equal_type b (word b (id + 12)) t;
-          match wrapped t with
-            | true  -> pattern (b, word b (t - 1073741824 + 16))
-            | false -> fail b 11
-        )
-        | _            -> bind b id t
-    )
-
-// Whether the last token of the open product pattern is two dots.
-let ends_open : bytes -> u32 -> u32 -> bool :=
-  | b p depth -> match word b p with
-    | 0  -> false
-    | 40 -> ends_open b (p + 12) (depth + 1)
-    | 41 -> match depth with
-      | 0 -> word b (p - 12) = 149
-      | _ -> ends_open b (p + 12) (depth - 1)
-    | _  -> ends_open b (p + 12) depth
-
-// A pattern that ends in two dots passes over the components that it leaves
-// out. The others keep their order. One that matches no component is E12.
-let open_items : bytes -> u32 -> u32 :=
-  | b t -> match true with
-    | _ when simple_type t -> fail b 11
-    | _ when is_field b t  -> (let _ := open_item b t; open_end b)
-    | _ -> (
-      let _    := open_item b (word b t);
-      let rest := word b (t + 4);
-      match true with
-        | _ when simple_type rest -> (let _ := open_item b rest; open_end b)
-        | _                       -> open_items b rest
-    )
-
-let open_item : bytes -> u32 -> u32 :=
-  | b t -> match peek b with
-    | 149 -> bind b 136 t
-    | _ when next_label b 139 = label_of b t -> (
-      let _ := component b t;
-      expect b 44
-    )
-    | _                                      -> bind b 136 t
-
-let open_end : bytes -> u32 :=
-  | b -> match peek b with
-    | 149 -> take b
-    | _   -> fail b 12

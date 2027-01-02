@@ -19,11 +19,10 @@ chmod 700 "$work/c0"
 # Some of these units have more bytes than this C0 reads. The wide one asks for 5 MiB
 # of memory and a parse for 2, which the seed refuses, so the lowerer of the tree comes
 # first.
-n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
+n=lyren/compiler/backends/native c=lyren/bootstrap/c0
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
-  "$c"/{variants,emit,clauses,b0_entry}.lyr |
+bash .x/join.sh "$c"/{wide.files,b0_entry.lyr} |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
 common=(lyren/syntax/{memory.lyr,parser.files,output.lyr,observe.lyr})

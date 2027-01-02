@@ -1,68 +1,175 @@
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.io.(write)
-let env.s0.mem.(bytes, get, put)
+// Compile an expression where it stands. Each function gives back the type of what it
+// leaves on the stack. tail says whether the open function has nothing left to do. depth
+// counts the nested groups, atoms and bodies, which are at most 48.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(diverge, state),
+  mem.(mut),
+  num.(u32, u8),
+)
 
-let local : bytes -> u32 -> bool -> u32 :=
+let env.deps.bootstrap.c0.core.(
+  annotations.(ty),
+  arena.(at_token, expect, fail, peek, position, put_word, take, word),
+  blocks.(operation),
+  calls.(
+    argument_start, dispatch, match_ends, pipe_waits, piped_value, prefix_ends,
+    use_value,
+  ),
+  clauses.(domain, list_domain),
+  image.(ins, is_word, land, link, lit, load_range, patch, pc, store_range, zero_jump),
+  layout.(
+    at_defaults, at_function, at_piped, at_piped_place, at_slot, curried_types,
+    symbol_rows,
+  ),
+  locals.(binding_end, lookup, open_pattern, restore, shadowed),
+  patterns.(
+    bind_pattern, form_ahead, list_form, list_pattern, no_items, other_form, pattern,
+    some_items,
+  ),
+  primitives.(
+    binding_level, box_field, byte_literal, list_end, primitive, taken_type,
+    unbox_field,
+  ),
+  signatures.(binding_mark),
+  types.(
+    curried, equal_type, few_components, field_label, is_field, is_list, joined,
+    label_of, label_waits, labeled, list_type, next_label, nominal, pair, partial,
+    simple_type, variants_of, width, with_rest, wrapped,
+  ),
+  variants.(
+    agreed, arm_name, default_of, leave_arm, name_arm, numeric_test, opens_fields,
+    tag_test,
+  ),
+)
+
+// An arrow owns its entire expression. A boolean match consumes exactly
+// two arms, so the following bar belongs to the enclosing match.
+let {pub} body_expr : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b depth tail -> match depth < 48 with
+    | false -> fail b 20
+    | true  -> match peek b with
+      | 129 -> branch b (depth + 1) tail
+      | _   -> expr b depth tail
+
+let {pub} expr : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
   | b depth tail -> (
-    let _          := take b;
-    let names      := position b;
-    let end        := binding_end b 0;
-    let annotation := match peek b with
-      | 58 -> (let colon := take b; ty b)
-      | _  -> 0;
-    let _       := binding_mark b;
-    let t       := body_expr b depth false;
-    let checked := match annotation with
-      | 0 -> t
-      | _ -> equal_type b annotation t;
-    let _      := expect b 59;
-    let before := open_pattern b;
-    let slot   := word b at_slot;
-    let _      := bind_pattern b names end checked false;
-    let _      := store_range b slot (word b at_slot);
-    let result := block b (depth + 1) tail 1;
-    let _      := restore b before slot;
-    result
+    let left  := atom b depth tail;
+    let value := infix b left depth 1;
+    pipeline b value depth tail
   )
 
-let boolean_arms : bytes -> u32 -> bool -> u32 :=
-  | b depth tail -> (
-    let _     := expect b 124;
-    let first := take b;
-    let other := match first = 134 with
-      | true  -> 135
-      | false -> match first = 135 with
-      | true  -> (
-        let zero   := lit b 0;
-        let invert := ins b 10;
-        134
+// Take the operators that bind at least as tightly as least. Operators of
+// one level group from the left, so a - b - c is (a - b) - c. A comparison
+// gives a bool, which no operator takes, so comparisons do not chain.
+let infix : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b left depth least -> (
+    let op    := operation (peek b);
+    let level := binding_level op;
+    match level < least with
+      | true  -> left
+      | false -> (
+        let _       := equal_type b left 1;
+        let _       := take b;
+        let operand := atom b depth false;
+        let right   := infix b operand depth (level + 1);
+        let _       := equal_type b right 1;
+        let _       := ins b op;
+        let result  := match level with
+          | 1 -> 3
+          | _ -> 1;
+        infix b result depth least
       )
-      | false -> fail b 18
-    ;
-    let _           := expect b 137;
-    let test        := zero_jump b;
-    let left        := body_expr b depth tail;
-    let jump        := ins b 12;
-    let right_start := land b test;
-    let _           := expect b 124;
-    let _           := expect b other;
-    let _           := expect b 137;
-    let right       := body_expr b depth tail;
-    let end         := patch b jump (pc b);
-    equal_type b left right
+  )
+
+// x |> f a evaluates x, then a, and calls f a x. The value waits in slots
+// of its own, so the inputs keep their order on the stack. A stage that
+// takes no further input is E11 at the token after it.
+let pipeline : mut (slice u8) -> u32 -> u32 -> bool -> u32 / state, diverge :=
+  | b left depth tail -> match peek b with
+    | 148 -> (
+      let _    := take b;
+      let slot := word b at_slot;
+      let next := slot + width b left;
+      let _    := match next < 63 with
+        | true  -> 0
+        | false -> fail b 16;
+      let _      := store_range b slot next;
+      let _      := put_word b at_slot next;
+      let outer  := word b at_piped;
+      let place  := word b at_piped_place;
+      let _      := put_word b at_piped left;
+      let _      := put_word b at_piped_place (slot + 64 * (depth + 1));
+      let result := atom b depth tail;
+      let _      := match word b at_piped with
+        | 0 -> 0
+        | _ -> fail b 11;
+      let _ := put_word b at_piped       outer;
+      let _ := put_word b at_piped_place place;
+      let _ := put_word b at_slot        slot;
+      pipeline b result depth tail
+    )
+    | _   -> left
+
+let atom : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b depth tail -> (
+    let _ := match depth < 48 with
+      | true  -> 0
+      | false -> fail b 20;
+    let k := take b;
+    match k with
+      | 40 -> group b (depth + 1) tail
+      | 91 -> list_items b (depth + 1) 4 0
+      | _ when shadowed b k -> variable b k (depth + 1) tail
+      | 131 -> (
+        let start := position b;
+        match atom b (depth + 1) false with
+          | 1 -> 1
+          | _ -> at_token b start 11
+      )
+      | 132 -> match peek b with
+        | 146 -> (
+          let _ := take b;
+          byte_literal b
+        )
+        | _   -> fail b 10
+      | 146 -> byte_literal b
+      | 1   -> (
+        let _ := lit b (word b (position b - 8));
+        1
+      )
+      | _ when k - 134 < 2     -> (
+        let _ := lit b (135 - k);
+        3
+      )
+      | _ when k - 140 < 6     -> builtin b k (depth + 1)
+      | _ when k - 150 < 3     -> builtin b k (depth + 1)
+      | _ when k < symbol_rows -> match pipe_waits b depth with
+        | true  -> piped_value b k
+        | false -> fail b 21
+      | _                      -> variable b k (depth + 1) tail
+  )
+
+let group : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b depth tail -> (
+    let result := match label_waits b 139 with
+      | true  -> values b depth 0
+      | false -> block b depth tail 0;
+    let _ := expect b 41;
+    result
   )
 
 // What stands in a group behind its first n statements. A statement before a
 // semicolon has type (), and so has a group that ends in one or is empty.
 // Only a group without a semicolon can go on with a comma, as a product.
-let block : bytes -> u32 -> bool -> u32 -> u32 :=
+let block : mut (slice u8) -> u32 -> bool -> u32 -> u32 / state, diverge :=
   | b depth tail n -> match peek b with
     | 41  -> 5
     | 128 -> local b depth tail
-    | _   -> (
+    | k   -> (
       let place := position b;
-      let t     := match peek b with
+      let t     := match k with
         | 129 -> match_ends b tail |> branch b depth
         | _   -> expr b depth tail;
       match peek b with
@@ -74,66 +181,107 @@ let block : bytes -> u32 -> bool -> u32 -> u32 :=
         )
         | 44 when n = 0 -> (
           let _ := take b;
-          pair (b, t, components b 139 depth 1)
+          values b depth 1 |> pair b t
         )
         | _             -> t
     )
 
-// Pending calls link through their operands until the target is known.
-let link : (bytes, u32, u32) -> u32 :=
-  | (b, i, target) -> match i = 0 with
-    | true  -> target
-    | false -> (
-      let next := word b (operand_rows + i * 5);
-      let done := patch b i target;
-      link (b, next, target)
+// Read the values of a product, each with an optional label. n of them stand in
+// front. The commas are those of components.
+let values : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b depth n -> (
+    let _     := few_components b n;
+    let place := position b;
+    let name  := field_label b 139;
+    let item  := expr b depth false |> labeled b name;
+    match peek b with
+      | 44 -> (
+        let _ := take b;
+        match peek b with
+          | 41 when 0 < name -> item
+          | _                -> values b depth (n + 1) |> with_rest b place name item
+      )
+      | _ when n = 0 -> expect b 44
+      | _            -> item
+  )
+
+let local : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b depth tail -> (
+    let _          := take b;
+    let names      := position b;
+    let end        := binding_end b 0;
+    let annotation := match peek b with
+      | 58 -> (
+        let _ := take b;
+        ty b
+      )
+      | _  -> 0;
+    let _      := binding_mark b;
+    let t      := body_expr b depth false |> agreed b annotation;
+    let _      := expect b 59;
+    let before := open_pattern b;
+    let slot   := word b at_slot;
+    let _      := bind_pattern b names end t false;
+    let _      := store_range b slot (word b at_slot);
+    let result := block b (depth + 1) tail 1;
+    let _      := restore b before slot;
+    result
+  )
+
+let variable : mut (slice u8) -> u32 -> u32 -> bool -> u32 / state, diverge :=
+  | b id depth tail -> match lookup b id with
+    | 0     -> match word b (id + 8) with
+      | 4294967295 -> construct b id depth
+      | 4294967292 -> call_clause b id depth tail
+      | 4294967291 -> computed b id depth tail
+      | 4294967293 -> (
+        let t := word b (id + 12);
+        let _ := match wrapped t with
+          | true  -> (
+            let type_row := t - 1073741824;
+            build_payload b type_row (word b (type_row + 16)) depth
+          )
+          | false -> fail b 21;
+        t
+      )
+      | arg -> invoke b id arg depth tail
+    | found -> (
+      let slot := word b (found + 4);
+      let kind := word b (found + 8);
+      let _    := put_word b (position b - 8) kind;
+      let _    := load_range b slot (slot + width b kind);
+      applied b kind depth tail
     )
 
-let operation : u32 -> u32 :=
-  | k -> match k with
-    | 43 -> 5
-    | 45 -> 6
-    | 42 -> 7
-    | 47 -> 8
-    | 37 -> 9
-    | 61 -> 10
-    | 60 -> 11
-    | _  -> 0
+// A value of this type stands on the stack. It is one, or the prefix of a call that
+// goes on here.
+let applied : mut (slice u8) -> u32 -> u32 -> bool -> u32 / state, diverge :=
+  | b t depth tail -> match partial t with
+    | true  -> invoke b (word b (t + 4)) (word b (t + 28)) depth tail
+    | false -> t
 
-// Whether the function has nothing left to do at pos, where an expression in tail
-// position ends. A bar ends an arm of a match that is in tail position, too.
-let ending : bytes -> u32 -> bool :=
-  | b pos -> match word b pos with
-    | 0   -> true
-    | 128 -> true
-    | 41  -> ending b (pos + 12)
-    | 124 -> true
-    | _   -> false
+// The name of the function stands right before the position.
+let invoke : mut (slice u8) -> u32 -> u32 -> u32 -> bool -> u32 / state, diverge :=
+  | b id arg depth tail -> (
+    let _ := match arg with
+      | 0 -> at_token b (position b - 12) 19
+      | _ when word b (id + 12) = 0 -> fail b 28
+      | _                           -> arg;
+    let p := position b - 48;
+    match arguments b arg depth with
+      | 0 -> dispatch b id tail
+      // Only a call that is all of let name := f ... can retain a prefix.
+      // Save the static target and remaining inputs in the let and
+      // assignment tokens.
+      | rest when word b p = 128 -> (
+        let _ := put_word b (p + 4)  id;
+        let _ := put_word b (p + 28) rest;
+        p
+      )
+      | _                        -> fail b 11
+  )
 
-// Whether the match that starts here is in tail position. Something can follow its
-// last arm only in a group.
-let match_ends : bytes -> bool -> bool :=
-  | b tail -> match tail with
-    | true  -> arms_end b (position b) 0 |> ending b
-    | false -> false
-
-// The first token behind the match that goes on at p.
-let arms_end : bytes -> u32 -> u32 -> u32 :=
-  | b p depth -> match word b p with
-    | 0  -> p
-    | 40 -> arms_end b (p + 12) (depth + 1)
-    | 91 -> arms_end b (p + 12) (depth + 1)
-    | _ when 0 < depth -> match word b p with
-      | 41 -> arms_end b (p + 12) (depth - 1)
-      | 93 -> arms_end b (p + 12) (depth - 1)
-      | _  -> arms_end b (p + 12) depth
-    | 41  -> p
-    | 44  -> p
-    | 59  -> p
-    | 128 -> p
-    | _   -> arms_end b (p + 12) depth
-
-let arguments : bytes -> u32 -> u32 -> u32 :=
+let arguments : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b t depth -> (
     let (arg, rest) := match curried t with
       | true  -> (
@@ -141,7 +289,8 @@ let arguments : bytes -> u32 -> u32 -> u32 :=
         (word b node, word b (node + 4))
       )
       | false -> (t, 0);
-    let _ := equal_type b (atom b depth false) arg;
+    let given := atom b depth false;
+    let _     := equal_type b given arg;
     match rest with
       | 0 -> 0
       | _ when pipe_waits b depth -> arguments b rest depth
@@ -149,165 +298,131 @@ let arguments : bytes -> u32 -> u32 -> u32 :=
       | _                         -> arguments b rest depth
   )
 
-// A local prefix of a call ends at its semicolon, and one that is a value
-// of the unit ends with its declaration.
-let prefix_ends : bytes -> bool :=
-  | b -> match peek b with
-    | 59  -> true
-    | 0   -> word b (word b at_function + 8) = 4294967291
-    | 128 -> word b (word b at_function + 8) = 4294967291
-    | _   -> false
-
-// The name of the function stands right before the position.
-let invoke : (bytes, u32, u32, u32, bool) -> u32 :=
-  | (b, id, arg, depth, tail) -> (
-    let defined := match arg with
-      | 0 -> at_token b (position b - 12) 19
-      | _ when word b (id + 12) = 0 -> fail b 28
-      | _                           -> arg;
-    let p    := position b - 48;
-    let rest := arguments b defined depth;
-    match rest with
-      | 0 -> dispatch b id tail
-      // Only a call that is all of let name := f ... can retain a prefix.
-      // Save the static target and remaining inputs in the let and
-      // assignment tokens.
-      | _ when word b p = 128 -> (
-        let _ := save b (p + 4)  id;
-        let _ := save b (p + 28) rest;
-        p
-      )
-      | _                     -> fail b 11
-  )
-
-// A function that has nothing left to do hands its frame over to the one that it
-// calls. A copy needs none.
-let dispatch : bytes -> u32 -> bool -> u32 :=
-  | b id tail -> (
-    let _ := match tail with
-      | false -> direct b id
-      | true  -> match true with
-        | _ when is_copied b id        -> direct b id
-        | _ when ending b (position b) -> hand_over b id
-        | _                            -> direct b id;
-    word b (id + 12)
-  )
-
-let variable : bytes -> u32 -> u32 -> bool -> u32 :=
+// One checked atom, one chosen symbol. C0 emits arguments left to right
+// before dispatch. The selection itself emits no B0 instructions.
+let call_clause : mut (slice u8) -> u32 -> u32 -> bool -> u32 / state, diverge :=
   | b id depth tail -> (
-    let found := lookup b id;
-    match found = 0 with
-      | true  -> match word b (id + 8) with
-        | 4294967295 -> construct b id depth
-        | 4294967292 -> call_clause b id depth tail
-        | 4294967291 -> computed b id depth tail
-        | 4294967293 -> (
-          let t    := word b (id + 12);
-          let repr := match wrapped t with
-            | true  -> word b (t - 1073741824 + 16)
-            | false -> fail b 21;
-          let _ := build_payload b (t - 1073741824) repr depth;
-          t
-        )
-        | _          -> invoke (b, id, word b (id + 8), depth, tail)
-      | false -> (
-        let slot := word b (found + 4);
-        let kind := word b (found + 8);
-        let _    := save b (position b - 8) kind;
-        let _    := load_range b slot (slot + width (b, kind));
-        match partial kind with
-          | true  -> invoke (b, word b (kind + 4), word b (kind + 28), depth, tail)
-          | false -> kind
+    let p := argument_start b depth;
+    let t := atom b depth false;
+    let g := match domain b (id + 12) t false with
+      | 0     -> list_domain b (word b (id + 12)) t p 0
+      | group -> group;
+    match g with
+      | 0 -> at_token b p 55
+      | _ when word b (g + 12) = 0 -> at_token b (p - 12) 28
+      | _ -> (
+        // Type queries use the selected symbol at this call site.
+        let _ := put_word b (p - 8) g;
+        dispatch b g tail
       )
   )
 
 // Evaluate a value of the unit where it is used. One that holds the prefix
 // of a call takes the remaining inputs there. Its type is known below its
 // declaration, or everywhere when it is written.
-let computed : bytes -> u32 -> u32 -> bool -> u32 :=
+let computed : mut (slice u8) -> u32 -> u32 -> bool -> u32 / state, diverge :=
   | b id depth tail -> (
+    let p := position b - 12;
     let t := word b (id + 12);
-    let _ := match true with
-      | _ when id = word b at_function -> at_token b (position b - 12) 29
-      | _ when t = 0 -> at_token b (position b - 12) 28
-      | _            -> use_value b id (position b - 12);
-    match partial t with
-      | true  -> invoke (b, word b (t + 4), word b (t + 28), depth, tail)
-      | false -> t
+    let _ := match t with
+      | _ when id = word b at_function -> at_token b p 29
+      | 0 -> at_token b p 28
+      | _ -> use_value b id p;
+    applied b t depth tail
   )
 
-let store_byte : bytes -> u32 :=
-  | b -> (
-    let scratch := lit b 2;
-    let swap    := ins b 4;
-    let hold    := ins b 17;
-    let ptr     := call_helper b at_address (0 - 2);
-    let src     := lit b 2;
-    let byte    := ins b 16;
-    let store   := ins b 17;
-    let result  := lit b 2;
-    ins b 16
-  )
-
-// The free bytes over the largest frame that the image keeps, see shake. The
-// divisors link through their operands until it is known.
-let free_frames : bytes -> u32 :=
-  | b -> (
-    let free := join_number b 0 1;
-    let _    := save b at_slack (lit b (word b at_slack));
-    ins b 8
-  )
-
-let builtin : bytes -> u32 -> u32 -> u32 :=
+let construct : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b id depth -> (
-    let expected := match id with
-      | 141 -> 2
-      | 142 -> pair (b, 2, 1)
-      | 143 -> pair (b, 2, pair (b, 1, 1))
-      | 150 -> 5
-      | 151 -> pair (b, 2, 1)
-      | 152 -> pair (b, 2, pair (b, 1, 1))
-      | _   -> 1;
-    let _    := equal_type b (atom b depth false) expected;
-    let code := match id with
-      | 140 -> call_helper b at_allocate 1
-      | 141 -> (let swap := ins b 4; ins b 2)
-      | 142 -> (let addr := call_helper b at_address (0 - 2); ins b 16)
-      | 143 -> store_byte b
-      | 144 -> (let discard := ins b 2; ins b 18)
-      | 145 -> (let dup     := ins b 3; ins b 19)
-      | 151 -> (let ptr := word_address b; call_helper b at_load_field 0)
-      | 152 -> store_four b
-      | _   -> free_frames b;
-    match id = 140 with
-      | true  -> 2
-      | false -> 1
+    let _      := lit b (word b (id + 16));
+    let t      := word b (id + 20);
+    let result := word b (id + 12);
+    let _      := match t with
+      | 0 when nominal result -> match width b result with
+        | 1 -> 0
+        | _ -> lit b 0
+      | 0 -> 0
+      | _ -> (
+        let _ := build_payload b id t depth;
+        box_field b (width b t)
+      );
+    result
   )
 
-let group : bytes -> u32 -> bool -> u32 :=
-  | b depth tail -> (
-    let result := match label_waits b 139 with
-      | true  -> components b 139 depth 0
-      | false -> block b depth tail 0;
-    let _ := expect b 41;
-    result
+// The payload t of a wrapper or a constructor. Where the source writes out
+// labeled fields, the type says which one comes next.
+let build_payload : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b id t depth -> match opens_fields b t with
+    | false -> atom b depth false |> equal_type b t
+    | true  -> (
+      let _ := take b;
+      let _ := build_fields b id t (depth + 1);
+      match next_label b 139 with
+        | 0 -> expect b 41
+        | _ -> fail b 12
+    )
+
+let build_fields : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b id t depth when simple_type t -> build_field b id t depth
+  | b id t depth when is_field b t  -> build_field b id t depth
+  | b id t depth -> (
+    let _ := build_field b id (word b t) depth;
+    build_fields b id (word b (t + 4)) depth
+  )
+
+// The next field when it has the label of t. Otherwise the default stands
+// in for it, and a field without one is E12 at the token in its place.
+let build_field : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b id t depth -> (
+    let name := label_of b t;
+    match name with
+      | _ when next_label b 139 = name -> (
+        let _ := field_label b 139;
+        match name with
+          | 0 -> given_field b t depth
+          | _ -> given_field b (word b (t + 4)) depth
+      )
+      | _ -> match default_of b (word b at_defaults) id name with
+        | 0   -> fail b 12
+        | row -> use_value b row (position b)
+  )
+
+// The value of a field. One of another type is E11 at its first token.
+let given_field : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b t depth -> (
+    let place := position b;
+    let _     := match expr b depth false |> joined b t with
+      | 0 -> at_token b place 11
+      | _ -> 0;
+    match peek b with
+      | 41 -> 0
+      | _  -> expect b 44
+  )
+
+let builtin : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b id depth -> (
+    let wanted := taken_type b id;
+    let given  := atom b depth false;
+    let _      := equal_type b given wanted;
+    primitive b id
   )
 
 // The items of a list, each as wide as any other, wait on the stack for the
 // list behind them: the empty one, or the value of a last ..rest. An item of
 // another type is E11 at its first token.
-let list_items : bytes -> u32 -> u32 -> u32 -> u32 :=
+let list_items : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b depth item n -> match peek b with
     | 93  -> (
       let _ := take b;
       let _ := lit b 0;
       let _ := lit b 0;
-      list_end b (list_type b item) n
+      let t := list_type b item;
+      list_end b t n
     )
     | 149 -> (
       let _     := take b;
       let place := position b;
-      let t     := joined b (list_type b item) (expr b depth false);
+      let list  := list_type b item;
+      let t     := expr b depth false |> joined b list;
       let _     := match t with
         | 0 -> at_token b place 11
         | _ -> expect b 93;
@@ -322,326 +437,216 @@ let list_items : bytes -> u32 -> u32 -> u32 -> u32 :=
       let _ := match next with
         | 0 -> at_token b place 11
         | _ -> 0;
-      let _ := match peek b with
-        | 93 -> 0
-        | _  -> expect b 44;
-      list_items b depth next (n + 1)
-    )
-
-let list_end : bytes -> u32 -> u32 -> u32 :=
-  | b t n -> (
-    let _ := list_cells b (list_record b t) n;
-    t
-  )
-
-// Put each item in front of the list above it.
-let list_cells : bytes -> u32 -> u32 -> u32 :=
-  | b words n -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := box_field b words;
-      let _ := lit b 1;
-      let _ := ins b 4;
-      list_cells b words (n - 1)
-    )
-
-// Write the bytes from start on through the address on the stack, whole
-// words first. Each byte left over consumes only a copy of the address.
-let fill_literal : bytes -> u32 -> u32 -> u32 :=
-  | b start n -> match n < 4 with
-    | true  -> fill_rest b start 0 n
-    | false -> (
-      let value  := lit b (word b start);
-      let stored := call_helper b at_write_word (0 - 1);
-      fill_literal b (start + 4) (n - 4)
-    )
-
-let fill_rest : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b start i n -> match i = n with
-    | true  -> 0
-    | false -> (
-      let _      := offset_copy b i;
-      let value  := lit b (get (b, start + i));
-      let stored := ins b 17;
-      fill_rest b start (i + 1) n
-    )
-
-let byte_literal : bytes -> u32 :=
-  | b -> (
-    let p      := position b - 12;
-    let n      := word b (p + 4);
-    let length := lit b n;
-    let region := call_helper b at_allocate 1;
-    let swap   := ins b 4;
-    let copy   := ins b 3;
-    let _      := fill_literal b (word b (p + 8)) n;
-    let past   := ins b 2;
-    let order  := ins b 4;
-    2
-  )
-
-let atom : bytes -> u32 -> bool -> u32 :=
-  | b depth tail -> (
-    let limit := match depth < 48 with
-      | true  -> 0
-      | false -> fail b 20;
-    let k := match peek b with
-      | 0 when pipe_waits b depth -> 0
-      | _                         -> take b;
-    match k with
-      | 40 -> group b (depth + 1) tail
-      | 91 -> list_items b (depth + 1) 4 0
-      | _ when shadowed b k -> variable b k (depth + 1) tail
-      | 131 -> (
-        let start := position b;
-        match atom b (depth + 1) false with
-          | 1 -> 1
-          | _ -> at_token b start 11
-      )
-      | 132 -> (
-        let _ := expect b 146;
-        byte_literal b
-      )
-      | 146 -> byte_literal b
-      | 1   -> (let number := lit b (word b (position b - 8)); 1)
-      | _ when k - 134 < 2     -> (let boolean := lit b (135 - k); 3)
-      | _ when k - 140 < 6     -> builtin b k (depth + 1)
-      | _ when k - 150 < 3     -> builtin b k (depth + 1)
-      | _ when k < symbol_rows -> match pipe_waits b depth with
-        | true  -> piped_value b k
-        | false -> fail b 21
-      | _                      -> variable b k (depth + 1) tail
-  )
-
-// Whether the stage that reads its inputs at this depth still has its
-// piped value to take. An application nested in the stage reads deeper.
-let pipe_waits : bytes -> u32 -> bool :=
-  | b depth -> match word b at_piped with
-    | 0 -> false
-    | _ -> word b at_piped_place / 64 = depth
-
-// Load the piped value where token k follows the written inputs. It opens
-// no input, so the caller reads it again. The end of the source, zero, was
-// not taken.
-let piped_value : bytes -> u32 -> u32 :=
-  | b k -> (
-    let back := match k with
-      | 0 -> 0
-      | _ -> save b at_cursor (position b - 12);
-    let kind := word b at_piped;
-    let slot := word b at_piped_place % 64;
-    let _    := load_range b slot (slot + width (b, kind));
-    let _    := save b at_piped 0;
-    kind
-  )
-
-// x |> f a evaluates x, then a, and calls f a x. The value waits in slots
-// of its own, so the inputs keep their order on the stack. A stage that
-// takes no further input is E11 at the token after it.
-let pipeline : bytes -> u32 -> u32 -> bool -> u32 :=
-  | b left depth tail -> match peek b with
-    | 148 -> (
-      let _    := take b;
-      let slot := word b at_slot;
-      let next := slot + width (b, left);
-      let room := match next < 63 with
-        | true  -> 0
-        | false -> fail b 16;
-      let _      := store_range b slot next;
-      let _      := save b at_slot next;
-      let outer  := word b at_piped;
-      let place  := word b at_piped_place;
-      let _      := save b at_piped left;
-      let _      := save b at_piped_place (slot + 64 * (depth + 1));
-      let result := atom b depth tail;
-      let taken  := match word b at_piped with
-        | 0 -> 0
-        | _ -> fail b 11;
-      let _ := save b at_piped       outer;
-      let _ := save b at_piped_place place;
-      let _ := save b at_slot        slot;
-      pipeline b result depth tail
-    )
-    | _   -> left
-
-// How tightly an operator of operation binds: products over sums over the
-// comparisons, and zero for no operator.
-let binding_level : u32 -> u32 :=
-  | op -> match op with
-    | 0              -> 0
-    | 5              -> 2
-    | 6              -> 2
-    | _ when op < 10 -> 3
-    | _              -> 1
-
-// Take the operators that bind at least as tightly as least. Operators of
-// one level group from the left, so a - b - c is (a - b) - c. A comparison
-// gives a bool, which no operator takes, so comparisons do not chain.
-let infix : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b left depth least -> (
-    let op    := operation (peek b);
-    let level := binding_level op;
-    match level < least with
-      | true  -> left
-      | false -> (
-        let _        := equal_type b left 1;
-        let _        := take b;
-        let operand  := atom b depth false;
-        let _        := equal_type b (infix b operand depth (level + 1)) 1;
-        let compiled := ins b op;
-        let result   := match level with
-          | 1 -> 3
-          | _ -> 1;
-        infix b result depth least
-      )
-  )
-
-let expr : bytes -> u32 -> bool -> u32 :=
-  | b depth tail -> (
-    let left  := atom b depth tail;
-    let value := infix b left depth 1;
-    pipeline b value depth tail
-  )
-
-let definitions : bytes -> u32 :=
-  | b -> match peek b = 0 with
-    | true  -> 0
-    | false -> (
-      let p  := position b;
-      let _  := expect b 128;
-      let id := take b;
-      match clause_cursor b p id with
-        | 0 -> (let skipped := skip_body b; definitions b)
-        | _ -> (
-          let _       := open_function b id (word b (p + 4));
-          let rows    := definition_rows b p id;
-          let _       := enter b;
-          let _       := save b at_reentry (pc b);
-          let result  := definition_body b (word b (id + 8)) rows;
-          let checked := match word b (id + 12) with
-            | 0 -> save b (id + 12) result
-            | _ -> equal_type b result (word b (id + 12));
-          let _ := leave b;
-          definitions b
+      match peek b with
+        | 93 -> list_items b depth next (n + 1)
+        | 44 -> (
+          let _ := take b;
+          list_items b depth next (n + 1)
         )
+        | _  -> fail b 10
     )
 
-// Start a function: the calls that wait for it lead here, and its source
-// begins in an empty scope.
-let open_function : bytes -> u32 -> u32 -> u32 :=
-  | b id cursor -> (
-    let _     := save b at_cursor   cursor;
-    let _     := save b at_function id;
-    let start := save b (id + 16) (pc b);
-    let _     := link (b, word b (id + 20), start);
-    let _     := save b (id + 20) 0;
-    let _     := set_words b (input_words b id);
-    let _     := save b at_peak    free_words;
-    let _     := save b at_waiting 1;
-    let _     := save b at_slots   0;
-    let _     := save b at_tails   0;
-    restore b binding_rows 0
+let branch : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b depth tail -> (
+    let _       := take b;
+    let subject := expr b depth false;
+    let _       := expect b 130;
+    match_arms b depth tail subject
   )
 
-// What follows a definition's inputs. The rows of a written type are the
-// arms of a match on its input.
-let after_inputs := (
-  | one_body
-  | input_arms
-)
+// The arms that follow, for a value of the subject's type on the stack.
+let {pub} match_arms : mut (slice u8) -> u32 -> bool -> u32 -> u32 / state, diverge :=
+  | b depth tail subject -> match subject with
+    | _ when is_list subject -> list_arms b depth tail subject
+    | _ when nominal subject -> (
+      let marker := pc b;
+      let _      := match width b subject with
+        | 1 -> 0
+        | _ -> ins b 4;
+      let count := variants_of b subject;
+      let _     := match count with
+        | 1 -> ins b 2
+        | _ -> 0;
+      arms b depth tail subject count marker 0 0
+    )
+    | _                      -> scalar_arms b depth tail subject
 
-// Bind a definition's inputs and take its arrow. A value has neither.
-let definition_rows : bytes -> u32 -> u32 -> after_inputs :=
-  | b p id -> match true with
-    | _ when word b (id + 8) = 4294967291 -> one_body
-    | _ when word b (p + 24) = 139     -> (
-      let _ := clause_types b;
-      let _ := expect b 137;
-      one_body
+// The tag stands on the stack, over the payload in a sum of two words. A
+// miss leaves both to the next arm, up to the last test. A hit leaves the
+// payload, which the arm takes before the body or a tail call.
+let arms :
+  mut (slice u8) -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 ->
+    u32 / state, diverge :=
+  | b depth tail subject left marker result exits -> match word b (position b + 12) with
+    | 136 -> rest_arm b depth tail subject left result exits
+    | _   -> variant_arm b depth tail subject left marker result exits
+
+// The arm _ takes the variants that no arm names. The last test took the tag.
+// A name is no such arm, since it can be a variant with a typing error.
+let rest_arm :
+  mut (slice u8) -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b depth tail subject left result exits -> (
+    let _ := expect b 124;
+    let _ := take b;
+    let _ := match left with
+      | 1 -> 0
+      | _ -> ins b 2;
+    let _ := match width b subject with
+      | 1 -> 0
+      | _ -> ins b 2;
+    let _ := expect b 137;
+    let t := body_expr b depth tail;
+    let _ := link b exits (pc b);
+    agreed b result t
+  )
+
+let variant_arm :
+  mut (slice u8) -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 ->
+    u32 / state, diverge :=
+  | b depth tail subject left marker result exits -> (
+    let id     := arm_name b subject depth marker;
+    let miss   := tag_test b subject (word b (id + 16)) left;
+    let before := open_pattern b;
+    let slot   := word b at_slot;
+    let _      := match word b (id + 20) with
+      | 0     -> match width b subject with
+        | 1 -> 0
+        | _ -> ins b 2
+      | field -> (
+        let _ := pattern b field;
+        let _ := unbox_field b (width b field);
+        store_range b slot (word b at_slot)
+      );
+    let _ := expect b 137;
+    let t := body_expr b depth tail;
+    let _ := restore b before slot;
+    let t := agreed b result t;
+    match left with
+      | 1 -> (
+        let _ := link b exits (pc b);
+        t
+      )
+      | _ -> leave_arm b miss 0 exits |> arms b depth tail subject (left - 1) marker t
+  )
+
+let guard_test : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b depth -> match peek b with
+    | 147 -> (
+      let _ := take b;
+      let t := expr b depth false;
+      let _ := equal_type b t 3;
+      zero_jump b
     )
-    | _ when curried (word b (id + 8)) -> (
-      let _ := input_patterns b (word b (id + 8));
-      let _ := expect b 137;
-      one_body
-    )
-    | _ when narrows b (peek b) -> (
-      let _ := save b at_slot (width (b, word b (id + 8)));
-      let _ := save b at_cursor (position b - 12);
-      input_arms
-    )
+    | _   -> 0
+
+let scalar_arms : mut (slice u8) -> u32 -> bool -> u32 -> u32 / state, diverge :=
+  | b depth tail subject -> match subject with
+    | 1 -> ordered_arms b depth tail subject 0 0 0
     | _ -> (
-      let _ := pattern (b, word b (id + 8));
-      let _ := expect b 137;
-      one_body
+      let _ := equal_type b subject 3;
+      match word b (position b + 12) with
+        | 136 -> ordered_arms b depth tail subject 0 0 0
+        | _   -> boolean_arms b depth tail
     )
 
-let definition_body : bytes -> u32 -> after_inputs -> u32 :=
-  | b input rows -> (
-    let slots := word b at_slot;
-    let _     := store_range b 0 slots;
-    match rows with
-      | one_body   -> body_expr b 0 true
-      | input_arms -> (
-        let _ := load_range b 0 slots;
-        match_arms b 0 true input
+let boolean_arms : mut (slice u8) -> u32 -> bool -> u32 / state, diverge :=
+  | b depth tail -> (
+    let _     := expect b 124;
+    let other := match take b with
+      | 134 -> 135
+      | 135 -> (
+        let _ := is_word b 0;
+        134
+      )
+      | _   -> fail b 18;
+    let _     := expect b 137;
+    let test  := zero_jump b;
+    let left  := body_expr b depth tail;
+    let jump  := ins b 12;
+    let _     := land b test;
+    let _     := expect b 124;
+    let _     := expect b other;
+    let _     := expect b 137;
+    let right := body_expr b depth tail;
+    let _     := patch b jump (pc b);
+    equal_type b left right
+  )
+
+// The arms of a number or a bool, each with its guard. prev is the last numeral above
+// that has none.
+let ordered_arms :
+  mut (slice u8) -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b depth tail subject prev result exits -> (
+    let bar    := position b;
+    let before := open_pattern b;
+    let slot   := word b at_slot;
+    let _      := expect b 124;
+    let k      := take b;
+    let miss   := match k with
+      | 136 -> guard_test b depth
+      | _   -> (
+        let _ := equal_type b subject 1;
+        match k with
+          | 1 -> numeric_test b prev bar
+          | _ -> (
+            let _ := name_arm b bar k;
+            guard_test b depth
+          )
+      );
+    let guard := match k with
+      | 1 -> guard_test b depth
+      | _ -> 0;
+    let _ := expect b 137;
+    let _ := ins b 2;
+    let t := body_expr b depth tail;
+    let _ := restore b before slot;
+    let t := agreed b result t;
+    match miss with
+      | 0 -> (
+        let _ := link b exits (pc b);
+        t
+      )
+      | _ -> (
+        let seen := match guard with
+          | 0 when k = 1 -> bar
+          | _            -> prev;
+        leave_arm b miss guard exits |> ordered_arms b depth tail subject seen t
       )
   )
 
-let {pub} flush : (bytes, u32, u32) -> u32 :=
-  | (b, pos, end) -> match end - pos with
-    | 0 -> 0
-    | _ when end - pos < 4 -> (
-      let byte := write (get (b, pos));
-      flush (b, pos + 1, end)
-    )
-    | _ -> (
-      let four   := word b pos;
-      let first  := write (four % 256);
-      let second := write (four / 256   % 256);
-      let third  := write (four / 65536 % 256);
-      let fourth := write (four / 16777216);
-      flush (b, pos + 4, end)
-    )
-
-let {pub} analyze : bytes -> bool -> u32 :=
-  | b executable -> (
-    let _        := ingest b 0;
-    let tokens   := lex b (unit_start b) token_rows 0 expects_any;
-    let _        := link_modules b;
-    let _        := save b at_cursor token_rows;
-    let nonempty := match tokens = token_rows with
-      | true  -> fail b 10
-      | false -> tokens;
-    let _      := predeclare b;
-    let _      := save b at_cursor token_rows;
-    let _      := signatures b;
-    let call   := runtime b;
-    let _      := save b at_runtime_end (pc b);
-    let _      := save b at_cursor token_rows;
-    let _      := definitions b;
-    let end    := position b;
-    let _      := default_values b (word b at_defaults);
-    let _      := settle_all b (word b at_uses);
-    let _      := save b at_cursor end;
-    let target := match executable with
-      | true  -> start_main b call (entry_point b)
-      | false -> 0;
-    pc b
+// The tag on the stack is zero for no items, and the jump leaves the first
+// arm out on zero.
+let list_arms : mut (slice u8) -> u32 -> bool -> u32 -> u32 / state, diverge :=
+  | b depth tail subject -> (
+    let _    := ins b 4;
+    let form := form_ahead b (position b);
+    let _    := match form with
+      | no_items   -> is_word b 0
+      | some_items -> 0;
+    let miss  := zero_jump b;
+    let left  := list_arm b depth tail subject form;
+    let jump  := ins b 12;
+    let _     := land b miss;
+    let right := list_arm b depth tail subject (other_form form);
+    let _     := patch b jump (pc b);
+    equal_type b left right
   )
 
-// The runtime pushes a zero, calls main, drops its result and halts. A main
-// with () has no such word. A jump to the call then replaces the push, and a
-// halt the drop. So every image has its call at the same instruction.
-let start_main : bytes -> u32 -> u32 -> u32 :=
-  | b call entry -> (
-    let _ := match word b (entry + 8) with
-      | 5 -> (
-        let _ := put (b, instruction_rows + (call - 1) * 5, 12);
-        patch b (call - 1) call
-      )
-      | _ -> 0;
-    let _ := match word b (entry + 12) with
-      | 5 -> put (b, instruction_rows + (call + 1) * 5, 0)
-      | _ -> 0;
-    patch b call (word b (entry + 16))
+// The address of the record is on the stack. Its words go to the names of
+// the first item and the rest.
+let list_arm :
+  mut (slice u8) -> u32 -> bool -> u32 -> list_form -> u32 / state, diverge :=
+  | b depth tail subject form -> (
+    let _      := expect b 124;
+    let place  := position b;
+    let before := open_pattern b;
+    let slot   := word b at_slot;
+    let _      := match take b with
+      | 91 -> list_pattern b place subject form
+      | _  -> at_token b place 18;
+    let _ := expect b 93;
+    let _ := expect b 137;
+    let t := body_expr b depth tail;
+    let _ := restore b before slot;
+    t
   )

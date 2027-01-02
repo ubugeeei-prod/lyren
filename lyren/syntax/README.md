@@ -2,7 +2,7 @@
 
 Parses Lyren expressions and declarations into lossless syntax trees before name resolution, following the [clause-boundary rules](../.x/spec/05-bars.md) (a bare `|` ends a clause body at its own delimiter depth; elsewhere `|` is infix). Broken input retains zero-width missing nodes and intact siblings. S0, C0, and the [dependent checker](../compiler/dependent/) keep separate parsers.
 
-Join sources in order with [join.sh](../../.x/join.sh) and append [main.lyr](main.lyr) for the filter. Units without their own memory declaration start with [memory.lyr](memory.lyr) (arena > 1 MiB); compile units > 122,879 bytes with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
+Join sources in order with [join.sh](../../.x/join.sh) and append [main.lyr](main.lyr) for the filter. Units without their own memory declaration start with [memory.lyr](memory.lyr) (arena > 1 MiB); compile units > 135,167 bytes with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 1. [arena.lyr](arena.lyr): arena layout, source and node table (sufficient for tree-image readers).
 2. [tokens.lyr](tokens.lyr): token kinds/table, failure/depth registers, limits (parser only).

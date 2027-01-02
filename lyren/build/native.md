@@ -39,7 +39,7 @@ Run these commands in order from the repository root in a fresh shell.
 Follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
 [join.sh](../../.x/join.sh) empties the lines that hold only a comment. The driver
-is still longer than the 122,879 bytes that C0 reads, so the binder here has the
+is still longer than the 135,167 bytes that C0 reads, so the binder here has the
 [wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens). Save the
 driver unit for the second bind during replay.
 
@@ -47,23 +47,23 @@ driver unit for the second bind during replay.
 set -e
 work=$(mktemp -d)
 seed=lyren/bootstrap/b0/native/linux0.static
-core=lyren/bootstrap/c0/core
+c0=lyren/bootstrap/c0
 native=lyren/compiler/backends/native
 cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/lower.lyr"
-"$seed" < "$core/compiler.b0" > "$work/c0"
+"$seed" < "$c0/core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 cmp tests/bootstrap/lower.b0 "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr > "$work/core.lyr"
+bash .x/join.sh "$c0"/{core.files,b0_entry.lyr} > "$work/core.lyr"
 "$work/c0" < "$work/core.lyr" > "$work/rebuilt.b0"
-cmp "$core/compiler.b0" "$work/rebuilt.b0"
+cmp "$c0/core/compiler.b0" "$work/rebuilt.b0"
 
-bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
+bash -c '. .x/first_stage.sh && binder wide | dense' > "$work/bind.lyr"
 bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr > "$work/link.lyr"
-bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/lyr.lyr"
+bash .x/join.sh "$c0/core.files" "$native"/{linux_x64,process}.lyr \
+  lyren/build/native.lyr > "$work/lyr.lyr"
 "$work/c0" < "$work/bind.lyr" > "$work/bind.b0"
 "$work/c0" < "$work/link.lyr" > "$work/link.b0"
 "$work/lower" < "$work/bind.b0" > "$work/bind"

@@ -32,15 +32,17 @@ let list_rows : bytes -> u32 -> argv :=
         | _                      -> arg (span s i end, list_rows s (end + 1))
     )
 
-// Filters apply to the complete unit in the order of the expanded list.
-let separate_steps : argv -> (argv, argv) :=
-  | no_args -> (no_args, no_args)
+// Filters apply to the complete unit in the order of the expanded list. With --flat its
+// files share one scope, whatever the last one imports.
+let separate_steps : argv -> (argv, argv, bool) :=
+  | no_args -> (no_args, no_args, false)
   | arg (path, more) -> (
-    let (files, steps) := separate_steps more;
+    let (files, steps, flat) := separate_steps more;
     match true with
-      | _ when same path "--called" -> (files, arg (path, steps))
-      | _ when same path "--used"   -> (files, arg (path, steps))
-      | _                           -> (arg (path, files), steps)
+      | _ when same path "--called" -> (files, arg (path, steps), flat)
+      | _ when same path "--used"   -> (files, arg (path, steps), flat)
+      | _ when same path "--flat"   -> (files, steps, true)
+      | _                           -> (arg (path, files), steps, flat)
   )
 
 let given : members -> argv -> argv -> bool -> argv :=
@@ -65,11 +67,12 @@ let includes : argv -> bytes -> bool :=
       | true  -> true
       | false -> includes more name
 
-// Keep the module and its original bytes together. Each source is read once.
+// Keep the module and its text together, and whether that is S0 from the tree. Each
+// source is read once.
 // Dependencies go on the reversed list as soon as their own imports are done.
 let sources := (
   | no_sources
-  | unit_source (bytes, bytes, bytes, bytes, argv, sources)
+  | unit_source (bytes, bytes, bytes, bytes, bool, argv, sources)
 )
 
 let dependency : members -> bytes -> bytes -> argv -> sources -> (argv, sources) :=
@@ -78,11 +81,34 @@ let dependency : members -> bytes -> bytes -> argv -> sources -> (argv, sources)
       | false -> (
         let path := source_path roots name;
         let (owner, _) := locate roots path;
-        let s    := read_source buf path;
+        let (s, pin) := module_source buf path;
         let seen := arg (name, known);
         let (all, before, needs) := follow roots buf s owner 0 seen done;
-        (all, unit_source (path, owner, name, s, needs, before))
+        (all, unit_source (path, owner, name, s, pin, needs, before))
       )
+
+// The text of a module in a unit, and whether it is such S0.
+let module_source : bytes -> bytes -> (bytes, bool) :=
+  | buf path -> (
+    let pin := pin_of path;
+    match size pin with
+      | 0 -> (read_source buf path, false)
+      | _ -> (read_source buf pin,  true)
+  )
+
+// A module that the tools for the full dialect contain has its S0 in the tree, and every
+// unit takes that.
+let pin_of : bytes -> bytes :=
+  | path -> match starts path (size path - 4) ".lyr" with
+    | false -> ""
+    | true  -> (
+      let name := replace_byte (span path 0 (size path - 4)) 0 47 43;
+      let pin  := append_bytes "lyren/bootstrap/pinned/" (append_bytes name ".s0");
+      let fd   := open_file pin 0 0;
+      match host_error fd with
+        | true  -> ""
+        | false -> (let _ := check (host_close fd) pin; pin)
+    )
 
 let follow :
   members -> bytes -> bytes -> bytes -> u32 -> argv -> sources ->
@@ -215,15 +241,15 @@ let order :
         | true  -> order roots buf more known done pending true
         | false -> (
           let (owner, name) := locate roots path;
-          let s := read_source buf path;
+          let (s, pin) := module_source buf path;
           let (seen, before, needs) := follow roots buf s owner 0 known done;
           match opened with
             | true  -> (
-              let next := unit_source (path, owner, name, s, needs, pending);
+              let next := unit_source (path, owner, name, s, pin, needs, pending);
               order roots buf more seen before next true
             )
             | false -> (
-              let next := unit_source (path, owner, name, s, needs, before);
+              let next := unit_source (path, owner, name, s, pin, needs, before);
               match more with
                 | no_args -> match needs with
                   | no_args -> (next, pending, false)

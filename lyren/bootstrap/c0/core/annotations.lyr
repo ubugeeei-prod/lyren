@@ -1,0 +1,216 @@
+// Read a written type and the inputs of a clause.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  arena.(expect, fail, peek, position, put_word, take, word),
+  layout.(
+    at_defaults, at_open, at_owner, at_reserved, clause_rows, curried_types,
+    symbol_rows,
+  ),
+  locals.(binding_end),
+  patterns.(bind_pattern),
+  types.(few_components, field_label, labeled, list_type, pair, with_rest),
+)
+
+let {pub} ty : mut (slice u8) -> u32 / state, diverge :=
+  | b -> match peek b with
+    | 40 -> (
+      let _     := take b;
+      let items := match peek b with
+        | 41 -> 5
+        | _  -> components b 0;
+      let _ := expect b 41;
+      items
+    )
+    | 91 -> (
+      let _    := take b;
+      let item := match peek b with
+        | name when name = word b at_open -> 1073741824 + take b
+        | _                               -> ty b;
+      let _ := expect b 93;
+      list_type b item
+    )
+    | k when k - 131 < 3 -> take b - 130
+    | _                  -> type_name b
+
+// Read the components of a type, each with an optional label. A label alone still
+// needs its comma, and a comma may follow the last labeled field. n of them stand in
+// front. A repeated label is E15 at the first.
+let components : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> (
+    let _     := few_components b n;
+    let place := position b;
+    let name  := field_label b 58;
+    let item  := field_type b name |> labeled b name;
+    match peek b with
+      | 44 -> (
+        let _ := take b;
+        match peek b with
+          | 41 when 0 < name -> item
+          | _                -> components b (n + 1) |> with_rest b place name item
+      )
+      | _ when n = 0 -> expect b 44
+      | _            -> item
+  )
+
+let field_type : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b name -> (
+    let id := word b at_owner;
+    let _  := put_word b at_owner 0;
+    let t  := ty b;
+    let _  := match peek b with
+      | 139 -> field_default b id name t
+      | _   -> 0;
+    let _ := put_word b at_owner id;
+    t
+  )
+
+// A default is a computed value without a name, so its row has the columns
+// of one: the last default, the owner, kind, type, start and pending calls.
+// Then come its label and its first token.
+let field_default : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b id name t -> match id with
+    | 0               -> fail b 10
+    | _ when name = 0 -> fail b 10
+    | _ -> (
+      let _   := take b;
+      let row := reserve b 32;
+      let _   := put_word b row (word b at_defaults);
+      let _   := put_word b (row + 4)  id;
+      let _   := put_word b (row + 8)  4294967291;
+      let _   := put_word b (row + 12) t;
+      let _   := put_word b (row + 24) name;
+      let _   := put_word b (row + 28) (position b);
+      let _   := put_word b at_defaults row;
+      skip_value b 0
+    )
+
+// Extra arena from clause_rows on. A group is an ordinary function
+// symbol with links to the next group, first row and last row at 0,4,24.
+// A row holds pattern token, body cursor, end cursor and next row.
+let {pub} reserve : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b n -> (
+    let p := word b at_reserved;
+    match clause_rows + p + n < slice.len b + 1 with
+      | false -> fail b 56
+      | true  -> (
+        let _ := put_word b at_reserved (p + n);
+        clause_rows + p
+      )
+  )
+
+let skip_value : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b depth -> match peek b with
+    | 0                 -> fail b 10
+    | 44 when depth = 0 -> 0
+    | 41 when depth = 0 -> 0
+    | _ -> (
+      let level := match take b with
+        | 40 -> depth + 1
+        | 91 -> depth + 1
+        | 41 -> depth - 1
+        | 93 -> depth - 1
+        | _  -> depth;
+      skip_value b level
+    )
+
+// The type of a payload. Its own fields can have defaults, but not those
+// of a type inside it.
+let {pub} payload_type : mut (slice u8) -> u32 -> u32 / state, diverge :=
+  | b id -> (
+    let _ := match peek b with
+      | 40 -> put_word b at_owner id
+      | _  -> 0;
+    let t := ty b;
+    let _ := put_word b at_owner 0;
+    t
+  )
+
+let type_name : mut (slice u8) -> u32 / state :=
+  | b -> (
+    let id := take b;
+    match word b (id + 8) with
+      | _ when id < symbol_rows -> fail b 13
+      | 4294967294              -> 2147483648 + id
+      | 4294967293              -> word b (id + 12)
+      | _                       -> fail b 13
+  )
+
+// The inputs and the result of a written type behind its first type. Each arrow but the
+// last one stands behind an input of its own, as each group of a clause does.
+let {pub} arrows : mut (slice u8) -> u32 -> (u32, u32) / state, diverge :=
+  | b t -> (
+    let _    := expect b 137;
+    let next := ty b;
+    match peek b with
+      | 137 -> (
+        let (rest, result) := arrows b next;
+        (curried_types + pair b t rest, result)
+      )
+      | _   -> (t, next)
+  )
+
+let {pub} inputs : mut (slice u8) -> u32 / state, diverge :=
+  | b -> (
+    let _ := expect b 40;
+    let (t, extra) := match peek b with
+      | 41 -> (
+        let _ := take b;
+        (5, 0)
+      )
+      | _  -> parameters b true;
+    let rest := match peek b with
+      | 40 -> inputs b
+      | _  -> 0;
+    prepend b t extra rest
+  )
+
+let parameters : mut (slice u8) -> bool -> (u32, u32) / state, diverge :=
+  | b first -> (
+    let names  := position b;
+    let end    := binding_end b 0;
+    let _      := expect b 58;
+    let t      := ty b;
+    let single := match first with
+      | true  -> decide_bool (peek b = 41)
+      | false -> false;
+    let extra := bind_pattern b names end t single;
+    match peek b with
+      | 44 -> (
+        let _ := take b;
+        let (rest, _) := parameters b false;
+        (pair b t rest, 0)
+      )
+      | _  -> (
+        let close := expect b 41;
+        (t, extra)
+      )
+  )
+
+let prepend : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | b t n rest -> (
+    let input := match rest with
+      | 0 -> t
+      | _ -> curried_types + pair b t rest;
+    match n with
+      | 0 -> input
+      | _ -> prepend b t (n - 1) input
+  )
+
+let {pub} clause_types : mut (slice u8) -> (u32, u32) / state, diverge :=
+  | b -> (
+    let input  := inputs b;
+    let result := match peek b with
+      | 58 -> (
+        let colon := take b;
+        ty b
+      )
+      | _  -> 0;
+    (input, result)
+  )

@@ -99,12 +99,14 @@ limit, so the compiler with the
 it, and it has these limits to read itself.
 
 ```
-join=../../../../.x/join.sh core=../../../bootstrap/c0/core
-bash "$join" "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr |
+# The lists name their files from the root.
+joined() { (cd ../../../.. && bash .x/join.sh "$@"); }
+c0=lyren/bootstrap/c0
+joined "$c0"/{wide.files,b0_entry.lyr} |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
-bash "$join" "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  linux_x64.lyr compile_entry.lyr > "$work/native.lyr"
+joined "$c0/wide.files" \
+  lyren/compiler/backends/native/{linux_x64,compile_entry}.lyr > "$work/native.lyr"
 "$work/c0_wide" < "$work/native.lyr" > "$work/native.b0"
 "$work/lower" < "$work/native.b0" > "$work/native"
 chmod 700 "$work/native"

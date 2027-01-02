@@ -77,7 +77,7 @@ chmod 700 "$BUILD/replay"
 ```
 
 The runner, the reuse probe and the [suite 73 runner](../audit/README.md)
-use `--used` to stay within the first binder's instruction limit. It keeps
+use `--used` to leave out the functions that they do not call. It keeps
 the host bindings that the native linker needs. Suite 73 still builds both
 proof replays from their full inputs.
 
@@ -315,11 +315,9 @@ words. Otherwise suite 0 fails, says which tool it was, and no suite that needs 
 tool starts. `c1` and `lower1`, the first generation of the tree, stay as they are.
 
 The [direct compiler](fast.lyr) has to read its own source in suite 65.
-The full unit exceeds the 122,879 bytes it reads. Suite 0 joins the
-[original files](../core.lyr) as `direct-full.lyr` and runs
-[`dense`](../../../.x/first_stage.sh) once to make `direct.lyr`.
-Starting with `core_path` would halve indentation twice and could put a
-continuation at the column of the previous step. Before either lowerer
+The full unit exceeds the 135,167 bytes it reads. Suite 0 joins the
+[files](../core.lyr) as `direct-full.lyr` and runs
+[`dense`](../../../.x/first_stage.sh) once to make `direct.lyr`. Before either lowerer
 runs on the image, plain C0 on the short source and wide C0 on the full
 source must give identical B0. Both self-builds still use `direct.lyr`.
 
@@ -343,7 +341,7 @@ reported phase there and the retained files in `DIR/suite-65`.
 | --- | --- |
 | 0–2 | Build the direct compiler and the checker as plain programs, reproduce the compiler twice and the checker with the final compiler. |
 | 3 | Compare the initial and final tree builds. Check examples, compare staged and direct ELFs, run exact output, EOF and division traps. |
-| 4–5 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 122,879 and 122,880 source bytes. |
+| 4–5 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 135,167 and 135,168 source bytes. |
 | 6–8 | Run raw B0, an 8,193-byte binary stream and decimal probes through both lowerers. Reject invalid headers, records, targets and lengths before any ELF bytes. See the case index in DIR/case. |
 | 9 | Exercise all 17 binary slot selectors, including aliasing, stack peaks and interior entry. |
 | 10 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. Run an image with one record more. |
@@ -362,9 +360,9 @@ reported phase there and the retained files in `DIR/suite-65`.
 | 39 | Test the wide compiler at 16,384 and 16,385 names. |
 | 40 | Fill both symbol tables with aliases that wrap past the last slot. Check the duplicate declaration, then exhaustion at the root and at an alias. |
 
-In phases 9 and 11, [the runner](behavior.lyr) joins four C0 sources with
+In phases 9 and 11, [the runner](behavior.lyr) joins what they use of C0 with
 `slot_cases.lyr` or `darwin_frame_cases.lyr` using [`--used`](../../../.x/used.awk).
-This keeps the generators below the 122,879-byte input limit of plain C0
+This keeps the generators below the 135,167-byte input limit of plain C0
 as cases are added. The compiler builds and source-limit tests still take
 their full inputs.
 

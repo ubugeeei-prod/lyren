@@ -115,12 +115,8 @@ too.
 
 ## Integration
 
-Concatenate the [C0 core](../../bootstrap/c0/core/) in this order.
-
-1. layout.lyr, lexer.lyr, modules.lyr, image.lyr, signatures.lyr, expressions.lyr
-2. variants.lyr, emit.lyr, clauses.lyr
-
-Append these files in order, with LF between files.
+Join these files behind [those of C0](../../bootstrap/c0/core.files) with
+[join.sh](../../../.x/join.sh).
 
 1. [templates.lyr](templates.lyr) parses the prefix and resolves holes.
 2. [render.lyr](render.lyr) stages an escaped atom or parenthesized match.
@@ -130,7 +126,7 @@ Append these files in order, with LF between files.
 The imports of the words that a file uses stand in front of its templates. They stay in
 front of the expansion, and a place in them is its own origin.
 
-The unit exceeds the 122,879 source bytes that C0 reads, so compile it with the
+The unit exceeds the 135,167 source bytes that C0 reads, so compile it with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and
 lower it as an ordinary native program.
 No process imports are required. Feed a complete unit on stdin. On success
@@ -153,7 +149,7 @@ The lexer decodes strings in place. The filter keeps original spelling
 in the unused instruction area until the second lex. The 949,000-byte
 arena leaves 14,000 bytes for clause groups. A separate 32,768-byte
 buffer bounds expanded source, including retained comments and escapes.
-Overflow reports E1 at 32768. Original input keeps the C0 limit of 122,879
+Overflow reports E1 at 32768. Original input keeps the C0 limit of 135,167
 bytes. C0 token, name, depth and instruction limits still apply.
 
 The filter currently mirrors the entry steps of C0 analyze to accept

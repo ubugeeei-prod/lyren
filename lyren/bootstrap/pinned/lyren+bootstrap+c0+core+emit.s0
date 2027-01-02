@@ -1,0 +1,135 @@
+// Written from a module of the full dialect. Change that one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(alloc, bytes, get)
+let env.s0.mem.(get4, put, put4, size, slack)
+
+let env.deps.bootstrap.c0.core.layout
+
+let env.deps.bootstrap.c0.core.arena
+
+let env.deps.bootstrap.c0.core.image
+
+let {pub} shake_queued :=
+  | (b : bytes) (count : u32) (n : u32) : u32 -> (
+      let base := arena.word b layout.at_runtime_end;
+      let _ := shake_visit b base n;
+      let _ := image.link b (arena.word b layout.at_slack) (arena.word b layout.at_largest);
+      let left := shake_index b base count base;
+      let _ := move_code b 0 base base 0 0;
+      let _ := shake_copy b base count base;
+      left
+    )
+
+let {pub} shake_clear :=
+  | (b : bytes) (i : u32) (count : u32) : u32 -> (match i < count with
+      | false -> 0
+      | true -> (
+          let _ := arena.put_word b (layout.live_rows + i) 0;
+          shake_clear b (i + 4) count
+        ))
+
+let {pub} shake_add :=
+  | (b : bytes) (start : u32) (base : u32) (n : u32) : u32 -> (match n with
+      | _ when start < base -> n
+      | _ when 0 < arena.octet b (layout.live_rows + start) -> n
+      | _ -> (
+          let _ := arena.store b (layout.live_rows + start) 1;
+          let _ := arena.put_word b (layout.root_rows + n * 4) start;
+          n + 1
+        ))
+
+let shake_body :=
+  | (b : bytes) (start : u32) (p : u32) (base : u32) (n : u32) : u32 -> (
+      let op := arena.octet b p;
+      (match op with
+        | _ when 3 < op - 12 -> shake_body b start (p + 5) base n
+        | 15 -> (
+            let length := ((p - layout.instruction_rows) / 5) + 1 - start;
+            let kept := (match length < 255 with
+              | true -> length
+              | false -> 255);
+            let _ := arena.store b (layout.live_rows + start) kept;
+            n
+          )
+        | 14 -> shake_call b start p base n
+        | 12 when gives_frame b (p - 5) -> shake_call b start p base n
+        | _ -> shake_body b start (p + 5) base n)
+    )
+
+let shake_call :=
+  | (b : bytes) (start : u32) (p : u32) (base : u32) (n : u32) : u32 -> (let given_at5629 := shake_add b (arena.word b (p + 1)) base n; shake_body b start (p + 5) base given_at5629)
+
+let gives_frame :=
+  | (b : bytes) (p : u32) : bool -> (match arena.octet b p with
+      | 14 when arena.word b (p + 1) = arena.word b layout.at_move -> arena.word b (p - 4) < image.frame_bytes
+      | _ -> false)
+
+let {pub} shake_visit :=
+  | (b : bytes) (base : u32) (n : u32) : u32 -> (match n with
+      | 0 -> 0
+      | _ -> (
+          let first := arena.word b (layout.root_rows + (n - 1) * 4);
+          let taken := 0 - arena.word b (layout.operand_rows + first * 5);
+          let large := (match taken < image.frame_bytes with
+            | true -> arena.put_word b layout.at_largest (image.larger taken (arena.word b layout.at_largest))
+            | false -> 0);
+          let next := shake_body b first (layout.instruction_rows + first * 5) base (n - 1);
+          shake_visit b base next
+        ))
+
+let {pub} function_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+      let kept := arena.octet b (layout.live_rows + i);
+      (match kept with
+        | 0 -> behind_return b i
+        | 255 -> behind_return b (i + 254)
+        | _ -> i + kept)
+    )
+
+let behind_return :=
+  | (b : bytes) (i : u32) : u32 -> (match arena.octet b (layout.instruction_rows + i * 5) with
+      | 15 -> i + 1
+      | _ -> behind_return b (i + 1))
+
+let shake_index :=
+  | (b : bytes) (i : u32) (count : u32) (dst : u32) : u32 -> (match (i = count) with
+      | true -> dst
+      | false -> (
+          let end := function_end b i;
+          (match arena.octet b (layout.live_rows + i) with
+            | 0 -> shake_index b end count dst
+            | _ -> (
+                let _ := arena.put_word b (i * 4) dst;
+                shake_index b end count (dst + end - i)
+              ))
+        ))
+
+let shake_copy :=
+  | (b : bytes) (i : u32) (count : u32) (base : u32) : u32 -> (match (i = count) with
+      | true -> 0
+      | false -> (
+          let end := function_end b i;
+          let moved := (match arena.octet b (layout.live_rows + i) with
+            | 0 -> 0
+            | _ -> move_code b i (end - i) base (i - arena.word b (i * 4)) 0);
+          shake_copy b end count base
+        ))
+
+let move_code :=
+  | (b : bytes) (first : u32) (length : u32) (base : u32) (down : u32) (k : u32) : u32 -> (match (k = length) with
+      | true -> 0
+      | false -> (
+          let p := layout.instruction_rows + (first + k) * 5;
+          let op := arena.octet b p;
+          let arg := arena.word b (p + 1);
+          let value := (match op with
+            | _ when 2 < op - 12 -> arg
+            | _ when arg < base -> arg
+            | _ when arg - first < length -> arg - down
+            | _ -> arena.word b (arg * 4));
+          let _ := arena.store b (p - down * 5) op;
+          let _ := arena.put_word b (p - down * 5 + 1) value;
+          move_code b first length base down (k + 1)
+        ))

@@ -18,9 +18,9 @@ Use `--wasm` for compiler tools and examples alone (`site-boot .work/play-host -
 or `--prepare` to stop after preparing native tools and the site driver.
 
 [The driver](tools/build.lyr) boots the Full tools and packages Playground tools.
-For a site build it uses the [same wide compiler core](tools/wide.files) to build
+For a site build it uses the [same wide compiler core](../lyren/bootstrap/c0/wide.files) to build
 a process binder for the generator, cover renderer and native tests. The lowered
-[probes](tests/probes.lyr) exceed the first binder’s 122,879-byte source limit.
+[probes](tests/probes.lyr) exceed the first binder’s 135,167-byte source limit.
 The driver then joins [the generator](tools/ssg.lyr) with `--full` and
 executes it in the same workspace. This keeps the
 [chapter catalog](core/chapter_catalog.lyr) out of the raw bootstrap while sharing it

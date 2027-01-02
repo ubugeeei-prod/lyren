@@ -42,10 +42,12 @@ These checks do not authenticate the launcher, the provider or checkout sources.
 
 [The first stage](tools/boot_stage.lyr) derives the plain lowerer from source,
 then builds the buffered filter and C0. It requires C0 to reproduce the pinned
-image before building the process binder and Linux linker. Fixed units use
+image before building the process binder and Linux linker. The modules of C0 are full
+Lyren, which nothing can lower at this point, so the first stage takes their
+[S0 in the tree](../lyren/bootstrap/pinned/README.md). Fixed units use
 [the compactor](tools/compact.lyr) and must fit its 256 KiB input and C0's
-122,879-byte source limit after compaction. The binder has 116,311 bytes then. Keep the fixed source lists in
-order and free of multiline strings. [The resolver](tools/first.lyr) then
+135,167-byte source limit after compaction. The binder has 130,992 bytes then. Keep the
+fixed source lists in order and free of multiline strings. [The resolver](tools/first.lyr) then
 joins the builder with its imports. The saved lowerer image is a test oracle
 only.
 

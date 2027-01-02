@@ -26,11 +26,24 @@
 //
 // C0 knows the words of S0 without their sources. Four modules declare them, see
 // words_at, and an import from one of these has nothing to link.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(bytes, get)
+let env.core.(
+  array.(slice),
+  arith.(div, mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
 
-let link_modules : bytes -> u32 :=
+let env.deps.bootstrap.c0.core.(
+  arena.(at_token, is_sum_decl, move_to, octet, put_word, refuse, word),
+  layout.(
+    at_headers, at_main, at_module, last_mark, symbol_end, symbol_rows, token_rows,
+  ),
+  lexer.(intern, skip),
+)
+
+let {pub} link_modules : mut (slice u8) -> u32 / state, diverge :=
   | b -> match word b at_headers with
     | 0 -> 0
     | _ -> (
@@ -38,13 +51,13 @@ let link_modules : bytes -> u32 :=
       let _     := declare_modules b token_rows 0 0 (at_headers - 16);
       let first := open_module b (word b at_headers);
       let root  := link_from b token_rows token_rows first;
-      let _     := save b at_main (main_alias b (word b at_main) root);
+      let _     := put_word b at_main (main_alias b (word b at_main) root);
       clear_links b symbol_rows root
     )
 
 // The entry is what the name main means in the root module. It has a scope
 // or none, but a module has 1 there.
-let main_alias : bytes -> u32 -> u32 -> u32 :=
+let main_alias : ref (slice u8) -> u32 -> u32 -> u32 :=
   | b name root -> match name with
     | 0 -> 0
     | _ when word b (name + 8) = root -> (
@@ -57,12 +70,13 @@ let main_alias : bytes -> u32 -> u32 -> u32 :=
 
 // Give every top-level name its alias. names is the latest alias of the
 // module that p is in, and last the module before it.
-let declare_modules : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let declare_modules :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b p depth names last -> match kind_at b p with
     | 0  -> (
       let module := free_row b symbol_rows symbol_rows;
       let _      := end_module b module names last;
-      save b (module + 16) last
+      put_word b (module + 16) last
     )
     | 40 -> declare_modules b (p + 12) (depth + 1) names last
     | 41 -> declare_modules b (p + 12) (depth - 1) names last
@@ -75,9 +89,10 @@ let declare_modules : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     | _                  -> declare_modules b (p + 12) depth names last
 
 // Read the header at p, and mark its let for link_from.
-let declare_header : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+let declare_header :
+  mut (slice u8) -> u32 -> u32 -> u32 -> (u32, u32, u32) / state, diverge :=
   | b p names last -> (
-    let _    := save b (p + 4) p;
+    let _    := put_word b (p + 4) p;
     let next := match words_at b (word b (p + 20)) with
       | 0 -> path_end b (p + 24)
       | _ -> 0;
@@ -88,9 +103,9 @@ let declare_header : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
         let rest   := path_end b (env + 12);
         let module := path_row b env rest;
         let _      := match word b (module + 8) with
-          | 0 -> save b (module + 8) 1
+          | 0 -> put_word b (module + 8) 1
           | _ -> at_token b (rest - 12) 15;
-        let _ := save b at_module (word b (env + 8));
+        let _ := put_word b at_module (word b (env + 8));
         let _ := end_module b module names last;
         (rest, 0, module)
       )
@@ -107,35 +122,35 @@ let declare_header : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
 // zero. Word k of the lexer has the bit k - 131. The sources of these modules are in
 // lyren/std/core and lyren/bootstrap/c0. The other numbers are the bytes of core.num,
 // core.bool, s0.io and s0.mem, each with a dot behind it.
-let words_at : bytes -> u32 -> u32 :=
+let {pub} words_at : ref (slice u8) -> u32 -> u32 :=
   | b i -> (
     let rest := word b (i + 8);
     match word b (i + 4) with
       | 1701998435 -> match rest with
-        | 1836412462 when get (b, i + 12) = 46            -> 1
-        | 1869570606 when word b (i + 12) % 65536 = 11884 -> 28
-        | _                                               -> 0
-      | 1764634739 when rest % 65536 = 11887      -> 24576
-      | 1831743603 when rest % 16777216 = 3042661 -> 3677698
-      | _                                         -> 0
+        | 1836412462 when octet b (i + 12) = 46               -> 1
+        | 1869570606 when mod (word b (i + 12)) 65536 = 11884 -> 28
+        | _                                                   -> 0
+      | 1764634739 when mod rest 65536 = 11887      -> 24576
+      | 1831743603 when mod rest 16777216 = 3042661 -> 3677698
+      | _                                           -> 0
   )
 
 // Whether the latest alias of a module is a declaration. All those that pass
 // a name on come first.
-let own_alias : bytes -> u32 -> bool :=
+let own_alias : ref (slice u8) -> u32 -> bool :=
   | b names -> match names with
     | 0 -> false
     | _ -> word b (names + 4) < 256
 
 // Give the names of the list at p that has a scope an alias each.
-let pass_on : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let pass_on : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b p from scope names -> match hides scope with
     | true  -> names
     | false -> (
       let known := declare_name b p scope names;
-      let _     := match known = names with
-        | true  -> 0
-        | false -> save b (known + 4) from;
+      let _     := match known with
+        | _ when known = names -> 0
+        | _                    -> put_word b (known + 4) from;
       match word b (p + 12) with
         | 44 -> pass_on b (p + 24) from scope known
         | _  -> known
@@ -147,26 +162,26 @@ let hides : u32 -> bool :=
   | 1718379891 -> true
   | _          -> false
 
-let end_module : bytes -> u32 -> u32 -> u32 -> u32 :=
+let end_module : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b module names last -> (
-    let _ := save b (module + 12) names;
+    let _ := put_word b (module + 12) names;
     let _ := own_names b names module;
-    save b (last + 16) module
+    put_word b (last + 16) module
   )
 
-let own_names : bytes -> u32 -> u32 -> u32 :=
+let own_names : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b alias module -> match alias with
     | 0 -> 0
     | _ -> (
-      let _ := save b (alias + 20) module;
+      let _ := put_word b (alias + 20) module;
       own_names b (word b (alias + 16)) module
     )
 
-let declare : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+let declare : mut (slice u8) -> u32 -> u32 -> u32 -> (u32, u32, u32) / state, diverge :=
   | b p names last -> (
     let scope := scope_word b (word b (p + 8));
     let known := declare_name b (p + 12) scope names;
-    let _     := save b at_cursor p;
+    let _     := move_to b p;
     match is_sum_decl b with
       | true  -> (
         let (rest, all) := declare_variants b (p + 48) 0 scope known;
@@ -176,7 +191,8 @@ let declare : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
   )
 
 // The constructors of a sum stand after its bars outside their payloads.
-let declare_variants : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+let declare_variants :
+  mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | b p depth scope names -> match word b p with
     | 0                 -> (p, names)
     | 40                -> declare_variants b (p + 12) (depth + 1) scope names
@@ -190,7 +206,7 @@ let declare_variants : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
 
 // The parser rejects a keyword where it stands, and so it does the second of
 // two declarations, whose tokens get the same alias.
-let declare_name : bytes -> u32 -> u32 -> u32 -> u32 :=
+let declare_name : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b p scope names -> match last_mark < word b p with
     | false -> names
     | true  -> (
@@ -199,70 +215,69 @@ let declare_name : bytes -> u32 -> u32 -> u32 -> u32 :=
       let start := match prior with
         | 0 -> name
         | _ -> prior;
-      let alias := free_row b start name;
-      let _     := save b alias p;
-      let _     := save b (alias + 4) (word b (name + 4));
-      let _     := save b (alias + 8)  scope;
-      let _     := save b (alias + 12) prior;
-      let _     := save b (alias + 16) names;
-
-      let _ := save b (name + 12) alias;
-      alias
+      match free_row b start name with
+        | 0     -> names
+        | alias -> (
+          let _ := put_word b alias p;
+          let _ := put_word b (alias + 4) (word b (name + 4));
+          let _ := put_word b (alias + 8)  scope;
+          let _ := put_word b (alias + 12) prior;
+          let _ := put_word b (alias + 16) names;
+          put_word b (name + 12) alias
+        )
     )
 
 // No row is freed during declaration. From a name through its latest alias
 // every row is still occupied, even across the end of the table. Resume
 // there, but stop at the original name to report the same row on overflow.
 // For the root, the starting row itself may still be free.
-let free_row : bytes -> u32 -> u32 -> u32 :=
+let free_row : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b row origin -> (
-    let next := match row + 24 = symbol_end with
-      | true  -> symbol_rows
-      | false -> row + 24;
+    let next := match row with
+      | _ when row + 24 = symbol_end -> symbol_rows
+      | _                            -> row + 24;
     match word b (next + 4) with
       | 0 -> next
-      | _ when next = origin -> reject 3 (word b row)
+      | _ when next = origin -> refuse b 3 (word b row)
       | _                    -> free_row b next origin
   )
 
-let {pub} public_header : bytes -> u32 -> bool :=
-  | b at -> scope_word b at % 16777216 = 6452592
+let {pub} public_header : ref (slice u8) -> u32 -> bool / diverge :=
+  | b at -> (
+    let scope := scope_word b at;
+    decide_bool (mod scope 16777216 = 6452592)
+  )
 
 // The first four bytes of the scope after the let at at, or zero.
-let scope_word : bytes -> u32 -> u32 :=
+let scope_word : ref (slice u8) -> u32 -> u32 / diverge :=
   | b at -> (
     let start := skip b (at + 3);
-    match get (b, start) with
+    match octet b start with
       | 123 -> word b (skip b (start + 1))
       | _   -> 0
   )
 
 // Where the name of the closed module starts, after env.module := .
-let module_path : bytes -> u32 -> u32 -> u32 :=
+let module_path : mut (slice u8) -> u32 -> u32 -> u32 / state :=
   | b from next -> (
     let name := word b (from + 36);
     let env  := next + 12;
-    let said := match next = from + 48 with
-      | false -> false
-      | true  -> spells_module b (word b name) (word b (name + 4));
-    match said with
-      | false -> at_token b (from + 36) 10
-      | true  -> match word b env = word b (from + 12) with
-        | false -> at_token b env 10
-        | true  -> match word b (env + 12) with
-          | 46 -> env
-          | _  -> at_token b (env + 12) 10
+    match env with
+      | _ when ¬(next = from + 48) -> at_token b (from + 36) 10
+      | _ when ¬(spells_module b (word b name) (word b (name + 4))) ->
+        at_token b (from + 36) 10
+      | _ when ¬(word b env = word b (from + 12)) -> at_token b env 10
+      | _ when word b (env + 12) = 46             -> env
+      | _                                         -> at_token b (env + 12) 10
   )
 
-let spells_module : bytes -> u32 -> u32 -> bool :=
-  | b start n -> match n with
-    | 6 -> match word b start = 1969516397 with
-      | true  -> get (b, start + 4) + 256 * get (b, start + 5) = 25964
-      | false -> false
-    | _ -> false
+let spells_module : ref (slice u8) -> u32 -> u32 -> bool :=
+  | b start n when n = 6 ∧ word b start = 1969516397 ->
+    decide_bool (octet b (start + 4) + 256 * octet b (start + 5) = 25964)
+  | _ _ _ -> false
 
 // The token after the names and dots of a path.
-let path_end : bytes -> u32 -> u32 :=
+let {pub} path_end : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b p -> match word b p with
     | 46 -> match word b (p + 12) with
       | 40 -> p
@@ -271,7 +286,7 @@ let path_end : bytes -> u32 -> u32 :=
     | _  -> p
 
 // The row of the path from the token env to the last one before end.
-let path_row : bytes -> u32 -> u32 -> u32 :=
+let path_row : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b env end -> (
     let last  := end - 12;
     let start := word b (env + 8);
@@ -279,42 +294,44 @@ let path_row : bytes -> u32 -> u32 -> u32 :=
     intern b start (after - start) (path_hash b start after 1) 0
   )
 
-let path_hash : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b i end hash -> match i = end with
-    | true  -> hash
-    | false -> path_hash b (i + 1) end (hash * 37 + get (b, i))
+let path_hash : ref (slice u8) -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | b i end hash when i < end -> path_hash b (i + 1) end (hash * 37 + octet b i)
+  | _ _ _ hash                -> hash
 
 // Start with a module: its names mean their aliases, which now keep their
 // place in the source.
-let open_module : bytes -> u32 -> u32 :=
+let open_module : mut (slice u8) -> u32 -> u32 / state, diverge :=
   | b module -> open_names b (word b (module + 12)) module
 
-let open_names : bytes -> u32 -> u32 -> u32 :=
+let open_names : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b alias module -> match alias with
     | 0 -> module
     | _ -> (
       let p := word b alias;
-      let _ := save b alias (word b (p + 8));
+      let _ := put_word b alias (word b (p + 8));
       let _ := match own_alias b alias with
         | true  -> map_name b (word b p) module alias
         | false -> 0;
       open_names b (word b (alias + 16)) module
     )
 
-let map_name : bytes -> u32 -> u32 -> u32 -> u32 :=
+let map_name : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
   | b name module meaning -> (
-    let _ := save b (name + 8) module;
-    save b (name + 16) meaning
+    let _ := put_word b (name + 8) module;
+    put_word b (name + 16) meaning
   )
 
 // Move the tokens at from to their place to. The result is the module that
 // the unit ends in.
-let link_from : bytes -> u32 -> u32 -> u32 -> u32 :=
+let link_from : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b from to module -> (
     let _ := move_token b from to;
     match kind_at b from with
       | 0   -> module
-      | 256 -> link_from b (link_name b from to module) (to + 12) module
+      | 256 -> (
+        let next := link_name b from to module;
+        link_from b next (to + 12) module
+      )
       | 128 when word b (from + 4) = from -> (
         let (rest, next) := link_header b from module;
         link_from b rest to next
@@ -323,88 +340,89 @@ let link_from : bytes -> u32 -> u32 -> u32 -> u32 :=
   )
 
 // Both positions start a twelve-byte row, so the rows coincide or are disjoint.
-let move_token : bytes -> u32 -> u32 -> u32 :=
+let move_token : mut (slice u8) -> u32 -> u32 -> u32 / state :=
   | b from to -> (
-    let _ := save b to (word b from);
-    let _ := save b (to + 4) (word b (from + 4));
-    save b (to + 8) (word b (from + 8))
+    let _ := put_word b to (word b from);
+    let _ := put_word b (to + 4) (word b (from + 4));
+    put_word b (to + 8) (word b (from + 8))
   )
 
 // The kind of the token at p. All names have the kind 256 here.
-let kind_at : bytes -> u32 -> u32 :=
-  | b p -> match get (b, p + 2) with
-    | 0 -> get (b, p)
+let kind_at : ref (slice u8) -> u32 -> u32 :=
+  | b p -> match octet b (p + 2) with
+    | 0 -> octet b p
     | _ -> 256
 
 // Give the name moved to to its meaning. The result is the token after it.
-let link_name : bytes -> u32 -> u32 -> u32 -> u32 :=
+let link_name : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b from to module -> (
     let name := word b from;
-    match word b (name + 8) = module with
-      | false -> from + 12
-      | true  -> link_meaning b from to name (word b (name + 16))
+    match name with
+      | _ when word b (name + 8) = module ->
+        link_meaning b from to name (word b (name + 16))
+      | _                                 -> from + 12
   )
 
 // A module stands only before a dot and one of its names. Elsewhere the name can be
 // a local, and without one it is unknown. Before a colon or := the name can be a
 // label, which belongs to a type and not to a module. So the payload keeps the
 // name's own row there.
-let link_meaning : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let link_meaning : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b from to name meaning -> (
-    let closed := word b (meaning + 8) = 1;
+    let closed := decide_bool (word b (meaning + 8) = 1);
     match kind_at b (from + 12) with
       | 58             -> link_label b from to name meaning
       | 139            -> link_label b from to name meaning
       | 46 when closed -> link_member b from to meaning
       | _ when closed  -> from + 12
       | _ -> (
-        let _ := save b to meaning;
+        let _ := put_word b to meaning;
         from + 12
       )
   )
 
-let link_label : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+let link_label : mut (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 / state :=
   | b from to name meaning -> (
-    let _ := save b (to + 4) name;
+    let _ := put_word b (to + 4) name;
     let _ := match word b (meaning + 8) with
       | 1 -> 0
-      | _ -> save b to meaning;
+      | _ -> put_word b to meaning;
     from + 12
   )
 
-let link_member : bytes -> u32 -> u32 -> u32 -> u32 :=
+let link_member : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b from to module -> (
     let place := from + 24;
-    let _     := save b to (offered b place module);
-    let _     := save b (to + 8) (word b (place + 8));
+    let _     := offered b place module |> put_word b to;
+    let _     := put_word b (to + 8) (word b (place + 8));
     from + 36
   )
 
 // What the name at p means in the module. It can be used elsewhere when it
 // has any scope but {self}, which is also the scope of a name without one.
 // Whether the scope reaches the module of p is a question of packages.
-let offered : bytes -> u32 -> u32 -> u32 :=
+let offered : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
   | b p module -> match last_mark < word b p with
     | true  -> follow_alias b p module 255
     | false -> at_token b p 14
 
 // Follow the modules that pass the name on to the one that declares it.
-let follow_alias : bytes -> u32 -> u32 -> u32 -> u32 :=
+let follow_alias : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b p module left -> (
     let alias := alias_in b (word b p) module;
     let scope := match alias with
       | 0 -> 0
       | _ -> word b (alias + 8);
-    match true with
+    match left with
       | _ when hides scope       -> at_token b p 19
       | _ when own_alias b alias -> alias
-      | _ when left = 0          -> at_token b p 19
-      | _                        -> follow_alias b p (word b (alias + 4)) (left - 1)
+      | 0 -> at_token b p 19
+      | _ -> follow_alias b p (word b (alias + 4)) (left - 1)
   )
 
 // The alias in the module of the name at row, or of the one whose alias is
 // there. Zero when the module does not offer it.
-let alias_in : bytes -> u32 -> u32 -> u32 :=
+let alias_in : ref (slice u8) -> u32 -> u32 -> u32 / diverge :=
   | b row module -> (
     let alias := word b (row + 12);
     match alias with
@@ -416,7 +434,7 @@ let alias_in : bytes -> u32 -> u32 -> u32 :=
 // Follow the header at from. The results are the token after it and the
 // module that goes on there. When a header ends the unit, no other module
 // follows the one that it closes.
-let link_header : bytes -> u32 -> u32 -> (u32, u32) :=
+let link_header : mut (slice u8) -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | b from module -> (
     let words := words_at b (word b (from + 20));
     match words with
@@ -424,7 +442,7 @@ let link_header : bytes -> u32 -> u32 -> (u32, u32) :=
       | _ -> (import_words b from (from + 96) words, module)
   )
 
-let link_path : bytes -> u32 -> u32 -> (u32, u32) :=
+let link_path : mut (slice u8) -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | b from module -> (
     let next := path_end b (from + 24);
     match word b next with
@@ -450,7 +468,7 @@ let link_path : bytes -> u32 -> u32 -> (u32, u32) :=
 
 // Check the list of names at p, and return the token after it. These words cannot be
 // passed on, since each has its one module.
-let import_words : bytes -> u32 -> u32 -> u32 -> u32 :=
+let import_words : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b start p words -> (
     let fits := match hides (scope_word b (word b (start + 8))) with
       | true  -> holds_word words (word b p - 131)
@@ -466,15 +484,16 @@ let import_words : bytes -> u32 -> u32 -> u32 -> u32 :=
       | _  -> at_token b (p + 12) 10
   )
 
-let holds_word : u32 -> u32 -> bool :=
+let holds_word : u32 -> u32 -> bool / diverge :=
   | words n -> match words with
     | 0            -> false
-    | _ when n = 0 -> words % 2 = 1
-    | _            -> holds_word (words / 2) (n - 1)
+    | _ when n = 0 -> decide_bool (mod words 2 = 1)
+    | _            -> holds_word (div words 2) (n - 1)
 
-let import_names : bytes -> u32 -> u32 -> u32 -> u32 :=
+let import_names : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | b p path module -> (
-    let _ := import_name b p (offered b p path) module;
+    let meaning := offered b p path;
+    let _       := import_name b p meaning module;
     match word b (p + 12) with
       | 41 -> p + 24
       | 44 -> match word b (p + 24) with
@@ -485,31 +504,27 @@ let import_names : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 // A name has one meaning in a module. The error stands at the declaration
 // when the module also declares the name.
-let import_name : bytes -> u32 -> u32 -> u32 -> u32 :=
+let import_name : mut (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
   | b p meaning module -> (
-    let name := word b p;
-    match word b (name + 8) = module with
-      | false -> map_name b name module meaning
-      | true  -> (
-        let known := word b (name + 16);
-        match word b (known + 20) = module with
-          | true  -> reject 15 (word b known)
-          | false -> at_token b p 15
-      )
+    let name  := word b p;
+    let known := word b (name + 16);
+    match name with
+      | _ when ¬(word b (name + 8) = module) -> map_name b name module meaning
+      | _ when word b (known + 20) = module  -> refuse b 15 (word b known)
+      | _                                    -> at_token b p 15
   )
 
 // The names of the root module stay the names of the unit, for tools that
 // look one up by its spelling: +12 leads from the row to the alias.
-let clear_links : bytes -> u32 -> u32 -> u32 :=
-  | b row root -> match row - symbol_end with
-    | 0 -> 0
-    | _ -> (
-      let alias := match word b (row + 8) = root with
-        | true  -> word b (row + 16)
-        | false -> 0;
-      let _ := save b (row + 8)  0;
-      let _ := save b (row + 12) alias;
-      let _ := save b (row + 16) 0;
-      let _ := save b (row + 20) 0;
-      clear_links b (row + 24) root
-    )
+let clear_links : mut (slice u8) -> u32 -> u32 -> u32 / state, diverge :=
+  | b row root when row < symbol_end -> (
+    let alias := match row with
+      | _ when word b (row + 8) = root -> word b (row + 16)
+      | _                              -> 0;
+    let _ := put_word b (row + 8)  0;
+    let _ := put_word b (row + 12) alias;
+    let _ := put_word b (row + 16) 0;
+    let _ := put_word b (row + 20) 0;
+    clear_links b (row + 24) root
+  )
+  | _ _ _ -> 0

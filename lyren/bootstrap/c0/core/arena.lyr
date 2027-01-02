@@ -1,0 +1,122 @@
+// The state of the compiler. All of it lives in one arena, at the places that layout.lyr
+// names. Offsets and the operands of B0 are little-endian words.
+let env.core.(
+  array.(slice),
+  arith.(mod),
+  bool.(bool, decide_bool, false, true),
+  effect.(state),
+  mem.(mut, ref),
+  num.(u32, u8),
+)
+
+let env.deps.bootstrap.c0.core.(
+  layout.(at_cursor, at_refusal, at_refused, at_stop, no_token),
+)
+
+let null_row := 64
+
+// Zero beyond the arena, so a row can lie anywhere.
+let {pub} octet : ref (slice u8) -> u32 -> u32 :=
+  | b i when i < slice.len b -> u32 b[i]
+  | _ _ -> 0
+
+// A word of four octets, the lowest one first.
+let {pub} word : ref (slice u8) -> u32 -> u32 :=
+  | b at -> match slice.len b with
+    | n when n < 4 -> 0
+    | n when at < n - 3 -> (
+      u32 b[at] | (u32 b[at + 1] << 8) | (u32 b[at + 2] << 16) | (u32 b[at + 3] << 24)
+    )
+    | _                 -> 0
+
+let {pub} store : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b i x when i < slice.len b -> (
+    b[i] := u8 (mod x 256);
+    x
+  )
+  | _ _ x -> x
+
+// Keep a word, and give it back. Nothing goes to row zero, see refuse.
+let {pub} put_word : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b at n -> match slice.len b with
+    | _ when at < null_row -> n
+    | m when m < 4         -> n
+    | m when at < m - 3 -> (
+      b[at] := u8 (n & 255);
+      b[at + 1] := u8 (n >> 8 & 255);
+      b[at + 2] := u8 (n >> 16 & 255);
+      b[at + 3] := u8 (n >> 24);
+      n
+    )
+    | _                 -> n
+
+// Keep the first reason to refuse the unit and the offset that it is about. Nothing can
+// stop a pass here, so it ends as if the unit did: the cursor stands on a token of the
+// kind zero from now on, and at_stop on an octet of zero. The answer zero stands for
+// every name, type and place that is missing. Its row holds zeros as well.
+let {pub} refuse : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b reason place when word b at_refusal = 0 -> (
+    let _ := put_word b at_refusal reason;
+    let _ := put_word b at_refused place;
+    let _ := put_word b at_cursor  no_token;
+    let _ := put_word b at_stop    no_token;
+    clear b null_row
+  )
+  | _ _ _ -> 0
+
+let clear : mut (slice u8) -> u32 -> u32 / state :=
+  | b n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := store b (n - 1) 0;
+      clear b (n - 1)
+    )
+
+let {pub} refused : ref (slice u8) -> bool :=
+  | b -> 0 < word b at_refusal
+
+let {pub} position : ref (slice u8) -> u32 :=
+  | b -> word b at_cursor
+
+let {pub} peek : ref (slice u8) -> u32 :=
+  | b -> word b (position b)
+
+// Go on at token p, which no refused unit does.
+let {pub} move_to : mut (slice u8) -> u32 -> u32 / state :=
+  | b p -> match refused b with
+    | true  -> 0
+    | false -> put_word b at_cursor p
+
+let {pub} take : mut (slice u8) -> u32 / state :=
+  | b -> (
+    let p    := position b;
+    let kind := word b p;
+    let _    := match kind with
+      | 0 -> 0
+      | _ -> put_word b at_cursor (p + 12);
+    kind
+  )
+
+let {pub} expect : mut (slice u8) -> u32 -> u32 / state :=
+  | b want -> match decide_bool (peek b = want) with
+    | true  -> take b
+    | false -> fail b 10
+
+let {pub} fail : mut (slice u8) -> u32 -> u32 / state :=
+  | b reason -> (
+    let p := position b;
+    at_token b p reason
+  )
+
+// Tokens are (kind, literal, byte offset).
+let {pub} at_token : mut (slice u8) -> u32 -> u32 -> u32 / state :=
+  | b p code -> refuse b code (word b (p + 8))
+
+let {pub} is_sum_decl : ref (slice u8) -> bool :=
+  | b when peek b = 128 -> (
+    let p := position b;
+    match word b (p + 24) with
+      | 139 when word b (p + 36) = 40 -> decide_bool (word b (p + 48) = 124)
+      | _                             -> false
+  )
+  | _                   -> false

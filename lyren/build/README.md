@@ -93,7 +93,7 @@ that image with the [compact lowerer](../compiler/backends/native/README.md#comp
 
 The [native workspace replay](../../tests/compiler/workspace/build.lyr) verifies plans,
 reproduces [`compiler.b0`](../bootstrap/c0/core/compiler.b0) byte-for-byte from
-[joined](../../.x/join.sh) core via plain C0, and compares `dev` vs. `release` formatters.
+[joined](../../.x/join.sh) core via the C0 of the plan, and compares `dev` vs. `release` formatters.
 
 ### Building the source trimmer
 
@@ -129,8 +129,8 @@ bytes.
 | `65,536` image instructions (LLVM, Wasm, `lyr profile`) | Error showing instruction count |
 
 `lyr check` and `lyr types` read [one-file units](packages.md#one-file) up to `2,883,583`
-bytes. [Templates](templates/) and [configurations](../compiler/build/) use plain C0
-limits: `122,879` bytes, `33,097` tokens, `4,096` names, `51,136` instructions. See
+bytes. [Configurations](../compiler/build/) have the limits of a target too.
+[Templates](templates/) use plain C0 limits: `135,167` bytes, `37,498` tokens, `2,048` names, `47,872` instructions. See
 [tests/limits.lyr](tests/limits.lyr).
 
 ## Tasks
@@ -314,7 +314,7 @@ stored under `LYREN_HOME` (`lyr toolchain` commands; see [toolchains.md](toolcha
   (also runs on Apple silicon).
 - **Measure**: In a clean copy without `.work` and external `lyr`, run `lyr task check`
   twice (second reports `Reused` for all products while running example/suites), then swap
-  `hi * 65536` to `65536 * hi` in `word` (`lyren/bootstrap/c0/core/lexer.lyr`) — only
+  `arg * 4` to `4 * arg` in `move_code` (`lyren/bootstrap/c0/core/emit.lyr`) — only
   `//bootstrap:compiler` and `//bootstrap:spec` should rebuild with identical stdout.
 
 ## A linker of a profile
