@@ -376,6 +376,8 @@ A [wait](net_waits.lyr) records a descriptor and events, yields and retries
 on readiness. Between polls of `main`, `ppoll` checks all rows, sleeping until
 readiness or the first deadline only if nothing moved. Two alternating tables
 keep 128 results each. Without a row the task retries one millisecond later.
+If a round has more rows than the process may have files, the system refuses the table.
+Each row is then asked for alone, behind a millisecond in a round that may sleep.
 
 Only the task can accept a caller. Cancellation leaves it for the next
 `take_peer` and closes unfinished outgoing connections. A lone task waits in place.

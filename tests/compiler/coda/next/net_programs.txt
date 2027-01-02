@@ -341,3 +341,62 @@ let main :=
     let none := call_peer "127.0.0.1" port;
     (none, call_peer "::1::" 80, call_peer "127.0.0.1" 65536, read_port 99)
   )
+
+=== net_few_files
+//? 0
+//> value ok (12, 12)
+//n 10
+// Twelve tasks wait at one port, as those of read_few_files do for the input. Each of twelve
+// callers is taken, though only a few rows are ready at a time.
+let open_port : ref string -> u32 -> result u32 u32 / net
+
+let read_port : u32 -> result u32 u32 / net
+
+let drop_peer : u32 -> result () u32 / net
+
+let take_peer : u32 -> result u32 u32 / async, net
+
+let call_peer : ref string -> u32 -> result u32 u32 / async, net
+
+let got : result u32 u32 -> u32 / fail u32 :=
+  | ok n  -> n
+  | err n -> fail n
+
+let one : u32 -> u32 / async, fail u32, net :=
+  | port -> (
+    let _ := got (take_peer port) |> drop_peer;
+    1
+  )
+
+let four : u32 -> u32 / async, fail u32, net :=
+  | port -> (
+    let (a, b, c, d) := (
+      join (future (one port), future (one port), future (one port), future (one port))
+    ).await;
+    a + b + c + d
+  )
+
+let all : u32 -> u32 / async, fail u32, net :=
+  | port -> (
+    let (a, b, c) := (
+      join (future (four port), future (four port), future (four port))
+    ).await;
+    a + b + c
+  )
+
+let calls : u32 -> u32 -> u32 -> u32 / async, diverge, fail u32, net :=
+  | port left sum -> match left with
+    | 0 -> sum
+    | _ -> (
+      let _ := got (call_peer "127.0.0.1" port) |> drop_peer;
+      calls port (left - 1) (sum + 1)
+    )
+
+let run : () -> (u32, u32) / async, diverge, fail u32, net :=
+  | () -> (
+    let port := got (open_port "127.0.0.1" 0);
+    (join (future (all port), future (calls (got (read_port port)) 12 0))).await
+  )
+
+let main :=
+  | () -> with attempt (run ())
