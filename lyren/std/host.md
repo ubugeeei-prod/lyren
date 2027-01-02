@@ -171,7 +171,7 @@ variable or a program that has one is an error and starts nothing.
 The two with a path open the file before the program starts. If the input, or the
 directory of the output, is not there, that is `missing` and nothing runs. What goes to a file need not be a text, and `process.output` then
 has an empty `text`. If two of them name an input or an output, the last one counts.
-[filed.lyr](../../tests/stdlib/host/filed.lyr) shows it.
+[filed.lyr](../../tests/stdlib/process/filed.lyr) shows it.
 
 `process.output` waits until the last writer of the
 [completion pipe](../generate/turns.md#programs-beside-the-tasks) has closed it and the
