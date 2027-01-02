@@ -234,6 +234,9 @@ reader takes them.
 - From level 2 on each place has a link to the one before it with the same five bytes
   ([chains.lyr](chains.lyr)). The writer looks at 4 places of such a chain at level 2 and at
   twice as many for each level more, up to 512, and takes the copy that saves most bits.
+  [A search](../../../tests/stdlib/zstd/copy.lyr) with `chains.next` gives a pair.
+  The first part is `some (start, length, source)` or `none`. The second is the first
+  place yet to enter a chain, even when the search found no copy.
 - From level 3 on it waits one place, and from level 6 on two, if the copy there is better.
 - The tables take four bytes for each byte of the data, up to 32 MiB, and up to 256 KiB more.
   They come from `alloc`, so an arena without that room fails with `oom`.
