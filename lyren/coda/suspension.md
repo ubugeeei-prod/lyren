@@ -425,6 +425,7 @@ that is not its own or if one is missing, so a replay that ends well gives the s
 does not look for entries behind its last one. Such a build takes no input of its own:
 `pour_input` is refused, and so are connections and other programs. What else comes from the
 system, such as files and random bytes, is not in the list.
+Neither build has the table of a round, so a task reads a file as a whole behind one turn.
 
 ## 4. Scopes and cancellation
 
