@@ -261,6 +261,10 @@ The table readers `fse.read` and `huffman.read` return `some n` for a complete
 header of `n` bytes. They leave the following bytes for the stream. A truncated
 or invalid header gives `none`. See the [header examples](../../../tests/stdlib/zstd/tables.lyr).
 
+Before a Huffman code has been read, `huffman.stream` and `huffman.streams`
+return `false` and leave the output untouched. An [end marker alone](../../../tests/stdlib/zstd/unset.lyr)
+cannot supply a symbol.
+
 Each step takes a byte, a symbol or a sequence, so a number that is known before bounds the
 steps, and the type of `into` has no `diverge`.
 
