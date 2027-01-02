@@ -118,11 +118,25 @@ Module bindings default to `self` ([binding visibility](../.x/spec/18-interfaces
 
 Scope keywords are contextual (`let pub := ...` leaves `{pub}` as visibility). The following stop as `unsupported visibility` (never rejected): unknown chapter-18 scopes or non-`{self}` scopes outside bindings/import lists; inferred types with private refinements or unfixed parts (`let {pub} v := none`); dependent type binders (`(n : u32) -> array u8 n`) that may shadow declarations; private names inside public sums/records/nominals/`layout`/`refine` (which may seal them). See [inference replay](../../tests/compiler/inference/README.md).
 
+## Selecting a clause by a later input
+
+A top-level function without a signature can distinguish unguarded clauses
+at a [later input](declarations.md#data-types-records-and-overloads).
+Write the same number of typed inputs in each clause. Their type heads must
+agree before the distinguishing input and differ at that position.
+
+In `x |> pick flag`, both clauses can take a `bool` first. The type of
+`x` at the second input then selects the clause. See
+[INF.PIPE.101 and INF.PIPE.106](../.x/tests/inference/pipelines/overloads.lyr)
+for the `u8` and `u32` clauses and the rejection of a `u16`. If the checker
+cannot read the distinguishing head ahead of the call, it reports
+`unsupported clauses`.
+
 ## Not yet
 
 Missing features (often accepted by the parser, producing `unsupported` rather than rejection):
 
-- **Types & generics**: multi-variable effect rows; recursion without [written types](recursion.md#without-a-signature); sums/records over [type constructors](declarations.md#higher-kinds); type parameters on multi-clause functions without patterns, clause values, or non-functions; copy/drop obligations on parameters; abstract types with default evidence; constructor sets as values; candidates splitting after input 1; clauses by pattern untyped by signature or call; numeral patterns on `fin`/floats/loans; build-computed indexes; joining effects in group results or joining arm types (pure arm followed by logging arm is rejected); [refinements](refinements.md) outside integers and [sums](transitions.md); some [open numeral](rules.md) cases.
+- **Types & generics**: multi-variable effect rows; recursion without [written types](recursion.md#without-a-signature); sums/records over [type constructors](declarations.md#higher-kinds); type parameters on multi-clause functions without patterns, clause values, or non-functions; copy/drop obligations on parameters; abstract types with default evidence; constructor sets as values; clauses by pattern untyped by signature or call; numeral patterns on `fin`/floats/loans; build-computed indexes; joining effects in group results or joining arm types (pure arm followed by logging arm is rejected); [refinements](refinements.md) outside integers and [sums](transitions.md); some [open numeral](rules.md) cases.
 - **Data, records & syntax**: labeled/`lazy` payloads; [lazy-input](calls.md#lazy-inputs) functions as values; records holding themselves in line, parameterized records holding loans or cells by declaration; updates on unlabeled-record [labeled products](products.md); positional record arguments; spreads with [unshown labels](products.md#spreads); standalone leading-dot stages or leading-dot inferred from ordinary calls; [extractors](guards.md#extractors) in last arm, nested patterns, or other modules; import-list selections; non-constructor selected names in patterns; multi-module or local binding scopes.
 - **Ownership, effects & concurrency**: group-filter certificates in checker; `cell.get`/`cell.replace` on contents holding loans or functions; `sync` obligation; written future types; kept `attempt` of multiple failure types or unfixed numeral `attempt a`; tasks outside products; provider regions; randomness; usage annotations; linear values in fields/sums/containers/captures/awaits; [destructors](declarations.md#destructors) beyond locals and direct unary calls; kept loans beyond one clause or per-field (results keep loans by type alone, see [loans.md](loans.md)); unexecuted clause values owning futures (loans end unchecked).
 
