@@ -343,10 +343,13 @@ test "$(grep -c '^retry visit=' "$u/16x4.plain")" = 182
 
 Combine each control with the losing futures from
 [MEM.SHARE.632](../../lyren/.x/tests/ownership/sharing/race_captures.lyr).
-Run this block in the same session. The first race releases one token.
+Run this block in the same session. Give the fixtures their own workspace
+so they use the default dialect. Otherwise they inherit S0 from the
+[repository root](../../.config.lyr). The first race releases one token.
 The second releases four in reverse order. Neither losing body should log.
 
 ```bash
+printf '%s\n' 'let env.std.build.(workspace)' 'let {pub} root := workspace ()' > "$u/.config.lyr"
 src=lyren/.x/tests/ownership/sharing/race_captures.lyr
 {
   echo 'let env.core.(bool.(bool, false, true), effect.(attempt, log), mem.(alloc), num.(u32))'
@@ -380,7 +383,7 @@ for name in owners 17x3.owners 17x4.owners; do
   for method in interpret native; do
     result=$u/$name.$method.log
     echo "$name $method"
-    "$lyr" exec --dialect full --"$method" "$u/$name.lyr" > "$result" 2>&1 || { head -15 "$result"; exit 1; }
+    "$lyr" exec --"$method" "$u/$name.lyr" > "$result" 2>&1 || { head -15 "$result"; exit 1; }
     diff -u "$u/$name.expected" "$result"
   done
 done
