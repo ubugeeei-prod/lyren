@@ -86,6 +86,79 @@ darwin_program() {
     darwin_link "$1"
 }
 
+native() {
+    local exe=$work/$1
+    "$tools/bind" | "$tools/link" > "$exe.o"
+    if [[ $host == Darwin-arm64 ]]; then
+        darwin_link "$exe"
+    else
+        mv "$exe.o" "$exe"
+    fi
+    chmod 700 "$exe"
+}
+
+# Keep suite 70's generated programs on the Mac. The Darwin adapters put
+# process calls in front of the runtime and turn the linker's object into
+# an executable, just as they do for the other Darwin replays.
+corpus_tools() {
+    local bin=$tools/workspace-tools name
+    local adapters=(lyren/build/native/records.lyr .x/native_host.lyr .x/test_shell.lyr
+                    tests/compiler/darwin/programs.lyr)
+    bash .x/join.sh "${adapters[@]}" tests/compiler/darwin/linked.lyr | native compact
+    bash .x/join.sh "${adapters[@]}" tests/compiler/darwin/bound_unit.lyr | native c0-wide
+    ln -s "$tools/link" "$work/compact.object"
+    ln -s "$bin/lyr-tools" "$work/compact.helper"
+    ln -s "$tools/bind" "$work/c0-wide.object"
+    {
+        sed '/^let env/d' lyren/compiler/backends/native/process.lyr
+        printf '\nlet env.module := env.deps.compiler.backends.native.process\n'
+    } > "$work/c0-wide.calls"
+    for name in parse:lsp_parse groups:next_groups check:lsp_check settle:lsp_settle \
+                evaluate:next_run observe:next_observe collect:next_collect; do
+        ln -s "$bin/${name#*:}" "$work/soundness-${name%:*}"
+    done
+    # The generator is three filters (native/generator.lyr).
+    ln -s "$bin" "$work/tools"
+    cat > "$work/soundness-generate" <<'GENERATOR'
+#!/bin/bash
+set -eo pipefail
+bin=${0%/*}/tools
+"$bin/next_load" | "$bin/next_generate" | "$bin/next_finish"
+GENERATOR
+    chmod 700 "$work/soundness-generate"
+    "$work/compare" "$work/"
+    mkdir "$work/part"
+}
+
+# The list comes from the same module that the full replay passes to find.
+check_corpora() {
+    local path root
+    bash .x/join.sh --tools "$tools/workspace-tools" --used \
+        tests/compiler/soundness/changed.lyr | native compare
+    "$work/compare" > "$work/roots"
+    while IFS= read -r -d '' path; do
+        [[ $path == *.lyr && -f $path && ! -L $path ]] || continue
+        while IFS= read -r root; do
+            [[ $path == "$root"/* ]] || continue
+            echo "precheck: Darwin suite 70 $path"
+            if "$dry"; then break; fi
+            if [[ ! -d $work/part ]]; then corpus_tools </dev/null; fi
+            : > "$work/part/why"
+            if ! "$work/compare" "$work/part/" "$path" </dev/null; then
+                echo "precheck: suite 70 failed for $path" >&2
+                cat "$work/part/why" >&2
+                echo >&2
+                return 1
+            fi
+            if [[ -s $work/part/why ]]; then
+                cat "$work/part/why" >&2
+                echo >&2
+            fi
+            break
+        done < "$work/roots"
+    done < "$work/paths"
+}
+
 # Suite 86 assembles each text found by graph/found.lyr and checks that
 # disassembly reproduces the original bytes. Link the two tools from the
 # host build only for the first surviving text.
@@ -216,16 +289,6 @@ case $host in
     Linux-x86_64) linux=true ;;
     *) echo "Unsupported precheck host $host" >&2; exit 1 ;;
 esac
-native() {
-    local exe=$work/$1
-    "$tools/bind" | "$tools/link" > "$exe.o"
-    if [[ $host == Darwin-arm64 ]]; then
-        darwin_link "$exe"
-    else
-        mv "$exe.o" "$exe"
-    fi
-    chmod 700 "$exe"
-}
 choose=$work/choose
 bash .x/join.sh --used tests/compiler/precheck.lyr | native choose
 bash .x/ci/precheck_test.sh "$choose"
@@ -246,6 +309,8 @@ echo 'precheck: lint changed sources (suite 7)'
 if ! "$dry"; then
     lint_changes "$tools/workspace-tools/lint" "$work/diagnostics" < "$work/paths"
 fi
+# Check width and declaration order before the larger joins and inventory.
+task precheck
 tr '\0' '\n' < "$work/paths" > "$work/changed"
 check_runners
 check_units
@@ -257,7 +322,6 @@ if selected progress; then
     echo 'precheck: ./x progress --check'
     if ! "$dry"; then ./x progress --check; fi
 fi
-task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do
     case $name in
@@ -292,6 +356,7 @@ darwin=()
 if [[ $host == Darwin-arm64 ]]; then
     echo 'precheck: Darwin build'
     if ! "$dry"; then ./x build --jobs 1; fi
+    if selected 70; then check_corpora; fi
     if selected 86; then
         check_coda_texts .work/dev/coda+graph < "$work/paths"
     fi

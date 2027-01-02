@@ -231,6 +231,16 @@ For suite 55, `coda_machine` checks the return values and traps in the
 shared graph tables and all [machine cases](../../tests/compiler/coda/machine/runs.txt)
 on the AArch64 model. The Linux job also runs the allocator, encoder,
 object file, mutation and generated program tests.
+For suite 70, the Mac runs changed `.lyr` files in `tests/programs` and the
+[other corpora](../../tests/compiler/soundness/corpora.lyr). The
+[comparison](../../tests/compiler/soundness/changed.lyr) uses the same
+evaluator, generator and verdict rules as the Linux suite. A use case
+must give its stated value both ways. For the other corpora a program
+that finishes in the evaluator must agree with its native run or have
+a matching entry in [evaluated.txt](../../tests/compiler/soundness/evaluated.txt).
+An obsolete entry prints a warning. The full corpus and the soundness
+attacks still run on Linux. A change to the compiler alone selects no
+individual program for this Mac comparison.
 When the plan includes [suite 72](../../tests/compiler/places/README.md),
 the Mac builds the same reader as Linux and checks for overlapping memory
 locations in the joined sources before the Darwin replays.
