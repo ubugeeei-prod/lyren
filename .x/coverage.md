@@ -166,7 +166,16 @@ the manifest, linker, native test and WASI suites with this same package.
 A Linux x86-64 boot writes the size, limit and name of each executable to
 `workspace-tools.sizes.tsv`. The first two columns count bytes. The limits in
 [tool_sizes.lyr](tool_sizes.lyr) count KiB. Add a row for a new tool and
-remove it when the tool goes away. A missing tool stops the boot.
+remove it when the tool goes away. Update `tool_count` in the same edit.
+An extra or missing executable stops the boot before it writes the report.
+The [earlier changes](tool_sizes.md) explain the budgets.
+
+The newly packed driver builds the checker from the source and the
+[CI package settings](ci/.config.lyr) staged in the install directory.
+The frame reservation requires direct compilation. The checker reads the
+ELF headers and file sizes without starting a process per tool. Run
+`bash .x/ci/precheck_test.sh --darwin` after a Mac build to exercise the
+same reader on a sample directory, including a name mismatch.
 
 For each tool above its limit the boot prints a warning and continues.
 The job `check` fails and the report shows the same rows. Follow the

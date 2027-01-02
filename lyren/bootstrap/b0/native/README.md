@@ -155,7 +155,7 @@ parts, and each one depends only on what the part before it has made.
 | Part | It stays if |
 | --- | --- |
 | The first programs: C0, the lowerer, the binder and the linker | the seed, the scripts of the boot and the texts of these programs are the same |
-| The packer and the helpers `old_installs`, `task_display` and, on Linux, `tool_sizes` | its text is the same, and the first programs are |
+| The packer and the helpers `old_installs` and `task_display` | its text is the same, and the first programs are |
 | The filters that turn a module of the full dialect into S0 | their texts are the same, and the first programs and the packer are |
 | Coda's programs | the first programs and the packer are the same, and without its passes Coda comes out as before |
 | The text of a tool | no source that it comes from has an edit |
@@ -163,8 +163,13 @@ parts, and each one depends only on what the part before it has made.
 
 So a new comment in Coda builds a part of Coda again, but no tool, since its programs come
 out as before. A change in how Coda translates builds all of them, and so does a new
-packer. No tool depends on a helper. A new limit in
-[tool_sizes.lyr](../../../../.x/tool_sizes.lyr) builds this helper alone.
+packer. No tool depends on a helper.
+
+On Linux the newly installed driver builds
+[the size checker](../../../../.x/tool_sizes.lyr) through direct Coda
+after the packer has finished. The staged source and its CI package
+configuration both participate in reuse. A new limit leaves the packer
+and its tools alone. The checksums include the checker and its report.
 
 An install keeps the text of each unit in `units`, and in `unit_files` the sources and
 lists that [join.sh](../../../../.x/join.sh) has made it from. The launcher takes over each
