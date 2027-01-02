@@ -1,23 +1,40 @@
 // TYP.STR - chapter 49, Normalized views. Use the current text module
 // to observe the spelling and lifetime separately from the inferred
-// signature in INF.TEXT.049–054. The first two use stage-only tags
-// to inspect which alternative nfc chose.
+// signature in INF.TEXT.049–054. The constructors stay in their module. So the
+// first two ask an empty provider which alternative nfc chose: a text in NFC
+// needs no request, and a rewrite fails with oom.
 
 // An input in NFC uses the borrowed alternative. Neither its fullwidth
 // letter nor its ligature changes under canonical normalization.
 let already := (
   id := "TYP.STR.050",
   source := raw """
-    let env.std.(text.(as_str, equal, is_nfc, nfc), text.normal.(unchanged, rewritten))
+    let env.core.(
+      effect.(attempt, fail),
+      failure.(oom),
+      mem.(alloc, arena),
+      result.(err, ok),
+      text.(str),
+    )
+    let env.std.text.(as_str, equal, is_nfc, nfc)
+
+    let size : str -> u32 / alloc, fail oom :=
+      | s -> (
+        let v := nfc s;
+        str.len (as_str v)
+      )
+
+    let rewrites : str -> u32 / alloc, fail oom :=
+      | s -> with alloc (arena 0)
+        match with (attempt oom) (size s) with
+          | ok _  -> 0
+          | err _ -> 1
 
     let main :=
       | () -> (
-        let s     := "Ａﬁ";
-        let v     := nfc s;
-        let facts := (is_nfc (as_str v), equal s (as_str v));
-        match v with
-          | unchanged _ -> (0, facts)
-          | rewritten _ -> (1, facts)
+        let s := "Ａﬁ";
+        let v := nfc s;
+        (rewrites s, (is_nfc (as_str v), equal s (as_str v)))
       )
     """,
   check := (status := pass, checker := next, verdict := accept),
@@ -34,24 +51,34 @@ let already := (
 let canonical := (
   id := "TYP.STR.051",
   source := raw """
-    let env.std.(
-      text.(as_str, canonical_equal, equal, nfc),
-      text.normal.(unchanged, rewritten),
+    let env.core.(
+      effect.(attempt, fail),
+      failure.(oom),
+      mem.(alloc, arena),
+      result.(err, ok),
+      text.(str),
     )
+    let env.std.text.(as_str, canonical_equal, equal, nfc)
+
+    let size : str -> u32 / alloc, fail oom :=
+      | s -> (
+        let v := nfc s;
+        str.len (as_str v)
+      )
+
+    let rewrites : str -> u32 / alloc, fail oom :=
+      | s -> with alloc (arena 0)
+        match with (attempt oom) (size s) with
+          | ok _  -> 0
+          | err _ -> 1
 
     let main :=
       | () -> (
-        let s     := "か\u{3099}";
-        let made  := nfc s;
-        let t     := as_str made;
-        let again := nfc t;
-        let facts := (equal t "が", equal s t, canonical_equal s t);
-        let kept  := match again with
-          | unchanged _ -> 0
-          | rewritten _ -> 1;
-        match made with
-          | unchanged _ -> (0, kept, facts)
-          | rewritten _ -> (1, kept, facts)
+        let s    := "か\u{3099}";
+        let made := nfc s;
+        let t    := as_str made;
+        let kept := rewrites t;
+        (rewrites s, kept, (equal t "が", equal s t, canonical_equal s t))
       )
     """,
   check := (status := pass, checker := next, verdict := accept),
@@ -121,7 +148,8 @@ let source_ends := (
       )
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := escaping_loan,
     at := (line := 8, text := "nfc (string.view s)"),
@@ -172,9 +200,9 @@ let independent := (
   execute := (status := pass, value := "\"é\"", native := pass),
 )
 
-// Full profile refusal. The current stage exposes both constructors,
-// so the is_nfc check actually gives false with either tag. A missing
-// module or an unresolved spelling cannot discharge these claims.
+// The signature of the type publishes its name alone, so no client makes
+// one from a text that nfc has not seen. A missing module or an unresolved
+// spelling cannot discharge these claims.
 let forged_loan := (
   id := "TYP.STR.057",
   source := raw """
@@ -187,7 +215,8 @@ let forged_loan := (
       )
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := private_name,
     at := (line := 1, text := "unchanged"),
@@ -208,7 +237,8 @@ let forged_owner := (
       )
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := private_name,
     at := (line := 2, text := "rewritten"),
