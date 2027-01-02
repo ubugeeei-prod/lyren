@@ -7,8 +7,8 @@ bridge when built from a fresh checkout.
 
 ## What the bootstrap consumes
 
-At `d78928e433`, an Apple silicon boot wrote 95 source lists, including
-installed text and partial units. Of these, 32 required the module
+At `ab1169328b`, an Apple silicon boot wrote 89 source lists, including
+installed text and partial units. Of these, 36 required the module
 bridge. Read the lists from the same boot as the driver. The final
 `full` marker identifies a list with lowered modules. Each preceding
 `full PATH` identifies one such module. Ignore list files and scripts
@@ -28,12 +28,12 @@ actual input and output contract separately.
 
 | Unit | S0 | Lyren | Reads | Writes |
 | --- | ---: | ---: | --- | --- |
-| `lyr` | 118 | 9 | CLI commands, project files and source paths | Dispatches to filters and publishes products |
+| `lyr` | 120 | 9 | CLI commands, project files and source paths | Dispatches to filters and publishes products |
 | `lsp` | 12 | 0 | Editor requests | Protocol replies |
-| `next_module` | 60 | 0 | Checked module | S0 for a joined unit |
-| `next_generate` | 204 | 6 | Checked program | Tables carrying S0 |
-| `next_finish` | 204 | 6 | Generator tables | S0 program |
-| `next_coda` | 393 | 3 | Checked program | Coda |
+| `next_module` | 61 | 0 | Checked module | S0 for a joined unit |
+| `next_generate` | 212 | 7 | Checked program | Tables carrying S0 |
+| `next_finish` | 212 | 7 | Generator tables | S0 program |
+| `next_coda` | 410 | 3 | Checked program | Coda |
 
 See [the packer](../../.x/workspace.lyr), [module lowering](../../.x/join.sh),
 [the generator](../generate/README.md) and [direct lowering](commands.md#native-programs).
@@ -191,11 +191,35 @@ cp "$root/.x/ci/.config.lyr" "$root/.x/tool_sizes.lyr" .
 "$lyr" build --frame-room 256 tool_sizes.lyr --out tool_sizes
 ```
 
-Repeat the unchanged, edited, invalid and restored builds with
-`trim/trim.lyr`, `cover/turns.lyr`, `coverage/hits.lyr`,
-`coverage/output.lyr`, `help/command_names.lyr`, `scaffold/templates.lyr`,
-`fuzz/expressions/main.lyr` and the staged `tool_sizes.lyr`,
-respectively. Check that a refused build preserves the prior binary.
+### File builds and refusals
+
+On Apple silicon at `ab1169328b`, all eight cold builds and comment
+edits reached `next_coda` and produced identical executables for the
+same command. The first seven also matched the installed binaries.
+The size checker here targets the Mac. Linux runs it after packaging.
+
+For each command, start with an empty directory. Repeat unchanged,
+then append a blank line and a comment to the file below. Replace
+the comment with `let broken := )` and finally restore the original.
+Keep the trailing newline in each case. Save the cold executable and
+compare it with the output after **every** invocation.
+
+| Command output | Edited file below `lyren/` unless staged | First N10 |
+| --- | --- | --- |
+| `trim` | `build/trim/trim.lyr` | 521:14 |
+| `help` | `build/help/command_names.lyr` | 47:14 |
+| `scaffold` | `build/scaffold/templates.lyr` | 164:14 |
+| `cover` | `compiler/inspect/cover/turns.lyr` | 31:14 |
+| `coverage` | `compiler/inspect/coverage/hits.lyr` | 471:14 |
+| `mutation` | `compiler/inspect/coverage/output.lyr` | 88:14 |
+| `fuzz_source` | `fuzz/expressions/main.lyr` | 317:14 |
+| `tool_sizes` | Staged `tool_sizes.lyr` | 222:14 |
+
+Unchanged builds and restorations reused the executable. Every refusal
+exited 1 before `next_coda` and preserved the executable. None of these
+40 commands launched `next_module`, `c0_wide` or the S0 generator.
+The [bootstrap inputs](#what-the-bootstrap-consumes) still include S0.
+
 The [stream cases](tests/coverage.lyr) run the installed instrumenter and reporter.
 The profiling tools still use S0 and share its [escape routine](../compiler/inspect/cover/escapes.lyr).
 
@@ -354,6 +378,49 @@ original source. Keep the lowered files for these S0 entry edits.
   subsequent restoration both produced the original joined text via
   `next_module`. The broken declaration stopped all 33 joins in
   `next_groups` with exit status 1 before any call to `next_module`.
+
+### Compare the two image readers
+
+At `ab1169328b` the [Darwin packer](../../.x/darwin_pack.lyr) retained
+89 lists. Set aside the 15 runtime texts. Combine the two helper fragments
+and the checker digest as [tool_source](../../.x/workspace.lyr) does.
+Include the boot texts of `bind` and `link`. This gives 75 joined inputs
+with executables in the package. The seven [direct filters](#filters-built-by-the-installed-driver)
+have no joined input.
+
+Run the following in Bash from that checkout after boot. Each process
+reads its input afresh. Append the edit **after** the join to keep the
+unused declaration pass from removing the broken declaration.
+
+```bash
+set -euo pipefail
+boot=$(dirname "$(cat .work/boot-path)")
+tools=$boot/workspace-tools
+trial=$(mktemp -d "$PWD/.work/images.XXXXXXXX")
+for unit in "$boot"/units/*; do
+  name=${unit##*/}
+  [[ -x "$tools/$name" ]] || continue
+  for reader in "$boot/bind" "$tools/c0_wide"; do
+    out=$trial/$name.${reader##*/}
+    "$reader" < "$unit" > "$out"
+    { cat "$unit"; printf '\n// Local edit.\n'; } | "$reader" | cmp "$out" -
+    status=0
+    { cat "$unit"; printf '\nlet broken := )\n'; } |
+      "$reader" > "$out.error" || status=$?
+    test "$status" = 1
+    grep -q '^E10@' "$out.error"
+    "$reader" < "$unit" | cmp "$out" -
+  done
+  cmp "$trial/$name.bind.error" "$trial/$name.c0_wide.error"
+done
+```
+
+For each reader all 75 edits and restorations reproduced its original
+bytes. Both readers refused every broken text at the same byte offset
+with exit 1. Compare successful outputs **within** a reader. The binder
+also writes a call table. This exercise starts with the packer's texts
+and stops before lifting or linking. It cannot tell which reader ran
+during a cached boot.
 
 ## File commands under `.x`
 
