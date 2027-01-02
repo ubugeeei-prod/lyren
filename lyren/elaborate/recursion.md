@@ -69,7 +69,7 @@ let sum :=
 [interfaces.lyr](interfaces.lyr) initially assumes the written or empty row; if the inferred row differs after numeral settling, [callees.lyr](callees.lyr) re-checks the unit (provisional verdicts from changed rows do not stick; cyclic `attempt` needs an expected error type, else `unsupported recursion`; see [functions.lyr](../.x/tests/evaluation/programs/functions.lyr), [claims.lyr](../.x/tests/evaluation/programs/claims.lyr), [chapter 28](../.x/spec/28-computation.md)). Masks, host ops, parameterless ops, and fixed-address failures survive re-readings; other inferred rows, local regions (a written `state s` of an input is fine), effect variables, function inputs, or loan/arena/function results give `unsupported recursion`.
 
 A single clause, also one that the parse filter joined, may leave types out
-([INF.NAME.646–651](../.x/tests/inference/names/recursive.lyr)):
+([INF.NAME.646–652](../.x/tests/inference/names/recursive.lyr)):
 
 ```lyren full
 let env.core.num.(u32)
@@ -92,7 +92,9 @@ Such a clause has to end, as one with a signature does, unless its result writes
 `/ diverge`. The group filter knows no type, so it takes an input that the clause matches
 against a numeral for unsigned. Once all types are known, [signed_cycles.lyr](signed_cycles.lyr)
 refuses a cycle with [another type there](../../tests/soundness/types/inferred_recursion_signed.lyr).
-A cycle that lacks a proof where an input has no type is `unsupported recursion`.
+A cycle that lacks a proof where the clause computes with an input without a type is
+`unsupported recursion`. An input that is only handed on is no smaller for any type, so
+such a cycle is rejected.
 
 ### Sizes, bounds, and graphs
 
