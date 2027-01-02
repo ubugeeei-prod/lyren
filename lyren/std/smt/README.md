@@ -33,7 +33,9 @@ The graph and tableau keep their storage private. Save `graph.count` before
 adding edges and use `graph.cut` to remove the additions. For bounds, save
 `tableau.mark` and pass it to `tableau.back`. The [rollback example](../../../tests/stdlib/smt/marks.lyr)
 shows both operations. Read a node with `graph.height` and a variable with
-`tableau.value`.
+`tableau.value`. Both give `some 0` for an [initial value](../../../tests/stdlib/smt/values.lyr)
+and `none` outside the graph or tableau. Use `vec.at` for a borrow from a vector
+of cells. The solver's internal reads that assume a known index stay private.
 
 For the four-word entries shared by names, forms and atoms, `cells.hit`
 returns a pair. A hit gives `some index` and the slot. Entry indices start at
