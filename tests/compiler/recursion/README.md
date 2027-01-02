@@ -36,11 +36,10 @@ It also requires each serial from TYP.REC.001 to the count once, each
 legacy id once, and each neighbor to be a scenario. A pending case has
 no source, so nothing runs for it. The checker reads declared sums of at
 most one parameter. It reads payloads with labels and patterns for them, but no
-payload of which a part names an earlier label. Two rows
-stay pending until it reads `lazy` fields, and recursion_prefix until it
-has paths and conversion. The adjacent cases record where each accepted
-group stops today, and the comment above each pending row names one of
-them.
+payload of which a part names an earlier label. The [guard cases](../../../lyren/.x/tests/types/recursion/guards.lyr)
+observe one head of a stream produced by a single function and by two
+mutually recursive functions. Only `recursion_prefix` still needs paths
+and conversion.
 
 After the cases the suite writes a function of 511 locals, each of which
 reads the input behind all the others. The group filter must accept it, and
