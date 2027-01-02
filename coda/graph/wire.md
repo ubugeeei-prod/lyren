@@ -294,7 +294,7 @@ These lines are no verdict about a module:
 
 | Answer | Reason |
 | --- | --- |
-| `unsupported profile` | A module with [F4](roots.md), a [device mapping](#device-mappings) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
+| `unsupported profile` | A module with [F4](roots.md) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, one with a [device mapping](#device-mappings) for each tool but these and `optimize`, and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
 | `unsupported feature` | A feature with a right name that the graph does not have |
 | `unsupported export` | An export for C. The graph has no such form |
 | `unsupported import` | A service for the environment, or a name for WebAssembly with other characters than printable ASCII without `"` and `\` |
@@ -313,9 +313,10 @@ The bits of the header have to be exact: each profile that the module needs and 
 A [mapping](../.x/spec/types.md#22-device-mappings) says where the registers of a device are,
 and `vld` and `vst` are the only accesses to them. [devices.lyr](devices.lyr) has the table,
 [device_code.lyr](device_code.lyr) the cells of the two instructions and
-[device_rules.lyr](device_rules.lyr) their rules in the graph. `verify`, `evaluate`, `coda_asm`
-and `coda_dis` take them. Every other tool ends with `unsupported profile` once the reader has
-found no fault, also if nothing uses the mapping, since it has nowhere to name the device.
+[device_rules.lyr](device_rules.lyr) their rules in the graph. `verify`, `evaluate`, `coda_asm`,
+`coda_dis` and [`optimize`](#in-the-passes) take them. Every other tool ends with
+`unsupported profile` once the reader has found no fault, also if nothing uses the mapping,
+since it has nowhere to name the device.
 
 These faults of a mapping are D8, at the field if one alone is wrong, else at the entry:
 
@@ -329,6 +330,23 @@ These faults of a mapping are D8, at the field if one alone is wrong, else at th
 
 A section without an entry is D4. An access that the mapping does not permit, or whose constant
 offset is outside of it or no multiple of the width, is G7 at the instruction, in dead code too.
+
+### In the passes
+
+The form of both accesses is `words.on_devices`. A device can notice each of them, so every
+pass of `optimize` keeps them all, in their order and with their bytes:
+
+- None goes away, also if nobody reads its value or the next one stores the same. Two alike
+  behind each other stay two.
+- None happens twice or at another time. A pass may copy the code around an access, or join
+  two copies, if every run still makes the same ones.
+- A function with an access is not [quiet](README.md#quiet-calls), so its calls stay too.
+- No load or store of the memory passes an access, as with the
+  [atomic forms](atomics.md#in-the-cells), since a device may reach the memory by itself.
+
+A pass can change the two operands, but never the mapping, the width or the constant offset.
+So what the mapping permits in front of a pass it permits behind it, and the
+[log](memo.md#what-it-remembers) needs no mapping in its keys.
 
 ### In the interpreter
 
