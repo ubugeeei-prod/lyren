@@ -92,7 +92,8 @@ leaves it, where a new text takes its place, and behind the text of a hole such 
 
 A literal is a `string` too and lies in the start data in front of that heap. The drop
 compares the address with both ends of the heap and lets a literal stand. A program that
-joins no text keeps no such drops.
+joins no text keeps no such drops. In a program that is [built apart](split/README.md)
+each object keeps them, since it may hold texts that another object joins.
 
 - [text_parts.lyr](text_parts.lyr) knows all parts of a text before it asks for the room, so
   each byte is written once. A text in a hole, as in `"[${"${a}:${b}"}]"`, adds its parts to
