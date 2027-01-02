@@ -9,8 +9,10 @@ let env.s0.mem.(bytes, get, put)
 let generic_cleanups := 99264
 
 // Minimum captured binding index + 1 that requires cleanup on drop, packed with
-// drop bits * 65536 (1 for log, 3 for log + alloc), or zero. Lies in [99268, 99272).
+// the drop bits in the high half (1 for log, 3 for log + alloc).
 let capture_cleanup_log := 99268
+
+let cleanup_radix       := 65536
 
 // Cleanup state for the current call: low 3 bits hold unnamed lent temporary kind
 // (0 none, 1 log, 3 log + alloc, 4 non-quiet); upper bits (/ 8) hold the drop bits
@@ -74,11 +76,12 @@ let charge_drop : bytes -> u32 -> u32 :=
 let record_capture_cleanup : bytes -> u32 -> u32 -> u32 :=
   | e idx bits -> (
     let cur      := load_word e capture_cleanup_log;
-    let cur_idx  := cur % 65536;
+    let cur_idx  := cur % cleanup_radix;
     let next_idx := match cur_idx - 1 < idx - 1 with
       | true  -> cur_idx
       | false -> idx;
-    store_word e capture_cleanup_log (newer (cur / 65536) bits * 65536 + next_idx)
+    let flags := newer (cur / cleanup_radix) bits;
+    store_word e capture_cleanup_log (flags * cleanup_radix + next_idx)
   )
 
 let widen_open_drop : bytes -> u32 -> u32 -> u32 :=
@@ -99,8 +102,8 @@ let finish_closure_cleanup :
     match own with
       | 0 -> result
       | _ -> (
-        let idx  := own % 65536;
-        let bits := own / 65536;
+        let idx  := own % cleanup_radix;
+        let bits := own / cleanup_radix;
         let _    := match idx - 1 < floor % open_scope with
           | false -> 0
           | true  -> record_capture_cleanup e idx bits;
@@ -233,7 +236,7 @@ let drops_agree : bytes -> u32 -> u32 -> bool :=
   | e left right -> (
     let both  := compared_both_ways e;
     let found := drops_log_flag e right 0;
-    match true with
+    match both with
       | _ when both      -> found = drops_log_flag e left 0
       | _ when found = 0 -> true
       | _ when drop_is_open e left -> (

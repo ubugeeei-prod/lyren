@@ -198,10 +198,10 @@ let clear_reading : bytes -> bytes -> u32 :=
     let _ := match traces e with
       | true  -> clear_words e trace_input traced_size
       | false -> 0;
-    let last  := load_word b 20;
-    let _     := clear_marks b e (last - 20);
+    let last  := load_word b node_cursor;
+    let _     := clear_marks b e (prior_node last);
     let nodes := match syntax_node_base < last with
-      | true  -> (last - syntax_node_base) / 20
+      | true  -> (last - syntax_node_base) / node_width
       | false -> 0;
     let _ := clear_words b spelled_base (spelled_base + nodes * 4);
     clear_words b spelled_heads (spelled_rows + (load_word b spelled_count + 1) * 8)
@@ -218,7 +218,7 @@ let clear_marks : bytes -> bytes -> u32 -> u32 :=
         | _ -> 0;
       let _ := store_word e (mark_row node) 0;
       let _ := mark_meaning e node given;
-      clear_marks b e (node - 20)
+      clear_marks b e (prior_node node)
     )
 
 let check_all : bytes -> bytes -> u32 -> u32 :=
@@ -275,7 +275,11 @@ let read_binders  := 4
 let callee_scope := 1073741824
 
 // When a declaration of a closed group was reached: later than all others.
-let callee_closed := 65535
+let callee_closed   := 65535
+
+let hidden_count_at := 20
+
+let hidden_radix    := 65536
 
 let callee_row : u32 -> u32 :=
   | index -> callee_rows + index * 10
@@ -385,12 +389,12 @@ let put_callee : bytes -> u32 -> u32 -> u32 :=
     | _ -> put_entry w (word * 8 + how)
 
 let put_scope : bytes -> u32 :=
-  | w -> put_entry w (callee_scope + load_word w 20)
+  | w -> put_entry w (callee_scope + load_word w hidden_count_at)
 
 let put_entry : bytes -> u32 -> u32 :=
   | w entry -> (
     let count := load_word w 0;
-    match count + load_word w 20 < callee_room with
+    match count + load_word w hidden_count_at < callee_room with
       | false -> 0
       | true  -> (
         let _ := store_word w (callee_stack + count * 4) entry;
@@ -428,7 +432,7 @@ let read_callee_names : bytes -> bytes -> bytes -> u32 :=
             let _     := match same with
               | false -> lead_back w above low
               | true  -> close_callees w index;
-            match true with
+            match same with
               | _ when opposite same                -> 0
               | _ when elaborate_failed e           -> 0
               | _ when last = index                 -> check_declaration b e index
@@ -523,12 +527,13 @@ let names_local : bytes -> u32 -> bool :=
 let hide_callee : bytes -> u32 -> u32 :=
   | w index -> (
     let cell  := callee_row index + 8;
-    let count := load_word w 20;
+    let count := load_word w hidden_count_at;
     match count + load_word w 0 < callee_room with
       | false -> 0
       | true  -> (
-        let _ := store_word w (hidden_callee count) (index * 65536 + load_half w cell);
-        let _ := store_word w 20 (count + 1);
+        let hidden := index * hidden_radix + load_half w cell;
+        let _      := store_word w (hidden_callee count) hidden;
+        let _      := store_word w hidden_count_at (count + 1);
         store_half w cell (reader_order w)
       )
   )
@@ -537,14 +542,14 @@ let hide_callee : bytes -> u32 -> u32 :=
 // gets back what it had.
 let close_scope : bytes -> u32 -> u32 :=
   | w before -> (
-    let count := load_word w 20;
+    let count := load_word w hidden_count_at;
     match before < count with
       | false -> 0
       | true  -> (
         let hidden := load_word w (hidden_callee (count - 1));
-        let cell   := callee_row (hidden / 65536) + 8;
-        let _      := store_half w cell (hidden % 65536);
-        let _      := store_word w 20 (count - 1);
+        let cell   := callee_row (hidden / hidden_radix) + 8;
+        let _      := store_half w cell (hidden % hidden_radix);
+        let _      := store_word w hidden_count_at (count - 1);
         close_scope w before
       )
   )
@@ -580,7 +585,7 @@ let elaborate_unit : bytes -> bytes -> u32 -> bytes -> bytes -> u32 :=
       | _ when opposite (syntax_complete b) -> refuse_recovered b e root
       | _ when node_detail b root = 0       -> unsupported e missing_expression 0
       | _ -> (
-        let _ := part_evidence b e (load_word b 20 - 20);
+        let _ := part_evidence b e (prior_node (load_word b node_cursor));
         let _ := collect_declarations b e (first_child b root);
         let _ := import_schemes b e imports 0 0;
         let _ := collect_constructors b e 0 (declaration_count e);
