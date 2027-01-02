@@ -280,12 +280,12 @@ At 320 px, verify profile links wrap and biographies span full width below the a
   linter, locator, diagnostics, listing, symbols, and tokens, compiling Playground Wasm
   tools through Coda (`lift` -> `optimize` -> `compile`). [motion.lyr](core/motion.lyr)
   encodes five little-endian words per frame in the [generator's](tools/ssg.lyr)
-  buffer. [motion_spec.lyr](tests/motion_spec.lyr) checks the 1010-byte
-  `public/content/motion.bin` for endpoints, range and monotonicity across all
-  five tracks. [bindings.lyr](ui/bindings.lyr)
-  uses [browser.lyr](../lyren/std/web/browser.lyr) to emit `public/bindings.js`; JS
-  handles browser APIs, graphics, DOM events, downloads, and worker lifetime (see
-  [DESIGN.md](DESIGN.md)).
+  buffer. The [frame tests](tests/frames.lyr) read the published 1010-byte
+  `public/content/motion.bin`. An [independent decoder](tests/content/motion_spec.lyr)
+  checks the endpoints, midpoint, range and monotonicity of all five tracks.
+  [bindings.lyr](ui/bindings.lyr) uses [browser.lyr](../lyren/std/web/browser.lyr)
+  to emit `public/bindings.js`. JS handles browser APIs, graphics, DOM events,
+  downloads and worker lifetime (see [DESIGN.md](DESIGN.md)).
 - Full-dialect browser checking, running, and formatting execute `lyr check` and
   `lyr run --interpret` Wasm filters. [jobs.lyr](core/jobs.lyr) selects each
   step in Full, including staging before a check or a run. The S0 adapters

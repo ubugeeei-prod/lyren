@@ -1,0 +1,77 @@
+// Read the published bytes independently of the encoder, as the cover does.
+let env.core.(
+  array.(slice),
+  mem.(ref),
+  num.(u8, u32),
+  text.(str),
+)
+
+let {pub} verdict := (
+  | valid
+  | invalid (slice u8)
+)
+
+let track := (
+  | aperture
+  | camera
+  | constellation
+  | launch
+  | separation
+)
+
+let stride : u32 := 10
+
+let frame_count : u32 := 101
+
+let {pub} table_bytes : u32 := frame_count * stride
+
+let peak : u32 := 1000
+
+let last_frame : u32 := 100
+
+let middle_frame : u32 := 50
+
+let byte_bits : u32 := 8
+
+let {pub} check : ref (slice u8) -> u32 -> verdict :=
+  | data count when count = table_bytes ∧ count ≤ slice.len data ->
+    valid
+      |> verify data aperture
+      |> verify data camera
+      |> verify data constellation
+      |> verify data launch
+      |> verify data separation
+  | _ _ -> invalid (str.bytes "wrong count")
+
+let verify : ref (slice u8) -> track -> verdict -> verdict :=
+  | _ _ (invalid reason) -> invalid reason
+  | data channel valid   -> (
+    let (offset, midpoint) := layout channel;
+    samples data offset midpoint 0 0
+  )
+
+// Byte offset and sample at 1600 ms from the original stream. Swapping
+// whole tracks preserves both endpoints and each track's monotonicity.
+let layout : track -> (u32, u32) :=
+  | aperture      -> (0, 525)
+  | camera        -> (2, 500)
+  | constellation -> (4, 130)
+  | launch        -> (6, 1000)
+  | separation    -> (8, 500)
+
+let samples : ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> verdict :=
+  | data i midpoint frame last
+    when frame ≤ 100 ∧ i < slice.len data ∧ i + 1 < slice.len data -> (
+      let value := u32 data[i] + (u32 data[i + 1] << byte_bits);
+      match frame with
+        | _ when value < last -> invalid (str.bytes "reversed track")
+        | _ when peak < value -> invalid (str.bytes "overshoot")
+        | 0 when ¬(value = 0) -> invalid (str.bytes "wrong opening")
+        | _ when frame = middle_frame ∧ ¬(value = midpoint) ->
+          invalid (str.bytes "wrong midpoint")
+        | _ when frame = last_frame ∧ ¬(value = peak) ->
+          invalid (str.bytes "wrong ending")
+        | _ when frame = last_frame -> valid
+        | _ -> samples data (i + stride) midpoint (frame + 1) value
+    )
+  | _ _ _ _ _ -> invalid (str.bytes "wrong count")
