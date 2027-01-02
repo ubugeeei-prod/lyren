@@ -11,6 +11,20 @@ let env.package.build.host.(
   host_refuse, host_text, refuse_field, row, same,
 )
 
+let duplicate_package := 6
+
+let invalid_field     := 5
+
+let at_sign           := 64
+
+let hyphen            := 45
+
+let path_separator    := 47
+
+let encoded_slash     := 43
+
+let line_feed         := 10
+
 // The name of a package is also unique among the members.
 let {pub} checked_fetched : [member] -> [git] -> u32 :=
   | members packages -> match packages with
@@ -19,7 +33,7 @@ let {pub} checked_fetched : [member] -> [git] -> u32 :=
       let git (name := name, repository := place, path := path, commit := id) := item;
       let _ := checked_name name;
       let _ := match name_taken members rest name with
-        | same      -> host_refuse 6
+        | same      -> host_refuse duplicate_package
         | different -> 0;
       let _ := checked_repository place;
       let _ := checked_folder path;
@@ -42,12 +56,17 @@ let name_taken : [member] -> [git] -> bytes -> comparison :=
 // https URL cannot hold a user or a password, since the lock records it.
 let checked_repository : bytes -> u32 :=
   | text -> (
-    let _ := checked_path text;
-    match true with
-      | _ when begins text "https://" 0 -> no_byte text 64 8
-      | _ when begins text "ssh://" 0   -> named_from text 6
-      | _ when begins text "file:///" 0 -> named_from text 8
-      | _                               -> refuse_field 5 text
+    let _     := checked_path text;
+    let https := "https://";
+    let ssh   := "ssh://";
+    let file  := "file:///";
+    match begins text https 0 with
+      | true  -> no_byte text at_sign (size https)
+      | false -> match begins text ssh 0 with
+        | true  -> named_from text (size ssh)
+        | false -> match begins text file 0 with
+          | true  -> named_from text (size file)
+          | false -> refuse_field invalid_field text
   )
 
 let begins : bytes -> bytes -> u32 -> bool :=
@@ -60,9 +79,9 @@ let begins : bytes -> bytes -> u32 -> bool :=
 // Something follows the scheme. An option cannot stand in place of the host.
 let named_from : bytes -> u32 -> u32 :=
   | text i -> match size text - i with
-    | 0 -> refuse_field 5 text
-    | _ when get (text, i) = 45 -> refuse_field 5 text
-    | _                         -> 0
+    | 0 -> refuse_field invalid_field text
+    | _ when get (text, i) = hyphen -> refuse_field invalid_field text
+    | _                             -> 0
 
 let no_byte : bytes -> u32 -> u32 -> u32 :=
   | text byte start -> (
@@ -73,7 +92,7 @@ let no_byte : bytes -> u32 -> u32 -> u32 :=
 let bytes_without : bytes -> u32 -> u32 -> u32 :=
   | text byte i -> match size text - i with
     | 0 -> 0
-    | _ when get (text, i) = byte -> refuse_field 5 text
+    | _ when get (text, i) = byte -> refuse_field invalid_field text
     | _                           -> bytes_without text byte (i + 1)
 
 // A + stands for each slash in the name of the directory.
@@ -82,23 +101,35 @@ let checked_folder : bytes -> u32 :=
     | same -> 0
     | different -> (
       let _ := checked_place path;
-      bytes_without path 43 0
+      bytes_without path encoded_slash 0
     )
 
 // The whole name of a commit in a repository of SHA-1 or of SHA-256.
+let sha1_digits   := 40
+
+let sha256_digits := 64
+
 let checked_commit : bytes -> u32 :=
   | text -> match size text with
-    | 40 -> hex_from text 0
-    | 64 -> hex_from text 0
-    | _  -> refuse_field 5 text
+    | n when n = sha1_digits   -> hex_from text 0
+    | n when n = sha256_digits -> hex_from text 0
+    | _                        -> refuse_field invalid_field text
+
+let decimal_start    := 48
+
+let decimal_count    := 10
+
+let hex_letter_start := 97
+
+let hex_letter_count := 6
 
 let hex_from : bytes -> u32 -> u32 :=
   | text i -> match size text - i with
     | 0 -> 0
     | _ -> match get (text, i) with
-      | x when x - 48 < 10 -> hex_from text (i + 1)
-      | x when x - 97 < 6  -> hex_from text (i + 1)
-      | _                  -> refuse_field 5 text
+      | x when x - decimal_start    < decimal_count    -> hex_from text (i + 1)
+      | x when x - hex_letter_start < hex_letter_count -> hex_from text (i + 1)
+      | _ -> refuse_field invalid_field text
 
 let {pub} fetched_rows : [git] -> u32 :=
   | packages -> match packages with
@@ -111,8 +142,8 @@ let {pub} fetched_rows : [git] -> u32 :=
       let _ := host_text id;
       let _ := match compare_text path "." with
         | same      -> 0
-        | different -> folder_from path 0 (write 43);
-      let _ := write 10;
+        | different -> folder_from path 0 (write encoded_slash);
+      let _ := write line_feed;
       let _ := row "git" [name, place, id, path];
       fetched_rows rest
     )
@@ -121,5 +152,5 @@ let folder_from : bytes -> u32 -> u32 -> u32 :=
   | path i _ -> match size path - i with
     | 0 -> 0
     | _ -> match get (path, i) with
-      | 47 -> folder_from path (i + 1) (write 43)
-      | x  -> folder_from path (i + 1) (write x)
+      | x when x = path_separator -> folder_from path (i + 1) (write encoded_slash)
+      | x -> folder_from path (i + 1) (write x)

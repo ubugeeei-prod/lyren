@@ -24,42 +24,52 @@ let library_rows : u32 -> bytes -> u32 -> u32 -> u32 :=
     )
 
 let stays_home : bytes -> u32 -> bool :=
-  | rows i -> match true with
-    | _ when column_is rows i "binary"   -> true
-    | _ when column_is rows i "suite"    -> true
-    | _ when column_is rows i "generate" -> true
-    | _                                  -> false
+  | rows i -> match column_is rows i "binary" with
+    | true  -> true
+    | false -> match column_is rows i "suite" with
+      | true  -> true
+      | false -> column_is rows i "generate"
 
 // Where the rows end that say more about the target in front of i.
 let past_target : bytes -> u32 -> u32 :=
-  | rows i -> match true with
-    | _ when column_is rows i "depends" -> past_target rows (line_end rows i + 1)
-    | _ when column_is rows i "expects" -> past_target rows (line_end rows i + 1)
-    | _ when column_is rows i "input"   -> past_target rows (line_end rows i + 1)
-    | _                                 -> i
+  | rows i -> match target_detail rows i with
+    | true  -> past_target rows (line_end rows i + 1)
+    | false -> i
+
+let target_detail : bytes -> u32 -> bool :=
+  | rows i -> match column_is rows i "depends" with
+    | true  -> true
+    | false -> match column_is rows i "expects" with
+      | true  -> true
+      | false -> column_is rows i "input"
+
+let missing_member   := 4294967294
+
+let member_separator := 47
 
 // Report a member path the walk could not open. ENOENT names the missing
 // module, or the command that gets its package. Any other failure, including an
 // unusable or overlong path or one entering a development scope, is a path error.
 let rejected_member : bytes -> u32 -> u32 -> u32 -> bytes -> u32 :=
-  | b first member fd leaf -> match fd with
-    | 4294967294 when unfetched b first (stop b first) member -> (
-      let advice := literal " is not here yet. Run lyr pkg fetch.";
-      fatal 0 0 (cat (literal "Package ") (column b first) advice)
-    )
-    | 4294967294 -> (
-      let input := append member (literal leaf);
-      fatal 0 0 (append (literal "Missing package configuration: ") input)
-    )
-    | _          -> invalid_workspace_path 0
+  | b first member fd leaf -> match fd = missing_member with
+    | false -> invalid_workspace_path 0
+    | true  -> match unfetched b first (stop b first) member with
+      | true  -> (
+        let advice := literal " is not here yet. Run lyr pkg fetch.";
+        fatal 0 0 (cat (literal "Package ") (column b first) advice)
+      )
+      | false -> (
+        let input := append member (literal leaf);
+        fatal 0 0 (append (literal "Missing package configuration: ") input)
+      )
 
 // A package comes as a whole, so only one without a directory can still come. One with
 // a slash in its name is nested in another, which is here.
 let unfetched : bytes -> u32 -> u32 -> u32 -> bool :=
   | b i end member -> match i = end with
-    | false -> match get (b, i) with
-      | 47 -> false
-      | _  -> unfetched b (i + 1) end member
+    | false -> match get (b, i) = member_separator with
+      | true  -> false
+      | false -> unfetched b (i + 1) end member
     | true  -> match is_fetched b (end + 1) with
       | true  -> standing_kind member = 0
       | false -> false
