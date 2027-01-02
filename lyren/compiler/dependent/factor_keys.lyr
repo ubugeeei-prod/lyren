@@ -55,37 +55,46 @@ let by_lists : bytes -> u32 -> u32 -> bool :=
       | false -> by_removal b x y
     | false -> by_removal b x y
 
-let tally_result := (
-  | uncounted
-  | remainder u32
+let factor_list := (
+  | unavailable
+  | remainder [u32]
 )
 
+// Bound both the nesting while keeping factors in source order and the
+// number of conversions required to match them.
+let other_limit := 16
+
 // Compare the remaining calls or projections only after the last table
-// read. Conversion can overwrite the table. Zero means no such factor.
+// read. Conversion can overwrite the table.
 let compare_counts : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b x y table end -> match tally b x table end left_count 0 with
-    | uncounted   -> by_lists b x y
-    | remainder p -> match tally b y table end right_count 0 with
-      | uncounted   -> by_lists b x y
+  | b x y table end -> match tally b x table end left_count other_limit with
+    | unavailable -> by_lists b x y
+    | remainder p -> match tally b y table end right_count other_limit with
+      | unavailable -> by_lists b x y
       | remainder q -> match balanced b table end with
-        | true  -> convertible b p q
+        | true  -> same_others b p q
         | false -> false
 
-// degree checked that both chains descend to a final factor.
-let tally : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> tally_result :=
-  | b p table end side other -> match tag_of b p with
-    | 0    -> remainder other
+// degree checked both chains. Only nonvariables need a pending call.
+let tally : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> factor_list :=
+  | b p table end side room -> match tag_of b p with
+    | 0    -> remainder []
     | kind -> (
       let (v, rest) := match kind = product_tag with
         | true  -> (first b p, second b p)
         | false -> (p, 0);
       match tag_of b v with
         | t when t = variable_tag -> match increment b v table end side with
-          | true  -> tally b rest table end side other
-          | false -> uncounted
-        | _ when other = 0 -> tally b rest table end side v
-        | _                -> uncounted
+          | true  -> tally b rest table end side room
+          | false -> unavailable
+        | _ when room = 0 -> unavailable
+        | _               -> kept_factor v (tally b rest table end side (room - 1))
     )
+
+let kept_factor : u32 -> factor_list -> factor_list :=
+  | v factors -> match factors with
+    | unavailable    -> unavailable
+    | remainder rest -> remainder [v, ..rest]
 
 let increment : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b v at end side -> match at = end with
@@ -110,6 +119,24 @@ let balanced : bytes -> u32 -> u32 -> bool :=
       | _ -> match load32 b (at + left_count) = load32 b (at + right_count) with
         | true  -> balanced b (at + slot_bytes) end
         | false -> false
+
+// Remove the first convertible copy as in by_removal. Keep the short
+// lists outside the arena so no temporary product can exhaust it.
+let same_others : bytes -> [u32] -> [u32] -> bool :=
+  | b xs ys -> match xs with
+    | [] -> match ys with
+      | []       -> true
+      | [_, .._] -> false
+    | [x, ..rest] -> match take_factor b x ys with
+      | unavailable    -> false
+      | remainder next -> same_others b rest next
+
+let take_factor : bytes -> u32 -> [u32] -> factor_list :=
+  | b x ys -> match ys with
+    | [] -> unavailable
+    | [y, ..rest] -> match convertible b x y with
+      | true  -> remainder rest
+      | false -> kept_factor y (take_factor b x rest)
 
 // Consume each occurrence once, independent of factor order.
 let {super} product_root : bytes -> u32 -> u32 :=

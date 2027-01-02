@@ -298,9 +298,12 @@ to `f (x+x)` and require E38 at both proofs. Run the same four checks
 with 2,000 alternating pairs on the left and grouped powers on the right,
 then exchange the factor lists and check both proofs and both refusals again.
 Also exchange two alternating blocks, 1,000 pairs each of `x*y` and
-`a*b`, so neither side starts with a repeated factor. At 16 and 17
+`a*b`, so neither side starts with a repeated factor. Repeat with
+`f x` after the left blocks and before the right blocks. At 16 and 17
 distinct variables, move the call to the front and check that changing
-one variable still breaks equality at the same degree.
+one variable still breaks equality at the same degree. At 16 and 17
+calls, exchange their order and reject a changed multiplicity even
+when the same two calls still occur on both sides.
 
 Join each standalone benchmark after the core. The [identity probe](../../../lyren/compiler/dependent/tests/identity_bench.lyr)
 checks a 200-row form 10,000 times and rejects a difference of one.

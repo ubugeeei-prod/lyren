@@ -437,14 +437,16 @@ factors first. Fresh variables convert only to themselves. For at least
 [count variables](factor_keys.lyr) in 192 bytes beyond the arena cursor.
 Each of 16 slots holds a record identity and its left and right counts.
 The lists descend through older records, so neither count can overflow.
-Check all occupied slots for equal counts. Each side can have one
-other factor. Compare those factors by conversion after the last
-table read because conversion can allocate. This takes linear work
-apart from that conversion, even for `(x*y)^n*(a*b)^n*f (x+y)` against
-`(a*b)^n*(x*y)^n*f (y+x)`.
+Check all occupied slots for equal counts. Keep up to 16 other factors
+per side in source order outside the arena. After the last table read,
+remove the first convertible right copy for each left factor and require
+both lists to end together. Conversion can allocate, so the table must
+be dead by then. The walk makes at most 16 pending calls per list and
+16 × 17 / 2 conversion attempts. The variable work stays linear even for
+`(x*y)^n*(a*b)^n*f x*f (x+y)` against `f x*(a*b)^n*(x*y)^n*f (y+x)`.
 
 For short lists, insufficient space, a seventeenth variable or a
-second nonvariable on either side, compare the original lists. If both
+seventeenth nonvariable on either side, compare the original lists. If both
 contain only fresh variables, use the same counts as an index probe.
 Comparing `x^n*y^n` with `y^n*x^n` still takes linear work and no new
 arena records. Otherwise [remove the first
