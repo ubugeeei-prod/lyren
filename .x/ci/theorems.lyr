@@ -34,7 +34,7 @@ let main : () -> exit / async, fs.read, io, process, alloc, fail oom :=
     | (_, err _) -> refused "Cannot read ${table}"
     | (ok lyr, ok rows) -> match controls () with
       | true  -> audit "${text.trim (string.view lyr)}" (string.view rows)
-      | false -> refused "The assumption controls failed"
+      | false -> refused "The theorem audit controls failed"
 
 let refused : ref string -> exit / io, alloc, fail oom :=
   | why -> (
@@ -73,9 +73,44 @@ let compare : str -> str -> exit / async, fs.read, process, io, alloc, fail oom 
     match ledger with
       | err why -> refused "${json.message why}"
       | ok doc  -> match (json.member "schema" doc, json.member "claims" doc) with
-        | (some (whole 1), some (items claims)) -> validate audit doc claims
+        | (some (whole 1), some (items claims)) -> match reviewed doc with
+          | true  -> validate audit doc claims
+          | false -> refused "Check the scope and rules of the octet fragment"
         | _ -> refused "Expected schema 1 and its claims"
   )
+
+// The report and the ledger have the same boundary. Extending the model
+// requires reviewing its exclusions as well as the claims that use it.
+let features :
+  str := "closed terms, octets, Booleans, wrapping addition, conditional choice"
+
+let excludes :
+  str :=
+  "variables, general recursion, effects, foreign calls, source elaboration, code generation"
+
+let rules : str := "typed, step, runs, value, infer, meaning"
+
+let transparency :
+  str := "Respect opaque definitions in the dependent module and its imports."
+
+let reviewed : ref json -> bool / alloc, fail oom :=
+  | doc -> match json.find "/fragments/octets" doc with
+    | some model
+      when field "model" model = source
+        ∧ field "universe" model = "type 0"
+        ∧ field "transparency" model = transparency -> (
+          let included := listed model "features" features;
+          let omitted  := listed model "excludes" excludes;
+          match (included, omitted, listed model "rules" rules) with
+            | (true, true, true) -> true
+            | _                  -> false
+        )
+    | _ -> false
+
+let listed : ref json -> str -> str -> bool / alloc, fail oom :=
+  | doc key expected -> match json.member key doc with
+    | some (items names) -> same_names (text.parts ", " expected) names
+    | _                  -> false
 
 let numbers : str := "lyren/std/proof/numbers.lyr"
 
@@ -202,6 +237,9 @@ let report : str -> ref json -> ref (list json) -> exit / io, alloc, fail oom :=
           let _ := print "octets: ${n} declarations without assumptions\n";
           let _ :=
             print "octets: ${count} conditional proofs, trusted base ${trusted}\n";
+          let _ := print "octets: ${features}\n";
+          let _ := print "Excluded: ${excludes}\n";
+          let _ := print "Rules: ${rules}\n";
           let _ := print "Independent certificates: none\n";
           success
         )
@@ -210,16 +248,31 @@ let report : str -> ref json -> ref (list json) -> exit / io, alloc, fail oom :=
     | _ -> refused "Missing or malformed declarations or unapproved assumptions"
 
 // Keep both columns significant even on a tree with no admitted axioms.
-let controls : () -> bool :=
+let controls : () -> bool / alloc, fail oom :=
   | () -> match declaration (some 0) "root.test\ttype 0\t-\t-" with
     | some 1 -> (
       let axiom  := declaration (some 0) "root.test\ttype 0\troot.admit\t-";
       let schema := declaration (some 0) "root.test\ttype 0\t-\troot.rule";
       match (axiom, schema) with
-        | (none, none) -> true
+        | (none, none) -> scope_controls ()
         | _            -> false
     )
     | _      -> false
+
+// A subset, an extension and an entry hiding two names must all fail.
+let scope_controls : () -> bool / alloc, fail oom :=
+  | () -> (
+    let names := cons (json.text "typed", cons (json.text "step", nil));
+    let model := json.members (cons (("rules", items names), nil));
+    let both  := listed model "rules" "typed, step";
+    let less  := listed model "rules" "typed";
+    let more  := listed model "rules" "typed, step, value";
+    let pair  := items (cons (json.text "typed, step", nil));
+    let one   := json.members (cons (("rules", pair), nil));
+    match (both, less, more, listed one "rules" "typed, step") with
+      | (true, false, false, false) -> true
+      | _                           -> false
+  )
 
 let declaration : option u32 -> str -> option u32 :=
   | none _ -> none
@@ -230,9 +283,17 @@ let declaration : option u32 -> str -> option u32 :=
     | _                                       -> none
 
 let trusted_checker : ref json -> bool :=
-  | checker -> match json.member "independent" checker with
-    | some (json.flag false) when field "trusted_base" checker = trusted -> true
-    | _                                                                  -> false
+  | checker ->
+    match (json.member "independent" checker, json.member "command" checker) with
+      | (some (json.flag false), some (items args))
+        when field "trusted_base" checker = trusted -> invocation args
+      | _ -> false
+
+let invocation : ref (list json) -> bool :=
+  | cons (json.text bin, cons (json.text action, args))
+    when string.view bin = "lyr" ∧ string.view action = "check" ->
+      pair "--dependent" source args
+  | _ -> false
 
 let field : str -> ref json -> str :=
   | key doc -> match json.member key doc with
@@ -242,11 +303,11 @@ let field : str -> ref json -> str :=
 // The mapping to review alongside chapter 41. A rule that is merely a
 // declaration of the model cannot replace one of the required premises.
 let mappings := raw """
-  reconstructed typed infer
-  evaluates typed step runs value
-  inferred_run typed step runs value infer
-  same_result step runs meaning
-  agreement typed step runs value infer meaning
+  reconstructed declarative_typing typed infer
+  evaluates termination typed step runs value
+  inferred_run termination typed step runs value infer
+  same_result semantic_validity step runs meaning
+  agreement semantic_validity typed step runs value infer meaning
   """
 
 let coverage : str -> ref (list json) -> option u32 / alloc, fail oom :=
@@ -281,33 +342,35 @@ let no_axioms : ref json -> bool :=
 let mapping :
   str -> ref (list json) -> option u32 -> str -> option u32 / alloc, fail oom :=
   | _ _ none _ -> none
-  | audit claims (some n) row -> match text.cut " " row with
-    | none -> none
-    | some (name, rules) -> (
-      let root     := "root.${name}";
-      let expected := text.parts " " rules;
-      match list.any (implements name (string.view root) expected) claims with
+  | audit claims (some n) row -> match text.parts " " row with
+    | cons (id, cons (kind, expected)) -> (
+      let name := string.view id;
+      let root := "root.${name}";
+      let fits := implements name (string.view kind) (string.view root) expected;
+      match list.any fits claims with
         | true when declared audit (string.view root) ->
           match list.all (known audit) expected with
             | true  -> some (n + 1)
             | false -> none
         | _                                           -> none
     )
+    | _                                -> none
 
 let hypothesis :
   str :=
   "The dependent checker implements the typing and conversion rules for this module and its imports."
 
-let implements : str -> str -> ref (list string) -> ref json -> bool :=
-  | name root rules claim -> match field "status" claim with
+let implements : str -> str -> str -> ref (list string) -> ref json -> bool :=
+  | name kind root expected claim -> match field "status" claim with
     | "conditional"
       when field "id" claim = name
+        ∧ field "kind" claim = kind
         ∧ stated_trust claim = true
         ∧ field "fragment" claim = "octets"
         ∧ field "checker" claim = "dependent"
         ∧ field "artifact" claim = source
         ∧ field "declaration" claim = root -> match json.member "rules" claim with
-          | some (items actual) -> same_rules rules actual
+          | some (items actual) -> same_names expected actual
           | _                   -> false
     | _ -> false
 
@@ -316,10 +379,10 @@ let stated_trust : ref json -> bool :=
     | some (items (cons (json.text why, nil))) when string.view why = hypothesis -> true
     | _ -> false
 
-let same_rules : ref (list string) -> ref (list json) -> bool :=
+let same_names : ref (list string) -> ref (list json) -> bool :=
   | nil nil -> true
-  | (cons (rule, rest)) (cons (json.text name, more))
-    when string.view rule = string.view name -> same_rules rest more
+  | (cons (expected, rest)) (cons (json.text name, more))
+    when string.view expected = string.view name -> same_names rest more
   | _ _ -> false
 
 let known : str -> ref string -> bool / alloc, fail oom :=

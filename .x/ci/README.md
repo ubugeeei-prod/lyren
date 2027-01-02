@@ -52,12 +52,20 @@ octet proof or its imports, the claim table and the task itself.
 It then reads the [assumption ledger](../../lyren/compiler/dependent/modules.md#assumption-audits)
 for every declaration. Both the assumptions and schema applications must be
 empty. The report counts conditional proofs separately from declarations.
-It names the trusted base. Runtime scenarios contribute to neither count.
+It names the trusted base, the features of the model, its exclusions and
+its rules. Runtime scenarios contribute to neither count.
+
+Review the fragment in `reviewed` against the
+[octet model](../../tests/dependent/theorems/octets.lyr). The model path,
+universe, transparency policy and all three lists must match. Keep each
+entry separate and in ledger order. The recorded checker command must
+check this module without axiom permissions. The audit never executes a
+command read from the ledger.
 
 Review the mapping in `mappings` against the
 [theorem ledger](../../lyren/.x/spec/41-semantics.md#theorem-ledger). Each row
-gives a claim ID followed by its rules in ledger order. Both the proof and
-its rules must occur in the live module. Removing a rule from `agreement`,
+gives a claim ID, its kind and its rules in ledger order. Both the proof
+and its rules must occur in the live module. Removing a rule from `agreement`,
 adding an axiom, changing the trust hypothesis or promoting a claim to
 `machine_checked` must fail. No independent verifier is installed.
 
@@ -76,8 +84,11 @@ To exercise invalidation in a disposable checkout, add a blank line to
 `tests/dependent/theorems/cases.lyr`. The module still checks, but the audit
 must identify the stale blob. Restore the file, then remove `same_result`
 from the dependencies of `agreement` in the ledger. The audit must reject
-that change too. Review proof changes before updating the pins and their
-revision.
+that change too. Restore the ledger between tests. Remove `typed` from
+`fragments.octets.rules`, change the kind of `reconstructed` to
+`kernel_soundness` or add `--allow-axioms` to the recorded command.
+Each change must fail even though the proof source still checks.
+Review proof changes before updating the pins and their revision.
 
 The task uses the current driver. It does not fetch history or establish
 that a particular commit contained the recorded blobs. For the original
