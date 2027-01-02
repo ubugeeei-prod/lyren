@@ -96,7 +96,7 @@ and reports E38@17086 at the final `refl` when only the last p becomes q.
 ## Reproduce
 
 Run `./x boot` first. In Bash from the repository root, build the ordinary
-checker and two copies with [trace output](conversion_probe.lyr). The walk
+checker and two copies with [trace output](reports/conversion_probe.lyr). The walk
 control routes applications through the original shared-record check,
 which has no slot there for applications. Only the private joined source
 changes. Keep traces out of timing runs.
@@ -110,7 +110,7 @@ u=$(mktemp -d .work/conversion.XXXXXXXX)
 printf 'Probe directory %s\n' "$u"
 "$lyr" build .x/bench/workloads/conversion.lyr --out "$u/make"
 bash .x/join.sh --tools "$t" lyren/compiler/dependent/main.lyr > "$u/plain.lyr"
-sed '/^let env\./d' .x/bench/conversion_probe.lyr > "$u/hooks.lyr"
+sed '/^let env\./d' .x/bench/reports/conversion_probe.lyr > "$u/hooks.lyr"
 sed '
   /^let {super} store32 :/ {
     n

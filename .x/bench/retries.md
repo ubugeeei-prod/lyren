@@ -48,7 +48,7 @@ It also snapshots the 4,100 bytes of use indexes and 57,344 bytes of text
 records and data after those six words. It checks them after every pass and
 reset, without restoring them or charging the probe to the copy counts.
 It saves the request before `note_taken` consumes it and calls
-[retries.lyr](retries.lyr) after the retry decision. It counts the bytes
+[retries.lyr](reports/retries.lyr) after the retry decision. It counts the bytes
 passed to `clear_registers` in `run_again` and `clear_calls`. On the first pass it checks
 [the clearing loop](../../lyren/generate/registers.lyr) on every length
 from zero to 24 words with a nonzero word on either side of the range.
@@ -119,7 +119,7 @@ test "$(grep -c ':= retry_corner ' "$u/probe.lyr")" = 1
 grep -q 'retry_clear g kept start (start + width)' "$u/probe.lyr"
 "$lyr" exec --interpret .x/bench/core/check_retry.lyr
 bash .x/join.sh --tools "$t" -- .x/bench/core/retry.lyr >> "$u/probe.lyr"
-cat .x/bench/retries.lyr >> "$u/probe.lyr"
+cat .x/bench/reports/retries.lyr >> "$u/probe.lyr"
 "$b/bind" < "$u/probe.lyr" | "$b/link" > "$u/linked"
 case $(uname -s) in
   Darwin)

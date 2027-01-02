@@ -4,10 +4,12 @@ An Apple M3 Pro with other work on it. This program sums up to 1,024 words a mil
 and takes four in a round:
 
 ```lyren
-let env.core.array.(slice)
-let env.core.effect.(diverge, state)
-let env.core.mem.(mut, stack)
-let env.core.num.(u32)
+let env.core.(
+  array.(slice),
+  effect.(diverge, state),
+  mem.(mut, stack),
+  num.(u32),
+)
 
 let fill : mut (slice u32) -> u32 -> () / state :=
   | xs i when i < slice.len xs -> (
@@ -22,13 +24,13 @@ let total : slice u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
   | _ _ _ acc -> acc
 
 let once : slice u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
-  | xs long limit acc when long <= slice.len xs -> total xs[0..long] limit 0 acc
+  | xs long limit acc when long ≤ slice.len xs -> total xs[0..long] limit 0 acc
   | _ _ _ _ -> 0
 
 let rounds : slice u32 -> u32 -> u32 -> u32 / diverge :=
   | _ 0 acc  -> acc
-  | xs n acc -> rounds xs (n - 1)
-    (once xs (1020 + 4 * (n & 1)) (1024 - 4 * ((n + 1) & 1)) acc)
+  | xs n acc ->
+    rounds xs (n - 1) (once xs (1020 + 4 * (n & 1)) (1024 - 4 * ((n + 1) & 1)) acc)
 
 let main :=
   | () ->

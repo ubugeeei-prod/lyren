@@ -379,7 +379,7 @@ cancelled or skipped step contributes no measurements.
 
 | Input | Fields and units |
 | --- | --- |
-| [Native CSV](../bench/native.lyr), `lyr` and `mix_full` | `program` holds the [S0](../bench/mix.lyr) result and `full` the [Lyren](../bench/mix_full.lyr) result. Each records executable `bytes`, `samples`, `medianNs`, `minNs`, `maxNs` and peak RSS in `peakKiB` (null when unavailable). Wall time includes startup and file I/O. |
+| [Native CSV](../bench/reports/native.lyr), `lyr` and `mix_full` | `program` holds the [S0](../bench/mix.lyr) result and `full` the [Lyren](../bench/mix_full.lyr) result. Each records executable `bytes`, `samples`, `medianNs`, `minNs`, `maxNs` and peak RSS in `peakKiB` (null when unavailable). Wall time includes startup and file I/O. |
 | Other rows in the same CSV | `peers` holds the same fields for each available compiler among `rust`, `go` and `zig`. |
 | [Vector searches](../bench/std/search.lyr) | `searchSeconds.regular` and `searchSeconds.pure` hold seven process times each for `vec.search` and `vec.search_pure`. Both use the same two million queries and check the result before timing. |
 | [Compiler build](../resources.lyr) | `buildKiB.miss` and `buildKiB.hit` are process peaks from separate, verified builds. |

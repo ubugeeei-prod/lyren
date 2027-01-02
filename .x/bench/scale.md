@@ -1,12 +1,11 @@
 # Synthetic invalidation probe
 
-Run [the invalidation probe](scale.lyr) with one decimal size and LF on
-standard input. It accepts 1000, 10000 or 100000, including leading zeros.
-The workspace selects S0 for bootstrap tools. Run the probe from the root
-with the Lyren reader.
+From the workspace root, give [the invalidation probe](scale.lyr) one decimal
+size and LF on standard input. It accepts 1000, 10000 or 100000, including
+leading zeros.
 
 ```
-printf '10000\n' | lyr exec --dialect full .x/bench/scale.lyr
+printf '10000\n' | lyr exec .x/bench/scale.lyr
 ```
 
 Expected output
@@ -66,13 +65,13 @@ dir=$(mktemp -d .work/scale.XXXXXXXX)
 for n in 1000 10000 100000; do
   printf 'nodes=%s unchanged=0 leaf=1 shared=%s\n' "$n" "$n" > "$dir/want"
   for input in "$n" "00$n"; do
-    printf '%s\n' "$input" | "$lyr" exec --dialect full .x/bench/scale.lyr > "$dir/got"
+    printf '%s\n' "$input" | "$lyr" exec .x/bench/scale.lyr > "$dir/got"
     cmp "$dir/want" "$dir/got"
   done
 done
 for bad in '' '1000' '1000\nx' '1001\n' '1000\r\n' '1000\n\0' '1000000\n'; do
   status=0
-  printf '%b' "$bad" | "$lyr" exec --dialect full .x/bench/scale.lyr \
+  printf '%b' "$bad" | "$lyr" exec .x/bench/scale.lyr \
     > "$dir/got" 2> "$dir/err" || status=$?
   test "$status" = 1
   test ! -s "$dir/got"

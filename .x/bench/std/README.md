@@ -54,15 +54,15 @@ from the repository root on Linux x86-64 or Apple silicon. `reads` writes `.work
 removes it again.
 
 The [local package](.config.lyr) selects Full for the workloads and the
-[report's buffer policy](report.lyr). The [S0 host](../std_host.lyr) joins
+[report's buffer policy](report.lyr). The [S0 host](../reports/std_host.lyr) joins
 that policy with the record and process calls. Keep the imports first.
 
 ```sh
 work=$(mktemp -d)
 tools=$(dirname "$(cat .work/boot-path)")
-bash .x/join.sh -- .x/bench/report_imports.lyr .x/bench/std_imports.lyr \
+bash .x/join.sh -- .x/bench/reports/report_imports.lyr .x/bench/reports/std_imports.lyr \
   lyren/build/native/records.lyr \
-  .x/native_host.lyr .x/bench/record_answer.lyr .x/bench/std_host.lyr |
+  .x/native_host.lyr .x/bench/reports/record_answer.lyr .x/bench/reports/std_host.lyr |
   "$tools/bind" | "$tools/link" > "$work/report"
 if [ "$(uname -s)" = Darwin ]; then
   mv "$work/report" "$work/report.o"

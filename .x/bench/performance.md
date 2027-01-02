@@ -41,7 +41,7 @@ Contributing PRs on the same Mac (compare within each row only due to varying lo
 
 ## Blacksmith reports
 
-The [Linux x86-64 run](https://github.com/lyren-lang/lyren/actions/runs/50754338030) ([native log](https://github.com/lyren-lang/lyren/actions/runs/50754338030/job/156618261065)) recorded a 25,411-byte Lyren ELF and 880.966 ms median for the [recurrence](README.md) (7 verified runs after 1 warmup, incl. pipes/startup, excl. compile; Zig unavailable). The [resources workflow](../../.github/workflows/resources.yml) archives `index.md` and samples for 30 days in `lyren-resources-<run>-<attempt>` and `lyren-coverage-…`; [resource guards](../resources.lyr) check RSS, binary sizes and disk (4 profiles); [native.lyr](native.lyr) records native timings/RSS; scheduled/manual runs add Hyperfine miss/hit and [synthetic graphs](scale.md).
+The [Linux x86-64 run](https://github.com/lyren-lang/lyren/actions/runs/50754338030) ([native log](https://github.com/lyren-lang/lyren/actions/runs/50754338030/job/156618261065)) recorded a 25,411-byte Lyren ELF and 880.966 ms median for the [recurrence](README.md) (7 verified runs after 1 warmup, incl. pipes/startup, excl. compile; Zig unavailable). The [resources workflow](../../.github/workflows/resources.yml) archives `index.md` and samples for 30 days in `lyren-resources-<run>-<attempt>` and `lyren-coverage-…`; [resource guards](../resources.lyr) check RSS, binary sizes and disk (4 profiles); [native.lyr](reports/native.lyr) records native timings/RSS; scheduled/manual runs add Hyperfine miss/hit and [synthetic graphs](scale.md).
 
 ## Proof checking
 

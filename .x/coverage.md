@@ -118,7 +118,7 @@ Build one LRP7 unit from [`records.lyr`](../lyren/build/native/records.lyr),
 | [corpus.lyr](corpus.lyr) | Audit fixtures, run models and check adapter responses |
 | [replay.lyr](replay.lyr) | Check the pinned Mac seed and the languages of the tree, then compare the UTC and Tokyo runs in separate trees |
 | [standalone.lyr](standalone.lyr) | Rebuild native tools and check specialization |
-| [bench/native.lyr](bench/native.lyr) | Verify native samples and report timings and RSS |
+| [bench/reports/native.lyr](bench/reports/native.lyr) | Verify native samples and report timings and RSS |
 | [resources.lyr](resources.lyr) | Check builds, storage, smoke tests and timing limits |
 | [probes.lyr](probes.lyr) | Dispatch commands and stage packages |
 

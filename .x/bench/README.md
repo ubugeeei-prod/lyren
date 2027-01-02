@@ -1,5 +1,10 @@
 # Benchmarks
 
+The [package](.config.lyr) lets the packed driver build and run probes
+without command-line dialect options. The [report hosts](reports/),
+[import experiment](imports/) and [specialization driver](specialization/)
+still join sources for the bootstrap compiler.
+
 The proposed [Optimization Coverage Benchmark](../../coda/optimizations/coverage.md)
 compares native runtime across eight families and tests whether gains reach
 three programs outside the score. Run it with [the coverage runner](coverage/README.md)
@@ -117,7 +122,7 @@ It also passes a native heading and one sample row through log selection,
 the saved file check and Markdown conversion.
 
 Both reports use [the same clock conversion](core/timing.lyr) in Lyren.
-The [imports](report_imports.lyr) come first after `--` in each build so
+The [imports](reports/report_imports.lyr) come first after `--` in each build so
 the joined host and report can call the lowered modules. The host still
 captures the program's two output streams separately.
 
@@ -219,7 +224,7 @@ records in the same 32 KiB transfer window used for version output.
 Only the position in the grammar and the partial number carry over
 between windows. Process capture stays unchanged.
 
-For warmup and measured launches, the [host](record_answer.lyr) reads
+For warmup and measured launches, the [host](reports/record_answer.lyr) reads
 the local answer in windows of at most 32 KiB. The [comparison](core/answers.lyr)
 keeps just the offset into the reference between reads. A window ending
 exactly at the last expected byte still needs the next byte if the record
@@ -243,7 +248,7 @@ the path in each command. The host keeps the path as one record. A tab
 after the harness name separates it from the benchmark arguments.
 Run `"$lyr" exec .x/bench/core/check_programs.lyr` to check
 the six layouts, launch prefixes and version probes.
-For each configured tool the [native host](awfy_host.lyr) saves two
+For each configured tool the [native host](reports/awfy_host.lyr) saves two
 [record handles](core/samples.lyr) during the version pass. One runs
 the availability check and the other starts the benchmark command.
 Every row repeats the check before appending its own harness arguments.
@@ -273,7 +278,7 @@ bash .x/join.sh --raw -- .x/bench/core/check_runs.lyr > .work/check-runs.lyr
 
 ## Native process probe
 
-The [native report](native.lyr) uses the [baseline recipes](core/compare.lyr)
+The [native report](reports/native.lyr) uses the [baseline recipes](core/compare.lyr)
 in the same child process as the specialization benchmarks. That process first
 [builds and checks a standalone Linux lyr](../standalone.lyr).
 That compiler builds [mix.lyr](mix.lyr) and its independent
@@ -354,7 +359,7 @@ record or leading whitespace fails before the report can use the value.
 Run `"$(cat .work/boot-path)" exec .x/bench/core/check_measurements.lyr`
 to check delimiters, split digits, clipped windows and the exact overflow boundary.
 
-The [probe driver](../probes.lyr) joins the [native imports](native_imports.lyr)
+The [probe driver](../probes.lyr) joins the [native imports](reports/native_imports.lyr)
 before the host, outside all measurements. The [sample reader](core/samples.lyr)
 reads a 36-byte slot for each tool. The handle and peak RSS precede seven
 sorted times. The CSV row reports the fourth, first and seventh times,
@@ -401,7 +406,7 @@ samples collected by the two methods into one time series.
 
 ### Check both recurrences in Lyren
 
-The [probe](native.lyr) uses the packed `$work/lyr` to build the
+The [probe](reports/native.lyr) uses the packed `$work/lyr` to build the
 [direct recurrence](mix_full.lyr) and [split-word oracle](reference_full.lyr)
 once in `$work/native-probes`. The [compiler policy](core/programs.lyr)
 requires both builds to succeed, even if a destination already exists.

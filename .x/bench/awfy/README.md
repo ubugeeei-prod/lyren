@@ -31,7 +31,7 @@ brings along, since a comparison of compilers leaves out the libraries of the la
 
 The [package](.config.lyr) selects Full for the programs and their local
 libraries. [report.lyr](report.lyr) supplies the build arguments and version
-windows. The [native host](../awfy_host.lyr) still uses S0 for the clock,
+windows. The [native host](../reports/awfy_host.lyr) still uses S0 for the clock,
 record storage and separate process streams. From the root of the repository
 on Linux x86-64, after `./x boot`, run:
 
@@ -39,9 +39,9 @@ on Linux x86-64, after `./x boot`, run:
 work=$(mktemp -d)
 tools=$(dirname "$(cat .work/boot-path)")
 bash .x/join.sh --tools "$tools/workspace-tools" -- \
-  .x/bench/report_imports.lyr .x/bench/awfy_imports.lyr \
+  .x/bench/reports/report_imports.lyr .x/bench/reports/awfy_imports.lyr \
   lyren/build/native/records.lyr .x/native_host.lyr \
-  .x/bench/record_answer.lyr .x/bench/awfy_host.lyr |
+  .x/bench/reports/record_answer.lyr .x/bench/reports/awfy_host.lyr |
   "$tools/bind" | "$tools/link" > "$work/report"
 chmod 700 "$work/report"
 "$work/report" "$tools/lyr" "$work" 5

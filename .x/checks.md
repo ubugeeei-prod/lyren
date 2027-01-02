@@ -5,7 +5,7 @@ the [Darwin workspace guide](../lyren/build/native_darwin.md#workspace-integrati
 
 The [native replay](../tests/compiler/native/) starts with the fixed Linux lowerer.
 The Coda and document checks run in Lyren. Rust is optional for the
-[benchmark comparison](bench/native.lyr).
+[benchmark comparison](bench/reports/native.lyr).
 
 On Linux x86-64, a [boot](../lyren/bootstrap/b0/native/README.md) in a trusted
 checkout needs Bash, procfs and GNU coreutils. It leaves the driver, its private
