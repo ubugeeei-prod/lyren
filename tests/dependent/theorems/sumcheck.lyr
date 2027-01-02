@@ -1,0 +1,345 @@
+let env.core.(
+  num.(nat),
+  proof.(refl, omega),
+  universe.(type),
+)
+let env.std.proof.numbers.(remainder)
+let env.cases.(or, left, right, void, absurd, same_or_not, by_cases)
+let env.divisors.(prime)
+let env.residues.(
+  near, near_self, near_back, near_chain, near_add, near_modulo, modulo_near,
+)
+let env.polynomials.(value, value_sum, agree, points)
+let env.reed_solomon.(word, value_agree)
+let env.universal.(agreements, collisions)
+
+// The sumcheck protocol of Lund, Fortnow, Karloff and Nisan, modulo a prime n + 1. The
+// prover claims the sum of g over the points whose first k variables are 0 or 1. In
+// each round it sends a polynomial in the next variable, and the verifier checks that
+// its values at 0 and 1 add up to the claim, picks a challenge and takes the value of
+// the polynomial there as the claim for the remaining variables. At the end it checks
+// the claim against g itself. The honest prover always passes. If the claim is wrong
+// and the verifier accepts, then in some round the polynomial of the prover differs
+// from the sum over the rest of the cube, and the challenge is one of fewer than m
+// points where the two agree. universal.lyr counts these points.
+
+// Whether a and b agree modulo n + 1.
+let near_or_not : ∀ (n a b : nat) -> or (near n a b) (near n a b -> void) := opaque
+  | n a b ->
+    by_cases (or (near n a b) (near n a b -> void)) (
+      same_or_not (remainder a (n + 1)) (remainder b (n + 1))
+    ) (| e -> left (modulo_near n a b e)) (
+      | o -> right (| z -> o (near_modulo n a b z))
+    )
+
+// The point with r in front of the variables b.
+let {pub} cons : nat -> (nat -> nat) -> nat -> nat :=
+  | r b 0       -> r
+  | r b (j + 1) -> b j
+
+// The point without its first variable.
+let {pub} tail : (nat -> nat) -> nat -> nat :=
+  | r j -> r (j + 1)
+
+// The point with each variable 0.
+let {pub} origin : nat -> nat :=
+  | j -> 0
+
+// g with x for its first variable.
+let {pub} fix : ((nat -> nat) -> nat) -> nat -> (nat -> nat) -> nat :=
+  | g x b -> g (cons x b)
+
+// The sum of g over the points whose first k variables are 0 or 1 and whose others are
+// 0.
+let {pub} cube : nat -> ((nat -> nat) -> nat) -> nat :=
+  | 0 g       -> g origin
+  | (k + 1) g -> cube k (fix g 0) + cube k (fix g 1)
+
+// What the prover says in round i after the challenges r, at the point x. In round i it
+// sees only the first i challenges, as after shows.
+let {pub} prover : type 0 := nat -> (nat -> nat) -> nat -> nat
+
+// The prover after the challenge a.
+let {pub} after : prover -> nat -> prover :=
+  | p a i r -> p (i + 1) (cons a r)
+
+// The verifier accepts the claim c on g with k variables from p under the challenges r.
+let {pub} accepts :
+  nat -> nat -> ((nat -> nat) -> nat) -> nat -> prover -> (nat -> nat) -> type 0 :=
+  | n 0 g c p r -> near n c (g origin)
+  | n (k + 1) g c p r -> (
+    near n (p 0 origin 0 + p 0 origin 1) c,
+    accepts n k (fix g (r 0)) (p 0 origin (r 0)) (after p (r 0)) (tail r),
+  )
+
+// The honest prover sends the sum over the rest of the cube.
+let {pub} honest : nat -> ((nat -> nat) -> nat) -> prover :=
+  | 0 g i r x             -> 0
+  | (k + 1) g 0 r x       -> cube k (fix g x)
+  | (k + 1) g (i + 1) r x -> honest k (fix g (r 0)) i (tail r) x
+
+// With the true sum the honest prover passes under each challenge.
+let {pub} complete :
+  ∀ (n k : nat) (g : (nat -> nat) -> nat) (r : nat -> nat) ->
+    accepts n k g (cube k g) (honest k g) r := opaque
+      | n 0 g r -> near_self n (g origin)
+      | n (k + 1) g r -> (
+        near_self n (cube (k + 1) g),
+        complete n k (fix g (r 0)) (tail r),
+      )
+
+// In some round the sums of the prover at 0 and 1 are wrong, but its value at the
+// challenge is right.
+let {pub} caught :
+  nat -> nat -> ((nat -> nat) -> nat) -> prover -> (nat -> nat) -> type 0 :=
+  | n 0 g p r -> void
+  | n (k + 1) g p r ->
+    or (
+      (
+        near n (p 0 origin 0 + p 0 origin 1) (cube k (fix g 0) + cube k (fix g 1)) ->
+          void,
+        near n (p 0 origin (r 0)) (cube k (fix g (r 0))),
+      )
+    ) (caught n k (fix g (r 0)) (after p (r 0)) (tail r))
+
+// If the claim is wrong and the verifier accepts, then the prover was caught so. A
+// wrong claim stays wrong until a round whose value at the challenge is right.
+let {pub} sound :
+  ∀ (n k : nat) (g : (nat -> nat) -> nat) (c : nat) (p : prover) (r : nat -> nat) ->
+    accepts n k g c p r -> (near n c (cube k g) -> void) -> caught n k g p r := opaque
+      | n 0 g c p r a h -> h a
+      | n (k + 1) g c p r a h ->
+        by_cases (caught n (k + 1) g p r) (
+          near_or_not n (p 0 origin (r 0)) (cube k (fix g (r 0)))
+        ) (
+          | e -> left (
+            (
+              | z ->
+                h (
+                  near_chain n c (p 0 origin 0 + p 0 origin 1) (cube (k + 1) g) (
+                    near_back n (p 0 origin 0 + p 0 origin 1) c a.0
+                  ) z
+                ),
+              e,
+            )
+          )
+        ) (
+          | o ->
+            right (
+              sound n k (fix g (r 0)) (p 0 origin (r 0)) (after p (r 0)) (tail r) a.1 o
+            )
+        )
+
+// The prover that sends the m coefficients q i r of a polynomial in round i.
+let {pub} said : nat -> prover -> prover :=
+  | m q i r x -> value m (q i r) x
+
+// g follows a polynomial with m coefficients in its first variable, whatever the others
+// are.
+let {pub} shaped : nat -> nat -> ((nat -> nat) -> nat) -> type 0 :=
+  | n m g ->
+    ∀ (b : nat -> nat) ->
+      (c : nat -> nat, ∀ (x : nat) -> near n (g (cons x b)) (value m c x))
+
+// So g does in each of its first k variables, whatever the ones before them are.
+let {pub} low : nat -> nat -> nat -> ((nat -> nat) -> nat) -> type 0 :=
+  | n m 0 g       -> 0 = 0
+  | n m (k + 1) g -> (shaped n m g, ∀ (a : nat) -> low n m k (fix g a))
+
+// If u and v follow polynomials with m coefficients, so does u + v.
+let both_shaped :
+  ∀ (n m : nat) (u v : nat -> nat) ->
+    (c : nat -> nat, ∀ (x : nat) -> near n (u x) (value m c x)) ->
+    (c : nat -> nat, ∀ (x : nat) -> near n (v x) (value m c x)) ->
+    (c : nat -> nat, ∀ (x : nat) -> near n (u x + v x) (value m c x)) := opaque
+      | n m u v s t -> (
+        | i -> s.0 i + 1 * t.0 i,
+        | x ->
+          near_chain n (u x + v x) (value m s.0 x + value m t.0 x) (
+            value m (| i -> s.0 i + 1 * t.0 i) x
+          ) (
+            near_add n (u x) (value m s.0 x) (v x) (value m t.0 x) (s.1 x) (t.1 x)
+          ) (0, 0, omega (value_sum 1 x m s.0 t.0)),
+      )
+
+// A sum over the cube of polynomials in x with m coefficients is one.
+let {pub} cube_shaped :
+  ∀ (n m k : nat) (f : nat -> (nat -> nat) -> nat) ->
+    (
+      ∀ (b : nat -> nat) ->
+        (c : nat -> nat, ∀ (x : nat) -> near n (f x b) (value m c x))
+    ) ->
+    (c : nat -> nat, ∀ (x : nat) -> near n (cube k (f x)) (value m c x)) := opaque
+      | n m 0 f h -> h origin
+      | n m (k + 1) f h ->
+        both_shaped n m (| x -> cube k (fix (f x) 0)) (| x -> cube k (fix (f x) 1)) (
+          cube_shaped n m k (| x b -> f x (cons 0 b)) (| b -> h (cons 0 b))
+        ) (cube_shaped n m k (| x b -> f x (cons 1 b)) (| b -> h (cons 1 b)))
+
+// c and d differ at one of their first m coefficients.
+let differ_at : nat -> nat -> (nat -> nat) -> (nat -> nat) -> type 0 :=
+  | n m c d -> (i : nat, i < m, near n (c i) (d i) -> void)
+
+// Either c and d agree at the first m coefficients, or they differ at one of them.
+let first_difference :
+  ∀ (n m : nat) (c d : nat -> nat) -> or (agree n m c d) (differ_at n m c d) := opaque
+    | n 0 c d -> left (| i l -> absurd (near n (c i) (d i)) (omega l))
+    | n (m + 1) c d ->
+      by_cases (
+        or (agree n (m + 1) c d) (differ_at n (m + 1) c d)
+      ) (near_or_not n (c 0) (d 0)) (
+        | e ->
+          by_cases (or (agree n (m + 1) c d) (differ_at n (m + 1) c d)) (
+            first_difference n m (| i -> c (i + 1)) (| i -> d (i + 1))
+          ) (
+            | a -> left (
+              | 0 l       -> e
+              | (i + 1) l -> a i l
+            )
+          ) (| w -> right (w.0 + 1, w.1.0, w.1.1))
+      ) (| o -> right (0, refl, o))
+
+// If the sums of d and h at 0 and 1 differ, then d and h agree at fewer than m of j
+// different points (Polynomial.card_roots').
+let {pub} apart :
+  ∀ (n m j : nat) (x d h : nat -> nat) ->
+    prime (n + 1) -> points n j x ->
+    (near n (value m d 0 + value m d 1) (value m h 0 + value m h 1) -> void) ->
+    agreements n j (word m x d) (word m x h) < m := opaque
+      | n m j x d h p t u ->
+        by_cases (
+          agreements n j (word m x d) (word m x h) < m
+        ) (first_difference n m d h) (
+          | a ->
+            absurd (agreements n j (word m x d) (word m x h) < m) (
+              u (
+                near_add n (value m d 0) (value m h 0) (value m d 1) (value m h 1) (
+                  value_agree n 0 m d h a
+                ) (value_agree n 1 m d h a)
+              )
+            )
+        ) (| w -> collisions n m j w.0 x d h p t w.1.0 w.1.1)
+
+// The sum over the rest of the cube follows h, the prover sends d, and these agree at
+// the challenge a, but at fewer than m of any j different points.
+let {pub} passed :
+  nat -> nat -> nat -> ((nat -> nat) -> nat) -> (nat -> nat) -> nat -> type 0 :=
+  | n m k g d a -> (
+    h : nat -> nat,
+    ∀ (x : nat) -> near n (cube k (fix g x)) (value m h x),
+    ∀ (j : nat) (x : nat -> nat) ->
+      points n j x -> agreements n j (word m x d) (word m x h) < m,
+    near n (value m d a) (value m h a),
+  )
+
+// In some round the prover passed so with the coefficients q.
+let {pub} slipped :
+  nat -> nat -> nat -> ((nat -> nat) -> nat) -> prover -> (nat -> nat) -> type 0 :=
+  | n m 0 g q r -> void
+  | n m (k + 1) g q r ->
+    or (passed n m k g (q 0 origin) (r 0)) (
+      slipped n m k (fix g (r 0)) (after q (r 0)) (tail r)
+    )
+
+// A round in which the prover was caught is such a round.
+let passing :
+  ∀ (n m k : nat) (g : (nat -> nat) -> nat) (d h : nat -> nat) (a : nat) ->
+    prime (n + 1) -> (∀ (x : nat) -> near n (cube k (fix g x)) (value m h x)) ->
+    (
+      near n (value m d 0 + value m d 1) (cube k (fix g 0) + cube k (fix g 1)) -> void
+    ) ->
+    near n (value m d a) (cube k (fix g a)) -> passed n m k g d a := opaque
+      | n m k g d h a p f u e -> (
+        h,
+        f,
+        | j x t ->
+          apart n m j x d h p t (
+            | z ->
+              u (
+                near_chain n (value m d 0 + value m d 1) (value m h 0 + value m h 1) (
+                  cube k (fix g 0) + cube k (fix g 1)
+                ) z (
+                  near_add n (value m h 0) (cube k (fix g 0)) (value m h 1) (
+                    cube k (fix g 1)
+                  ) (near_back n (cube k (fix g 0)) (value m h 0) (f 0)) (
+                    near_back n (cube k (fix g 1)) (value m h 1) (f 1)
+                  )
+                )
+              )
+          ),
+        near_chain n (value m d a) (cube k (fix g a)) (value m h a) e (f a),
+      )
+
+let narrowed :
+  ∀ (n m k : nat) (g : (nat -> nat) -> nat) (q : prover) (r : nat -> nat) ->
+    prime (n + 1) -> low n m k g -> caught n k g (said m q) r -> slipped n m k g q r :=
+  opaque
+    | n m 0 g q r p w c -> c
+    | n m (k + 1) g q r p w c ->
+      by_cases (slipped n m (k + 1) g q r) c (
+        | u ->
+          left (
+            passing n m k g (
+              q 0 origin
+            ) (cube_shaped n m k (fix g) w.0).0 (
+              r 0
+            ) p (cube_shaped n m k (fix g) w.0).1 u.0 u.1
+          )
+      ) (
+        | z ->
+          right (narrowed n m k (fix g (r 0)) (after q (r 0)) (tail r) p (w.1 (r 0)) z)
+      )
+
+// Lund, Fortnow, Karloff and Nisan: let g follow polynomials with m coefficients in
+// each variable and the prover send such polynomials. If the verifier accepts a wrong
+// claim, then in some round the challenge fell on one of fewer than m points of any j
+// different ones. These points depend only on the challenges before, so with n + 1
+// equally likely challenges each round lets a wrong claim through with a chance
+// below m / (n + 1).
+let {pub} sumcheck :
+  ∀ (n m k : nat) (g : (nat -> nat) -> nat) (c : nat) (q : prover) (r : nat -> nat) ->
+    prime (n + 1) -> low n m k g -> accepts n k g c (said m q) r ->
+    (near n c (cube k g) -> void) -> slipped n m k g q r := opaque
+      | n m k g c q r p w a h ->
+        narrowed n m k g q r p w (sound n k g c (said m q) r a h)
+
+// x y + x on the square, modulo 5. Its sum is 0 + 0 + 1 + 2 = 3.
+let {pub} lines : (nat -> nat) -> nat :=
+  | b -> b 0 * b 1 + b 0
+
+// A prover that claims 4. In round 0 it sends 1 + 2 y in place of the true 3 y, and in
+// round 1 the true r y + r for the challenge r.
+let {pub} cheat : prover :=
+  | 0 r 0             -> 1
+  | 0 r 1             -> 2
+  | 0 r (j + 2)       -> 0
+  | (i + 1) r 0       -> r 0
+  | (i + 1) r 1       -> r 0
+  | (i + 1) r (j + 2) -> 0
+
+// Under the challenge 1 the wrong claim 4 passes: the line 1 + 2 y gives 3 there, as
+// the true 3 y does.
+let {pub} lucky : accepts 4 2 lines 4 (said 2 cheat) (cons 1 origin) := (
+  near_self 4 4,
+  near_self 4 3,
+  near_self 4 1,
+)
+
+// The honest prover passes with the true claim 3. The cheat was caught in round 0,
+// where its sum is 4 and the true one 3 but the lines cross at 1. Under the challenge 2
+// it fails.
+let {pub} example :
+  (
+    cube 2 lines = 3,
+    accepts 4 2 lines 3 (honest 2 lines) (cons 2 origin),
+    caught 4 2 lines (said 2 cheat) (cons 1 origin),
+    near 4 (value 2 (cheat 0 origin) 1) (cube 1 (fix lines 1)),
+    accepts 4 2 lines 4 (said 2 cheat) (cons 2 origin) -> void,
+  ) :=
+  (
+    refl,
+    complete 4 2 lines (cons 2 origin),
+    sound 4 2 lines 4 (said 2 cheat) (cons 1 origin) lucky (| h -> omega h.1.1),
+    near_self 4 3,
+    | a -> omega a.1.0.1.1,
+  )

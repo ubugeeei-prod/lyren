@@ -148,6 +148,7 @@ must fail in its last line:
 | `reject/universal` | E38 at no key at all under which a forged message with one block passes, although `one_block` gives one |
 | `reject/shamir` | E38 at one polynomial for fewer shares than it has coefficients |
 | `reject/kzg` | E38 at `opens n t k c z` for the proof at z opened at z + 1, although the quotient by x - z fits z alone, and for x * x modulo 7 with t = 3 the proof 4 for 1 does not open at 2 |
+| `reject/sumcheck` | E38 at `near_self 4 5` for lines of the cheat and of the true sums that meet at 2 modulo 5, although 1 + 2 * 2 is 5 and 3 * 2 is 6 |
 | `reject/ntt` | E38 at `refl` for the round trip with 16 at 2 as a multiple of 17, as if it gave the spike at 0 back, although the square of 16 is 1 modulo 17, so 16 is no principal root of order 4 and the value there is 218959117, one more than `17 * 12879948` (`recovered`) |
 | `reject/inner_product` | E38 at `refl` for the halved vectors as a commitment to the new P of the verifier itself, although with the challenge 2 and its inverse 9 modulo 17 they commit to `18 * P` and the cross terms, `17 * P = 9384` more (`folded`) |
 | `reject/schnorr` | E38 at the exponent of the other base for who opens a commitment to two messages |
