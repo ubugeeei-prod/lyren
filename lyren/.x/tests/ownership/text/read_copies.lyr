@@ -1,0 +1,138 @@
+// MEM.TEXT - chapter 26: a str that a pattern or a projection reads through a loan is a
+// copy of it. It needs what it views, and not the place that it was read from.
+
+// Both leave the scope of the place that was lent.
+let copied_through_loan := (
+  id := "MEM.TEXT.089",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      option.(none, option, some),
+      text.(str, string),
+    )
+
+    let held : option str -> option str :=
+      | o -> match ref o with
+        | some x -> some x
+        | none   -> none
+
+    let named : (x : str, n : u32) -> str :=
+      | p -> (
+        let lent := ref p;
+        lent.x
+      )
+
+    let main :=
+      | () -> match held (some "abc") with
+        | some s -> (str.len s, str.len (named (x := "de", n := 1)))
+        | none   -> (0, 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 2)", native := pass),
+)
+
+// x still views s, which ends here.
+let copy_of_local_text := (
+  id := "MEM.TEXT.090",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      option.(none, option, some),
+      text.(str, string),
+    )
+
+    let held : string -> str :=
+      | s -> (
+        let o := some (string.view s);
+        match ref o with
+          | some x -> x
+          | none   -> ""
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "("),
+    message := "outlive",
+  ),
+)
+
+// The payload owns its bytes, so they end with o.
+let view_through_loan := (
+  id := "MEM.TEXT.091",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      option.(none, option, some),
+      text.(str, string),
+    )
+
+    let held : option string -> str :=
+      | o -> match ref o with
+        | some x -> string.view x
+        | none   -> ""
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "match"),
+    message := "outlive",
+  ),
+)
+
+// A text with holes reads the payload by a loan, and an arm behind it can still take the
+// string. Of a str the capture outlives the option.
+let pattern_in_owned_option := (
+  id := "MEM.TEXT.092",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      option.(none, option, some),
+      text.(str, string),
+    )
+
+    let tail : option string -> u32 :=
+      | o -> match o with
+        | some "x${a}" -> str.len a
+        | _            -> 6
+
+    let kept : option string -> option string :=
+      | some "x${_}" -> none
+      | o            -> o
+
+    let rest : option str -> option str :=
+      | o -> match o with
+        | some "x${a}" -> some a
+        | _            -> none
+
+    let size : option string -> u32 :=
+      | some s -> str.len (string.view s)
+      | none   -> 0
+
+    let main :=
+      | () -> (
+        let after := match rest (some "xabc") with
+          | some a -> str.len a
+          | none   -> 0;
+        (tail (some "xqq"), tail (some "qq"), size (kept (some "zabcd")), after)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(2, 6, 5, 3)", native := pass),
+)

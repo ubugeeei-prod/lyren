@@ -71,7 +71,7 @@ let sum : ref list -> u32 :=
 ```
 
 1. A bare/typed name binds the loan itself and `_` binds nothing; all other patterns look through the loan (including stored loans) without moving out.
-2. Sub-pattern names bind like an undemanded field projection: copyable components bind by value (`x : u32`), others as shared reborrows (`xs : ref {r} list`). Under `mut`, a written type like `cons (x, (xs : mut list))` requests an exclusive reborrow.
+2. Sub-pattern names bind like an undemanded field projection: copyable components bind by value (`x : u32`; a `str` is a copy that keeps the loans of its text and not the one it was read through, see [read copies](../tests/ownership/text/read_copies.lyr)), others as shared reborrows (`xs : ref {r} list`). Under `mut`, a written type like `cons (x, (xs : mut list))` requests an exclusive reborrow.
 3. Names in one pattern denote disjoint places, allowing simultaneous exclusive reborrows while suspending the parent loan and owner (preventing variant replacement).
 4. [Guards](06-guards.md) read bindings through shared loans; patterns must cover `t`.
 5. Components under a shared loan are immutable during the loan and thus [strict subterms](08-recursion.md#inductive-computation) (`sum` terminates); exclusive loans require [stability](08-recursion.md#stable-projections).
