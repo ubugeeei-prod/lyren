@@ -431,13 +431,23 @@ searches through a long prefix can still take quadratic work. Neither
 comparison allocates a shorter product, which could overwrite the
 live table.
 
-[Direct product comparisons](arithmetic.lyr) use the same counts without
-a table. Cancel identical leading factors first. If both remainders
-contain only fresh variables, record identity decides conversion.
-Comparing `x^n*y^n` with `y^n*x^n` then takes linear work and no new
-arena records.
+[Direct product comparisons](arithmetic.lyr) cancel identical leading
+factors first. Fresh variables convert only to themselves. For at least
+32 remaining factors on the left, check both degrees and, if equal,
+[count variables](factor_keys.lyr) in 192 bytes beyond the arena cursor.
+Each of 16 slots holds a record identity and its left and right counts.
+The lists descend through older records, so neither count can overflow.
+Check all occupied slots for equal counts. Each side can have one
+other factor. Compare those factors by conversion after the last
+table read because conversion can allocate. This takes linear work
+apart from that conversion, even for `(x*y)^n*(a*b)^n*f (x+y)` against
+`(a*b)^n*(x*y)^n*f (y+x)`.
 
-If either remainder contains a call or projection, [remove the first
+For short lists, insufficient space, a seventeenth variable or a
+second nonvariable on either side, compare the original lists. If both
+contain only fresh variables, use the same counts as an index probe.
+Comparing `x^n*y^n` with `y^n*x^n` still takes linear work and no new
+arena records. Otherwise [remove the first
 convertible copy](products.lyr) of the leading factor from the other side.
 Every skipped factor has already failed conversion to that factor.
 While the left repeats the same record, resume the search just after
