@@ -21,7 +21,7 @@ Before reporting `unsupported binder`, the checker detects three contradictions:
 3. **Two proved types**: if every use so far [proves](#what-the-clause-proves) its type and a
    use takes another one that shares no value with it, as `u32` and `bool`, it is a type error
    at that use, also where two clauses tell one column
-   ([TYP.CLAUSE.356–360](../.x/tests/types/clauses/columns.lyr), [clashes.lyr](clashes.lyr)).
+   ([TYP.CLAUSE.362–366](../.x/tests/types/clauses/columns.lyr), [clashes.lyr](clashes.lyr)).
    Loans, refinements, functions and types with parts still leave the input waiting.
 
 While an input waits, checking continues with an unknown only to produce a suggestion: every later verdict (or `elaborate_whole` at unit end) refuses the waiting input, and deferred settling checks are dropped from that point on unless the clause [proves the type](#what-the-clause-proves).
