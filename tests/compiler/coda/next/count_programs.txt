@@ -531,3 +531,83 @@ let main : () -> u32 / alloc, fail oom :=
       n + k
     ))
   )
+
+=== count_views_large_record
+// A view of a record with more than eight words is the address in the block, also if it
+// has a name, lends its parts or goes to a function and to a closure.
+let inner := (x : u64, y : u64, z : u64, xs : vec u32, t : string, u : u64, v : u64)
+
+let big := (
+  a : u64, b : u64, part : inner, ks : vec u32, name : string, c : option u32, d : array u32 4,
+  e : u64,
+)
+
+let filled : u32 -> u32 -> vec u32 / alloc, state, fail oom, diverge :=
+  | n k -> (
+    let xs : vec u32 := mut (vec.empty ());
+    fill n k xs;
+    xs
+  )
+
+let fill : u32 -> u32 -> mut (vec u32) -> () / alloc, state, fail oom, diverge :=
+  | 0 k xs -> ()
+  | n k xs -> (
+    let _ := vec.push (n * k) xs;
+    fill (n - 1) k xs
+  )
+
+let made : u32 -> big / alloc, state, fail oom, diverge :=
+  | k -> big (
+    a := u64 k, b := 7,
+    part := (x := 1, y := u64 k, z := 3, xs := filled 4 k, t := "t${k}", u := 5, v := 6),
+    ks := filled 6 k, name := "big ${k}", c := some k, d := [k, 2, 3, 4], e := 9,
+  )
+
+let sum : ref (vec u32) -> u32 -> u32 -> u32 / diverge :=
+  | xs i s -> match i < vec.len xs with
+    | true  -> sum xs (i + 1) (s * 3 + xs[i])
+    | false -> s
+
+// A large part of the record goes on as a loan of its own.
+let of_part : ref inner -> u64 / diverge :=
+  | p -> p.x + p.y * 10 + u64 (sum (ref p.xs) 0 0) + p.v
+
+let whole : ref big -> u32 -> u64 -> u64 / diverge :=
+  | r 0 s -> s + r.a + r.e
+  | r n s -> whole r (n - 1) (s + of_part (ref r.part) + u64 (sum (ref r.ks) 0 r.d[1]))
+
+let owned : rc big -> u64 / diverge :=
+  | c -> whole (rc.view c) 2 0
+
+let named : rc big -> u64 / alloc, diverge, log, fail oom :=
+  | c -> (
+    let r := rc.view c;
+    let s := ref r.part;
+    let f : u32 -> u32 / diverge := | k -> sum (ref r.ks) 0 k + u32 (s.y & 255);
+    let _ := log "${r.name} ${s.t} ${f 1} ${f 2}";
+    let k := match r.c with
+      | some k -> k
+      | none   -> 0;
+    whole r 1 0 + of_part s + u64 k
+  )
+
+let turns : rc big -> u32 -> u64 -> u64 / alloc, state, fail oom, diverge, log :=
+  | c 0 s -> s + named c
+  | c n s -> (
+    let r    := rc.view c;
+    let more := s + u64 (sum (ref r.ks) 0 1) + of_part (ref r.part);
+    turns (rc.new (made (n + 10))) (n - 1) more
+  )
+
+let main :=
+  | () -> (
+    let c := rc.new (made 3);
+    let d := rc.clone (ref c);
+    let x := owned (rc.clone (ref c));
+    let p := rc.view (ref d);
+    let y := whole p 1 0 + p.b;
+    let z := named c;
+    let w := turns d 3 0;
+    let _ := log "${x} ${y} ${z} ${w}";
+    x + y + z + w
+  )
