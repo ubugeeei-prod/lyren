@@ -225,11 +225,18 @@ the word, and the store of the result to the same place into one instruction suc
   between the two accesses ends the search.
 - The other operand is a short literal or has a register. No value between the sum and the
   store may get that register, since the sum can be the last reader of the operand.
+  A variable shift among them takes `rcx`, so it has to put the operand aside there, too.
 - A `sub` has the word on the left, which is where the processor writes the result.
 
 The store touches the bytes that the load has read, so it cannot trap on its own, and the
 one bounds check or fault is that of the load. The sequence was never atomic, and it has no
 `lock` now either.
+
+The words that are emitted first go past [products.lyr](products.lyr) one by one, like any
+other instruction, so a shift knows what lives in `rcx` at its place. For one from behind
+the sum that place is now in front of the sum, which still reads its operand and the
+address. [update_counts](../../../tests/compiler/coda/graph/modules/update_counts.coda) has
+an address, a word from between the two accesses and an operand in `rcx`.
 
 ### Parts of words
 

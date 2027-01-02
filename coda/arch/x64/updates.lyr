@@ -33,6 +33,8 @@ let env.package.arch.encoder
 
 let env.package.arch.values
 
+let env.package.arch.products
+
 let env.package.arch.distances
 
 let env.package.arch.compute
@@ -71,8 +73,9 @@ let changed :
           | _ when is_float b v -> (at, 0, to)
           | _ when is_float b w -> (at, 0, to)
           | _ -> (
-            let ready := words_of b (code.after b at) use (v + 1) to
-              |> words_of b (code.after b use) put (w + 1);
+            let reader := i + 1 + w - v;
+            let ready  := words_of b (code.after b at) use (v + 1) (i + 2) reader to
+              |> words_of b (code.after b use) put (w + 1) (reader + 1) reader;
             let (place, from) := actions.reach_at b at many ready;
             let op  := code.operation b use |> words.arithmetic_of;
             let end := change b op type place other from
@@ -194,11 +197,21 @@ let reads : bytes -> u32 -> u32 -> bool :=
     | true  -> true
     | false -> cells.load b (at + 4) = x
 
-let words_of : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b at stop v to -> match at with
+// Compute the words in front of the change. `step` is the ordinal of the first one and
+// `reader` that of the change. A variable shift takes rcx and has to know whether somebody
+// lives on there. For a word from behind the change that is also what the change reads,
+// since it comes later now.
+let words_of : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at stop v step reader to -> match at with
     | _ when at = stop -> to
-    | _ ->
-      compute.instruction b at v to |> words_of b (code.after b at) stop (v + 1)
+    | _ -> (
+      let _ := match step < reader with
+        | true  -> products.set_live b step
+        | false -> products.set_live b (reader - 1);
+      let end := compute.instruction b at v to;
+      let _   := products.note_range b v (v + 1);
+      words_of b (code.after b at) stop (v + 1) (step + 1) reader end
+    )
 
 // Whether the instruction at a place is one that the processor has for memory too.
 let changes : bytes -> u32 -> u32 -> u32 -> bool :=
