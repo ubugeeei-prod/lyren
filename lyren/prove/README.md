@@ -346,11 +346,11 @@ guard proves the bound in the first arm, and 3 satisfies it in the second.
 A question past a limit is open. The count of all searches keeps the filter from running
 out of the instructions that its [memory](../bootstrap/b0/README.md#memory) pays for.
 A declaration that takes no more than its share is proved wherever it stands, also behind
-[many others](../../tests/full/refusals/proof_shares.lyr). Only one that takes more can find
+[many others](../../tests/elaboration/refusals/proof_shares.lyr). Only one that takes more can find
 the searches spent, by itself or by others like it. Where no
 check stands in for its proof the unit ends with `limit proofs` and not with a missing
-guard, see [proof_budget](../../tests/full/refusals/proof_budget.lyr). A question that a
-search finished stays refused, see [the late index](../../tests/full/refusals/proof_budget_late.lyr).
+guard, see [proof_budget](../../tests/elaboration/refusals/proof_budget.lyr). A question that a
+search finished stays refused, see [the late index](../../tests/elaboration/refusals/proof_budget_late.lyr).
 A place whose row lets it [fail](../elaborate/effects.md#checks) gets a check where its
 question stays open. Each session of that question, including those for its operands,
 can spend only what remains of the first 6,144 steps. Each session first needs room

@@ -85,7 +85,7 @@ above. An import also admits `aarch64-macos` with `aapcs64` for Apple silicon.
 identifier, so a path or an option of the linker is a type error at the field. Behind it
 `defines` may stand, a literal for the low bits of the result that the
 function writes. Fewer than the result has are a type error at the number, so code that
-[writes one byte](../../tests/full/rules/memory/low_byte.lyr) gives no `u64`. The number is
+[writes one byte](../../tests/elaboration/rules/memory/low_byte.lyr) gives no `u64`. The number is
 unsupported for a record, which no single register holds. A second import of the same
 symbol and target has to give the same type, effects and fields, or it is a type error at
 its symbol, see [ABI.LINK](../.x/tests/abi/link/repeated.lyr). An export of

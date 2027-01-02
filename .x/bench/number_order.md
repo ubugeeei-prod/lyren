@@ -8,10 +8,10 @@ walking down from the highest word.
 ## Inputs
 
 From the repository root after [boot](../setup.md), run
-`"$(cat .work/boot-path)" exec --interpret tests/full/number_order.lyr`.
+`"$(cat .work/boot-path)" exec --interpret tests/cli/number_order.lyr`.
 Expect `value true`. The [native generator](../../lyren/generate/README.md)
 supports integers up to 128 bits, so the u65535 probe runs in the evaluator.
-This [synthetic loop](../../tests/full/number_order.lyr)
+This [synthetic loop](../../tests/cli/number_order.lyr)
 compares two numbers of 2,048 words 3,000 times. Only the lowest words
 differ. For the early exit, change `large - 1` to `large >> 1` in a copy.
 It gives the same answer after comparing only the highest words in each pair.

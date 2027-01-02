@@ -21,7 +21,7 @@ UTF-16 character offsets.
   formatting](range_format.md), [completion](completion.md), and [local
   rename](rename.md) run in memory without a workspace index.
 - **Conditionals.** For an unknown `if`, N30 and the related N14 syntax errors
-  suggest a [guarded clause or a match on the condition](../../tests/full/refusals/no_if_repaired.lyr).
+  suggest a [guarded clause or a match on the condition](../../tests/elaboration/refusals/no_if_repaired.lyr).
   A [guard](../.x/spec/06-guards.md) must be pure.
 - **Dependent checker limits.** E39 names the limit when the checker records it.
   For example, it distinguishes a walk over a term from kernel replay. A limit
@@ -137,7 +137,7 @@ When nothing determines an input's type, `N31` suggests concrete annotations via
 unconstrained types to `as in (n : u32)`) or full signatures via
 [signatures.lyr](signatures.lyr) for recursive, multi-clause, or pattern-taking
 functions ([awaited.md](../elaborate/awaited.md),
-[transcript.txt](../../tests/full/untyped/transcript.txt)).
+[transcript.txt](../../tests/elaboration/untyped/transcript.txt)).
 
 ### In the command
 

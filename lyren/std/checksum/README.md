@@ -60,7 +60,7 @@ incoming sum. The last three can contribute independently. Each byte
 uses two tables of 16 words, one per group of four bits. Fewer than
 seven bytes go through the single-byte update. This keeps the
 [WASI command](../../build/wasm.md) within its size bounds.
-[The streaming test](../../../tests/full/checksum/eights.lyr) checks
+[The streaming test](../../../tests/stdlib/checksum/eights.lyr) checks
 every table index in an unaligned group, a group plus one byte and
 two consecutive groups against updates of at most six bytes.
 
@@ -72,7 +72,7 @@ counts a byte once for each low sum that includes it, from 64 times down
 to once. Each group counts the groups that follow it. Their contributions
 fit in each lane separately, so add the two halves in a full word.
 A shorter tail can still take 32, 16 and 8 bytes at a time.
-[The boundary test](../../../tests/full/checksum/lanes.lyr) checks every
+[The boundary test](../../../tests/stdlib/checksum/lanes.lyr) checks every
 weight for 16, 32 and 64 bytes, starts both halves at 65,520 and checks
 continuation after a full run.
 
@@ -82,6 +82,6 @@ parts at every place. It takes rows of 257, 258, 5,552 and 5,553 bytes with ever
 set, where a sum of Adler-32 first passes 65,521 and where the first remainder is
 taken. More rows stop the evaluator of `lyr test --mutate`, which leaves three changes:
 each moves the place where a loop gives the last bytes to the loop for single ones.
-[long.lyr](../../../tests/full/checksum/long.lyr) takes 300,000
-bytes with every bit set. The [transcript](../../../tests/full/checksum/transcript.txt)
+[long.lyr](../../../tests/stdlib/checksum/long.lyr) takes 300,000
+bytes with every bit set. The [transcript](../../../tests/stdlib/checksum/transcript.txt)
 runs them.

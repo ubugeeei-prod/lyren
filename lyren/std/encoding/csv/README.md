@@ -102,5 +102,5 @@ rows sep (encode sep t) = t, if all rows of t have as many cells, and at least o
 
 [spec.lyr](spec.lyr) has the rows of the RFC and those of the tests of Go.
 [write_spec.lyr](write_spec.lyr) reads back tables with every sign that means something
-here, and [long.lyr](../../../../tests/full/encoding/csv/long.lyr) compares 20,000 rows
+here, and [long.lyr](../../../../tests/stdlib/encoding/csv/long.lyr) compares 20,000 rows
 with what Python writes.

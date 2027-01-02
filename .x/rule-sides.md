@@ -8,14 +8,14 @@ the compiler accepts. None of those outcomes is a rejected program.
 
 These are the empty cells for the [draft rules](../lyren/.x/spec/rules.files).
 Check this list against the full report, including
-[transcripts](../tests/full/rules/groups.txt), when adding a case.
+[transcripts](../tests/elaboration/rules/groups.txt), when adding a case.
 Keep a model, a pending claim or an unsupported run separate from a
 compiler verdict. A compiler witness says only what its named stages ran.
 
 ## No accepting witness
 
 Both rules concern where an error points. A well-typed expansion can check
-the value but leaves no error to locate. The [diagnostics](../tests/full/rules/syntax/transcript.txt)
+the value but leaves no error to locate. The [diagnostics](../tests/elaboration/rules/syntax/transcript.txt)
 point to `missing` at 8:22 and `true` at 8:29 respectively.
 
 Rule | Why acceptance alone misses the observation
@@ -26,7 +26,7 @@ R265 | Only a bad operand can elicit the type diagnostic whose location must sur
 ## No rejecting witness
 
 Each row gives the observation that would change if the implementation
-violated the rule. For example, [cluster.lyr](../tests/full/rules/texts/cluster.lyr)
+violated the rule. For example, [cluster.lyr](../tests/elaboration/rules/texts/cluster.lyr)
 checks the byte lengths of the first grapheme and the remaining text.
 Adding an acute accent to `e` gives `(3, 0)`, adding a second base instead
 gives `(1, 1)`, and doing both gives `(3, 1)`. All three are valid texts.

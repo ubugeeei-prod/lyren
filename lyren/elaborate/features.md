@@ -33,9 +33,9 @@ let main :=
 - A call does not substitute a feature argument into a type yet. The checker
   reports `unsupported type` if a type that mentions `has f` leaves the scope of
   the binder `f`, even inside an option, a function or a record. For example,
-  [returning the test](../../tests/full/features/feature_escape.lyr) would give the
+  [returning the test](../../tests/elaboration/features/feature_escape.lyr) would give the
   same evidence type to every call. The rule includes
-  [a default that fails with evidence](../../tests/full/features/feature_failure.lyr),
+  [a default that fails with evidence](../../tests/elaboration/features/feature_failure.lyr),
   since constructing the record later can raise that failure. A match inside
   the scope can still return a Boolean.
 - `avx2` and `sha256` are the features with names, since a name arrives with the first function
@@ -43,7 +43,7 @@ let main :=
 - `cpu.sha256_rounds` and `cpu.sha256_words` are the two instructions of `sha256`. Each takes
   the evidence first and then vectors `simd u32 4`, see
   [chapter 35](../.x/spec/35-abi.md#features-of-the-processor).
-  [sha256.lyr](../../tests/full/features/sha256.lyr) has one block with them. Evidence of
+  [sha256.lyr](../../tests/elaboration/features/sha256.lyr) has one block with them. Evidence of
   `avx2` in the place of the other one is a type error.
 - No proof reads the answer. A match needs both cases, and an index that depends on the
   answer needs a guard.

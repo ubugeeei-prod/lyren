@@ -81,7 +81,7 @@ A `hit` has the offset `from` at which a match starts and the offset `to` behind
   at every selected match, including empty ones at either edge.
 - **Groups cost more than the match.** So they are a question of their own. The answer is a
   loan of `x`, and no other search goes on [while it is in
-  use](../../../tests/full/regex/kept.lyr). A copied group hit is independent of
+  use](../../../tests/stdlib/regex/kept.lyr). A copied group hit is independent of
   that loan. A group that matches the empty text gives `some` with equal offsets.
   A missing group or one that took no part gives `none`.
 - **Characters.** A text is UTF-8, and `.` and a class take a whole character. Offsets are
@@ -96,7 +96,7 @@ A `hit` has the offset `from` at which a match starts and the offset `to` behind
   cannot enforce later use with that same expression and input. The
   [full profile](../../.x/spec/50-regex.md) requires this evidence for resumption.
 - **Refused storage.** Each search may need some, and fails with `oom` where the provider
-  refuses. The expression [still answers](../../../tests/full/regex/storage.lyr) what needs
+  refuses. The expression [still answers](../../../tests/stdlib/regex/storage.lyr) what needs
   no more than it has.
 
 ## What an expression can say
@@ -282,7 +282,7 @@ walk takes the first way of all and never turns back.
 ## How it is tested
 
 The suites of the package have what Go finds for one example after another, and the programs
-in [tests/full/regex](../../../tests/full/regex/transcript.txt) draw theirs or go through
+in [tests/stdlib/regex](../../../tests/stdlib/regex/transcript.txt) draw theirs or go through
 what is hard to say in a row:
 
 | Test | What it asks |
@@ -290,12 +290,12 @@ what is hard to say in a row:
 | [spec](spec.lyr) | Each function of the module, and how often a loop over all matches reads the text |
 | [forms_spec](forms_spec.lyr), [ways_spec](ways_spec.lyr) | 229 expressions with all matches of a text and all groups: what a form stands for, and which way wins |
 | [wrong_spec](wrong_spec.lyr) | What is wrong with a text that is no expression, and where |
-| [draws](../../../tests/full/regex/draws.lyr), [draws_back](../../../tests/full/regex/draws_back.lyr) | 1,200 drawn expressions with three texts each. Both engines find what Go finds, with groups, parts and replacements |
-| [looks](../../../tests/full/regex/looks.lyr) | Looks and references, with the answers of Perl |
-| [both](../../../tests/full/regex/both.lyr), [draws_both](../../../tests/full/regex/draws_both.lyr) | Two expressions together, for examples and for all pieces of drawn texts |
-| [laws](../../../tests/full/regex/laws.lyr) | What [chapter 46](../../.x/spec/46-library-laws.md#searches-with-an-expression) says |
-| [strays](../../../tests/full/regex/strays.lyr) | Offsets, hits and names that fit nothing |
-| [tables](../../../tests/full/regex/tables.lyr), [storage](../../../tests/full/regex/storage.lyr) | Texts that fill a table, and a provider that refuses |
+| [draws](../../../tests/stdlib/regex/draws.lyr), [draws_back](../../../tests/stdlib/regex/draws_back.lyr) | 1,200 drawn expressions with three texts each. Both engines find what Go finds, with groups, parts and replacements |
+| [looks](../../../tests/stdlib/regex/looks.lyr) | Looks and references, with the answers of Perl |
+| [both](../../../tests/stdlib/regex/both.lyr), [draws_both](../../../tests/stdlib/regex/draws_both.lyr) | Two expressions together, for examples and for all pieces of drawn texts |
+| [laws](../../../tests/stdlib/regex/laws.lyr) | What [chapter 46](../../.x/spec/46-library-laws.md#searches-with-an-expression) says |
+| [strays](../../../tests/stdlib/regex/strays.lyr) | Offsets, hits and names that fit nothing |
+| [tables](../../../tests/stdlib/regex/tables.lyr), [storage](../../../tests/stdlib/regex/storage.lyr) | Texts that fill a table, and a provider that refuses |
 
 ## What it costs
 

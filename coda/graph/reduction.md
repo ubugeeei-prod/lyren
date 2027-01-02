@@ -146,7 +146,7 @@ last:       → ^1(i + leading_zero_bytes(some))
 ```
 
 - `some` sets bit 7 of the first matching byte (for `< n`, `n ≤ 128`, subtracts `n` directly; multiple tests OR together); `(some ^ (some - 1)) * 0x01..01` counts matching byte index in the top byte. The original loop runs the final turn so exits and traps stay exact.
-- Value `0` can be a scan limit ([sought_zero.coda](../../tests/compiler/coda/graph/modules/sought_zero.coda), [captured.lyr](../../tests/full/text/lines/captured.lyr)): `end = 10` tests `3`, never falling back to page size unless no limit value exists.
+- Value `0` can be a scan limit ([sought_zero.coda](../../tests/compiler/coda/graph/modules/sought_zero.coda), [captured.lyr](../../tests/stdlib/text/lines/captured.lyr)): `end = 10` tests `3`, never falling back to page size unless no limit value exists.
 - Full-dialect `p < room` + `base + room ≤ mem_size` proves 8-byte readability; otherwise the scan adds the limit `addr < mem_size - 7`. That is the way for `next_coda`, which writes no check for an index that the types prove, as in the three tests of a [JSON string](../../.x/bench/json_lines.md#without-a-check-of-the-address--30-december-2026). Startup costs ~40 ops; 30-byte scans take ~1/3 the ops.
 
 ### Sixteen bytes in a vector

@@ -8,7 +8,7 @@ surrogates and numbers above U+10FFFF. Only ASCII controls, U+FFFE
 and U+FFFF need checking. On Apple M2 Max the native search uses
 `cmeq.16b` against EF and `cmhi.16b` with 32 on the left, then combines
 the masks with `orr.16b`. A run of layout characters stays in the
-outer loop. The checks in [read.lyr](../../../tests/full/encoding/xml/read.lyr)
+outer loop. The checks in [read.lyr](../../../tests/stdlib/encoding/xml/read.lyr)
 cover the original byte positions, including after the byte order mark.
 
 ## Reproduce
@@ -83,7 +83,7 @@ using the same packed compiler, parser driver, inputs and 25 pairs
 above. The four comparisons cover CR, ampersand, less-than and right
 bracket. If a bracket or CR comes first, keep scanning to the actual
 markup boundary. The close check still precedes line normalization.
-See the [tests](../../../tests/full/encoding/xml/read.lyr) for byte
+See the [tests](../../../tests/stdlib/encoding/xml/read.lyr) for byte
 offsets after CRLF, an earlier bracket and a reference.
 
 On M2 Max the generator emitted `ldr q`, four `cmeq.16b` tests and

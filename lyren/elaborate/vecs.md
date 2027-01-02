@@ -175,9 +175,9 @@ let main :=
   instantiated element types `a` once the enclosing declaration finishes checking (for
   `vec a`, `f a` where `f` may be `vec`, and sums/records containing `vec a`). Loans are
   unsupported there; vecs of valid elements are allowed. For [pull
-  sources](../../tests/full/iter/nested_fill.lyr) repeating cursor types, memoizing
+  sources](../../tests/stdlib/iter/nested_fill.lyr) repeating cursor types, memoizing
   visited shared types rules out vecs before descending into both sides; [callbacks
-  taking a vec](../../tests/full/vecs/storage/borrowed_callback.lyr) still run the
+  taking a vec](../../tests/stdlib/vecs/storage/borrowed_callback.lyr) still run the
   element check. `mem.swap xs[i] xs[j]` works on a caller's `vec a`
   ([updates.md](updates.md#replacing-and-swapping)).
 
@@ -234,9 +234,9 @@ in [soundness tests](../../tests/soundness/README.md).
   to `ref` keeps its and its fields' lengths ([`p.n := read_n
   p`](../../tests/soundness/numbers/field_length_in_call_twin.lyr)), whereas `mut`
   ([`cut p`](../../tests/soundness/numbers/field_length_in_call.lyr)) can shorten them.
-  Later arguments may still [read a guarded element](../../tests/full/reserved.lyr)
+  Later arguments may still [read a guarded element](../../tests/cli/reserved.lyr)
   before an earlier `mut` loan activates, and the call ends the bound before returning
-  (even [inside another argument](../../tests/full/refusals/activated.lyr)); shared
+  (even [inside another argument](../../tests/elaboration/refusals/activated.lyr)); shared
   arguments cannot restore a lost bound. Tracking stops at braced or unknown inputs.
 - **Push and append.** Direct `vec.push x xs` and `vec.append part xs` preserve existing
   elements even [on allocation
@@ -348,8 +348,8 @@ in [soundness tests](../../tests/soundness/README.md).
   `append`, and `reserve`. Calls require a named owner with copyable, loan-free,
   owner-free elements (or an [in-place loan](../.x/tests/operations/storage/loans.lyr)
   like `vec.len (ref xs)` or `vec.pop (mut xs)`; mutating calls reject `ref xs`).
-  `reserve` also takes a [field](../../tests/full/vecs/storage/reserved_field.lyr) of a
-  record, but no [element](../../tests/full/vecs/storage/reserved_element.lyr) of a vec.
+  `reserve` also takes a [field](../../tests/stdlib/vecs/storage/reserved_field.lyr) of a
+  record, but no [element](../../tests/stdlib/vecs/storage/reserved_element.lyr) of a vec.
 - **Pouring.** `vec.pour n ys xs` [moves
   elements](../.x/tests/operations/storage/pours.lyr) from fixed `ys` into growable `xs`
   (inferring `xs`'s element type if omitted). A fixed `xs` is a type error even if
@@ -359,11 +359,11 @@ in [soundness tests](../../tests/soundness/README.md).
   ([elements.lyr](../.x/tests/operations/storage/elements.lyr)); length never exceeds
   extent, so `xs[3]` on extent 3 is a type error, free slots hold no element, and
   unproved indices request `fail bounds`
-  ([beyond.lyr](../../tests/full/vecs/storage/beyond.lyr)). `xs[a..b]` and `mut
+  ([beyond.lyr](../../tests/stdlib/vecs/storage/beyond.lyr)). `xs[a..b]` and `mut
   xs[a..b]` follow [slices.md](slices.md)
   ([ranges.lyr](../.x/tests/operations/storage/ranges.lyr)); on extent 3, `xs[0..4]` is
   a type error while `xs[3..3]` is an empty checked range
-  ([overrun.lyr](../../tests/full/vecs/storage/overrun.lyr)). Live slices block
+  ([overrun.lyr](../../tests/stdlib/vecs/storage/overrun.lyr)). Live slices block
   `try_push`, `pop`, and `spare`.
 - **Growth.** [`try_push`](../.x/tests/operations/storage/try_pushes.lyr) adds 1 or
   finds all slots [in use](../../tests/soundness/numbers/length_after_full_push.lyr):
@@ -389,13 +389,13 @@ in [soundness tests](../../tests/soundness/README.md).
     ignored. `pop`, `view`, `reserve`, indexing, and members other than
     `vec.push`/`vec.append`/`vec.pour` spend 0. `pour` spends destination slots and adds
     no source room because allocation may fail
-    ([pours.lyr](../../tests/full/vecs/storage/pours.lyr)). Arguments before the owner
+    ([pours.lyr](../../tests/stdlib/vecs/storage/pours.lyr)). Arguments before the owner
     and pipeline inputs run first and can invalidate room
     ([room_behind_pipe.lyr](../../tests/soundness/numbers/room_behind_pipe.lyr));
-    [in-place loans](../../tests/full/vecs/storage/loans.lyr) spend like bare names. A
+    [in-place loans](../../tests/stdlib/vecs/storage/loans.lyr) spend like bare names. A
     guard inherits the owner's bound; only `finish` returns remaining room, while an
     unfinished guard leaves the owner unchanged
-    ([remaining.lyr](../../tests/full/vecs/storage/remaining.lyr)).
+    ([remaining.lyr](../../tests/stdlib/vecs/storage/remaining.lyr)).
   - Unrelated steps preserve room
     ([remaining.lyr](../.x/tests/operations/storage/remaining.lyr)); plain `match` arms
     start from the post-scrutinee bound and merge with the minimum across arms; guard
@@ -409,7 +409,7 @@ in [soundness tests](../../tests/soundness/README.md).
 - `reserve` needs a known element layout in the
   [evaluator](../interpret/storage.md#vecs) and
   [generator](../generate/vecs.md#fixed-storage-and-tail-guards), so a
-  [first use](../../tests/full/vecs/storage/reserved_first.lyr) that leaves the element
+  [first use](../../tests/stdlib/vecs/storage/reserved_first.lyr) that leaves the element
   open runs through Coda alone. [Collectors](../std/iter.md#collecting-into-a-vec) take slices or explicit folds.
 - Partially applied or first-class primitive members are unsupported. `alloc_error` has
   no specified constructors or copyability, so only a name or `_` matches it and a

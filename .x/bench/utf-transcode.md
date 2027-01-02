@@ -11,8 +11,8 @@ the initial packet and printing are outside the timed interval.
 
 The check sums the result length and the byte at 137 × i for i from
 64 down to 1. For full comparisons see the [lane and tail
-checks](../../tests/full/encoding/utf16/blocks.lyr) and the
-[all-scalar test](../../tests/full/encoding/utf16/every.lyr).
+checks](../../tests/stdlib/encoding/utf16/blocks.lyr) and the
+[all-scalar test](../../tests/stdlib/encoding/utf16/every.lyr).
 
 ## Reproduce
 

@@ -105,7 +105,7 @@ let total :
 
 - **A line is a loan.** It lies in the scanner, so a program has to be done with it before
   it asks for the next one. The checker refuses the other order, see
-  [keeps.lyr](../../tests/full/scan/keeps.lyr). What has to stay goes to a
+  [keeps.lyr](../../tests/stdlib/scan/keeps.lyr). What has to stay goes to a
   [text of its own](builder.md).
 - **Bytes that are no text.** `line` and `word` answer `err no_text` for them, and the next
   call goes on behind them. `until 10` gives such a line as bytes.
@@ -123,21 +123,21 @@ let total :
 
 ## How it is tested
 
-[laws.lyr](../../tests/full/scan/laws.lyr) takes all 1,365 texts of up to five letters
+[laws.lyr](../../tests/stdlib/scan/laws.lyr) takes all 1,365 texts of up to five letters
 from `a`, a space, `\r` and `\n` in pieces of one, two and three bytes, and compares the
 lines and words with those of the whole text. [Chapter 46](../.x/spec/46-library-laws.md#lines-of-what-comes-in-pieces)
-has these laws. [files.lyr](../../tests/full/scan/files.lyr) reads files, also lines
-longer than a read, and [steps.lyr](../../tests/full/scan/steps.lyr) shows on a
+has these laws. [files.lyr](../../tests/stdlib/scan/files.lyr) reads files, also lines
+longer than a read, and [steps.lyr](../../tests/stdlib/scan/steps.lyr) shows on a
 [recorded run](../interpret/record.md) what is asked of the system and in which order.
-In [disk.lyr](../../tests/full/scan/disk.lyr) a handler answers in the place of the file
+In [disk.lyr](../../tests/stdlib/scan/disk.lyr) a handler answers in the place of the file
 system, so a test of a program needs no file. The
-[transcript](../../tests/full/scan/transcript.txt) has the answers.
+[transcript](../../tests/stdlib/scan/transcript.txt) has the answers.
 
 ## What it costs
 
 When a line starts partway through the buffer and needs another read, the scanner moves
 its unfinished part to the front once. Further reads append there without moving that
-prefix again. [fragments.lyr](../../tests/full/scan/fragments.lyr) finishes a line
+prefix again. [fragments.lyr](../../tests/stdlib/scan/fragments.lyr) finishes a line
 one byte at a time within the evaluator's limit on values.
 
 A program that counts the lines of 84 MB takes 107 ms, one in Go 91 and one in Rust 105.

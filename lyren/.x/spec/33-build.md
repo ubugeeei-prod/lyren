@@ -226,7 +226,7 @@ their declared backends. Selecting `--release` means `--profile release`.
   never changes the meaning of a task invocation.
 
 See the [project tests](../../build/tests/projects.lyr) and
-[file transcript](../../../tests/full/host/transcript.txt).
+[file transcript](../../../tests/stdlib/host/transcript.txt).
 
 ## Test protocol
 

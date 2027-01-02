@@ -44,7 +44,7 @@ value (2, 2, 7, 11)
 ```
 
 - **Making one.** `vec.empty_in r ()` keeps `r`. `vec.empty ()` keeps the
-  [current provider](../../tests/full/vecs/storage/ambient.lyr), including
+  [current provider](../../tests/stdlib/vecs/storage/ambient.lyr), including
   the heap. Neither requests slots. The saved provider serves each buffer,
   whatever `alloc p` is around the push. A written type, a call or the
   first element tells what the elements are. So does a call that takes the place of the
@@ -191,7 +191,7 @@ value (2, 2, 7, 11)
   holds a whole number of words. The final exchange can end within a word.
   [Large turns](../../tests/compiler/program/placed_vecs.lyr) check both
   directions at the size of the output buffer and across multiple blocks.
-  [Packed bytes](../../tests/full/vecs/turns.lyr) check unaligned
+  [Packed bytes](../../tests/stdlib/vecs/turns.lyr) check unaligned
   starts, overlapping words, partial blocks and the bytes on either side of the turn.
   A `pour` asks for all slots at once, as an append does, and copies one block.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
@@ -309,8 +309,8 @@ Under `no_alloc` even growth in an arena counts. A fixed insertion such as
 
 [vec_storage.lyr](vec_storage.lyr) lowers the named imports of
 [chapter 43](../.x/spec/43-operations.md#collection-storage).
-`fixed` puts the [scalar slots](../../tests/full/vecs/storage/scalars.lyr)
-behind the header in one block. A [unit](../../tests/full/vecs/storage/units.lyr)
+`fixed` puts the [scalar slots](../../tests/stdlib/vecs/storage/scalars.lyr)
+behind the header in one block. A [unit](../../tests/stdlib/vecs/storage/units.lyr)
 occupies no bytes but spends one slot of the declared capacity. The checked
 machine uses a separate buffer handle to check its extent. Neither asks
 a provider for slots. A tail has a header of its own, the same buffer and
@@ -318,17 +318,17 @@ capacity as its owner, and a length that only `finish` publishes.
 
 The last word of either header is 7. Word 3 is zero for a fixed owner and
 the owner handle for a tail. Dropping the tail releases only its header,
-also on a [failed write](../../tests/full/vecs/storage/rollback.lyr).
+also on a [failed write](../../tests/stdlib/vecs/storage/rollback.lyr).
 An input `ref p` or `mut p` of a member is the vec in `p`, as `p` alone is, see
 `lent_input` in [vec_turns.lyr](vec_turns.lyr).
 The non-growing insertions check room before using the stores of a push.
 Their elements must copy and fit the buffer without a separate block, so a
-[truncate](../../tests/full/vecs/storage/members.lyr) of a fixed owner ends none.
+[truncate](../../tests/stdlib/vecs/storage/members.lyr) of a fixed owner ends none.
 A [pour](../.x/tests/evaluation/units/vec_turns.lyr) out of one copies the elements but
 not this word, so the vec that takes them still gives its buffer back.
 
 `reserve` uses the growth transaction of `vec.append` with a known element
-size. It checks the [slot and byte limits](../../tests/full/vecs/storage/limits.lyr)
+size. It checks the [slot and byte limits](../../tests/stdlib/vecs/storage/limits.lyr)
 before contacting the provider. A refused request preserves the old buffer.
 
 ## Runtime

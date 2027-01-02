@@ -31,7 +31,7 @@ the failure.
   as Latin-1 fails at 4 with code 256.
 
 Latin-1 preserves bytes 128 through 159 as controls. The
-[wire tests](../../tests/full/encoding/charset/wire.lyr) exercise
+[wire tests](../../tests/stdlib/encoding/charset/wire.lyr) exercise
 all 256 byte values and the first unrepresentable scalars.
 
 ## Text in a MIME part
@@ -51,5 +51,5 @@ its first charset parameter count. An empty label is an unknown charset.
    decoded body. In quoted-printable `=41=E9`, the second byte is outside
    ASCII at offset 1.
 
-The [mail tests](../../tests/full/encoding/charset/mail.lyr) start with
+The [mail tests](../../tests/stdlib/encoding/charset/mail.lyr) start with
 multipart messages. For binary attachments use `transfer.content` directly.

@@ -366,11 +366,11 @@ discards may give one.
 A guard borrows the product. Once the arm is selected, [its binders](owners.lyr)
 keep field records under the same rules as the inputs of a single clause.
 Use the decision to consume the subject even when the payload lives in a
-recursive sum's slot. In [arm_parts](../../tests/full/rules/products/arm_parts.lyr),
+recursive sum's slot. In [arm_parts](../../tests/elaboration/rules/products/arm_parts.lyr),
 moving the first field leaves the count readable and the last field to drop.
-A [let pattern](../../tests/full/rules/products/let_parts.lyr) keeps its fields
+A [let pattern](../../tests/elaboration/rules/products/let_parts.lyr) keeps its fields
 for the rest of the sequence.
-In [guarded_move](../../tests/full/rules/products/guarded_move.lyr), the spread
+In [guarded_move](../../tests/elaboration/rules/products/guarded_move.lyr), the spread
 takes the list, replaces the line and still reads the position. Only the old
 line remains for that arm to drop. When the guard fails the next arm can
 return the entire record.

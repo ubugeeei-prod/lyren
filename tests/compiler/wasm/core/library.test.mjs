@@ -416,7 +416,7 @@ let {pub} record := | () -> log "start"
 
 test('a full project can build a library at its default output path', () => {
   const project = mkdtempSync(dir + '/full-')
-  writeFileSync(project + '/.config.lyr', readFileSync('tests/full/.config.lyr'))
+  writeFileSync(project + '/.config.lyr', readFileSync('tests/cli/.config.lyr'))
   writeFileSync(project + '/step.lyr', readFileSync(step))
   const result = spawnSync(lyr, ['build', '--wasm-core', '--types', 'step.lyr'],
     { cwd: project, encoding: 'utf8' })

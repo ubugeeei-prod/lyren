@@ -14,7 +14,7 @@ an alphabet and a padding rule for the entire field.
 
 `encode standard padded (bytes "foo")` gives `"MZXW6==="`.
 `encode extended compact (bytes "foo")` gives `"CPNMU"`. The
-[report example](../../tests/full/encoding/base32/exports.lyr)
+[report example](../../tests/stdlib/encoding/base32/exports.lyr)
 uses the extended alphabet on big-endian numbers of equal width.
 Sorting the filenames by byte sorts the reports by number.
 
@@ -45,6 +45,6 @@ A reader fails with `problem`. Its `at` counts bytes from zero and its
 | `no_room` | Sign that would complete the next output byte |
 | `no_text` | First ill-formed sequence in the **decoded** bytes |
 
-The [wire tests](../../tests/full/encoding/base32/cases.lyr) check
+The [wire tests](../../tests/stdlib/encoding/base32/cases.lyr) check
 each sign against the same 20 bytes, every final group length, binary
 data, malformed spellings and the state of a destination after failure.

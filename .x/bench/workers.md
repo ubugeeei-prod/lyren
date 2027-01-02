@@ -16,9 +16,9 @@ start of the process.
 | 2,000 tasks that add 1, two at a time on workers | 594.7 | 558.7 | 1.06 | 242,307 | 60,976 |
 | [primes](../../tests/compiler/workers/primes.lyr) `4 60`, 60 parts on four workers | 135.5 | 28.1 | 4.83 | 31,939 | 7,804 |
 | `primes 1 6`, six parts on one worker | 44.7 | 9.2 | 4.85 | 31,939 | 7,804 |
-| [long](../../tests/full/channel/long.lyr), texts over a line between workers | 22.8 | 9.5 | 2.41 | 399,107 | 94,192 |
-| [owner](../../tests/full/channel/owner.lyr), a table that one worker keeps | 2.9 | 2.8 | 1.02 | 437,123 | 105,104 |
-| [crew](../../tests/full/tcp/crew.lyr), a server on several workers and its callers | 36.6 | 14.0 | 2.62 | 357,379 | 90,512 |
+| [long](../../tests/stdlib/channel/long.lyr), texts over a line between workers | 22.8 | 9.5 | 2.41 | 399,107 | 94,192 |
+| [owner](../../tests/stdlib/channel/owner.lyr), a table that one worker keeps | 2.9 | 2.8 | 1.02 | 437,123 | 105,104 |
+| [crew](../../tests/stdlib/tcp/crew.lyr), a server on several workers and its callers | 36.6 | 14.0 | 2.62 | 357,379 | 90,512 |
 
 The second row was the price of a worker, 0.28 ms. The [next section](#the-start-of-a-worker)
 has the one of today.

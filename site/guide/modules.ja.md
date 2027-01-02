@@ -4,7 +4,7 @@
 
 ## モジュールの境界と main {#units}
 
-`full` dialect ではファイルとそこからインポートするモジュールが一つのコンパイル単位を構成します．ドライバに複数のファイルをまとめて渡すこともできます．次は [scale.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/scale.lyr) から冒頭のコメントを省いたものです．
+`full` dialect ではファイルとそこからインポートするモジュールが一つのコンパイル単位を構成します．ドライバに複数のファイルをまとめて渡すこともできます．次は [scale.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/scale.lyr) から冒頭のコメントを省いたものです．
 
 ```lyren
 let env.core.num.(u32)
@@ -17,7 +17,7 @@ let env.module := env.demo.scale
 
 最後の行から上へ読みます．この行は上にある宣言を `env.demo.scale` というパスのモジュールにまとめ，そこで閉じます．明示的に渡すファイルは末尾にこの指定があればパスから予想する場所以外にも置けます．インポートをたどって見つけたファイルで指定がパスと食い違う場合，そのファイルは候補から外れます．
 
-最後のモジュールには閉じる行がありません．検査器はここで `main` を探します．[uses.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/uses.lyr) では最初の宣言より前にインポートを書いています．
+最後のモジュールには閉じる行がありません．検査器はここで `main` を探します．[uses.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/uses.lyr) では最初の宣言より前にインポートを書いています．
 
 ```lyren
 let env.demo.scale.(double)
@@ -73,6 +73,6 @@ let {pub} identity : u32 -> u32 :=
 
 ## 練習問題 —— 呼び出しの失敗箇所を探す {#lookup}
 
-`uses.lyr` 単独の場合と，`scale.lyr` に [misuse.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/misuse.lyr) を組み合わせた場合の[二つの失敗](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L181-L200)を比較します．ファイルを追加すれば直るのはどちらでしょうか．
+`uses.lyr` 単独の場合と，`scale.lyr` に [misuse.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/misuse.lyr) を組み合わせた場合の[二つの失敗](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L181-L200)を比較します．ファイルを追加すれば直るのはどちらでしょうか．
 
 前者だけです．1行5列の N31 はモジュールを解決できなかった位置です．起点の前に `scale.lyr` を渡します．`full` dialect から探して S0 のファイルしか見つからない場合も N31 になります．後者の N30 は5行18列の `true` を指します．関数の型はすでに分かっています．真偽値を 21 のような `u32` に替えます．

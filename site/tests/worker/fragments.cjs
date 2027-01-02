@@ -9,7 +9,7 @@ module.exports = ({ test, example, full }) => {
       ['hex_text', 'encoding/hex', 'read.lyr'],
       ['unpack', 'compress', 'page.lyr'],
     ]) {
-      const read = f => fs.readFileSync(path.join(__dirname, '../../../tests/full', folder, f), 'utf8')
+      const read = f => fs.readFileSync(path.join(__dirname, '../../../tests/stdlib', folder, f), 'utf8')
       const source = example('full/' + name)
       assert.equal(source, read(file))
       const log = read('transcript.txt').split('$ exec --interpret ' + file + '\n')[1]

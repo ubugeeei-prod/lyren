@@ -75,6 +75,6 @@ the module changes.
 | 4 | Could not send the request |
 | 5 | Missing, incomplete or unreadable reply |
 
-No failure runs the function on the CPU. The [CLI cases](../../tests/full/gpu/transcript.txt)
+No failure runs the function on the CPU. The [CLI cases](../../tests/stdlib/gpu/transcript.txt)
 check ordinary calls, missing host, type and effect errors and rejection
 of the former declaration syntax without a GPU.

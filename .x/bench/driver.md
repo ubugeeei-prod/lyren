@@ -69,8 +69,8 @@ do.
 | `lsp` | 124,355 | 69,052 |
 
 `valgrind` counts 3.1 million instructions of `lyr` in place of 11.5 for `lyr exec` of
-[few.lyr](../../tests/full/map/few.lyr), and 0.7 in place of 2.5 for that of
-[hello.lyr](../../tests/full/hello.lyr). So a command gains what `lyr` itself took of it.
+[few.lyr](../../tests/stdlib/map/few.lyr), and 0.7 in place of 2.5 for that of
+[hello.lyr](../../tests/cli/hello.lyr). So a command gains what `lyr` itself took of it.
 That is much of a build without a change, and little where the filters do the work:
 
 | Median of 40 runs | Before | After | Times as fast |

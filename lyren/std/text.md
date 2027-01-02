@@ -37,8 +37,8 @@ value "[width: 88][title: 1 + 1 = 2]"
 - **Zero-copy borrowing:** All operations except `nfc`, `nfd` (when rewritten), `parts`, `join`, `repeat`, and `replace` return views tied to the input's lifetime.
 - **Comparison semantics:** `equal` compares raw bytes (NUL, U+FEFF, `が` vs `か\u{3099}`, `Ａ`/`a` vs `A` all differ); `ascii.same` ignores ASCII case; `canonical_equal` ignores canonical spelling differences.
 - **Wildcards and empty needles:** `text.matches` treats only `*` as wildcard (matching anything including empty and `/`; use [globs](#globs) for escaping). Empty needle `""` matches at offset 0 (`find "" = some 0`, `cut "" = some ("", t)`), while `split ""` yields one whole part and `replace ""` is a no-op.
-- **Native string slots:** Native binaries hold 262,144 concurrent texts per 16 MiB ([program.md](../generate/program.md)), freed [with their owner](../generate/runtime.md#room-of-texts) except in arrays. Folds (`split`/`lines`/`words`, with [words.lyr](../../tests/full/text/words.lyr) short-circuiting on step failure) allocate none; `repeat` doubles pieces up to 128 bytes (or `< 4` copies left) before growing one result; `join` first joins short texts by halves to pieces of about 4,096 bytes, because [native code may copy the result](https://github.com/lyren-lang/lyren/issues/7507) for each part behind it; `replace` passes the accumulator by value to grow in place; [builder.md](builder.md) uses one slot.
-- **Tests:** [tests/full/text/](../../tests/full/text/) and [transcript.txt](../../tests/full/text/transcript.txt) check laws against Python bytes. [equal.lyr](../../tests/full/text/equal.lyr) and [byte_len.lyr](../../tests/full/text/byte_len.lyr) run [INF.TEXT.025–030](../.x/tests/operations/unicode/comparison.lyr) and [INF.TEXT.013–018](../.x/tests/operations/unicode/units.lyr) (pending because spec expects `index` while checker returns `u32`).
+- **Native string slots:** Native binaries hold 262,144 concurrent texts per 16 MiB ([program.md](../generate/program.md)), freed [with their owner](../generate/runtime.md#room-of-texts) except in arrays. Folds (`split`/`lines`/`words`, with [words.lyr](../../tests/stdlib/text/words.lyr) short-circuiting on step failure) allocate none; `repeat` doubles pieces up to 128 bytes (or `< 4` copies left) before growing one result; `join` first joins short texts by halves to pieces of about 4,096 bytes, because [native code may copy the result](https://github.com/lyren-lang/lyren/issues/7507) for each part behind it; `replace` passes the accumulator by value to grow in place; [builder.md](builder.md) uses one slot.
+- **Tests:** [tests/stdlib/text/](../../tests/stdlib/text/) and [transcript.txt](../../tests/stdlib/text/transcript.txt) check laws against Python bytes. [equal.lyr](../../tests/stdlib/text/equal.lyr) and [byte_len.lyr](../../tests/stdlib/text/byte_len.lyr) run [INF.TEXT.025–030](../.x/tests/operations/unicode/comparison.lyr) and [INF.TEXT.013–018](../.x/tests/operations/unicode/units.lyr) (pending because spec expects `index` while checker returns `u32`).
 
 ## Signatures and laws
 
@@ -53,7 +53,7 @@ Target profile uses pulls and exact counts ([exact search](../.x/spec/49-unicode
 | `split`, `split_ascii`, `lines`, `words` | `[delim,] (b -> str -> b / e), b, str -> b / e` (`u8` for `split_ascii`) |
 | `parts` / `join` / `repeat` / `replace` | `str, str -> list string` / `str, ref (list string) -> string` / `u32, str -> string` / `str, str, str -> string` |
 
-`lines` visits each LF-ended body and any nonempty tail, stripping one CR before LF and keeping one at EOF (see [full rule](../.x/spec/49-unicode.md#lines-and-their-endings)). Laws (tested in [text_laws.lyr](../../tests/full/text/text_laws.lyr) on 9 gaps x 14 texts, and [join.lyr](../../tests/full/text/join.lyr)):
+`lines` visits each LF-ended body and any nonempty tail, stripping one CR before LF and keeping one at EOF (see [full rule](../.x/spec/49-unicode.md#lines-and-their-endings)). Laws (tested in [text_laws.lyr](../../tests/stdlib/text/text_laws.lyr) on 9 gaps x 14 texts, and [join.lyr](../../tests/stdlib/text/join.lyr)):
 
 ```text
 byte_len (x + t) = byte_len x + byte_len t
@@ -83,7 +83,7 @@ repeat 0 t = ""; repeat (n + 1) t = t + repeat n t
 - Full-input match: `whole` globs match via `one` (char set), `run` (`*`), and `before_run s` (`one s` + `run`). `path` globs split on `/` keeping empty segments; `single` matches one segment, and only exact `**` produces `several` (0+ segments, >= 1 when final: `src/**/x` matches `src/x` and `src/a/x`; `src/**` matches `src/` but not `src`).
 - [env.std.text.characters](text/characters.lyr) decodes scalars (invalid leading bytes map to `0x110000 + byte`) with sets `any`, `only`, `among` (inclusive ranges), `except`, and C-locale ASCII classes.
 - `chosen` preserves matching order; `escape`/`escape_in` round-trip literally via `for_text`/`text_bytes`. Matching allocates nothing and bounds backtracking to `O(|pattern| * |input|)` by retrying only the latest star per level (loops still carry `diverge`).
-- Tests: [globs.lyr](../../tests/full/text/globs.lyr) (includes 40 stars vs 2,000 letters) and [glob_bytes.lyr](../../tests/full/text/glob_bytes.lyr) (`lyr exec --interpret` and `--native`); [S0 suite](../bootstrap/text/pattern_spec.lyr) stays for [#4409](https://github.com/lyren-lang/lyren/issues/4409). For Unicode case/properties see [case.md](case.md) and [unicode.md](unicode.md) (use ASCII for protocol fields).
+- Tests: [globs.lyr](../../tests/stdlib/text/globs.lyr) (includes 40 stars vs 2,000 letters) and [glob_bytes.lyr](../../tests/stdlib/text/glob_bytes.lyr) (`lyr exec --interpret` and `--native`); [S0 suite](../bootstrap/text/pattern_spec.lyr) stays for [#4409](https://github.com/lyren-lang/lyren/issues/4409). For Unicode case/properties see [case.md](case.md) and [unicode.md](unicode.md) (use ASCII for protocol fields).
 
 ## ASCII
 
@@ -95,7 +95,7 @@ repeat 0 t = ""; repeat (n + 1) t = t + repeat n t
 | `span keep` | `(prefix, rest)` splitting at first byte rejected by `keep` (`prefix + rest = t`) |
 | `same a b` / `lower`, `upper` | Zero-alloc ASCII case-insensitive equality / 26-letter ASCII case conversion (non-ASCII unchanged, e.g., `é` stays `é`) |
 
-Laws (matched against Python `string` on 0–127 and 16 texts in [tests/full/text/ascii/](../../tests/full/text/ascii/), [transcript.txt](../../tests/full/text/ascii/transcript.txt)): `same x y <=> lower x = lower y`, `lower (upper t) = lower t`, idempotence of `lower`/`upper`.
+Laws (matched against Python `string` on 0–127 and 16 texts in [tests/stdlib/text/ascii/](../../tests/stdlib/text/ascii/), [transcript.txt](../../tests/stdlib/text/ascii/transcript.txt)): `same x y <=> lower x = lower y`, `lower (upper t) = lower t`, idempotence of `lower`/`upper`.
 
 ## Characters
 
@@ -109,7 +109,7 @@ raw bytes and [`builder.add_char`](builder.md) to build text from scalars.
 | `fold step made` | Single-pass fold over scalar numbers |
 | `cut n` / `within n` | Split after `<= n` scalars / longest whole-scalar prefix in `<= n` bytes (`a + b = t`, zero-copy) |
 
-Note that combining sequences count per scalar (`e` + U+0301 is 2; `é` is 1). Laws (`count (x + y) = count x + count y`, `cut`/`within`/`next` identities) are checked against Python `ord`/`encode` in [tests/full/text/utf8/](../../tests/full/text/utf8/), [every.lyr](../../tests/full/text/utf8/every.lyr), and [transcript.txt](../../tests/full/text/utf8/transcript.txt).
+Note that combining sequences count per scalar (`e` + U+0301 is 2; `é` is 1). Laws (`count (x + y) = count x + count y`, `cut`/`within`/`next` identities) are checked against Python `ord`/`encode` in [tests/stdlib/text/utf8/](../../tests/stdlib/text/utf8/), [every.lyr](../../tests/stdlib/text/utf8/every.lyr), and [transcript.txt](../../tests/stdlib/text/utf8/transcript.txt).
 
 ## Pulling scalars and clusters
 
@@ -135,14 +135,14 @@ let append : string -> str -> string / alloc, fail oom :=
   | made part -> "${made}${part}"
 ```
 
-- Keeps `e` + U+0301 in its original 3 bytes (generic `fold` carries `diverge`; see [traversal.lyr](../../tests/full/text/utf8/traversal.lyr)). For multi-packet input use [stream.md](stream.md). Target [counts](../.x/spec/14-data.md#traversal-and-chunking) still use `nat`.
-- [`text.grapheme.next`](text/grapheme.lyr) returns `option (first, rest)` covering the input; views coexist without normalization and cannot [outlive their owner](../../tests/full/text/utf8/expired_cluster.lyr).
-- [graphemes.lyr](../../tests/full/text/utf8/graphemes.lyr) (native; exceeds evaluator step limit) runs all 764 rows of Unicode 17.0.0 `GraphemeBreakTest` contiguous and split at every byte (matching [S0 tests](../bootstrap/text/unicode/README.md#tests)) plus empty input and a 4,096-mark cluster.
-- [breaks.lyr](text/grapheme/breaks.lyr) mirrors the [pinned S0 table](../bootstrap/text/unicode/tables/clusters.lyr) under [LICENSE.txt](../bootstrap/text/unicode/tables/LICENSE.txt). Verify regeneration with: `lyr exec --native tests/full/text/utf8/make_breaks.lyr | cmp - lyren/std/text/grapheme/breaks.lyr`.
+- Keeps `e` + U+0301 in its original 3 bytes (generic `fold` carries `diverge`; see [traversal.lyr](../../tests/stdlib/text/utf8/traversal.lyr)). For multi-packet input use [stream.md](stream.md). Target [counts](../.x/spec/14-data.md#traversal-and-chunking) still use `nat`.
+- [`text.grapheme.next`](text/grapheme.lyr) returns `option (first, rest)` covering the input; views coexist without normalization and cannot [outlive their owner](../../tests/stdlib/text/utf8/expired_cluster.lyr).
+- [graphemes.lyr](../../tests/stdlib/text/utf8/graphemes.lyr) (native; exceeds evaluator step limit) runs all 764 rows of Unicode 17.0.0 `GraphemeBreakTest` contiguous and split at every byte (matching [S0 tests](../bootstrap/text/unicode/README.md#tests)) plus empty input and a 4,096-mark cluster.
+- [breaks.lyr](text/grapheme/breaks.lyr) mirrors the [pinned S0 table](../bootstrap/text/unicode/tables/clusters.lyr) under [LICENSE.txt](../bootstrap/text/unicode/tables/LICENSE.txt). Verify regeneration with: `lyr exec --native tests/stdlib/text/utf8/make_breaks.lyr | cmp - lyren/std/text/grapheme/breaks.lyr`.
 
 ## Terminal columns
 
-`env.std.text.grapheme.columns` (for `str`) and `width` (for one code point) follow the [S0 width rules](../bootstrap/text/unicode/README.md#columns) (one terminal convention; no tab expansion, escape sequences, or font-specific overrides): combining marks, controls, and CRLF add 0; `日` adds 2; ZWJ sequences (e.g., 👩‍🍳) take 2 cells; U+FE0F widens narrow emoji/keycaps. Align with [fmt.left_cells/right_cells](fmt.md) or [text.table](table.md). Tested in [columns.lyr](../../tests/full/text/utf8/columns.lyr) and [every_width.lyr](../../tests/full/text/utf8/every_width.lyr) (all 17 planes vs S0).
+`env.std.text.grapheme.columns` (for `str`) and `width` (for one code point) follow the [S0 width rules](../bootstrap/text/unicode/README.md#columns) (one terminal convention; no tab expansion, escape sequences, or font-specific overrides): combining marks, controls, and CRLF add 0; `日` adds 2; ZWJ sequences (e.g., 👩‍🍳) take 2 cells; U+FE0F widens narrow emoji/keycaps. Align with [fmt.left_cells/right_cells](fmt.md) or [text.table](table.md). Tested in [columns.lyr](../../tests/stdlib/text/utf8/columns.lyr) and [every_width.lyr](../../tests/stdlib/text/utf8/every_width.lyr) (all 17 planes vs S0).
 
 ## Canonical equivalence
 
@@ -150,11 +150,11 @@ let append : string -> str -> string / alloc, fail oom :=
 
 - Follows [UAX 15](https://www.unicode.org/reports/tr15/) for Unicode 17.0.0 ([pinned profile](../.x/spec/03-syntax.md)), allocating nothing regardless of mark count. Compatibility differences (`Ａ`/`A`, `ß`/`ss`, `ﬁ`/`fi`) are preserved. Concatenating two NFC strings need not stay NFC.
 - Fast paths: pure ASCII skips tables in one pass; Japanese/Korean scalars take ~50 ns natively on Apple M5; `canonical_equal` inspects only around differences.
-- Size: [forms.lyr](text/normal/forms.lyr) tables occupy 20,858 bytes (derived from [S0 unicode tables](../bootstrap/text/unicode/README.md#make-a-table-again)); Linux x86-64 binaries grow by 93 KB with `canonical_equal`/`is_nfc` and +10 KB with `nfc` (0 KB if unused). Tested in [tests/full/text/normal/](../../tests/full/text/normal/) and [transcript.txt](../../tests/full/text/normal/transcript.txt).
+- Size: [forms.lyr](text/normal/forms.lyr) tables occupy 20,858 bytes (derived from [S0 unicode tables](../bootstrap/text/unicode/README.md#make-a-table-again)); Linux x86-64 binaries grow by 93 KB with `canonical_equal`/`is_nfc` and +10 KB with `nfc` (0 KB if unused). Tested in [tests/stdlib/text/normal/](../../tests/stdlib/text/normal/) and [transcript.txt](../../tests/stdlib/text/normal/transcript.txt).
 
 ### Canonical decomposition
 
-`text.nfd` recursively expands canonical mappings and Hangul syllables, sorting combining marks stably by canonical combining class (preserving compatibility chars like `ﬁ`). `is_nfd` checks without allocating; `nfd` returns `kept_nfd` (zero-copy view) or `made_nfd` (owned string, may `fail oom`); `nfd_view` borrows either. Distinct type `decomposed` keeps [NFC evidence](../.x/spec/49-unicode.md#normalized-views) separate. Tested in [nfd.lyr](../../tests/full/text/normal/nfd.lyr) and [rows.lyr](../../tests/full/text/normal/rows.lyr).
+`text.nfd` recursively expands canonical mappings and Hangul syllables, sorting combining marks stably by canonical combining class (preserving compatibility chars like `ﬁ`). `is_nfd` checks without allocating; `nfd` returns `kept_nfd` (zero-copy view) or `made_nfd` (owned string, may `fail oom`); `nfd_view` borrows either. Distinct type `decomposed` keeps [NFC evidence](../.x/spec/49-unicode.md#normalized-views) separate. Tested in [nfd.lyr](../../tests/stdlib/text/normal/nfd.lyr) and [rows.lyr](../../tests/stdlib/text/normal/rows.lyr).
 
 ### One spelling for each text
 
@@ -162,9 +162,9 @@ let append : string -> str -> string / alloc, fail oom :=
 
 ### Choosing storage for NFC
 
-[`env.std.str`](str/normal.lyr) exports `nfc_in room source` (explicit provider for scratch and output) alongside `nfc`, `normalized`, and `as_str` ([keys.lyr](../../tests/full/text/normal/keys.lyr)). Already-NFC inputs allocate nothing; rewrites own a `vec` bounded by the provider's lifetime (`as_str` validates UTF-8 on rewritten vectors and cannot [outlive the result](../../tests/full/text/normal/expired_provider.lyr)). On `fail oom` ([provider.lyr](../../tests/full/text/normal/provider.lyr)), scratch and partial output drop cleanly while source remains intact (a bump arena may keep spent slots).
+[`env.std.str`](str/normal.lyr) exports `nfc_in room source` (explicit provider for scratch and output) alongside `nfc`, `normalized`, and `as_str` ([keys.lyr](../../tests/stdlib/text/normal/keys.lyr)). Already-NFC inputs allocate nothing; rewrites own a `vec` bounded by the provider's lifetime (`as_str` validates UTF-8 on rewritten vectors and cannot [outlive the result](../../tests/stdlib/text/normal/expired_provider.lyr)). On `fail oom` ([provider.lyr](../../tests/stdlib/text/normal/provider.lyr)), scratch and partial output drop cleanly while source remains intact (a bump arena may keep spent slots).
 
-Tests: [nfc.lyr](../../tests/full/text/normal/nfc.lyr) (also covers [INF.TEXT.049–054](../.x/tests/operations/unicode/domains.lyr), pending because checker [verdicts](../.x/tests/README.md) do not yet spell imported types like `normalized`), [made.lyr](../../tests/full/text/normal/made.lyr) (every Unicode 17.0.0 scalar alone and flanked), and [rows.lyr](../../tests/full/text/normal/rows.lyr).
+Tests: [nfc.lyr](../../tests/stdlib/text/normal/nfc.lyr) (also covers [INF.TEXT.049–054](../.x/tests/operations/unicode/domains.lyr), pending because checker [verdicts](../.x/tests/README.md) do not yet spell imported types like `normalized`), [made.lyr](../../tests/stdlib/text/normal/made.lyr) (every Unicode 17.0.0 scalar alone and flanked), and [rows.lyr](../../tests/stdlib/text/normal/rows.lyr).
 
 ## Places
 
@@ -176,7 +176,7 @@ Tests: [nfc.lyr](../../tests/full/text/normal/nfc.lyr) (also covers [INF.TEXT.04
 | `line offset` | Surrounding line body (same CR handling as `text.lines`) |
 | `mark offset` | Indentation (preserving tabs) + `^` under `offset` |
 
-Mid-character offsets snap to character start; past-end offsets map to end; LF maps to end of its line. Tested in [tests/full/text/place/](../../tests/full/text/place/) ([edges.lyr](../../tests/full/text/place/edges.lyr) covers `u32::MAX` and 31–1,602 blank marks; [transcript.txt](../../tests/full/text/place/transcript.txt) matches Python).
+Mid-character offsets snap to character start; past-end offsets map to end; LF maps to end of its line. Tested in [tests/stdlib/text/place/](../../tests/stdlib/text/place/) ([edges.lyr](../../tests/stdlib/text/place/edges.lyr) covers `u32::MAX` and 31–1,602 blank marks; [transcript.txt](../../tests/stdlib/text/place/transcript.txt) matches Python).
 
 ## Indexed places
 
@@ -195,7 +195,7 @@ for one-based coordinates. Allocation can fail with `oom`.
   scalar is valid. A missing line or a column beyond the line gives `none`.
 
 For `"日\n"`, byte 2 maps to (1, 1), (1, 2) points to byte 3 and (2, 1)
-points to byte 4. See the [round trips](../../tests/full/succinct/lines.lyr),
+points to byte 4. See the [round trips](../../tests/stdlib/succinct/lines.lyr),
 [proof of the coordinate arithmetic](succinct.md#checked-models)
 and [lookup measurements](../../.x/bench/succinct-indexes.md).
 
@@ -212,7 +212,7 @@ use [`encoding.utf16`](utf16.md).
 | `units text` | Total UTF-16 unit count (reads only UTF-8 lead bytes) |
 | `place_of count text` | Scans from the start and gives `at_offset n`, `inside n` (mid-surrogate-pair), or `past_end` |
 
-Laws (`decode high low = some code` when `encode code = pair (high, low)`; `place_of (units text) text = at_offset (str.len text)`) and Python `utf-16-be` vectors are tested in [utf16_laws.lyr](../../tests/full/text/utf16/utf16_laws.lyr) (10 texts + 16 boundary codes via `utf8`), [every.lyr](../../tests/full/text/utf16/every.lyr), [cases.lyr](../../tests/full/text/utf16/cases.lyr), and [transcript.txt](../../tests/full/text/utf16/transcript.txt).
+Laws (`decode high low = some code` when `encode code = pair (high, low)`; `place_of (units text) text = at_offset (str.len text)`) and Python `utf-16-be` vectors are tested in [utf16_laws.lyr](../../tests/stdlib/text/utf16/utf16_laws.lyr) (10 texts + 16 boundary codes via `utf8`), [every.lyr](../../tests/stdlib/text/utf16/every.lyr), [cases.lyr](../../tests/stdlib/text/utf16/cases.lyr), and [transcript.txt](../../tests/stdlib/text/utf16/transcript.txt).
 
 ## Indexed UTF-16 positions
 
@@ -250,7 +250,7 @@ only the length. Other inputs use two bits per byte, rounded to words,
 and a cumulative count per complete 512-byte block. A provider can refuse
 this storage with `oom`. Queries allocate nothing. Rank counts the units
 before a byte and select finds the byte marked for a unit. See the
-[offset checks](../../tests/full/text/utf16/index.lyr) and
+[offset checks](../../tests/stdlib/text/utf16/index.lyr) and
 [measurements](../../.x/bench/succinct-indexes.md#utf-16-positions).
 
 ## Texts for C

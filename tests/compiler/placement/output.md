@@ -2,7 +2,7 @@
 
 The [value programs](values.md) of `print`, `println` and `debug`, see
 [chapter 30](../../../lyren/.x/spec/30-execution.md#output). A test spells what they
-write as an entry of `log`, and [tests/full/io](../../full/io/transcript.txt) shows the
+write as an entry of `log`, and [tests/stdlib/io](../../stdlib/io/transcript.txt) shows the
 octets.
 
 | Program | Shows | Observed |

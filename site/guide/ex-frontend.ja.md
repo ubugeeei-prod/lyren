@@ -150,5 +150,5 @@ no button has this name
 | 防御 | 別のサイトが送るクリックを拒み，自分のものでないホスト名には答えない |
 
 :::sources
-[env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md) · [攻撃を想定したテスト](https://github.com/lyren-lang/lyren/blob/main/tests/full/html/attacks.lyr) · [Web サーバー](/ja/learn/ex-server/)
+[env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md) · [攻撃を想定したテスト](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/html/attacks.lyr) · [Web サーバー](/ja/learn/ex-server/)
 :::

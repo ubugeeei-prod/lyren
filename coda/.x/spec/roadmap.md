@@ -28,9 +28,9 @@ were computed by an exact encoder validated byte-for-byte against
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `coda/examples/sum.json` | example (1 fn) | 376 B | 268 B | 28.7% | 376 B | 268 B | 28.7% |
 | `coda/examples/reverse.json` | example (1 fn) | 545 B | 316 B | 42.0% | 545 B | 316 B | 42.0% |
-| `tests/full/bindings.lyr` (`P`) | `next_coda` (3 fns) | 2,319 B | 760 B | 67.2% | 720 B | 376 B | 47.8% |
-| `tests/full/total.lyr` | `next_coda` (7 fns) | 5,925 B | 1,412 B | 76.2% | 5,283 B | 1,312 B | 75.2% |
-| `tests/full/text/chosen.lyr` | `next_coda` (11 fns) | 20,831 B | 3,388 B | 83.7% | 21,355 B | 4,096 B | 80.8% |
+| `tests/cli/bindings.lyr` (`P`) | `next_coda` (3 fns) | 2,319 B | 760 B | 67.2% | 720 B | 376 B | 47.8% |
+| `tests/cli/total.lyr` | `next_coda` (7 fns) | 5,925 B | 1,412 B | 76.2% | 5,283 B | 1,312 B | 75.2% |
+| `tests/stdlib/text/chosen.lyr` | `next_coda` (11 fns) | 20,831 B | 3,388 B | 83.7% | 21,355 B | 4,096 B | 80.8% |
 | `lower.lyr` | `c0` → `lift` (65 fns) | 53,368 B | 10,856 B | 79.7% | 68,374 B | 12,736 B | 81.4% |
 | `filter.lyr` | `c0` → `lift` (188 fns) | 181,317 B | 35,476 B | 80.4% | 227,968 B | 41,288 B | 81.9% |
 | `bind.lyr` | `c0` → `lift` (345 fns) | 425,109 B | 79,404 B | 81.3% | 425,077 B | 77,040 B | 81.9% |

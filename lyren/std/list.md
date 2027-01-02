@@ -6,7 +6,7 @@
 so a program builds one and takes it apart as any sum of its own. The functions are
 for the loops that would be written again and again.
 
-[The voter list](../../tests/full/list/voters.lyr) imports its stages by name.
+[The voter list](../../tests/stdlib/list/voters.lyr) imports its stages by name.
 The filter and the sort keep the element type, so `map .name` can read each
 person's name. The last stage folds the names into a single string.
 
@@ -113,17 +113,17 @@ map (compose f g) = compose (map f) (map g)
 sort o (sort o xs) = sort o xs
 ```
 
-The [laws](../../tests/full/list/laws.lyr) run on lists of every length from 0 to 6,
+The [laws](../../tests/stdlib/list/laws.lyr) run on lists of every length from 0 to 6,
 which finds a broken law and proves none. The lines of the
-[rows](../../tests/full/list/rows.lyr) and of ten [sorted
-lists](../../tests/full/list/sorted.lyr) come from Python's lists.
-[Stability](../../tests/full/list/stable.lyr) checks that all the original
+[rows](../../tests/stdlib/list/rows.lyr) and of ten [sorted
+lists](../../tests/stdlib/list/sorted.lyr) come from Python's lists.
+[Stability](../../tests/stdlib/list/stable.lyr) checks that all the original
 indices survive in order within each key for lengths 0 to 100.
-[Steps](../../tests/full/list/steps.lyr) shows what `sort`, `map` and `find` look at,
-[looks](../../tests/full/list/looks.lyr) where `any` and `all` stop, and
-[tried](../../tests/full/list/tried.lyr) where `try_map` does.
-The [transcript](../../tests/full/list/transcript.txt) runs the longer cases
+[Steps](../../tests/stdlib/list/steps.lyr) shows what `sort`, `map` and `find` look at,
+[looks](../../tests/stdlib/list/looks.lyr) where `any` and `all` stop, and
+[tried](../../tests/stdlib/list/tried.lyr) where `try_map` does.
+The [transcript](../../tests/stdlib/list/transcript.txt) runs the longer cases
 as native programs because the evaluator reaches its depth limit building a
 list of 100 items. It also shows the errors for a list that is [used
-twice](../../tests/full/list/moved.lyr) and for an order of [another
-type](../../tests/full/list/mixed.lyr).
+twice](../../tests/stdlib/list/moved.lyr) and for an order of [another
+type](../../tests/stdlib/list/mixed.lyr).

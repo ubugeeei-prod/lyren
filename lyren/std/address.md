@@ -63,14 +63,14 @@ parse (text a) = a
 text (parse t) = t, if t is in the form of RFC 5952
 ```
 
-A [program](../../tests/full/net/address/address_laws.lyr) tries five laws on 16
+A [program](../../tests/stdlib/net/address/address_laws.lyr) tries five laws on 16
 addresses that it makes from their words: `parse (text a) = a`, that `text` gives the
 same text for what it reads again, and three laws of `unmapped` and `kind_of`.
 
 Python's `ipaddress` gives the texts of the
-[cases](../../tests/full/net/address/cases.lyr). The wrong texts with their offsets
+[cases](../../tests/stdlib/net/address/cases.lyr). The wrong texts with their offsets
 and the kinds are those of the [S0 library](../bootstrap/wire/address_spec.lyr). The
-[transcript](../../tests/full/net/address/transcript.txt) runs them with the
+[transcript](../../tests/stdlib/net/address/transcript.txt) runs them with the
 evaluator and as a native program, and ends with the error for bytes in the place of a
 text.
 
@@ -135,12 +135,12 @@ holds b (first b) and holds b (last b)
 first (parse "a/n") = a and last (parse "a/n") = a, if n is all bits of a
 ```
 
-A [program](../../tests/full/net/block/block_laws.lyr) tries seven laws on 7
+A [program](../../tests/stdlib/net/block/block_laws.lyr) tries seven laws on 7
 addresses with 6 counts of bits each. Among them: `holds` gives the same answer as a
 comparison of first addresses, and `parse` reads what `text` wrote.
 
 Python's `ipaddress` gives both ends of the blocks of the
-[cases](../../tests/full/net/block/cases.lyr) and says which block holds which
-address. The [transcript](../../tests/full/net/block/transcript.txt) runs them with
+[cases](../../tests/stdlib/net/block/cases.lyr) and says which block holds which
+address. The [transcript](../../tests/stdlib/net/block/transcript.txt) runs them with
 the evaluator and as a native program, and ends with the error for bytes in the place
 of a text.

@@ -6,7 +6,7 @@ The [normalization checks](../../../lyren/std/text/normal.lyr)
 can skip ASCII after accounting for the first letter. The
 [UTF-8 scanner](../../../lyren/std/text/utf8.lyr) combines eight
 64-bit words to test the high bits of 64 bytes at once. On a mixed
-block it restarts at the same offset. The [edge tests](../../../tests/full/text/normal/edges.lyr)
+block it restarts at the same offset. The [edge tests](../../../tests/stdlib/text/normal/edges.lyr)
 place a mark at the end of a block and just beyond it. In both cases
 the preceding letter must still be available for composition.
 
@@ -40,7 +40,7 @@ The smaller 16- and 8-byte steps keep a packed path for them.
 The [UTF-16 operations](../../../lyren/std/text/utf16.lyr)
 credit all units to a scalar's first UTF-8 byte. A continuation
 contributes zero and a four-byte lead contributes two. The
-[split test](../../../tests/full/text/utf16/cases.lyr) places the
+[split test](../../../tests/stdlib/text/utf16/cases.lyr) places the
 lead at byte 63. A request for the second half of its pair must
 still return the byte where the scalar starts.
 
@@ -81,7 +81,7 @@ The [counter](../../../lyren/std/text/utf8.lyr) now loads
 eight words. If every byte is ASCII, there are no continuations.
 Otherwise add the eight sets of marks for `10` prefixes by lane and
 sum once. A continuation counts where it occurs, including when its
-lead is in a previous block. The [points test](../../../tests/full/text/utf8/points.lyr)
+lead is in a previous block. The [points test](../../../tests/stdlib/text/utf8/points.lyr)
 splits two four-byte characters at consecutive boundaries.
 
 Use the same M2 Max procedure, three paths, 1,536 calls per buffer,
@@ -111,7 +111,7 @@ characters as remaining bytes can take the rest immediately. For longer
 texts count continuation bytes in the largest multiple of four bytes
 within the character budget. Subtract the number of leads in that prefix
 and advance past any continuation bytes of its last character. Repeat
-at the next boundary. The [points test](../../../tests/full/text/utf8/points.lyr)
+at the next boundary. The [points test](../../../tests/stdlib/text/utf8/points.lyr)
 includes characters split at byte 16 and byte 64.
 
 Compare `5f2e795b45` and the change with the same M2 Max procedure above.
@@ -212,7 +212,7 @@ Use the output experiment above at `a3b355aff6` with and without
 the packed decoder. Pass the spelling to `hex.into`. Truncate the
 same vector to zero before each call, require success and the correct
 length each time, then compare the final bytes with the input. Include
-the 33-byte gzip member named `rose` in `tests/full/compress/members.lyr`.
+the 33-byte gzip member named `rose` in `tests/stdlib/compress/members.lyr`.
 Use the same timing procedure and counters.
 
 | Input | Calls | Before | After | Time | Cycles | Instructions |
@@ -406,7 +406,7 @@ including startup and I/O. Count instructions with `/usr/bin/time -l`.
 | lyren/std/text.lyr | 11.23 | 6.51 | -41.7% | -64.0% |
 | lyren/std/README.md | 11.04 | 6.32 | -42.3% | -66.5% |
 | lyren/cli/separate.lyr | 11.08 | 6.11 | -44.2% | -66.6% |
-| tests/full/text/normal/edges.lyr | 11.71 | 7.07 | -39.3% | -56.6% |
+| tests/stdlib/text/normal/edges.lyr | 11.71 | 7.07 | -39.3% | -56.6% |
 
 All six files improved in every pair. Time fell 0.8% on 31 copies of
 `x`, 32.5% on 32 copies, 33.0% on 2,048 CRLF pairs and 41.9% on eight
@@ -495,8 +495,8 @@ are process medians. Changes are medians of paired ratios.
 | Input | Before ms | After ms | Paired time | Retired |
 | --- | ---: | ---: | ---: | ---: |
 | lyren/std/text | 6.685 | 6.460 | -3.8% | -4.5% |
-| tests/full/text | 7.006 | 6.699 | -4.6% | -8.2% |
-| tests/full/text/normal/edges.lyr alone | 7.483 | 6.844 | -8.7% | -18.2% |
+| tests/stdlib/text | 7.006 | 6.699 | -4.6% | -8.2% |
+| tests/stdlib/text/normal/edges.lyr alone | 7.483 | 6.844 | -8.7% | -18.2% |
 | lyren/examples/editor | 6.506 | 6.406 | -0.7% | -3.8% |
 | lyren/syntax | 6.176 | 6.195 | -0.6% | 0.0% |
 
@@ -537,7 +537,7 @@ are process medians. Changes are medians of paired ratios.
 | lyren/std/text.lyr | 21.027 | 6.122 | -70.8% | -91.4% |
 | lyren/cli/separate.lyr | 20.874 | 6.276 | -69.8% | -91.6% |
 | lyren/std/README.md | 18.831 | 6.055 | -68.0% | -90.6% |
-| tests/full/text/normal/edges.lyr | 21.600 | 5.890 | -73.2% | -91.8% |
+| tests/stdlib/text/normal/edges.lyr | 21.600 | 5.890 | -73.2% | -91.8% |
 | lyren/std/text/normal/forms.lyr | 24.097 | 6.554 | -72.8% | -92.6% |
 
 All six improved in every pair. On 24 passes through U+0000 to U+00FF
@@ -567,7 +567,7 @@ including startup, input and comparison. Every measured pair improved.
 | --- | ---: | ---: | ---: | ---: |
 | lyren/syntax/lexer.lyr | -51.6% | -53.8% | -62.8% | -54.3% |
 | lyren/std/text.lyr | -50.9% | -52.4% | -62.0% | -53.0% |
-| tests/full/text/normal/edges.lyr | -52.3% | -54.7% | -62.1% | -54.6% |
+| tests/stdlib/text/normal/edges.lyr | -52.3% | -54.7% | -62.1% | -54.6% |
 
 For the lexer the lower median fell from 11.337 to 5.488 ms, with
 86.3% fewer retired instructions. A scalar ASCII shortcut alone saved
@@ -597,7 +597,7 @@ the median paired change. Every tree improved in all 25 pairs.
 | Input | Count | Midpoint |
 | --- | ---: | ---: |
 | lyren/std/text | 21.585 → 18.806 (−13.2%) | 18.142 → 15.373 (−15.2%) |
-| tests/full/text | 23.882 → 20.226 (−15.7%) | 20.382 → 16.639 (−17.8%) |
+| tests/stdlib/text | 23.882 → 20.226 (−15.7%) | 20.382 → 16.639 (−17.8%) |
 | lyren/examples/editor | 9.642 → 8.940 (−7.9%) | 8.914 → 8.109 (−9.0%) |
 | lyren/syntax | 30.421 → 27.094 (−11.1%) | 26.998 → 23.289 (−14.0%) |
 

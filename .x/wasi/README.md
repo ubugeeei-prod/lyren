@@ -26,11 +26,11 @@ both component profiles. Copying through a hard link must return 22 and a
 new file must receive the original bytes.
 
 [command_tests.lyr](../command_tests.lyr) builds the programs of
-[tests/full/commands](../../tests/full/commands) for Preview 1, as components and for the
+[tests/compiler/wasm/commands](../../tests/compiler/wasm/commands) for Preview 1, as components and for the
 host, and compares what they write and how they end. All four run
-[numbered scopes](../../tests/full/commands/workers.lyr) and the operations in
-[files.txt](../../tests/full/commands/files.txt) and
-[copy.txt](../../tests/full/commands/copy.txt). The host and both component
+[numbered scopes](../../tests/compiler/wasm/commands/workers.lyr) and the operations in
+[files.txt](../../tests/compiler/wasm/commands/files.txt) and
+[copy.txt](../../tests/compiler/wasm/commands/copy.txt). The host and both component
 profiles also run the [connection examples](../../lyren/build/wasm.md#connections).
 The replay also bounds the sizes that
 [wasm.md](../../lyren/build/wasm.md#sizes) states. The
@@ -39,7 +39,7 @@ streams does there what [bound.txt](../../tests/compiler/coda/linux/bound.txt) s
 and Windows, apart from the status of a component of WASI 0.2 and one number of an error.
 
 [waiting_tests.lyr](../waiting_tests.lyr) composes
-[slow.lyr](../../tests/full/commands/slow.lyr) with [slow_files_2.wat](slow_files_2.wat) and
+[slow.lyr](../../tests/compiler/wasm/commands/slow.lyr) with [slow_files_2.wat](slow_files_2.wat) and
 [slow_files_3.wat](slow_files_3.wat). Each is a host of `wasi:filesystem` whose files are the
 standard input, because Wasmtime 52 cannot read a pipe as a file. The shell writes nothing
 into that pipe before the clock beside the read has gone on.
@@ -48,15 +48,15 @@ into that pipe before the clock beside the read has gone on.
 [waits.wat](waits.wat) one waits for two calls of the other at once. [reads.wat](reads.wat)
 has streams between them.
 [world_tests.lyr](../world_tests.lyr) builds worlds with `lyr build --world` and calls
-their functions. [handled.lyr](../../tests/full/world/handled.lyr) answers the requests of
-`wasmtime serve`. Its [client](../../tests/full/world/handled_client.lyr) compares 27 answers
+their functions. [handled.lyr](../../tests/compiler/wasm/world/handled.lyr) answers the requests of
+`wasmtime serve`. Its [client](../../tests/compiler/wasm/world/handled_client.lyr) compares 27 answers
 with those of `http.talk` and then leaves four requests in the middle of a body while
 sixty others have to come back. All bytes around the program have to be those of
 [handler.wat](../../coda/component/glue/handler.wat) and
 [handler_frame.wat](../../coda/component/glue/handler_frame.wat).
 
 [copy_tests.lyr](../copy_tests.lyr) runs `copy.txt` again with
-[a program](../../tests/full/commands/copies.lyr) that goes through the generator.
+[a program](../../tests/compiler/wasm/commands/copies.lyr) that goes through the generator.
 In `write empty : ok`, the space before the colon starts an empty argument.
 Writing `-` there would put one byte in the file. Both programs check that copying
 the empty file onto itself fails and copying it over a longer file leaves zero bytes.

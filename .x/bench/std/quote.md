@@ -4,7 +4,7 @@ Both directions of [quote](../../../lyren/std/encoding/quote.lyr)
 scan eight printable bytes at a time, stopping for a quote or backslash.
 After writing an escape the encoder can finish its current chunk early
 and append the next plain run directly. Capacity still bounds each append.
-The [boundary tests](../../../tests/full/encoding/quote/cases.lyr) include
+The [boundary tests](../../../tests/stdlib/encoding/quote/cases.lyr) include
 runs between escapes, DEL and non-UTF-8 bytes.
 
 ## Measurement on Apple M2 Max

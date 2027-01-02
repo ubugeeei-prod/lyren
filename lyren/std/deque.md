@@ -85,17 +85,17 @@ place, so `at 0 d` is the first one.
   time. The [queue](queue.md) is a value instead: a program can keep an old one, and each
   item has a cell of its own.
 - **Loans.** What `at`, `first` and `last` give is a loan of the deque. It cannot change
-  [while that is in use](../../tests/full/deques/kept.lyr), and a deque behind a `ref`
-  [cannot change at all](../../tests/full/deques/shared.lyr). To change an item take it
+  [while that is in use](../../tests/stdlib/deques/kept.lyr), and a deque behind a `ref`
+  [cannot change at all](../../tests/stdlib/deques/shared.lyr). To change an item take it
   out and put it back, or give another one to `replace`.
 - **Boxes.** An item may be a text, a box or a record with either, and each leaves the
-  deque [once](../../tests/full/deques/owned.lyr). `at`, `first` and `last` lend a box
-  [where it lies](../../tests/full/deques/lent.lyr).
+  deque [once](../../tests/stdlib/deques/owned.lyr). `at`, `first` and `last` lend a box
+  [where it lies](../../tests/stdlib/deques/lent.lyr).
 - **Storage.** The slots stand in one vec, which grows to twice its size when all are
   taken. No other change asks for storage, and nothing gives it back before the deque ends,
   not even `clear`.
 - **Refused storage.** A push fails with `oom` where the provider refuses. The deque
-  [has what it had](../../tests/full/deques/refused.lyr), also in its order where the
+  [has what it had](../../tests/stdlib/deques/refused.lyr), also in its order where the
   row goes round, and the new item is gone.
 
 [deque.lyr](deque.lyr) lets the row go round in the vec. It knows the slot of the first
@@ -108,8 +108,8 @@ number that makes the slot twice as large.
 `rotate` of a full row changes one number. Otherwise it moves the items on the shorter side
 one by one through the free slots.
 
-The lines of twelve [walks](../../tests/full/deques/walks.lyr), each of many changes to a
-deque, come from a model in Python. [Laws](../../tests/full/deques/laws.lyr) runs what
+The lines of twelve [walks](../../tests/stdlib/deques/walks.lyr), each of many changes to a
+deque, come from a model in Python. [Laws](../../tests/stdlib/deques/laws.lyr) runs what
 [chapter 46](../.x/spec/46-library-laws.md#a-row-with-two-ends) says. The
-[transcript](../../tests/full/deques/transcript.txt) runs all of them as native programs.
+[transcript](../../tests/stdlib/deques/transcript.txt) runs all of them as native programs.
 [Speed](core.md#speed) has the times beside three other languages.

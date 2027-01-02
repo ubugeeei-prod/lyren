@@ -77,12 +77,12 @@ An item takes one slot, and its sides take a second one. `insert`, `remove` and 
 build the way down to one item anew, and `size`, `look` and the lists walk the whole
 tree.
 
-[Walks](../../tests/full/tree/walks.lyr) of 60 calls agree with sets in Python, and
+[Walks](../../tests/stdlib/tree/walks.lyr) of 60 calls agree with sets in Python, and
 after each call the program measures all sides and compares them with their names.
-[Heights](../../tests/full/tree/heights.lyr) puts sorted items in, the worst case of
-a tree without balance. The [transcript](../../tests/full/tree/transcript.txt) runs
+[Heights](../../tests/stdlib/tree/heights.lyr) puts sorted items in, the worst case of
+a tree without balance. The [transcript](../../tests/stdlib/tree/transcript.txt) runs
 these and the others beside them, and shows the type error for an order where `remove`
-wants [a place](../../tests/full/tree/unplaced.lyr).
+wants [a place](../../tests/stdlib/tree/unplaced.lyr).
 
 There is no walk over a part of the order yet. A native program has trees of any item,
 as [maps](map.md) use them. A pipeline may start from an empty tree, as in

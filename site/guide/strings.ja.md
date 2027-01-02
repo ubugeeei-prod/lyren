@@ -33,11 +33,11 @@ let title : ref book -> str :=
 
 [スカラー値を扱う関数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text/utf8.lyr) は `let env.std.text.utf8` で取り込みます．`utf8.next` は空なら `none`，先頭があれば `some (code, rest)` を返します．`code` は `u32`，残りの `rest` は再び `str` です．`utf8.fold step start s` は累積値と各スカラー値を順に `step` に渡します．
 
-[points.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/points.lyr) で `"e\u{301}\u{e9}"` を読むと，[実行記録](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/transcript.txt) の両方の実行で 5 バイト，スカラー値は 101，769，233 の 3 個です．最初の 2 個は合わせてアクセント付きの 1 文字に見えますが，`utf8.count` はそれぞれを数えます．画面上の幅は分かりません．[raw.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/raw.lyr) のようにバイト列を直接渡すと，復号する前の型検査で N30 になります．
+[points.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/utf8/points.lyr) で `"e\u{301}\u{e9}"` を読むと，[実行記録](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/utf8/transcript.txt) の両方の実行で 5 バイト，スカラー値は 101，769，233 の 3 個です．最初の 2 個は合わせてアクセント付きの 1 文字に見えますが，`utf8.count` はそれぞれを数えます．画面上の幅は分かりません．[raw.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/utf8/raw.lyr) のようにバイト列を直接渡すと，復号する前の型検査で N30 になります．
 
 ## text.find と cut と trim による項目の抽出 {#fields}
 
-`let env.std.text` で取り込む [text.find と text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.lyr) はバイト位置を `option` で返します．`"café été"` から `"é"` を探す[例](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/places.lyr) では最初が 3，最後が 9 です．最初の一致の前後を取り出すには `text.cut` を使います．
+`let env.std.text` で取り込む [text.find と text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.lyr) はバイト位置を `option` で返します．`"café été"` から `"é"` を探す[例](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/places.lyr) では最初が 3，最後が 9 です．最初の一致の前後を取り出すには `text.cut` を使います．
 
 ```lyren full
 let env.core.(
@@ -55,7 +55,7 @@ let setting : string -> str -> string / alloc, fail oom :=
     | some (name, value) -> "${shown}[${text.trim name}: ${text.trim value}]"
 ```
 
-[settings.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/settings.lyr) の `text.lines` は空文字列から始めて各行をこの関数に渡します．等号がない行では累積値をそのまま返します．`title = 1 + 1 = 2` の 2 個目の等号は値に残ります．`text.trim` は両端から ASCII の空白と値が 9 から 13 のバイトを除きます．結果は元の文字列を借りたままです．[kept.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/kept.lyr) のように関数内で作った文字列の空白を `text.trim` で除いて借用のまま返すと，[検査結果](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/transcript.txt) は N30 です．
+[settings.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/settings.lyr) の `text.lines` は空文字列から始めて各行をこの関数に渡します．等号がない行では累積値をそのまま返します．`title = 1 + 1 = 2` の 2 個目の等号は値に残ります．`text.trim` は両端から ASCII の空白と値が 9 から 13 のバイトを除きます．結果は元の文字列を借りたままです．[kept.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/kept.lyr) のように関数内で作った文字列の空白を `text.trim` で除いて借用のまま返すと，[検査結果](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/transcript.txt) は N30 です．
 
 ## 練習問題　バイト数に上限のある欄 {#budget}
 

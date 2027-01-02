@@ -8,10 +8,10 @@ Four x86-64 cores under Linux with nothing else on them. The tools before are th
 
 | Program | Before | After | | Instructions | After |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | 16.20 | 11.69 | 1.39 | 129.0 | 76.1 |
-| [hash_maps/groups](../../tests/full/hash_maps/groups.lyr) | 9.02 | 6.36 | 1.42 | 68.8 | 41.4 |
-| [map/few](../../tests/full/map/few.lyr) | 6.17 | 4.51 | 1.37 | 44.7 | 27.4 |
-| [hello](../../tests/full/hello.lyr) | 0.71 | 0.64 | 1.11 | 0.31 | 0.15 |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | 16.20 | 11.69 | 1.39 | 129.0 | 76.1 |
+| [hash_maps/groups](../../tests/stdlib/hash_maps/groups.lyr) | 9.02 | 6.36 | 1.42 | 68.8 | 41.4 |
+| [map/few](../../tests/stdlib/map/few.lyr) | 6.17 | 4.51 | 1.37 | 44.7 | 27.4 |
+| [hello](../../tests/cli/hello.lyr) | 0.71 | 0.64 | 1.11 | 0.31 | 0.15 |
 
 `lsp_settle`, which writes the verdict, takes 3.90 ms in place of 4.35 for the first
 program and 2.18 in place of 2.35 for the second, with a sixth fewer instructions. The
@@ -26,7 +26,7 @@ in a checkout of its own, since it keeps files that belong to its tools:
 | hash_maps/groups | 21.7 | 19.0 | 1.14 |
 | map/many | 16.6 | 15.1 | 1.10 |
 | encoding/json/numbers | 79.2 | 72.2 | 1.10 |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) | 180.1 | 175.3 | 1.03 |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) | 180.1 | 175.3 | 1.03 |
 | hello | 2.9 | 2.9 | 1.00 |
 
 `heaps/walks` spends its time in the evaluator. `lyr build` of three programs takes 52.5 ms
@@ -87,7 +87,7 @@ stay the same:
 ## Comparison
 
 Both sets of tools read the 28,076 tree images that the suites and the files of this
-repository gave, and those of the 524 files below [tests/full](../../tests/full), for the requests of `lsp_check`, `lsp_settle`, `next_groups`,
+repository gave, and those of the 524 files below [tests/cli](../../tests/cli), for the requests of `lsp_check`, `lsp_settle`, `next_groups`,
 `next_coda`, `next_module` and `lsp_names`. No answer differs.
 
 ## A unit without the rest of the library
@@ -105,11 +105,11 @@ instructions of `lsp_check` in millions:
 
 | Program | Before | After | | `lsp_check` | After |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [heaps/errands](../../tests/full/heaps/errands.lyr) | 11.9 | 6.1 | 1.95 | 25.3 | 4.4 |
+| [heaps/errands](../../tests/stdlib/heaps/errands.lyr) | 11.9 | 6.1 | 1.95 | 25.3 | 4.4 |
 | map/few | 11.5 | 8.3 | 1.39 | 28.4 | 14.7 |
 | map/many | 15.0 | 12.1 | 1.23 | | |
 | hash_maps/groups | 18.2 | 14.8 | 1.23 | 42.1 | 27.3 |
-| [text/patterns](../../tests/full/text/patterns.lyr) | 14.3 | 14.1 | 1.02 | | |
+| [text/patterns](../../tests/stdlib/text/patterns.lyr) | 14.3 | 14.1 | 1.02 | | |
 | hello | 2.9 | 2.9 | 1.00 | | |
 | encoding/json/numbers | 74.9 | 58.4 | 1.28 | 53.1 | 53.1 |
 | heaps/walks | 169.6 | 162.4 | 1.04 | | |
@@ -128,7 +128,7 @@ the library would save less than that, since the state has to be read again, and
 names other declarations.
 
 `lyr check` gives the same answers for the 802 programs that this repository has in the full
-dialect, but for [units/given](../../tests/full/units/given.lyr), which the driver before
+dialect, but for [units/given](../../tests/cli/units/given.lyr), which the driver before
 refused: it lost a name that an import changes. So does `lyr exec`, but for 20 programs that
 stop at the limit on steps. They stop at a later place, since a unit with fewer definitions
 takes fewer steps.
@@ -185,8 +185,8 @@ byte:
 | --- | --- | ---: | ---: |
 | [havlak](awfy/havlak.lyr) (joined, `E`) | `d70f64a69a79` | 4.50 → 1.82 | −59.4 % |
 | [flat physics engine](../../lyren/examples/realworld/physics/flat_native.lyr) (joined, `E`) | `21b9765cef11` | 26.54 → 13.63 | −48.6 % |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) (joined, `E`) | `68aba4027e74` | 31.95 → 25.95 | −18.8 % |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) (joined, `E`) | `e4fd0e5875a3` | 2.51 → 2.07 | −17.4 % |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) (joined, `E`) | `68aba4027e74` | 31.95 → 25.95 | −18.8 % |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) (joined, `E`) | `e4fd0e5875a3` | 2.51 → 2.07 | −17.4 % |
 | [budget_between_questions](../../tests/soundness/numbers/budget_between_questions.lyr) (`C`) | `47a220797b88` | 12.16 → 12.33 | +1.4 % |
 
 The last row is a stepped-refinement stress case where every declaration asks proofs, so
@@ -230,12 +230,12 @@ images captured from `lyr check --dialect full`:
 | Workload | Input, SHA-256 | Instructions | Change |
 | --- | --- | ---: | ---: |
 | [flat physics engine](../../lyren/examples/realworld/physics/flat_native.lyr) (`C`) | `09ea643d236f` | 97.43 → 90.93 | −6.7 % |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) (`C`) | `5196e8c166af` | 138.08 → 128.43 | −7.0 % |
-| [hash_maps/groups](../../tests/full/hash_maps/groups.lyr) (`C`) | `3428cfda1a87` | 36.33 → 34.16 | −6.0 % |
-| [map/few](../../tests/full/map/few.lyr) (`C`) | `dc511f36ba0f` | 17.89 → 16.85 | −5.8 % |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) (`C`) | `5196e8c166af` | 138.08 → 128.43 | −7.0 % |
+| [hash_maps/groups](../../tests/stdlib/hash_maps/groups.lyr) (`C`) | `3428cfda1a87` | 36.33 → 34.16 | −6.0 % |
+| [map/few](../../tests/stdlib/map/few.lyr) (`C`) | `dc511f36ba0f` | 17.89 → 16.85 | −5.8 % |
 | [havlak](awfy/havlak.lyr) (`C`) | `66f36a8f73d1` | 59.23 → 29.02 | −51.0 % |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) (`C`) | `bd6bff0a377a` | 11.35 → 10.69 | −5.8 % |
-| [hello](../../tests/full/hello.lyr) (`C`) | `084c8aa8fa04` | 0.171 → 0.166 | −2.9 % |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) (`C`) | `bd6bff0a377a` | 11.35 → 10.69 | −5.8 % |
+| [hello](../../tests/cli/hello.lyr) (`C`) | `084c8aa8fa04` | 0.171 → 0.166 | −2.9 % |
 
 On `havlak`, skipping unnecessary `used_place_type` recursion keeps the first pass inside
 the native stack reserve so `elaborate_nested` does not re-check the unit a second time.
@@ -285,11 +285,11 @@ byte for byte:
 | [flat physics engine](../../lyren/examples/realworld/physics/flat_native.lyr) | `P` / 0 | `9b6a19dc6f95` | 60.89 → 53.64 | −11.9 % |
 | [physics/flat](../../lyren/examples/realworld/physics/flat.lyr) | lib / 0 | `47b2d97ac198` | 1.69 → 1.59 | −6.1 % |
 | [awfy/mandelbrot](awfy/mandelbrot.lyr) | lib / 0 | `995b13e538a5` | 0.91 → 0.82 | −9.6 % |
-| [rules/memory/filled_on_both](../../tests/full/rules/memory/filled_on_both.lyr) | `P` / 0 | `18355b1d3000` | 0.457 → 0.450 | −1.6 % |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | `P` / 1 | `bab839755f18` | 12.81 → 11.30 | −11.8 % |
-| [hash_maps/groups](../../tests/full/hash_maps/groups.lyr) | `P` / 1 | `a52d120c72b4` | 12.83 → 12.35 | −3.8 % |
-| [map/few](../../tests/full/map/few.lyr) | `P` / 1 | `71182f972249` | 23.19 → 23.03 | −0.7 % |
-| [hello](../../tests/full/hello.lyr) | `P` / 1 | `6eeb81094f8b` | 0.047 → 0.047 | −1.4 % |
+| [rules/memory/filled_on_both](../../tests/elaboration/rules/memory/filled_on_both.lyr) | `P` / 0 | `18355b1d3000` | 0.457 → 0.450 | −1.6 % |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `P` / 1 | `bab839755f18` | 12.81 → 11.30 | −11.8 % |
+| [hash_maps/groups](../../tests/stdlib/hash_maps/groups.lyr) | `P` / 1 | `a52d120c72b4` | 12.83 → 12.35 | −3.8 % |
+| [map/few](../../tests/stdlib/map/few.lyr) | `P` / 1 | `71182f972249` | 23.19 → 23.03 | −0.7 % |
+| [hello](../../tests/cli/hello.lyr) | `P` / 1 | `6eeb81094f8b` | 0.047 → 0.047 | −1.4 % |
 
 The x86-64 `next_coda` binary grows from 983.3 KiB to 995.0 KiB (limit 1,184 KiB). Across
 all 12,852 tracked `.lyr` files that parse and check, both builds matched byte for byte in
@@ -327,19 +327,19 @@ byte for byte:
 | Workload | Mode | Input, SHA-256 | Instructions | Change |
 | --- | --- | --- | ---: | ---: |
 | [flat physics engine](../../lyren/examples/realworld/physics/flat_native.lyr) | `W` | `0e50a7ba8740` | 21.32 → 14.96 | −29.8 % |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | `W` | `5afe80bef235` | 17.74 → 12.60 | −29.0 % |
-| [hash_maps/groups](../../tests/full/hash_maps/groups.lyr) | `W` | `f90cb796978f` | 7.42 → 5.21 | −29.9 % |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `W` | `5afe80bef235` | 17.74 → 12.60 | −29.0 % |
+| [hash_maps/groups](../../tests/stdlib/hash_maps/groups.lyr) | `W` | `f90cb796978f` | 7.42 → 5.21 | −29.9 % |
 | [havlak](awfy/havlak.lyr) | `W` | `aff99f1671ca` | 6.87 → 4.85 | −29.4 % |
-| [map/few](../../tests/full/map/few.lyr) | `W` | `b13541a17139` | 3.52 → 2.47 | −29.9 % |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) | `W` | `fc28df7900ef` | 2.76 → 1.92 | −30.7 % |
-| [hello](../../tests/full/hello.lyr) (tiny control) | `W` | `ca150e07e7c4` | 0.208 → 0.198 | −5.0 % |
+| [map/few](../../tests/stdlib/map/few.lyr) | `W` | `b13541a17139` | 3.52 → 2.47 | −29.9 % |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) | `W` | `fc28df7900ef` | 2.76 → 1.92 | −30.7 % |
+| [hello](../../tests/cli/hello.lyr) (tiny control) | `W` | `ca150e07e7c4` | 0.208 → 0.198 | −5.0 % |
 | [flat physics engine](../../lyren/examples/realworld/physics/flat_native.lyr) | `I` | `9bbefc8c6d41` | 16.74 → 13.13 | −21.6 % |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | `I` | `abc7a4af21cf` | 14.02 → 11.41 | −18.7 % |
-| [hash_maps/groups](../../tests/full/hash_maps/groups.lyr) | `I` | `da4aa5bd8ccf` | 9.07 → 7.93 | −12.5 % |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `I` | `abc7a4af21cf` | 14.02 → 11.41 | −18.7 % |
+| [hash_maps/groups](../../tests/stdlib/hash_maps/groups.lyr) | `I` | `da4aa5bd8ccf` | 9.07 → 7.93 | −12.5 % |
 | [havlak](awfy/havlak.lyr) | `I` | `efd2cef96cae` | 4.96 → 3.96 | −20.1 % |
-| [map/few](../../tests/full/map/few.lyr) | `I` | `8d1d44d41bdf` | 4.93 → 4.39 | −10.9 % |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) | `I` | `dc076de7358b` | 3.28 → 2.85 | −12.9 % |
-| [hello](../../tests/full/hello.lyr) (tiny control) | `I` | `8bad5ebffe4b` | 0.253 → 0.247 | −2.6 % |
+| [map/few](../../tests/stdlib/map/few.lyr) | `I` | `8d1d44d41bdf` | 4.93 → 4.39 | −10.9 % |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) | `I` | `dc076de7358b` | 3.28 → 2.85 | −12.9 % |
+| [hello](../../tests/cli/hello.lyr) (tiny control) | `I` | `8bad5ebffe4b` | 0.253 → 0.247 | −2.6 % |
 
 On the shared `lsp_check` (`C`) workloads, instructions are unchanged to slightly lower
 (−0.00 % to −0.03 % on the six real workloads, +0.03 % on `hello`, all outputs exact). The
@@ -393,12 +393,12 @@ exit status. The counts in millions describe the filter alone.
 | Workload | Mode | Input, SHA-256 | Instructions | Change |
 | --- | --- | --- | ---: | ---: |
 | [flat physics engine](../../lyren/examples/realworld/physics/flat_native.lyr) | `I` | `8aea96a2a7a4` | 75.78 → 60.40 | −20.3 % |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | `I` | `aacf1b6204f2` | 61.53 → 51.12 | −16.9 % |
-| [hash_maps/groups](../../tests/full/hash_maps/groups.lyr) | `I` | `d3e7c9847c73` | 22.26 → 17.81 | −20.0 % |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `I` | `aacf1b6204f2` | 61.53 → 51.12 | −16.9 % |
+| [hash_maps/groups](../../tests/stdlib/hash_maps/groups.lyr) | `I` | `d3e7c9847c73` | 22.26 → 17.81 | −20.0 % |
 | [havlak](awfy/havlak.lyr) | `I` | `458b1f233ad2` | 20.34 → 16.18 | −20.4 % |
-| [map/few](../../tests/full/map/few.lyr) | `I` | `dab90f49006d` | 10.58 → 8.26 | −21.9 % |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) | `I` | `074b1c12fc4b` | 8.76 → 7.03 | −19.7 % |
-| [hello](../../tests/full/hello.lyr) (tiny control) | `I` | `550de5265418` | 0.219 → 0.175 | −20.0 % |
+| [map/few](../../tests/stdlib/map/few.lyr) | `I` | `dab90f49006d` | 10.58 → 8.26 | −21.9 % |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) | `I` | `074b1c12fc4b` | 8.76 → 7.03 | −19.7 % |
+| [hello](../../tests/cli/hello.lyr) (tiny control) | `I` | `550de5265418` | 0.219 → 0.175 | −20.0 % |
 
 The x86-64 `lsp_parse` binary grows from 542,905 to 547,256 bytes (534.4 KiB of
 560 KiB). `lsp_syntax` stays at 321,221 bytes (313.7 KiB of 320 KiB) and `fmt_next`
@@ -426,11 +426,11 @@ valgrind 3.22 counts them. The programs come out the same, byte for byte:
 
 | Program | `next_coda` | `coda_lower` | `coda_close` | `coda_finish` | All filters |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | 178.8 → 172.6 | 546.9 → 302.6 | 103.7 → 69.2 | 22.1 → 10.7 | 1,886 → 1,590 |
-| [map/few](../../tests/full/map/few.lyr) | 70.6 → 69.3 | 271.1 → 172.4 | 48.1 → 36.0 | 6.2 → 2.8 | 939 → 824 |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | 178.8 → 172.6 | 546.9 → 302.6 | 103.7 → 69.2 | 22.1 → 10.7 | 1,886 → 1,590 |
+| [map/few](../../tests/stdlib/map/few.lyr) | 70.6 → 69.3 | 271.1 → 172.4 | 48.1 → 36.0 | 6.2 → 2.8 | 939 → 824 |
 | [havlak](awfy/havlak.lyr) | 77.1 → 74.9 | 204.1 → 131.7 | 44.9 → 34.7 | 7.3 → 3.7 | 1,067 → 979 |
-| [channel/owner](../../tests/full/channel/owner.lyr) | 32.0 → 29.9 | 73.2 → 52.1 | 126.0 → 38.3 | 11.3 → 4.9 | 972 → 855 |
-| [hello](../../tests/full/hello.lyr) | 18.4 → 18.4 | 36.9 → 36.4 | 18.3 → 18.2 | 1.3 → 0.6 | 103 → 101 |
+| [channel/owner](../../tests/stdlib/channel/owner.lyr) | 32.0 → 29.9 | 73.2 → 52.1 | 126.0 → 38.3 | 11.3 → 4.9 | 972 → 855 |
+| [hello](../../tests/cli/hello.lyr) | 18.4 → 18.4 | 36.9 → 36.4 | 18.3 → 18.2 | 1.3 → 0.6 | 103 → 101 |
 
 The same command, median of 21 runs in milliseconds: 208.8 → 171.5, 89.4 → 77.6,
 109.0 → 99.6, 98.9 → 89.5 and 13.9 → 13.3. The filters have 443,522 bytes in place of
@@ -458,11 +458,11 @@ The same machine, `7b964bb2` without and with the guess, `lyr build` with an emp
 
 | Program | Requests | Before | After |
 | --- | ---: | ---: | ---: |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | 2 → 1 | 173.8 | 151.1 |
-| [map/few](../../tests/full/map/few.lyr) | 2 → 1 | 69.1 | 57.6 |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | 2 → 1 | 173.8 | 151.1 |
+| [map/few](../../tests/stdlib/map/few.lyr) | 2 → 1 | 69.1 | 57.6 |
 | [havlak](awfy/havlak.lyr) | 2 → 1 | 97.8 | 87.4 |
-| [channel/owner](../../tests/full/channel/owner.lyr) | 1 → 1 | 85.1 | 85.0 |
-| [hello](../../tests/full/hello.lyr) | 1 → 1 | 12.8 | 12.6 |
+| [channel/owner](../../tests/stdlib/channel/owner.lyr) | 1 → 1 | 85.1 | 85.0 |
+| [hello](../../tests/cli/hello.lyr) | 1 → 1 | 12.8 | 12.6 |
 | [queens](awfy/queens.lyr), a wrong guess | 1 → 2 | 17.1 | 21.7 |
 
 Of 3,160 sources with a `main`, 1,509 reach `next_coda`. 152 of these took two requests
@@ -483,11 +483,11 @@ The same machine, `488b12c4` without and with the parts, `lyr build` with an emp
 
 | Program | Before | After |
 | --- | ---: | ---: |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | 152.0 | 148.6 |
-| [map/few](../../tests/full/map/few.lyr) | 55.7 | 52.1 |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | 152.0 | 148.6 |
+| [map/few](../../tests/stdlib/map/few.lyr) | 55.7 | 52.1 |
 | [havlak](awfy/havlak.lyr) | 89.8 | 86.0 |
-| [channel/owner](../../tests/full/channel/owner.lyr) | 86.2 | 82.3 |
-| [hello](../../tests/full/hello.lyr) | 11.9 | 8.1 |
+| [channel/owner](../../tests/stdlib/channel/owner.lyr) | 86.2 | 82.3 |
+| [hello](../../tests/cli/hello.lyr) | 11.9 | 8.1 |
 
 All filters that lower `hello` ran 68.9 million instructions before and run 19.0 now.
 

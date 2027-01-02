@@ -58,7 +58,7 @@ under [one checked program](33-build.md#one-checked-program).
 Native and WASI commands [expand splices](../../cli/spliced.lyr) and
 check the resulting tree again. If the checker or Coda refuses the
 expanded tree, lowering retries the original checked program.
-The [staged command](../../../tests/full/commands/spliced.lyr) must give
+The [staged command](../../../tests/compiler/wasm/commands/spliced.lyr) must give
 the same result in the evaluator and all four builds.
 
 Every `comptime` expression must have a value before `main` starts,
@@ -68,7 +68,7 @@ the valued tree. Both must report [the same failure](../../build/tests/separate_
 at its original location. A check alone still evaluates these expressions.
 
 Wasm Core and [WIT components](../../cli/world.lyr) lower the marked tree
-with the same checked `comptime` values. The [component replay](../../../tests/full/world/transcript.txt)
+with the same checked `comptime` values. The [component replay](../../../tests/compiler/wasm/world/transcript.txt)
 checks that failed evaluation reports N34 before world matching. A missing
 export still reports N40.
 

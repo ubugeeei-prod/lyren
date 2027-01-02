@@ -16,11 +16,11 @@ each other in one directory, both ways take turns, and each number is a median o
 
 | `lyr build` of | Before | After | The log then |
 | --- | ---: | ---: | ---: |
-| [owner](../../tests/full/channel/owner.lyr) in an empty directory, median of 60 | 153.9 ms | 156.4 ms | 2.64 MB |
+| [owner](../../tests/stdlib/channel/owner.lyr) in an empty directory, median of 60 | 153.9 ms | 156.4 ms | 2.64 MB |
 | owner with another text in it | 146.3 ms | 88.6 ms | 46 KB more |
 | owner with another number in it | 147.1 ms | 89.3 ms | 73 KB more |
 | owner with one more function and a call of it | 146.8 ms | 93.6 ms | 196 KB more |
-| [crew](../../tests/full/tcp/crew.lyr), another program with the same runtime | 133.0 ms | 101.9 ms | 760 KB more |
+| [crew](../../tests/stdlib/tcp/crew.lyr), another program with the same runtime | 133.0 ms | 101.9 ms | 760 KB more |
 
 - **The first build pays.** It makes a key for each function and writes the log, which costs
   2 or 3 ms.
@@ -33,7 +33,7 @@ each other in one directory, both ways take turns, and each number is a median o
 Every comparison with the `optimize` of `ff08a2a66` gave the same module: 57 tools of the boot
 in four modes, 59,135 drawn requests with one log for many modules, and 75,597 requests with
 a log that was damaged on purpose. The 597 modules of the native programs in the transcripts
-of `tests/full` also went one after another through eight logs, in three orders, with
+of `tests/cli` also went one after another through eight logs, in three orders, with
 `all lanes` and with `bare lanes`, which is the request on Apple silicon.
 
 ## The lowerer in one run · 2026-12-28
@@ -51,8 +51,8 @@ runs for one:
 
 | | Runs | Median before | Median after | Instructions |
 | --- | ---: | ---: | ---: | ---: |
-| [owner](../../tests/full/channel/owner.lyr) | 1 | 18.6 ms | 14.7 ms | 128, then 94 million |
-| [crew](../../tests/full/tcp/crew.lyr) | 1 | 16.8 ms | 13.1 ms | 112, then 83 million |
+| [owner](../../tests/stdlib/channel/owner.lyr) | 1 | 18.6 ms | 14.7 ms | 128, then 94 million |
+| [crew](../../tests/stdlib/tcp/crew.lyr) | 1 | 16.8 ms | 13.1 ms | 112, then 83 million |
 | `lsp_settle` | 1 | 87.4 ms | 66.1 ms | 662, then 485 million |
 | `next_coda` | 2, then 1 | 136.5 ms | 86.4 ms | 1,062, then 651 million |
 | `next_generate` | 3, then 1 | 239.6 ms | 129.9 ms | 1,839, then 970 million |
@@ -95,8 +95,8 @@ instructions are those of all requests for a module:
 
 | | Requests | Median before | Median after | Instructions |
 | --- | ---: | ---: | ---: | ---: |
-| [owner](../../tests/full/channel/owner.lyr), 41 runs | 3, then 1 | 118.7 ms | 102.4 ms | 873, then 760 million |
-| [crew](../../tests/full/tcp/crew.lyr), 41 runs | 3, then 1 | 103.7 ms | 88.8 ms | 734, then 636 million |
+| [owner](../../tests/stdlib/channel/owner.lyr), 41 runs | 3, then 1 | 118.7 ms | 102.4 ms | 873, then 760 million |
+| [crew](../../tests/stdlib/tcp/crew.lyr), 41 runs | 3, then 1 | 103.7 ms | 88.8 ms | 734, then 636 million |
 | `optimize` itself, 8 runs | 35, then 2 | 1,721 ms | 648 ms | |
 
 | | Before | After |
@@ -413,10 +413,10 @@ programs are requests of `lyr build` with a log, and the tools ask for `wide all
 
 | Module | Before | After | |
 | --- | ---: | ---: | ---: |
-| `tests/full/hello.lyr` | 52.4 | 51.4 | -1.9 % |
-| `tests/full/map/few.lyr` | 388.8 | 376.8 | -3.1 % |
-| `tests/full/channel/owner.lyr` | 597.6 | 587.8 | -1.6 % |
-| `tests/full/encoding/json/numbers.lyr` | 949.6 | 931.0 | -2.0 % |
+| `tests/cli/hello.lyr` | 52.4 | 51.4 | -1.9 % |
+| `tests/stdlib/map/few.lyr` | 388.8 | 376.8 | -3.1 % |
+| `tests/stdlib/channel/owner.lyr` | 597.6 | 587.8 | -1.6 % |
+| `tests/stdlib/encoding/json/numbers.lyr` | 949.6 | 931.0 | -2.0 % |
 | `json_rows` | 243.0 | 237.2 | -2.4 % |
 | `next_coda` | 5,454.9 | 5,366.4 | -1.6 % |
 | `next_run` | 8,041.2 | 7,907.3 | -1.7 % |
@@ -445,10 +445,10 @@ Instructions in millions, as [above](#the-same-edges-as-before--2027-01-01). Bef
 
 | Module | Before | After | |
 | --- | ---: | ---: | ---: |
-| `tests/full/hello.lyr` | 53.5 | 53.1 | -0.8 % |
-| `tests/full/map/few.lyr` | 382.1 | 368.7 | -3.5 % |
-| `tests/full/channel/owner.lyr` | 598.4 | 590.7 | -1.3 % |
-| `tests/full/encoding/json/numbers.lyr` | 947.3 | 934.5 | -1.4 % |
+| `tests/cli/hello.lyr` | 53.5 | 53.1 | -0.8 % |
+| `tests/stdlib/map/few.lyr` | 382.1 | 368.7 | -3.5 % |
+| `tests/stdlib/channel/owner.lyr` | 598.4 | 590.7 | -1.3 % |
+| `tests/stdlib/encoding/json/numbers.lyr` | 947.3 | 934.5 | -1.4 % |
 | `json_rows` | 241.4 | 237.5 | -1.6 % |
 | `next_coda` | 5,457.6 | 5,426.7 | -0.6 % |
 | `next_run` | 8,046.1 | 7,988.1 | -0.7 % |

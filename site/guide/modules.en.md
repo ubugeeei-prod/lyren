@@ -4,7 +4,7 @@ To trace a call across files, find the module path, the name the module publishe
 
 ## Module boundaries and main {#units}
 
-In the full dialect, a file and the modules it imports form a unit. The driver can also take several files together. Here is [scale.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/scale.lyr) without its opening comment.
+In the full dialect, a file and the modules it imports form a unit. The driver can also take several files together. Here is [scale.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/scale.lyr) without its opening comment.
 
 ```lyren
 let env.core.num.(u32)
@@ -17,7 +17,7 @@ let env.module := env.demo.scale
 
 Start at the last line and read upwards. It closes the declarations above it under the path `env.demo.scale`. An explicit closing header lets a file supplied to the driver live elsewhere than its path suggests. When the driver discovers a file by import, a conflicting header disqualifies it.
 
-The final module has no closing header. This is where the checker looks for `main`. In [uses.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/uses.lyr) the import precedes the first declaration.
+The final module has no closing header. This is where the checker looks for `main`. In [uses.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/uses.lyr) the import precedes the first declaration.
 
 ```lyren
 let env.demo.scale.(double)
@@ -73,6 +73,6 @@ Use `let env.deps.shared.facade.(answer)`. In [constant.lyr](https://github.com/
 
 ## Exercise — locate a broken call {#lookup}
 
-Compare the [two failures](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L181-L200) for `uses.lyr` alone and for `scale.lyr` with [misuse.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/misuse.lyr). Which one can you fix by supplying another file?
+Compare the [two failures](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L181-L200) for `uses.lyr` alone and for `scale.lyr` with [misuse.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/misuse.lyr). Which one can you fix by supplying another file?
 
 Only the first. N31 at line 1, column 5 marks the unresolved module. Supply `scale.lyr` before the entry. A full-dialect import also gives N31 if it finds only an S0 file. In the second case N30 points at `true` on line 5, column 18. The checker already has the signature. Replace the Boolean with a `u32` such as 21.

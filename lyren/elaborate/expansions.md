@@ -29,7 +29,7 @@ let main :=
 ```
 
 Nothing of the unit runs: [expansions.lyr](expansions.lyr) stands in the parse filter, in
-front of every stage that could. [This program](../../tests/full/rules/syntax/inspected.lyr)
+front of every stage that could. [This program](../../tests/elaboration/rules/syntax/inspected.lyr)
 writes to the log when it runs and not when its expansions are shown. The unit needs a
 sound syntax alone, so a source that the checker refuses can be looked at too.
 
@@ -58,5 +58,5 @@ the generated `ref` by its empty span. The driver merges the resulting
 import and leaving unrelated missing names alone. The edits use the places
 in the original file so that expanding one module cannot shift the imports
 of the next. See
-[an absent import](../../tests/full/rules/syntax/derived_mix.lyr) and
-[an existing one](../../tests/full/rules/syntax/derived_present.lyr).
+[an absent import](../../tests/elaboration/rules/syntax/derived_mix.lyr) and
+[an existing one](../../tests/elaboration/rules/syntax/derived_present.lyr).

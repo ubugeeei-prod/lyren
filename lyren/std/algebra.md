@@ -79,7 +79,7 @@ value (some 252, some (player (name "Ada", score 90)))
   evaluator; see [the generator's stored-function limits](../generate/stored.md#not-yet)
   and [#232](https://github.com/lyren-lang/lyren/issues/232).
 
-[answers.lyr](../../tests/full/algebra/answers.lyr) gathers lists with each of them,
+[answers.lyr](../../tests/stdlib/algebra/answers.lyr) gathers lists with each of them,
 and Python's `sum`, `prod`, `all`, `any`, `min` and `max` give the same lines. Four
-[more programs](../../tests/full/algebra/) try the laws on all triples of three values,
-and [one](../../tests/full/algebra/mixed.lyr) that mixes two answers is rejected.
+[more programs](../../tests/stdlib/algebra/) try the laws on all triples of three values,
+and [one](../../tests/stdlib/algebra/mixed.lyr) that mixes two answers is rejected.

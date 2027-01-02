@@ -23,7 +23,7 @@ value (24, 5, -2)
 | `power y x` | `x^y` (`x \|> math.power 2` squares `x`; negative bases allow whole exponents only) |
 | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | Hyperbolic functions and inverses |
 
-Convert whole `f64` results with `f64.to_i64` in `env.std.num.f64`. `math.hypot` avoids spurious underflow/overflow (e.g., `(3 * 2^-1074, 4 * 2^-1074)` gives `5 * 2^-1074`; see [hypot.lyr](../../tests/full/math/hypot.lyr) for spacing transitions and midpoints).
+Convert whole `f64` results with `f64.to_i64` in `env.std.num.f64`. `math.hypot` avoids spurious underflow/overflow (e.g., `(3 * 2^-1074, 4 * 2^-1074)` gives `5 * 2^-1074`; see [hypot.lyr](../../tests/stdlib/math/hypot.lyr) for spacing transitions and midpoints).
 
 ## Angles
 
@@ -46,7 +46,7 @@ value (45, -90, -0x1.b453ab76bf397p-1)
 | `toward x y` | Angle from `(1, 0)` to `(x, y)` in `[-pi, pi]` (argument order `(x, y)`, unlike C `atan2(y, x)`) |
 | `quarters x` | Quarter-turn count (`mod 4` or `+ 1`) and remainder as a [pair](#pairs) |
 
-Because `math.pi` is rounded, `angle.sin math.pi` is `0x1.1a62633145c07p-53`, not `0`. Even when slope falls halfway between subnormals—e.g., `(2, 3 * u)` with least positive `f64` `u` has slope `1.5 * u`—its angle is slightly smaller, so `angle.toward` and `complex.direction` both return `u` ([shallow.lyr](../../tests/full/math/shallow.lyr)).
+Because `math.pi` is rounded, `angle.sin math.pi` is `0x1.1a62633145c07p-53`, not `0`. Even when slope falls halfway between subnormals—e.g., `(2, 3 * u)` with least positive `f64` `u` has slope `1.5 * u`—its angle is slightly smaller, so `angle.toward` and `complex.direction` both return `u` ([shallow.lyr](../../tests/stdlib/math/shallow.lyr)).
 
 ## Complex numbers
 
@@ -71,9 +71,9 @@ value (complex (re 2, im 3), complex (re 2, im -3))
 | `mirrored a` / `size a`, `direction a` | Conjugate / magnitude and argument |
 | `sqrt a` / `exp a`, `log a` | Principal root (right/upper half-plane) / `e^a` and principal log (`im = direction a`) |
 
-- For finite inputs, products and quotients keep intermediate products at their own scales and round each part once (dividing the smallest nonzero complex number by itself yields `1`; division by zero gives `(NaN, NaN)`). Close ties compare the numerator against midpoint times squared divisor norm—e.g., for `t = 2^-27`, `re((1 - t³ i)/(1 + t i)) = 1 - 2^-54`, where one extra bit in the imaginary numerator breaks the tie ([range.lyr](../../tests/full/complex/range.lyr), [norm.lyr](../../tests/full/complex/norm.lyr)).
-- `sqrt` handles any finite magnitude ([scaled_roots.lyr](../../tests/full/complex/scaled_roots.lyr)), rounding each part once when parts are 0 or in `[2^-400, 2^400]`; the smaller component uses the original imaginary part so e.g. `sqrt(2^1000 + 2^-500 i)` rounds to `2^500 + 2^-1001 i`.
-- `log` rescales overflowing or subnormal magnitudes so even `(f64::MAX, f64::MAX)` has a finite real log ([log_range.lyr](../../tests/full/complex/log_range.lyr)).
+- For finite inputs, products and quotients keep intermediate products at their own scales and round each part once (dividing the smallest nonzero complex number by itself yields `1`; division by zero gives `(NaN, NaN)`). Close ties compare the numerator against midpoint times squared divisor norm—e.g., for `t = 2^-27`, `re((1 - t³ i)/(1 + t i)) = 1 - 2^-54`, where one extra bit in the imaginary numerator breaks the tie ([range.lyr](../../tests/stdlib/complex/range.lyr), [norm.lyr](../../tests/stdlib/complex/norm.lyr)).
+- `sqrt` handles any finite magnitude ([scaled_roots.lyr](../../tests/stdlib/complex/scaled_roots.lyr)), rounding each part once when parts are 0 or in `[2^-400, 2^400]`; the smaller component uses the original imaginary part so e.g. `sqrt(2^1000 + 2^-500 i)` rounds to `2^500 + 2^-1001 i`.
+- `log` rescales overflowing or subnormal magnitudes so even `(f64::MAX, f64::MAX)` has a finite real log ([log_range.lyr](../../tests/stdlib/complex/log_range.lyr)).
 - Measurement against 100,100 80-digit references (parts in `[2^-15, 16]`): `times`, `over`, `sqrt` were correctly rounded; `exp` reached 1.92 ULP and `re(log)` 1.71 ULP (multi-rounding; allow 3 ULP).
 
 ## Vectors
@@ -99,13 +99,13 @@ value (0x1.921fb54442d18p+0, some (vector (x 0, y -1, z 0)))
 | `dot a b` / `cross a b` | Inner product / cross product |
 | `size a` / `unit a` / `between a b` | Length / unit vector (or `none` for zero) / angle in `[0, pi]` (0 if either is zero) |
 
-- For finite inputs, `size`, `unit`, `dot`, and each component of `cross` round once. `unit` still succeeds when length overflows (e.g., scaling `(3, 4, 5)` by least positive `f64` or `7 * 2^1019`, [range.lyr](../../tests/full/vector/range.lyr)); `dot`/`cross` survive massive cancellation (e.g., `2^1800 - 2^1800 + 3` or two half-subnormal products summing to a subnormal, [areas.lyr](../../tests/full/vector/areas.lyr)).
+- For finite inputs, `size`, `unit`, `dot`, and each component of `cross` round once. `unit` still succeeds when length overflows (e.g., scaling `(3, 4, 5)` by least positive `f64` or `7 * 2^1019`, [range.lyr](../../tests/stdlib/vector/range.lyr)); `dot`/`cross` survive massive cancellation (e.g., `2^1800 - 2^1800 + 3` or two half-subnormal products summing to a subnormal, [areas.lyr](../../tests/stdlib/vector/areas.lyr)).
 - For parts 0 or in `[2^-400, 2^400]`, coordinates split into pairs; outside that range, exponents stay separate and signed 54-bit blocks sum top-down (three tails shift a block by `< 3` units, continuing through cancellation or near midpoints via shared [columns.lyr](num/columns.lyr)).
-- `between` scales each vector independently (invariant from least positive `f64` to `2^1023`, [corner.lyr](../../tests/full/vector/corner.lyr)); across 65,536 finite pairs (including near-parallel), max error was <= 2 ULP.
+- `between` scales each vector independently (invariant from least positive `f64` to `2^1023`, [corner.lyr](../../tests/stdlib/vector/corner.lyr)); across 65,536 finite pairs (including near-parallel), max error was <= 2 ULP.
 
 ## Matrices
 
-`env.std.num.matrix` stores dynamically sized `f64` matrices in row-major order inside a `vec` (0-indexed rows/columns). Tested in [tables.lyr](../../tests/full/math/tables.lyr).
+`env.std.num.matrix` stores dynamically sized `f64` matrices in row-major order inside a `vec` (0-indexed rows/columns). Tested in [tables.lyr](../../tests/stdlib/math/tables.lyr).
 
 ```text
 $ cat turn.lyr
@@ -145,13 +145,13 @@ value ok ((11, 7), 7, "x * x + 3 * x + 1")
 | Module | Functions |
 | --- | --- |
 | `dual` | `still x` (slope 0), `moving x` (slope 1), `plus`/`less`/`times`/`over`, `wide_times`/`wide_over` (extra-precision slope), `through v s x` (chain rule for external `f64` functions, e.g., `through (angle.sin x.value) (angle.cos x.value)`), `derived f x` |
-| `term` | `number x`, `name n`, `plus`/`less`/`times`/`over`, `value at t`, `slope n at t` (evaluates values once then propagates down), `shown t` (preserves grouping, e.g., `a + (b + c) = 0` vs `a + b + c = 1` at `a = 2^54, b = -2^54, c = 1` in [grouping.lyr](../../tests/full/math/grouping.lyr)) |
+| `term` | `number x`, `name n`, `plus`/`less`/`times`/`over`, `value at t`, `slope n at t` (evaluates values once then propagates down), `shown t` (preserves grouping, e.g., `a + (b + c) = 0` vs `a + b + c = 1` at `a = 2^54, b = -2^54, c = 1` in [grouping.lyr](../../tests/stdlib/math/grouping.lyr)) |
 
-By default both round stepwise as `f64`. When slope products nearly cancel, `wide_times` and `wide_over` scale finite operands by powers of two, retain low parts in `u*y + x*v` or `(u*y - x*v)/(y*y)`, and round the slope once (ties to even; integer-product tie-break for quotients; stepwise fallback for zero divisor or nonfinite inputs). Examples in [dual_slopes.lyr](../../tests/full/math/dual_slopes.lyr): for `h = 2^-52` at `x = 1`, `(x*(1+h)-h)/(x-h)` recovers `-h²/(1-h)²` instead of `0`; with least positive `t`, `y = 2^53 + 2`, `u = (2^52 + 1)*t` at `x = 0`, `(t + u*x)/(y - t*x)` has slope `t/2 + (t/y)²` rounding to `t` (or `0` with `+`). See also [formulas.lyr](../../tests/full/math/formulas.lyr).
+By default both round stepwise as `f64`. When slope products nearly cancel, `wide_times` and `wide_over` scale finite operands by powers of two, retain low parts in `u*y + x*v` or `(u*y - x*v)/(y*y)`, and round the slope once (ties to even; integer-product tie-break for quotients; stepwise fallback for zero divisor or nonfinite inputs). Examples in [dual_slopes.lyr](../../tests/stdlib/math/dual_slopes.lyr): for `h = 2^-52` at `x = 1`, `(x*(1+h)-h)/(x-h)` recovers `-h²/(1-h)²` instead of `0`; with least positive `t`, `y = 2^53 + 2`, `u = (2^52 + 1)*t` at `x = 0`, `(t + u*x)/(y - t*x)` has slope `t/2 + (t/y)²` rounding to `t` (or `0` with `+`). See also [formulas.lyr](../../tests/stdlib/math/formulas.lyr).
 
 ## Digits of pi
 
-`env.std.math.pi.digits n` returns the nearest [big integer](big.md) to `pi * 2^(n - 2)` rounded once at precision `n` (e.g., `pi.digits 23 = 6588397`, whereas re-rounding `f32`'s 24 digits gives `6588398`; `pi.digits 24 |> big.near |> f64.scale (-22)` gives `f32` pi). [pi.lyr](math/pi.lyr) uses binary splitting on the Chudnovsky series starting with 8 guard bits and doubling until the interval rounds uniquely, failing with `oom` if `2^30` guard bits still leave ambiguity ([pi_large.lyr](../../tests/full/math/pi_large.lyr) includes a case requiring two doublings).
+`env.std.math.pi.digits n` returns the nearest [big integer](big.md) to `pi * 2^(n - 2)` rounded once at precision `n` (e.g., `pi.digits 23 = 6588397`, whereas re-rounding `f32`'s 24 digits gives `6588398`; `pi.digits 24 |> big.near |> f64.scale (-22)` gives `f32` pi). [pi.lyr](math/pi.lyr) uses binary splitting on the Chudnovsky series starting with 8 guard bits and doubling until the interval rounds uniquely, failing with `oom` if `2^30` guard bits still leave ambiguity ([pi_large.lyr](../../tests/stdlib/math/pi_large.lyr) includes a case requiring two doublings).
 
 ## Accuracy
 
@@ -166,7 +166,7 @@ Methods (using [pairs](#pairs)):
 
 ### Powers
 
-For [small integer exponents](math/powers.lyr) (`<= 34`), separate the power of two from the base significand, square with pairs, take reciprocals before scaling for negative exponents, and round once at subnormal spacing. Why stop at 34: a midpoint has <= 54 bits, and `3^35` already exceeds that; powers of two only tie at `2^-1075`. For fractional exponents `p / 2^j`, if rounding is uncertain, check whether `j` exact square roots exist by exact squaring; otherwise fall back to general `power` (e.g., `262143^3 = 18014192351838207`, where [volumes.lyr](../../tests/full/math/volumes.lyr) rounds edge/face calculations to `18014192351838208`; see [power_ties.lyr](../../tests/full/math/power_ties.lyr)).
+For [small integer exponents](math/powers.lyr) (`<= 34`), separate the power of two from the base significand, square with pairs, take reciprocals before scaling for negative exponents, and round once at subnormal spacing. Why stop at 34: a midpoint has <= 54 bits, and `3^35` already exceeds that; powers of two only tie at `2^-1075`. For fractional exponents `p / 2^j`, if rounding is uncertain, check whether `j` exact square roots exist by exact squaring; otherwise fall back to general `power` (e.g., `262143^3 = 18014192351838207`, where [volumes.lyr](../../tests/stdlib/math/volumes.lyr) rounds edge/face calculations to `18014192351838208`; see [power_ties.lyr](../../tests/stdlib/math/power_ties.lyr)).
 
 ### Single numbers first
 
@@ -176,7 +176,7 @@ Before falling back to pairs, `exp`, `expm1`, `log`, `log2`, `log10`, `log1p`, g
 - `expm1`, hyperbolic functions, `power`: exact sum/product on top of `exp`/`log` (dedicated series near 0 for `expm1`/`sinh` with exact `x^2 / 2`); `asinh`/`acosh`/`atanh` use `log1p` of a pair built via exact sums, one quotient, one `sqrt`, and exact residual products.
 - `atan`, `asin`, `acos`, `toward`: eighth-table reduction (`|rest| <= 1/16`, `pi/2 - atan(1/x)` above 1), doubt `2^-50 * rest^3`.
 - `sin`, `cos`, `tan`: quarter-turn reduction to `t + x` (51 table entries at `1/64` multiples stored as multiple of `2^-27` + tail, `|x| <= 2^-7`), exact product with top 26 bits of `x`, short series for `cos x - 1` and `sin x - x`, doubt `2^-63`; `tan` uses quotient + exact residual.
-- `cbrt`: exponent `3k + r`, degree-4 polynomial, multiply by `2^(r/3)`, exact cube of top 17 bits, `w` (`|w| < 2^-13`), `(1 + w)^(1/3)` series, doubt `2^-50 * series + 2^-75`, exact `2^k` scaling. Close cases ([cube_roots.lyr](../../tests/full/math/cube_roots.lyr)) do one Halley step + pair correction and compare against exact 3x18-bit-column cubes of adjacent midpoints (`odd / 2^53`).
+- `cbrt`: exponent `3k + r`, degree-4 polynomial, multiply by `2^(r/3)`, exact cube of top 17 bits, `w` (`|w| < 2^-13`), `(1 + w)^(1/3)` series, doubt `2^-50 * series + 2^-75`, exact `2^k` scaling. Close cases ([cube_roots.lyr](../../tests/stdlib/math/cube_roots.lyr)) do one Halley step + pair correction and compare against exact 3x18-bit-column cubes of adjacent midpoints (`odd / 2^53`).
 
 Validation (measurement, not proof): compared against 500-bit `mpmath` on >= 300,000 inputs each—none exceeded half its doubt and every accepted fast-path answer was correctly rounded. Compared against pairs-only: 11 differences in 9.5 billion inputs for the first 10 functions (5 `log`, 4 `log1p`, 1 `log2`, 1 `power`, all improving 0.50000 -> 0.49999 ULP); 0 differences across 135–210M inputs for the 7 inverses and 258M/210M for `tan`/`cbrt`; 2,749 (`sin`) and 2,129 (`cos`) improvements in 258M inputs (pairs up to 0.5023 ULP -> correctly rounded). Wasm x86-64 speedups vs pairs: 4–6x (`exp`/logs), 4x (`power`/`expm1`/hyperbolics), ~2x (`asin`/`acos`/`atan`/`toward`), 5/3x (`cbrt`), 3/2x (`tan`), 10/7x (`sin`/`cos`).
 
@@ -202,7 +202,7 @@ value (0x1p-54, 0x1p-55, (0x1.5555555555555p-2, 0x1.5555555555555p-56))
 | `plus`, `less`, `times`, `over`, `by c`, `root`, `step z c s` | Pair arithmetic, `2^k` scaling, `sqrt`, Horner step `c + z * s` |
 | `near x` / `near_sum y x` / `rounded n x` | Nearest `f64` / nearest `f64` to sum of two normalized pairs (ties to even) / nearest `f64` to `x * 2^n` (`x in [0.5, 4)`, subnormals included) |
 
-Use `wide.product a b |> wide.near_sum (wide.product c d)` for sums of two products so intermediate rounding does not drop tie-breaking terms (e.g., `2^-160` near `1.5` in [midpoints.lyr](../../tests/full/complex/midpoints.lyr)). For inputs/outputs 0 or in `[2^-400, 2^400]` (no infinite pairs), errors are within ~1 part in `2^104` (`plus`/`less`), ~2 parts in `2^104` (`root`), and a few parts in `2^100` (`times`/`over`; e.g., [#6853](https://github.com/lyren-lang/lyren/issues/6853) measured ~1.25 and ~2.25 parts in `2^104`, though larger errors may occur). `rounded` preserves the low-part sign through subnormal tie tests ([subnormal.lyr](../../tests/full/math/subnormal.lyr): `1.5 * 2^-1074` -> `2 * 2^-1074`, `(1.5 - 2^-60) * 2^-1074` -> `2^-1074`).
+Use `wide.product a b |> wide.near_sum (wide.product c d)` for sums of two products so intermediate rounding does not drop tie-breaking terms (e.g., `2^-160` near `1.5` in [midpoints.lyr](../../tests/stdlib/complex/midpoints.lyr)). For inputs/outputs 0 or in `[2^-400, 2^400]` (no infinite pairs), errors are within ~1 part in `2^104` (`plus`/`less`), ~2 parts in `2^104` (`root`), and a few parts in `2^100` (`times`/`over`; e.g., [#6853](https://github.com/lyren-lang/lyren/issues/6853) measured ~1.25 and ~2.25 parts in `2^104`, though larger errors may occur). `rounded` preserves the low-part sign through subnormal tie tests ([subnormal.lyr](../../tests/stdlib/math/subnormal.lyr): `1.5 * 2^-1074` -> `2 * 2^-1074`, `(1.5 - 2^-60) * 2^-1074` -> `2^-1074`).
 
 ## Cost
 
@@ -210,4 +210,4 @@ All math functions allocate nothing. In native code without Coda `f64` lowering 
 
 ## Tests
 
-Native transcripts: [math](../../tests/full/math/transcript.txt) ([edges.lyr](../../tests/full/math/edges.lyr), [many.lyr](../../tests/full/math/many.lyr) + [beside.lyr](../../tests/full/math/beside.lyr) with 13,900 `decimal` checks, [pairs.lyr](../../tests/full/math/pairs.lyr) with 1,500 exact-fraction checks, [laws.lyr](../../tests/full/math/laws.lyr) with 8 laws, [angles.lyr](../../tests/full/math/angles.lyr) with 2,460 300-bit checks, [single.lyr](../../tests/full/math/single.lyr) with 352 fast-path + 3 fallback-required cases per function), [complex](../../tests/full/complex/transcript.txt) ([many.lyr](../../tests/full/complex/many.lyr) 1,200 80-digit checks, [edges.lyr](../../tests/full/complex/edges.lyr)), and [vector](../../tests/full/vector/transcript.txt) (1,200 answers over 300 random pairs).
+Native transcripts: [math](../../tests/stdlib/math/transcript.txt) ([edges.lyr](../../tests/stdlib/math/edges.lyr), [many.lyr](../../tests/stdlib/math/many.lyr) + [beside.lyr](../../tests/stdlib/math/beside.lyr) with 13,900 `decimal` checks, [pairs.lyr](../../tests/stdlib/math/pairs.lyr) with 1,500 exact-fraction checks, [laws.lyr](../../tests/stdlib/math/laws.lyr) with 8 laws, [angles.lyr](../../tests/stdlib/math/angles.lyr) with 2,460 300-bit checks, [single.lyr](../../tests/stdlib/math/single.lyr) with 352 fast-path + 3 fallback-required cases per function), [complex](../../tests/stdlib/complex/transcript.txt) ([many.lyr](../../tests/stdlib/complex/many.lyr) 1,200 80-digit checks, [edges.lyr](../../tests/stdlib/complex/edges.lyr)), and [vector](../../tests/stdlib/vector/transcript.txt) (1,200 answers over 300 random pairs).

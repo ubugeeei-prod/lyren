@@ -13,7 +13,7 @@ A prefix `xs[0..n]` also keeps the identity of a named immutable `nat` in
 scope. A signature can bind `(n : nat)` and return `option (slice t n)`, as
 [the exact prefix and split](../std/slice.md#reading-a-fixed-header) do.
 A call with a numeral substitutes it for `n`. An open index is never a
-numeric bound, so even [index zero](../../tests/full/slices/exact_open.lyr)
+numeric bound, so even [index zero](../../tests/stdlib/slices/exact_open.lyr)
 needs a proof. This rule covers the name alone, not a sum of open indices.
 Otherwise the length is hidden, a `slice t`, for which a `slice t n` also
 passes. `mut xs[a..b]` borrows the elements exclusively and gives a
@@ -27,7 +27,7 @@ A slice input also takes an array that no place holds, as `count [1, 2]` and
 call, or in front of the whole expression if the call may give the loan on, and the unit
 is read again. What runs before the array has to be as good behind it: names, numbers,
 texts and functions are, and a literal of numbers and texts alone may stand behind
-anything. Elsewhere, as in [count (twice 1) \[twice 2, 3\]](../../tests/full/slices/unnamed_order.lyr),
+anything. Elsewhere, as in [count (twice 1) \[twice 2, 3\]](../../tests/stdlib/slices/unnamed_order.lyr),
 the array is unsupported and needs a `let`. So is one whose elements take their type from
 the slice, such as texts for a `slice string`.
 
@@ -79,7 +79,7 @@ let after : u8 -> bytes -> u32 -> bytes :=
   | _ text _ -> text
 ```
 
-An [extracted test](../../tests/full/slices/extracted.lyr) can keep
+An [extracted test](../../tests/stdlib/slices/extracted.lyr) can keep
 the same proof. Given `has_header : ref (slice u8) -> bool` with body
 `| packet -> 2 ≤ slice.len packet`, `when has_header xs` proves both
 `xs[0]` and `xs[1]`. Changing the threshold to one permits only `xs[0]`.
@@ -90,9 +90,9 @@ gives the rule. At this stage [predicates.lyr](predicates.lyr) recognizes
 a single pure clause with stable inputs and a condition built from
 those inputs, numerals, primitive length tests and supported operations.
 It uses the resolved definition and the steps for the arguments, without
-calling user code. A guard on another slice or an [unknown callback](../../tests/full/refusals/guard_predicate.lyr)
+calling user code. A guard on another slice or an [unknown callback](../../tests/elaboration/refusals/guard_predicate.lyr)
 cannot prove the access. To make the requirement explicit across an
-opaque boundary, [pass the first two bytes](../../tests/full/slices/header.lyr)
+opaque boundary, [pass the first two bytes](../../tests/stdlib/slices/header.lyr)
 to a reader whose input type records their count.
 
 ```lyren full
@@ -112,7 +112,7 @@ let header : ref (slice u8) -> option u16 :=
 ```
 
 The evaluator and direct native compiler
-[run this example](../../tests/full/slices/transcript.txt).
+[run this example](../../tests/stdlib/slices/transcript.txt).
 The [S0 generator](../generate/arrays.md#slices) uses the same two octets
 without a copy.
 

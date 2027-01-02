@@ -57,7 +57,7 @@ Errors are those of [`env.std.host`](host.md).
   with `pipefail`. One that writes on after its reader has ended gets a signal, so
   `yes | head` gives 141. On Linux a program inherits what that signal does, so it gets an
   error of its own where this program was started with the signal ignored. On macOS it
-  always gets the signal, see [broken.lyr](../../tests/full/process/broken.lyr). If a
+  always gets the signal, see [broken.lyr](../../tests/stdlib/process/broken.lyr). If a
   program does not start, the others still run, with nothing to read, and the pipe gives
   the error.
 - **A pipe has one way in and one way out.** Only the first program may have an input of
@@ -94,4 +94,4 @@ let goal : u32 -> () / async, process, alloc, fail u32, fail oom :=
 
 The functions need a native program or a [recorded run](../interpret/record.md), which
 has one answer for each program. The tests in
-[tests/full/process](../../tests/full/process/) show them all.
+[tests/stdlib/process](../../tests/stdlib/process/) show them all.

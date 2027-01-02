@@ -57,7 +57,7 @@ meaning of an initializer. An unknown bound still costs the full width. See the
 
 [Measurement span](../../tests/programs/measurement_span.lyr) widens each
 reading to an `int` before subtracting. The generator reads the conversion
-mark in the callee. A [local function](../../tests/full/refusals/exact_shadowed.lyr)
+mark in the callee. A [local function](../../tests/elaboration/refusals/exact_shadowed.lyr)
 with the same name does not inherit a bound from the declaration.
 
 Any other operand may fill its words. A result that may need more is unsupported

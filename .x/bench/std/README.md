@@ -270,7 +270,7 @@ pairs. Include launch and file work. Both binaries were 50,536 bytes.
 
 The host was busy. Elapsed time fell in 16 pairs, cycles and instructions
 in all 25. Keep the timing outliers. Counters and footprint come from
-`/usr/bin/time -l`. The [slice tests](../../../tests/full/text/utf8/windows.lyr)
+`/usr/bin/time -l`. The [slice tests](../../../tests/stdlib/text/utf8/windows.lyr)
 check short tails, malformed bytes and the first error after a full block.
 
 ### Single-byte searches in directory listings
@@ -312,7 +312,7 @@ Changes are medians of paired percentages. Counters use `/usr/bin/time -l`.
 
 All executables occupied 33,896 bytes. Median peak footprint grew by
 16,384 bytes for split and count, fell by that much for the dot cut and
-stayed unchanged for the slash cut. The [ASCII tests](../../../tests/full/text/search/ascii.lyr)
+stayed unchanged for the slash cut. The [ASCII tests](../../../tests/stdlib/text/search/ascii.lyr)
 cover the last byte, NULs, empty fields and multibyte input.
 
 ### Counting Unicode scalars
@@ -322,7 +322,7 @@ bytes of two eight-byte words, added corresponding byte lanes, then summed
 those lanes once. On Apple M2 Max the loop used two guarded 64-bit loads
 and one multiply per sixteen bytes. See [64-byte blocks](text_blocks.md)
 for the subsequent change. The same Full code runs on the
-interpreter. A [test](../../../tests/full/text/utf8/points.lyr) checks
+interpreter. A [test](../../../tests/stdlib/text/utf8/points.lyr) checks
 an exact block multiple and an offset slice with a split character.
 
 Compare 084bd48c13 with this change using the same packed driver from

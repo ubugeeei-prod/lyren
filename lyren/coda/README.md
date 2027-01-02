@@ -55,7 +55,7 @@ let main :=
   | () -> println "${c_abs (-5)}"
 ```
 
-On Linux x86-64 use `x86_64-linux-none` and `sysv64` ([numbers.lyr](../../tests/full/foreign/numbers.lyr), run via `lyr exec --dialect full --native tests/full/foreign/numbers.lyr`). macOS links system libraries automatically; Linux objects with C symbols need `cc -no-pie` and C startup files (missing symbols fail at link time; programs without C imports stay standalone ELF). [c_imports.lyr](c_imports.lyr) preserves narrow-integer signedness at the [boundary](../../coda/system/README.md#functions-of-c), takes `f32` and `f64` but no fast type, up to 128 inputs and 128 reachable imports. These imports assume (unchecked) no callbacks and `<= 32 KiB` C stack; mark external effects `unsafe`. Unused declarations need no matching arm; calls require the build environment and cannot be reached by remade values. Unsupported in evaluator, generator, separate objects, and Wasm.
+On Linux x86-64 use `x86_64-linux-none` and `sysv64` ([numbers.lyr](../../tests/elaboration/foreign/numbers.lyr), run via `lyr exec --dialect full --native tests/elaboration/foreign/numbers.lyr`). macOS links system libraries automatically; Linux objects with C symbols need `cc -no-pie` and C startup files (missing symbols fail at link time; programs without C imports stay standalone ELF). [c_imports.lyr](c_imports.lyr) preserves narrow-integer signedness at the [boundary](../../coda/system/README.md#functions-of-c), takes `f32` and `f64` but no fast type, up to 128 inputs and 128 reachable imports. These imports assume (unchecked) no callbacks and `<= 32 KiB` C stack; mark external effects `unsafe`. Unused declarations need no matching arm; calls require the build environment and cannot be reached by remade values. Unsupported in evaluator, generator, separate objects, and Wasm.
 
 [c_records.lyr](c_records.lyr) takes records with `layout c` by value, with
 numbers only. A result of two words is a [second result](../../coda/graph/imports.md#records-of-c)
@@ -81,7 +81,7 @@ no retained addresses and at most 1 MiB of C stack including callees.
 A function in a framework of macOS says so with the
 [framework field](../.x/spec/35-abi.md#macos-frameworks). Each import that the program
 reaches brings its framework into the object file, and the driver names these to the linker
-([display.lyr](../../tests/full/foreign/display.lyr)). The
+([display.lyr](../../tests/elaboration/foreign/display.lyr)). The
 [Accelerate example](../std/autograd/README.md#apple-accelerate) has adapters in C and
 still needs its linker script for these.
 

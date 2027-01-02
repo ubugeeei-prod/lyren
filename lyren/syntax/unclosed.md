@@ -48,6 +48,6 @@ any other each part is read at most twice, so the work stays linear.
 [unclosed.txt](../../tests/compiler/syntax/unclosed.txt) holds the cases.
 
 The pass that reads operator declarations counts these inserted signs as closing
-signs too. In [before_operator.lyr](../../tests/full/groups/before_operator.lyr)
+signs too. In [before_operator.lyr](../../tests/cli/groups/before_operator.lyr)
 both the precedence group and the operator stay at the top level. The two errors
 point at the opening signs.

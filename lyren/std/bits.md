@@ -28,8 +28,8 @@ value 4
 The operators `&`, `|`, `^`, `~`, `<<` and `>>` are the rest of the S0 module. The count
 of a shift has to be below the width, as `by & 31` is.
 
-[u32.lyr](../../tests/full/bits/u32.lyr) calls each function on edge words. Its
-[transcript](../../tests/full/bits/transcript.txt) has what the reference evaluator
+[u32.lyr](../../tests/stdlib/bits/u32.lyr) calls each function on edge words. Its
+[transcript](../../tests/stdlib/bits/transcript.txt) has what the reference evaluator
 and the native program print.
 
 `env.std.num.u8`, `u16` and `u64` have the same functions with 8, 16 or 64 in the place
@@ -55,7 +55,7 @@ $ lyr exec rook.lyr
 value (14, 1, 1, 14)
 ```
 
-Python's integers give the lines of their [programs](../../tests/full/bits/). One
+Python's integers give the lines of their [programs](../../tests/stdlib/bits/). One
 more tries six laws on every `u16`.
 
 ## The bits of a number with a sign
@@ -69,7 +69,7 @@ answer for every input, and each undoes the other.
 | `of_bits n` | The number with the bits of `n`, as `i8.of_bits 128` is -128 |
 
 A conversion such as `u64 x` keeps the number instead, so it needs a proof that the number
-fits. [signed.lyr](../../tests/full/bits/signed.lyr) tries the ends of each type and
+fits. [signed.lyr](../../tests/stdlib/bits/signed.lyr) tries the ends of each type and
 every `i8`.
 
 All these modules, `i8` to `i64` and `f64` also give the [bytes of a number](bytes.md)

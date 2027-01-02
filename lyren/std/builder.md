@@ -68,7 +68,7 @@ value ()
   holds is a text at any time, and `view` always has an answer.
 - `truncate` and `clear` keep the storage, so a builder in a loop asks for it once.
 - Where `r` refuses storage, `add` and its neighbors fail with `oom`, and the text stays
-  as it was. [full.lyr](../../tests/full/text/builder/full.lyr) goes on after that.
+  as it was. [full.lyr](../../tests/stdlib/text/builder/full.lyr) goes on after that.
 - A number without a character is one from 55296 to 57343 or above 1114111. `add_char`
   puts U+FFFD there, the mark for a lost character.
 - A view lends the builder, so nothing goes in while it is in use. `add (view b) b` is an
@@ -88,9 +88,9 @@ integers they write pairs of digits from the right in a stack buffer, then
 append the sign and all digits together. `add_f64` formats finite nonzero
 numbers in a 32-byte stack buffer the same way without allocating an
 intermediate string. With five bytes free,
-[full.lyr](../../tests/full/text/builder/full.lyr) checks that a refused
+[full.lyr](../../tests/stdlib/text/builder/full.lyr) checks that a refused
 `-10002` or `-100.25` leaves the text unchanged and that `-1002` or `-12.5`
 still fits.
 
-The [programs](../../tests/full/text/builder/) try each length of a character, numbers
+The [programs](../../tests/stdlib/text/builder/) try each length of a character, numbers
 of each length and the [laws](../.x/spec/46-library-laws.md#texts-in-place).

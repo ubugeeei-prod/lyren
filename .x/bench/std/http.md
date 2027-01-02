@@ -8,7 +8,7 @@ compares against both ends of the range separately.
 
 On Darwin arm64, inspected the guarded 16-byte loads, `cmhi.16b` and
 `cmeq.16b` masks and the eight-byte `dup.2d` tails. The same Full source
-works without NEON. [Boundary cases](../../../tests/full/http/head_edges.lyr)
+works without NEON. [Boundary cases](../../../tests/stdlib/http/head_edges.lyr)
 exercise tabs followed by another stop, high bytes, controls and fragments.
 
 ## Grammar measurements

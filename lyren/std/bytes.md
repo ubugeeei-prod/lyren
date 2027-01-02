@@ -28,13 +28,13 @@ value 1000
 - `of_bytes_le (bytes_le x)` is `x` for every number, and the same for `be`. An `f64`
   keeps the sign of a zero and the payload of a NaN.
 - The length is a part of the type, so three bytes for a `u32` are a
-  [type error](../../tests/full/bits/bytes_short.lyr). To read from a longer text take
+  [type error](../../tests/stdlib/bits/bytes_short.lyr). To read from a longer text take
   the bytes one by one.
 - A number with a sign has the bytes of the word with the same bits: `i8.bytes_le (-1)`
   is `[255]`.
 
 Python's `struct` gives the bytes in the programs for the numbers
-[without](../../tests/full/bits/bytes_unsigned.lyr) and
-[with a sign](../../tests/full/bits/bytes_signed.lyr) and for
-[f64](../../tests/full/bits/bytes_f64.lyr). One more keeps them
-[in a vec and in an array](../../tests/full/bits/bytes_stored.lyr) that changes.
+[without](../../tests/stdlib/bits/bytes_unsigned.lyr) and
+[with a sign](../../tests/stdlib/bits/bytes_signed.lyr) and for
+[f64](../../tests/stdlib/bits/bytes_f64.lyr). One more keeps them
+[in a vec and in an array](../../tests/stdlib/bits/bytes_stored.lyr) that changes.

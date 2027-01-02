@@ -25,5 +25,5 @@ runner's final value with the header. A missing native run fails the case,
 even if the interpreter returned the expected value. No manifest is needed.
 
 Keep attacks and their twins in [soundness](../soundness/README.md) and
-command transcripts in [Lyren](../full/). For a rule of the language, use
+command transcripts in [Lyren](../cli/). For a rule of the language, use
 the [structured cases](../../lyren/.x/tests/README.md).

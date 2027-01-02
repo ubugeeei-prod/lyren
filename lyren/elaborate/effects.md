@@ -258,7 +258,7 @@ call adds a known failure, [allowed.lyr](allowed.lyr) compares its
 payload types against the allowance. [sums.lyr](sums.lyr) requires
 the body to retain the effect. The checker can then point out the
 call and the missing failure without proposing to replace a named
-row. The [example](../../tests/full/refusals/callback/named_failure.lyr)
+row. The [example](../../tests/elaboration/refusals/callback/named_failure.lyr)
 allows `fail oom` via `store`. The call to `read` also needs `fail u8`.
 Handling that failure locally or allowing it on `reply` leaves other
 users of `store` unchanged.
@@ -275,7 +275,7 @@ the argument position and row letter above the twenty bits of the effect name
 only when writing the reason. [Settlement](reasons.lyr) prints the name from
 that position at the call. The [diagnostic](../lsp/effects.lyr) keeps the
 signature and row repair even when the source is ambiguous. See the
-[paired examples](../../tests/full/refusals/callback/transcript.txt).
+[paired examples](../../tests/elaboration/refusals/callback/transcript.txt).
 
 ## Checks
 
@@ -376,7 +376,7 @@ these cases, nor for
 
 The checker leaves each written race to the settling filter, where the rows are final, see
 [unstarted.lyr](unstarted.lyr). It names at most nine arms of a unit. The
-[transcript](../../tests/full/races/transcript.txt) has each of these cases.
+[transcript](../../tests/stdlib/races/transcript.txt) has each of these cases.
 
 ## Effects named in vain
 
@@ -409,4 +409,4 @@ of a function with clauses, also one of `{pub}`. The checker says nothing about
 [unused_effects.lyr](unused_effects.lyr) leaves the body's effects to the settling filter,
 where [unstarted.lyr](unstarted.lyr) compares them with the written row. The warnings share
 their nine lines with those about races. The
-[transcript](../../tests/full/unused_effects/transcript.txt) has most of these cases.
+[transcript](../../tests/elaboration/unused_effects/transcript.txt) has most of these cases.

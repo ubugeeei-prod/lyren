@@ -2,12 +2,17 @@
 
 Start new behavioral coverage with [structured Lyren cases](../lyren/.x/tests/README.md).
 
-The [Lyren CLI cases](full/) use the full language inside the bootstrap
-workspace. The four Accelerate and Metal programs still live under
-`tests/next` because the [macOS workflow](../.github/workflows/mac.yml)
-selects and builds them by path. Keep their checks in the
-[autograd](full/autograd/transcript.txt) and [linalg](full/linalg/transcript.txt)
-transcripts until the workflow moves with them.
+The tests are grouped by what they exercise. Each area selects Lyren
+inside the compiler's bootstrap workspace.
+
+| Area | Coverage |
+| --- | --- |
+| [CLI](cli/) | File commands, imports, scopes, diagnostics and process status |
+| [Elaboration](elaboration/) | Language rules, inference and rejected programs |
+| [Standard library](stdlib/) | Public modules, laws and host interactions |
+| [Filesystem](fs/) | Files, directory trees and mapped views in a private copy |
+| [Tooling](tooling/) | Debugging, repairs and guide examples |
+| [WebAssembly](compiler/wasm/) | [Commands](compiler/wasm/commands/) and [WIT worlds](compiler/wasm/world/) |
 
 ## Which dialect to use
 
@@ -68,12 +73,12 @@ The [compiler adapter](corpus/README.md#compiler-adapter) checks expression
 and module fragments with `lyr check --dependent`. Other observations remain
 unsupported.
 
-See [Lyren CLI cases](full/) for the sources that `lyr check`,
+See [Lyren CLI cases](cli/) for the sources that `lyr check`,
 `lyr exec` and `lyr build` take in the CLI harness, with a
-[transcript](full/transcript.txt) of their output and exit statuses.
-[full/rules](full/rules/) holds the ones that show a rule of the specification. Such
+[transcript](cli/transcript.txt) of their output and exit statuses.
+[Rule examples](elaboration/rules/) include the ones that show a rule of the specification. Such
 a file starts with `// R101: ` and says what the rule makes of it. List a new
-directory in [groups.txt](full/rules/groups.txt), and the CLI harness replays it and
+directory in [groups.txt](elaboration/rules/groups.txt), and the CLI harness replays it and
 the [report](../.x/coverage.md#rules-and-their-evidence) counts it.
 
 Keep ordinary full-dialect programs with a known result in

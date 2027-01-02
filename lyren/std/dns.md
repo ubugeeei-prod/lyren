@@ -12,7 +12,7 @@ and one that a `race` gives up asks no longer.
 
 An `err` holds an [`io_error`](host.md): `unknown` if there is no such host or it has no
 usable address, `refused` if no name server answers in time, and `failed` if none has a
-helpful answer. [page.lyr](../../tests/full/net/dns/page.lyr) looks up its arguments:
+helpful answer. [page.lyr](../../tests/stdlib/net/dns/page.lyr) looks up its arguments:
 
 ```text
 $ page shop.example none.example
@@ -32,14 +32,14 @@ IPv6, names below and including `localhost` and invalid names itself. It asks th
 other names with `wasi:sockets/ip-name-lookup`. The result can have addresses of both
 families. An explicit `access-denied` gives `denied`. A permanent resolver failure or an
 unspecified host error gives `failed`. The
-[command test](../../tests/full/commands/finds.lyr) runs without that permission.
+[command test](../../tests/compiler/wasm/commands/finds.lyr) runs without that permission.
 WASI Preview 1 refuses programs with lookups.
 
 For a native program the first of these that knows the name has the last word:
 
 1. An address stands for itself. `localhost` and every name below it are `127.0.0.1`. A text
    that can be no name of a host is `unknown`, as `192.0.2.256` is.
-   [rules.lyr](../../tests/full/net/dns/rules.lyr) has these.
+   [rules.lyr](../../tests/stdlib/net/dns/rules.lyr) has these.
 2. `/etc/hosts`.
 3. The name servers of `/etc/resolv.conf`, or one on this machine if the file names none. The
    first three `nameserver` lines with an IPv4 or IPv6 address count, the last `search` or

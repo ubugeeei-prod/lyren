@@ -242,7 +242,7 @@ let flip : ops -> ops :=
 ```
 
 The evaluator and the direct Coda compiler both give 21 for these examples when
-`combine` is `| a b -> a * 10 + b`. The [CLI cases](../../tests/full/stored/transcript.txt)
+`combine` is `| a b -> a * 10 + b`. The [CLI cases](../../tests/elaboration/stored/transcript.txt)
 also select the generator with `--generator 256`. It reports N38
 `unsupported expression` at `swapped m.combine`. The expression lowering sends a
 function-valued result to [`function_at`](arrows.lyr), which marks it unsupported when
@@ -322,7 +322,7 @@ let a : u32 := 3;
 - Each binding has the type that the source writes for the local, so `none` and `7` need
   no more. A direct call can also give its binding the declared result type
   `str` or `string`, as in [label_width](../../tests/programs/label_width.lyr).
-  The evaluator checks for a [hidden declaration](../../tests/full/refusals/captured_callee.lyr)
+  The evaluator checks for a [hidden declaration](../../tests/elaboration/refusals/captured_callee.lyr)
   before leaving the maker. Otherwise the value must tell all of its type, as
   in `let t := n * 2;`. An untyped text, a `none`, an empty array, a type naming a
   local or a number whose width has no word, such as `u5`, does not. The detail of the

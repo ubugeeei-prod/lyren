@@ -151,21 +151,21 @@ parse_in b (shown_in b x) = ok x    to_i64 (of n) = some n
 halved n (doubled n x) = x          gcd (x * z) (y * z) = gcd x y * |z|
 ```
 
-The [cases](../../tests/full/num/big/cases.lyr) have each sign, each kind of digit
+The [cases](../../tests/stdlib/num/big/cases.lyr) have each sign, each kind of digit
 that a division corrects and each damage of a text, and the
-[numbers](../../tests/full/num/big/numbers.lyr) the powers, roots and conversions.
-[many.lyr](../../tests/full/num/big/many.lyr) compares 2,820 answers on numbers of up
+[numbers](../../tests/stdlib/num/big/numbers.lyr) the powers, roots and conversions.
+[many.lyr](../../tests/stdlib/num/big/many.lyr) compares 2,820 answers on numbers of up
 to 8,000 bits with those of Python, and
-[long.lyr](../../tests/full/num/big/long.lyr) 748 on numbers of up to 32,704 bits,
+[long.lyr](../../tests/stdlib/num/big/long.lyr) 748 on numbers of up to 32,704 bits,
 with exponents on both sides of each size of a group, and the texts of 3,900 numbers
-beside a power of ten. [space.lyr](../../tests/full/num/big/space.lyr) runs in 16 MB,
+beside a power of ten. [space.lyr](../../tests/stdlib/num/big/space.lyr) runs in 16 MB,
 where a table of long powers of 1 or one for the zeros in front of a text would not fit,
 and checks that small powers below a huge odd modulus avoid unnecessary full-width
-Montgomery work. [montgomery.lyr](../../tests/full/num/big/montgomery.lyr) covers
+Montgomery work. [montgomery.lyr](../../tests/stdlib/num/big/montgomery.lyr) covers
 Montgomery edge cases, the 47/48/49-digit threshold and the `widest_odd` window widths.
-[texts.lyr](../../tests/full/num/big/texts.lyr) reads and writes numbers beside the
+[texts.lyr](../../tests/stdlib/num/big/texts.lyr) reads and writes numbers beside the
 ends of a digit of 64 bits against their hexadecimal digits, and reports each kind of
-stray byte. [cuts.lyr](../../tests/full/num/big/cuts.lyr) has numbers on both sides
+stray byte. [cuts.lyr](../../tests/stdlib/num/big/cuts.lyr) has numbers on both sides
 of the lengths at which `shown` and `parse` cut a text once more. The
-[transcript](../../tests/full/num/big/transcript.txt) runs them, half of them also in
+[transcript](../../tests/stdlib/num/big/transcript.txt) runs them, half of them also in
 the evaluator, and shows the error for a bare number in the place of a `big`.

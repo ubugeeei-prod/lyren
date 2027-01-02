@@ -104,8 +104,8 @@ Give an empty vec its element type before printing it, as in
 `let v : vec u32 := mut (vec.empty_in r ())`. After a push, the element
 already tells the compiler the type. For example, `debug (ref v)` shows the current elements of a vec
 like its view. A later push leaves that line unchanged. See the
-[vec](../../tests/full/io/debug_vec.lyr) and
-[list](../../tests/full/io/debug_list.lyr) examples.
+[vec](../../tests/stdlib/io/debug_vec.lyr) and
+[list](../../tests/stdlib/io/debug_list.lyr) examples.
 
 The effect is that of any output. A silent `debug` would look like a
 function that does nothing, and the optimizer may drop or move a call of such a one.
@@ -120,7 +120,7 @@ the order of the calls, in front of the value of `main`, and a task that runs [b
 others](../generate/turns.md) hands over what it wrote with its result. If two such
 tasks run at the same time, the one that ends first does so first. The system has all of
 it before the program waits for input, so a question is there before its answer.
-[flush.lyr](../../tests/full/io/flush.lyr) checks that. It also has it before a line
+[flush.lyr](../../tests/stdlib/io/flush.lyr) checks that. It also has it before a line
 of `debug`, so both outputs together show the order of the calls on a terminal.
 
 ## What a line costs
@@ -138,5 +138,5 @@ buffer has to be empty before the program ends, before it stops with a failure, 
 it reads input, before anything goes to the error output and before a task gets a worker
 of its own. That is open.
 
-The [transcript](../../tests/full/io/transcript.txt) runs all of this in the
+The [transcript](../../tests/stdlib/io/transcript.txt) runs all of this in the
 evaluator and as native programs.

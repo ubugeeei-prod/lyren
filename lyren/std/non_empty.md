@@ -65,15 +65,15 @@ and no `option`.
 
 `least` and `merge` ask for no storage. `to_list` takes one slot, `map` two for each
 item behind the first, and `group` two for each item, which a
-[test](../../tests/full/non_empty/cost.lyr) counts. All of them walk the list once.
+[test](../../tests/stdlib/non_empty/cost.lyr) counts. All of them walk the list once.
 
-[Groups](../../tests/full/non_empty/groups.lyr),
-[rows](../../tests/full/non_empty/rows.lyr) and [the way to a list and
-back](../../tests/full/non_empty/looked.lyr) are compared with Python, among them the
+[Groups](../../tests/stdlib/non_empty/groups.lyr),
+[rows](../../tests/stdlib/non_empty/rows.lyr) and [the way to a list and
+back](../../tests/stdlib/non_empty/looked.lyr) are compared with Python, among them the
 groups of all 27 lists of three items out of three. The
-[transcript](../../tests/full/non_empty/transcript.txt) runs them. It also shows the
+[transcript](../../tests/stdlib/non_empty/transcript.txt) runs them. It also shows the
 type error of a program that asks [a plain
-list](../../tests/full/non_empty/unsure.lyr) for its least item.
+list](../../tests/stdlib/non_empty/unsure.lyr) for its least item.
 
 A native program calls `size`, `map`, `merge`, `least` and `to_list` on items of type
 `u32`. It has no `head`, `of_list` and `group` yet.

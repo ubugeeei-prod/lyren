@@ -153,7 +153,7 @@ An address has the form `127.0.0.1` or `::1`. Both operations that take one also
 Another text is `err 22`, and so is a port above 65,535.
 For a valid port [`tcp.connect`](../std/tcp.md) then calls `find_host` and tries
 each address in order until one connects. A recorded run lists these calls separately,
-as in [hosts.run](../../tests/full/tcp/hosts.run). The five with `async` have no form without it, and the other tasks run until they
+as in [hosts.run](../../tests/stdlib/tcp/hosts.run). The five with `async` have no form without it, and the other tasks run until they
 are complete, see [connections beside the tasks](../generate/turns.md#connections-beside-the-tasks).
 The number of an error is that of the system, so nobody at a port is `err 111` on Linux and
 `err 61` on macOS. `named` of `env.std.host` knows both.

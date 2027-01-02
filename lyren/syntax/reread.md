@@ -19,8 +19,8 @@ grammar_right.lyr:22  kept  main
 ```
 
 Only `rest := | () -> 9 ⊖ 4 ⊖ 2` can have another tree now. These are the units of
-[left](../../tests/full/rules/syntax/grammar_left.lyr) and
-[right](../../tests/full/rules/syntax/grammar_right.lyr).
+[left](../../tests/elaboration/rules/syntax/grammar_left.lyr) and
+[right](../../tests/elaboration/rules/syntax/grammar_right.lyr).
 
 ## What keeps its tree
 

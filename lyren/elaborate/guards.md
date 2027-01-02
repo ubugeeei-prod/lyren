@@ -43,8 +43,8 @@ let is_less : ordering -> bool :=
 
 `less` would take every `ordering` there. A name with a written type, as in
 `(less : ordering)`, and one that the module also declares both bind.
-[Two rejected modules](../../tests/full/inputs/unimported_input.lyr) and
-[the names that bind](../../tests/full/inputs/unimported_binds.lyr) show the rule.
+[Two rejected modules](../../tests/cli/inputs/unimported_input.lyr) and
+[the names that bind](../../tests/cli/inputs/unimported_binds.lyr) show the rule.
 A subject whose type is still unknown at the name is not asked.
 
 ## Numeral patterns
@@ -105,7 +105,7 @@ What follows from that:
   fields and the constructor. Only a guard made entirely of these tests
   has detail `guard_nested_text`. A source guard can still fail.
 
-[chosen.lyr](../../tests/full/text/chosen.lyr) shows plain literals.
+[chosen.lyr](../../tests/stdlib/text/chosen.lyr) shows plain literals.
 
 ### Text captures
 
@@ -128,7 +128,7 @@ arm without trying another split.
 Write a fresh name, `_` or an option-returning extractor with a single
 binder in each hole. Separate holes with nonempty text. Include a fallback,
 even for `"${x}"`. The stage still needs one tested column for an extractor.
-The [examples](../../tests/full/text/captures/transcript.txt) check both
+The [examples](../../tests/stdlib/text/captures/transcript.txt) check both
 execution paths.
 
 ## Extractors
@@ -201,7 +201,7 @@ original request. The filter writes the equivalent of
 above. When the first input of `half` is written as a `ref`, the inner
 match reads `ref request` so the fallback can still take the original
 payload. Taking a noncopyable payload by value remains an ownership error.
-See [payload_extractor.lyr](../../tests/full/rules/evaluation/payload_extractor.lyr)
+See [payload_extractor.lyr](../../tests/elaboration/rules/evaluation/payload_extractor.lyr)
 and the [ownership cases](../.x/tests/types/matches/extractors.lyr).
 Deeper patterns and extractors from another module remain unsupported.
 
@@ -210,12 +210,12 @@ as its one tested input. In `| extra (half n) when n < 10 -> n + extra`,
 the other clauses also name `extra` in the first column. The parser makes a
 match on the second input, then opens the extractor as above. If the guard
 fails, the next clause gets the original input. The
-[example](../../tests/full/rules/evaluation/clause_extractors.lyr) logs each
-call. The [negative case](../../tests/full/rules/evaluation/extracted_name.lyr)
+[example](../../tests/elaboration/rules/evaluation/clause_extractors.lyr) logs each
+call. The [negative case](../../tests/elaboration/rules/evaluation/extracted_name.lyr)
 checks that the next clause cannot see `n`.
 
-[number_or.lyr](../../tests/full/rules/evaluation/number_or.lyr) and
-[taken_apart.lyr](../../tests/full/rules/evaluation/taken_apart.lyr) show them.
+[number_or.lyr](../../tests/elaboration/rules/evaluation/number_or.lyr) and
+[taken_apart.lyr](../../tests/elaboration/rules/evaluation/taken_apart.lyr) show them.
 
 ## Coverage
 

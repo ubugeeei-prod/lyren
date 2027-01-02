@@ -2,14 +2,14 @@
 
 Chapter 3 compares names in [NFC](../.x/spec/03-syntax.md#tokens-and-source-spans), and
 R228 says so: `é` is one name whether it is one scalar or an `e` with a combining accent.
-[one_name.lyr](../../tests/full/rules/syntax/one_name.lyr) binds it one way and uses it
+[one_name.lyr](../../tests/elaboration/rules/syntax/one_name.lyr) binds it one way and uses it
 the other way.
 
 The readers of a tree compare names by their bytes and have no tables of Unicode. So the
 parse filter numbers the names that need it, in the unit that all its modules make:
 
 1. The filter looks for a combining mark in the bytes of name nodes. This includes
-   [names in string holes](../../tests/full/rules/syntax/mark_in_hole.lyr). Marks in
+   [names in string holes](../../tests/elaboration/rules/syntax/mark_in_hole.lyr). Marks in
    comments and literal text do not cause the filter to allocate normalization tables.
    A name without a mark has one spelling, since no letter of the profile
    stands for another letter alone.
@@ -18,7 +18,7 @@ parse filter numbers the names that need it, in the unit that all its modules ma
 2. [names_alike.lyr](names_alike.lyr) takes the letters and marks of each name outside
    ASCII apart with the table of [composed.lyr](../syntax/composed.lyr) and puts the marks
    of a letter in the order of their classes. A single mark needs no sorting.
-   [Marks of the same class](../../tests/full/rules/syntax/mark_order.lyr)
+   [Marks of the same class](../../tests/elaboration/rules/syntax/mark_order.lyr)
    keep their relative order. The next letter or the end of the name ends a run.
    Two names are one if the resulting sequences agree.
 3. A name with several spellings in the unit gets a number, and each node of the name
@@ -47,9 +47,9 @@ the operators have their groups, even after its declaration has left the token
 stream. Layout has finished by then, so its stack and the space for the future
 nodes can hold those spellings.
 
-[One group](../../tests/full/rules/syntax/one_group.lyr) can have different
+[One group](../../tests/elaboration/rules/syntax/one_group.lyr) can have different
 spellings in a bound and an operator declaration. A
-[second declaration](../../tests/full/refusals/repeated_group.lyr) with the
+[second declaration](../../tests/elaboration/refusals/repeated_group.lyr) with the
 same marks in a canonically equivalent order gets N29 at the second name.
 
 Two places still tell the spellings apart. The editor looks for uses of a name

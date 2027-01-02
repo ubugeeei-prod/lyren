@@ -6,6 +6,11 @@ the loader and the tools that are built with them. The job
 [mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci) runs all of them. They need only
 Bash 3.2 and the command line tools of Xcode, as a new checkout does.
 
+The [Accelerate and Metal cases](linalg/) and [automatic differentiation
+cases](autograd/) live here so that changes select the macOS job. Its
+existing build steps reach these sources through a compatibility symlink.
+Use the paths in this directory for new tests and documentation.
+
 ## Run it
 
 [replay.lyr](replay.lyr) builds every program and runs all suites at the same

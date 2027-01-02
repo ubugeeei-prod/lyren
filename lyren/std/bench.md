@@ -80,7 +80,7 @@ one, then how many rounds there were of how many runs, and the title.
   its arguments runs without these passes, and the times are those of that program.
 - **A clock of its own.** The row has `clock`, so a test may
   [answer](../.x/spec/28-computation.md) `take_time` itself.
-  [timings.lyr](../../tests/full/testing/timings.lyr) does, and gets the same line on
+  [timings.lyr](../../tests/stdlib/testing/timings.lyr) does, and gets the same line on
   each machine.
 
 The [benchmarks of the library](../../.x/bench/std/README.md) time whole programs

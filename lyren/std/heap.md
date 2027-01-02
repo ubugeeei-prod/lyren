@@ -85,16 +85,16 @@ are these inputs.
   further one with `push_pop`. The least of them goes each time, and the storage of the heap
   is all that this takes.
 - **Loans.** What `first` gives is a loan of the heap. The heap cannot change
-  [while it is in use](../../tests/full/heaps/kept.lyr), and a heap behind a `ref`
-  [cannot change at all](../../tests/full/heaps/shared.lyr). `update` is the way to
+  [while it is in use](../../tests/stdlib/heaps/kept.lyr), and a heap behind a `ref`
+  [cannot change at all](../../tests/stdlib/heaps/shared.lyr). `update` is the way to
   change the first item.
 - **Storage.** The items stand in one [vec](vec.md), which grows to twice its size.
   Nothing gives storage back before the heap ends. An item may be anything that a vec
   takes from a generic function.
 - **Refused storage.** `push` fails with `oom` where the provider refuses. The heap
-  [has what it had](../../tests/full/heaps/refused.lyr), and the new item is gone.
+  [has what it had](../../tests/stdlib/heaps/refused.lyr), and the new item is gone.
 - **An order that fails.** The failure ends the call in the middle. Every item is still
-  [in the heap](../../tests/full/heaps/failure.lyr) then, but for the one that `pop` took,
+  [in the heap](../../tests/stdlib/heaps/failure.lyr) then, but for the one that `pop` took,
   and the first one may no longer come before the others. Items in order are a heap, so
   `vec.sort order h.items` mends that.
 - **An order that contradicts itself.** Each call still ends, and no item is lost.
@@ -105,7 +105,7 @@ to a leaf first, past the child that comes first each time, and then up to its p
 last item of the vec fills the gap of a `pop`. It was a leaf, so it seldom goes up far,
 and one comparison for each level is enough on the way down.
 
-How often a heap of 1,000 items [compares](../../tests/full/heaps/steps.lyr) two of them:
+How often a heap of 1,000 items [compares](../../tests/stdlib/heaps/steps.lyr) two of them:
 
 | Items | `of_vec` | 1,000 `push` | 1,000 `pop` | 1,000 `push_pop` |
 | --- | ---: | ---: | ---: | ---: |
@@ -116,10 +116,10 @@ How often a heap of 1,000 items [compares](../../tests/full/heaps/steps.lyr) two
 
 No sort of 1,000 items can always do with less than 8,530 comparisons.
 
-The lines of twelve [walks](../../tests/full/heaps/walks.lyr), each of many changes to a
+The lines of twelve [walks](../../tests/stdlib/heaps/walks.lyr), each of many changes to a
 heap, come from a model in Python, and so do the numbers above.
-[Laws](../../tests/full/heaps/laws.lyr) runs what
+[Laws](../../tests/stdlib/heaps/laws.lyr) runs what
 [chapter 46](../.x/spec/46-library-laws.md#the-first-in-place) says, and
-[owned](../../tests/full/heaps/owned.lyr) has texts and boxes in a heap. The
-[transcript](../../tests/full/heaps/transcript.txt) runs them as native programs.
+[owned](../../tests/stdlib/heaps/owned.lyr) has texts and boxes in a heap. The
+[transcript](../../tests/stdlib/heaps/transcript.txt) runs them as native programs.
 [Speed](core.md#speed) has the times beside three other languages.

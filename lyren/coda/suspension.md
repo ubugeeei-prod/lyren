@@ -273,8 +273,8 @@ still need the generator.
 For a [WASI command](command.md), a scope whose whole body immediately awaits
 its only child can run that child in place. [The scan](stops.lyr) must keep
 looking for another scope or a group that needs states, even inside that
-child. See [the single child](../../tests/full/commands/local.lyr),
-[the worker count](../../tests/full/commands/numbered.lyr) and
+child. See [the single child](../../tests/compiler/wasm/commands/local.lyr),
+[the worker count](../../tests/compiler/wasm/commands/numbered.lyr) and
 `join_in_only_child` in [the command tests](../../tests/compiler/coda/next/command_programs.txt).
 
 The body of [`with scope`](scopes.lyr) runs in its place, so it may use all that the function

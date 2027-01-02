@@ -6,11 +6,11 @@ Keep the command, source location and exit status together. The same expression 
 
 Start with the [CLI diagnostic format](https://github.com/lyren-lang/lyren/blob/main/lyren/build/README.md#cli-diagnostics-and-workspace-suites) and the [full-dialect code list](https://github.com/lyren-lang/lyren/blob/main/lyren/build/next.md#exit-codes). For the full dialect, N1 through N33 cover the front end, N34 through N37 come from the evaluator and N38 and N39 come from the generator. A bracketed number on its own line in a transcript records the exit status.
 
-For example, the [driver transcript](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L75-L79) shows N30 at the S0-only import `env.s0.io` in `first.lyr`. An unmarked project uses full Lyren and a check stays in that dialect even on error. The [explicit check](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L218-L219) with `lyr check --dialect s0 first.lyr` ends with `[0]`. Use that override for an S0 source. For a proof checked with `lyr check --dependent`, look up the E code in the [dependent transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/dependent/transcript.txt).
+For example, the [driver transcript](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L75-L79) shows N30 at the S0-only import `env.s0.io` in `first.lyr`. An unmarked project uses full Lyren and a check stays in that dialect even on error. The [explicit check](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L218-L219) with `lyr check --dialect s0 first.lyr` ends with `[0]`. Use that override for an S0 source. For a proof checked with `lyr check --dependent`, look up the E code in the [dependent transcript](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/dependent/transcript.txt).
 
 ## Path, character column and byte offset {#locations}
 
-The [Unicode example](https://github.com/lyren-lang/lyren/blob/main/tests/full/bytes.lyr) produces this [diagnostic](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L57-L61).
+The [Unicode example](https://github.com/lyren-lang/lyren/blob/main/tests/cli/bytes.lyr) produces this [diagnostic](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L57-L61).
 
 ```text
 bytes.lyr:3:10  error[N30] Expected bool, found u32
@@ -30,7 +30,7 @@ In the [E19 fixture](https://github.com/lyren-lang/lyren/blob/main/lyren/build/t
 
 ## Parser recovery and missing syntax {#syntax}
 
-In the [syntax transcript](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L19-L32), N2 points to line 1, column 22. The clause ends at `| y`. The parser needs both an arrow and a body. Completing the clause with `-> y` addresses those two omissions. This alone says nothing about whether the clauses type-check.
+In the [syntax transcript](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L19-L32), N2 points to line 1, column 22. The clause ends at `| y`. The parser needs both an arrow and a body. Completing the clause with `-> y` addresses those two omissions. This alone says nothing about whether the clauses type-check.
 
 Look further down the same report. N5 points back to opening parentheses on lines 5 and 6, while N15 identifies a backslash on line 6. Identify which expression each opening parenthesis should enclose before inserting a closing one. Recheck after editing because recovery can change the next reported position.
 
@@ -66,6 +66,6 @@ Compare E38 in [reject/levels.lyr](https://github.com/lyren-lang/lyren/blob/main
 
 ## Exercise — distinguish three failed runs {#status}
 
-Read the [three executions](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L90-L113) of `stop.lyr`, `wide.lyr` and `budget.lyr`. Which one actually reached a failure written by the programmer?
+Read the [three executions](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L90-L113) of `stop.lyr`, `wide.lyr` and `budget.lyr`. Which one actually reached a failure written by the programmer?
 
-Only [stop.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/stop.lyr). It logs `before`, then `checked 7` fails the test `n < 3`. N34 and status 1 report the uncaught failure. N35 and status 2 for `wide.lyr` mean the evaluator lacks support for the expression. N36 and status 3 for [budget.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/budget.lyr) mean the evaluator ran out of steps. Try a smaller count to test the loop. Neither warning establishes a result for the original input.
+Only [stop.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/stop.lyr). It logs `before`, then `checked 7` fails the test `n < 3`. N34 and status 1 report the uncaught failure. N35 and status 2 for `wide.lyr` mean the evaluator lacks support for the expression. N36 and status 3 for [budget.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/budget.lyr) mean the evaluator ran out of steps. Try a smaller count to test the loop. Neither warning establishes a result for the original input.

@@ -218,7 +218,7 @@ diff -u tests/compiler/coda/spirv/trips.txt "$D/report"
 
 for name in functions real total_gpu; do
   if [[ $name == total_gpu ]]; then
-    cat lyren/std/gpu.lyr tests/full/gpu/total.lyr > "$D/$name.lyr"
+    cat lyren/std/gpu.lyr tests/stdlib/gpu/total.lyr > "$D/$name.lyr"
   else
     awk -v src="$name.lyr" '
       /^cat > / && index($0, src) { copy = 1; next }

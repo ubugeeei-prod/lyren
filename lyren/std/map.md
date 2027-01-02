@@ -89,16 +89,16 @@ value ()
   so a program that uses two orders gets a map that finds some of its entries and
   not others. Which comparisons run depends on the shape of the tree.
 - `update` calls `act` once after the search. A
-  [trace](../../tests/full/map/single_pass.lyr) shows the comparisons, the
+  [trace](../../tests/stdlib/map/single_pass.lyr) shows the comparisons, the
   value that reaches `act` and where a failure stops the operation.
 - `insert`, `put`, `update` and `remove` use the map up and give the next one, and nothing
   is copied. A
-  program that asks the [old map](../../tests/full/map/moved.lyr) is rejected.
+  program that asks the [old map](../../tests/stdlib/map/moved.lyr) is rejected.
 - `size` counts the entries, so it takes longer for a larger map.
 
-[Walks](../../tests/full/map/walks.lyr) of 600 calls on 32 keys agree with
+[Walks](../../tests/stdlib/map/walks.lyr) of 600 calls on 32 keys agree with
 dictionaries in Python: what each call answered, and the entries in order at the end.
-The [transcript](../../tests/full/map/transcript.txt) runs them and the others beside
+The [transcript](../../tests/stdlib/map/transcript.txt) runs them and the others beside
 them.
 
 ## Answers that stay

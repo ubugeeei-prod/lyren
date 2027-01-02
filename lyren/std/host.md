@@ -11,7 +11,7 @@ caller.
 | `arguments ()` | `list string / alloc, fail oom, io` | All arguments in their order |
 | `read_input_into most data` | `result u32 io_error / alloc, fail oom, io, state` | Puts the next bytes of the standard input, at most `most` or 262,144, behind those of `data`, a `mut (vec u8)`. The answer is how many came, and 0 is the end. The vec first makes room for `most` more bytes, or for 262,144 if that is less. If its provider refuses that, the function fails with `oom` and has taken nothing |
 | `gather_input data` | `result () io_error / io, state, alloc, fail oom, diverge` | Puts the rest of the standard input into a `mut (vec u8)`, behind what it holds |
-| `input.read_into most data` of `env.std.host.input` | `result u32 io_error / alloc, async, fail oom, io, state` | The same as `read_input_into` for a task, whose others go on until there is some input. A read that is given up has taken nothing, so the next one gets the bytes. A component has it only if the line of its build ends in [`through Coda`](../build/wasm.md#the-full-dialect). One that goes through the generator gets `failed` from each such read. See [hears.lyr](../../tests/full/commands/hears.lyr) |
+| `input.read_into most data` of `env.std.host.input` | `result u32 io_error / alloc, async, fail oom, io, state` | The same as `read_input_into` for a task, whose others go on until there is some input. A read that is given up has taken nothing, so the next one gets the bytes. A component has it only if the line of its build ends in [`through Coda`](../build/wasm.md#the-full-dialect). One that goes through the generator gets `failed` from each such read. See [hears.lyr](../../tests/compiler/wasm/commands/hears.lyr) |
 | `write_output data`, `write_error data` | `result () io_error / io` | Writes bytes to the output or to the error stream |
 | `print text`, `print_error text` | `result () io_error / io` | The same for a text, without a line break of its own |
 | `warn text` | `() / io` | A line on the error stream. It says nothing if that is closed |
@@ -36,11 +36,11 @@ An `io_error` is `missing`, `denied`, `taken`, `directory`, `no_directory`, `occ
 program does with files, directories and links, and gives the same errors. An `exit` is `success` or `failure n`, and a `main` that gives one leaves with that
 status, see [chapter 30](../.x/spec/30-execution.md#program-entry).
 
-[cat.lyr](../../tests/full/host/cat.lyr) copies the files that its arguments name to
+[cat.lyr](../../tests/stdlib/host/cat.lyr) copies the files that its arguments name to
 the output, or its input without any:
 
 ```text
-$ lyr build tests/full/host/cat.lyr --out cat
+$ lyr build tests/stdlib/host/cat.lyr --out cat
 $ ./cat notes.txt absent.txt
 some notes
 cat: absent.txt: there is no such file
@@ -53,7 +53,7 @@ $ echo $?
 
 What a program reads goes behind the bytes of a vec that it owns, so the memory ends
 with the vec, or serves the next piece if the program clears it.
-[gathered.lyr](../../tests/full/host/gathered.lyr) shows each way.
+[gathered.lyr](../../tests/stdlib/host/gathered.lyr) shows each way.
 [`env.std.text.scan`](scan.md) cuts the input into lines or words while it comes.
 
 [`env.std.process`](process.md) runs a `command`, and `process.output` gives what it wrote as
@@ -159,36 +159,36 @@ Errors that are no UTF-8 give `no_text`, as the output does. Without `with_error
 nobody reads them, and `error` is empty. `process.output`, `process.within` and the last
 program of `process.pipe_output` give them. `process.run`, `process.pipe` and the earlier
 programs of a pipe have no place for them, so such a command is an error there and does
-not start. The other programs of that pipe do. [errors.lyr](../../tests/full/process/errors.lyr) shows them all.
+not start. The other programs of that pipe do. [errors.lyr](../../tests/stdlib/process/errors.lyr) shows them all.
 
 A variable, a directory and `tool` go through `/usr/bin/env`. So a program that is not
 there is no `missing` then, but the status 127, and a directory that is not there gives
 another status from 125 on. `env` reads a word with `=` as a variable, so a name of a
 variable or a program that has one is an error and starts nothing.
-[fed.lyr](../../tests/full/host/fed.lyr) and
-[named.lyr](../../tests/full/host/named.lyr) show them all.
+[fed.lyr](../../tests/stdlib/host/fed.lyr) and
+[named.lyr](../../tests/stdlib/host/named.lyr) show them all.
 
 The two with a path open the file before the program starts. If the input, or the
 directory of the output, is not there, that is `missing` and nothing runs. What goes to a file need not be a text, and `process.output` then
 has an empty `text`. If two of them name an input or an output, the last one counts.
-[filed.lyr](../../tests/full/host/filed.lyr) shows it.
+[filed.lyr](../../tests/stdlib/host/filed.lyr) shows it.
 
 `process.output` waits until the last writer of the
 [completion pipe](../generate/turns.md#programs-beside-the-tasks) has closed it and the
 program itself has ended. A text that is
 no UTF-8 is `no_text`, and what is taken counts for the memory of the program.
-[captured.lyr](../../tests/full/host/captured.lyr) shows the answers.
+[captured.lyr](../../tests/stdlib/host/captured.lyr) shows the answers.
 
-[timed.lyr](../../tests/full/host/timed.lyr) runs a program and writes to a file how
+[timed.lyr](../../tests/stdlib/host/timed.lyr) runs a program and writes to a file how
 long it took, so its `main` says `async, clock, diverge, fs.write, io, process`.
-[tidy.lyr](../../tests/full/host/tidy.lyr) lays out a text and writes it to a file
+[tidy.lyr](../../tests/stdlib/host/tidy.lyr) lays out a text and writes it to a file
 without saying so, which is an effect error.
 
-`lyr run tests/full/host/cat.lyr -- notes.txt` builds the program and passes
+`lyr run tests/stdlib/host/cat.lyr -- notes.txt` builds the program and passes
 `notes.txt` as its first argument. With `lyr run --interpret`, evaluation
 stops at the first host operation. To supply the answers from a
 [recorded run](../interpret/record.md), use
-`lyr run --host tests/full/host/cat.run tests/full/host/cat.lyr` instead.
+`lyr run --host tests/stdlib/host/cat.run tests/stdlib/host/cat.lyr` instead.
 
 The functions rest on the [operations of the host](../elaborate/host.md), which
 speak of an error as the number that the system gives it.

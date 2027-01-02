@@ -42,7 +42,7 @@ closing tags and remaining siblings together on an explicit stack.
 When a nested element has trailing text or siblings containing only text,
 `text_of` saves views of those pieces. It can then descend without keeping
 a call frame per level. Inner suffixes come before outer ones. The
-[mixed-content cases](../../tests/full/encoding/xml/mixed.lyr) check
+[mixed-content cases](../../tests/stdlib/encoding/xml/mixed.lyr) check
 both the complete text and serialization after 5,000 such levels. A path
 with two further branching subtrees at each level still needs call frames.
 
@@ -62,14 +62,14 @@ with an invalid name, repeated attribute or illegal character. In both
 cases `xml.explain` gives a description. Allocation can also fail with
 `oom`.
 
-The [replay](../../tests/full/encoding/xml/transcript.txt) includes
+The [replay](../../tests/stdlib/encoding/xml/transcript.txt) includes
 mixed content, failure positions, a rejected child loan and the
-[deep and wide samples](../../tests/full/encoding/xml/limits.lyr).
+[deep and wide samples](../../tests/stdlib/encoding/xml/limits.lyr).
 The prefix check visits every UTF-8 boundary before the end of the sample.
 The first result is zero when every prefix is incomplete. Each remaining
 pair counts bytes of descendant text and of the serialized element.
 
-The [long input](../../tests/full/encoding/xml/runs.lyr) puts the same
+The [long input](../../tests/stdlib/encoding/xml/runs.lyr) puts the same
 12,000 references between CRLF and CR in an attribute and in element
 content. Each run collects bytes until its delimiter. The reader copies
 the result once when it finishes that value or text node.

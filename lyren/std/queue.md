@@ -62,15 +62,15 @@ A queue is two lists, the items that leave next and the latest ones the other wa
 round. `push` takes one slot. When the first list runs out, `push` or `pop` turns the
 second one round, which takes one slot for each of its items, once in the life of an
 item. So `n` items come and leave in `2 * n` slots, and
-[cost](../../tests/full/queue/cost.lyr) shows that ten do in 20 and not in 19. One
+[cost](../../tests/stdlib/queue/cost.lyr) shows that ten do in 20 and not in 19. One
 call may take as many steps as items wait, so a program with a deadline for each call
 needs another queue. `peek` and `is_empty` look at the first item alone, and `size`
 counts them all.
 
-The [walks](../../tests/full/queue/walks.lyr) make sixteen rows of twelve calls and
-[looks](../../tests/full/queue/looks.lyr) asks queues without items, with one and
+The [walks](../../tests/stdlib/queue/walks.lyr) make sixteen rows of twelve calls and
+[looks](../../tests/stdlib/queue/looks.lyr) asks queues without items, with one and
 with more. Their lines come from a queue in Python. The
-[transcript](../../tests/full/queue/transcript.txt) runs them, and shows the error
-for a queue that is [used twice](../../tests/full/queue/moved.lyr).
+[transcript](../../tests/stdlib/queue/transcript.txt) runs them, and shows the error
+for a queue that is [used twice](../../tests/stdlib/queue/moved.lyr).
 
 A native program has queues of `u32` alone so far, and calls every function but `peek`.

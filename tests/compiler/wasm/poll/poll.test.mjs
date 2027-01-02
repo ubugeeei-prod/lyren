@@ -378,7 +378,7 @@ test('a file Promise resumes the guest with text or an I/O error', async () => {
 test('invalid input and unsupported host I/O produce no artifacts', () => {
   writeFileSync(file('bad.lyr'), 'let main := | () -> unknown_name\n')
   build(file('bad.lyr'), 'bad', '--js', /unknown_name/)
-  build('tests/full/host/spoiled.lyr', 'host', '--js', /external I\/O/)
+  build('tests/stdlib/host/spoiled.lyr', 'host', '--js', /external I\/O/)
 })
 
 test('a file read cannot enable a write in either order', () => {
@@ -640,7 +640,7 @@ test('a failed worker rejects the run and timers still use Promise waits', async
   const wait = (s, ns) => { delays.push([s, ns]) }
   assert.equal(await run({ wasm: bytes('delay'), wait }), 'value 42\n')
   assert.deepEqual(delays, [[0, 1_000_000]])
-  build('tests/full/host/spoiled.lyr', 'external', '--js', /external I\/O/, true)
+  build('tests/stdlib/host/spoiled.lyr', 'external', '--js', /external I\/O/, true)
 })
 
 test('a timed future stays on the parent beside a worker', async () => {

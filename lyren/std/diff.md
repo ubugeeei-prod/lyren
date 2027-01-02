@@ -109,14 +109,14 @@ position, an invalid body or final line, or a mismatch with the input.
 Allocation may also fail with `oom`. The result appears only after all
 hunks have been checked.
 
-The [replay](../../tests/full/text/patch/transcript.txt) checks hand-written
-examples and a 40,000-line hunk. The [gap tests](../../tests/full/text/patch/apply.lyr)
+The [replay](../../tests/stdlib/text/patch/transcript.txt) checks hand-written
+examples and a 40,000-line hunk. The [gap tests](../../tests/stdlib/text/patch/apply.lyr)
 put a multibyte character across a 64-byte boundary. The reader counts LF
 bytes in complete blocks, then locates the exact final LF of the gap.
 For a marked final line, matching a prefix of the input is insufficient.
 See [the reader](text/patch.lyr) and [#3829](https://github.com/lyren-lang/lyren/issues/3829).
 
-The [pair test](../../tests/full/text/patch/pairs.lyr)
+The [pair test](../../tests/stdlib/text/patch/pairs.lyr)
 checks all ordered pairs of 128 small texts in both directions, with zero,
 one and the maximum number of lines of context.
 
@@ -137,23 +137,23 @@ and at the end of a box cost one comparison each.
   can have spare capacity. To write the hunks, `unified` reads the same two tables
   of line starts that the search used.
 - Its time grows with the lines times the changes among them. Two texts of 120,000
-  lines with five lines that differ take a [moment](../../tests/full/text/diff/long.lyr).
+  lines with five lines that differ take a [moment](../../tests/stdlib/text/diff/long.lyr).
 - Two lines are compared by their lengths first, and by their bytes if those are equal.
   The library in S0 gives each line a number first. This module does not, so a text of
   many equal long lines that change a lot costs more here.
 
 ## Cases
 
-The [cases](../../tests/full/text/diff/cases.lyr) are those of the
+The [cases](../../tests/stdlib/text/diff/cases.lyr) are those of the
 [library in S0](../bootstrap/text/README.md#differences), with the example of the paper by
 Myers, and 30 pairs of drawn texts. A program in Python checked for each pair that the
 changes lead from the first text to the second and that no way has fewer lines, by a
 table of the longest common subsequence.
 
-The [cases of the format](../../tests/full/text/diff/hunks.lyr) check the output of
+The [cases of the format](../../tests/stdlib/text/diff/hunks.lyr) check the output of
 `diff -U` with 0, 1, 3 and 4 lines around a change. They include repeated lines at
 different byte offsets on the two sides. The
-[transcript](../../tests/full/text/diff/transcript.txt) runs these cases with the
+[transcript](../../tests/stdlib/text/diff/transcript.txt) runs these cases with the
 evaluator and as a native program. A
-[native test](../../tests/full/text/diff/rooms.lyr) leaves one local provider for
+[native test](../../tests/stdlib/text/diff/rooms.lyr) leaves one local provider for
 the search and the writer together.

@@ -1,4 +1,4 @@
-;; Streams between two components of Lyren: reads.lyr of tests/full/world calls flows.lyr, whose
+;; Streams between two components of Lyren: reads.lyr of tests/compiler/wasm/world calls flows.lyr, whose
 ;; calls overlap. world_tests.lyr puts the two sources at the line with the dots.
 (component
   (type $clock

@@ -108,12 +108,12 @@ start as the next date and length zero.
 
 ## Evidence
 
-[Seasonal changes](../../../tests/full/time/zone.lyr) compare with JavaScript
+[Seasonal changes](../../../tests/stdlib/time/zone.lyr) compare with JavaScript
 Temporal for New York and Lord Howe Island in 2024. For each wall time the
-[transcript](../../../tests/full/time/transcript.txt) shows the four policies
+[transcript](../../../tests/stdlib/time/transcript.txt) shows the four policies
 in table order, with the UTC instant, offset in minutes and minutes since local
-midnight. [Boundary cases](../../../tests/full/time/zone_edges.lyr) use
-synthetic clocks. [Rule checks](../../../tests/full/time/zone_rules.lyr)
+midnight. [Boundary cases](../../../tests/stdlib/time/zone_edges.lyr) use
+synthetic clocks. [Rule checks](../../../tests/stdlib/time/zone_rules.lyr)
 include an invalid last change and times at both ends of the range.
 
 To check a row independently in a JavaScript runtime with Temporal, give the

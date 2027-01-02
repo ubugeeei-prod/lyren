@@ -110,7 +110,7 @@ Read `items |> filter even |> map square |> sum` from left to right. Each
 stage takes the previous result as its last argument. For the numbers from
 2 through 6, the filter keeps 2, 4 and 6. Their squares add up to 56.
 
-The [same program](tests/full/iter/squares.lyr) also squares a single byte.
+The [same program](tests/stdlib/iter/squares.lyr) also squares a single byte.
 The item type tells `map` which clause of `square` to call.
 
 ```lyren full
@@ -125,8 +125,8 @@ The second clause widens the byte before multiplication, so 255 gives
 65,025. Run both pipelines [after boot](#get-started).
 
 ```sh
-"$lyr" exec --interpret tests/full/iter/squares.lyr
-"$lyr" exec --native tests/full/iter/squares.lyr
+"$lyr" exec --interpret tests/stdlib/iter/squares.lyr
+"$lyr" exec --native tests/stdlib/iter/squares.lyr
 ```
 
 Both print `value (56, 65025, 0, ok 4294967295, err too_large)`. The last
@@ -232,8 +232,8 @@ let gray : u32 -> u32 :=
 
 ```sh
 "$lyr" run --dialect full tests/compiler/judgments/cases/lanes_alias.lyr
-"$lyr" run tests/full/gpu/ordinary.lyr
-"$lyr" check tests/full/gpu/total.lyr
+"$lyr" run tests/stdlib/gpu/ordinary.lyr
+"$lyr" check tests/stdlib/gpu/total.lyr
 ```
 
 The [first program](tests/compiler/judgments/cases/lanes_alias.lyr) adds two
@@ -242,10 +242,10 @@ vectors of four bytes and checks that every lane holds 7. It prints `value true`
 on Apple silicon and Linux x86-64. The [evaluator](lyren/elaborate/lanes.md#where-vectors-run)
 works lane by lane and accepts some forms that native builds refuse.
 
-The [second program](tests/full/gpu/ordinary.lyr) uses `gpu.offload` to describe
+The [second program](tests/stdlib/gpu/ordinary.lyr) uses `gpu.offload` to describe
 a kernel. An ordinary call sums 1 through 129 on the CPU and adds the seed 1,
 printing `value 8386`. The last command checks [a call to
-`gpu.dispatch`](tests/full/gpu/total.lyr) without running it.
+`gpu.dispatch`](tests/stdlib/gpu/total.lyr) without running it.
 
 [Build `compile_spirv`](coda/spirv/README.md#try-it) to emit SPIR-V for
 [recognized loops](coda/spirv/teams.md#recognizing-a-loop). The

@@ -17,7 +17,7 @@ Helix, Emacs, VS Code and the editors made from it. Any other client needs the c
 
 These have stopped at a breakpoint, stepped, shown the locals and run to the end on
 Linux: Neovim 0.13 with nvim-dap 0.10, Helix 25.07.1, Emacs 29.3 with dape 0.28 and
-VS Code 1.151. The [recorded sessions](../../tests/full/debugger/README.md) speak the
+VS Code 1.151. The [recorded sessions](../../tests/tooling/debugger/README.md) speak the
 protocol to `lyr dap` directly.
 
 | Argument of `launch` | Meaning |

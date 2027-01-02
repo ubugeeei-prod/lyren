@@ -22,7 +22,7 @@ looks ahead four bytes when the slice has that many left. The same
 word supplies the next lead and its continuations. For four-byte
 scalars the last two bytes must each start with the bits `10`.
 A shorter tail goes through the byte reader.
-[The boundary test](../../tests/full/text/utf8/windows.lyr) checks a scalar cut
+[The boundary test](../../tests/stdlib/text/utf8/windows.lyr) checks a scalar cut
 at bytes 32 and 80, a scalar across two groups and errors in both groups.
 A program that uses floats says so in its first line and joins
 [floats.files](floats.files). [runtime_floats.lyr](runtime_floats.lyr)
@@ -183,7 +183,7 @@ need. A program can use all six together, as in
   `text_kept`, `bytes_sized`, `block_drop` and `slot_place`. They keep no register over
   a call and need no frame. Coda writes a function with a single call in its place, so
   two places lead to `slot_granted`: another provider and a full table.
-- **Reuse.** [reused.lyr](../../tests/full/vecs/reused.lyr) changes and reads values
+- **Reuse.** [reused.lyr](../../tests/stdlib/vecs/reused.lyr) changes and reads values
   that own texts, slots and blocks, and turns over more of each than the machine holds.
 - **Growth.** `"${made}…"` at the last use of `made` keeps the room and the record of `made`
   if the new text still fits. The last room can grow in place, but a free room of the

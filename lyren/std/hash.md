@@ -49,9 +49,9 @@ value 501
 - Whoever chooses the texts can choose colliding ones. A table that strangers
   fill needs a secret start, and no function here protects one.
 
-[vectors.lyr](../../tests/full/hash/vectors.lyr) has the numbers that the
+[vectors.lyr](../../tests/stdlib/hash/vectors.lyr) has the numbers that the
 authors of both functions published, and
-[laws.lyr](../../tests/full/hash/laws.lyr) checks on 5,000 numbers that `mix`
-has an inverse. The [transcript](../../tests/full/hash/transcript.txt) runs them
+[laws.lyr](../../tests/stdlib/hash/laws.lyr) checks on 5,000 numbers that `mix`
+has an inverse. The [transcript](../../tests/stdlib/hash/transcript.txt) runs them
 as native programs and the first one also in the reference evaluator. Then it
 shows the error for a number in the place of a text.

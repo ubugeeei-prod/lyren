@@ -4,7 +4,7 @@ Turn `Hé` into six hexadecimal digits and read it back. Then unpack compressed 
 
 ## Find the module behind the import {#dialect}
 
-Open [read.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/read.lyr). It says `let env.std.encoding.hex`. Follow the names after `env.std` to [encoding/hex.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/hex.lyr).
+Open [read.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/encoding/hex/read.lyr). It says `let env.std.encoding.hex`. Follow the names after `env.std` to [encoding/hex.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/hex.lyr).
 
 `hex.encode` takes a choice of letter case followed by bytes. The wire package uses a separate module, [`env.deps.bootstrap.codec.hex`](https://github.com/lyren-lang/lyren/blob/main/lyren/bootstrap/codec/hex.lyr).
 
@@ -20,11 +20,11 @@ After [building the toolchain](/learn/boot/), use Bash at the root of the checko
 
 ```text
 lyr=$(cat .work/boot-path)
-"$lyr" run tests/full/encoding/hex/read.lyr
-"$lyr" run --interpret tests/full/encoding/hex/read.lyr
+"$lyr" run tests/stdlib/encoding/hex/read.lyr
+"$lyr" run --interpret tests/stdlib/encoding/hex/read.lyr
 ```
 
-Compare the first four lines with the [recorded run](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/transcript.txt). The evaluator and the native program print the same lines.
+Compare the first four lines with the [recorded run](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/encoding/hex/transcript.txt). The evaluator and the native program print the same lines.
 
 ```text
 48c3a9
@@ -79,14 +79,14 @@ let read : str -> string / alloc, fail oom :=
 
 The signature of `hex.text` lists `alloc`, `fail problem` and `fail oom`. The handler `with attempt hex.problem` gives the match an `ok` or an `err`. The handler only takes `problem`, so `alloc` and `fail oom` remain in the signature of `read`. Writing the message with `hex.message` allocates too and can raise `oom`.
 
-Count from zero in the input digits. In `48c3a`, the final `a` is at position 4 and needs a partner at 5. In `48 c3 a9`, the reader finds a space where the next digit should be, at 2. The [test cases](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/cases.lyr) also try `0x66`. The reader accepts the first zero and stops at the `x` at 1.
+Count from zero in the input digits. In `48c3a`, the final `a` is at position 4 and needs a partner at 5. In `48 c3 a9`, the reader finds a space where the next digit should be, at 2. The [test cases](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/encoding/hex/cases.lyr) also try `0x66`. The reader accepts the first zero and stops at the `x` at 1.
 
 ## Reproduce a type error {#check}
 
-In the same shell, check the deliberately invalid [text.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/text.lyr).
+In the same shell, check the deliberately invalid [text.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/encoding/hex/text.lyr).
 
 ```text
-"$lyr" check tests/full/encoding/hex/text.lyr
+"$lyr" check tests/stdlib/encoding/hex/text.lyr
 ```
 
 Expect N30 and exit status 1. The function receives `text : str` and passes it directly to `hex.encode hex.lower`. Repair the expression with `hex.encode hex.lower (str.bytes text)`. This mistake is visible before execution. Changing the characters in the string cannot fix the type of the argument.
@@ -98,10 +98,10 @@ Expect N30 and exit status 1. The function receives `text : str` and passes it d
 The next example holds three packed texts of its own.
 
 ```text
-"$lyr" run tests/full/compress/page.lyr
+"$lyr" run tests/stdlib/compress/page.lyr
 ```
 
-[page.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/compress/page.lyr) gives each of them to this function.
+[page.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/compress/page.lyr) gives each of them to this function.
 
 ```lyren full
 let env.core.(
@@ -130,7 +130,7 @@ let text_of : bytes -> string / alloc, fail oom :=
     | err at  -> "no text from byte ${at} on"
 ```
 
-The first text is `a rose is a rose is a rose`. The second one is the same without its last bytes, and the third one is not packed text at all. The program says so and goes on. Compare its lines with the [recorded run](https://github.com/lyren-lang/lyren/blob/main/tests/full/compress/transcript.txt).
+The first text is `a rose is a rose is a rose`. The second one is the same without its last bytes, and the third one is not packed text at all. The program says so and goes on. Compare its lines with the [recorded run](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/compress/transcript.txt).
 
 The number in `deflate.into 1000` is the maximum number of bytes the program accepts. A thousand packed bytes can stand for a million, so the function asks for that number. If the data is longer, the error is `too_large`.
 
@@ -144,7 +144,7 @@ A vec already holds the byte `0a`. Append the digits `0b0` with `hex.into`. Ther
 
 The first pair adds `0b`. The last zero needs a digit at offset 3 of the new input. The vec now holds two bytes, so encoding it gives `0a0b`. If there is room, retrying the entire corrected input on this same vec will append a second copy of `0b`.
 
-Check the `vecs` function in [cases.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/cases.lyr) or run `"$lyr" run tests/full/encoding/hex/cases.lyr`. The [reader contract](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding.md) explains which changes survive a failure. If the caller needs all or nothing, decode into a fresh vec and use it only on success.
+Check the `vecs` function in [cases.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/encoding/hex/cases.lyr) or run `"$lyr" run tests/stdlib/encoding/hex/cases.lyr`. The [reader contract](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding.md) explains which changes survive a failure. If the caller needs all or nothing, decode into a fresh vec and use it only on success.
 
 ## Finish a pair on the next line {#fragments}
 

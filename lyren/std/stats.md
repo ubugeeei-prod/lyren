@@ -52,7 +52,7 @@ The median is not here, since it has to keep the numbers.
 Use `a |> stats.combine b` to pool two sets of readings. Both inputs remain
 available. An empty batch leaves the other unchanged. A batch combined with
 itself counts every observation twice. For example, the two
-[classes](../../tests/full/stats/combine.lyr) with marks 1, 3 and 5, 7
+[classes](../../tests/stdlib/stats/combine.lyr) with marks 1, 3 and 5, 7
 each have variance 1. Together they have mean 4 and variance 5.
 
 For positive counts `m` and `n`, add the two sums and the two spreads. The spread
@@ -60,14 +60,14 @@ is the sum of squared distances from the mean. Moving to the shared mean adds
 `(mean_a - mean_b)^2 * m * n / (m + n)` to that spread. The calculation uses the
 low parts too. Rounding can differ from adding the readings one at a time.
 Combining takes constant space and work, with no allocation. A nonfinite reading
-still gives NaN. Only [count overflow](../../tests/full/stats/combine_limits.lyr)
+still gives NaN. Only [count overflow](../../tests/stdlib/stats/combine_limits.lyr)
 gives `none`, before any floating arithmetic.
 
 ## Frequency counts
 
 Use `stats.repeated n x` for a value `x` observed `n` times. Combine one
 such sample per bin of a histogram. In
-[frequencies.lyr](../../tests/full/stats/frequencies.lyr), two ratings
+[frequencies.lyr](../../tests/stdlib/stats/frequencies.lyr), two ratings
 of 1, four of 3 and two of 5 have mean 3 and variance 2 for the whole.
 The work depends on the number of bins, even for counts above 2^53.
 
@@ -87,7 +87,7 @@ ratings, the stored sum can give a mean at either neighbor.
 ## Paired readings
 
 Use `env.std.stats.paired` when two observations belong together. In a
-[calibration](../../tests/full/stats/calibration.lyr), ticks on one clock
+[calibration](../../tests/stdlib/stats/calibration.lyr), ticks on one clock
 are near 2^40 and readings on another are twice as large. The mean of
 the rounded products equals the product of the means, yet the covariance
 of the clocks is 10. Subtracting the first pair before multiplying keeps
@@ -122,7 +122,7 @@ The fields `s.x` and `s.y` are ordinary samples. Use the same minimum
 counts for covariance as for variance. Correlation and prediction need
 at least two pairs and a varying x. A constant y has no correlation but
 predicts that constant. Missing results give `none`. Nonfinite readings
-give NaN for defined queries. See the [edge cases](../../tests/full/stats/paired_edges.lyr).
+give NaN for defined queries. See the [edge cases](../../tests/stdlib/stats/paired_edges.lyr).
 
 For offsets u and v from the first pair, the sum of centered products
 is `(n * sum(u*v) - sum(u) * sum(v)) / n`. Keep both parts of each
@@ -136,8 +136,8 @@ leave the range of an `f64`.
 
 ## Checks
 
-[many.lyr](../../tests/full/stats/many.lyr) compares 240 rows of up to 34 numbers
+[many.lyr](../../tests/stdlib/stats/many.lyr) compares 240 rows of up to 34 numbers
 with exact fractions of Python, bit by bit, and
-[edges.lyr](../../tests/full/stats/edges.lyr) samples that are small, cancel or lie
-at the ends of an `f64`. The [transcript](../../tests/full/stats/transcript.txt)
+[edges.lyr](../../tests/stdlib/stats/edges.lyr) samples that are small, cancel or lie
+at the ends of an `f64`. The [transcript](../../tests/stdlib/stats/transcript.txt)
 runs them as native programs and shows the error for a bool in the place of an extent.

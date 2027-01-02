@@ -381,5 +381,5 @@ and gave the same data. So it did for 80,000 changed frames that `into` reads, b
 whose head names a window above 128 MiB, and for frames of up to 1,500,000 bytes with
 windows from 1 KiB to 1 MiB, with dictionaries and without.
 
-The [transcript](../../../tests/full/zstd/transcript.txt) runs the program of this page with
+The [transcript](../../../tests/stdlib/zstd/transcript.txt) runs the program of this page with
 the evaluator and as a native program.

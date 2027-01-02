@@ -20,8 +20,8 @@ The direct compiler puts the code of each splice in its place ([how](../coda/spl
 and the last table of this section measures that. When this page was written a build removed
 nothing: `quote e` became a function and `splice c` a call. Two programs of the paper are written here in three ways, as a
 direct program, with plain functions, and with quotations
-([state monad](../../tests/full/rules/types/code_state.lyr),
-[stream with `concat_map`](../../tests/full/rules/types/code_stream.lyr)). The last
+([state monad](../../tests/elaboration/rules/types/code_state.lyr),
+[stream with `concat_map`](../../tests/elaboration/rules/types/code_stream.lyr)). The last
 stream is the one with quotations, with each splice put in place by hand.
 
 | Program | Calls of closures in Coda before / after the optimizer | Bytes of the program | 199,990,000 items |

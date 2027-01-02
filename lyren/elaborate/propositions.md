@@ -70,7 +70,7 @@ with the same bits, by [chapter 15](../.x/spec/15-numeric.md#floating-semantics)
 `refl` shows `x = x` for a NaN too, where the comparison `x ≤ x` is false. No order of
 floating numbers is a proposition here, and a guard on them says nothing to the prover,
 since `x ≤ y ∧ y ≤ x` holds for the two zeros, which differ.
-[same_nan.lyr](../../tests/full/rules/types/same_nan.lyr) shows it.
+[same_nan.lyr](../../tests/elaboration/rules/types/same_nan.lyr) shows it.
 
 A path between Booleans can use the result of a closed `ieee.equal` or
 `bits.equal` on strict `f32` or `f64`. For example,

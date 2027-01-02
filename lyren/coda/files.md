@@ -29,7 +29,7 @@ reads it again 3,070. As [components](#a-component) of WASI 0.3 they take 1,239 
 
 What a program sees is that of the [generator](../generate/program.md), and
 [wasm.md](../build/wasm.md#files) has the rules. The [WASI checks](../../.x/command_tests.lyr)
-run one list of [110 requests](../../tests/full/commands/files.txt) on the host, in a module
+run one list of [110 requests](../../tests/compiler/wasm/commands/files.txt) on the host, in a module
 of Preview 1 and in components of WASI 0.2 and 0.3.
 
 ## A program for a processor

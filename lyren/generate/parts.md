@@ -97,7 +97,7 @@ The first number is the one of the function among the declarations.
 - **More than eight drops** in one place are one sum of calls, which takes one name.
 
 A match that ends a function can also split on a retry, including the
-[last expression of a sequence](../../tests/full/iter/skip_fill.lyr).
+[last expression of a sequence](../../tests/stdlib/iter/skip_fill.lyr).
 If the subject occupies one slot, the part takes its handle, the names
 used in the guards and bodies and the words needed for cleanup. It opens
 the payload there. The subject runs once. Even a call that fits easily

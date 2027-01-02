@@ -163,7 +163,7 @@ The driver invokes native tools from its own directory (keep binaries and `.id` 
 together in a trusted path). Profiles write under `.work/PROFILE`. Each `.key` stores the
 plan, framed sources, tool SHA-256s (including `lyr` and `lyr-tools`), and product digest.
 `lyr` [streams key and sources](body_keys.lyr) side-by-side to stop at the first byte
-difference (mitigating [hash collisions](../../tests/full/twins/README.md)) and locks an
+difference (mitigating [hash collisions](../../tests/cli/twins/README.md)) and locks an
 empty key while replacing products. For S0 programs/suites after library edits,
 [body_key.lyr](../compiler/body_key.lyr) and [suite_closure.lyr](../compiler/suite_closure.lyr)
 allow reuse when only unreachable bodies or inferred scalar results changed (keeping whole

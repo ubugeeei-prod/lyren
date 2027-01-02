@@ -75,5 +75,5 @@ below f (join r f) = some r, if r is clean, starts from here and has no name ..
 
 The [suite](spec.lyr) tries these rules on 108 rows of paths, joins and folders. Python's
 `posixpath` and `pathlib` gave the answers. The
-[transcript](../../../tests/full/path/transcript.txt) runs the program above, and it
+[transcript](../../../tests/stdlib/path/transcript.txt) runs the program above, and it
 shows the error for a part that would outlive its path.

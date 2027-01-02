@@ -30,10 +30,10 @@ On `41 E2 82 42`, the steps are `scalar (65, 1)`, `replaced 3`,
 `scalar (66, 4)` and `done`. This reads complete buffers. For a scalar split
 between successive buffers, use [`text.stream`](text/stream.lyr).
 
-The [tests](../../tests/full/encoding/utf8/transcript.txt) check
-[recovery and marks](../../tests/full/encoding/utf8/bytes.lyr),
-[all two-byte inputs](../../tests/full/encoding/utf8/pairs.lyr) and
-[the lifetime of a decoded view](../../tests/full/encoding/utf8/expired.lyr).
+The [tests](../../tests/stdlib/encoding/utf8/transcript.txt) check
+[recovery and marks](../../tests/stdlib/encoding/utf8/bytes.lyr),
+[all two-byte inputs](../../tests/stdlib/encoding/utf8/pairs.lyr) and
+[the lifetime of a decoded view](../../tests/stdlib/encoding/utf8/expired.lyr).
 The [Unicode rules](../.x/spec/49-unicode.md#decoding-and-recovery)
 define how many bytes a replacement consumes.
 
@@ -77,7 +77,7 @@ u32_at order 0 (bytes written by put_u32 order n) = some n
 u32_at big at data = u32_at little at (the same four bytes reversed)
 ```
 
-[binary_laws.lyr](../../tests/full/encoding/binary/binary_laws.lyr) checks four laws on 12 numbers in both orders (round trip, byte reversal between `big` and `little`, `little` low-byte-first, and `none` when truncated). [cases.lyr](../../tests/full/encoding/binary/cases.lyr) and [edges.lyr](../../tests/full/encoding/binary/edges.lyr) verify results against Python's `int.from_bytes`/`to_bytes`, boundary offsets, and per-byte writer failures; [transcript.txt](../../tests/full/encoding/binary/transcript.txt) runs both in the evaluator and natively, ending with the type error for passing text instead of bytes. For whole [UTF-16 files and packets](utf16.md), the same byte orders apply to every code unit, including surrogate-pair halves.
+[binary_laws.lyr](../../tests/stdlib/encoding/binary/binary_laws.lyr) checks four laws on 12 numbers in both orders (round trip, byte reversal between `big` and `little`, `little` low-byte-first, and `none` when truncated). [cases.lyr](../../tests/stdlib/encoding/binary/cases.lyr) and [edges.lyr](../../tests/stdlib/encoding/binary/edges.lyr) verify results against Python's `int.from_bytes`/`to_bytes`, boundary offsets, and per-byte writer failures; [transcript.txt](../../tests/stdlib/encoding/binary/transcript.txt) runs both in the evaluator and natively, ending with the type error for passing text instead of bytes. For whole [UTF-16 files and packets](utf16.md), the same byte orders apply to every code unit, including surrogate-pair halves.
 
 ## Hexadecimal digits
 
@@ -132,7 +132,7 @@ text (encode letters (str.bytes t)) = t
 encode lower data = ascii.lower (encode upper data)
 ```
 
-[cases.lyr](../../tests/full/encoding/hex/cases.lyr) covers RFC vectors and malformed inputs; [long.lyr](../../tests/full/encoding/hex/long.lyr) round-trips 300,000 bytes natively. `encode` formats 128 input bytes (256 ASCII digits) per chunk to grow strings in place. [transcript.txt](../../tests/full/encoding/hex/transcript.txt) ends with the type error for text instead of bytes.
+[cases.lyr](../../tests/stdlib/encoding/hex/cases.lyr) covers RFC vectors and malformed inputs; [long.lyr](../../tests/stdlib/encoding/hex/long.lyr) round-trips 300,000 bytes natively. `encode` formats 128 input bytes (256 ASCII digits) per chunk to grow strings in place. [transcript.txt](../../tests/stdlib/encoding/hex/transcript.txt) ends with the type error for text instead of bytes.
 
 ## Quoted bytes
 
@@ -145,7 +145,7 @@ encode lower data = ascii.lower (encode upper data)
 | `quote.into row at data` | `some stop` after writing to mutable slice `row` at `[at, stop)`, or `none` without writing if too short |
 | `quote.decode data` | `ok` with a `vec` of decoded bytes, or `err at` at the first invalid byte |
 
-Both inputs in [cases.lyr](../../tests/full/encoding/quote/cases.lyr) are byte slices (`str.bytes (string.view text)` reads `encode`'s output). `decode` accepts either hex case, reports input length for a missing byte, and fails at the first byte after the closing quote. Only `encode` and `decode` allocate and can fail with `oom`. The [S0 suite](../bootstrap/codec/texts_spec.lyr) matches spellings, error offsets, and offset-1 writes, except its writer traps on a short destination.
+Both inputs in [cases.lyr](../../tests/stdlib/encoding/quote/cases.lyr) are byte slices (`str.bytes (string.view text)` reads `encode`'s output). `decode` accepts either hex case, reports input length for a missing byte, and fails at the first byte after the closing quote. Only `encode` and `decode` allocate and can fail with `oom`. The [S0 suite](../bootstrap/codec/texts_spec.lyr) matches spellings, error offsets, and offset-1 writes, except its writer traps on a short destination.
 
 ## Base64
 
@@ -198,7 +198,7 @@ value ()
 
 Each alphabet uses a constant 256-entry `u32` inverse table (`k` for value `k`, `0xffffffff` for all invalid bytes including non-ASCII), so packing four entries needs no subtraction. Emitted signs and `=` are pure ASCII, so the writer appends directly to the builder without UTF-8 re-validation. The reader decodes 4 groups into scratch space, appending only the prefix before the first bad/padded group using the same packed words (no re-decoding); reader/writer load/store 8 signs together to share native address checks, with a separate loop finishing up to 3 trailing triples into the same append (kept on final padded-group failure).
 
-Tests: [cases.lyr](../../tests/full/encoding/base64/cases.lyr) (RFC vectors, malformed inputs, full 0–63 alphabet decode, bad-sign prefix flush even when vec lacks room), [long.lyr](../../tests/full/encoding/base64/long.lyr) (all prefixes of 45 bytes in both forms vs Python), [signs.lyr](../../tests/full/encoding/base64/signs.lyr) (alphabet positions, loose bits, 768-byte boundaries, bad signs at all 16 positions with trailing input), run in [transcript.txt](../../tests/full/encoding/base64/transcript.txt).
+Tests: [cases.lyr](../../tests/stdlib/encoding/base64/cases.lyr) (RFC vectors, malformed inputs, full 0–63 alphabet decode, bad-sign prefix flush even when vec lacks room), [long.lyr](../../tests/stdlib/encoding/base64/long.lyr) (all prefixes of 45 bytes in both forms vs Python), [signs.lyr](../../tests/stdlib/encoding/base64/signs.lyr) (alphabet positions, loose bits, 768-byte boundaries, bad signs at all 16 positions with trailing input), run in [transcript.txt](../../tests/stdlib/encoding/base64/transcript.txt).
 
 ## Blocks with a label
 
@@ -242,7 +242,7 @@ value ()
 - `find` skips surrounding notes, unmatched `BEGIN` lines, and non-full-line markers; nested `BEGIN` lines restart the search from the inner `BEGIN`. Call again on `rest` for subsequent blocks. Many unmatched starts cost quadratic time.
 - `into` accepts LF or CRLF, trailing blanks per line, and full 4-char groups per line; after a padded line only blank lines are allowed. Error offsets count from the start of `lines`. RFC 1421 headers (e.g., `Proc-Type`) are not parsed (`into` rejects their first non-Base64 char). `encode` does not sanitize `label` (a label with LF or five hyphens alters `find`).
 
-Law: `find (encode label data) = some (label, lines, "")` and `into` decodes `lines` to `data`. [pem_laws.lyr](../../tests/full/encoding/pem/pem_laws.lyr) checks five laws on 8 blocks across 3 labels (including 64-char lines and consecutive blocks). [cases.lyr](../../tests/full/encoding/pem/cases.lyr) compares against Python `base64`; [transcript.txt](../../tests/full/encoding/pem/transcript.txt) runs in evaluator and natively, ending with the bytes-instead-of-text type error.
+Law: `find (encode label data) = some (label, lines, "")` and `into` decodes `lines` to `data`. [pem_laws.lyr](../../tests/stdlib/encoding/pem/pem_laws.lyr) checks five laws on 8 blocks across 3 labels (including 64-char lines and consecutive blocks). [cases.lyr](../../tests/stdlib/encoding/pem/cases.lyr) compares against Python `base64`; [transcript.txt](../../tests/stdlib/encoding/pem/transcript.txt) runs in evaluator and natively, ending with the bytes-instead-of-text type error.
 
 ## Texts inside of HTML
 
@@ -277,7 +277,7 @@ value ()
 - `entity` returns `&#65533;` (replacement character) for disallowed/remapped codes: controls other than tab/LF/FF/CR, `127..159`, UTF-16 surrogates, Unicode noncharacters, and values `> 1114111`. (The S0 library leaves `'` unescaped in attribute values and emits numeric entities for all codes.)
 - `encode` is not idempotent (`&amp;` -> `&amp;amp;`); encode once. All escaped characters are 1-byte ASCII, preserving multibyte UTF-8 sequences. Entity decoding is omitted (requires the named-entity table).
 
-Laws: `encode_value t = encode t` when `t` has no `"` or `'`; `encode t = t` when `t` has no `&`, `<`, `>`. [html_laws.lyr](../../tests/full/encoding/html/html_laws.lyr) checks seven laws on 10 texts and 16 codes. [cases.lyr](../../tests/full/encoding/html/cases.lyr) compares against Python's `xml.sax.saxutils.escape` and `html.unescape`; [transcript.txt](../../tests/full/encoding/html/transcript.txt) runs in evaluator and natively, ending with the bytes-instead-of-text error.
+Laws: `encode_value t = encode t` when `t` has no `"` or `'`; `encode t = t` when `t` has no `&`, `<`, `>`. [html_laws.lyr](../../tests/stdlib/encoding/html/html_laws.lyr) checks seven laws on 10 texts and 16 codes. [cases.lyr](../../tests/stdlib/encoding/html/cases.lyr) compares against Python's `xml.sax.saxutils.escape` and `html.unescape`; [transcript.txt](../../tests/stdlib/encoding/html/transcript.txt) runs in evaluator and natively, ending with the bytes-instead-of-text error.
 
 ## Texts inside of a URL
 
@@ -317,6 +317,6 @@ café & tea/2
 
 - Errors use `hex.problem` (`hex.message` formats them): `at` is the bad digit's text offset, or the byte offset for invalid UTF-8.
 - Incomplete `%` escapes fail (unlike Python's `unquote`). `+` stays literal in both directions (HTML form encoding is separate). `encode` escapes reserved characters including `/` and `:`—encode URL components individually before joining. `encode` takes `str` only (no raw-byte encoder here).
-- `encode` runs in linear time: [long.lyr](../../tests/full/encoding/percent/long.lyr) round-trips 300,000 bytes natively (beyond the evaluator's text-byte limit).
+- `encode` runs in linear time: [long.lyr](../../tests/stdlib/encoding/percent/long.lyr) round-trips 300,000 bytes natively (beyond the evaluator's text-byte limit).
 
-Laws: `text (encode t) = t`; `encode (x + y) = encode x + encode y`. [percent_laws.lyr](../../tests/full/encoding/percent/percent_laws.lyr) checks five laws on 10 texts; [cases.lyr](../../tests/full/encoding/percent/cases.lyr) matches Python's `urllib.parse.quote` with `safe=""`; [transcript.txt](../../tests/full/encoding/percent/transcript.txt) runs in evaluator and natively, ending with the bytes-instead-of-text error.
+Laws: `text (encode t) = t`; `encode (x + y) = encode x + encode y`. [percent_laws.lyr](../../tests/stdlib/encoding/percent/percent_laws.lyr) checks five laws on 10 texts; [cases.lyr](../../tests/stdlib/encoding/percent/cases.lyr) matches Python's `urllib.parse.quote` with `safe=""`; [transcript.txt](../../tests/stdlib/encoding/percent/transcript.txt) runs in evaluator and natively, ending with the bytes-instead-of-text error.

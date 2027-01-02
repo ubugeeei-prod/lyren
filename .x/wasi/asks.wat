@@ -1,4 +1,4 @@
-;; Two components of Lyren around a border: asks.lyr of tests/full/world calls the functions
+;; Two components of Lyren around a border: asks.lyr of tests/compiler/wasm/world calls the functions
 ;; that gives.lyr has. world_tests.lyr puts both at the line with the dots.
 (component
   (type $fields (record (field "x" f64) (field "y" f64)))

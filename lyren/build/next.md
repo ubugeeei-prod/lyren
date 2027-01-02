@@ -82,7 +82,7 @@ joining.
 
 ## Units
 
-In [tests/full](../../tests/full/), `lyr run --interpret hello.lyr` prints `hello next, 5`,
+In [tests/cli](../../tests/cli/), `lyr run --interpret hello.lyr` prints `hello next, 5`,
 `two`, `lines`, and `value retries 3`; `lyr check type.lyr` reports `error[N30] Expected
 bool, found u32`. The [parse filter](../elaborate/) runs first, then
 [group filter](../elaborate/recursion.md) and checker run concurrently. `println`
@@ -103,7 +103,7 @@ Each file is a [module](../elaborate/modules.md) resolved as in [packages](packa
 `text/lines/lines.lyr` also maps to `env.text.lines` (having both gives
 [E59](packages.md#modules)). Packages (including `std`) also check `.x`. Non-identifier
 path parts sanitize with `_` (`match.lyr` -> `env.match_`, `２.lyr` -> `env._２`).
-`env.core` words ([words.lyr](../../tests/full/words.lyr),
+`env.core` words ([words.lyr](../../tests/cli/words.lyr),
 [declared words](../.x/spec/17-library.md#declared-words)) need no file; unknown `env.core`
 or `env.s0` ([S0-only](../.x/spec/s0/modules.md#the-words-of-the-language)) modules give
 `N30`. Missing or S0-dialect imports give `N31`.
@@ -112,7 +112,7 @@ Files may declare `let env.module := ...` at the end (must match import). A lead
 UTF-8 byte order mark does not affect whether a file needs an implicit header.
 Extra CLI files before the entry file take precedence over import lookup (e.g.
 `lyr run scale.lyr uses.lyr` -> `twice` / `value 42`; `lyr check scale.lyr misuse.lyr` ->
-`N30` in [tests/full](../../tests/full/)). The last file has no header; if it uses
+`N30` in [tests/cli](../../tests/cli/)). The last file has no header; if it uses
 `env.package` or a [scope](../elaborate/modules.md#scopes) like `{super}`, the driver
 prepends `let env.package := ...` without shifting diagnostic lines ([cli/unit.lyr](../cli/unit.lyr)).
 A command may name at most 4,096 files. It refuses more before it reads any.
@@ -125,7 +125,7 @@ Pruning and limits ([cli/joined.lyr](../cli/joined.lyr), [cli/named.lyr](../cli/
 - Parse limits ([syntax](../syntax/README.md#limits-and-cost)): `524,287` bytes (`N21`),
   `81,920` tokens (`N22`), `65,520` nodes (`N23`, also emitted by checker). Above `96` KiB,
   comment-only program lines (except malformed UTF-8 / [forbidden controls](../.x/spec/03-syntax.md#tokens-and-source-spans)
-  reporting `N15`) and unused coverage decls are pruned ([tests/full/units](../../tests/full/units)).
+  reporting `N15`) and unused coverage decls are pruned ([tests/cli/units](../../tests/cli/units)).
   Multi-file `check` and native builds [process modules separately](../cli/separate.lyr)
   above the byte limit, when the joined parse runs out of tokens, nodes or
   [closed module IDs](tests/dialects.lyr) (more than 160 source files), or
@@ -394,7 +394,7 @@ inserts missing imports in sorted path order (behind a file-header comment ended
 line, merging into unscoped imports and [lists of lists](../.x/spec/17-library.md#lists-of-imports),
 skipping `{pub}` imports, locals, and syntax-error files; `--dependent` adds `elim`,
 `omega`, `simp`, `max`, `path`, `transport`, `ua`, `glue`, `unglue`). `check`/`run`/`build`/`test` and LSP
-reject missing imports with `N42` once per module at first use ([transcript](../../tests/full/repairs/transcript.txt),
+reject missing imports with `N42` once per module at first use ([transcript](../../tests/tooling/repairs/transcript.txt),
 [declared words](../elaborate/modules.md#declared-words), [cli/import_lines.lyr](../cli/import_lines.lyr)).
 
 Inspection commands (none execute the unit):
@@ -445,13 +445,13 @@ preliminary `S` request. A check, a debugger launch or a suite inspection
 can finish without running the program, so it checks stages explicitly.
 
 If `K` fails, `S` distinguishes an evaluation failure
-([`N34`](../../tests/full/stage.lyr)) from a value without a
+([`N34`](../../tests/cli/stage.lyr)) from a value without a
 [literal](../interpret/stages.md) (`N38`). The [driver test](tests/separate_declarations.lyr)
 checks both the requests and the diagnostics.
 
 ### Exit codes
 
-See the [transcript](../../tests/full/transcript.txt) and [driver](../cli/next.lyr).
+See the [transcript](../../tests/cli/transcript.txt) and [driver](../cli/next.lyr).
 
 | Exit | Meaning | Codes |
 | ---: | --- | --- |
@@ -512,7 +512,7 @@ derivatives, which [no package](../../coda/grad/README.md#from-a-source) has yet
 `--origins` also writes [where each instruction comes from](../coda/origins.md#beside-a-program)
 to `PROGRAM.origins`. Default output is `.work/next/<last-file>` (`--out` refuses `.lyr` or unit sources).
 `.work/next/.cache` reuses builds when exact source (guarding
-[hash collisions](../../tests/full/twins/README.md)), tools, and macOS SDK/linker match
+[hash collisions](../../tests/cli/twins/README.md)), tools, and macOS SDK/linker match
 (concurrent builds wait; obeys [workspace cache budget](README.md#budget-of-the-cache) or
 `512` MiB / `--cache SIZE`, keeping active target even at `0`). `optimize.log` (`<= 5` MB)
 memoizes [Coda passes per function](../../coda/graph/memo.md) (reset if corrupt or tool
@@ -526,7 +526,7 @@ a nonzero cache budget. A custom `--out` could name the slot itself, so it
 does not trigger this write.
 
 `lyr run FILE... [-- ARGS...]` executes natively with live args/stdin/files via
-[host module](../std/host.md) (e.g. `lyr run tests/full/host/cat.lyr -- tests/full/host/cat.txt`).
+[host module](../std/host.md) (e.g. `lyr run tests/stdlib/host/cat.lyr -- tests/stdlib/host/cat.txt`).
 `--memory MIB` says how much memory the program has: a power of two from `16` to `65536`
 MiB. Sizes up to `4096` MiB keep 4-byte addresses; sizes above `4096` MiB (`8192` to
 `65536` MiB) use 8-byte pointers on 64-bit direct native targets without falling back to
@@ -556,8 +556,8 @@ without such a recursion go to the generator.
 
 `lyr cost FILE OTHER` ([cli/cost.lyr](../cli/cost.lyr)) compiles both via the generator and
 compares bytes (objects on macOS; exit `0` if identical, else sizes + exit `1`), proving
-zero-cost abstractions (e.g. [R122](../../tests/full/rules/evaluation/dictionary.lyr),
-[R177](../../tests/full/rules/products/forwarded.lyr)).
+zero-cost abstractions (e.g. [R122](../../tests/elaboration/rules/evaluation/dictionary.lyr),
+[R177](../../tests/elaboration/rules/products/forwarded.lyr)).
 
 An explicit [exit](../.x/spec/30-execution.md#program-entry) controls status.
 Uncaught `main` failure exits `1` (`main failed with oom`). A full generator text
@@ -566,7 +566,7 @@ loop). Direct Coda stack overflow exits `2` (`Out of stack`) or `3` past
 `130,000` calls beside `vec` or array. See the [Coda system](../../coda/system/README.md#how-a-program-ends).
 The generator reports `N38`
 ([not yet](../generate/README.md#not-yet)) and `N39` ([limits](../generate/limits.md));
-see [hello.lyr](../../tests/full/hello.lyr), [cli/program.lyr](../cli/program.lyr), and
+see [hello.lyr](../../tests/cli/hello.lyr), [cli/program.lyr](../cli/program.lyr), and
 [generator speed](../generate/program.md#speed).
 
 ### Native block profiles
@@ -673,8 +673,8 @@ the last file (`_` for `-`); unexported declarations are tree-shaken (`greet` + 
 | `receiver a -> ...`, `a -> sender b -> c / async` | `stream<a>` in, and `tuple<stream<b>, future<c>>` [out](../coda/world.md#streams-and-futures) |
 
 The world defines its types between its functions, in any order, as
-[shapes.wit](../../tests/full/world/shapes.wit) does for
-[shapes.lyr](../../tests/full/world/shapes.lyr). [asks.lyr](../../tests/full/world/asks.lyr)
+[shapes.wit](../../tests/compiler/wasm/world/shapes.wit) does for
+[shapes.lyr](../../tests/compiler/wasm/world/shapes.lyr). [asks.lyr](../../tests/compiler/wasm/world/asks.lyr)
 calls [functions of its world](../coda/world.md#functions-of-the-world), which can be those of
 another component. Only `lyr build --world` knows who answers them, so `lyr check` reports such
 an operation. `fail oom` is no part of a type: it ends the call with a trap.
@@ -686,7 +686,7 @@ A failed `comptime` reports `N34` before emission. Libraries have a 1 MiB alloca
 per call (overflow traps). A source with a handler, a provider scope or a function value that
 can fail gets [the memory of a program](../coda/world.md#the-memory-of-a-program) instead,
 with 64 MiB and `oom`. World type mismatches report `N40` with a suggested signature
-([transcript](../../tests/full/world/transcript.txt), [cli/world.lyr](../cli/world.lyr),
+([transcript](../../tests/compiler/wasm/world/transcript.txt), [cli/world.lyr](../cli/world.lyr),
 [component compiler](../../coda/component/README.md)). Programs with `main` build WASI
 commands via [`wasip1`/`wasip2`/`wasip3`](wasm.md#the-full-dialect).
 

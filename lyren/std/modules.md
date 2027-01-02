@@ -131,7 +131,7 @@ value 7
 
 - `flip` adapts data-first functions into pipeline stages; `uncurry` adapts pair inputs (`(10, 3) |> uncurry minus`); `on age older` compares by a borrowed key without moving owners; `same` and `constant` fill callback slots (e.g., `result.map_err (constant "not found")`, `result.fold same recover`).
 - `tap` lends its input (even an owned value) and propagates `look`'s effects to the pipeline.
-- [transcript.txt](../../tests/full/transcript.txt) runs [function_laws.lyr](../../tests/full/function_laws.lyr), [law_broken.lyr](../../tests/full/law_broken.lyr), wrong-order `compose`, and a hidden-log error.
+- [transcript.txt](../../tests/cli/transcript.txt) runs [function_laws.lyr](../../tests/cli/function_laws.lyr), [law_broken.lyr](../../tests/cli/law_broken.lyr), wrong-order `compose`, and a hidden-log error.
 
 ## Optional values
 
@@ -144,7 +144,7 @@ Every `env.std.option` function takes the option last for pipeline readability. 
 | `filter keep` | Keeps `some y` if `keep` (borrowing `y`) returns `true` |
 | `or_value x` / `or_else f` | Value or eager fallback `x` / same option or lazy `f ()` |
 
-Callbacks run at most once; discarded values are dropped (so options may hold owners such as files). Because arguments evaluate eagerly, `or_value (spare ())` always runs `spare`, whereas `or_else` calls `f` only on `none` (logged in [option_effects.lyr](../../tests/full/option_effects.lyr)). Join two options with `match` directly:
+Callbacks run at most once; discarded values are dropped (so options may hold owners such as files). Because arguments evaluate eagerly, `or_value (spare ())` always runs `spare`, whereas `or_else` calls `f` only on `none` (logged in [option_effects.lyr](../../tests/cli/option_effects.lyr)). Join two options with `match` directly:
 
 ```lyren
 let env.core.(num.(u32), option.(none, option, some))
@@ -155,7 +155,7 @@ let sum : option u32 -> option u32 -> option u32 :=
     | _                -> none
 ```
 
-Using `map` with an option-returning callback produces nested options and fails type checking where one option is expected (use `and_then`). [transcript.txt](../../tests/full/transcript.txt) shows that error after [option_laws.lyr](../../tests/full/option_laws.lyr).
+Using `map` with an option-returning callback produces nested options and fails type checking where one option is expected (use `and_then`). [transcript.txt](../../tests/cli/transcript.txt) shows that error after [option_laws.lyr](../../tests/cli/option_laws.lyr).
 
 ## Results
 
@@ -181,7 +181,7 @@ $ lyr exec shop.lyr
 value err "too much"
 ```
 
-- `and_then` requires matching error types; align them first with `map_err` (mismatched error shown in [transcript.txt](../../tests/full/transcript.txt) after [result_laws.lyr](../../tests/full/result_laws.lyr)).
+- `and_then` requires matching error types; align them first with `map_err` (mismatched error shown in [transcript.txt](../../tests/cli/transcript.txt) after [result_laws.lyr](../../tests/cli/result_laws.lyr)).
 - `transpose` lets `?` propagate errors inside optional values: `(text |> option.map parse |> result.transpose)?` yields `ok none` on missing input and fails on parse errors.
 - `swap` mirrors every operation, so only common mirrors (`map_err`, `or_else`) are named. Short pipelines cover other helpers: `fold same recover` (value or recovered error), `swap |> to_option` (`option` of error), `from_option () |> fold same make` (lazy fallback), and `fold (option.map ok) (compose some err)` (inverse of `transpose`).
 
@@ -208,7 +208,7 @@ let via : {
 | `moves map_from map_to move h make` | Both sides of `compose move (map_from h) = compose (map_to h) move` |
 
 - `f` is inferred from the data or `map` (e.g., `result.map` infers `f a = result a string` even though `a` is not the last parameter). Clause values work too (`both (| x -> (x, 1))`), and allocating `map`s propagate their effects `e`.
-- The law helpers take a `make` callback so owned test values are constructed twice rather than copied. [container_laws.lyr](../../tests/full/container_laws.lyr) checks option, result, nested option, and list (testing finds counterexamples without proving laws). Passing a monomorphic function as `map` fails type checking (shown in [transcript.txt](../../tests/full/transcript.txt)).
+- The law helpers take a `make` callback so owned test values are constructed twice rather than copied. [container_laws.lyr](../../tests/cli/container_laws.lyr) checks option, result, nested option, and list (testing finds counterexamples without proving laws). Passing a monomorphic function as `map` fails type checking (shown in [transcript.txt](../../tests/cli/transcript.txt)).
 
 ### Checking the container laws
 
@@ -217,14 +217,14 @@ helpers and the program together.
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" exec --interpret tests/full/laws.lyr tests/full/container_laws.lyr
-"$lyr" exec --native tests/full/laws.lyr tests/full/container_laws.lyr
+"$lyr" exec --interpret tests/cli/laws.lyr tests/cli/container_laws.lyr
+"$lyr" exec --native tests/cli/laws.lyr tests/cli/container_laws.lyr
 ```
 
-Both runs print the [same nine lines](../../tests/full/transcript.txt#L578-L601)
+Both runs print the [same nine lines](../../tests/cli/transcript.txt#L578-L601)
 from `option keeps` through `first moves`, then `value ()`. The
-[negative case](../../tests/full/container_narrow.lyr) passes a map that
-must keep the item type. Running `"$lyr" check tests/full/container_narrow.lyr`
+[negative case](../../tests/cli/container_narrow.lyr) passes a map that
+must keep the item type. Running `"$lyr" check tests/cli/container_narrow.lyr`
 reports N30 at `adjust` because the law requires a map that can change it.
 
 ## Numbers
@@ -256,7 +256,7 @@ value ((8, 3), ok 144, err too_large)
 | `gcd x`, `lcm x`, `root`, `digits` | Unsigned-only: GCD (`gcd 0 x = x`, `0` only for `(0, 0)`), LCM (`lcm 0 x = 0`) or `overflow`, floor square root, decimal digit count |
 
 - Prelude provides `checked.add`, `sub`, and `mul`; convert with `result.from_option too_large` or fail via [`arithmetic.within`](#steps-that-fail). Shared `overflow` lets mixed-width pipelines chain with `result.and_then` or `?`.
-- [tests/full/num/](../../tests/full/num/) tests type bounds against Python integers in both evaluator and native code ([transcript.txt](../../tests/full/num/transcript.txt)) and exhaustively checks laws on all `u8` and `i8` pairs.
+- [tests/stdlib/num/](../../tests/stdlib/num/) tests type bounds against Python integers in both evaluator and native code ([transcript.txt](../../tests/stdlib/num/transcript.txt)) and exhaustively checks laws on all `u8` and `i8` pairs.
 
 ### Steps that fail
 
@@ -274,7 +274,7 @@ let bitmap : u32 -> u32 -> u32 / fail overflow :=
       |> plus 54
 ```
 
-`with attempt (bitmap 640 480)` gives `ok 1228854`; `with attempt (bitmap 40000 30000)` gives `err too_large`. Omitting `/ fail overflow` is rejected. Tested in [tests/full/arithmetic/](../../tests/full/arithmetic/).
+`with attempt (bitmap 640 480)` gives `ok 1228854`; `with attempt (bitmap 40000 30000)` gives `err too_large`. Omitting `/ fail overflow` is rejected. Tested in [tests/stdlib/arithmetic/](../../tests/stdlib/arithmetic/).
 
 ## Orders
 
@@ -308,7 +308,7 @@ value "Ada"
 
 - `then`, `smaller`, and `larger` take orders over borrowed `ref` values so inputs are not moved; `smaller` + `larger` return each equal input once. Floating-point numbers have no order here because NaN is unordered.
 - Laws for total orders `o`, `p`, `r`: `reversed (reversed o) = o`, `(o |> then p |> then r) = (o |> then (p |> then r))`, `reversed (o |> then p) = (reversed o |> then (reversed p))`.
-- Tests: [orders.lyr](../../tests/full/cmp/orders.lyr), [laws.lyr](../../tests/full/cmp/laws.lyr), [choices.lyr](../../tests/full/cmp/choices.lyr) (native, all pairs/triples of 12 values), [lengths.lyr](../../tests/full/cmp/lengths.lyr) (texts up to 16 bytes, evaluator + native), [table.lyr](../../tests/full/cmp/table.lyr) (Python tuple order), and [mixed.lyr](../../tests/full/cmp/mixed.lyr) (type error mixing team/player orders).
+- Tests: [orders.lyr](../../tests/stdlib/cmp/orders.lyr), [laws.lyr](../../tests/stdlib/cmp/laws.lyr), [choices.lyr](../../tests/stdlib/cmp/choices.lyr) (native, all pairs/triples of 12 values), [lengths.lyr](../../tests/stdlib/cmp/lengths.lyr) (texts up to 16 bytes, evaluator + native), [table.lyr](../../tests/stdlib/cmp/table.lyr) (Python tuple order), and [mixed.lyr](../../tests/stdlib/cmp/mixed.lyr) (type error mixing team/player orders).
 
 ## Still missing
 

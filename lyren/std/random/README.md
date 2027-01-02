@@ -98,7 +98,7 @@ published numbers for the state 1, 2, 3, 4. A task of `split_mix` gives what Jav
 counts 1,000 rolls of a die. Python made the same choices from lists of 0 to 33 items, and
 the same 5,000 choices from five items.
 
-The [transcript](../../../tests/full/random/transcript.txt) runs it as a native program. It
+The [transcript](../../../tests/stdlib/random/transcript.txt) runs it as a native program. It
 also shows the errors for a source and for a list that are used twice.
 
 ## Limits

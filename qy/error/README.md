@@ -211,7 +211,7 @@ reason needs one from the checker first. Then boot, collect a new round with the
 Compare the *actual* column of that case, and check that no other case got worse.
 
 A message has other readers. Search for its text before you change it, since
-[transcripts](../../tests/full/transcript.txt) and the tests of the editor quote it.
+[transcripts](../../tests/cli/transcript.txt) and the tests of the editor quote it.
 The clear message of a case shows one good answer and is no specification.
 
 Once the compiler accepts the broken program of a case, that case has done its work and

@@ -420,7 +420,7 @@ An array block holds a header and a power-of-two-word element space (freed block
 reused by size). User programs have [158 MB](program.md) shared with built texts; tests
 have 64 KiB for blocks. Required allocations stop with `array space full`, while
 [growing a vec](vecs.md#runtime) can return `oom`. Headers are never read before
-initialization (tested by [ended.lyr](../../tests/full/text/ended.lyr)); test headers
+initialization (tested by [ended.lyr](../../tests/stdlib/text/ended.lyr)); test headers
 count generations so stale handles, overruns, and leaks fault in [placement
 replay](../../tests/compiler/placement/README.md).
 

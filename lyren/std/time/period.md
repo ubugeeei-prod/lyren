@@ -65,13 +65,13 @@ with Lyren's own date and local time ranges. The module has no duration
 parser, rounding, other calendars or zone rules.
 
 Node's Temporal supplied the examples for
-[date addition](../../../tests/full/time/period.lyr),
-[local times](../../../tests/full/time/period_local.lyr) and
-[differences](../../../tests/full/time/period_between.lyr) with
-`largestUnit` set to `year`. For the [limits](../../../tests/full/time/period_limits.lyr)
+[date addition](../../../tests/stdlib/time/period.lyr),
+[local times](../../../tests/stdlib/time/period_local.lyr) and
+[differences](../../../tests/stdlib/time/period_between.lyr) with
+`largestUnit` set to `year`. For the [limits](../../../tests/stdlib/time/period_limits.lyr)
 beyond Temporal's date range, each whole cycle of 400 years adds 146097 days.
-The [transcript](../../../tests/full/time/transcript.txt) runs those programs
+The [transcript](../../../tests/stdlib/time/transcript.txt) runs those programs
 in the evaluator and natively and checks that an instant cannot stand for
-a local time. A [400-year walk](../../../tests/full/time/period_cycle.lyr)
+a local time. A [400-year walk](../../../tests/stdlib/time/period_cycle.lyr)
 also compares a checksum of 146,097 differences with Node's result. It runs
 natively because it reaches the evaluator's step limit.

@@ -45,7 +45,7 @@ Here the iterator fixes `u8` and homogeneous `^` fixes `0` and accumulator befor
 
 ## Pairs
 
-[Implementation](../../std/function.lyr) · [Examples](../../../tests/full/function_pairs.lyr) · [Core proofs](../tests/evidence/functions/utilities.lyr) · [Pending checks](../tests/library/derived.lyr)
+[Implementation](../../std/function.lyr) · [Examples](../../../tests/cli/function_pairs.lyr) · [Core proofs](../tests/evidence/functions/utilities.lyr) · [Pending checks](../tests/library/derived.lyr)
 
 | `env.std.function` | Inputs | Result | Pointwise reduction |
 | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ split_off (len xs) (xs ++ ys) zs -> xs, zs ++ ys        split_off n xs zs -> xs,
 extend xs zs -> [], zs ++ xs
 ```
 
-`retain` drops omitted items; both [searches](../../std/vec.md#finding-the-first-equal-item) borrow `x, xs` (`search_pure` requires pure `o`). Out-of-bounds indices change nothing; contradictory orders still terminate with a permutation. Refused `grow`/failing `g` leaves `xs` unchanged; refused `insert` returns `x`; refused `split_off`/`extend` fails leaving both vecs unchanged. Checked up to len 40 ([laws.lyr](../../../tests/full/vecs/laws.lyr), [parts.lyr](../../../tests/full/vecs/parts.lyr)) and len 24 ([moves.lyr](../../../tests/full/vecs/moves.lyr)); unproven.
+`retain` drops omitted items; both [searches](../../std/vec.md#finding-the-first-equal-item) borrow `x, xs` (`search_pure` requires pure `o`). Out-of-bounds indices change nothing; contradictory orders still terminate with a permutation. Refused `grow`/failing `g` leaves `xs` unchanged; refused `insert` returns `x`; refused `split_off`/`extend` fails leaving both vecs unchanged. Checked up to len 40 ([laws.lyr](../../../tests/stdlib/vecs/laws.lyr), [parts.lyr](../../../tests/stdlib/vecs/parts.lyr)) and len 24 ([moves.lyr](../../../tests/stdlib/vecs/moves.lyr)); unproven.
 
 ## Maps in place
 
@@ -147,7 +147,7 @@ get k (change g m) = some (g k v) if some v else none
 size m = count of keys; look visits each key once (insert order, remove swaps last into slot)
 ```
 
-Requires equivalence + consistent hashing (otherwise duplicate keys may appear, calls still terminate). Tested up to 30 keys including single-bucket collisions ([laws.lyr](../../../tests/full/hash_maps/laws.lyr), [group_laws.lyr](../../../tests/full/hash_maps/group_laws.lyr)); unproven.
+Requires equivalence + consistent hashing (otherwise duplicate keys may appear, calls still terminate). Tested up to 30 keys including single-bucket collisions ([laws.lyr](../../../tests/stdlib/hash_maps/laws.lyr), [group_laws.lyr](../../../tests/stdlib/hash_maps/group_laws.lyr)); unproven.
 
 ## Maps in order in place
 
@@ -167,7 +167,7 @@ row (retain f m) = filtered row m in order      row (change g m) = mapped values
 get k (push k x m) = some (xs ++ [x]) if some xs else some [x]
 ```
 
-Requires total consistent order (otherwise calls still terminate and `look` visits each entry once). Tested up to 60 keys ([laws.lyr](../../../tests/full/sorted_maps/laws.lyr)); unproven.
+Requires total consistent order (otherwise calls still terminate and `look` visits each entry once). Tested up to 60 keys ([laws.lyr](../../../tests/stdlib/sorted_maps/laws.lyr)); unproven.
 
 ## The first in place
 
@@ -180,7 +180,7 @@ drain (update o f h) = sort o (items h with f on first h)
 size h = len (drain h); look visits each item once
 ```
 
-Requires total consistent order (else terminates and `drain` visits each item once). Tested up to 40 items ([laws.lyr](../../../tests/full/heaps/laws.lyr)); unproven.
+Requires total consistent order (else terminates and `drain` visits each item once). Tested up to 40 items ([laws.lyr](../../../tests/stdlib/heaps/laws.lyr)); unproven.
 
 ## A row with two ends
 
@@ -197,7 +197,7 @@ clear d        : xs -> []                       size d = len (items d)
 at n d = nth item (or none); first d = at 0 d; last d = at (size d - 1) d (none if empty)
 ```
 
-Out-of-bounds `rotate`/`swap`/`truncate` are no-ops; out-of-bounds `replace` returns `none` and drops `x`; refused pushes fail with `oom` preserving `items d`. Tested up to 20 items across 10 start slots against [items in place](#items-in-place) ([laws.lyr](../../../tests/full/deques/laws.lyr)); unproven.
+Out-of-bounds `rotate`/`swap`/`truncate` are no-ops; out-of-bounds `replace` returns `none` and drops `x`; refused pushes fail with `oom` preserving `items d`. Tested up to 20 items across 10 start slots against [items in place](#items-in-place) ([laws.lyr](../../../tests/stdlib/deques/laws.lyr)); unproven.
 
 ## Packed sets and sequences
 
@@ -276,14 +276,14 @@ in [min, max), `quantile` takes item k in sorted order and `predecessor` finds
 the greatest value strictly below x. Reversed ranges, positions past the end
 of a range query and missing answers give none.
 
-The [relations](../../../tests/full/succinct/relations.lyr),
-[sparse positions](../../../tests/full/succinct/sparse.lyr),
-[bucket changes](../../../tests/full/succinct/roaring.lyr),
-[line positions](../../../tests/full/succinct/lines.lyr),
-[prefixes](../../../tests/full/succinct/laws.lyr),
-[packed fields](../../../tests/full/succinct/packed.lyr),
-[ordered sequences](../../../tests/full/succinct/ordered.lyr) and
-[ranges](../../../tests/full/succinct/ranges.lyr) have finite checks.
+The [relations](../../../tests/stdlib/succinct/relations.lyr),
+[sparse positions](../../../tests/stdlib/succinct/sparse.lyr),
+[bucket changes](../../../tests/stdlib/succinct/roaring.lyr),
+[line positions](../../../tests/stdlib/succinct/lines.lyr),
+[prefixes](../../../tests/stdlib/succinct/laws.lyr),
+[packed fields](../../../tests/stdlib/succinct/packed.lyr),
+[ordered sequences](../../../tests/stdlib/succinct/ordered.lyr) and
+[ranges](../../../tests/stdlib/succinct/ranges.lyr) have finite checks.
 The [checked models](../../std/succinct.md#checked-models) cover set counts,
 transitive closure, sparse zero selection, bucket promotion, word addressing
 and line coordinates. Proving that the mutable implementations realize these
@@ -298,7 +298,7 @@ lines f x more s = ok (text.lines f x t)        all (line more) = text.lines f x
 all (word more) = text.words f x t              all (until c more) = fold (parts c t) f x
 ```
 
-Holds for valid UTF-8, sufficient storage, succeeding steps and all nonempty finite chunk partitions (even splitting scalars or CR LF), with `more` returning `ok 0` on subsequent polls; compare results, step args and step effects in order; steps cannot retain scanner loans. Check [lines](49-unicode.md#lines-and-their-endings) independently against `line_spans lf_crlf t` bodies (full profile keeps trailing bare CR; stage folds currently drop it). Compare [words](49-unicode.md#counting-and-reading-fields) against `fields_by ascii_space t`: `word` consumes one following blank (`"a  b"` -> word `"a"`, then line `" b"`; see [word_scan.lyr](../tests/operations/unicode/word_scan.lyr)). Read errors preserve unfinished input for retry; invalid UTF-8 consumes the offending record, returns `no_text`, and resumes after it (see [reader boundaries](49-unicode.md#a-reader-that-reuses-storage)). Tested in [laws.lyr](../../../tests/full/scan/laws.lyr), [steps.lyr](../../../tests/full/scan/steps.lyr) and [files.lyr](../../../tests/full/scan/files.lyr); unproven.
+Holds for valid UTF-8, sufficient storage, succeeding steps and all nonempty finite chunk partitions (even splitting scalars or CR LF), with `more` returning `ok 0` on subsequent polls; compare results, step args and step effects in order; steps cannot retain scanner loans. Check [lines](49-unicode.md#lines-and-their-endings) independently against `line_spans lf_crlf t` bodies (full profile keeps trailing bare CR; stage folds currently drop it). Compare [words](49-unicode.md#counting-and-reading-fields) against `fields_by ascii_space t`: `word` consumes one following blank (`"a  b"` -> word `"a"`, then line `" b"`; see [word_scan.lyr](../tests/operations/unicode/word_scan.lyr)). Read errors preserve unfinished input for retry; invalid UTF-8 consumes the offending record, returns `no_text`, and resumes after it (see [reader boundaries](49-unicode.md#a-reader-that-reuses-storage)). Tested in [laws.lyr](../../../tests/stdlib/scan/laws.lyr), [steps.lyr](../../../tests/stdlib/scan/steps.lyr) and [files.lyr](../../../tests/stdlib/scan/files.lyr); unproven.
 
 ## Searches with an expression
 
@@ -317,25 +317,25 @@ replace "$0" t x = t; replace u t x (no $) replaces every visited hit including 
 group 0 (groups_of h t x) = some h; captured t x = none or texts of groups 1..count x ("" if absent)
 ```
 
-Tested on 13 expression pairs × 4 texts ([laws.lyr](../../../tests/full/regex/laws.lyr)) and 6 texts × 4 groups ([captured_laws.lyr](../../../tests/full/regex/captured_laws.lyr)); unproven.
+Tested on 13 expression pairs × 4 texts ([laws.lyr](../../../tests/stdlib/regex/laws.lyr)) and 6 texts × 4 groups ([captured_laws.lyr](../../../tests/stdlib/regex/captured_laws.lyr)); unproven.
 
 ## Texts in place
 
-`env.std.text.builder` mutates `b` in place (`within` = [byte cut](../../std/text.md#characters)): `view (empty_in r) = ""`, `add s` appends `s`, `add_char c` appends scalar `c` (invalid -> U+FFFD = 65533), `add_u64 n` appends digits, `add_f64 x` appends `shown x`, `truncate n` keeps first part of `within n (view b)`, `clear` resets to `""`, `text b = view b`, `len b` = byte count, `last b` = last byte or `none`, `ends s b` checks suffix `s`. Refused `add` leaves `b` unchanged. Tested in [laws.lyr](../../../tests/full/text/builder/laws.lyr) (12 texts, all pairs/cuts) and [numbers.lyr](../../../tests/full/text/builder/numbers.lyr); unproven.
+`env.std.text.builder` mutates `b` in place (`within` = [byte cut](../../std/text.md#characters)): `view (empty_in r) = ""`, `add s` appends `s`, `add_char c` appends scalar `c` (invalid -> U+FFFD = 65533), `add_u64 n` appends digits, `add_f64 x` appends `shown x`, `truncate n` keeps first part of `within n (view b)`, `clear` resets to `""`, `text b = view b`, `len b` = byte count, `last b` = last byte or `none`, `ends s b` checks suffix `s`. Refused `add` leaves `b` unchanged. Tested in [laws.lyr](../../../tests/stdlib/text/builder/laws.lyr) (12 texts, all pairs/cuts) and [numbers.lyr](../../../tests/stdlib/text/builder/numbers.lyr); unproven.
 
 ## Numbers as short texts
 
-`env.std.num.f64.shown x` and `parse`: for every finite `x`, `parse (shown x)` recovers exact bits; for finite nonzero `x`, shortest significand round-tripping to `x`, nearest to `x`, ties to even final digit. [Rendering rules](15-numeric.md#numbers-in-text) fix decimal point placement, `-0` and nonfinite spellings; `shown`, `add_f64` and `f64` interpolation emit identical bytes (`shown` charges its own temporary owner storage). Compared with Node in [shown.lyr](../../../tests/full/floats/shown.lyr) and [shown_many.lyr](../../../tests/full/floats/shown_many.lyr) (150,000 values).
+`env.std.num.f64.shown x` and `parse`: for every finite `x`, `parse (shown x)` recovers exact bits; for finite nonzero `x`, shortest significand round-tripping to `x`, nearest to `x`, ties to even final digit. [Rendering rules](15-numeric.md#numbers-in-text) fix decimal point placement, `-0` and nonfinite spellings; `shown`, `add_f64` and `f64` interpolation emit identical bytes (`shown` charges its own temporary owner storage). Compared with Node in [shown.lyr](../../../tests/elaboration/floats/shown.lyr) and [shown_many.lyr](../../../tests/elaboration/floats/shown_many.lyr) (150,000 values).
 
 ## Whole numbers of any length
 
-In `env.std.num.big` (`=` means equal sign and digits; `n : u32`, `b` = base): `plus`/`less`/`times` match exact `+`/`-`/`*`; `over`/`cut` satisfy `x = whole * y + rest` (`y != 0`) with `|rest| < |y|` and nonzero `rest` matching the sign of `y` (`over`) or `x` (`cut`); `power_in m k = some ((x |> power n |> over m).rest)` for `k = n`; `root x` (`x >= 0`) satisfies `r^2 <= x < (r+1)^2`; `gcd` is greatest common divisor; `halved n = (x |> over (of 1 |> doubled n)).whole`; `parse_in b (shown_in b x) = ok x`. Compared with Python across 2,820 cases in [many.lyr](../../../tests/full/num/big/many.lyr); unproven.
+In `env.std.num.big` (`=` means equal sign and digits; `n : u32`, `b` = base): `plus`/`less`/`times` match exact `+`/`-`/`*`; `over`/`cut` satisfy `x = whole * y + rest` (`y != 0`) with `|rest| < |y|` and nonzero `rest` matching the sign of `y` (`over`) or `x` (`cut`); `power_in m k = some ((x |> power n |> over m).rest)` for `k = n`; `root x` (`x >= 0`) satisfies `r^2 <= x < (r+1)^2`; `gcd` is greatest common divisor; `halved n = (x |> over (of 1 |> doubled n)).whole`; `parse_in b (shown_in b x) = ok x`. Compared with Python across 2,820 cases in [many.lyr](../../../tests/stdlib/num/big/many.lyr); unproven.
 
 ## Samples that a test draws
 
-In `env.std.testing.sample`, `row` is the drawn sequence ordered shorter-first, then lexicographically: `draw most one <= most`; `between first last` in `[first, last]` (`first <= last`); `index n < n` (`n > 0`); `repeat n act` runs `<= n` times hitting all `0..n`; `text n` concatenates `repeat n` chars; `fill n item xs = repeat n (| () -> put (item ()) xs)`; `each n body = seeded 0 n body` (deterministic per seed; succeeds iff all `n` samples pass); for stateless bodies, any reported failing row fails, came from actual draws, and is `<=` the first failing row (not necessarily minimal overall). Tested in [ranges.lyr](../../../tests/full/testing/ranges.lyr), [draws.lyr](../../../tests/full/testing/draws.lyr), [smaller.lyr](../../../tests/full/testing/smaller.lyr) and [pairs.lyr](../../../tests/full/testing/pairs.lyr); unproven.
+In `env.std.testing.sample`, `row` is the drawn sequence ordered shorter-first, then lexicographically: `draw most one <= most`; `between first last` in `[first, last]` (`first <= last`); `index n < n` (`n > 0`); `repeat n act` runs `<= n` times hitting all `0..n`; `text n` concatenates `repeat n` chars; `fill n item xs = repeat n (| () -> put (item ()) xs)`; `each n body = seeded 0 n body` (deterministic per seed; succeeds iff all `n` samples pass); for stateless bodies, any reported failing row fails, came from actual draws, and is `<=` the first failing row (not necessarily minimal overall). Tested in [ranges.lyr](../../../tests/stdlib/testing/ranges.lyr), [draws.lyr](../../../tests/stdlib/testing/draws.lyr), [smaller.lyr](../../../tests/stdlib/testing/smaller.lyr) and [pairs.lyr](../../../tests/stdlib/testing/pairs.lyr); unproven.
 
-For `exhaustive limit body` (terminating, deterministic given prior draws): each `draw most one` branches `0..most` in order depth-first ignoring `one` (no draws = one empty row). Successful searches visit every row once (up to `limit`); the first failing row stops the search and replays once outside `limit` (lexicographic order, no shorter-first preference); exceeding `limit` or storage reports incomplete via `missed` (`limit = 0` runs nothing). Tested in [exhaustive.lyr](../../../tests/full/testing/exhaustive.lyr), [incomplete.lyr](../../../tests/full/testing/incomplete.lyr) and [long_rows.lyr](../../../tests/full/testing/long_rows.lyr); unproven.
+For `exhaustive limit body` (terminating, deterministic given prior draws): each `draw most one` branches `0..most` in order depth-first ignoring `one` (no draws = one empty row). Successful searches visit every row once (up to `limit`); the first failing row stops the search and replays once outside `limit` (lexicographic order, no shorter-first preference); exceeding `limit` or storage reports incomplete via `missed` (`limit = 0` runs nothing). Tested in [exhaustive.lyr](../../../tests/stdlib/testing/exhaustive.lyr), [incomplete.lyr](../../../tests/stdlib/testing/incomplete.lyr) and [long_rows.lyr](../../../tests/stdlib/testing/long_rows.lyr); unproven.
 
 ## Sums and texts of data
 

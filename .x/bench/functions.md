@@ -95,10 +95,10 @@ output streams agreed across versions.
 
 | Input | Request SHA-256 | Instructions | Change |
 | --- | --- | ---: | ---: |
-| [JSON numbers](../../tests/full/encoding/json/numbers.lyr) | `55b2c486b58a` | 31,595,962 → 31,483,084 | −0.36 % |
-| [Map, few entries](../../tests/full/map/few.lyr) | `6fd98668068b` | 3,810,693 → 3,700,791 | −2.88 % |
-| [Heap walks](../../tests/full/heaps/walks.lyr) | `7fa7fe678e97` | 4,863,408 → 4,752,774 | −2.27 % |
-| [Regex captures](../../tests/full/regex/captured.lyr) | `8006dfb33dbb` | 72,324,908 → 72,212,590 | −0.16 % |
+| [JSON numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `55b2c486b58a` | 31,595,962 → 31,483,084 | −0.36 % |
+| [Map, few entries](../../tests/stdlib/map/few.lyr) | `6fd98668068b` | 3,810,693 → 3,700,791 | −2.88 % |
+| [Heap walks](../../tests/stdlib/heaps/walks.lyr) | `7fa7fe678e97` | 4,863,408 → 4,752,774 | −2.27 % |
+| [Regex captures](../../tests/stdlib/regex/captured.lyr) | `8006dfb33dbb` | 72,324,908 → 72,212,590 | −0.16 % |
 | Return 42 | `28d989fe03b5` | 122,197 → 12,295 | −89.94 % |
 | Empty source | `797a57f78f18` | 7,086 → 7,086 | 0 % |
 
@@ -121,15 +121,15 @@ generator's refusal of Hello.
 
 | Input | SHA-256 of requests, collect / generate | `next_collect` instructions | `next_generate` instructions |
 | --- | --- | ---: | ---: |
-| [JSON numbers](../../tests/full/encoding/json/numbers.lyr) | `55b2c486b58a` / `7d3ad6cd36c0` | 31,779,626 → 31,595,864 (−0.58 %) | 186,638,425 → 181,333,925 (−2.84 %) |
-| [Hash groups](../../tests/full/hash_maps/groups.lyr) | `9074efe18d09` / `a0f3dff2ded5` | 16,740,921 → 16,664,337 (−0.46 %) | 53,584,572 → 51,448,219 (−3.99 %) |
-| [Map, few entries](../../tests/full/map/few.lyr) | `6fd98668068b` / `ad8a7735d783` | 3,831,531 → 3,810,617 (−0.55 %) | 60,631,532 → 57,858,703 (−4.57 %) |
-| [Heap walks](../../tests/full/heaps/walks.lyr) | `7fa7fe678e97` / `684f391ae644` | 4,887,962 → 4,863,370 (−0.50 %) | 12,429,685 → 12,010,094 (−3.38 %) |
-| [Regex captures](../../tests/full/regex/captured.lyr) | `8006dfb33dbb` / `596c6457388d` | 72,608,936 → 72,324,558 (−0.39 %) | 386,197,136 → 377,068,710 (−2.36 %) |
-| [Map, many entries](../../tests/full/map/many.lyr) | `9d20950dade5` / `230d4cba9834` | 4,146,565 → 4,121,962 (−0.59 %) | 62,843,427 → 59,977,591 (−4.56 %) |
-| [Heap laws](../../tests/full/heaps/laws.lyr) | `c7d3ac0a5efb` / `f5af1c2aaacb` | 10,196,721 → 10,148,229 (−0.48 %) | 26,927,659 → 25,955,097 (−3.61 %) |
-| [Nested hash maps](../../tests/full/hash_maps/nested.lyr) | `a66624c3029f` / `f2b28a3eaf56` | 13,416,779 → 13,357,617 (−0.44 %) | 32,915,083 → 31,861,643 (−3.20 %) |
-| [Hello, refused](../../tests/full/hello.lyr) | `4bda6f0415d2` / `2661c678bf87` | 168,542 → 168,205 (−0.20 %) | 353,356 → 351,047 (−0.65 %) |
+| [JSON numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `55b2c486b58a` / `7d3ad6cd36c0` | 31,779,626 → 31,595,864 (−0.58 %) | 186,638,425 → 181,333,925 (−2.84 %) |
+| [Hash groups](../../tests/stdlib/hash_maps/groups.lyr) | `9074efe18d09` / `a0f3dff2ded5` | 16,740,921 → 16,664,337 (−0.46 %) | 53,584,572 → 51,448,219 (−3.99 %) |
+| [Map, few entries](../../tests/stdlib/map/few.lyr) | `6fd98668068b` / `ad8a7735d783` | 3,831,531 → 3,810,617 (−0.55 %) | 60,631,532 → 57,858,703 (−4.57 %) |
+| [Heap walks](../../tests/stdlib/heaps/walks.lyr) | `7fa7fe678e97` / `684f391ae644` | 4,887,962 → 4,863,370 (−0.50 %) | 12,429,685 → 12,010,094 (−3.38 %) |
+| [Regex captures](../../tests/stdlib/regex/captured.lyr) | `8006dfb33dbb` / `596c6457388d` | 72,608,936 → 72,324,558 (−0.39 %) | 386,197,136 → 377,068,710 (−2.36 %) |
+| [Map, many entries](../../tests/stdlib/map/many.lyr) | `9d20950dade5` / `230d4cba9834` | 4,146,565 → 4,121,962 (−0.59 %) | 62,843,427 → 59,977,591 (−4.56 %) |
+| [Heap laws](../../tests/stdlib/heaps/laws.lyr) | `c7d3ac0a5efb` / `f5af1c2aaacb` | 10,196,721 → 10,148,229 (−0.48 %) | 26,927,659 → 25,955,097 (−3.61 %) |
+| [Nested hash maps](../../tests/stdlib/hash_maps/nested.lyr) | `a66624c3029f` / `f2b28a3eaf56` | 13,416,779 → 13,357,617 (−0.44 %) | 32,915,083 → 31,861,643 (−3.20 %) |
+| [Hello, refused](../../tests/cli/hello.lyr) | `4bda6f0415d2` / `2661c678bf87` | 168,542 → 168,205 (−0.20 %) | 353,356 → 351,047 (−0.65 %) |
 | [drafts](../../tests/compiler/program/drafts.lyr) | `c3ddbf15f0cf` / `f0b21b0531e5` | 894,914 → 888,752 (−0.69 %) | 5,167,476 → 5,051,759 (−2.24 %) |
 | [spread](../../tests/compiler/program/spread.lyr) | `2590b094cb00` / `c4e8d415a61c` | 1,003,443 → 994,473 (−0.89 %) | 5,692,823 → 5,578,244 (−2.01 %) |
 | [placed](../../tests/compiler/program/placed.lyr) | `e33170a9487a` / `d29fcf0c5ccf` | 628,708 → 622,644 (−0.96 %) | 2,939,499 → 2,859,467 (−2.72 %) |
@@ -167,15 +167,15 @@ status and both streams matched on every request.
 
 | Input | Request SHA-256 | Instructions | Change |
 | --- | --- | ---: | ---: |
-| [JSON numbers](../../tests/full/encoding/json/numbers.lyr) | `7d3ad6cd36c0` | 198,939,213 → 196,858,461 | −1.05 % |
-| [Hash groups](../../tests/full/hash_maps/groups.lyr) | `a0f3dff2ded5` | 55,145,178 → 54,727,235 | −0.76 % |
-| [Map, few entries](../../tests/full/map/few.lyr) | `ad8a7735d783` | 60,854,730 → 60,784,610 | −0.12 % |
-| [Heap walks](../../tests/full/heaps/walks.lyr) | `684f391ae644` | 12,578,768 → 12,498,199 | −0.64 % |
-| [Regex captures](../../tests/full/regex/captured.lyr) | `596c6457388d` | 407,259,831 → 401,244,918 | −1.48 % |
-| [Map, many entries](../../tests/full/map/many.lyr) | `230d4cba9834` | 63,136,103 → 63,060,619 | −0.12 % |
-| [Heap laws](../../tests/full/heaps/laws.lyr) | `f5af1c2aaacb` | 27,268,543 → 27,093,260 | −0.64 % |
-| [Nested hash maps](../../tests/full/hash_maps/nested.lyr) | `f2b28a3eaf56` | 33,855,476 → 33,578,526 | −0.82 % |
-| [Hello, refused](../../tests/full/hello.lyr) | `2661c678bf87` | 355,826 → 353,406 | −0.68 % |
+| [JSON numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `7d3ad6cd36c0` | 198,939,213 → 196,858,461 | −1.05 % |
+| [Hash groups](../../tests/stdlib/hash_maps/groups.lyr) | `a0f3dff2ded5` | 55,145,178 → 54,727,235 | −0.76 % |
+| [Map, few entries](../../tests/stdlib/map/few.lyr) | `ad8a7735d783` | 60,854,730 → 60,784,610 | −0.12 % |
+| [Heap walks](../../tests/stdlib/heaps/walks.lyr) | `684f391ae644` | 12,578,768 → 12,498,199 | −0.64 % |
+| [Regex captures](../../tests/stdlib/regex/captured.lyr) | `596c6457388d` | 407,259,831 → 401,244,918 | −1.48 % |
+| [Map, many entries](../../tests/stdlib/map/many.lyr) | `230d4cba9834` | 63,136,103 → 63,060,619 | −0.12 % |
+| [Heap laws](../../tests/stdlib/heaps/laws.lyr) | `f5af1c2aaacb` | 27,268,543 → 27,093,260 | −0.64 % |
+| [Nested hash maps](../../tests/stdlib/hash_maps/nested.lyr) | `f2b28a3eaf56` | 33,855,476 → 33,578,526 | −0.82 % |
+| [Hello, refused](../../tests/cli/hello.lyr) | `2661c678bf87` | 355,826 → 353,406 | −0.68 % |
 | [drafts](../../tests/compiler/program/drafts.lyr) | `f0b21b0531e5` | 5,384,259 → 5,170,346 | −3.97 % |
 | [spread](../../tests/compiler/program/spread.lyr) | `c4e8d415a61c` | 5,821,892 → 5,739,777 | −1.41 % |
 | [placed](../../tests/compiler/program/placed.lyr) | `d29fcf0c5ccf` | 3,045,612 → 2,940,654 | −3.45 % |
@@ -193,16 +193,16 @@ Callgrind of valgrind 3.19 in Docker on an Apple M5 Max, with the filter as x86-
 code. `6eed6d35c` stands alone and with the change of
 [frame_scan.lyr](../../lyren/coda/frame_scan.lyr) on top. The first two inputs are what
 the filter read in a build. It refuses havlak. The others are requests `2P` for programs
-of `tests/full` and `2` or `2P` for programs of
+of `tests/cli` and `2` or `2P` for programs of
 [suite 75](../../tests/compiler/coda/next/README.md). All gave the same output.
 
 | Input | Instructions | Change |
 | --- | ---: | ---: |
 | A physics engine, SHA-256 `25597233cec3` | 76,573,569 → 62,107,926 | −18.9 % |
 | havlak, SHA-256 `7bae5126eec2` | 4,900,573 → 4,486,799 | −8.4 % |
-| `tests/full/bindings.lyr` | 566,923 → 564,668 | −0.40 % |
+| `tests/cli/bindings.lyr` | 566,923 → 564,668 | −0.40 % |
 | `records` | 731,570 → 729,717 | −0.25 % |
-| `tests/full/stage.lyr` | 111,734 → 111,780 | +0.04 % |
+| `tests/cli/stage.lyr` | 111,734 → 111,780 | +0.04 % |
 | `frame_arrays`, the worst of 20 small programs | 848,571 → 849,094 | +0.06 % |
 
 The scan went through 187,884 expressions of a tree with 29,719 nodes. It was neither once
@@ -235,13 +235,13 @@ refusal of hello. The host was busy, so the table gives only instruction counts.
 
 | Input | Request SHA-256 | Instructions | Change |
 | --- | --- | ---: | ---: |
-| [JSON numbers](../../tests/full/encoding/json/numbers.lyr) | `7d3ad6cd36c0` | 198,904,685 → 188,523,013 | −5.22 % |
+| [JSON numbers](../../tests/stdlib/encoding/json/numbers.lyr) | `7d3ad6cd36c0` | 198,904,685 → 188,523,013 | −5.22 % |
 | [havlak](awfy/havlak.lyr) | `e9c2f0254263` | 58,870,905 → 57,174,522 | −2.88 % |
-| [groups](../../tests/full/hash_maps/groups.lyr) | `a0f3dff2ded5` | 55,142,081 → 53,964,815 | −2.13 % |
-| [map](../../tests/full/map/few.lyr) | `ad8a7735d783` | 60,855,650 → 60,657,936 | −0.32 % |
-| [walks](../../tests/full/heaps/walks.lyr) | `684f391ae644` | 12,576,541 → 12,491,375 | −0.68 % |
+| [groups](../../tests/stdlib/hash_maps/groups.lyr) | `a0f3dff2ded5` | 55,142,081 → 53,964,815 | −2.13 % |
+| [map](../../tests/stdlib/map/few.lyr) | `ad8a7735d783` | 60,855,650 → 60,657,936 | −0.32 % |
+| [walks](../../tests/stdlib/heaps/walks.lyr) | `684f391ae644` | 12,576,541 → 12,491,375 | −0.68 % |
 | [mandelbrot](awfy/mandelbrot.lyr) | `4565ef28d7fa` | 1,520,587 → 1,521,091 | +0.033 % |
-| [hello, refused](../../tests/full/hello.lyr) | `2661c678bf87` | 355,786 → 355,722 | −0.018 % |
+| [hello, refused](../../tests/cli/hello.lyr) | `2661c678bf87` | 355,786 → 355,722 | −0.018 % |
 | main returning 42 | `ddf6fb15be30` | 261,054 → 261,101 | +0.018 % |
 | Tree with 256 declarations | `98a87246a0df` | 13,993,148 → 10,624,021 | −24.08 % |
 | Tree with 1,024 declarations | `031147e20730` | 104,374,194 → 48,825,995 | −53.22 % |

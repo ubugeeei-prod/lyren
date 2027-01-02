@@ -57,23 +57,23 @@ value ok 100
 
 - **Nobody gets the value.** A pin holds an `rc`, which lends its value and never gives it
   away. So a function that takes the value itself
-  [does not take the view](../../tests/full/rules/memory/taken_from_pin.lyr). The value
+  [does not take the view](../../tests/elaboration/rules/memory/taken_from_pin.lyr). The value
   ends in its place with the last pin.
 - **A pin of the frame.** The loan that `local` gives ends with the call. A function that
-  gives it back [is a type error](../../tests/full/rules/memory/local_pin_leaves.lyr).
+  gives it back [is a type error](../../tests/elaboration/rules/memory/local_pin_leaves.lyr).
 - **Machines.** A machine is a state and a function `turn` that takes it one step further.
-  In [this one](../../tests/full/rules/memory/pinned_machine.lyr) the state holds the
+  In [this one](../../tests/elaboration/rules/memory/pinned_machine.lyr) the state holds the
   address of one of its own fields, so a move between two steps would leave the address
   behind. Its `turn` takes a pin, and `run` refuses
-  [the bare state](../../tests/full/rules/memory/unpinned_machine.lyr).
+  [the bare state](../../tests/elaboration/rules/memory/unpinned_machine.lyr).
 - **No pin needed.** Chapter 21 calls a type whose values may move all the time `unpin`. A
   `future` is one. It is a handle already, so it may
-  [move before somebody awaits it](../../tests/full/rules/memory/moved_future.lyr), also
+  [move before somebody awaits it](../../tests/elaboration/rules/memory/moved_future.lyr), also
   where its body lends a value of its own meanwhile.
 - **No function for a state that moves.** The checker cannot tell yet whether a type is
   `unpin`. A function that steps any state by value would also take the reader above, whose
   address would then outlive its place. So this module has none, and a program with a state
-  that may move [writes the loop](../../tests/full/rules/memory/moved_machine.lyr) for its
+  that may move [writes the loop](../../tests/elaboration/rules/memory/moved_machine.lyr) for its
   own type.
 - **What a pin takes.** No value with a loan, a lock or a function in it, since `rc` takes
   none from a function that does not know the type.

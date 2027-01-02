@@ -31,7 +31,7 @@ line to keep the body, including any later empty lines.
   token or a control character other than a tab in a value gives `err index`
   with the zero-based field number. The writer does no line wrapping.
 
-The [field tests](../../tests/full/encoding/mime/fields.lyr) include
+The [field tests](../../tests/stdlib/encoding/mime/fields.lyr) include
 non-UTF-8 input, duplicates, missing terminators and refused output.
 
 ## Media types
@@ -50,7 +50,7 @@ lowercased, values keep their spelling and extended parameters such as
 
 `text_of it` quotes empty values and values outside the token alphabet.
 Use `fields.encode` to check the complete line before writing it.
-The [media tests](../../tests/full/encoding/mime/media.lyr) include the
+The [media tests](../../tests/stdlib/encoding/mime/media.lyr) include the
 reference examples from the [S0 suite](../bootstrap/codec/mime/spec.lyr).
 
 ### Extended parameters
@@ -73,7 +73,7 @@ neither name the answer is `ok none`.
   A nested offset counts from the encoded payload for syntax errors
   and from the decoded bytes for invalid UTF-8.
 
-[These operations](../../tests/full/encoding/mime/extended.lyr) do
+[These operations](../../tests/stdlib/encoding/mime/extended.lyr) do
 not assemble numbered continuations. Interpret the decoded text according
 to its use. The letter example checks for ASCII controls before display.
 
@@ -109,7 +109,7 @@ with `no_room at`. Both offsets point to the start of the spelling.
 Earlier appends and effects of the callback stay in place. Only `into`
 needs a provider for a growing vec.
 
-The [cases](../../tests/full/encoding/mime/quoted.lyr) use spellings from
+The [cases](../../tests/stdlib/encoding/mime/quoted.lyr) use spellings from
 the [S0 suite](../bootstrap/codec/mime/spec.lyr), check all 256 bytes in a round
 trip and exercise both failures after a valid prefix.
 
@@ -160,6 +160,6 @@ layout and checks padding and unused bits. A malformed encoding fails with
 storage gives `oom`. Use `size part` for the number of decoded bytes. Plain
 and quoted-printable parts need no second body buffer for that count.
 
-See the [framing cases](../../tests/full/encoding/mime/multipart.lyr),
-[nested message](../../tests/full/encoding/mime/transfer.lyr) and
-[2,000-part replay](../../tests/full/encoding/mime/many.lyr).
+See the [framing cases](../../tests/stdlib/encoding/mime/multipart.lyr),
+[nested message](../../tests/stdlib/encoding/mime/transfer.lyr) and
+[2,000-part replay](../../tests/stdlib/encoding/mime/many.lyr).

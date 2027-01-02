@@ -17,7 +17,7 @@ const inputs = [
   '.github/START_HERE.md', '.x/progress/issues.txt',
   'lyren/.x/runner/shards.txt', 'lyren/.x/runner/shards_2.txt',
   'lyren/.x/spec', 'lyren/.x/tests', 'tests/corpus/laws.txt',
-  'tests/compiler/*/cases.jsonl', 'tests/compiler/*/rows.txt', 'tests/full/rules'
+  'tests/compiler/*/cases.jsonl', 'tests/compiler/*/rows.txt', 'tests/elaboration/rules'
 ]
 // The collector opens each path in these files.
 const manifests = {
@@ -64,9 +64,9 @@ async function checkTree() {
   }
   // A command of a transcript ends with a program beside it. The collector takes
   // the first line and every later one after $ for a command.
-  const groups = await checkLines('tests/full/rules/groups.txt', line => /^[\w-]+$/.test(line))
+  const groups = await checkLines('tests/elaboration/rules/groups.txt', line => /^[\w-]+$/.test(line))
   for (const group of groups) {
-    await checkLines(`tests/full/rules/${group}/transcript.txt`, (line, i) =>
+    await checkLines(`tests/elaboration/rules/${group}/transcript.txt`, (line, i) =>
       i > 0 && !line.startsWith('$') || /^\$ (?:.* )?[\w-]+\.lyr$/.test(line))
   }
 }

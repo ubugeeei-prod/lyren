@@ -189,10 +189,10 @@ them. `line` joins what has become one way.
 
 Run this group after the last `absorb` and the `thread` and `line` that follow it.
 Otherwise a call can disappear after `frames` has already placed a `leave` before
-it. The [dictionary](../../tests/full/rules/evaluation/dictionary.lyr) and its
-[handwritten twin](../../tests/full/rules/evaluation/dictionary_by_hand.lyr)
+it. The [dictionary](../../tests/elaboration/rules/evaluation/dictionary.lyr) and its
+[handwritten twin](../../tests/elaboration/rules/evaluation/dictionary_by_hand.lyr)
 then release the same room at different instructions on Apple silicon. Their
-[cost test](../../tests/full/rules/evaluation/transcript.txt) compares every byte.
+[cost test](../../tests/elaboration/rules/evaluation/transcript.txt) compares every byte.
 
 ## What it brings
 

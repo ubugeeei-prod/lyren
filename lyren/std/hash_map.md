@@ -85,7 +85,7 @@ let move :
 ```
 
 `hash_map.change turned towns` then does the same with each group, such as putting it in
-order. [Groups](../../tests/full/hash_maps/groups.lyr) has the whole program.
+order. [Groups](../../tests/stdlib/hash_maps/groups.lyr) has the whole program.
 
 A set has `empty_in`, `size`, `contains`, `look`, `insert`, `remove`, `retain`, `clear` and
 `reserve` with the item in place of the key. Its `insert` tells whether the item is new, and
@@ -102,34 +102,34 @@ its `remove` gives the item back.
   makes that harder, but FNV-1a keeps no secret.
 - **Equal keys.** `insert` and `update` keep the key that is there and drop the new one.
 - **Loans.** What `get` gives is a loan of the map and not of the key, so the key may be
-  a [new text](../../tests/full/hash_maps/literal.lyr). The map cannot change
-  [while it is in use](../../tests/full/hash_maps/kept.lyr), and a map behind a `ref`
-  [cannot change at all](../../tests/full/hash_maps/shared.lyr).
+  a [new text](../../tests/stdlib/hash_maps/literal.lyr). The map cannot change
+  [while it is in use](../../tests/stdlib/hash_maps/kept.lyr), and a map behind a `ref`
+  [cannot change at all](../../tests/stdlib/hash_maps/shared.lyr).
 - **Storage.** The entries stand one behind the other in a vec, with 32 bits of the hash
   beside each. A second vec has the slots, 8 bytes for each, a power of two of them, of
   which a quarter or more stays free. Both grow to twice their size. Nothing gives storage
   back before the map ends.
 - **Refused storage.** `insert`, `update`, `push` and `reserve` fail with `oom` where the provider
-  refuses. The [map has what it had](../../tests/full/hash_maps/refused.lyr), and the new
+  refuses. The [map has what it had](../../tests/stdlib/hash_maps/refused.lyr), and the new
   key and value are gone. A key that the map has needs no storage, so its value changes
   in a full map. A key gets a group only together with
-  [its first item](../../tests/full/hash_maps/groups_refused.lyr).
+  [its first item](../../tests/stdlib/hash_maps/groups_refused.lyr).
 - **What a value may be.** Anything that a [vec](../elaborate/vecs.md) takes from a
   generic function: numbers, texts, boxes, records, vecs and
-  [other maps](../../tests/full/hash_maps/nested.lyr). The storage of a value has to
+  [other maps](../../tests/stdlib/hash_maps/nested.lyr). The storage of a value has to
   last as long as the map, so `push` takes no provider of an arena that
-  [ends before it](../../tests/full/hash_maps/groups_short.lyr).
+  [ends before it](../../tests/stdlib/hash_maps/groups_short.lyr).
 
 [table.lyr](table.lyr) has what both share. A search goes from slot to slot and looks at an
 item only where all 32 bits of the mark agree. `remove` moves the slots behind the free one
 back, so nothing marks where an item was and no map gets slow from many changes.
 
-The lines of twelve [walks](../../tests/full/hash_maps/walks.lyr), each of sixty changes
+The lines of twelve [walks](../../tests/stdlib/hash_maps/walks.lyr), each of sixty changes
 to a map and to a set, come from a model in Python. In four of them all keys have eight
-hashes, and in four more only one. [Laws](../../tests/full/hash_maps/laws.lyr) runs what
+hashes, and in four more only one. [Laws](../../tests/stdlib/hash_maps/laws.lyr) runs what
 [chapter 46](../.x/spec/46-library-laws.md#maps-in-place) says, and
-[owned](../../tests/full/hash_maps/owned.lyr) has texts and boxes in both.
-[Group laws](../../tests/full/hash_maps/group_laws.lyr) does the same for `push` and
+[owned](../../tests/stdlib/hash_maps/owned.lyr) has texts and boxes in both.
+[Group laws](../../tests/stdlib/hash_maps/group_laws.lyr) does the same for `push` and
 `change`. The
-[transcript](../../tests/full/hash_maps/transcript.txt) runs them as native programs.
+[transcript](../../tests/stdlib/hash_maps/transcript.txt) runs them as native programs.
 [Speed](core.md#speed) has the times beside three other languages.

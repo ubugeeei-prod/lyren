@@ -7,12 +7,12 @@ the same file. That distinction matters before adding ways to write more proofs.
 
 ## A call in a claim
 
-After `./x boot`, run these from the root. The [five checks](../../tests/full/refusals/claims/transcript.txt)
+After `./x boot`, run these from the root. The [five checks](../../tests/elaboration/refusals/claims/transcript.txt)
 also run in the CLI refusal suite.
 
 ```sh
 lyr=$(cat .work/boot-path)
-cd tests/full/refusals/claims
+cd tests/elaboration/refusals/claims
 "$lyr" check --dependent call.lyr
 "$lyr" check --dependent changed.lyr
 "$lyr" check --dialect full same.lyr
@@ -22,10 +22,10 @@ cd tests/full/refusals/claims
 
 | Input | Observation on 1d98616eb0 with the new examples |
 | --- | --- |
-| [Call](../../tests/full/refusals/claims/call.lyr), dependent | `keep x = x` checks by reduction, exit 0 |
-| [Changed body](../../tests/full/refusals/claims/changed.lyr), dependent | Returning zero makes the claim false at 1. E38, exit 1 |
-| [Same input](../../tests/full/refusals/claims/same.lyr), full | `x = x` checks, exit 0 |
-| [Wrong claim](../../tests/full/refusals/claims/wrong.lyr), full | `x = 0` fails at 1. N30, exit 1 |
+| [Call](../../tests/elaboration/refusals/claims/call.lyr), dependent | `keep x = x` checks by reduction, exit 0 |
+| [Changed body](../../tests/elaboration/refusals/claims/changed.lyr), dependent | Returning zero makes the claim false at 1. E38, exit 1 |
+| [Same input](../../tests/elaboration/refusals/claims/same.lyr), full | `x = x` checks, exit 0 |
+| [Wrong claim](../../tests/elaboration/refusals/claims/wrong.lyr), full | `x = 0` fails at 1. N30, exit 1 |
 | Call, full | N31 at `keep`, exit 2. The checker cannot decide this claim yet |
 
 Start with this pair of bodies. It keeps the type and even the source of the

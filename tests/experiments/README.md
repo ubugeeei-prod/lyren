@@ -30,7 +30,7 @@ Run `tags`. [tags.lyr](tags.lyr) encodes item `i` as `3 * i + key` so operations
 | Keep the last item of each run | 0 | 286 | 286 |
 | Reverse the retained items | 201 | 159 | 360 |
 
-Output columns are length, base-3 input code (LSB first), sort, unstable sort, dedup, retain; length 2 code 0 exposes all three mutations (unstable sort reordered ties on 21 inputs, intentionally unconstrained). [edges.lyr](../full/vecs/edges.lyr) pins the [first-in-run rule](../../lyren/std/vec.md) using tens digits (`10, 20, 12` for `10, 11, 20, 21, 12, 13`).
+Output columns are length, base-3 input code (LSB first), sort, unstable sort, dedup, retain; length 2 code 0 exposes all three mutations (unstable sort reordered ties on 21 inputs, intentionally unconstrained). [edges.lyr](../stdlib/vecs/edges.lyr) pins the [first-in-run rule](../../lyren/std/vec.md) using tens digits (`10, 20, 12` for `10, 11, 20, 21, 12, 13`).
 
 ## [4072](https://github.com/lyren-lang/lyren/issues/4072) · Window validation
 

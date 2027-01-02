@@ -80,6 +80,10 @@ if "$choose" .config.lyr | tr ' ' '\n' | grep -Ex 'all|61|74|94'; then
     echo "Unexpected suite in the shared toolchain plan" >&2
     exit 1
 fi
+expect tests/compiler/darwin/autograd/accelerate.lyr darwin 70
+expect tests/compiler/darwin/linalg/metal.lyr darwin 70
+expect tests/compiler/wasm/commands/hello.lyr cli_tests library_tests 70
+expect tests/compiler/wasm/world/add.wit cli_tests library_tests
 expect tests/compiler/darwin/loaded.lyr darwin keys
 expect .x/tool_sizes.lyr sizes
 expect .x/tasks.lyr launcher

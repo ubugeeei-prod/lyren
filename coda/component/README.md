@@ -213,7 +213,7 @@ With `front`, the program leaves bytes `0..11` to the host (`next_coda` manages 
 
 With `ip-name-lookup`, `resolve(N, OP) -> i32` runs a state machine: `resolve(0, 0)` allocates `N`; `OP` feeds ≤ 254 name bytes; `256` starts lookup (returns `tcp_next` event or `0` if done); `257` returns count or negative error; `260+` reads 18 bytes/address (tag `0`=IPv4/`1`=IPv6, octets or LE pairs from byte 2); `258` cancels; `259` finishes ([lookup.wat](glue/lookup.wat), [resolve.coda](../../tests/compiler/coda/graph/modules/resolve.coda)).
 
-[events.wat](glue/events.wat) has the one waitable set and `tcp_next`. [talk.wat](glue/talk.wat) has the connections, [lookup.wat](glue/lookup.wat) the names and [hear.wat](glue/hear.wat) the input, and a component contains and imports only what its program calls. They share the private memory of [notes.wat](glue/notes.wat). [talk.wat](glue/talk.wat) streams payloads directly from/to program memory (included as a whole once any function for connections is called; used by [talk.coda](../../tests/compiler/coda/graph/modules/talk.coda) and [ipv6.lyr](../../tests/full/commands/ipv6.lyr)).
+[events.wat](glue/events.wat) has the one waitable set and `tcp_next`. [talk.wat](glue/talk.wat) has the connections, [lookup.wat](glue/lookup.wat) the names and [hear.wat](glue/hear.wat) the input, and a component contains and imports only what its program calls. They share the private memory of [notes.wat](glue/notes.wat). [talk.wat](glue/talk.wat) streams payloads directly from/to program memory (included as a whole once any function for connections is called; used by [talk.coda](../../tests/compiler/coda/graph/modules/talk.coda) and [ipv6.lyr](../../tests/compiler/wasm/commands/ipv6.lyr)).
 
 ## The input beside other waits
 

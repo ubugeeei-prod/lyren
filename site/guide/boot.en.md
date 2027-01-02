@@ -81,31 +81,31 @@ Continue to [Borrowed slices](/learn/native/). A one-character change to the gua
 
 Use the [weaker guard](/learn/native/#section-2) as a control. Checking `reject/frames.lyr` should give N30 at `xs[1]` and status 1. Its `main` simply returns zero. The driver checks the definition of `length` even though this entry never calls it. A successful run of the original binary tells you nothing about that rejected definition.
 
-Now compare [two evaluator reports](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L102-L115). For `wide.lyr`, N35 and status 2 mean the evaluator lacks support for the expression. For `budget.lyr`, N36 and status 3 mean it ran out of steps. In the latter case a smaller input can help you investigate. Reducing the number of steps cannot teach the evaluator a missing operation.
+Now compare [two evaluator reports](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L102-L115). For `wide.lyr`, N35 and status 2 mean the evaluator lacks support for the expression. For `budget.lyr`, N36 and status 3 mean it ran out of steps. In the latter case a smaller input can help you investigate. Reducing the number of steps cannot teach the evaluator a missing operation.
 
 ## Assemble a program from two files {#scale-unit}
 
-Use the driver you built to see whether a second file can use a small arithmetic library. At the end of [scale.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/scale.lyr), the declaration `let env.module := env.demo.scale` names the module. Back at the top, `{pub}` marks `double` as a name other files can use.
+Use the driver you built to see whether a second file can use a small arithmetic library. At the end of [scale.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/scale.lyr), the declaration `let env.module := env.demo.scale` names the module. Back at the top, `{pub}` marks `double` as a name other files can use.
 
-Split the first line of [uses.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/uses.lyr) into the module path `env.demo.scale` and the selection `(double)`. Match each part to its declaration. Then check that 21 in the call fits the argument type `u32` of `double`. You can now predict how far checking will get if you change just one of those three details.
+Split the first line of [uses.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/cli/uses.lyr) into the module path `env.demo.scale` and the selection `(double)`. Match each part to its declaration. Then check that 21 in the call fits the argument type `u32` of `double`. You can now predict how far checking will get if you change just one of those three details.
 
 ## Tell two programs with the same result apart {#scale-control}
 
-Using [the driver from earlier](#section-2), run `"$lyr" run tests/full/scale.lyr tests/full/uses.lyr` from the repository root. The first line says `twice` because `main` logs it. Then `double` adds 21 to 21, giving `value 42` on the next line. The [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L157-L162) omits the shared `tests/full/` prefix from the filenames.
+Using [the driver from earlier](#section-2), run `"$lyr" run tests/cli/scale.lyr tests/cli/uses.lyr` from the repository root. The first line says `twice` because `main` logs it. Then `double` adds 21 to 21, giving `value 42` on the next line. The [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L157-L162) omits the shared `tests/cli/` prefix from the filenames.
 
 Now substitute `steps.lyr` and `climb.lyr` from the same directory, in that order. Adding one to 40 twice also gives `value 42`. This time there is no `twice`. Keep the first line in any test that needs to distinguish these programs. The file `steps.lyr` omits the module declaration and takes the name `env.steps` from its filename.
 
 ## Remove one piece of import information at a time {#scale-import}
 
-First leave out the library with `"$lyr" run tests/full/uses.lyr`. The [missing import report](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L195-L200) records N31 and status 2. Even though `scale.lyr` sits in the same directory, the driver cannot locate it from `env.demo.scale`. Naming the file explicitly lets the driver use its closing declaration without moving the file.
+First leave out the library with `"$lyr" run tests/cli/uses.lyr`. The [missing import report](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L195-L200) records N31 and status 2. Even though `scale.lyr` sits in the same directory, the driver cannot locate it from `env.demo.scale`. Naming the file explicitly lets the driver use its closing declaration without moving the file.
 
-Next try `"$lyr" check tests/full/stray.lyr tests/full/scale.lyr`. This time the driver finds the module, but it exports no `triple`. Expect N30 at line 1, column 21 and status 1. Compare the requested name with the public declarations before looking for another file.
+Next try `"$lyr" check tests/cli/stray.lyr tests/cli/scale.lyr`. This time the driver finds the module, but it exports no `triple`. Expect N30 at line 1, column 21 and status 1. Compare the requested name with the public declarations before looking for another file.
 
 ## Exercise: find the file to repair {#scale-argument}
 
-The command `"$lyr" check tests/full/scale.lyr tests/full/misuse.lyr` also gives N30. Would adding a public name to the library help?
+The command `"$lyr" check tests/cli/scale.lyr tests/cli/misuse.lyr` also gives N30. Would adding a public name to the library help?
 
-The [diagnostic](https://github.com/lyren-lang/lyren/blob/main/tests/full/transcript.txt#L181-L185) points to `true` at line 5, column 18 of `misuse.lyr`. By now the checker knows the type of `double`. It needs a `u32` and received a `bool`. Replace the argument in the caller with 21 and the calculation will give 42. This file has no log statement, so running that version will produce no `twice`.
+The [diagnostic](https://github.com/lyren-lang/lyren/blob/main/tests/cli/transcript.txt#L181-L185) points to `true` at line 5, column 18 of `misuse.lyr`. By now the checker knows the type of `double`. It needs a `u32` and received a `bool`. Replace the argument in the caller with 21 and the calculation will give 42. This file has no log statement, so running that version will produce no `twice`.
 
 ## Build time and storage on Blacksmith {#blacksmith}
 

@@ -17,7 +17,7 @@ const root = resolve(import.meta.dirname, '../..')
 const manifest = 'lyren/.x/runner/shards.txt'
 const rules = 'lyren/.x/spec/rules.files'
 const issues = '.x/progress/issues.txt'
-const groups = 'tests/full/rules/groups.txt'
+const groups = 'tests/elaboration/rules/groups.txt'
 
 function assertEnded(file) {
   const pid = Number(readFileSync(file, 'utf8'))
@@ -272,7 +272,7 @@ wait
   await refuse(publish(groups, '../../..\n' + listed, 'test: leave the programs'),
     `Unexpected path at ${groups}:1`)
   restore(groups, listed)
-  const transcript = `tests/full/rules/${listed.split('\n')[0]}/transcript.txt`
+  const transcript = `tests/elaboration/rules/${listed.split('\n')[0]}/transcript.txt`
   const told = readFileSync(join(origin, transcript), 'utf8')
   for (const outside of ['$ exec ../../outside.lyr', 'value\0$ exec ../../outside.lyr']) {
     await refuse(publish(transcript, told + outside + '\n[0]\n',

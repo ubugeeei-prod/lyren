@@ -78,27 +78,27 @@ value ()
 - `take 9` of five items is all five, and `drop 9` is none. A range as `xs[0..n]` needs a
   proof or a guard for `n` instead.
 - What `at`, `first`, `last`, `take` and `drop` give keeps the array or the vec
-  [from changing](../../tests/full/slices/loan.lyr) as long as something uses it.
+  [from changing](../../tests/stdlib/slices/loan.lyr) as long as something uses it.
 - An array does not become a slice by itself. Write the range, as `team[0..3]`.
 
-[parts](../../tests/full/slices/parts.lyr) puts each question to every part of an array
+[parts](../../tests/stdlib/slices/parts.lyr) puts each question to every part of an array
 of six numbers and to a [list](list.md) of the same ones, and
-[looks](../../tests/full/slices/looks.lyr) shows where the functions stop. The
-[transcript](../../tests/full/slices/transcript.txt) has both as native programs.
+[looks](../../tests/stdlib/slices/looks.lyr) shows where the functions stop. The
+[transcript](../../tests/stdlib/slices/transcript.txt) has both as native programs.
 
 ## Reading a fixed header
 
 For a two-byte header, `take 2 xs` can still give one byte. Use
 `slice.take_exact 2 xs` to check once and pass the length to the reader.
-In [this extractor](../../tests/full/slices/exact.lyr) the pattern
+In [this extractor](../../tests/stdlib/slices/exact.lyr) the pattern
 `(header h)` binds a `slice u8 2`. Now `h[1]` is valid and
-[`h[2]` is rejected](../../tests/full/slices/exact_past.lyr).
+[`h[2]` is rejected](../../tests/stdlib/slices/exact_past.lyr).
 A plain match on `slice.split_exact 2 xs` also gives the remaining slice.
 An exact fit leaves an empty remainder. A cut at zero succeeds even on
 empty input and leaves the whole input as the remainder.
 
 Both operations borrow their input. They allocate no storage for elements
-and copy none. The [original loan](../../tests/full/slices/exact_loan.lyr)
+and copy none. The [original loan](../../tests/stdlib/slices/exact_loan.lyr)
 lasts while the result is in use. The size argument has type `nat`. A numeral
 gives the reader a fixed bound. A [named length](../elaborate/slices.md)
 can also be passed on, but it might be zero. A plain `u32` is not a type index.

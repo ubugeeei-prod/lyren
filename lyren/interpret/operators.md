@@ -172,7 +172,7 @@ it would turn -2^64 into "-0" in text read by the program. See the
 and count from its [record](numbers.lyr). Different signs or word counts
 decide the order without a walk. Otherwise both numbers have a word at
 every index it visits, so it can compare them from the highest down without
-extending either sign. The [comparison probe](../../tests/full/number_order.lyr)
+extending either sign. The [comparison probe](../../tests/cli/number_order.lyr)
 reaches the lowest word 3,000 times. With 4,000 comparisons it reaches
 `limit 6` instead. See the [measurements](../../.x/bench/number_order.md).
 

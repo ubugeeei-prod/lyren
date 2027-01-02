@@ -25,13 +25,13 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    Preserve the stage's syntax and explicit dependency boundaries.
    A public standard library module goes to
    [lyren/std](../../../lyren/std/modules.md), with a run and a
-   refused program in the [transcript](../../../tests/full/transcript.txt). A
+   refused program in the [transcript](../../../tests/cli/transcript.txt). A
    module with many runs gets a directory with a transcript of its own, as
-   [num](../../../tests/full/num/transcript.txt), and a line in
+   [num](../../../tests/stdlib/num/transcript.txt), and a line in
    [cli_tests.lyr](../../../.x/cli_tests.lyr).
    State its laws in chapter 43 and run them in a program such as
-   [option_laws.lyr](../../../tests/full/option_laws.lyr). It compares two
-   functions with the helpers of [laws.lyr](../../../tests/full/laws.lyr).
+   [option_laws.lyr](../../../tests/cli/option_laws.lyr). It compares two
+   functions with the helpers of [laws.lyr](../../../tests/cli/laws.lyr).
    The laws have to say what a function gives for each constructor of its
    input. Then try the other bodies that its type admits, one at a time, and
    see that a law fails for each. An `or_else` that never ran its function

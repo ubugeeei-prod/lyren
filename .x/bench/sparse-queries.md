@@ -77,7 +77,7 @@ changes with overlapping intervals are inconclusive.
 
 The largest change is for zero neighbors. Most positions are already
 zero, so a single bucket lookup usually returns the answer. Long runs of
-ones can still require a binary search. The [boundary checks](../../tests/full/succinct/sparse.lyr)
+ones can still require a binary search. The [boundary checks](../../tests/stdlib/succinct/sparse.lyr)
 exercise every position inside four runs of 256 ones.
 
 In the [other batches](succinct.md) with the same paired protocol, the

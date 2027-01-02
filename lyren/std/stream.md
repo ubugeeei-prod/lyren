@@ -29,7 +29,7 @@ accent and `日`. The first call to `next` consumes one byte and returns
 `pending`. The second consumes five bytes and reports the range `0..3`.
 The last call to `finish` gives `3..6`. Both ranges use absolute byte
 positions, including `start` and excluding `end`. The
-[editor example](../../tests/full/text/stream/selection.lyr) selects a
+[editor example](../../tests/stdlib/text/stream/selection.lyr) selects a
 glyph across a packet boundary and handles a cluster larger than 64 KiB.
 
 ## Errors
@@ -49,4 +49,4 @@ endings. Up to three unfinished octets and the absolute offset survive
 a packet boundary. For [graphemes](text.md#pulling-scalars-and-clusters), a start offset and
 one transition state also survive. A run of marks needs no extra storage.
 See [the chunking rules](../.x/spec/14-data.md#traversal-and-chunking)
-and [single-byte packets](../../tests/full/text/stream/chunks.lyr).
+and [single-byte packets](../../tests/stdlib/text/stream/chunks.lyr).

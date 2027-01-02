@@ -147,7 +147,7 @@ The message is `No derivative. grad: unsupported`, the reason and the name of th
 declaration. A comparison has no derivative, and neither has a rounded number. These give
 zero.
 
-The [CLI cases](../../tests/full/grad/transcript.txt) check the ways that refuse without
+The [CLI cases](../../tests/stdlib/grad/transcript.txt) check the ways that refuse without
 the filters, and the [suite of the filters](../../tests/compiler/coda/grad/README.md)
 checks the rest.
 

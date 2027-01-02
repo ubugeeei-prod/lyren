@@ -83,10 +83,10 @@ let counted : u32 -> fs.file_type -> str -> u32 :=
   | n _ _            -> n
 ```
 
-[tree.lyr](../../../tests/full/fs/tree.lyr) calls all of them on a small tree, and its
-[transcript](../../../tests/full/fs/transcript.txt) is the same on Linux and on macOS.
-[quiet.lyr](../../../tests/full/fs/quiet.lyr) makes a directory in a function that says
-it only reads, which is an effect error. [sources.lyr](../../../tests/full/fs/sources.lyr)
+[tree.lyr](../../../tests/fs/tree.lyr) calls all of them on a small tree, and its
+[transcript](../../../tests/fs/transcript.txt) is the same on Linux and on macOS.
+[quiet.lyr](../../../tests/fs/quiet.lyr) makes a directory in a function that says
+it only reads, which is an effect error. [sources.lyr](../../../tests/fs/sources.lyr)
 copies from a link, a directory, a pipe and devices.
 
 ## Names with their facts
@@ -125,8 +125,8 @@ let added : u64 -> str -> result fs.facts io_error -> u64 :=
 
 A walk over 100 directories with 10,000 files took 37 ms on an M2 Max, and 62 ms with a call for
 each entry. That is the best of 15 runs each on a busy machine, and a program in C took as
-long with the same calls. [survey.lyr](../../../tests/full/fs/survey.lyr)
-compares both ways, and [recorded records](../../../tests/full/fs/records.run) have the rare cases.
+long with the same calls. [survey.lyr](../../../tests/fs/survey.lyr)
+compares both ways, and [recorded records](../../../tests/fs/records.run) have the rare cases.
 
 ## Matching names
 
@@ -140,26 +140,26 @@ gives only `src/lib/c.lyr`. To find all three files use `fs.glob "**/*.lyr" "src
 - Each `/` starts another name. Only a matching directory can supply it. The search
   takes names from `read_dir`, which leaves out `.` and `..`. An empty part, as in
   `/lib`, `lib//a` or `lib/`, matches no name. Even after `**`, an empty part
-  [limits the search](../../../tests/full/fs/empty_parts.run) to the starting
+  [limits the search](../../../tests/fs/empty_parts.run) to the starting
   directory. Errors reading that directory still count. Names that start with a dot
   count too.
 - A whole part `**` takes any number of directories, even zero. At the end it takes
   at least one name, so `lib/**` gives everything below `lib` and leaves out `lib`
   itself. The two stars of `a**` stay within one name. These are the rules for
   [paths](../../bootstrap/text/README.md#patterns) in S0. Here `?` and brackets stay literal.
-- Each directory path is [read once](../../../tests/full/fs/once.run). For example,
+- Each directory path is [read once](../../../tests/fs/once.run). For example,
   `**/net/**/a.txt` finds `net/net/a.txt` once even though either `net` can match.
 - The last part can match a file, a directory or a link. The search skips links on
-  the way down. If the [kind is missing](../../../tests/full/fs/kinds.run), it asks
+  the way down. If the [kind is missing](../../../tests/fs/kinds.run), it asks
   `symlink_metadata`. The starting path follows links as `read_dir` does.
 - A trailing `/` on each child directory read requires a directory when it opens.
-  If a [file takes its place](../../../tests/full/fs/changed.run), the read fails.
+  If a [file takes its place](../../../tests/fs/changed.run), the read fails.
   A new link to another directory can still redirect a read between calls.
 - Each path is [`path.join`](path.md) of the name and its directory. The result owns
   the strings and sorts them by [`cmp.texts`](../modules.md#orders).
 - No matches give `ok` with an empty list. An error reading a directory or looking
-  up a kind [ends the search](../../../tests/full/fs/denied.run), even after a match.
-  Even a literal name [requires a read](../../../tests/full/fs/unread.lyr).
+  up a kind [ends the search](../../../tests/fs/denied.run), even after a match.
+  Even a literal name [requires a read](../../../tests/fs/unread.lyr).
 
 ## A file piece by piece
 
@@ -206,11 +206,11 @@ let each_part :
 ```
 
 The file closes when the function returns, even with an `err`, when it raises
-a failure and when its task is cancelled. The [recorded run](../../../tests/full/scan/cleanup.run)
+a failure and when its task is cancelled. The [recorded run](../../../tests/stdlib/scan/cleanup.run)
 checks that the close precedes the next open. The answer of `close_file` is
 discarded. The function has the file on loan, so the checker
-[refuses one that gives it back](../../../tests/full/scan/outlives.lyr).
-[closed.lyr](../../../tests/full/scan/closed.lyr) opens more files than a process may have
+[refuses one that gives it back](../../../tests/stdlib/scan/outlives.lyr).
+[closed.lyr](../../../tests/stdlib/scan/closed.lyr) opens more files than a process may have
 at once.
 
 - **A number is no proof.** `opened 5` stands for whatever file has that number, as with
@@ -273,7 +273,7 @@ reading changed. These are the best of 40 runs in virtual machines, and of 20 on
 So a program that reads a file once from front to back does well with `open`. `map_read` gives
 all bytes at once as `read_into` does, without the copy and without memory for it.
 
-[mapped.lyr](../../../tests/full/fs/mapped.lyr) asks for a file of each kind.
+[mapped.lyr](../../../tests/fs/mapped.lyr) asks for a file of each kind.
 
 ## What differs from Rust
 

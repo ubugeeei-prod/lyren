@@ -406,5 +406,5 @@ frames of each kind, gives texts and 6,000 bytes of a rule to `zlib.into` and
 `gzip.into` again, and has the size and the sum of the long frames. Python's `zlib` and
 `gzip` unpacked the same frames to the same data.
 
-The [transcript](../../../tests/full/compress/transcript.txt) runs the programs of this
+The [transcript](../../../tests/stdlib/compress/transcript.txt) runs the programs of this
 page with the evaluator and as native programs.

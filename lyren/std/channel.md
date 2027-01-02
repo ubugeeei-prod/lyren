@@ -18,7 +18,7 @@ let keeper : ref line -> ref (cell u32) -> () / async, net, alloc, state, diverg
     | _ -> ()
 ```
 
-[owner.lyr](../../tests/full/channel/owner.lyr) is the whole program, with one worker
+[owner.lyr](../../tests/stdlib/channel/owner.lyr) is the whole program, with one worker
 that owns the value and two that ask.
 
 | Function | What it does |
@@ -42,10 +42,10 @@ Both ends can send. The table describes native programs.
 - **A seal takes no space.** After `finish`, another `finish` succeeds but
   sending gives `err closed`. The reverse direction stays open.
 - **`open` owns both ends.** It closes the first and then the second before the
-  caller sees the outcome, as the [recorded run](../../tests/full/channel/cleanup.run)
+  caller sees the outcome, as the [recorded run](../../tests/stdlib/channel/cleanup.run)
   shows. `body` has them on loan and may
-  [give none of them away](../../tests/full/channel/returned.lyr). Use `pair` when the
-  caller needs to [keep an end](../../tests/full/channel/kept.lyr) or close it explicitly.
+  [give none of them away](../../tests/stdlib/channel/returned.lyr). Use `pair` when the
+  caller needs to [keep an end](../../tests/stdlib/channel/kept.lyr) or close it explicitly.
   The checker does not see whether a program uses an end of `pair` after its `close`.
   A function without a name writes the types of its inputs, as in
   `| (near : ref line) (far : ref line) -> ...`. What `body` gives has to be an owned
@@ -77,7 +77,7 @@ the sender starts again at byte zero. If a sender withdraws, the receiver
 waits for the next message. Neither withdrawal needs the peer to run.
 An `ask` interrupted after it sent its request leaves that request sent.
 
-The [native tests](../../tests/full/channel/transcript.txt) cover cancellation
+The [native tests](../../tests/stdlib/channel/transcript.txt) cover cancellation
 with a waiting peer, a full queue, an idle peer and a retry of a long transfer.
 A recorded host with ordinary descriptor numbers retains the legacy ten-digit
 framing for byte scripts. Those scripts cannot model these cancellation points.

@@ -262,7 +262,7 @@ What is left, in the order of what it costs:
   It had 32,760 until December 2026, and `regex` beside `text.scan` had more. A long unit goes
   [without what it does not name](../build/next.md#modules-and-files), and since step 13 a
   word counts there only where it can mean something of another module. So these two fit,
-  see [waits.lyr](../../tests/full/regex/waits.lyr), and so do `regex` and `hash_map`.
+  see [waits.lyr](../../tests/stdlib/regex/waits.lyr), and so do `regex` and `hash_map`.
 - **Long chains.** The checker reads a declaration where it is first used, at most 16 within
   one another. `lyr lint` wants each function below its first caller, so a module can have
   no longer chain of calls. A check in the order of the

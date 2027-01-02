@@ -16,7 +16,7 @@ module.exports = ({ test, example, full }) => {
       assert.equal(reply.written, Buffer.byteLength(expected))
     }
     for (const [source, file, project] of [
-      [page, 'tests/full/html/poll.lyr', 'frontend'],
+      [page, 'tests/stdlib/html/poll.lyr', 'frontend'],
       [server, 'lyren/examples/server/script.lyr', 'server'],
     ]) {
       assert.equal(source, read(file))

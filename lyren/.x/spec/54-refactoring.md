@@ -133,7 +133,7 @@ inspect private code, gain a new implicit assumption from linking or
 use a concrete specialization to strengthen an abstract callback.
 
 A producer can instead export a [decision](10-elaboration.md#decidable-guards-and-relation-laws)
-with a witness, or pass [a view of length two](../../../tests/full/slices/header.lyr)
+with a witness, or pass [a view of length two](../../../tests/stdlib/slices/header.lyr)
 to the reader. Both make the requirement explicit. A change from two
 bytes to one invalidates dependent callers even if `bool` and the ABI
 are unchanged. Weakening an exported guarantee must pass the
@@ -275,13 +275,13 @@ The current checker recognizes a single pure clause with stable inputs,
 a supported test or a chain of direct forwarding calls in the same
 checking unit. It can also follow a local name for the result.
 The [slice tests](../tests/types/slice/lengths.lyr)
-and [packet](../../../tests/full/slices/extracted.lyr) compare direct
-and extracted tests. The [negative control](../../../tests/full/refusals/guard_predicate.lyr)
+and [packet](../../../tests/stdlib/slices/extracted.lyr) compare direct
+and extracted tests. The [negative control](../../../tests/elaboration/refusals/guard_predicate.lyr)
 passes a predicate whose type promises only a Boolean. The
 [numeric cases](../tests/inference/numerals/locals.lyr) exercise concrete
 computations in helpers, constants and `main`. The [effect cases](../tests/effects/rows/named.lyr)
 compare aliases, handlers and an inferred clause. The
-[call diagnostics](../../../tests/full/refusals/callback/transcript.txt)
+[call diagnostics](../../../tests/elaboration/refusals/callback/transcript.txt)
 exercise individual missing effects. General exported implications,
 full contextual inference and the complete editor explanations above
 remain implementation work.

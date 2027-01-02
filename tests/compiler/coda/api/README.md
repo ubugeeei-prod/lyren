@@ -78,7 +78,7 @@ clear again.
 The engine knows nothing of components. The [WASI checks](../../../../.x/wasi_tests.lyr)
 validate three of these components with wasm-tools, read a world back and call functions
 of two in Wasmtime. What the command says about a wrong world is in its
-[transcript](../../../full/world/transcript.txt).
+[transcript](../../wasm/world/transcript.txt).
 
 ## Integers that are floats
 

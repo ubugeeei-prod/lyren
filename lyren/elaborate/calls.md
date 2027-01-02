@@ -116,7 +116,7 @@ beside a twin that is accepted.
 
 A clause value that writes a captured place may still ask an operation if it goes
 straight to an input of a declared function. In the
-[heap test](../../tests/full/testing/samples.lyr#L61-L66) the clause passed to
+[heap test](../../tests/stdlib/testing/samples.lyr#L61-L66) the clause passed to
 `vec.each` pops an item from `h` and calls `expect`, which may ask `missed`.
 The declared function must get all its arguments, and neither another input nor the
 result may have room for a function. So only `vec.each` can call the clause value here,
@@ -203,7 +203,7 @@ A program may give `force` a meaning of its own. A module that declares it has n
 one, and a declaration that binds it as a local keeps every use in it, as
 [this attack](../../tests/soundness/types/force_of_a_local.lyr) shows. The same holds for
 [a local with the name `lazy`](../../tests/soundness/types/lazy_of_a_local.lyr), which is
-no type. [Programs](../../tests/full/rules/evaluation/not_demanded.lyr) and
+no type. [Programs](../../tests/elaboration/rules/evaluation/not_demanded.lyr) and
 [RUN.PROG.316–317](../.x/tests/evaluation/programs/endings.lyr) show both sides.
 
 ## What is missing

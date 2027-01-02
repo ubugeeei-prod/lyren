@@ -76,7 +76,7 @@ value ()
   `parse` gives a path without a server. A program that lets a link through because
   it has no server refuses a `\` in the path too.
 - The parts live as long as the text. A function that returns the parts of a string of
-  its own [does not pass the checker](../../tests/full/net/url/expired.lyr). A program
+  its own [does not pass the checker](../../tests/stdlib/net/url/expired.lyr). A program
   that keeps them longer copies them.
 
 ## What is wrong with a text
@@ -168,8 +168,8 @@ g;x=1/../y     http://a/b/c/y
 the parts of parse t in their order, each with its sign, are t
 ```
 
-A [program](../../tests/full/net/url/url_laws.lyr) tries four laws on 15 texts.
-Among them: no part holds a sign that ends it. [Another one](../../tests/full/net/url/choices.lyr)
+A [program](../../tests/stdlib/net/url/url_laws.lyr) tries four laws on 15 texts.
+Among them: no part holds a sign that ends it. [Another one](../../tests/stdlib/net/url/choices.lyr)
 takes the user, the port, the query and the fragment as missing, empty and given, and
 tries all 81 ways.
 
@@ -177,36 +177,36 @@ tries all 81 ways.
 parse (join u) has a part exactly where u has one
 ```
 
-A [third one](../../tests/full/net/url/join_laws.lyr) tries six laws of `join` on 13
+A [third one](../../tests/stdlib/net/url/join_laws.lyr) tries six laws of `join` on 13
 texts and on 10 records that no text gives. A
-[path](../../tests/full/net/url/long.lyr) of 560,000 bytes shows that the time of
+[path](../../tests/stdlib/net/url/long.lyr) of 560,000 bytes shows that the time of
 `join` grows with the length. The
-[texts that `join` writes](../../tests/full/net/url/written.lyr) are those of the
+[texts that `join` writes](../../tests/stdlib/net/url/written.lyr) are those of the
 cases of the library in S0, and five for a port and a scheme from a user. Its 41
-[right and wrong texts](../../tests/full/net/url/verdicts.lyr) come from the tests of
+[right and wrong texts](../../tests/stdlib/net/url/verdicts.lyr) come from the tests of
 `net/url` of Go: `parse` takes the right ones, and `join` gives each of them back.
 
 ```text
 resolve p (parse r) = r, if r = resolve p l
 ```
 
-A [fourth one](../../tests/full/net/url/resolve_laws.lyr) tries eight laws of
+A [fourth one](../../tests/stdlib/net/url/resolve_laws.lyr) tries eight laws of
 `resolve` on 3 pages with 7 links each. The
-[links](../../tests/full/net/url/links.lyr) are the 41 examples of section 5.4 of the
+[links](../../tests/stdlib/net/url/links.lyr) are the 41 examples of section 5.4 of the
 RFC and 31 more. The library in S0 has 26 of them from the tests of `net/url` of Go.
 Python's `urljoin` gives the same text for each example of the RFC. A
-[link](../../tests/full/net/url/long_link.lyr) of 4,000,000 bytes with 160,000 pairs
+[link](../../tests/stdlib/net/url/long_link.lyr) of 4,000,000 bytes with 160,000 pairs
 of dots shows that the time of `resolve` grows with the length.
 
-The [cases](../../tests/full/net/url/cases.lyr) have the examples of the RFC, with all
+The [cases](../../tests/stdlib/net/url/cases.lyr) have the examples of the RFC, with all
 links of its section 5.4. The regular expression of its appendix B, run by Python, gives
 their parts. The texts that are wrong, with their offsets, include those of the
 [library in S0](../bootstrap/wire/README.md#urls). The
-[transcript](../../tests/full/net/url/transcript.txt) runs them with the evaluator
+[transcript](../../tests/stdlib/net/url/transcript.txt) runs them with the evaluator
 and as a native program, and ends with the errors for bytes in the place of a text and
 for parts that outlive their text.
 
-The [requests](../../tests/full/net/url/requests.lyr) are the 18 of the library in S0,
+The [requests](../../tests/stdlib/net/url/requests.lyr) are the 18 of the library in S0,
 which has the answers of `RequestURI` and `Host` of `net/url` of Go, 5 for an empty
 host and 7 for records that no text gives.
 
@@ -242,7 +242,7 @@ empty list. Names match exactly after decoding.
 
 Parsing an encoded list gives the original pairs, including repeated names and
 empty strings. Parsing and writing `a&&b=x%20y` gives `a=&b=x+y`. The
-[tests](../../tests/full/net/url/query.lyr) include the
+[tests](../../tests/stdlib/net/url/query.lyr) include the
 [S0 cases](../bootstrap/wire/url_spec.lyr). An S0 value can also hold invalid bytes directly.
 Here the result is text. Parsing and collecting values allocate and can fail with
 `oom`.

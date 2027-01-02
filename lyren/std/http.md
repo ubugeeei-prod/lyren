@@ -48,8 +48,8 @@ see /score
 no milk here
 ```
 
-[votes.lyr](../../tests/full/http/votes.lyr) is this program, and its whole answer
-stands in the [transcript](../../tests/full/http/transcript.txt).
+[votes.lyr](../../tests/stdlib/http/votes.lyr) is this program, and its whole answer
+stands in the [transcript](../../tests/stdlib/http/transcript.txt).
 
 ## Requests
 
@@ -64,11 +64,11 @@ The [segment extractor](../.x/spec/14-data.md#matching-path-segments)
 takes a `str` at this stage. It returns that view when nonempty and free
 of slashes. In `(get "/notes/${segment id}")`, the path above fails this
 test. With `(get "/notes/${id}")` it gives `id` the value `"a/b"`.
-A [directly constructed request](../../tests/full/text/captures/segment.lyr)
+A [directly constructed request](../../tests/stdlib/text/captures/segment.lyr)
 does not run the decoder again.
 
 For an unsigned decimal identifier, import `segment_u32` from `env.std.http`.
-This [handler](../../tests/full/http/parameters.lyr) can take a text and
+This [handler](../../tests/stdlib/http/parameters.lyr) can take a text and
 a number in the same path pattern.
 
 ```lyren full
@@ -93,7 +93,7 @@ first value of a name behind the `?`, and `field "Accept"` is a header field, wh
 may have any case. Both give an `option`.
 
 A handler can have no other effect than these two, room and `diverge`. One that writes a
-line is [refused](../../tests/full/http/impure.lyr).
+line is [refused](../../tests/stdlib/http/impure.lyr).
 
 ## Request cookies
 
@@ -118,7 +118,7 @@ The result is `some "Mio"`. Names are case-sensitive. An empty value gives
   each name and value. Quotes, plus signs and percent escapes stay literal.
 - A bare token has an empty name. Skip a pair if both halves are empty.
 - Repeated Cookie fields join in wire order with `; ` between them.
-  [Tests](../../tests/full/http/cookies.lyr) also check the comma between
+  [Tests](../../tests/stdlib/http/cookies.lyr) also check the comma between
   ordinary repeated fields.
 
 ## Replies
@@ -140,7 +140,7 @@ A state is a value, so a change makes a new one. A program without a state has t
 Behind a port the state can hold numbers, texts, tuples and records of them. A state with
 a list, a map or a box is `unsupported expression` when `serve` is compiled, since a
 [cell](../generate/README.md#not-yet) takes no new boxes there yet. In `play` and `talk`
-[such a program runs](../../tests/full/http/notes.lyr).
+[such a program runs](../../tests/stdlib/http/notes.lyr).
 
 ## What nobody has to write
 
@@ -165,8 +165,8 @@ what RFC 9112 leaves open is refused, and the connection closes:
 A reply cannot be split either. A text of a client in `moved` or `with_field` that holds
 a line end makes the reply 500, and so does a program that writes `Content-Length`,
 `Transfer-Encoding`, `Connection` or `Content-Type` itself.
-[attacks.lyr](../../tests/full/http/attacks.lyr) and
-[replies.lyr](../../tests/full/http/replies.lyr) try all of it.
+[attacks.lyr](../../tests/stdlib/http/attacks.lyr) and
+[replies.lyr](../../tests/stdlib/http/replies.lyr) try all of it.
 
 ## Which names it answers to
 
@@ -199,7 +199,7 @@ let app : request -> ref u32 -> reply u32 / alloc, fail oom :=
 
 Any other request gets 421, whatever its method. Capital letters count as small ones,
 and the port 80 may stand there or not. `serve` alone answers to every name.
-[hosts.lyr](../../tests/full/http/hosts.lyr) tries both functions.
+[hosts.lyr](../../tests/stdlib/http/hosts.lyr) tries both functions.
 
 ## Running it
 
@@ -263,8 +263,8 @@ $ wasmtime serve app.wasm
   others of the same component, as behind `serve`.
 - A host drops fields that belong to the connection, as `Keep-Alive`, and writes `Date`.
 
-[handled.lyr](../../tests/full/world/handled.lyr) is such a program, and
-[its client](../../tests/full/world/handled_client.lyr) holds the component to `talk`. What
+[handled.lyr](../../tests/compiler/wasm/world/handled.lyr) is such a program, and
+[its client](../../tests/compiler/wasm/world/handled_client.lyr) holds the component to `talk`. What
 surrounds the program is in
 [coda/component](../../coda/component/README.md#a-handler-of-wasihttp).
 

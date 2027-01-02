@@ -58,20 +58,20 @@ value ("#000000", "#ffffff", "no color")
 ## Evidence
 
 Python gave the expected lines: from the curve of IEC 61966-2-1 and the formula of
-WCAG 2 for [contrast.lyr](../../tests/full/color/contrast.lyr),
-[mixes.lyr](../../tests/full/color/mixes.lyr) and
-[curve.lyr](../../tests/full/color/curve.lyr), which goes through all 256 steps and
+WCAG 2 for [contrast.lyr](../../tests/stdlib/color/contrast.lyr),
+[mixes.lyr](../../tests/stdlib/color/mixes.lyr) and
+[curve.lyr](../../tests/stdlib/color/curve.lyr), which goes through all 256 steps and
 back and checks the bits of the formula, and from its module `colorsys` for
-[hues.lyr](../../tests/full/color/hues.lyr) and, in exact fractions,
-[turned.lyr](../../tests/full/color/turned.lyr).
-[texts.lyr](../../tests/full/color/texts.lyr) reads texts by the rule of CSS. For 5,000
-colors [laws.lyr](../../tests/full/color/laws.lyr) checks that each comes back from
+[hues.lyr](../../tests/stdlib/color/hues.lyr) and, in exact fractions,
+[turned.lyr](../../tests/stdlib/color/turned.lyr).
+[texts.lyr](../../tests/stdlib/color/texts.lyr) reads texts by the rule of CSS. For 5,000
+colors [laws.lyr](../../tests/stdlib/color/laws.lyr) checks that each comes back from
 its hue, saturation and lightness and from its text.
-[edges.lyr](../../tests/full/color/edges.lyr) checks that the texts of 1,497 colors
-read back as the same bytes. [spectrum.lyr](../../tests/full/color/spectrum.lyr)
+[edges.lyr](../../tests/stdlib/color/edges.lyr) checks that the texts of 1,497 colors
+read back as the same bytes. [spectrum.lyr](../../tests/stdlib/color/spectrum.lyr)
 pins six hashes of light, brightness, contrast, hue and mixing for every step,
 reproduced on the formula revision `c95903634`. The
-[transcript](../../tests/full/color/transcript.txt) runs the programs as native
+[transcript](../../tests/stdlib/color/transcript.txt) runs the programs as native
 programs and also runs `edges.lyr` and `texts.lyr` in the reference evaluator. The last
 program shows the error for light in the place of a color.
 

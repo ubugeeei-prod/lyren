@@ -9,7 +9,7 @@ Use `env.std.text.utf16` for positions in text or individual code units.
 
 ## A file with a byte order mark
 
-The [spreadsheet example](../../tests/full/encoding/utf16/sheet.lyr)
+The [spreadsheet example](../../tests/stdlib/encoding/utf16/sheet.lyr)
 reads a tab-separated file, swaps its columns and writes it back. It uses
 `csv.tab` so that the tab inside the quoted name stays part of the name.
 The original order travels with the decoded text.
@@ -51,7 +51,7 @@ starts its own character.
 
 Both decoders require whole units. An odd trailing byte gives `short_unit`.
 The file decoder still requires a mark and returns the detected order
-alongside the text. See [recovery cases](../../tests/full/encoding/utf16/lossy.lyr)
+alongside the text. See [recovery cases](../../tests/stdlib/encoding/utf16/lossy.lyr)
 and [the framing rule](../.x/spec/49-unicode.md#decoding-and-recovery).
 
 ## Streaming UTF-16
@@ -84,7 +84,7 @@ surrogate in lossy mode, `some 65533`. An empty chunk does not end the
 stream. Catch `stream.problem` from either operation. `bad (offset, flaw)`
 identifies the first error and `too_long` prevents the byte count from
 wrapping past the `u64` limit. The decoder allocates nothing.
-See the [split and retry examples](../../tests/full/encoding/utf16/stream.lyr).
+See the [split and retry examples](../../tests/stdlib/encoding/utf16/stream.lyr).
 
 ## Failures
 
@@ -104,8 +104,8 @@ scalar operation `read` needs no storage. After a failed `write` the vec
 retains its original length and contents, even when the last unit
 would only partly fit.
 
-The [replay](../../tests/full/encoding/utf16/transcript.txt) includes
-a [check of all 1,112,064 scalars](../../tests/full/encoding/utf16/every.lyr).
+The [replay](../../tests/stdlib/encoding/utf16/transcript.txt) includes
+a [check of all 1,112,064 scalars](../../tests/stdlib/encoding/utf16/every.lyr).
 It builds big-endian pages from the surrogate formula, checks the scalar
 sequence and verifies every byte in both orders. On a mismatch it returns
 the start of the first failing page plus one instead of the count.
@@ -123,7 +123,7 @@ The decoder checks two vectors for any bit outside the seven ASCII bits
 of each unit. A shuffle extracts the 16 even or odd bytes according to
 the order. A mixed block or short tail falls back to groups of four,
 then individual scalars, preserving error offsets. See the
-[lane checks](../../tests/full/encoding/utf16/blocks.lyr) and
+[lane checks](../../tests/stdlib/encoding/utf16/blocks.lyr) and
 [paired measurements](../../.x/bench/utf-transcode.md).
 
 ### Earlier four-unit decoder

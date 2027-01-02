@@ -90,13 +90,13 @@ A program that also uses [env.std.text](text.md) imports `testing.sample` and wr
   another. The report names the row, then what the body [notes](testing.md), then what it
   missed.
 - **Nested samples.** Each call keeps its own seed and row. In
-  [nested.lyr](../../tests/full/testing/nested.lyr) a second test runs between
+  [nested.lyr](../../tests/stdlib/testing/nested.lyr) a second test runs between
   two draws. The outer test still draws `1, 0, 3` and shrinks it to `1, 0, 2`.
   Only its note reaches the report.
 - **What gets smaller.** Up to eight numbers in a row go at once, and a search finds how
   small each one can be with the others as they are. Where that helps no more, a number
   gets smaller [together with a later one](#two-numbers-at-once).
-  In [cuts.lyr](../../tests/full/testing/cuts.lyr)
+  In [cuts.lyr](../../tests/stdlib/testing/cuts.lyr)
   leaving out the last two draws of `0, 1, 3` misses nothing. Leaving out the
   first two gives `3` and the body stops after one draw. After 5,000 runs
   the smallest row so far stands. The [remaining budget](testing/sample.lyr)
@@ -109,7 +109,7 @@ A program that also uses [env.std.text](text.md) imports `testing.sample` and wr
   always gives zero.
 - **The same each time.** A program draws the same samples in each run and on each
   machine, so a test that passed goes on to pass until the program changes.
-  Even a [draw that can only give zero](../../tests/full/testing/weights.lyr)
+  Even a [draw that can only give zero](../../tests/stdlib/testing/weights.lyr)
   takes one step in the sequence. Give
   `seeded` a number from [the system](random/README.md) for others. The report of a
   miss names that seed, as in `sample 12 of 1000 with seed 7`, and `seeded 7` in the test
@@ -126,13 +126,13 @@ A program that also uses [env.std.text](text.md) imports `testing.sample` and wr
 - **No proof.** That 1,000 samples passed says nothing about the next one. A
   [proof](../.x/spec/09-types.md#propositions-and-equality) does.
 
-[division.lyr](../../tests/full/testing/division.lyr) tests [large integers](big.md),
-[samples.lyr](../../tests/full/testing/samples.lyr) tests [base64](encoding.md),
+[division.lyr](../../tests/stdlib/testing/division.lyr) tests [large integers](big.md),
+[samples.lyr](../../tests/stdlib/testing/samples.lyr) tests [base64](encoding.md),
 the [heap](heap.md) and the [deque](deque.md), and
-[ranges.lyr](../../tests/full/testing/ranges.lyr) tests the draws.
-[smaller.lyr](../../tests/full/testing/smaller.lyr) misses something in each case,
-and the [transcript](../../tests/full/testing/transcript.txt) shows the smallest samples.
-[draws.lyr](../../tests/full/testing/draws.lyr) tests `repeat` and `text`.
+[ranges.lyr](../../tests/stdlib/testing/ranges.lyr) tests the draws.
+[smaller.lyr](../../tests/stdlib/testing/smaller.lyr) misses something in each case,
+and the [transcript](../../tests/stdlib/testing/transcript.txt) shows the smallest samples.
+[draws.lyr](../../tests/stdlib/testing/draws.lyr) tests `repeat` and `text`.
 
 ## Two numbers at once
 
@@ -148,7 +148,7 @@ search makes a number smaller and tries three things with a later one:
 
 The later one gets as small as it can be in the next round. A row that comes first in the
 order of rows is not always the one with the smaller numbers.
-[pairs.lyr](../../tests/full/testing/pairs.lyr) runs these bodies with `exhaustive`,
+[pairs.lyr](../../tests/stdlib/testing/pairs.lyr) runs these bodies with `exhaustive`,
 too, and its first row that misses something is the one that `each` ends with.
 
 - The later number is one of the eight behind the first one. Equal numbers with more
@@ -159,7 +159,7 @@ too, and its first row that misses something is the one that `each` ends with.
 ## Every row
 
 Use the same body with `exhaustive` as with `each`. The
-[deque test](../../tests/full/testing/samples.lyr) samples long runs against
+[deque test](../../tests/stdlib/testing/samples.lyr) samples long runs against
 a vec and checks all runs of up to four steps. Each step can push or pop
 at either end. With the empty run, that gives 1 + 4 + 16 + 64 + 256 = 341 rows.
 
@@ -176,15 +176,15 @@ next. The bound and the number of draws can depend on earlier answers. For
 example, drawing `a` with `index 3` and then drawing `index (a + 1)` gives
 `0,0`, `1,0`, `1,1`, `2,0`, `2,1` and `2,2`. Weights affect sampling only.
 
-The [heap test](../../tests/full/testing/heap.lyr) uses two counters to
+The [heap test](../../tests/stdlib/testing/heap.lyr) uses two counters to
 predict what the next pop gives, even after pushing a key twice. A step
 pushes zero, pushes one or pops. With up to four steps that gives 121 rows.
 The same body runs for 32 steps under a fixed seed.
 
-The [order test](../../tests/full/testing/orders.lyr) counts the rows
+The [order test](../../tests/stdlib/testing/orders.lyr) counts the rows
 under each earlier answer to predict the position of the current row. It
 also starts a second search between two draws. The
-[tally test](../../tests/full/testing/tally.lyr) uses a branch that
+[tally test](../../tests/stdlib/testing/tally.lyr) uses a branch that
 depends on the data. A witness can always be added, but only a non-empty
 group can lose one. For each of four neighbouring classes and three kinds
 of witness, each starting count is zero, one or two. All 27 triples allow
@@ -202,7 +202,7 @@ four counts as a fresh tally.
   when the body returns. Each run must terminate on its own.
 
 See the [laws](../.x/spec/46-library-laws.md#samples-that-a-test-draws) and
-the [failure reports](../../tests/full/testing/transcript.txt).
+the [failure reports](../../tests/stdlib/testing/transcript.txt).
 
 ## Not yet
 

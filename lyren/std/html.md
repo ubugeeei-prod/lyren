@@ -271,9 +271,9 @@ server with more pages. It answers to every name, see
   CSS. It can add rules and load pictures from anywhere, so a text from outside never
   belongs there.
 
-[attacks.lyr](../../tests/full/html/attacks.lyr) puts hostile texts into each of
+[attacks.lyr](../../tests/stdlib/html/attacks.lyr) puts hostile texts into each of
 these places and compares the shape of the page with that of a harmless one.
-[laws.lyr](../../tests/full/html/laws.lyr) checks these laws for 1,331 texts:
+[laws.lyr](../../tests/stdlib/html/laws.lyr) checks these laws for 1,331 texts:
 
 - `seen (render (text s))` is `s`.
 - The markup of two parts is that of the first and then that of the second.
@@ -281,7 +281,7 @@ these places and compares the shape of the page with that of a harmless one.
 - `seen` of a text in a template is that text, and an attribute in a template has the
   same markup as in a block.
 
-[template.lyr](../../tests/full/html/template.lyr) has a case for each place of a hole.
+[template.lyr](../../tests/stdlib/html/template.lyr) has a case for each place of a hole.
 
 ## Why a page is a block and no tree
 

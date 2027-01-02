@@ -30,8 +30,8 @@ let plug : mut hooks -> code.entry ms_x64 u32 u32 -> () / state :=
 
 The step `slots.own := callback` there is a type error, since `entry ms_x64 u32 u32` is
 another type than `entry sysv64 u32 u32`. The programs of
-[the same](../../tests/full/rules/memory/same_convention.lyr) and
-[another convention](../../tests/full/rules/memory/other_convention.lyr) show both.
+[the same](../../tests/elaboration/rules/memory/same_convention.lyr) and
+[another convention](../../tests/elaboration/rules/memory/other_convention.lyr) show both.
 
 | Function | Answer |
 | --- | --- |

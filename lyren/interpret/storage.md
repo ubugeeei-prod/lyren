@@ -96,13 +96,13 @@ A box is a level of a value, and a value has at most 16, as
 
 - **Fixed storage.** [vec_storage.lyr](vec_storage.lyr) gives `fixed` the
   ordinary slots with their element type and capacity, without a provider.
-  The capacity counts slots even for [unit](../../tests/full/vecs/storage/units.lyr).
+  The capacity counts slots even for [unit](../../tests/stdlib/vecs/storage/units.lyr).
   `try_push` and `write` return the element on refusal. Neither grows a buffer.
 - **Private writes.** A tail holds the slots and a private end, initially the
   published length. The row table can grow while that length stays put.
   Only `finish` publishes the private end. An unfinished tail drops what it
   wrote, the last element first, and leaves the rows free for reuse. See
-  [rollback through propagation](../../tests/full/vecs/storage/rollback.lyr).
+  [rollback through propagation](../../tests/stdlib/vecs/storage/rollback.lyr).
 - **Reservation.** `reserve` checks the slot count and byte extent before
   requesting storage. A zero stride needs no provider. For the first growth
   write the element type on the vec or its parameter. An inferred stride of
@@ -135,7 +135,7 @@ A box is a level of a value, and a value has at most 16, as
   [vec_turns.lyr](vec_turns.lyr), run their numbers first. A turn reverses both
   parts and then all of it, a step for each trade. A pour asks for the slots of all
   elements at once and moves them one after another. Neither drops anything. `ys` may
-  be [fixed](../../tests/full/vecs/storage/pours.lyr) and keeps its slots.
+  be [fixed](../../tests/stdlib/vecs/storage/pours.lyr) and keeps its slots.
 - **Views.** `vec.view xs` and `xs[a..b]` are slices of the elements where they lie.
   They copy and drop nothing, and a range that nothing proves raises `bounds` first.
 - **Access.** `xs[i]` compares the index with the length and raises the failure

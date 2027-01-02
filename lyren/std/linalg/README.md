@@ -30,7 +30,7 @@ The portable kernel selects strides once and accumulates two rows by four
 columns at a time. One row uses four sums, and a single column can be computed
 as a row of the transposed product. It preserves the order of the dot product
 and rounds the multiplication and addition separately. The
-[scalar comparison](../../../tests/full/linalg/products.lyr) checks the
+[scalar comparison](../../../tests/stdlib/linalg/products.lyr) checks the
 portable and SIMD kernels on 24,000 cases. These cover dimensions from 0 to
 9, additional output widths from 14 to 23, all four transpose pairs and three
 beta values.
@@ -129,7 +129,7 @@ trains with either.
 `commands.encode` writes a list as words, eleven per command. It is all that
 the Metal adapter gets, so an adapter for another GPU can start from the same
 words. The [host](host.lyr) gives the expected results. To check an adapter,
-run the cases of [metal.lyr](../../../tests/next/linalg/metal.lyr) on it.
+run the cases of [metal.lyr](../../../tests/compiler/darwin/linalg/metal.lyr) on it.
 
 | Word | Holds |
 | ---: | --- |
@@ -187,11 +187,11 @@ them. It compiles the adapters and links only the ones that the program calls.
 ```sh
 lyr=$(cat .work/boot-path)
 export LYREN_LD="$PWD/lyren/std/linalg/darwin/ld.sh"
-"$lyr" exec --native tests/next/linalg/accelerate.lyr
+"$lyr" exec --native tests/compiler/darwin/linalg/accelerate.lyr
 # value ok (true, 0)
-"$lyr" exec --native tests/next/linalg/metal.lyr
+"$lyr" exec --native tests/compiler/darwin/linalg/metal.lyr
 # value ok (true, 0)
-"$lyr" exec --native tests/next/autograd/metal.lyr
+"$lyr" exec --native tests/compiler/darwin/autograd/metal.lyr
 # value ok (true, true)
 "$lyr" test //std/linalg:spec
 ```

@@ -49,27 +49,27 @@ These laws hold for every finite number:
 huge ones. It suits a test whose rounding is known. For a measured value compare
 the difference with what the measurement allows.
 
-Three programs show it: the [edges](../../tests/full/floats/float_edges.lyr) of `f64`,
-the [scales, steps and conversions](../../tests/full/floats/float_moves.lyr), both
-against Python's `math` module, and the [laws](../../tests/full/floats/float_laws.lyr) on
-2,000 numbers each. [shown_many.lyr](../../tests/full/floats/shown_many.lyr) writes
+Three programs show it: the [edges](../../tests/elaboration/floats/float_edges.lyr) of `f64`,
+the [scales, steps and conversions](../../tests/elaboration/floats/float_moves.lyr), both
+against Python's `math` module, and the [laws](../../tests/elaboration/floats/float_laws.lyr) on
+2,000 numbers each. [shown_many.lyr](../../tests/elaboration/floats/shown_many.lyr) writes
 150,000 numbers with the digits that Node gives them.
-[float_of_i64.lyr](../../tests/full/floats/float_of_i64.lyr) checks numbers near
+[float_of_i64.lyr](../../tests/elaboration/floats/float_of_i64.lyr) checks numbers near
 powers of two and halfway between consecutive floats. Two other conversions and
 Python's `float` give the same bits for all 2,118 inputs.
 
-Three more try `f64.parse`. [float_parse.lyr](../../tests/full/floats/float_parse.lyr)
+Three more try `f64.parse`. [float_parse.lyr](../../tests/elaboration/floats/float_parse.lyr)
 reads a text for each way to a number, and Python's `float` gives the same bits.
-[float_drawn.lyr](../../tests/full/floats/float_drawn.lyr) holds 15,000 drawn texts
+[float_drawn.lyr](../../tests/elaboration/floats/float_drawn.lyr) holds 15,000 drawn texts
 against the path that reads every digit with whole numbers of many words, and
-[float_table.lyr](../../tests/full/floats/float_table.lyr) rebuilds the powers of
+[float_table.lyr](../../tests/elaboration/floats/float_table.lyr) rebuilds the powers of
 five that the faster path multiplies with. The
-[transcript](../../tests/full/floats/transcript.txt) runs all of them as native
+[transcript](../../tests/elaboration/floats/transcript.txt) runs all of them as native
 programs, and `float_parse.lyr` in the evaluator too.
 
 ## Unsigned counts
 
-Use `f64.of_u64` to report a [counter](../../tests/full/floats/counters.lyr)
+Use `f64.of_u64` to report a [counter](../../tests/elaboration/floats/counters.lyr)
 even after it passes the greatest signed integer. The conversion rounds
 once to nearest, with ties to even. It puts the two halves above powers
 of two and removes the offsets exactly before adding them.
@@ -88,4 +88,4 @@ to recover the trailing zeros of the whole number.
 
 For [larger integers](big.md), `big.near` takes the leading 64 bits.
 Any set bit below that word sets its last bit, so a discarded digit
-can still [break a tie](../../tests/full/num/big/word_rounding.lyr).
+can still [break a tie](../../tests/stdlib/num/big/word_rounding.lyr).

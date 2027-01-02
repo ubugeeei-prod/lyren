@@ -133,14 +133,14 @@ the monotonic clock and waits until the resulting deadline.
 
 [A future](suspension.md#futures-without-a-state) runs directly at its `await`.
 [providers.lyr](providers.lyr) can also run
-[`with scope (spawn (future work)).await`](../../tests/full/commands/rest.lyr) when
+[`with scope (spawn (future work)).await`](../../tests/compiler/wasm/commands/rest.lyr) when
 the immediate wait is the whole scope. With a
-[worker count](../../tests/full/commands/numbered.lyr), it evaluates that
+[worker count](../../tests/compiler/wasm/commands/numbered.lyr), it evaluates that
 expression first and skips the child if control leaves the scope. More work
 in the scope waits [in rounds](#rounds).
 
-For an immediate [join](../../tests/full/commands/batches.lyr) or a
-[race of two or more timers](../../tests/full/commands/deadlines.lyr),
+For an immediate [join](../../tests/compiler/wasm/commands/batches.lyr) or a
+[race of two or more timers](../../tests/compiler/wasm/commands/deadlines.lyr),
 [timers.lyr](timers.lyr) computes all deadlines before waiting. Each child starts
 with a single delay. It can then print literal text and return an integer or unit.
 A pair can also return an `ok` containing one.
@@ -155,13 +155,13 @@ After each wake the command reads the clock again. If no timer is ready it
 waits for the time left until the earliest deadline. A `race` runs only the
 remaining steps of the first ready child in argument order. A `join` runs each
 ready batch in argument order and returns the results in argument order.
-[Pairs](../../tests/full/commands/paired.lyr) have two direct paths. A larger
+[Pairs](../../tests/compiler/wasm/commands/paired.lyr) have two direct paths. A larger
 join carries the previous clock sample and completed results around a loop.
 Each child runs once, on the first sample that reaches its deadline.
 
 Stored tasks and a second suspension in a child wait [in rounds](#rounds).
 
-For a [`spread` of equal delays](../../tests/full/commands/timers.lyr), starts and
+For a [`spread` of equal delays](../../tests/compiler/wasm/commands/timers.lyr), starts and
 deadlines have the same order. [spread.lyr](spread.lyr) keeps one deadline per
 active lane in the loop's arguments. After the oldest timer fires, the command
 finishes that job and starts the next one in the freed slot. Time spent writing
@@ -207,9 +207,9 @@ So any nesting of `join`, `race` and scopes works, with timers, connections and 
 beside each other. A file comes [in pieces](files.md#beside-other-tasks), one in each turn of
 its task. In a component its [stream](flowing_files.lyr) registers with `file_wait`, so the
 rounds of a program with such a read end in `tcp_next`.
-[twice.lyr](../../tests/full/commands/twice.lyr) waits twice in each child.
-[sends.lyr](../../tests/full/commands/sends.lyr) and
-[talks.lyr](../../tests/full/commands/talks.lyr) serve and call in one program:
+[twice.lyr](../../tests/compiler/wasm/commands/twice.lyr) waits twice in each child.
+[sends.lyr](../../tests/compiler/wasm/commands/sends.lyr) and
+[talks.lyr](../../tests/compiler/wasm/commands/talks.lyr) serve and call in one program:
 
 | Program | WASI | Generator | Rounds |
 | --- | --- | ---: | ---: |
@@ -230,9 +230,9 @@ A component can open a TCP listener, read its port and close it. The command
 [parses the address](socket_address.lyr) before passing it by value to
 [`wasi_sockets`](../../coda/component/README.md#connections-of-wasi-03). The deferred
 `drop_peer` runs on both return and failure. Both WASI 0.2 and 0.3 supply these
-imports. See [ports.lyr](../../tests/full/commands/ports.lyr).
+imports. See [ports.lyr](../../tests/compiler/wasm/commands/ports.lyr).
 
-A single task can [accept or connect](../../tests/full/commands/peers.lyr).
+A single task can [accept or connect](../../tests/compiler/wasm/commands/peers.lyr).
 If an operation would block, [sockets.lyr](sockets.lyr) registers a wait,
 sleeps only if the host returns an event number and retries. A failed
 connect closes its handle in the host. A successful one lends the stream
@@ -245,7 +245,7 @@ of them get the [lookup](#names-of-hosts).
 The same loop waits for bytes or room to send. [A read](files.lyr) reserves
 space for up to 262,144 bytes before calling the host. A failed reservation
 leaves the input alone. The [library](../std/net/tcp.lyr) retries short
-writes. See [octets.lyr](../../tests/full/commands/octets.lyr).
+writes. See [octets.lyr](../../tests/compiler/wasm/commands/octets.lyr).
 
 [Two immediate children](socket_tasks.lyr) can join calls of `accept` and
 `connect`. Each starts with the checked request of the library, then
@@ -254,10 +254,10 @@ waiting. The order of the results stays that of the children.
 
 A socket call can also race a timer on its right. If the timer wins, the
 command calls `tcp_forget` before the timer continues. This leaves a listener
-available for the [next call](../../tests/full/commands/meeting.lyr).
+available for the [next call](../../tests/compiler/wasm/commands/meeting.lyr).
 These forms take a local listener or a literal address and a port, and a
 pure named callback returning `u32`. Callbacks that suspend again, as in
-[talks.lyr](../../tests/full/commands/talks.lyr), wait [in rounds](#rounds).
+[talks.lyr](../../tests/compiler/wasm/commands/talks.lyr), wait [in rounds](#rounds).
 
 ## Names of hosts
 
@@ -266,7 +266,7 @@ pure named callback returning `u32`. Callbacks that suspend again, as in
 other name goes to `resolve` of [`wasi_sockets`](../../coda/component/README.md#connections-of-wasi-03),
 which looks it up behind an event of `tcp_next`. Each round keeps the event that ended it,
 and the task with that event goes on. A cancellation gives the lookup back to the host.
-See [finds.lyr](../../tests/full/commands/finds.lyr) for lookups without the permission of
+See [finds.lyr](../../tests/compiler/wasm/commands/finds.lyr) for lookups without the permission of
 the host, and [names.lyr](names.lyr) for the loop around both ways.
 
 ## Functions that can fail

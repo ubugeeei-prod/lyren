@@ -19,14 +19,14 @@ remaining source, [fill the vec](iter.md#filling-the-free-slots) instead.
 Both execution modes run the named imports of `fixed`, `try_push`, `pop`,
 `view`, `push`, `reserve`, `spare`, `write`, `put` and `finish`. See the
 [element and ownership rules](../elaborate/vecs.md#fixed-storage-and-tail-guards),
-[fixed slots](../../tests/full/vecs/storage/published.lyr),
-[members](../../tests/full/vecs/storage/members.lyr),
-[elements](../../tests/full/vecs/storage/elements.lyr),
-[ranges](../../tests/full/vecs/storage/ranges.lyr),
-[pours](../../tests/full/vecs/storage/pours.lyr) and
-[loans in place](../../tests/full/vecs/storage/loans.lyr) of a fixed vec,
-[moving a tail](../../tests/full/vecs/storage/moved.lyr) and
-[two writes after reservation](../../tests/full/vecs/storage/reserved.lyr).
+[fixed slots](../../tests/stdlib/vecs/storage/published.lyr),
+[members](../../tests/stdlib/vecs/storage/members.lyr),
+[elements](../../tests/stdlib/vecs/storage/elements.lyr),
+[ranges](../../tests/stdlib/vecs/storage/ranges.lyr),
+[pours](../../tests/stdlib/vecs/storage/pours.lyr) and
+[loans in place](../../tests/stdlib/vecs/storage/loans.lyr) of a fixed vec,
+[moving a tail](../../tests/stdlib/vecs/storage/moved.lyr) and
+[two writes after reservation](../../tests/stdlib/vecs/storage/reserved.lyr).
 Write the element type when reserving before the first insertion.
 
 ```text
@@ -125,8 +125,8 @@ value ()
   the vec keeps the one that it has. To give back all free slots write `vec.shrink 0 xs`. Items move, so no item is copied but the one of `fill`, and one
   that a function throws out is dropped at once. Otherwise a vec keeps its capacity. Where the
   provider refuses, all but `insert` fail with `oom`, and each
-  [vec has what it had](../../tests/full/vecs/moves.lyr). If `make` fails, the
-  items that it gave before stay. In [grow.lyr](../../tests/full/vecs/grow.lyr)
+  [vec has what it had](../../tests/stdlib/vecs/moves.lyr). If `make` fails, the
+  items that it gave before stay. In [grow.lyr](../../tests/stdlib/vecs/grow.lyr)
   both failures give `oom` on the fifth item. The provider leaves the vec empty and a
   failing `make` leaves four items.
 - Nothing stops the program. A place behind the last item gives `none` or changes
@@ -148,7 +148,7 @@ to find the boundary. If an item stands there, both searches compare it again
 for equality.
 `insert` and `remove` move each item behind the place by one, all in one step of the
 [prelude](../elaborate/vecs.md), `vec.turn`. `swap_remove` moves one item. For the
-sorts, [steps](../../tests/full/vecs/steps.lyr) counts how often 2,000 items are
+sorts, [steps](../../tests/stdlib/vecs/steps.lyr) counts how often 2,000 items are
 compared. No sort can always do with less than 19,053 comparisons.
 
 | Items | `sort` | `sort_unstable` |
@@ -170,7 +170,7 @@ compared. No sort can always do with less than 19,053 comparisons.
   depend on [guessing the answer](../../.x/bench/containers.md#a-partition-without-a-guess).
   Where nothing is less than the pivot, a second scan gathers the items equal to it.
   They are in place then.
-  [An interrupted partition](../../tests/full/vecs/interrupted.lyr) checks
+  [An interrupted partition](../../tests/stdlib/vecs/interrupted.lyr) checks
   the order of comparisons on boxes. With 60 as pivot, 20, 50, 40 and 30 gather
   behind it. The comparison with 10 fails, so 10 and the two boxes behind it stay
   where they were.
@@ -184,11 +184,11 @@ compared. No sort can always do with less than 19,053 comparisons.
   while scanning the right run for items strictly before it. Both loans end
   before the turn. Each scan takes up to two steps per call, testing the
   next item only when the first comparison says to continue. The
-  [two scans](../../tests/full/vecs/storage/scans.lyr) each fail on
+  [two scans](../../tests/stdlib/vecs/storage/scans.lyr) each fail on
   the second comparison with the same four boxes still waiting to turn.
-  [Interrupted sorts](../../tests/full/vecs/interrupted.lyr) show which boxes
+  [Interrupted sorts](../../tests/stdlib/vecs/interrupted.lyr) show which boxes
   have moved when a comparison fails and how a second sort orders ties.
-  [A run of ties](../../tests/full/vecs/storage/ties.lyr) stops the
+  [A run of ties](../../tests/stdlib/vecs/storage/ties.lyr) stops the
   left scan on the third tie. The last box stays at 63 after two turns and
   moves to 10 on retry, behind all ten earlier boxes of its key.
   Sorting in place moves items more often than merging into a second vec would.
@@ -197,28 +197,28 @@ compared. No sort can always do with less than 19,053 comparisons.
   halves its range twice in a round, and `retain` and `dedup` move no item before the
   first one that goes. `dedup` compares each new item with the last one kept.
   When a new run starts, the item goes just behind that one before the next
-  comparison. An [interrupted comparison](../../tests/full/vecs/interrupted.lyr)
+  comparison. An [interrupted comparison](../../tests/stdlib/vecs/interrupted.lyr)
   shows the swaps so far with all boxes still present. Only the final
   truncation drops the others. See the
   [measurements](../../.x/bench/containers.md#adjacent-runs).
 
-The lines of twelve [walks](../../tests/full/vecs/walks.lyr), each of forty changes,
-come from Python's lists. [Orders](../../tests/full/vecs/orders.lyr) runs both sorts
+The lines of twelve [walks](../../tests/stdlib/vecs/walks.lyr), each of forty changes,
+come from Python's lists. [Orders](../../tests/stdlib/vecs/orders.lyr) runs both sorts
 on each length from 0 to 60 and checks that `sort` keeps equal items in their order,
-[laws](../../tests/full/vecs/laws.lyr) and
-[moves](../../tests/full/vecs/moves.lyr) run what
+[laws](../../tests/stdlib/vecs/laws.lyr) and
+[moves](../../tests/stdlib/vecs/moves.lyr) run what
 [chapter 46](../.x/spec/46-library-laws.md#items-in-place) says about them,
-[edges](../../tests/full/vecs/edges.lyr) calls the functions on no item and on one,
-[parts](../../tests/full/vecs/parts.lyr) runs what it says about slices and `grow`,
-[fill](../../tests/full/vecs/fill.lyr) compares each clause of `fill` with `grow`,
-[owned](../../tests/full/vecs/owned.lyr) has items with a name and a box, and
-[rows](../../tests/full/vecs/rows.lyr) has vecs as items.
-[Shapes](../../tests/full/vecs/shapes.lyr) runs both sorts and a search on seven
+[edges](../../tests/stdlib/vecs/edges.lyr) calls the functions on no item and on one,
+[parts](../../tests/stdlib/vecs/parts.lyr) runs what it says about slices and `grow`,
+[fill](../../tests/stdlib/vecs/fill.lyr) compares each clause of `fill` with `grow`,
+[owned](../../tests/stdlib/vecs/owned.lyr) has items with a name and a box, and
+[rows](../../tests/stdlib/vecs/rows.lyr) has vecs as items.
+[Shapes](../../tests/stdlib/vecs/shapes.lyr) runs both sorts and a search on seven
 orders of the items, as all alike or up and down, at 17 lengths up to 4,099, and
-[heavy](../../tests/full/vecs/heavy.lyr) on 700 items with a name and a box and on
+[heavy](../../tests/stdlib/vecs/heavy.lyr) on 700 items with a name and a box and on
 600 vecs, which are long enough for `sort` to merge. The
-[transcript](../../tests/full/vecs/transcript.txt) runs them as native programs and
-shows the error for an [order of another type](../../tests/full/vecs/mixed.lyr).
+[transcript](../../tests/stdlib/vecs/transcript.txt) runs them as native programs and
+shows the error for an [order of another type](../../tests/stdlib/vecs/mixed.lyr).
 
 ## Finding the first equal item
 
@@ -226,7 +226,7 @@ The [Counting 2 solution](https://atcoder.jp/contests/ABC231/editorial/3085)
 keeps the middle as a possible answer on equality. The
 [Counting Haybales solution](https://usaco.org/current/data/sol_haybales_silver_dec16.html)
 counts through the equal keys instead. That difference matters for duplicates.
-The [search tests](../../tests/full/vecs/search.lyr) count groups of three
+The [search tests](../../tests/stdlib/vecs/search.lyr) count groups of three
 directly at lengths just below, at and above powers of two through 1,024.
 
 The order takes loans and can log or fail. The test shows which of the three
@@ -254,7 +254,7 @@ one warmup pair, 15 pairs for the original input and five for the three keys.
 
 The loop borrows a slice once and carries the start and count of the remaining
 items. It still probes the upper midpoint and finally checks the candidate for
-equality. For example, in the 17-item [test](../../tests/full/vecs/search.lyr)
+equality. For example, in the 17-item [test](../../tests/stdlib/vecs/search.lyr)
 the gap query compares indices 8, 13, 11, 12 and 12. The last comparison is
 observable. Another query fails on the third comparison, at index 6.
 
@@ -281,7 +281,7 @@ Use `vec.search_pure order x xs` for unpredictable queries with a cheap, pure
 order. Its order has type `ref a -> ref a -> ordering`. Both searches borrow
 the key and vec, allocate nothing and return the first matching index or the
 insertion place. Keep `search` for a few repeated keys or for comparisons that
-[log](../../tests/full/vecs/pure_effect.lyr) or fail. It accepts pure orders too.
+[log](../../tests/stdlib/vecs/pure_effect.lyr) or fail. It accepts pure orders too.
 
 For a width of `w > 0`, `search_pure` probes the lower middle at offset
 `(w - 1) >> 1`. Only a smaller item moves the start past the probe. Either
@@ -323,7 +323,7 @@ stands first. For any other item that copies, such as a tuple or a record of a p
 `vec.repeat x n xs`, which does the work here and answers a result as `vec.append` does.
 
 - A numeral does not say which number type it has, so `fill 0 n xs` is an error, as
-  [numeral.lyr](../../tests/full/vecs/numeral.lyr) shows. Write `fill (u8 0) n xs`.
+  [numeral.lyr](../../tests/stdlib/vecs/numeral.lyr) shows. Write `fill (u8 0) n xs`.
   `true` and `false` need nothing. `vec.repeat 0 n xs` takes the type from the vec.
 - Native code selects a clause where the item is a literal of one clause, a conversion as
   `u8 0`, a local or a field of a local product. Bind any other item with `let` first, or
@@ -387,5 +387,5 @@ let patch : slice u8 -> mut (vec u8) -> () / state :=
 Each is one copy of all bytes. The loop over blocks of 24 words of
 [#9981](https://github.com/lyren-lang/lyren/issues/9981) took 0.37 s for 1,000,000 copies of
 1,845 words, `vec.copy_within` takes 0.35 and `memcpy` 0.37, on the same Mac.
-[runs.lyr](../../tests/full/vecs/runs.lyr) has the cases, whose lines come from a model in
+[runs.lyr](../../tests/stdlib/vecs/runs.lyr) has the cases, whose lines come from a model in
 Python.

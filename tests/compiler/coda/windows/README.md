@@ -33,7 +33,7 @@ change which unsupported import it reports first.
 
 On Windows, compare stdout, stderr and exit status with `NAME.out`. When that
 file reports an exhausted fuel budget use `NAME.256.out` for the Coda program.
-Keep [lines.lyr](../../../full/host/lines.lyr) separate from the program of
+Keep [lines.lyr](../../../stdlib/host/lines.lyr) separate from the program of
 the same name above. Build it as `lines-input.exe` and check that it echoes
 empty input, two lines and 500,000 bytes after printing the byte count.
 

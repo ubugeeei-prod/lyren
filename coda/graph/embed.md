@@ -37,10 +37,10 @@ no run needs more frames.
 
 The [usual order](README.md) runs `absorb` four times. Just before the first
 `inline` after `fold` it uses the lower limits of `embed`. With `absorb` there too, the
-[dictionary](../../tests/full/rules/evaluation/dictionary.lyr) and its
-[twin](../../tests/full/rules/evaluation/dictionary_by_hand.lyr) gave programs
+[dictionary](../../tests/elaboration/rules/evaluation/dictionary.lyr) and its
+[twin](../../tests/elaboration/rules/evaluation/dictionary_by_hand.lyr) gave programs
 of the same length but different bytes on x86-64 Linux. The
-[cost check](../../tests/full/rules/evaluation/transcript.txt) compares every byte.
+[cost check](../../tests/elaboration/rules/evaluation/transcript.txt) compares every byte.
 
 ## How large the code gets
 

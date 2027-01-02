@@ -77,7 +77,7 @@ recovered
   ended, further right than column 0. An arrow or a guard follows its pattern. A bar at
   another column, or without an arrow, stays an operator.
 - `(missing group)` stands where the steps of the arm end.
-- A [declared operator](../../tests/full/groups/operator_arm.lyr) keeps its
+- A [declared operator](../../tests/cli/groups/operator_arm.lyr) keeps its
   meaning in the second reading. Splitting an arm changes token indices, so
   the parser reads the operator declarations again before building the tree.
   An incremental reading that splits arms keeps no earlier declarations.
@@ -120,4 +120,4 @@ of no list. Start it at column 5 for an arm of match b, or at column 3 for a cla
 - The message has no line number: a unit has the files that it imports in front.
 
 [lists.txt](../../tests/compiler/syntax/lists.txt) has the trees of nested lists, and
-[outer.lyr](../../tests/full/groups/outer.lyr) the messages.
+[outer.lyr](../../tests/cli/groups/outer.lyr) the messages.

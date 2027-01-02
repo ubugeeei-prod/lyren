@@ -360,7 +360,7 @@ SHA-256 of `lyr`, of its helper, of the front end, of the prelude and of what
 runs the program, then the host, the path of the module and its whole source. A
 warm build compares all of that and reads the rows back without evaluating. A
 digest of the source would not do, since anybody can write
-[two sources with one](../../../tests/full/twins/README.md). The stamp of 16 digits
+[two sources with one](../../../tests/cli/twins/README.md). The stamp of 16 digits
 in front only finds a damaged file. Any edit evaluates and plans again.
 
 ## Limits

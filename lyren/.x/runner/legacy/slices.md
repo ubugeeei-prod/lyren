@@ -68,7 +68,7 @@ Three draft examples contradicted [Chapter 2](../../spec/02-language.md#labels-s
 | `TYP.PROD.004` | `R161` | Out-of-order fields accepted | Trace of fields in declaration order |
 | `TYP.PROD.010` | `R165` | Bare `x` means `x = x` | Bare `x` for a labeled field rejected |
 
-`R160` keeps its anonymous-product observation. Controls exist in [`transcript.txt`](../../../../tests/full/rules/products/transcript.txt) and suite 39: [`ordered.lyr`](../../../../tests/compiler/defaults/cases/ordered.lyr) passes, [`reversed.lyr`](../../../../tests/compiler/defaults/cases/reversed.lyr) fails `rejected type@160`, and [`bare_names.lyr`](../../../../tests/compiler/defaults/cases/bare_names.lyr) fails `rejected type@154`. Lyren checker also has controls for `R162`–`R164` and `P06`: accepts `(a := u32 1, b := u32 2)`, rejects `let p := (x := u32 1, x := u32 2)` (`scope@22`), unknown field (`type@91`), and missing required field (`type@66`). Single-field products currently require a trailing comma in next (`(x := u32 42,)` passes; `(x := u32 42)` gives `unsupported tree@0`), whereas Chapter 2 says only that a trailing comma can mark a singleton.
+`R160` keeps its anonymous-product observation. Controls exist in [`transcript.txt`](../../../../tests/elaboration/rules/products/transcript.txt) and suite 39: [`ordered.lyr`](../../../../tests/compiler/defaults/cases/ordered.lyr) passes, [`reversed.lyr`](../../../../tests/compiler/defaults/cases/reversed.lyr) fails `rejected type@160`, and [`bare_names.lyr`](../../../../tests/compiler/defaults/cases/bare_names.lyr) fails `rejected type@154`. Lyren checker also has controls for `R162`–`R164` and `P06`: accepts `(a := u32 1, b := u32 2)`, rejects `let p := (x := u32 1, x := u32 2)` (`scope@22`), unknown field (`type@91`), and missing required field (`type@66`). Single-field products currently require a trailing comma in next (`(x := u32 42,)` passes; `(x := u32 42)` gives `unsupported tree@0`), whereas Chapter 2 says only that a trailing comma can mark a singleton.
 
 ## Updates
 
@@ -76,7 +76,7 @@ Laws `R172`–`R188` (1 ID each) joined `TYP.PROD` `spreads.lyr` (spread names, 
 
 ## Scale and range
 
-Laws `R139`–`R141` (1 ID each, Chapter 14) joined `RUN.NUM`: `approximation.lyr` (`R139` fixed scale), `widths.lyr` (`R140` range; no chapter names `parse_as`, applying Chapter 14's literal range rule to parsed text), and `exact.lyr` (`R141` two instantiations of `1 / 3`). Literal adapter: `unsupported` for all 3; dependent checker (`D`) stops at `/` in `R141` (`E30`). Lyren checker accepts `let third := 1 / 3` and [`third.lyr`](../../../../tests/full/rules/numbers/third.lyr) uses it at 3 types. `R122` joined `TYP.SPEC` under [Ownership](#ownership).
+Laws `R139`–`R141` (1 ID each, Chapter 14) joined `RUN.NUM`: `approximation.lyr` (`R139` fixed scale), `widths.lyr` (`R140` range; no chapter names `parse_as`, applying Chapter 14's literal range rule to parsed text), and `exact.lyr` (`R141` two instantiations of `1 / 3`). Literal adapter: `unsupported` for all 3; dependent checker (`D`) stops at `/` in `R141` (`E30`). Lyren checker accepts `let third := 1 / 3` and [`third.lyr`](../../../../tests/elaboration/rules/numbers/third.lyr) uses it at 3 types. `R122` joined `TYP.SPEC` under [Ownership](#ownership).
 
 ## Costs
 
@@ -92,7 +92,7 @@ Laws `R013`–`R020` (Chapters 21, 25, 29) formed `MEM.ALLOC`: `regions.lyr` (ca
 
 Laws `R049`–`R060` (1 ID each) split into `EFF.HANDLE` (`R049`–`R057`: operations, handlers, resolution, composition, bounds, partial signatures, local mutation — Chapter 21) and `TYP.CONV` (`R058`–`R060`: definitional equality — pure local-state interpretation, no unfolding opaque exports, no simplifier rules). Literal adapter: `unsupported` for all 12; dependent checker (`D`) stops at `()` (`E31`, `R056`) and `/` (`E30`, `R057`).
 
-Draft `R056` inferred `stdout` for `let f : int -> unit = | n -> print n`. Per the Lyren checker's [effects contract](../../../elaborate/effects.md) and [Chapter 9](../../spec/09-types.md), function signatures carry exact named effects and only clauses infer effects; `R056` and its case were updated, with controls in [`effects_of_clause.lyr`](../../../../tests/full/rules/types/effects_of_clause.lyr) and [`effects_of_signature.lyr`](../../../../tests/full/rules/types/effects_of_signature.lyr).
+Draft `R056` inferred `stdout` for `let f : int -> unit = | n -> print n`. Per the Lyren checker's [effects contract](../../../elaborate/effects.md) and [Chapter 9](../../spec/09-types.md), function signatures carry exact named effects and only clauses infer effects; `R056` and its case were updated, with controls in [`effects_of_clause.lyr`](../../../../tests/elaboration/rules/types/effects_of_clause.lyr) and [`effects_of_signature.lyr`](../../../../tests/elaboration/rules/types/effects_of_signature.lyr).
 
 ## Memory
 

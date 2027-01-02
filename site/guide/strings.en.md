@@ -33,11 +33,11 @@ A literal supplied directly to a `str` parameter can be borrowed. Interpolation 
 
 Import `let env.std.text.utf8` for [scalar operations](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text/utf8.lyr). `utf8.next` gives `none` on empty input or `some (code, rest)`. The code is a `u32` and the rest is another `str`. `utf8.fold step start s` passes the accumulator and each code to the step in order.
 
-[points.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/points.lyr) reads `"e\u{301}\u{e9}"`. Both runs in the [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/transcript.txt) give five bytes and three scalars, 101, 769 and 233. The first two form an accented letter together. `utf8.count` counts both. It cannot tell you the display width. Passing bytes directly to it gives N30 in [raw.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/raw.lyr), before any decoding takes place.
+[points.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/utf8/points.lyr) reads `"e\u{301}\u{e9}"`. Both runs in the [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/utf8/transcript.txt) give five bytes and three scalars, 101, 769 and 233. The first two form an accented letter together. `utf8.count` counts both. It cannot tell you the display width. Passing bytes directly to it gives N30 in [raw.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/utf8/raw.lyr), before any decoding takes place.
 
 ## text.find, cut and trim {#fields}
 
-With `let env.std.text`, [text.find and text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.lyr) return optional byte offsets. For `"é"` in `"café été"` the [searches](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/places.lyr) give 3 and 9. Use `text.cut` when you need the two views around the first match.
+With `let env.std.text`, [text.find and text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.lyr) return optional byte offsets. For `"é"` in `"café été"` the [searches](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/places.lyr) give 3 and 9. Use `text.cut` when you need the two views around the first match.
 
 ```lyren full
 let env.core.(
@@ -55,7 +55,7 @@ let setting : string -> str -> string / alloc, fail oom :=
     | some (name, value) -> "${shown}[${text.trim name}: ${text.trim value}]"
 ```
 
-In [settings.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/settings.lyr), `text.lines` starts with an empty string and passes each line to this step. Lines without an equals sign leave the accumulator alone. The second equals sign in `title = 1 + 1 = 2` stays in the value. `text.trim` strips ASCII space and bytes 9 through 13 at the ends. Its result still borrows the source. Returning a trimmed view of a local owner in [kept.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/kept.lyr) gives N30 in the [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/transcript.txt).
+In [settings.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/settings.lyr), `text.lines` starts with an empty string and passes each line to this step. Lines without an equals sign leave the accumulator alone. The second equals sign in `title = 1 + 1 = 2` stays in the value. `text.trim` strips ASCII space and bytes 9 through 13 at the ends. Its result still borrows the source. Returning a trimmed view of a local owner in [kept.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/kept.lyr) gives N30 in the [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/stdlib/text/transcript.txt).
 
 ## Exercise — fit a byte field {#budget}
 

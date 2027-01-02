@@ -106,7 +106,7 @@ keeps its stamp in `.work/lint.key`. An entry there is the path and the whole te
 of an input, 3.7 MB in this repository.
 
 A task compares all of an entry. A digest of ours would not do, since anybody can write
-[two sources with one](../../tests/full/twins/README.md), and then a finding in the
+[two sources with one](../../tests/cli/twins/README.md), and then a finding in the
 second one would stay hidden. The name of an object is a digest of Git, which
 refuses the known collisions. After a change of the linter a task looks for no entry
 in its stamp. The entries follow the order of the files. If one is not where the last

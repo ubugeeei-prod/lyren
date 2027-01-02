@@ -67,7 +67,7 @@ value ()
 - `based` writes no prefix and small letters. The hole `0x${...}` adds the prefix and
   `ascii.upper` gives capitals.
 - `right`, `left`, `zeros` and `wrap` count characters as `utf8.count` does.
-  For a [price list](../../tests/full/fmt/cells.lyr) with wide letters and
+  For a [price list](../../tests/stdlib/fmt/cells.lyr) with wide letters and
   combining marks, `left_cells` and `right_cells` use
   [terminal columns](text.md#terminal-columns). Give them single-line text
   without tabs or escape sequences.
@@ -82,6 +82,6 @@ utf8.count (right w t) = the larger one of w and utf8.count t, and the same for 
   zeros
 ```
 
-The [programs](../../tests/full/fmt/) try chosen numbers and the laws. Python's
+The [programs](../../tests/stdlib/fmt/) try chosen numbers and the laws. Python's
 `format`, `zfill`, `rjust`, `ljust` and `textwrap` give the lines of their
-[transcript](../../tests/full/fmt/transcript.txt).
+[transcript](../../tests/stdlib/fmt/transcript.txt).

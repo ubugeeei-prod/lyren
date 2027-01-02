@@ -87,7 +87,7 @@ but the order: its detail says that `x` runs first, and `piped_input` of
 arena.lyr gives that input. For a prelude or declared name behind ordinary
 parentheses, the call points directly at the name. Thus `(u32) x` and
 `x |> (u32)` do the same
-[conversion](../../tests/full/rules/numbers/grouped_conversions.lyr)
+[conversion](../../tests/elaboration/rules/numbers/grouped_conversions.lyr)
 as `u32 x`. In `x |> (f a)` the callee is a call, so the group stays.
 A possible local binding also keeps the group. On the first such lookup
 the [parser](callee_locals.lyr) indexes declarations and potential

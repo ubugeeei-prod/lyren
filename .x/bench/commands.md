@@ -14,9 +14,9 @@ function that prints one character, which only a page or a script can give.
 
 | Program | `wasip1` | `wasip2` | MoonBit `wasm` | MoonBit `wasm-gc` | Wado `-Os` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [hello](../../tests/full/commands/hello.lyr) | 198 | 780 | 3,172 | 368 | 3,426 |
-| [pi](../../tests/full/commands/pi.lyr) | 4,678 | 5,420 | 12,607 | 11,188 | 7,541 |
-| [gunzip](../../tests/full/commands/gunzip.lyr) | 8,766 | 9,831 | | | 30,233 |
+| [hello](../../tests/compiler/wasm/commands/hello.lyr) | 198 | 780 | 3,172 | 368 | 3,426 |
+| [pi](../../tests/compiler/wasm/commands/pi.lyr) | 4,678 | 5,420 | 12,607 | 11,188 | 7,541 |
+| [gunzip](../../tests/compiler/wasm/commands/gunzip.lyr) | 8,766 | 9,831 | | | 30,233 |
 | [`bounce`](awfy/README.md) | 1,347 | | 6,905 | 4,756 | |
 | `cd` | 15,853 | | 32,723 | 27,719 | |
 | `havlak` | 12,233 | | 16,931 | 15,669 | |
@@ -76,7 +76,7 @@ end:
 ## Run it
 
 ```sh
-mkdir commands && cp -R tests/full/commands commands/app && cd commands
+mkdir commands && cp -R tests/compiler/wasm/commands commands/app && cd commands
 cp app/workspace.lyr .config.lyr && cp app/package.lyr app/.config.lyr
 lyr build //app:gunzip --profile one
 gzip -c app/gunzip.lyr | wasmtime run .work/one/app/gunzip.wasm | cmp - app/gunzip.lyr

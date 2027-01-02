@@ -83,20 +83,20 @@ item in place of the entry. Its `insert` tells whether the item is new.
 - **An order that contradicts itself.** A key may then stand in the map twice or not be
   found again. Each call still ends, and `look` visits each entry once.
 - **Loans.** What `get` and its neighbors give is a loan of the map and not of the key. The
-  map cannot change [while it is in use](../../tests/full/sorted_maps/kept.lyr), and
-  one behind a `ref` [cannot change at all](../../tests/full/sorted_maps/shared.lyr).
+  map cannot change [while it is in use](../../tests/stdlib/sorted_maps/kept.lyr), and
+  one behind a `ref` [cannot change at all](../../tests/stdlib/sorted_maps/shared.lyr).
 - **A test that fails.** `retain` asks all entries before it drops one, so if the test fails
-  [the map has what it had](../../tests/full/sorted_maps/failure.lyr). So does one whose
+  [the map has what it had](../../tests/stdlib/sorted_maps/failure.lyr). So does one whose
   order fails. A `change` that fails keeps what it did before, and an `update` whose `act`
   fails has put a new key in with `start`.
 - **Refused storage.** `insert`, `update` and `push` fail with `oom` where the provider
-  refuses. The [map has what it had](../../tests/full/sorted_maps/refused.lyr), and the
+  refuses. The [map has what it had](../../tests/stdlib/sorted_maps/refused.lyr), and the
   new key and value are gone. A key that the map has needs no storage, so its value
   changes in a full map.
 - **What a key and a value may be.** Anything that a [vec](../elaborate/vecs.md)
   takes from a generic function, such as
-  [texts and boxes](../../tests/full/sorted_maps/owned.lyr) or
-  [vecs](../../tests/full/sorted_maps/groups.lyr).
+  [texts and boxes](../../tests/stdlib/sorted_maps/owned.lyr) or
+  [vecs](../../tests/stdlib/sorted_maps/groups.lyr).
 
 ## Storage
 
@@ -112,9 +112,9 @@ many places for its children in a second one. A split takes a node from the end 
 one that went out of use, and nothing gives storage back before the map ends. An insert that
 needs new nodes has all of them before it moves the first entry.
 
-The lines of twelve [walks](../../tests/full/sorted_maps/walks.lyr), each of a thousand
+The lines of twelve [walks](../../tests/stdlib/sorted_maps/walks.lyr), each of a thousand
 changes to a map and to a set, come from a model in Python. After each change the program
-checks the rules of the tree. [Laws](../../tests/full/sorted_maps/laws.lyr) runs what
+checks the rules of the tree. [Laws](../../tests/stdlib/sorted_maps/laws.lyr) runs what
 [chapter 46](../.x/spec/46-library-laws.md#maps-in-order-in-place) says. The
-[transcript](../../tests/full/sorted_maps/transcript.txt) runs them as native programs.
+[transcript](../../tests/stdlib/sorted_maps/transcript.txt) runs them as native programs.
 [Speed](core.md#speed) has the times beside two other languages.

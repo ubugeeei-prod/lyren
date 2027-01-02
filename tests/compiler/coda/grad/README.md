@@ -23,5 +23,5 @@ Every other answer is a whole number worked out on paper, so an export turns the
 of its stub into words. `power_at 64 3 4` is the fourth power of 3 with 64 bytes of tape:
 81 and 4 × 3³.
 
-The [CLI cases](../../../full/grad/transcript.txt) have what `lyr` refuses without the
+The [CLI cases](../../../stdlib/grad/transcript.txt) have what `lyr` refuses without the
 filters. They fail while the filters stand beside the `lyr` of the last boot.

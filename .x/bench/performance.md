@@ -184,4 +184,4 @@ Same Linux VM. [Lifter](../../coda/lift/README.md#processes) now handles `std.pr
 | 2 tasks × 3,000 × 1 ns sleeps | 7.2 (5.8) | 2.3 (1.8) | 166,211 -> 41,488 |
 | Spawn `true` 300 times (OS-bound) | 543.8 (520.4) | 555.1 (514.7) | 199,235 -> 46,662 |
 
-Build cost rises as for [other Coda builds](#generated-programs-through-coda--2026-12-25): 18 -> 90 ms for [echo.lyr](../../tests/full/tcp/echo.lyr).
+Build cost rises as for [other Coda builds](#generated-programs-through-coda--2026-12-25): 18 -> 90 ms for [echo.lyr](../../tests/stdlib/tcp/echo.lyr).

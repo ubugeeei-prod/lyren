@@ -68,18 +68,18 @@ calls of `run` have a state each, and nothing outside of them has one.
   [native code](../elaborate/handlers.md#in-native-code).
 
 The [chapter](../.x/spec/28-computation.md#handlers-of-the-library) has the laws.
-[laws.lyr](../../tests/full/handlers/laws.lyr) checks them, in the evaluator and
+[laws.lyr](../../tests/elaboration/handlers/laws.lyr) checks them, in the evaluator and
 natively. Four short programs show how it looks:
 
 | Program | What it does |
 | --- | --- |
-| [tickets.lyr](../../tests/full/handlers/tickets.lyr) | The numbers above |
-| [prices.lyr](../../tests/full/handlers/prices.lyr) | A tax rate that only the innermost function asks for |
-| [steps.lyr](../../tests/full/handlers/steps.lyr) | The steps of a greatest common divisor, beside the result |
-| [greeting.lyr](../../tests/full/handlers/greeting.lyr) | An operation of the program itself with two handlers |
+| [tickets.lyr](../../tests/elaboration/handlers/tickets.lyr) | The numbers above |
+| [prices.lyr](../../tests/elaboration/handlers/prices.lyr) | A tax rate that only the innermost function asks for |
+| [steps.lyr](../../tests/elaboration/handlers/steps.lyr) | The steps of a greatest common divisor, beside the result |
+| [greeting.lyr](../../tests/elaboration/handlers/greeting.lyr) | An operation of the program itself with two handlers |
 
-The [transcript](../../tests/full/handlers/transcript.txt) has their output, that of
-[a full arena](../../tests/full/handlers/full.lyr), a question that
-[nobody answers](../../tests/full/handlers/unanswered.lyr) and a state that is
-[a loan](../../tests/full/handlers/lent.lyr). The evaluator stops at a list of about
+The [transcript](../../tests/elaboration/handlers/transcript.txt) has their output, that of
+[a full arena](../../tests/elaboration/handlers/full.lyr), a question that
+[nobody answers](../../tests/elaboration/handlers/unanswered.lyr) and a state that is
+[a loan](../../tests/elaboration/handlers/lent.lyr). The evaluator stops at a list of about
 a dozen items, whoever makes it. A native program goes on.

@@ -39,23 +39,23 @@ let answered :
 running. Both take IPv4 numbers like `127.0.0.1` and IPv6 numbers like `::1` or
 `0:0:0:0:0:0:0:1`. An IPv6 address can end in four decimal octets with no leading
 zeros. Give the address without brackets, a zone or a port. See
-[ipv6.lyr](../../tests/full/commands/ipv6.lyr) for two listeners at once.
+[ipv6.lyr](../../tests/compiler/wasm/commands/ipv6.lyr) for two listeners at once.
 
 Both also accept `localhost` and names below it, such as `Shop.LocalHost.`, for
 `127.0.0.1`. This needs no name server. For other names, `connect` uses the same
 [lookup](dns.md) as `dns.lookup`. It tries the addresses in order up to the first
 connection. It runs the callback only once, even if the callback fails. If no connection
 stands, the last error wins. A host without addresses gives `unknown`. An invalid port
-does not start a lookup. See [the recorded calls](../../tests/full/tcp/hosts.run).
+does not start a lookup. See [the recorded calls](../../tests/stdlib/tcp/hosts.run).
 A `wasip2` or `wasip3` profile builds
 these programs for [WebAssembly](../build/wasm.md#connections), too.
 
-[echo.lyr](../../tests/full/tcp/echo.lyr) is a server and its client in one program,
+[echo.lyr](../../tests/stdlib/tcp/echo.lyr) is a server and its client in one program,
 as two tasks of a `join`. The server clears one vec for the next bytes, so its memory
 does not grow.
-[crew.lyr](../../tests/full/tcp/crew.lyr) answers on several
+[crew.lyr](../../tests/stdlib/tcp/crew.lyr) answers on several
 [workers](../generate/turns.md#tasks-with-connections), which all accept from one listener. In
-[rooms.lyr](../../tests/full/tcp/rooms.lyr) each connection there has a vec in an
+[rooms.lyr](../../tests/stdlib/tcp/rooms.lyr) each connection there has a vec in an
 arena of its own.
 
 `accept` and `connect` have the effect `state`, and so may the `body` that they take, since a
@@ -70,10 +70,10 @@ failure or observe the winner of a race. The answer of `drop_peer` is discarded.
 If acquisition fails there is nothing to close. Closing an accepted stream leaves
 its listener open.
 
-[Return and failure](../../tests/full/tcp/released.lyr) and
-[cancellation](../../tests/full/tcp/cancelled.lyr) bind the same port again.
+[Return and failure](../../tests/stdlib/tcp/released.lyr) and
+[cancellation](../../tests/stdlib/tcp/cancelled.lyr) bind the same port again.
 Their recorded runs also check the order of the calls.
-[The two ends](../../tests/full/tcp/peers.run) reuse one number for different
+[The two ends](../../tests/stdlib/tcp/peers.run) reuse one number for different
 connections.
 
 ## Nothing may leave its scope
@@ -82,11 +82,11 @@ connections.
 does. No program may use one after that. The check of loans is a help here and no proof.
 It stops programs that try
 
-- [to return the stream](../../tests/full/tcp/returned.lyr), also in a tuple, an option
+- [to return the stream](../../tests/stdlib/tcp/returned.lyr), also in a tuple, an option
   or a future;
-- [to return a function that keeps it](../../tests/full/tcp/captured.lyr);
-- [to raise it as a failure](../../tests/full/tcp/raised.lyr);
-- [to return the listener](../../tests/full/tcp/unbound.lyr).
+- [to return a function that keeps it](../../tests/stdlib/tcp/captured.lyr);
+- [to raise it as a failure](../../tests/stdlib/tcp/raised.lyr);
+- [to return the listener](../../tests/stdlib/tcp/unbound.lyr).
 
 Within `body` the loan goes to other functions and to the tasks of a `join`, a `race` or a
 `scope`, and a listener to other workers too. A function without a name has to write the

@@ -231,7 +231,7 @@ token span and recovery cases.
 | text/unicode/kinds.lyr | −43.4% | −63.5% | +0.3% | −2.5% |
 | text/grapheme/breaks.lyr | −40.6% | −61.1% | −0.4% | −0.7% |
 | lyren/build/help.lyr | −15.7% | −18.5% | +0.8% | +0.2% |
-| tests/full/parse/limits.lyr | −10.0% | −12.3% | −1.0% | +0.6% |
+| tests/stdlib/parse/limits.lyr | −10.0% | −12.3% | −1.0% | +0.6% |
 | text.lyr | −0.1% | −0.2% | +0.2% | −0.3% |
 | encoding/json.lyr | +0.9% | +0.6% | −1.9% | −0.4% |
 | fit | +0.1% | −0.1% | +0.1% | −0.6% |

@@ -166,16 +166,16 @@ specifies the results. Diagnostic wording belongs to the CLI transcript.
 | `numeric_large` | [RUN.NUM.576](../../../lyren/.x/tests/evaluation/numbers/widths_arbitrary.lyr) rejects `u65536`. |
 | `numeric_decimal` | [Decimal rounding](decimals.lyr) carries 9.995 to 10.00, outside precision 3. |
 | `numeric_tiny` | [The exact subnormal](bits.lyr) has word 1 and no flags. |
-| `numeric_payload` | [A bit copy](../../full/floats/strict_single.lyr) keeps 0x7fc00025. |
-| `numeric_nan` | [Addition](../../full/floats/strict_single.lyr) yields 0x7fc00000. |
+| `numeric_payload` | [A bit copy](../../elaboration/floats/strict_single.lyr) keeps 0x7fc00025. |
+| `numeric_nan` | [Addition](../../elaboration/floats/strict_single.lyr) yields 0x7fc00000. |
 | `numeric_finite` | [TYP.ARITH.057](../../../lyren/.x/tests/types/arithmetic/conversions.lyr) rejects conversion of a known infinity. |
-| `numeric_intermediate` | [An unbounded product](../../full/floats/intermediate.lyr) fails the pure signature. [A bounded one](../../full/floats/bounded.lyr) needs no allocation. |
-| `numeric_fused` | [The square of 4097](../../full/floats/strict_single.lyr) gives 0 after separate subtraction and 1 with explicit fusion. |
+| `numeric_intermediate` | [An unbounded product](../../elaboration/floats/intermediate.lyr) fails the pure signature. [A bounded one](../../elaboration/floats/bounded.lyr) needs no allocation. |
+| `numeric_fused` | [The square of 4097](../../elaboration/floats/strict_single.lyr) gives 0 after separate subtraction and 1 with explicit fusion. |
 
-The [binary32](../../full/floats/strict_single.lyr) and
-[binary64](../../full/floats/strict_double.lyr) programs repeat the same
+The [binary32](../../elaboration/floats/strict_single.lyr) and
+[binary64](../../elaboration/floats/strict_double.lyr) programs repeat the same
 operations at compile time and at run time. The
-[transcript](../../full/floats/transcript.txt) compares each result with
+[transcript](../../elaboration/floats/transcript.txt) compares each result with
 the expected words in both the evaluator and native code. In order, the
 pairs exercise separate and fused arithmetic, a tie at 1, division by 10,
 negative zero, the least subnormal, overflow and the one-lane root of 2.

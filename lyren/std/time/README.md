@@ -5,7 +5,7 @@
 ## Tomorrow at the same time
 
 Two meetings at 09:00 on consecutive days can be just 23 hours apart.
-In [this example](../../../tests/full/clock/tomorrow.lyr) the clock skips
+In [this example](../../../tests/stdlib/clock/tomorrow.lyr) the clock skips
 an hour on 10 March. At 07:00 UTC the offset changes from UTC−05:00 to
 UTC−04:00 and the clock jumps straight to 03:00.
 
@@ -28,8 +28,8 @@ in Bash.
 
 ```bash
 lyr=$(cat .work/boot-path)
-"$lyr" exec tests/full/clock/tomorrow.lyr
-"$lyr" exec --native tests/full/clock/tomorrow.lyr
+"$lyr" exec tests/stdlib/clock/tomorrow.lyr
+"$lyr" exec --native tests/stdlib/clock/tomorrow.lyr
 ```
 
 Both runs pair each local clock reading with its UTC instant.
@@ -84,7 +84,7 @@ Only `show` builds a string.
 
 As in [Temporal.PlainTime](https://tc39.es/proposal-temporal/docs/plaintime.html),
 adding 24 hours leaves the reading unchanged. No date carries over at midnight.
-To [split and reassemble a local time](../../../tests/full/clock/local.lyr),
+To [split and reassemble a local time](../../../tests/stdlib/clock/local.lyr),
 use `clock.of_local l |> clock.on (time.date_of l)`. For an instant, first
 apply an offset with `time.local_at` or [zone rules](zone.md) with `zone.at`.
 
@@ -205,36 +205,36 @@ value ("2026-02-28", "no date")
 ## Evidence
 
 After [boot](../../../.x/setup.md), run the alarm from the repository root
-in Bash with `"$(cat .work/boot-path)" exec tests/full/clock/alarm.lyr`.
-The [transcript](../../../tests/full/clock/transcript.txt) runs the alarm,
+in Bash with `"$(cat .work/boot-path)" exec tests/stdlib/clock/alarm.lyr`.
+The [transcript](../../../tests/stdlib/clock/transcript.txt) runs the alarm,
 the [meeting](#tomorrow-at-the-same-time),
-[reading round trips](../../../tests/full/clock/readings.lyr),
-[invalid texts](../../../tests/full/clock/bad_clock.lyr),
-[steps across midnight](../../../tests/full/clock/midnight.lyr) and
-[local time boundaries](../../../tests/full/clock/local.lyr) in the evaluator
+[reading round trips](../../../tests/stdlib/clock/readings.lyr),
+[invalid texts](../../../tests/stdlib/clock/bad_clock.lyr),
+[steps across midnight](../../../tests/stdlib/clock/midnight.lyr) and
+[local time boundaries](../../../tests/stdlib/clock/local.lyr) in the evaluator
 and natively. The expected steps use integer addition or subtraction in
 Python before taking the remainder modulo 86,400,000,000,000. The last four
 checks reject out-of-range literals, adding two readings and taking an
 instant for a local time. See the [laws](../../.x/spec/43-operations.md#time-of-day).
 
 Java's `java.time` gave the expected lines for instants and durations.
-[texts.lyr](../../../tests/full/instants/texts.lyr) reads and shows instants,
-[lengths.lyr](../../../tests/full/instants/lengths.lyr) counts units and
-[clocks.lyr](../../../tests/full/instants/clocks.lyr) asks what clocks show.
-[unfit.lyr](../../../tests/full/instants/unfit.lyr) and
-[malformed.lyr](../../../tests/full/instants/malformed.lyr) have the texts that are no
+[texts.lyr](../../../tests/stdlib/instants/texts.lyr) reads and shows instants,
+[lengths.lyr](../../../tests/stdlib/instants/lengths.lyr) counts units and
+[clocks.lyr](../../../tests/stdlib/instants/clocks.lyr) asks what clocks show.
+[unfit.lyr](../../../tests/stdlib/instants/unfit.lyr) and
+[malformed.lyr](../../../tests/stdlib/instants/malformed.lyr) have the texts that are no
 instant by the grammar of RFC 3339, which is stricter than Java. Their
-[transcript](../../../tests/full/instants/transcript.txt) ends with the error for a
+[transcript](../../../tests/stdlib/instants/transcript.txt) ends with the error for a
 program that adds two instants.
 
 For the calendar Python's `datetime` gave the expected lines, and for a year that it does
 not know the same place in another cycle of 400 years.
-[days.lyr](../../../tests/full/time/days.lyr) asks about leap days, weeks that belong
-to another year and both ends of the type, [steps.lyr](../../../tests/full/time/steps.lyr)
-about months, ages and distances, and [spans.lyr](../../../tests/full/time/spans.lyr)
-about days in a row. [folds.lyr](../../../tests/full/time/folds.lyr) counts the working
-days of some spans. [unread.lyr](../../../tests/full/time/unread.lyr) holds texts that
-are no date. [walk.lyr](../../../tests/full/time/walk.lyr) goes through 400 years in
+[days.lyr](../../../tests/stdlib/time/days.lyr) asks about leap days, weeks that belong
+to another year and both ends of the type, [steps.lyr](../../../tests/stdlib/time/steps.lyr)
+about months, ages and distances, and [spans.lyr](../../../tests/stdlib/time/spans.lyr)
+about days in a row. [folds.lyr](../../../tests/stdlib/time/folds.lyr) counts the working
+days of some spans. [unread.lyr](../../../tests/stdlib/time/unread.lyr) holds texts that
+are no date. [walk.lyr](../../../tests/stdlib/time/walk.lyr) goes through 400 years in
 steps of 17 days and compares one number for all of them. The
 [suite](spec.lyr) has the cases of the calendar of the bootstrap library, which counted
 days in a `u32` and so had no day before 1970. It also has the days of years before
@@ -244,7 +244,7 @@ agrees with `datetime` from the year 1 to 9999. `lyr test --mutate //std/time:sp
 leaves 19 changes of the calendar, none of which changes an answer: the fast and the
 slow way to count give the same day, both sides of 1970 are one formula, three guards
 repeat a test of the caller, and a year of 19 digits has no day in the type. The
-[transcript](../../../tests/full/time/transcript.txt) runs them as native programs, and
+[transcript](../../../tests/stdlib/time/transcript.txt) runs them as native programs, and
 two of them also in the reference evaluator, whose room is too small for the others.
 Then it shows the error for a number in the place of a date. The `time` task of the
 workspace runs the suite.

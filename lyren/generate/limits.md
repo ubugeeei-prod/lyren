@@ -276,7 +276,7 @@ output.
 A unit of 240
 small functions gives 98 KB of code. One that reads and writes JSON gives 203 and takes
 297 of the rows of limit 1, and
-[one with CSV, base64, sums and a map](../../tests/full/units/many.lyr)
+[one with CSV, base64, sums and a map](../../tests/cli/units/many.lyr)
 as well gives 315 and takes 500. On 28 December 2026 the generator's
 joined unit had 54 % of the 2,883,583 input bytes and 52 % of the 585,982 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads and gave

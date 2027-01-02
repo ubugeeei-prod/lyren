@@ -23,7 +23,7 @@ let main :=
 ```
 
 If the signal wins the `race`, the other work is given up and its
-[`defer`](../.x/spec/21-resources.md) cleanup runs. [ends.lyr](../../tests/full/signals/ends.lyr)
+[`defer`](../.x/spec/21-resources.md) cleanup runs. [ends.lyr](../../tests/stdlib/signals/ends.lyr)
 is a whole program.
 
 | Function | What it does |
@@ -38,27 +38,27 @@ is a whole program.
   body before work that should not hold up the user.
 - **A second Ctrl-C does not cut a cleanup short.** At most one event of each kind waits,
   and `next` gives the older one first. A wait that is given up
-  [takes none](../../tests/full/signals/kept.lyr).
+  [takes none](../../tests/stdlib/signals/kept.lyr).
 - **`err busy`** is the answer inside of another `listen`.
 - **Under `nohup` there is no `hangup`.** A program that was started with SIGHUP ignored
-  keeps it so, and [`listen`](../../tests/full/signals/hangup.lyr) tells of the other two.
+  keeps it so, and [`listen`](../../tests/stdlib/signals/hangup.lyr) tells of the other two.
 - **A closed terminal takes no output.** After `hangup` a `log` there ends the program
   with status 1, and no cleanup behind it runs. So restore and save first, and report last.
 - **`err (unavailable denied)`** is the answer if the program was started with SIGINT or
   SIGTERM ignored, as by a shell that starts it in the background, or with one of the
   three blocked, and while a task of the program runs on
   [another thread](../generate/turns.md#tasks-on-other-workers) or calls it there, see
-  [worker.lyr](../../tests/full/signals/worker.lyr). On Linux it needs `/proc` to see
+  [worker.lyr](../../tests/stdlib/signals/worker.lyr). On Linux it needs `/proc` to see
   that.
 - **A program that starts meanwhile** has the signals
-  [as usual](../../tests/full/signals/beside.lyr). Ctrl-C reaches it too, since a terminal
+  [as usual](../../tests/stdlib/signals/beside.lyr). Ctrl-C reaches it too, since a terminal
   sends the signal to all programs of a command.
 - A computation that never waits holds up the events. Put `give_turn ()` into its loop.
 
 Native programs for Linux x86-64 and macOS have this. The generator makes them, since
 [next_coda](../coda/host.md) does not take the two operations yet. A program for
 WebAssembly or Windows that listens is refused. In a
-[recorded run](../../tests/full/signals/given.run) `take_signal` gives the number of the
+[recorded run](../../tests/stdlib/signals/given.run) `take_signal` gives the number of the
 signal.
 
 ## How it works

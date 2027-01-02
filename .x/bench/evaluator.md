@@ -11,16 +11,16 @@ usual limit of 2 million steps would stop some:
 
 | Program | Before | After | |
 | --- | ---: | ---: | ---: |
-| [map/walks](../../tests/full/map/walks.lyr) | 1,013.9 | 203.3 | 5.0 |
-| [map/many](../../tests/full/map/many.lyr) | 19.5 | 5.0 | 3.9 |
-| [hash_maps/walks](../../tests/full/hash_maps/walks.lyr) | 236.8 | 144.8 | 1.6 |
-| [budget](../../tests/full/budget.lyr) | 202.2 | 125.0 | 1.6 |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) | 183.9 | 124.2 | 1.5 |
-| [hash_maps/laws](../../tests/full/hash_maps/laws.lyr) | 180.8 | 124.3 | 1.5 |
-| [heaps/laws](../../tests/full/heaps/laws.lyr) | 220.7 | 156.8 | 1.4 |
-| [deques/walks](../../tests/full/deques/walks.lyr) | 210.6 | 149.4 | 1.4 |
-| [encoding/json/numbers](../../tests/full/encoding/json/numbers.lyr) | 31.5 | 25.8 | 1.2 |
-| [hello](../../tests/full/hello.lyr) | 0.6 | 0.5 | |
+| [map/walks](../../tests/stdlib/map/walks.lyr) | 1,013.9 | 203.3 | 5.0 |
+| [map/many](../../tests/stdlib/map/many.lyr) | 19.5 | 5.0 | 3.9 |
+| [hash_maps/walks](../../tests/stdlib/hash_maps/walks.lyr) | 236.8 | 144.8 | 1.6 |
+| [budget](../../tests/cli/budget.lyr) | 202.2 | 125.0 | 1.6 |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) | 183.9 | 124.2 | 1.5 |
+| [hash_maps/laws](../../tests/stdlib/hash_maps/laws.lyr) | 180.8 | 124.3 | 1.5 |
+| [heaps/laws](../../tests/stdlib/heaps/laws.lyr) | 220.7 | 156.8 | 1.4 |
+| [deques/walks](../../tests/stdlib/deques/walks.lyr) | 210.6 | 149.4 | 1.4 |
+| [encoding/json/numbers](../../tests/stdlib/encoding/json/numbers.lyr) | 31.5 | 25.8 | 1.2 |
+| [hello](../../tests/cli/hello.lyr) | 0.6 | 0.5 | |
 
 `lyr exec` also reads, checks and prints. 21 runs of either in turn, with the usual limits:
 
@@ -83,14 +83,14 @@ their tree with request `L`:
 
 | Program | Input, SHA-256 | Instructions | Change |
 | --- | --- | ---: | ---: |
-| [heaps/walks](../../tests/full/heaps/walks.lyr) | `8d5b48363af8` | 1,147.9 → 967.8 | −15.7 % |
-| [hash_maps/walks](../../tests/full/hash_maps/walks.lyr) | `aa0c31dc3d6b` | 1,200.5 → 1,023.3 | −14.8 % |
+| [heaps/walks](../../tests/stdlib/heaps/walks.lyr) | `8d5b48363af8` | 1,147.9 → 967.8 | −15.7 % |
+| [hash_maps/walks](../../tests/stdlib/hash_maps/walks.lyr) | `aa0c31dc3d6b` | 1,200.5 → 1,023.3 | −14.8 % |
 | [trace_budget](../../tests/compiler/execution/cases/trace_budget.lyr) | `8c4a3bb1d1d6` | 1,287.6 → 1,142.3 | −11.3 % |
 | [call_budget](../../tests/compiler/execution/cases/call_budget.lyr) | `9eefc7af6419` | 1,140.9 → 1,019.2 | −10.7 % |
-| [budget](../../tests/full/budget.lyr) | `d6e7fbb68ff6` | 889.7 → 801.4 | −9.9 % |
-| [map/walks](../../tests/full/map/walks.lyr) | `aeb94de78792` | 1,166.7 → 1,054.7 | −9.6 % |
+| [budget](../../tests/cli/budget.lyr) | `d6e7fbb68ff6` | 889.7 → 801.4 | −9.9 % |
+| [map/walks](../../tests/stdlib/map/walks.lyr) | `aeb94de78792` | 1,166.7 → 1,054.7 | −9.6 % |
 | A program that reads JSON | `fdee818b84b5` | 46.9 → 42.6 | −9.1 % |
-| [hello](../../tests/full/hello.lyr) | `3196ab76aa88` | 0.0498 → 0.0481 | −3.5 % |
+| [hello](../../tests/cli/hello.lyr) | `3196ab76aa88` | 0.0498 → 0.0481 | −3.5 % |
 
 The host was busy, so there are no times.
 
@@ -112,7 +112,7 @@ The evaluator now passes the answer along and reads it again when a
 The two `next_run` filters used the same Coda tools on an 11-core Apple M3 Pro,
 macOS 27.2.1, arm64. The evaluator at `550f0ef5a6` still joined to the same
 bytes as at `6d48b123f5`, where the inputs were captured. For each program
-in [tests/full](../../tests/full/), save the request `P` sent to `next_run`
+in [tests/cli](../../tests/cli/), save the request `P` sent to `next_run`
 by `lyr exec --interpret`. For the two execution cases ending in `_budget`,
 prefix the tree from request `I` of `lsp_parse` with `L`. Keep the usual limits.
 The three budgets exhaust steps and hash_maps/walks exhausts values.
@@ -174,5 +174,5 @@ timer, with the middle half in brackets.
 All reports matched byte for byte. The median peak resident size fell by
 16 KiB on each input. The x86-64 Linux observer shrank from 65,017 to
 64,649 bytes. Elapsed times overlap. In 24 more pairs with
-`lyr exec --interpret` on the seven programs in tests/full, the change in
+`lyr exec --interpret` on the seven programs in tests/cli, the change in
 median time ranged from −1.32% to +0.50%. There is no clear end-to-end gain.

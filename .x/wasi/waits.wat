@@ -1,4 +1,4 @@
-;; Two components of Lyren: waits.lyr of tests/full/world waits for two calls of sleeps.lyr at
+;; Two components of Lyren: waits.lyr of tests/compiler/wasm/world waits for two calls of sleeps.lyr at
 ;; once. world_tests.lyr puts the two sources at the line with the dots.
 (component
   (type $clock

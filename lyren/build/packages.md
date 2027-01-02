@@ -105,7 +105,7 @@ the literal spelling and these alternatives:
 
 The driver tries all underscores in a component as dashes together, including
 after removing a leading escape. For example, `env._2_fast_ways` finds
-[`2-fast-ways/2-fast-ways.lyr`](../../tests/full/scopes/near/2-fast-ways/2-fast-ways.lyr).
+[`2-fast-ways/2-fast-ways.lyr`](../../tests/cli/scopes/near/2-fast-ways/2-fast-ways.lyr).
 It does not enumerate mixtures of dashes and underscores or arbitrary
 punctuation. Name those files explicitly in the [command](next.md#modules-and-files).
 

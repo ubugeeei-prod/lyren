@@ -100,9 +100,9 @@ operands (parse options a) = a, if no item of a starts with a dash
 The first two hold if `n` is a setting of `options`, `a` has no `--` and `a` does not
 end with a setting that waits for its value. With `a = ["--seed"]` the next argument
 is the value of `seed`, whatever it looks like. A
-[program](../../../tests/full/flags/flags_laws.lyr) tries these laws and one for an
+[program](../../../tests/stdlib/flags/flags_laws.lyr) tries these laws and one for an
 option that is not in the list, on 6 lists of arguments.
 
 The [suite](spec.lyr) has a case for each rule above. The
-[transcript](../../../tests/full/flags/transcript.txt) runs it with the evaluator and as
+[transcript](../../../tests/stdlib/flags/transcript.txt) runs it with the evaluator and as
 a native program, and ends with the error for bytes in the place of a name.

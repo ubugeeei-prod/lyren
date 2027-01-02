@@ -66,11 +66,11 @@ The program uses neither of the two answers, and the device sees both requests.
   last one, and a port in a direction that the platform does not allow all fail with
   `bounds`. `read` and `write` check nothing any more.
 - **No pointer.** An `in_port u32` is another type than a `ptr u32`, so `ptr.read`
-  [does not take one](../../tests/full/rules/memory/of_the_device.lyr). A port to read
+  [does not take one](../../tests/elaboration/rules/memory/of_the_device.lyr). A port to read
   is no port to write either, and `write` takes a value of the width of the register alone.
 - **Each request once.** `load` and `store` are operations. The program asks for them in
   the order in which it stands there, and no part of the compiler drops one whose answer is
-  unused or joins two of them, as [this program](../../tests/full/rules/memory/unused_reads.lyr)
+  unused or joins two of them, as [this program](../../tests/elaboration/rules/memory/unused_reads.lyr)
   shows in the evaluator and natively.
 - **The platform.** Whoever answers `load` and `store` decides what a register is. In a
   test it is a handler like `simulated`. A program that nobody answers has the request in

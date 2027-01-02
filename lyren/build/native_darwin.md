@@ -273,7 +273,7 @@ routes through [next_coda](../coda/README.md) -> `optimize` -> `aarch64_macos` -
 When linking a program on disk, [operation 45](native/tools/darwin.lyr) passes
 `-final_output` with a name derived from the object bytes. The linker uses that name
 in the ad hoc signature. Using the staging name would let a source change alter the
-executable even when it leaves [the same object](../../tests/full/unused_effects/).
+executable even when it leaves [the same object](../../tests/elaboration/unused_effects/).
 The stamp only names the output. The linker still writes to `PROGRAM.link` and the
 helper checks the executable before replacing `PROGRAM`.
 

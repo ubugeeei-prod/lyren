@@ -67,7 +67,7 @@ without a temporary set. The tail counts one word at a time. The
 both to byte counts and a horizontal sum. See the
 [native measurements](../../.x/bench/succinct.md#hardware-population-counts).
 The last word has zeros above the universe. Freezing takes ownership of these words, so the
-[old name cannot be used again](../../tests/full/succinct/moved.lyr).
+[old name cannot be used again](../../tests/stdlib/succinct/moved.lyr).
 
 | In [bit_vector](bit_vector.lyr) | Result |
 | --- | --- |
@@ -117,7 +117,7 @@ The length excludes all padding, including when looking for the last zero.
 - `transitive_closure m` treats a square matrix as directed edges. For each
   vertex k, it merges row k into rows that reach k. A vertex reaches itself
   only through a nonempty path. A rectangular, nonsquare input gives false
-  without mutation. See the [cycle example](../../tests/full/succinct/relations.lyr).
+  without mutation. See the [cycle example](../../tests/stdlib/succinct/relations.lyr).
 
 ## Sparse sets
 
@@ -201,8 +201,8 @@ a loan of the input slice.
 | `predecessor lo hi x m` | Greatest item strictly below x within [lo, hi) |
 
 Reversed ranges and endpoints beyond the row give none. Empty ranges have
-frequency zero and no quantile or predecessor. See the [ordered](../../tests/full/succinct/sequence.lyr)
-and [unsorted](../../tests/full/succinct/matrix.lyr) examples.
+frequency zero and no quantile or predecessor. See the [ordered](../../tests/stdlib/succinct/sequence.lyr)
+and [unsorted](../../tests/stdlib/succinct/matrix.lyr) examples.
 
 ## Checked models
 
@@ -211,36 +211,36 @@ Boolean functions. Each proof states its hypotheses. The link between these
 models and the mutable code still relies on tests. The proofs do not verify
 allocation, effects, instruction selection or running time.
 
-- [Set counts](../../tests/full/succinct/proof_counts.lyr) satisfy
+- [Set counts](../../tests/stdlib/succinct/proof_counts.lyr) satisfy
   `|A ∪ B| + |A ∩ B| = |A| + |B|`, `|A ∖ B| + |A ∩ B| = |A|` and
   `hamming_distance(A, B) + |A ∩ B| = |A ∪ B|` for every prefix.
   The change mask marks exactly the new members.
-- [Transitive closure](../../tests/full/succinct/proof_closure.lyr) starts
+- [Transitive closure](../../tests/stdlib/succinct/proof_closure.lyr) starts
   with the edges. After n pivots, Warshall's recurrence gives the least
   relation containing those edges and closed under joins through vertices
   below n. Each step preserves its pivot row and column.
-- [Sparse zero selection](../../tests/full/succinct/proof_rank.lyr) assumes
+- [Sparse zero selection](../../tests/stdlib/succinct/proof_rank.lyr) assumes
   m strictly increasing one positions, a valid zero index k and exact one
   ranks at k and k + m. Each binary search step preserves the partition and
   shrinks the undecided interval. The result is a zero in bounds with
   exactly k preceding zeros.
-- [Bucket promotion](../../tests/full/succinct/proof_promotion.lyr) fixes
+- [Bucket promotion](../../tests/stdlib/succinct/proof_promotion.lyr) fixes
   any low half and models insertion as setting its bit on a match. Folding
   over the array from an empty bitmap sets the bit exactly when some entry
   matches, for any array length.
-- [Word addressing](../../tests/full/succinct/proof_layout.lyr) bounds
+- [Word addressing](../../tests/stdlib/succinct/proof_layout.lyr) bounds
   matrix addresses when the allocation size in words fits in a u32. It also
   verifies the packed field quotient for widths up to 32, preservation of
   the shift under u32 wraparound, and splitting, joining and ordering keys
   by their 16-bit halves.
-- [Line coordinates](../../tests/full/succinct/proof_lines.lyr) assume
+- [Line coordinates](../../tests/stdlib/succinct/proof_lines.lyr) assume
   correct LF and scalar marks, a known line start and a position snapped
   to a scalar boundary or EOF. The preceding LF determines the line number.
   Reversing the column calculation recovers the scalar rank, which uniquely
   identifies the position among those boundaries.
 
-The checker rejects a [self-loop](../../tests/full/succinct/reject_closure.lyr)
-at an isolated vertex and a [midpoint](../../tests/full/succinct/reject_rank.lyr)
+The checker rejects a [self-loop](../../tests/stdlib/succinct/reject_closure.lyr)
+at an isolated vertex and a [midpoint](../../tests/stdlib/succinct/reject_rank.lyr)
 in an empty interval.
 After `./x boot`, run these commands to check each proof and its imports
 for [axiom dependencies](../compiler/dependent/modules.md#assumption-audits).
@@ -249,17 +249,17 @@ for [axiom dependencies](../compiler/dependent/modules.md#assumption-audits).
 set -e
 lyr=$(cat .work/boot-path)
 work=$(mktemp -d .work/succinct-proofs.XXXXXXXX)
-for f in tests/full/succinct/proof_*.lyr; do
+for f in tests/stdlib/succinct/proof_*.lyr; do
   ledger="$work/$(basename "$f").tsv"
   "$lyr" types --dependent "$f" > "$ledger"
   awk -F '\t' 'NF != 4 || $3 != "-" || $4 != "-" { exit 1 }
              END { if (!NR) exit 1 }' "$ledger"
   "$lyr" check --dependent --verify-ledger "$ledger" "$f"
 done
-"$lyr" exec --native tests/full/succinct/models.lyr
+"$lyr" exec --native tests/stdlib/succinct/models.lyr
 ```
 
-The [native comparison](../../tests/full/succinct/models.lyr) gives
+The [native comparison](../../tests/stdlib/succinct/models.lyr) gives
 `(0, 0, 0, 0)`. The first three counts report membership discrepancies
 over all 65,536 low halves before promotion, after insertion triggers
 promotion and after removing that entry. The last compares closure with
@@ -276,16 +276,16 @@ The present dialect exposes record fields. Writing those fields directly
 can invalidate counts or positions.
 
 After `./x boot`, the Linux task `./x library_tests` replays the
-[transcript](../../tests/full/succinct/transcript.txt). To try individual
+[transcript](../../tests/stdlib/succinct/transcript.txt). To try individual
 cases on Linux or Apple silicon, run these commands from the repository root.
 
 ```bash
 lyr=$(cat .work/boot-path)
-"$lyr" exec --interpret tests/full/succinct/vector.lyr
-"$lyr" exec --native tests/full/succinct/laws.lyr
-"$lyr" exec --native tests/full/succinct/ordered.lyr
-"$lyr" exec --native tests/full/succinct/ranges.lyr
-"$lyr" exec --native tests/full/succinct/updates.lyr
+"$lyr" exec --interpret tests/stdlib/succinct/vector.lyr
+"$lyr" exec --native tests/stdlib/succinct/laws.lyr
+"$lyr" exec --native tests/stdlib/succinct/ordered.lyr
+"$lyr" exec --native tests/stdlib/succinct/ranges.lyr
+"$lyr" exec --native tests/stdlib/succinct/updates.lyr
 ```
 
 The first native check compares rank and select with running counts and

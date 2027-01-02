@@ -146,7 +146,7 @@ and other imports from `env.kit` leave the sign unknown.
 in its header. Each header gives its path to the rows behind the last header,
 walking back to the first row that already has a path. Only declared rows count
 when checking for a binding that hides a descriptor. A module
-[between two others](../../tests/full/rules/syntax/between_operators.lyr) can
+[between two others](../../tests/elaboration/rules/syntax/between_operators.lyr) can
 bind `operator` itself. After this pass `⊗` is a plain name that the
 [linker](modules.md#linking) reads like any other.
 

@@ -19,7 +19,7 @@ let width :=
     | none       -> 80
 ```
 
-[streams.lyr](../../tests/full/terminal/streams.lyr) is a whole program.
+[streams.lyr](../../tests/stdlib/terminal/streams.lyr) is a whole program.
 
 | Function | What it gives |
 | --- | --- |
@@ -39,7 +39,7 @@ let width :=
 | --- | --- |
 | Linux on x86-64 and aarch64, macOS | That of the system |
 | WebAssembly with WASI, Windows | `false` and `none`, so the program still builds |
-| A test or a [recorded run](../interpret/record.md) | A line for each call, such as `take_terminal 1 = some (24, 80)` or `take_terminal 1 = none`, see [given.run](../../tests/full/terminal/given.run) |
+| A test or a [recorded run](../interpret/record.md) | A line for each call, such as `take_terminal 1 = some (24, 80)` or `take_terminal 1 = none`, see [given.run](../../tests/stdlib/terminal/given.run) |
 
 ## How it works
 

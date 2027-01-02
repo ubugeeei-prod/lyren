@@ -66,6 +66,6 @@ The result owns its bytes. Braces in a value are ordinary text. The guest
 book applies `html.encode` to both inputs before inserting them in an HTML
 paragraph. A template does no escaping for its destination.
 
-The [replay](../../tests/full/text/template/transcript.txt) covers
+The [replay](../../tests/stdlib/text/template/transcript.txt) covers
 reuse, borrowed names, 500 nested sections, long rows and a missing
 binding after a potential 64 MiB expansion under a 16 MiB budget.

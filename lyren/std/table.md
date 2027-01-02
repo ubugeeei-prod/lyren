@@ -50,8 +50,8 @@ and can fail with `oom`. The Markdown function also has the `state` effect
 of the [shared escaping and alignment rules](text/rules/alignment.lyr).
 It edits the output buffers it creates.
 
-The [examples](../../tests/full/text/table/cells.lyr) cover empty cells,
+The [examples](../../tests/stdlib/text/table/cells.lyr) cover empty cells,
 controls, combined characters, mixed line endings and alignment.
-The [native cases](../../tests/full/text/table/long.lyr) compare the
+The [native cases](../../tests/stdlib/text/table/long.lyr) compare the
 byte counts of long escaped content and many short rows with the
 [S0 cases](../bootstrap/text/table_spec.lyr).

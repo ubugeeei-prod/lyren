@@ -44,14 +44,14 @@ EiB), as the standard IEC 80000-13 names them.
 ## Evidence
 
 Python's powers of 1,000 and 1,024 gave the expected lines.
-[units.lyr](../../tests/full/size/units.lyr) asks each unit in three functions,
-[shown.lyr](../../tests/full/size/shown.lyr) shows sizes around the steps,
-[boundaries.lyr](../../tests/full/size/boundaries.lyr) pins every unit boundary and
-intermediate multiple, [limits.lyr](../../tests/full/size/limits.lyr) tests `of` and
-`parts` at the edges of `u64`, [texts.lyr](../../tests/full/size/texts.lyr) and
-[reading.lyr](../../tests/full/size/reading.lyr) read texts with and without a size,
-and [laws.lyr](../../tests/full/size/laws.lyr) checks on 6,000 sizes that `read`
+[units.lyr](../../tests/stdlib/size/units.lyr) asks each unit in three functions,
+[shown.lyr](../../tests/stdlib/size/shown.lyr) shows sizes around the steps,
+[boundaries.lyr](../../tests/stdlib/size/boundaries.lyr) pins every unit boundary and
+intermediate multiple, [limits.lyr](../../tests/stdlib/size/limits.lyr) tests `of` and
+`parts` at the edges of `u64`, [texts.lyr](../../tests/stdlib/size/texts.lyr) and
+[reading.lyr](../../tests/stdlib/size/reading.lyr) read texts with and without a size,
+and [laws.lyr](../../tests/stdlib/size/laws.lyr) checks on 6,000 sizes that `read`
 undoes `show` and that the parts make the size again. The
-[transcript](../../tests/full/size/transcript.txt) runs them as native programs, and
+[transcript](../../tests/stdlib/size/transcript.txt) runs them as native programs, and
 all but the last one in the reference evaluator. Then it shows the error for a text in
 the place of a unit.

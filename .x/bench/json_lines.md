@@ -67,7 +67,7 @@ time.
 
 The JSON reader used to run two replacements for every part of a pointer.
 It now notices a tilde as it finds the next slash. With no tilde it passes the
-slice straight to the lookup. The [pointer tests](../../tests/full/encoding/json/find.lyr)
+slice straight to the lookup. The [pointer tests](../../tests/stdlib/encoding/json/find.lyr)
 include a path with both kinds of escape and a multibyte key.
 
 The same compiler built the program twice with the default native profile on
@@ -369,7 +369,7 @@ compare `d3319904b4` with the change using the same packed compiler and
 `lyr build --dialect full`. The new loop tests slash and tilde together,
 then validates escapes from the first tilde. On M2 Max the two
 `cmeq.16b` comparisons feed an `orr.16b`. The empty pointer check now
-uses length. [Tests](../../tests/full/encoding/json/find.lyr) include
+uses length. [Tests](../../tests/stdlib/encoding/json/find.lyr) include
 a NUL, an escaped slash and an invalid tilde at a block boundary.
 
 For a lookup process read the object and pointer separated by NUL.

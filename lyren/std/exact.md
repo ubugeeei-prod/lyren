@@ -57,7 +57,7 @@ value "4/9"
   answer for a number whose parts do not fit, as `0x1p-64`, an infinite one and a NaN.
 - `near` uses pairs for large parts. If the pair leaves the nearest neighbour
   in doubt, it compares the ratio with the midpoint by cross multiplication.
-  [A change of one](../../tests/full/rational/midpoints.lyr) in a denominator
+  [A change of one](../../tests/stdlib/rational/midpoints.lyr) in a denominator
   close to 2^62 can decide which neighbour to take.
 - `limited` takes a positive `u64` bound and returns a reduced ratio. When
   two answers are equally close, take the one with the smaller denominator.
@@ -77,12 +77,12 @@ value "4/9"
   supplied parts without changing them. A zero denominator gives
   `by_zero`, even alongside a zero numerator. For that input `near`
   answers NaN and `order` puts it behind all others of its sign.
-- [Two clocks](../../tests/full/rational/reduced.lyr) give durations
+- [Two clocks](../../tests/stdlib/rational/reduced.lyr) give durations
   of 1800000000/3600000000 and 1200000000000/3600000000000 hours.
   Their denominators multiply to more than a `u64` can hold, but the
   total of 5/6 hour at 42 units per hour still costs exactly 35.
 
-A [frame clock](../../tests/full/rational/frames.lyr) at 30,000 ticks
+A [frame clock](../../tests/stdlib/rational/frames.lyr) at 30,000 ticks
 per second measures a frame as `0.03336666666666667` seconds. The exact
 ratio from `of_f64` has denominator 72057594037927936. Applying
 `limited 30000` gives 1001/30000, so 30,000 frames last exactly 1001 seconds.
@@ -92,12 +92,12 @@ the last step to keep the denominator within the bound. Comparing integer
 residuals keeps the choice exact even when the two bounds round to the same
 `f64`.
 
-[many.lyr](../../tests/full/rational/many.lyr) compares 2,500 answers with those of
+[many.lyr](../../tests/stdlib/rational/many.lyr) compares 2,500 answers with those of
 Python's `fractions`, on parts from one bit up to 63, and
-[edges.lyr](../../tests/full/rational/edges.lyr) those at the ends of the range.
-[binary.lyr](../../tests/full/rational/binary.lyr) does the same for 1,000 answers of
+[edges.lyr](../../tests/stdlib/rational/edges.lyr) those at the ends of the range.
+[binary.lyr](../../tests/stdlib/rational/binary.lyr) does the same for 1,000 answers of
 `rounded` and `of_f64` and takes 500 ratios back to their `f64`.
-The [transcript](../../tests/full/rational/transcript.txt) runs them as native
+The [transcript](../../tests/stdlib/rational/transcript.txt) runs them as native
 programs and shows the error for a bare number in the place of a ratio.
 
 ## Intervals
@@ -141,7 +141,7 @@ value ok "[3973/1200, 4433/1200]"
   `[-12, 8]`, and no pair of equal ends gives both numbers.
 - `square` uses the same input twice. When zero is in the interval the
   lower end is zero and only the farther end needs squaring. For a
-  [distance](../../tests/full/rational/distance.lyr) with horizontal
+  [distance](../../tests/stdlib/rational/distance.lyr) with horizontal
   displacement in `[-2, 3]` and height 4, the squared distance lies in
   `[16, 25]`. Applying `sqrt 0` gives `[4, 5]`.
 - For `sqrt p`, round the lower root down and the upper root up to the
@@ -156,7 +156,7 @@ value ok "[3973/1200, 4433/1200]"
   Divide the two pairs of ends that give the bounds directly. The reciprocal
   of `1/18446744073709551615` is too large, but dividing that number by itself
   still gives one.
-- [A trip](../../tests/full/rational/quotients.lyr) of 99 to 101 km in
+- [A trip](../../tests/stdlib/rational/quotients.lyr) of 99 to 101 km in
   1.9 to 2.1 hours has an average speed between 330/7 and 1010/19 km/h.
 - `cos` and `sin` stop their series where the next term is at most `d`. The terms change
   signs and shrink, so the number lies between the last two sums. That is a proof and no
@@ -165,9 +165,9 @@ value ok "[3973/1200, 4433/1200]"
   range.
 - `x |> less x` is not zero, since the two intervals could stand for different numbers.
 
-[bounds.lyr](../../tests/full/rational/bounds.lyr) has each sign of a product, both
+[bounds.lyr](../../tests/stdlib/rational/bounds.lyr) has each sign of a product, both
 sides of each end and the inputs without an answer.
-[turned.lyr](../../tests/full/rational/turned.lyr) has intervals with the greater end
+[turned.lyr](../../tests/stdlib/rational/turned.lyr) has intervals with the greater end
 first, products that fail between two that fit and long series.
 
 ## Decimals
@@ -230,7 +230,7 @@ value ("41.83", "3 pay 10.46, others 10.45")
 
 For a product at a chosen scale, use
 `price |> decimal.times_rounded half_to_even 2 rate`. The
-[charge](../../tests/full/decimal/product.lyr) for 2.50 at a rate of
+[charge](../../tests/stdlib/decimal/product.lyr) for 2.50 at a rate of
 1.002000000000000001 is just above 2.505 and rounds to 2.51. Rounding the
 rate to three places first would give 2.50. Here `times` alone returns
 `out_of_range` because the exact product needs 20 places.
@@ -256,7 +256,7 @@ When `times` fits, rounding its result gives the same answer.
 ### Quoted amounts
 
 Use `line |> decimal.read_rounded half_to_even 2` to round a written
-amount directly to cents. The [quote](../../tests/full/decimal/quoted.lyr)
+amount directly to cents. The [quote](../../tests/stdlib/decimal/quoted.lyr)
 `"2.5050000000000000000000000001"` gives 251 cents. Replacing the final
 digit by zero makes a tie, which gives 250. The reader keeps only the first
 discarded digit and whether any later digit is nonzero. Shorter amounts
@@ -274,7 +274,7 @@ scale and reject excess places.
 
 Use `x |> decimal.of_f64 half_to_even 2` when the input is an `f64`.
 The binary value of `2.675` lies just below the decimal midpoint, so the
-[amount to split](../../tests/full/decimal/binary.lyr) is 2.67.
+[amount to split](../../tests/stdlib/decimal/binary.lyr) is 2.67.
 Multiplying by 100 first would lose that distinction. If the input is
 the text `"2.675"`, use `decimal.read` to keep the exact decimal midpoint.
 
@@ -289,15 +289,15 @@ or `err out_of_range` for more than 18 places. Neither direction allocates.
 
 ### Decimal checks
 
-[many.lyr](../../tests/full/decimal/many.lyr) compares 4,900 answers with those of
-Python's `decimal`, and [edges.lyr](../../tests/full/decimal/edges.lyr) each rounding
+[many.lyr](../../tests/stdlib/decimal/many.lyr) compares 4,900 answers with those of
+Python's `decimal`, and [edges.lyr](../../tests/stdlib/decimal/edges.lyr) each rounding
 of a tie and the ends of the range.
-[places.lyr](../../tests/full/decimal/places.lyr) has decimals of equal places and
+[places.lyr](../../tests/stdlib/decimal/places.lyr) has decimals of equal places and
 roundings to fewer and to more places, and
-[read.lyr](../../tests/full/decimal/read.lyr) reads what `shown` writes. The
-[transcript](../../tests/full/decimal/transcript.txt) runs them as native programs
+[read.lyr](../../tests/stdlib/decimal/read.lyr) reads what `shown` writes. The
+[transcript](../../tests/stdlib/decimal/transcript.txt) runs them as native programs
 and shows the error for a quotient without a rounding.
 
 Both modules work on [sizes of 128 bits](num/u128.lyr) between their steps.
-[divided.lyr](../../tests/full/decimal/divided.lyr) has their division at the ends of
+[divided.lyr](../../tests/stdlib/decimal/divided.lyr) has their division at the ends of
 its ways.

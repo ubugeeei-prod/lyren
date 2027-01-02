@@ -169,7 +169,7 @@ answers, and citations; keep `guide/examples/` in sync (verified by the suite).
   keep imports in the first block when built in parts (recursive variants excerpt links
   directly). Test with `node --test --test-name-pattern="guide chapters|guide edits"
   site/tests/worker_chapters.cjs` ([chapters.cjs](tests/worker/chapters.cjs)). Voting
-  workshops copy [poll.lyr](../tests/full/html/poll.lyr) (`full/poll`) and
+  workshops copy [poll.lyr](../tests/stdlib/html/poll.lyr) (`full/poll`) and
   [script.lyr](../lyren/examples/server/script.lyr) (`full/server`) directly (CSS
   template exceeds worker trace buffer); test with `--test-name-pattern="two polls"`.
 - **[Compiler workshop](guide/ex-compiler.en.md)**: edit `input`; [native suite](tests/compiler_project.lyr)
@@ -236,9 +236,9 @@ answers, and citations; keep `guide/examples/` in sync (verified by the suite).
   in display order, with a final byte for the empty result. Later chapters
   use byte pairs from 128 (English first). Tag `tutorial` has matching source/input in
   both locales; `program` shows multi-file/host projects with no Playground button
-  ([pages.lyr](../tests/full/guide/pages.lyr)). Dependent-type pages (from 66) use
+  ([pages.lyr](../tests/tooling/guide/pages.lyr)). Dependent-type pages (from 66) use
   [proofs](guide/examples/proofs) and library pages (from `library_start`) use
-  [std](guide/examples/std) ([series.lyr](../tests/full/guide/series.lyr); function rows
+  [std](guide/examples/std) ([series.lyr](../tests/tooling/guide/series.lyr); function rows
   like `option.map` use declared types). When adding a topic, bump `page_count` (and
   `library_start` for proofs) plus slug/title/search words, and add trailing-slash and
   bare redirects in [public/_redirects](public/_redirects) when moving a page.

@@ -74,7 +74,7 @@ written by hand. [laws.lyr](laws.lyr) makes them from what the cases say.
 | --- | --- | --- |
 | [Case families](../lyren/.x/tests/README.md#authoring) | `law := "R131"` in the case | Those of each claim that passes: parser, Lyren checker, dependent checker, evaluator, generator or a model |
 | Rows of the suites defaults, destruction, execution, guards, inference and judgments | `"law": "R146"` behind the `"id"` of the row | Those that the pinned rows.txt lists: group analysis, Lyren checker, dependent checker and evaluator |
-| [Programs](../tests/full/rules/groups.txt) of the transcripts below tests/full/rules | `// R101: ...` in the first line of the file | Those of the command: `exec`, `exec --native`, `cost`, `check`, `check --dependent`, `fmt`, `expand`, `complete` or `reparse`. A refusal shows the stage of its first error code |
+| [Programs](../tests/elaboration/rules/groups.txt) of the transcripts below tests/elaboration/rules | `// R101: ...` in the first line of the file | Those of the command: `exec`, `exec --native`, `cost`, `check`, `check --dependent`, `fmt`, `expand`, `complete` or `reparse`. A refusal shows the stage of its first error code |
 | [laws.txt](../tests/corpus/laws.txt) | The rule itself | The literal adapter, whose log must pass exactly these rules |
 
 `exec --native` counts as the generator, also for a unit that `lyr` compiles straight
