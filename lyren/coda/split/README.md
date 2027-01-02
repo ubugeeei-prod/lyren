@@ -63,6 +63,14 @@ A client of `max` asks for `ord` through the signature. This also selects
 the dictionaries, including `ord_u32`, even when the client names none.
 The checker still chooses the one for the argument type.
 
+For checking, request `D` selects the same declarations in the same order
+as `B`. Before each prefix it writes a byte length and a pair of little-endian
+words per provider, giving the module ID and the end of its text. The
+previous end, initially zero, gives the start. This lets the driver attach
+[checked types](../../elaborate/images.md#checked-imports) to the right
+module even if two providers declare the same name. Package headers after
+the last provider and the client's own source have no imported types.
+
 ## Tasks
 
 Nobody calls a function of the object with `main`. So its functions change with all their

@@ -64,23 +64,23 @@ let reserve_reading : bytes -> u32 -> u32 -> bool :=
 // A recursive call sees the row of the previous reading, see interfaces.lyr.
 // Reread all uses, including a completed member of a mutual group. Never publish
 // a provisional type if the rows fail to settle within the nesting limit.
-let check_rows : bytes -> bytes -> u32 -> bytes -> u32 -> u32 :=
-  | b e root walk pass_count -> (
+let check_rows : bytes -> bytes -> u32 -> bytes -> bytes -> u32 -> u32 :=
+  | b e root walk imports pass_count -> (
     let _     := store_word e changed_row     0;
     let _     := store_word e field_proposal  0;
     let _     := store_word e hidden_bindings 0;
     let _     := store_word e listed_literals 0;
-    let found := elaborate_unit b e root walk;
+    let found := elaborate_unit b e root walk imports;
     match load_word e changed_row with
       | _ when try_field_capture b e root   -> (
         let _ := clear_words e traced_size recursive_size;
         let _ := clear_reading b e;
-        check_rows b e root walk 0
+        check_rows b e root walk imports 0
       )
       | 0 when name_literals b e root 0     -> (
         let _ := clear_words e traced_size recursive_size;
         let _ := clear_reading b e;
-        check_rows b e root walk 0
+        check_rows b e root walk imports 0
       )
       | 0 when load_word e deferred_row = 0 -> match found with
         | 0 -> verdict e
@@ -88,7 +88,7 @@ let check_rows : bytes -> bytes -> u32 -> bytes -> u32 -> u32 :=
       | 0 -> (
         let _ := clear_reading b e;
         let _ := store_word e strict_row 1;
-        check_rows b e root walk pass_count
+        check_rows b e root walk imports pass_count
       )
       | place when pass_count = elaborate_nesting_limit -> (
         let _ := forget_verdict e;
@@ -97,7 +97,7 @@ let check_rows : bytes -> bytes -> u32 -> bytes -> u32 -> u32 :=
       )
       | _ -> (
         let _ := clear_reading b e;
-        check_rows b e root walk (pass_count + 1)
+        check_rows b e root walk imports (pass_count + 1)
       )
   )
 
@@ -282,18 +282,18 @@ let callee_row : u32 -> u32 :=
 
 // Check a unit, see elaborate_unit, and again if its checks nest too deep. The second
 // reading has callees first, and the third one also lets the members of a group wait.
-let elaborate_nested : bytes -> bytes -> u32 -> u32 :=
-  | b e root -> (
+let elaborate_nested : bytes -> bytes -> u32 -> bytes -> u32 :=
+  | b e root imports -> (
     let _     := store_word b 52 root;
-    let found := check_rows b e root (alloc 0) 0;
+    let found := check_rows b e root (alloc 0) imports 0;
     match nests_deep e with
       | false -> found
       | true  -> (
         let walk  := alloc (callee_size + 4);
-        let again := read_again b e root walk 0;
+        let again := read_again b e root walk imports 0;
         match nests_deep e with
           | false -> again
-          | true  -> read_again b e root walk 1
+          | true  -> read_again b e root walk imports 1
       )
   )
 
@@ -306,12 +306,12 @@ let nests_deep : bytes -> bool :=
         | true  -> true
         | false -> verdict_detail e = limit_nesting
 
-let read_again : bytes -> bytes -> u32 -> bytes -> u32 -> u32 :=
-  | b e root walk waiting -> (
+let read_again : bytes -> bytes -> u32 -> bytes -> bytes -> u32 -> u32 :=
+  | b e root walk imports waiting -> (
     let _ := store_word walk callee_waits waiting;
     let _ := clear_words e traced_size recursive_size;
     let _ := clear_reading b e;
-    check_rows b e root walk 0
+    check_rows b e root walk imports 0
   )
 
 let check_callees : bytes -> bytes -> bytes -> u32 :=
@@ -565,4 +565,35 @@ let close_callees : bytes -> u32 -> u32 :=
     match index = first with
       | true  -> 0
       | false -> close_callees w first
+  )
+
+// Check a parsed unit of declarations without running it. A recovered tree goes to
+// refuse_recovered. A nonempty walk orders callees first.
+let elaborate_unit : bytes -> bytes -> u32 -> bytes -> bytes -> u32 :=
+  | b e root walk imports -> (
+    let _ := elaborate_begin e;
+    let _ := store_word e no_duty 1;
+    let _ := clear_words e number_uses (inferring + 4);
+    let _ := reset_erasure e;
+    let _ := match root with
+      | 0 -> unsupported e missing_complete_tree 0
+      | _ when opposite (syntax_complete b) -> refuse_recovered b e root
+      | _ when node_detail b root = 0       -> unsupported e missing_expression 0
+      | _ -> (
+        let _ := part_evidence b e (load_word b 20 - 20);
+        let _ := collect_declarations b e (first_child b root);
+        let _ := import_schemes b e imports 0 0;
+        let _ := collect_constructors b e 0 (declaration_count e);
+        let _ := store_word e depth_slot checker_frames;
+        let _ := store_word e first_cleanup (find_cleanup b e 0);
+        let _ := refuse_library b e 0 + find_submissions b e;
+        let _ := check_callees b e walk;
+        let _ := check_all     b e 0;
+        let _ := finish_shared_cell e;
+        let _ := match elaborate_failed e with
+          | true  -> 0
+          | false -> check_levels b e 0;
+        check_finished b e root
+      );
+    verdict e
   )
