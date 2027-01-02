@@ -378,6 +378,13 @@ own, in which a frequent symbol takes few bits. [huffman.lyr](huffman.lyr) makes
 code from the lengths of the symbols alone. A table gives the meaning of the next nine
 bits at once, and only a longer code is followed bit by bit.
 
+Start with `huffman.empty ()`. [The length examples](../../../tests/stdlib/compress/lengths.lyr)
+show how `huffman.build` accepts up to 288 lengths of at most 15 bits each. Zero
+leaves a symbol out. A larger length or alphabet gives `crooked` and clears the
+previous code. Use `huffman.meaning` to read the table. It returns
+`some (symbol, length)` for a matching prefix and `none` for a missing prefix or
+an empty table. Symbol zero is a valid match.
+
 The reader has one number for its place, the index of a bit, and looks at eight bytes
 from there on. The unpacked bytes are the window for the copies, so nothing is held
 twice. Each step takes a bit at least, so the number of bits bounds the steps, and the
