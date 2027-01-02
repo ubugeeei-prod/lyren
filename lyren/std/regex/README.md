@@ -274,7 +274,9 @@ position even when the input is empty.
 What a machine can still do at a place is a state. It makes a state when a text first leads
 there and keeps the way to it in a table. After that a byte costs two loads. When the table
 has 65,536 entries it starts anew, so an expression that has more states than that takes
-longer and no more memory.
+longer and no more memory. The rows are private. When combining two machines,
+[pairs.lyr](pairs.lyr) checks each table generation so it can discard row numbers
+that no longer identify the same states.
 
 [pairs.lyr](pairs.lyr) lets two machines go through the same text for
 `env.std.regex.together`. A pair of their states is a state of the new expression, and its
