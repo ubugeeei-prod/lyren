@@ -4,8 +4,9 @@
 // arguments and to nothing else.
 //
 // Each has one record, so two of them are equal just when their records are one, and an
-// index keeps a call as it does an input. Only the ends of a path hold one. No unknown
-// takes one, since the generator could not compute it, see settles_as.
+// index keeps a call as it does an input. Path endpoints and array lengths may hold
+// one; calls with unknowns stay un-interned until solved. No unknown takes one, since
+// the generator could not compute it, see settles_as.
 //
 // An input that is a function has a number of its own for this, as a nat has in
 // open_numbers.lyr. The arrow that takes the function binds the number, and not the
@@ -164,11 +165,10 @@ let keep_term : bytes -> u32 -> u32 :=
     )
 
 // A call of a function with a chain of arguments. A record of the chain has an argument
-// and the record behind it. An unknown in an argument would let two records become one
-// call later.
+// and the record behind it. Calls with unknowns stay out of newest_call until solved.
 let call_of : bytes -> u32 -> u32 -> u32 :=
   | e function values -> match values_find e values any_unknown with
-    | true  -> unsupported e missing_generic nowhere
+    | true  -> new_type e type_call function values 0 nowhere
     | false -> known_call e function values (load_word e newest_call)
 
 let known_call : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -191,9 +191,9 @@ let same_values : bytes -> u32 -> u32 -> bool :=
     | 0                -> right = 0
     | _ when right = 0 -> false
     | _ when opposite (elaborate_step e nowhere) -> false
-    | _ when same_index e (type_first e left) (type_first e right) ->
+    | _ when same_call_index e (type_first e left) (type_first e right) ->
       same_values e (type_second e left) (type_second e right)
-    | _                                                            -> false
+    | _                                                                 -> false
 
 let call_finds : bytes -> u32 -> u32 -> bool :=
   | e call unknown -> match call with
@@ -593,3 +593,39 @@ let value_calls : bytes -> u32 -> u32 :=
     | 0 -> 0
     | _ -> newer (declared_calls e (type_first e values))
       (value_calls e (type_second e values))
+
+// Whether an index needs no re-settling of solved metas, nested factors or calls.
+let call_index_stays : bytes -> u32 -> bool :=
+  | e index -> match is_factor e index with
+    | true  -> match branch e nowhere with
+      | false -> true
+      | true  -> ascended e (call_factor_stays e index)
+    | false -> (
+      let (record, _, rest) := index_term e index;
+      match record with
+        | 0 -> true
+        | _ when opposite (branch e nowhere) -> true
+        | _ -> ascended e (match call_record_stays e record with
+          | true  -> call_index_stays e rest
+          | false -> false)
+    )
+
+let call_factor_stays : bytes -> u32 -> bool :=
+  | e index -> match call_index_stays e (factor_left e index) with
+    | true  -> call_index_stays e (factor_right e index)
+    | false -> false
+
+let call_record_stays : bytes -> u32 -> bool :=
+  | e record -> match type_kind e record with
+    | k when k = type_index  -> false
+    | k when k = type_terms  -> false
+    | k when k = type_factor -> call_index_stays e (record_index record)
+    | k when k = type_call   -> call_values_stay e (type_second e record)
+    | _                      -> resolve e record = record
+
+let call_values_stay : bytes -> u32 -> bool :=
+  | e values -> match values with
+    | 0 -> true
+    | _ -> match call_index_stays e (type_first e values) with
+      | true  -> call_values_stay e (type_second e values)
+      | false -> false

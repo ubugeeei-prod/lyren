@@ -343,6 +343,8 @@ The programs beside the scenarios of the [replay](README.md).
 | [captured_told](cases/captured_told.lyr) | sum_failed | An attempt around two options gives `(option bool \| option u16)`. The 2 shows which one it is, so the run gives `err (inr (some 2))`. |
 | [captured_alike](cases/captured_alike.lyr) | captured_told | `none` shows neither. The run is unsupported and does not take the first one. |
 | [target_name](cases/target_name.lyr) | kind_delayed | `env.target.name` has no value outside the [arms for targets](../../../lyren/elaborate/bindings.md#arms-for-targets): unsupported. |
+| [array_declared_arg](cases/array_declared_arg.lyr) | array_slice | A declared call nested inside an input call in an array length (`f (id 2)`) stays `unsupported type`. |
+| [array_declared_sibling](cases/array_declared_sibling.lyr) | array_declared_arg | A declared call beside an input call in an array length (`f 2 + id 2`) stays `unsupported type`. |
 
 The cases of `nat` and `int` have [a page of their own](integers.md), and so do
 those of [atomic cells](atomics.md) and of

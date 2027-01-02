@@ -372,9 +372,9 @@ let same_endpoints : bytes -> u32 -> u32 -> bool :=
   | e left right -> match left with
     | _ when 0 < type_effects e left - type_effects e right -> false
     | _ when type_effects e left = value_path -> pv_paths_equal e left right
-    | _ when same_index e (type_first e left) (type_first e right) ->
-      same_index e (type_second e left) (type_second e right)
-    | _                                                            -> false
+    | _ when same_call_index e (type_first e left) (type_first e right) ->
+      same_call_index e (type_second e left) (type_second e right)
+    | _                                                                 -> false
 
 let unify_endpoints : bytes -> u32 -> u32 -> bool :=
   | e left right -> match left with
@@ -501,28 +501,33 @@ let unify_product_side : bytes -> u32 -> u32 -> bool :=
   | e prod other -> (
     let a      := factor_left  e prod;
     let b      := factor_right e prod;
-    let square := same_index e a b;
-    match true with
-      | _ when opposite square   -> (
-        let metas := terms_of e prod type_meta + terms_of e other type_meta;
-        match metas with
-          | 0 -> same_factor e prod other
-          | _ -> waits_for e prod other
-      )
-      | _ when is_unknown e a    -> solve_square e prod a other
-      | _ when is_factor e other -> (
-        let c := factor_left  e other;
-        let d := factor_right e other;
-        match c with
-          | _ when same_index e c d -> match is_unknown e c with
-            | true  -> solve_square e other c prod
-            | false -> same_index e a c
-          | _ when terms_of e prod type_meta + terms_of e other type_meta = 0 -> false
-          | _ -> waits_for e prod other
-      )
-      | _ when terms_of e prod type_meta + terms_of e other type_meta = 0 -> false
-      | _ -> waits_for e prod other
+    let square := same_call_index e a b;
+    match square with
+      | false -> match has_open_index e prod other with
+        | false -> same_factor e prod other
+        | true  -> waits_for e prod other
+      | true  -> match is_unknown e a with
+        | true  -> solve_square e prod a other
+        | false -> unify_square_other e prod a other
   )
+
+let unify_square_other : bytes -> u32 -> u32 -> u32 -> bool :=
+  | e prod a other -> match is_factor e other with
+    | false -> wait_or_fail e prod other
+    | true  -> (
+      let c := factor_left  e other;
+      let d := factor_right e other;
+      match same_call_index e c d with
+        | false -> wait_or_fail e prod other
+        | true  -> match is_unknown e c with
+          | true  -> solve_square e other c prod
+          | false -> solve_index e a c
+    )
+
+let wait_or_fail : bytes -> u32 -> u32 -> bool :=
+  | e prod other -> match has_open_index e prod other with
+    | false -> false
+    | true  -> waits_for e prod other
 
 let solve_square : bytes -> u32 -> u32 -> u32 -> bool :=
   | e prod unknown target -> match true with
@@ -538,11 +543,11 @@ let solve_square : bytes -> u32 -> u32 -> u32 -> bool :=
     | _ when is_factor e target  -> (
       let c := factor_left  e target;
       let d := factor_right e target;
-      match same_index e c d with
-        | true  -> match terms_of e c type_meta with
-          | 0 -> settles_as e unknown c
-          | _ -> waits_for e prod target
+      match same_call_index e c d with
         | false -> waits_for e prod target
+        | true  -> match has_open_index e c 0 with
+          | false -> settles_as e unknown c
+          | true  -> waits_for e prod target
     )
     | _                          -> waits_for e prod target
 
@@ -621,25 +626,18 @@ let check_indices : bytes -> bytes -> u32 -> u32 :=
       check_indices b e (i + 1)
     )
 
-// Find a pending product involving this unknown. A repeated factor
-// against a symbolic target needs a square length.
+// Find a pending nonlinear product or opaque call involving this unknown.
 let blocking_reason : bytes -> u32 -> u32 -> u32 :=
   | e number index -> match number with
     | 0 -> 0
     | _ -> (
-      let t       := elaborate_type_base + (number - 1) * 16;
-      let left    := settled_index e (type_first  e t);
-      let right   := settled_index e (type_second e t);
-      let product := match left with
-        | _ when is_factor e left  -> left
-        | _ when is_factor e right -> right
-        | _                        -> 0;
-      match product with
+      let t      := elaborate_type_base + (number - 1) * 16;
+      let left   := settled_call_index e (type_first  e t);
+      let right  := settled_call_index e (type_second e t);
+      let reason := blocked_equation e left right;
+      match reason with
         | 0 -> blocking_reason e (type_effects e t) index
-        | _ when shares_index_meta e index left right ->
-          match factor_left e product = factor_right e product with
-            | true  -> reason_root
-            | false -> reason_factors
+        | _ when shares_index_meta e index left right -> reason
         | _ -> blocking_reason e (type_effects e t) index
     )
 
