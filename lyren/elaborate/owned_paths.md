@@ -91,6 +91,22 @@ generated cleanup to find the result behind its temporary name.
 [RUN.UNIT.969–984](../.x/tests/evaluation/units/call_chains.lyr) check
 the order of calls, cancellation, failure and reuse after a move.
 
+For `let held := keep (payload (u32 1))` with `keep : a -> a`,
+the planner cannot name a concrete result type at the declaration.
+After resolution, [the checker](owner_calls.lyr) verifies the direct
+call, the single owning argument and the same declared parameter on
+both sides of the arrow. A local binding can then use the ordinary
+cleanup of its instantiated type. A nested call must still pass its
+own destination check. Returning an owner directly from `main` has
+[no such destination](../../tests/soundness/ownership/destructor_generic_destination.lyr).
+
+The [split client](../build/tests/mixed.lyr) passes both a `new` value
+and a record through `p |> (keep)`. Cancellation or failure inside
+`keep` drops the input there. After a successful return, cancellation
+drops the local, or closes the stream first if it already took the
+local. [A second use](../../tests/soundness/ownership/destructor_generic_return.lyr)
+of the returned value is a move error.
+
 A local `future` can end with the same construction of a nominal owner.
 The prelude check distinguishes this from a call of a local named `future`.
 An unpolled future owns its captures but has no result to drop. A task can
@@ -500,7 +516,7 @@ In [the race with an owned buffer](../build/tests/grants/app/owned.lyr),
 the client supplies an `option payload` or a fresh `payload` to the
 provider's `stream a`. For `enter (payload (u32 1))`, the cleanup plan
 cannot see the concrete input of `open : a -> stream a`. After resolution,
-[generic_owner_input](destructors.lyr) checks that the declared input
+[generic_owner_input](owner_calls.lyr) checks that the declared input
 is a type parameter and its instance names the same owner. A loan
 instance does not take it. This path requires a declared function, one
 explicit argument and a result that is not a function. There is no later
@@ -620,7 +636,7 @@ plan of the locals, and any other one later in [parse.lyr](parse.lyr).
 
 When a fresh nominal owner (from its constructor or a planned factory) is lent
 directly to a partial application of a declared function, as in
-`let f := add (file 40);`, `call_keeps_owner` in [destructors.lyr](destructors.lyr)
+`let f := add (file 40);`, [`call_keeps_owner`](owner_calls.lyr)
 accepts the construction and `supply_call`/`partial_cleanup` in
 [cleanup_effects.lyr](cleanup_effects.lyr) propagate the destructor's drop bits
 (`/ log` or `/ log, alloc`) onto the returned arrow (refusing non-quiet destructors

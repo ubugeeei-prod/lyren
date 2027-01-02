@@ -369,14 +369,13 @@ let check_owner_sites : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           | _ when same_o -> opposite (makes_owner b e head owner)
           | _ when ty = 0 -> false
           | _             -> builds
-        | 7 when builds -> (
-          let made := match same_o with
-            | true  -> makes_owner b e head owner
-            | false -> false;
-          match made with
-            | false -> true
-            | true  -> opposite (planned_owner_use b e index node)
-        )
+        | 7 when builds -> match true with
+          | _ when opposite same_o -> true
+          | _ when makes_owner b e head owner ->
+            opposite (planned_owner_use b e index node false)
+          | _ when returns_parameter b e node ->
+            opposite (planned_owner_use b e index node true)
+          | _                                 -> true
         | 7 when fact = cleanup_transfer   -> opposite (makes_owner b e head 0)
         | 7 when fact - cleanup_holder < 2 -> (
           let dty   := resolve e (declaration_type e index);
@@ -428,87 +427,6 @@ let own_record : bytes -> u32 -> bool :=
     | 6  -> true
     | 43 -> family_record e (type_second e t)
     | _  -> false
-
-// A linear pattern can open a fresh owner. A direct call can take it
-// through a type parameter or keep it behind a partial application.
-let planned_owner_use : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e index node -> (
-    let dty   := resolve e (declaration_type e index);
-    let input := first_type e dty;
-    match true with
-      | _ when find_opening b e index node syntax_node_base -> true
-      | _ when opposite (own_record e input)                -> false
-      | _ when opposite (harmless_cleanup (type_effects e dty)) -> false
-      | _ -> find_owner_call b e node syntax_node_base
-  )
-
-let find_owner_call : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e node scan -> match scan = load_word b 20 with
-    | true  -> false
-    | false -> match elaborate_step e (node_start b node) with
-      | false -> false
-      | true  -> match call_keeps_owner b e scan node with
-        | true  -> true
-        | false -> find_owner_call b e node (scan + 20)
-
-let call_keeps_owner : bytes -> bytes -> u32 -> u32 -> bool :=
-  | b e call node -> match node_kind b call = tree_apply with
-    | false -> false
-    | true  -> (
-      let cty    := noted_type e call;
-      let chead  := first_child b call;
-      let target := match node_kind b chead = tree_name with
-        | true  -> meaning_mark e chead
-        | false -> 0;
-      let decl := target - declared_mark - 1;
-      match true with
-        | _ when opposite (decl < declaration_count e) -> false
-        | _ when 0 < node_kind b (declaration_value e decl) - tree_clauses -> false
-        | _ -> (
-          let first := first_child b (declaration_value e decl);
-          let args  := first_argument b chead;
-          let arrow := noted_type e chead;
-          match first with
-            | 0 -> false
-            | _ when opposite (is_arrow e cty) ->
-              generic_owner_input b e decl arrow args node
-            | _ when opposite (all_clauses_remain b first args) -> false
-            | _ -> partial_arg_lent b e args arrow node
-        )
-    )
-
-// Check the declared parameter and its instance. A type argument
-// can make the input a loan. No later argument may fail before entry.
-let generic_owner_input : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e decl arrow arg node -> match true with
-    | _ when arg = 0                -> false
-    | _ when 0 < next_sibling b arg -> false
-    | _ when 0 < unwrapped b arg - node  -> false
-    | _ when opposite (is_arrow e arrow) -> false
-    | _ -> (
-      let ty := resolve e (declaration_type e decl);
-      match true with
-        | _ when opposite (is_arrow e ty) -> false
-        | _ when type_kind e (first_type e ty) = type_parameter ->
-          destroyed_index e (first_type e arrow) = destroyed_index e (noted_type e node)
-        | _                                                     -> false
-    )
-
-let all_clauses_remain : bytes -> u32 -> u32 -> bool :=
-  | b clause args -> match clause with
-    | 0 -> true
-    | _ -> match inputs_remain b (first_child b (first_child b clause)) args with
-      | true  -> all_clauses_remain b (next_sibling b clause) args
-      | false -> false
-
-let partial_arg_lent : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e arg fn_ty node -> match true with
-    | _ when arg = 0 -> false
-    | _ when 0 < type_kind e fn_ty - type_arrow -> false
-    | _ when unwrapped b arg = node ->
-      type_kind e (resolve e (type_first e fn_ty)) - 8 < 2
-    | _ -> partial_arg_lent b e (explicit_from b (next_sibling b arg))
-      (resolve e (type_second e fn_ty)) node
 
 // A copied head keeps the span of its original helper. Its binding at
 // cleanup must still be the declaration that the destructor called.
