@@ -272,7 +272,13 @@ $ wasmtime run -S inherit-network --dir . .work/wasip3/app/sends.wasm app/pi.lyr
   lookups and prints their results in order. It takes 13,449 bytes
   with `wasip2` and 12,507 with `wasip3`.
   [reclaim.lyr](../../tests/compiler/wasm/commands/reclaim.lyr) releases the results
-  of nested joins on failure in 7,662 and 6,726 bytes respectively.
+  of nested joins on failure in 3,256 and 3,474 bytes respectively.
+  To make the 10,000-byte result, [`text.repeat`](../std/text.lyr)
+  halves the count from 1,000 to 3 as it doubles the ten-byte piece.
+  The direct cases for short counts add 208 bytes to each component
+  and the three-copy case runs on every iteration. The helpers handle
+  `localhost` and reject `a..b` locally. The final two IPv6 literals
+  also need no resolver, so neither component imports sockets or clocks.
   [ipv6.lyr](../../tests/compiler/wasm/commands/ipv6.lyr) opens two listeners
   and joins the connections on each in 11,435 and 9,729 bytes respectively.
   [redial.lyr](../../tests/compiler/wasm/commands/redial.lyr) joins two connections

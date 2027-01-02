@@ -400,9 +400,11 @@ finishes on the first poll, omit socket and clock waits.
 A [join](../../tests/compiler/wasm/command/ready_join.lyr) retains synchronous
 results. A [race](../../tests/compiler/wasm/command/ready_race.lyr)
 cancels only [pending work](../../tests/compiler/wasm/command/local_race.lyr).
-Outside a group, share the function for more than eight calls or for
-a nonliteral alongside another call. Decide before lowering an argument
-that can [call the same function](../../tests/compiler/wasm/command/lookup.lyr).
+Count each lookup site once, including calls through a helper's parameter.
+For up to eight sites, check for a constant at the call. A parameter can
+then refer to a literal in the caller. Computed names still use the shared
+function. Decide before lowering an argument that can
+[call the same function](../../tests/compiler/wasm/command/lookup.lyr).
 
 For the [checked loop](socket_dial_shape.lyr) in `tcp.connect`, copy up to
 [32 addresses](socket_records.lyr) and release the reply before dialing.

@@ -626,7 +626,9 @@ for (const profile of ['two', 'three']) {
       ['release 2', 'release 1', 'close 181', 'close 180'])
   })
   test('WASI ' + profile + ' releases a completed join when its parent expires', () => {
-    const module = buildSocket(profile, 'expired', 'tests/compiler/wasm/command')
+    const bytes = buildCommand(profile, 'expired')
+    assert.equal(bytes.includes(Buffer.from('wasi:sockets')), false)
+    const module = withImport(bytes, i => i.module === 'e' && i.name === 't')
     deadlineRun(module, [], '(1, ok "::1", ok "::2")', [])
   })
   test('WASI ' + profile + ' races TCP attempts through DNS and retries', () => {
