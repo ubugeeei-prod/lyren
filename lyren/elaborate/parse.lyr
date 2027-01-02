@@ -13,7 +13,7 @@ let write_image_word : u32 -> u32 :=
   )
 
 let write_arena_bytes : bytes -> u32 -> u32 -> u32 :=
-  | b i stop -> match true with
+  | b i stop -> match i with
     | _ when i + 15 < stop -> (
       let _ := write_image_word (load_word b i);
       let _ := write_image_word (load_word b (i + 4));
@@ -49,7 +49,7 @@ let name_operators : bytes -> u32 -> u32 -> u32 :=
         | 7  -> supply_operands b node inner
         | 8 when names_operation b node -> open_operator b node inner
         | _                             -> 0;
-      name_operators b (node + 20) last
+      name_operators b (next_node node) last
     )
 
 // Whether a group is an infix operator between two holes, in parentheses.
@@ -164,7 +164,7 @@ let open_nullary : bytes -> u32 -> u32 -> u32 :=
       let _ := match node_kind b node with
         | 25 when node_detail b node = role_update -> open_update b node
         | _                                        -> 0;
-      open_nullary b (node + 20) last
+      open_nullary b (next_node node) last
     )
 
 let supply_units : bytes -> u32 -> u32 :=
@@ -244,7 +244,7 @@ let split_names : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let _          := store_word b (group + 4) start;
         let _          := store_word b (ascription + 4) start;
         // The grouped call index uses the end as an upper bound on this start.
-        let _ := match true with
+        let _ := match group with
           | _ when node_end b group < start      -> store_word b call_unordered 1
           | _ when node_end b ascription < start -> store_word b call_unordered 1
           | _                                    -> 0;
@@ -284,7 +284,7 @@ let prepare_calls : bytes -> u32 -> u32 -> u32 -> u32 :=
       let _ := match node_kind b node with
         | 7 -> name_callee b first node (first_child b node)
         | _ -> 0;
-      prepare_calls b first (node + 20) last
+      prepare_calls b first (next_node node) last
     )
 
 // A bare name under parentheses is still the callee. After pipe_stage
@@ -324,14 +324,14 @@ let type_signatures : bytes -> u32 -> u32 -> u32 -> u32 :=
       let _ := match node_kind b node with
         | 19 -> (
           // Visit only the matches freshly made for this signature.
-          let before := load_word b 20;
+          let before := load_word b node_cursor;
           let _      := type_value b (next_sibling b node) (first_child b node);
-          open_extractors b unit before (load_word b 20) 0
+          open_extractors b unit before (load_word b node_cursor) 0
         )
         | 7  -> join_arguments b node
         | 22 -> join_local     b node
         | _  -> 0;
-      type_signatures b unit (node + 20) last
+      type_signatures b unit (next_node node) last
     )
 
 // A local that writes no type is a set of clauses as a declaration without a signature
@@ -342,8 +342,8 @@ let type_signatures : bytes -> u32 -> u32 -> u32 -> u32 :=
 let join_local : bytes -> u32 -> u32 :=
   | b binding -> (
     let after := next_sibling b (first_child b binding);
-    match true with
-      | _ when after = 0                 -> 0
+    match after with
+      | 0 -> 0
       | _ when 0 < node_detail b binding -> 0
       | _ -> match condition_set b after with
         | set when node_kind b set = tree_clauses -> join_local_set b set
@@ -358,7 +358,7 @@ let join_local_set : bytes -> u32 -> u32 :=
   | b set -> (
     let first := first_child b set;
     let _     := join_untyped b set;
-    match true with
+    match set with
       | _ when opposite (first_child b set = first)           -> 0
       | _ when writes_types b first 0 (input_count b first 0) -> 0
       | _                                                     -> join_argument b set
@@ -459,8 +459,8 @@ let type_inputs : bytes -> u32 -> u32 -> u32 :=
   | b pattern ty -> (
     let arrow  := written_arrow b ty;
     let domain := first_child b arrow;
-    match true with
-      | _ when pattern = 0         -> ty
+    match pattern with
+      | 0 -> ty
       | _ when in_braces b pattern -> type_inputs b (next_sibling b pattern) ty
       | _ when arrow = 0           -> 0
       | _ when in_braces b domain  -> type_inputs b pattern (next_sibling b domain)
@@ -478,8 +478,8 @@ let type_inputs : bytes -> u32 -> u32 -> u32 :=
 let share_usage : bytes -> u32 -> u32 -> u32 :=
   | b pattern noted -> (
     let place := input_name b pattern;
-    match true with
-      | _ when noted = 0 -> 0
+    match noted with
+      | 0                -> 0
       | _ when place = 0 -> 0
       | _ when opposite (node_kind b place = tree_name) -> 0
       | _ when tight b 2 (node_start b place)           -> 0
@@ -547,7 +547,7 @@ let binding_of : u32 -> host_binding :=
 
 let write_image : bytes -> u32 -> u32 -> u32 :=
   | b root request -> (
-    let parsed := load_word b 20;
+    let parsed := load_word b node_cursor;
     let end    := link_names b root parsed;
     let _      := match repairs b with
       | 0 -> (
@@ -563,10 +563,10 @@ let write_image : bytes -> u32 -> u32 -> u32 :=
         let _      := prepare_calls b (first_child b root) syntax_node_base parsed;
         let _      := split_overloads b (first_child b root) (first_child b root);
         let _      := type_signatures b root syntax_node_base parsed;
-        let before := load_word b 20;
+        let before := load_word b node_cursor;
         let _      := join_declarations b (first_child b root);
-        let _      := open_extractors b root before (load_word b 20) 0;
-        test_texts b syntax_node_base (load_word b 20)
+        let _      := open_extractors b root before (load_word b node_cursor) 0;
+        test_texts b syntax_node_base (load_word b node_cursor)
       )
       | _ -> 0;
     let at := load_word b 4;
@@ -605,7 +605,7 @@ let link_names : bytes -> u32 -> u32 -> u32 :=
 let write_tree : bytes -> u32 -> bool -> u32 :=
   | b root framed -> (
     let length := source_length b;
-    let last   := load_word b 20;
+    let last   := load_word b node_cursor;
     let count  := repairs b;
     let header := syntax_source_base - 57;
     let _      := store_word b header (load_word "LTI7" 0);
