@@ -62,20 +62,22 @@ let mark_scheduling : bytes -> u32 -> u32 -> u32 :=
 // Further calls inherit that parent even across ordinary helpers.
 let spread_task : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g caller callee called -> (
-    let down := match true with
-      | _ when mask_has called called_within   -> mark_scheduling g callee task_body
-      | _ when scheduled_as g caller task_body -> mark_scheduling g callee task_body
-      | _                                      -> 0;
+    let down := match mask_has called called_within with
+      | true  -> mark_scheduling g callee task_body
+      | false -> match scheduled_as g caller task_body with
+        | true  -> mark_scheduling g callee task_body
+        | false -> 0;
     match scheduled_as g callee schedules_children with
       | true  -> down + mark_scheduling g caller schedules_children
       | false -> down
   )
 
 let nested_pause : bytes -> u32 -> u32 :=
-  | g index -> match true with
-    | _ when opposite (scheduled_as g index task_body)  -> 0
-    | _ when mask_has (pause_flags g index) pause_keeps -> add_flag g index pause_gives
-    | _                                                 -> 0
+  | g index -> match scheduled_as g index task_body with
+    | false -> 0
+    | true  -> match mask_has (pause_flags g index) pause_keeps with
+      | true  -> add_flag g index pause_gives
+      | false -> 0
 
 // Reaching a scope from a task need not make it pause. If it keeps
 // tasks only because a worker can leave, it finishes them in place.
@@ -315,10 +317,11 @@ let queue_point : bytes -> bytes -> bool -> u32 -> u32 -> u32 -> u32 :=
 let meet_queue : bytes -> bytes -> bool -> bool -> u32 -> u32 -> u32 -> u32 :=
   | g b direct narrow status value at -> (
     let scope := task_register g 4;
-    let _     := match true with
-      | _ when reaches_scope g scope   -> 0
-      | _ when pause_register g 28 = 0 -> 0
-      | _                              -> note_awaited_scope g scope at;
+    let _     := match reaches_scope g scope with
+      | true  -> 0
+      | false -> match pause_register g 28 = 0 with
+        | true  -> 0
+        | false -> note_awaited_scope g scope at;
     let _ := match true with
       | _ when load_word g generate_handoff_end = load_word g 92 -> (
         let _ := store_word g (generate_handoff_end + 4) 1;
@@ -332,10 +335,11 @@ let meet_queue : bytes -> bytes -> bool -> bool -> u32 -> u32 -> u32 -> u32 :=
       | _                     -> emit_text g "; tasks_turn m ";
     let _ := emit_variable g (pause_register g 28);
     let _ := emit_text g " s v t)";
-    match true with
-      | _ when opposite (nested_queue g) -> 0
-      | _ when direct -> set_pause_register g queue_register 1
-      | _             -> queue_point g b narrow status value at
+    match nested_queue g with
+      | false -> 0
+      | true  -> match direct with
+        | true  -> set_pause_register g queue_register 1
+        | false -> queue_point g b narrow status value at
   )
 
 // Check each scope at the await. A failure belongs to the scope that
