@@ -1,0 +1,90 @@
+// A character in a text, as its one to four bytes of UTF-8. No helper serves this, since few
+// texts show one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// A text of its own for a hole that log writes by itself. It is no request of the program,
+// as the digits of a number are none.
+let lower_glyph_hole : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f expr at -> (
+    let (v, count) := glyph_measured b e f expr;
+    match ir_goes_on e f with
+      | false -> (0, 0)
+      | true  -> (
+        let _    := text_take_digits f at;
+        let text := text_digits_ask e f count at;
+        let _    := text_push_made  e f text  at;
+        let _    := glyph_write e f (heap_addr_at e f text 4 at) v count at;
+        text_parts e f text at
+      )
+  )
+
+// The scalar of a character in a hole, and how many bytes it takes.
+let glyph_measured : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
+  | b e f expr -> (
+    let at := node_start b expr;
+    let v  := lower_scalar b e f expr at;
+    match ir_goes_on e f with
+      | false -> (0, 0)
+      | true  -> (
+        let two   := glyph_above e f v 127   at;
+        let three := glyph_above e f v 2047  at;
+        let four  := glyph_above e f v 65535 at;
+        let long  := emit_binary e f op_add three four at;
+        let more  := emit_binary e f op_add two   long at;
+        (v, emit_bin_k e f op_add more 1 at)
+      )
+  )
+
+// 1 for a scalar beyond the limit, or else 0.
+let glyph_above : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f v limit at -> emit_binary e f op_lt_u (emit_const32 e f limit at) v at
+
+// Write the bytes of a character and return the place behind them. The last one comes
+// first, and the lead is what the others leave.
+let glyph_write : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f here v count at -> (
+    let plain := ir_empty_block_at e f at;
+    let last  := ir_empty_block_at e f at;
+    let third := ir_empty_block_at e f at;
+    let whole := ir_empty_block_at e f at;
+    let lead  := ir_empty_block_at e f at;
+    let done  := ir_empty_block_at e f at;
+    let _     := host_when e f (glyph_above e f v 127 at) last plain;
+    let _     := ir_enter_block f plain;
+    let _     := emit_store8 e f here v at;
+    let _     := ir_jump f done;
+    let _     := ir_enter_block f last;
+    let _     := glyph_follow e f here (emit_bin_k e f op_sub count 1 at) v 0 at;
+    let _     := host_when e f (glyph_above e f count 2 at) third lead;
+    let _     := ir_enter_block f third;
+    let _     := glyph_follow e f here (emit_bin_k e f op_sub count 2 at) v 6 at;
+    let _     := host_when e f (glyph_above e f count 3 at) whole lead;
+    let _     := ir_enter_block f whole;
+    let _     := glyph_follow e f here (emit_const32 e f 1 at) v 12 at;
+    let _     := ir_jump f lead;
+    let _     := ir_enter_block f lead;
+    let _     := emit_store8 e f here (glyph_lead e f v count at) at;
+    let _     := ir_jump f done;
+    let _     := ir_enter_block f done;
+    ptr_add_u32 e f here count at
+  )
+
+// Six bits of the scalar behind the mark 10.
+let glyph_follow : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f here place v shift at -> (
+    let bits := emit_bin_k e f op_and (emit_bin_k e f op_shr_u v shift at) 63 at;
+    let byte := emit_bin_k e f op_or bits 128 at;
+    emit_store8 e f (ptr_add_u32 e f here place at) byte at
+  )
+
+// As many ones as there are bytes, a zero, and the bits that are left. 3840 is 0xf00.
+let glyph_lead : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f v count at -> (
+    let ones  := emit_binary e f op_shr_u (emit_const32 e f 3840 at) count at;
+    let mark  := emit_bin_k e f op_and ones  255 at;
+    let less  := emit_bin_k e f op_sub count 1   at;
+    let shift := emit_binary e f op_mul less (emit_const32 e f 6 at) at;
+    emit_binary e f op_or mark (emit_binary e f op_shr_u v shift at) at
+  )
