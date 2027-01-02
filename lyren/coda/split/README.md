@@ -123,6 +123,8 @@ through two modules needs no stack. Ask `sep_unit_extern` in
 [separate.lyr](../separate.lyr) before you treat what is `foreign` as an import. A function
 that needs a feature of the processor has [a second body](../features.lyr) for callers that
 have the feature. A stub has none and leads to the one that asks first.
+The linker preserves up to two feature names per function in their original order.
+It rejects a longer list with `unsupported feature count`.
 
 The names of types in the same module are looked up. An interface is made from one tree,
 so a name from another module tells nothing. `sep_stays_apart` in
