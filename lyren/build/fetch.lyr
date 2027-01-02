@@ -1,0 +1,171 @@
+// lyr pkg fetch gets the packages that a workspace root lists from Git. No other
+// command asks the network for a package. Each becomes a directory in .work/.packages
+// with the files that one commit has below one path. The name of the directory says
+// both, so what is there never changes and a package is fetched once.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, size)
+
+let git_source := new (name : u32, repository : u32, commit : u32, path : u32)
+
+let fetch_packages : u32 -> u32 :=
+  | _ -> (
+    let _ := nothing_at 3;
+    let (dir, section, rows, entry) := find_root (current_path 0) false;
+    let _ := keep_rows dir (root_slot 0) entry;
+    let b := buffer (graph_rows rows);
+    match fetched_row b 0 with
+      | 0 -> note "No package comes from Git.\n"
+      | i -> (
+        let _     := workspace_tools dir section activate;
+        let inner := slice (literal fetched_place) 0 (size fetched_place - 1);
+        let place := join dir inner;
+        let lock  := own_key (append place (literal "/lock"));
+        let _     := fetch_rows place b i;
+        io_result (host_close lock)
+      )
+  )
+
+// The next member row of such a package, or 0. The first row is that of the workspace.
+let fetched_row : bytes -> u32 -> u32 :=
+  | b i -> match get (b, i) with
+    | 0 -> 0
+    | _ when column_is b i "member" -> match is_fetched b (third_column b i) with
+      | true  -> i
+      | false -> fetched_row b (line_end b i + 1)
+    | _                             -> fetched_row b (line_end b i + 1)
+
+let fetch_rows : u32 -> bytes -> u32 -> u32 :=
+  | place b i -> match i with
+    | 0 -> 0
+    | _ -> (
+      let leaf := column b (third_column b i + size fetched_place);
+      let row  := line_end b i + 1;
+      let url  := third_column b row;
+      let id   := stop b url + 1;
+      let _    := fetch_package place leaf (git_source (
+        name       := column b (stop b row + 1),
+        repository := column b url,
+        commit     := column b id,
+        path       := column b (stop b id + 1),
+      ));
+      fetch_rows place b (fetched_row b (line_end b row + 1))
+    )
+
+// Git writes the files into a directory of their own. So a package stands whole at its
+// place or not at all. The lock keeps others away from that directory.
+let fetch_package : u32 -> u32 -> git_source -> u32 :=
+  | place leaf source -> (
+    let git_source (name := name, commit := id, path := path, ..) := source;
+    let target := entry_path place leaf;
+    match standing_kind target with
+      | 0 -> (
+        let _     := fetch_commit place source;
+        let part  := entry_path place (literal "part");
+        let index := append id (literal ".git/index");
+        let _     := run_task place (append (literal "rm\t-rf\tpart\t") index);
+        let _     := ensure_directory part;
+        let below := match is path "." with
+          | true  -> 0
+          | false -> path;
+        let tree := cat id (literal ":") below;
+        let args := append (literal "--work-tree=part\tread-tree\t--reset\t-u\t") tree;
+        let _    := match in_repository place id args with
+          | 0 -> 0
+          | _ -> refuse_commit source " has no directory ";
+        let _ := match standing_kind (entry_path part (literal ".config.lyr")) with
+          | 8 -> 0
+          | _ -> refuse_commit source " has no .config.lyr in ";
+        let _ := io_ensure (replace_file part target = 0) "Cannot keep a package.\n";
+        report_package name made
+      )
+      | _ -> report_package name reused
+  )
+
+// Packages of one commit share its repository. The file fetched is there once Git has
+// checked the digests of everything in it. What a repository says about line ends,
+// encodings and filters would change the files, and a filter is a program. So no
+// attribute counts.
+let fetch_commit : u32 -> git_source -> u32 :=
+  | place source -> (
+    let git_source (name := name, repository := url, commit := id, ..) := source;
+    let folder := append (entry_path place id) (literal ".git");
+    let whole  := entry_path folder (literal "fetched");
+    match standing_kind whole with
+      | 0 -> (
+        let digest := match length id with
+          | 40 -> literal "sha1\t"
+          | _  -> literal "sha256\t";
+        let bare := literal "init\t-q\t--bare\t--template=\t--object-format=";
+        let form := append bare digest;
+        let _    := run_git place (cat form id (literal ".git")) |> fetched_or source;
+        let attributes := literal "* -text -ident -filter !working-tree-encoding\n";
+        let _    := save (entry_path folder (literal "info/attributes")) attributes;
+        let only := literal "fetch\t-q\t--depth=1\t--no-tags\t--no-auto-gc\t";
+        let args := cat only url (append (literal "\t") id);
+        let _    := in_repository place id args |> fetched_or source;
+        let ask  := git_words id (append (literal "cat-file\t-t\t") id);
+        let _    := match is (filter_task place (git_command ask) 0) "commit\n" with
+          | true  -> 0
+          | false -> refuse_package name (cat id (literal " is no commit of ") url);
+        save whole (literal "")
+      )
+      | _ -> 0
+  )
+
+let fetched_or : git_source -> u32 -> u32 :=
+  | source lost -> match lost with
+    | 0 -> 0
+    | _ -> (
+      let git_source (name := name, repository := url, commit := id, ..) := source;
+      refuse_package name (cat url (literal " did not give ") id)
+    )
+
+let in_repository : u32 -> u32 -> u32 -> u32 :=
+  | place id args -> run_git place (git_words id args)
+
+// The links of a package become files with the name of their target.
+let git_words : u32 -> u32 -> u32 :=
+  | id args -> (
+    let links := literal ".git\t-c\tcore.symlinks=false\t-c\tcore.fsmonitor=false\t";
+    let alone := literal "-c\tcore.hooksPath=/dev/null\t-c\tsubmodule.recurse=false\t";
+    cat (append (literal "--git-dir=") id) (append links alone) args
+  )
+
+// Git writes its own reasons to stderr. The result is 0 without a failure.
+let run_git : u32 -> u32 -> u32 :=
+  | place args -> try_task place (git_command args)
+
+// A hook of Git has the repository that it works for in its environment. The user's own
+// settings stay, since they can name a proxy or how to sign in.
+let git_command : u32 -> u32 :=
+  | args -> (
+    let first := literal "env\t-u\tGIT_DIR\t-u\tGIT_WORK_TREE\t-u\tGIT_INDEX_FILE\t";
+    let rest  := literal "-u\tGIT_OBJECT_DIRECTORY\t-u\tGIT_COMMON_DIR\t";
+    cat (append first rest) (literal "-u\tGIT_NAMESPACE\tgit\t") args
+  )
+
+let refuse_commit : git_source -> bytes -> u32 :=
+  | source lack -> (
+    let git_source (
+      name := name, repository := url, commit := id, path := path
+    ) := source;
+    let place := cat id (literal " of ") url;
+    refuse_package name (cat place (literal lack) path)
+  )
+
+let refuse_package : u32 -> u32 -> u32 :=
+  | name reason -> (
+    let head := cat (literal "Cannot fetch ") name (literal ": ");
+    fatal 0 0 (cat head reason (literal "."))
+  )
+
+let report_package : u32 -> product_state -> u32 :=
+  | name state -> (
+    let (said, event) := match state with
+      | reused -> ("  Reused  ", "{\"fetch\":\"hit\",\"package\":\"")
+      | _      -> (" Fetched  ", "{\"fetch\":\"miss\",\"package\":\"");
+    match read_by 0 with
+      | person -> log (cat (literal said) name (lf 0))
+      | agent  -> log (cat (literal event) name (literal "\"}\n"))
+  )

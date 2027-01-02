@@ -199,6 +199,7 @@ largest entries (` Evicted  3 entries  5 KiB` or `{"evicted":3,"kib":5}` under `
 orphaned products/keys, unlisted package rows, lint-rule stamps, file-suite and `--linked`
 programs, and other [cached file programs](commands.md). Present targets, present module rows,
 and external files stay (budget `0` also evicts rows and plans, keeping only products).
+[Packages from Git](packages.md#packages-from-git) in `.work/.packages` neither count nor go.
 
 `.work/.config/use.log` tracks usage. Scan sizes only when a new entry appears,
 the budget changes or `--linked` runs. Eviction requires an exclusive lock

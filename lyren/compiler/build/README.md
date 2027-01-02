@@ -11,13 +11,14 @@ The workspace driver evaluates member modules this way, as described in
 | [root.lyr](root.lyr) | C0 mode: select the root by type and print the program that evaluates it |
 | [host.lyr](host.lyr) | Comptime host: read the request, publish package rows |
 | [layout.lyr](layout.lyr) | What a workspace says about `lyr fmt`, checked and published |
+| [fetched.lyr](fetched.lyr) | The packages of a workspace that come from Git, checked and published |
 | [workspace.lyr](workspace.lyr) | Comptime host: publish a workspace's rows |
 
 ## Evaluate a module
 
-Join `lyren/std/build/build.lyr`, `host.lyr`, `layout.lyr`, `workspace.lyr` and
-behind `--` the module with [join.sh](../../../.x/join.sh). It closes each of the
-first four with a [header](../../.x/spec/s0/modules.md) such as
+Join `lyren/std/build/build.lyr`, `host.lyr`, `layout.lyr`, `fetched.lyr`,
+`workspace.lyr` and behind `--` the module with [join.sh](../../../.x/join.sh). It closes
+each of the first five with a [header](../../.x/spec/s0/modules.md) such as
 `let env.module := env.std.build`. The paths of the others are
 `env.deps.compiler.build.host` and so on.
 The module sees only what it imports from these paths. Build the front
@@ -298,7 +299,8 @@ from the working directory and evaluates a module for the request
 root has to import. A module whose rows begin with a workspace row is the
 root, and discovery passes any other one as a package. The package installs
 the front end as `configure` and the prelude, `lyren/std/build/build.lyr`
-followed by `host.lyr` and `workspace.lyr`, as `configure.lyr`.
+followed by `host.lyr`, `layout.lyr`, `fetched.lyr` and `workspace.lyr`, as
+`configure.lyr`.
 
 A workspace root publishes these rows. The planner reads the rows before
 the `cache` row. That one has the budget in KiB and is no part of the graph,
@@ -322,6 +324,15 @@ task	check	group
 after	check	lint
 after	check	build
 task	app#test	test	//app:main
+```
+
+A [package from Git](../../build/packages.md#packages-from-git) is a member, too. Its
+row has the directory that `lyr pkg fetch` fills, and a `git` row behind it says from
+where. The planner only checks the shape of that one.
+
+```text
+member	fletcher	.work/.packages/COMMIT+pkgs+fletcher
+git	fletcher	https://github.com/lyren-lang/xlibs	COMMIT	pkgs/fletcher
 ```
 
 The root's own tasks come first. Each member's tasks follow in member

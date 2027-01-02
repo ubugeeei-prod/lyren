@@ -164,6 +164,7 @@ The workspace registers only the values it lists.
 | Value | Fields | Meaning |
 | --- | --- | --- |
 | `workspace` | `members`, `tools`, `profiles`, `tasks` | Lists that default to `[]` |
+|  | `packages` | [Packages of other projects](../../build/packages.md#packages-from-git), a `git` for each. The default is `[]` |
 |  | `cache` | The [budget](../../build/README.md#budget-of-the-cache) of `.work`, such as `kib 64`, `mib 512` or `gib 2`. The default is `mib 512` |
 |  | `dialect` | The [dialect](../../build/commands.md#dialects) inherited by packages without a nearer declaration. Defaults to `full`. Pin `s0` for bootstrap sources |
 |  | `verbatim` | Files and directories below the root, as paths without `.` and `..`, that [`lyr fmt`](../../fmt/README.md) leaves out when it lays out the workspace |
@@ -171,6 +172,7 @@ The workspace registers only the values it lists.
 | `raw_text` | `path`, `label` | A file or a directory below the root, and the name in front of its raw texts that are programs |
 |  | `dialect` | That of the texts, `full` or `s0`. Without it they have the dialect of their file |
 | `member` | `name`, `path`, `tasks` | A package's directory and the tasks that it owns |
+| `git` | `name`, `repository`, `path`, `commit` | The directory of a package in one commit of a Git repository. `path` defaults to `.` |
 | `profile` | `name`, `backend` | One way to build |
 | `task` | `name`, `action`, `after` | An action and the tasks that must finish first |
 

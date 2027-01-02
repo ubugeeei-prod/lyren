@@ -1,0 +1,125 @@
+// The packages of a workspace root that come from Git. Each publishes the member row of
+// the directory that lyr pkg fetch fills and a git row with what to fetch. The name of
+// the directory holds the commit and the path, so another commit is another directory.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(write)
+let env.s0.mem.(bytes, get, size)
+let env.std.build.(git, member)
+let env.package.build.host.(
+  checked_name, checked_path, checked_place, compare_text, comparison, different,
+  host_refuse, host_text, refuse_field, row, same,
+)
+
+// The name of a package is also unique among the members.
+let {pub} checked_fetched : [member] -> [git] -> u32 :=
+  | members packages -> match packages with
+    | [] -> 0
+    | [item, ..rest] -> (
+      let git (name := name, repository := place, path := path, commit := id) := item;
+      let _ := checked_name name;
+      let _ := match name_taken members rest name with
+        | same      -> host_refuse 6
+        | different -> 0;
+      let _ := checked_repository place;
+      let _ := checked_folder path;
+      let _ := checked_commit id;
+      checked_fetched members rest
+    )
+
+let name_taken : [member] -> [git] -> bytes -> comparison :=
+  | members packages name -> match members with
+    | [member (name := found, ..), ..rest] -> match compare_text found name with
+      | same      -> same
+      | different -> name_taken rest packages name
+    | [] -> match packages with
+      | [] -> different
+      | [git (name := found, ..), ..rest] -> match compare_text found name with
+        | same      -> same
+        | different -> name_taken [] rest name
+
+// Git also runs programs for other forms of a URL, so only these three are here. An
+// https URL cannot hold a user or a password, since the lock records it.
+let checked_repository : bytes -> u32 :=
+  | text -> (
+    let _ := checked_path text;
+    match true with
+      | _ when begins text "https://" 0 -> no_byte text 64 8
+      | _ when begins text "ssh://" 0   -> named_from text 6
+      | _ when begins text "file:///" 0 -> named_from text 8
+      | _                               -> refuse_field 5 text
+  )
+
+let begins : bytes -> bytes -> u32 -> bool :=
+  | text start i -> match size start - i with
+    | 0 -> true
+    | _ when i = size text -> false
+    | _ when get (text, i) = get (start, i) -> begins text start (i + 1)
+    | _                                     -> false
+
+// Something follows the scheme. An option cannot stand in place of the host.
+let named_from : bytes -> u32 -> u32 :=
+  | text i -> match size text - i with
+    | 0 -> refuse_field 5 text
+    | _ when get (text, i) = 45 -> refuse_field 5 text
+    | _                         -> 0
+
+let no_byte : bytes -> u32 -> u32 -> u32 :=
+  | text byte start -> (
+    let _ := named_from text start;
+    bytes_without text byte start
+  )
+
+let bytes_without : bytes -> u32 -> u32 -> u32 :=
+  | text byte i -> match size text - i with
+    | 0 -> 0
+    | _ when get (text, i) = byte -> refuse_field 5 text
+    | _                           -> bytes_without text byte (i + 1)
+
+// A + stands for each slash in the name of the directory.
+let checked_folder : bytes -> u32 :=
+  | path -> match compare_text path "." with
+    | same -> 0
+    | different -> (
+      let _ := checked_place path;
+      bytes_without path 43 0
+    )
+
+// The whole name of a commit in a repository of SHA-1 or of SHA-256.
+let checked_commit : bytes -> u32 :=
+  | text -> match size text with
+    | 40 -> hex_from text 0
+    | 64 -> hex_from text 0
+    | _  -> refuse_field 5 text
+
+let hex_from : bytes -> u32 -> u32 :=
+  | text i -> match size text - i with
+    | 0 -> 0
+    | _ -> match get (text, i) with
+      | x when x - 48 < 10 -> hex_from text (i + 1)
+      | x when x - 97 < 6  -> hex_from text (i + 1)
+      | _                  -> refuse_field 5 text
+
+let {pub} fetched_rows : [git] -> u32 :=
+  | packages -> match packages with
+    | [] -> 0
+    | [item, ..rest] -> (
+      let git (name := name, repository := place, path := path, commit := id) := item;
+      let _ := host_text "member\t";
+      let _ := host_text name;
+      let _ := host_text "\t.work/.packages/";
+      let _ := host_text id;
+      let _ := match compare_text path "." with
+        | same      -> 0
+        | different -> folder_from path 0 (write 43);
+      let _ := write 10;
+      let _ := row "git" [name, place, id, path];
+      fetched_rows rest
+    )
+
+let folder_from : bytes -> u32 -> u32 -> u32 :=
+  | path i _ -> match size path - i with
+    | 0 -> 0
+    | _ -> match get (path, i) with
+      | 47 -> folder_from path (i + 1) (write 43)
+      | x  -> folder_from path (i + 1) (write x)

@@ -22,10 +22,10 @@ command modules relative to `lyren/`):
 2. `native/tools/{argv,digest,stamp,fields,bridge}.lyr`
 3. `native/{linux,workspace_host}.lyr`
 4. `tests/trace.lyr` (fixture driver) or `native/quiet.lyr` (packaging)
-5. `component.lyr`, `workspace_graph.lyr`, `module_lanes.lyr`, `budget.lyr`, `plans.lyr`,
+5. `component.lyr`, `fetched.lyr`, `workspace_graph.lyr`, `module_lanes.lyr`, `budget.lyr`, `plans.lyr`,
    `optimize.lyr`, `workspace.lyr`, `single.lyr`, `cli/pool.lyr`, `lint_tasks.lyr`,
    `lint_groups.lyr`, `rules.lyr`
-6. `packages.lyr`, `body_keys.lyr`, `shared_cache.lyr`, `user_cache.lyr`, `http_cache.lyr`,
+6. `packages.lyr`, `fetch.lyr`, `body_keys.lyr`, `shared_cache.lyr`, `user_cache.lyr`, `http_cache.lyr`,
    `cache_selection.lyr`, `test_results.lyr`, `receipts.lyr`, `toolchain.lyr`,
    `cli/{runtime,editor,unit,spellings,links,named,joined,next,proofs,kept,program,lanes,steps,profile}.lyr`,
    `syntax/{reorder,names}.lyr`, lint/fmt/docs/fuzz command modules, `build/{new,commands}.lyr`,
