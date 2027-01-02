@@ -57,11 +57,13 @@ let main :=
 - A record field can give the length of a later one, as in
   `(size : u32, items : array u32 size)`. No type of a program says that length, so
   [own_lengths.lyr](own_lengths.lyr) marks it as hidden. The array is a block behind a
-  handle as any other one, and an index that the checker proved reads it. What has to
-  know the length is `unsupported field` at the index in the type: a copy or a
-  comparison of the array, an index that is checked while the program runs, such an
-  array as an element and a field of `fin size`. See
-  [RUN.PROG.560–573](../.x/tests/evaluation/programs/own_lengths.lyr).
+  handle as any other one, and an index that the checker proved reads it. Any other index
+  is compared with the field while the program runs. So
+  [kept_lengths.lyr](kept_lengths.lyr) keeps the word of that field for each array that a
+  pattern names. What else has to know the length is `unsupported field` at the index in
+  the type: a copy or a comparison of the array, a checked index into an array in a slot
+  of a sum or behind an exclusive loan, such an array as an element and a field of
+  `fin size`. See [RUN.PROG.560–576](../.x/tests/evaluation/programs/own_lengths.lyr).
 
 ## Values
 

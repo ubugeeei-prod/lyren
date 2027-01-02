@@ -73,7 +73,7 @@ them as `pending` before the work starts, and add their names here.
 | dep.5 | Lengths are inputs: `{n : nat} (xs : ref (array u8 n))` and `fin n`, with named and computed lengths | `INF.INDEX`, `TYP.INDEX`, `SYN.LIT.393-407`, `RUN.PROG.209-212`, `RUN.PROG.911-912` |
 | dep.6 | `@ 0` erases an input, and `@ 1` uses it once | `TYP.ERASE`, `TYP.USAGE`, `INF.USE`, `RUN.PROG.213-216` |
 | dep.7 | Propositions are inputs and results: `{h @ 0 : i < n}`, `refl`, `decide` and `cast` | `PRF.REL.001-010`, `PRF.REL.020-032`, `PRF.REL.040-049`, `RUN.PROG.217-221`, `RUN.PROG.340-354`, `RUN.PROG.460-473`, `INF.PIPE.097-098`, `RUN.PROG.909-910` |
-| dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | `RUN.PROG.222-225`, `RUN.PROG.230-236`, `RUN.PROG.560-572`, `RUN.PROG.580-590`, `RUN.PROG.913-961` |
+| dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | `RUN.PROG.222-225`, `RUN.PROG.230-236`, `RUN.PROG.560-576`, `RUN.PROG.580-590`, `RUN.PROG.913-961` |
 | dep.9 | A lemma is a function. The kernel checks it, and `opaque` closes it | `PRF.OPAQUE`, `RUN.PROG.226-227`, `RUN.PROG.440-453` |
 | dep.10 | CI replays in the kernel each proof that a tool uses | `PRF.NUMBER` |
 | dep.11 | Inputs with type parameters, higher kinds and levels | `INF.KIND`, `INF.RANK` |

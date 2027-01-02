@@ -145,7 +145,8 @@ See [the room check](../coda/README.md#room-for-next_coda).
     [taken.lyr](taken.lyr), [one_of.lyr](one_of.lyr)
     ([stored.md](stored.md#arms-that-give-different-functions)), [moves.lyr](moves.lyr),
     [value_copies.lyr](value_copies.lyr), [patterns.lyr](patterns.lyr),
-    [decisions.lyr](decisions.lyr), [guards.lyr](guards.lyr) ([guards.md](guards.md)).
+    [kept_lengths.lyr](kept_lengths.lyr), [decisions.lyr](decisions.lyr),
+    [guards.lyr](guards.lyr) ([guards.md](guards.md)).
   - *Generics, closures & effects:* [instances.lyr](instances.lyr),
     [uses.lyr](uses.lyr), [applied_results.lyr](applied_results.lyr),
     [closures.lyr](closures.lyr), [lending.lyr](lending.lyr),
