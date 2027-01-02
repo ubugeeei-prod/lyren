@@ -173,6 +173,11 @@ interfaces of the others and link the objects. Cost decides which. Both ways mus
 - the value or the failure of the program,
 - what it writes and in which order, and its exit status.
 
+A move across an object boundary carries the [destruction
+obligation](26-destruction.md). The receiver of an argument, a result or a
+failure owns its live parts, even if only another object constructs them.
+The same paths must release each owner exactly once in either build.
+
 Code size, names of symbols and time may differ. So may the number of calls that wait
 before the stack is full. A build apart may refuse a program that
 the joined one accepts, if an interface cannot carry what the program needs. It then names
@@ -191,7 +196,6 @@ object has them all:
 | A clause that answers an operation of the host | Another object asks the host itself |
 | A constructor or a word of the language as a value, where it needs a function around it | That function belongs to the program |
 | A function value that would have to cross a raw object interface | A [returned closure](../../coda/split/README.md#returned-closures) can instead be built in the caller from the maker’s body. Closure tags and environment layouts are local to an object. |
-| An owner with a destructor that only a function of another object makes | The object that drops it does not see that one is made |
 | A constant whose value lies in memory | Its place is that of the program |
 | A constant arena that two modules reach, also through a generic function | Its slots are counted for the whole program |
 | A cycle through stubs alone without `diverge` | No module sees what ends it |

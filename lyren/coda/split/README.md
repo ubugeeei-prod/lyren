@@ -113,6 +113,15 @@ stays in its own module. Selecting the type now brings in the destructor
 and its helpers even when the client names only a factory. A stub for
 the factory would lose the caller's duty to drop its result.
 
+An owner inside an option can still cross a stub. The [object
+lowerer](../received.lyr) reads the checked argument types of exports
+and the checked result and failure types of imports. It queues the
+destructors of their owned parts before closing the object, including
+instances for concrete record arguments. A loan carries no such obligation.
+The ordinary move and drop flags determine which parts are live on each
+exit. A missing destructor instance still refuses the object. Only a
+joined program can infer that no constructor ever ran.
+
 When a record has [published moves](../../elaborate/owned_paths.md#published-field-moves),
 its text includes the checked product and selection. Walk the marked
 fields in declaration order to write the paths. The cut checks this
