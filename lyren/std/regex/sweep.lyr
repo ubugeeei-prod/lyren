@@ -24,10 +24,11 @@ let env.std.(
 )
 
 // The searches of a loop may still read so many bytes in vain, or the match that ends at
-// an offset is the next one.
+// an offset is the next one, or the pass has no matches left.
 let {pub} stage := (
   | searching u64
   | swept     u32
+  | exhausted
 )
 
 // links has what is known of the match that ends at an offset, from first on. now and
@@ -81,24 +82,26 @@ let {pub} count : u32 -> mut sweep -> () / state :=
       s.stage := searching 0;
       ()
     )
-    | swept _     -> ()
+    | _           -> ()
 
 // The first match that is left from an offset on.
 let {pub} next : u32 -> mut sweep -> option hit / state, diverge :=
   | at s -> match s.stage with
-    | searching _      -> none
-    | swept 0xffffffff -> none
-    | swept end -> (
-      let (from := from, other := other) := link_at (end - s.first) s.links;
-      s.stage := swept other;
-      match from < at with
-        | true  -> next at s
-        | false -> some (hit (from := from, to := end))
-    )
+    | swept end when s.first ≤ end -> match end - s.first with
+      | place when place < vec.len s.links -> (
+        let (from := from, other := other) := s.links[place];
+        s.stage := remaining other;
+        match from < at with
+          | true  -> next at s
+          | false -> some (hit (from := from, to := end))
+      )
+      | _                                  -> none
+    | _                            -> none
 
-let link_at : u32 -> ref (vec link) -> link :=
-  | place links when place < vec.len links -> links[place]
-  | _ _ -> link (from := 0, other := nowhere)
+// Only the packed links use a marker for the end of the chain.
+let remaining : u32 -> stage :=
+  | end when end = nowhere -> exhausted
+  | end -> swept end
 
 // Find all matches from an offset on.
 let {pub} rest :
@@ -108,7 +111,7 @@ let {pub} rest :
     vec.truncate 0 s.links;
     vec.truncate 0 s.now;
     let last := pass at nowhere data m s.links s.now s.later;
-    s.stage := swept (turned at last nowhere s.links);
+    s.stage := remaining (turned at last nowhere s.links);
     ()
   )
 
