@@ -1,5 +1,5 @@
 // Changes to the evidence of dependent pairs, cases 107–121, 230–233 and 236–255 of the
-// kernel's mutations. Record cases 113–136 check conversion, replay and substitution.
+// kernel's mutations. Record cases 113–138 check conversion, replay and substitution.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
@@ -7,6 +7,8 @@ let env.s0.mem.(bytes)
 let env.package.dependent.arena
 let env.package.dependent.arena.(first, node, second, store32, third)
 let env.package.dependent.kernel
+let env.package.dependent.kernel_calls.(release_check)
+let env.package.dependent.memos.(memo_derive_get)
 let env.package.dependent.substitution.(apply, compare_open, instance, subst)
 let env.package.dependent.terms.(fresh, globals, level, universe)
 let env.package.dependent.tests.mutations.(check_conversion, last_binder)
@@ -326,6 +328,49 @@ let {super} binder_room : bytes -> u32 -> u32 :=
         | false -> false
       | _                        -> false;
     check_conversion b save true same
+  )
+
+// The same application f 0 returns nat in the old scope and bool in
+// the next one. Give both scopes the same address and, without the
+// renewal of live scopes, the same birth round. In 138 even the first
+// answer is in scratch, so it must never enter the table.
+let {super} application_scope : bytes -> u32 -> u32 :=
+  | b id -> (
+    let save  := arena.load32 b 20;
+    let f     := fresh b;
+    let nat   := node b 34 0 0 0   0;
+    let zero  := node b 2  0 0 nat 0;
+    let term  := apply b f zero;
+    let other := node b 6 0 0 0 0;
+    let later := node b 11 0 (fresh b) nat other;
+    let start := arena.load32 b 20;
+    let _     := store32 b 44 start;
+    let _     := store32 b 52 (arena.first_round + 2 * arena.round_step b);
+    let (result, kept) := match id with
+      | 137 -> (nat, nat)
+      | _   -> (node b 34 0 0 0 0, 0);
+    let ty    := node b 11 0 (fresh b) nat result;
+    let slot  := arena.load32 b 20;
+    let scope := kernel.extend_scope b 0 f ty;
+    let got   := kernel.derive b scope term;
+    let _     := kernel.next_round b;
+    let _     := match memo_derive_get b term scope with
+      | hit when hit = kept -> match got = result with
+        | true  -> 0
+        | false -> write 256
+      | _                   -> write 256;
+    let _           := store32 b 52 arena.last_round;
+    let end         := arena.load32 b 20;
+    let _           := store32 b 20 (arena.blocks b);
+    let _           := release_check b end;
+    let _           := kernel.derive b scope term;
+    let _           := kernel.next_round b;
+    let _           := store32 b 20 slot;
+    let fresh_scope := kernel.extend_scope b 0 f later;
+    let changed     := kernel.derive b fresh_scope term;
+    let _           := store32 b 44 0;
+    let _           := store32 b 52 0;
+    check_conversion b save true (changed = other)
   )
 
 // Substituting p := (nat, bool) in a -> a -> bool should visit the shared

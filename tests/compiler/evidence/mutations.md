@@ -73,14 +73,20 @@ status `1` and print
 | `122`–`125` | Compare an argument with a pair type under a pending substitution. |
 | `126`–`128` | Recover the binder and domain after checking formation. |
 | `129`–`136` | [Scan a shared domain](../../../lyren/compiler/dependent/specialize.md#keeping-a-binder) before substituting. |
+| `137–138` | Reuse an application under a different binding after round renewal. |
 
 Compare `(g x, h x)` at `(f x, f x)` under `x := y` with its instance at `y`.
 Each field needs one scratch record. Case `113` expects equality. Cases
 `114–116` change the argument in the type, first or second component
 respectively and expect inequality. With two slots, `117–118` reopen `f x`
 after `h y` has overwritten the record for `f y`. It must still equal `f y`
-and differ from `h y`. With one slot, `119–121` expect `E39` outside kernel
-replay, with no active round or in the last round, respectively.
+and differ from `h y`. With one slot, `119–120` expect `E39` outside kernel
+replay or with no active round. Case `121` renews at the last round and
+finishes in that slot.
+
+Cases `137–138` derive `f 0`, rewind, renew and reuse the scope address
+with a different result type. Only the permanent answer in `137` survives
+the first rewind. Neither answer can be reused for the new binding.
 
 In a full arena, `122` checks a variable of type `(nat, nat)` against
 `(p, p)` under `p := nat`. With room, `123–125` change the first or
