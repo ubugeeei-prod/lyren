@@ -110,6 +110,8 @@ Playground and conformance joiners when their inputs change. On Apple
 silicon this uses the ordinary binder limits of Linux on the Mac.
 For suite 9, the Mac compares the root task names and the plans for
 `check` and `precheck` with the [workspace fixtures](../tests/compiler/workspace/data).
+For suite 55, it runs the interpreter tables and the
+[machine cases](../tests/compiler/coda/machine/runs.txt) on the AArch64 model.
 The default also runs the [memory layout check](../tests/compiler/places/README.md)
 when suite 72 is selected. For suite 86 it assembles and disassembles
 changed `.coda` files in `tests/compiler/coda/graph/modules` and

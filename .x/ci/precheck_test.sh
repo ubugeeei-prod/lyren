@@ -233,6 +233,8 @@ expect coda/graph/places.lyr 7 51 52 55 69 72 75 84 86 87 93 95 97 keys \
     cli_tests library_tests binaries sizes
 expect coda/examples/sum.coda 86
 expect tests/compiler/coda/graph/modules/offset_add.coda 86
+expect tests/compiler/coda/graph/modules/float_order.coda 55 86
+expect tests/compiler/coda/machine/runs.txt 55
 expect lyren/compiler/dependent/kernel.lyr 20 35 37 46 92 96 page_examples
 expect lyren/elaborate/check.files 39 43 45 47 49 67
 expect lyren/generate/generate.files 39 72 75 93 97 sizes
