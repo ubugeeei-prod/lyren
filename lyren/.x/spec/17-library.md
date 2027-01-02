@@ -123,6 +123,7 @@ Each of these modules is a file of [std/core](../../std/core/), as `env.core.num
 
 | Module | Words |
 | --- | --- |
+| `env.core.abi` | `owned`, `status`, `from_code`, `code` |
 | `env.core.arith` | `div`, `mod`, `quot`, `rem`, `fma`, `sqrt`, `fast`, `checked`, `overflowing`, `saturating`, `ieee`, `bits` |
 | `env.core.array` | `array`, `slice`, `vec` |
 | `env.core.bool` | `bool`, `true`, `false`, `decide_bool` |
@@ -145,6 +146,11 @@ Each of these modules is a file of [std/core](../../std/core/), as `env.core.num
 | `env.core.text` | `string`, `str`, `bytes`, `char`, `template` |
 | `env.core.unit` | `unit`, `never` |
 | `env.core.universe` | `type`, `level`, `usage`, `max` |
+
+Most of these words are primitives, so an import of one adds nothing to a unit. Only
+[`env.core.abi`](../../std/core/abi.lyr) has a source that a unit takes: `owned` is a
+primitive there, while [`status`](35-abi.md#native-status-results) is an ordinary sealed
+type over `i32`, with `from_code` and `code` as its only ways in and out.
 
 The full profile also declares [`stack_full`](31-cost.md#depth-and-effects) in
 `env.core.failure`.
