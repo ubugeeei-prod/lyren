@@ -35,7 +35,15 @@ that their result can have, from
 - a direct call to a single clause with one named input and a body of
   `nat e` or `int e`, if the checker supplied the fixed type of `e`,
 - the operands of an operator inside,
-- an immutable local whose initializer has a bound.
+- an immutable local whose initializer has a bound,
+- an immutable local bounded on every open side by arm or clause guards
+  ([evidence.lyr](evidence.lyr)): `<`, `≤`, `>`, `≥` or `=` against a numeral,
+  combined across `∧` and nested arms. A `nat` needs an upper bound (such as
+  `n < 100` in [TYP.ARITH.152](../.x/tests/types/arithmetic/digits.lyr)), while an
+  `int` needs both a lower and an upper bound (such as `-100 < n ∧ n < 100` or
+  `n = 7`). Guard rows pop when leaving the arm, apply to steady local bindings
+  only (never to `mut` places or shadowed names), and ignore disjunctions,
+  negations and `!=`.
 
 For `x - y` on two naturals, use the bound of `x`. The checker may prove
 `y ≤ x`. Otherwise compare all five unsigned words of the two evaluated

@@ -2,20 +2,59 @@
 // arms around it and a mask, read as lyren/elaborate/conversions.lyr reads them.
 //
 // The guards that hold are a stack of rows of three words: a local, counted from
-// one, 1 if the comparison shows that it is not negative, and the greatest value
-// that it allows, or bound_open. An arm's body runs only after its guard gave true
-// and no local ever changes, so a row holds to the end of the body.
+// one; a packed word with byte 0 = 1 if the comparison shows the local is not
+// negative, byte 1 = lower magnitude bits (0 for >= 0, evidence_bits_open if open),
+// and byte 2 = upper magnitude bits (0 for <= 0, evidence_bits_open if open); and
+// the greatest value that it allows, or bound_open. An arm's body runs only after
+// its guard gave true and no steady local changes, so a row holds to the end of
+// the body.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(bytes, get)
 
-let bound_open := 4294967295
+let bound_open               := 4294967295
+
+let evidence_count_bytes     := 4
+
+let evidence_row_bytes       := 12
+
+let evidence_least_offset    := 4
+
+let evidence_below_offset    := 5
+
+let evidence_above_offset    := 6
+
+let evidence_greatest_offset := 8
+
+let evidence_marks_offset    := 12
+
+let evidence_bits_open       := 255
+
+let evidence_byte_shift      := 256
+
+let evidence_above_shift     := 65536
+
+let evidence_op_at_most      := 15
+
+let evidence_op_at_least     := 16
+
+let evidence_op_mask         := 38
+
+let evidence_op_below        := 60
+
+let evidence_op_equal        := 61
+
+let evidence_op_above        := 62
+
+let evidence_div_mod         := 2
+
+let evidence_bit_base        := 2
 
 let evidence_count : bytes -> u32 :=
   | g -> load_word g generate_evidence_base
 
 let evidence_row : u32 -> u32 :=
-  | index -> generate_evidence_base + 4 + index * 12
+  | index -> generate_evidence_base + evidence_count_bytes + index * evidence_row_bytes
 
 // Read the guard of an arm whose names are bound. Return how many rows there were.
 let trust_guard : bytes -> bytes -> u32 -> u32 :=
@@ -53,52 +92,212 @@ let add_evidence : bytes -> bytes -> u32 -> u32 :=
 // The comparison that a > b is for b < a.
 let turned : u32 -> u32 :=
   | operator -> match operator with
-    | 60 -> 62
-    | 62 -> 60
-    | 15 -> 16
-    | 16 -> 15
-    | _  -> operator
+    | op when op = evidence_op_below    -> evidence_op_above
+    | op when op = evidence_op_above    -> evidence_op_below
+    | op when op = evidence_op_at_most  -> evidence_op_at_least
+    | op when op = evidence_op_at_least -> evidence_op_at_most
+    | _                                 -> operator
+
+let is_bound_operator : u32 -> bool :=
+  | operator -> match operator with
+    | op when op = evidence_op_equal    -> true
+    | op when op = evidence_op_at_most  -> true
+    | op when op = evidence_op_below    -> true
+    | op when op = evidence_op_above    -> true
+    | op when op = evidence_op_at_least -> true
+    | _                                 -> false
 
 // A comparison past the last row is left out, which proves less and never more.
 let add_bound : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | g b side operator numeral -> (
-    let index := evidence_count g;
-    let row   := evidence_row index;
-    let found := match is_kind b side tree_name with
-      | true  -> steady_local g b side
-      | false -> 0;
-    let above := match numeral_below_zero b numeral with
-      | true  -> 0
-      | false -> 1;
-    let (least, greatest) := match operator with
-      | 61 -> (above, greatest_under b numeral 0)
-      | 15 -> (0,     greatest_under b numeral 0)
-      | 60 -> (0,     greatest_under b numeral 1)
-      | 62 -> (above, bound_open)
-      | 16 -> (above, bound_open)
-      | _  -> (0,     bound_open);
-    match found with
-      | 0 -> 0
-      | _ when index = generate_evidence_limit -> 0
-      | _ -> (
-        let _ := store_word g row found;
-        let _ := store_word g (row + 4) least;
-        let _ := store_word g (row + 8) greatest;
-        forget_guards g (index + 1)
-      )
-  )
+  | g b side operator numeral -> match is_bound_operator operator with
+    | false -> 0
+    | true  -> (
+      let index := evidence_count g;
+      let row   := evidence_row index;
+      let found := match is_kind b side tree_name with
+        | true  -> steady_local g b side
+        | false -> 0;
+      let above := match numeral_below_zero b numeral with
+        | true  -> 0
+        | false -> 1;
+      let (least, greatest) := match operator with
+        | op when op = evidence_op_equal    -> (above, greatest_under b numeral 0)
+        | op when op = evidence_op_at_most  -> (0,     greatest_under b numeral 0)
+        | op when op = evidence_op_below    -> (0,     greatest_under b numeral 1)
+        | op when op = evidence_op_above    -> (above, bound_open)
+        | op when op = evidence_op_at_least -> (above, bound_open)
+        | _                                 -> (0,     bound_open);
+      match found with
+        | 0 -> 0
+        | _ when index = generate_evidence_limit -> 0
+        | _ -> (
+          let (below_bits, above_bits) :=
+            exact_guard_bits g b operator numeral (local_type g (found - 1));
+          let packed := least
+            + below_bits * evidence_byte_shift
+            + above_bits * evidence_above_shift;
+          let _ := store_word g row found;
+          let _ := store_word g (row + evidence_least_offset)    packed;
+          let _ := store_word g (row + evidence_greatest_offset) greatest;
+          forget_guards g (index + 1)
+        )
+    )
 
 // A local that keeps the value which a guard has seen, as find_local gives it. One
-// that a pointer may write does not.
+// that a pointer or mut binding may write does not.
 let steady_local : bytes -> bytes -> u32 -> u32 :=
   | g b name -> (
     let local := find_local g b name;
     match local with
       | 0 -> 0
-      | _ -> match is_storage (local_type g (local - 1)) with
-        | true  -> 0
-        | false -> local
+      | _ -> match steady_index g (local - 1) with
+        | true  -> local
+        | false -> 0
   )
+
+let steady_index : bytes -> u32 -> bool :=
+  | g index -> match is_storage (local_type g index) with
+    | true  -> false
+    | false ->
+      load_word g (local_record index + evidence_marks_offset)
+        / local_changes % evidence_bit_base = 0
+
+let exact_value_type : u32 -> u32 :=
+  | ty -> match is_loan ty with
+    | true  -> lent_inside ty
+    | false -> ty
+
+// Lower and upper magnitude bit bounds implied by local <op> numeral for an exact
+// local. Each side satisfies |n| <= 2^bits - 1 on its half-line (0 means <= 0 on
+// that side, evidence_bits_open means unbounded).
+let exact_guard_bits : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | g b operator numeral ty -> match is_exact (exact_value_type ty) with
+    | false -> (evidence_bits_open, evidence_bits_open)
+    | true  -> match read_number g b (unsigned_number b numeral) with
+      | 0 -> (
+        let zero := number_is_zero g generate_number_words;
+        let neg  := match is_kind b numeral tree_prefix with
+          | false -> false
+          | true  -> opposite zero;
+        let bits  := magnitude_words g generate_number_words;
+        let exact := match zero with
+          | true  -> 0
+          | false -> cap_guard_bits bits;
+        let strict := match zero with
+          | true  -> 0
+          | false -> strict_guard_bits g bits exact;
+        guard_side_bits operator neg zero exact strict
+      )
+      | _ -> (evidence_bits_open, evidence_bits_open)
+
+let strict_guard_bits : bytes -> u32 -> u32 -> u32 :=
+  | g bits exact -> match number_lone_bit g generate_number_words false with
+    | true  -> cap_guard_bits (bits - 1)
+    | false -> exact
+
+let guard_side_bits : u32 -> bool -> bool -> u32 -> u32 -> (u32, u32) :=
+  | operator neg zero exact strict -> match operator with
+    | op when op = evidence_op_equal    -> match neg with
+      | true  -> (exact, 0)
+      | false -> (0, exact)
+    | op when op = evidence_op_at_most  -> match neg with
+      | true  -> (evidence_bits_open, 0)
+      | false -> (evidence_bits_open, exact)
+    | op when op = evidence_op_below    -> match neg with
+      | true  -> (evidence_bits_open, 0)
+      | false -> match zero with
+        | true  -> (evidence_bits_open, 0)
+        | false -> (evidence_bits_open, strict)
+    | op when op = evidence_op_at_least -> match neg with
+      | true  -> (exact, evidence_bits_open)
+      | false -> (0,     evidence_bits_open)
+    | op when op = evidence_op_above    -> match neg with
+      | true  -> (strict, evidence_bits_open)
+      | false -> (0, evidence_bits_open)
+    | _                                 -> (evidence_bits_open, evidence_bits_open)
+
+let cap_guard_bits : u32 -> u32 :=
+  | bits -> match bits < evidence_bits_open with
+    | true  -> bits
+    | false -> evidence_bits_open
+
+let number_is_zero : bytes -> u32 -> bool :=
+  | g words -> match words with
+    | 0 -> true
+    | _ -> match number_word_at g (words - 1) with
+      | 0 -> number_is_zero g (words - 1)
+      | _ -> false
+
+let number_lone_bit : bytes -> u32 -> bool -> bool :=
+  | g words seen -> match words with
+    | 0 -> seen
+    | _ -> (
+      let word := number_word_at g (words - 1);
+      match word with
+        | 0           -> number_lone_bit g (words - 1) seen
+        | _ when seen -> false
+        | _ -> match word_lone_bit word with
+          | true  -> number_lone_bit g (words - 1) true
+          | false -> false
+    )
+
+let word_lone_bit : u32 -> bool :=
+  | word -> match word with
+    | 0 -> false
+    | 1 -> true
+    | _ when word % evidence_bit_base = 1 -> false
+    | _                                   -> word_lone_bit (word / evidence_bit_base)
+
+// Magnitude bound in bits for an exact local from active arm guards, or exact_bits
+// when either open side is unbounded. A nat is already bounded below by 0; an int
+// needs both a lower and an upper guard bound.
+let guarded_exact_bits : bytes -> u32 -> u32 :=
+  | g index -> (
+    let ty := exact_value_type (local_type g index);
+    match is_exact ty with
+      | false -> exact_bits
+      | true  -> match steady_index g index with
+        | false -> exact_bits
+        | true  -> (
+          let found := index + 1;
+          let rows  := evidence_count g;
+          let start := match ty = type_nat with
+            | true  -> 0
+            | false -> evidence_bits_open;
+          let below := tightest_guard_bits g found evidence_below_offset start rows;
+          let above :=
+            tightest_guard_bits g found evidence_above_offset evidence_bits_open rows;
+          combine_guard_bits below above
+        )
+  )
+
+let tightest_guard_bits : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | g found offset known count -> match count with
+    | 0 -> known
+    | _ -> (
+      let row := evidence_row (count - 1);
+      match load_word g row = found with
+        | false -> tightest_guard_bits g found offset known (count - 1)
+        | true  -> (
+          let bits := get (g, row + offset);
+          let next := match bits < known with
+            | true  -> bits
+            | false -> known;
+          tightest_guard_bits g found offset next (count - 1)
+        )
+    )
+
+let combine_guard_bits : u32 -> u32 -> u32 :=
+  | below above -> match below with
+    | b when b = evidence_bits_open     -> exact_bits
+    | _ when above = evidence_bits_open -> exact_bits
+    | _ -> (
+      let span := larger below above;
+      match span with
+        | 0 -> 1
+        | _ when exact_bits < span -> exact_bits
+        | _                        -> span
+    )
 
 // Whether a numeral is a number below zero, which -0 is not.
 let numeral_below_zero : bytes -> u32 -> bool :=
@@ -147,15 +346,17 @@ let bound_proved : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
 // The numeral c of x & c or c & x, or zero for any other expression: x & 3 lies from
 // 0 to 3 for any x.
 let mask_of : bytes -> u32 -> u32 :=
-  | b whole -> (
-    let left  := unwrapped b (child_of b whole);
-    let right := unwrapped b (sibling_of b (child_of b whole));
-    match true with
-      | _ when opposite (node_with b whole tree_infix 38) -> 0
-      | _ when is_kind b left tree_number                 -> left
-      | _ when is_kind b right tree_number                -> right
-      | _                                                 -> 0
-  )
+  | b whole -> match node_with b whole tree_infix evidence_op_mask with
+    | false -> 0
+    | true  -> (
+      let left  := unwrapped b (child_of b whole);
+      let right := unwrapped b (sibling_of b (child_of b whole));
+      match is_kind b left tree_number with
+        | true  -> left
+        | false -> match is_kind b right tree_number with
+          | true  -> right
+          | false -> 0
+    )
 
 // The numeral c of mod x c, or zero for any other expression: mod x 3 lies from 0 to
 // 2 also for an x below 0. A name of the program hides mod.
@@ -164,9 +365,9 @@ let modulus_of : bytes -> bytes -> u32 -> u32 :=
     let head    := child_of b whole;
     let numeral := unwrapped b (sibling_of b (sibling_of b head));
     match node_kind b whole with
-      | tag_code when opposite (tag_code = tree_apply)          -> 0
-      | _ when opposite (division_operator b head = 2)          -> 0
-      | _ when 0 < find_local g b head + find_declared g b head -> 0
+      | tag_code when opposite (tag_code = tree_apply)                -> 0
+      | _ when opposite (division_operator b head = evidence_div_mod) -> 0
+      | _ when 0 < find_local g b head + find_declared g b head       -> 0
       | _ when not_kind b numeral tree_number -> 0
       | _                                     -> numeral
   )
@@ -176,9 +377,10 @@ let shown_positive : bytes -> u32 -> u32 -> bool :=
     let row := evidence_row (count - 1);
     match count with
       | 0 -> false
-      | _ when load_word g row = found -> match load_word g (row + 4) with
-        | 0 -> shown_positive g found (count - 1)
-        | _ -> 0 < found
+      | _ when load_word g row = found ->
+        match get (g, row + evidence_least_offset) with
+          | 0 -> shown_positive g found (count - 1)
+          | _ -> 0 < found
       | _                              -> shown_positive g found (count - 1)
   )
 
@@ -188,9 +390,9 @@ let tightest : bytes -> u32 -> u32 -> u32 -> u32 :=
     let row := evidence_row (count - 1);
     match count with
       | 0 -> known
-      | _ when 0 < load_word g row - found   -> tightest g found known (count - 1)
-      | _ when load_word g (row + 8) < known ->
-        tightest g found (load_word g (row + 8)) (count - 1)
+      | _ when 0 < load_word g row - found -> tightest g found known (count - 1)
+      | _ when load_word g (row + evidence_greatest_offset) < known ->
+        tightest g found (load_word g (row + evidence_greatest_offset)) (count - 1)
       | _ ->
         tightest g found known (count - 1)
   )

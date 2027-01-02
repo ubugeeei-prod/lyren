@@ -7,6 +7,20 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
+let exact_place_offset      := 16
+
+let exact_local_bits_offset := 15
+
+let exact_word_bits         := 32
+
+let exact_bit_radix         := 2
+
+let exact_op_mul            := 42
+
+let exact_op_add            := 43
+
+let exact_op_sub            := 45
+
 // a + b, a - b or a * b at node, whose operands are first and second.
 let exact_operation :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
@@ -18,29 +32,30 @@ let exact_operation :
     // A natural difference never needs more bits than its left operand.
     // The checker marks a proof of second <= first on the operation itself.
     let subtracts := match ty = type_nat with
-      | true  -> node_detail b node = 45
+      | true  -> node_detail b node = exact_op_sub
       | false -> false;
-    let place := known_place node + 16;
+    let place := known_place node + exact_place_offset;
     let bits  := match subtracts with
       | true  -> magnitude_bits g b (first_child b node)
       | false -> magnitude_bits g b node;
     match room < bits with
       | true  -> not_lowered g at
       | false -> (
-        let _ := match true with
-          | _ when opposite subtracts     -> 0
-          | _ when 0 < get (g, place + 1) -> 0
-          | _ -> (
-            let _ := note_effect g;
-            let _ := note_reason g reason_range;
-            let (status, _) := begin_operation g at;
-            let _ := emit_text g "match ";
-            let _ := emit_below g b ty first second;
-            let _ := emit_text    g " with | true -> ";
-            let _ := emit_refusal g reason_range;
-            let _ := emit_text    g " | false -> (0, 0)";
-            end_step g status at
-          );
+        let _ := match subtracts with
+          | false -> 0
+          | true  -> match get (g, place + 1) with
+            | proved when 0 < proved -> 0
+            | _ -> (
+              let _ := note_effect g;
+              let _ := note_reason g reason_range;
+              let (status, _) := begin_operation g at;
+              let _ := emit_text g "match ";
+              let _ := emit_below g b ty first second;
+              let _ := emit_text    g " with | true -> ";
+              let _ := emit_refusal g reason_range;
+              let _ := emit_text    g " | false -> (0, 0)";
+              end_step g status at
+            );
         let _ := put (g, place, bits);
         wide_operation g b ty (node_detail b node) first second at
       )
@@ -69,11 +84,13 @@ let bind_initial :
       | _                             -> magnitude_bits g b value;
     let index := local_count g;
     let bound := bind_lowered g b pattern ty operand marks rest;
-    let _     := match true with
-      | _ when opposite (bits < exact_bits)     -> 0
-      | _ when opposite (index < local_count g) -> 0
-      | _ when local_type g index = ty -> put (g, local_record index + 15, bits)
-      | _                              -> 0;
+    let _     := match bits < exact_bits with
+      | false -> 0
+      | true  -> match index < local_count g with
+        | false -> 0
+        | true  -> match local_type g index = ty with
+          | true  -> put (g, local_record index + exact_local_bits_offset, bits)
+          | false -> 0;
     bound
   )
 
@@ -88,61 +105,80 @@ let magnitude_within : bytes -> bytes -> u32 -> u32 :=
   | g b node -> (
     let left  := child_of b node;
     let named := explicit_number g b node;
-    match true with
-      | _ when numeral_node b node -> spelled_bits g b (unsigned_number b node)
-      | _ when node_kind b node = tree_sequence ->
-        match load_word g (known_place node + 16) with
-          | 0    -> exact_bits
-          | bits -> bits
-      | _ when node_kind b node = tree_infix    ->
-        match get (g, known_place node + 16) with
-          | 0    -> (
-            let first  := magnitude_bits g b left;
-            let second := magnitude_bits g b (sibling_of b left);
-            match node_detail b node with
-              | 42 -> first + second
-              | 43 -> larger first second + 1
-              | 45 -> larger first second + 1
-              | _  -> exact_bits
-          )
-          | bits -> bits
-      | _ when node_kind b node = tree_name     -> match find_local g b node with
-        // No local binds this use. Read the bound recorded while lowering
-        // the initializer. Its names belong to a different scope.
-        | 0 -> (
-          let value := match find_declared g b node with
-            | 0 -> 0
-            | n when unit_constant g (n - 1) -> unwrapped b (declared_value g (n - 1))
-            | _                              -> 0;
-          let stored := match value with
-            | 0 -> 0
-            | _ when numeral_node b value -> spelled_bits g b (unsigned_number b value)
-            | _ when is_kind b value tree_sequence ->
-              load_word g (known_place value + 16)
-            | _ when is_kind b value tree_infix    -> get (g, known_place value + 16)
-            | _                                    -> 0;
-          match stored with
+    match numeral_node b node with
+      | true  -> spelled_bits g b (unsigned_number b node)
+      | false -> match node_kind b node with
+        | k when k = tree_sequence ->
+          match load_word g (known_place node + exact_place_offset) with
             | 0    -> exact_bits
             | bits -> bits
-        )
-        | i when local_name g (i - 1) = load_word g matched_name ->
-          load_word g matched_bits
-        | i -> match get (g, local_record (i - 1) + 15) with
-          | 0    -> exact_bits
-          | bits -> bits
-      | _ when named = 0 -> match node_kind b node = tree_apply with
-        | true  -> widened_bits g b (declared_head g b left)
-        | false -> exact_bits
-      | _ when opposite (is_exact named) -> integer_bits named
-      | _ -> (
-        let argument := sibling_of b left;
-        let source   := noted_mark g b argument;
-        match source with
-          | 0 -> magnitude_bits g b argument
-          | _ when is_exact source -> magnitude_bits g b argument
-          | _                      -> integer_bits source
-      )
+        | k when k = tree_infix    -> infix_magnitude_bits g b node left
+        | k when k = tree_name     -> name_magnitude_bits g b node
+        | _                        -> conversion_magnitude_bits g b node left named
   )
+
+let infix_magnitude_bits : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | g b node left -> match get (g, known_place node + exact_place_offset) with
+    | 0    -> (
+      let first  := magnitude_bits g b left;
+      let second := magnitude_bits g b (sibling_of b left);
+      match node_detail b node with
+        | op when op = exact_op_mul -> first + second
+        | op when op = exact_op_add -> larger first second + 1
+        | op when op = exact_op_sub -> larger first second + 1
+        | _                         -> exact_bits
+    )
+    | bits -> bits
+
+let name_magnitude_bits : bytes -> bytes -> u32 -> u32 :=
+  | g b node -> match find_local g b node with
+    // No local binds this use. Read the bound recorded while lowering
+    // the initializer. Its names belong to a different scope.
+    | 0 -> (
+      let value := match find_declared g b node with
+        | 0 -> 0
+        | n when unit_constant g (n - 1) -> unwrapped b (declared_value g (n - 1))
+        | _                              -> 0;
+      let stored := match value with
+        | 0 -> 0
+        | _ when numeral_node b value -> spelled_bits g b (unsigned_number b value)
+        | _ when is_kind b value tree_sequence ->
+          load_word g (known_place value + exact_place_offset)
+        | _ when is_kind b value tree_infix    ->
+          get (g, known_place value + exact_place_offset)
+        | _                                    -> 0;
+      match stored with
+        | 0    -> exact_bits
+        | bits -> bits
+    )
+    | i when local_name g (i - 1) = load_word g matched_name ->
+      smaller_exact_bits (load_word g matched_bits) (guarded_exact_bits g (i - 1))
+    | i -> (
+      let stored := match get (g, local_record (i - 1) + exact_local_bits_offset) with
+        | 0    -> exact_bits
+        | bits -> bits;
+      smaller_exact_bits stored (guarded_exact_bits g (i - 1))
+    )
+
+let conversion_magnitude_bits : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b node left named -> match named with
+    | 0 -> match node_kind b node = tree_apply with
+      | true  -> widened_bits g b (declared_head g b left)
+      | false -> exact_bits
+    | _ when opposite (is_exact named) -> integer_bits named
+    | _ -> (
+      let argument := sibling_of b left;
+      let source   := noted_mark g b argument;
+      match source with
+        | 0 -> magnitude_bits g b argument
+        | _ when is_exact source -> magnitude_bits g b argument
+        | _                      -> integer_bits source
+    )
+
+let smaller_exact_bits : u32 -> u32 -> u32 :=
+  | first second -> match first < second with
+    | true  -> first
+    | false -> second
 
 // A direct call can return a widening of a fixed integer. Inspect only
 // the one clause and the conversion mark the checker supplied there.
@@ -182,9 +218,9 @@ let magnitude_words : bytes -> u32 -> u32 :=
     | 0 -> 1
     | _ -> match number_word_at g (words - 1) with
       | 0   -> magnitude_words g (words - 1)
-      | top -> magnitude_top top ((words - 1) * 32)
+      | top -> magnitude_top top ((words - 1) * exact_word_bits)
 
 let magnitude_top : u32 -> u32 -> u32 :=
   | word bits -> match word with
     | 0 -> bits
-    | _ -> magnitude_top (word / 2) (bits + 1)
+    | _ -> magnitude_top (word / exact_bit_radix) (bits + 1)
