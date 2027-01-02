@@ -264,6 +264,12 @@ outside the table. Its `locate` returns the last row whose leading word
 is at most the key. It gives `none` for an empty range, a key below the
 first word, a zero width or a row count that does not fit the input.
 
+Before sorting, the generators search the rows in input order. Both
+`expansion_row` and `group_row` return `found_row` with a zero-based
+index, `no_row` after the last requested row or `short_key` if they cannot
+read a key. A [match](../../../../tests/stdlib/text/case/row_search.lyr)
+before a damaged row still succeeds.
+
 The last table has the 2,081 canonical mappings of the standard too, in 6,093 bytes
 of its text. Those with the same second code point stand together, so that the text
 has this one only once. Three numbers for each mapping would take 8,594 bytes. In
