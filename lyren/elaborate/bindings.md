@@ -81,7 +81,8 @@ The checker checks no layout or requested offset.
 fields `symbol`, `target`, `convention` and `failure` in that order, by the rules
 above. An import also admits `aarch64-macos` with `aapcs64` for Apple silicon.
 `framework` may follow them for `aarch64-macos`, the name of the
-[framework](../.x/spec/35-abi.md#macos-frameworks) that has the symbol. It is an
+[framework](../.x/spec/35-abi.md#macos-frameworks) that has the symbol, or `library` with
+that of a [library](../.x/spec/35-abi.md#macos-libraries) of the SDK. It is an
 identifier, so a path or an option of the linker is a type error at the field. Behind it
 `defines` may stand, a literal for the low bits of the result that the
 function writes. Fewer than the result has are a type error at the number, so code that

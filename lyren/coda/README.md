@@ -79,8 +79,9 @@ Coda tools suite with functions of macOS and
 The [declaration](../.x/spec/35-abi.md#names-of-targets) promises no callbacks,
 no retained addresses and at most 1 MiB of C stack including callees.
 A function in a framework of macOS says so with the
-[framework field](../.x/spec/35-abi.md#macos-frameworks). Each import that the program
-reaches brings its framework into the object file, and the driver names these to the linker
+[framework field](../.x/spec/35-abi.md#macos-frameworks), and one in a library of the SDK
+with the [library field](../.x/spec/35-abi.md#macos-libraries). Each import that the program
+reaches brings its framework or library into the object file, and the driver names these to the linker
 ([display.lyr](../../tests/elaboration/foreign/display.lyr)). The
 [Accelerate example](../std/autograd/README.md#apple-accelerate) has adapters in C and
 still needs its linker script for these.

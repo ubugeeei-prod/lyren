@@ -141,7 +141,7 @@ imp @name = origin (args) → results choose condition !reach !stack(bytes)
 | `results` | Result types at the boundary. At most one result besides `own` and `state`, or two for a [record of C](#31-types-at-the-boundary) |
 | `choose` | Only with two outcomes: `zero`, `not_zero` or `not_negative` (step F2) |
 | `!reach` | `!args`: of the memory it touches only the ranges in `args`, and it calls no export. `!memory`: it may use all of the flat memory, also after the call, and it calls no export. `!all`: anything |
-| `!stack` | Optional, from 1 to 2147483647, only for a symbol of C, also in a framework: the code and all that it calls take at most so many bytes of the stack on which it runs |
+| `!stack` | Optional, from 1 to 2147483647, only for a symbol of C, also in a framework or library: the code and all that it calls take at most so many bytes of the stack on which it runs |
 
 Nobody can check the reach, the stack and the types. They are a reviewed assumption, like
 every declaration of foreign code.
@@ -150,6 +150,7 @@ every declaration of foreign code.
 | --- | --- |
 | `c "symbol"` | A symbol that the linker finds, called by the C convention of the target |
 | `framework "name" "symbol"` | The same in a framework of macOS. Both are identifiers. The object file names each framework once, in the order of the bytes, and only if the module has an import from it |
+| `library "name" "symbol"` | The same in a library of the macOS SDK, as `"z"` for `libz`. The object file names the libraries behind the frameworks |
 | `linux n` | System call n of the target architecture. At most six inputs that are not hidden, none of them a float. The result is the `i64` of the kernel, normalized to −4095 to −1 on error (on `ppc64le_linux`, the lowerer negates `r3` when `CR0.SO` is set) |
 | `wasm "module" "name"` | An import of the Wasm module |
 | `start service` | A service of the start code, [section 5](#5-programs) |

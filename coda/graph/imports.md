@@ -37,13 +37,14 @@ The `imp` lines stand behind `memory`, `room`, `type` and `data`, in front of th
 | `RESULTS` | No type, `()`, or one, and beside it owners and states. A function of C can give [two words](#records-of-c). Or [two outcomes](#owned-memory) |
 | `choose C` | Only for two outcomes, behind the results |
 | `REACH` | `!args`, `!memory` or `!all`, see [below](#what-a-module-promises) |
-| `!stack(N)` | How many bytes of the stack the code takes at most, from 1 to 2147483647. Only with the origins `c` and `framework`, and it can be left out, see [below](#the-stack-of-a-function-of-c) |
+| `!stack(N)` | How many bytes of the stack the code takes at most, from 1 to 2147483647. Only with the origins `c`, `framework` and `library`, and it can be left out, see [below](#the-stack-of-a-function-of-c) |
 
 | `ORIGIN` | Means |
 | --- | --- |
 | `linux n` | System call n of the target, from 0 to 2147483647. At most six inputs that are not hidden, and an `i64` as the result |
 | `c "symbol"` | An identifier of C, whose case counts |
 | `framework "name" "symbol"` | A function of C in a [framework of macOS](../system/macos/frameworks.lyr), whose name has the letters of an identifier too. The object file names it for the linker, so the command needs no `-framework`. Other targets refuse it |
+| `library "name" "symbol"` | The same for a library of the macOS SDK. The object file has `-lNAME` for it |
 | `wasm "module" "name"` | An import of the WebAssembly module. Both strings have printable ASCII without `"` and `\`, and can be empty |
 | `start SERVICE` | One of the four [services of the process](#services-of-the-process) |
 

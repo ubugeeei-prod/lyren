@@ -80,6 +80,7 @@ CONFIG     = B conditional_fields
 IMPORTS    = [(S Origin [Boundary] BResults Choose Reach)]
 Origin     = 00 S | 01 U | 02 S S | 03 Service    C, Linux, Wasm, start
            | 04 S S                               framework of macOS, symbol of C
+           | 05 S S                               library of macOS, symbol of C
 Service    = argc arg_size arg_copy exit environment_size environment_copy
 Boundary   = 00 T | 01 | 02 | 03 | 04             typed, s8, s16, u8, u16
            | 05 Length | 06 Length | 07 | 08       flat.r, flat.rw, hid, hid(i64)

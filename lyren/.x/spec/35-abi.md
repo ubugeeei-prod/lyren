@@ -236,6 +236,35 @@ With only the wrapper, an SDK missing CoreGraphics must fail at link.
 A Linux build selecting a different arm needs no macOS SDK. See the
 [descriptor cases](../tests/abi/link/metadata.lyr).
 
+### macOS libraries
+
+`library` may stand where `framework` stands, and only one of the two, since one symbol
+comes from one place. It names a library of the macOS SDK, as `"z"` for the file
+`usr/lib/libz.tbd` there.
+
+```lyren
+let env.core.(num.(u64), ptr.(unsafe))
+
+let flags : () -> u64 / unsafe := foreign (
+  symbol     := "zlibCompileFlags",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+  library    := "z",
+)
+```
+
+The four rules for a framework hold for it as well. Its name has the same letters, only
+imports that the product reaches bring it into the link, and two imports of one symbol have
+to name the same library. Resolve it as a file of the selected SDK. Do not pass `-l` alone:
+the linker then also looks into `/usr/local/lib` of the build host. A name without a file
+there is a link error that says the name. Distinct libraries follow the frameworks, in
+ascending ASCII byte order.
+
+Linux has no such field. A build there cannot say yet which library of a target it means,
+and that of the build host is not an answer. See the
+[descriptor cases](../tests/abi/link/libraries.lyr).
+
 ### Sharing a binding profile
 
 Share descriptor fields via ordinary named products, [spread](02-language.md#labels-spread-and-assignment) and [staging](09-types.md):

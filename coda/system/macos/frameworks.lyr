@@ -1,7 +1,8 @@
-// The frameworks whose functions a program imports. The object file has a command with two
-// strings for each of them, `-framework` and the name, and the linker takes these as if
-// they stood in its command line. So whoever links a program need not know its imports.
-// Each name comes once, in the order of the bytes.
+// The frameworks and libraries whose functions a program imports. The object file has a
+// command for each of them, with the strings `-framework` and the name or with the single
+// one `-lNAME`, and the linker takes these as if they stood in its command line. So whoever
+// links a program need not know its imports. Each name comes once, frameworks in front of
+// libraries and each kind in the order of the bytes.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
@@ -11,6 +12,8 @@ let env.package.graph.cells
 let env.package.graph.imports
 
 let env.package.graph.text
+
+let env.package.graph.words
 
 let {pub} count : bytes -> u32 :=
   | b -> count_from b (next b 0) 0
@@ -29,10 +32,19 @@ let length_from : bytes -> u32 -> u32 -> u32 :=
     | 0 -> sum
     | _ -> length_from b (next b list) (sum + size_of b list)
 
-// A command starts with three words. Eleven bytes follow for the option and its zero, then
-// the name with one. The size is a multiple of eight.
+// A command starts with three words. The option of a framework has eleven bytes with its
+// zero and that of a library two without one. Then comes the name with a zero. The size is
+// a multiple of eight.
 let size_of : bytes -> u32 -> u32 :=
-  | b list -> (12 + 11 + cells.load b list + 1 + 7) / 8 * 8
+  | b list -> (12 + option_size b list + cells.load b list + 1 + 7) / 8 * 8
+
+let option_size : bytes -> u32 -> u32 :=
+  | b list -> match is_library b list with
+    | true  -> 2
+    | false -> 11
+
+let is_library : bytes -> u32 -> bool :=
+  | b list -> cells.load b (list - 2) = words.library
 
 let {pub} print : bytes -> u32 :=
   | b -> next b 0 |> print_from b
@@ -43,12 +55,12 @@ let print_from : bytes -> u32 -> u32 :=
     | _ -> (
       let _ := word 45;
       let _ := size_of b list |> word;
-      let _ := word 2;
-      let _ := text.show "-framework";
-      let _ := write 0;
+      let _ := match is_library b list with
+        | true  -> word 1 + text.show "-l"
+        | false -> word 2 + text.show "-framework" + write 0;
       let n := cells.load b list;
       let _ := letters b (list + 2) n;
-      let _ := size_of b list - 23 - n |> zeros;
+      let _ := size_of b list - 12 - option_size b list - n |> zeros;
       next b list |> print_from b
     )
 
@@ -85,12 +97,12 @@ let least : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b behind at stop best -> match at with
     | _ when at = stop -> best
     | _ -> (
-      let list := imports.framework b at;
+      let list := imports.provider b at;
       let more := match list with
         | 0 -> false
         | _ -> match behind with
           | 0 -> true
-          | _ -> is_below b behind list 0;
+          | _ -> comes_first b behind list;
       let better := match more with
         | false -> best
         | true  -> lower b list best;
@@ -100,9 +112,18 @@ let least : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 let lower : bytes -> u32 -> u32 -> u32 :=
   | b list best -> match best with
     | 0 -> list
-    | _ -> match is_below b list best 0 with
+    | _ -> match comes_first b list best with
       | true  -> list
       | false -> best
+
+let comes_first : bytes -> u32 -> u32 -> bool :=
+  | b one other -> match is_library b one with
+    | true  -> match is_library b other with
+      | true  -> is_below b one other 0
+      | false -> false
+    | false -> match is_library b other with
+      | true  -> true
+      | false -> is_below b one other 0
 
 // Whether a name comes before another one.
 let is_below : bytes -> u32 -> u32 -> u32 -> bool :=

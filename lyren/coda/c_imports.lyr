@@ -49,33 +49,37 @@ let c_keep : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
             let row := import_row count;
             let _   := store_word o c_count (count + 1);
             let _   := store_word o (row + 140) symbol;
-            let _   := store_word o (row + 144) (c_framework b e field);
+            let _   := store_word o (row + 144) (c_provider b e field);
             c_keep_signature b e o f id ty count at
           )
       )
 
-// Each import has two names and one more for a framework, see w2_name_limit.
+// Each import has two names and one more for a framework or library, see w2_name_limit.
 let c_has_room : bytes -> u32 -> bool :=
-  | o count -> 2 * count + c_frameworks o count 0 + 2 < 2 * import_limit
+  | o count -> 2 * count + c_providers o count 0 + 2 < 2 * import_limit
 
-let c_frameworks : bytes -> u32 -> u32 -> u32 :=
+let c_providers : bytes -> u32 -> u32 -> u32 :=
   | o i n -> match i with
     | 0 -> n
     | _ -> match load_word o (import_row (i - 1) + 144) with
-      | 0 -> c_frameworks o (i - 1) n
-      | _ -> c_frameworks o (i - 1) (n + 1)
+      | 0 -> c_providers o (i - 1) n
+      | _ -> c_providers o (i - 1) (n + 1)
 
-// The node with the name of the framework that has a symbol, or 0. The checker lets it stand
-// only behind the failure policy, and only for macOS.
-let c_framework : bytes -> bytes -> u32 -> u32 :=
+// The node with the name of the framework or library that has a symbol, or 0. The top bit
+// says that it is a library. The checker lets the field stand only behind the failure
+// policy, and only for macOS.
+let c_provider : bytes -> bytes -> u32 -> u32 :=
   | b e symbol -> (
     let failure := next_sibling b symbol |> next_sibling b |> next_sibling b;
     let field   := next_sibling b failure;
     match field with
       | 0 -> 0
       | _ when binds_field b field "framework" -> bound_value b e field
+      | _ when binds_field b field "library"   -> bound_value b e field + c_library_bit
       | _                                      -> 0
   )
+
+let c_library_bit := 2147483648
 
 let c_keep_signature :
   bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
@@ -166,7 +170,7 @@ let c_symbols : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       let row := import_row i;
       let own := match load_word o (row + 144) with
         | 0    -> k
-        | name -> c_name b o k name;
+        | name -> c_name b o k (name % c_library_bit);
       c_symbols b o (c_name b o own (load_word o (row + 140))) (i + 1) n
     )
 
@@ -188,7 +192,7 @@ let c_symbol : bytes -> bytes -> u32 -> u32 -> u32 :=
       c_symbol b o sym next
     )
 
-// Imports and symbols precede those of the host. A framework comes before its symbol. An adapter for borrowed
+// Imports and symbols precede those of the host. A framework or library comes before its symbol. An adapter for borrowed
 // slices reserves additional C stack for calls into numerical libraries.
 let c_imports : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | o k symbol i n -> match i = n with
@@ -198,12 +202,12 @@ let c_imports : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let args := load_word o (row + 4);
       let _    := w2_number o (w2_func o k 12);
       let own  := match load_word o (row + 144) with
-        | 0 -> (
+        | 0    -> (
           let _ := w2_put o 0;
           symbol
         )
-        | _ -> (
-          let _ := w2_put o 4;
+        | node -> (
+          let _ := w2_put o (4 + node / c_library_bit);
           let _ := w2_number o (w2_func o symbol 12);
           symbol + 1
         );

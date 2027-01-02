@@ -98,12 +98,13 @@ let link_object : u32 -> u32 :=
     let stamp  := macho_path object 1;
     let host   := "\x00-arch\x00arm64\x00-platform_version\x00macos\x0013.0\x0013.0";
     let ld     := cat (linker_path 0) (literal host) (literal "\x00-syslibroot\x00");
-    let flags  := append ld (sdk_dir 0);
+    let sdk    := sdk_dir 0;
+    let flags  := append ld sdk;
     // The linker puts the output name in the signature. The staging name
     // includes the source key, which can change without changing the object.
     let name  := append (literal "\x00-lSystem\x00-final_output\x00lyren-") stamp;
     let files := append (literal "\x00-o\x00") (separate staged object);
-    let args  := cat (append flags (named_frameworks object)) name files;
+    let args  := cat (append flags (named_providers object sdk)) name files;
     let (linked, _) := inspect args same_env;
     let _ := match linked with
       | 0 -> macho_path staged 2
@@ -142,10 +143,11 @@ let is_macho : bytes -> u32 -> bool :=
       equal_chunk header 0 "\xcf\xfa\xed\xfe\x0c\x00\x00\x01" 0 8
     | _                                 -> false
 
-// The frameworks that the object names, see coda/system/macos/frameworks.lyr, as arguments.
-// The linker takes them from the object as well, but only warns if it has none with a name.
-let named_frameworks : u32 -> u32 :=
-  | path -> (
+// The frameworks and libraries that the object names, see coda/system/macos/frameworks.lyr,
+// as arguments. The linker takes them from the object as well, but only warns if it has
+// none with a name.
+let named_providers : u32 -> u32 -> u32 :=
+  | path sdk -> (
     let fd    := io_result (host_open (133120, 0, buffer path));
     let b     := alloc 65536;
     let count := io_result (host_read (fd, 0, size b, b));
@@ -153,11 +155,11 @@ let named_frameworks : u32 -> u32 :=
     let end   := 32 + load_word b 20;
     match count < end with
       | true  -> invalid path "Too many commands in front of the code."
-      | false -> frameworks_from b 32 end (literal "")
+      | false -> providers_from b sdk 32 end (literal "")
   )
 
-let frameworks_from : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b at end found -> match at < end with
+let providers_from : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b sdk at end found -> match at < end with
     | false -> found
     | true  -> (
       let length := load_word b (at + 4);
@@ -166,11 +168,29 @@ let frameworks_from : bytes -> u32 -> u32 -> u32 -> u32 :=
           let name := record_bytes b (at + 23) (text_end b (at + 23));
           append found (separate (literal "\x00-framework") name)
         )
-        | _                                                     -> found;
+        | 45 when equal_chunk b (at + 12) "-l" 0 2 -> (
+          let name := record_bytes b (at + 14) (text_end b (at + 14));
+          append found (sdk_library sdk name)
+        )
+        | _                                        -> found;
       match length with
         | 0 -> found
-        | _ -> frameworks_from b (at + length) end more
+        | _ -> providers_from b sdk (at + length) end more
     )
+
+// A library as a file of the SDK. With -l the linker would also look into /usr/local/lib
+// of this Mac, which no other one has to have.
+let sdk_library : u32 -> u32 -> u32 :=
+  | sdk name -> (
+    let stem := cat sdk (literal "/usr/lib/lib") name;
+    let path := append stem (literal ".tbd");
+    match host_open (0, 0, buffer path) with
+      | fd when fd < 2147483648 -> (
+        let _ := host_close fd;
+        append (literal "\x00") path
+      )
+      | _ -> invalid name "The macOS SDK has no library of this name."
+  )
 
 let text_end : bytes -> u32 -> u32 :=
   | b at -> match get (b, at) with

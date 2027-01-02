@@ -6,12 +6,24 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// The first extra field after failure. Only an import may add the framework of macOS that
-// has the symbol and defines, in this order.
+// The first extra field after failure. Only an import may add the framework or the library
+// of macOS that has the symbol and then defines.
 let extra_metadata : bytes -> u32 -> bool -> u32 :=
   | b next comes_in -> match comes_in with
     | false -> next
-    | true  -> behind_field b (behind_field b next "framework") "defines"
+    | true  -> behind_field b (behind_provider b next) "defines"
+
+// One symbol comes from one place, so only one of the two fields can stand.
+let behind_provider : bytes -> u32 -> u32 :=
+  | b field -> match provides b field with
+    | true  -> next_sibling b field
+    | false -> field
+
+let provides : bytes -> u32 -> bool :=
+  | b field -> match field with
+    | 0 -> false
+    | _ when binds_field b field "framework" -> true
+    | _                                      -> binds_field b field "library"
 
 // The field behind this one if it has the name, or else this one. Zero is no field.
 let behind_field : bytes -> u32 -> bytes -> u32 :=
@@ -20,15 +32,13 @@ let behind_field : bytes -> u32 -> bytes -> u32 :=
     | _ when binds_field b field name -> next_sibling b field
     | _                               -> field
 
-// A framework has a name of letters, digits and underscores. It is neither a path nor an
-// option of the linker, and no other target has one.
-let check_framework : bytes -> bytes -> u32 -> u32 -> u32 :=
+// A framework or library has a name of letters, digits and underscores. It is neither a
+// path nor an option of the linker, and no other target has one.
+let check_provider : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e failure target -> (
     let field := next_sibling b failure;
-    let given := match field with
-      | 0 -> false
-      | _ -> binds_field b field "framework";
-    let name := match given with
+    let given := provides b field;
+    let name  := match given with
       | true  -> bound_value b e field
       | false -> 0;
     let fits := match true with
@@ -43,8 +53,7 @@ let check_framework : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 // Check the number behind the failure policy, if there is one.
 let check_defined : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
-  | b e failure arrow board ->
-    match behind_field b (next_sibling b failure) "framework" with
+  | b e failure arrow board -> match next_sibling b failure |> behind_provider b with
     | 0     -> 0
     | field -> (
       let number := bound_value b e field;
@@ -118,7 +127,7 @@ let extra_named : bytes -> u32 -> bytes -> u32 :=
     | _ when binds_field b field name -> field
     | _                               -> extra_named b (next_sibling b field) name
 
-// A framework is a text and the number of bits is a word.
+// A framework or library is a text and the number of bits is a word.
 let same_written : bytes -> u32 -> u32 -> bool :=
   | b left right -> match node_kind b left = tree_text with
     | true  ->
