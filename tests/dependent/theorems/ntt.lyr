@@ -1,0 +1,659 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.std.proof.numbers.(compared, compare, back, chained, minus, minus_law)
+let env.cases.(void, absurd)
+let env.divisors.(image)
+let env.powers.(pow, pow_add, pow_mul, mul_pow, pow_one)
+let env.residues.(near, near_same, near_self, near_chain, near_add)
+
+// The number-theoretic transform (NTT) of m values a j with the root w takes k to the
+// sum of a j * w ^ (j * k). Kyber and Dilithium multiply polynomials with it modulo a
+// prime, and so do programs that multiply big numbers. If w is a principal root of
+// order m modulo n + 1, the transform with the inverse of w, times the inverse of m,
+// gives each a i back (the inverse NTT). A root whose power m is 1 is principal if each
+// w ^ d - 1 below m has an inverse, as modulo a prime for the least such m. The
+// transform of 2 * m values is the one of the even values plus w ^ k times the one of
+// the odd values, both with the root w * w (Cooley and Tukey). So the FFT that halves
+// 2 ^ t values t times computes the transform, which repeats after m if w ^ m is 1.
+// The butterfly and the FFT hold for natural numbers, without a modulus. Modulo 17 the
+// root 4 of order 4 with the inverse 13 takes 1, 2, 3, 4 to 10, 7, 15, 6 and back. 16
+// has the order 4 too, but its square is 1 already, and the round trip of the spike at
+// 0 gives 1 at 2. Kyber computes modulo 3329, where 17 has the order 256.
+
+let {pub} sum : nat -> (nat -> nat) -> nat :=
+  | n f -> elim (| (n : nat) -> nat) 0 (| (i r : nat) -> r + f i) n
+
+let sum_pairs :
+  ∀ (f : nat -> nat) (m : nat) ->
+    sum (2 * m) f = sum m (| (j : nat) -> f (2 * j) + f (2 * j + 1)) := opaque
+      | f ->
+        elim (
+          | (m : nat) ->
+            sum (2 * m) f = sum m (| (j : nat) -> f (2 * j) + f (2 * j + 1))
+        ) refl (| m r -> omega (r))
+
+let near_mul :
+  ∀ (n a b c d : nat) -> near n a b -> near n c d -> near n (a * c) (b * d) := opaque
+    | n a b c d w z -> (
+      w.0 * c + b * z.0,
+      w.1.0 * c + b * z.1.0,
+      omega (image (| (t : nat) -> t * c) w.1.1, image (| (t : nat) -> b * t) z.1.1),
+    )
+
+// near_same with both numbers given.
+let near_is : ∀ (n a b : nat) -> a = b -> near n a b := opaque
+  | n a b e -> (0, 0, e)
+
+// a is b and b is near c, or a is near b and b is c.
+let near_as : ∀ (n a b c : nat) -> a = b -> near n b c -> near n a c := opaque
+  | n a b c e w -> (w.0, w.1.0, omega (e, w.1.1))
+
+let near_then : ∀ (n a b c : nat) -> near n a b -> b = c -> near n a c := opaque
+  | n a b c w e -> (w.0, w.1.0, omega (e, w.1.1))
+
+let sum_same :
+  ∀ (f g : nat -> nat) (n : nat) ->
+    (∀ (i : nat) -> i < n -> f i = g i) -> sum n f = sum n g := opaque
+      | f g ->
+        elim (
+          | (n : nat) -> (∀ (i : nat) -> i < n -> f i = g i) -> sum n f = sum n g
+        ) (| h -> refl) (| n r h -> omega (r (| i l -> h i (omega)), h n (omega)))
+
+let sum_add :
+  ∀ (f g : nat -> nat) (n : nat) ->
+    sum n f + sum n g = sum n (| (i : nat) -> f i + g i) := opaque
+      | f g ->
+        elim (
+          | (n : nat) -> sum n f + sum n g = sum n (| (i : nat) -> f i + g i)
+        ) refl (| n r -> omega (r))
+
+let sum_scale :
+  ∀ (c : nat) (f : nat -> nat) (n : nat) ->
+    c * sum n f = sum n (| (i : nat) -> c * f i) := opaque
+      | c f ->
+        elim (
+          | (n : nat) -> c * sum n f = sum n (| (i : nat) -> c * f i)
+        ) refl (| n r -> omega (r))
+
+let sum_zero : ∀ (n : nat) -> sum n (| (i : nat) -> 0) = 0 := opaque elim (
+  | (n : nat) -> sum n (| (i : nat) -> 0) = 0
+) refl (| n r -> omega (r))
+
+// Finset.sum_comm: a double sum by rows is the double sum by columns.
+let sum_swap :
+  ∀ (m : nat) (g : nat -> nat -> nat) (n : nat) ->
+    sum n (| (i : nat) -> sum m (g i))
+      = sum m (| (j : nat) -> sum n (| (i : nat) -> g i j)) :=
+  opaque
+    | m g ->
+      elim (
+        | (n : nat) ->
+          sum n (| (i : nat) -> sum m (g i))
+            = sum m (| (j : nat) -> sum n (| (i : nat) -> g i j))
+      ) (back (sum_zero m)) (
+        | n r ->
+          omega (r, sum_add (| (j : nat) -> sum n (| (i : nat) -> g i j)) (g n) m)
+      )
+
+let sum_sized : ∀ (f : nat -> nat) (x y : nat) -> x = y -> sum x f = sum y f := opaque
+  | f x y e -> image (| (t : nat) -> sum t f) e
+
+// The first p terms and the q after them.
+let sum_split :
+  ∀ (f : nat -> nat) (p q : nat) ->
+    sum (p + q) f = sum p f + sum q (| (t : nat) -> f (p + t)) := opaque
+      | f p ->
+        elim (
+          | (q : nat) -> sum (p + q) f = sum p f + sum q (| (t : nat) -> f (p + t))
+        ) refl (| q r -> omega (r))
+
+let near_sum :
+  ∀ (n : nat) (f g : nat -> nat) (m : nat) ->
+    (∀ (i : nat) -> i < m -> near n (f i) (g i)) -> near n (sum m f) (sum m g) := opaque
+      | n f g ->
+        elim (
+          | (m : nat) ->
+            (∀ (i : nat) -> i < m -> near n (f i) (g i)) -> near n (sum m f) (sum m g)
+        ) (| h -> near_self n 0) (
+          | m r h ->
+            near_add n (sum m f) (sum m g) (f m) (g m) (
+              r (| i l -> h i (omega))
+            ) (h m (omega))
+        )
+
+let near_zero :
+  ∀ (n : nat) (f : nat -> nat) (m : nat) ->
+    (∀ (i : nat) -> i < m -> near n (f i) 0) -> near n (sum m f) 0 := opaque
+      | n f m h ->
+        near_chain n (sum m f) (sum m (| (i : nat) -> 0)) 0 (
+          near_sum n f (| (i : nat) -> 0) m h
+        ) (near_same n (sum_zero m))
+
+// The terms before i and the r after it are 0 modulo n + 1.
+let near_apart :
+  ∀ (n : nat) (f : nat -> nat) (i r : nat) ->
+    near n (sum i f) 0 -> near n (sum r (| (t : nat) -> f (i + 1 + t))) 0 ->
+    near n (sum (i + 1 + r) f) (f i) := opaque
+      | n f i r b a -> (
+        b.0 + a.0,
+        b.1.0 + a.1.0,
+        omega (b.1.1, a.1.1, sum_split f (i + 1) r),
+      )
+
+// A sum of terms that are 0 modulo n + 1 but the term at i is that term.
+let near_single :
+  ∀ (n : nat) (f : nat -> nat) (m i : nat) ->
+    i < m -> (∀ (j : nat) -> j < m -> (j = i -> void) -> near n (f j) 0) ->
+    near n (sum m f) (f i) := opaque
+      | n f m i l h ->
+        near_chain n (sum m f) (sum (i + 1 + minus m (i + 1)) f) (f i) (
+          near_same n (
+            sum_sized f m (i + 1 + minus m (i + 1)) (omega (minus_law m (i + 1) l))
+          )
+        ) (
+          near_apart n f i (minus m (i + 1)) (
+            near_zero n f i (| j k -> h j (omega) (| e -> omega (k, e)))
+          ) (
+            near_zero n (| (t : nat) -> f (i + 1 + t)) (minus m (i + 1)) (
+              | t k ->
+                h (i + 1 + t) (omega (minus_law m (i + 1) l, k)) (| e -> omega (e))
+            )
+          )
+        )
+
+let near_pow :
+  ∀ (n a b : nat) -> near n a b -> ∀ (k : nat) -> near n (pow a k) (pow b k) := opaque
+    | n a b w ->
+      elim (| (k : nat) -> near n (pow a k) (pow b k)) (near_self n 1) (
+        | k r -> near_mul n a b (pow a k) (pow b k) w r
+      )
+
+let pow_at : ∀ (w x y : nat) -> x = y -> pow w x = pow w y := opaque
+  | w x y e -> image (| (t : nat) -> pow w t) e
+
+let pow_twice : ∀ (w x : nat) -> pow (w * w) x = pow w (x + x) := opaque
+  | w x -> chained (mul_pow w w x) (pow_add w x x)
+
+// The transform of the m values a j with the root w, at k.
+let {pub} transform : nat -> nat -> (nat -> nat) -> nat -> nat :=
+  | m w a k -> sum m (| (j : nat) -> a j * pow w (j * k))
+
+let {pub} evens : (nat -> nat) -> nat -> nat :=
+  | a j -> a (2 * j)
+
+let {pub} odds : (nat -> nat) -> nat -> nat :=
+  | a j -> a (2 * j + 1)
+
+// The terms at 2 * j and 2 * j + 1.
+let parted :
+  ∀ (w : nat) (a : nat -> nat) (k j : nat) ->
+    a (
+      2 * j
+    ) * pow w (
+      2 * j * k
+    ) + a (
+      2 * j + 1
+    ) * pow w (
+      (2 * j + 1) * k
+    ) = a (
+      2 * j
+    ) * pow (w * w) (j * k) + pow w k * (a (2 * j + 1) * pow (w * w) (j * k)) :=
+  opaque
+    | w a k j ->
+      omega (
+        image (| (t : nat) -> a (2 * j) * t) (
+          chained (
+            pow_at w (2 * j * k) (j * k + j * k) (omega)
+          ) (back (pow_twice w (j * k)))
+        ),
+        image (| (t : nat) -> a (2 * j + 1) * t) (
+          chained (pow_at w ((2 * j + 1) * k) (k + (j * k + j * k)) (omega)) (
+            back (
+              chained (
+                image (| (t : nat) -> pow w k * t) (pow_twice w (j * k))
+              ) (pow_add w k (j * k + j * k))
+            )
+          )
+        ),
+      )
+
+// The butterfly of Cooley and Tukey: a transform of 2 * m values is one of the m even
+// values and one of the m odd values, both with the root w * w.
+let {pub} butterfly :
+  ∀ (m w : nat) (a : nat -> nat) (k : nat) ->
+    transform (2 * m) w a k
+      = transform m (w * w) (evens a) k + pow w k * transform m (w * w) (odds a) k :=
+  opaque
+    | m w a k ->
+      omega (
+        sum_pairs (| (j : nat) -> a j * pow w (j * k)) m,
+        sum_same (
+          | (j : nat) ->
+            a (2 * j) * pow w (2 * j * k) + a (2 * j + 1) * pow w ((2 * j + 1) * k)
+        ) (
+          | (j : nat) ->
+            a (2 * j) * pow (w * w) (j * k)
+              + pow w k * (a (2 * j + 1) * pow (w * w) (j * k))
+        ) m (| j l -> parted w a k j),
+        sum_add (| (j : nat) -> a (2 * j) * pow (w * w) (j * k)) (
+          | (j : nat) -> pow w k * (a (2 * j + 1) * pow (w * w) (j * k))
+        ) m,
+        sum_scale (pow w k) (| (j : nat) -> a (2 * j + 1) * pow (w * w) (j * k)) m,
+      )
+
+// The FFT of 2 ^ t values at k, with the butterfly of the FFTs of the even and the odd
+// values with the root w * w.
+let {pub} fft : nat -> nat -> (nat -> nat) -> nat -> nat := elim (
+  | (t : nat) -> nat -> (nat -> nat) -> nat -> nat
+) (| (w : nat) (a : nat -> nat) (k : nat) -> a 0) (
+  | (t : nat) (r : nat -> (nat -> nat) -> nat -> nat) (w : nat) (a : nat -> nat)
+    (k : nat) -> r (w * w) (evens a) k + pow w k * r (w * w) (odds a) k
+)
+
+// The FFT computes the transform.
+let {pub} fast :
+  ∀ (t w : nat) (a : nat -> nat) (k : nat) -> fft t w a k = transform (pow 2 t) w a k :=
+  opaque elim (
+    | (t : nat) ->
+      ∀ (w : nat) (a : nat -> nat) (k : nat) -> fft t w a k = transform (pow 2 t) w a k
+  ) (| w a k -> omega) (
+    | t r w a k ->
+      omega (
+        r (w * w) (evens a) k,
+        image (| (x : nat) -> pow w k * x) (r (w * w) (odds a) k),
+        butterfly (pow 2 t) w a k,
+      )
+  )
+
+// The geometric series (geom_sum_mul): x times the sum of the powers below m, plus 1,
+// adds the power m.
+let {pub} geometric :
+  ∀ (x m : nat) -> x * sum m (pow x) + 1 = sum m (pow x) + pow x m := opaque
+    | x ->
+      elim (
+        | (m : nat) -> x * sum m (pow x) + 1 = sum m (pow x) + pow x m
+      ) (omega) (| m r -> omega (r))
+
+// A number that x keeps is 0 if x - 1 has an inverse e. So the powers of a root below
+// its order add up to 0 (IsPrimitiveRoot.geom_sum_eq_zero).
+let cancel_unit :
+  ∀ (n x e g : nat) -> near n (x * g) g -> near n (x * e) (e + 1) -> near n g 0 :=
+  opaque
+    | n x e g w z -> (
+      g * z.1.0 + w.0 * e,
+      g * z.0 + w.1.0 * e,
+      omega (image (| (t : nat) -> t * e) w.1.1, image (| (t : nat) -> g * t) z.1.1),
+    )
+
+// x keeps the sum of its powers below m if its power m is 1.
+let kept :
+  ∀ (n x m : nat) -> near n (pow x m) 1 -> near n (x * sum m (pow x)) (sum m (pow x)) :=
+  opaque
+    | n x m h -> (h.0, h.1.0, omega (h.1.1, geometric x m))
+
+let sum_const : ∀ (n c : nat) -> sum n (| (i : nat) -> c) = n * c := opaque
+  | n c ->
+    elim (| (n : nat) -> sum n (| (i : nat) -> c) = n * c) refl (| n r -> omega (r)) n
+
+// w is a principal root of order m modulo n + 1: its power m is 1, and the sums of the
+// powers of w ^ d below m are 0 for each d between 0 and m.
+let {pub} principal : nat -> nat -> nat -> type 0 :=
+  | n m w -> (
+    near n (pow w m) 1,
+    ∀ (d : nat) -> 0 < d -> d < m -> near n (sum m (| (k : nat) -> pow w (d * k))) 0,
+  )
+
+// So is each root of order m whose powers w ^ d - 1 below m have inverses, as modulo a
+// prime when m is the least power that gives 1.
+let {pub} principal_by :
+  ∀ (n m w : nat) ->
+    near n (pow w m) 1 ->
+    (∀ (d : nat) -> 0 < d -> d < m -> (e : nat, near n (pow w d * e) (e + 1))) ->
+    principal n m w := opaque
+      | n m w h u -> (
+        h,
+        | d p q ->
+          near_as n (sum m (| (k : nat) -> pow w (d * k))) (sum m (pow (pow w d))) 0 (
+            sum_same (| (k : nat) -> pow w (d * k)) (pow (pow w d)) m (
+              | k l -> back (pow_mul w d k)
+            )
+          ) (
+            cancel_unit n (pow w d) (u d p q).0 (sum m (pow (pow w d))) (
+              kept n (pow w d) m (
+                near_as n (pow (pow w d) m) (pow (pow w m) d) 1 (
+                  chained (pow_mul w d m) (
+                    chained (pow_at w (d * m) (m * d) (omega)) (back (pow_mul w m d))
+                  )
+                ) (
+                  near_then n (pow (pow w m) d) (pow 1 d) 1 (
+                    near_pow n (pow w m) 1 h d
+                  ) (pow_one d)
+                )
+              )
+            ) (u d p q).1
+          ),
+      )
+
+// Powers of w and v at one place cancel if w * v is 1.
+let cancelled :
+  ∀ (n w v x y : nat) -> near n (w * v) 1 -> x = y -> near n (pow v x * pow w y) 1 :=
+  opaque
+    | n w v x y h e ->
+      near_as n (pow v x * pow w y) (pow (w * v) x) 1 (
+        omega (
+          mul_pow w v x,
+          image (| (t : nat) -> pow v x * t) (pow_at w y x (back e)),
+        )
+      ) (near_then n (pow (w * v) x) (pow 1 x) 1 (near_pow n (w * v) 1 h x) (pow_one x))
+
+// t is y * x * z, where x is 1 and z is u.
+let absorbed :
+  ∀ (n t y x z u : nat) ->
+    t = y * x * z -> near n x 1 -> near n z u -> near n t (y * u) := opaque
+      | n t y x z u e c p -> (
+        c.0 * (y * z) + p.0 * y,
+        p.1.0 * y + c.1.0 * (y * z),
+        omega (
+          e,
+          image (| (s : nat) -> s * (y * z)) c.1.1,
+          image (| (s : nat) -> y * s) p.1.1,
+        ),
+      )
+
+// The transform repeats after m where the power m of w is 1. So the halves of a
+// butterfly at k serve k + m too, and the FFT of 2 ^ t values takes t * 2 ^ t products
+// with powers of w in place of the 4 ^ t of the sums.
+let {pub} periodic :
+  ∀ (n m w : nat) (a : nat -> nat) (k : nat) ->
+    near n (pow w m) 1 -> near n (transform m w a (k + m)) (transform m w a k) := opaque
+      | n m w a k h ->
+        near_sum n (
+          | (j : nat) -> a j * pow w (j * (k + m))
+        ) (| (j : nat) -> a j * pow w (j * k)) m (
+          | j l ->
+            absorbed n (
+              a j * pow w (j * (k + m))
+            ) (a j) (pow (pow w m) j) (pow w (j * k)) (pow w (j * k)) (
+              omega (
+                image (| (t : nat) -> a j * t) (
+                  chained (pow_at w (j * (k + m)) (m * j + j * k) (omega)) (
+                    back (
+                      chained (
+                        image (| (t : nat) -> t * pow w (j * k)) (pow_mul w m j)
+                      ) (pow_add w (m * j) (j * k))
+                    )
+                  )
+                )
+              )
+            ) (
+              near_then n (pow (pow w m) j) (pow 1 j) 1 (
+                near_pow n (pow w m) 1 h j
+              ) (pow_one j)
+            ) (near_self n (pow w (j * k)))
+        )
+
+// The power d of the inverse v of w is the power m - d of w.
+let inverse_power :
+  ∀ (n m w v d : nat) ->
+    near n (pow w m) 1 -> near n (w * v) 1 -> d ≤ m ->
+    near n (pow v d) (pow w (minus m d)) := opaque
+      | n m w v d h z l -> (
+        h.1.0 * pow v d + (cancelled n w v d d z refl).0 * pow w (minus m d),
+        (cancelled n w v d d z refl).1.0 * pow w (minus m d) + h.0 * pow v d,
+        omega (
+          image (| (t : nat) -> pow v d * t) h.1.1,
+          image (| (t : nat) -> t * pow w (minus m d)) (cancelled n w v d d z refl).1.1,
+          image (| (t : nat) -> pow v d * t) (
+            chained (
+              pow_at w m (d + minus m d) (omega (minus_law m d l))
+            ) (back (pow_add w d (minus m d)))
+          ),
+        ),
+      )
+
+let inverse_powers :
+  ∀ (n m w v d k : nat) ->
+    near n (pow w m) 1 -> near n (w * v) 1 -> d ≤ m ->
+    near n (pow v (d * k)) (pow w (minus m d * k)) := opaque
+      | n m w v d k h z l ->
+        near_as n (pow v (d * k)) (pow (pow v d) k) (
+          pow w (minus m d * k)
+        ) (back (pow_mul v d k)) (
+          near_then n (pow (pow v d) k) (
+            pow (pow w (minus m d)) k
+          ) (pow w (minus m d * k)) (
+            near_pow n (pow v d) (pow w (minus m d)) (inverse_power n m w v d h z l) k
+          ) (pow_mul w (minus m d) k)
+        )
+
+// A sum of y times the powers of w ^ e below m is 0, for e between 0 and m.
+let vanishing :
+  ∀ (n m w : nat) ->
+    principal n m w ->
+    ∀ (y e : nat) (f : nat -> nat) ->
+    0 < e -> e < m -> (∀ (k : nat) -> k < m -> near n (f k) (y * pow w (e * k))) ->
+    near n (sum m f) 0 := opaque
+      | n m w p y e f o q h -> (
+        (near_sum n f (| (k : nat) -> y * pow w (e * k)) m h).0 + y * (p.1 e o q).0,
+        (near_sum n f (| (k : nat) -> y * pow w (e * k)) m h).1.0 + y * (p.1 e o q).1.0,
+        omega (
+          (near_sum n f (| (k : nat) -> y * pow w (e * k)) m h).1.1,
+          image (| (t : nat) -> y * t) (p.1 e o q).1.1,
+          sum_scale y (| (k : nat) -> pow w (e * k)) m,
+        ),
+      )
+
+// The transform back at i, of the transform of a, has a j times this sum for each j.
+let column : nat -> nat -> nat -> (nat -> nat) -> nat -> nat -> nat :=
+  | m w v a i j -> sum m (| (k : nat) -> pow v (k * i) * (a j * pow w (j * k)))
+
+// Below the diagonal the power of v is left, which is a power of w.
+let below :
+  ∀ (n m w v : nat) (a : nat -> nat) ->
+    principal n m w -> near n (w * v) 1 ->
+    ∀ (i j : nat) -> i < m -> j < i -> near n (column m w v a i j) 0 := opaque
+      | n m w v a p z i j l o ->
+        vanishing n m w p (a j) (minus m (minus i j)) (
+          | (k : nat) -> pow v (k * i) * (a j * pow w (j * k))
+        ) (
+          omega (
+            minus_law m (minus i j) (omega (minus_law i j (omega))),
+            minus_law i j (omega),
+          )
+        ) (
+          omega (
+            minus_law m (minus i j) (omega (minus_law i j (omega))),
+            minus_law i j (omega),
+          )
+        ) (
+          | k q ->
+            absorbed n (
+              pow v (k * i) * (a j * pow w (j * k))
+            ) (a j) (pow v (j * k) * pow w (j * k)) (pow v (minus i j * k)) (
+              pow w (minus m (minus i j) * k)
+            ) (
+              omega (
+                image (| (t : nat) -> a j * pow w (j * k) * t) (
+                  chained (
+                    pow_at v (k * i) (j * k + minus i j * k) (
+                      omega (image (| (t : nat) -> k * t) (minus_law i j (omega)))
+                    )
+                  ) (back (pow_add v (j * k) (minus i j * k)))
+                )
+              )
+            ) (cancelled n w v (j * k) (j * k) z refl) (
+              inverse_powers n m w v (minus i j) k p.0 z (omega (minus_law i j (omega)))
+            )
+        )
+
+// Above the diagonal a power of w is left.
+let above :
+  ∀ (n m w v : nat) (a : nat -> nat) ->
+    principal n m w -> near n (w * v) 1 ->
+    ∀ (i j : nat) -> j < m -> i < j -> near n (column m w v a i j) 0 := opaque
+      | n m w v a p z i j l o ->
+        vanishing n m w p (a j) (minus j i) (
+          | (k : nat) -> pow v (k * i) * (a j * pow w (j * k))
+        ) (omega (minus_law j i (omega))) (omega (minus_law j i (omega))) (
+          | k q ->
+            absorbed n (
+              pow v (k * i) * (a j * pow w (j * k))
+            ) (a j) (
+              pow v (k * i) * pow w (i * k)
+            ) (pow w (minus j i * k)) (pow w (minus j i * k)) (
+              omega (
+                image (| (t : nat) -> a j * pow v (k * i) * t) (
+                  chained (
+                    pow_at w (j * k) (i * k + minus j i * k) (
+                      omega (image (| (t : nat) -> t * k) (minus_law j i (omega)))
+                    )
+                  ) (back (pow_add w (i * k) (minus j i * k)))
+                )
+              )
+            ) (
+              cancelled n w v (k * i) (i * k) z (omega)
+            ) (near_self n (pow w (minus j i * k)))
+        )
+
+// On the diagonal each term is a i, so the sum is m * a i.
+let diagonal :
+  ∀ (n m w v : nat) (a : nat -> nat) ->
+    near n (w * v) 1 -> ∀ (i : nat) -> near n (column m w v a i i) (a i * m) := opaque
+      | n m w v a z i ->
+        near_then n (column m w v a i i) (sum m (| (k : nat) -> a i * 1)) (a i * m) (
+          near_sum n (
+            | (k : nat) -> pow v (k * i) * (a i * pow w (i * k))
+          ) (| (k : nat) -> a i * 1) m (
+            | k q ->
+              absorbed n (
+                pow v (k * i) * (a i * pow w (i * k))
+              ) (a i) (pow v (k * i) * pow w (i * k)) 1 1 (omega) (
+                cancelled n w v (k * i) (i * k) z (omega)
+              ) (near_self n 1)
+          )
+        ) (omega (sum_const m (a i * 1)))
+
+// The columns off the diagonal are 0.
+let off :
+  ∀ (n m w v : nat) (a : nat -> nat) ->
+    principal n m w -> near n (w * v) 1 ->
+    ∀ (i : nat) ->
+    i < m -> ∀ (j : nat) -> j < m -> (j = i -> void) -> near n (column m w v a i j) 0 :=
+  opaque
+    | n m w v a p z i l j o e ->
+      elim (| (r : compared j i) -> near n (column m w v a i j) 0) (
+        | (h : j ≤ i) ->
+          elim (| (r : compared i j) -> near n (column m w v a i j) 0) (
+            | (g : i ≤ j) -> absurd (near n (column m w v a i j) 0) (e (omega (h, g)))
+          ) (| (g : j < i) -> below n m w v a p z i j l g) (compare i j)
+      ) (| (h : i < j) -> above n m w v a p z i j o h) (compare j i)
+
+// The transform with the inverse v of a principal root w, times the inverse c of m,
+// undoes the transform with w (the inverse NTT).
+let {pub} inverted :
+  ∀ (n m w v c : nat) (a : nat -> nat) ->
+    principal n m w -> near n (w * v) 1 -> near n (m * c) 1 ->
+    ∀ (i : nat) -> i < m -> near n (c * transform m v (transform m w a) i) (a i) :=
+  opaque
+    | n m w v c a p z u i l ->
+      near_chain n (c * transform m v (transform m w a) i) (c * (a i * m)) (a i) (
+        near_mul n c c (transform m v (transform m w a) i) (a i * m) (near_self n c) (
+          near_chain n (
+            transform m v (transform m w a) i
+          ) (sum m (column m w v a i)) (a i * m) (
+            near_is n (transform m v (transform m w a) i) (sum m (column m w v a i)) (
+              chained (
+                sum_same (| (k : nat) -> transform m w a k * pow v (k * i)) (
+                  | (k : nat) ->
+                    sum m (| (j : nat) -> pow v (k * i) * (a j * pow w (j * k)))
+                ) m (
+                  | k q ->
+                    omega (
+                      sum_scale (pow v (k * i)) (| (j : nat) -> a j * pow w (j * k)) m
+                    )
+                )
+              ) (sum_swap m (| (k j : nat) -> pow v (k * i) * (a j * pow w (j * k))) m)
+            )
+          ) (
+            near_chain n (sum m (column m w v a i)) (column m w v a i i) (a i * m) (
+              near_single n (column m w v a i) m i l (
+                | j q e -> off n m w v a p z i l j q e
+              )
+            ) (diagonal n m w v a z i)
+          )
+        )
+      ) (
+        near_chain n (c * (a i * m)) (a i * (m * c)) (a i) (
+          near_is n (c * (a i * m)) (a i * (m * c)) (omega)
+        ) (
+          near_chain n (a i * (m * c)) (a i * 1) (a i) (
+            near_mul n (a i) (a i) (m * c) 1 (near_self n (a i)) u
+          ) (near_is n (a i * 1) (a i) (omega))
+        )
+      )
+
+// A property of 1, 2 and 3 holds for each number between 0 and 4.
+let four_ways :
+  ∀ (p : nat -> type 0) -> p 1 -> p 2 -> p 3 -> ∀ (d : nat) -> 0 < d -> d < 4 -> p d :=
+  opaque
+    | p x y z d ->
+      elim (| (d : nat) -> 0 < d -> d < 4 -> p d) (| o q -> absurd (p 0) (omega (o))) (
+        | (d : nat) (r : 0 < d -> d < 4 -> p d) (o : 0 < d + 1) ->
+          elim (| (d : nat) -> d + 1 < 4 -> p (d + 1)) (| q -> x) (
+            | (d : nat) (s : d + 1 < 4 -> p (d + 1)) ->
+              elim (| (d : nat) -> d + 2 < 4 -> p (d + 2)) (| q -> y) (
+                | (d : nat) (t : d + 2 < 4 -> p (d + 2)) ->
+                  elim (| (d : nat) -> d + 3 < 4 -> p (d + 3)) (| q -> z) (
+                    | (d : nat) (u : d + 3 < 4 -> p (d + 3)) (q : d + 4 < 4) ->
+                      absurd (p (d + 4)) (omega (q))
+                  ) d
+              ) d
+          ) d
+      ) d
+
+// Modulo 17, 4 is a principal root of order 4: its powers 4, 16 and 64 give the sums
+// 85, 4369 and 266305, each a multiple of 17.
+let root_17 : principal 16 4 4 := (
+  (0, 15, refl),
+  four_ways (
+    | (d : nat) -> near 16 (sum 4 (| (k : nat) -> pow 4 (d * k))) 0
+  ) (0, 5, refl) (0, 257, refl) (0, 15665, refl),
+)
+
+// The transform of 1, 2, 3, 4 is 10, 7, 15, 6 modulo 17, and the FFT computes it.
+let values_17 :
+  (
+    near 16 (transform 4 4 (| (j : nat) -> j + 1) 0) 10,
+    near 16 (transform 4 4 (| (j : nat) -> j + 1) 1) 7,
+    near 16 (transform 4 4 (| (j : nat) -> j + 1) 2) 15,
+    near 16 (transform 4 4 (| (j : nat) -> j + 1) 3) 6,
+  ) :=
+  ((0, 0, refl), (0, 18, refl), (0, 1010, refl), (0, 62411, refl))
+
+let fft_17 : fft 2 4 (| (j : nat) -> j + 1) 1 = 313 := refl
+
+// 13 is the inverse of 4 modulo 17, so the transform with 13 times 13 gives 1, 2, 3, 4
+// back.
+let back_17 :
+  ∀ (i : nat) ->
+    i < 4 ->
+    near 16 (13 * transform 4 13 (transform 4 4 (| (j : nat) -> j + 1)) i) (i + 1) :=
+  inverted 16 4 4 13 13 (| (j : nat) -> j + 1) root_17 (0, 3, refl) (0, 3, refl)
+
+// 16 is a root of order 4 too, but not principal: its square is 1 already, so the sum
+// of the powers of 16 * 16 below 4 is 4. The round trip of the spike at 0 gives 1 at 2.
+let not_principal : principal 16 4 16 -> void :=
+  | p -> omega ((p.1 2 (omega) (omega)).1.1)
+
+let aliased :
+  near 16 (13 * transform 4 16 (transform 4 16 (pow 0)) 2) (pow 0 2) -> void :=
+  | h -> omega (h.1.1)
+
+let spike_17 : near 16 (13 * transform 4 16 (transform 4 16 (pow 0)) 2) 1 := (
+  0,
+  12879948,
+  refl,
+)
