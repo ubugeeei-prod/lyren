@@ -1,0 +1,137 @@
+// LIB1, the build key, then the member count. Each root flag precedes
+// a member record (build key, slot, length, Wire bytes). The driver assigns
+// dense slots in the layout plan before it issues any object requests.
+// Neither completion order nor the order of the roots chooses a winner.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put, size)
+
+let library_request := 826427724
+
+let executable_main : bytes -> u32 -> bool :=
+  | st name -> match linking_library st with
+    | true  -> false
+    | false -> gstr_is_main st name
+
+let linking_library : bytes -> bool :=
+  | st -> lnk_load4 st st_library = 1
+
+// Each member uses the same absolute addresses. The build must plan
+// capacity for calls across roots before it starts emitting code.
+let check_library_layout : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | st slot pages room -> match slot with
+    | 0 -> 0
+    | _ when opposite (linking_library st) -> 0
+    | _ when opposite (lnk_load4 st st_pages = pages) ->
+      lnk_fail "coda_link: different library memories"
+    | _ when opposite (lnk_load4 st st_room = room)   ->
+      lnk_fail "coda_link: different library frame plans"
+    | _                                               -> 0
+
+let read_member : bytes -> u32 -> u32 :=
+  | st count -> (
+    let root       := lnk_read4 0;
+    let _          := lnk_read_bytes st st_member_key (st_member_key + build_key_size);
+    let slot       := lnk_read4 0;
+    let same_build := lnk_bytes_eq st st_build_key st st_member_key build_key_size;
+    match root with
+      | _ when opposite same_build ->
+        lnk_fail "coda_link: object from another build"
+      | _ when 1 < root -> lnk_fail "coda_link: invalid library root flag"
+      | _ when opposite (slot < count) -> lnk_fail "coda_link: unknown member slot"
+      | _ when 0 < lnk_load4 st (mod_row slot + mod_end) ->
+        lnk_fail "coda_link: duplicate member slot"
+      | _ -> (
+        let _ := put (st, st_roots + slot, root);
+        slot
+      )
+  )
+
+let parse_members : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | st inp slot count -> match slot < count with
+    | false -> match lnk_load4 st st_export_count with
+      | 0 -> lnk_fail "coda_link: library has no exports"
+      | _ -> 0
+    | true  -> (
+      let row   := mod_row slot;
+      let prior := lnk_load4 st st_export_count;
+      let stop  := lnk_load4 st (row + mod_end);
+      let _     := parse_module st inp slot (lnk_load4 st row) stop;
+      match lnk_load4 st st_agree_count with
+        | n when opposite (n = slot + 1) ->
+          lnk_fail "coda_link: expected one agreement per member"
+        | _ when get (st, st_roots + slot) = 0 -> parse_members st inp (slot + 1) count
+        | _ when prior = lnk_load4 st st_export_count ->
+          lnk_fail "coda_link: root has no public function"
+        | _ -> parse_members st inp (slot + 1) count
+    )
+
+// Section 7 contains local function indices with a zero flags byte.
+// A dependency supplies definitions for stubs but publishes no names.
+let read_exports : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | st inp slot at stop -> match get (st, st_roots + slot) with
+    | 0 -> 0
+    | _ -> (
+      let (count, start) := export_number inp at stop;
+      read_public_functions st inp slot start stop count
+    )
+
+let export_number : bytes -> u32 -> u32 -> (u32, u32) :=
+  | inp at stop -> bounded_index inp at stop lnk_mfn_limit
+    "coda_link: truncated export index" "coda_link: invalid export index"
+
+let read_public_functions : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | st inp slot at stop left -> match left with
+    | 0 when at = stop -> 0
+    | 0                -> lnk_fail "coda_link: trailing export bytes"
+    | _ -> (
+      let (index, next) := export_number inp at stop;
+      let row   := mod_row slot;
+      let local := index - lnk_load4 st (row + mod_import_count);
+      match lnk_load4 st (row + mod_def_count) with
+        | n when opposite (local < n) -> lnk_fail "coda_link: expected a local export"
+        | _ when next = stop          -> lnk_fail "coda_link: missing export flags"
+        | _ when 0 < get (inp, next)  -> lnk_fail "coda_link: unsupported export flags"
+        | _ -> (
+          let pos := lnk_load4 st (row + mod_functions) + index;
+          let tag := lnk_load4 st (st_mfn_pool + pos * lnk_index_bytes);
+          let _   := publish_member st slot (tag - fn_tag_def);
+          read_public_functions st inp slot (next + 1) stop (left - 1)
+        )
+    )
+
+// The agreement marker is an exported trap in a separate object.
+// Keep it out of the public interface, like the executable linker does.
+let publish_member : bytes -> u32 -> u32 -> u32 :=
+  | st slot gid -> match gid < lnk_load4 st st_fn_count with
+    | false -> lnk_fail "coda_link: a stub cannot be exported"
+    | true  -> (
+      let row  := fn_row gid;
+      let name := lnk_load4 st row;
+      match lnk_load4 st (row + fn_module) with
+        | m when opposite (m = slot)    -> lnk_fail "coda_link: expected a local export"
+        | _ when agreement_name st name -> 0
+        | _ when 0 < lnk_load4 st (row + fn_needs) ->
+          lnk_fail "coda_link: export requires a processor feature"
+        | _                                        -> publish_function st gid
+    )
+
+let agreement_name : bytes -> u32 -> bool :=
+  | st name -> (
+    let prefix := "agrees_";
+    let (start, end) := gstr_bytes st name;
+    match end - start < size prefix with
+      | true  -> false
+      | false -> lnk_bytes_eq st start prefix 0 (size prefix)
+  )
+
+// Before draining the queue only public functions have been marked.
+let publish_function : bytes -> u32 -> u32 :=
+  | st gid -> match lnk_load4 st (st_fn_live + gid * lnk_index_bytes) with
+    | 0 -> (
+      let n := lnk_load4 st st_export_count;
+      let _ := lnk_store4 st (st_exports + n * lnk_index_bytes) gid;
+      let _ := lnk_store4 st st_export_count (n + 1);
+      reach_mark st gid
+    )
+    | _ -> lnk_fail "coda_link: duplicate export"

@@ -80,9 +80,21 @@ let st_q_head       := 340
 let st_q_tail       := 344
 
 // The name in which the first object says what it agrees on, and how many do.
-let st_agree_first := 352
+let st_agree_first   := 352
 
-let st_agree_count := 356
+let st_agree_count   := 356
+
+let st_library       := 360
+
+let st_export_count  := 364
+
+let mod_end          := 4
+
+let mod_functions    := 32
+
+let mod_import_count := 36
+
+let mod_def_count    := 40
 
 // The most modules of a unit, see most_modules in ../../cli/unit.lyr.
 // Module headers: max 4,096 x 48 bytes = 196,608 bytes.
@@ -210,11 +222,22 @@ let st_sec_buf   := st_sort_tmp + 32768 * 4
 let st_sec_limit := 32768
 
 // Per-function reachability map (0 = dead, 1 + out_idx = live) and BFS queue.
-let st_fn_live    := st_sec_buf + st_sec_limit
+let st_fn_live  := st_sec_buf + st_sec_limit
 
-let st_fn_queue   := st_fn_live  + lnk_fn_limit * 4
+let st_fn_queue := st_fn_live + lnk_fn_limit * 4
 
-let st_total_size := st_fn_queue + lnk_fn_limit * 4
+// The build key and the key of the incoming member precede the slot table.
+let build_key_size := 32
+
+let st_build_key   := st_fn_queue + lnk_fn_limit * lnk_index_bytes
+
+let st_member_key  := st_build_key  + build_key_size
+
+let st_roots       := st_member_key + build_key_size
+
+let st_exports     := st_roots + lnk_mod_limit
+
+let st_total_size  := st_exports + lnk_fn_limit * lnk_index_bytes
 
 // Tag bit in st_mfn_pool distinguishing global import vs global defined function.
 let fn_tag_def := 2147483648
@@ -274,6 +297,26 @@ let lnk_hash_bytes : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b at left h -> match left with
     | 0 -> h
     | _ -> lnk_hash_bytes b (at + 1) (left - 1) (h * 16777619 + get (b, at) + 1)
+
+// Read within the section even if another member follows it in the buffer.
+let bounded_index : bytes -> u32 -> u32 -> u32 -> bytes -> bytes -> (u32, u32) :=
+  | inp at stop limit short invalid -> match at < stop with
+    | false -> (lnk_fail short, at)
+    | true  -> (
+      let width := index_width (get (inp, at)) 1 (lnk_var_len limit) invalid;
+      match stop - at < width with
+        | true  -> (lnk_fail short, at)
+        | false -> lnk_get_var inp at
+    )
+
+// In a Wire varint the first set bit gives the width, counting from one.
+let bit_radix := 2
+
+let index_width : u32 -> u32 -> u32 -> bytes -> u32 :=
+  | tag width limit invalid -> match tag % bit_radix with
+    | 1 -> width
+    | _ when width = limit -> lnk_fail invalid
+    | _                    -> index_width (tag / bit_radix) (width + 1) limit invalid
 
 // Decode a Wire v2 unsigned varint from `buf[at..]`, returning (value, next_at).
 let lnk_get_var : bytes -> u32 -> (u32, u32) :=

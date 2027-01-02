@@ -161,8 +161,9 @@ the owner once and return a failure that A handles. Require the same
 handler, one shared initializer and one release with the roots
 reversed and in a single unit. Reject a second definition of A's
 export and, separately, substitution of B from another build.
-[Direct linking](../../coda/coverage.md#decided-awaiting-implementation)
-still needs multiple library roots.
+The [direct library request](../../coda/link/README.md#library-request)
+implements this case for objects from one plan. See the
+[regression](../../build/tests/coda.lyr).
 
 ### Modules built apart
 

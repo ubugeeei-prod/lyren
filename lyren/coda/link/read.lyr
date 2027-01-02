@@ -7,7 +7,14 @@ let env.s0.mem.(bytes, get, put)
 
 let read_all_modules : bytes -> bytes -> u32 :=
   | st inp -> (
-    let count := lnk_read4 0;
+    let header := lnk_read4 0;
+    let count  := match header with
+      | tag when tag = library_request -> (
+        let _ := lnk_store4 st st_library 1;
+        let _ := lnk_read_bytes st st_build_key (st_build_key + build_key_size);
+        lnk_read4 0
+      )
+      | _                              -> header;
     match count with
       | 0 -> lnk_fail "coda_link: zero input modules"
       | _ when lnk_mod_limit < count -> lnk_fail "coda_link: too many input modules"
@@ -19,18 +26,25 @@ let read_all_modules : bytes -> bytes -> u32 :=
 
 let read_modules_from : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | st inp m count off -> match m < count with
-    | false -> 0
+    | false -> match linking_library st with
+      | true  -> parse_members st inp 0 count
+      | false -> 0
     | true  -> (
+      let slot := match linking_library st with
+        | true  -> read_member st count
+        | false -> m;
       let len := lnk_read4 0;
       match len with
         | _ when len < 16                 -> lnk_fail "coda_link: short module"
         | _ when lnk_in_limit - off < len -> lnk_fail "coda_link: input too large"
         | _ -> (
           let _  := lnk_read_bytes inp off (off + len);
-          let mr := mod_row m;
+          let mr := mod_row slot;
           let _  := lnk_store4 st mr off;
-          let _  := lnk_store4 st (mr + 4) (off + len);
-          let _  := parse_module st inp m off (off + len);
+          let _  := lnk_store4 st (mr + mod_end) (off + len);
+          let _  := match linking_library st with
+            | true  -> 0
+            | false -> parse_module st inp m off (off + len);
           read_modules_from st inp (m + 1) count (off + len)
         )
     )
@@ -56,16 +70,18 @@ let parse_sections : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let (len, p1) := lnk_get_var inp (at + 2);
       let start := align_up_rel base p1 (sec_align id);
       let end   := start + len;
-      match stop < end with
-        | true  -> lnk_fail "coda_link: truncated section"
-        | false -> (
+      match end with
+        | _ when end < start -> lnk_fail "coda_link: truncated section"
+        | _ when stop < end  -> lnk_fail "coda_link: truncated section"
+        | _ -> (
           let _ := match id with
-            | 1  -> parse_config st inp start end
+            | 1  -> parse_config   st inp m start end
             | 2  -> parse_strtab   st inp m start end
             | 3  -> parse_typetab  st inp m start end
             | 4  -> parse_consts   st inp m start end
             | 5  -> parse_imports  st inp m start end
             | 6  -> parse_funcsigs st inp m start end
+            | 7  -> read_exports st inp m start end
             | 8  -> parse_data st inp start end
             | 12 -> parse_bodies st inp m start end
             | _  -> 0;
@@ -93,8 +109,8 @@ let sec_align : u32 -> u32 :=
     | 255 -> 4
     | _   -> 1
 
-let parse_config : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | st inp at stop -> (
+let parse_config : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | st inp m at stop -> (
     let flags := get (inp, at);
     let (pages, p1) := match flags % 2 with
       | 0 -> (0, at + 1)
@@ -102,6 +118,7 @@ let parse_config : bytes -> bytes -> u32 -> u32 -> u32 :=
     let (room, _) := match flags / 2 % 2 with
       | 0 -> (0, p1)
       | _ -> lnk_get_var inp p1;
+    let _ := check_library_layout st m pages room;
     let _ := match lnk_load4 st st_pages < pages with
       | true  -> lnk_store4 st st_pages pages
       | false -> 0;
@@ -256,8 +273,8 @@ let parse_imports : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let (cnt, p1) := lnk_get_var inp at;
     let fbase := lnk_load4 st st_mfn_used;
     let mr    := mod_row m;
-    let _     := lnk_store4 st (mr + 32) fbase;
-    let _     := lnk_store4 st (mr + 36) cnt;
+    let _     := lnk_store4 st (mr + mod_functions)    fbase;
+    let _     := lnk_store4 st (mr + mod_import_count) cnt;
     match lnk_mfn_limit - fbase < cnt with
       | true  -> lnk_fail "coda_link: too many module functions"
       | false -> (
@@ -402,15 +419,15 @@ let parse_funcsigs : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | st inp m at stop -> (
     let (cnt, p1) := lnk_get_var inp at;
     let mr    := mod_row m;
-    let impc  := lnk_load4 st (mr + 36);
+    let impc  := lnk_load4 st (mr + mod_import_count);
     let fbase := match impc with
       | 0 -> (
         let u := lnk_load4 st st_mfn_used;
-        let _ := lnk_store4 st (mr + 32) u;
+        let _ := lnk_store4 st (mr + mod_functions) u;
         u
       )
-      | _ -> lnk_load4 st (mr + 32);
-    let _ := lnk_store4 st (mr + 40) cnt;
+      | _ -> lnk_load4 st (mr + mod_functions);
+    let _ := lnk_store4 st (mr + mod_def_count) cnt;
     match lnk_mfn_limit - (fbase + impc) < cnt with
       | true  -> lnk_fail "coda_link: too many module functions"
       | false -> (
@@ -515,11 +532,11 @@ let add_global_func : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let _ := lnk_store4 st st_fn_count (gid + 1);
         let _ := fn_insert st gname gid;
         let _ := lnk_store4 st (st_mfn_pool + (fbase + loc) * 4) (fn_tag_def + gid);
-        let _ := match gstr_starts3 st gname 97 103 114 with
+        let _ := match agreement_name st gname with
           | true  -> note_agreement st gname
           | false -> 0;
-        // The linker exports main. No guard can precede that call (G14).
-        match gstr_is_main st gname with
+        // No guard can precede a call to an executable entry (G14).
+        match executable_main st gname with
           | false -> 0
           | true  -> match needs with
             | 0 -> (
@@ -574,9 +591,9 @@ let parse_data_segs : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :
 let parse_bodies : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | st inp m at stop -> (
     let mr    := mod_row m;
-    let fbase := lnk_load4 st (mr + 32);
-    let impc  := lnk_load4 st (mr + 36);
-    let defc  := lnk_load4 st (mr + 40);
+    let fbase := lnk_load4 st (mr + mod_functions);
+    let impc  := lnk_load4 st (mr + mod_import_count);
+    let defc  := lnk_load4 st (mr + mod_def_count);
     parse_body_items st inp m fbase impc at 0 defc
   )
 
