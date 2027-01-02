@@ -1,0 +1,49 @@
+// What the model of sgemm leaves in C if products commute and nothing else is known. So
+// this is about f32 too: each entry is the sum of its products from the first to the last.
+let env.core.(bool.(bool), num.(nat), proof.(refl), universe.(type))
+
+let env.std.(
+  proof.linear.column.(commutes),
+  proof.linear.loops.(arithmetic, blend, loops, product, put, sgemm),
+  proof.linear.places.(plain_here),
+  proof.linear.plain.(job_of, plain),
+  proof.linear.tiling.(entry, free),
+  proof.linear.whole.(loops_plain),
+  proof.linear.writes.(put_swap),
+  proof.path.(cong, trans),
+)
+
+let put_free : ∀ {e : type 0} (mix : e -> e -> e) -> free (put mix) := opaque
+  | mix p q x y c h -> put_swap mix p q x y c h
+
+let mixed_plain :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o ->
+    ∀ (mix : e -> e -> e) (p : product) (a b c : nat -> e) ->
+      loops o (put mix) p a b c = plain o (put mix) p a b c := opaque
+  | o h mix p a b c -> loops_plain o (put mix) h (put_free mix) p a b c
+
+// sgemm leaves in C exactly what the three plain loops leave there.
+let {pub} sgemm_plain :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o ->
+    ∀ (p : product) (beta : e) (blank : bool) (a b c : nat -> e) ->
+      sgemm o p beta blank a b c = plain o (put (blend o beta blank)) p a b c := opaque
+  | o h p beta blank a b c -> mixed_plain o h (blend o beta blank) p a b c
+
+let {pub} at_place :
+  ∀ {e : type 0} (f g : nat -> e) (q : nat) (x : e) -> f = g -> g q = x ->
+    f q = x := opaque
+  | f g q x h k -> trans (cong (| (d : nat -> e) -> d q) h) k
+
+// The entry for row i and column j, with any operations.
+let {pub} sgemm_entry :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o ->
+    ∀ (p : product) (beta : e) (blank : bool) (a b c : nat -> e) (i j : nat) ->
+      i < p.m -> j < p.n ->
+        sgemm o p beta blank a b c (i * p.n + j)
+          = blend o beta blank (entry (job_of o p a b) i j) (c (i * p.n + j)) := opaque
+  | o h p beta blank a b c i j k l ->
+    at_place (sgemm o p beta blank a b c) (plain o (put (blend o beta blank)) p a b c) (
+      i * p.n + j
+    ) (blend o beta blank (entry (job_of o p a b) i j) (c (i * p.n + j))) (
+      sgemm_plain o h p beta blank a b c
+    ) (plain_here o (blend o beta blank) p a b c i j k l)

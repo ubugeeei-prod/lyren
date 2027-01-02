@@ -35,6 +35,10 @@ portable and SIMD kernels on 24,000 cases. These cover dimensions from 0 to
 9, additional output widths from 14 to 23, all four transpose pairs and three
 beta values.
 
+A [proof](../proof/linear/README.md) about a model of these loops shows that they
+give `A B + beta C` over exact numbers, and the same bits as three plain loops with
+rounding. Change the model together with the loops.
+
 In [lanes.sgemm](lanes.lyr) each lane accumulates one dot product in the same
 order as the portable code. Four rows share a load of four weights, or sixteen
 for contiguous data. The portable kernel covers short rows and columns.

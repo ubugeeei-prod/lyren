@@ -1,0 +1,221 @@
+// A loop over n columns that takes some of them together, in terms of a loop that takes
+// one after the other. Here a step is any function on states, so nothing is about buffers.
+let env.core.(num.(nat), proof.(elim, omega, refl, simp), universe.(type))
+
+let env.std.(
+  proof.numbers.(minus, minus_law),
+  proof.path.(cong, symm, trans),
+)
+
+// A step for each column.
+let {pub} steps : type 0 -> type 0 :=
+  | t -> nat -> t -> t
+
+// The columns from n - left on, one after the other.
+let {pub} fill : ∀ {t : type 0} -> steps t -> nat -> nat -> t -> t :=
+  | f n 0 c          -> c
+  | f n (left + 1) c -> fill f n left (f (minus n (left + 1)) c)
+
+let {pub} four_of : ∀ {t : type 0} -> steps t -> steps t :=
+  | f m c -> f (m + 3) (f (m + 2) (f (m + 1) (f m c)))
+
+let {pub} by_fours :
+  ∀ (claim : nat -> type 0) -> claim 0 -> claim 1 -> claim 2 -> claim 3 ->
+    (∀ (n : nat) -> claim n -> claim (n + 4)) -> ∀ (n : nat) -> claim n := opaque
+  | claim x y z w next 0       -> x
+  | claim x y z w next 1       -> y
+  | claim x y z w next 2       -> z
+  | claim x y z w next 3       -> w
+  | claim x y z w next (n + 4) -> next n (by_fours claim x y z w next n)
+
+let minus_next :
+  ∀ (n left d : nat) -> left + d ≤ n -> minus n (left + d) + d = minus n left := opaque
+  | n left d h -> omega (minus_law n (left + d) h, minus_law n left (omega h))
+
+let {pub} fill_four :
+  ∀ {t : type 0} (f : steps t) (n left : nat) (c : t) -> left + 4 ≤ n ->
+    fill f n left (four_of f (minus n (left + 4)) c) = fill f n (left + 4) c := opaque
+  | f n left c h ->
+    simp (
+      symm (minus_next n (left + 3) 1 h), symm (minus_next n (left + 2) 2 h),
+      symm (minus_next n (left + 1) 3 h)
+    )
+
+// The loops of two rows, whose steps are f and g. A step of g can wait for the steps of f.
+let {pub} waits : ∀ {t : type 0} -> nat -> steps t -> steps t -> type 0 :=
+  | n f g -> ∀ (j l : nat) (c : t) -> j < n -> f j (g l c) = g l (f j c)
+
+let inside : ∀ (n left : nat) -> left + 1 ≤ n -> minus n (left + 1) < n := opaque
+  | n left h -> omega (minus_law n (left + 1) h)
+
+let fill_step :
+  ∀ {t : type 0} (n : nat) (f g : steps t) -> waits n f g ->
+    ∀ (l left : nat) (c : t) -> left ≤ n ->
+      fill f n left (g l c) = g l (fill f n left c) := opaque
+  | n f g w l 0 c h -> refl
+  | n f g w l (left + 1) c h ->
+    fill_step n f g w l left (f (minus n (left + 1)) c) (omega h)
+      |> trans (w (minus n (left + 1)) l c (inside n left h) |> cong (fill f n left))
+
+let fill_pair :
+  ∀ {t : type 0} (n : nat) (f g : steps t) -> waits n f g ->
+    ∀ (l m left : nat) (c : t) -> left ≤ n ->
+      fill f n left (g l (g m c)) = g l (g m (fill f n left c)) := opaque
+  | n f g w l m left c h ->
+    trans (fill_step n f g w l left (g m c) h) (
+      cong (g l) (fill_step n f g w m left c h)
+    )
+
+let fill_later :
+  ∀ {t : type 0} (n : nat) (f g : steps t) -> waits n f g ->
+    ∀ (m left : nat) (c : t) -> left ≤ n ->
+      fill f n left (four_of g m c) = four_of g m (fill f n left c) := opaque
+  | n f g w m left c h ->
+    cong (| (d : t) -> g (m + 3) (g (m + 2) d)) (fill_pair n f g w (m + 1) m left c h)
+      |> trans (fill_pair n f g w (m + 3) (m + 2) left (g (m + 1) (g m c)) h)
+
+// The first one of the next four columns.
+let next_four : nat -> nat -> nat :=
+  | n left -> minus n (left + 4)
+
+let fours : ∀ {t : type 0} -> steps t -> steps t -> steps t :=
+  | f g m c -> four_of g m (four_of f m c)
+
+let four_through :
+  ∀ {t : type 0} (n : nat) (f g : steps t) -> waits n f g ->
+    ∀ (left m : nat) (c : t) -> left + 4 ≤ n -> m = next_four n left ->
+      fill f n left (fours f g m c)
+        = four_of g (next_four n left) (fill f n (left + 4) c) := opaque
+  | n f g w left m c h e ->
+    fill_four f n left c h
+      |> cong (four_of g (next_four n left))
+      |> trans (
+        fill_later n f g w (next_four n left) left (four_of f (next_four n left) c) (
+          omega h
+        )
+      )
+      |> trans (cong (| (i : nat) -> fill f n left (fours f g i c)) e)
+
+// Four columns of both rows, then the rest of both rows.
+let {pub} both_rows :
+  ∀ {t : type 0} (n : nat) (f g : steps t) -> waits n f g ->
+    ∀ (left m : nat) (c : t) -> left + 4 ≤ n -> m = next_four n left ->
+      fill g n left (fill f n left (four_of g m (four_of f m c)))
+        = fill g n (left + 4) (fill f n (left + 4) c) := opaque
+  | n f g w left m c h e ->
+    fill_four g n left (fill f n (left + 4) c) h
+      |> trans (cong (fill g n left) (four_through n f g w left m c h e))
+
+// Here h takes four columns of a row together and f takes one.
+let {pub} quads : ∀ {t : type 0} -> steps t -> steps t -> nat -> nat -> t -> t :=
+  | h f n 0 c          -> c
+  | h f n (left + 4) c -> quads h f n left (h (minus n (left + 4)) c)
+  | h f n (left + 1) c -> quads h f n left (f (minus n (left + 1)) c)
+
+let {pub} quads_are :
+  ∀ {t : type 0} (h f : steps t) (n : nat) ->
+    (∀ (m : nat) (c : t) -> h m c = four_of f m c) -> ∀ (left : nat) (c : t) ->
+      left ≤ n -> quads h f n left c = fill f n left c := opaque
+  | h f n same 0 c l -> refl
+  | h f n same 1 c l -> refl
+  | h f n same 2 c l -> refl
+  | h f n same 3 c l -> refl
+  | h f n same (left + 4) c l ->
+    fill_four f n left c l
+      |> trans (cong (fill f n left) (same (next_four n left) c))
+      |> trans (quads_are h f n same left (h (next_four n left) c) (omega l))
+
+// Here h takes four columns of two rows together.
+let {pub} tiled :
+  ∀ {t : type 0} -> steps t -> steps t -> steps t -> nat -> nat -> t -> t :=
+  | h f g n 0 c          -> c
+  | h f g n (left + 4) c -> tiled h f g n left (h (minus n (left + 4)) c)
+  | h f g n (left + 1) c -> fill g n (left + 1) (fill f n (left + 1) c)
+
+let {pub} tiled_are :
+  ∀ {t : type 0} (h f g : steps t) (n : nat) -> waits n f g ->
+    (∀ (m : nat) (c : t) -> h m c = four_of g m (four_of f m c)) ->
+      ∀ (left : nat) (c : t) -> left ≤ n ->
+        tiled h f g n left c = fill g n left (fill f n left c) := opaque
+  | h f g n w same 0 c l -> refl
+  | h f g n w same 1 c l -> refl
+  | h f g n w same 2 c l -> refl
+  | h f g n w same 3 c l -> refl
+  | h f g n w same (left + 4) c l ->
+    both_rows n f g w left (next_four n left) c l refl
+      |> trans (
+        cong (| (d : t) -> fill g n left (fill f n left d)) (same (next_four n left) c)
+      )
+      |> trans (tiled_are h f g n w same left (h (next_four n left) c) (omega l))
+
+let {pub} two_of : ∀ {t : type 0} -> steps t -> steps t :=
+  | f m c -> f (m + 1) (f m c)
+
+let {pub} fill_two :
+  ∀ {t : type 0} (f : steps t) (n left : nat) (c : t) -> left + 2 ≤ n ->
+    fill f n left (two_of f (minus n (left + 2)) c) = fill f n (left + 2) c := opaque
+  | f n left c h -> simp (symm (minus_next n (left + 1) 1 h))
+
+// The same without a count of what is left. The last step is outside.
+let {pub} up : ∀ {t : type 0} -> steps t -> nat -> t -> t :=
+  | f 0 c       -> c
+  | f (n + 1) c -> f n (up f n c)
+
+// The steps from the last one to the first one.
+let {pub} down : ∀ {t : type 0} -> steps t -> nat -> t -> t :=
+  | f 0 c       -> c
+  | f (n + 1) c -> down f n (f n c)
+
+let zero_most : ∀ (n : nat) -> 0 ≤ n := opaque
+  | n -> omega
+
+let minus_none : ∀ (n : nat) -> minus n 0 = n := opaque
+  | n -> omega (minus_law n 0 (zero_most n))
+
+let {pub} minus_all : ∀ (n : nat) -> minus n n = 0 := opaque
+  | n -> omega (minus_law n n refl)
+
+let fill_from :
+  ∀ {t : type 0} (f : steps t) (n left : nat) (c : t) -> left ≤ n ->
+    fill f n left (up f (minus n left) c) = up f n c := opaque
+  | f n 0 c h -> cong (| (m : nat) -> up f m c) (minus_none n)
+  | f n (left + 1) c h ->
+    trans (
+      cong (| (m : nat) -> fill f n left (up f m c)) (minus_next n left 1 h)
+    ) (fill_from f n left c (omega h))
+
+let {pub} fill_up :
+  ∀ {t : type 0} (f : steps t) (n : nat) (c : t) -> fill f n n c = up f n c := opaque
+  | f n c ->
+    trans (cong (| (m : nat) -> fill f n n (up f m c)) (minus_all n) |> symm) (
+      fill_from f n n c refl
+    )
+
+let {pub} up_same :
+  ∀ {t : type 0} (f g : steps t) -> (∀ (m : nat) (c : t) -> f m c = g m c) ->
+    ∀ (n : nat) (c : t) -> up f n c = up g n c := opaque
+  | f g h 0 c       -> refl
+  | f g h (n + 1) c -> trans (h n (up f n c)) (cong (g n) (up_same f g h n c))
+
+let {pub} up_idle :
+  ∀ {t : type 0} (f : steps t) -> (∀ (m : nat) (c : t) -> f m c = c) ->
+    ∀ (n : nat) (c : t) -> up f n c = c := opaque
+  | f h 0 c       -> refl
+  | f h (n + 1) c -> trans (h n (up f n c)) (up_idle f h n c)
+
+// Steps that can change places.
+let {pub} loose : ∀ {t : type 0} -> steps t -> type 0 :=
+  | f -> ∀ (i j : nat) (c : t) -> i < j -> f i (f j c) = f j (f i c)
+
+let past :
+  ∀ {t : type 0} (f : steps t) -> loose f -> ∀ (n j : nat) (c : t) -> n ≤ j ->
+    up f n (f j c) = f j (up f n c) := opaque
+  | f free 0 j c h -> refl
+  | f free (n + 1) j c h ->
+    trans (cong (f n) (past f free n j c (omega h))) (free n j (up f n c) h)
+
+let {pub} down_up :
+  ∀ {t : type 0} (f : steps t) -> loose f -> ∀ (n : nat) (c : t) ->
+    down f n c = up f n c := opaque
+  | f free 0 c       -> refl
+  | f free (n + 1) c -> trans (down_up f free n (f n c)) (past f free n n c refl)

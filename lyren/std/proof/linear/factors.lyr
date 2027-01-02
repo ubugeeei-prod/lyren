@@ -1,0 +1,156 @@
+// The factors of sgemm as matrices. The sum for an entry of C is that of the product, and
+// every term reads a place inside both buffers.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, grind, omega, refl, simp),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.loops.(added, arithmetic, dot, layout, product, strides),
+  proof.linear.matrices.(matrix, part, times, transpose),
+  proof.linear.places.(row_end),
+  proof.linear.plain.(job_of),
+  proof.linear.sums.(lawful, sum, sum_first, sum_same, zero_plus),
+  proof.linear.tiling.(entry),
+  proof.path.(cong, symm, trans),
+  proof.truth.(when_true),
+)
+
+// A buffer that holds rows of n entries one after the other.
+let {pub} stored : ∀ {e : type 0} -> nat -> (nat -> e) -> matrix e :=
+  | n a i j -> a (i * n + j)
+
+// The m by k factor and the k by n one. A flag says that the buffer holds the transpose.
+let {pub} left : ∀ {e : type 0} -> product -> (nat -> e) -> matrix e :=
+  | p a -> when_true p.transpose_a (transpose (stored p.m a)) (stored p.k a)
+
+let {pub} right : ∀ {e : type 0} -> product -> (nat -> e) -> matrix e :=
+  | p b -> when_true p.transpose_b (transpose (stored p.k b)) (stored p.n b)
+
+let turn : ∀ (i d : nat) -> i * 1 + d = d + i := opaque
+  | i d -> omega
+
+let unit : ∀ (i d : nat) -> i + d * 1 = i + d := opaque
+  | i d -> omega
+
+let sizes : nat -> nat -> nat -> bool -> bool -> product :=
+  | m k n x y -> (m, k, n, x, y)
+
+let left_at :
+  ∀ {e : type 0} (m k n : nat) (x y : bool) (a : nat -> e) (i t : nat) ->
+    a (i * (layout (sizes m k n x y)).row + t * (layout (sizes m k n x y)).da)
+      = left (sizes m k n x y) a i t := opaque
+  | m k n true  y a i t -> cong a (turn i (t * m))
+  | m k n false y a i t -> cong a (unit (i * k) t)
+
+let right_at :
+  ∀ {e : type 0} (m k n : nat) (x y : bool) (b : nat -> e) (t j : nat) ->
+    b (j * (layout (sizes m k n x y)).col + t * (layout (sizes m k n x y)).db)
+      = right (sizes m k n x y) b t j := opaque
+  | m k n x true  b t j -> cong b (unit (j * k) t)
+  | m k n x false b t j -> cong b (turn j (t * n))
+
+let next_place : ∀ (i d t : nat) -> i + d + t * d = i + (t + 1) * d := opaque
+  | i d t -> omega
+
+let term :
+  ∀ {e : type 0} -> arithmetic e -> strides -> (nat -> e) -> (nat -> e) -> nat -> nat ->
+    nat -> e :=
+  | o s a b i j t -> o.times (a (i + t * s.da)) (b (j + t * s.db))
+
+// The terms after the first one, and the sum that starts with it.
+let first_term :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (s : strides) (a b : nat -> e)
+      (k i j : nat) ->
+    sum o (k + 1) (term o s a b i j)
+      = o.plus (o.times (a i) (b j)) (sum o k (term o s a b (i + s.da) (j + s.db))) :=
+  opaque
+    | o h s a b k i j ->
+      sum_same o k (| t -> term o s a b i j (t + 1)) (
+        term o s a b (i + s.da) (j + s.db)
+      ) (| t l -> simp (symm (next_place i s.da t), symm (next_place j s.db t)))
+        |> cong (o.plus (o.times (a i) (b j)))
+        |> trans (sum_first o h k (term o s a b i j))
+
+let gathered :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (acc x rest whole r : e) ->
+    r = o.plus (o.plus acc x) rest -> whole = o.plus x rest -> r = o.plus acc whole :=
+  opaque
+    | o h acc x rest whole r f g -> grind (f, g, h.plus_assoc acc x rest)
+
+let dot_sum :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (s : strides) (a b : nat -> e)
+      (k i j : nat) (acc : e) ->
+    dot o k i j s a b acc = o.plus acc (sum o k (term o s a b i j)) := opaque
+  | o h s a b 0 i j acc -> symm (h.plus_zero acc)
+  | o h s a b (k + 1) i j acc ->
+    gathered o h acc (o.times (a i) (b j)) (
+      sum o k (term o s a b (i + s.da) (j + s.db))
+    ) (sum o (k + 1) (term o s a b i j)) (dot o (k + 1) i j s a b acc) (
+      dot_sum o h s a b k (i + s.da) (j + s.db) (added o acc (a i) (b j))
+    ) (first_term o h s a b k i j)
+
+let entry_term :
+  ∀ {e : type 0} -> arithmetic e -> product -> (nat -> e) -> (nat -> e) -> nat -> nat ->
+    nat -> e :=
+  | o p a b i j t -> term o (layout p) a b (i * (layout p).row) (j * (layout p).col) t
+
+let terms_are :
+  ∀ {e : type 0} (o : arithmetic e) (p : product) (a b : nat -> e) (i j t : nat) ->
+    entry_term o p a b i j t = o.times (left p a i t) (right p b t j) := opaque
+  | o p a b i j t ->
+    simp (
+      left_at p.m p.k p.n p.transpose_a p.transpose_b a i t,
+      right_at p.m p.k p.n p.transpose_a p.transpose_b b t j
+    )
+
+// The loop for an entry of C adds up what the product adds up.
+let {pub} entry_is :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (p : product) (a b : nat -> e)
+      (i j : nat) ->
+    entry (job_of o p a b) i j = times o p.k (left p a) (right p b) i j := opaque
+  | o h p a b i j ->
+    sum_same o p.k (entry_term o p a b i j) (part o (left p a) (right p b) i j) (
+      | t l -> terms_are o p a b i j t
+    )
+      |> trans (zero_plus o h (sum o p.k (entry_term o p a b i j)))
+      |> trans (
+        dot_sum o h (layout p) a b p.k (i * (layout p).row) (j * (layout p).col) o.zero
+      )
+
+let inside : ∀ (i j m n : nat) -> i < m -> j < n -> i * n + j < m * n := opaque
+  | i j m n h k -> omega (row_end i m n h, k)
+
+let other_way : ∀ (m k : nat) -> k * m = m * k := opaque
+  | m k -> grind
+
+let reads_left_at :
+  ∀ (m k n : nat) (x y : bool) (i t : nat) -> i < m -> t < k ->
+    i * (layout (sizes m k n x y)).row + t * (layout (sizes m k n x y)).da < m * k :=
+  opaque
+    | m k n true  y i t h l -> omega (turn i (t * m), inside t i k m l h, other_way m k)
+    | m k n false y i t h l -> omega (unit (i * k) t, inside i t m k h l)
+
+let reads_right_at :
+  ∀ (m k n : nat) (x y : bool) (j t : nat) -> j < n -> t < k ->
+    j * (layout (sizes m k n x y)).col + t * (layout (sizes m k n x y)).db < k * n :=
+  opaque
+    | m k n x true  j t h l -> omega (unit (j * k) t, inside j t n k h l, other_way n k)
+    | m k n x false j t h l -> omega (turn j (t * n), inside t j k n l h)
+
+// The places that the terms of an entry read, for rows i < m, columns j < n and t < k.
+let {pub} reads_left :
+  ∀ (p : product) (i t : nat) -> i < p.m -> t < p.k ->
+    i * (layout p).row + t * (layout p).da < p.m * p.k := opaque
+  | p i t h l -> reads_left_at p.m p.k p.n p.transpose_a p.transpose_b i t h l
+
+let {pub} reads_right :
+  ∀ (p : product) (j t : nat) -> j < p.n -> t < p.k ->
+    j * (layout p).col + t * (layout p).db < p.k * p.n := opaque
+  | p j t h l -> reads_right_at p.m p.k p.n p.transpose_a p.transpose_b j t h l
+
+let {pub} writes_inside :
+  ∀ (p : product) (i j : nat) -> i < p.m -> j < p.n -> i * p.n + j < p.m * p.n := opaque
+  | p i j h l -> inside i j p.m p.n h l

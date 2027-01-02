@@ -1,0 +1,64 @@
+// All loops of sgemm together are the plain ones, for any operations whose products
+// commute. Each sum has the same terms in the same order, so this holds for f32 with its
+// rounding.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.column.(column_plain, commutes, scaled_plain),
+  proof.linear.loops.(
+    arithmetic, columns, layout, loops, matrix, more_than_three, product, rows,
+    same_place, scaled, strides, swapped, writer
+  ),
+  proof.linear.plain.(job_of, plain, row, rows_plain, when),
+  proof.linear.sweeps.(up_idle),
+  proof.linear.tiling.(free),
+  proof.linear.writes.(place_same),
+  proof.path.(symm),
+)
+
+let one_column : nat -> nat -> bool -> bool -> product :=
+  | m k x y -> (m, k, 1, x, y)
+
+// The layout of the transposed product.
+let turned : nat -> nat -> bool -> bool -> strides :=
+  | m k x y -> swapped (layout (one_column m k x y))
+
+let rest_plain :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> commutes o -> free w ->
+    ∀ (m k n : nat) (x y : bool) (a b : nat -> e) (c : t) ->
+      matrix o w (m, k, n, x, y) a b c = plain o w (m, k, n, x, y) a b c := opaque
+  | o w h f m k 1 x y a b c ->
+    when (more_than_three m) (columns o w m 0 m k (turned m k x y) b a c) (
+      rows o w m (one_column m k x y) (layout (one_column m k x y)) a b c
+    ) (plain o w (one_column m k x y) a b c) (
+      | tall -> column_plain o w h (one_column m k x y) a b refl c
+    ) (| flat -> rows_plain o w (one_column m k x y) a b f c)
+  | o w h f m k 0 x y a b c -> rows_plain o w (m, k, 0, x, y) a b f c
+  | o w h f m k (n + 2) x y a b c -> rows_plain o w (m, k, n + 2, x, y) a b f c
+
+let parts_plain :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> commutes o -> free w ->
+    ∀ (m k n : nat) (x y : bool) (a b : nat -> e) (c : t) ->
+      loops o w (m, k, n, x, y) a b c = plain o w (m, k, n, x, y) a b c := opaque
+  | o w h f m k 0 x y a b c ->
+    up_idle (row (job_of o (m, k, 0, x, y) a b) w) (| i d -> refl) m c |> symm
+  | o w h f m k 1 x y a b c ->
+    when (same_place k 1) (scaled o w m (b 0) a c) (matrix o w (m, k, 1, x, y) a b c) (
+      plain o w (m, k, 1, x, y) a b c
+    ) (
+      | single -> scaled_plain o w f (m, k, 1, x, y) a b refl (place_same k 1 single) c
+    ) (| several -> rest_plain o w h f m k 1 x y a b c)
+  | o w h f m k (n + 2) x y a b c -> rest_plain o w h f m k (n + 2) x y a b c
+
+// However the results are stored, as long as the order does not matter.
+let {pub} loops_plain :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> commutes o -> free w ->
+    ∀ (p : product) (a b : nat -> e) (c : t) ->
+      loops o w p a b c = plain o w p a b c := opaque
+  | o w h f p a b c ->
+    parts_plain o w h f p.m p.k p.n p.transpose_a p.transpose_b a b c

@@ -128,12 +128,13 @@ lyr check --dependent --export - tests/dependent/library/range.lyr
 | `cuts n k q r`, `cut`, `quotient_is`, `remainder_is`, `cut_twice`, `cut_scaled`, `cut_onto` | Bundled division certificates and product/scaling/sum-shift rules |
 | `back h`, `chained h k` | Symmetry and transitivity for `nat` equality |
 
-## Rational and real numbers
+## Rational and real numbers, and matrices
 
 | Modules | Hold |
 | --- | --- |
 | [rational](rational/README.md) | The field of fractions with its order, where equality is decided |
 | [real](real/README.md) | Real numbers as sequences of fractions, their order and completeness |
+| [linear](linear/README.md) | Laws of matrices, and a proof that the loops of [`products.sgemm`](../linalg/products.lyr) compute `A B + beta C` |
 
 ## Truth values and temporal logic
 

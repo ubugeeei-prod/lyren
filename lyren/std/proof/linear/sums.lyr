@@ -1,0 +1,139 @@
+// Commutative semirings and finite sums over them.
+let env.core.(num.(nat), proof.(elim, grind, omega, refl, simp), universe.(type))
+
+let env.std.(proof.linear.loops.(arithmetic), proof.path.(cong, symm, trans))
+
+let {pub} lawful : ∀ {e : type 0} -> arithmetic e -> type 0 :=
+  | {e : type 0} (o : arithmetic e) -> (
+    plus_assoc  : ∀ (x y z : e) -> o.plus (o.plus x y) z = o.plus x (o.plus y z),
+    plus_comm   : ∀ (x y : e) -> o.plus x y = o.plus y x,
+    plus_zero   : ∀ (x : e) -> o.plus x o.zero = x,
+    times_assoc : ∀ (x y z : e) -> o.times (o.times x y) z = o.times x (o.times y z),
+    times_comm  : ∀ (x y : e) -> o.times x y = o.times y x,
+    times_zero  : ∀ (x : e) -> o.times x o.zero = o.zero,
+    times_plus  :
+      ∀ (x y z : e) -> o.times x (o.plus y z) = o.plus (o.times x y) (o.times x z),
+  )
+
+// The terms f 0 to f (n - 1).
+let {pub} sum : ∀ {e : type 0} -> arithmetic e -> nat -> (nat -> e) -> e :=
+  | o 0 f       -> o.zero
+  | o (n + 1) f -> o.plus (sum o n f) (f n)
+
+let {pub} zero_plus :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (x : e) -> o.plus o.zero x = x :=
+  opaque
+    | o h x -> trans (h.plus_comm o.zero x) (h.plus_zero x)
+
+let {pub} zero_times :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (x : e) ->
+    o.times o.zero x = o.zero := opaque
+  | o h x -> trans (h.times_comm o.zero x) (h.times_zero x)
+
+let {pub} plus_same :
+  ∀ {e : type 0} (o : arithmetic e) (x y z w : e) -> x = y -> z = w ->
+    o.plus x z = o.plus y w := opaque
+  | o x y z w h k -> simp (h, k)
+
+// Equal terms give equal sums. Only terms below n count.
+let {pub} sum_same :
+  ∀ {e : type 0} (o : arithmetic e) (n : nat) (f g : nat -> e) ->
+    (∀ (i : nat) -> i < n -> f i = g i) -> sum o n f = sum o n g := opaque
+  | o 0 f g h -> refl
+  | o (n + 1) f g h ->
+    simp (sum_same o n f g (| i l -> h i (omega l)), h n refl)
+
+let {pub} sum_zero :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (n : nat) ->
+    sum o n (| i -> o.zero) = o.zero := opaque
+  | o h 0 -> refl
+  | o h (n + 1) ->
+    trans (h.plus_zero (sum o n (| i -> o.zero))) (sum_zero o h n)
+
+let plus_first :
+  ∀ {e : type 0} (o : arithmetic e) (x y z : e) -> x = y -> o.plus x z = o.plus y z :=
+  opaque
+    | o x y z h -> simp (h)
+
+let crossed :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (x y z w : e) ->
+    o.plus (o.plus x y) (o.plus z w) = o.plus (o.plus x z) (o.plus y w) := opaque
+  | o h x y z w -> grind (h.plus_assoc, h.plus_comm)
+
+let each : ∀ {e : type 0} -> arithmetic e -> (nat -> e) -> (nat -> e) -> nat -> e :=
+  | o f g i -> o.plus (f i) (g i)
+
+let {pub} sum_plus :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (n : nat) (f g : nat -> e) ->
+    sum o n (| i -> o.plus (f i) (g i)) = o.plus (sum o n f) (sum o n g) := opaque
+  | o h 0 f g -> symm (h.plus_zero o.zero)
+  | o h (n + 1) f g ->
+    crossed o h (sum o n f) (sum o n g) (f n) (g n)
+      |> trans (
+        plus_first o (sum o n (each o f g)) (o.plus (sum o n f) (sum o n g)) (
+          o.plus (f n) (g n)
+        ) (sum_plus o h n f g)
+      )
+
+let {pub} times_sum :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (n : nat) (x : e) (f : nat -> e) ->
+    o.times x (sum o n f) = sum o n (| i -> o.times x (f i)) := opaque
+  | o h 0 x f -> h.times_zero x
+  | o h (n + 1) x f ->
+    plus_first o (o.times x (sum o n f)) (sum o n (| i -> o.times x (f i))) (
+      o.times x (f n)
+    ) (times_sum o h n x f)
+      |> trans (h.times_plus x (sum o n f) (f n))
+
+let {pub} sum_times :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (n : nat) (f : nat -> e) (x : e) ->
+    o.times (sum o n f) x = sum o n (| i -> o.times (f i) x) := opaque
+  | o h n f x ->
+    sum_same o n (| i -> o.times x (f i)) (| i -> o.times (f i) x) (
+      | i l -> h.times_comm x (f i)
+    )
+      |> trans (times_sum o h n x f)
+      |> trans (h.times_comm (sum o n f) x)
+
+// The sum of row i.
+let along : ∀ {e : type 0} -> arithmetic e -> nat -> (nat -> nat -> e) -> nat -> e :=
+  | o m f i -> sum o m (f i)
+
+// The sum of column j.
+let across : ∀ {e : type 0} -> arithmetic e -> nat -> (nat -> nat -> e) -> nat -> e :=
+  | o n f j -> sum o n (| i -> f i j)
+
+// The order of two sums does not matter.
+let {pub} sum_swap :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (n m : nat) (f : nat -> nat -> e) ->
+    sum o n (| i -> sum o m (| j -> f i j)) = sum o m (| j -> sum o n (| i -> f i j)) :=
+  opaque
+    | o h 0 m f -> symm (sum_zero o h m)
+    | o h (n + 1) m f ->
+      sum_plus o h m (across o n f) (f n)
+        |> symm
+        |> trans (
+          plus_first o (sum o n (along o m f)) (sum o m (across o n f)) (
+            sum o m (f n)
+          ) (sum_swap o h n m f)
+        )
+
+let later : ∀ {e : type 0} -> (nat -> e) -> nat -> e :=
+  | f i -> f (i + 1)
+
+let first_apart : ∀ {e : type 0} -> arithmetic e -> nat -> (nat -> e) -> e :=
+  | o n f -> o.plus (f 0) (sum o n (later f))
+
+// The first term apart from the others.
+let {pub} sum_first :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (n : nat) (f : nat -> e) ->
+    sum o (n + 1) f = o.plus (f 0) (sum o n (| i -> f (i + 1))) := opaque
+  | o h 0 f -> h.plus_comm o.zero (f 0)
+  | o h (n + 1) f ->
+    h.plus_assoc (f 0) (sum o n (later f)) (f (n + 1))
+      |> trans (
+        plus_first o (sum o (n + 1) f) (first_apart o n f) (f (n + 1)) (
+          sum_first o h n f
+        )
+      )

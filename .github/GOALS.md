@@ -112,7 +112,8 @@ them. Axioms with a [ledger](../lyren/compiler/dependent/modules.md), evidence t
 elaborator [finds](../lyren/compiler/dependent/implicits.md#registered-evidence), nested
 sums, quotients, resizing with fixed points, and choice exist. So do
 [rational](../lyren/std/proof/rational/README.md) and
-[real](../lyren/std/proof/real/README.md) numbers.
+[real](../lyren/std/proof/real/README.md) numbers, and a
+[proof](../lyren/std/proof/linear/README.md) about the loops of the matrix product.
 
 1. A statement of the [kernel rules](../lyren/compiler/dependent/judgments.md) beyond
    functions, pairs, booleans and based path induction. Next come dimension and face
@@ -121,6 +122,7 @@ sums, quotients, resizing with fixed points, and choice exist. So do
 2. [Nested sums](../lyren/compiler/dependent/sums.md#nested-types) through older sums
    with paths or with nested types of their own.
 3. The inverse of a real number that stays away from zero, and then continuous functions.
+4. A model of the SIMD product next to the one of the portable loops.
 
 ## One text type
 

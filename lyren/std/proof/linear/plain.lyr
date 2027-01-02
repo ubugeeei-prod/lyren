@@ -1,0 +1,134 @@
+// Three plain loops for C: over the rows, over the columns and over the terms of each
+// sum. The loops of sgemm over all rows do the same.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.loops.(
+    arithmetic, columns, layout, more_than_three, product, rows, tiles, writer
+  ),
+  proof.linear.sweeps.(fill, fill_two, fill_up, steps, up),
+  proof.linear.tiling.(columns_are, free, job, single, tiles_are),
+  proof.numbers.(minus),
+  proof.path.(cong, trans),
+  proof.truth.(when_true),
+)
+
+let {pub} job_of :
+  ∀ {e : type 0} -> arithmetic e -> product -> (nat -> e) -> (nat -> e) -> job e :=
+  | o p a b -> (o, p.n, p.k, layout p, a, b)
+
+// Every entry of row i, from column 0 on.
+let {pub} row : ∀ {e t : type 0} -> job e -> writer e t -> steps t :=
+  | z w i c -> up (single z w i) z.width c
+
+// Every row, from row 0 on.
+let {pub} plain :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> t -> t :=
+  | o w p a b c -> up (row (job_of o p a b) w) p.m c
+
+let {pub} when :
+  ∀ {t : type 0} (test : bool) (x y z : t) -> (test = true -> x = z) ->
+    (test = false -> y = z) -> when_true test x y = z := opaque
+  | true x y z f g  -> f refl
+  | false x y z f g -> g refl
+
+let {pub} columns_row :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i : nat) (c : t) ->
+    columns z.o w z.width i z.width z.k z.s z.a z.b c = row z w i c := opaque
+  | z w i c ->
+    trans (columns_are z w i z.width c refl) (fill_up (single z w i) z.width c)
+
+let tiles_rows :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) -> free w -> ∀ (i : nat) (c : t) ->
+    tiles z.o w z.width i z.width z.k z.s z.a z.b c = row z w (i + 1) (row z w i c) :=
+  opaque
+    | z w f i c ->
+      cong (row z w (i + 1)) (fill_up (single z w i) z.width c)
+        |> trans (
+          fill_up (single z w (i + 1)) z.width (fill (single z w i) z.width z.width c)
+        )
+        |> trans (tiles_are z w f i z.width c refl)
+
+let rows_at :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> nat -> t -> t :=
+  | o w p a b left c -> rows o w left p (layout p) a b c
+
+let fill_rows :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> nat -> t -> t :=
+  | o w p a b left c -> fill (row (job_of o p a b) w) p.m left c
+
+// The next two rows together, and the next one.
+let tile_row :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> nat -> t -> t :=
+  | o w p a b i c -> tiles o w p.n i p.n p.k (layout p) a b c
+
+let single_row :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> nat -> t -> t :=
+  | o w p a b i c -> columns o w p.n i p.n p.k (layout p) a b c
+
+let next_two : product -> nat -> nat :=
+  | p left -> minus p.m (left + 2)
+
+let wide_rows :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (p : product) (a b : nat -> e) ->
+    free w -> ∀ (left : nat) (c : t) -> left + 2 ≤ p.m ->
+      (∀ (d : t) -> rows_at o w p a b left d = fill_rows o w p a b left d) ->
+        rows_at o w p a b left (tile_row o w p a b (next_two p left) c)
+          = fill_rows o w p a b (left + 2) c := opaque
+  | o w p a b f left c h same ->
+    fill_two (row (job_of o p a b) w) p.m left c h
+      |> trans (
+        cong (fill_rows o w p a b left) (
+          tiles_rows (job_of o p a b) w f (next_two p left) c
+        )
+      )
+      |> trans (same (tile_row o w p a b (next_two p left) c))
+
+let narrow_rows :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (p : product) (a b : nat -> e)
+      (left : nat) (c : t) ->
+    (∀ (d : t) -> rows_at o w p a b (left + 1) d = fill_rows o w p a b (left + 1) d) ->
+      rows_at o w p a b (left + 1) (single_row o w p a b (next_two p left) c)
+        = fill_rows o w p a b (left + 2) c := opaque
+  | o w p a b left c same ->
+    cong (fill_rows o w p a b (left + 1)) (
+      columns_row (job_of o p a b) w (next_two p left) c
+    )
+      |> trans (same (single_row o w p a b (next_two p left) c))
+
+let rows_are :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (p : product) (a b : nat -> e) ->
+    free w -> ∀ (left : nat) (c : t) -> left ≤ p.m ->
+      rows_at o w p a b left c = fill_rows o w p a b left c := opaque
+  | o w p a b f 0 c h -> refl
+  | o w p a b f 1 c h -> columns_row (job_of o p a b) w (minus p.m 1) c
+  | o w p a b f (left + 2) c h ->
+    when (more_than_three p.n) (
+      rows_at o w p a b left (tile_row o w p a b (next_two p left) c)
+    ) (rows_at o w p a b (left + 1) (single_row o w p a b (next_two p left) c)) (
+      fill_rows o w p a b (left + 2) c
+    ) (
+      | wide ->
+        wide_rows o w p a b f left c h (| d -> rows_are o w p a b f left d (omega h))
+    ) (
+      | narrow ->
+        narrow_rows o w p a b left c (
+          | d -> rows_are o w p a b f (left + 1) d (omega h)
+        )
+    )
+
+let {pub} rows_plain :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (p : product) (a b : nat -> e) ->
+    free w -> ∀ (c : t) -> rows o w p.m p (layout p) a b c = plain o w p a b c := opaque
+  | o w p a b f c ->
+    trans (rows_are o w p a b f p.m c refl) (fill_up (row (job_of o p a b) w) p.m c)
