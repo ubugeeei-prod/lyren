@@ -5,6 +5,20 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get)
 
+let generate_sharer_base := 24580
+
+// One counter word precedes row zero, which records copies for the unit.
+let sharer_counter_bytes := 4
+
+let sharer_rows          := generate_sharer_base + sharer_counter_bytes
+
+// Node kinds from syntax/kinds.lyr outside the shared generator table.
+let tree_usage       := 21
+
+let tree_char        := 37
+
+let loan_alias_depth := 64
+
 // Whether a written type node is `ref ...`.
 let written_ref : bytes -> u32 -> bool :=
   | b node -> match node with
@@ -18,8 +32,8 @@ let type_behind : bytes -> bytes -> u32 -> u32 -> u32 :=
     let row   := match is_kind b inner tree_name with
       | true  -> find_declared g b inner
       | false -> 0;
-    match true with
-      | _ when row = 0   -> inner
+    match row with
+      | 0                -> inner
       | _ when depth = 0 -> inner
       | _ when declared_kind g (row - 1) = kind_alias ->
         type_behind g b (declared_value g (row - 1)) (depth - 1)
@@ -30,7 +44,7 @@ let type_behind : bytes -> bytes -> u32 -> u32 -> u32 :=
 let means_ref : bytes -> bytes -> u32 -> bool :=
   | g b written -> match written with
     | 0 -> false
-    | _ -> written_ref b (type_behind g b written 64)
+    | _ -> written_ref b (type_behind g b written loan_alias_depth)
 
 // Whether a declared record has a field that is a `ref` (not behind an arrow).
 let record_holds_ref : bytes -> bytes -> u32 -> bool :=
@@ -69,11 +83,11 @@ let some_writes_loan : bytes -> bytes -> u32 -> bool :=
 // name in a pattern has its type there.
 let type_child : bytes -> u32 -> u32 :=
   | b node -> match node_kind b node with
-    | 1  -> match part_written b node with
+    | k when k = tree_name -> match part_written b node with
       | written when written = node -> 0
       | written -> written
-    | 11 -> next_sibling b (first_child b node)
-    | _  -> first_child b node
+    | k when k = tree_ascription -> next_sibling b (first_child b node)
+    | _                          -> first_child b node
 
 // Whether a node is the name of a type with a loan in it.
 let names_holder : bytes -> bytes -> u32 -> bool :=
@@ -86,7 +100,7 @@ let names_holder : bytes -> bytes -> u32 -> bool :=
 
 // Whether a declaration has to do with loans, once the sharers of the unit are known.
 let has_loans : bytes -> u32 -> bool :=
-  | g row -> 0 < get (g, generate_sharer_base + 4 + row)
+  | g row -> 0 < get (g, sharer_rows + row)
 
 // Whether a value of a written type may have a loan in it, as a letter can stand for
 // one.
@@ -110,7 +124,7 @@ let some_writes_letter : bytes -> bytes -> u32 -> bool :=
 // What a written ref t or mut t lends, also by the name of an alias, or zero.
 let lent_written : bytes -> bytes -> u32 -> u32 :=
   | g b written -> (
-    let inner := type_behind g b written 64;
+    let inner := type_behind g b written loan_alias_depth;
     let head  := first_child b inner;
     match is_kind b inner tree_apply with
       | false -> 0
@@ -124,7 +138,7 @@ let result_written : bytes -> bytes -> u32 -> u32 -> u32 :=
       let after  := next_sibling b (declared_name g (row - 1));
       let clause := first_child b (declared_value g (row - 1));
       let result := sibling_of b (child_of b clause);
-      match true with
+      match after with
         | _ when is_kind b after tree_signature ->
           result_written g b row (first_child b after)
         | _ when is_kind b result tree_result   ->
@@ -144,7 +158,7 @@ let decl_gives_loan : bytes -> bytes -> u32 -> u32 -> bool :=
       let res   := match is_kind b value tree_clauses with
         | true  -> next_sibling b (first_child b (first_child b value))
         | false -> 0;
-      match true with
+      match after with
         | _ when is_kind b after tree_signature ->
           decl_gives_loan g b 0 (first_child b after)
         | _ when is_kind b res tree_result ->
@@ -165,7 +179,7 @@ let decl_gives_ref : bytes -> bytes -> u32 -> u32 -> bool :=
       let res   := match is_kind b value tree_clauses with
         | true  -> next_sibling b (first_child b (first_child b value))
         | false -> 0;
-      match true with
+      match after with
         | _ when is_kind b after tree_signature ->
           decl_gives_ref g b 0 (first_child b after)
         | _ when is_kind b res tree_result ->
@@ -179,7 +193,7 @@ let decl_gives_ref : bytes -> bytes -> u32 -> u32 -> bool :=
 // When `row > 0`, whether declaration `row` takes `ref` (any input if `index = 0`,
 // or 1-based input `index`); when `row = 0`, scans `pattern` onward.
 let decl_takes_ref : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | g b row pattern index -> match true with
+  | g b row pattern index -> match row with
     | _ when 0 < row     -> (
       let value := declared_value g (row - 1);
       match is_kind b value tree_clauses with
@@ -188,9 +202,10 @@ let decl_takes_ref : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
           (first_child b (first_child b (first_child b value))) index
     )
     | _ when pattern = 0 -> false
-    | _ when index < 2   -> match writes_loan g b (input_written b pattern) with
+    | _ when opposite (1 < index) ->
+      match writes_loan g b (input_written b pattern) with
       | true  -> true
       | false -> match index with
         | 0 -> decl_takes_ref g b 0 (next_sibling b pattern) 0
         | _ -> false
-    | _                  -> decl_takes_ref g b 0 (next_sibling b pattern) (index - 1)
+    | _ -> decl_takes_ref g b 0 (next_sibling b pattern) (index - 1)

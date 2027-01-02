@@ -9,20 +9,27 @@ let env.s0.mem.(bytes)
 // How many names one question follows. Behind the last one everything may be a loan.
 let loan_steps := 6
 
+let loan_word : bytes -> u32 -> bool :=
+  | b head -> match prelude_code b head with
+    | word when word = word_ref -> true
+    | word -> word = word_mut
+
 // Whether a function without a written result ends in reading a loan. An arm of a match
 // gives its value to the clause around it, which counts there.
 let clauses_read_loan : bytes -> bytes -> u32 -> bool :=
-  | g b node -> match true with
-    | _ when opposite (node < load_word b 20) -> false
-    | _ when clause_reads_loan g b node       -> true
-    | _                                       -> clauses_read_loan g b (node + 20)
+  | g b node -> match node with
+    | _ when opposite (node < load_word b node_cursor) -> false
+    | _ when clause_reads_loan g b node                -> true
+    | _ ->
+      clauses_read_loan g b (node + node_stride)
 
 let clause_reads_loan : bytes -> bytes -> u32 -> bool :=
-  | g b node -> match true with
+  | g b node -> match node with
     | _ when not_kind b node tree_clause -> false
     | _ when 0 < result_of b node        -> false
     | _ when 0 < matched_by b node       -> false
-    | _                                  -> reads_loan g b (arm_body b node) loan_steps
+    | _ ->
+      reads_loan g b (arm_body b node) loan_steps
 
 // Whether an expression ends in reading a loan out of what holds it: a field, a part
 // that a pattern takes out, an element or what a letter stands for. That gives the
@@ -33,26 +40,30 @@ let reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     let inner := unwrapped b node;
     let first := child_of b inner;
     match node_kind b inner with
-      | 1 -> name_reads_loan g b inner steps
-      | 2 -> false
-      | 3 -> false
-      | 6 -> false
-      | 7 -> call_reads_loan g b inner steps
-      | 9 -> some_reads_loan g b first steps
-      | 10 when 0 < node_detail b inner -> some_holds_loan g b first steps
-      | 10 -> reads_loan g b (last_sibling b first) steps
-      | 11 -> reads_loan g b first steps
-      | 12 -> false
-      | 17 -> arms_read_loan g b (child_of b (sibling_of b first)) steps
-      | 25 -> reads_loan g b (next_sibling b first) steps
-      | 26 when not_kind b (next_sibling b first) tree_name ->
-        holds_loan g b first steps
-      | 26 -> match labels_loan g b (next_sibling b first) syntax_node_base with
-        | true  -> true
-        | false -> assigns_loan g b (next_sibling b first) syntax_node_base steps
-      | 27 -> false
-      | 37 -> false
-      | _  -> some_holds_loan g b first steps
+      | k when k = tree_name     -> name_reads_loan g b inner steps
+      | k when k = tree_number   -> false
+      | k when k = tree_string   -> false
+      | k when k = tree_infix    -> false
+      | k when k = tree_apply    -> call_reads_loan g b inner steps
+      | k when k = tree_tuple    -> some_reads_loan g b first steps
+      | k when k = tree_sequence -> match node_detail b inner with
+        | 0 -> reads_loan g b (last_sibling b first) steps
+        | _ -> some_holds_loan g b first steps
+      | k when k = tree_ascription -> reads_loan g b first steps
+      | k when k = tree_clauses    -> false
+      | k when k = tree_match ->
+        arms_read_loan g b (child_of b (sibling_of b first)) steps
+      | k when k = tree_assignment -> reads_loan g b (next_sibling b first) steps
+      | k when k = tree_select     -> (
+        let label := next_sibling b first;
+        match label with
+          | _ when not_kind b label tree_name             -> holds_loan g b first steps
+          | _ when labels_loan g b label syntax_node_base -> true
+          | _ -> assigns_loan g b label syntax_node_base steps
+      )
+      | k when k = tree_prefix     -> false
+      | k when k = tree_char -> false
+      | _                    -> some_holds_loan g b first steps
   )
 
 let some_reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
@@ -75,9 +86,9 @@ let name_reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     let patterns := match binder with
       | 0 -> 0
       | _ -> first_child b (first_child b binder);
-    match true with
-      | _ when binder = 0 -> name_holds_loan g b name steps
-      | _ when steps = 0  -> true
+    match binder with
+      | 0                -> name_holds_loan g b name steps
+      | _ when steps = 0 -> true
       | _ when opposite (binds_alone b patterns name) ->
         name_holds_loan g b name steps
       | _ when not_kind b binder tree_binding -> match matched_by b binder with
@@ -107,7 +118,7 @@ let call_reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     let row    := match binder with
       | 0 -> called_row g b head
       | _ -> 0;
-    match true with
+    match row with
       | _ when 0 < row -> match declared_kind g (row - 1) with
         | kind when kind = kind_record   -> false
         | kind when kind = kind_function -> match passes_letter g b row with
@@ -117,8 +128,8 @@ let call_reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
       | _ when is_kind b head tree_clauses -> clauses_hold_loan g b head steps
       | _ when binder = 0 -> match prelude_code b name with
         | 0 -> some_holds_loan g b rest steps
-        | _ when prelude_code b head - word_ref < 2 -> place_reads_loan g b rest steps
-        | _                                         -> some_reads_loan g b rest steps
+        | _ when loan_word b head -> place_reads_loan g b rest steps
+        | _                       -> some_reads_loan g b rest steps
       | _ when steps = 0  -> true
       | _ when not_kind b binder tree_binding -> some_holds_loan g b rest steps
       | _ -> match local_clauses b binder with
@@ -132,13 +143,13 @@ let call_reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
 let place_reads_loan : bytes -> bytes -> u32 -> u32 -> bool :=
   | g b place steps -> (
     let inner := unwrapped b place;
-    match true with
-      | _ when reads_loan g b inner steps  -> true
-      | _ when is_kind b inner tree_select ->
+    match node_kind b inner with
+      | _ when reads_loan g b inner steps -> true
+      | k when k = tree_select ->
         place_reads_loan g b (first_child b inner) steps
-      | _ when is_kind b inner tree_index  ->
+      | k when k = tree_index  ->
         place_reads_loan g b (first_child b inner) steps
-      | _                                  -> false
+      | _                      -> false
   )
 
 // Whether the result of a declared function may have the type of an argument, as the
@@ -166,12 +177,13 @@ let inputs_write_letter : bytes -> bytes -> u32 -> bool :=
 // A pattern marks the types that it writes, see labels.lyr. The path to the field does
 // not tell which type it has, which at worst refuses a program.
 let labels_loan : bytes -> bytes -> u32 -> u32 -> bool :=
-  | g b label node -> match node < load_word b 20 with
+  | g b label node -> match node < load_word b node_cursor with
     | false -> false
     | true  -> match labelled_type b label node with
-      | 0 -> labels_loan g b label (node + 20)
+      | 0 -> labels_loan g b label (node + node_stride)
       | written when lends_or_letter g b written -> true
-      | _                                        -> labels_loan g b label (node + 20)
+      | _ ->
+        labels_loan g b label (node + node_stride)
 
 let lends_or_letter : bytes -> bytes -> u32 -> bool :=
   | g b written -> match free_letter g b (unwrapped b written) with
@@ -188,24 +200,25 @@ let labelled_type : bytes -> u32 -> u32 -> u32 :=
 
 // The same for a loan anywhere in the type of the field.
 let labels_holder : bytes -> bytes -> u32 -> u32 -> bool :=
-  | g b label node -> match node < load_word b 20 with
+  | g b label node -> match node < load_word b node_cursor with
     | false -> false
     | true  -> match labelled_type b label node with
-      | 0 -> labels_holder g b label (node + 20)
+      | 0 -> labels_holder g b label (node + node_stride)
       | written when may_lend g b written -> true
-      | _                                 -> labels_holder g b label (node + 20)
+      | _ ->
+        labels_holder g b label (node + node_stride)
 
 // Whether some label := e gives a loan. No type has to write the labels of a tuple.
 let assigns_loan : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | g b label node steps -> match true with
-    | _ when steps = 0 -> true
-    | _ when opposite (node < load_word b 20) -> false
-    | _ when not_kind b node tree_assignment  ->
-      assigns_loan g b label (node + 20) steps
+  | g b label node steps -> match steps with
+    | 0 -> true
+    | _ when opposite (node < load_word b node_cursor) -> false
+    | _ when not_kind b node tree_assignment ->
+      assigns_loan g b label (node + node_stride) steps
     | _ when opposite (same_spelling b (field_label b node) label) ->
-      assigns_loan g b label (node + 20) steps
+      assigns_loan g b label (node + node_stride) steps
     | _ when holds_loan g b (next_sibling b (first_child b node)) (steps - 1) -> true
-    | _ -> assigns_loan g b label (node + 20) steps
+    | _ -> assigns_loan g b label (node + node_stride) steps
 
 // Whether the value of an expression may have a loan anywhere in it. What a function
 // gives may come out of the call that takes the function, so its body counts.
@@ -214,24 +227,29 @@ let holds_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     let inner := unwrapped b node;
     let first := child_of b inner;
     match node_kind b inner with
-      | 1 -> name_holds_loan g b inner steps
-      | 2 -> false
-      | 3 -> false
-      | 6 -> false
-      | 7 -> call_holds_loan g b inner steps
-      | 10 when 0 < node_detail b inner -> some_holds_loan g b first steps
-      | 10 -> holds_loan g b (last_sibling b first) steps
-      | 12 -> clauses_hold_loan g b inner steps
-      | 17 -> arms_hold_loan g b (child_of b (sibling_of b first)) steps
-      | 25 -> holds_loan g b (next_sibling b first) steps
-      | 26 when opposite (holds_loan g b first steps)       -> false
-      | 26 when not_kind b (next_sibling b first) tree_name -> true
-      | 26 -> match labels_holder g b (next_sibling b first) syntax_node_base with
-        | true  -> true
-        | false -> assigns_loan g b (next_sibling b first) syntax_node_base steps
-      | 27 -> false
-      | 37 -> false
-      | _  -> some_holds_loan g b first steps
+      | k when k = tree_name     -> name_holds_loan g b inner steps
+      | k when k = tree_number   -> false
+      | k when k = tree_string   -> false
+      | k when k = tree_infix    -> false
+      | k when k = tree_apply    -> call_holds_loan g b inner steps
+      | k when k = tree_sequence -> match node_detail b inner with
+        | 0 -> holds_loan g b (last_sibling b first) steps
+        | _ -> some_holds_loan g b first steps
+      | k when k = tree_clauses  -> clauses_hold_loan g b inner steps
+      | k when k = tree_match    ->
+        arms_hold_loan g b (child_of b (sibling_of b first)) steps
+      | k when k = tree_assignment -> holds_loan g b (next_sibling b first) steps
+      | k when k = tree_select     -> (
+        let label := next_sibling b first;
+        match label with
+          | _ when opposite (holds_loan g b first steps)    -> false
+          | _ when not_kind b label tree_name               -> true
+          | _ when labels_holder g b label syntax_node_base -> true
+          | _ -> assigns_loan g b label syntax_node_base steps
+      )
+      | k when k = tree_prefix     -> false
+      | k when k = tree_char -> false
+      | _                    -> some_holds_loan g b first steps
   )
 
 let some_holds_loan : bytes -> bytes -> u32 -> u32 -> bool :=
@@ -254,12 +272,13 @@ let name_holds_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     let taken  := match binder with
       | 0 -> 0
       | _ -> taken_field g b name binder;
-    match true with
-      | _ when binder = 0 -> declared_holds_loan g b name
+    match binder with
+      | 0 -> declared_holds_loan g b name
       | _ when opposite (binds_at b binder name false) -> true
       | _ when 0 < taken -> may_lend g b taken
       | _ when steps = 0 -> true
-      | _ when is_kind b binder tree_binding -> step_holds_loan g b binder (steps - 1)
+      | _ when is_kind b binder tree_binding ->
+        step_holds_loan g b binder (steps - 1)
       | _ -> match matched_by b binder with
         | 0       -> input_holds_loan g b name (first_child b (first_child b binder))
         | subject -> holds_loan g b subject (steps - 1)
@@ -272,8 +291,8 @@ let declared_holds_loan : bytes -> bytes -> u32 -> bool :=
     let kind := match row with
       | 0 -> 0
       | _ -> declared_kind g (row - 1);
-    match true with
-      | _ when row = 0              -> prelude_code b name = 0
+    match row with
+      | 0 -> prelude_code b name = 0
       | _ when kind = kind_value    -> has_loans g row
       | _ when kind = kind_function -> declared_gives_loan g b row
       | _                           -> false
@@ -286,19 +305,21 @@ let taken_field : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b name node -> (
     let kind    := node_kind b node;
     let pattern := match kind with
-      | 13 -> first_child b node
-      | 22 -> first_child b node
-      | _  -> node;
+      | k when k = tree_clause  -> first_child b node
+      | k when k = tree_binding -> first_child b node
+      | _                       -> node;
     let label := match kind with
-      | 7  -> label_given b name (first_part b (second_child b pattern))
-      | 22 -> label_given b name (first_part b (second_child b pattern))
-      | _  -> 0;
+      | k when k = tree_apply   ->
+        label_given b name (first_part b (second_child b pattern))
+      | k when k = tree_binding ->
+        label_given b name (first_part b (second_child b pattern))
+      | _                       -> 0;
     let row := match label with
       | 0 -> 0
       | _ -> called_row g b (first_child b pattern);
-    match true with
-      | _ when label = 0 -> some_taken_field g b name (written_child b pattern)
-      | _ when row = 0   -> 0
+    match label with
+      | 0              -> some_taken_field g b name (written_child b pattern)
+      | _ when row = 0 -> 0
       | _ when declared_kind g (row - 1) = kind_record ->
         type_of_label b (first_record_part g b row) label
       | _                                              -> 0
@@ -313,9 +334,10 @@ let some_taken_field : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 // The label of the part label := name, or zero.
 let label_given : bytes -> u32 -> u32 -> u32 :=
-  | b name part -> match true with
-    | _ when part = 0 -> 0
-    | _ when not_kind b part tree_assignment -> label_given b name (next_sibling b part)
+  | b name part -> match part with
+    | 0 -> 0
+    | _ when not_kind b part tree_assignment ->
+      label_given b name (next_sibling b part)
     | _ when refers_to_name b name (next_sibling b (first_child b part)) ->
       field_label b part
     | _ -> label_given b name (next_sibling b part)
@@ -334,13 +356,14 @@ let input_holds_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     | 0 -> true
     | _ -> (
       let written := input_written b pattern;
-      match true with
+      match written with
         | _ when opposite (pattern_binds b pattern name true)  ->
           input_holds_loan g b name (next_sibling b pattern)
         | _ when opposite (pattern_binds b pattern name false) -> true
         | _ when written = 0               -> true
         | _ when is_owned_type g b written -> false
-        | _ when refers_to_name b name (input_bound b pattern) -> may_lend g b written
+        | _ when refers_to_name b name (input_bound b pattern) ->
+          may_lend g b written
         | _                                                    -> true
     )
 
@@ -355,8 +378,8 @@ let call_holds_loan : bytes -> bytes -> u32 -> u32 -> bool :=
     let row    := match binder with
       | 0 -> called_row g b head
       | _ -> 0;
-    match true with
-      | _ when 0 < row -> match true with
+    match row with
+      | _ when 0 < row -> match row with
         | _ when declared_gives_loan g b row -> true
         | _ when opposite (declared_kind g (row - 1) = kind_function) ->
           some_holds_loan g b rest steps
@@ -386,7 +409,7 @@ let local_clauses : bytes -> u32 -> u32 :=
   | b step -> (
     let patterns := first_child b step;
     let value    := unwrapped b (next_sibling b patterns);
-    match true with
+    match value with
       | _ when not_kind b (first_child b patterns) tree_name -> 0
       | _ when 0 < next_sibling b (first_child b patterns)   -> 0
       | _ when not_kind b value tree_clauses                 -> 0
@@ -416,16 +439,16 @@ let binder_of : bytes -> u32 -> u32 :=
 // the root.
 let matched_by : bytes -> u32 -> u32 :=
   | b clause -> (
-    let (arms, _)   := enclosing_node b clause (clause + 20) 0 0 0;
+    let (arms, _)   := enclosing_node b clause (clause + node_stride) 0 0 0;
     let (behind, _) := match arms with
       | 0 -> (0, 0)
-      | _ -> enclosing_node b arms (arms + 20) 0 0 0;
-    let (around, _) := match true with
-      | _ when arms = 0   -> (0, 0)
+      | _ -> enclosing_node b arms (arms + node_stride) 0 0 0;
+    let (around, _) := match arms with
+      | 0                 -> (0, 0)
       | _ when 0 < behind -> (behind, arms)
-      | _                 -> enclosing_node b arms (load_word b 52) 0 0 0;
-    match true with
-      | _ when around = 0 -> 0
+      | _                 -> enclosing_node b arms (load_word b root_offset) 0 0 0;
+    match around with
+      | 0 -> 0
       | _ when not_kind b around tree_match -> 0
       | _ when first_child b around = arms  -> 0
       | _                                   -> first_child b around

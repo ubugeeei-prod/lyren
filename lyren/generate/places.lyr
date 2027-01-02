@@ -13,6 +13,13 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
+// Offsets of the first free node and the root in the syntax image.
+let node_cursor      := 20
+
+let root_offset      := 52
+
+let node_stride      := 20
+
 let type_spread_base := 285212672
 
 let type_spread_row  := 1048576
@@ -155,7 +162,7 @@ let names_writers : bytes -> bytes -> bool :=
     | 1 -> false
     | 2 -> true
     | _ ->
-      finds_word b word_from_mut syntax_node_base (load_word b 20)
+      finds_word b word_from_mut syntax_node_base (load_word b node_cursor)
         |> keep_answer g generate_writers
 
 let keep_answer : bytes -> u32 -> bool -> bool :=
@@ -175,19 +182,19 @@ let finds_word : bytes -> u32 -> u32 -> u32 -> bool :=
         match code with
           | _ when code = word     -> true
           | _ when code = word_mem -> true
-          | _                      -> finds_word b word (node + 20) limit
+          | _                      -> finds_word b word (node + node_stride) limit
       )
       | 25 -> match true with
         | _ when writes_local b node -> true
         | _ when writes_field b node -> true
-        | _                          -> finds_word b word (node + 20) limit
+        | _                          -> finds_word b word (node + node_stride) limit
       | 7  -> match hands_field b node with
         | true  -> true
-        | false -> finds_word b word (node + 20) limit
-      | 26 -> match asks_address b node with
+        | false -> finds_word b word (node + node_stride) limit
+      | k when k = tree_select -> match asks_address b node with
         | true  -> true
-        | false -> finds_word b word (node + 20) limit
-      | _  -> finds_word b word (node + 20) limit
+        | false -> finds_word b word (node + node_stride) limit
+      | _                      -> finds_word b word (node + node_stride) limit
 
 // Whether a path names an operation on the address of a pointer.
 let asks_address : bytes -> u32 -> bool :=
@@ -200,13 +207,13 @@ let asks_address : bytes -> u32 -> bool :=
 
 // Whether the unit has such a node.
 let scans_addresses : bytes -> u32 -> bool :=
-  | b node -> match node < load_word b 20 with
+  | b node -> match node < load_word b node_cursor with
     | false -> false
     | true  -> match node_kind b node = tree_select with
-      | false -> scans_addresses b (node + 20)
+      | false -> scans_addresses b (node + node_stride)
       | true  -> match asks_address b node with
         | true  -> true
-        | false -> scans_addresses b (node + 20)
+        | false -> scans_addresses b (node + node_stride)
 
 // Whether a node is f p.xs where that input of f is a mut one, so that an input p needs
 // a place for the same reason.
@@ -284,13 +291,13 @@ let lies_inside : bytes -> u32 -> u32 -> bool :=
 // The first declaration of the unit, from which next_sibling leads to the others. The
 // tree has some 90 nodes for each, so a search among all nodes takes that much longer.
 let first_declaration : bytes -> u32 :=
-  | b -> first_child b (load_word b 52)
+  | b -> first_child b (load_word b root_offset)
 
 // Only declarations before the root delimit runs of parser nodes. Added
 // declarations, including private overloads, have no run of their own.
 let parser_declaration : bytes -> u32 -> bool :=
   | b node -> match node_kind b node = tree_declaration with
-    | true  -> node < load_word b 52
+    | true  -> node < load_word b root_offset
     | false -> false
 
 // The nodes that may lie within a declaration: start at the declaration, which nodes_at
@@ -302,9 +309,9 @@ let nodes_at : bytes -> u32 -> u32 :=
 
 let node_before : bytes -> u32 -> u32 :=
   | b node -> (
-    let root   := load_word b 52;
-    let before := node - 20;
-    let added  := load_word b 20 - 20;
+    let root   := load_word b root_offset;
+    let before := node - node_stride;
+    let added  := load_word b node_cursor - node_stride;
     match root with
       | _ when root < before             -> before
       | _ when before = root             -> 0

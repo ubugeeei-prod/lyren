@@ -14,10 +14,8 @@ let names_addresses : bytes -> bytes -> bool :=
     | 2 -> true
     | _ -> scans_addresses b syntax_node_base |> keep_answer g generate_addresses
 
-let generate_sharer_base := 24580
-
 let is_sharer : bytes -> u32 -> bool :=
-  | g row -> get (g, generate_sharer_base + 4 + row) = 2
+  | g row -> get (g, sharer_rows + row) = 2
 
 let refers_input : bytes -> bytes -> u32 -> bool :=
   | g b at -> match names_addresses g b with
@@ -178,14 +176,14 @@ let must_read_shown : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
 let find_sharers : bytes -> bytes -> u32 :=
   | g b -> match load_word g generate_sharer_base with
     | 0 -> (
-      let end := generate_sharer_base + 4 + (declared_count g + 4) / 4 * 4;
-      let _   := clear_registers g (generate_sharer_base + 4) end;
+      let end := sharer_rows + (declared_count g + 4) / 4 * 4;
+      let _   := clear_registers g sharer_rows end;
       let _   := store_word g generate_sharer_base 1;
       let _   := scan_sharers g b syntax_node_base 0;
       let _   := note_holders g b;
       let _   := spread_sharers g b;
       match clauses_read_loan g b syntax_node_base with
-        | true  -> put (g, generate_sharer_base + 4, 1)
+        | true  -> put (g, sharer_rows, 1)
         | false -> note_copied_loans g b (declared_count g)
     )
     | _ -> 0
@@ -198,14 +196,14 @@ let copies_loans : bytes -> bytes -> bool :=
     | false -> false
     | true  -> (
       let _ := find_sharers g b;
-      get (g, generate_sharer_base + 4) = 1
+      get (g, sharer_rows) = 1
     )
 
 // The answer stays in the state of row zero, which no declaration has.
 let note_copied_loans : bytes -> bytes -> u32 -> u32 :=
   | g b row -> match row with
     | 0 -> 0
-    | _ when may_copy_loan g b row -> put (g, generate_sharer_base + 4, 1)
+    | _ when may_copy_loan g b row -> put (g, sharer_rows, 1)
     | _                            -> note_copied_loans g b (row - 1)
 
 // A declaration with loans that is no sharer copies them, and a type is as bad as a
@@ -214,7 +212,7 @@ let note_copied_loans : bytes -> bytes -> u32 -> u32 :=
 // copied.
 let may_copy_loan : bytes -> bytes -> u32 -> bool :=
   | g b row -> (
-    let state   := get (g, generate_sharer_base + 4 + row);
+    let state   := get (g, sharer_rows + row);
     let clauses := is_kind b (declared_value g (row - 1)) tree_clauses;
     let written := match clauses with
       | true  -> result_written g b row 0
@@ -232,32 +230,35 @@ let may_copy_loan : bytes -> bytes -> u32 -> bool :=
 // The name of a type with a loan in it is as good as the word ref, for whoever writes
 // it.
 let note_holders : bytes -> bytes -> u32 :=
-  | g b -> match note_holder_nodes g b (load_word b 20 - 20) 0 false with
-    | true  -> note_holders g b
-    | false -> 0
+  | g b -> (
+    let last := load_word b node_cursor - node_stride;
+    match note_holder_nodes g b last 0 false with
+      | true  -> note_holders g b
+      | false -> 0
+  )
 
 let note_holder_nodes : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
   | g b node declaration found -> match node with
     | _ when node < syntax_node_base   -> found
     | _ when parser_declaration b node ->
-      note_holder_nodes g b (node - 20) node found
+      note_holder_nodes g b (node - node_stride) node found
     | _ -> (
       let row := match is_kind b node tree_name with
         | true  -> find_declared g b node
         | false -> 0;
-      let holds := match get (g, generate_sharer_base + 4 + row) with
+      let holds := match get (g, sharer_rows + row) with
         | 0 -> false
         | _ -> is_type_row g (row - 1);
-      let owner := match true with
+      let owner := match node with
         | _ when opposite holds -> 0
-        | _ when load_word b 52 < node ->
+        | _ when load_word b root_offset < node ->
           row_of_declaration g b (nodes_at b (node_start b node))
-        | _                            -> row_of_declaration g b declaration;
+        | _                                     -> row_of_declaration g b declaration;
       let more := match owner with
         | 0 -> found
-        | _ when 0 < get (g, generate_sharer_base + 4 + owner) -> found
-        | _ -> mark_sharer g owner 1 = 0;
-      note_holder_nodes g b (node - 20) declaration more
+        | _ when 0 < get (g, sharer_rows + owner) -> found
+        | _                                       -> mark_sharer g owner 1 = 0;
+      note_holder_nodes g b (node - node_stride) declaration more
     )
 
 let is_type_row : bytes -> u32 -> bool :=
@@ -271,9 +272,9 @@ let is_type_row : bytes -> u32 -> bool :=
 let mark_sharer : bytes -> u32 -> u32 -> u32 :=
   | g row state -> match row with
     | 0 -> 0
-    | _ when opposite (get (g, generate_sharer_base + 4 + row) < state) -> 0
+    | _ when opposite (get (g, sharer_rows + row) < state) -> 0
     | _ -> (
-      let _ := put (g, generate_sharer_base + 4 + row, state);
+      let _ := put (g, sharer_rows + row, state);
       match state with
         | 2 -> (
           let _ := match declared_kind g (row - 1) = kind_record with
@@ -286,12 +287,12 @@ let mark_sharer : bytes -> u32 -> u32 -> u32 :=
 
 let scan_sharers : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b node seen -> match true with
-    | _ when opposite (node < load_word b 20) -> 0
+    | _ when opposite (node < load_word b node_cursor) -> 0
     | _ when parser_declaration b node -> (
       let _ := match 0 < seen with
         | true  -> mark_sharer g (row_of_declaration g b node) seen
         | false -> 0;
-      scan_sharers g b (node + 20) 0
+      scan_sharers g b (node + node_stride) 0
     )
     | _ -> (
       let head     := child_of b node;
@@ -307,14 +308,14 @@ let scan_sharers : bytes -> bytes -> u32 -> u32 -> u32 :=
         | _                                     -> 0;
       let next := match hit with
         | 0 -> seen
-        | _ when load_word b 52 < node -> (
+        | _ when load_word b root_offset < node -> (
           let _ := mark_sharer g
             (row_of_declaration g b (nodes_at b (node_start b node))) hit;
           seen
         )
         | _ when seen < hit -> hit
         | _                 -> seen;
-      scan_sharers g b (node + 20) next
+      scan_sharers g b (node + node_stride) next
     )
 
 let spread_sharers : bytes -> bytes -> u32 :=
@@ -322,7 +323,7 @@ let spread_sharers : bytes -> bytes -> u32 :=
     let before := load_word g generate_sharer_base;
     let _      := match before with
       | 1 -> 0
-      | _ -> spread_sharer_nodes g b (load_word b 20 - 20) 0;
+      | _ -> spread_sharer_nodes g b (load_word b node_cursor - node_stride) 0;
     match before < load_word g generate_sharer_base with
       | true  -> spread_sharers g b
       | false -> 0
@@ -332,18 +333,18 @@ let spread_sharer_nodes : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b node declaration -> match node with
     | _ when node < syntax_node_base   -> 0
     | _ when parser_declaration b node ->
-      spread_sharer_nodes g b (node - 20) node
+      spread_sharer_nodes g b (node - node_stride) node
     | _ -> (
       let kind := node_kind b node;
-      let decl := match load_word b 52 < node with
+      let decl := match load_word b root_offset < node with
         | true  -> nodes_at b (node_start b node)
         | false -> declaration;
       let owner       := row_of_declaration g b decl;
-      let owner_state := get (g, generate_sharer_base + 4 + owner);
+      let owner_state := get (g, sharer_rows + owner);
       let _           := match kind with
         | 7 -> (
           let callee := called_row g b (first_child b node);
-          let cs     := get (g, generate_sharer_base + 4 + callee);
+          let cs     := get (g, sharer_rows + callee);
           let rec    := match callee with
             | 0 -> false
             | _ -> record_holds_ref g b callee;
@@ -372,12 +373,12 @@ let spread_sharer_nodes : bytes -> bytes -> u32 -> u32 -> u32 :=
             | _ when opposite (heads_call b node)     -> true
             | _                                       -> missing_from g b row node;
           let taker := match value with
-            | true  -> taker_of g b node (node + 20)
+            | true  -> taker_of g b node (node + node_stride)
             | false -> 0;
           let rs := match value with
             | false -> 0
-            | true  -> get (g, generate_sharer_base + 4 + row);
-          let ts := get (g, generate_sharer_base + 4 + taker);
+            | true  -> get (g, sharer_rows + row);
+          let ts := get (g, sharer_rows + taker);
           let _  := match true with
             | _ when opposite (rs = 2) -> 0
             | _ when ts = 1            -> mark_sharer g taker 2
@@ -396,7 +397,7 @@ let spread_sharer_nodes : bytes -> bytes -> u32 -> u32 -> u32 :=
             | _                                              -> 0
         )
         | _ -> 0;
-      spread_sharer_nodes g b (node - 20) declaration
+      spread_sharer_nodes g b (node - node_stride) declaration
     )
 
 let spread_record_sharer : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -617,7 +618,7 @@ let callback_copies : bytes -> bytes -> u32 -> bool :=
       let (parent, child) := match clause with
         | 0 -> (0, 0)
         | _ when not_kind b clause tree_clauses -> (0, 0)
-        | _ -> enclosing_node b clause (clause + 20) 0 0 0;
+        | _ -> enclosing_node b clause (clause + node_stride) 0 0 0;
       match parent with
         | 0 -> false
         | _ when not_kind b parent tree_apply -> false

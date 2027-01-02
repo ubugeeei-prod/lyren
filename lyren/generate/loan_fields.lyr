@@ -21,8 +21,8 @@ let follow_path : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32, bool) :=
         let whole := match lent with
           | true  -> owned_in held
           | false -> held;
-        match true with
-          | _ when generation_failed g         -> (0, 0, false)
+        match generation_verdict g with
+          | fault when 0 < fault               -> (0, 0, false)
           | _ when opposite (is_product whole) -> (0, 0, false)
           | _ -> (
             let (own, word) := field_words g b whole 0 (first_field g b whole)
@@ -80,11 +80,11 @@ let read_field_place : bytes -> bytes -> u32 -> (u32, u32) :=
       | true  -> named_local g b (rooted b node)
       | false -> 0;
     let ty := found_local_type g local;
-    let (_, crossed) := match true with
-      | _ when local = 0         -> (0, false)
+    let (_, crossed) := match local with
+      | 0 -> (0, false)
       | _ when gave_away g local -> (0, false)
       | _                        -> crosses_loan g b node ty;
-    match true with
+    match local with
       | _ when opposite crossed              -> (0, 0)
       | _ when names_copied_loan g b node ty -> (0, 0)
       | _ -> (
@@ -119,7 +119,7 @@ let follow_copies : bytes -> bytes -> u32 -> u32 -> (u32, u32, bool) :=
             let label := next_sibling b atom;
             let (own, _) := field_words g b whole 0 (first_field g b whole) label 0;
             let written := field_type_written g b whole around label;
-            let loses   := match true with
+            let loses   := match written with
               | _ when is_storage own -> false
               | _ when copied         -> true
               | _ when written = 0    -> copies_loans g b
@@ -154,7 +154,7 @@ let parts_meant : bytes -> bytes -> u32 -> u32 :=
   | g b written -> match written with
     | 0 -> 0
     | _ -> (
-      let inner := type_behind g b written 64;
+      let inner := type_behind g b written loan_alias_depth;
       let row   := match is_kind b inner tree_name with
         | true  -> find_declared g b inner
         | false -> 0;
@@ -174,7 +174,7 @@ let type_of_label : bytes -> u32 -> u32 -> u32 :=
 // Whether a field of a place is such a copy, where its address would show that. A path
 // to read it, or to an owner, which has one place for all its loans, goes on.
 let hides_copied_loan : bytes -> bytes -> u32 -> u32 -> bool :=
-  | g b node own -> match true with
+  | g b node own -> match own with
     | _ when opposite (names_addresses g b)    -> false
     | _ when opposite (has_shared_place g own) -> false
     | _ -> (
@@ -187,10 +187,11 @@ let hides_copied_loan : bytes -> bytes -> u32 -> u32 -> bool :=
 // Whether an argument is a field of what a call, a block or a match gives, and lending
 // it is more than reading it.
 let lends_result : bytes -> bytes -> u32 -> bool :=
-  | g b argument -> match true with
-    | _ when not_kind b (unwrapped b argument) tree_select -> false
-    | _ when opposite (gives_place b (rooted b argument))  -> false
-    | _                                                    -> names_addresses g b
+  | g b argument -> match is_kind b (unwrapped b argument) tree_select with
+    | false -> false
+    | true  -> match gives_place b (rooted b argument) with
+      | false -> false
+      | true  -> names_addresses g b
 
 // Whether ref e has to lend the place of a field: that of what e gives, or one behind a
 // loan. Its type alone does not tell, since path_type stops at the place of a loan. An
@@ -202,13 +203,13 @@ let lends_field : bytes -> bytes -> u32 -> bool :=
       | true  -> named_local g b (rooted b node)
       | false -> 0;
     let ty := found_local_type g local;
-    let (own, crossed) := match true with
-      | _ when local = 0 -> (0, false)
+    let (own, crossed) := match local with
+      | 0 -> (0, false)
       | _ when opposite (names_addresses g b) -> (0, false)
       | _                                     -> crosses_loan g b node ty;
-    match true with
-      | _ when local = 0     -> lends_result g b argument
-      | _ when crossed       -> has_shared_place g (unplaced own)
+    match local with
+      | 0              -> lends_result g b argument
+      | _ when crossed -> has_shared_place g (unplaced own)
       | _ when is_storage ty -> has_shared_place g (unplaced own)
       | _                    -> false
   )
@@ -221,17 +222,17 @@ let lend_result : bytes -> bytes -> u32 -> u32 -> bool -> (u32, u32, bool) :=
     let at := node_start b argument;
     let (ty, first) := lower g b (receiver_node b argument);
     let around := unwind_count g;
-    let _      := match true with
-      | _ when generation_failed g -> 0
-      | _ when is_storage ty       -> 0
-      | _ when owned ty            -> push_words g ty first (held_action g ty) 0 at
-      | _                          -> 0;
+    let _      := match generation_verdict g with
+      | fault when 0 < fault -> 0
+      | _ when is_storage ty -> 0
+      | _ when owned ty      -> push_words g ty first (held_action g ty) 0 at
+      | _                    -> 0;
     let (part, operand, lent) := match generation_failed g with
       | true  -> (0, 0, false)
       | false -> follow_path g b argument ty first;
-    let (given, place, temp) := match true with
-      | _ when generation_failed g -> (0, 0, false)
-      | _ when part = 0            -> refused_place g at
+    let (given, place, temp) := match generation_verdict g with
+      | fault when 0 < fault -> (0, 0, false)
+      | _ when part = 0      -> refused_place g at
       | _ when names_copied_loan g b argument ty -> refused_place g at
       | _ when lent -> match has_shared_place g (owned_in part) with
         | true  -> (part, operand, false)
@@ -248,7 +249,7 @@ let lend_made_part :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> (u32, u32, bool) :=
   | g b argument part operand expected allow_temp at -> (
     let root := rooted b argument;
-    match true with
+    match part with
       | _ when makes_value g b root root -> match has_shared_place g part with
         | true  -> fill_body_place g b argument (place_of_type part) operand
         | false -> refused_place g at
@@ -273,7 +274,7 @@ let drop_record_entry : bytes -> u32 -> u32 :=
   | g index -> drop_entry_from g index 0
 
 let drop_entry_from : bytes -> u32 -> u32 -> u32 :=
-  | g index place -> match true with
+  | g index place -> match place with
     | _ when place = load_word g generate_product_base -> 0
     | _ when load_word g (product_word (place + 1)) = index + 1 -> (
       let _ := store_word g (product_word (place + 1)) 0;
@@ -282,8 +283,11 @@ let drop_entry_from : bytes -> u32 -> u32 -> u32 :=
     )
     | _ -> drop_entry_from g index (next_entry g place)
 
+// Each product starts with the field count and the declaration row.
+let product_header_words := 2
+
 let next_entry : bytes -> u32 -> u32 :=
-  | g place -> place + 2 + load_word g (product_word place)
+  | g place -> place + product_header_words + load_word g (product_word place)
 
 // Forget the records with a part whose entry is at held, also inside a tuple, an option
 // or a result, whose own entries nobody looks up by a name.
@@ -292,7 +296,8 @@ let drop_holders : bytes -> u32 -> u32 -> u32 :=
     | true  -> 0
     | false -> (
       let owner := load_word g (product_word (place + 1));
-      let _     := match holds_entry g held (place + 2) (next_entry g place) with
+      let first := place + product_header_words;
+      let _     := match holds_entry g held first (next_entry g place) with
         | false -> 0
         | true  -> match owner - 1 < declared_count g with
           | true  -> drop_entry_from g (owner - 1) place
@@ -322,7 +327,7 @@ let part_records : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b node -> (
     let atom := first_child b node;
     let (ty, first) := place_around g b node;
-    let held := match true with
+    let held := match ty with
       | _ when is_spread ty  -> owned_in ty
       | _ when is_product ty -> ty
       | _                    -> 0;
@@ -332,7 +337,7 @@ let part_records : bytes -> bytes -> u32 -> (u32, u32) :=
         let fields := first_field g b held;
         let label  := next_sibling b atom;
         let (own, word) := field_words g b held 0 fields label first;
-        match true with
+        match ty with
           | _ when is_spread ty   -> match is_storage own with
             | true  -> (0, 0)
             | false -> (own, word)
