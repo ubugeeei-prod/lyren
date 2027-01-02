@@ -62,21 +62,21 @@ source. Give the library a suite in [its own dialect](#lyren), as
 ## Lyren
 
 A suite of [`env.std.testing`](../std/testing.md) gives the same report, also next to
-suites in S0. [shelf](../../tests/coverage/full/shelf/) has two for one package:
+suites in S0. [shelf](../../tests/coverage/branches/shelf/) has two for one package:
 
 ```text
-$ lyr test --coverage //full:spec //full:more
-== //full:spec
+$ lyr test --coverage //branches:spec //branches:more
+== //branches:spec
 ok keeps an even width
 1 passed
-== //full:more
+== //branches:more
 ok takes the lower bound
 1 passed
-missed branch of full/shelf/inner/parity.lyr:9:5
-missed branch width full/shelf/shelf.lyr:12:7
-missed branch clamp full/shelf/shelf.lyr:17:3
-file 1 of 2 full/shelf/inner/parity.lyr
-file 3 of 5 full/shelf/shelf.lyr
+missed branch of branches/shelf/inner/parity.lyr:9:5
+missed branch width branches/shelf/shelf.lyr:12:7
+missed branch clamp branches/shelf/shelf.lyr:17:3
+file 1 of 2 branches/shelf/inner/parity.lyr
+file 3 of 5 branches/shelf/shelf.lyr
 functions 3 of 3 (100%)
 branches 4 of 7 (57%)
 targets: 2 passed
@@ -84,7 +84,7 @@ targets: 2 passed
 
 - **Branches** are also the clauses of a handler and of a function without a name. An
   `&&` or `||` is none, though it can skip its right side.
-  [shapes.lyr](../../tests/coverage/full/shapes.lyr) has each form.
+  [shapes.lyr](../../tests/coverage/branches/shapes.lyr) has each form.
 - **The files that count** are those of the package of a label and of the ones below it.
   For a file they are the modules in its directory and below. If there are none, those
   count that the suite imports itself, and else the suite. The library that comes with
@@ -94,9 +94,9 @@ targets: 2 passed
   the name `refine` still counts.
 - **The suite is the native program** of `lyr test` with a counter at each clause. So its
   tests read the same files and the same standard input, and they have the same clocks,
-  tasks and processes. [host.lyr](../../tests/coverage/full/host.lyr) has one of each.
+  tasks and processes. [host.lyr](../../tests/coverage/branches/host.lyr) has one of each.
 - **The evaluator** runs only a suite without a native program, such as
-  [refused.lyr](../../tests/coverage/full/refused.lyr). Its
+  [refused.lyr](../../tests/coverage/branches/refused.lyr). Its
   [limits](../interpret/README.md#limits-and-cost) hold then: 2,000,000 steps, 120 nested
   evaluations and no [host](../std/modules.md). If the suite needs more, the report has
   what ran up to there, a row says what was missing, and the command fails. The row for an

@@ -217,14 +217,14 @@ helpers and the program together.
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" exec --interpret tests/full/laws.lyr tests/full/container_laws.lyr
-"$lyr" exec --native tests/full/laws.lyr tests/full/container_laws.lyr
+"$lyr" exec --interpret tests/cli/laws.lyr tests/cli/container_laws.lyr
+"$lyr" exec --native tests/cli/laws.lyr tests/cli/container_laws.lyr
 ```
 
-Both runs print the [same nine lines](../../tests/full/transcript.txt#L578-L601)
+Both runs print the [same nine lines](../../tests/cli/transcript.txt#L578-L601)
 from `option keeps` through `first moves`, then `value ()`. The
-[negative case](../../tests/full/container_narrow.lyr) passes a map that
-must keep the item type. Running `"$lyr" check tests/full/container_narrow.lyr`
+[negative case](../../tests/cli/container_narrow.lyr) passes a map that
+must keep the item type. Running `"$lyr" check tests/cli/container_narrow.lyr`
 reports N30 at `adjust` because the law requires a map that can change it.
 
 ## Numbers

@@ -79,7 +79,7 @@ It gives the same with `<=`, so that change survives any suite.
 
 A suite of [`env.std.testing`](../std/testing.md) gives the same report. The
 [files that count](coverage.md#lyren) are those of its coverage. It has more
-kinds of changes, and [full/changes.lyr](../../tests/coverage/full/changes.lyr) has most of
+kinds of changes, and [branches/changes.lyr](../../tests/coverage/branches/changes.lyr) has most of
 them:
 
 | Place | Change |
@@ -113,8 +113,8 @@ suite can come to the limit on steps. Such a change runs once more, as the
   changed program would write to a file, so it never starts. This holds for all of a
   suite that has such an operation in its reach, even where no case comes to it.
 
-[full/limits.lyr](../../tests/coverage/full/limits.lyr) has a change of each kind, and
-[full/asks.lyr](../../tests/coverage/full/asks.lyr) a suite that could write a file.
+[branches/limits.lyr](../../tests/coverage/branches/limits.lyr) has a change of each kind, and
+[branches/asks.lyr](../../tests/coverage/branches/asks.lyr) a suite that could write a file.
 
 ## How it works
 
