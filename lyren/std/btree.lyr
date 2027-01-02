@@ -127,10 +127,18 @@ let opened : ref {r} (option a) -> option (ref {r} a) :=
     | some x -> some x
     | none   -> none
 
-// The slot of the first item that does not pass, or nowhere. Those that pass come before
-// all others.
-let {pub} bound : (ref a -> bool / e) -> ref (btree a) -> u32 / diverge, e :=
-  | test t -> bound_in test t.slots (vec.view t.links) (t.root * 16) nowhere
+let {pub} item : option u32 -> ref {t} (btree a) -> option (ref {t} a) :=
+  | (some s) t -> item_at s t
+  | none _     -> none
+
+// The first item that does not pass. Those that pass come before all others.
+let {pub} bound : (ref a -> bool / e) -> ref (btree a) -> option u32 / diverge, e :=
+  | test t -> position (bound_in test t.slots (vec.view t.links) (t.root * 16) nowhere)
+
+// Convert the search loop's missing candidate before returning to the caller.
+let position : u32 -> option u32 :=
+  | s when s = nowhere -> none
+  | s -> some s
 
 let bound_in :
   (ref b -> bool / e) -> ref (vec (option b)) -> slice u32 -> u32 -> u32 ->
@@ -178,11 +186,11 @@ let {pub} passed : (ref a -> bool / e) -> ref (option a) -> answer / e :=
       | true  -> yes
       | false -> no
 
-// The slot of the last item that passes, or nowhere.
-let {pub} last_in : (ref a -> bool / e) -> ref (btree a) -> u32 / diverge, e :=
+// The slot of the last item that passes, if any.
+let {pub} last_in : (ref a -> bool / e) -> ref (btree a) -> option u32 / diverge, e :=
   | test t -> (
     let root := t.root * 16;
-    last_below (passed test) t.slots (vec.view t.links) root nowhere
+    position (last_below (passed test) t.slots (vec.view t.links) root nowhere)
   )
 
 let last_below :
@@ -205,8 +213,9 @@ let last_from :
   )
   | _ _ _ _ best -> best
 
-let {pub} first : ref (btree a) -> u32 / diverge :=
-  | t -> filled (lowest t.root t) t
+let {pub} first : ref (btree a) -> option u32 / diverge :=
+  | t when 0 < t.size -> some (lowest t.root t)
+  | _                 -> none
 
 // The slot at the start of the first leaf below a node.
 let {pub} lowest : u32 -> ref (btree a) -> u32 / diverge :=
@@ -217,9 +226,9 @@ let lowest_in : u32 -> slice u32 -> u32 / diverge :=
     | 0xf0000000 -> n * 16
     | next       -> lowest_in next links
 
-let {pub} last : ref (btree a) -> u32 / diverge :=
-  | t when 0 < t.size -> highest t.root t
-  | _                 -> nowhere
+let {pub} last : ref (btree a) -> option u32 / diverge :=
+  | t when 0 < t.size -> some (highest t.root t)
+  | _                 -> none
 
 let {pub} highest : u32 -> ref (btree a) -> u32 / diverge :=
   | n t -> highest_in n (vec.view t.nodes) (vec.view t.links)
@@ -236,14 +245,16 @@ let count_in : u32 -> slice node -> u32 :=
   | n nodes when n < slice.len nodes -> nodes[n].count
   | _ _ -> 0
 
-let filled : u32 -> ref (btree a) -> u32 :=
-  | s t when 0 < t.size -> s
-  | _ _                 -> nowhere
-
-// Take in the items from the slot first up to the one at stop, without that one.
+// The start is inclusive and the stop exclusive. A missing start leaves the
+// accumulator alone. A missing stop lets the walk run to the end of the tree.
 let {pub} look :
-  (b -> ref a -> b / e) -> b -> u32 -> u32 -> ref (btree a) -> b / diverge, e :=
-  | step start first stop t -> (
+  (b -> ref a -> b / e) -> b -> option u32 -> option u32 -> ref (btree a) ->
+    b / diverge, e :=
+  | _ start none _ _ -> start
+  | step start (some first) until t -> (
+    let stop := match until with
+      | some s -> s
+      | none   -> nowhere;
     let links := vec.view t.links;
     let nodes := vec.view t.nodes;
     match child_in first links with
