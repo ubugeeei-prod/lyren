@@ -43,14 +43,18 @@ place, a type error at the subject. An effect that stays open below pointers, as
 wrapper of the function that names it. So is a clause with a binder in braces, as
 `| {e : effect} (x : u32) -> x`. An input `slice t`, `ref (slice t)` or
 `mut (slice t)` crosses as a pointer and a length, so `t` needs a place instead.
-Any other loan, a slice elsewhere, a text, a box, a function and a nominal
-wrapper would cross through a lowering that the checker does not know, so they
-are unsupported. So are a pointer to a text, a slice or a function, and a plain
-record, whose fields
-[chapter 24](../.x/spec/24-layout.md#explicit-layouts) leaves in an open order
-unless an interface contract places them, a record under an alignment,
-as for the [fields of layout c](layouts.md#explicit-layouts), a fast type,
-whose contract no C signature states, and 64-bit integers and floats on the
+A bare slice result is a type error. It names no input region to keep the
+loan alive. A plain record is also a type error by value, even when its
+fields happen to fit. The signature needs explicit
+[C layout](../.x/spec/24-layout.md#explicit-layouts) for each record it passes.
+A raw `ptr str` points to an opaque text object. It carries one address and
+gives no access to the bytes of the text.
+
+Other loans, a text by value, a box, a function and a nominal wrapper need
+adapters that the checker does not yet support. Other unsupported cases include
+pointers to slices or functions, explicitly aligned records
+(see [fields of layout c](layouts.md#explicit-layouts)), fast types and
+64-bit integers and floats on the
 board, which
 [chapter 36](../.x/spec/36-freestanding.md#board-contract) leaves open. A
 subject that may fail or suspend is an effect error, since neither crosses
@@ -63,8 +67,10 @@ counts, and so do the width and the sign of an integer. A slice agrees with a
 `ptr` and a `u64` in its place, a `u32` on the board, and a writable one with a
 `ptr_mut` and that length.
 [Chapter 35](../.x/spec/35-abi.md#pointers-and-records) requires
-matching pointees and access modes. The checker still reports differences
-as unsupported, including those between the pointers of slices.
+matching pointees and access modes. The checker compares the types behind
+each pointer, including pointers passed for slices. It resolves aliases and
+preserves nominal identity at every depth. A change of element type, pointer
+depth or permission is a type error at the later symbol.
 [ABI.LINK](../.x/tests/abi/link/pairs.lyr) shows
 these too, and [lengths](../.x/tests/abi/link/lengths.lyr) those of slices.
 

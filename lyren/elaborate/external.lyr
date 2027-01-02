@@ -46,8 +46,8 @@ let check_symbol : bytes -> bytes -> u32 -> u32 :=
 // f32, f64, thin pointers and records of those. It takes a u8 for a
 // Boolean and no generic, so a type parameter, here the unknown that
 // instantiates it, has no place, also below a pointer. layout c gives a
-// record its C places and layout packed others, while a plain record and an
-// alignment of its own are open. A loan, a text, a box and a function cross
+// record its C places. A plain or packed record cannot cross by value.
+// An explicit alignment stays open. A loan, a text, a box and a function cross
 // through an adapter, which is unsupported, as is a wrapper, and so does a
 // slice anywhere but as an input, see span_element. Chapter 36 gives the board
 // integers up to 32 bits and pointers alone, and leaves the wider scalars open.
@@ -90,9 +90,11 @@ let c_scalar : bytes -> u32 -> bool -> u32 :=
 // A pointer has a place when it is thin, as thin_loan of settle.lyr says for
 // the fields of layout c too, and its type names no type parameter.
 let c_pointer : bytes -> u32 -> u32 :=
-  | e pointee -> match leaves_open e pointee with
-    | true  -> c_refused
-    | false -> match thin_loan e pointee with
+  | e pointee -> match type_kind e (resolve e pointee) with
+    // The address of an opaque text object carries no length or byte access.
+    | kind when kind = type_str    -> c_placed
+    | _ when leaves_open e pointee -> c_refused
+    | _ -> match thin_loan e pointee with
       | admitted  -> c_placed
       | refused   -> c_refused
       | left_open -> c_unknown
@@ -137,26 +139,19 @@ let c_type : bytes -> u32 -> bool -> u32 :=
     let kept := type_second e t + word;
     match first with
       | 0 -> c_scalar e t board
+      | _ when type_kind e t = type_nominal -> c_refused
       | _ -> match load_half e kept with
         | 0 -> (
-          let found := c_fields e first (c_order e t) board;
+          let found := c_fields e first board;
           let _     := store_half e kept (found + 1);
           found
         )
         | _ -> load_half e kept - 1
   )
 
-// What a record whose fields all have places amounts to. Chapter 24 leaves the
-// order of the fields of a plain one open, and an interface contract that gives
-// it the layout of C, as in chapter 18, is not in the unit.
-let c_order : bytes -> u32 -> u32 :=
-  | e t -> match fields_of e t with
+let c_fields : bytes -> u32 -> bool -> u32 :=
+  | e field board -> match field with
     | 0 -> c_placed
-    | _ -> c_unknown
-
-let c_fields : bytes -> u32 -> u32 -> bool -> u32 :=
-  | e field order board -> match field with
-    | 0 -> order
     | _ -> match elaborate_step e 0 with
       | false -> c_unknown
       | true  -> (
@@ -164,7 +159,7 @@ let c_fields : bytes -> u32 -> u32 -> bool -> u32 :=
           | true  -> ascend e (c_type e (field_type e field) board)
           | false -> c_unknown;
         match found with
-          | 0 -> c_fields e (next_field e field) order board
+          | 0 -> c_fields e (next_field e field) board
           | _ -> found
       )
 
@@ -266,7 +261,7 @@ let check_c_signature :
     let _ := match alone with
       | true  -> 0
       | false -> place_parameter b e written input at board;
-    match true with
+    match result with
       | _ when crosses word -> reject_rule e rule_effect at
       | _ when 0 < names_of word ->
         unsupported e missing_effect_set (row_start b (codomain_of b written) at)
@@ -274,8 +269,10 @@ let check_c_signature :
         let rest := without_row b (codomain_of b written);
         check_c_signature b e rest result (i + 1) at board
       )
-      | _ when result = prim type_unit -> 0
-      | _                              -> place_type e result at board
+      | _ when result = prim type_unit         -> 0
+      // A bare slice names no input region that can keep its loan alive.
+      | _ when type_kind e result = type_slice -> reject_rule e rule_type at
+      | _                                      -> place_type e result at board
   )
 
 // A row names what a handler may answer, chapter 28, and nobody answers for a function

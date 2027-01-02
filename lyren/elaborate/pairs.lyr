@@ -6,8 +6,8 @@ let env.s0.mem.(bytes)
 
 // What the signatures of an import and an export of one symbol say of each
 // other. Chapter 35 matches them without the names in them, and chapter 36
-// counts the sign of an integer and the layout. Pointers are one address, but
-// no chapter says whether two agree when what they point to differs.
+// counts the sign of an integer and the layout. A pointer also keeps the
+// identity of its pointee and the permission to write through it.
 let pair_agrees  := 0
 
 let pair_differs := 1
@@ -50,28 +50,12 @@ let agreed_types : bytes -> u32 -> u32 -> u32 :=
         | _ -> pair_agrees
   )
 
+// The two declarations must identify the same object type, even when
+// two records with different names would agree by value.
 let agreed_pointers : bytes -> u32 -> u32 -> u32 :=
-  | e left right -> match true with
-    | _ when opposite (type_kind e left = type_kind e right)         -> pair_open
-    | _ when same_pointee e (type_first e left) (type_first e right) -> pair_agrees
-    | _                                                              -> pair_open
-
-// Whether two pointers point to one type, which each signature may write for
-// itself below more pointers and options.
-let same_pointee : bytes -> u32 -> u32 -> bool :=
-  | e first second -> (
-    let left  := resolve e first;
-    let right := resolve e second;
-    let kind  := type_kind e left;
-    match kind with
-      | _ when left = right -> true
-      | _ when opposite (kind = type_kind e right) -> false
-      | _ when opposite (elaborate_step e 0)       -> false
-      | 7  -> same_pointee e (type_first e left) (type_first e right)
-      | 34 -> same_pointee e (type_first e left) (type_first e right)
-      | 35 -> same_pointee e (type_first e left) (type_first e right)
-      | _  -> false
-  )
+  | e left right -> match type_kind e left = type_kind e right with
+    | true  -> agreed_elements e (type_first e left) (type_first e right)
+    | false -> pair_differs
 
 // Two records agree when their fields do in order, whatever their names.
 // Records that share fields are walked once for each use. A pair of fields
@@ -187,7 +171,7 @@ let agreed_address : bytes -> u32 -> u32 -> u32 :=
       | 0 -> pair_open
       | 5 -> match span_pointer e span = type_kind e t with
         | true  -> agreed_elements e (span_element e span) (type_first e t)
-        | false -> pair_open
+        | false -> pair_differs
       | _ -> pair_differs
   )
 
@@ -195,12 +179,14 @@ let agreed_spans : bytes -> u32 -> u32 -> u32 :=
   | e left right -> match span_pointer e left = span_pointer e right with
     | true  ->
       agreed_elements e (span_element e left) (span_element e right)
-    | false -> pair_open
+    | false -> pair_differs
 
 let agreed_elements : bytes -> u32 -> u32 -> u32 :=
-  | e left right -> match same_pointee e left right with
+  | e left right -> match same_declared e left right with
     | true  -> pair_agrees
-    | false -> pair_open
+    | false -> match elaborate_failed e with
+      | true  -> pair_open
+      | false -> pair_differs
 
 let span_pointer : bytes -> u32 -> u32 :=
   | e span -> match type_kind e (resolve e span) with
