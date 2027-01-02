@@ -22,7 +22,7 @@ The bootstrap starts from the compiler image and a native translator. It builds 
 
 Start beside `frames.lyr` to see how `check` chooses a dialect for the example. The [package configuration](https://github.com/lyren-lang/lyren/blob/main/lyren/compiler/examples/next/.config.lyr) declares `full`. The examples under `reject/` inherit that setting too. Moving a copy into an S0 package can change the diagnosis even when every byte of the file stays the same.
 
-If a copy fails, repeat the check with `--dialect full` immediately after `check`, before the filename. If it now passes, look for the nearest configuration that specifies a dialect. An explicit option wins over that setting. With several files in one command, start the search at the last file.
+If a copy fails, look for the nearest configuration that specifies a dialect. For several files, start at the last file. Inside an S0 workspace, set `dialect := full` in the package that owns the example and repeat the check.
 
 ## Run a new project {#project}
 
@@ -45,7 +45,7 @@ With several binaries, choose one by name. For example, `"$lyr" run --bin main -
 
 ## Compare two execution paths {#section-3}
 
-Back at the repository root, run a file directly. In the full dialect, `run` compiles ahead of time (AOT) and starts the native program. If compilation fails, the command stops. Use `--interpret` to select the reference evaluator explicitly.
+Back at the repository root, run a file directly. `run` compiles ahead of time (AOT) and starts the native program. If compilation fails, the command stops. Use `--interpret` to select the reference evaluator explicitly.
 
 ```sh
 "$lyr" run lyren/compiler/examples/next/frames.lyr
@@ -61,7 +61,7 @@ To keep a standalone executable, build the file separately.
 
 Expect all three runs to print the two messages and the return value of `main`. The first message reports 300 bytes, and the second reports a short packet. No network service is required to run this example.
 
-The compiler is pre-alpha. Use the checkout’s own examples and driver together. The full dialect can report an unsupported feature even when it appears in the specification.
+The compiler is pre-alpha. Use the checkout’s own examples and driver together. The compiler can report an unsupported feature even when it appears in the specification.
 
 ## Account for every line {#transcript}
 

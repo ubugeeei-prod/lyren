@@ -32,7 +32,7 @@ mismatch and accepts only after all 258 replies.
 The [full Lyren contract](core/contract.lyr) predicts the counts and values
 independently of the generator. From the root after boot, run its
 [eight-leaf check](core/check.lyr) with
-`"$(cat .work/boot-path)" exec --dialect full .x/bench/specialization/core/check.lyr`.
+`"$(cat .work/boot-path)" exec .x/bench/specialization/core/check.lyr`.
 It exits with status zero and writes nothing on success. It checks the
 source and body counts separately, including the overload split, the
 single root beyond the named locals and the exact byte ceiling.
@@ -62,12 +62,12 @@ occur twice. A named local counts as a binding too.
 The contract checks for one more binding than locals before reporting
 the root, steps, joins, locals and body length. The prefix check also
 stops at the end of the input. Run the [boundary cases](core/check_fragments.lyr)
-with `"$lyr" exec --dialect full .x/bench/specialization/core/check_fragments.lyr`
+with `"$lyr" exec .x/bench/specialization/core/check_fragments.lyr`
 using the packed `lyr` below.
 
 The S0 adapter passes the occupied window and the running counts to `inspect_source`.
 It calls `inspect_body` only after the source check succeeds. Both sets of printer
-markers live in full Lyren. The [module writer](../../../lyren/modules/README.md)
+markers live in Lyren. The [module writer](../../../lyren/modules/README.md)
 lowers their plain `str.bytes` calls to the same S0 byte literals.
 
 The [printer checks](core/prints.lyr) choose the call fragment for the
@@ -78,7 +78,7 @@ as the verifier. Its short markers separate root position from counts.
 ```bash
 dir=$(mktemp -d .work/prints.XXXXXXXX)
 bash .x/join.sh --raw -- .x/bench/specialization/core/check_prints.lyr > "$dir/check.lyr"
-"$lyr" exec --dialect full --interpret "$dir/check.lyr"
+"$lyr" exec --interpret "$dir/check.lyr"
 ```
 
 The [statistics writer](core/statistics.lyr) formats six unsigned decimal
@@ -92,7 +92,7 @@ requesting a record window. The full Lyren reader checks the prefix and
 final LF before reading the offset in place. Only the expected number of
 decimal digits fits. Silent rejections need no window. The window begins
 at the returned position, which can differ between inline and file records.
-Run `"$lyr" exec --dialect full .x/bench/specialization/core/check_statistics.lyr`.
+Run `"$lyr" exec .x/bench/specialization/core/check_statistics.lyr`.
 
 The [report reader](core/rows.lyr) checks all six counters against the
 two-byte label and the exact length of the emitted body. For example,
@@ -108,7 +108,7 @@ Run the [reader checks](core/check_rows.lyr) after boot from the root.
 ```bash
 dir=$(mktemp -d .work/rows.XXXXXXXX)
 bash .x/join.sh --raw -- .x/bench/specialization/core/check_rows.lyr > "$dir/check.lyr"
-"$lyr" exec --dialect full --interpret "$dir/check.lyr"
+"$lyr" exec --interpret "$dir/check.lyr"
 ```
 
 The [report writer](../core/csv.lyr) appends four setup fields after
@@ -121,7 +121,7 @@ takes two including its comma, and the five remaining counts take at
 most 55 before the 78-byte suffix. Each depth reuses that space for the
 timing row. The first measurement replaces the previous peak. After
 reading the timings the driver copies one complete line into a record.
-Run `"$lyr" exec --dialect full .x/bench/core/check_csv.lyr` to check
+Run `"$lyr" exec .x/bench/core/check_csv.lyr` to check
 both layouts, missing RSS and the exact buffer limits.
 
 For a leaf with key k the value is 17x + k. Each join triples the left
@@ -137,7 +137,7 @@ of benchmark sources except for the pass, which uses repository paths.
 
 | Executable | Sources, in order |
 |---|---|
-| generate | [generate.lyr](generate.lyr) alone in full Lyren |
+| generate | [generate.lyr](generate.lyr) alone in Lyren |
 | pass | Dependent checker, specializer and function entry as shown below |
 | program | `operations.lyr`, `body.lyr`, `entry.lyr` |
 | checked | Joined `case.lyr` and `operations.lyr`, then `body.lyr`, `verify.lyr` |
@@ -171,7 +171,7 @@ lyr=$(cat .work/boot-path)
 tools=$(dirname "$lyr")/workspace-tools
 b=.x/bench/specialization
 d=lyren/compiler/dependent
-"$lyr" build --dialect full "$b/generate.lyr" --out "$w/generate"
+"$lyr" build "$b/generate.lyr" --out "$w/generate"
 bash .x/join.sh -- "$b"/{case,operations}.lyr > "$w/verifier-head.lyr"
 bash .x/join.sh "$d"/{arena,syntax,terms,faces,substitution,arithmetic}.lyr \
   "$d"/{monomials,factor_keys,products,composition,transport,glue,rows,kernel{,_paths,_sums}}.lyr \
@@ -256,7 +256,7 @@ a bad trailing declaration and an incorrect key before sampling.
   Missing that body fails the report. The [contract](core/contract.lyr)
   selects the next column and its comparison target. The driver copies
   each label before reusing its two bytes. Run the check after boot with
-  `"$(cat .work/boot-path)" exec --dialect full .x/bench/specialization/core/check_schedule.lyr`.
+  `"$(cat .work/boot-path)" exec .x/bench/specialization/core/check_schedule.lyr`.
 * Zero reported RSS is NA. Initial guards allow 16 MiB for the pass,
   64 KiB allocated for the S0 file and 32 KiB plus 20 bytes per S0 byte
   for the executable. Disk columns measure individual files with `du -sk`.
@@ -266,7 +266,7 @@ a bad trailing declaration and an incorrect key before sampling.
   root with the packed compiler after boot.
 
 ```sh
-"$(cat .work/boot-path)" exec --dialect full .x/bench/specialization/core/check_budget.lyr
+"$(cat .work/boot-path)" exec .x/bench/specialization/core/check_budget.lyr
 ```
 
 ## Darwin arm64 observations

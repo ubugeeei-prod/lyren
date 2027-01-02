@@ -14,7 +14,7 @@ exercise tabs followed by another stop, high bytes, controls and fragments.
 ## Grammar measurements
 
 Build separate Full drivers with the same packed compiler using
-`lyr build --dialect full` on `c2013de549` and with just the grammar change.
+`lyr build` on `c2013de549` and with just the grammar change.
 Read each input from a local file on standard input once per process.
 Alternate AB and BA for two warmup pairs then 25 measured pairs per input.
 Use the median elapsed time per build including startup, and the median

@@ -19,7 +19,7 @@ a gamma of 2.
 Write a 480 by 270 PPM image and open it with any image viewer:
 
 ```text
-$ lyr exec --dialect full --native lyren/examples/raytrace/main.lyr > .work/out.ppm
+$ lyr exec --native lyren/examples/raytrace/main.lyr > .work/out.ppm
 $ head -c 15 .work/out.ppm
 P6
 480 270

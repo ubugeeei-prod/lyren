@@ -1,6 +1,6 @@
 # How a unit grows under `lyr check --dependent`
 
-The [generator](proof_growth.lyr) for [#8199](https://github.com/lyren-lang/lyren/issues/8199)
+The [generator](workloads/proof_growth.lyr) for [#8199](https://github.com/lyren-lang/lyren/issues/8199)
 writes one declaration per line. For a zero-based index i, k starts at 17
 and advances by three. Doubling a sample preserves its entire prefix.
 
@@ -56,7 +56,7 @@ Keep the generated cases private, since the driver trusts its own cache.
 set -eo pipefail
 mkdir -p .work
 u=$(mktemp -d "$PWD/.work/proofs.XXXXXX")
-"$lyr" build --dialect full .x/bench/proof_growth.lyr --out "$u/grow"
+"$lyr" build .x/bench/workloads/proof_growth.lyr --out "$u/grow"
 core='let env.core.(num.(nat), proof.(elim, refl), universe.(type))'
 proof_case() {
   local shape=$1 n=$2 d=$3 i

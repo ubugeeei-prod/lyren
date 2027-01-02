@@ -33,7 +33,7 @@ of six words. The seventeenth match ran out of retry records. Now
 [the first request](../../lyren/generate/one_of.lyr) saves the widths
 it already knows. RUN.UNIT.645 still widens on later arms.
 
-[choices.lyr](choices.lyr) writes one unit per invocation. In `16x4`, 16
+[choices.lyr](workloads/choices.lyr) writes one unit per invocation. In `16x4`, 16
 independent matches return races. One child captures four words on the
 wider arm. In `40` and `41` the arms place their captures in alternating
 positions, so the sum of the maxima matters. The other three inputs come
@@ -117,7 +117,7 @@ test "$(grep -c ':= retry_field "retry visit=" ' "$u/probe.lyr")" = 1
 test "$(grep -c ':= retry_check_calls ' "$u/probe.lyr")" = 1
 test "$(grep -c ':= retry_corner ' "$u/probe.lyr")" = 1
 grep -q 'retry_clear g kept start (start + width)' "$u/probe.lyr"
-"$lyr" exec --dialect full --interpret .x/bench/core/check_retry.lyr
+"$lyr" exec --interpret .x/bench/core/check_retry.lyr
 bash .x/join.sh --tools "$t" -- .x/bench/core/retry.lyr >> "$u/probe.lyr"
 cat .x/bench/retries.lyr >> "$u/probe.lyr"
 "$b/bind" < "$u/probe.lyr" | "$b/link" > "$u/linked"
@@ -129,7 +129,7 @@ case $(uname -s) in
     mv "$u/linked" "$u/probe"
     chmod u+x "$u/probe" ;;
 esac
-"$lyr" build --dialect full .x/bench/choices.lyr --out "$u/make"
+"$lyr" build .x/bench/workloads/choices.lyr --out "$u/make"
 printf 'Probe directory %s\n' "$u"
 ```
 

@@ -2,7 +2,7 @@
 
 [Benchmarks](README.md) · [Autograd](../../lyren/std/autograd/README.md)
 
-[autograd.lyr](autograd.lyr) draws two matrices once and runs 160 passes on
+[autograd.lyr](workloads/autograd.lyr) draws two matrices once and runs 160 passes on
 one tape. Each pass records X and W, computes X Wᵀ, sums its entries and
 differentiates the sum. Clearing the tape keeps the storage. The three checksums
 cover the bits of the output, the input gradient and the weight gradient of the
@@ -13,7 +13,7 @@ Build once from the repository root after `./x boot`. Time the executable alone.
 ```sh
 lyr=$(cat .work/boot-path)
 work=$(mktemp -d .work/autograd-bench.XXXXXXXX)
-"$lyr" build --dialect full .x/bench/autograd.lyr --out "$work/pass"
+"$lyr" build .x/bench/workloads/autograd.lyr --out "$work/pass"
 "$work/pass"
 # value ok (3669501937, 1281078912, 1164935680)
 time "$work/pass"
@@ -171,11 +171,11 @@ by comparing values and slopes against the original `f64` formulas. Raising
 `sample 32768 3` to `sample 2000000 3` in a private copy also gave
 `value ok (0, 0)`. This is a sample of binary32 inputs.
 
-[autograd_prefix.lyr](autograd_prefix.lyr) first differentiates the last step
+[autograd_prefix.lyr](workloads/autograd_prefix.lyr) first differentiates the last step
 on a tape with 512 steps after the square of 3. It then differentiates the
 square 100,000 times. The first change of root must reset the longer prefix.
 Each subsequent reset visits only the two steps through the square. Run
-`"$lyr" exec --dialect full .x/bench/autograd_prefix.lyr` for `value ok (6, 0)`.
+`"$lyr" exec .x/bench/workloads/autograd_prefix.lyr` for `value ok (6, 0)`.
 Peak RSS rose from 1,523,712 to 1,540,096 bytes in the warmup.
 
 Controls using the earlier calls had mixed results. The wall medians stayed
@@ -191,11 +191,11 @@ The benchmark supplies one product kernel to the forward and reverse passes.
 Build the two other versions in the same scratch directory on Apple silicon.
 
 ```sh
-sed 's/linalg.products/linalg.lanes/' .x/bench/autograd.lyr > "$work/simd.lyr"
-"$lyr" build --dialect full "$work/simd.lyr" --out "$work/simd"
-sed 's/linalg.products/linalg.accelerate/' .x/bench/autograd.lyr > "$work/blas.lyr"
+sed 's/linalg.products/linalg.lanes/' .x/bench/workloads/autograd.lyr > "$work/simd.lyr"
+"$lyr" build "$work/simd.lyr" --out "$work/simd"
+sed 's/linalg.products/linalg.accelerate/' .x/bench/workloads/autograd.lyr > "$work/blas.lyr"
 LYREN_LD="$PWD/lyren/std/linalg/darwin/ld.sh" \
-  "$lyr" build --dialect full "$work/blas.lyr" --out "$work/blas"
+  "$lyr" build "$work/blas.lyr" --out "$work/blas"
 nm -u "$work/blas" | grep _cblas_sgemm
 time "$work/simd"
 time "$work/blas"
@@ -235,7 +235,7 @@ representable answers and a nonuniform seed.
 
 ## Training on the GPU
 
-[autograd_train.lyr](autograd_train.lyr) trains a classifier with 784 inputs,
+[autograd_train.lyr](workloads/autograd_train.lyr) trains a classifier with 784 inputs,
 one hidden layer of 1,024 and 10 classes on a fixed batch of 1,024 rows. It
 records the calculation once. Each step then
 [replays](../../lyren/std/autograd/README.md#replay) it with new weights. The
@@ -245,8 +245,8 @@ program prints the loss before the first and before the last update.
 export LYREN_LD="$PWD/lyren/std/linalg/darwin/ld.sh"
 for device in accelerate metal; do
   sed "s/linalg.host/linalg.$device/; s/host.run/$device.run/; s/steps : u32 := 20/steps : u32 := 200/" \
-    .x/bench/autograd_train.lyr > "$work/$device.lyr"
-  "$lyr" build --dialect full "$work/$device.lyr" --out "$work/$device"
+    .x/bench/workloads/autograd_train.lyr > "$work/$device.lyr"
+  "$lyr" build "$work/$device.lyr" --out "$work/$device"
 done
 "$work/accelerate"
 # value ok (0x1.26b7d8p+1, 0x1.ef1adap+0)

@@ -21,14 +21,14 @@ lyr=$(cat .work/boot-path)
 q=qy/guide
 work=$(mktemp -d "$PWD/.work/guide.XXXXXXXX")
 mkdir "$work/examples"
-"$lyr" exec --dialect full --native "$q/examples.lyr" -- \
+"$lyr" exec --native "$q/examples.lyr" -- \
   "$lyr" "$work/examples" "$q/primer.md"
 ```
 
 Expect `Checked 9 examples` and exit 0. [CI](../../.github/workflows/check.yml)
 runs this check with the current boot. [The checker](examples.lyr) takes
 each `lyren full` fence and the `text` fence after it. It runs `check` and
-`exec` in the full dialect and compares the whole output, including `value ()`.
+`exec` in Lyren and compares the whole output, including `value ()`.
 A missing pair, an empty page or a mismatch fails. Inspect the numbered file
 in the scratch directory and the first diagnostic before changing an answer.
 
@@ -53,7 +53,7 @@ while IFS= read -r row; do
       jq -j .source <<< "$row" > "$task.lyr"
     fi
     status=0
-    "$limit" 60 "$lyr" "$verb" --dialect full "$task.lyr" \
+    "$limit" 60 "$lyr" "$verb" "$task.lyr" \
       </dev/null >out 2>err || status=$?
     test "$status" = "$code"
     jq -j '.stdout // ""' <<< "$row" | cmp - out
@@ -106,7 +106,7 @@ mkdir "$call"
 printf '%s\n' "$*" > "$call/args"
 cp "$2" "$call/source"
 status=0
-"$limit" 60 "$real" "$1" --dialect full "$2" >"$call/out" 2>"$call/err" || status=$?
+"$limit" 60 "$real" "$1" "$2" >"$call/out" 2>"$call/err" || status=$?
 echo "$status" > "$call/status"
 cat "$call/out"
 cat "$call/err" >&2

@@ -20,13 +20,13 @@ set -euo pipefail
 lyr=$(cat .work/boot-path)
 out=$(mktemp -d .work/core-example.XXXXXXXX)
 src=tests/compiler/wasm/core/step.lyr
-"$lyr" build --dialect full --wasm-core "$src" --out "$out/step.wasm"
-"$lyr" build --dialect full --wasm-core --types "$src" --out "$out/typed.wasm"
+"$lyr" build --wasm-core "$src" --out "$out/step.wasm"
+"$lyr" build --wasm-core --types "$src" --out "$out/typed.wasm"
 cmp "$out/step.wasm" "$out/typed.wasm"
 cat "$out/typed.d.ts"
 ```
 
-`cmp` succeeds silently; the second build adds `typed.d.ts` (neither writes a JS loader). Without `--out`, output goes to `.work/next/NAME.wasm` (named after the last input). Omit `--dialect full` outside S0 workspaces.
+`cmp` succeeds silently; the second build adds `typed.d.ts` (neither writes a JS loader). Without `--out`, output goes to `.work/next/NAME.wasm` (named after the last input).
 
 ## Profile internal functions
 
@@ -34,7 +34,7 @@ Add `--names` (off by default) to emit a WebAssembly `name` section so profilers
 
 ```sh
 src=tests/compiler/wasm/core/step.lyr
-lyr build --dialect full --wasm-core --names --import-memory "$src" --out step.wasm
+lyr build --wasm-core --names --import-memory "$src" --out step.wasm
 ```
 
 `--names` adds no exports and changes no instructions, but contributes to `lyren.build`, so pair generated host files from the same build.
@@ -44,9 +44,9 @@ lyr build --dialect full --wasm-core --names --import-memory "$src" --out step.w
 In the [same shell](#build-the-library), `--js` adds `app.js` and `app.d.ts` without changing the Wasm bytes:
 
 ```bash
-"$lyr" build --dialect full --wasm-core --js "$src" --out "$out/app.wasm"
+"$lyr" build --wasm-core --js "$src" --out "$out/app.wasm"
 cmp "$out/step.wasm" "$out/app.wasm"
-"$lyr" build --dialect full --wasm-core --js tests/compiler/wasm/core/fields.lyr --out "$out/table.wasm"
+"$lyr" build --wasm-core --js tests/compiler/wasm/core/fields.lyr --out "$out/table.wasm"
 (
   cd "$out"
   printf '%s\n' '{"type":"module"}' > package.json
@@ -87,7 +87,7 @@ or `xs => recorder.read(xs)`. The declarations use `this: void` so that
 Reserve reusable host-buffer space via `withSlice` (below, the buffer holds exactly three `u32`s):
 
 ```bash
-"$lyr" build --dialect full --wasm-core --js --host-buffer 12 "$src" --out "$out/small.wasm"
+"$lyr" build --wasm-core --js --host-buffer 12 "$src" --out "$out/small.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -142,7 +142,7 @@ Expect `1 0.625 3 10` and `1 1.125 3 11`. A view stays valid across calls of thi
 Default is 1 MiB. Set `--host-buffer BYTES` (positive decimal up to `4,294,967,295`; total memory with guest storage and page rounding must fit in 4 GiB, else `N38`). Example for a 256×256 grid × 40 bytes (`2,621,440` bytes):
 
 ```bash
-"$lyr" build --dialect full --wasm-core --host-buffer 2621440 --types "$src" --out "$out/grid.wasm"
+"$lyr" build --wasm-core --host-buffer 2621440 --types "$src" --out "$out/grid.wasm"
 node --input-type=module - "$out/grid.wasm" <<'JS'
 import { readFile } from 'node:fs/promises'
 const { instance } = await WebAssembly.instantiate(await readFile(process.argv[2]))
@@ -162,7 +162,7 @@ Expect `2621440 42`. The host must also be able to allocate the requested memory
 Use `--import-memory` (combinable with `--host-buffer`, `--types`, `--abi`) to pass an unshared `WebAssembly.Memory` as `env.memory` (re-exported by the module):
 
 ```bash
-"$lyr" build --dialect full --wasm-core --import-memory --host-buffer 4194304 "$src" --out "$out/host.wasm"
+"$lyr" build --wasm-core --import-memory --host-buffer 4194304 "$src" --out "$out/host.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -194,7 +194,7 @@ Expect `true 4194304 42`. `lyren.memory` stores the minimum 64 KiB page count (g
 Add `--abi` to emit `NAME.abi.json` beside `NAME.wasm` (Wasm bytes unchanged). Check `version === 1`, `scope === "same-build"`, and `buildId` against `lyren.build` (maps with the same version can differ; regenerate if `buildId` or `okTag` is absent). In [fields.lyr](../../../tests/compiler/wasm/core/fields.lyr), `pure` and `sample` both return `(f64, u32)`, but fallible `sample` prepends its tag and shares remaining columns:
 
 ```bash
-"$lyr" build --dialect full --wasm-core --abi --types tests/compiler/wasm/core/fields.lyr --out "$out/fields.wasm"
+"$lyr" build --wasm-core --abi --types tests/compiler/wasm/core/fields.lyr --out "$out/fields.wasm"
 node --input-type=module - "$out/fields" <<'JS'
 import { readFile } from 'node:fs/promises'
 const stem = process.argv[2]

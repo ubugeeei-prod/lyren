@@ -73,7 +73,7 @@ let named : string -> ref guest -> string :=
 let by_name := texts |> by (| (g : ref guest) -> string.view g.name)
 
 let by_age  := words |> by (| (g : ref guest) -> g.age)
-$ lyr exec --dialect full --interpret guests.lyr
+$ lyr exec --interpret guests.lyr
 in: Leo Eve Mio
 Kim belongs behind the first 1
 value ()
@@ -248,7 +248,7 @@ For [#3829](https://github.com/lyren-lang/lyren/issues/3829) the library
 keeps the branches and computes both offsets from the original length.
 At `9c3098166` on the same Mac, this took 251 ms instead of 255 ms and 54 ms
 instead of 57 ms respectively. Build each version from the root with
-`"$(cat .work/boot-path)" build --dialect full .x/bench/std/search.lyr --out .work/search_run`.
+`"$(cat .work/boot-path)" build .x/bench/std/search.lyr --out .work/search_run`.
 These are whole process medians on macOS 26.6.2, alternating the order after
 one warmup pair, 15 pairs for the original input and five for the three keys.
 
@@ -294,7 +294,7 @@ same compiler and run the two executables in alternating order.
 
 ```bash
 sed 's/vec\.search /vec.search_pure /' .x/bench/std/search.lyr > .work/search_pure.lyr
-"$(cat .work/boot-path)" build --dialect full .work/search_pure.lyr --out .work/pure_run
+"$(cat .work/boot-path)" build .work/search_pure.lyr --out .work/pure_run
 ```
 
 On the same M5, both builds used Coda and returned the same output for each

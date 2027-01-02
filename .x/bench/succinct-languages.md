@@ -1,6 +1,6 @@
 # Packed sets and sequences across implementations
 
-[Benchmarks](README.md) · [Inputs and reference answers](succinct.md) · [Lyren source](succinct.lyr)
+[Benchmarks](README.md) · [Inputs and reference answers](succinct.md) · [Lyren source](workloads/succinct.lyr)
 
 The runs on 2026-12-31 compared the second Lyren pass with two standalone
 ports and the original [jsimd source](https://github.com/mizchi/jsimd/tree/2cf51e8885314764dcb44b6469899d95f204b148/packages/jsimd/src).
@@ -48,7 +48,7 @@ are implemented in this particular revision.
 
 - Lyren used native Coda based on `da92338deb` with the second pass in
   `bit_set`, `bit_vector` and `wavelet_matrix`. The command was
-  `lyr build --dialect full --memory 64 .x/bench/succinct.lyr --out "$work/lyren"`.
+  `lyr build --memory 64 .x/bench/workloads/succinct.lyr --out "$work/lyren"`.
 - The Rust and Go programs are ports written for these measurements.
   They store 32-bit words with a cumulative count every 512 bits, probe
   by density, skip empty blocks and pack the matrix levels consecutively.

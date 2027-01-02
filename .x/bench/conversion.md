@@ -1,6 +1,6 @@
 # Dependent conversion
 
-[These inputs](conversion.lyr) for [#6847](https://github.com/lyren-lang/lyren/issues/6847)
+[These inputs](workloads/conversion.lyr) for [#6847](https://github.com/lyren-lang/lyren/issues/6847)
 separate three kinds of work. The [nested pair](../../tests/compiler/evidence/usages.md#nested-pair-types)
 has 128 fields of type a between a and z. The negative case changes only
 the last type from a to t. Each level of the path body uses the same value
@@ -108,7 +108,7 @@ b=$(dirname "$lyr")
 t="$b/workspace-tools"
 u=$(mktemp -d .work/conversion.XXXXXXXX)
 printf 'Probe directory %s\n' "$u"
-"$lyr" build --dialect full .x/bench/conversion.lyr --out "$u/make"
+"$lyr" build .x/bench/workloads/conversion.lyr --out "$u/make"
 bash .x/join.sh --tools "$t" lyren/compiler/dependent/main.lyr > "$u/plain.lyr"
 sed '/^let env\./d' .x/bench/conversion_probe.lyr > "$u/hooks.lyr"
 sed '

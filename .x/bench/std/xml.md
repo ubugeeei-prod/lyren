@@ -13,7 +13,7 @@ cover the original byte positions, including after the byte order mark.
 
 ## Reproduce
 
-Use the same packed compiler and `lyr build --dialect full` for each
+Use the same packed compiler and `lyr build` for each
 pair of drivers. Read the UTF-8 input and expected output once from
 stdin separated by NUL. Compare every result and print the number
 of successes. Count process startup in the elapsed time.

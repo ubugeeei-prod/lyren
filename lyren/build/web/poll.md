@@ -74,8 +74,7 @@ the single-use `run()`.
 Use Bash in the repository root on Apple silicon with the Xcode command line
 tools or on Linux x86-64. Use Node.js 24 or later for the local examples.
 Run the following once, then keep the same shell for the examples.
-The repository defaults to S0, so these builds specify `--dialect full`.
-In a Lyren project, use `lyr build --wasm-poll` directly. The
+Use `lyr build --wasm-poll` directly in your project. The
 installed driver carries the emitter, runtime and bindings. Building the
 module requires neither Node.js nor a local Lyren source checkout.
 
@@ -106,7 +105,7 @@ After [setup](#prepare-the-example), build with `--js`. In Node, pass the bytes
 to `run`. This prints `value 42` followed by a newline.
 
 ```bash
-"$lyr" build --dialect full --wasm-poll --js "$src" --out "$out/app.wasm"
+"$lyr" build --wasm-poll --js "$src" --out "$out/app.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -182,9 +181,9 @@ loop=tests/compiler/wasm/poll/heartbeat.lyr
 sed 's/frames 0/frames 7/' "$loop" > "$out/seven.lyr"
 sed 's/num.(u32)/bool.(bool, true), num.(u32)/; s/next_frame n/next_frame true/;
      s/next_frame : u32/next_frame : bool/' "$loop" > "$out/flag.lyr"
-"$lyr" build --dialect full --wasm-poll --js "$loop" --out "$out/loop.wasm"
+"$lyr" build --wasm-poll --js "$loop" --out "$out/loop.wasm"
 for name in seven flag; do
-  "$lyr" build --dialect full --wasm-poll "$out/$name.lyr" --out "$out/$name.wasm"
+  "$lyr" build --wasm-poll "$out/$name.lyr" --out "$out/$name.wasm"
 done
 (
   cd "$out"
@@ -224,7 +223,7 @@ inside the import, then advances the clock and acknowledges it **after**
 `poll` returns. It prints `wait 0s 1000000ns` and `value 42`.
 
 ```bash
-"$lyr" build --dialect full --wasm-poll "$src" --out "$out/bare.wasm"
+"$lyr" build --wasm-poll "$src" --out "$out/bare.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -258,7 +257,7 @@ For a TypeScript host, use the following variant after [setup](#prepare-the-exam
 It writes only Wasm and the [boundary types](poll_abi.d.ts).
 
 ```bash
-"$lyr" build --dialect full --wasm-poll --types "$src" --out "$out/raw.wasm"
+"$lyr" build --wasm-poll --types "$src" --out "$out/raw.wasm"
 ```
 
 ```ts
@@ -341,7 +340,7 @@ Run it after [setup](#prepare-the-example).
 
 ```bash
 loop=tests/compiler/wasm/poll/heartbeat.lyr
-"$lyr" build --dialect full --wasm-poll --js "$loop" --out "$out/heartbeat.wasm"
+"$lyr" build --wasm-poll --js "$loop" --out "$out/heartbeat.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'

@@ -2,7 +2,7 @@
 
 [This experiment](https://github.com/lyren-lang/lyren/issues/8195) uses
 the same checked [tree](../../lyren/elaborate/tree.lyr) for evaluation and
-[translation](finite.lyr). The translator runs outside the trusted path.
+[translation](workloads/finite.lyr). The translator runs outside the trusted path.
 Nothing here authorizes a build to erase a check or to assume a theorem.
 The experiment reads an `LTI7` tree. Its input, including the verdict or
 catalogue prefix, must fit in fewer than 262,144 bytes. This bound applies
@@ -21,7 +21,7 @@ also uses the group checker's termination verdict.
 
 ## Results
 
-Darwin arm64, full dialect and dependent checker. Each tuple below comes
+Darwin arm64, Lyren and dependent checker. Each tuple below comes
 from evaluating every input in order, then checking the same tuple as
 pointwise equalities by reflexivity. Native execution also returned each
 tuple. The local Darwin build used the generator fallback after the
@@ -43,7 +43,7 @@ alone cannot validate the translation.
 
 ## Standard library
 
-At `b21fcb76c9` the full-dialect packages under `lyren/std` contained
+At `b21fcb76c9` the Lyren packages under `lyren/std` contained
 4,938 top-level library clause definitions. **Three accepted, zero
 rejected, 4,935 unsupported.** The evaluator, native execution and
 dependent pointwise equalities agreed for all three candidates. All three
@@ -89,7 +89,7 @@ cannot establish that association.
 set -eo pipefail
 mkdir -p .work
 u=$(mktemp -d "$PWD/.work/finite.XXXXXX")
-"$lyr" build --dialect full .x/bench/finite.lyr --out "$u/finite"
+"$lyr" build .x/bench/workloads/finite.lyr --out "$u/finite"
 lib=$PWD/lyren/std
 cd "$u"
 cat > flip.lyr <<'LYR'
@@ -130,7 +130,7 @@ sed -n '/^let {pub} sign :=/,/^$/p; /^let {pub} turned :/,/^$/p' \
 echo 'let main := | () -> (turned negative, turned positive)' >> sign.lyr
 
 prepare_tree() {
-  "$lyr" check --dialect full "$1.lyr"
+  "$lyr" check "$1.lyr"
   printf I | cat - "$1.lyr" | "$t/lsp_parse" > tree
   printf C | cat - tree | "$t/lsp_check" > checked
   printf C | cat - checked tree | "$t/lsp_settle" > verdict
@@ -142,7 +142,7 @@ observe_table() {
   printf E | cat - checked tree | "$t/lsp_settle" > solved
   printf L | cat - tree solved | "$t/next_run" | "$t/next_observe" > actual
   grep -Fx "entries 0 body - drops - value ($2)" actual
-  test "$("$lyr" exec --dialect full --native "$1.lyr")" = "value ($2)"
+  test "$("$lyr" exec --native "$1.lyr")" = "value ($2)"
   cp "$1.model" points.lyr
   shift 2
   for equation in "$@"; do
@@ -298,7 +298,7 @@ fold_example() {
   printf E | cat - checked tree | "$t/lsp_settle" > solved
   printf L | cat - tree solved | "$t/next_run" | "$t/next_observe" > actual
   grep -Fx "entries 0 body - drops - value ($tuple)" actual
-  test "$("$lyr" exec --dialect full --native fold.lyr)" = "value ($tuple)"
+  test "$("$lyr" exec --native fold.lyr)" = "value ($tuple)"
 }
 for seed in false true; do
   for off in false true; do

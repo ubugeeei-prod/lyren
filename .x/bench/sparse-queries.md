@@ -1,6 +1,6 @@
 # Sparse bit vector queries
 
-[Set API](../../lyren/std/succinct.md#sparse-sets) · [Source](sparse_queries.lyr) · [Dense comparison](succinct-indexes.md)
+[Set API](../../lyren/std/succinct.md#sparse-sets) · [Source](workloads/sparse_queries.lyr) · [Dense comparison](succinct-indexes.md)
 
 ## Reproduce
 
@@ -12,7 +12,7 @@ printing are outside the timed intervals.
 set -e
 lyr=$(cat .work/boot-path)
 work=$(mktemp -d .work/sparse-queries.XXXXXXXX)
-"$lyr" build --dialect full --memory 64 .x/bench/sparse_queries.lyr --out "$work/run"
+"$lyr" build --memory 64 .x/bench/workloads/sparse_queries.lyr --out "$work/run"
 awk '$1 == "|" && $4 ~ /^[0-9]+$/ { print $2, $4 }' .x/bench/sparse-queries.md > "$work/checks"
 for i in {1..42}; do
   "$work/run" > "$work/sample-$i"

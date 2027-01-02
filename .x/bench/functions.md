@@ -87,7 +87,7 @@ cost 8,452 word stores even for a single declaration.
 
 Callgrind 3.19 counted x86-64 Linux instructions in Docker on an Apple M5 Max.
 The same compiler built `59327b8db` with and without the two clears. The first
-four requests came from cold `lyr build --dialect full` runs. The last two
+four requests came from cold `lyr build` runs. The last two
 were the parser images of `let main := | () -> 42` followed by a newline
 and of an empty source. The latter skips the walk. Three serial pairs with
 alternating order gave identical counts per version, and exit status and both
@@ -112,7 +112,7 @@ Only parentheses around a single child require another step.
 Callgrind 3.19 counted instructions on x86-64 Linux in Docker on an Apple M5 Max.
 The same compiler built both filters from `107eb1640` with and without this
 change. The first nine pairs of requests came from cold builds with
-`lyr build --dialect full`. The rest used the parser image for collection.
+`lyr build`. The rest used the parser image for collection.
 For these last ten inputs the generator read `V` for the cycle and `P` with
 16 MiB for the [programs](../../tests/compiler/program/replay.lyr) and
 `let main := | () -> 42`. Each count was the same in three serial pairs with
@@ -159,7 +159,7 @@ starts at the end so it cannot overwrite any bytes still to be read.
 
 Callgrind 3.19 counted instructions on x86-64 Linux in Docker on an Apple M5 Max.
 The same compiler built `66ce87a8b` with and without this change. The first
-nine requests came from cold `lyr build --dialect full` runs. The next
+nine requests came from cold `lyr build` runs. The next
 eight and the function `let main := | () -> 42` used `P` with 16 MiB, as in the
 [program replay](../../tests/compiler/program/replay.lyr). The cycle used `V`.
 Each count was the same in three serial pairs with alternating order. Exit

@@ -8,7 +8,7 @@ operand advances a `u32` counter, resetting it to zero after 255.
 
 Run this optional check from the repository root in Bash after
 [boot](../../../.x/setup.md) on Apple silicon. It reads the local tool path
-and writes a full dialect package in a private directory under `.work`.
+and writes a Lyren package in a private directory under `.work`.
 Sixteen rows at a time fit the evaluator's step budget. A single run of
 all rows can stop with N36, which leaves the result undecided.
 
@@ -51,7 +51,7 @@ PROGRAM
     cat "$dir/body" > "$dir/main.lyr"
     printf '  | () -> check_sum %s\n' "$1" >> "$dir/main.lyr"
     for mode in interpret native; do
-      if ! result=$("$lyr" exec --dialect full "--$mode" "$dir/main.lyr"); then
+      if ! result=$("$lyr" exec "--$mode" "$dir/main.lyr"); then
         echo "$mode stopped for $1" >&2
         exit 1
       fi

@@ -18,7 +18,7 @@ The [tests](../../tests/compiler/coda/graph/modules/field_words.coda) include
 a store one byte into a word, where rounding changes the address.
 
 On an M2 Max with macOS 26.6.2, take the input of `optimize` from
-`lyr build --dialect full .x/bench/awfy/nbody.lyr` at `236a9ceed`. Run
+`lyr build .x/bench/awfy/nbody.lyr` at `236a9ceed`. Run
 the same `wide bare lanes` request with both optimizers, lower both results
 with the original `aarch64_macos` and link with `cc`. Run with
 [request.json](awfy/request.json) under `/usr/bin/time -l`. After one warm
@@ -38,7 +38,7 @@ took 0.07% fewer instructions for NBody and 0.21% more for Bounce.
 
 ## Tests of tests · 2026-12-28
 
-On an Apple silicon Mac, built by `lyr build --dialect full` with the tools of one boot and two
+On an Apple silicon Mac, built by `lyr build` with the tools of one boot and two
 optimizers: the one of `50381946c4`, and the same with the row of
 [`shorter`](../../coda/graph/shorter.md) for `t = 1`, where t is itself a comparison. The
 millions of instructions are the least of 5 runs of [Are We Fast Yet](awfy/README.md):
@@ -98,7 +98,7 @@ counts in the program, since no processor of this kind was at hand to measure ti
 
 [gather](../../coda/graph/checks.md#words-that-a-program-writes-byte-by-byte) now writes the
 two halves of a word of 64 bits with one store. On a virtual machine with Linux x86-64, each
-program of [Are We Fast Yet](awfy/README.md) was built by `lyr build --dialect full` with the
+program of [Are We Fast Yet](awfy/README.md) was built by `lyr build` with the
 tools of `3abd9f64f7` and with the same ones after this change. `valgrind` counted 687.0
 million instructions for `cd` before and 3.68 % fewer after. The other eleven programs have
 the same counts as before, and all twelve print the same.
@@ -117,7 +117,7 @@ A copy of the same program differed by 0.5 % in 141 pairs.
 ## Tagged lists and disjoint sets
 
 On 2026-12-31, replay the Coda inputs of the [12 programs](awfy/README.md)
-and [components](components.lyr) captured at `10cb414df3` on an M4 Max.
+and [components](workloads/components.lyr) captured at `10cb414df3` on an M4 Max.
 The latter has an explicit discard on `vec.push` in this checkout.
 Compare the optimizer and lowerer at `1306ef2615` with both changed.
 Use `wide bare lanes aarch64`, verify each result, lower with
@@ -138,7 +138,7 @@ Ignore an incomplete edge. For a short check run
 
 ```bash
 lyr=$(cat .work/boot-path)
-"$lyr" build --dialect full .x/bench/components.lyr
+"$lyr" build .x/bench/workloads/components.lyr
 printf '\0\0\1\0\1\0\2\0' | .work/next/components
 ```
 

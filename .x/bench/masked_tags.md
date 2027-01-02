@@ -13,8 +13,8 @@ directories for the two builds.
 
 ```bash
 for input in neon predictable; do
-  "$L" build --dialect full "$input.lyr" --out "$input.arm"
-  "$L" build --dialect full --target x64_linux "$input.lyr" --out "$input.x64"
+  "$L" build "$input.lyr" --out "$input.arm"
+  "$L" build --target x64_linux "$input.lyr" --out "$input.x64"
   objdump -d "$input.arm" > "$input.arm.s"
   objdump -d "$input.x64" > "$input.x64.s"
 done

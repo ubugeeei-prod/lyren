@@ -12,7 +12,7 @@ checked, on an emulated processor, and no time.
 
 | Program | Input of the training run | Input of the comparison | Static | Trained | Median of pairs |
 | --- | --- | --- | ---: | ---: | ---: |
-| [json_lines](../json_lines.lyr) | 4,000 lines, 5 % without counters | 60,000 other lines of the same kind | 48 ms | 45 ms | 0.931 |
+| [json_lines](../workloads/json_lines.lyr) | 4,000 lines, 5 % without counters | 60,000 other lines of the same kind | 48 ms | 45 ms | 0.931 |
 | json_lines | the same | 900,000 lines, 95 % without counters | 92 ms | 87 ms | 0.946 |
 | [branches](branches.lyr) | `5 1` | `5 2` | 182 ms | 181 ms | 0.991 |
 | branches | `5 1` | `95 2` | 191 ms | 190 ms | 0.999 |
@@ -55,10 +55,10 @@ these pairs. Nothing says yet why an arm moved
 ([#10370](https://github.com/lyren-lang/lyren/issues/10370)).
 
 ```sh
-lyr build --dialect full .x/bench/training/branches.lyr --out static
-lyr build --dialect full --train .x/bench/training/branches.lyr --out counting
+lyr build .x/bench/training/branches.lyr --out static
+lyr build --train .x/bench/training/branches.lyr --out counting
 ./counting 5 1 2> run.counts
-lyr build --dialect full --trained run.counts .x/bench/training/branches.lyr --out trained
+lyr build --trained run.counts .x/bench/training/branches.lyr --out trained
 time ./static 5 2
 time ./trained 5 2
 ```

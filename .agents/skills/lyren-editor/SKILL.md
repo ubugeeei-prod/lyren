@@ -14,7 +14,7 @@ Rebuild the CLI after editing a packed tool. Check both formatting passes.
 
 After [bootstrapping the workspace](../lyren-workspace/SKILL.md), run this
 in Bash on macOS or Linux. The [sample](../../../tests/compiler/fmt/) uses
-S0 by default. Select the full dialect on both passes for `sample.out`.
+S0 by default. Format a standalone copy twice for `sample.out`.
 Each comparison should succeed silently. If one fails, inspect the first
 difference against the fixture for that dialect.
 
@@ -22,21 +22,22 @@ difference against the fixture for that dialect.
 (
 set -eu
 lyr=$(cat .work/boot-path)
-work=$(mktemp -d .work/fmt.XXXXXX)
+work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 "$lyr" fmt tests/compiler/fmt/sample.in > "$work/default.lyr"
 cmp "$work/default.lyr" tests/compiler/fmt/sample.s0
 "$lyr" fmt --dialect s0 "$work/default.lyr" > "$work/again.lyr"
 cmp "$work/default.lyr" "$work/again.lyr"
-"$lyr" fmt --dialect full tests/compiler/fmt/sample.in > "$work/once.lyr"
+cp tests/compiler/fmt/sample.in "$work/input.lyr"
+"$lyr" fmt "$work/input.lyr" > "$work/once.lyr"
 cmp "$work/once.lyr" tests/compiler/fmt/sample.out
-"$lyr" fmt --dialect full "$work/once.lyr" > "$work/twice.lyr"
+"$lyr" fmt "$work/once.lyr" > "$work/twice.lyr"
 cmp "$work/once.lyr" "$work/twice.lyr"
 )
 ```
 
-- The package of a file names its dialect. `--dialect full` or `--dialect s0`
-  before the path goes before that. `fmt --blocks` turns the
+- The formatter uses Lyren by default. Use `--dialect s0` before the path
+  to format a loose bootstrap file. `fmt --blocks` turns the
   sequences of S0 into [blocks](../../../lyren/fmt/blocks.md) and stands in the
   same place. `fmt --write FILE...` lays files out in place, `fmt --check
   FILE...` names those that would change. Without a FILE they take the whole

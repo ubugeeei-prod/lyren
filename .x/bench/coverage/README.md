@@ -27,7 +27,7 @@ bootstrapped compiler `boot`):
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" exec --dialect full .x/bench/coverage/compare.lyr -- \
+"$lyr" exec .x/bench/coverage/compare.lyr -- \
   OLD boot .work/bench-coverage --cpu 6 --pairs 15
 ```
 

@@ -27,7 +27,7 @@ Run the [setup](poll.md#prepare-the-example) first; this example uses a `data:` 
 
 ```bash
 input=tests/compiler/wasm/poll/imports.lyr
-"$lyr" build --dialect full --wasm-poll --js "$input" --out "$out/named.wasm"
+"$lyr" build --wasm-poll --js "$input" --out "$out/named.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -81,7 +81,7 @@ when a method has no explicit receiver type. A custom host built with
 [frames.lyr](../../../tests/compiler/wasm/poll/frames.lyr) awaits `elapsed 0.5` twice, passing each `f64` timestamp and `f32` weight to `blend`:
 
 ```bash
-"$lyr" build --dialect full --wasm-poll --js tests/compiler/wasm/poll/frames.lyr --out "$out/frames.wasm"
+"$lyr" build --wasm-poll --js tests/compiler/wasm/poll/frames.lyr --out "$out/frames.wasm"
 ```
 
 ```js
@@ -111,7 +111,7 @@ let exchange :
 `bytes` (including a `vec u8` view) may appear at any input position and always owns a fresh `ArrayBuffer` (even in Worker builds), usable directly as a `fetch` `body` ([types.mts](../../../tests/compiler/wasm/poll/types.mts)). To receive bytes, add a final `mut (vec u8)` (guest-owned across suspension), include `alloc` and `state` with `async` and one host effect, and return `result u32 u32`. Binary replies/stream chunks accept same-origin `Uint8Array`s (subarrays send only their view); other typed arrays and `DataView` are rejected.
 
 ```bash
-"$lyr" build --dialect full --wasm-poll --js tests/compiler/wasm/poll/binary.lyr --out "$out/binary.wasm"
+"$lyr" build --wasm-poll --js tests/compiler/wasm/poll/binary.lyr --out "$out/binary.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -139,7 +139,7 @@ let read_chunk : () -> result string u32 / async, net
 Consume each `(future (read_chunk ())).await` before requesting the next; `""` marks EOF. After [setup](poll.md#prepare-the-example):
 
 ```bash
-"$lyr" build --dialect full --wasm-poll --js tests/compiler/wasm/poll/stream.lyr --out "$out/stream.wasm"
+"$lyr" build --wasm-poll --js tests/compiler/wasm/poll/stream.lyr --out "$out/stream.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -169,7 +169,7 @@ Process each appended chunk, then `vec.truncate 0 data` to reuse the buffer (`ok
 
 ```bash
 bytes=tests/compiler/wasm/poll/byte_stream.lyr
-"$lyr" build --dialect full --wasm-poll --js "$bytes" --out "$out/byteStream.wasm"
+"$lyr" build --wasm-poll --js "$bytes" --out "$out/byteStream.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -207,7 +207,7 @@ let finish : () -> result () u32 / async, io
 ```
 
 ```bash
-"$lyr" build --dialect full --wasm-poll --js tests/compiler/wasm/poll/write.lyr --out "$out/write.wasm"
+"$lyr" build --wasm-poll --js tests/compiler/wasm/poll/write.lyr --out "$out/write.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -268,8 +268,8 @@ Building without `--js` (optionally with `--types`) emits identical Wasm (`cmp "
 
 ```bash
 input=tests/compiler/wasm/poll/imports.lyr
-"$lyr" build --dialect full --wasm-poll "$input" --out "$out/namedOnly.wasm"
-"$lyr" build --dialect full --wasm-poll --types "$input" --out "$out/bareImports.wasm"
+"$lyr" build --wasm-poll "$input" --out "$out/namedOnly.wasm"
+"$lyr" build --wasm-poll --types "$input" --out "$out/bareImports.wasm"
 cmp "$out/namedOnly.wasm" "$out/bareImports.wasm"
 cp tests/compiler/wasm/poll/join_host.mts "$out/"
 (

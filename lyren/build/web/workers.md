@@ -16,7 +16,7 @@ after the joins, whichever writer went first.
 
 ```bash
 tasks=tests/compiler/wasm/poll/workers.lyr
-"$lyr" build --dialect full --wasm-poll --workers --js "$tasks" \
+"$lyr" build --wasm-poll --workers --js "$tasks" \
   --out "$out/parallel.wasm"
 (
   cd "$out"
@@ -115,7 +115,7 @@ program can read them in a different order.
 
 ```bash
 tasks=tests/compiler/wasm/poll/task_labels.lyr
-"$lyr" build --dialect full --wasm-poll --workers --js "$tasks" \
+"$lyr" build --wasm-poll --workers --js "$tasks" \
   --out "$out/labels.wasm"
 (
   cd "$out"
@@ -196,9 +196,9 @@ bindings or any shared memory. It expects a program without timers.
 
 ```bash
 tasks=tests/compiler/wasm/poll/workers.lyr
-"$lyr" build --dialect full --wasm-poll --workers "$tasks" \
+"$lyr" build --wasm-poll --workers "$tasks" \
   --out "$out/manual.wasm"
-"$lyr" build --dialect full --wasm-poll --workers --types "$tasks" \
+"$lyr" build --wasm-poll --workers --types "$tasks" \
   --out "$out/typed.wasm"
 (
   cd "$out"

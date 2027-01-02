@@ -57,7 +57,7 @@ The 3 equivalent changes (`r < k` ↔ `r + 1 ≤ k`, `a ≤ b` ↔ `a < b + 1`) 
 
 ## [4074](https://github.com/lyren-lang/lyren/issues/4074) · Timing of corrective feedback
 
-[phases.lyr](phases.lyr) (full dialect, input `I` immediate / `D` deferred) checks 4 bit-triple proposals (0: id, 1: swap 0-1, 2: swap 1-2, 3: outer swap correction) against a reversal table (8 checks + 8 replays each). `I` runs `0313` (10 distinct witnesses); `D` runs `0123` (16 witnesses, including those 10); both have 0 misses.
+[phases.lyr](phases.lyr) (input `I` immediate / `D` deferred) checks 4 bit-triple proposals (0: id, 1: swap 0-1, 2: swap 1-2, 3: outer swap correction) against a reversal table (8 checks + 8 replays each). `I` runs `0313` (10 distinct witnesses); `D` runs `0123` (16 witnesses, including those 10); both have 0 misses.
 
 Run `-- 4073 4074` (or `-- 4074` using saved cases) to verify saved witnesses analytically (e.g., relaxed `quotient_most` admits `floor(n / k) + 1`). Replacing `r ≤ k` with `r < k + quotient n 8` eliminates `n = 0, k = 1, r = 1` but leaves 8 passing witnesses at `n = 8`; the 3 equivalent successor forms reject all 223 saved answers.
 
@@ -65,18 +65,18 @@ Run `-- 4073 4074` (or `-- 4074` using saved cases) to verify saved witnesses an
 
 [rotation.lyr](rotation.lyr) proves 1-turn triple rotation; [run/rotations.lyr](run/rotations.lyr) extends it to 2–5 turns (trying 1 turn too few -> `E38`, then retrying). Restarting from seed takes 19 dependent checker calls; resuming keeps checked source and saves `1+2+3+4 = 10` calls (9 total), producing byte-identical outputs (`1P` is also checked separately outside both budgets).
 
-[turns.lyr](turns.lyr) (full dialect) emits proof (`P`) and executable (`E`); invalid inputs (`0E`, `6P`, `1X`, `2`) exit 1 with empty stdout and `lyr: The tool stopped early.` on stderr. Inspect a candidate via:
+[turns.lyr](turns.lyr) emits proof (`P`) and executable (`E`); invalid inputs (`0E`, `6P`, `1X`, `2`) exit 1 with empty stdout and `lyr: The tool stopped early.` on stderr. Inspect a candidate via:
 
 ```sh
 lyr=$(cat .work/boot-path)
-printf 3P | "$lyr" exec --dialect full --native tests/experiments/turns.lyr
+printf 3P | "$lyr" exec --native tests/experiments/turns.lyr
 ```
 
 [split.lyr](split.lyr) checks each executable and `vec.rotate 2` against [Ch. 46](../../lyren/.x/spec/46-library-laws.md#items-in-place) on all 8 bit triples + `(2, 5, 7)`: 1/3/4 turns miss 7 cases, 2/5 turns match all 9; evaluator and native agree.
 
 ## [4076](https://github.com/lyren-lang/lyren/issues/4076) · Costs of a sum of facts
 
-[facts.lyr](facts.lyr) (full dialect) emits little-endian frames (e.g. `16DT` = rule-2 sum of 16 distinct `xᵢ ≤ 1`, tight bound; inspect with `printf 16DT | "$lyr" exec --dialect full --native tests/experiments/facts.lyr | od -tx1`). Both replays accept 13, 14, and 16 inputs. `history` builds the `17dec0c9f` adapter ([kernel.md](../../tono/kernel.md#what-the-kernel-lacks)), which checks 13 and hits `E39` at 14/16 (current adapter checks all 3; 1 node cited 16× passes both; bound 15 fails replays `51` and kernel `E37`).
+[facts.lyr](facts.lyr) emits little-endian frames (e.g. `16DT` = rule-2 sum of 16 distinct `xᵢ ≤ 1`, tight bound; inspect with `printf 16DT | "$lyr" exec --native tests/experiments/facts.lyr | od -tx1`). Both replays accept 13, 14, and 16 inputs. `history` builds the `17dec0c9f` adapter ([kernel.md](../../tono/kernel.md#what-the-kernel-lacks)), which checks 13 and hits `E39` at 14/16 (current adapter checks all 3; 1 node cited 16× passes both; bound 15 fails replays `51` and kernel `E37`).
 
 [terms.lyr](terms.lyr) emits proof bodies for `n * x ≤ k` given `x ≤ 1` (`NNKK{E|S|R}`, e.g. `0807S`; [run/costs.lyr](run/costs.lyr) checks that bad `0808X`/`0808` exit 1 with `lyr: The tool stopped early.`): `E` repeated addition, `S` checked doubling lemma, `R` [reflection](reflect.lyr) on `n ≤ k` (all kernel-checked).
 
@@ -137,7 +137,7 @@ Run `-- 4078`. Sends [handwritten frames](facts.lyr) to [Tono](../../tono/README
 
 Mode `S` sends all 512 disjunctions to Tono under signature version 10 with only [rule 13](../../tono/bounds.md#rule-13) and 2 steps: 252 prove without a weight, 114 prove with a weight, and 146 remain open (refuted at `x = m`). Mode `Q` tests explicit weights (`0`, too small, too large, boundary gap) through both replays and the kernel adapter. The [Lyren prover](../../lyren/prove/README.md) still requests version 9.
 
-- **Result-type refinements** ([run/refinements.lyr](run/refinements.lyr)): checks 512 full-dialect programs returning `n` if `n < 100` else `9` under `x < m` ∨ `k ≤ w*x` (decided by `k ≤ w*m`): 366 succeed, 7 error `N30` (`w = m = 0`, `k > 0`), and 139 warn `N31` ([open](../../lyren/prove/README.md#answers); 90 valid at `9`, 49 fail at `9` too with `w = 0`, first diagnostic on `n`). Replacing the first return with `m` on all 146 gaps yields `N30` (compare `C252-n.lyr` and `C252-2.lyr`).
+- **Result-type refinements** ([run/refinements.lyr](run/refinements.lyr)): checks 512 Lyren programs returning `n` if `n < 100` else `9` under `x < m` ∨ `k ≤ w*x` (decided by `k ≤ w*m`): 366 succeed, 7 error `N30` (`w = m = 0`, `k > 0`), and 139 warn `N31` ([open](../../lyren/prove/README.md#answers); 90 valid at `9`, 49 fail at `9` too with `w = 0`, first diagnostic on `n`). Replacing the first return with `m` on all 146 gaps yields `N30` (compare `C252-n.lyr` and `C252-2.lyr`).
 
 ## [8200](https://github.com/lyren-lang/lyren/issues/8200) · Goals for agents
 

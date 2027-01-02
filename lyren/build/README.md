@@ -145,7 +145,7 @@ Build on [Linux x86-64](../../.x/checks.md) or
 and keep `workspace-tools` beside it (not an ordinary S0 binary). At repo root, `./x`
 lists tasks and `./x check` runs the check group (`--explain` prints direct deps;
 `--dry-run` prints tab-separated rows). [x.sh](../../x.sh) forwards builds; plans/tasks
-use [tasks.lyr](../../.x/tasks.lyr) ([built on demand](../../.x/tasks.sh)); live builds
+use [tasks.lyr](../../.x/display/launcher/tasks.lyr) ([built on demand](../../.x/tasks.sh)); live builds
 use [display/main.lyr](../../.x/display/main.lyr) with private `--x-build` (writes binary
 count to `.work/x.log`, or counts `plan` rows under `LYREN` override).
 

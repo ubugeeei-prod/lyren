@@ -1,6 +1,6 @@
 # UTF-8 and UTF-16 transcoding
 
-[Benchmarks](README.md) · [Source](utf_transcode.lyr) · [API](../../lyren/std/utf16.md) · [Position queries](succinct-indexes.md#utf-16-positions)
+[Benchmarks](README.md) · [Source](workloads/utf_transcode.lyr) · [API](../../lyren/std/utf16.md) · [Position queries](succinct-indexes.md#utf-16-positions)
 
 Each row measures 64 conversions, including allocation. Encoding starts
 from valid UTF-8 text and produces a UTF-16 packet without a mark.
@@ -26,12 +26,12 @@ lyr=$(cat .work/boot-path)
 work=$(mktemp -d "$PWD/.work/utf-bench.XXXXXXXX")
 mkdir -p "$work/base/.x/bench"
 git archive 756ef3998d .config.lyr lyren/std | tar -x -C "$work/base"
-cp .x/bench/utf_transcode.lyr "$work/base/.x/bench/"
+cp .x/bench/workloads/utf_transcode.lyr "$work/base/.x/bench/"
 (
   cd "$work/base"
-  "$lyr" build --dialect full --memory 128 .x/bench/utf_transcode.lyr --out "$work/old"
+  "$lyr" build --memory 128 .x/bench/workloads/utf_transcode.lyr --out "$work/old"
 )
-"$lyr" build --dialect full --memory 128 .x/bench/utf_transcode.lyr --out "$work/new"
+"$lyr" build --memory 128 .x/bench/workloads/utf_transcode.lyr --out "$work/new"
 awk '$1 == "|" && $4 ~ /^[0-9]+$/ { print $2, $4 }' .x/bench/utf-transcode.md > "$work/checks"
 for i in {0..83}; do
   order="old new"

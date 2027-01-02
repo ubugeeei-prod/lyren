@@ -242,7 +242,7 @@ and `type` by their complete spelling, without allocating keywords per
 file. A short row and a missing name slot return different operations to
 the adapter. The [edge reader](../../.x/lint/core/edges.lyr) walks the
 resulting calls and checks for cycles. Run
-`lyr exec --dialect full .x/lint/core/check_declarations.lyr` for both
+`lyr exec .x/lint/core/check_declarations.lyr` for both
 failures, the positions of the rows and reuse of the same storage.
 
 The rule holds for every source. The [prefix table](../../.x/lint/core/paths.lyr)
@@ -305,7 +305,7 @@ a name. The check works on tokens and cannot infer intent from a type.
   component, `spec.lyr`, `*_spec.lyr`, `.x/` test programs named `check_*.lyr`,
   `qy/error/cases/` and `site/guide/examples/`. L10 still checks these sources.
 
-Run `lyr exec --dialect full .x/lint/core/check_conditions.lyr` to replay
+Run `lyr exec .x/lint/core/check_conditions.lyr` to replay
 [token and path boundaries](../../.x/lint/core/check_conditions.lyr).
 Inspect one file through the same rule with its repository path.
 

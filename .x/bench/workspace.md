@@ -1,6 +1,6 @@
 # Real workspace scale probe
 
-[workspace.lyr](workspace.lyr) (full dialect; other probes here use S0) emits a deterministic portable ASCII cpio archive whose root selects S0 for the original packages on stdout for one decimal member count `10..1000` followed by LF and EOF (leading zeros, extra bytes or out-of-range counts exit 1 with empty stdout). [large.lyr](../../tests/compiler/workspace/large.lyr) tests the extra-byte JSON error, 1,000-member archive, and 250-member lint cache.
+[workspace.lyr](workloads/workspace.lyr) emits a deterministic portable ASCII cpio archive whose root selects S0 for the original packages on stdout for one decimal member count `10..1000` followed by LF and EOF (leading zeros, extra bytes or out-of-range counts exit 1 with empty stdout). [large.lyr](../../tests/compiler/workspace/large.lyr) tests the extra-byte JSON error, 1,000-member archive, and 250-member lint cache.
 
 Each package has `.config.lyr` and one source: `app` depends on `left` and `right`, both importing from `shared`; the remaining `N - 4` libraries (`a00`..`j95` at 1,000) are grouped by 100 (`a` lists `a00`..`a99`, root lists groups plus the first 4). The CLI evaluates every config but plans only 4 sources (unlike [scale.md](scale.md)).
 
@@ -14,7 +14,7 @@ Entries batch in ≥4096-byte flushes (no padding; trailer flushes remainder). V
 set -euo pipefail
 lyr=$(cat .work/boot-path)
 for n in 104 105 250 1000; do
-  printf '%s\n' "$n" | "$lyr" exec --dialect full .x/bench/workspace.lyr | cksum
+  printf '%s\n' "$n" | "$lyr" exec .x/bench/workloads/workspace.lyr | cksum
 done | cmp - <(printf '%s\n' \
   '3342641733 43675' '461113638 44268' '1561463307 103613' '2921543416 410908')
 ```
@@ -24,11 +24,11 @@ done | cmp - <(printf '%s\n' \
 In zsh at repo root with packed `lyr` on `PATH` (use a fresh `d=$(mktemp -d)` outside the workspace per size `n` in 10, 100, 1000):
 
 ```zsh
-probe=.x/bench/workspace.lyr
-lyr check --dialect full "$probe" && lyr lint "$probe"
+probe=.x/bench/workloads/workspace.lyr
+lyr check "$probe" && lyr lint "$probe"
 n=10; d=$(mktemp -d); mkdir "$d/tree"
-printf '%s\n' "$n" | lyr exec --dialect full "$probe" > "$d/input.cpio"
-printf '%s\n' "$n" | lyr --ai exec --dialect full "$probe" -- --ai | cmp - "$d/input.cpio"
+printf '%s\n' "$n" | lyr exec "$probe" > "$d/input.cpio"
+printf '%s\n' "$n" | lyr --ai exec "$probe" -- --ai | cmp - "$d/input.cpio"
 ```
 
 The first `--ai` formats driver errors as JSON; the [native program](../../lyren/build/commands.md#native-programs) needs `-- --ai` for JSON on bad counts (reproducing [diagnostics.lyr](../../lyren/build/diagnostics.lyr)). Verify status 1, empty stdout and exact error text for `'9\n'`, `'1001\n'`, `'010\n'`, `'10'`, `'10\nx'` (plain: `lyr: The tool stopped early.`; JSON: `{"severity":"error","code":"CLI","message":"The tool stopped early.","hint":"Run lyr --help for command usage."}`).

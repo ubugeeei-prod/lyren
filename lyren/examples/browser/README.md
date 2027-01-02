@@ -109,20 +109,18 @@ state unchanged. Trace reports the reason. See [the tour](fixtures/tour.txt).
 
 ## Ferry booking desk
 
-[crossings.lyr](crossings.lyr) uses the full dialect. Two sailing variants
+[crossings.lyr](booking/crossings.lyr) describes two sailing variants. They
 supply the route, departure, duration, fare and page letters. The schedule,
 booking desk and boarding pass borrow the same voyage record. Its executable
 writes five book records to stdout. The renderer reads them through the same
-parser as Harbor. The workspace defaults to S0, so select the
-[full dialect](../../build/commands.md#dialects) for the producer. Its import
-brings in the host library. From the [scratch directory](#assemble-and-run),
+parser as Harbor. The booking program imports the host library. From the [scratch directory](#assemble-and-run),
 build it beside the browser with the packed driver.
 
 ```bash
 (
   cd "$root" || exit 1
   lyr=$(cat .work/boot-path)
-  "$lyr" build --dialect full --memory 256 lyren/examples/browser/crossings.lyr \
+  "$lyr" build --memory 256 lyren/examples/browser/booking/crossings.lyr \
     --out "$work/crossings"
 )
 ```

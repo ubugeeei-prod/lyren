@@ -156,7 +156,7 @@ Run these separately to fit the default checker budget (covers `u32` streaming c
 
 ```bash
 for t in coordinates width padding literals tokens heads rows edges paths policy places; do
-  "$lyr" exec --dialect full ".x/lint/core/check_${t}.lyr"
+  "$lyr" exec ".x/lint/core/check_${t}.lyr"
 done
 ```
 

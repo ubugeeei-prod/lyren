@@ -1,6 +1,6 @@
 # SQLite
 
-`//std/sqlite` is a package of the full dialect. [sqlite.lyr](sqlite.lyr) builds
+`//std/sqlite` is a Lyren package. [sqlite.lyr](sqlite.lyr) builds
 statements with separate bindings. The [in-memory engine](#in-memory-engine) runs a
 SQLite subset entirely in Lyren. It can [export a SQLite file](#sqlite-files).
 
@@ -14,7 +14,7 @@ in-memory database. SQLite 3.37 or later is required for STRICT tables.
 
 ## In-memory engine
 
-Save this as `example.lyr` and run `lyr exec --dialect full example.lyr`. The
+Save this as `example.lyr` and run `lyr exec example.lyr`. The
 answer is `value ok 1`.
 
 ~~~lyren
@@ -488,7 +488,7 @@ endpoints. It runs the cases first without and then with an index on `n`.
 
 ~~~sh
 sql=lyren/std/sqlite
-"$(cat .work/boot-path)" build --dialect full "$sql/growth_bench.lyr" --out .work/growth
+"$(cat .work/boot-path)" build "$sql/growth_bench.lyr" --out .work/growth
 .work/growth
 ~~~
 

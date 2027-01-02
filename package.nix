@@ -81,7 +81,7 @@ stdenvNoCC.mkDerivation {
     (
       cd "$TMPDIR/example"
       printf 'the frame has 300 bytes\nthe packet is too short\nvalue ()\n' > expected
-      "$out/bin/lyr" exec --dialect full --interpret frames.lyr > interpreted
+      "$out/bin/lyr" exec --interpret frames.lyr > interpreted
       cmp expected interpreted
       echo 'let x := 5' > unit.lyr
       "$out/bin/lyr" check --dialect s0 unit.lyr
@@ -89,7 +89,7 @@ stdenvNoCC.mkDerivation {
       HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/home/.config" \
         "$out/bin/lyr" editor list > editors
       grep -Eq '^neovim +yes ' editors
-      "$out/bin/lyr" build --dialect full frames.lyr --out frames
+      "$out/bin/lyr" build frames.lyr --out frames
       ./frames > compiled
       cmp expected compiled
     )

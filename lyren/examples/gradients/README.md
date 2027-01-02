@@ -11,7 +11,7 @@ No boot builds the filters for derivatives yet, so put them
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" run --dialect full lyren/examples/gradients/cool.lyr
+"$lyr" run lyren/examples/gradients/cool.lyr
 ```
 
 ## [cool](cool.lyr): what nine readings say
@@ -22,8 +22,9 @@ A cup of tea cools towards the warmth of the room. Three numbers describe the cu
 ```lyren
 let misses_grad :
   mut (slice u8) -> slice f64 -> f64 -> f64 -> f64 ->
-    (f64, f64, f64, f64) / fail bounds, state :=
-  grad.reverse (| _ seen warm rate room -> (misses 9 seen warm rate room 0, 0, 0, 0))
+    (f64, f64, f64, f64) / fail bounds, state := grad.reverse (
+      | _ seen warm rate room -> (misses 9 seen warm rate room 0, 0, 0, 0)
+    )
 ```
 
 ```text
@@ -42,9 +43,7 @@ What each of the 200 pushes does to the price at the end is
 ```lyren
 let flight_grad :
   mut (slice u8) -> slice f64 -> mut (slice f64) -> f64 / fail bounds, state :=
-  grad.reverse (
-    | _ push _ -> flight steps push 0 0 0 0 0
-  )
+  grad.reverse (| _ push _ -> flight steps push 0 0 0 0 0)
 ```
 
 ```text

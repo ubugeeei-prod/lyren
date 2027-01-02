@@ -1,9 +1,8 @@
 # Formatters
 
-`lyr fmt FILE` formats source to stdout without modifying `FILE`. Separate formatters
-exist for S0 and the full dialect; dialect comes from the [file's
-package](../build/commands.md#dialects) or `--dialect full` / `--dialect s0` before `FILE`,
-never from file contents. `lyr fmt --blocks FILE` formats S0 sequences as
+`lyr fmt FILE` formats source to stdout without modifying `FILE`. The formatter
+uses Lyren unless the [package](../build/commands.md#dialects) selects S0.
+Use `--dialect s0` before `FILE` for a loose bootstrap source. `lyr fmt --blocks FILE` formats S0 sequences as
 [blocks](blocks.md). [Markdown](markdown.md) files have their Lyren blocks formatted.
 
 - Misplaced options, missing files, or extra file arguments fail with an argument error;
@@ -201,8 +200,8 @@ ending each layout); the driver batches [raw texts](#programs-in-raw-texts) in g
   broken declaration counts as its local one, as after a first line without its `:=`,
   and keeps its bytes too. No rule below touches broken
   declarations, single-broken-declaration files, recovered bare expressions, or
-  `=`-style S0 declarations (S0 rev 7 valid as full dialect formats under `--dialect
-  full`).
+  `=`-style S0 declarations (the Lyren formatter also handles S0 revision 7
+  sources that use valid Lyren syntax).
 - **Limits.** Parser limits (`source`, `token`, `node`, `depth`, `repair`, `step`,
   `height`) abort with exit 1 and one message (`lyr: deep.lyr: Depth limit at byte 16`;
   a 524,288-byte source stops at byte 524,287). Layouts exceeding 524,287 bytes fail

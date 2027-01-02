@@ -52,10 +52,10 @@ Use the filters from the [last boot](../../../lyren/elaborate/README.md#run-the-
 ```bash
 set -eo pipefail
 lyr=${LYREN:-$(cat .work/boot-path)}; d=tests/compiler/defaults; tools=$(dirname "$lyr")/workspace-tools
-"$lyr" check --dialect full "$d/check.lyr"
+"$lyr" check "$d/check.lyr"
 for n in check controls observe request groups; do
   out=$n; [ "$n" = check ] && out=compare
-  "$lyr" build --dialect full "$d/$n.lyr" --out "$w/$out"
+  "$lyr" build "$d/$n.lyr" --out "$w/$out"
 done
 "$w/compare" < "$w/input" > "$w/rows" && cmp "$d/rows.txt" "$w/rows" && cmp "$d/pins.txt" "$w/pins"
 "$w/controls" "$w/compare"

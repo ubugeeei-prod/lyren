@@ -73,7 +73,7 @@ keeps, the link and the provider around it, and what its clauses capture.
 ### Two checks for resumption
 
 Save this unit as `.work/ask.lyr` in a booted checkout. From the root,
-run `"$(cat .work/boot-path)" exec --dialect full .work/ask.lyr`. Replace
+run `"$(cat .work/boot-path)" exec .work/ask.lyr`. Replace
 `k n` with `k n + 1` in the clause and run it again. The [evaluator](../interpret/README.md)
 prints `value 7` and `value 8` respectively. The explicit [dialect](../build/commands.md#dialects)
 keeps the workspace's S0 default from selecting the wrong parser.

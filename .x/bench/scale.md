@@ -1,11 +1,11 @@
 # Synthetic invalidation probe
 
-Run [the full Lyren probe](scale_full.lyr) with one decimal size and LF on
+Run [the invalidation probe](workloads/invalidation.lyr) with one decimal size and LF on
 standard input. It accepts 1000, 10000 or 100000, including leading zeros.
 From the workspace root with lyr on PATH, run this command.
 
 ```
-printf '10000\n' | lyr exec --dialect full .x/bench/scale_full.lyr
+printf '10000\n' | lyr exec .x/bench/workloads/invalidation.lyr
 ```
 
 Expected output
@@ -62,14 +62,14 @@ lyr=$(cat .work/boot-path)
 dir=$(mktemp -d .work/scale.XXXXXXXX)
 for n in 1000 10000 100000; do
   printf 'nodes=%s unchanged=0 leaf=1 shared=%s\n' "$n" "$n" > "$dir/want"
-  printf '00%s\n' "$n" | "$lyr" exec --dialect full .x/bench/scale_full.lyr > "$dir/got"
+  printf '00%s\n' "$n" | "$lyr" exec .x/bench/workloads/invalidation.lyr > "$dir/got"
   cmp "$dir/want" "$dir/got"
   printf '00%s\n' "$n" | "$lyr" exec --dialect s0 .x/bench/scale.lyr > "$dir/s0"
   cmp "$dir/s0" "$dir/got"
 done
 for bad in '' '1000' '1000\nx' '1001\n'; do
   status=0
-  printf '%b' "$bad" | "$lyr" exec --dialect full .x/bench/scale_full.lyr \
+  printf '%b' "$bad" | "$lyr" exec .x/bench/workloads/invalidation.lyr \
     > "$dir/got" 2> "$dir/err" || status=$?
   test "$status" = 1
   test ! -s "$dir/got"

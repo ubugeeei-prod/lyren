@@ -160,7 +160,7 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
 
 #### Generator, bootstrap, syntax, and S0 modules
 - [Growable vecs](../lyren/generate/vecs.md#runtime) keep 16 bytes beside
-  the header in generated programs. With `lyr build --dialect full --generator 16`,
+  the header in generated programs. With `lyr build --generator 16`,
   [inline_vecs](../tests/compiler/program/inline_vecs.lyr) reads 128,000 rows
   twice. Compare wider rows in the [SQLite benchmark](../lyren/std/sqlite/README.md)
   to measure the first move to a separate buffer.

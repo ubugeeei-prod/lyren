@@ -11,7 +11,7 @@ place a mark at the end of a block and just beyond it. In both cases
 the preceding letter must still be available for composition.
 
 Build each driver against `103b1a47da` and the change with the same
-packed compiler and `lyr build --dialect full`. Read one UTF-8 source
+packed compiler and `lyr build`. Read one UTF-8 source
 and an expected Boolean from stdin separated by NUL. Check the result
 of `text.is_nfc` or `text.is_nfd` on each iteration and print the count
 of successes. The inputs in the table are already in both forms.
@@ -45,7 +45,7 @@ lead at byte 63. A request for the second half of its pair must
 still return the byte where the scalar starts.
 
 Build against `808c9c462d` and the change with the same packed
-compiler and `lyr build --dialect full`. Use the warmups, 25 pairs,
+compiler and `lyr build`. Use the warmups, 25 pairs,
 process timing and paired changes above. Read the whole file as
 UTF-8 and sum 1,536 calls to `utf16.units`, or make 2,048 calls to
 `utf16.place_of` at the rounded-up half of the unit count. Sum

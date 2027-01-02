@@ -10,7 +10,7 @@ runs between escapes, DEL and non-UTF-8 bytes.
 ## Measurement on Apple M2 Max
 
 Build the same two Full drivers before and after the change against
-`fd7bf0e9a3` with one packed compiler and `lyr build --dialect full`.
+`fd7bf0e9a3` with one packed compiler and `lyr build`.
 Read the source, NUL and expected quoted spelling once from stdin.
 For the reference surround the bytes with double quotes, use named escapes
 for tab, LF, CR, quote and backslash, keep other printable ASCII and emit

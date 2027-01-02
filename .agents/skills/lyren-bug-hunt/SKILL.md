@@ -45,9 +45,9 @@ in any language there. A tool that stays in the repository is in Lyren.
    ```bash
    lyr=$(cat .work/boot-path)
    "$lyr" fuzz native --seed 700000 --runs 20
-   "$lyr" check --dialect full "$file"
-   "$lyr" exec --dialect full --interpret "$file"
-   "$lyr" exec --dialect full --native "$file"
+   "$lyr" check "$file"
+   "$lyr" exec --interpret "$file"
+   "$lyr" exec --native "$file"
    ```
 
 4. Shrink what differs. Keep a step only if the program still fails in the same

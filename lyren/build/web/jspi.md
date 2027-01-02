@@ -17,7 +17,7 @@ set -eu
 lyr=$(cat .work/boot-path)
 out=$(mktemp -d .work/jspi-example.XXXXXXXX)
 printf '{"type":"module"}\n' > "$out/package.json"
-"$lyr" build --dialect full --wasm-jspi --js \
+"$lyr" build --wasm-jspi --js \
   tests/compiler/wasm/poll/heartbeat.lyr --out "$out/heartbeat.wasm"
 (
   cd "$out"

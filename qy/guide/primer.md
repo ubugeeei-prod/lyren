@@ -1,8 +1,8 @@
 # Write a small Lyren program
 
-This guide is for the **full dialect**. Each code block marked `lyren` is a
-complete file. Save one as `main.lyr`. Run `lyr check --dialect full main.lyr`,
-then `lyr exec --dialect full main.lyr`. A successful check can be silent.
+This guide is for **Lyren**. Each code block marked `lyren` is a
+complete file. Save one as `main.lyr`. Run `lyr check main.lyr`,
+then `lyr exec main.lyr`. A successful check can be silent.
 `log` writes a line. The runner shows the result of `main` on a final
 `value` line. `()` is the empty value and also the type of that value.
 

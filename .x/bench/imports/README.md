@@ -201,7 +201,7 @@ for example in mandel orbit mix; do (
   expected='Mandelbrot 3233055'
   if [ "$example" = mix ]; then expected='Mix 4121566091'; fi
   printf '%s\nvalue ()\n' "$expected" > expected
-  "$t/lyr" exec --dialect full --native main.lyr | cmp expected -
+  "$t/lyr" exec --native main.lyr | cmp expected -
   "$p/lyr" objects main.lyr > bundle
   "$p/choose" < bundle > selected
   od -An -tu1 -N3 selected

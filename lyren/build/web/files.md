@@ -24,7 +24,7 @@ Choose the allowed paths and interpret HTTP status codes in your host.
 
 ```bash
 input=tests/compiler/wasm/poll/read.lyr
-"$lyr" build --dialect full --wasm-poll --js "$input" --out "$out/read.wasm"
+"$lyr" build --wasm-poll --js "$input" --out "$out/read.wasm"
 (
   cd "$out"
   node --input-type=module <<'JS'
@@ -72,8 +72,8 @@ reads files imports synchronous `env.control(op, a, b) -> i32` and
 
 ```bash
 input=tests/compiler/wasm/poll/read.lyr
-"$lyr" build --dialect full --wasm-poll "$input" --out "$out/only.wasm"
-"$lyr" build --dialect full --wasm-poll --types "$input" --out "$out/files.wasm"
+"$lyr" build --wasm-poll "$input" --out "$out/only.wasm"
+"$lyr" build --wasm-poll --types "$input" --out "$out/files.wasm"
 cmp "$out/only.wasm" "$out/files.wasm"
 (
   cd "$out"

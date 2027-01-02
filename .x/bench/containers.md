@@ -245,7 +245,7 @@ the vec. The [sweep](std/sweep.lyr) printed `1996281 3225504647`
 before and after. Both executables took 33,896 bytes.
 
 The same Coda build at `1ecdcc14fe` on Apple M5, macOS 26.6.2, compiled
-both versions with `lyr build --dialect full`. Only the library changed.
+both versions with `lyr build`. Only the library changed.
 Each series ran two warmups, then alternated which process started first.
 The table gives whole-process medians and ranges in milliseconds. The
 last column gives median retired instructions in millions from separate
@@ -274,7 +274,7 @@ came with long runs. Runs of two took 2% longer despite fewer instructions.
 On 30 December 2026 the [library probe](std/README.md#the-cost-of-growing-a-short-vec)
 ran five programs on an Apple M5 with macOS 26.6.2, one process at a time.
 Lyren at `e58dbcb7f4` with these cases built all five through Coda with
-`lyr build --dialect full`. The local Rust ports used rustc 1.100.0 with
+`lyr build`. The local Rust ports used rustc 1.100.0 with
 `-O`. Both sides printed the same first line on every run.
 
 After two warmups, each of 15 rounds started at the next program and
@@ -307,7 +307,7 @@ cover both operand orders, overflow, the full mask and nearby multipliers.
 
 On an Apple M5 with macOS 26.6.2, compare `94b14f171a` with the same sources
 and this lowering. Boot each revision and build each [program](std/README.md)
-with `lyr build --dialect full`. The output matched on every run. After two
+with `lyr build`. The output matched on every run. After two
 warmups, 21 pairs alternated which executable ran first. Times are medians
 and ranges in ms including startup. The last column gives median cycles in
 millions from seven separate pairs with `/usr/bin/time -l`.
@@ -333,7 +333,7 @@ only its position depends on the answer.
 On 30 December 2026 `d1edc38f` was compared with the new partition on a
 virtual machine with Linux x86-64, an Intel Xeon at 2.10 GHz and four
 processors. Each driver built its programs through Coda with
-`lyr build --dialect full`. Both sides ran in turn, nine times for `sort`
+`lyr build`. Both sides ran in turn, nine times for `sort`
 and `groups` and five times for the others. Times are the shortest and in
 brackets the median, in ms, with the start of the process. `sort` and
 `groups` are the [library probes](std/README.md). The others sort

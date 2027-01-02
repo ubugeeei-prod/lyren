@@ -2,7 +2,7 @@
 
 [Benchmarks](README.md)
 
-[json_lines.lyr](json_lines.lyr) reads one UTF-8 line at a time from standard
+[json_lines.lyr](workloads/json_lines.lyr) reads one UTF-8 line at a time from standard
 input. It passes each line through [the JSON reader](../../lyren/std/json.md)
 and looks up `/message/usage`. The two totals count the integer fields
 `input_tokens` and `output_tokens`. An absent or non-integer field contributes
@@ -40,7 +40,7 @@ Each included index `i` contributes `13 + i % 300` and `3 + i % 60`.
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" build --dialect full .x/bench/json_lines.lyr --out .work/json_lines
+"$lyr" build .x/bench/workloads/json_lines.lyr --out .work/json_lines
 printf 'rows=95000 input=15472900 output=3132140 skipped=5000\nvalue ()\n' > .work/want
 .work/json_lines < .work/usage.jsonl > .work/got
 cmp .work/want .work/got
@@ -366,7 +366,7 @@ fewer cycles. Short runs varied with host load.
 
 For the [pointer scan](../../lyren/std/encoding/json/names.lyr)
 compare `d3319904b4` with the change using the same packed compiler and
-`lyr build --dialect full`. The new loop tests slash and tilde together,
+`lyr build`. The new loop tests slash and tilde together,
 then validates escapes from the first tilde. On M2 Max the two
 `cmeq.16b` comparisons feed an `orr.16b`. The empty pointer check now
 uses length. [Tests](../../tests/stdlib/encoding/json/find.lyr) include

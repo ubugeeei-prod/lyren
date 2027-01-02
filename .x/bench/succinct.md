@@ -1,12 +1,12 @@
 # Packed sets and sequences on Apple M5
 
-[Benchmarks](README.md) · [API](../../lyren/std/succinct.md) · [Source](succinct.lyr) · [Sparse sets and line indexes](succinct-indexes.md) · [Rust, Go and jsimd comparison](succinct-languages.md)
+[Benchmarks](README.md) · [API](../../lyren/std/succinct.md) · [Source](workloads/succinct.lyr) · [Sparse sets and line indexes](succinct-indexes.md) · [Rust, Go and jsimd comparison](succinct-languages.md)
 
 The measurements below were taken during development on a local branch
 based on `da92338deb`, before rebasing onto main. Later changes to Coda
 may alter timings and the number of matching instructions.
 
-The [native program](succinct.lyr) reports an operation, elapsed nanoseconds
+The [native program](workloads/succinct.lyr) reports an operation, elapsed nanoseconds
 and a check value for each batch. Build once from the repository root after
 `./x boot`. The following Bash commands check all 17 results against the table.
 
@@ -14,7 +14,7 @@ and a check value for each batch. Build once from the repository root after
 set -e
 lyr=$(cat .work/boot-path)
 work=$(mktemp -d .work/succinct-bench.XXXXXXXX)
-"$lyr" build --dialect full --memory 64 .x/bench/succinct.lyr --out "$work/run"
+"$lyr" build --memory 64 .x/bench/workloads/succinct.lyr --out "$work/run"
 "$work/run" > "$work/sample"
 cat "$work/sample"
 awk '$1 == "|" && $4 ~ /^[0-9]+$/ { print $2, $4 }' .x/bench/succinct.md > "$work/checks"
@@ -197,7 +197,7 @@ grew by 24 bytes. See also the [native comparison](succinct-languages.md#after-v
 
 ### Individual set operations
 
-The [set probe](succinct_sets.lyr) starts with the same two sets. Each
+The [set probe](workloads/succinct_sets.lyr) starts with the same two sets. Each
 batch repeats one operation 128 times with the same storage. Read-only
 batches sum the returned counts. After each update batch, count members
 outside the timed interval. An even number of XORs restores the input.
@@ -209,7 +209,7 @@ and again before clearing. Repeated idempotent updates still scan the words.
 set -e
 lyr=$(cat .work/boot-path)
 work=$(mktemp -d .work/succinct-sets.XXXXXXXX)
-"$lyr" build --dialect full --memory 64 .x/bench/succinct_sets.lyr --out "$work/sets"
+"$lyr" build --memory 64 .x/bench/workloads/succinct_sets.lyr --out "$work/sets"
 "$work/sets" > "$work/sample"
 cat "$work/sample"
 awk '$1 == "|" && $NF == "|" && $(NF-1) ~ /^[0-9]+$/ { print $2, $(NF-1) }' \

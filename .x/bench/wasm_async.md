@@ -14,7 +14,7 @@ set -euo pipefail
 node tests/compiler/wasm/poll/bench.mjs
 ```
 
-The host builds full-dialect examples with `--js` in `.work`, prints platform and Wasm/JS/Worker byte counts, and outputs tab-separated timings (reporting on stderr if JSPI is absent while still checking both poll builds; any wrong result, callback count or thread count fails). Each group rotates the first case; after 2 warmups, 13 runs are sorted and quartiles (4th, 7th, 10th) reported in ms from before `run` to resolution (covering compilation, instantiation, guest execution, callbacks and Worker lifecycle, excluding file reads/JS imports; Node may reuse compiled code, and Worker exits complete between samples).
+The host builds Lyren examples with `--js` in `.work`, prints platform and Wasm/JS/Worker byte counts, and outputs tab-separated timings (reporting on stderr if JSPI is absent while still checking both poll builds; any wrong result, callback count or thread count fails). Each group rotates the first case; after 2 warmups, 13 runs are sorted and quartiles (4th, 7th, 10th) reported in ms from before `run` to resolution (covering compilation, instantiation, guest execution, callbacks and Worker lifecycle, excluding file reads/JS imports; Node may reuse compiled code, and Worker exits complete between samples).
 
 ## Callbacks
 
@@ -44,8 +44,8 @@ old=$(mktemp -d "$prior/.work/wasm-baseline.XXXXXXXX")
 (
   cd "$prior"
   lyr=$(cat .work/boot-path); src=tests/compiler/wasm/poll/heartbeat.lyr
-  "$lyr" build --dialect full --wasm-poll --js "$src" --out "$old/loop.wasm"
-  "$lyr" build --dialect full --wasm-poll --workers --js "$src" --out "$old/parent.wasm"
+  "$lyr" build --wasm-poll --js "$src" --out "$old/loop.wasm"
+  "$lyr" build --wasm-poll --workers --js "$src" --out "$old/parent.wasm"
 )
 node tests/compiler/wasm/poll/bench.mjs "$old/loop" "$old/parent"
 ```
@@ -385,7 +385,7 @@ Local execution won for these small tasks; compare larger workloads against `max
 ### Contended parent waits
 
 Build [workers.lyr](../../tests/compiler/wasm/poll/workers.lyr) with
-`--dialect full --wasm-poll --workers --js` at `460bc9aed3` and with the
+`--wasm-poll --workers --js` at `460bc9aed3` and with the
 single abort listener. Use the same Wasm, one Worker, a caller signal and
 `fuel: 'per-poll'`. Follow the [contended parent tests](../../tests/compiler/wasm/poll/poll.test.mjs)
 to hold the first lock on the parent after spawn. Delay dispatch of the

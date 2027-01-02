@@ -1,6 +1,6 @@
 # Dense and sparse sets, reachability and source positions
 
-[Benchmarks](README.md) · [Source](succinct_indexes.lyr) · [Set API](../../lyren/std/succinct.md) · [Text API](../../lyren/std/text.md#indexed-places)
+[Benchmarks](README.md) · [Source](workloads/succinct_indexes.lyr) · [Set API](../../lyren/std/succinct.md) · [Text API](../../lyren/std/text.md#indexed-places)
 
 ## Reproduce
 
@@ -11,7 +11,7 @@ on the result. The middle field is the batch time in nanoseconds.
 set -e
 lyr=$(cat .work/boot-path)
 work=$(mktemp -d .work/indexes.XXXXXXXX)
-"$lyr" build --dialect full --memory 64 .x/bench/succinct_indexes.lyr --out "$work/run"
+"$lyr" build --memory 64 .x/bench/workloads/succinct_indexes.lyr --out "$work/run"
 awk '$1 == "|" && $4 ~ /^[0-9]+$/ { print $2, $4 }' .x/bench/succinct-indexes.md > "$work/checks"
 for i in {1..35}; do
   "$work/run" > "$work/sample-$i"

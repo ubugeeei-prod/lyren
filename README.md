@@ -231,7 +231,7 @@ let gray : u32 -> u32 :=
 [After boot](#get-started), try these commands from the repository root without a GPU.
 
 ```sh
-"$lyr" run --dialect full tests/compiler/judgments/cases/lanes_alias.lyr
+"$lyr" run tests/compiler/judgments/cases/lanes_alias.lyr
 "$lyr" run tests/stdlib/gpu/ordinary.lyr
 "$lyr" check tests/stdlib/gpu/total.lyr
 ```
@@ -388,8 +388,8 @@ At the [repository root](#get-started), use `"$lyr"` in place of `lyr`.
 | [Dependent checker](lyren/compiler/dependent/README.md) | `lyr check --dependent FILE` | Check types and proofs, including cubical paths. |
 | [Bootstrap](lyren/.x/spec/s0/README.md) | `dialect := s0` | Rebuild the compiler and the tools that still require S0. |
 
-You can [override the package dialect](lyren/build/commands.md#dialects) with
-`--dialect full` or `--dialect s0`. A file can pass `check` and still be
+Use [`--dialect s0`](lyren/build/commands.md#dialects) for a loose bootstrap file.
+A file can pass `check` and still be
 [unsupported](lyren/build/commands.md#tests) by the evaluator or compiler.
 
 The [template queue](lyren/compiler/macros/queue/slots.lyr),

@@ -1,7 +1,7 @@
 # Grouping, expansion and selection
 
 Save either example as `example.lyr`. Run it with
-`lyr exec --dialect full example.lyr`.
+`lyr exec example.lyr`.
 
 ## An interval test
 

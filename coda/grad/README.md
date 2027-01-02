@@ -21,7 +21,7 @@ for tool in grad:grad_{flatten,settle,derive} graph:coda_{dis,asm}; do
   "$lyr" build //coda/$tool --profile native
 done
 cp .work/native/coda+grad/grad_* .work/native/coda+graph/coda_{dis,asm} "$beside"
-"$lyr" run --dialect full tests/compiler/coda/grad/programs/loss.lyr
+"$lyr" run tests/compiler/coda/grad/programs/loss.lyr
 ```
 
 The last line prints `value ok (36, 36, 24)`. The next boot has a directory of its own, so
@@ -62,7 +62,7 @@ $T/coda_dis < .work/before.cw | $T/grad_flatten | $T/grad_settle |
 | [grad_settle](settle_main.lyr) | Turns that into Coda |
 
 The programs are three because one would have more nodes than a
-[unit](../../lyren/build/commands.md) can. They are in the full dialect, so the
+[unit](../../lyren/build/commands.md) can. The programs use Lyren, so the
 [package](.config.lyr) needs the profile `native`, and a `lyr build` of everything leaves
 them out. `grad_derive` has more steps than the checker takes at once, so `lyr` checks its
 files one by one.

@@ -51,7 +51,7 @@ The [Linux x86-64 run](https://github.com/lyren-lang/lyren/actions/runs/50754338
 
 4-vCPU Linux 6.18 VM, medians of 3 interleaved `./x boot` runs (byte-identical packages). Putting [`filter` in stage 1](../first_stage.sh) reduced `3c8cea74a` from 17.1 s wall (19.7 user / 11.8 sys) to 6.2 s (11.7 / 2.5) by avoiding byte-at-a-time syscalls except in the buffered lowerer. Adding [install reuse](../../lyren/bootstrap/b0/native/README.md#reuse) ([newer times](workspace.md#a-boot-after-an-edit)) gave: `LYREN_BOOT_REBUILD=1` 6.8 s (12.3+2.5), one filter changed 0.6 s (0.8+0.3), no change 0.2 s (0.2+0.05).
 
-## Commands for the full dialect · 2026-12-25
+## Lyren commands · 2026-12-25
 
 Same Linux VM; 7-file, 43 KB unit outputting 8 colors (middle of 3 medians of 40 interleaved runs in fresh dirs, ms; an earlier 16-color unit hit an evaluator limit on `b5a15f33f`). Later the same day the VM ran faster, so the streak rows re-measured `b5a15f33f`:
 
@@ -163,7 +163,7 @@ Enabled by [21 added file/arg imports](../../coda/lift/README.md) (process/netwo
 
 ## Long numbers by halves · 2026-12-27
 
-[`env.std.num.big`](../../lyren/std/big.md#cost) on Apple M3 Pro (macOS 27.2.1, `67edc1795`, `lyr build --dialect full`, `/usr/bin/time -l` median of 3 interleaved runs after 1 warmup, load 150, <0.5% inst / ≤4% cycle variance, identical outputs):
+[`env.std.num.big`](../../lyren/std/big.md#cost) on Apple M3 Pro (macOS 27.2.1, `67edc1795`, `lyr build`, `/usr/bin/time -l` median of 3 interleaved runs after 1 warmup, load 150, <0.5% inst / ≤4% cycle variance, identical outputs):
 
 | Program | Instructions (M) | Cycles (M) | Peak memory (MB) |
 | --- | ---: | ---: | ---: |

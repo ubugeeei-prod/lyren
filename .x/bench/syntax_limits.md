@@ -1,6 +1,6 @@
 # An executable unit at all three syntax limits
 
-The [generator](syntax_limits.lyr) exercises the
+The [generator](workloads/syntax_limits.lyr) exercises the
 [parser limits](../../lyren/syntax/README.md#limits-and-cost) and
 [pattern clauses](../../lyren/elaborate/arms.lyr) together. In
 [issue 4949](https://github.com/lyren-lang/lyren/issues/4949), the
@@ -49,7 +49,7 @@ of `//coda/graph:verify`. Use filters built together on this revision.
 set -eo pipefail
 mkdir -p .work
 u=$(mktemp -d "$PWD/.work/syntax-limits.XXXXXX")
-"$lyr" build --dialect full .x/bench/syntax_limits.lyr --out "$u/make"
+"$lyr" build .x/bench/workloads/syntax_limits.lyr --out "$u/make"
 cd "$u"
 for kind in fit under tokens nodes; do
   ./make "$kind" > "$kind.lyr"
@@ -58,11 +58,11 @@ test "$(wc -c < fit.lyr)" -eq 142459
 printf '%*s' 381828 '' >> fit.lyr
 { cat fit.lyr; printf ' '; } > bytes.lyr
 for src in under fit; do
-  "$lyr" check --dialect full "$src.lyr"
+  "$lyr" check "$src.lyr"
 done
 for row in bytes:N21 tokens:N22 nodes:N23; do
   status=0
-  "$lyr" check --dialect full "${row%:*}.lyr" > report 2>&1 || status=$?
+  "$lyr" check "${row%:*}.lyr" > report 2>&1 || status=$?
   test "$status" = 3
   grep -F "error[${row#*:}]" report
 done
@@ -134,7 +134,7 @@ let env.core.num.(u32)
 let f : u32 -> u32 := | 0 -> 1 | _ -> 7
 let main := | () -> f 42
 LYR
-/usr/bin/time -l "$lyr" check --dialect full small.lyr
+/usr/bin/time -l "$lyr" check small.lyr
 printf I | cat - small.lyr | /usr/bin/time -l "$t/lsp_parse" > small.tree
 ```
 

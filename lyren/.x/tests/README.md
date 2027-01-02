@@ -328,7 +328,7 @@ input), yielding line 4 (e.g. `native heap 0 success value 3, native pass` for
 status.
 
 Only the Linux [corpus replay](../../../.x/checks.md) verifies `native := pass`. For manual
-runs of programs with `main`, `lyr exec --dialect full --native --generator 64 FILE` invokes
+runs of programs with `main`, `lyr exec --native --generator 64 FILE` invokes
 this generator (omitting `--generator` tries `next_coda` first); it does not accept `target`
 without `main`.
 

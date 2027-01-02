@@ -225,7 +225,7 @@ unchanged cases:
 
 Instructions of `lsp_check` in millions as x86-64 code, counted by callgrind of valgrind
 3.19 on `57c644abb4` alone and with these changes on top. Inputs are full joined tree
-images captured from `lyr check --dialect full`:
+images captured from `lyr check`:
 
 | Workload | Input, SHA-256 | Instructions | Change |
 | --- | --- | ---: | ---: |
@@ -352,7 +352,7 @@ differences).
 
 ## Fast paths in `lsp_parse` and syntax arena writes · 2026-12-28
 
-Parsing a full-dialect source unit in `lsp_parse` repeated full-tree scans for seven
+Parsing a Lyren source unit in `lsp_parse` repeated full-tree scans for seven
 desugaring passes, read source bytes one at a time, scanned pure-ASCII units again for
 combining marks, and wrote token and node headers byte by byte.
 

@@ -46,7 +46,8 @@ ordinary sources, `check`, `run`, `build`, `test`, `fmt` and the
 [LSP](../lsp/README.md) use the first applicable rule. An error stays
 in the selected dialect. The driver never retries a rejected file as S0.
 
-1. `--dialect full|s0` right after the command, or after mode + options (`--memory`,
+1. An explicit choice, such as `--dialect s0` for bootstrap files, right
+   after the command or after mode options (`--memory`,
    `--stack`, `--frame-room`, `--steps`, `--js`, `--workers`) for `exec`/`run`/`build`.
 2. The nearest [configuration](../std/build/README.md) that names a dialect,
    up to and including the workspace root. The search stops there even if
@@ -59,24 +60,22 @@ If a workspace or standalone package relied on the old S0 default, import
 `s0` from `env.std.build` and set `dialect := s0` in its configuration. The
 setting applies to descendants until a nearer choice or workspace root.
 
-From the repository root, compare the same [program](tests/dialects/plain/value.lyr)
-in the [dialect tests](tests/dialects.lyr) with and without the override.
+From the repository root, run the same [program](tests/dialects/app/value.lyr)
+in its [package](tests/dialects/app/.config.lyr) and with the bootstrap reader.
 
 ```sh
-lyr exec lyren/build/tests/dialects/plain/value.lyr
-lyr exec --dialect full lyren/build/tests/dialects/plain/value.lyr
+lyr exec lyren/build/tests/dialects/app/value.lyr
+lyr exec --dialect s0 lyren/build/tests/dialects/app/value.lyr
 ```
 
-Both commands succeed. The [test workspace](tests/dialects/.config.lyr) names
-S0 explicitly. The search stops there, before reaching the
-[repository workspace](../../.config.lyr).
-The first command runs S0 and writes no bytes. The second prints `value 65`.
+The package selects Lyren inside an [S0 workspace](tests/dialects/.config.lyr).
+The first command prints `value 7`. The second runs S0 and writes no bytes.
 
 `--interpret`, `--host`, `--native`, `--memory`, `--frame-room`, `--steps`, and `--stack` require
-`full`; S0 `lyr run` compiles S0 and reads stdin. `lyr types` and `lyr profile` accept S0
+Lyren. S0 `lyr run` compiles S0 and reads stdin. `lyr types` and `lyr profile` accept S0
 (pass `--dialect s0` for loose files) and the
 [dependent grammar](../compiler/dependent/README.md#selecting-a-grammar), refusing other
-Lyren files and explicit `--dialect full`. With multiple files, the last file picks
+Lyren files. With multiple files, the last file picks
 the dialect; standalone expressions ([grammar](../syntax/README.md#grammar)) report before
 joining.
 
@@ -254,7 +253,7 @@ header contributes only empty frames. The driver includes such leading
 groups before the first group that could need a prefix.
 
 Each prefix includes a given interface range and the package header at
-most once. The [Full helper](capacity/cuts.lyr) budgets 8 MiB of
+most once. The [capacity check](capacity/cuts.lyr) budgets 8 MiB of
 prefix payloads after the leading groups. For a framed interface table
 and package header of at most 256 KiB together, divide this budget by
 their combined size, up to 128 rows. This caps the work sharing one
@@ -300,7 +299,7 @@ path with the selected name. For a renamed item, the
 caller's body and follows the exported name in the provider. A whole
 module import still permits qualified calls.
 
-[Full](../coda/split/headers/paths.lyr) reads the three framed fields
+[The header reader](../coda/split/headers/paths.lyr) reads the three framed fields
 of each import. A 20-byte row points into the immutable interface.
 The four bytes before the import text still give its length. Each
 target has a separate byte mark per row, cleared together before
@@ -309,7 +308,7 @@ The [batch test](tests/separate_declarations.lyr) selects an alias
 in the last row, skips it and selects it again. One extra import
 must report `too many total imports`.
 
-[Full](../coda/split/references/rows.lyr) walks the framed name lists
+[The reference reader](../coda/split/references/rows.lyr) walks the framed name lists
 and declaration text within each interface, including a stub's body
 references. A truncated field stops the cut before the next interface
 can supply any bytes. Each declaration uses three words for its bound
@@ -321,7 +320,7 @@ declarations and rejects a shortened final frame and one extra row.
 Selecting any declaration marks its module. Core imports consult that
 mark because they are kept exactly when the provider contributes a
 declaration. Only a kept declaration can add a name to the module's
-private set. Until one has references, [Full](../coda/split/references/rows.lyr)
+private set. Until one has references, [the reference reader](../coda/split/references/rows.lyr)
 skips private declarations in either direction and stops at the next
 public declaration. Its references can change the rest of the same pass.
 Named imports also wait for references. A later declaration with no
@@ -343,7 +342,7 @@ The splitter shares 640 KiB between three passes. During selection it
 records every newly occupied hash key, at most 512 KiB across both
 tables. Once the row marks and order are final it clears the keys.
 The cycle walk then uses up to 32,768 frames of 20 bytes each.
-Only non-diverging function stubs start unvisited. [Full](../coda/split/references/rows.lyr)
+Only non-diverging function stubs start unvisited. [The reference reader](../coda/split/references/rows.lyr)
 scans the colors again after each walk, since it may have finished other
 roots as well. A target with no remaining roots skips the reset of the
 import heads. Its declarations still seed selection as before.
@@ -352,12 +351,12 @@ For a module with at least 32 imports, the [cycle walk](../coda/split/cycle.lyr)
 indexes the local spellings once per target. In the cleared global set,
 65,536 offset words hold one bucket and one link per import. The private
 set supplies a head per module for whole-module imports. All key words
-stay zero. [Full](../coda/split/references/rows.lyr) merges both chains
+stay zero. [The reference reader](../coda/split/references/rows.lyr) merges both chains
 in source order and checks the spelling before following an alias.
 The [batch test](tests/separate_compile.lyr) repeats a cut with 3,072 aliases
 and checks a back edge through the last one.
 
-[Full](../coda/split/headers/paths.lyr) records one offset and length
+[The header reader](../coda/split/headers/paths.lyr) records one offset and length
 for each selected import, declaration, closing header and package
 header. At most 65,838 pairs take 526,704 bytes. The
 [emitter](../coda/split/cut_emit.lyr) checks the 1 MiB prefix limit
@@ -374,7 +373,7 @@ only on the last of 33 matching stubs and check a 4,096-function chain
 with and without a final back edge.
 
 Each target starts with fresh reachability marks, output length and
-topological order. [Full](../coda/split/headers/paths.lyr) visits referenced
+topological order. [The header reader](../coda/split/headers/paths.lyr) visits referenced
 providers in table order, follows kept imports in source order using their
 cached destinations, and emits each provider once after its dependencies.
 The [diamond test](tests/separate_declarations.lyr) checks the exact prefix
@@ -518,7 +517,7 @@ to `PROGRAM.origins`. Default output is `.work/next/<last-file>` (`--out` refuse
 memoizes [Coda passes per function](../../coda/graph/memo.md) (reset if corrupt or tool
 changes).
 
-An explicit `--dialect full` skips dialect discovery. Naming a bare module can
+An explicit dialect skips discovery. Naming a bare module can
 still need the workspace. Native file builds with the default output and native
 runs reuse the root rows under `.work/.config` when launched at the workspace
 root. They save newly evaluated rows only after building the program and with
@@ -578,9 +577,9 @@ For example, from the checkout root,
 ```sh
 D=$(mktemp -d .work/train.XXXXXXXX)
 src=.x/bench/awfy/permute.lyr
-lyr build --dialect full --profile-generate "$src" --out "$D/train"
+lyr build --profile-generate "$src" --out "$D/train"
 "$D/train" < .x/bench/awfy/request.json 3>"$D/counts"
-lyr build --dialect full --profile-use "$D/counts" "$src" --out "$D/guided"
+lyr build --profile-use "$D/counts" "$src" --out "$D/guided"
 "$D/guided" < .x/bench/awfy/request.json
 ```
 
@@ -633,8 +632,7 @@ exports the last file's `{pub}` functions, `memory`, and `host_buffer()` (no `ma
 default); `--import-memory` imports [`env.memory`](web/core.md#supply-memory-at-instantiation);
 `--abi` writes [`NAME.abi.json`](web/core.md#read-the-source-field-map); `--names` aids
 [profiling](web/core.md#profile-internal-functions). Keep
-[experimental bindings](wasm.md#choose-an-interface) and Wasm from one build together (in
-an S0 workspace, put `--dialect full` before `--wasm-core`).
+[experimental bindings](wasm.md#choose-an-interface) and Wasm from one build together.
 
 ## Asynchronous Wasm
 
@@ -642,8 +640,8 @@ an S0 workspace, put `--dialect full` before `--wasm-core`).
   on JSPI hosts (`run` returns a Promise for `main`'s number).
 - `lyr build --wasm-poll [--workers] [--js|--types] FILE... [--out NAME.wasm]`: builds a
   resumable `poll` module (default `.work/next/NAME.wasm`; `--js` writes `NAME.js`/`.d.ts`;
-  `--types` writes [raw declarations](web/poll.md#build-outputs); put `--dialect full`
-  before `--wasm-poll` in S0 workspaces). `--workers` ([workers.md](web/workers.md))
+  `--types` writes [raw declarations](web/poll.md#build-outputs)).
+  `--workers` ([workers.md](web/workers.md))
   enables parallel numbered scopes with mutexes (`NAME.worker.js`); supports timers,
   [Promise imports](web/promises.md), and [file reads](web/files.md). Fixed memory/stacks
   (native sizing flags do not apply; see [hosting examples](web/poll.md)).

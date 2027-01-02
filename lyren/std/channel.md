@@ -100,7 +100,7 @@ for i in 0 1 2 3; do
   { printf 'S%d\n' "$i"; sed '/^  environment  *:=/d' "$shard"; } |
     "$work/cases" > "$work/line.bin"
   head -z -n1 "$work/line.bin" | tr -d '\0' > "$work/line.lyr"
-  timeout -k 1 10 "$(cat .work/boot-path)" exec --dialect full --native "$work/line.lyr"
+  timeout -k 1 10 "$(cat .work/boot-path)" exec --native "$work/line.lyr"
 done
 ```
 

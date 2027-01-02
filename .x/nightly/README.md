@@ -16,8 +16,8 @@ sha256sum -c lyren-linux-x86_64.tar.gz.sha256
 tar -xzf lyren-linux-x86_64.tar.gz
 cd lyren-linux-x86_64
 cat VERSION
-./lyr run --dialect full --interpret frames.lyr
-./lyr build --dialect full frames.lyr --out frames
+./lyr run --interpret frames.lyr
+./lyr build frames.lyr --out frames
 ./frames
 ```
 
@@ -54,7 +54,7 @@ The [calendar reader](core/refs.lyr) checks the complete UTC timestamp
 the following day. The reader advances the Gregorian date in a private
 copy, rejecting a rollover past year 9999. The result is independent of
 the host clock, time zone and date utility. Run
-`lyr exec --dialect full .x/nightly/core/check_refs.lyr` for midnight,
+`lyr exec .x/nightly/core/check_refs.lyr` for midnight,
 month and century boundaries and invalid timestamps.
 
 The [reply reader](core/replies.lyr) belongs to the GitHub adapter.
@@ -65,21 +65,21 @@ must start those fields after exactly 20 timestamp bytes. Release headers
 can vary in length. Only a failed lookup needs an HTTP status. The reader
 accepts an initial `HTTP/2 `, `HTTP/2.0 ` or `HTTP/1.1 ` followed by three
 digits. Later headers cannot override the first status. Check lookup and
-reservation decisions with `lyr exec --dialect full .x/nightly/core/check_replies.lyr`.
+reservation decisions with `lyr exec .x/nightly/core/check_replies.lyr`.
 
 The [mock CLI](mock.lyr) handles `release` first. For API calls the
 [endpoint reader](core/records.lyr) matches the entire second argument.
 The selected handler still checks every argument before recording the
 call. Run the prefix and trailing-slash cases separately with
-`lyr exec --dialect full .x/nightly/core/check_endpoints.lyr`.
+`lyr exec .x/nightly/core/check_endpoints.lyr`.
 The [offline readers](core/records.lyr) own the case names and retry trace.
 The mock passes the fixture bytes unchanged. An extra byte in a case name
 selects the ordinary reply. Only the exact retry trace changes the reservation
 result, while later steps keep the second tag. Run the selector checks with
-`lyr exec --dialect full .x/nightly/core/check_cases.lyr`.
+`lyr exec .x/nightly/core/check_cases.lyr`.
 The listing reader requests the reservation result
 only on a repeated lookup without a known tag. Check the two lookup
-paths with `lyr exec --dialect full .x/nightly/core/check_listings.lyr`.
+paths with `lyr exec .x/nightly/core/check_listings.lyr`.
 Keep imports from each reader together. The joined source includes the
 import lists and has little room left in the first-stage binder.
 
@@ -128,10 +128,10 @@ copy, adjacent marker positions, bad records and the read limit.
   printf '\nlet env.module := env.x.nightly.core.packing\n\n'
   cat .x/nightly/core/check_packing.lyr
 } > ".work/nightly-packing.lyr"
-lyr exec --dialect full ".work/nightly-packing.lyr"
+lyr exec ".work/nightly-packing.lyr"
 ```
 
-The [full-dialect reference reader](core/refs.lyr) tracks either the highest
+The [Lyren reference reader](core/refs.lyr) tracks either the highest
 serial seen or the serial to retry. A retry is provisional until every row
 has passed. `open_listing` validates the date and commit before
 returning serial 1 for an empty listing. On nonempty input `daily_row` compares
@@ -167,7 +167,7 @@ and the decimal digits. The adapter allocates the final buffer once and
 copies the prefix and date. `write_suffix` checks the remaining length
 before writing the dot and serial. The final digit must end at the
 buffer length. Check the prefix, first row, tag sizes and two-slot table with
-`lyr exec --dialect full .x/nightly/core/check_refs.lyr`.
+`lyr exec .x/nightly/core/check_refs.lyr`.
 The [offline tests](spec.lyr) cover collisions, both orders of a retry,
 the largest possible serial and failures after a match.
 
@@ -189,7 +189,7 @@ that [the join script](../join.sh) gives them in the offline suite.
   printf '\nlet env.module := env.x.nightly.core.refs\n\n'
   cat .x/nightly/flow/matrix.lyr
 } > .work/nightly-matrix.lyr
-lyr check --dialect full .work/nightly-matrix.lyr
+lyr check .work/nightly-matrix.lyr
 ```
 
 The [publisher](publish.lyr) sends the request selected by `after_lookup`
@@ -212,7 +212,7 @@ imports under their joined names.
   printf '\nlet env.module := env.x.nightly.flow.commands\n\n'
   cat .x/nightly/flow/check_commands.lyr
 } > .work/nightly-commands.lyr
-lyr exec --dialect full .work/nightly-commands.lyr
+lyr exec .work/nightly-commands.lyr
 ```
 
 The proof covers transitions in the model. The serial and retry decisions

@@ -111,12 +111,12 @@ The [heading writer](core/headings.lyr) supplies both timing tables, the
 native Markdown introduction and all three native and specialization CSV
 headers. The host copies each complete heading from byte 16 of its transfer
 window into one record. Run
-`"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_headings.lyr`
+`"$(cat .work/boot-path)" exec .x/bench/core/check_headings.lyr`
 to check tool order, units, newlines, exact fits and clipped output.
 It also passes a native heading and one sample row through log selection,
 the saved file check and Markdown conversion.
 
-Both reports use [the same clock conversion](core/timing.lyr) in full Lyren.
+Both reports use [the same clock conversion](core/timing.lyr) in Lyren.
 The [imports](report_imports.lyr) come first after `--` in each build so
 the joined host and report can call the lowered modules. The host still
 captures the program's two output streams separately.
@@ -125,7 +125,7 @@ Both reports prepare the command and destination prefixes once. The
 [command planner](core/programs.lyr) puts the Lyren source before
 `--out` and the Go, Rust or C++ source after the destination. The host
 creates a port destination only after finding its source. Run
-`"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_ports.lyr`
+`"$(cat .work/boot-path)" exec .x/bench/core/check_ports.lyr`
 to check the record order, reuse across names and missing sources.
 
 Both reports require a successful Lyren build before using its output
@@ -134,7 +134,7 @@ optional Go, Rust, C++ and MoonBit builds, status 127 skips that compiler.
 Other nonzero statuses fail the report. The [program checks](core/check_programs.lyr)
 cover both cases.
 
-After boot, run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check.lyr`
+After boot, run `"$(cat .work/boot-path)" exec .x/bench/core/check.lyr`
 from the root. The [check](core/check.lyr) exits silently with status zero.
 It covers decimal prefixes, the second colon in an upstream timing line,
 a tick across a second boundary and the one-hour limit.
@@ -146,7 +146,7 @@ too large for the table still fails when the first row needs its storage.
 
 The [sample table](core/samples.lyr) reserves each row's first word for
 the executable and keeps measured times in ascending order after it.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_samples.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_samples.lyr`
 to check the warmup, ascending and descending values, ties and a short row.
 The [test](core/check_samples.lyr) reads the words with the binary library
 and checks the bytes beside the row as well. The library report checks
@@ -168,7 +168,7 @@ write to A even though both rows fit. The row stride includes one
 handle and one word per measured round, so the selector can recover
 the number of rounds from it. Both reports reject a table size that
 would wrap a 32-bit word before allocating the table.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_launches.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_launches.lyr`
 to check sparse columns, the warmup, the last launch and size limits.
 
 For a populated column the [cell writer](core/cells.lyr) needs a 24-byte
@@ -180,7 +180,7 @@ The reports pass readings by value to a single output buffer. The
 library needs 96 bytes for four cells or 120 with C++. AWFY needs 168 for seven.
 Each cell starts at the previous end. An invalid cell makes the whole
 write return zero before any timing cells are published.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_cells.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_cells.lyr`
 to check the exact text, sample selection and short buffers.
 
 Both reports keep the [same buffers](core/buffers.lyr) across programs.
@@ -192,7 +192,7 @@ Check both sides of that boundary and reuse with a short table.
 
 ```bash
 bash .x/join.sh --raw -- .x/bench/core/check_buffers.lyr > .work/check-buffers.lyr
-"$(cat .work/boot-path)" exec --dialect full --interpret .work/check-buffers.lyr
+"$(cat .work/boot-path)" exec --interpret .work/check-buffers.lyr
 ```
 
 The AWFY report reads [one row per program](awfy/programs.tsv) in run order.
@@ -200,7 +200,7 @@ The [reader](core/programs.lyr) takes the source stem, three tab-separated
 harness arguments and the expected first line. Keep the answer independent
 of the iteration count. For example, CD runs 250 iterations and expects
 `CD 10830`. The report requires twelve rows and a final LF.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_programs.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_programs.lyr`
 to check field boundaries and rejection of malformed rows. The same reader
 checks the end after 12 AWFY or 25 library programs. A missing row is
 invalid. Any bytes before the host's trailing NUL after the last row
@@ -241,18 +241,18 @@ The version list ends with the original checkout and its optional ports.
 The selector also gives the tool label, directory and the bytes around
 the path in each command. The host keeps the path as one record. A tab
 after the harness name separates it from the benchmark arguments.
-Run `"$lyr" exec --dialect full .x/bench/core/check_programs.lyr` to check
+Run `"$lyr" exec .x/bench/core/check_programs.lyr` to check
 the six layouts, launch prefixes and version probes.
 For each configured tool the [native host](awfy_host.lyr) saves two
 [record handles](core/samples.lyr) during the version pass. One runs
 the availability check and the other starts the benchmark command.
 Every row repeats the check before appending its own harness arguments.
 A tool can disappear or return without moving the other columns.
-Run `"$lyr" exec --dialect full .x/bench/core/check_paths.lyr` to check
+Run `"$lyr" exec .x/bench/core/check_paths.lyr` to check
 the first and last pairs, missing handles and clipped storage.
 A specialization verifier row must end at its first delimiter, before the host buffer's
 extra NUL.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_answers.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_answers.lyr`
 to check line endings, unequal lengths and raw bytes.
 
 The [time selectors](core/runs.lyr) use elapsed wall time for all
@@ -264,11 +264,11 @@ space followed by one or more decimal digits fitting a u32. A bare
 number and a number followed by `us` both work. Zero is a valid time.
 Missing or overflowing digits fail the run.
 To use the report's module names, join the [test](core/check_runs.lyr)
-as the entry after `--` and keep its dependencies in full Lyren.
+as the entry after `--` and keep its dependencies in Lyren.
 
 ```bash
 bash .x/join.sh --raw -- .x/bench/core/check_runs.lyr > .work/check-runs.lyr
-"$(cat .work/boot-path)" exec --dialect full --interpret .work/check-runs.lyr
+"$(cat .work/boot-path)" exec --interpret .work/check-runs.lyr
 ```
 
 ## Native process probe
@@ -278,19 +278,19 @@ in the same child process as the specialization benchmarks. That process first
 [builds and checks a standalone Linux lyr](../standalone.lyr).
 That compiler builds [mix.lyr](mix.lyr) and its independent
 [reference](reference.lyr) in S0. The packed driver also builds
-[mix_full.lyr](mix_full.lyr) in the full dialect. The only external-language sources in this
+[mix_full.lyr](mix_full.lyr) in Lyren. The only external-language sources in this
 probe are three short [comparison inputs](../../tests/bench/).
 An unavailable tool is listed as skipped. A present tool that fails
 to compile or produces the wrong bytes fails the probe.
 
 The plain probes driver does not need the baseline recipes. The native
-child imports the version and build arguments in full Lyren and inserts
+child imports the version and build arguments in Lyren and inserts
 the destination path from the record store only for an available tool.
 Native and specialization samples share a single-run Hyperfine recipe.
 The jq filter expects one reading in seconds and rounds it to nanoseconds.
 The host supplies both commands with the same indexed export path.
 Check the flags, argument boundaries and destination positions with
-`"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_compare.lyr`.
+`"$(cat .work/boot-path)" exec .x/bench/core/check_compare.lyr`.
 
 Run from the workspace root on Linux x86-64 with GNU time, Hyperfine
 1.18 or later, jq and the existing CI transport. Use a fresh absolute
@@ -311,7 +311,7 @@ match the fixed little-endian bytes before measuring the native programs.
 One warmup (42) precedes seven seeds (0, 1, 17, 98, 128, 203, 255).
 The [selector](core/samples.lyr) uses the same schedule for seed files
 and launches. Check the order and end with
-`"$lyr" exec --dialect full .x/bench/core/check_launches.lyr`.
+`"$lyr" exec .x/bench/core/check_launches.lyr`.
 The starting slot rotates each round. The selector skips unavailable
 tools and stops at each seed boundary. During warmup the driver saves
 the command handles for each available executable in a separate 36-byte
@@ -323,7 +323,7 @@ Only the path of `reports/seed` stays
 fixed. The driver replaces the file contents and checks
 the next seed against both split-word references and the fixed answer
 before another launch.
-Run `"$lyr" exec --dialect full .x/bench/core/check_probes.lyr` to check
+Run `"$lyr" exec .x/bench/core/check_probes.lyr` to check
 skipped columns, clipped command rows and stale handles.
 Each timed run uses Hyperfine
 without a shell, with a file for stdin and a fresh empty output file.
@@ -331,7 +331,7 @@ The [filename writer](core/csv.lyr) appends `-<index>.json` to
 `reports/<executable name>` using the record store's transfer window.
 The [specialization report](specialization/report.lyr) reuses the command
 arguments for its five repetitions and gives each export its own index.
-Run `"$lyr" exec --dialect full .x/bench/core/check_csv.lyr` to check
+Run `"$lyr" exec .x/bench/core/check_csv.lyr` to check
 the suffix, including a ten-digit index and a clipped window.
 
 The driver checks the four bytes after every run. A separate checked
@@ -351,7 +351,7 @@ until a delimiter or the end of the record. Only then does a zero wall
 time fail. A disk or RSS reading must start with a digit. An explicit
 zero is valid, even if the delimiter starts the next window. An empty
 record or leading whitespace fails before the report can use the value.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_measurements.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_measurements.lyr`
 to check delimiters, split digits, clipped windows and the exact overflow boundary.
 
 The [probe driver](../probes.lyr) joins the [native imports](native_imports.lyr)
@@ -360,12 +360,12 @@ reads a 36-byte slot for each tool. The handle and peak RSS precede seven
 sorted times. The CSV row reports the fourth, first and seventh times,
 in that order. A zero handle skips the slot.
 The [path writer](core/samples.lyr) checks the entire five-slot layout
-before storing the S0, Rust, Go, Zig and full-dialect handles in that order.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_paths.lyr`
+before storing the S0, Rust, Go, Zig and Lyren handles in that order.
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_paths.lyr`
 to check the handle bytes, skipped tools and untouched measurements.
 The CSV reader walks all five slots in tool order. A clipped slot fails
 the report even when its handle is zero.
-Run `"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_native.lyr`
+Run `"$(cat .work/boot-path)" exec .x/bench/core/check_native.lyr`
 to check sparse slots, zero RSS and a truncated final slot. The same
 check exercises the specialization report's five timings. Its 28-byte
 row leaves the first word unused and keeps peak RSS in the second word.
@@ -377,7 +377,7 @@ extra measurement cannot overwrite the next executable handle.
 After the executable name the [native CSV writer](core/csv.lyr) needs
 at most 58 bytes for the five measured fields, sample count and LF.
 Only a zero RSS becomes `NA`. Run
-`"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_csv.lyr`
+`"$(cat .work/boot-path)" exec .x/bench/core/check_csv.lyr`
 to check field order, zero values, full-width numbers and short buffers.
 The same test covers selecting CSV lines and `SKIP ` notes from compare.log
 in their original order, including a last line without LF. Linux rereads
@@ -399,7 +399,7 @@ compare.log lists baseline versions and skips. The earlier Rust harness
 timed pipes and measured memory in the same launch. Avoid combining
 samples collected by the two methods into one time series.
 
-### Check both recurrences in full Lyren
+### Check both recurrences in Lyren
 
 The [probe](native.lyr) uses the packed `$work/lyr` to build the
 [direct recurrence](mix_full.lyr) and [split-word oracle](reference_full.lyr)
@@ -411,7 +411,7 @@ It gets one warmup, seven timed launches and seven separate RSS launches.
 Every output must match the verified bytes. There is no extra untimed
 launch of the full build before each measurement.
 
-The CSV keeps `lyr` for S0 and appends `mix_full` for the full dialect.
+The CSV keeps `lyr` for S0 and appends `mix_full` for Lyren.
 The [dashboard](../progress/README.md#performance) compares the full build
 with its peers and tracks the two implementations separately.
 The [standalone Linux driver](../../lyren/build/native.lyr)
@@ -427,9 +427,10 @@ standard output. The direct recurrence uses the S0 end-of-input word
 ```bash
 set -euo pipefail
 lyr=${LYREN:-$(cat .work/boot-path)}
-dir=$(mktemp -d .work/reference.XXXXXXXX)
-"$lyr" build --dialect full .x/bench/reference_full.lyr --out "$dir/oracle"
-"$lyr" build --dialect full .x/bench/mix_full.lyr --out "$dir/mix"
+dir=$(mktemp -d)
+cp .x/bench/{reference_full,mix_full}.lyr "$dir/"
+"$lyr" build "$dir/reference_full.lyr" --out "$dir/oracle"
+"$lyr" build "$dir/mix_full.lyr" --out "$dir/mix"
 for seed in {0..255}; do
   printf -v octal '%03o' "$seed"
   printf '%b' "\\0$octal" > "$dir/seed"

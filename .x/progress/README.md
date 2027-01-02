@@ -58,9 +58,9 @@ collector on pushes to main, on its daily schedule and on manual runs.
 Download `progress.json` and `dashboard.html` from the same resources artifact.
 The workflow retains each artifact for 30 days and needs only read access.
 
-### Full dialect share
+### Lyren source share
 
-Overview shows the share of tracked `.lyr` files that select Full at the
+Overview shows the share of tracked `.lyr` files that select Lyren at the
 snapshot revision. The [counter](../languages/README.md#tracked-lyren-dialects)
 reads the commit in both modes, even when a local snapshot reads unstaged
 corpus changes. A watcher supplies the same revision it archived. The counter
@@ -202,7 +202,7 @@ before the first batch of issue links. The
 [watch test](../dashboard/watch.test.mjs) links every ID in reverse order
 to exercise this path.
 
-The [full-dialect reader](parse/links.lyr) splits the issue list into batches
+The [Lyren reader](parse/links.lyr) splits the issue list into batches
 of 128 nonempty rows and reads the decimal numbers in each source of links.
 The [row check](parse/check_rows.lyr) exercises blank lines, a missing
 target, a doubled space and an unterminated final row. The collector supplies
@@ -255,13 +255,13 @@ The [escape check](parse/check_escapes.lyr) verifies both bytes of each
 JSON escape. An invalid control byte stops the writer before it emits the
 current run. A previous run ending in a valid escape has already been written.
 
-Run the focused full-dialect checks with the packed driver, then exercise
+Run the focused Lyren checks with the packed driver, then exercise
 the joined collector.
 
 ```sh
 lyr=$(cat .work/boot-path)
 for source in .x/progress/parse/check_*.lyr; do
-    "$lyr" build --dialect full "$source" --out .work/check_progress || exit 1
+    "$lyr" build "$source" --out .work/check_progress || exit 1
     .work/check_progress || exit 1
 done
 ./x progress
@@ -302,8 +302,8 @@ validated rows and keystrokes to the [Lyren viewer](../dashboard/tui.lyr).
 No npm install or HTML build is required. A pipe or `TERM=dumb` prints a plain
 summary with Node alone.
 
-For an interactive session the launcher builds the whole viewer in the
-full dialect with the selected `lyr`. The host sends a table of UTF-8 rows once,
+For an interactive session the launcher builds the whole viewer
+with the selected `lyr`. The host sends a table of UTF-8 rows once,
 then a key and the size of the window for each frame. The viewer keeps the table
 and a reusable index of matching rows. [Keys](../dashboard/core/keys.lyr)
 distinguishes browsing, editing a query and reading details. Only a change
@@ -379,7 +379,7 @@ cancelled or skipped step contributes no measurements.
 
 | Input | Fields and units |
 | --- | --- |
-| [Native CSV](../bench/native.lyr), `lyr` and `mix_full` | `program` holds the [S0](../bench/mix.lyr) result and `full` the [full-dialect](../bench/mix_full.lyr) result. Each records executable `bytes`, `samples`, `medianNs`, `minNs`, `maxNs` and peak RSS in `peakKiB` (null when unavailable). Wall time includes startup and file I/O. |
+| [Native CSV](../bench/native.lyr), `lyr` and `mix_full` | `program` holds the [S0](../bench/mix.lyr) result and `full` the [Lyren](../bench/mix_full.lyr) result. Each records executable `bytes`, `samples`, `medianNs`, `minNs`, `maxNs` and peak RSS in `peakKiB` (null when unavailable). Wall time includes startup and file I/O. |
 | Other rows in the same CSV | `peers` holds the same fields for each available compiler among `rust`, `go` and `zig`. |
 | [Vector searches](../bench/std/search.lyr) | `searchSeconds.regular` and `searchSeconds.pure` hold seven process times each for `vec.search` and `vec.search_pure`. Both use the same two million queries and check the result before timing. |
 | [Compiler build](../resources.lyr) | `buildKiB.miss` and `buildKiB.hit` are process peaks from separate, verified builds. |
@@ -391,7 +391,7 @@ compares both medians within a run. Trends require the same host and
 `inputs.search` source hash. A failed or skipped probe carries its status in
 `search` and no samples. Snapshots from before this probe remain readable.
 
-The comparison table divides the full-dialect median by the median of each
+The comparison table divides the Lyren median by the median of each
 implementation in that run. Values above 1 mean the full build took longer.
 Earlier snapshots with only `program` label the numerator as S0. They never
 supply a baseline for a full build. All new successful native reports require

@@ -64,7 +64,7 @@ the round, and `json` 28.6 instead of 29.8. Of 18 programs of
 fewer instructions, and the others are within 0.6 %. What a second run of all passes finds in
 `havlak` is open. A second measurement of `cd`, with two
 optimizers that differ in this round alone, gave 343.1 and 312.0 million instructions, and
-[`json_lines`](../../.x/bench/json_lines.lyr) had 572 with both. The loops in lanes of
+[`json_lines`](../../.x/bench/workloads/json_lines.lyr) had 572 with both. The loops in lanes of
 [scheduling.coda](../../tests/compiler/coda/graph/modules/scheduling.coda) lose tests that
 always hold.
 

@@ -22,7 +22,7 @@ A failed save preserves the previously selected sector. No format or autosave.
 An invalid peer cannot displace a valid note. A saved empty note is valid.
 ```
 
-The [full-dialect reader](reader/README.md) extracts the selected file from
+The [Lyren reader](reader/README.md) extracts the selected file from
 a stopped guest's disk. It can inspect a damaged copy before the next boot.
 
 ## Save, reload and recover
@@ -86,7 +86,7 @@ damage to both copies and loss of writes below QEMU remain possible.
 
 ## Independent capture and fault tests
 
-[recovery_check.lyr](recovery_check.lyr) is a full-dialect native host program
+[recovery_check.lyr](recovery/recovery_check.lyr) is a native program
 using the standard host module. It takes the expected note as its sole argument.
 Its input is a pair of captures. Each contains the 21-byte editor state and
 eight complete VGA rows. It checks both lengths, payloads and terminators,
@@ -95,14 +95,13 @@ the two-pixel caret, cleared tail and glyph palette on each row. The
 background timer and changing status caption lie outside this rectangle.
 
 From the [desktop build directory](README.md#native-build-on-apple-silicon),
-select the [full dialect](../../build/commands.md#dialects) for this host tool.
-The driver follows its import of the host library.
+build the recovery checker. The driver follows its import of the host library.
 
 ```bash
 (
   cd "$root" || exit 1
   lyr=$(cat .work/boot-path)
-  "$lyr" build --dialect full --memory 256 lyren/examples/os/recovery_check.lyr \
+  "$lyr" build --memory 256 lyren/examples/os/recovery/recovery_check.lyr \
     --out "$work/recovery_check"
 )
 ```

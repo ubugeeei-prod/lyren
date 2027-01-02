@@ -15,9 +15,9 @@ lyr=$(cat .work/boot-path)
 cd tests/elaboration/refusals/claims
 "$lyr" check --dependent call.lyr
 "$lyr" check --dependent changed.lyr
-"$lyr" check --dialect full same.lyr
-"$lyr" check --dialect full wrong.lyr
-"$lyr" check --dialect full call.lyr
+"$lyr" check same.lyr
+"$lyr" check wrong.lyr
+"$lyr" check call.lyr
 ```
 
 | Input | Observation on 1d98616eb0 with the new examples |

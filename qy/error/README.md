@@ -220,7 +220,7 @@ a report leaves out what was tried with cases that its round lacks.
 
 ## Add a case
 
-When updating imports, run `lyr fix --dialect full repaired.lyr` in the case directory.
+When updating imports, run `lyr fix repaired.lyr` in the case directory.
 Copy the required imports to both programs, preserving any deliberate omission.
 The fixer may leave a syntax error untouched. Check that `clear` and `wrong` still
 point to the intended source text and update line numbers in the prose too. Run
@@ -250,7 +250,7 @@ a score. New cases need repairers, since they have no repairs yet.
 ### Record real mistakes
 
 The [short guide experiment](../guide/README.md) uses this writer and the
-recorded mistakes to compare three ways to learn the full dialect.
+recorded mistakes to compare three ways to learn Lyren.
 
 A mistake that somebody made is worth more than one that you think of. Give each writer a
 directory of its own with this file as `lyr`, which keeps every call. Set `log` to an
@@ -286,6 +286,6 @@ the recorded one.
 - Most programs have fewer than 20 lines, and the longest has 46. In a small program
   the place alone gives much away. In [round 19](history.md#round-19-30-december-2026)
   31 of 33 attempts printed the right output without any message.
-- Only the full dialect is covered. S0 and the dependent checker have messages of their own.
+- These cases cover Lyren. S0 and the dependent checker have messages of their own.
 - No CI job runs a round, because it needs a model. CI builds the tools with `./x build`
   and runs their suite with `./x check`.

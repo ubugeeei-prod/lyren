@@ -1,0 +1,67 @@
+// Train a classifier with one hidden layer on a fixed batch. The tape is
+// recorded once. Every later step replays it and updates both weights.
+let env.core.(
+  arith.(bits, mod),
+  array.(array, slice, vec),
+  effect.(attempt, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut),
+  num.(f32, u32),
+  result.(err, ok),
+)
+let env.std.(autograd, autograd.replay, linalg.host, vec)
+
+let batch : u32 := 1024
+
+let inputs : u32 := 784
+
+let hidden : u32 := 1024
+
+let classes : u32 := 10
+
+let steps : u32 := 20
+
+let main :=
+  | () -> with attempt
+    let room   := arena 400000000
+    let t      := mut (autograd.empty_in room)
+    let xs     := mut (vec.empty_in room ())
+    let first  := mut (vec.empty_in room ())
+    let second := mut (vec.empty_in room ())
+    let labels := mut (vec.empty_in room ())
+    draw (batch   * inputs) 7  1.0  xs
+    draw (hidden  * inputs) 11 0.05 first
+    draw (classes * hidden) 13 0.05 second
+    vec.grow batch (| i -> mod (i * 7) 10) labels
+    let x       := autograd.leaf batch   inputs (vec.view xs)     t
+    let w       := autograd.leaf hidden  inputs (vec.view first)  t
+    let v       := autograd.leaf classes hidden (vec.view second) t
+    let h       := autograd.relu (autograd.linear x w t) t
+    let scores  := autograd.linear h v t
+    let loss    := autograd.cross_entropy scores (vec.view labels) t
+    let before  := head (autograd.value loss t)
+    let weights := [w, v]
+    repeat steps loss weights[0..2] t
+    (before, head (autograd.value loss t))
+
+let head : slice f32 -> f32 / fail bounds :=
+  | xs -> xs[0]
+
+let repeat :
+  u32 -> autograd.variable -> slice autograd.variable -> mut autograd.tape ->
+    () / alloc, state, fail oom, fail bounds :=
+  | 0 _ _ _ -> ()
+  | n loss weights t -> (
+    replay.train_on host.run loss weights 0.1 t;
+    repeat (n - 1) loss weights t
+  )
+
+let draw : u32 -> u32 -> f32 -> mut (vec f32) -> () / alloc, state, fail oom :=
+  | 0 _ _ _ -> ()
+  | n seed by xs -> (
+    let next := seed * 1664525 + 1013904223;
+    let x    := by * (bits.f32 (0x3f800000 + (next >> 9)) - 1.5);
+    match vec.push x xs with
+      | ok _  -> draw (n - 1) next by xs
+      | err _ -> fail (oom ())
+  )

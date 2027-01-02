@@ -225,7 +225,7 @@ Three cases from a
 [language review](https://gist.github.com/mizchi/f1089293fbd5214f082986dd8b902556)
 ([run instructions](README.md#run-just-the-review-cases)). Round 17 ran on `afd0e3d731`
 (macOS arm64). Older cases stopped at `capital_type/repaired.lyr` (N42, missing `log`
-import); on `da92338deb`, `lyr exec --dialect full --interpret repaired.lyr` gave N42
+import); on `da92338deb`, `lyr exec --interpret repaired.lyr` gave N42
 for all 30 older repairs while all 3 new repairs matched native output. Summary tables
 above omit rounds 17 and 18.
 

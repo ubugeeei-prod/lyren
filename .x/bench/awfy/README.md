@@ -53,7 +53,7 @@ Run `"$tools/lyr" exec --native .x/bench/awfy/check_report.lyr` and repeat
 with `--interpret` to check the version windows, including a failed command.
 
 To check that a round still does all its work, try these changes in separate
-scratch copies and build each with `lyr build --dialect full`.
+scratch copies and build each with `lyr build`.
 
 - In [bounce.lyr](bounce.lyr), replace `horizontal | vertical` with
   `horizontal + vertical`. Expect `Bounce 0`. A ball that crosses two walls
@@ -73,7 +73,7 @@ program with two compilers and runs them in turn:
 
 ```sh
 lyr=$(cat .work/boot-path)
-"$lyr" exec --dialect full .x/bench/awfy/compare.lyr -- OLD NEW WORK [--cpu N] \
+"$lyr" exec .x/bench/awfy/compare.lyr -- OLD NEW WORK [--cpu N] \
   [--pairs N] [--limit SECONDS] [--strict] [NAME...]
 ```
 
@@ -114,7 +114,7 @@ of its own, with `OLD` from a good commit:
 git bisect start BAD GOOD
 git bisect run sh -c './x boot --jobs 2 || exit 125
   lyr=$(cat .work/boot-path)
-  "$lyr" exec --dialect full .x/bench/awfy/compare.lyr -- OLD "$lyr" WORK --strict list'
+  "$lyr" exec .x/bench/awfy/compare.lyr -- OLD "$lyr" WORK --strict list'
 ```
 
 On macOS `/usr/bin/time -l` also counts instructions, which do not depend on other programs.
@@ -145,7 +145,7 @@ other languages.
 The [column selector](../core/programs.lyr) chooses the checkout for both
 the harness and its version. Without the ports checkout the four port
 columns stay empty. Check the column order and missing checkouts with
-`"$(cat .work/boot-path)" exec --dialect full .x/bench/core/check_programs.lyr`.
+`"$(cat .work/boot-path)" exec .x/bench/core/check_programs.lyr`.
 
 The report prints the minimum and, in parentheses, the median in milliseconds.
 Each process runs the benchmark once, leaving little time for a JIT to warm up.

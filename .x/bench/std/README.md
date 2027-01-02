@@ -255,7 +255,7 @@ character decoder. Adjacent multibyte characters stay there until an
 ASCII byte leaves room for sixteen more bytes.
 
 On Apple M2 Max, build [reads.lyr](reads.lyr) with
-`lyr build --dialect full .x/bench/std/reads.lyr --out PROGRAM`.
+`lyr build .x/bench/std/reads.lyr --out PROGRAM`.
 Compare 0cc4f55ef2 with this helper using the same packed driver and
 native backend, rebuilding only `coda_finish`. Use the output and file
 precautions above. After two warmup pairs, alternate the order for 25
@@ -284,7 +284,7 @@ the loop still uses a guarded vector load and `cmeq.16b`.
 Compare fffb54627d and this change with the same Full driver built at
 808a2ea926 on Apple M2 Max. Use `git ls-tree --name-only -rz 6534ca267a`
 for 22,031 paths in order. For names take the bytes after the last slash
-in each path. Build each probe with `lyr build --dialect full`.
+in each path. Build each probe with `lyr build`.
 
 - For `cut_ascii`, use one item per line, repeat the input 50 times,
   read with `scan.line` and cut at the first dot or slash. Check the
@@ -326,7 +326,7 @@ interpreter. A [test](../../../tests/stdlib/text/utf8/points.lyr) checks
 an exact block multiple and an offset slice with a split character.
 
 Compare 084bd48c13 with this change using the same packed driver from
-808a2ea926 and `lyr build --dialect full`. Repeat each input as many
+808a2ea926 and `lyr build`. Repeat each input as many
 whole times as fit in 850,000 bytes for a buffer or 16,000,000 bytes
 for lines. Use `lyren/std/text.lyr` from 084bd48c13 as source.
 For mixed and ASCII use one line each, with a final LF.
@@ -366,7 +366,7 @@ byte position so the first differing byte still decides the order.
 include texts that would compare in the opposite order as integers.
 
 On Apple M2 Max, build [names.lyr](names.lyr) with
-`lyr build --dialect full .x/bench/std/names.lyr --out PROGRAM`.
+`lyr build .x/bench/std/names.lyr --out PROGRAM`.
 Compare f9bcf62cb5 with this change using the packed driver from
 70e8234d63 and rebuilding only `coda_finish`. Check `200000 2326677007`
 on every run. Use two warmup pairs and 31 measured pairs alternating
@@ -674,7 +674,7 @@ The key decoder stayed at 33,896 bytes with median peak 1,130,808 bytes.
 The [goal feedback tool](../../../tests/experiments/goals/feedback.lyr)
 counts newlines to locate a goal. Compare the Full library at 9786f69def
 with the [packed count](../../../lyren/std/text.lyr) on Apple M2 Max.
-Build both with the same packed compiler and `lyr build --dialect full`.
+Build both with the same packed compiler and `lyr build`.
 The original calls the byte search once per match. The new code seeks
 twice before counting blocks. A missing or unique delimiter therefore
 still benefits from the NEON search (`cmeq.16b`). The 32-byte loop uses
@@ -724,7 +724,7 @@ byte directly. A scan inside the chunk can only see the remaining room.
 The native loops use `ldr q` and three or five `cmeq.16b` instructions.
 The eight-byte tail duplicates one bounded load with `dup.2d`.
 
-Build separate drivers with the same `lyr build --dialect full`. Read the
+Build separate drivers with the same `lyr build`. Read the
 original and its expected output separated by NUL. Use the base revision
 for all input files. Check each result from `html.encode` or
 `html.encode_value` against Python's `xml.sax.saxutils.escape`, adding

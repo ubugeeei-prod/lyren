@@ -86,7 +86,7 @@ expect tests/compiler/wasm/commands/hello.lyr cli_tests library_tests 70
 expect tests/compiler/wasm/world/add.wit cli_tests library_tests
 expect tests/compiler/darwin/loaded.lyr darwin keys
 expect .x/tool_sizes.lyr sizes
-expect .x/tasks.lyr launcher
+expect .x/display/launcher/tasks.lyr launcher
 [[ $("$choose" .x/languages/languages.lyr) == 7 ]]
 expect .x/ci/cli.files cli_tests library_tests
 expect coda/README.md keys

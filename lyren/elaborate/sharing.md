@@ -320,7 +320,7 @@ or future remains unsupported.
 
 ## Checking the boundary
 
-Run `lyr check --dialect full` on the source of a [worker
+Run `lyr check` on the source of a [worker
 case](../.x/tests/ownership/sharing/workers.lyr) or a [transfer
 case](../.x/tests/ownership/sharing/transfers.lyr). MEM.SHARE.040 fails
 at the await in the second argument. MEM.SHARE.045 moves a reader guard,

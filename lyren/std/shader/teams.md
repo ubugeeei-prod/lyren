@@ -623,7 +623,7 @@ returns 4,294,967,295 at EOF and `put` rejects values above 255.
 
 ## Offload an ordinary loop
 
-Import [env.std.gpu](../gpu.md) in the full dialect. Keep the
+Import [env.std.gpu](../gpu.md). Keep the
 original function for ordinary CPU calls. Publish a descriptor and
 call `dispatch` explicitly, as in [total.lyr](../../../tests/stdlib/gpu/total.lyr).
 
@@ -643,7 +643,7 @@ Include it explicitly for the parse filter.
 
 ```bash
 cp tests/stdlib/gpu/total.lyr "$D/total.lyr"
-"$lyr" build --dialect full "$D/total.lyr"
+"$lyr" build "$D/total.lyr"
 printf I | cat - lyren/std/gpu.lyr "$D/total.lyr" | "$tools/lsp_parse" > "$D/tree"
 printf M | cat - "$D/tree" | "$tools/lsp_check" > "$D/marks"
 printf C | cat - "$D/marks" "$D/tree" | "$tools/lsp_settle" | grep -x accepted

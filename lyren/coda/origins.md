@@ -80,7 +80,7 @@ beside it, as `PROGRAM.origins`. The program has the same bytes as without the o
 lyr=$(cat .work/boot-path); dir=$(mktemp -d .work/origins.XXXXXXXX)
 printf '%s\n' 'let env.core.num.(u32)' '' 'let twice : u32 -> u32 :=' \
   '  | x -> x + x' '' 'let main :=' '  | () -> twice 4' > "$dir/pick.lyr"
-"$lyr" build --dialect full --origins "$dir/pick.lyr" --out "$dir/pick"
+"$lyr" build --origins "$dir/pick.lyr" --out "$dir/pick"
 head -n 6 "$dir/pick.origins"
 ```
 
@@ -114,7 +114,7 @@ example above with a comment in front of the same source.
 
 ```bash
 (printf '%s\n' '// shifts the byte offsets'; cat "$dir/pick.lyr") > "$dir/edited.lyr"
-"$lyr" build --dialect full --origins "$dir/edited.lyr" --out "$dir/edited"
+"$lyr" build --origins "$dir/edited.lyr" --out "$dir/edited"
 cmp "$dir/pick" "$dir/edited"
 grep '^@twice ' "$dir"/{pick,edited}.origins
 ```

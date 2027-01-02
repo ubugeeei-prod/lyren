@@ -57,7 +57,7 @@ the same shell:
 
 ```sh
 LYREN_LD="$PWD/lyren/std/linalg/darwin/ld.sh" "$(cat .work/boot-path)" build \
-  --dialect full lyren/examples/autograd/train.lyr --out "$work/train"
+  lyren/examples/autograd/train.lyr --out "$work/train"
 "$work/train" metal "$work/mnist/plain" 5
 "$work/venv/bin/python" lyren/examples/autograd/compare.py mlx "$work/mnist/plain" 5
 ```

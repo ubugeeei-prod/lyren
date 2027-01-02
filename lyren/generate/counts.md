@@ -87,13 +87,13 @@ transferred handles from its copy of the frame. The last join restores the
 local counts and returns the slot if both are zero.
 
 The compiler fixtures omit core imports. From the repository root, use a
-fresh directory under `.work` to add them without changing the fixtures.
+fresh directory outside the workspace and add them to copies of the fixtures.
 
 ```sh
-mkdir -p .work
-examples=$(mktemp -d .work/counts.XXXXXXXX)
-lyr fix --dialect full tests/compiler/program/shared_counts.lyr > "$examples/shared.lyr"
-lyr run --dialect full "$examples/shared.lyr"
+examples=$(mktemp -d)
+cp tests/compiler/program/shared_counts.lyr "$examples/"
+lyr fix "$examples/shared_counts.lyr" > "$examples/shared.lyr"
+lyr run "$examples/shared.lyr"
 ```
 
 The [program](../../tests/compiler/program/shared_counts.lyr) allows either
@@ -190,8 +190,9 @@ only subtract their share. The last reader leaves the lock free.
 Use the same directory to check two additions with one and four workers.
 
 ```sh
-lyr fix --dialect full tests/compiler/program/mutex_tasks.lyr > "$examples/mutex.lyr"
-lyr run --dialect full "$examples/mutex.lyr"
+cp tests/compiler/program/mutex_tasks.lyr "$examples/"
+lyr fix "$examples/mutex_tasks.lyr" > "$examples/mutex.lyr"
+lyr run "$examples/mutex.lyr"
 ```
 
 [Two handles](../../tests/compiler/program/shared_mutex.lyr)

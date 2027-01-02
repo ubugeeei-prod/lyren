@@ -20,12 +20,12 @@ these programs come from, on main for the newest push that does, and once a week
 | [refused.txt](refused.txt) | Imports that get no program |
 | [x64_windows.wrong.txt](x64_windows.wrong.txt), [x64_windows.features.wrong.txt](x64_windows.features.wrong.txt) | [Mistakes](../linux/README.md#mistakes) in what only Windows has. Suite 69 has those in all other code |
 
-For the [full-dialect programs](../../program/README.md), copy each source
-except `replay.lyr` to a private directory. Use `lyr fix --dialect full --write`
+For the [Lyren programs](../../program/README.md), copy each source
+except `replay.lyr` to a private directory. Use `lyr fix --write`
 on the copies to add imports. A scratch path may otherwise select S0.
 
 Build each copy with
-`lyr build --dialect full --target x64_windows --memory 16 FILE --out NAME.exe`.
+`lyr build --target x64_windows --memory 16 FILE --out NAME.exe`.
 Compare the name and first unsupported import with [units.txt](units.txt).
 The [Windows lifter](../../../../coda/lift/README.md#on-windows) lowers only
 process exit and standard I/O. Changes to the order of reachable calls can

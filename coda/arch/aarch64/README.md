@@ -86,7 +86,7 @@ and w14 change. See the [measurements](../../../.x/bench/passes.md#bounded-doubl
   [jumps.lyr](../../machine/jumps.lyr) checks the branch is still waiting
   for this join and restores the previous link before replacement.
 - **Unsigned intervals**. For `(x - y) × (y <u x)` in either product order, [scales.lyr](scales.lyr) uses `subs` and `csel` to keep the difference only when x is above y. Both i32 operations must read the same registers in reverse order and have only the product as a reader in the block.
-- **Issue [#3829](https://github.com/lyren-lang/lyren/issues/3829) check:** Building `lyr build --dialect full .x/bench/awfy/bounce.lyr --out .work/bounce` after `./x boot` shows direct comparisons with `500` and `0` in `otool -tvV .work/bounce`. On an M2 Max vs `ac8e465f8` (9 alternating pairs after warm-up via `/usr/bin/time -l`), median retired instructions dropped from 755.54 M to 644.11 M (both printed `Bounce 1500`).
+- **Issue [#3829](https://github.com/lyren-lang/lyren/issues/3829) check:** Building `lyr build .x/bench/awfy/bounce.lyr --out .work/bounce` after `./x boot` shows direct comparisons with `500` and `0` in `otool -tvV .work/bounce`. On an M2 Max vs `ac8e465f8` (9 alternating pairs after warm-up via `/usr/bin/time -l`), median retired instructions dropped from 755.54 M to 644.11 M (both printed `Bounce 1500`).
 
 For unsigned 32-bit division by a literal, [quotients.lyr](quotients.lyr)
 uses the rounded-up reciprocal when its error is small enough. Otherwise
@@ -565,7 +565,7 @@ Outputs matched byte-for-byte. Cycle ranges overlapped; a 41-pair follow-up at l
 | Lowerer on C0 | 141.53 → 142.87 → 143.26 | 37.33 → 37.89 → 37.98 | 420340 → 421656 → 426652 |
 | Lowerer on optimizer | 761.77 → 769.40 → 778.72 | 189.88 → 192.46 → 195.06 | 420340 → 421656 → 426652 |
 
-Outputs matched except the self-hosted last two rows. Only `powers` and `stable` improved robustly across 8–64 byte alignment shifts (which alone shifted [json_lines.lyr](../../../.x/bench/json_lines.lyr) cycles up to 12%). Lifted C0, verifier, and optimizer had no `extend_u` and only 4 changed sums in C0.
+Outputs matched except the self-hosted last two rows. Only `powers` and `stable` improved robustly across 8–64 byte alignment shifts (which alone shifted [json_lines.lyr](../../../.x/bench/workloads/json_lines.lyr) cycles up to 12%). Lifted C0, verifier, and optimizer had no `extend_u` and only 4 changed sums in C0.
 
 ### Measuring carried floats
 

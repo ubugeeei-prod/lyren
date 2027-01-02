@@ -85,7 +85,7 @@ Run `./x boot` and then this from the root, on Linux x86-64 or Apple silicon. It
 the reporters and the programs in `.work/goals`:
 
 ```sh
-"$(cat .work/boot-path)" exec --dialect full --native tests/experiments/goals/prepare.lyr
+"$(cat .work/boot-path)" exec --native tests/experiments/goals/prepare.lyr
 ```
 
 `-- 8200` for the [runner of all experiments](../README.md) does this too. It then
