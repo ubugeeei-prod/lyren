@@ -33,6 +33,19 @@ but cannot silently discard mandatory duties. Require both branches well
 typed. Eliminate impossible branches only by checked evidence. No term
 in conversion can consume an owner or execute a runtime operation.
 
+## Structural laws for scoped terms
+
+The [independent model](../../../tests/dependent/reference/README.md)
+separates level, dimension and term scopes. A substitution maps level
+variables to level expressions and term variables to terms in the target
+scope. It preserves equality of levels at every valuation. Passing a term
+binder extends only the term substitution. The new variable maps to itself
+and each old image weakens once.
+
+The proofs concern scoped syntax, including the two binders of the natural
+induction step. The typing, conversion and implementation obligations in
+the table above remain open for this fragment.
+
 ## First proof target
 
 Take the closed fragment of octets, Booleans, wrapping addition and
