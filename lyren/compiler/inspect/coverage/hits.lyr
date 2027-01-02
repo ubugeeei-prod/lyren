@@ -1,0 +1,450 @@
+// Files and arms have one identity across suites. Only the indices on the wire
+// start over at each map. Keep only paths and names of distinct files and functions.
+let env.core.(
+  arith.(rem),
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, mut, provider, ref),
+  num.(u8, u32),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(bytes),
+)
+let env.std.(host.(read_input_into), vec)
+
+let {pub} problem := (
+  | bad_request
+  | malformed
+  | limit
+)
+
+let {pub} span := (
+  start : u32,
+  end   : u32,
+)
+
+let {pub} place := (
+  file   : u32,
+  line   : u32,
+  column : u32,
+)
+
+let {pub} source := (
+  path  : span,
+  shown : bool,
+)
+
+let {pub} routine := (
+  name   : span,
+  site   : place,
+  called : bool,
+)
+
+let {pub} arm := (
+  site   : place,
+  owner  : u32,
+  parent : u32,
+  first  : u32,
+  count  : u32,
+  taken  : bool,
+)
+
+let {pub} part := (
+  file  : u32,
+  start : u32,
+  end   : u32,
+)
+
+let {pub} table := (
+  files     : vec source,
+  order     : vec u32,
+  functions : vec routine,
+  arms      : vec arm,
+  slots     : vec u32,
+  parts     : vec part,
+  own       : vec u32,
+  lists     : vec u32,
+  pending   : option routine,
+  names     : vec u8,
+  used      : u32,
+  start     : u32,
+  imports   : u32,
+  added     : u32,
+  current   : u32,
+)
+
+let file_limit     := 4096
+
+let function_limit := 32768
+
+let arm_limit      := 131072
+
+let suite_limit    := 16384
+
+let text_limit     := 1048576
+
+let slot_count     := 262144
+
+let {pub} reader := (
+  buffer : vec u8,
+  at     : u32,
+)
+
+let chunk := 65536
+
+let eof   := 4294967295
+
+let {pub} take :
+  mut reader -> u32 / alloc, io, state, fail bounds, fail oom, fail problem :=
+  | data when data.at < vec.len data.buffer -> next data
+  | data -> (
+    vec.truncate 0 data.buffer;
+    data.at := 0;
+    match read_input_into chunk data.buffer with
+      | ok 0  -> eof
+      | ok _  -> next data
+      | err _ -> fail malformed
+  )
+
+let next : mut reader -> u32 / state, fail bounds :=
+  | data -> (
+    let b := data.buffer[data.at];
+    data.at := data.at + 1;
+    u32 b
+  )
+
+let {pub} read :
+  provider -> mut reader ->
+    table / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | p data -> (
+    let t := mut (
+      table (
+        files     := vec.empty_in p (),
+        order     := vec.empty_in p (),
+        functions := vec.empty_in p (),
+        arms      := vec.empty_in p (),
+        slots     := vec.empty_in p (),
+        parts     := vec.empty_in p (),
+        own       := vec.empty_in p (),
+        lists     := vec.empty_in p (),
+        pending   := none,
+        names     := vec.empty_in p (),
+        used      := 0,
+        start     := 0,
+        imports   := 0,
+        added     := 0,
+        current   := 0,
+      )
+    );
+    zeroes slot_count  t.slots;
+    zeroes suite_limit t.lists;
+    records data t;
+    t
+  )
+
+let zeroes : u32 -> mut (vec u32) -> () / alloc, state, fail oom :=
+  | n xs -> match vec.repeat 0 n xs with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+// The first byte distinguishes map, file or function, arm, hit and the
+// beginning of the change records used by the mutation reader.
+let map_tag     := 109
+
+let file_tag    := 102
+
+let arm_tag     := 97
+
+let hit_tag     := 104
+
+let changes_tag := 120
+
+let records :
+  mut reader -> mut table ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> match take data with
+    | tag when tag = changes_tag -> ()
+    | tag when tag = eof         -> ()
+    | tag -> (
+      record tag data t;
+      records data t
+    )
+
+let space     := 32
+
+let line_feed := 10
+
+let record :
+  u32 -> mut reader -> mut table ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | tag data t when tag = file_tag -> match take data with
+    | b when b = space -> read_function data t
+    | _ -> (
+      skip_word data;
+      read_file data t
+    )
+  | tag data t when tag = map_tag  -> (
+    skip_word data;
+    t.start := number data 0;
+    t.imports := number data 0;
+    t.added := number data 0;
+    t.current := 0;
+    t.pending := none;
+    vec.truncate 0 t.parts;
+    vec.truncate 0 t.own;
+    vec.truncate 0 t.lists;
+    zeroes suite_limit t.lists
+  )
+  | tag data t when tag = arm_tag  -> (
+    skip_word data;
+    read_arm data t
+  )
+  | tag data t when tag = hit_tag  -> (
+    skip_word data;
+    let own := number data 0;
+    let i   := t.own[own];
+    t.arms[i].taken := true;
+    match t.arms[i].parent with
+      | 0 -> (
+        let owner := t.arms[i].owner;
+        t.functions[owner].called := true;
+      )
+      | _ -> ()
+  )
+  | _ _ _ -> fail malformed
+
+let skip_word :
+  mut reader -> () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data -> match take data with
+    | b when b = space     -> ()
+    | b when b = line_feed -> fail malformed
+    | b when b = eof       -> fail malformed
+    | _                    -> skip_word data
+
+let {pub} radix := 10
+
+let {pub} zero  := 48
+
+let number :
+  mut reader -> u32 ->
+    u32 / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data n -> match take data with
+    | b when zero ≤ b ∧ b < zero + radix -> number data (n * radix + b - zero)
+    | _                                  -> n
+
+let read_function :
+  mut reader -> mut table ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> (
+    let site := position data t;
+    check_room (vec.len t.functions) function_limit;
+    let name := text data t;
+    t.pending := some (routine (name := name, site := site, called := false));
+  )
+
+let position :
+  mut reader -> mut table ->
+    place / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> (
+    let row    := number data 0;
+    let column := number data 0;
+    let line   := match row < t.imports with
+      | true  -> row - t.start
+      | false -> row - t.start - t.added;
+    locate line column t
+  )
+
+let locate :
+  u32 -> u32 -> mut table -> place / state, diverge, fail bounds, fail problem :=
+  | line column t when t.current < vec.len t.parts -> (
+    let piece := t.parts[t.current];
+    match line < piece.end with
+      | true  ->
+        place (file := piece.file, line := line - piece.start + 1, column := column)
+      | false -> (
+        t.current := t.current + 1;
+        locate line column t
+      )
+  )
+  | _ _ _ -> fail malformed
+
+let check_room : u32 -> u32 -> () / fail problem :=
+  | n cap when n < cap -> ()
+  | _ _                -> fail limit
+
+let text :
+  mut reader -> mut table ->
+    span / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> (
+    vec.truncate t.used t.names;
+    read_text data t
+  )
+
+let {pub} byte_max := 255
+
+let read_text :
+  mut reader -> mut table ->
+    span / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> match take data with
+    | b when b = line_feed -> span (start := t.used, end := vec.len t.names)
+    | b when b ≤ byte_max  -> (
+      check_room (vec.len t.names) text_limit;
+      push (u8 b) t.names;
+      read_text data t
+    )
+    | _                    -> fail malformed
+
+let push : a -> mut (vec a) -> () / alloc, state, fail oom :=
+  | x xs -> match vec.push x xs with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let read_file :
+  mut reader -> mut table ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> (
+    let lines := number data 0;
+    let shown := number data 0;
+    let path  := text data t;
+    let file  := find_file path t 0;
+    let n     := vec.len t.parts;
+    check_room n file_limit;
+    let start := match n with
+      | 0 -> 0
+      | _ -> t.parts[n - 1].end;
+    let piece := part (file := file, start := start, end := start + lines);
+    push piece t.parts;
+    match shown with
+      | 0 -> ()
+      | _ -> (
+        t.files[file].shown := true;
+      )
+  )
+
+let find_file :
+  span -> mut table -> u32 ->
+    u32 / alloc, state, diverge, fail bounds, fail oom, fail problem :=
+  | path t i when i < vec.len t.files -> (
+    let other := t.files[i].path;
+    match compare (vec.view t.names) path other 0 with
+      | equal -> i
+      | _     -> find_file path t (i + 1)
+  )
+  | path t i -> (
+    check_room i file_limit;
+    push (source (path := path, shown := false)) t.files;
+    push i t.order;
+    insert path i t i;
+    t.used := path.end;
+    i
+  )
+
+let ordering := (
+  | before
+  | equal
+  | after
+)
+
+let compare : bytes -> span -> span -> u32 -> ordering / diverge, fail bounds :=
+  | data a b k when a.start + k < a.end ∧ b.start + k < b.end -> (
+    let x := data[a.start + k];
+    let y := data[b.start + k];
+    match x with
+      | _ when x < y -> before
+      | _ when y < x -> after
+      | _            -> compare data a b (k + 1)
+  )
+  | _ a _ k when a.start + k < a.end -> after
+  | _ _ b k when b.start + k < b.end -> before
+  | _ _ _ _ -> equal
+
+let insert : span -> u32 -> mut table -> u32 -> () / state, diverge, fail bounds :=
+  | path file t k when 0 < k -> (
+    let above := t.order[k - 1];
+    match compare (vec.view t.names) path t.files[above].path 0 with
+      | before -> (
+        t.order[k] := above;
+        insert path file t (k - 1)
+      )
+      | _ -> (
+        t.order[k] := file;
+      )
+  )
+  | _ file t _ -> (
+    t.order[0] := file;
+  )
+
+let read_arm :
+  mut reader -> mut table ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | data t -> (
+    let site   := position data t;
+    let list   := number data 0;
+    let parent := number data 0;
+    check_room (vec.len t.own) suite_limit;
+    let slot := lookup t site (hash site);
+    let i    := match t.slots[slot] with
+      | 0 -> new_arm t site list parent slot
+      | n -> n - 1;
+    push i t.own
+  )
+
+let lookup : ref table -> place -> u32 -> u32 / diverge, fail bounds :=
+  | t site slot -> match t.slots[slot] with
+    | 0 -> slot
+    | n -> (
+      let s := t.arms[n - 1].site;
+      match s.file with
+        | f when f = site.file ∧ s.line = site.line ∧ s.column = site.column -> slot
+        | _ -> lookup t site (rem (slot + 1) slot_count)
+    )
+
+let file_stride := 40503
+
+let line_stride := 251
+
+let hash : place -> u32 :=
+  | s -> rem (s.file * file_stride + s.line * line_stride + s.column) slot_count
+
+let new_arm :
+  mut table -> place -> u32 -> u32 -> u32 ->
+    u32 / alloc, state, fail bounds, fail oom, fail problem :=
+  | t site list parent slot -> (
+    let i := vec.len t.arms;
+    check_room i arm_limit;
+    let owner := last_function t;
+    let outer := match parent with
+      | 0 -> 0
+      | n -> t.own[n - 1] + 1;
+    let first := match t.lists[list] with
+      | 0 -> i
+      | n -> n - 1;
+    t.lists[list] := first + 1;
+    t.slots[slot] := i + 1;
+    let branch := arm (
+      site   := site,
+      owner  := owner,
+      parent := outer,
+      first  := first,
+      count  := 0,
+      taken  := false,
+    );
+    push branch t.arms;
+    t.arms[first].count := t.arms[first].count + 1;
+    i
+  )
+
+// Count a function only when the suite contributes a new arm.
+let last_function : mut table -> u32 / alloc, state, fail oom :=
+  | t -> (
+    match t.pending with
+      | some f -> (
+        push f t.functions;
+        t.used := f.name.end;
+        t.pending := none;
+      )
+      | none   -> ();
+    vec.len t.functions - 1
+  )

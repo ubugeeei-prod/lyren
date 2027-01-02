@@ -13,7 +13,7 @@
 | [arms.lyr](arms.lyr) | Request, S0 unit | Probed unit, arm table, mutant list, or switched unit |
 | [cover](cover/main.lyr) | Request, probed image or run output | Traced image, hit arms, own bytes, or switch-placed image |
 | [next_arms.lyr](next_arms.lyr) | Request, full-dialect unit (with/without [evaluator](../../interpret/README.md) marks) | Arm table with hits, or mutant list |
-| [coverage.lyr](coverage.lyr) | Request, per-run records | [`lyr test --coverage`](../../test/coverage.md) report or `lcov` facts |
+| [coverage](coverage/main.lyr) | Request, per-run records | [`lyr test --coverage`](../../test/coverage.md) report or `lcov` facts |
 | [mutation.lyr](mutation.lyr) | Request, prior results, run record + changes | Pending mutants or [`lyr test --mutate`](../../test/mutation.md) report |
 | [session.lyr](session.lyr) | Program input (args: tools, source, output file) | Run profile and exit status |
 
@@ -148,7 +148,7 @@ Build `origins`, `profile`, and `report` per the [Build](#build) table, `c0` by 
 
 An arm is a `match` case or function clause. `arms` request `s` inserts `suite_arm N` before arm `N`; request `t` emits a table of functions (`f LINE COL NAME`) and arms (`a LINE COL LIST PARENT_PLUS_1`, line/col at the bar, following C0's match-end rules rather than indentation, omitting `main`). For `clamp` (`let clamp : u32 -> u32 := | n -> match n < 9 with | true -> n | false -> 9`): `f 0 5 clamp`, `a 1 3 0 0`, `a 2 5 1 1`, `a 3 5 1 1`.
 
-`suite_arm` multiplies by `3052874387`. `cover` request `i` rewrites each such multiply into a call to a trailing routine with one byte per arm that emits an arm hit once using [entry-trace](#entry-traces) escapes; `h` and `o` split output into `h N` lines and own bytes. Existing records stay in place; memory grows by 1 MiB (a 15 MiB image stays at 15 MiB with allocations ending 16 KiB earlier). `coverage` reads `map`, file lines, tables, and `h` lines ([coverage.lyr](coverage.lyr)) and merges suites by file, line, and column; [tests/coverage](../../../tests/coverage/) replays via `lyr test`.
+`suite_arm` multiplies by `3052874387`. `cover` request `i` rewrites each such multiply into a call to a trailing routine with one byte per arm that emits an arm hit once using [entry-trace](#entry-traces) escapes; `h` and `o` split output into `h N` lines and own bytes. Existing records stay in place; memory grows by 1 MiB (a 15 MiB image stays at 15 MiB with allocations ending 16 KiB earlier). `coverage` reads `map`, file lines, tables, and `h` lines ([coverage](coverage/main.lyr)) and merges suites by file, line, and column; [tests/coverage](../../../tests/coverage/) replays via `lyr test`.
 
 ## Changes of the code
 
@@ -193,6 +193,13 @@ The output for a malformed run keeps the bytes before the error.
 An incomplete escape refuses the run, except that the third byte of an arm
 code still reads as the EOF word when missing.
 
+The driver also builds [coverage](coverage/main.lyr) directly with
+`lyr build --frame-room 256 lyren/compiler/inspect/coverage/main.lyr --out coverage`.
+Its [reader](coverage/hits.lyr) keeps the file and arm identities across suites.
+A new map resets the local numbering. A function contributes to the totals only
+when an arm at a new source position first appears. Both reports use byte order
+for paths, including paths that first appeared in a hidden file.
+
 For the remaining tools, join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, and lower. Below, `reader` = `words identity say meta sidecar`; [C0 core](../../bootstrap/c0/core/) files are not modules yet and follow `--`.
 
 | Tool | Modules | Trailing files |
@@ -206,7 +213,6 @@ For the remaining tools, join modules and main file via [join.sh](../../../.x/jo
 | `report` | `reader`, `memory functions cover/escapes codes` | `report.lyr` |
 | `arms` | — | `arms.lyr`, `mutants.lyr`, `switches.lyr`, `switched.lyr`, C0 core |
 | `next_arms` | — | Files in [next_arms.files](next_arms.files) |
-| `coverage` | `words say hits lcov` | `coverage.lyr` |
 | `mutation` | `words say hits` | `mutation.lyr` |
 | `session` | — | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr` (bound and linked) |
 

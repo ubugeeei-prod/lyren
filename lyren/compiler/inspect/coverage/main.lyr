@@ -1,0 +1,356 @@
+// Report which branches the suites of a test run took. Standard input holds a request
+// byte, then a record for each suite, whose lines are:
+//
+//   map START IMPORT ADDED    where the files start in the expanded suite, and from
+//                             which line on how many lines come from the runner
+//   file LINES COUNTED PATH   the files in their order. COUNTED is 1 for one that the
+//                             report shows and 0 for any other
+//   f and a                   the functions and arms of the unit, from arms.lyr
+//   h N                       an arm that the run took, from cover
+//
+// Request r writes the report and request l the same facts for the readers of lcov.
+//
+// Several suites can link one file. Its places are the same in all of them, so an arm
+// is known by its file, line and column, and one suite that takes it is enough. An arm
+// is a branch if its list has another one. The clause of a function that has no other
+// and the only case of a match decide nothing.
+let env.core.(
+  arith.(div, rem),
+  array.(vec),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.(
+  inspect.coverage.hits,
+  inspect.coverage.hits.(
+    arm, bad_request, byte_max, limit, malformed, place, problem, radix, span, table,
+    zero,
+  ),
+)
+let env.std.(host.(failure, success, write_output), vec)
+
+let format := (
+  | report
+  | lcov
+)
+
+let count := (
+  hit : u32,
+  all : u32,
+)
+
+let capacity := 67108864
+
+let room     := arena capacity
+
+let main :=
+  | () -> (
+    let input := mut (hits.reader (buffer := vec.empty_in room (), at := 0));
+    let out : vec u8 := mut (vec.empty_in room ());
+    match with (attempt problem) (
+      match with (attempt bounds) (request input out) with
+        | ok () -> ()
+        | err _ -> fail malformed
+    ) with
+      | ok () -> (
+        flush out;
+        success
+      )
+      | err reason -> (
+        let _ := write_output (message reason);
+        failure 1
+      )
+  )
+
+let request_l := 108
+
+let request_r := 114
+
+let request :
+  mut hits.reader -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
+  | input out -> (
+    let mode := match hits.take input with
+      | b when b = request_l -> lcov
+      | b when b = request_r -> report
+      | _                    -> fail bad_request;
+    let t    := hits.read room input;
+    let data := vec.view t.names;
+    match mode with
+      | report -> missed data t out 0
+      | lcov   -> ();
+    let none_seen := count (hit := 0, all := 0);
+    files mode data t out 0 none_seen none_seen
+  )
+
+// A missed function hides its arms. A missed outer arm hides the choices inside.
+let missed :
+  bytes -> ref table -> mut (vec u8) -> u32 ->
+    () / alloc, io, state, diverge, fail oom, fail bounds :=
+  | data t out k when k < vec.len t.order -> (
+    let file := t.order[k];
+    match t.files[file].shown with
+      | true  -> missed_arms data t out file 0
+      | false -> ();
+    missed data t out (k + 1)
+  )
+  | _ _ _ _ -> ()
+
+let missed_arms :
+  bytes -> ref table -> mut (vec u8) -> u32 -> u32 ->
+    () / alloc, io, state, diverge, fail oom, fail bounds :=
+  | data t out file i when i < vec.len t.arms -> (
+    let a := t.arms[i];
+    match a.taken with
+      | false when a.site.file = file -> (
+        let f    := t.functions[a.owner];
+        let path := t.files[file].path;
+        match f.called with
+          | false when a.parent = 0 ∧ i = a.first ->
+            missing "function" data out f.name path f.site
+          | true -> match open_parent t a.parent with
+            | true  -> missing "branch" data out f.name path a.site
+            | false -> ()
+          | _    -> ()
+      )
+      | _                             -> ();
+    missed_arms data t out file (i + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let missing :
+  str -> bytes -> mut (vec u8) -> span -> span -> place ->
+    () / alloc, io, state, diverge, fail oom, fail bounds :=
+  | kind data out name path site -> (
+    text "missed " out;
+    text kind      out;
+    text " "       out;
+    copy data name out;
+    text " " out;
+    copy data path out;
+    text ":" out;
+    number site.line out;
+    text ":" out;
+    number site.column out;
+    newline out
+  )
+
+let text : str -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | s out -> append (str.bytes s) out
+
+let append : bytes -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | data out -> match vec.append data out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let copy : bytes -> span -> mut (vec u8) -> () / alloc, state, fail oom, fail bounds :=
+  | data s out -> append data[s.start..s.end] out
+
+let number : u32 -> mut (vec u8) -> () / alloc, state, fail oom, diverge :=
+  | n out -> (
+    match n with
+      | _ when n < radix -> ()
+      | _                -> number (div n radix) out;
+    let digit := zero + rem n radix;
+    match vec.push (u8 (digit & byte_max)) out with
+      | ok _  -> ()
+      | err _ -> fail (oom ())
+  )
+
+let chunk := 65536
+
+let newline : mut (vec u8) -> () / alloc, io, state, fail oom :=
+  | out -> (
+    text "\n" out;
+    match vec.len out < chunk with
+      | true  -> ()
+      | false -> flush out
+  )
+
+let flush : mut (vec u8) -> () / io, state :=
+  | out -> (
+    let _ := write_output (vec.view out);
+    vec.truncate 0 out
+  )
+
+let open_parent : ref table -> u32 -> bool / fail bounds :=
+  | _ 0 -> true
+  | t n -> t.arms[n - 1].taken
+
+let files :
+  format -> bytes -> ref table -> mut (vec u8) -> u32 -> count -> count ->
+    () / alloc, io, state, diverge, fail oom, fail bounds :=
+  | mode data t out k calls choices when k < vec.len t.order -> (
+    let file := t.order[k];
+    match t.files[file].shown with
+      | false -> files mode data t out (k + 1) calls choices
+      | true  -> (
+        let path := t.files[file].path;
+        match mode with
+          | lcov   -> (
+            text "TN:\nSF:" out;
+            copy data path out;
+            newline out
+          )
+          | report -> ();
+        let fs := functions mode data t out file 0 0 0;
+        match mode with
+          | lcov   -> totals "FNF:" "FNH:" fs out
+          | report -> ();
+        let bs := branches mode t out file 0 (vec.len t.arms) 0 0;
+        match mode with
+          | lcov   -> (
+            totals "BRF:" "BRH:" bs out;
+            text "end_of_record" out;
+            newline out
+          )
+          | report -> (
+            part "file " bs out;
+            text " " out;
+            copy data path out;
+            newline out
+          );
+        files mode data t out (k + 1) (add calls fs) (add choices bs)
+      )
+  )
+  | report _ _ out _ calls choices -> (
+    share "functions " calls   out;
+    share "branches "  choices out
+  )
+  | lcov _ _ _ _ _ _ -> ()
+
+let functions :
+  format -> bytes -> ref table -> mut (vec u8) -> u32 -> u32 -> u32 -> u32 ->
+    count / alloc, io, state, diverge, fail oom, fail bounds :=
+  | mode data t out file i hit all when i < vec.len t.functions -> (
+    let f := t.functions[i];
+    match decide_bool (f.site.file = file) with
+      | false -> functions mode data t out file (i + 1) hit all
+      | true  -> (
+        let n := seen f.called;
+        match mode with
+          | report -> ()
+          | lcov   -> (
+            named "FN:" f.site.line data f.name out;
+            named "FNDA:" n data f.name out;
+            line f.site.line n out
+          );
+        functions mode data t out file (i + 1) (hit + n) (all + 1)
+      )
+  )
+  | _ _ _ _ _ _ hit all -> count (hit := hit, all := all)
+
+let seen : bool -> u32 :=
+  | true  -> 1
+  | false -> 0
+
+let named :
+  str -> u32 -> bytes -> span -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail oom, fail bounds :=
+  | label n data name out -> (
+    text label out;
+    number n out;
+    text "," out;
+    copy data name out;
+    newline out
+  )
+
+let line : u32 -> u32 -> mut (vec u8) -> () / alloc, io, state, diverge, fail oom :=
+  | row n out -> (
+    text "DA:" out;
+    number row out;
+    text "," out;
+    number n out;
+    newline out
+  )
+
+let totals :
+  str -> str -> count -> mut (vec u8) -> () / alloc, io, state, diverge, fail oom :=
+  | found taken c out -> (
+    text found out;
+    number c.all out;
+    newline out;
+    text taken out;
+    number c.hit out;
+    newline out
+  )
+
+// Number LCOV lists relative to the first arm in the file, including singletons.
+let branches :
+  format -> ref table -> mut (vec u8) -> u32 -> u32 -> u32 -> u32 -> u32 ->
+    count / alloc, io, state, diverge, fail oom, fail bounds :=
+  | mode t out file i base hit all when i < vec.len t.arms -> (
+    let a := t.arms[i];
+    match decide_bool (a.site.file = file) with
+      | false -> branches mode t out file (i + 1) base hit all
+      | true  -> (
+        let n     := seen a.taken;
+        let start := match i < base with
+          | true  -> i
+          | false -> base;
+        match mode with
+          | lcov   -> line a.site.line n out
+          | report -> ();
+        match 1 < t.arms[a.first].count with
+          | false -> branches mode t out file (i + 1) start hit all
+          | true  -> (
+            match mode with
+              | lcov   -> branch a i start n out
+              | report -> ();
+            branches mode t out file (i + 1) start (hit + n) (all + 1)
+          )
+      )
+  )
+  | _ _ _ _ _ _ hit all -> count (hit := hit, all := all)
+
+let branch :
+  arm -> u32 -> u32 -> u32 -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail oom :=
+  | a i base hit out -> (
+    text "BRDA:" out;
+    number a.site.line out;
+    text "," out;
+    number (a.first - base) out;
+    text "," out;
+    number (i - a.first) out;
+    text "," out;
+    number hit out;
+    newline out
+  )
+
+let part : str -> count -> mut (vec u8) -> () / alloc, state, diverge, fail oom :=
+  | label c out -> (
+    text label out;
+    number c.hit out;
+    text " of " out;
+    number c.all out
+  )
+
+let add : count -> count -> count :=
+  | a b -> count (hit := a.hit + b.hit, all := a.all + b.all)
+
+let percent_scale := 100
+
+let share : str -> count -> mut (vec u8) -> () / alloc, io, state, diverge, fail oom :=
+  | label c out -> (
+    part label c out;
+    match c.all with
+      | n when 0 < n -> (
+        text " (" out;
+        let percent := div (c.hit * percent_scale) n;
+        number percent out;
+        text "%)" out
+      )
+      | _            -> ();
+    newline out
+  )
+
+let message : problem -> bytes :=
+  | bad_request -> str.bytes "malformed request@0\n"
+  | malformed   -> str.bytes "malformed coverage\n"
+  | limit       -> str.bytes "coverage limit\n"

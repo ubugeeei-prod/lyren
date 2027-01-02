@@ -167,6 +167,7 @@ compilation cannot silently introduce a dependency on generated S0.
 | --- | --- | --- | --- |
 | [trim](trim/main.lyr) | `lyren/build/trim/main.lyr` | Runtime source, including S0 | Compacted source in the input language |
 | [cover](../compiler/inspect/cover/main.lyr) | `lyren/compiler/inspect/cover/main.lyr` | B0 image or run bytes | Instrumented B0, arm hits or program bytes |
+| [coverage](../compiler/inspect/coverage/main.lyr) | `lyren/compiler/inspect/coverage/main.lyr` | Suite maps, functions, arms and hits | Coverage report or LCOV records |
 | [tool_sizes](../../.x/tool_sizes.lyr) | Staged `tool_sizes.lyr` | Installed package directory | Size table or refusal |
 
 To observe the routes, use the private driver copy described above.
@@ -177,14 +178,15 @@ separately, keeping the staged configuration beside the size checker.
 ```bash
 "$lyr" build --frame-room 256 "$root/lyren/build/trim/main.lyr" --out trim
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/cover/main.lyr" --out cover
+"$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/coverage/main.lyr" --out coverage
 cp "$root/.x/ci/.config.lyr" "$root/.x/tool_sizes.lyr" .
 "$lyr" build --frame-room 256 tool_sizes.lyr --out tool_sizes
 ```
 
 Repeat the unchanged, edited, invalid and restored builds with
-`trim/trim.lyr`, `cover/turns.lyr` and the staged `tool_sizes.lyr`,
+`trim/trim.lyr`, `cover/turns.lyr`, `coverage/hits.lyr` and the staged `tool_sizes.lyr`,
 respectively. Check that a refused build preserves the prior binary.
-The [stream cases](tests/coverage.lyr) run the installed instrumenter.
+The [stream cases](tests/coverage.lyr) run the installed instrumenter and reporter.
 The profiling tools still use S0 and share its [escape routine](../compiler/inspect/cover/escapes.lyr).
 
 ## Which workspace products still need S0?
