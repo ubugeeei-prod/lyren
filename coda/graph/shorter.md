@@ -73,7 +73,8 @@ turn back.
 Both `share` and [checks](checks.lyr) use [one walk](use_counts.lyr) to count
 readers. It follows replacements, visits the callee of an indirect call and counts
 the arguments of each edge, even on two edges to the same block. The counts stop
-at three so [a loop counter](remaining.lyr) can require exactly two reads.
+at four. A [loop counter](remaining.lyr) requires exactly two reads and a
+[strided store](distances.lyr) requires exactly three reads of its index.
 Each pass clears its own table. A sum first asks for counts when it might
 move, while `checks` skips the operands of checks it has already removed.
 

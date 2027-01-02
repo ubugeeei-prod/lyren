@@ -288,6 +288,21 @@ keep a fill visible to the next iteration and charge the header once per test,
 including the final one. A unit step must still skip the load on an empty range.
 The first address beyond a complete word traps only when the loop runs.
 
+The [stepped store](modules/stepped_store.coda) starts at `2*x + 3` and
+advances by `x + 2` below 19. With `x = 0`, bases 5 and -3 both put 42
+in bytes 8 and 10 of memory, so a little-endian word at 8 reads 2752554.
+At 65518 the last write just fits. At 65519 it traps. With `x = 8`
+there are no writes even at 65536. [Loop actions](loop_actions.txt)
+run both forms. [Forwarding](forwarding.txt) checks the [exact result](modules/stepped_after.coda),
+the bounds of the [signed distance](../../../../coda/graph/reduction.md#a-store-indexed-from-the-limit)
+and extra uses of either index.
+
+In [two loops](modules/stepped_rows.coda), `paint` writes the even bytes
+from a literal base of -1 and writes again from a supplied base.
+Base 0 interleaves the two fills. Base 1 overwrites even bytes starting
+at 2. In `scan` a later byte search takes the shared rows. The store
+keeps its unsigned test and can still trap before the search starts.
+
 Each lane of suite 52 keeps the result of the full pass order beside each
 fixed `of.NAME.cw` in its own directory. The run and step tables can reuse
 that result. The step checks also keep the two Wasm files, one for each
