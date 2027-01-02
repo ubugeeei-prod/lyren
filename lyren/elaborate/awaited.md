@@ -15,9 +15,14 @@ An untyped input takes its type from a signature, surrounding function, or [poly
 
 ## Contradictions, generalization, and suggestions
 
-Before reporting `unsupported binder`, the checker detects two contradictions:
+Before reporting `unsupported binder`, the checker detects three contradictions:
 1. **Self-application**: `x x` is a type error at the call unless a signature or whole-function use gives `x` a polymorphic type ([TYP.TERM.015–016](../.x/tests/types/terms/steps.lyr)). Passing `x` whole to a local, input, or call result may hide a polymorphic demand, leaving `unsupported binder`.
 2. **Incompatible bare calls in a tuple**: calling a sole bare input on distinct definite types (booleans, fixed-width decimal constructors) requires a written domain per [chapter 10](../.x/spec/10-elaboration.md#higher-rank-parameters) unless a whole-function use supplies one.
+3. **Two proved types**: if every use so far [proves](#what-the-clause-proves) its type and a
+   use takes another one that shares no value with it, as `u32` and `bool`, it is a type error
+   at that use, also where two clauses tell one column
+   ([TYP.CLAUSE.356–360](../.x/tests/types/clauses/columns.lyr), [clashes.lyr](clashes.lyr)).
+   Loans, refinements, functions and types with parts still leave the input waiting.
 
 While an input waits, checking continues with an unknown only to produce a suggestion: every later verdict (or `elaborate_whole` at unit end) refuses the waiting input, and deferred settling checks are dropped from that point on unless the clause [proves the type](#what-the-clause-proves).
 
@@ -101,10 +106,26 @@ In `let dbl := | n m -> n * 2`, `n`'s open number stays open (`hold_numbers` in 
 | `dbl (u32 3) true`, `dbl 4 "b"` | Accepted (second takes `u32`) |
 | `dbl 200 true`, `dbl (u8 3) true`, `dbl (u16 3) true` | `unsupported generic` at first ([unchosen width](../../tests/soundness/types/number_width_unchosen.lyr)) |
 | `dbl true true` | Type error at first `true` |
-| None, or only `dbl 3 true` (also [behind free input](../../tests/elaboration/untyped/behind.lyr) / [let](../../tests/soundness/types/number_behind_let.lyr)) | `unsupported binder` at `n` |
+| None | Accepted. The number takes [the default](#a-function-that-nothing-calls), a `u32` |
+| Only `dbl 3 true`, or a call that gives no number ([behind a let](../../tests/soundness/types/number_behind_let.lyr)) | `unsupported binder` at `n` |
 | `dbl (u32 3) true` and `u8 300` (any order) | Type error at `300` |
 
 Body numerals must fit every call width (`far (u8 1)` for `n + 300` is a type error at `far`, even via [another function](../../tests/soundness/types/number_width_hidden.lyr)); cross-use width propagation failing range gives `unsupported generic` ([number_held_past_range](../../tests/soundness/types/number_held_past_range.lyr)). Multiple widths also give `unsupported generic` when: only the result has the number ([`start := \| m -> 200`](../../tests/soundness/types/number_width_result.lyr), [answers.lyr](answers.lyr)); input is not a plain name or body needs one width for layout/range/proof (`needs_width`); any type lacks fixed width (`nat`, `int`); or a non-clause local aliases it (`let f := dbl;`). Per-use copies (`stand_for` in [numerals.lyr](numerals.lyr)) isolate cross-use width choices ([tied](../../tests/soundness/types/number_held_tied.lyr) vs [apart](../../tests/soundness/types/number_held_apart.lyr) / [local apart](../../tests/soundness/types/number_local_apart.lyr)), and open-number computations require fixed widths (rejecting allocating `nat`, [number_held_requests](../../tests/soundness/types/number_held_requests.lyr)). Self-recursive or merely suggested functions still need written types.
+
+### A function that nothing calls
+
+No call fixes the number of `let twice := | n -> n * 2` in a unit that never uses
+`twice`. Every width fits, and no run computes with the number, so it takes the default,
+a `u32` ([INF.NAME.642–645](../.x/tests/inference/names/idle.lyr)).
+[idle_numbers.lyr](idle_numbers.lyr) asks for three things:
+
+- An input has the number. A function without inputs, as `main`, may run as it stands.
+- Each numeral and name with the number stands in the value of the function, and no call
+  outside passes it. The `k` of `let k := 7; let add := | n -> n + k` may have another use,
+  which tells the number.
+- A `u32` holds each numeral. Otherwise the source writes the type.
+
+The same holds of a local at the end of its sequence.
 
 **Literal patterns**: numeral patterns defer width to calls (`let wrap := | 0xff -> 0 | n -> n + 1`, incl. negative, > `u32`, guards, constructor payloads; [numbers.lyr](../.x/tests/types/clauses/numbers.lyr)). Character patterns fix `char` (even in guards or [match](guards.md) subjects/payloads, e.g. `| ok 'λ' -> none`). [Text patterns](guards.md#text-patterns) default to `str` from their guard comparison (write `string -> bool` for an owner; [shared.lyr](../.x/tests/types/clauses/shared.lyr)).
 

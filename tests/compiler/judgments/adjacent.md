@@ -147,7 +147,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [divided_truth](cases/divided_truth.lyr) | minus_truth | No quotient takes a truth value: a type error at `true`. |
 | [relation_sum](cases/relation_sum.lyr) | bits_sum | `(equal \| different)` may be a sum as well: `equal` is a member of `ieee` and `bits` and no name of its own, so nothing binds it. |
 | [operator_numeral](cases/operator_numeral.lyr) | minus_numerals | `(_ - _) 7` saves a numeral whose type only the next input could give. |
-| [operator_untyped](cases/operator_untyped.lyr) | minus_numerals | `(_ + _)` without a signature or an operand leaves its numeric type open. |
+| [operator_untyped](cases/operator_untyped.lyr) | minus_numerals | `(_ + _)` without a signature or an operand leaves its numeric type open for a call with bare numerals. |
 | [operator_equality](cases/operator_equality.lyr) | less_equal | `(_ = _) m 3` in a guard: equality keeps its own judgment, so it is no condition there. |
 | [operator_bits](cases/operator_bits.lyr) | bits_truth | `(_ & _) true` is unsupported like `true & false`. |
 | [operator_divided](cases/operator_divided.lyr) | divided | `(_ / _) n` of an octet is an operator error like `n / 2`. |
