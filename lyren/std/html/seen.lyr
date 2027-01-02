@@ -12,10 +12,11 @@ let env.core.(
   text.(bytes, str, string),
 )
 let env.std.(
+  html.names.(complete, legacy),
   num.u32.(highest),
   num.words.(no_digit, numeral, read_decimal, read_hexadecimal, spells, too_large),
   text, text.ascii,
-  text.ascii.(class, upper_letter),
+  text.ascii.(class, digit, lower_letter, upper_letter),
   text.builder,
   text.builder.(builder),
 )
@@ -47,12 +48,12 @@ let semicolon : u8 := 59
 let after : u32 -> lines -> string -> str -> string / alloc, fail oom :=
   | 0 _ made _ -> made
   | n lines made left -> match text.cut_ascii less left with
-    | none -> put lines made (plain left)
+    | none -> put lines made (plain prose left)
     | some (before, rest) -> match cut_tag rest with
       | none -> made
       | some (tag, more) -> (
         let name  := name_of tag;
-        let words := put lines made (plain before);
+        let words := put lines made (plain prose before);
         let (next, said) := read_tag lines words name tag;
         after (n - 1) next said more
       )
@@ -161,7 +162,7 @@ let search : u32 -> str -> str -> bytes -> u32 -> string / alloc, fail oom :=
     let end := end_of_key key data;
     let (start, stop, next) := value_after end data;
     match ascii.same name (part key end tag) with
-      | true                 -> plain (part start stop tag)
+      | true                 -> plain attribute (part start stop tag)
       | false when at < next -> search (n - 1) name tag data next
       | false                -> ""
   )
@@ -236,6 +237,7 @@ let past_blanks : u32 -> bytes -> u32 :=
   | at _ -> at
 
 let blank : u8 -> bool :=
+  | c when space < c -> false
   | c when c = space ∨ c = tab ∨ c = line_feed ∨ c = form_feed ∨ c = carriage_return ->
     true
   | _ -> false
@@ -267,51 +269,112 @@ let end_of_bare : u32 -> bytes -> u32 :=
 
 // Each cut is beside an ASCII delimiter or at an end of the input.
 let part : u32 -> u32 -> str -> str :=
-  | start end tag -> match str.slice start end tag with
+  | start end source -> match str.slice start end source with
     | ok piece -> piece
     | err _    -> ""
 
+let context := (
+  | prose
+  | attribute
+)
+
 // Split the original text at each ampersand. A decoded ampersand is output,
 // never the start of another reference.
-let plain : str -> string / alloc, fail oom :=
-  | words -> match text.cut_ascii ampersand words with
+let plain : context -> str -> string / alloc, fail oom :=
+  | place words -> match text.cut_ascii ampersand words with
     | none -> "${words}"
     | some (first, more) -> (
       let room := arena highest;
       let page := mut (builder.empty_in room);
       builder.add first page;
-      references (str.len words) more page;
+      references (str.len words) place more page;
       builder.text page
     )
 
 // Each step has consumed at least the ampersand before its input.
-let references : u32 -> str -> mut {r} builder -> () / alloc, fail oom, state r :=
-  | 0 _ _ -> ()
-  | n rest page -> match text.cut_ascii ampersand rest with
-    | none -> reference rest page
+let references :
+  u32 -> context -> str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | 0 _ _ _ -> ()
+  | n place rest page -> match text.cut_ascii ampersand rest with
+    | none -> reference place rest page
     | some (one, more) -> (
-      reference one page;
-      references (n - 1) more page
+      reference place one page;
+      references (n - 1) place more page
     )
 
-let reference : str -> mut {r} builder -> () / alloc, fail oom, state r :=
-  | rest page -> match text.drop_start "#" rest with
+// The five escapes emitted by the writer need no table search.
+let reference : context -> str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | place rest page -> match text.drop_start "#" rest with
     | some digits -> numeric digits (number digits) page
     | none -> match text.cut_ascii semicolon rest with
-      | some ("lt",     tail) -> append "<"      tail page
-      | some ("gt",     tail) -> append ">"      tail page
-      | some ("amp",    tail) -> append "&"      tail page
-      | some ("quot",   tail) -> append "\""     tail page
-      | some ("apos",   tail) -> append "'"      tail page
-      | some ("nbsp",   tail) -> append "\u{a0}" tail page
-      | some ("copy",   tail) -> append "©"      tail page
-      | some ("middot", tail) -> append "·"      tail page
-      | some ("times",  tail) -> append "×"      tail page
-      | some ("larr",   tail) -> append "←"      tail page
-      | some ("rarr",   tail) -> append "→"      tail page
-      | some ("darr",   tail) -> append "↓"      tail page
-      | some ("nearr",  tail) -> append "↗"      tail page
-      | _                     -> append "&"      rest page
+      | some ("lt",   tail) -> append "<"  tail page
+      | some ("gt",   tail) -> append ">"  tail page
+      | some ("amp",  tail) -> append "&"  tail page
+      | some ("quot", tail) -> append "\"" tail page
+      | some ("apos", tail) -> append "'"  tail page
+      | _ -> match lookup place rest with
+        | none -> append "&" rest page
+        | some (codes, tail) -> (
+          add_codes codes page;
+          builder.add tail page
+        )
+
+// Prefer the longest name. In each table no key starts with another key.
+// Only the names in the second table may end without a semicolon.
+let lookup : context -> str -> option (str, str) :=
+  | place source -> match find_name (str.len complete) complete source with
+    | none -> match find_name (str.len legacy) legacy source with
+      | some (_, tail) when ambiguous place (str.bytes tail) -> none
+      | hit -> hit
+    | hit  -> hit
+
+let ambiguous : context -> bytes -> bool :=
+  | attribute tail when 0 < slice.len tail -> match ascii.class_of tail[0] with
+    | digit        -> true
+    | lower_letter -> true
+    | upper_letter -> true
+    | _            -> decide_bool (tail[0] = equals)
+  | _ _ -> false
+
+let colon : u8 := 58
+
+// Bisect by byte position and drop the whole middle entry on either
+// miss. Return the hexadecimal scalars and the unconsumed input on a hit.
+let find_name : u32 -> str -> str -> option (str, str) :=
+  | 0 _ _  -> none
+  | _ "" _ -> none
+  | n table source -> (
+    let start := entry_start (str.len table >> 1) (str.bytes table);
+    match text.cut_ascii colon (part start (str.len table) table) with
+      | none -> none
+      | some (key, values) -> match text.cut_ascii space values with
+        | none -> none
+        | some (codes, right) -> match text.drop_start key source with
+          | some tail              -> some (codes, tail)
+          | none when source < key -> find_name (n - 1) (part 0 start table) source
+          | none -> find_name (n - 1) right source
+  )
+
+let entry_start : u32 -> bytes -> u32 :=
+  | at data when 0 < at ∧ at - 1 < slice.len data -> match data[at - 1] with
+    | c when c = space -> at
+    | _                -> entry_start (at - 1) data
+  | _ _ -> 0
+
+let comma : u8 := 44
+
+let add_codes : str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | codes page -> match text.cut_ascii comma codes with
+    | none -> add_scalar codes page
+    | some (first, second) -> (
+      add_scalar first  page;
+      add_scalar second page
+    )
+
+let add_scalar : str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | digits page -> match read_hexadecimal (str.bytes digits) 0 with
+    | spells (word := code, stop := _) -> builder.add_char code page
+    | _                                -> builder.add_char replacement page
 
 let append : str -> str -> mut {r} builder -> () / alloc, fail oom, state r :=
   | prefix tail page -> (
