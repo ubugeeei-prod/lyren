@@ -11,13 +11,17 @@
 //
 // coda/lift refuses a module of more functions than it can number. The boot then goes on
 // with the larger and slower code of the first lowerer, so this ends with 1 as well.
+//
+// lyr build reads at most 3,000,000 bytes of sources for a target with their comments and a
+// record for each, see lyren/build/interfaces/input.lyr. Of the filters only optimize is a
+// target of its own.
 let env.core.(
   array.(slice, vec),
   bool.(bool, false, true),
   effect.(diverge, fail, state),
   failure.(oom),
   mem.(alloc, arena, mut, ref),
-  num.(u8, u32),
+  num.(u8, u32, u64),
   option.(none, option, some),
   result.(err, ok, result),
   task.(async),
@@ -41,6 +45,12 @@ let most_tokens : u32 := 585982
 
 let margin : u32 := 8000
 
+let most_bytes : u32 := 3000000
+
+// What lyr build writes in front of a source: numbers, flags, the path, the module and the
+// package. The names take about 60 bytes, and this is more than any of them has.
+let record_bytes : u32 := 256
+
 // See most_functions in coda/lift/room.lyr.
 let most_functions : u32 := 8190
 
@@ -62,7 +72,40 @@ let measure :
     exit / async, fs.read, fs.write, io, process, state, alloc, fail oom, diverge :=
   | tools -> match counter tools with
     | err why -> refused why
-    | ok _    -> tell_all tools (filters ()) success
+    | ok _    -> sources tools "optimize" "coda/graph/optimize.files"
+      |> tell_all tools (filters ())
+
+let sources :
+  ref string -> ref string -> ref string ->
+    exit / async, fs.read, process, io, alloc, fail oom, diverge :=
+  | tools name list -> (
+    let step := joiner ()
+      |> with_argument "--tools"
+      |> with_argument tools
+      |> with_argument "--files"
+      |> with_argument list;
+    let paths := before step nil |> said;
+    match sum_sizes (string.view paths) 0 with
+      | 0 -> failure_of (warned "Cannot read the sources of ${name}")
+      | n when n < 4294967296 -> compared name "bytes of sources" (u32 n) most_bytes
+        |> failure_of
+      | _                     -> failure_of (warned "${name} has too many sources")
+  )
+
+let failure_of : bool -> exit :=
+  | fine -> match fine with
+    | true  -> success
+    | false -> failure 1
+
+// Each line has the path of a source, a space and more.
+let sum_sizes : str -> u64 -> u64 / fs.read, alloc, fail oom, diverge :=
+  | paths sum -> match text.cut " " paths with
+    | none -> sum
+    | some (path, later) -> match fs.metadata "${path}" with
+      | err _ -> 0
+      | ok it -> match text.cut "\n" later with
+        | none           -> sum + it.size + u64 record_bytes
+        | some (_, rest) -> sum_sizes rest (sum + it.size + u64 record_bytes)
 
 let refused : ref string -> exit / io, alloc, fail oom :=
   | why -> (

@@ -136,6 +136,7 @@ C0 compiles each of the four filters as one unit, for which it reads at most 585
 
 ```bash
 ./x room
+# optimize: 2700817 of 3000000 bytes of sources, 299183 free
 # next_coda: 266131 of 653000 instructions, 386869 free
 # next_coda: 183767 of 585982 tokens, 402215 free
 # next_coda: 2496 of 8190 functions, 5694 free
@@ -146,6 +147,8 @@ C0 compiles each of the four filters as one unit, for which it reads at most 585
 # optimize: 501884 of 585982 tokens, 84098 free
 # optimize: 5080 of 8190 functions, 3110 free
 ```
+
+The first line adds up the sources of `//coda/graph:optimize` with their comments, as [`lyr build`](../build/README.md) reads at most 3,000,000 bytes for a target. It takes 256 bytes for the record of each source, which is a little more than they have.
 
 The functions are those that [the lifter](../../coda/lift/README.md) makes of the image, some of which C0 adds. It refuses more than 8,190. Then `./x boot` only prints `Coda refuses coda_lower: lift unsupported size` and takes the larger image of C0, so `./x room` ends with 1.
 
