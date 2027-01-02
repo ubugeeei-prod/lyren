@@ -61,8 +61,27 @@ its rules must occur in the live module. Removing a rule from `agreement`,
 adding an axiom, changing the trust hypothesis or promoting a claim to
 `machine_checked` must fail. No independent verifier is installed.
 
-This task uses the current checkout and driver. To reproduce the historical
-statements and imports, use the [pinned revision and replay procedure](../../lyren/.x/spec/41-semantics.md#replaying-the-octet-fragment).
+The audit checks the proof unit and both imports against the Git blob IDs
+in `inputs`. It reads the files with `git hash-object --no-filters` in the
+[SHA-256 checkout](../setup.md). A shallow clone is sufficient. Only the
+three reviewed paths participate. A change to a runtime scenario has no
+bearing on these proofs.
+
+Check the direct imports and claim dependencies against chapter 41. Each
+ID must be unique and appear before its dependents. Each conditional claim
+must also give the exact type from its public declaration, on one line in
+this edition. The printed types from the CLI can be abbreviated.
+
+To exercise invalidation in a disposable checkout, add a blank line to
+`tests/dependent/theorems/cases.lyr`. The module still checks, but the audit
+must identify the stale blob. Restore the file, then remove `same_result`
+from the dependencies of `agreement` in the ledger. The audit must reject
+that change too. Review proof changes before updating the pins and their
+revision.
+
+The task uses the current driver. It does not fetch history or establish
+that a particular commit contained the recorded blobs. For the original
+driver and proof inputs, follow the [pinned replay procedure](../../lyren/.x/spec/41-semantics.md#replaying-the-octet-fragment).
 
 ## Sizes of WebAssembly
 
