@@ -2,19 +2,6 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
-// Preserve tokens and comments. Token bytes 1 and 2 store the separator and
-// the indentation in two-space levels.
-let layout_space := 0
-
-let layout_glue  := 1
-
-let layout_line  := 2
-
-let layout_blank := 3
-
-// The token keeps the source bytes before it.
-let layout_kept := 4
-
 // Current level, blank line, CRLF mode and cached trivia boundary.
 let layout_indent        := 36
 
@@ -30,6 +17,14 @@ let layout_started   := 24
 
 let layout_continued := 28
 
+// The token's third byte holds the indentation. The fourth byte of
+// a node stores its break mark after parsing.
+let indent_field := 2
+
+let layout_fact  := 3
+
+let pipe_mark    := 2
+
 let set_layout : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b token mode indent -> (
     let row := token_row token;
@@ -37,46 +32,27 @@ let set_layout : bytes -> u32 -> u32 -> u32 -> u32 :=
       | _ when mode < layout_line -> 0
       | _                         -> store_word b layout_started token;
     let _ := put (b, row + 1, mode);
-    put (b, row + 2, indent)
+    put (b, row + indent_field, indent)
   )
-
-// A line or a blank line, the two modes from layout_line on.
-let starts_line : u32 -> bool :=
-  | mode -> mode - layout_line < 2
 
 let token_layout : bytes -> u32 -> u32 :=
   | b token -> get (b, token_row token + 1)
 
 let token_indent : bytes -> u32 -> u32 :=
-  | b token -> get (b, token_row token + 2)
-
-// Most adjacent tokens take one space, except delimiters and selections.
-let default_layout : u32 -> u32 -> u32 :=
-  | previous kind -> match previous with
-    | 40  -> layout_glue
-    | 46  -> layout_glue
-    | 91  -> layout_glue
-    | 123 -> layout_glue
-    | _   -> match kind with
-      | 41  -> layout_glue
-      | 44  -> layout_glue
-      | 46  -> layout_glue
-      | 59  -> layout_glue
-      | 63  -> layout_glue
-      | 93  -> layout_glue
-      | 125 -> layout_glue
-      | _   -> layout_space
+  | b token -> get (b, token_row token + indent_field)
 
 // A number of digits alone, after 0x of hex digits, would take a dot and
 // the digit after it as its fraction. One with a fraction or an exponent
 // takes no other dot, so m.1.1.0 stays as it is.
+let after_dot := 2
+
 let layout_joins : bytes -> u32 -> bool :=
   | b number -> (
     let (radix, first) := lex_radix b (token_start b number);
     let end := lex_digits_end b first radix;
     match end with
       | _ when end < token_end b number -> false
-      | _ -> lex_figure (source_byte b (token_start b (number + 2))) radix
+      | _ -> lex_figure (source_byte b (token_start b (number + after_dot))) radix
   )
 
 // Whether the dot at token i stands apart from the token before it, behind a
@@ -93,13 +69,17 @@ let layout_defaults : bytes -> u32 -> u32 -> u32 :=
   | b i previous -> (
     let kind  := token_kind b i;
     let apart := match previous with
-      | 3 -> match kind with
-        | 46 -> spans_lines b (i - 1)
-        | 63 -> spans_lines b (i - 1)
-        | _  -> false
-      | 2 when kind = 46          -> layout_joins b (i - 1)
-      | 46 when kind = token_name -> dot_apart b (i - 1)
-      | _                         -> false;
+      | p when p = token_string -> match kind with
+        | c when c = layout_dot      -> spans_lines b (i - 1)
+        | c when c = layout_question -> spans_lines b (i - 1)
+        | _                          -> false
+      | p when p = token_number -> match kind with
+        | c when c = layout_dot -> layout_joins b (i - 1)
+        | _                     -> false
+      | p when p = layout_dot   -> match kind with
+        | c when c = token_name -> dot_apart b (i - 1)
+        | _                     -> false
+      | _                       -> false;
     let mode := match kind with
       | _ when hidden b i -> layout_glue
       | _ when apart      -> layout_space
@@ -112,10 +92,12 @@ let layout_defaults : bytes -> u32 -> u32 -> u32 :=
 
 // Tokens are sorted by start, so a binary search finds the first token
 // that starts at or after an offset.
+let search_halves := 2
+
 let token_from : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b offset low high -> match low with
     | _ when low < high -> (
-      let middle := (low + high) / 2;
+      let middle := (low + high) / search_halves;
       match middle with
         | _ when token_start b middle < offset -> token_from b offset (middle + 1) high
         | _                                    -> token_from b offset low middle
@@ -138,8 +120,8 @@ let first_token : bytes -> u32 -> u32 :=
 
 let is_pipe : bytes -> u32 -> bool :=
   | b node -> match node_kind b node with
-    | 6 -> node_detail b node = token_pipe
-    | _ -> false
+    | kind when kind = tree_infix -> node_detail b node = token_pipe
+    | _                           -> false
 
 // Walk the left spine once. Each right child starts just after its pipe.
 // A group ends the spine, and a line already opened by a group stays put.
@@ -172,12 +154,12 @@ let layout_callback : bytes -> u32 -> u32 :=
   | b group -> (
     let list   := first_child b group;
     let clause := first_child b list;
-    match true with
-      | _ when opposite (node_kind b list = tree_clauses) -> 1
+    match node_kind b list with
+      | kind when opposite (kind = tree_clauses) -> 1
       | _ when clause = 0                -> 1
       | _ when 0 < next_sibling b clause -> 1
-      | _ when 0 < get (b, clause + 3)   -> 1
-      | _                                -> put (b, list + 3, 0)
+      | _ when 0 < get (b, clause + layout_fact) -> 1
+      | _                                        -> put (b, list + layout_fact, 0)
   )
 
 // A clause list, match, sequence, sum or pipeline breaks, as does a node
@@ -188,8 +170,8 @@ let layout_mark : bytes -> u32 -> u32 :=
   | b node -> (
     let kind  := node_kind b node;
     let below := match kind with
-      | 3 -> 0
-      | _ -> layout_mark_all b (first_child b node) 0;
+      | k when k = tree_string -> 0
+      | _                      -> layout_mark_all b (first_child b node) 0;
     let marked := match kind with
       | _ when kind = tree_clauses  -> 1
       | _ when kind = tree_match    -> 1
@@ -197,13 +179,13 @@ let layout_mark : bytes -> u32 -> u32 :=
       | _ when kind = tree_sum      -> 1
       | _ when scope_below b node   -> 1
       | _ when is_pipe b node -> match below with
-        | _ when is_pipe b (first_child b node) -> 2
+        | _ when is_pipe b (first_child b node) -> pipe_mark
         | 0 -> 0
         | _ -> 1
       | _ when below = 0         -> 0
       | _ when kind = tree_group -> layout_callback b node
       | _                        -> 1;
-    let _ := put (b, node + 3, marked);
+    let _ := put (b, node + layout_fact, marked);
     marked
   )
 
@@ -242,8 +224,8 @@ let layout_body : bytes -> u32 -> u32 -> u32 :=
     let start := first_token b node;
     let first := match start with
       | 0 -> 0
-      | _ when token_kind b (start - 1) = 7 -> start - 1
-      | _                                   -> start;
+      | _ when token_kind b (start - 1) = token_with -> start - 1
+      | _                                            -> start;
     match first with
       | _ when layout_opened b first -> (
         let level := token_indent b (load_word b layout_started) + 1;
@@ -264,9 +246,9 @@ let layout_opened : bytes -> u32 -> bool :=
     | 0 -> false
     | _ when token_kind b i = token_bar -> false
     | _ -> match token_kind b (i - 1) with
-      | 9  -> after_comment b i
-      | 10 -> after_comment b i
-      | _  -> false
+      | kind when kind = token_define -> after_comment b i
+      | kind when kind = token_arrow  -> after_comment b i
+      | _                             -> false
 
 // Each bar starts a line at the given indentation. The header, the slots
 // and the body continue the bar's line.
@@ -281,18 +263,19 @@ let layout_clauses : bytes -> u32 -> u32 -> u32 :=
 
 // A slash in trivia means a comment. A line feed in a token means a block.
 let holds_byte : bytes -> u32 -> u32 -> u32 -> bool :=
-  | b i end byte -> match i with
-    | _ when i < end -> match i with
-      | _ when source_byte b i = byte -> true
-      | _                             -> holds_byte b (i + 1) end byte
-    | _              -> false
+  | b i end byte ->
+    contains_byte b (syntax_source_base + i) (syntax_source_base + end) byte
 
 let spans_lines : bytes -> u32 -> bool :=
-  | b token -> holds_byte b (token_start b token) (token_end b token) 10
+  | b token -> holds_byte b (token_start b token) (token_end b token) layout_lf
 
 // The name raw makes a string on its own line raw, so a string that
 // follows a name raw as a token of its own was on a later line, and the
 // layout keeps a line break before it.
+let raw_width   := 3
+
+let raw_modulus := 16777216
+
 let after_raw : bytes -> u32 -> bool :=
   | b token -> match token with
     | 0 -> false
@@ -300,8 +283,8 @@ let after_raw : bytes -> u32 -> bool :=
       let start := token_start b (token - 1);
       let word  := load_word b (syntax_source_base + start);
       match token_end b (token - 1) - start with
-        | 3 -> word % 16777216 = word_raw
-        | _ -> false
+        | n when n = raw_width -> word % raw_modulus = word_raw
+        | _                    -> false
     )
     | _                                        -> false
 
@@ -326,7 +309,7 @@ let layout_elements : bytes -> u32 -> u32 -> u32 :=
 // Whether the trivia before token i holds a comment, which starts with the
 // only slash (47) that trivia can hold.
 let after_comment : bytes -> u32 -> bool :=
-  | b i -> holds_byte b (token_end b (i - 1)) (token_start b i) 47
+  | b i -> holds_byte b (token_end b (i - 1)) (token_start b i) layout_slash
 
 // The first token from i on after a comment, or else the end token.
 let layout_commented : bytes -> u32 -> u32 :=
@@ -370,7 +353,7 @@ let next_commented : bytes -> u32 -> u32 :=
 // Whether a group breaks: it is marked, or it holds a comment before the
 // token close, since the token after a comment starts a line.
 let group_breaks : bytes -> u32 -> u32 -> bool :=
-  | b node close -> match get (b, node + 3) with
+  | b node close -> match get (b, node + layout_fact) with
     | 1 -> true
     | _ -> opposite (close < next_commented b (first_token b node + 1))
 
@@ -380,15 +363,15 @@ let group_breaks : bytes -> u32 -> u32 -> bool :=
 let layout_block : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b node first level -> (
     let close := token_from b (node_end b node) 0 (token_count b);
-    let _     := put (b, token_row close + 2, level);
+    let _     := put (b, token_row close + indent_field, level);
     layout_elements b first level
   )
 
 // The body of a scope is a block even if it has one step.
 let first_step : bytes -> u32 -> u32 :=
   | b content -> match node_kind b content with
-    | 10 -> first_child b content
-    | _  -> content
+    | k when k = tree_sequence -> first_child b content
+    | _                        -> content
 
 // A group that breaks puts its elements one level in and its closing
 // delimiter back on the line that opened it. A block is a sequence.
@@ -402,9 +385,9 @@ let layout_group : bytes -> u32 -> u32 :=
         layout_block b node (first_step b content) (line + 1)
       | _ when group_breaks b node close     -> (
         let first := match node_kind b content with
-          | 9  -> first_child b content
-          | 10 -> first_child b content
-          | _  -> content;
+          | k when k = tree_tuple    -> first_child b content
+          | k when k = tree_sequence -> first_child b content
+          | _                        -> content;
         let _ := layout_elements b first (line + 1);
         set_layout b close layout_line line
       )
@@ -415,12 +398,12 @@ let layout_group : bytes -> u32 -> u32 :=
 let layout_walk : bytes -> u32 -> u32 -> u32 :=
   | b node line -> (
     let kind := node_kind b node;
-    match get (b, node + 3) with
-      | 2 -> layout_pipe b node line
+    match get (b, node + layout_fact) with
+      | mark when mark = pipe_mark  -> layout_pipe b node line
       | _ when kind = tree_string   -> 0
       | _ when kind = tree_group    -> layout_group b node
       | _ when kind = tree_brackets -> layout_group b node
-      | _ when kind = tree_clauses  -> match get (b, node + 3) with
+      | _ when kind = tree_clauses  -> match get (b, node + layout_fact) with
         | 0 -> layout_children b (first_child b node) line
         | _ -> (
           let before := node_start b node - 1;
@@ -437,9 +420,167 @@ let layout_walk : bytes -> u32 -> u32 -> u32 :=
       | _                             -> layout_children b (first_child b node) line
   )
 
+// Whether the body of a node is a block, which only a scope can have. The sign that
+// opens the block has no width. A step in parentheses of its own is the body, and the
+// sign stands in front of it.
+let scope_below : bytes -> u32 -> bool :=
+  | b node -> match node_kind b node = tree_scope with
+    | false -> false
+    | true  -> (
+      let i := first_token b (next_sibling b (first_child b node));
+      match i with
+        | 0 -> false
+        | _ when opens_block b i -> true
+        | _                      -> opens_block b (i - 1)
+    )
+
+let opens_block : bytes -> u32 -> bool :=
+  | b i -> block_opener (token_kind b i) (hidden b i)
+
+// The handler goes on behind the with, and the steps start lines one level in.
+let layout_scope : bytes -> u32 -> u32 -> u32 :=
+  | b node line -> (
+    let handler := first_child b node;
+    let body    := next_sibling b handler;
+    let _       := match bare_handler b handler with
+      | false -> layout_walk b handler line
+      | true  -> (
+        let called := first_child b handler;
+        let _      := set_layout b (first_token b called) layout_space 0;
+        layout_walk b called line
+      );
+    let i := first_token b body;
+    match opens_block b i with
+      | true  -> layout_walk b body line
+      | false -> (
+        let level := layout_level b (node_start b body) + 1;
+        let _     := set_layout b i layout_line level;
+        layout_walk b body level
+      )
+  )
+
+// Whether a handler is in the tree as a group that has no parentheses in the text.
+let bare_handler : bytes -> u32 -> bool :=
+  | b handler -> match node_kind b handler = tree_group with
+    | false -> false
+    | true  -> (
+      let start := node_start b handler;
+      let child := node_start b (first_child b handler);
+      implicit_group start child (hidden b (first_token b handler))
+    )
+
+// Whether the value of a callback binding goes on below its line behind a comment. A
+// deeper line would be the body of a scope then, so the whole call leaves the line of
+// its with.
+let leaves_with : bytes -> u32 -> u32 -> bool :=
+  | b start end -> match start with
+    | 0 -> false
+    | _ when token_kind b (start - 1) = token_with -> goes_on_below b (start + 1) end 0
+    | _                                            -> false
+
+let goes_on_below : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b i end depth -> (
+    let kind := token_kind b i;
+    match callback_step kind (token_end b i) end depth with
+      | call_ends    -> false
+      | inside_group -> goes_on_below b (i + 1) end (depth_after kind depth)
+      | check_trivia -> match i with
+        | _ when after_comment b i -> true
+        | _ when after_raw b i     -> true
+        | _ -> goes_on_below b (i + 1) end (depth_after kind depth)
+  )
+
+// Whether a node, or any node below it, is missing or an error. It takes
+// one native frame or two per level of the tree, like layout_mark.
+let node_repaired : bytes -> u32 -> bool :=
+  | b node -> match node_kind b node with
+    | kind when kind = tree_error   -> true
+    | kind when kind = tree_missing -> true
+    | _                             -> nodes_repaired b (first_child b node)
+
+let nodes_repaired : bytes -> u32 -> bool :=
+  | b node -> match node with
+    | 0 -> false
+    | _ when node_repaired b node -> true
+    | _                           -> nodes_repaired b (next_sibling b node)
+
+// Whether the last parse has a layout: a complete tree has one, and so has
+// any unit, around the declarations that keep their bytes. A recovered
+// expression has none.
+let syntax_lays_out : bytes -> u32 -> bool :=
+  | b root -> match root with
+    | _ when syntax_complete b -> true
+    | _                        -> node_detail b root = 1
+
+// Recovery can end a broken declaration at a local let. Keep the local
+// lets too, and resume layout at the first unindented declaration.
+let next_laid_out : bytes -> u32 -> u32 :=
+  | b declaration -> match next_sibling b declaration with
+    | 0 -> 0
+    | next when starts_indented b next ->
+      after_declaration b next (node_repaired b declaration)
+    | next -> next
+
+let after_declaration : bytes -> u32 -> bool -> u32 :=
+  | b next repaired -> match repaired with
+    | true  -> past_indented b next
+    | false -> next
+
+let past_indented : bytes -> u32 -> u32 :=
+  | b node -> match node with
+    | 0 -> 0
+    | _ when starts_indented b node -> past_indented b (next_sibling b node)
+    | _                             -> node
+
+let starts_indented : bytes -> u32 -> bool :=
+  | b declaration -> (
+    let i := token_start b (opening_token b declaration);
+    indented_line b syntax_source_base (syntax_source_base + i)
+  )
+
+let layout_keep : bytes -> u32 -> u32 -> u32 :=
+  | b token end -> match token with
+    | _ when token < end -> (
+      let _ := set_layout b token layout_kept 0;
+      layout_keep b (token + 1) end
+    )
+    | _                  -> 0
+
+// One blank line separates top-level declarations, so only the one at the
+// first token has none before it. One that keeps its bytes keeps the text
+// up to the next one's first token, and the last one the end token too, so
+// a source that ends inside it gains no line break.
+let layout_declarations : bytes -> u32 -> u32 :=
+  | b declaration -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let first    := opening_token b declaration;
+      let repaired := node_repaired b declaration;
+      let next     := after_declaration b (next_sibling b declaration) repaired;
+      let _        := match declaration_layout repaired next with
+        | write_declaration -> (
+          let _ := match first with
+            | 0 -> 0
+            | _ -> set_layout b first layout_blank 0;
+          layout_parts b (first_child b declaration) 0
+        )
+        | keep_rest       -> layout_keep b first (token_count b)
+        | keep_until_next -> layout_keep b first (opening_token b next);
+      layout_declarations b next
+    )
+
+// A synthetic let holds the gap before a declaration that lacks its let.
+let opening_token : bytes -> u32 -> u32 :=
+  | b node -> match first_token b node with
+    | 0 -> 0
+    | i when token_kind b (i - 1) = token_let -> match hidden b (i - 1) with
+      | true  -> i - 1
+      | false -> i
+    | i -> i
+
 // Whether the right side of the arrow of a type stands behind a comment and goes on
 // behind another one. Inside a group the lexer may open a block for recovery
-// before the parser can identify a type. Two lines at one column would be two steps of it.
+// before the parser identifies a type. Two lines at one column would be two steps.
 let arrow_opens : bytes -> u32 -> bool :=
   | b node -> match node_kind b node = tree_infix with
     | false -> false
@@ -480,12 +621,12 @@ let layout_glued : bytes -> u32 -> u32 -> u32 :=
     let _       := match i with
       | 0 -> 0
       | _ when starts_line (token_layout b i) -> 0
-      | _ when token_kind b i = 46 ->
+      | _ when token_kind b i = layout_dot    ->
         set_layout b i (default_layout (token_kind b (i - 1)) token_name) 0
-      | _                          -> 0;
+      | _                                     -> 0;
     let glued := match node_kind b node with
-      | 30 -> next_sibling b operand
-      | _  -> operand;
+      | k when k = tree_index -> next_sibling b operand
+      | _                     -> operand;
     let _ := set_layout b (first_token b glued) layout_glue 0;
     layout_children b operand line
   )

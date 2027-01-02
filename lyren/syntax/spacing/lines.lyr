@@ -1,0 +1,118 @@
+// The first layout byte of a token records a separator. The parser and
+// width pass share its encoding. Only the boundary uses these numbers.
+let env.core.(bool.(bool, decide_bool, false, true), num.(u32))
+
+let {pub} layout_space : u32 := 0
+
+let {pub} layout_glue : u32 := 1
+
+let {pub} layout_line : u32 := 2
+
+let {pub} layout_blank : u32 := 3
+
+let {pub} layout_kept : u32 := 4
+
+let {pub} starts_line : u32 -> bool :=
+  | mode -> decide_bool (mode = layout_line ∨ mode = layout_blank)
+
+let {pub} layout_open_paren : u32 := 40
+
+let {pub} layout_dot : u32 := 46
+
+let {pub} layout_open_bracket : u32 := 91
+
+let {pub} layout_open_brace : u32 := 123
+
+let {pub} layout_close_paren : u32 := 41
+
+let {pub} layout_comma : u32 := 44
+
+let {pub} layout_semicolon : u32 := 59
+
+let {pub} layout_question : u32 := 63
+
+let {pub} layout_close_bracket : u32 := 93
+
+let {pub} layout_close_brace : u32 := 125
+
+// The lexer keeps the ASCII code of single-byte punctuation. A delimiter
+// touches its contents, a selection both neighbors, and a postfix sign
+// or separator its left neighbor.
+let adjacency := (
+  | adjacent_tokens
+  | separate_tokens
+)
+
+let {pub} default_layout : u32 -> u32 -> u32 :=
+  | previous kind -> match spacing_between previous kind with
+    | adjacent_tokens -> layout_glue
+    | separate_tokens -> layout_space
+
+let spacing_between : u32 -> u32 -> adjacency :=
+  | previous kind -> match previous with
+    | c when c = layout_open_paren   -> adjacent_tokens
+    | c when c = layout_dot          -> adjacent_tokens
+    | c when c = layout_open_bracket -> adjacent_tokens
+    | c when c = layout_open_brace   -> adjacent_tokens
+    | _ -> match kind with
+      | c when c = layout_close_paren   -> adjacent_tokens
+      | c when c = layout_comma         -> adjacent_tokens
+      | c when c = layout_dot           -> adjacent_tokens
+      | c when c = layout_semicolon     -> adjacent_tokens
+      | c when c = layout_question      -> adjacent_tokens
+      | c when c = layout_close_bracket -> adjacent_tokens
+      | c when c = layout_close_brace   -> adjacent_tokens
+      | _                               -> separate_tokens
+
+// A line that continues a callback binding outside all delimiters would
+// turn the call into a handler scope. Move the call below its with.
+let {pub} continuation := (
+  | call_ends
+  | inside_group
+  | check_trivia
+)
+
+let {pub} callback_step : u32 -> u32 -> u32 -> u32 -> continuation :=
+  | 0 _ _ _ -> call_ends
+  | _ stop end _ when end < stop -> call_ends
+  | _ _ _ 0 -> check_trivia
+  | _ _ _ _ -> inside_group
+
+// A hidden open parenthesis introduces an indented block.
+let {pub} block_opener : u32 -> bool -> bool :=
+  | c hidden when c = layout_open_paren -> hidden
+  | _ _ -> false
+
+// A block with an implicit handler group lays out just the call.
+// Parentheses written around the handler belong to its layout.
+let {pub} implicit_group : u32 -> u32 -> bool -> bool :=
+  | start child _ when start = child -> true
+  | _ _ hidden -> hidden
+
+// Recovery can see local lets as new declarations. After skipping them,
+// preserve the broken bytes up to the next declaration or through EOF.
+let {pub} declaration_form := (
+  | keep_rest
+  | keep_until_next
+  | write_declaration
+)
+
+let {pub} declaration_layout : bool -> u32 -> declaration_form :=
+  | false _ -> write_declaration
+  | true 0  -> keep_rest
+  | true _  -> keep_until_next
+
+// Whitespace alone changes no state until a comment was seen.
+let {pub} trivia_left := (
+  | trivia_bare
+  | trivia_comment
+  | trivia_blank
+)
+
+let {pub} layout_trivia : trivia_left -> u32 -> trivia_left :=
+  | trivia_comment breaks when 1 < breaks -> trivia_blank
+  | state _ -> state
+
+let {pub} trivia_line : trivia_left -> u32 :=
+  | trivia_blank -> layout_blank
+  | _            -> layout_line

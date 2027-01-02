@@ -10,7 +10,13 @@ Join sources in order with [join.sh](../../.x/join.sh) and append [main.lyr](mai
 4. [names.lyr](names.lyr), [composed.lyr](composed.lyr): identifiers, reserved glyphs, scalars, and decomposition for the [checker](../elaborate/names.md).
 5. [blocks.lyr](blocks.lyr): inserts implicit [block](#blocks) tokens. [lists.lyr](lists.lyr) ends inner lists at an outer bar.
 6. [kinds.lyr](kinds.lyr), [expressions.lyr](expressions.lyr), [groups.lyr](groups.lyr), [clauses.lyr](clauses.lyr), [loops.lyr](loops.lyr): node kinds/builders/budgets, operands, groups, effect rows, clauses, matches, loops, declarations.
-7. [output.lyr](output.lyr), [observe.lyr](observe.lyr) (optional; S-expression printer), [layout.lyr](layout.lyr), [writer.lyr](writer.lyr), [declarations.lyr](declarations.lyr) (preserves unparsed decls). [reread.lyr](reread.md) maintains trees across edits.
+7. [output.lyr](output.lyr), [observe.lyr](observe.lyr) (optional S-expression printer)
+   and [layout.files](layout.files). The [line rules](spacing/lines.lyr) choose
+   separators, callback boundaries and how far to preserve a broken declaration.
+   [Trivia scans](spacing/trivia.lyr) take absolute byte offsets in the parser arena.
+   [layout.lyr](layout.lyr) walks the tree and marks the token rows.
+   [writer.lyr](writer.lyr) writes the formatted text.
+   [reread.lyr](reread.md) maintains trees across edits.
 
 Every clause starts with a bar, including a single callback or match arm.
 [Missing bars](missing_bars.lyr) leave a zero-width error at the first pattern.

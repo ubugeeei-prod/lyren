@@ -1,0 +1,85 @@
+// Byte windows in a source. The caller passes absolute positions in
+// the parser arena so these checks also work on isolated fragments.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge),
+  mem.(ref),
+  num.(u8, u32),
+)
+
+let {pub} layout_tab : u8 := 9
+
+let {pub} layout_lf : u8 := 10
+
+let {pub} layout_cr : u8 := 13
+
+let {pub} layout_space_byte : u8 := 32
+
+let {pub} layout_quote : u8 := 34
+
+let {pub} layout_slash : u8 := 47
+
+let opening_quotes := 3
+
+let penultimate    := 2
+
+let {pub} contains_byte : ref (slice u8) -> u32 -> u32 -> u32 -> bool / diverge :=
+  | text i end byte when i < end ∧ i < slice.len text -> match u32 text[i] with
+    | c when c = byte -> true
+    | _               -> contains_byte text (i + 1) end byte
+  | _ _ _ _ -> false
+
+// At least one space or tab and nothing else since the last line break.
+let {pub} indented_line : ref (slice u8) -> u32 -> u32 -> bool / diverge :=
+  | text start stop when start < stop ∧ stop ≤ slice.len text -> (
+    match text[stop - 1] with
+      | c when c = layout_tab        -> blank_prefix text start (stop - 1)
+      | c when c = layout_space_byte -> blank_prefix text start (stop - 1)
+      | _                            -> false
+  )
+  | _ _ _ -> false
+
+let blank_prefix : ref (slice u8) -> u32 -> u32 -> bool / diverge :=
+  | text start i when start < i ∧ i ≤ slice.len text -> (
+    match text[i - 1] with
+      | c when c = layout_lf         -> true
+      | c when c = layout_tab        -> blank_prefix text start (i - 1)
+      | c when c = layout_space_byte -> blank_prefix text start (i - 1)
+      | _                            -> false
+  )
+  | _ _ _ -> true
+
+// A damaged token may have split a comment. Preserve its tail up to
+// the next line break. A second slash starts a new comment instead.
+let {pub} comment_tail : ref (slice u8) -> u32 -> u32 -> bool / diverge :=
+  | text i end when i < end ∧ i < slice.len text -> match text[i] with
+    | c when c = layout_space_byte -> comment_tail text (i + 1) end
+    | c when c = layout_tab        -> comment_tail text (i + 1) end
+    | c when c = layout_cr         -> comment_tail text (i + 1) end
+    | c when c = layout_lf         -> false
+    | c when c = layout_slash ∧ i + 1 < slice.len text ->
+      decide_bool (¬(text[i + 1] = layout_slash))
+    | _                                                -> true
+  | _ _ _ -> false
+
+// Three quotes before more text form one error token. A new line
+// immediately after them would turn them into a multiline opening.
+let {pub} separates_quotes : ref (slice u8) -> u32 -> bool :=
+  | text end when opening_quotes ≤ end ∧ end ≤ slice.len text -> (
+    decide_bool (
+      text[end - opening_quotes] = layout_quote
+        ∧ text[end - penultimate] = layout_quote
+        ∧ text[end - 1] = layout_quote
+    )
+  )
+  | _ _ -> false
+
+// Only line breaks in trivia select CRLF. The caller skips each token.
+let {pub} crlf_in : ref (slice u8) -> u32 -> u32 -> bool / diverge :=
+  | text i end
+    when i < end ∧ i + 1 < end ∧ i + 1 < slice.len text ∧ i < slice.len text ->
+      match text[i] with
+        | c when c = layout_cr ∧ text[i + 1] = layout_lf -> true
+        | _                                              -> crlf_in text (i + 1) end
+  | _ _ _ -> false
