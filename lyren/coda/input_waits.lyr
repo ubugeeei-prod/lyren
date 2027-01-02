@@ -8,6 +8,10 @@
 // input, and 2 behind a poll that found some. In a component input_receive of wasi_sockets
 // says whether some has come, and the wait for it is one of sockets.lyr. All reads of such
 // a program go that way then, since the bytes of a second stream would be lost to the first.
+//
+// On macOS the input can be a named pipe, whose end poll never tells, see net_waits_file.
+// Nobody may set O_NONBLOCK for a descriptor that others share, so a look by a read could
+// hold up all tasks. select tells the end and takes nothing.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -15,6 +19,16 @@ let env.s0.mem.(bytes)
 let input_wanted := 1
 
 let input_there  := 2
+
+// `select` of macOS, a number behind those of text_digits.lyr.
+let input_call := 326
+
+// How long select waits, behind its set.
+let input_limit_at := native_facts_at + 8
+
+// Whether the last read has found the end, as select is silent about it from then on. Only
+// programs for Linux have another use for this word, see programs_rt.lyr.
+let input_ended_at := 4108
 
 // The longest wait of one poll in nanoseconds, a day.
 let input_most_low  := 2485698560
@@ -37,13 +51,105 @@ let lower_heard : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
       let read := ir_empty_block_at e f at;
       let _    := host_when e f most wait read;
       let _    := ir_enter_block f wait;
-      let _    := match is_native f with
-        | true  -> net_waits e f (emit_const32 e f 0 at) net_reads read at
-        | false -> input_turns e f read at;
-      let _ := net_canceled e f at;
-      let _ := ir_enter_block f read;
-      lower_filled b e f fill_input arg at
+      match native_on_mac f with
+        | true  -> input_on_mac b e f arg read at
+        | false -> (
+          let _ := match is_native f with
+            | true  -> net_waits e f (emit_const32 e f 0 at) net_reads read at
+            | false -> input_turns e f read at;
+          let _ := net_canceled e f at;
+          let _ := ir_enter_block f read;
+          lower_filled b e f fill_input arg at
+        )
     )
+
+// A named pipe also has a look every 10 ms and whenever something else wakes the program.
+// The read stands behind a select then. If that is silent and a read has found the end
+// before, the answer is 0 without another one, which could wait for a writer that is new.
+// The vec gets its room either way.
+let input_on_mac : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f arg read at -> (
+    let file  := emit_const32 e f 0 at;
+    let named := input_named e f file at;
+    let turn  := ir_empty_block_at e f at;
+    let look  := ir_empty_block_at e f at;
+    let ask   := ir_empty_block_at e f at;
+    let quiet := ir_empty_block_at e f at;
+    let over  := ir_empty_block_at e f at;
+    let done  := ir_new_i32_block  e f 3;
+    let _     := ir_jump f turn;
+    let _     := ir_enter_block f turn;
+    let _     := net_waits_file e f file named look at;
+    let _     := net_canceled e f at;
+    let _     := ir_enter_block f look;
+    let _     := host_when e f named ask read;
+    let _     := ir_enter_block f ask;
+    let _     := host_when e f (input_ready e f at) read quiet;
+    let _     := ir_enter_block f quiet;
+    let ended := emit_load32 e f (emit_const_ptr e f input_ended_at at) at;
+    let _     := host_when e f ended over turn;
+    let _     := ir_enter_block f over;
+    let (none, count) := lower_filled b e f fill_ended arg at;
+    let _ := ir_end_jump f done none count;
+    let _ := ir_enter_block f read;
+    let (some, count) := lower_filled b e f fill_input arg at;
+    let _   := ir_end_jump f done some count;
+    let _   := ir_enter_block f done;
+    let out := ir_vlist_start f;
+    let _   := ir_vlist_push_seq e f (ir_blk_args_vstart f done) count at;
+    (out, count)
+  )
+
+// Whether a descriptor is a named pipe. fstat gives a plain one the device 0.
+let input_named : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f file at -> (
+    let facts := emit_const_ptr e f native_facts_at at;
+    let vl    := command_pair e f file facts;
+    let _     := ir_vlist_push e f (emit_const32 e f 144 at) at;
+    let why   := emit_rt_call_n e f native_fstat vl 3 1 at;
+    let fine  := emit_bin_k e f op_eq why 0 at;
+    let mode  := emit_load16 e f (ptr_plus e f facts 4) at;
+    let kind  := emit_bin_k e f op_and mode 61440 at;
+    let pipe  := emit_bin_k e f op_eq  kind 4096  at;
+    let disk  := emit_bin_k e f op_ne (emit_load32 e f facts at) 0 at;
+    emit_binary e f op_and fine (emit_binary e f op_and pipe disk at) at
+  )
+
+// Whether a read of the input would not wait: select with a set of one descriptor, whose
+// number is 0, and no time.
+let input_ready : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> (
+    let one  := emit_const32 e f 1 at;
+    let none := emit_const64 e f 0 0 at;
+    let set  := emit_const_ptr e f native_facts_at at;
+    let time := emit_const_ptr e f input_limit_at  at;
+    let _    := emit_store32 e f set  one  at;
+    let _    := emit_store64 e f time none at;
+    let _    := emit_store64 e f (ptr_plus e f time 8) none at;
+    let vl   := command_pair e f one set;
+    let _    := ir_vlist_push e f (emit_const32 e f 4 at) at;
+    let _    := ir_vlist_push e f none at;
+    let _    := ir_vlist_push e f none at;
+    let _    := ir_vlist_push e f time at;
+    let _    := ir_vlist_push e f (emit_const32 e f 16 at) at;
+    emit_binary e f op_eq (emit_rt_call_n e f input_call vl 7 1 at) one at
+  )
+
+// Each read of the input notes whether it has found the end, if some task of the program
+// waits for it. One that asks for no bytes finds nothing out.
+let input_note_end : bytes -> bytes -> file_source -> u32 -> u32 -> u32 -> u32 :=
+  | e f source most came at -> match source with
+    | fill_input -> match native_on_mac f with
+      | false -> 0
+      | true  -> match load_word f st_net_off with
+        | 1 -> (
+          let place := emit_const_ptr e f input_ended_at at;
+          let ended := emit_bin_k e f op_eq came 0 at;
+          let had   := emit_load32 e f place at;
+          emit_store32 e f place (host_either e f most ended had) at
+        )
+        | _ -> 0
+    | _          -> 0
 
 // What a read without `async` takes.
 let input_source : bytes -> file_source :=

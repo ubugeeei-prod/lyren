@@ -1,0 +1,73 @@
+// The end of the input beside other tasks, for .x/cli_tests.lyr. The input is a named pipe,
+// whose end some systems tell only to those who ask for it. A program that does not hear of
+// its end gives up after ten seconds.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let input_checks : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let from := file (literal "tests/stdlib/host/drained.lyr");
+    let _    := save (join dir (literal "drained.lyr")) from;
+    let args := "drained.lyr\t--out\tdrained";
+    let way  := program_report dir driver args "   Built  " "drained";
+    let bin  := file (join dir (literal "drained"));
+    match takes_coda (buffer bin) with
+      | false -> way_is through_b0 way
+      | true  -> (
+        let _    := way_is through_coda way;
+        let _    := inputs_end dir;
+        let args := "--memory\t8192\tdrained.lyr\t--out\tdrained";
+        let _    := program_report dir driver args "   Built  " "drained"
+          |> way_is through_coda;
+        inputs_end dir
+      )
+  )
+
+// The shell writes to the input by its descriptor 3, and by 4 to a file that the program
+// reads beside it. Bytes come once the clock of the program is through, as a second reader
+// on Linux can wait in its read for the end as soon as the first one has taken them.
+let inputs_end : u32 -> u32 :=
+  | dir -> (
+    let run   := literal "(run) < p > said 3>&- 4>&- & ";
+    let _     := drains dir run "ticked; exec 3>&-" "0 bytes";
+    let bytes := "ticked; printf hello >&3; sleep 0.1; exec 3>&-";
+    let _     := drains dir run bytes "5 bytes";
+
+    // No writer has come when this program starts to read.
+    let open := "sysopen STDIN, q(p), O_RDONLY | O_NONBLOCK; fcntl STDIN, F_SETFL, 0; ";
+    let perl := append (literal "exec 3>&-; perl -MFcntl -e '") (literal open);
+    let run  := append perl (literal "alarm 60; exec q(./drained)' > said 4>&- & ");
+    let late := "ticked; exec 3<>p; printf late >&3; exec 3>&-";
+    let _    := drains dir run late "4 bytes";
+
+    // The other file gets a byte every 2 ms until both readers are done.
+    let given := "$|=1; for (1..5000) { print q(x); select undef, undef, undef, .002; ";
+    let until := "open F, q(said); last if 1 < grep /ended/, <F> }' >&4 3>&- & ";
+    let busy  := cat (literal "perl -e '") (literal given) (literal until);
+    let run   := append (literal "(run q) < p > said 3>&- 4>&- & ") busy;
+    let late  := "ticked; printf late >&3; exec 3>&- 4>&-";
+    let _     := drains dir run late "file ended\n4 bytes";
+    drains dir (literal "(ticked; printf hello) | (run) > said & ") "true" "5 bytes"
+  )
+
+// A program that hangs gets a signal after a minute.
+let drains : u32 -> u32 -> bytes -> bytes -> u32 :=
+  | dir run steps last -> (
+    let pipes := "rm -f p q; mkfifo p q; : > said; exec 3<>p 4<>q; ";
+    let runs  := "run() { perl -e 'alarm 60; exec @ARGV' ./drained \"$@\"; }; ";
+    let waits := "ticked() { for i in $(seq 1000); do grep -q 'tick 1' said && break; ";
+    let tries := append (literal waits) (literal "sleep 0.01; done; }; ");
+    let head  := cat (literal pipes) (literal runs) tries;
+    let line  := cat head run (literal steps);
+    let whole := append line (literal "; wait; cat said");
+    let got   := append (literal "/bin/sh\t-c\t") whole |> command dir;
+    let text  := literal "tick 3\ntick 2\ntick 1\nended\nended\n";
+    match same got (cat text (literal last) (literal "\nvalue ()\n")) with
+      | true  -> 0
+      | false -> (
+        let _ := log (append whole (lf 0));
+        let _ := log got;
+        fail "A program did not hear of the end of its input.\n"
+      )
+  )
