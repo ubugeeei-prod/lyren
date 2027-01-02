@@ -21,7 +21,7 @@ let walk_bodies_from : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 let walk_one_body : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | st inp out gid mode -> (
     let r      := fn_row gid;
-    let m      := lnk_load4 st (r + 12);
+    let m      := lnk_load4 st (r + fn_module);
     let bstart := lnk_load4 st (r + 16);
     let bend   := lnk_load4 st (r + 20);
     let _      := match bend = 0 with
@@ -37,14 +37,12 @@ let walk_one_body : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | 1 -> (
         let _     := mark_str_used st (lnk_load4 st r);
         let _     := mark_type_used st (lnk_load4 st (r + 4));
-        let needs := lnk_load4 st (r + 8);
+        let needs := lnk_load4 st (r + fn_needs);
         let _     := match needs with
           | 0 -> 0
           | _ -> (
-            let _ := mark_str_used st (needs % lnk_need_base - 1);
-            match needs / lnk_need_base with
-              | 0      -> 0
-              | second -> mark_str_used st (second - 1)
+            let (count, first) := lnk_get_var inp needs;
+            mark_requirements st inp m first count
           );
         let _ := lnk_store4 st (r + 32) flags;
         let _ := lnk_store4 st (r + 36) blocks;
@@ -362,6 +360,15 @@ let walk_float : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     )
     | _  -> walk_operand st inp out m p mode
 
+let mark_requirements : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | st inp m at left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (name, next) := lnk_get_var inp at;
+      let _ := mark_str_used st (feature_name st m name);
+      mark_requirements st inp m next (left - 1)
+    )
+
 let walk_lane : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | st inp out m at mode -> (
     let sub := get (inp, at);
@@ -370,9 +377,8 @@ let walk_lane : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     match sub with
       | 25 -> (
         let (fs, next) := lnk_get_var inp p;
-        let sbase := lnk_load4 st (mod_row m + 8);
-        let gs    := lnk_load4 st (st_mstr_pool + (sbase + fs) * 4);
-        let _     := match mode with
+        let gs := feature_name st m fs;
+        let _  := match mode with
           | 0 -> 0
           | 1 -> mark_str_used st gs
           | _ -> out_var st out (lnk_load4 st (str_row gs + 12)) 2;

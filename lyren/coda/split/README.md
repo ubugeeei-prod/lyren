@@ -125,8 +125,24 @@ through two modules needs no stack. Ask `sep_unit_extern` in
 [separate.lyr](../separate.lyr) before you treat what is `foreign` as an import. A function
 that needs a feature of the processor has [a second body](../features.lyr) for callers that
 have the feature. A stub has none and leads to the one that asks first.
-The linker preserves up to two feature names per function in their original order.
-It rejects a longer list with `unsupported feature count`.
+
+The linker keeps the [requirements](../../../coda/graph/features.md) of each live
+function. It reads the whole ordered list, shares the names across objects and
+writes their final indices in the same order. A repeated name in one list is
+invalid. Two functions can need the same feature without imposing it on their
+callers. A stub and its definition, or two copies of a runtime helper, must
+agree on the list by name. The linker cannot export a guarded `main`.
+
+The first byte of the [object request](../../cli/separate.lyr) selects the
+target. It belongs to the [shared cache key](../../cli/improved.lyr) even when
+the same source is built for two processors. A test for a known feature of a
+different processor gives zero. An unknown feature is unsupported.
+
+The [features program](../../build/tests/apart/features.lyr) asks for both
+kinds of evidence and takes one twice. The [driver test](../../build/tests/separate_agrees.lyr)
+builds it joined and apart and expects `value 23` on every path. The
+[object tests](../../build/tests/separate_objects.lyr) check malformed lists
+and the guard on the entry point.
 
 The names of types in the same module are looked up. An interface is made from one tree,
 so a name from another module tells nothing. `sep_stays_apart` in
