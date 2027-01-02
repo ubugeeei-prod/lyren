@@ -15,13 +15,16 @@ l9_warn0() { l9_warn "$1" "$2"; printf '\0'; }
 ## Standalone line rule (`L7`)
 
 The [workspace rule](core/lines.lyr) reads up to 65,536 bytes at once
-in Full. It keeps the end of the file name, the archive match and the
+and keeps the end of the file name, the archive match and the
 unfinished line count across reads. Copy the [path matcher](core/length.lyr)
-and [configuration](core/.config.lyr) beside it. The [S0 filter](lines.lyr)
-remains a separate reference for the [C0 boundary tests](../../tests/compiler/tooling/lines.lyr).
-Check the shortened name and a failed archive match in both modes:
+and [configuration](core/.config.lyr) beside it. The [build request tests](../../lyren/build/tests/rules.lyr)
+run a [batch of 57 files](core/check_lines.lyr) through this rule and compare
+its exact replies. The [compiler tests](../../tests/compiler/tooling/lines.lyr)
+check the built-in linter separately. Run the batch and the two checks of
+the path matcher with the workspace driver.
 
 ```bash
+"$lyr" exec --native .x/lint/core/check_lines.lyr -- "$lyr"
 "$lyr" exec --interpret .x/lint/core/check_length.lyr
 "$lyr" exec --native .x/lint/core/check_length.lyr
 ```

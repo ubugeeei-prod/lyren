@@ -403,7 +403,7 @@ restriction at the point where it matters.
 Treat Lyren source as an example readers can copy. Revisit the standard
 library, examples, documentation and generated projects when a new
 construct makes their intent clearer. For example, the
-[line limit rule](../.x/lint/lines.lyr) uses typed clauses so callers can
-emit text and numbers without managing a byte offset. Run each example
-with the compiler stage its readers use. Preserve fixtures that exercise
-older syntax or intentionally invalid input.
+[line limit rule](../.x/lint/core/lines.lyr) uses a sum to track whether
+it is reading a path, counting lines or skipping the rest of a file.
+Run each example with the compiler stage its readers use. Preserve
+fixtures that exercise older syntax or intentionally invalid input.

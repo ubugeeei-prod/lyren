@@ -217,8 +217,10 @@ file. In particular, `table.json.lyr` and `README.md.lyr` count as source.
 | 667–1,000 | Warning at 667, column 1 | Pass |
 | 1,001 or more | Error at 1,001, column 1 | Fail |
 
-The [boundary tests](../../tests/compiler/tooling/lines.lyr) cover both
-thresholds, CRLF, an unterminated last line and exact name matching. The
+The [rule tests](../../.x/lint/core/check_lines.lyr) cover both thresholds,
+CRLF, an unterminated last line and exact name matching. The
+[built-in lint tests](../../tests/compiler/tooling/lines.lyr) check that
+other rules still report findings past the line limit. The
 [task tests](../build/tests/rules.lyr) check the warning on a repeated run
 and the effect of a blocking finding before or after a warning.
 

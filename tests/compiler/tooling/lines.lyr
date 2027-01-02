@@ -1,101 +1,33 @@
-// Standalone line rule, including unbounded path lengths and final fragments.
+// Built-in lint leaves line limits to the workspace rule. It still reports
+// its own findings on the excess line, with both LF and CRLF endings.
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes)
+let env.s0.mem.(bytes)
 
-let file_length := (
-  | short_enough
-  | over_goal
-  | over_limit
-)
-
-let line_boundaries : bytes -> (bytes, bytes) -> u32 -> u32 :=
-  | dir tools i -> match i with
-    | 16 -> 0
-    | _  -> (
-      let (n, suffix, length, builtin) := line_case i;
-      let src      := append_bytes (blank_lines n) suffix;
-      let expected := (length_report length, builtin);
-      let _        := check_boundary dir tools src expected;
-      let _        := check_boundary dir tools (crlf src) expected;
-      line_boundaries dir tools (i + 1)
-    )
-
-// Prefix each suffix with actual blank lines. The repository rule reports L7
-// at most once. The built-in linter never does, but still reports its own
-// rules on the excess line.
-let line_case : u32 -> (u32, bytes, file_length, bytes) :=
-  | 0  -> (0, "", short_enough, "")
-  | 1  -> (664, "// note", short_enough, "")
-  | 2  -> (664, "// note\n", short_enough, "")
-  | 3  -> (665, "// note",   short_enough, "")
-  | 4  -> (665, "// note\n", short_enough, "")
-  | 5  -> (666, "// note",   over_goal,    "")
-  | 6  -> (666, "// note\n", over_goal,    "")
-  | 7  -> (666, "\n",        over_goal,    "")
-  | 8  -> (666, " ",         over_goal,    "")
-  | 9  -> (666,  "",    short_enough, "")
-  | 10 -> (999,  "x",   over_goal,    "")
-  | 11 -> (999,  "x\n", over_goal,    "")
-  | 12 -> (1000, "x",   over_limit,   "")
-  | 13 -> (1000, "x\n", over_limit,   "")
-  | 14 -> (1001, "x\n", over_limit,   "")
-  | _  -> (666, "((((x))))\n\n", over_goal, "L1@667:4\n")
-
-let blank_lines : u32 -> bytes :=
-  | n -> fill_with (alloc n) "\n" 0 n
-
-let length_report : file_length -> bytes :=
-  | short_enough -> ""
-  | over_goal    -> line_hint "?L7@667:1 File exceeds 666 physical lines\t"
-  | over_limit   -> line_hint "!L7@1001:1 File exceeds 1000 physical lines\t"
-
-let line_hint : bytes -> bytes :=
-  | title -> append_bytes title
-    "Split the file by responsibility. Blank lines and comments count.\n"
-
-// Run the repository rule and the built-in linter on the same file.
-let check_boundary : bytes -> (bytes, bytes) -> bytes -> (bytes, bytes) -> u32 :=
-  | dir tools src expected -> (
-    let (rule, lint) := tools;
-    let (excess, builtin) := expected;
-    let _ := observe dir rule (rule_input "lines.lyr" src) 0 (rule_answer excess);
-    observe dir lint src 0 builtin
-  )
-
-// One run answers every file. The archive needs its complete path.
-let exempt_paths : bytes -> bytes -> u32 :=
-  | dir rule -> (
-    let long   := blank_lines 667;
-    let exempt := rule_input "lyren/.x/book/language-design.html"  long;
-    let others := rule_input "lyren/.x/book/language-design.html5" long;
-    let answer := append_bytes (rule_answer "") (rule_answer (length_report over_goal));
-    let _      := observe dir rule (append_bytes exempt others) 0 answer;
-    let path   := append_bytes "lyren/.x/book/language-design.html" (repeated "x" 4096);
-    let extra  := rule_input path long;
-    let found  := rule_answer (length_report over_goal);
-    let pair   := append_bytes found (rule_answer "");
-    let _      := observe dir rule (append_bytes extra exempt) 0 pair;
-    let deep   := repeated "a/" 2048;
-    let wide   := repeated "x"  59;
-    let yes    := [
-      "README.md", "a/README.md", "a.files", "a.txt", "a.json", "a.jsonl",
-      "a.csv", "a.tsv", append_bytes deep "README.md",
-      append_bytes wide ".jsonl", append_bytes wide "x.files",
-    ];
-    let no := [
-      "readme.md", "xREADME.md", "README.md.lyr", "table.json.lyr", "a.CSV",
-      "README.md/a.md", "a.files/b.lyr", append_bytes deep "xREADME.md",
-      append_bytes wide "README.md", append_bytes wide ".jsonx",
-    ];
-    let _ := check_names dir rule yes "";
-    check_names dir rule no (length_report over_limit)
-  )
-
-let check_names : bytes -> bytes -> [bytes] -> bytes -> u32 :=
-  | dir rule names expected -> match names with
+let line_boundaries : bytes -> bytes -> [(u32, bytes, bytes)] -> u32 :=
+  | dir lint cases -> match cases with
     | [] -> 0
-    | [name, ..rest] -> (
-      let input := rule_input name (blank_lines 1001);
-      let _     := observe dir rule input 0 (rule_answer expected);
-      check_names dir rule rest expected
+    | [(n, suffix, expected), ..rest] -> (
+      let src := append_bytes (repeated "\n" n) suffix;
+      let _   := observe dir lint src 0 expected;
+      let _   := observe dir lint (crlf src) 0 expected;
+      line_boundaries dir lint rest
     )
+
+let builtin_cases : [(u32, bytes, bytes)] := [
+  (0, "", ""),
+  (664, "// note", ""),
+  (664, "// note\n", ""),
+  (665, "// note", ""),
+  (665, "// note\n", ""),
+  (666, "// note", ""),
+  (666, "// note\n", ""),
+  (666, "\n", ""),
+  (666, " ", ""),
+  (666, "", ""),
+  (999, "x", ""),
+  (999, "x\n", ""),
+  (1000, "x", ""),
+  (1000, "x\n", ""),
+  (1001, "x\n", ""),
+  (666, "((((x))))\n\n", "L1@667:4\n"),
+]
