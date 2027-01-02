@@ -238,7 +238,7 @@ let sep_run_object : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     | false -> (
       let is_root := load_word o out_sep_root_off;
       let _       := match is_root with
-        | 0 -> sep_enqueue_exports b e o f (sep_scope_marks b e) first
+        | 0 -> sep_enqueue_exports b e o f (sep_call_marks b e) first
         | _ -> 0;
       let (main_idx, res_ty, eff_w) := match is_root with
         | 0 -> (0, 0, 0)
@@ -299,7 +299,7 @@ let sep_enqueue_exports :
           let index := found - 1;
           match true with
             | _ when opposite (out_decl_exported o index) -> 0
-            | _ when sep_opens_scope b e f seen index     -> sep_hide b e o index
+            | _ when sep_needs_caller b e f seen index    -> sep_hide b e o index
             | _ when sep_stays_apart b e f index ->
               sep_hide b e o index
             | _ -> (
@@ -316,22 +316,23 @@ let sep_enqueue_exports :
 let sep_hide : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e o index -> coda_alloc_mangled b e o |> out_set_decl_mode o index
 
-// Whether a function opens a scope or spawns, itself or through others of its module, as
-// ap_has_scope of split/apart.lyr finds it. The others have its text then. One that does so
-// through another module is refused, since an interface is made from one tree.
-let sep_opens_scope : bytes -> bytes -> bytes -> bytes -> u32 -> bool :=
+// Follow the same local dependencies as split/apart.lyr. An export
+// that needs the caller's scheduler or loan placement is compiled
+// with its callers. It must not also be lowered with a value ABI.
+let sep_needs_caller : bytes -> bytes -> bytes -> bytes -> u32 -> bool :=
   | b e f seen index -> match size seen with
     | 0 -> false
     | n -> (
       let _ := forget_marks seen 0 n;
-      sep_scope_of b e f seen index 0
+      sep_decl_needs_caller b e f seen index 0
     )
 
-// A byte for each declaration, or none if nothing here names a scope.
-let sep_scope_marks : bytes -> bytes -> bytes :=
-  | b e -> match sep_any_scope b syntax_node_base (load_word b next_node_slot) with
-    | false -> ""
-    | true  -> alloc (declaration_count e + 1)
+// A byte for each declaration, or none if every call is independent.
+let sep_call_marks : bytes -> bytes -> bytes :=
+  | b e ->
+    match sep_may_need_caller b syntax_node_base (load_word b next_node_slot) with
+      | false -> ""
+      | true  -> alloc (declaration_count e + 1)
 
 let forget_marks : bytes -> u32 -> u32 -> u32 :=
   | seen i n -> match i < n with
@@ -341,46 +342,55 @@ let forget_marks : bytes -> u32 -> u32 -> u32 :=
       forget_marks seen (i + 1) n
     )
 
-let sep_any_scope : bytes -> u32 -> u32 -> bool :=
+let sep_may_need_caller : bytes -> u32 -> u32 -> bool :=
   | b node last -> match node < last with
     | false -> false
     | true  -> match word_code b node with
       | code when code = word_scope -> true
       | code when code = word_spawn -> true
-      | _                           -> sep_any_scope b (node + node_step) last
+      | code when code = word_ptr   -> true
+      | _                           -> sep_may_need_caller b (node + node_step) last
 
-let sep_scope_of : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+let sep_decl_needs_caller : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e f seen index depth ->
     match name_module b (declaration_name e index) = load_word f fr_sep_own_off with
       | false -> false
       | true  -> match get (seen, index) with
         | 0 -> (
           let _ := put (seen, index, 1);
-          sep_scope_in b e f seen (declaration_value e index) (depth + 1)
+          sep_uses_caller b e f seen (declaration_value e index) (depth + 1)
         )
         | _ -> false
 
 // A binder or a field can have the name scope, and it has no mark either. So only the
 // handler of a with counts.
-let sep_scope_in : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+let sep_uses_caller : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e f seen node depth -> match node with
     | 0 -> false
-    | _ when costly_depth < depth    -> false
-    | _ when st_opens_scope b e node -> true
+    | _ when costly_depth < depth       -> false
+    | _ when st_opens_scope b e node    -> true
+    | _ when sep_borrows_place b e node -> true
     | _ when coda_prelude_code b e node = word_spawn -> true
     | _ when node_kind b node = tree_name -> match marked_meaning e node with
-      | means_declared index -> sep_scope_of b e f seen index depth
+      | means_declared index -> sep_decl_needs_caller b e f seen index depth
       | means_local _        -> false
       | means_prelude        -> false
       | means_nothing        -> false
-    | _ -> sep_some_scope b e f seen (written_child b node) (depth + 1)
+    | _ -> sep_child_uses_caller b e f seen (written_child b node) (depth + 1)
 
-let sep_some_scope : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+let sep_borrows_place : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match node_kind b node = tree_select with
+    | false -> false
+    | true  -> match pointer_call_of b (first_child b node) with
+      | points_shared -> cl_is_prelude_select b e node
+      | _             -> false
+
+let sep_child_uses_caller : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e f seen node depth -> match node with
     | 0 -> false
-    | _ -> match sep_scope_in b e f seen node depth with
+    | _ -> match sep_uses_caller b e f seen node depth with
       | true  -> true
-      | false -> sep_some_scope b e f seen (next_sibling b node) depth
+      | false -> sep_child_uses_caller b e f seen (next_sibling b node) depth
 
 // Whether the type of a function holds what only one object can read, see fr_walk_apart.
 // The splitter brings the text of such a function where it can tell, see split/apart.lyr.
@@ -397,6 +407,7 @@ let sep_type_apart : bytes -> bytes -> u32 -> u32 -> bool :=
       | _ when bare_fails e (type_effects e t)               -> true
       | _ when link_asks_own e (names_of (type_effects e t)) -> true
       | _ when mask_has (effect_bits (type_effects e t)) effect_async -> true
+      | _ when row_has (type_effects e t) effect_observes             -> true
       | _ when fr_walk_type e f (type_first e t) fr_walk_apart        -> true
       | _ -> sep_type_apart e f (type_second e t) (arity - 1)
   )
