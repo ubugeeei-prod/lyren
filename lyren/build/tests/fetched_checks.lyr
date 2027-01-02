@@ -1,8 +1,306 @@
-// Packages from Git repositories that the script makes, so this asks no network.
-// fetched/checks.txt has what lyr says and where the packages are. Git has to know
-// SHA-256, which it does from version 2.29 on.
+// Replay fetched/checks.txt using only repositories created in this test.
+// Git 2.29 or later supports both object formats. Fixed dates and identities
+// make the IDs in the transcript independent of the machine running it.
+let env.core.bool.(false, true)
 let env.core.num.(u32)
 
 let fetched_checks : u32 -> u32 -> u32 :=
-  | dir driver -> replay_script dir driver "fetched"
-    ["root.txt", "one.txt", "two.txt", "app.txt", "main.txt"]
+  | root driver -> (
+    let dir := join root (literal "fetched");
+    let _   := command root (literal "mkdir\t-p\tfetched/app");
+    let app := join dir (literal "app");
+    let _   := kit_config app (literal "app.txt");
+    let _   := save (join app (literal "app.lyr")) (fetch_fixture (literal "main.txt"));
+    let first  := make_kits dir (literal "sha1");
+    let _      := fetch_root dir first (both_kits 0);
+    let cli    := append (git_settings 0) driver;
+    let start  := fetch_twice dir cli first;
+    let locks  := fetch_lock  dir cli first;
+    let later  := fetch_later dir cli;
+    let whole  := fetch_whole dir cli;
+    let said   := cat start locks (append later whole);
+    let _      := save (join dir (literal "actual")) said;
+    let filter := literal
+      "sed\t-e\t/^fatal: /d\t-e\t/^error: /d\t-e\t/^remote: /d\tactual";
+    let text := command dir filter;
+    match same text (fetch_transcript dir) with
+      | true  -> 0
+      | false -> (
+        let _ := log text;
+        fail "Unexpected Git package transcript.\n"
+      )
+  )
+
+// Match all bytes, including the different executable sizes on the two hosts.
+// Expand PLACE in the fixture so the name of the directory is always literal.
+let fetch_transcript : u32 -> u32 :=
+  | dir -> (
+    let source   := fetch_fixture (literal "checks.txt");
+    let expected := match is (command dir (literal "uname\t-s")) "Darwin\n" with
+      | false -> source
+      | true  -> (
+        let size  := literal "33768 bytes through Coda";
+        let first := replace_field source "2049 bytes through Coda" size;
+        replace_field first "2049 bytes through Coda" size
+      );
+    fetch_places dir expected
+  )
+
+let fetch_places : u32 -> u32 -> u32 :=
+  | dir text -> (
+    let at := find_sub (buffer text) 0 "PLACE";
+    match at < length text with
+      | false -> text
+      | true  -> (
+        let rest := slice text (at + length (literal "PLACE")) (length text);
+        cat (slice text 0 at) dir (fetch_places dir rest)
+      )
+  )
+
+let kit_config : u32 -> u32 -> u32 :=
+  | dir name -> save (join dir (literal ".config.lyr")) (fetch_fixture name)
+
+let fetch_fixture : u32 -> u32 :=
+  | name -> file (join (literal "lyren/build/tests/fetched") name)
+
+let git_settings : u32 -> u32 :=
+  | _ -> literal "LC_ALL=C\tGIT_CONFIG_GLOBAL=/dev/null\tGIT_CONFIG_SYSTEM=/dev/null\t"
+
+// Two sibling packages, one nested package, and the repository itself.
+// The attributes would change the sources in an ordinary working tree.
+let make_kits : u32 -> u32 -> u32 :=
+  | dir format -> (
+    let init := literal "init\t-q\t--object-format=";
+    let _    := kit_git dir (cat init format (literal "\tkits"));
+    let kits := join dir (literal "kits");
+    let _    := command kits (literal "mkdir\t-p\tpkgs/one/deep\tpkgs/two\tpkgs/none");
+    let _    := kit_package kits (literal "kits") (literal "whole");
+    let deep := join kits (literal "pkgs/one/deep");
+    let _    := kit_package deep (literal "deep") (literal "deep");
+    let _    := kit_library (join kits (literal "pkgs/one"))  (literal "one");
+    let _    := kit_library (join kits (literal "pkgs/none")) (literal "none");
+    let _    := kit_members kits;
+    let _    := kit_git kits (literal "add\t-A");
+    let _    := kit_git kits (literal "commit\t-qm\tkits");
+    let rule := literal "*.lyr text eol=crlf filter=ran working-tree-encoding=UTF-16\n";
+    let _    := save (join kits (literal ".gitattributes")) rule;
+    let _    := kit_git kits (literal "add\t.gitattributes");
+    let _    := kit_git kits (literal "commit\t-qm\tattributes");
+    let _    := kit_git kits (literal "tag\t-am\tnamed\tnamed");
+    kit_revision dir (literal "HEAD")
+  )
+
+let kit_git : u32 -> u32 -> u32 :=
+  | dir args -> (
+    let author := literal "GIT_AUTHOR_NAME=kit\tGIT_AUTHOR_EMAIL=kit@example.com\t";
+    let by := literal "GIT_COMMITTER_NAME=kit\tGIT_COMMITTER_EMAIL=kit@example.com\t";
+    let dates := literal "GIT_AUTHOR_DATE=@0 +0000\tGIT_COMMITTER_DATE=@0 +0000\tgit\t";
+    command dir (cat (git_settings 0) (cat author by dates) args)
+  )
+
+let kit_revision : u32 -> u32 -> u32 :=
+  | dir name -> (
+    let line := kit_git dir (append (literal "-C\tkits\trev-parse\t") name);
+    slice line 0 (length line - 1)
+  )
+
+let kit_package : u32 -> u32 -> u32 -> u32 :=
+  | dir name word -> (
+    let start := literal "let env.std.build.(lib, package)\n\nlet {pub} ";
+    let end   := literal " := package (targets := [lib (name := \"say\")])\n";
+    let _     := save (join dir (literal ".config.lyr")) (cat start name end);
+    kit_library dir word
+  )
+
+let kit_library : u32 -> u32 -> u32 :=
+  | dir name -> (
+    let start := cat (literal "let {pub} ") name (literal " := \"");
+    save (join dir (literal "say.lyr")) (cat start name (literal " \"\n"))
+  )
+
+let kit_members : u32 -> u32 :=
+  | kits -> (
+    let one    := join kits (literal "pkgs/one");
+    let two    := join kits (literal "pkgs/two");
+    let _      := kit_config one (literal "one.txt");
+    let _      := kit_config two (literal "two.txt");
+    let uses   := literal "let env.deps.one.say.(one)\n\nlet {pub} two := one\n";
+    let _      := save (join two (literal "say.lyr")) uses;
+    let broken := literal "this is no source\n";
+    let _      := save (join one (literal "broken.lyr")) broken;
+    let _      := save (join one (literal "checks.lyr")) broken;
+    command one (literal "ln\t-s\t../../../../app/app.lyr\tlink.lyr")
+  )
+
+let both_kits : u32 -> u32 :=
+  | _ -> literal "near \"one\" \"pkgs/one\", near \"two\" \"pkgs/two\""
+
+let fetch_root : u32 -> u32 -> u32 -> u32 :=
+  | dir commit packages -> (
+    let config := join dir (literal ".config.lyr");
+    let source := fetch_fixture (literal "root.txt");
+    let placed := replace_field source "PLACE"  dir;
+    let pinned := replace_field placed "COMMIT" commit;
+    save config (replace_field pinned "PACKAGES" packages)
+  )
+
+let fetch_twice : u32 -> u32 -> u32 -> u32 :=
+  | dir cli first -> (
+    let head  := literal "== a list and a build say what is missing and ask nobody\n";
+    let list  := fetch_call dir cli (literal "pkg\tlist") 1;
+    let build := fetch_call dir cli (literal "build\t//app:app") 1;
+    let _     := command dir (literal "test\t!\t-e\t.work/.packages");
+    let first_try := cat head list build;
+    let got       := get_kits dir cli;
+    let again     := get_kits dir cli;
+    let fetched   := cat (literal "== each package comes once\n") got again;
+    let paths     := command dir (literal "LC_ALL=C\tls\t.work/.packages");
+    let one       := package_path first (literal "+pkgs+one");
+    let files     := command dir (append (literal "LC_ALL=C\tls\t-A\t") one);
+    let contents  := cat paths files (fetch_run dir cli one);
+    cat first_try fetched contents
+  )
+
+let package_path : u32 -> u32 -> u32 :=
+  | id suffix -> cat (literal ".work/.packages/") id suffix
+
+let fetch_call : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | dir cli args expected -> (
+    let cmd    := cat cli (literal "\t") args;
+    let status := capture_in cmd 0 dir;
+    let said   := append (stream 2) (stream 1);
+    match status = expected with
+      | true  -> said
+      | false -> (
+        let _ := log (cat cmd (lf 0) said);
+        fail "Unexpected package command status.\n"
+      )
+  )
+
+let get_kits : u32 -> u32 -> u32 :=
+  | dir cli -> fetch_call dir cli (literal "pkg\tfetch") 0
+
+let fetch_run : u32 -> u32 -> u32 -> u32 :=
+  | dir cli one -> (
+    let head := literal
+      "== only its libraries count here, and they are in the full dialect\n";
+    let list    := fetch_call dir cli (literal "pkg\tlist") 0;
+    let plan    := fetch_call dir cli (literal "plan") 0;
+    let _       := save (join dir (literal "plan")) plan;
+    let broken  := check_absent dir (literal "grep\t-c\tbroken\tplan");
+    let run     := literal "run\t--bin\tapp";
+    let built   := fetch_call dir cli run 0;
+    let tested  := fetch_call dir cli (literal "test") 0;
+    let linted  := fetch_call dir cli (literal "lint") 0;
+    let local   := cat (cat head list broken) built (append tested linted);
+    let offline := literal
+      "== a build needs the repository no more, and Git changed nothing\n";
+    let _     := command dir (literal "mv\tkits\tmoved");
+    let app   := join dir (literal "app/app.lyr");
+    let _     := save app (append (file app) (lf 0));
+    let again := fetch_call dir cli run 0;
+    let cmp   := literal "cmp\tmoved/pkgs/one/say.lyr\t";
+    let _     := command dir (append cmp (join one (literal "say.lyr")));
+    let link  := file (join (join dir one) (literal "link.lyr"));
+    let _     := command dir (literal "mv\tmoved\tkits");
+    cat local offline (cat again link (lf 0))
+  )
+
+let check_absent : u32 -> u32 -> u32 :=
+  | dir cmd -> (
+    let _ := ensure (capture_in cmd 0 dir = 1) "Found a target of a dependency.\n";
+    stream 1
+  )
+
+let fetch_lock : u32 -> u32 -> u32 -> u32 :=
+  | dir cli first -> (
+    let head := literal
+      "== the lock has the commit, and an edit of a package is not its content\n";
+    let lock      := fetch_call dir cli (literal "pkg\tlock") 0;
+    let rows      := command dir (literal "grep\t^git\tlyr.lock");
+    let verify    := literal "pkg\tverify\t--frozen";
+    let valid     := fetch_call dir cli verify 0;
+    let one       := package_path first (literal "+pkgs+one");
+    let file_one  := join (join dir one) (literal "say.lyr");
+    let _         := save file_one (append (file file_one) (lf 0));
+    let stale     := fetch_call dir cli (literal "build\t//app:app\t--frozen") 1;
+    let _         := command dir (append (literal "rm\t-r\t") one);
+    let got       := get_kits dir cli;
+    let restored  := fetch_call dir cli verify 0;
+    let lock_rows := cat (cat head lock rows) valid stale;
+    let hook      := fetch_hook dir cli;
+    cat lock_rows got (append restored hook)
+  )
+
+let fetch_hook : u32 -> u32 -> u32 :=
+  | dir cli -> (
+    let head  := literal "== a hook of Git keeps its own index and repository\n";
+    let _     := command dir (literal "rm\t-r\t.work/.packages");
+    let repo  := cat (literal "GIT_DIR=")        dir (literal "/kits/.git\t");
+    let index := cat (literal "GIT_INDEX_FILE=") dir (literal "/own\t");
+    let work  := cat (literal "GIT_WORK_TREE=")  dir (literal "\t");
+    let got   := get_kits dir (append (cat repo index work) cli);
+    let _     := command dir (literal "test\t!\t-e\town");
+    append head got
+  )
+
+let fetch_later : u32 -> u32 -> u32 :=
+  | dir cli -> (
+    let head   := literal "== another commit is another directory\n";
+    let _      := kit_git dir (literal "-C\tkits\tcommit\t-q\t--allow-empty\t-m\tmore");
+    let next   := kit_revision dir (literal "HEAD");
+    let _      := fetch_root dir next (both_kits 0);
+    let got    := get_kits dir cli;
+    let count  := kit_count dir (literal "*+two");
+    let stale  := fetch_call dir cli (literal "build\t//app:app\t--frozen") 1;
+    let failed := fetch_failures dir cli next;
+    cat (cat head got count) stale failed
+  )
+
+let kit_count : u32 -> u32 -> u32 :=
+  | dir pattern -> (
+    let find  := literal "find\t.work/.packages\t-mindepth\t1\t-maxdepth\t1\t-name\t";
+    let paths := command dir (append find pattern);
+    let _     := save (join dir (literal "paths")) paths;
+    command dir (literal "grep\t-c\t.\tpaths")
+  )
+
+let fetch_failures : u32 -> u32 -> u32 -> u32 :=
+  | dir cli next -> (
+    let head    := literal "== these leave nothing behind\n";
+    let gone    := refused_kit dir cli next (literal "near \"gone\" \"pkgs/gone\"");
+    let none    := refused_kit dir cli next (literal "near \"none\" \"pkgs/none\"");
+    let source  := literal "near \"file\" \"pkgs/two/say.lyr\"";
+    let wrong   := refused_kit dir cli next source;
+    let one     := literal "near \"one\" \"pkgs/one\"";
+    let missing := literal "0123456789abcdef0123456789abcdef01234567";
+    let absent  := refused_kit dir cli missing one;
+    let tag     := refused_kit dir cli (kit_revision dir (literal "named")) one;
+    append (cat head gone none) (cat wrong absent tag)
+  )
+
+let refused_kit : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | dir cli commit package -> (
+    let _      := fetch_root dir commit package;
+    let failed := fetch_call dir cli (literal "pkg\tfetch") 1;
+    append failed (kit_count dir (literal "*+*"))
+  )
+
+let fetch_whole : u32 -> u32 -> u32 :=
+  | dir cli -> (
+    let head := literal "== the repository itself is a package, also one of SHA-256\n";
+    let _    := command dir (literal "rm\t-rf\tkits");
+    let id   := make_kits dir (literal "sha256");
+    let packages := literal "near \"one\" \".\", near \"two\" \"pkgs/one/deep\"";
+    let _        := fetch_root dir id packages;
+    let args     := literal "--ai\tpkg\tfetch";
+    let got      := fetch_call dir cli args 0;
+    let reused   := fetch_call dir cli args 0;
+    let whole    := file (join dir (package_path id (literal "/say.lyr")));
+    let deep    := file (join dir (package_path id (literal "+pkgs+one+deep/say.lyr")));
+    let _       := fetch_root dir id (literal "");
+    let empty   := literal "== a workspace without packages has nothing to fetch\n";
+    let nothing := get_kits dir cli;
+    let extra   := fetch_call dir cli (literal "pkg\tfetch\tagain") 1;
+    cat (cat head got reused) (append whole deep) (cat empty nothing extra)
+  )
