@@ -12,8 +12,9 @@
 // something is bound first. The names are parts of the source that no name spells.
 //
 // Every later stage reads the matches as if the unit had written them. An extractor in
-// the last arm has nothing after it for none, so it stays unsupported.
-// A constructor can carry an extractor, see payload_match.
+// the last arm has nothing after it for none, so the arms miss some values.
+// A constructor can carry an extractor, see payload_match. nested_extractors.lyr has any
+// other pattern with one inside.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, put)
@@ -28,7 +29,7 @@ let word_option  := 8
 let word_foreign := 91
 
 // The nodes that an extractor adds beside those of the path of its subject.
-let extractor_nodes := 28
+let extractor_nodes := 36
 
 // Write out the forms that no later stage reads: templates, spreads, values with
 // their types, derived functions, chains, extractors, quotations and lazy inputs. Scan
@@ -134,7 +135,7 @@ let open_match : bytes -> u32 -> u32 -> u32 :=
     // has no extractor head and remains a product pattern.
     let place := input_place b subject;
     let (prior, arm, pattern) := match node_kind b arms with
-      | 12 -> extracting_arm b unit 0 first
+      | 12 -> extracting_arm b unit 0 first start
       | _  -> (0, 0, 0);
     match true with
       | _ when arm = 0 -> 0
@@ -150,10 +151,12 @@ let open_match : bytes -> u32 -> u32 -> u32 :=
         let sequence := new_node b tree_sequence 0 start end;
         let _        := store_word b (held + 16) arms;
         let _        := hold b inner held;
+        let _        := put (b, inner + 3, node_fact b chosen);
         let _        := open_arms b unit inner held prior arm pattern;
         let _        := hold b sequence binding;
         let _        := put (b, chosen, tree_group);
         let _        := put (b, chosen + 1, 40);
+        let _        := put (b, chosen + 3, 0);
         let _        := hold b chosen sequence;
         1
       )
@@ -167,20 +170,20 @@ let repeatable_place : bytes -> u32 -> u32 -> bool :=
     | _                                        -> runs_nothing b place
 
 // Return the preceding arm, the extracting arm and its pattern. Skip the last arm.
-let extracting_arm : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
-  | b unit prior arm -> match arm with
+let extracting_arm : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | b unit prior arm at -> match arm with
     | 0 -> (0, 0, 0)
     | _ when next_sibling b arm = 0 -> (
-      let pattern := extractor b unit (arm_application b arm) true;
+      let pattern := arm_extractor b unit arm;
       let _       := match pattern with
         | 0 -> 0
         | _ when node_kind b pattern = tree_string ->
           bad_capture b arm 3 (node_start b pattern)
-        | _                                        -> 0;
+        | _                                        -> bad_capture b arm 3 at;
       (0, 0, 0)
     )
-    | _ -> match extractor b unit (arm_application b arm) true with
-      | 0       -> extracting_arm b unit arm (next_sibling b arm)
+    | _ -> match arm_extractor b unit arm with
+      | 0       -> extracting_arm b unit arm (next_sibling b arm) at
       | pattern -> (prior, arm, pattern)
 
 // An arm writes a head and inputs side by side or in one group.
@@ -211,8 +214,8 @@ let extractor : bytes -> u32 -> u32 -> bool -> u32 :=
         | _ when 0 < constructor_row b head -> 0
         | _ -> match declaration_of b head (first_child b unit) with
           | 0 -> 0
-          | d when gives_option b (declared_value b d) -> pattern
-          | _                                          -> 0
+          | d when gives_option b unit (declared_value b d) option_calls -> pattern
+          | _                                                            -> 0
     )
 
 let applied : bytes -> u32 -> u32 :=
@@ -225,11 +228,14 @@ let applied : bytes -> u32 -> u32 :=
 let declared_value : bytes -> u32 -> u32 :=
   | b declaration -> next_sibling b (bound_pattern b declaration)
 
+// A clause may end with a call of another function that shows it, and so on for so many.
+let option_calls := 4
+
 // Whether the source shows a function to an option, by its type or by what a clause ends
 // with. One to a type, as | a -> (left : a, right : a), names the record of a pattern.
-let gives_option : bytes -> u32 -> bool :=
-  | b value -> match node_kind b value with
-    | kind when kind = tree_clauses   -> option_clause b (first_child b value)
+let gives_option : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b unit value calls -> match node_kind b value with
+    | kind when kind = tree_clauses -> option_clause b unit (first_child b value) calls
     | kind when kind = tree_signature ->
       match extractor_body b (next_sibling b value) with
         | false -> false
@@ -249,31 +255,40 @@ let names_option : bytes -> u32 -> bool :=
     | 8 -> names_option b (first_child b ty)
     | _ -> false
 
-let option_clause : bytes -> u32 -> bool :=
-  | b clause -> match clause with
+let option_clause : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b unit clause calls -> match clause with
     | 0 -> false
     | _ -> (
       let slot  := next_sibling b (first_child b clause);
       let shown := match node_kind b slot = tree_result with
         | true  -> names_option b (answer_type b (first_child b slot))
-        | false -> option_value b (last_sibling b slot);
+        | false -> option_value b unit (last_sibling b slot) calls;
       match shown with
         | true  -> true
-        | false -> option_clause b (next_sibling b clause)
+        | false -> option_clause b unit (next_sibling b clause) calls
     )
 
-let option_value : bytes -> u32 -> bool :=
-  | b value -> (
+let option_value : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b unit value calls -> (
     let inner := first_child b value;
     match node_kind b value with
-      | 1  -> denoted_word b value = word_none
-      | 7  -> denoted_word b inner = word_some
-      | 8  -> option_value b inner
-      | 10 -> option_value b (last_sibling b inner)
-      | 12 -> option_clause b inner
-      | 17 -> option_clause b (first_child b (next_sibling b inner))
+      | 1 -> denoted_word b value = word_none
+      | 7 when denoted_word b inner = word_some -> true
+      | 7  -> option_call  b unit inner calls
+      | 8  -> option_value b unit inner calls
+      | 10 -> option_value b unit (last_sibling b inner) calls
+      | 12 -> option_clause b unit inner calls
+      | 17 -> option_clause b unit (first_child b (next_sibling b inner)) calls
       | _  -> false
   )
+
+let option_call : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b unit head calls -> match calls with
+    | 0 -> false
+    | _ when opposite (node_kind b head = tree_name) -> false
+    | _ -> match declaration_of b head (first_child b unit) with
+      | 0    -> false
+      | decl -> gives_option b unit (declared_value b decl) (calls - 1)
 
 // Keep earlier arms on the original subject. The last one before the
 // extractor links to a fresh fallback that asks the extractor.
@@ -312,7 +327,8 @@ let borrows_input : bytes -> u32 -> u32 -> u32 -> bool :=
     | false -> true
     | true  -> match node_kind b pattern with
       | 3 -> true
-      | _ -> lends_input b unit (first_child b pattern)
+      | _ when asks_deeper b unit pattern -> true
+      | _                                 -> lends_input b unit (first_child b pattern)
 
 // | _ -> body, with a name that no source can write.
 let other_arm : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -339,15 +355,14 @@ let payload_match : bytes -> u32 -> u32 -> u32 -> u32 :=
     let name     := bare_name b payload;
     let patterns := new_node b tree_patterns 0 start end;
     let arm      := new_node b tree_clause   0 start end;
-    let none     := new_word b word_none start;
-    // The checker distinguishes arms by their starting offsets.
-    let other  := other_arm b (node_start b call) end none;
-    let chosen := new_node b tree_match 0 start end;
-    let _      := store_word b (head + 16) name;
-    let _      := hold b patterns head;
-    let _      := store_word b (patterns + 16) call;
-    let _      := hold b arm patterns;
-    let _      := store_word b (arm + 16) other;
+    let chosen   := new_node b tree_match    0 start end;
+    let _        := store_word b (head + 16) name;
+    // The checker distinguishes arms by their starting offsets. payload is a hole now.
+    let other := none_behind b outer (node_start b call) end;
+    let _     := hold b patterns head;
+    let _     := store_word b (patterns + 16) call;
+    let _     := hold b arm patterns;
+    let _     := store_word b (arm + 16) other;
     match_arms b chosen given arm
   )
 
@@ -364,7 +379,8 @@ let match_arms : bytes -> u32 -> u32 -> u32 -> u32 :=
 let ask_extractor : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b unit asked place arm pattern -> match node_kind b pattern with
     | 3 -> ask_text     b unit asked place arm pattern
-    | _ -> ask_function b unit asked place arm pattern
+    | _ when asks_deeper b unit pattern -> ask_nested   b unit asked place arm pattern
+    | _                                 -> ask_function b unit asked place arm pattern
 
 let ask_function : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b unit asked place arm pattern -> (
@@ -389,7 +405,7 @@ let ask_function : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
           | false -> given;
         payload_match b outer test (hold b apply head)
       );
-    take_result b unit asked place arm outer call taken
+    take_result b unit asked place arm pattern outer call taken
   )
 
 // Whether the first input of the function that a head names is written as a ref.
@@ -401,9 +417,10 @@ let lends_input : bytes -> u32 -> u32 -> bool :=
       | ty -> type_word b (type_head b ty) = word_lent
   )
 
+// taken_from is the pattern that asks.
 let take_result :
-  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b unit asked place arm outer call taken -> (
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b unit asked place arm taken_from outer call taken -> (
     let end   := node_end b asked;
     let after := next_sibling b arm;
     let word  := new_word b word_some (node_start b outer);
@@ -413,13 +430,17 @@ let take_result :
     let _     := store_word b (word + 16) taken;
     let _     := hold b outer word;
     // Allocate the fallback before a later extractor checks the remaining room.
-    let other := other_arm b (node_start b after) end next;
-    let _     := match_arms b next again after;
-    let _     := store_word b (arm + 16) other;
-    let _     := match_arms b asked call arm;
-    let _     := open_match b unit next;
-    let _     := measure_node b other;
-    let _     := measure_node b (next_sibling b call);
+    let other := refused_arm b (node_start b after) end next
+      (may_give_owner b unit taken_from);
+    let _ := match_arms b next again after;
+    let _ := store_word b (arm + 16) other;
+    let _ := match_arms b asked call arm;
+    let _ := open_match b unit next;
+    let _ := measure_node b other;
+    let _ := measure_node b (next_sibling b call);
+    let _ := measure_node b asked;
+    // What the extractor gives may have to pass another one, as in half (half n).
+    let _ := open_match b unit asked;
     measure_node b asked
   )
 
@@ -535,7 +556,7 @@ let ask_text : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
               )
               | false -> read_payload b outer given read;
             let names := part_names b first;
-            take_result b unit asked place arm outer call (one_input b names)
+            take_result b unit asked place arm literal outer call (one_input b names)
           )
       )
   )

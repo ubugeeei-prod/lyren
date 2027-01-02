@@ -1,0 +1,306 @@
+// Extractors deeper in a pattern, chapter 2. In
+//
+//   match p with
+//     | (first x, second 4) when x < 9 -> e
+//     | _ -> 0
+//
+// a hole takes the place of each extractor, and a match of its own asks it, in the order
+// of the source. So a miss skips what stands behind it in the arm:
+//
+//   match (match ref p with
+//     | (h, k) -> match h with
+//       | first x -> match k with
+//         | second 4 -> some x
+//         | _ -> none
+//       | _ -> none
+//     | _ -> none) with
+//     | some x when x < 9 -> e
+//     | _ -> match p with
+//       | _ -> 0
+//
+// extractors.lyr opens the matches on the holes. Behind the first extractor every pattern
+// that tests something waits for its turn in the same way. The names of the arm pass
+// through the option, a copy or a loan of the subject each.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put)
+
+// What an arm asks: its extractor, or its whole pattern if that holds some deeper.
+let arm_extractor : bytes -> u32 -> u32 -> u32 :=
+  | b unit arm -> match extractor b unit (arm_application b arm) true with
+    | 0 -> (
+      let whole := whole_pattern b arm;
+      match asks_deeper b unit whole with
+        | true  -> whole
+        | false -> 0
+    )
+    | pattern -> pattern
+
+// Whether a pattern itself is no extractor but one of its parts is.
+let asks_deeper : bytes -> u32 -> u32 -> bool :=
+  | b unit pattern -> match first_subpattern b pattern with
+    | 0    -> false
+    | part -> asks_within b unit part
+
+let asks_within : bytes -> u32 -> u32 -> bool :=
+  | b unit part -> match part with
+    | 0 -> false
+    | _ -> (
+      let place := subpattern_place b part;
+      match asks_itself b unit place with
+        | true  -> true
+        | false -> match asks_deeper b unit place with
+          | true  -> true
+          | false -> asks_within b unit (next_sibling b part)
+    )
+
+// The parts of a product, or the inputs of a constructor, from the first one on.
+let first_subpattern : bytes -> u32 -> u32 :=
+  | b pattern -> match node_kind b pattern with
+    | kind when kind = tree_tuple   -> first_child b pattern
+    | _ when applies_head b pattern -> match makes_case b (first_child b pattern) with
+      | true  -> next_sibling b (first_child b pattern)
+      | false -> 0
+    | _                             -> 0
+
+// The pattern that a part is, without its label and parentheses.
+let subpattern_place : bytes -> u32 -> u32 :=
+  | b part -> match node_kind b part = tree_assignment with
+    | true  -> input_place b (next_sibling b (first_child b part))
+    | false -> input_place b part
+
+// Whether a pattern asks a function or a text with holes at its head.
+let asks_itself : bytes -> u32 -> u32 -> bool :=
+  | b unit pattern -> match applied b pattern with
+    | 0 -> false
+    | _ when node_kind b pattern = tree_string -> true
+    | _ -> match makes_case b (first_child b pattern) with
+      | true  -> false
+      | false -> 0 < extractor b unit pattern false
+
+// Ask the extractors below the pattern whole of an arm.
+let ask_nested : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b unit asked place arm whole -> (
+    let start := node_start b whole;
+    // An arm goes on behind its pattern, so the made arms have room for a place there.
+    let end := node_end b whole + 1;
+    match tight b (64 + (end - start) * 24 + 2 * path_length b place 1) start with
+      | true  -> 0
+      | false -> (
+        let names  := new_node b tree_group 40 start end;
+        let bound  := list_binders b whole names;
+        let copied := copy_node b whole;
+        let _      := match node_kind b whole = tree_patterns with
+          | true  -> put (b, copied, tree_apply)
+          | false -> make_application b whole;
+        match bound with
+          | false -> match_arms b asked (copy_place b place) arm
+          | true  -> (
+            let items := new_node b tree_group 40 start end;
+            let _     := split_parts b unit (parts_link b copied) items;
+            let found := ask_items b unit (first_child b items) (given_names b names);
+            let given := grouped_word b word_lent (copy_place b place);
+            let call  := new_node b tree_match 0 start end;
+            let taken := taken_names b names;
+            let _     := match_arms b call given (asking_arm b copied found end);
+            take_result b unit asked place arm whole whole call taken
+          )
+      )
+  )
+
+let make_application : bytes -> u32 -> u32 :=
+  | b node -> (
+    let _ := put (b, node, tree_apply);
+    let _ := put (b, node + 1, 0);
+    put (b, node + 3, 0)
+  )
+
+// An arm for a pattern that goes on with body, and one that gives none behind it. No
+// value would reach the latter if the pattern takes all.
+let asking_arm : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b pattern body end -> (
+    let start    := node_start b pattern;
+    let arm      := new_node b tree_clause 0 start end;
+    let patterns := new_node b tree_patterns 0 start (node_end b pattern);
+    let _        := store_word b (pattern + 16) 0;
+    let other    := none_behind b pattern (node_end b pattern) end;
+    let _        := hold b patterns pattern;
+    let _        := store_word b (patterns + 16) body;
+    let _        := hold b arm patterns;
+    let _        := store_word b (arm + 16) other;
+    arm
+  )
+
+let none_behind : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b pattern start end -> match may_refuse b (input_place b pattern) with
+    | false -> 0
+    | true  -> other_arm b start end (new_word b word_none (node_start b pattern))
+
+// Whether a pattern may leave a value to the arms behind it, as far as the source of the
+// module tells. The only constructor of a sum takes what its payload does.
+let may_refuse : bytes -> u32 -> bool :=
+  | b pattern -> match node_kind b pattern with
+    | 1  -> match meaning_of b pattern with
+      | binds_value -> false
+      | _           -> opposite (is_sole b (constructor_row b pattern))
+    | 8  -> match input_place b pattern with
+      | place when place = pattern -> 0 < first_child b pattern
+      | place -> may_refuse b place
+    | 9  -> parts_refuse b (first_child b pattern)
+    | 25 -> may_refuse b (next_sibling b (first_child b pattern))
+    | _ when applies_head b pattern -> (
+      let head := first_child b pattern;
+      match is_sole b (constructor_row b head) with
+        | true  -> parts_refuse b (next_sibling b head)
+        | false -> true
+    )
+    | _                             -> true
+
+let parts_refuse : bytes -> u32 -> bool :=
+  | b part -> match part with
+    | 0 -> false
+    | _ -> match may_refuse b part with
+      | true  -> true
+      | false -> parts_refuse b (next_sibling b part)
+
+// Whether the constructor of a row stands alone in its sum, by its neighbors.
+let is_sole : bytes -> u32 -> bool :=
+  | b row -> match row with
+    | 0 -> false
+    | _ -> (
+      let sum := load_word b (row + 8);
+      match first_row b row sum = row with
+        | false -> false
+        | true  -> opposite (load_word b (row + 20) = sum)
+    )
+
+// Match the hole of each item with its pattern, the first one outermost.
+let ask_items : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b unit item last -> match item with
+    | 0 -> last
+    | _ -> (
+      let pattern := first_child b item;
+      let rest    := ask_items b unit (next_sibling b item) last;
+      let end     := node_end b item + 1;
+      let asked   := new_node b tree_match 0 (node_start b pattern) end;
+      let arm     := asking_arm b pattern rest end;
+      let _       := match_arms b asked (bare_name b item) arm;
+      let _       := open_match b unit asked;
+      let _       := measure_node b asked;
+      asked
+    )
+
+// Put a hole for each extractor from the link to a part on, and for each part behind the
+// first one that tests something. The items keep the patterns. No source has the name of
+// a hole, which reaches from the first extractor to the end of the pattern.
+let split_parts : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b unit link items -> match link with
+    | 0 -> 0
+    | _ when load_word b link = 0 -> 0
+    | _ -> (
+      let part  := load_word b link;
+      let inner := match node_kind b part = tree_assignment with
+        | true  -> first_child b part + 16
+        | false -> link;
+      let held  := load_word b inner;
+      let place := input_place b held;
+      let waits := match first_child b items with
+        | 0 -> asks_itself b unit place
+        | _ -> match node_kind b place = tree_name with
+          | true  -> may_refuse b place
+          | false -> true;
+      let _ := match waits with
+        | true  -> take_item b inner held place items
+        | false -> split_parts b unit (parts_link b place) items;
+      // A hole may stand here now.
+      split_parts b unit (load_word b link + 16) items
+    )
+
+// The word that leads to the first part of a pattern, or zero if it has none.
+let parts_link : bytes -> u32 -> u32 :=
+  | b pattern -> match first_subpattern b pattern with
+    | 0 -> 0
+    | _ -> match node_kind b pattern = tree_tuple with
+      | true  -> pattern + 12
+      | false -> first_child b pattern + 16
+
+let take_item : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b link held place items -> (
+    let start := match first_child b items with
+      | 0     -> node_start b place
+      | first -> node_start b first;
+    let item := new_node b tree_name 1 start (node_end b place);
+    let hole := new_node b tree_name 1 start (node_end b place);
+    let _    := store_word b (hole + 16) (next_sibling b held);
+    let _    := store_word b link hole;
+    let _    := store_word b (held + 16) 0;
+    let _    := store_word b (item + 12) place;
+    add_last b items item
+  )
+
+// Add a node behind the children of another one.
+let add_last : bytes -> u32 -> u32 -> u32 :=
+  | b list node -> match first_child b list with
+    | 0     -> store_word b (list + 12) node
+    | first -> store_word b (last_sibling b first + 16) node
+
+// List the names that a pattern binds, in their order. False if it has a form whose names
+// are not known here.
+let list_binders : bytes -> u32 -> u32 -> bool :=
+  | b pattern names -> match node_kind b pattern with
+    | 1 when lone_hole b pattern -> true
+    | 1 -> match meaning_of b pattern with
+      | binds_value -> (
+        let _ := add_last b names (bare_name b pattern);
+        true
+      )
+      | _           -> true
+    | 2 -> true
+    | 3 -> list_captures b (first_child b pattern) names
+    | 7 -> list_parts b (next_sibling b (first_child b pattern)) names
+    | 8 when node_detail b pattern = 40 -> list_parts   b (first_child b pattern) names
+    | 9  -> list_parts   b (first_child b pattern) names
+    | 11 -> list_binders b (first_child b pattern) names
+    | 14 -> list_parts   b (next_sibling b (first_child b pattern)) names
+    | 25 -> list_binders b (next_sibling b (first_child b pattern)) names
+    | 37 -> true
+    | _  -> false
+
+let list_parts : bytes -> u32 -> u32 -> bool :=
+  | b part names -> match part with
+    | 0 -> true
+    | _ -> match list_binders b part names with
+      | false -> false
+      | true  -> list_parts b (next_sibling b part) names
+
+let list_captures : bytes -> u32 -> u32 -> bool :=
+  | b hole names -> match hole with
+    | 0 -> true
+    | _ -> match capture_name b hole with
+      | 0    -> false
+      | name -> match list_binders b name names with
+        | false -> false
+        | true  -> list_captures b (next_sibling b hole) names
+
+// some of the names as one value, and the same as a pattern.
+let given_names : bytes -> u32 -> u32 :=
+  | b names -> (
+    let value := copy_names b (first_child b names);
+    grouped_word b word_some (match value with
+      | 0 -> new_node b tree_group 40 (node_start b names) (node_start b names)
+      | _ -> one_input b value)
+  )
+
+let taken_names : bytes -> u32 -> u32 :=
+  | b names -> match first_child b names with
+    | 0    -> new_node b tree_group 40 (node_start b names) (node_start b names)
+    | name -> one_input b name
+
+let copy_names : bytes -> u32 -> u32 :=
+  | b name -> match name with
+    | 0 -> 0
+    | _ -> (
+      let made := bare_name b name;
+      let _    := store_word b (made + 16) (copy_names b (next_sibling b name));
+      made
+    )
