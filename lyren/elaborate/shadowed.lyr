@@ -3,10 +3,7 @@
 // extractors.lyr. The coverage check reads those matches one by one and no longer sees
 // what the arms in front took. Look before that whether one of them takes all that an arm
 // could: it has no guard, and where it tests anything the other one tests the same
-// constructor.
-//
-// Several arms that take it only together go unnoticed, as some true and some false in
-// front of some (even n), and so does a literal written twice. Chapter 53 asks for both.
+// constructor. Then look whether several of them take it together, see joint_arms.lyr.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -33,12 +30,42 @@ let mark_shadowed : bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
         | 0 -> moved
         | _ -> true;
       let hidden := match after with
-        | true  -> is_shadowed b first arm
+        | true  -> match is_shadowed b first arm with
+          | true  -> true
+          | false -> taken_jointly b first arm
         | false -> false;
       let _ := match hidden with
-        | true  -> bad_capture b arm 4 (node_start b arm)
+        | true  -> (
+          let takers := list_takers b first arm (whole_pattern b arm) 0;
+          let _      := bad_capture b arm 4 (node_start b arm);
+          hold b (first_child b (first_child b arm)) takers
+        )
         | false -> 0;
       mark_shadowed b unit first (next_sibling b arm) after
+    )
+
+// Nodes with the places of the arms in front that may take a value of the arm, for the
+// message, see takers.lyr.
+let list_takers : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b before arm value count -> match true with
+    | _ when before = arm           -> 0
+    | _ when count = 4              -> 0
+    | _ when opposite (has_holes b) -> 0
+    | _ -> (
+      let patterns := first_child b before;
+      let met      := match node_kind b (next_sibling b patterns) = tree_guard with
+        | true  -> takes_none
+        | false -> meets_hole b (whole_pattern b before) value 0;
+      let next := next_sibling b before;
+      match met with
+        | takes_none -> list_takers b next arm value count
+        | _ -> (
+          let at   := node_start b before;
+          let made := new_node b tree_name 0 at at;
+          let rest := list_takers b next arm value (count + 1);
+          let _    := store_word b (made + 16) rest;
+          made
+        )
     )
 
 let is_shadowed : bytes -> u32 -> u32 -> bool :=

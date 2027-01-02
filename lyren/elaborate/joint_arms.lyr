@@ -1,0 +1,313 @@
+// Whether several arms take together all that a later arm could, as some true and some
+// false do in front of some (even n). shadowed.lyr asks this where the coverage check
+// sees only a part of the arms.
+//
+// No type is known yet. So follow one value that stands for all that the later arm may
+// take. A name, _, an extractor and any pattern that this walk does not read leave a hole
+// in it. The first arm in front that tests a constructor at a hole splits the value into
+// one for each constructor of that sum. The arms take the later one if they take each of
+// these values. An arm with a guard takes none, and a literal only the same literal.
+//
+// A filled hole is a node that the walk gives back in the end: the hole, its constructor
+// and the hole that it filled before. Its payload is a hole of its own, or a tuple has one
+// for each component. Node places are 20 bytes apart, so the ones between are free.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Holes that one question may fill. Past them the later arm counts as useful.
+let hole_limit := 512
+
+let tuple_case := 255
+
+// What an arm does with the value: it takes it, takes none of it, or tests a hole with a
+// pattern.
+let meeting := (
+  | takes_value
+  | takes_none
+  | tests_hole (u32, u32)
+)
+
+let taken_jointly : bytes -> u32 -> u32 -> bool :=
+  | b first arm -> match has_holes b with
+    | false -> false
+    | true  -> (
+      let mark  := load_word b 20;
+      let value := whole_pattern b arm;
+      let taken := arms_take b first arm value 0 mark;
+      let _     := store_word b 20 mark;
+      taken
+    )
+
+// Unlike tight, this refuses no unit whose nodes are almost spent.
+let has_holes : bytes -> bool :=
+  | b -> (
+    let last := syntax_node_base + syntax_node_limit * 20;
+    hole_limit * 20 < last - load_word b 20
+  )
+
+let arms_take : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b before arm value filled mark -> match before = arm with
+    | true  -> false
+    | false -> (
+      let patterns := first_child b before;
+      let met      := match node_kind b (next_sibling b patterns) = tree_guard with
+        | true  -> takes_none
+        | false -> meets_hole b (whole_pattern b before) value filled;
+      match met with
+        | takes_value -> true
+        | takes_none  ->
+          arms_take b (next_sibling b before) arm value filled mark
+        | tests_hole (hole, test) -> each_case b before arm value filled mark hole test
+    )
+
+let each_case :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b before arm value filled mark hole test -> match node_kind b test with
+    | 9 -> with_case b before arm value filled mark hole tuple_case
+    | _ -> (
+      let case := case_of b (test_head b test);
+      match case with
+        | 0 -> false
+        | _ when case < 256 -> (
+          let first := with_case b before arm value filled mark hole case;
+          match first with
+            | false -> false
+            | true  ->
+              other_case b before arm value filled mark hole (other_word case)
+        )
+        | _ -> (
+          let sum := load_word b (case + 8);
+          each_row b before arm value filled mark hole sum (first_row b case sum)
+        )
+    )
+
+// The value with the other constructor of a prelude type, if it has one.
+let other_case :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b before arm value filled mark hole case -> match case with
+    | 0 -> true
+    | _ -> with_case b before arm value filled mark hole case
+
+let each_row :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b before arm value filled mark hole sum row -> match sum with
+    | other when opposite (load_word b (row + 8) = other) -> true
+    | _ -> match with_case b before arm value filled mark hole row with
+      | false -> false
+      | true  -> each_row b before arm value filled mark hole sum (row + 12)
+
+// The constructors of a sum stand one behind the other.
+let first_row : bytes -> u32 -> u32 -> u32 :=
+  | b row sum -> match true with
+    | _ when row = constructor_rows      -> row
+    | _ when load_word b (row - 4) = sum -> first_row b (row - 12) sum
+    | _                                  -> row
+
+let with_case : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b before arm value filled mark hole case -> (
+    let made := load_word b 20;
+    match made - mark < hole_limit * 20 with
+      | false -> false
+      | true  -> (
+        let _ := store_word b made hole;
+        let _ := store_word b (made + 4) case;
+        let _ := store_word b (made + 8) filled;
+        let _ := store_word b 20 (made + 20);
+        arms_take b before arm value made mark
+      )
+  )
+
+// The other constructor of a prelude type, or zero where there is none.
+let other_word : u32 -> u32 :=
+  | code -> match code with
+    | 1  -> 2
+    | 2  -> 1
+    | 3  -> 4
+    | 4  -> 3
+    | 69 -> 70
+    | 70 -> 69
+    | 98 -> 99
+    | 99 -> 98
+    | _  -> 0
+
+// The row of a declared constructor, the code of one of the prelude, or zero.
+let case_of : bytes -> u32 -> u32 :=
+  | b head -> match true with
+    | _ when head = 0 -> 0
+    | _ when opposite (node_kind b head = tree_name) -> 0
+    | _ -> match constructor_row b head with
+      | 0   -> (
+        let code := node_fact b (denoted_name b head);
+        match code with
+          | 45 -> code
+          | _ when code - 1 < 4        -> code
+          | _ when 0 < other_word code -> code
+          | _                          -> 0
+      )
+      | row -> row
+
+// The head of a constructor pattern, or zero for any other one.
+let test_head : bytes -> u32 -> u32 :=
+  | b pattern -> match true with
+    | _ when applies_head b pattern -> match makes_case b (first_child b pattern) with
+      | true  -> first_child b pattern
+      | false -> 0
+    | _ -> match meaning_of b pattern with
+      | lacks_payload -> pattern
+      | _             -> 0
+
+// The one input behind the head of an application, or zero.
+let test_payload : bytes -> u32 -> u32 :=
+  | b pattern -> match applies_head b pattern with
+    | false -> 0
+    | true  -> (
+      let payload := next_sibling b (first_child b pattern);
+      match next_sibling b payload with
+        | 0 -> input_place b payload
+        | _ -> 0
+    )
+
+let is_source : u32 -> bool :=
+  | value -> (value - syntax_node_base) % 20 = 0
+
+let find_filled : bytes -> u32 -> u32 -> u32 :=
+  | b hole filled -> match filled with
+    | 0 -> 0
+    | _ when load_word b filled = hole -> filled
+    | _                                -> find_filled b hole (load_word b (filled + 8))
+
+// How a pattern of an arm meets the value at a node of the later arm or at a hole.
+let meets_hole : bytes -> u32 -> u32 -> u32 -> meeting :=
+  | b left value filled -> match leaves_hole b left with
+    | true  -> takes_value
+    | false -> (
+      let shown := match is_source value with
+        | false -> false
+        | true  -> shows_case b value;
+      match shown with
+        | true  -> meets_source b left value filled
+        | false -> match find_filled b value filled with
+          | 0 when node_kind b left = tree_tuple -> tests_hole (value, left)
+          | 0 when 0 < test_head b left          -> tests_hole (value, left)
+          | 0    -> takes_none
+          | made -> meets_filled b left made filled
+    )
+
+// Whether a pattern is a name alone or _, and takes any value.
+let leaves_hole : bytes -> u32 -> bool :=
+  | b pattern -> match node_kind b pattern = tree_name with
+    | false -> false
+    | true  -> match meaning_of b pattern with
+      | binds_value -> true
+      | _           -> false
+
+// Whether the pattern of the later arm says which constructor, tuple or literal it takes.
+let shows_case : bytes -> u32 -> bool :=
+  | b pattern -> match node_kind b pattern with
+    | 9 -> true
+    | _ when plain_literal b pattern -> true
+    | _ -> (
+      let head := test_head b pattern;
+      match applies_head b pattern with
+        | true  -> match head with
+          | 0 -> false
+          | _ -> 0 < test_payload b pattern
+        | false -> 0 < head
+    )
+
+let meets_source : bytes -> u32 -> u32 -> u32 -> meeting :=
+  | b left value filled -> match node_kind b value with
+    | 9 when node_kind b left = tree_tuple ->
+      meets_components b (first_child b left) (first_child b value) false filled
+    | 9 -> takes_none
+    | _ when plain_literal b value -> match same_literal_text b left value with
+      | true  -> takes_value
+      | false -> takes_none
+    | _ -> (
+      let case := case_of b (test_head b value);
+      meets_constructor b left case (test_payload b value) filled
+    )
+
+// made is a filled hole. Its payload is the next place, and the components of a tuple
+// follow there.
+let meets_filled : bytes -> u32 -> u32 -> u32 -> meeting :=
+  | b left made filled -> (
+    let case := load_word b (made + 4);
+    match node_kind b left with
+      | 9 when case = tuple_case ->
+        meets_components b (first_child b left) (made + 1) true filled
+      | 9 -> takes_none
+      | _ -> meets_constructor b left case (made + 1) filled
+  )
+
+// A pattern against a constructor and the place of its payload.
+let meets_constructor : bytes -> u32 -> u32 -> u32 -> u32 -> meeting :=
+  | b left case payload filled -> (
+    let own := case_of b (test_head b left);
+    match true with
+      | _ when own = 0               -> takes_none
+      | _ when opposite (own = case) -> takes_none
+      | _ when opposite (applies_head b left) -> takes_value
+      | _ when test_payload b left = 0        -> takes_none
+      | _ -> meets_hole b (test_payload b left) payload filled
+  )
+
+// The components of a tuple against those of another one, or against holes one place
+// apart. The first one that does not take its part decides.
+let meets_components : bytes -> u32 -> u32 -> bool -> u32 -> meeting :=
+  | b left right holes filled -> match left with
+    | 0                -> takes_value
+    | _ when right = 0 -> takes_none
+    | _ when holes_end right holes -> takes_none
+    | _ -> (
+      let part := match holes with
+        | true  -> right
+        | false -> input_place b right;
+      match meets_hole b (input_place b left) part filled with
+        | takes_value -> (
+          let next := match holes with
+            | true  -> right + 1
+            | false -> next_sibling b right;
+          meets_components b (next_sibling b left) next holes filled
+        )
+        | takes_none  -> takes_none
+        | tests_hole (hole, test) -> tests_hole (hole, test)
+    )
+
+let holes_end : u32 -> bool -> bool :=
+  | place holes -> match holes with
+    | true  -> is_source place
+    | false -> false
+
+let plain_literal : bytes -> u32 -> bool :=
+  | b node -> match node_kind b node with
+    | 2 -> true
+    | 3 -> first_child b node = 0
+    | _ -> false
+
+let same_literal_text : bytes -> u32 -> u32 -> bool :=
+  | b left right -> match node_kind b left = node_kind b right with
+    | false -> false
+    | true  -> match plain_literal b left with
+      | false -> false
+      | true  -> (
+        let first  := node_start b left;
+        let second := node_start b right;
+        let length := node_end b left - first;
+        match node_end b right - second = length with
+          | false -> false
+          | true  -> same_bytes_at b first second length
+      )
+
+let same_bytes_at : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b first second length -> match length with
+    | 0 -> true
+    | _ -> (
+      let last  := syntax_source_base + length - 1;
+      let left  := load_word b (last + first)  % 256;
+      let right := load_word b (last + second) % 256;
+      match left = right with
+        | false -> false
+        | true  -> same_bytes_at b first second (length - 1)
+    )
