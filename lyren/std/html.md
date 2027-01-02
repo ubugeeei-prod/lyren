@@ -182,9 +182,19 @@ not check. A click finds the first button of that name: what is written on it, o
 `label`.
 
 The reader accepts single quotes, double quotes and unquoted values.
-Tag and attribute names ignore ASCII case. In text and attribute values,
-`seen` reads `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, `&copy;`,
-`&middot;`, `&times;` and the arrows `&larr;`, `&rarr;`, `&darr;`, `&nearr;`.
+Tag and attribute names ignore ASCII case. The
+[names of characters](https://html.spec.whatwg.org/multipage/named-characters.html)
+are case-sensitive. For example, `&rarr;` gives → and `&Rarr;` gives ↠.
+The longest matching name wins. In `&notin;` the reader takes the whole
+name and shows ∉, even though `&not` on its own stands for ¬.
+
+A few names such as `&copy` can end without a semicolon. In an attribute
+the reader leaves such a name alone if the next character is an ASCII
+letter, a digit or `=`. So `&copycat` gives ©cat in text and stays
+`&copycat` in an `aria-label` attribute. Write `&copy;cat` for ©cat in both places.
+See the [HTML rule](https://html.spec.whatwg.org/multipage/parsing.html#named-character-reference-state)
+and the [label tests](../../tests/stdlib/html/labels.lyr).
+
 For example, the [Run button](../../site/ui/play.lyr) uses `&#9655;&nbsp;`
 for a triangle and a nonbreaking space before its label.
 
@@ -349,8 +359,8 @@ a row of several effects, which could hide the storage.
 - A page that changes in the browser without loading again. That takes another reader of
   the same view, which changes the document.
 - Other events than a click, and fields other than one line of text.
-- `seen` requires a semicolon after a name and leaves other names unchanged.
-  It does not recognize all HTML names or build a DOM.
+- `seen` reads the markup the library writes. It does not build a DOM or
+  recover from arbitrary malformed markup as a browser would.
 - A check of the fixed texts while a program compiles.
 
 ## What it makes needless
