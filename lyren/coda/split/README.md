@@ -132,6 +132,26 @@ so a name from another module tells nothing. `sep_stays_apart` in
 object can call a private name, and it refuses a stub with such a type. So what the
 splitter misses is refused and never read wrongly.
 
+## Returned closures
+
+A module can return a closure to a caller in another module. The cut
+includes the maker's body in the caller's object. [Lowering at the
+call](../inlined.lyr) gives the environment storage in the caller's
+frame. A closure tag or an address in a dead frame cannot cross the
+object boundary.
+
+In [returned](../../build/tests/apart/returned/right.lyr), the maker
+copies a number and moves a strong handle into each closure. The caller
+invokes one and leaves the other unused. A clone of the second handle
+must still work after the unused closure drops. Once the clone goes
+away, neither weak handle may upgrade. The joined and separate programs
+both return `(43, 0, 0)`.
+
+A loan of the maker's [local box](../../build/tests/apart/escape/left.lyr)
+would expire before the call. Both builds reject the closure at the
+borrowed capture. [The comparison](../../build/tests/separate_agrees.lyr)
+checks the diagnostic and the program output on the two paths.
+
 ## The room for frames
 
 All objects share one room of 8 MiB, and none sees what a function of another one takes.

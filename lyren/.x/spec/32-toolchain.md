@@ -190,7 +190,7 @@ object has them all:
 | `fail` without a type for what it fails with | The type comes from all uses |
 | A clause that answers an operation of the host | Another object asks the host itself |
 | A constructor or a word of the language as a value, where it needs a function around it | That function belongs to the program |
-| A function that outlives the block that made it | Its captures move to the block of the caller |
+| A function value that would have to cross a raw object interface | A [returned closure](../../coda/split/README.md#returned-closures) can instead be built in the caller from the maker’s body. Closure tags and environment layouts are local to an object. |
 | An owner with a destructor that only a function of another object makes | The object that drops it does not see that one is made |
 | A constant whose value lies in memory | Its place is that of the program |
 | A constant arena that two modules reach, also through a generic function | Its slots are counted for the whole program |
