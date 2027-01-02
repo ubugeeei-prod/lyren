@@ -221,6 +221,33 @@ eight took 5.8% less time and sixteen took 9.4% less. Median peak
 footprint was unchanged in this run. The object grew from 9,094 to
 9,366 bytes. The loop uses a guarded `ldr q` and `cmhi.16b`.
 
+## A store indexed from the limit
+
+When there is no byte search to widen, `seek_x64` can change the index
+of a [strided store](../../tests/compiler/coda/graph/modules/stepped_store.coda).
+The loop tests `i <u limit`, stores at `base + i` and adds a step to `i`.
+[distances.lyr](distances.lyr) carries `d = i - limit` instead. It adds
+`limit` to the base on entry and tests `d <s 0`. The addition on the
+back edge can then supply the sign for the next test. The store keeps
+its address modulo 2^32 and stays behind the test, even on an empty trip.
+
+The positive limit and the step are at most 2^31. On entry, the initial
+index must be at most `limit + 2^31 - 1` so the difference fits a signed
+word. Every taken turn starts with `-limit <= d < 0`. Adding the step
+keeps the result in the signed range, and the original unsigned addition
+cannot wrap. A bound from a switch holds only below its true destination
+when that block has no other incoming edge.
+
+The index has exactly three reads, in the test and the two additions.
+Only the jump back may read the next index. The [reader count](use_counts.lyr)
+saturates at four to distinguish a fourth use. Keep the original loop
+when a literal rules out a second turn or gives a zero step.
+
+The two rewrites share a table of loop headers and back edges. A search
+that can widen takes priority and replaces any store rows. If the block
+or value table cannot hold a widened search, the pass can still rewrite
+stores. Each needs four spare values and no new blocks.
+
 ## Request size
 
 [credit.lyr](credit.lyr) charges groups upfront; `some` and `all` refund part for functions with `< 64` blocks (`work = cells + 16*blocks`): after group 1, up to `8/unit` off base price (functions `≤ 4,096` work); for `≤ 4,096` cells with no change, up to `12/unit` for skipped rewrite/verify (capped at half pass rate and half group price; refused rewrites refund 0; balance never increases).
@@ -383,7 +410,15 @@ tools of the compiler have none. The optimizer does at most 0.2 % more work for 
 
 ## A counter that only stops the loop
 
-[remaining.lyr](remaining.lyr) converts a single-entry, direct-backedge loop with literal start `a < n` (`i <u n`, step `i + 1` or `1 + i`, only read by compare and step; [regroup.lyr](regroup.lyr) counts up to 3 readers; `even.without` strips ≤ 1 add—see `remaining_two_adds` in [remaining.txt](../../tests/compiler/coda/graph/remaining.txt) and `remaining_large_case` in [remaining.coda](../../tests/compiler/coda/graph/modules/remaining.coda)) into a countdown from `n - a` (`i - 1`, switching directly on `0`, safe even at `n = 2^32 - 1`; recognized by [ahead](ahead.lyr) and [abreast](abreast.lyr)).
+[remaining.lyr](remaining.lyr) converts a loop with one entry, a direct
+back edge and a literal start `a < n` into a countdown from `n - a`.
+The test `i <u n` and the step `i + 1` or `1 + i` must be the only
+[readers](regroup.lyr) of `i`. The countdown switches directly on zero
+and steps by `i - 1`, which is safe even at `n = 2^32 - 1`.
+[ahead](ahead.lyr) and [abreast](abreast.lyr) recognise that form.
+`even.without` strips at most one addition. See `remaining_two_adds` and
+`remaining_large_case` in [remaining.txt](../../tests/compiler/coda/graph/remaining.txt).
+Both edit [the same loop](../../tests/compiler/coda/graph/modules/remaining.coda).
 
 ## A value that few ways read
 
