@@ -66,7 +66,33 @@ let sum :=
       | _               -> total
 ```
 
-[interfaces.lyr](interfaces.lyr) initially assumes the written or empty row; if the inferred row differs after numeral settling, [callees.lyr](callees.lyr) re-checks the unit (provisional verdicts from changed rows do not stick; cyclic `attempt` needs an expected error type, else `unsupported recursion`; see [functions.lyr](../.x/tests/evaluation/programs/functions.lyr), [claims.lyr](../.x/tests/evaluation/programs/claims.lyr), [chapter 28](../.x/spec/28-computation.md)). Masks, host ops, parameterless ops, and fixed-address failures survive re-readings; other inferred rows, local regions (a written `state s` of an input is fine), effect variables, function inputs, or loan/arena/function results give `unsupported recursion`, as do other signature-free recursive functions.
+[interfaces.lyr](interfaces.lyr) initially assumes the written or empty row; if the inferred row differs after numeral settling, [callees.lyr](callees.lyr) re-checks the unit (provisional verdicts from changed rows do not stick; cyclic `attempt` needs an expected error type, else `unsupported recursion`; see [functions.lyr](../.x/tests/evaluation/programs/functions.lyr), [claims.lyr](../.x/tests/evaluation/programs/claims.lyr), [chapter 28](../.x/spec/28-computation.md)). Masks, host ops, parameterless ops, and fixed-address failures survive re-readings; other inferred rows, local regions (a written `state s` of an input is fine), effect variables, function inputs, or loan/arena/function results give `unsupported recursion`.
+
+A single clause, also one that the parse filter joined, may leave types out
+([INF.NAME.646–651](../.x/tests/inference/names/recursive.lyr)):
+
+```lyren full
+let env.core.num.(u32)
+
+let fact :=
+  | n -> match n with
+    | 0 -> u32 1
+    | _ -> n * fact (n - 1)
+```
+
+A recursive call then has the types that the inputs have so far and an unknown result
+([interfaces.lyr](interfaces.lyr)). All recursive calls share them, also those of other
+functions in the group, and the end of the clause compares them with what the body gives.
+Each input and the result has to be a plain value as above, and the result has to copy:
+whether the body [uses an owner twice](../../tests/soundness/ownership/inferred_recursion_capture.lyr)
+was decided before its type was known. A number that the calls fix has one width for all
+of them. A type parameter, as the element of a list in `len`, still needs a signature.
+
+Such a clause has to end, as one with a signature does, unless its result writes
+`/ diverge`. The group filter knows no type, so it takes an input that the clause matches
+against a numeral for unsigned. Once all types are known, [signed_cycles.lyr](signed_cycles.lyr)
+refuses a cycle with [another type there](../../tests/soundness/types/inferred_recursion_signed.lyr).
+A cycle that lacks a proof where an input has no type is `unsupported recursion`.
 
 ### Sizes, bounds, and graphs
 

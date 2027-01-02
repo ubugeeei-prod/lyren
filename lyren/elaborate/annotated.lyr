@@ -17,6 +17,94 @@ let writes_interface : bytes -> u32 -> bool :=
       | _ -> one_interface b clause (input_type b (first_child b patterns))
   )
 
+// A single clause that leaves types out. A recursive use sees the types that its inputs
+// have so far and an unknown result, which the end of the clause tells, see
+// meet_interface. All recursive uses share them, as chapter 08 asks.
+// A sum or a record with type parameters is a clause too, but gives no value.
+let infers_interface : bytes -> u32 -> bool :=
+  | b value -> match node_kind b value = tree_clauses with
+    | false -> false
+    | true  -> match next_sibling b (first_child b value) with
+      | _ when declares_family b value -> false
+      | 0 -> unbraced_inputs b (first_child b (first_child b (first_child b value)))
+      | _ -> false
+
+let unbraced_inputs : bytes -> u32 -> bool :=
+  | b pattern -> match pattern with
+    | 0 -> true
+    | _ when braced b pattern -> false
+    | _                       -> unbraced_inputs b (next_sibling b pattern)
+
+// Whether the clause matches this input against a numeral, as n in
+//
+//   let down :=
+//     | 0 -> u32 0
+//     | n -> down (n - 1)
+//
+// The group filter knows no type of such an input. It counts n - 1 as smaller, which holds
+// for an unsigned number, and the checker asks for one, see signed_cycles.lyr.
+let tests_number : bytes -> u32 -> u32 -> bool :=
+  | b value pattern -> (
+    let body    := unwrapped b (clause_body b (first_child b value));
+    let subject := match node_kind b body = tree_match with
+      | true  -> first_child b body
+      | false -> 0;
+    let inner := unwrapped b subject;
+    let first := first_child b (next_sibling b subject);
+    match true with
+      | _ when subject = 0 -> false
+      | _ when opposite (node_kind b (unwrapped b pattern) = tree_name) -> false
+      | _ when node_kind b inner = tree_name  -> match same_name b inner pattern with
+        | true  -> numeral_arm b first 0
+        | false -> false
+      | _ when node_kind b inner = tree_tuple ->
+        numeral_arm b first (component_place b (first_child b inner) pattern 1)
+      | _                                     -> false
+  )
+
+// The component that is this name, counted from one, or 255.
+let component_place : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b part name count -> match part with
+    | 0 -> 255
+    | _ -> (
+      let inner := unwrapped b part;
+      let found := match node_kind b inner = tree_name with
+        | true  -> same_name b inner name
+        | false -> false;
+      match found with
+        | true  -> count
+        | false -> component_place b (next_sibling b part) name (count + 1)
+    )
+
+let numeral_arm : bytes -> u32 -> u32 -> bool :=
+  | b arm place -> match arm with
+    | 0 -> false
+    | _ -> (
+      let whole := unwrapped b (first_child b (first_child b arm));
+      let part  := match place with
+        | 0 -> whole
+        | _ when node_kind b whole = tree_tuple ->
+          component_at b (first_child b whole) (place - 1)
+        | _                                     -> 0;
+      let hit := match part with
+        | 0 -> false
+        | _ -> numeral_node b (unwrapped b part);
+      match hit with
+        | true  -> true
+        | false -> numeral_arm b (next_sibling b arm) place
+    )
+
+let component_at : bytes -> u32 -> u32 -> u32 :=
+  | b node count -> match node with
+    | 0                -> 0
+    | _ when count = 0 -> node
+    | _                -> component_at b (next_sibling b node) (count - 1)
+
+let has_interface : bytes -> u32 -> bool :=
+  | b value -> match writes_interface b value with
+    | true  -> true
+    | false -> infers_interface b value
+
 // Guarded clauses of one head form one function. An overload set would need a
 // choice of recursive interfaces. Its first clause alone cannot stand for it.
 let one_interface : bytes -> u32 -> u32 -> bool :=
