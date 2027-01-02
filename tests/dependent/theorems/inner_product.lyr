@@ -1,0 +1,267 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.std.proof.numbers.(back)
+let env.cases.(void)
+let env.divisors.(image)
+let env.residues.(near, near_self, near_back, near_chain, near_add, near_times)
+
+// The inner-product argument of Bootle, Cerulli, Chaidos, Groth and Petit (2016) in the
+// form of Bulletproofs (Bunz, Bootle, Boneh, Poelstra, Wuille and Maxwell, 2018),
+// which range proofs and recursive proof systems use. The prover knows vectors a and b
+// of length 2 ^ t with P = <a, g> + <b, h> + <a, b> * u, and sends 2 * t numbers and
+// two scalars in place of a and b. The numbers are exponents of group elements modulo
+// the prime n + 1, as in kzg.lyr: g, h and u are the logarithms of the generators,
+// which nobody knows in a real group, so the statements are equations between
+// exponents.
+//
+// In each round the prover sends the cross terms L and R of the two halves, and the
+// verifier answers with a challenge x that has an inverse y. The prover halves a to
+// x * a_lo + y * a_hi and b to y * b_lo + x * b_hi, the verifier halves g to
+// y * g_lo + x * g_hi and h to x * h_lo + y * h_hi and takes P + x * x * L + y * y * R
+// as the new P. The halved vectors commit to x * y * P + x * x * L + y * y * R, which
+// is that P when x * y is 1. So the honest prover convinces the verifier after any
+// number of rounds. With a wrong P or with the challenge in place of its inverse the
+// final check fails. That a prover who convinces the verifier knows a and b needs the
+// discrete logarithm problem and several challenges, and is not stated here.
+
+// The sum of f i for the i below n, and the inner product of the first m entries.
+let {pub} sum : nat -> (nat -> nat) -> nat :=
+  | n f -> elim (| (n : nat) -> nat) 0 (| (i r : nat) -> r + f i) n
+
+let {pub} dot : nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | m a b -> sum m (| (j : nat) -> a j * b j)
+
+// The first p terms and the q after them.
+let sum_split :
+  ∀ (f : nat -> nat) (p q : nat) ->
+    sum (p + q) f = sum p f + sum q (| (t : nat) -> f (p + t)) := opaque
+      | f p ->
+        elim (
+          | (q : nat) -> sum (p + q) f = sum p f + sum q (| (t : nat) -> f (p + t))
+        ) refl (| q r -> omega (r))
+
+// near_same with both numbers given.
+let near_is : ∀ (n a b : nat) -> a = b -> near n a b := opaque
+  | n a b e -> (0, 0, e)
+
+// The upper half of a vector of length 2 * m, and x times the lower half plus y times
+// the upper half.
+let {pub} hi : nat -> (nat -> nat) -> nat -> nat :=
+  | m a j -> a (m + j)
+
+let {pub} halve : nat -> nat -> nat -> (nat -> nat) -> nat -> nat :=
+  | m x y a j -> x * a j + y * a (m + j)
+
+// P, L and R for the vectors a and b of length 2 * m and the generators g, h and u.
+let {pub} commit :
+  nat -> (nat -> nat) -> (nat -> nat) -> nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | m g h u a b -> dot m a g + dot m b h + dot m a b * u
+
+let {pub} cross_left :
+  nat -> (nat -> nat) -> (nat -> nat) -> nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | m g h u a b -> dot m a (hi m g) + dot m (hi m b) h + dot m a (hi m b) * u
+
+let {pub} cross_right :
+  nat -> (nat -> nat) -> (nat -> nat) -> nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | m g h u a b -> dot m (hi m a) g + dot m b (hi m h) + dot m (hi m a) b * u
+
+// What the verifier adds to P with the challenge x and its inverse y, and the
+// commitment to the halved vectors with the halved generators.
+let {pub} lifted :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> nat -> (nat -> nat) ->
+    (nat -> nat) -> nat :=
+  | m x y g h u a b -> x * x * cross_left m g h u a b + y * y * cross_right m g h u a b
+
+let {pub} shrunk :
+  nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> nat -> (nat -> nat) ->
+    (nat -> nat) -> nat :=
+  | m x y g h u a b ->
+    commit m (halve m y x g) (halve m x y h) u (halve m x y a) (halve m y x b)
+
+// The product of two halved vectors.
+let mixed :
+  ∀ (x y : nat) (a c g k : nat -> nat) (m : nat) ->
+    sum m (| (j : nat) -> (x * a j + y * c j) * (y * g j + x * k j))
+      = x * y * (dot m a g + dot m c k) + x * x * dot m a k + y * y * dot m c g :=
+  opaque
+    | x y a c g k ->
+      elim (
+        | (m : nat) ->
+          sum m (| (j : nat) -> (x * a j + y * c j) * (y * g j + x * k j))
+            = x * y * (dot m a g + dot m c k) + x * x * dot m a k + y * y * dot m c g
+      ) refl (| m r -> omega (r))
+
+let doubled :
+  ∀ (m : nat) (a b : nat -> nat) ->
+    dot (m + m) a b = dot m a b + dot m (hi m a) (hi m b) := opaque
+      | m a b -> sum_split (| (j : nat) -> a j * b j) m m
+
+let halved :
+  ∀ (m x y : nat) (a g : nat -> nat) ->
+    dot m (halve m x y a) (halve m y x g)
+      = x * y * dot (m + m) a g + x * x * dot m a (hi m g) + y * y * dot m (hi m a) g :=
+  opaque
+    | m x y a g ->
+      omega (
+        mixed x y a (hi m a) g (hi m g) m,
+        image (| (t : nat) -> x * y * t) (doubled m a g),
+      )
+
+// The halved vectors commit to x * y * P + x * x * L + y * y * R.
+let {pub} folded :
+  ∀ (m x y u : nat) (g h a b : nat -> nat) ->
+    shrunk m x y g h u a b
+      = x * y * commit (m + m) g h u a b + lifted m x y g h u a b :=
+  opaque
+    | m x y u g h a b ->
+      omega (
+        halved m x y a g,
+        halved m y x b h,
+        image (| (t : nat) -> t * u) (halved m x y a b),
+      )
+
+// If x * y is 1 and P is the commitment to a and b, the new P of the verifier is the
+// commitment to the halved vectors with the halved generators.
+let {pub} round :
+  ∀ (n m x y u : nat) (g h : nat -> nat) (p : nat) (a b : nat -> nat) ->
+    near n (x * y) 1 -> near n p (commit (m + m) g h u a b) ->
+    near n (p + lifted m x y g h u a b) (shrunk m x y g h u a b) := opaque
+      | n m x y u g h p a b i w ->
+        near_chain n (p + lifted m x y g h u a b) (
+          x * y * commit (m + m) g h u a b + lifted m x y g h u a b
+        ) (shrunk m x y g h u a b) (
+          near_add n p (
+            x * y * commit (m + m) g h u a b
+          ) (lifted m x y g h u a b) (lifted m x y g h u a b) (
+            near_chain n p (commit (m + m) g h u a b) (
+              x * y * commit (m + m) g h u a b
+            ) w (
+              near_chain n (commit (m + m) g h u a b) (1 * commit (m + m) g h u a b) (
+                x * y * commit (m + m) g h u a b
+              ) (
+                near_is n (commit (m + m) g h u a b) (
+                  1 * commit (m + m) g h u a b
+                ) (omega)
+              ) (
+                near_back n (
+                  x * y * commit (m + m) g h u a b
+                ) (1 * commit (m + m) g h u a b) (
+                  near_times n (x * y) 1 (commit (m + m) g h u a b) i
+                )
+              )
+            )
+          ) (near_self n (lifted m x y g h u a b))
+        ) (
+          near_is n (
+            x * y * commit (m + m) g h u a b + lifted m x y g h u a b
+          ) (shrunk m x y g h u a b) (back (folded m x y u g h a b))
+        )
+
+// The length 2 ^ t of the vectors before t rounds are left.
+let {pub} size : nat -> nat :=
+  | t -> elim (| (t : nat) -> nat) 1 (| (t s : nat) -> s + s) t
+
+// The verifier of P with the generators g, h and u accepts after t rounds with the
+// challenges x k and their inverses y k, where the prover with a and b sends L and R in
+// the rounds and a 0 and b 0 at the end. The verifier only reads g, h, P, L, R and the
+// two scalars.
+let {pub} accepts :
+  nat -> (nat -> nat) -> (nat -> nat) -> nat -> nat -> (nat -> nat) -> (nat -> nat) ->
+    nat -> (nat -> nat) -> (nat -> nat) -> type 0 :=
+  | n x y u t ->
+    elim (
+      | (t : nat) ->
+        (nat -> nat) -> (nat -> nat) -> nat -> (nat -> nat) -> (nat -> nat) -> type 0
+    ) (| g h p a b -> near n p (a 0 * g 0 + b 0 * h 0 + a 0 * b 0 * u)) (
+      | t next g h p a b ->
+        next (halve (size t) (y t) (x t) g) (halve (size t) (x t) (y t) h) (
+          p + lifted (size t) (x t) (y t) g h u a b
+        ) (halve (size t) (x t) (y t) a) (halve (size t) (y t) (x t) b)
+    ) t
+
+// Completeness: the honest prover convinces the verifier in any number of rounds if
+// each challenge has an inverse.
+let {pub} complete :
+  ∀ (n : nat) (x y : nat -> nat) (u t : nat) ->
+    (∀ (k : nat) -> k < t -> near n (x k * y k) 1) ->
+    ∀ (g h a b : nat -> nat) -> accepts n x y u t g h (commit (size t) g h u a b) a b :=
+  opaque
+    | n x y u t i g h a b ->
+      elim (
+        | (t : nat) ->
+          (∀ (k : nat) -> k < t -> near n (x k * y k) 1) ->
+            ∀ (g h : nat -> nat) (p : nat) (a b : nat -> nat) ->
+            near n p (commit (size t) g h u a b) -> accepts n x y u t g h p a b
+      ) (
+        | i g h p a b w ->
+          near_chain n p (commit 1 g h u a b) (
+            a 0 * g 0 + b 0 * h 0 + a 0 * b 0 * u
+          ) w (
+            near_is n (commit 1 g h u a b) (
+              a 0 * g 0 + b 0 * h 0 + a 0 * b 0 * u
+            ) (omega)
+          )
+      ) (
+        | t r i g h p a b w ->
+          r (| k l -> i k (omega)) (halve (size t) (y t) (x t) g) (
+            halve (size t) (x t) (y t) h
+          ) (
+            p + lifted (size t) (x t) (y t) g h u a b
+          ) (halve (size t) (x t) (y t) a) (halve (size t) (y t) (x t) b) (
+            round n (size t) (x t) (y t) u g h p a b (i t (omega)) w
+          )
+      ) t i g h (commit (size t) g h u a b) a b (
+        near_self n (commit (size t) g h u a b)
+      )
+
+// Modulo 17 with a = (1, 2, 3, 4), b = (5, 6, 7, 8), g = (3, 5, 7, 9),
+// h = (1, 2, 5, 10) and u = 5. The challenges 2 and 3 have the inverses 9 and 23.
+let {pub} left_17 : nat -> nat :=
+  | j -> j + 1
+
+let {pub} right_17 : nat -> nat :=
+  | j -> j + 5
+
+let {pub} g_17 : nat -> nat :=
+  | j -> 2 * j + 3
+
+let {pub} h_17 : nat -> nat :=
+  | j -> j * j + 1
+
+let {pub} challenge_17 : nat -> nat :=
+  | k -> k + 2
+
+let {pub} inverse_17 : nat -> nat :=
+  | k -> 9 + 14 * k
+
+let {pub} p_17 : nat := commit 4 g_17 h_17 5 left_17 right_17
+
+// The two rounds end with 9228156 against 12716964, which differ by 17 * 205224.
+let honest_17 :
+  accepts 16 challenge_17 inverse_17 5 2 g_17 h_17 p_17 left_17 right_17 := (
+    205224,
+    0,
+    refl,
+  )
+
+// The challenge 2 with the inverse 9 in each round, for vectors of any length 2 ^ t.
+let {pub} honest_any :
+  ∀ (t : nat) (g h a b : nat -> nat) ->
+    accepts 16 (| (k : nat) -> 2) (| (k : nat) -> 9) 5 t g h (
+      commit (size t) g h 5 a b
+    ) a b :=
+  | t -> complete 16 (| (k : nat) -> 2) (| (k : nat) -> 9) 5 t (| k l -> (0, 1, refl))
+
+// One more than P ends at 13 against 12 modulo 17.
+let cheat_17 :
+  accepts 16 challenge_17 inverse_17 5 2 g_17 h_17 (p_17 + 1) left_17 right_17 ->
+    void :=
+  | w -> omega (w.1.1)
+
+// With the challenges in place of their inverses the honest prover ends at 2 against 4.
+let unhalved_17 :
+  accepts 16 challenge_17 challenge_17 5 2 g_17 h_17 p_17 left_17 right_17 -> void :=
+  | w -> omega (w.1.1)
