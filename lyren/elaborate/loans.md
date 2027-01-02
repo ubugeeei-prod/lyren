@@ -94,6 +94,16 @@ A local place is no storage of a caller. After `let s := mut a` with `a : ref {p
 - The body of a clause value is checked once but may run twice. So a store there cannot take `p` out of the type of a local that the body has [used before](../../tests/soundness/ownership/region_stored_in_local_by_second_run.lyr).
 - A callback whose loan has no region, as `ref t -> ()`, may bring any loan. A store through it takes `p` away, too.
 
+[Region names](masks.lyr) kept by a partial call and those required
+by its storage each have room for the full set of fresh regions. Required
+regions use the space above the last possible payload record and below
+lists of names. The [layout test](../../tests/compiler/judgments/walked.lyr)
+checks both encodings at the last fresh region.
+
+The checker records up to 32 simultaneous changes to local regions
+across open match arms. When the log is full it reports unsupported
+`region` before it can lose track of a change.
+
 - Storing a local borrow behind a loan input (`cell.set c (view h)`) is an ownership error; storing into an owned local cell is unsupported (caller loans into owned cells pass).
 - Cells with room for functions (`keep c (| () -> size h)`), hidden captured cells in units with potentially matching `state`/closure calls, partial `cell.set c`, and `cell.get`/`cell.replace` on loan-holding cells are unsupported — **except** owned local cells with texts or [shared loans](updates.md#loans-in-a-place), which track stored views across `set`/`replace`/`get` (`cell_call` in [cells.lyr](cells.lyr), [MEM.BORROW.610–628](../.x/tests/ownership/borrows/cell_texts.lyr)). Type parameter `a` in `cell a` gets a [loanless](loanless.lyr) note ([cell_of_letter_keeps_loan](../../tests/soundness/ownership/cell_of_letter_keeps_loan.lyr) -> `unsupported region`).
 
