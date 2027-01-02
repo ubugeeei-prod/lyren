@@ -108,13 +108,18 @@ compare_coda() {
   # Behind a zero octet stands how the run ended: nothing, exit and a status, or a place
   # and the line for stderr.
   head -z -n 1 "$work/stated" | tr -d '\0' > "$work/shown"
-  end=$(tail -z -n +2 "$work/stated" | tr -d '\0')
-  case $end in
-    '') want='0 ' ;;
-    'exit '*) want="${end#exit } " ;;
-    *) want="1 ${end#* }" ;;
-  esac
-  if cmp -s "$work/seen" "$work/shown" && test "$status $(cat "$work/told")" = "$want"; then
+  tail -z -n +2 "$work/stated" > "$work/end"
+  : > "$work/error"
+  if ! test -s "$work/end"; then
+    want=0
+  elif grep -q '^exit ' "$work/end"; then
+    want=$(cut -d ' ' -f 2 "$work/end")
+  else
+    want=1
+    sed '1s/^[^ ]* //' "$work/end" > "$work/error"
+  fi
+  if test "$status" = "$want" && cmp -s "$work/seen" "$work/shown" &&
+     cmp -s "$work/told" "$work/error"; then
     echo agrees
   else
     echo differs
