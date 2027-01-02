@@ -192,13 +192,17 @@ Native objects agree on the [wait tables](../../coda/split/README.md#tasks) for
 lines, connections and child processes. A missing or inconsistent wait descriptor
 prevents linking. Target restrictions on host operations still apply.
 
+A loan passed across modules keeps the address of the original place
+and the same lifetime. Coda lowers [address-taking functions](../../coda/split/README.md#addresses-of-inputs)
+with their callers when an effect or a local call reveals that need.
+
 The [current implementation](../../coda/split/README.md) refuses these only apart. The
 first rows need a step that changes functions together with all their callers, and no
 object has them all:
 
 | Program | Why |
 | --- | --- |
-| One that takes the address of an input or of a value | The value gets a place where the function begins |
+| A loan forwarded to a pointer read in another module with no sign of it in the signature or local calls | The forwarder cannot tell that the caller must supply a place |
 | A letter that stands for a function, a local function with letters, and a local handler | Each use makes a function of its own |
 | A clause that answers an operation of the host | Another object asks the host itself |
 | A constructor or a word of the language as a value, where it needs a function around it | That function belongs to the program |

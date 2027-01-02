@@ -14,6 +14,8 @@
 //   - One that can wait, or that opens a scope or spawns, itself or through others of its
 //     module. One scheduler runs the whole program, and the object with `main` has it.
 //   - A bare fail row. Only the calling program knows all its payload columns.
+//   - One that observes addresses. Taking a pointer to a loan can change
+//     how the caller passes the input, even through another module.
 //   - An operation itself, which has no body at all.
 //
 // A type of this module can hide each of them behind its name, so those are looked up.
@@ -49,37 +51,49 @@ let ap_hides : bytes -> bytes -> u32 -> bool :=
     let (sig, val) := ex_declared b name;
     match true with
       | _ when ap_is_operation b name val -> true
-      | _ when val = 0              -> false
-      | _ when ap_has_scope b w val -> true
-      | _ when sig = 0              -> ap_holds b w val
+      | _ when val = 0 -> false
+      | _ when ap_body_needs_caller b w val -> true
+      | _ when sig = 0 -> ap_holds b w val
       | _ when ex_subtree_has_word b sig "effect" -> ap_row   b w val
       | _ when ex_subtree_has_word b sig "type"   -> ap_holds b w val
       | _                                         -> false
   )
 
-// Whether a function opens a scope or spawns, or calls one of this module that does. Its type
-// does not tell, and only the object with `main` has what runs tasks.
-let ap_has_scope : bytes -> bytes -> u32 -> bool :=
-  | b w val -> match load_word w ex_takes_spawn with
+// A function can depend on its caller through a local helper. A scope
+// needs the scheduler. A pointer to an input needs the original place,
+// even for a read that never observes the numeric address.
+let ap_body_needs_caller : bytes -> bytes -> u32 -> bool :=
+  | b w val -> match load_word w ex_scan_calls with
     | 0 -> false
-    | _ -> ap_names_scope b w val
+    | _ -> ap_uses_caller b w val
 
-let ap_names_scope : bytes -> bytes -> u32 -> bool :=
+let ap_uses_caller : bytes -> bytes -> u32 -> bool :=
   | b w node -> match node_kind b node with
     | _ when node = 0 -> false
-    | 1 -> match true with
+    | kind when kind = tree_name -> match node with
       | _ when ap_reads b node "scope" -> true
       | _ when ap_reads b node "spawn" -> true
-      | _                              -> ap_waits b w node
-    | _ -> ap_some_scope b w (first_child b node)
+      | _                              -> ap_needs_caller b w node
+    | _ when ap_from_ref b node  -> true
+    | _                          -> ap_child_uses_caller b w (first_child b node)
 
-let ap_some_scope : bytes -> bytes -> u32 -> bool :=
+let ap_from_ref : bytes -> u32 -> bool :=
+  | b node -> match node_kind b node = tree_select with
+    | false -> false
+    | true  -> (
+      let head := first_child b node;
+      match ap_reads b head "ptr" with
+        | false -> false
+        | true  -> ap_reads b (next_sibling b head) "from_ref"
+    )
+
+let ap_child_uses_caller : bytes -> bytes -> u32 -> bool :=
   | b w node -> match node with
     | 0 -> false
-    | _ when ap_names_scope b w node -> true
-    | _                              -> ap_some_scope b w (next_sibling b node)
+    | _ when ap_uses_caller b w node -> true
+    | _                              -> ap_child_uses_caller b w (next_sibling b node)
 
-let ap_waits : bytes -> bytes -> u32 -> bool :=
+let ap_needs_caller : bytes -> bytes -> u32 -> bool :=
   | b w name -> ap_noted b w name (load_word w ex_held_count)
 
 // The parser gives an operation a clause whose body is the request. All of it has the
@@ -176,7 +190,8 @@ let ap_row : bytes -> bytes -> u32 -> bool :=
     | kind when kind = tree_name   -> match node with
       | _ when ap_reads b node "fail" -> true
       | _ when ap_noted b w node (load_word w ex_held_count) -> true
-      | _ when ap_reads b node "async" -> true
+      | _ when ap_reads b node "async"               -> true
+      | _ when ap_reads b node "address_observation" -> true
       | _ -> ap_imported b w node (load_word w ex_imp_count)
     | kind when kind = tree_apply  -> (
       let head := first_child b node;

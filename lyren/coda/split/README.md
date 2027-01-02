@@ -16,6 +16,7 @@ The linker `coda_link` puts the objects together. Both ways
 | A function with several arguments whose signature names both `slice` and `mut` | Its text |
 | A function that gives a lambda | Its text |
 | A function with a bare `fail` in its row | Its text |
+| A function that observes addresses or uses `ptr.from_ref` directly or through a local helper | Its text |
 | A function that can wait, and one that opens a scope or spawns, itself or through others of its module | Its text |
 | A destructor or a function that takes or returns an owner with a cleanup plan | Its text |
 | A function whose module does not tell how many inputs its clauses have | Its text |
@@ -71,6 +72,25 @@ previous end, initially zero, gives the start. This lets the driver attach
 [checked types](../../elaborate/images.md#checked-imports) to the right
 module even if two providers declare the same name. Package headers after
 the last provider and the client's own source have no imported types.
+
+## Addresses of inputs
+
+A pointer made from a borrowed input must point to the place lent by
+the caller. Passing a copy of the word would let a read succeed while
+changing the address. The splitter keeps the body with the callers so
+[loan placement](../links.md#inputs-that-a-pointer-reads) runs over
+the whole call chain before Coda chooses how to pass the input.
+
+The `address_observation` effect makes this visible even through a
+forwarder in another module. A read through `ptr.from_ref` can lack
+that effect, so the splitter also follows calls within a module.
+The provider omits the corresponding entry points. Independent
+functions still get ordinary object symbols.
+
+[lent](../../build/tests/apart/lent.lyr) compares both addresses with
+the original, reads through a private helper and logs one deferred
+cleanup. [unlent](../../build/tests/apart/unlent.lyr) rejects a loan
+of a local that would be dropped on return.
 
 ## Tasks
 
