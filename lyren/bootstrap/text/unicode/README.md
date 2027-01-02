@@ -257,7 +257,12 @@ would have 2,540 runs if what repeats did not stand there once.
 
 The full upper and title case of 102 code points stand in a list of
 [series.lyr](series.lyr). It has seven numbers for each and carries the
-differences between two entries.
+differences between two entries. The case hint promises a matching entry,
+so `series.find` always picks a candidate from a nonempty list. The full
+[table reader](../../../std/text/rules/series_words.lyr) also handles keys
+outside the table. Its `locate` returns the last row whose leading word
+is at most the key. It gives `none` for an empty range, a key below the
+first word, a zero width or a row count that does not fit the input.
 
 The last table has the 2,081 canonical mappings of the standard too, in 6,093 bytes
 of its text. Those with the same second code point stand together, so that the text
