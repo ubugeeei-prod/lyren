@@ -249,6 +249,15 @@ take their own line and break the same way; comments stay in place, end their li
 force breaking at any width. S0 only refills lists when an existing line exceeds 88
 columns and has no nested lists.
 
+The bootstrap formatter reads whitespace and comments through
+[spacing/gaps.lyr](spacing/gaps.lyr). The [import pass](spacing/imports.lyr)
+reads the source and returns one edit at a time. [The caller](fmt.lyr)
+owns the separate edit buffer. This keeps the input read-only across the
+[module boundary](../modules/README.md#the-border). Check the
+[long imports](../../tests/compiler/tooling/layout/11.in) against their
+[expected layout](../../tests/compiler/tooling/layout/11.out) and format
+the result again to check that comments and renames stay in place.
+
 ### Commas at the end of a list
 
 A product, a list in brackets and a selection have no comma behind the last element on one

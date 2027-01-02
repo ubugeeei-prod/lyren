@@ -1,0 +1,148 @@
+// The whitespace that the S0 layout writes before each token, and what the source
+// has there. fmt.lyr marks the gaps of a whole text before it writes any.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  mem.(ref),
+  num.(u8, u32),
+)
+
+let env.std.(text.rules.ascii.(past_layout), text.rules.byte_runs.(until_either))
+
+// A gap keeps the whitespace of the source, continues a line with one space or
+// none, or starts a line: a blank line before a declaration, a clause, a
+// constructor or the names of an import two spaces in, a closing parenthesis or
+// an import below another at the margin, or an arm at its indentation.
+let {pub} gap := (
+  | source_gap
+  | blank_line
+  | clause_line
+  | margin_line
+  | one_space
+  | no_space
+  | arm_line u32
+)
+
+// The code of an arm at the margin. The edit buffer keeps a gap in one byte,
+// an arm as its indentation past this one. Zero, the byte of a fresh buffer,
+// keeps the source's whitespace.
+let source_code        := 0
+
+let blank_code         := 1
+
+let clause_code        := 2
+
+let margin_code        := 3
+
+let space_code         := 4
+
+let joined_code        := 5
+
+let {package} arm_code := 6
+
+let {package} gap_code : gap -> u32 :=
+  | source_gap      -> source_code
+  | blank_line      -> blank_code
+  | clause_line     -> clause_code
+  | margin_line     -> margin_code
+  | one_space       -> space_code
+  | no_space        -> joined_code
+  | arm_line indent -> indent + arm_code
+
+let {package} gap_of : u32 -> gap :=
+  | code when code = source_code -> source_gap
+  | code when code = blank_code  -> blank_line
+  | code when code = clause_code -> clause_line
+  | code when code = margin_code -> margin_line
+  | code when code = space_code  -> one_space
+  | code when code = joined_code -> no_space
+  | code -> arm_line (code - arm_code)
+
+let line_feed : u8 := 10
+
+let tab : u8 := 9
+
+let carriage_return : u8 := 13
+
+let space : u8 := 32
+
+let slash : u8 := 47
+
+let clause_column := 3
+
+// Only the start of the file or an LF can begin an indentation. A tab
+// or a CR cancels it. The first column of a new line is one.
+let column := (
+  | inside_line
+  | indentation u32
+)
+
+let {package} read_gap : ref (slice u8) -> u32 -> (u32, u32, bool) :=
+  | text 0   -> skip_gap text 0 (indentation 1) false
+  | text pos -> skip_gap text pos inside_line false
+
+let skip_gap : ref (slice u8) -> u32 -> column -> bool -> (u32, u32, bool) :=
+  | text i col starts when i < slice.len text -> match text[i] with
+    | byte when byte = line_feed       -> skip_gap text (i + 1) (indentation 1) true
+    | byte when byte = tab             -> skip_gap text (i + 1) inside_line starts
+    | byte when byte = carriage_return -> skip_gap text (i + 1) inside_line starts
+    | byte when byte = space           -> skip_gap text (i + 1) (extend col) starts
+    | _                                -> (i, position col, starts)
+  | _ i col starts -> (i, position col, starts)
+
+let extend : column -> column :=
+  | inside_line   -> inside_line
+  | indentation c -> indentation (c + 1)
+
+// The caller uses column zero for a token inside a line.
+let position : column -> u32 :=
+  | inside_line   -> 0
+  | indentation c -> c
+
+let {package} laid_column : gap -> u32 -> u32 -> u32 :=
+  | spacing own shift -> match spacing with
+    | source_gap  -> match own with
+      | 0 -> 0
+      | _ -> own + shift
+    | blank_line  -> 1
+    | clause_line -> clause_column
+    | margin_line -> 1
+    | one_space   -> 0
+    | no_space    -> 0
+    | arm_line indent -> indent + shift + 1
+
+// The end of a line, or of the text at its zero sentinel.
+let {pub} line_end : ref (slice u8) -> u32 -> u32 :=
+  | text at -> until_either 0 (u32 line_feed) text at
+
+// The next token that no comment holds.
+let {package} next_code : ref (slice u8) -> u32 -> u32 :=
+  | text pos -> skip_comments (slice.len text) text pos
+
+let skip_comments : u32 -> ref (slice u8) -> u32 -> u32 :=
+  | left text pos -> (
+    let i := past_layout text pos;
+    match i with
+      | at
+        when 0 < left
+          ∧ at < slice.len text
+          ∧ at + 1 < slice.len text
+          ∧ text[at] = slash
+          ∧ text[at + 1] = slash -> skip_comments (left - 1) text (line_end text at)
+      | _ -> i
+  )
+
+let {pub} newline_between : ref (slice u8) -> u32 -> u32 -> bool :=
+  | text i end when i < end ∧ i < slice.len text -> match text[i] with
+    | byte when byte = line_feed -> true
+    | _                          -> newline_between text (i + 1) end
+  | _ _ _ -> false
+
+// Only an edit or a line feed can change the whitespace or the current shift.
+let {package} next_gap : ref (slice u8) -> ref (slice u8) -> u32 -> u32 :=
+  | text edits i when i < slice.len text ∧ i < slice.len edits -> match text[i] with
+    | 0 -> i
+    | byte when byte = line_feed -> i
+    | _ when edits[i] = 0        -> next_gap text edits (i + 1)
+    | _                          -> i
+  | _ _ i -> i

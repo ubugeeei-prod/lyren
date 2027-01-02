@@ -26,7 +26,7 @@ The [native workspace builder](../../../.x/workspace.lyr) stages the host and fi
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
 | `lint` | `compiler/steps.lyr`, `lint/lint.lyr` and imported `std` modules |
-| `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/reordering.lyr`, `fmt/gaps.lyr`, `fmt/imports.lyr`, `compiler/steps.lyr`, `fmt/tokens.lyr`, `fmt/groups.lyr`, `fmt/blocks.lyr`, `fmt/fmt.lyr` and imported `std` modules |
+| `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/reordering.lyr`, `fmt/spacing/gaps.lyr`, `fmt/spacing/imports.lyr`, `compiler/steps.lyr`, `fmt/tokens.lyr`, `fmt/groups.lyr`, `fmt/blocks.lyr`, `fmt/fmt.lyr` and imported `std` modules |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 

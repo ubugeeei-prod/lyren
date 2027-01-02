@@ -1,0 +1,190 @@
+// Where an import ends and how to fill its lines. See
+// lyren/fmt/README.md#names-of-an-import.
+let env.core.(
+  array.(slice),
+  bool.(false, true),
+  mem.(ref),
+  num.(u8, u32),
+  option.(none, option, some),
+)
+
+let env.deps.formatter.spacing.gaps.(
+  clause_line, gap, line_end, margin_line, newline_between, no_space, one_space,
+  source_gap,
+)
+let env.std.(
+  order.cmp.(larger),
+  text.rules.ascii.(layout, past_layout, past_snake, snake),
+)
+
+let open_brace : u8 := 123
+
+let close_brace : u8 := 125
+
+let dot : u8 := 46
+
+let open_paren : u8 := 40
+
+let close_paren : u8 := 41
+
+let slash : u8 := 47
+
+let line_feed : u8 := 10
+
+let comma : u8 := 44
+
+let colon : u8 := 58
+
+let equal : u8 := 61
+
+let let_width     := 3
+
+let assign_width  := 2
+
+let spaced_assign := assign_width + 1
+
+// A declaration can name its scope before its name or import path.
+let {package} declared_at : ref (slice u8) -> u32 -> u32 :=
+  | text i -> match past_layout text (i + let_width) with
+    | first when first < slice.len text ∧ text[first] = open_brace ->
+      scope_end text (first + 1)
+    | first -> first
+
+let scope_end : ref (slice u8) -> u32 -> u32 :=
+  | text i when i < slice.len text -> match text[i] with
+    | sign when sign = close_brace -> past_layout text (i + 1)
+    | sign when sign = dot         -> scope_end text (i + 1)
+    | x when snake x ∨ layout x    -> scope_end text (i + 1)
+    | _                            -> i
+  | _ i -> i
+
+// A binding of a path has its colon where a selection has its opening sign.
+let {package} past : ref (slice u8) -> u32 -> u32 :=
+  | text start -> match path_end text start with
+    | i when i < slice.len text ∧ text[i] = open_paren ->
+      group_end (slice.len text) text (i + 1)
+    | i -> i
+
+let path_end : ref (slice u8) -> u32 -> u32 :=
+  | text i when i < slice.len text -> match text[i] with
+    | sign when sign = dot -> path_end text (i + 1)
+    | x when snake x       -> path_end text (i + 1)
+    | _                    -> i
+  | _ i -> i
+
+let group_end : u32 -> ref (slice u8) -> u32 -> u32 :=
+  | left text i when 0 < left ∧ i < slice.len text -> match text[i] with
+    | 0 -> i
+    | sign when sign = close_paren -> i + 1
+    | sign when sign = slash       -> group_end (left - 1) text (line_end text i)
+    | _                            -> group_end (left - 1) text (i + 1)
+  | _ _ i -> i
+
+let line_limit := 88
+
+let indent     := 2
+
+// A comment forces the next token onto its own line, even a comma.
+let {package} preceding := (
+  | after_comment
+  | on_line u32
+)
+
+// Only the caller writes the edit buffer. Return the cursor beside the
+// edit, so the bootstrap compiler can carry both on the stack. A tuple
+// inside a constructor would allocate arena space for every token.
+let {package} edit := (
+  | keep_layout
+  | close_list   u32
+  | space_before u32
+)
+
+let no_edit : u32 -> (edit, gap, u32, preceding) :=
+  | at -> (keep_layout, source_gap, at, on_line 0)
+
+// Only refill flat lists that already have a line past the limit.
+let {package} fill : ref (slice u8) -> u32 -> u32 -> (edit, gap, u32, preceding) :=
+  | text start path -> match path_end text path with
+    | open when open < slice.len text ∧ text[open] = open_paren -> (
+      let column := open + 1 - start;
+      match widest_line (slice.len text) text (open + 1) column column with
+        | some width when line_limit < width ->
+          next_edit text (open + 1) (on_line line_limit)
+        | _                                  -> no_edit start
+    )
+    | _                                                         -> no_edit start
+
+// Ignore trailing spaces and comments. Count the space the alignment pass
+// inserts before :=. A nested list or a damaged item has no width here.
+let widest_line : u32 -> ref (slice u8) -> u32 -> u32 -> u32 -> option u32 :=
+  | left text i column widest when 0 < left ∧ i < slice.len text -> match text[i] with
+    | sign when sign = line_feed   -> widest_line (left - 1) text (i + 1) 0 widest
+    | sign when sign = close_paren -> some (larger widest (column + 1))
+    | sign when sign = slash ->
+      widest_line (left - 1) text (line_end text i) column widest
+    | x when layout x -> widest_line (left - 1) text (i + 1) (column + 1) widest
+    | x -> match listed_end text i with
+      | end when i < end -> (
+        let after := match x with
+          | sign when sign = colon ∧ 0 < i ∧ snake text[i - 1] = true ->
+            column + spaced_assign
+          | _ -> column + (end - i);
+        widest_line (left - 1) text end after (larger widest after)
+      )
+      | _                -> none
+  | _ _ _ _ _ -> none
+
+// The end of a name, comma or :=. Other tokens end where they start.
+let listed_end : ref (slice u8) -> u32 -> u32 :=
+  | text i when i < slice.len text -> match text[i] with
+    | sign when sign = comma -> i + 1
+    | sign when sign = colon ∧ i + 1 < slice.len text ∧ text[i + 1] = equal ->
+      i + assign_width
+    | _ -> past_snake text i
+  | _ i -> i
+
+let {package} next_edit :
+  ref (slice u8) -> u32 -> preceding -> (edit, gap, u32, preceding) :=
+  | text end previous -> match past_layout text end with
+    | i when i < slice.len text -> match text[i] with
+      | sign when sign = close_paren -> (close_list i, margin_line, i, previous)
+      | sign when sign = slash -> (
+        let spacing := match newline_between text end i with
+          | true  -> clause_line
+          | false -> source_gap;
+        (space_before i, spacing, line_end text i, after_comment)
+      )
+      | x -> match listed_end text i with
+        | stop when i < stop -> (
+          let (spacing, start) := place text previous end i x;
+          (space_before i, spacing, stop, on_line (start + (stop - i)))
+        )
+        | _                  -> no_edit end
+    | _                         -> no_edit end
+
+// Keep a renamed name together with its := and original spelling.
+let place : ref (slice u8) -> preceding -> u32 -> u32 -> u8 -> (gap, u32) :=
+  | text previous end i x -> match previous with
+    | after_comment  -> (clause_line, indent)
+    | on_line column -> match x with
+      | sign when sign = comma -> (no_space, column)
+      | sign when sign = colon -> (one_space, column + 1)
+      | _ when 0 < end ∧ end ≤ slice.len text ∧ text[end - 1] = equal -> (
+        one_space,
+        column + 1,
+      )
+      | _ when line_limit < item_end (slice.len text) text i column   -> (
+        clause_line,
+        indent,
+      )
+      | _ -> (one_space, column + 1)
+
+// A name fits if its comma fits too.
+let item_end : u32 -> ref (slice u8) -> u32 -> u32 -> u32 :=
+  | left text i column when 0 < left ∧ i < slice.len text -> match text[i] with
+    | sign when sign = comma -> column + 1
+    | _ -> match listed_end text i with
+      | end when i < end ->
+        item_end (left - 1) text (past_layout text end) (column + 1 + (end - i))
+      | _                -> column
+  | _ _ _ column -> column

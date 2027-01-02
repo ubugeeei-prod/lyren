@@ -8,12 +8,15 @@ let env.s0.mem.(alloc, bytes, get, put)
 let env.deps.compiler.steps
 let env.package.align
 let env.package.blocks
-let env.package.gaps.(
+let env.package.spacing.gaps.(
   arm_code, arm_line, blank_line, clause_line, gap, gap_code, gap_of, laid_column,
   line_end, margin_line, newline_between, next_code, next_gap, no_space, one_space,
   read_gap, source_gap,
 )
-let env.package.imports
+let env.package.spacing.imports
+let env.package.spacing.imports.(
+  close_list, declared_at, edit, keep_layout, preceding, space_before,
+)
 let env.package.reordering
 let env.package.table
 let env.package.tokens
@@ -21,7 +24,7 @@ let env.package.tokens.(starts_let, starts_with)
 let env.std.order.cmp.(larger)
 let env.deps.bootstrap.codec.little
 let env.deps.bootstrap.io.print
-let env.std.text.rules.ascii.(layout, snake)
+let env.std.text.rules.ascii.(snake)
 let env.deps.bootstrap.text.copy
 let env.deps.bootstrap.text.scan
 let env.deps.bootstrap.text.utf8.(utf8_valid_prefix)
@@ -60,24 +63,6 @@ let opens_arm : bytes -> u32 -> bool :=
       | 62 -> false
       | _  -> true
     | _   -> false
-
-let scope_end : bytes -> u32 -> u32 :=
-  | b i -> match get (b, i) with
-    | 125 -> scan.past_layout b (i + 1)
-    | 46  -> scope_end b (i + 1)
-    | _ when snake (get (b, i))  -> scope_end b (i + 1)
-    | _ when layout (get (b, i)) -> scope_end b (i + 1)
-    | _                          -> i
-
-// Where the name or the path of the let at i starts. A scope in braces can
-// stand before it.
-let declared_at : bytes -> u32 -> u32 :=
-  | b i -> (
-    let first := scan.past_layout b (i + 3);
-    match get (b, first) with
-      | 123 -> scope_end b (first + 1)
-      | _   -> first
-  )
 
 let starts_import : bytes -> u32 -> bool :=
   | b i -> match starts_let b i with
@@ -145,6 +130,16 @@ let join_import : bytes -> bytes -> u32 -> u32 :=
         | false -> put (edits, next, gap_code margin_line)
       | false -> 0
   )
+
+// The layout owns both buffers. Only this pass writes the edits.
+let mark_names : bytes -> bytes -> (edit, gap, u32, preceding) -> u32 :=
+  | b edits (change, spacing, end, previous) -> match change with
+    | keep_layout    -> 0
+    | close_list i   -> put (edits, i, gap_code spacing)
+    | space_before i -> (
+      let _ := put (edits, i, gap_code spacing);
+      mark_names b edits (imports.next_edit b end previous)
+    )
 
 // Every byte of a character that text shows: ASCII from the space to the
 // tilde, and all bytes of the other characters.
@@ -341,7 +336,7 @@ let mark : (bytes, bytes, u32, u32, bool, leader) -> bool :=
           | 58 -> mark (b, edits, after, 0, false, after_code)
           | 61 -> mark (b, edits, after, 0, false, after_code)
           | 46 -> (
-            let _ := imports.fill b edits i name;
+            let _ := mark_names b edits (imports.fill b i name);
             let _ := join_import b edits name;
             mark (b, edits, after, 0, false, after_code)
           )
