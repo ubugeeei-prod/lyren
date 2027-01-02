@@ -8,10 +8,14 @@
 let p := mut (smt.parse "(declare-const x Int)(assert (< 3 (* 2 x) 5))");
 smt.trouble p   none, or what is wrong with the text
 smt.solve p     fit values, none_fit or unknown reason
-smt.name 0 p    "x", the name of the first value
+smt.name 0 p    some "x", the name of the first value
 ```
 
 It takes `set-logic` with `QF_UF`, `QF_LIA` or `QF_IDL`, `declare-const`, `declare-fun` without arguments, `assert` and `check-sat`. It has no `push` and `pop`. The values stand in the order of the declarations, and a truth value is 1 or 0.
+
+Use `smt.count` to read the number of declarations. Within that range, `smt.name`
+returns the declared name and `smt.is_integer` gives `some true` for an integer
+or `some false` for a truth value. Both return `none` for a [missing declaration](../../../tests/stdlib/smt/names.lyr).
 
 Integers have 64 bits. If a sum or a product does not fit, the answer is `unknown "overflow"` and never a wrong one. Some systems of long equations end with `unknown "depth"`.
 
