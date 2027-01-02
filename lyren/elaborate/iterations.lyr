@@ -9,7 +9,7 @@ let check_transition : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let input := next_sibling b head;
     let after := next_sibling b input;
     let word  := loop_word b head;
-    match true with
+    match head with
       | _ when opposite (unbound_head b e head) -> apply_toward b e node expected 0
       | _ when 0 < node_detail b node           -> apply_toward b e node expected 0
       | _ when word = 1  -> match node_kind b after with
@@ -58,7 +58,19 @@ let tail_frame : bytes -> u32 -> u32 :=
 // bases, then two rows. The first row accumulates the entry and all
 // reachable back edges. The second remembers the header that started
 // this pass, independently of guard fallthrough.
-let loop_rows := 28
+let loop_subject  := 4
+
+let loop_bindings := 8
+
+let loop_loans    := 12
+
+let loop_start    := 16
+
+let loop_bind_log := 20
+
+let loop_exit_log := 24
+
+let loop_rows     := 28
 
 let check_loop :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
@@ -79,13 +91,13 @@ let check_loop :
         let row       := back + loop_rows;
         let _         := store_word e snapshot_bytes_slot after;
         let _         := store_word e loop_frame back;
-        let _         := store_word e (back + 4) subject;
-        let _         := store_word e (back + 8) end;
+        let _         := store_word e (back + loop_subject)  subject;
+        let _         := store_word e (back + loop_bindings) end;
         let log_base  := load_word e bind_log_count;
         let exit_base := load_word e exit_log_count;
-        let _         := store_word e (back + 16) (node_start b first);
-        let _         := store_word e (back + 20) log_base;
-        let _         := store_word e (back + 24) exit_base;
+        let _         := store_word e (back + loop_start) (node_start b first);
+        let _         := store_word e (back + loop_bind_log) log_base;
+        let _         := store_word e (back + loop_exit_log) exit_base;
         let _         := save_states e row from from end;
         let _         := merge_states e row from from end;
         let paths     :=
@@ -127,12 +139,12 @@ let check_next : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e back head expected -> (
     let input  := next_sibling b head;
     let from   := scope_floor e;
-    let end    := load_word e (back + 8);
+    let end    := load_word e (back + loop_bindings);
     let at     := node_start b head;
     let duty   := lay_aside e;
     let held   := open_given e;
     let base   := loan_count e;
-    let state  := load_word e (back + 4);
+    let state  := load_word e (back + loop_subject);
     let inner  := unwrapped b input;
     let target := resolve e state;
     let tuple  := match load_word e region_seen with
@@ -164,19 +176,20 @@ let check_next : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | _ -> (
         // Like failure, next ends the path before the normal scope checks.
         // Only names introduced since the header end on this edge.
-        let sent := (base, load_word e (back + 16), head);
-        let _    := leave_body b e sent end ty at;
-        let _    := end_value_of e base held_by_next ty;
-        let _    := end_duties e end at;
-        let _    := leave_inputs b e end 0 ty;
-        let _    := drop_stale e end (binding_count e);
-        let _    := drop_names e end (binding_count e) (current_scope e) at;
-        let _    := sweep_cleanups b e end (binding_count e) at;
-        let _    := send_loans e (load_word e (back + 12)) end;
-        let _    := mark_bind_log e (load_word e (back + 20)) back mutated_binding 0;
-        let _    := match load_word e region_seen with
+        let sent   := (base, load_word e (back + loop_start), head);
+        let _      := leave_body b e sent end ty at;
+        let _      := end_value_of e base held_by_next ty;
+        let _      := end_duties e end at;
+        let _      := leave_inputs b e end 0 ty;
+        let _      := drop_stale e end (binding_count e);
+        let _      := drop_names e end (binding_count e) (current_scope e) at;
+        let _      := sweep_cleanups b e end (binding_count e) at;
+        let _      := send_loans e (load_word e (back + loop_loans)) end;
+        let logged := load_word e (back + loop_bind_log);
+        let _      := mark_bind_log e logged back mutated_binding 0;
+        let _      := match load_word e region_seen with
           | 0 -> 0
-          | _ -> store_word e (back + 4) widened;
+          | _ -> store_word e (back + loop_subject) widened;
         let _ := merge_states e (back + loop_rows) from from end;
         store_word e elaborate_flow (load_word e elaborate_flow + 1)
       );
@@ -186,8 +199,8 @@ let check_next : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   )
 
 let no_dependent_parts : bytes -> u32 -> bool :=
-  | e product -> match true with
-    | _ when product = 0 -> true
+  | e product -> match product with
+    | 0 -> true
     | _ when opposite (elaborate_step e 0) -> false
     | _ when 0 < dependent_nat_param e (resolve e (type_first e product)) -> false
     | _ -> no_dependent_parts e (type_second e product)
@@ -299,12 +312,12 @@ let check_rounds :
     let _          := store_word e mutated_type     0;
     let _          := store_word e mutated_binding  0;
     let _          := store_word e mutated_overflow 0;
-    let _          := store_word e exit_log_count (load_word e (back + 24));
+    let _          := store_word e exit_log_count (load_word e (back + loop_exit_log));
     let _          := close_given e (0, 0);
     let _          := save_states e (row + width) from from end;
-    let _          := store_word e (back + 12) (loan_count e);
+    let _          := store_word e (back + loop_loans) (loan_count e);
     let paths := check_arms b e first subject result snapshot end held 0 0 unknown back;
-    let next  := load_word e (back + 4);
+    let next  := load_word e (back + loop_subject);
     let changed_type := load_word e mutated_type;
     let changed_bind := load_word e mutated_binding;
     let changed_over := load_word e mutated_overflow;
@@ -408,8 +421,8 @@ let join_loop_loans : bytes -> u32 -> u32 -> u32 -> bool -> bool :=
     )
 
 let same_header : bytes -> u32 -> u32 -> u32 -> bool :=
-  | e left right count -> match true with
-    | _ when count = 0 -> true
+  | e left right count -> match count with
+    | 0 -> true
     | _ when 0 < joined_state (get (e, left)) - get (e, right) -> false
     | _ when opposite (load_half e (saved_parts left) =
         load_half e (saved_parts right)) -> false
