@@ -1,0 +1,332 @@
+// Replay the raw path and content protocol against the workspace rules.
+let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, some),
+  result.(err, ok, result),
+  task.(async),
+  text.(str, string),
+)
+let env.std.(
+  fs,
+  host.(
+    argument, command, exit, failure, io_error, print_error, program, reason, success,
+    with_argument, with_environment, with_error_taken, with_input,
+  ),
+  process,
+  text.(repeat, replace),
+)
+
+let batch := (
+  input    : string,
+  expected : string,
+)
+
+let main : () -> exit / async, fs.read, io, process, alloc, fail oom :=
+  | () -> match argument 0 with
+    | none     -> failure 2
+    | some lyr -> match replay lyr "lines" (lines ()) with
+      | failure code -> failure code
+      | success -> match widths lyr with
+        | failure code -> failure code
+        | success      -> order lyr
+
+let replay : ref string -> str -> batch -> exit / async, io, process, alloc, fail oom :=
+  | lyr name cases -> (
+    let rule :=
+      run lyr name
+        |> with_error_taken
+        |> with_input cases.input;
+    match process.output rule with
+      | err why -> rejected (reason why)
+      | ok ended
+        when ended.status = 0 ∧ ended.error = "" ∧ ended.text = cases.expected ->
+          success
+      | ok ended when ended.status = 0 ∧ ended.error = "" ->
+        rejected "Unexpected response from ${name}"
+      | ok ended -> rejected "${name} failed (${ended.status}) ${ended.error}"
+  )
+
+// Use the machine interface at both command boundaries. The test driver
+// otherwise adds its own tool trace to the rule's diagnostics.
+let run : ref string -> str -> command / alloc, fail oom :=
+  | lyr name ->
+    program lyr
+      |> with_environment
+      |> with_argument "--ai"
+      |> with_argument "exec"
+      |> with_argument "--native"
+      |> with_argument ".x/lint/core/${name}.lyr"
+
+let rejected : string -> exit / io, alloc, fail oom :=
+  | message -> (
+    let _ := print_error "${message}\n";
+    failure 1
+  )
+
+let lines : () -> batch / alloc, fail oom :=
+  | () ->
+    empty ()
+      |> boundaries
+      |> limits
+      |> archives
+      |> exempt_names
+      |> exempt_tails
+      |> counted_names
+      |> counted_tails
+
+let empty : () -> batch :=
+  | () -> batch (input := "", expected := "")
+
+let finding := (
+  | clean
+  | warning
+  | blocking
+)
+
+let boundaries : batch -> batch / alloc, fail oom :=
+  | cases ->
+    cases
+      |> edge 0 "" clean
+      |> edge 664 "// note" clean
+      |> edge 664 "// note\n" clean
+      |> edge 665 "// note" clean
+      |> edge 665 "// note\n" clean
+      |> edge 666 "// note" warning
+      |> edge 666 "// note\n" warning
+      |> edge 666 "\n" warning
+      |> edge 666 " " warning
+      |> edge 666 "" clean
+
+let limits : batch -> batch / alloc, fail oom :=
+  | cases ->
+    cases
+      |> edge 999 "x" warning
+      |> edge 999 "x\n" warning
+      |> edge 1000 "x" blocking
+      |> edge 1000 "x\n" blocking
+      |> edge 1001 "x\n" blocking
+      |> edge 666 "((((x))))\n\n" warning
+
+let edge : u32 -> str -> finding -> batch -> batch / alloc, fail oom :=
+  | n suffix expected cases -> (
+    let lf   := repeat n "\n";
+    let crlf := repeat n "\r\n";
+    let tail := replace "\n" "\r\n" suffix;
+    cases
+      |> file "lines.lyr" "${lf}${suffix}" expected
+      |> file "lines.lyr" "${crlf}${tail}" expected
+  )
+
+// Only an exact path matches the archive, even after a very long near miss.
+let archives : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let path : string := "lyren/.x/book/language-design.html";
+    let extra := repeat 4096 "x";
+    let long  := repeat 667  "\n";
+    cases
+      |> file path long clean
+      |> file "${path}5" long warning
+      |> file "${path}${extra}" long warning
+      |> file path long clean
+  )
+
+let exempt_names : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let long := repeat 1001 "\n";
+    cases
+      |> file "README.md" long clean
+      |> file "a/README.md" long clean
+      |> file "a.files" long clean
+      |> file "a.txt" long clean
+      |> file "a.json" long clean
+      |> file "a.jsonl" long clean
+      |> file "a.csv" long clean
+      |> file "a.tsv" long clean
+  )
+
+let exempt_tails : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let deep := repeat 2048 "a/";
+    let wide := repeat 59   "x";
+    let long := repeat 1001 "\n";
+    cases
+      |> file "${deep}README.md" long clean
+      |> file "${wide}.jsonl" long clean
+      |> file "${wide}x.files" long clean
+  )
+
+let counted_names : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let long := repeat 1001 "\n";
+    cases
+      |> file "readme.md" long blocking
+      |> file "xREADME.md" long blocking
+      |> file "README.md.lyr" long blocking
+      |> file "table.json.lyr" long blocking
+      |> file "a.CSV" long blocking
+      |> file "README.md/a.md" long blocking
+      |> file "a.files/b.lyr" long blocking
+  )
+
+let counted_tails : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let deep := repeat 2048 "a/";
+    let wide := repeat 59   "x";
+    let long := repeat 1001 "\n";
+    cases
+      |> file "${deep}xREADME.md" long blocking
+      |> file "${wide}README.md" long blocking
+      |> file "${wide}.jsonx" long blocking
+  )
+
+let file : ref string -> ref string -> finding -> batch -> batch / alloc, fail oom :=
+  | name content expected cases -> sample name content (report expected) cases
+
+let sample :
+  ref string -> ref string -> ref string -> batch -> batch / alloc, fail oom :=
+  | name content expected cases ->
+    batch (
+      input    := "${cases.input}${name}\u{0}${content}\u{0}",
+      expected := "${cases.expected}${expected}\u{0}",
+    )
+
+let report : finding -> string / alloc, fail oom :=
+  | clean    -> ""
+  | warning  -> hint "?L7@667:1 File exceeds 666 physical lines"
+  | blocking -> hint "!L7@1001:1 File exceeds 1000 physical lines"
+
+let hint : str -> string / alloc, fail oom :=
+  | title -> (
+    let text := "Split the file by responsibility. Blank lines and comments count.";
+    "${title}\t${text}\n"
+  )
+
+let widths : ref string -> exit / async, fs.read, io, process, alloc, fail oom :=
+  | lyr ->
+    match (
+      fixture "width.input",
+      fixture "width-symbols.input",
+      fixture "width-symbols.expected",
+      fixture "width-markdown.input",
+      fixture "width-markdown.expected",
+    ) with
+      | (ok source, ok symbols, ok wide, ok blocks, ok marked) -> (
+        let cases :=
+          empty ()
+            |> sample "a.lyr" source (width_at 9)
+            |> sample "b.txt" source ""
+            |> sample "c.lyr" symbols wide
+            |> sample "d.md" blocks marked
+            |> padded_fences
+            |> wide_paths source blocks marked;
+        replay lyr "code_width" cases
+      )
+      | _ -> rejected "Cannot read the width fixtures"
+
+let fixture : str -> result string io_error / fs.read, alloc, fail oom :=
+  | name -> fs.read_to_string "tests/tooling/${name}"
+
+let width_at : u32 -> string / alloc, fail oom :=
+  | row -> (
+    let hint := "Break the expression at an argument boundary.";
+    "L8@${row}:89 Code exceeds 88 columns\t${hint}\n"
+  )
+
+// Spaces alone can end either block. With text after the spaces both
+// the marks and the padding count towards the byte column.
+let padded_fences : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let open := "~~~text\n~~~~   \r\n~~~lyren\n";
+    let pad  := repeat 85 " ";
+    let tail := repeat 89 "x";
+    sample "page.md" "${open}~~~${pad}x\n~~~  \n${tail}" (width_at 4) cases
+  )
+
+let wide_paths :
+  ref string -> ref string -> ref string -> batch -> batch / alloc, fail oom :=
+  | source blocks marked cases -> (
+    let path := repeat 2048 "p/";
+    cases
+      |> sample "${path}.lyr" source (width_at 9)
+      |> sample "${path}.md" blocks marked
+      |> sample "a" source ""
+  )
+
+let order : ref string -> exit / async, fs.read, io, process, alloc, fail oom :=
+  | lyr -> match (fixture "order.input", fixture "order.expected") with
+    | (ok source, ok findings) -> (
+      let cases :=
+        empty ()
+          |> selection source findings
+          |> deep_paths source findings
+          |> row_limits
+          |> many_files;
+      replay lyr "order" cases
+    )
+    | _                        -> rejected "Cannot read the order fixtures"
+
+// Repeat the first source to catch state carried over from skipped paths.
+let selection : ref string -> ref string -> batch -> batch / alloc, fail oom :=
+  | source findings cases ->
+    cases
+      |> sample "lyren/document/a.lyr" source findings
+      |> sample "lyren/document/a.md" source ""
+      |> sample "tests/compiler/program/a.lyr" source ""
+      |> sample "tests/compiler/program/replay.lyr" source findings
+      |> sample "lyren/document/a.lyr" source findings
+
+let deep_paths : ref string -> ref string -> batch -> batch / alloc, fail oom :=
+  | source findings cases -> (
+    let path := repeat 2048 "p/";
+    let base := "tests/compiler/program/";
+    cases
+      |> sample "${base}${path}a.lyr" source ""
+      |> sample "${base}replay.lyr/${path}a.lyr" source findings
+      |> sample "lyren/document/a.md" source ""
+  )
+
+// Each word in column one gets a row. The name of f must survive the list
+// and a second run after filling every slot and skipping oversized files.
+let row_limits : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let first := "let f := | n -> n\n\nlet many := [\n";
+    let items := repeat 5500 "0,\n";
+    let rows  := "${first}${items}]\n\nlet last := f 0\n";
+    let found := move 1 "last";
+    cases
+      |> sample "rows.lyr" rows found
+      |> row_capacity
+      |> sample "rows.lyr" rows found
+  )
+
+let row_capacity : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let rows := repeat 32767 "x\n";
+    let code := "let f := | x -> x\nlet g := f 0";
+    let pad  := repeat (65536 - str.len code) " ";
+    cases
+      |> sample "limit.lyr" "${rows}x" ""
+      |> sample "limit.lyr" "${rows}x\nx" ""
+      |> sample "limit.lyr" "${code}${pad}" ""
+  )
+
+// "flew" puts row three in slot 16,376. Without its own space the caller
+// above row one would read that three as the kind of a test. Repeating
+// the finding also catches a fresh message allocation for each report.
+let many_files : batch -> batch / alloc, fail oom :=
+  | cases -> (
+    let code : string := " f\nlet f := | x -> x\nlet g := f 0\nlet flew := 0\n";
+    let one     := sample "a.lyr" code (move 2 "g") (empty ());
+    let files   := repeat 1200 (string.view one.input);
+    let reports := repeat 1200 (string.view one.expected);
+    batch (input := "${cases.input}${files}", expected := "${cases.expected}${reports}")
+  )
+
+let move : u32 -> str -> string / alloc, fail oom :=
+  | row caller -> (
+    let title := "L9@${row}:1 Function above its first caller";
+    "${title}\tMove it below ${caller}, which calls it first.\n"
+  )

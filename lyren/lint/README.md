@@ -217,7 +217,7 @@ file. In particular, `table.json.lyr` and `README.md.lyr` count as source.
 | 667–1,000 | Warning at 667, column 1 | Pass |
 | 1,001 or more | Error at 1,001, column 1 | Fail |
 
-The [rule tests](../../.x/lint/core/check_lines.lyr) cover both thresholds,
+The [rule tests](../../.x/lint/core/check_rules.lyr) cover both thresholds,
 CRLF, an unterminated last line and exact name matching. The
 [built-in lint tests](../../tests/compiler/tooling/lines.lyr) check that
 other rules still report findings past the line limit. The
@@ -264,7 +264,7 @@ places in many of them. The [lessons](../compiler/examples/README.md) of the
 dependent dialect and the [models](../.x/spec/core.lyr) of the specification
 stay as well: each explains a name before it uses it.
 
-The [tooling suite](../../tests/compiler/tooling/layout.lyr) runs the rule on
+The [rule tests](../../.x/lint/core/check_rules.lyr) run the rule on
 [one file](../../tests/tooling/order.input) with each of these cases.
 
 ### Conditions and numbers in this repository

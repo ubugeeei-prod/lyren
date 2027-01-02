@@ -107,7 +107,6 @@ the signs as C0 does. Lyren has a reader of its own, in
 | `lyr fmt` | Shared reader. Keeps the form of the source, and writes blocks with [`--blocks`](../../../fmt/blocks.md) |
 | `lyr fmt`, `lyr check`, `lyr exec` and the editor for the full dialect | Lexer of lyren/syntax |
 | [`lyr lint`](../../../lint/README.md) | Shared reader |
-| Rules for [width](../../../../.x/lint/code_width.lyr) and [order](../../../../.x/lint/order.lyr) | Need no steps. A declaration starts at the margin |
 | [`lyr docs`](../../../docs/docs.lyr) | Needs no steps. Only a line at the margin ends a declaration |
 | [`lyr test`](../../../test/README.md) | Needs no steps. An `expect` stands on one line, and helpers pass through |
 | Hover, definitions and hints of the [editor](../../../lsp/README.md) for S0 | Need no steps. The rows come from `lyr types` |

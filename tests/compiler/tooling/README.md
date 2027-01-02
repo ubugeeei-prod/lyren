@@ -11,7 +11,8 @@ Use the [native Mac tools](../../../lyren/build/native_darwin.md#build-a-mac-pro
    `ld`. Also pass the same source to the [process binder](../native/README.md#build).
    Expect an LRP7 image with 33 imports. The full replay needs Linux x86-64.
    The plain Mac build leaves the host calls as traps.
-3. Build [the width rule](../../../.x/lint/code_width.lyr) separately.
+3. Run [the width rule](../../../.x/lint/core/code_width.lyr) with the workspace
+   driver using `"$lyr" exec --native .x/lint/core/code_width.lyr`.
    Feed `layout.lyr`, a zero byte and this directory's file of that name to it
    on stdin. Expect only a zero byte. In a scratch copy, append a line with 88
    spaces followed by `x`. Expect one L8 report at byte column 89 before the
@@ -19,4 +20,6 @@ Use the [native Mac tools](../../../lyren/build/native_darwin.md#build-a-mac-pro
 
 The [width fixtures](../../tooling/README.md) belong to
 [native/tooling.lyr](../native/tooling.lyr), except for `width-symbols` and
-`width-markdown`, on which layout.lyr runs the width rule.
+`width-markdown`, which the [workspace rule tests](../../../.x/lint/core/check_rules.lyr)
+pass to the width rule. These tests also run the [order fixture](../../tooling/order.input)
+and the large batches through the workspace driver on both Linux and macOS.

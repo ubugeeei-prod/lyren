@@ -12,19 +12,25 @@ l9_warn()  { printf 'L9@%s:1 Function above its first caller\tMove it below %s, 
 l9_warn0() { l9_warn "$1" "$2"; printf '\0'; }
 ```
 
+The [build request tests](../../lyren/build/tests/rules.lyr) run the
+[raw protocol checks](core/check_rules.lyr) against the three workspace rules.
+Each rule receives one batch. The checks compare every reply byte, including
+the NUL delimiters, and require an empty error stream and a successful exit.
+
+```bash
+"$lyr" --ai exec --native .x/lint/core/check_rules.lyr -- "$lyr"
+```
+
 ## Standalone line rule (`L7`)
 
 The [workspace rule](core/lines.lyr) reads up to 65,536 bytes at once
 and keeps the end of the file name, the archive match and the
 unfinished line count across reads. Copy the [path matcher](core/length.lyr)
-and [configuration](core/.config.lyr) beside it. The [build request tests](../../lyren/build/tests/rules.lyr)
-run a [batch of 57 files](core/check_lines.lyr) through this rule and compare
-its exact replies. The [compiler tests](../../tests/compiler/tooling/lines.lyr)
-check the built-in linter separately. Run the batch and the two checks of
-the path matcher with the workspace driver.
+and [configuration](core/.config.lyr) beside it. The batch covers 57 files.
+The [compiler tests](../../tests/compiler/tooling/lines.lyr) check built-in
+lint separately. Run the path matcher checks in both modes.
 
 ```bash
-"$lyr" exec --native .x/lint/core/check_lines.lyr -- "$lyr"
 "$lyr" exec --interpret .x/lint/core/check_length.lyr
 "$lyr" exec --native .x/lint/core/check_length.lyr
 ```
@@ -44,13 +50,14 @@ for i in {1..12000}; do printf 'x\0%sx\0' "$breaks"; done | "$lyr" exec --native
 
 ## Code width rule (`L8`)
 
-The workspace runs the [Full entry](core/code_width.lyr). It reads paths and
+The workspace runs the [width rule](core/code_width.lyr). It reads paths and
 bodies through [rule_io](core/rule_io.lyr) in 64 KiB chunks, keeping the
 lookahead across reads. Copy the configuration, coordinates, paths,
 rule_io and width modules from [core](core/) with the entry.
-The [C0 suite](../../tests/compiler/tooling/layout.lyr) still compiles the
-[S0 adapter](code_width.lyr). The [build requests](../../lyren/build/tests/requests.lyr)
-pass the same source and Markdown fixtures through the Full task.
+The [eight raw cases](core/check_rules.lyr) include the source, symbol and
+Markdown fixtures, padded fences, long paths and a skipped file. The
+[build requests](../../lyren/build/tests/requests.lyr) also test the
+width task with a Markdown fence beyond the first read.
 
 ### Raw prefix after a run of code bytes
 
@@ -124,7 +131,7 @@ for i in {1..1000}; do printf 'app.lyr\0%s%89s\r//last\0' "$comments" x; done \
 
 ### Markdown non-closing marks and long batches
 
-As in [markdown.lyr](../../lyren/fmt/markdown.lyr) and [layout.lyr](../../tests/compiler/tooling/layout.lyr), trailing text after fence marks + spaces preserves the original column (89 spaces then `~x` reports at column 90). [code_width.lyr](code_width.lyr) also avoids per-byte/per-tag allocation across long runs of spaces, fence marks (previously stopped at 58 files), 32,500-blank-line prose/code runs, 200 × 65,535-LF files + EOF-terminated final file (previously stopped at 131 files), and 39 files × 5,041 foreign `~~~other` blocks (previously stopped at 38 files):
+As in [markdown.lyr](../../lyren/fmt/markdown.lyr) and [the padded fence check](core/check_rules.lyr), trailing text after fence marks + spaces preserves the original column (89 spaces then `~x` reports at column 90). [code_width.lyr](core/code_width.lyr) also avoids per-byte/per-tag allocation across long runs of spaces, fence marks (previously stopped at 58 files), 32,500-blank-line prose/code runs, 200 × 65,535-LF files + EOF-terminated final file (previously stopped at 131 files), and 39 files × 5,041 foreign `~~~other` blocks (previously stopped at 38 files):
 
 ```bash
 printf -v marks '~%.0s' {1..89}; printf -v close '`%.0s' {1..89}
@@ -165,13 +172,13 @@ done
 
 ## Declaration order rule (`L9`)
 
-The workspace runs [order](core/order.lyr) in Full. Copy the configuration,
+The workspace runs [order](core/order.lyr). Copy the configuration,
 coordinates, edges, literals, paths, rule_io and tokens modules from
-[core](core/) with it. The [S0 entry](order.lyr) remains the C0 reference
-for the [tooling suite](../../tests/compiler/tooling/layout.lyr).
-Both use the [same path table](core/paths.lyr).
+[core](core/) with it. The [1,213 raw cases](core/check_rules.lyr) cover
+the [path table](core/paths.lyr), row capacity, oversized sources and
+1,200 consecutive findings.
 
-The Full entry reserves space for the largest source and initializes
+The rule reserves space for the largest source and initializes
 rows as needed. It reuses the storage across files. A failed row or slot
 operation stops the task. An oversized source instead drains to the
 next delimiter without exposing a partial declaration.
