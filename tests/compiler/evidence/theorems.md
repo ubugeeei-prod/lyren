@@ -143,6 +143,7 @@ must fail in its last line:
 | `reject/guillou_quisquater` | E38 at a root of v of the degree e from one answer, although modulo 55 the answer 6 to the commitment 27 and the challenge 1 passes with e = 3 and v = 8 and `6 ^ 3` leaves 51, not 8 (`not_alone`) |
 | `reject/isomorphism` | E38 at a relabelling of g onto h from one answer for h, although the line relabelled by the turn has the answer turn (`guessed`) and no relabelling takes the triangle onto the line (`not_isomorphic`) |
 | `reject/beaver` | E38 at the shares of `c + d * b + e * a` without `d * e` as shares of the product, although for three parties modulo 11 they share 0 in place of 3 (`short`) |
+| `reject/compiler` | E38 at the code with the operands in the other order as code that pushes the value, although 3 - 1 comes out as 1 - 3, which is 0 (`swapped_difference`, `swapped_wrong`) |
 | `reject/elgamal` | E38 at decryption for any g, although modulo 5 the power 1 of 2 is not 1 and the decryption of 1 is 2 |
 | `reject/dsa` | E38 at a signature of one hash that verifies each other hash, although modulo 23 with q = 11 the signature (5, 6) of 9 does not verify 8 |
 | `reject/paillier` | E38 at a product of two ciphertexts that encrypts the product of their messages, although with n = 3 the ciphertext of 1 is 4 and 4 * 4 leaves 7 modulo 9, the ciphertext of 2 |

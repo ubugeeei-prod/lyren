@@ -1,0 +1,430 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.std.(proof.numbers.(at_least), proof.path.(cong, symm, trans))
+let env.cases.(void)
+let env.sequence.(list, nil, cons)
+
+// A compiler from arithmetic expressions to the code of a stack machine is correct:
+// the code of e pushes the value of e and leaves the stack below as it was (McCarthy
+// and Painter, 1967). The machine runs in any algebra of the operations, so the same
+// proof shows that the code of e, run on expressions in place of numbers, builds e
+// again. So postfix code needs no parentheses, and no two expressions have the same
+// code. Folding the operations on two numbers keeps each value and gives shorter code,
+// and a compiler that puts the operands in the other order is wrong for differences.
+
+// Expressions: numbers, variables, sums, products and differences, cut off at 0.
+let {pub} expr : type 0 := (
+  | lit   nat
+  | var   nat
+  | plus  (expr, expr)
+  | times (expr, expr)
+  | minus (expr, expr)
+)
+
+// The instructions push a number, load a variable, or replace the two values on top by
+// their sum, product or difference.
+let {pub} instr : type 0 := (
+  | push nat
+  | load nat
+  | add
+  | mul
+  | sub
+)
+
+// n - 1, and 0 for 0.
+let {pub} pred : nat -> nat := elim (| (n : nat) -> nat) 0 (| (m r : nat) -> m)
+
+// x - y, and 0 if y is larger.
+let {pub} monus : nat -> nat -> nat :=
+  | x -> elim (| (y : nat) -> nat) x (| (m r : nat) -> pred r)
+
+// What the expressions mean: the values, the value of each number and variable, and
+// the three operations.
+let {pub} algebra : type 1 := (
+  value  : type 0,
+  number : nat -> value,
+  named  : nat -> value,
+  sum    : value -> value -> value,
+  prod   : value -> value -> value,
+  diff   : value -> value -> value,
+)
+
+let {pub} meaning : ∀ (a : algebra) -> expr -> a.value :=
+  | a ->
+    elim (| (e : expr) -> a.value) (
+      | (n : nat) -> a.number n
+    ) (| (x : nat) -> a.named x) (| (p : (expr, expr)) (u v : a.value) -> a.sum u v) (
+      | (p : (expr, expr)) (u v : a.value) -> a.prod u v
+    ) (| (p : (expr, expr)) (u v : a.value) -> a.diff u v)
+
+let {pub} stack : algebra -> type 0 :=
+  | a -> list a.value
+
+// The top two values y over x become f x y. A shorter stack stays as it is.
+let {pub} apply :
+  ∀ (a : algebra) -> (a.value -> a.value -> a.value) -> stack a -> stack a :=
+  | a f ->
+    elim (| (s : list a.value) -> list a.value) nil (
+      | (p : (a.value, list a.value)) (r : list a.value) ->
+        elim (| (t : list a.value) -> list a.value) (cons (p.0, nil)) (
+          | (q : (a.value, list a.value)) (u : list a.value) -> cons (f q.0 p.0, q.1)
+        ) p.1
+    )
+
+let {pub} step : ∀ (a : algebra) -> instr -> list a.value -> list a.value :=
+  | a ->
+    elim (| (i : instr) -> list a.value -> list a.value) (
+      | (n : nat) (s : list a.value) -> cons (a.number n, s)
+    ) (
+      | (x : nat) (s : list a.value) -> cons (a.named x, s)
+    ) (apply a a.sum) (apply a a.prod) (apply a a.diff)
+
+// Run the code c from the stack s.
+let {pub} run : ∀ (a : algebra) -> list instr -> list a.value -> list a.value :=
+  | a ->
+    elim (| (c : list instr) -> list a.value -> list a.value) (| s -> s) (
+      | (p : (instr, list instr)) (r : list a.value -> list a.value)
+        (s : list a.value) -> r (step a p.0 s)
+    )
+
+// The code of e in front of the code c: the code of the operands, then the operation.
+let {pub} emit : expr -> list instr -> list instr := elim (
+  | (e : expr) -> list instr -> list instr
+) (| (n : nat) (c : list instr) -> cons (push n, c)) (
+  | (x : nat) (c : list instr) -> cons (load x, c)
+) (
+  | (p : (expr, expr)) (f g : list instr -> list instr) (c : list instr) ->
+    f (g (cons (add, c)))
+) (
+  | (p : (expr, expr)) (f g : list instr -> list instr) (c : list instr) ->
+    f (g (cons (mul, c)))
+) (
+  | (p : (expr, expr)) (f g : list instr -> list instr) (c : list instr) ->
+    f (g (cons (sub, c)))
+)
+
+let {pub} compile : expr -> list instr :=
+  | e -> emit e nil
+
+// The code of e pushes its meaning, whatever comes after it.
+let {pub} pushes : algebra -> expr -> type 0 :=
+  | a e ->
+    ∀ (c : list instr) (s : list a.value) ->
+      run a (emit e c) s = run a c (cons (meaning a e, s))
+
+let {pub} emitted : ∀ (a : algebra) (e : expr) -> pushes a e := opaque
+  | a ->
+    elim (| (e : expr) -> pushes a e) (| n c s -> refl) (| x c s -> refl) (
+      | (p : (expr, expr)) (f : pushes a p.0) (g : pushes a p.1) (c : list instr)
+        (s : list a.value) ->
+          trans (f (emit p.1 (cons (add, c))) s) (
+            g (cons (add, c)) (cons (meaning a p.0, s))
+          )
+    ) (
+      | (p : (expr, expr)) (f : pushes a p.0) (g : pushes a p.1) (c : list instr)
+        (s : list a.value) ->
+          trans (f (emit p.1 (cons (mul, c))) s) (
+            g (cons (mul, c)) (cons (meaning a p.0, s))
+          )
+    ) (
+      | (p : (expr, expr)) (f : pushes a p.0) (g : pushes a p.1) (c : list instr)
+        (s : list a.value) ->
+          trans (f (emit p.1 (cons (sub, c))) s) (
+            g (cons (sub, c)) (cons (meaning a p.0, s))
+          )
+    )
+
+let {pub} compiled :
+  ∀ (a : algebra) (e : expr) (s : list a.value) ->
+    run a (compile e) s = cons (meaning a e, s) := opaque
+      | a e s -> emitted a e nil s
+
+// The numbers, with env for the values of the variables.
+let {pub} numbers : (nat -> nat) -> algebra :=
+  | env -> (
+    nat,
+    | n -> n,
+    env,
+    | x y -> x + y,
+    | x y -> x * y,
+    monus,
+  )
+
+let {pub} eval : (nat -> nat) -> expr -> nat :=
+  | env -> meaning (numbers env)
+
+let {pub} correct :
+  ∀ (env : nat -> nat) (e : expr) (s : list nat) ->
+    run (numbers env) (compile e) s = cons (eval env e, s) := opaque
+      | env e s -> compiled (numbers env) e s
+
+// The expressions themselves, where each operation builds the expression.
+let {pub} syntax : algebra := (
+  expr,
+  lit,
+  var,
+  | x y -> plus (x, y),
+  | x y -> times (x, y),
+  | x y -> minus (x, y),
+)
+
+let rebuilt : ∀ (e : expr) -> meaning syntax e = e := opaque elim (
+  | (e : expr) -> meaning syntax e = e
+) (| n -> refl) (| x -> refl) (
+  | (p : (expr, expr)) (f : meaning syntax p.0 = p.0)
+    (g : meaning syntax p.1 = p.1) -> (| i -> plus (f i, g i))
+) (
+  | (p : (expr, expr)) (f : meaning syntax p.0 = p.0)
+    (g : meaning syntax p.1 = p.1) -> (| i -> times (f i, g i))
+) (
+  | (p : (expr, expr)) (f : meaning syntax p.0 = p.0)
+    (g : meaning syntax p.1 = p.1) -> (| i -> minus (f i, g i))
+)
+
+// Run on expressions, the code of e leaves e alone on the stack.
+let {pub} decoded : ∀ (e : expr) -> run syntax (compile e) nil = cons (e, nil) := opaque
+  | e ->
+    trans (compiled syntax e nil) (cong (| (x : expr) -> cons (x, nil)) (rebuilt e))
+
+// The first member of l, and d for the empty list.
+let {pub} first : ∀ (v : type 0) -> v -> list v -> v :=
+  | v d -> elim (| (l : list v) -> v) d (| (p : (v, list v)) (r : v) -> p.0)
+
+// Postfix code needs no parentheses: the code of e tells e.
+let {pub} unique_code : ∀ (e d : expr) -> compile e = compile d -> e = d := opaque
+  | e d h ->
+    trans (symm (cong (first expr e) (decoded e))) (
+      trans (
+        cong (| (c : list instr) -> first expr e (run syntax c nil)) h
+      ) (cong (first expr e) (decoded d))
+    )
+
+// c followed by d.
+let {pub} append : list instr -> list instr -> list instr :=
+  | c d ->
+    elim (| (c : list instr) -> list instr) d (
+      | (p : (instr, list instr)) (r : list instr) -> cons (p.0, r)
+    ) c
+
+let append_assoc :
+  ∀ (b c d : list instr) -> append (append b c) d = append b (append c d) := opaque
+    | b c d ->
+      elim (| (b : list instr) -> append (append b c) d = append b (append c d)) refl (
+        | (p : (instr, list instr))
+          (r : append (append p.1 c) d = append p.1 (append c d)) ->
+            cong (| (l : list instr) -> cons (p.0, l)) r
+      ) b
+
+// Running c and then d runs d from where c stopped.
+let {pub} runs_after : algebra -> list instr -> list instr -> type 0 :=
+  | a c d -> ∀ (s : list a.value) -> run a (append c d) s = run a d (run a c s)
+
+let {pub} run_append : ∀ (a : algebra) (c d : list instr) -> runs_after a c d := opaque
+  | a c d ->
+    elim (| (c : list instr) -> runs_after a c d) (| s -> refl) (
+      | (p : (instr, list instr)) (r : runs_after a p.1 d) (s : list a.value) ->
+        r (step a p.0 s)
+    ) c
+
+// emit puts the code of e in front of c.
+let {pub} in_front : expr -> type 0 :=
+  | e -> ∀ (c : list instr) -> emit e c = append (compile e) c
+
+// The code of two operands and then one operation.
+let {pub} both : list instr -> list instr -> instr -> list instr :=
+  | x y o -> append x (append y (cons (o, nil)))
+
+// With an operation o behind it, the code of e is in front of c.
+let behind :
+  ∀ (e : expr) (o : instr) ->
+    in_front e ->
+    ∀ (c : list instr) -> emit e (cons (o, c)) = append (emit e (cons (o, nil))) c :=
+  opaque
+    | e o g c ->
+      trans (g (cons (o, c))) (
+        trans (symm (append_assoc (compile e) (cons (o, nil)) c)) (
+          cong (| (l : list instr) -> append l c) (symm (g (cons (o, nil))))
+        )
+      )
+
+let joined :
+  ∀ (p : (expr, expr)) (o : instr) ->
+    in_front p.0 -> in_front p.1 ->
+    ∀ (c : list instr) ->
+    emit p.0 (emit p.1 (cons (o, c)))
+      = append (emit p.0 (emit p.1 (cons (o, nil)))) c :=
+  opaque
+    | p o f g c ->
+      trans (cong (emit p.0) (behind p.1 o g c)) (
+        trans (f (append (emit p.1 (cons (o, nil))) c)) (
+          trans (symm (append_assoc (compile p.0) (emit p.1 (cons (o, nil))) c)) (
+            cong (| (l : list instr) -> append l c) (
+              symm (f (emit p.1 (cons (o, nil))))
+            )
+          )
+        )
+      )
+
+let {pub} emitted_in_front : ∀ (e : expr) -> in_front e := opaque elim (
+  | (e : expr) -> in_front e
+) (| n c -> refl) (| x c -> refl) (
+  | (p : (expr, expr)) (f : in_front p.0) (g : in_front p.1) -> joined p add f g
+) (| (p : (expr, expr)) (f : in_front p.0) (g : in_front p.1) -> joined p mul f g) (
+  | (p : (expr, expr)) (f : in_front p.0) (g : in_front p.1) -> joined p sub f g
+)
+
+// The code of a sum is the code of its operands and then add, as in a textbook.
+let {pub} textbook :
+  ∀ (p : (expr, expr)) -> compile (plus p) = both (compile p.0) (compile p.1) add :=
+  opaque
+    | p ->
+      trans (emitted_in_front p.0 (emit p.1 (cons (add, nil)))) (
+        cong (
+          | (l : list instr) -> append (compile p.0) l
+        ) (emitted_in_front p.1 (cons (add, nil)))
+      )
+
+// k x y, but the number f n m when x and y are the numbers n and m.
+let {pub} combine :
+  (expr -> expr -> expr) -> (nat -> nat -> nat) -> expr -> expr -> expr :=
+  | k f x y ->
+    elim (| (x : expr) -> expr) (
+      | (n : nat) ->
+        elim (| (y : expr) -> expr) (
+          | (m : nat) -> lit (f n m)
+        ) (| (z : nat) -> k x y) (| (q : (expr, expr)) (u v : expr) -> k x y) (
+          | (q : (expr, expr)) (u v : expr) -> k x y
+        ) (| (q : (expr, expr)) (u v : expr) -> k x y) y
+    ) (| (z : nat) -> k x y) (| (q : (expr, expr)) (u v : expr) -> k x y) (
+      | (q : (expr, expr)) (u v : expr) -> k x y
+    ) (| (q : (expr, expr)) (u v : expr) -> k x y) x
+
+// Each operation on two numbers, inside out, is replaced by its value.
+let {pub} fold : expr -> expr := elim (| (e : expr) -> expr) lit var (
+  | (p : (expr, expr)) (u v : expr) ->
+    combine (| x y -> plus (x, y)) (| n m -> n + m) u v
+) (
+  | (p : (expr, expr)) (u v : expr) ->
+    combine (| x y -> times (x, y)) (| n m -> n * m) u v
+) (| (p : (expr, expr)) (u v : expr) -> combine (| x y -> minus (x, y)) monus u v)
+
+// k x y and f mean the same, so combine changes no value.
+let combined :
+  ∀ (env : nat -> nat) (k : expr -> expr -> expr) (f : nat -> nat -> nat) ->
+    (∀ (x y : expr) -> eval env (k x y) = f (eval env x) (eval env y)) ->
+    ∀ (x y : expr) -> eval env (combine k f x y) = eval env (k x y) := opaque
+      | env k f h x y ->
+        elim (| (x : expr) -> eval env (combine k f x y) = eval env (k x y)) (
+          | (n : nat) ->
+            elim (
+              | (y : expr) -> eval env (combine k f (lit n) y) = eval env (k (lit n) y)
+            ) (
+              | m -> symm (h (lit n) (lit m))
+            ) (| z -> refl) (| q u v -> refl) (| q u v -> refl) (| q u v -> refl) y
+        ) (| z -> refl) (| q u v -> refl) (| q u v -> refl) (| q u v -> refl) x
+
+// f x y = f m n from x = m and y = n.
+let paired :
+  ∀ (f : nat -> nat -> nat) {x m : nat} ->
+    x = m -> ∀ {y n : nat} -> y = n -> f x y = f m n := opaque
+      | f h k -> (| i -> f (h i) (k i))
+
+let {pub} folded : ∀ (env : nat -> nat) (e : expr) -> eval env (fold e) = eval env e :=
+  opaque
+    | env ->
+      elim (
+        | (e : expr) -> eval env (fold e) = eval env e
+      ) (| n -> refl) (| x -> refl) (
+        | (p : (expr, expr)) (f : eval env (fold p.0) = eval env p.0)
+          (g : eval env (fold p.1) = eval env p.1) ->
+            trans (
+              combined env (
+                | x y -> plus (x, y)
+              ) (| n m -> n + m) (| x y -> refl) (fold p.0) (fold p.1)
+            ) (paired (| x y -> x + y) f g)
+      ) (
+        | (p : (expr, expr)) (f : eval env (fold p.0) = eval env p.0)
+          (g : eval env (fold p.1) = eval env p.1) ->
+            trans (
+              combined env (
+                | x y -> times (x, y)
+              ) (| n m -> n * m) (| x y -> refl) (fold p.0) (fold p.1)
+            ) (paired (| x y -> x * y) f g)
+      ) (
+        | (p : (expr, expr)) (f : eval env (fold p.0) = eval env p.0)
+          (g : eval env (fold p.1) = eval env p.1) ->
+            trans (
+              combined env (
+                | x y -> minus (x, y)
+              ) monus (| x y -> refl) (fold p.0) (fold p.1)
+            ) (paired monus f g)
+      )
+
+// The folded code gives the value of e.
+let {pub} optimized :
+  ∀ (env : nat -> nat) (e : expr) (s : list nat) ->
+    run (numbers env) (compile (fold e)) s = cons (eval env e, s) := opaque
+      | env e s ->
+        trans (correct env (fold e) s) (
+          cong (| (v : nat) -> cons (v, s)) (folded env e)
+        )
+
+// (2 + 3) * x - 1 with x = 4.
+let {pub} sample : expr := minus (times (plus (lit 2, lit 3), var 0), lit 1)
+
+let sample_code :
+  compile sample = cons (
+    push 2,
+    cons (
+      push 3,
+      cons (add, cons (load 0, cons (mul, cons (push 1, cons (sub, nil))))),
+    ),
+  ) :=
+  refl
+
+let sample_folded :
+  compile (fold sample)
+    = cons (push 5, cons (load 0, cons (mul, cons (push 1, cons (sub, nil))))) :=
+  refl
+
+let sample_run : run (numbers (| x -> 4)) (compile sample) nil = cons (19, nil) := refl
+
+let sample_decoded : run syntax (compile sample) nil = cons (sample, nil) := refl
+
+// The operands in the other order: the code of the right one first.
+let {pub} emit_swapped : expr -> list instr -> list instr := elim (
+  | (e : expr) -> list instr -> list instr
+) (| (n : nat) (c : list instr) -> cons (push n, c)) (
+  | (x : nat) (c : list instr) -> cons (load x, c)
+) (
+  | (p : (expr, expr)) (f g : list instr -> list instr) (c : list instr) ->
+    g (f (cons (add, c)))
+) (
+  | (p : (expr, expr)) (f g : list instr -> list instr) (c : list instr) ->
+    g (f (cons (mul, c)))
+) (
+  | (p : (expr, expr)) (f g : list instr -> list instr) (c : list instr) ->
+    g (f (cons (sub, c)))
+)
+
+// Sums and products come out right, but 3 - 1 comes out as 1 - 3, which is 0.
+let swapped_sum :
+  run (numbers (| x -> 0)) (emit_swapped (plus (lit 3, lit 1)) nil) nil
+    = cons (4, nil) :=
+  refl
+
+let swapped_difference :
+  run (numbers (| x -> 0)) (emit_swapped (minus (lit 3, lit 1)) nil) nil
+    = cons (0, nil) :=
+  refl
+
+let {pub} swapped_wrong :
+  (
+    ∀ (env : nat -> nat) (e : expr) (s : list nat) ->
+      run (numbers env) (emit_swapped e nil) s = cons (eval env e, s)
+  ) ->
+    void := opaque
+      | h -> at_least (cong (first nat 0) (h (| x -> 0) (minus (lit 3, lit 1)) nil))
