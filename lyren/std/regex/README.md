@@ -121,6 +121,10 @@ A `hit` has the offset `from` at which a match starts and the offset `to` behind
 A `\` in front of any other character below 128 but a letter or digit stands for that
 character, as in `\ ` and `\_`.
 
+An omitted upper count leaves the repetition unbounded. On `aaab`, `a{0,}b` matches
+the whole text and `a{0,0}b` matches only the final `b`. In the syntax tree,
+`repetition` takes `none` for an omitted upper count and `some 0` for zero.
+
 These are forms of the package `regexp` of Go with the same answers, also for the groups.
 Go reads some more, which are a `problem` here: numbers of base 8, `\p{Greek}`,
 `[[:^alpha:]]`, `[[:word:]]`, `(?U)` and `\Q` to `\E`, for which there is `escape`. The
@@ -297,7 +301,7 @@ what is hard to say in a row:
 | Test | What it asks |
 | --- | --- |
 | [spec](spec.lyr) | Each function of the module, and how often a loop over all matches reads the text |
-| [forms_spec](forms_spec.lyr), [ways_spec](ways_spec.lyr) | 229 expressions with all matches of a text and all groups: what a form stands for, and which way wins |
+| [forms_spec](forms_spec.lyr), [ways_spec](ways_spec.lyr) | 232 expressions with all matches of a text and all groups: what a form stands for, and which way wins |
 | [wrong_spec](wrong_spec.lyr) | What is wrong with a text that is no expression, and where |
 | [draws](../../../tests/stdlib/regex/draws.lyr), [draws_back](../../../tests/stdlib/regex/draws_back.lyr) | 1,200 drawn expressions with three texts each. Both engines find what Go finds, with groups, parts and replacements |
 | [looks](../../../tests/stdlib/regex/looks.lyr) | Looks and references, with the answers of Perl |
