@@ -101,8 +101,9 @@ Opening the page never runs a code block.
 
 The [Markdown library](markdown.lyr) renders the bilingual articles in
 [site/guide](../../../site/guide/). Build the [filter](markdown_main.lyr) with
-`lyr build //std/doc:markdown_main`. Run `lyr test //std/doc:markdown_spec` for
-the [examples and refusal cases](markdown_spec.lyr). A bootstrap build can
+`lyr build //std/doc:markdown_main`. The `std#markdown` task in `check` runs
+the [examples and refusal cases](markdown_spec.lyr). To run them alone,
+use `lyr test //std/doc:markdown_spec`. A bootstrap build can
 join the filter with `bash .x/join.sh --raw lyren/std/doc/markdown_main.lyr`
 and compile that single unit with C0.
 

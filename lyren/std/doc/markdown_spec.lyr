@@ -1,6 +1,6 @@
 let env.core.bool.(true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get, size)
+let env.s0.mem.(alloc, bytes, get, put, size)
 let env.package.doc.markdown.(render_markdown)
 
 let fence_html := "<pre><code class=\"language-a\">c</code></pre>\n"
@@ -8,7 +8,11 @@ let fence_html := "<pre><code class=\"language-a\">c</code></pre>\n"
 let hint_html :=
   "<details class=\"hint\"><summary><span>&lt;A&gt;</span></summary><p>B &amp; C</p></details>\n"
 
-let table_text := "| A | B |\n| --- | --- |\n| `a\\|b\\c` | *c* |\n"
+let play_html := "<button type=\"button\" data-play=\"sum-2\">Try &amp; see</button>\n"
+
+let answer_html := "<details><summary>Why?</summary><p>It works.</p></details>\n"
+
+let table_text  := "| A | B |\n| --- | --- |\n| `a\\|b\\c` | *c* |\n"
 
 let table_html :=
   "<table>\n<thead>\n<tr><th scope=\"col\">A</th><th scope=\"col\">B</th></tr>\n</thead>\n<tbody>\n<tr><td><code>a|b\\c</code></td><td><em>c</em></td></tr>\n</tbody>\n</table>\n"
@@ -21,7 +25,7 @@ let bar_html :=
 
 let rendered : bytes -> bytes -> u32 :=
   | source want -> (
-    let out := alloc 4096;
+    let out := alloc (size want);
     let n   := render_markdown source out;
     match n with
       | _ when n = size want -> same out want 0
@@ -40,6 +44,24 @@ let length : bytes -> u32 :=
 let short : bytes -> u32 :=
   | source -> render_markdown source (alloc 5)
 
+// Keep the output small on both sides of the input limit. A page of blank
+// lines followed by one letter must produce a single paragraph.
+let input_limit := 32 * 1024
+
+let page : u32 -> bytes :=
+  | n -> blank_lines (alloc n) 0
+
+let blank_lines : bytes -> u32 -> bytes :=
+  | data i -> match i + 1 with
+    | end when end = size data -> (
+      let _ := put (data, i, get ("A", 0));
+      data
+    )
+    | next -> (
+      let _ := put (data, i, get ("\n", 0));
+      blank_lines data next
+    )
+
 env.test (
   let env.test.(expect, to_be);
 
@@ -47,6 +69,22 @@ env.test (
     | expect (rendered "# A\n\nHi" "<h1>A</h1>\n<p class=\"lede\">Hi</p>\n") to_be 1
     | expect (rendered "## B {#b}" "<h2 id=\"b\">B</h2>\n") to_be 1
     | expect (rendered "a\nb" "<p>a b</p>\n") to_be 1
+
+  | it "keeps heading levels and validates subheading IDs"
+    | expect (rendered "###### C" "<h6>C</h6>\n") to_be 1
+    | expect (rendered "## A\nB" "<h2>A</h2>\n<p>B</p>\n") to_be 1
+    | expect (length "# \t")        to_be 0
+    | expect (length "##  {#a}")    to_be 0
+    | expect (length "## A {#}")    to_be 0
+    | expect (length "## A {#1a}")  to_be 0
+    | expect (length "## A {#a.b}") to_be 0
+    | expect (length "## A {#ab")   to_be 0
+
+  | it "escapes text inside emphasis and takes quoted punctuation literally"
+    | expect (rendered "**<&**" "<p><strong>&lt;&amp;</strong></p>\n") to_be 1
+    | expect (rendered "\\*plain\\*" "<p>*plain*</p>\n") to_be 1
+    | expect (rendered "*A&B*" "<p><em>A&amp;B</em></p>\n") to_be 1
+    | expect (rendered "A * B" "<p>A * B</p>\n") to_be 1
 
   | it "escapes text and fenced code"
     | expect (rendered "<em>&"         "<p>&lt;em&gt;&amp;</p>\n")       to_be 1
@@ -83,6 +121,14 @@ env.test (
     | expect (length ":::hint Q\n[text](javascript:alert)\n:::") to_be 0
     | expect (short ":::hint Q\nText\n:::") to_be 0
 
+  | it "renders only named examples and known directive forms"
+    | expect (rendered ":::play sum-2\nTry & see\n:::"  play_html)   to_be 1
+    | expect (rendered ":::answer Why?\nIt works.\n:::" answer_html) to_be 1
+    | expect (rendered ":::sources\nA\n:::" "<p class=\"sources\">A</p>\n") to_be 1
+    | expect (length ":::play A\nRun\n:::") to_be 0
+    | expect (length ":::play \nRun\n:::")  to_be 0
+    | expect (length ":::other\nText\n:::") to_be 0
+
   | it "accepts a local link and refuses unsafe destinations"
     | expect (rendered "[A](/a)" "<p><a href=\"/a\">A</a></p>\n") to_be 1
     | expect (length "[A](javascript:alert)") to_be 0
@@ -90,10 +136,47 @@ env.test (
     | expect (length "[A](/\\example.org)")   to_be 0
     | expect (length "[A](/a\"b)") to_be 0
 
+  | it "keeps fragments and escapes link text and destinations"
+    | expect (rendered "[A]"  "<p>[A]</p>\n")  to_be 1
+    | expect (rendered "[A]x" "<p>[A]x</p>\n") to_be 1
+    | expect (rendered "[A](/a)!" "<p><a href=\"/a\">A</a>!</p>\n") to_be 1
+    | expect (length "[](/a)") to_be 0
+    | expect (length "[A](/a") to_be 0
+    | expect (rendered "[A](#b)" "<p><a href=\"#b\">A</a></p>\n") to_be 1
+    | expect (rendered "[B](https://x)" "<p><a href=\"https://x\">B</a></p>\n") to_be 1
+    | expect (rendered "[&](/?a&b)" "<p><a href=\"/?a&amp;b\">&amp;</a></p>\n") to_be 1
+    | expect (rendered "[!](/!)" "<p><a href=\"/!\">!</a></p>\n") to_be 1
+    | expect (length "[A]()") to_be 0
+    | expect (length "[A](https://)") to_be 0
+    | expect (length "[A](https:///b)") to_be 0
+    | expect (length "[A](/a b)")       to_be 0
+    | expect (length "[A](/a'b)")       to_be 0
+    | expect (length "[A](/a<b)")       to_be 0
+    | expect (length "[A](/a>b)")       to_be 0
+
   | it "refuses malformed input and a short destination"
     | expect (length "bad\xFF") to_be 0
     | expect (length "# A\n\n```lyren\ntest")  to_be 0
     | expect (length ":::answer Why?\nNo end") to_be 0
     | expect (length "## Unsafe {#x\"}")       to_be 0
     | expect (short "hello") to_be 0
+
+  | it "distinguishes decimal text, list markers and quotations"
+    | expect (rendered "1.2" "<p>1.2</p>\n") to_be 1
+    | expect (rendered "9. A\n10. B" "<ol>\n<li>A</li>\n<li>B</li>\n</ol>\n") to_be 1
+    | expect (rendered "* A\n- B"    "<ul>\n<li>A</li>\n<li>B</li>\n</ul>\n") to_be 1
+    | expect (rendered "> A & B" "<blockquote><p>A &amp; B</p></blockquote>\n") to_be 1
+
+  | it "allows tabs and line feeds but rejects other ASCII controls"
+    | expect (rendered "a\n \t \nb" "<p>a</p>\n<p>b</p>\n") to_be 1
+    | expect (length "\x00b")   to_be 0
+    | expect (length "\t\x1Fb") to_be 0
+    | expect (length "a\x00b")  to_be 0
+    | expect (length "a\x0Db")  to_be 0
+    | expect (length "a\x1Fb")  to_be 0
+    | expect (length "a\x7Fb")  to_be 0
+
+  | it "accepts exactly 32 KiB and refuses one byte more"
+    | expect (rendered (page input_limit) "<p>A</p>\n") to_be 1
+    | expect (length (page (input_limit + 1))) to_be 0
 )
