@@ -1,0 +1,294 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.divisors.(times)
+let env.residues.(near, near_self)
+
+// Secure aggregation of Bonawitz, Ivanov, Kreuter, Marcedone, McMahan, Patel, Ramage,
+// Segal and Seth (2017), with which federated learning sums the updates of many phones
+// and the server sees only the sum. The numbers are taken modulo n + 1. Each pair of
+// users agrees on masks by a key exchange: s i j is the mask that user i adds and user
+// j takes away. So the masks cancel in the sum of all masked inputs, and the server
+// learns nothing else from them. If a user drops out, the others give the server its
+// masks, and a self mask b i keeps the input of a user who only seems to have dropped.
+
+// The sum of f i for all i below m.
+let {pub} sum : nat -> (nat -> nat) -> nat :=
+  | m f -> elim (| (m : nat) -> nat) 0 (| (m r : nat) -> r + f m) m
+
+let sum_add :
+  ∀ (f g : nat -> nat) (m : nat) ->
+    sum m (| (i : nat) -> f i + g i) = sum m f + sum m g := opaque
+      | f g ->
+        elim (
+          | (m : nat) -> sum m (| (i : nat) -> f i + g i) = sum m f + sum m g
+        ) refl (| m r -> omega (r))
+
+let sum_scale :
+  ∀ (c : nat) (f : nat -> nat) (m : nat) ->
+    sum m (| (i : nat) -> c * f i) = c * sum m f := opaque
+      | c f ->
+        elim (
+          | (m : nat) -> sum m (| (i : nat) -> c * f i) = c * sum m f
+        ) refl (| m r -> omega (r))
+
+let sum_zero : ∀ (m : nat) -> sum m (| (i : nat) -> 0) = 0 := opaque
+  | m -> elim (| (m : nat) -> sum m (| (i : nat) -> 0) = 0) refl (| m r -> r) m
+
+// Finset.sum_comm: a double sum by rows is the double sum by columns.
+let sum_swap :
+  ∀ (k : nat) (g : nat -> nat -> nat) (m : nat) ->
+    sum m (| (i : nat) -> sum k (| (j : nat) -> g i j))
+      = sum k (| (j : nat) -> sum m (| (i : nat) -> g i j)) :=
+  opaque
+    | k g ->
+      elim (
+        | (m : nat) ->
+          sum m (| (i : nat) -> sum k (| (j : nat) -> g i j))
+            = sum k (| (j : nat) -> sum m (| (i : nat) -> g i j))
+      ) (omega (sum_zero k)) (
+        | m r ->
+          omega (
+            r,
+            sum_add (
+              | (j : nat) -> sum m (| (i : nat) -> g i j)
+            ) (| (j : nat) -> g m j) k,
+          )
+      )
+
+// Numbers that agree one by one have sums that agree.
+let near_sum :
+  ∀ (n m : nat) (f g : nat -> nat) ->
+    (∀ (i : nat) -> i < m -> near n (f i) (g i)) -> near n (sum m f) (sum m g) := opaque
+      | n m f g ->
+        elim (
+          | (m : nat) ->
+            (∀ (i : nat) -> i < m -> near n (f i) (g i)) -> near n (sum m f) (sum m g)
+        ) (| h -> near_self n 0) (
+          | m r h -> (
+            (r (| i l -> h i (omega))).0 + (h m (omega)).0,
+            (r (| i l -> h i (omega))).1.0 + (h m (omega)).1.0,
+            omega ((r (| i l -> h i (omega))).1.1, (h m (omega)).1.1),
+          )
+        ) m
+
+// What user i sends among the users below m: its input, the masks it adds and the
+// masks it takes away, which is adding n times each.
+let {pub} mask : nat -> nat -> (nat -> nat -> nat) -> (nat -> nat) -> nat -> nat :=
+  | n m s x i -> x i + sum m (| (j : nat) -> s i j) + n * sum m (| (j : nat) -> s j i)
+
+// y holds the masked inputs of the users below m.
+let {pub} masked :
+  nat -> nat -> (nat -> nat -> nat) -> (nat -> nat) -> (nat -> nat) -> type 0 :=
+  | n m s x y ->
+    ∀ (i : nat) ->
+      i < m ->
+      near n (y i + sum m (| (j : nat) -> s j i)) (x i + sum m (| (j : nat) -> s i j))
+
+let {pub} sent :
+  ∀ (n m : nat) (s : nat -> nat -> nat) (x : nat -> nat) ->
+    masked n m s x (mask n m s x) := opaque
+      | n m s x i l -> (0, sum m (| (j : nat) -> s j i), omega)
+
+let rearranged :
+  ∀ (n a b c d e f : nat) ->
+    near n e f -> e = a + c -> f = b + d -> c = d -> near n a b := opaque
+      | n a b c d e f h p q r -> (h.0, h.1.0, omega (h.1.1, p, q, r))
+
+// The masks cancel: the sum of the masked inputs is the sum of the inputs.
+let {pub} aggregated :
+  ∀ (n m : nat) (s : nat -> nat -> nat) (x y : nat -> nat) ->
+    masked n m s x y -> near n (sum m y) (sum m x) := opaque
+      | n m s x y h ->
+        rearranged n (sum m y) (sum m x) (
+          sum m (| (i : nat) -> sum m (| (j : nat) -> s j i))
+        ) (sum m (| (i : nat) -> sum m (| (j : nat) -> s i j))) (
+          sum m (| (i : nat) -> y i + sum m (| (j : nat) -> s j i))
+        ) (sum m (| (i : nat) -> x i + sum m (| (j : nat) -> s i j))) (
+          near_sum n m (| (i : nat) -> y i + sum m (| (j : nat) -> s j i)) (
+            | (i : nat) -> x i + sum m (| (j : nat) -> s i j)
+          ) h
+        ) (sum_add y (| (i : nat) -> sum m (| (j : nat) -> s j i)) m) (
+          sum_add x (| (i : nat) -> sum m (| (j : nat) -> s i j)) m
+        ) (sum_swap m (| (i j : nat) -> s j i) m)
+
+// If user m drops out after the masks are agreed, the sum of the others is off by the
+// masks they share with m. The others give these masks, and the server corrects it.
+let {pub} corrected : nat -> nat -> (nat -> nat -> nat) -> (nat -> nat) -> nat :=
+  | n m s y -> sum m y + sum m (| (i : nat) -> s m i) + n * sum m (| (i : nat) -> s i m)
+
+let shifted :
+  ∀ (n a b c d u w e f : nat) ->
+    near n e f -> e = a + c + u -> f = b + d + w -> c = d -> near n (a + u + n * w) b :=
+  opaque
+    | n a b c d u w e f h p q r -> (h.0, h.1.0 + w, omega (h.1.1, p, q, r))
+
+let {pub} recovered :
+  ∀ (n m : nat) (s : nat -> nat -> nat) (x y : nat -> nat) ->
+    masked n (m + 1) s x y -> near n (corrected n m s y) (sum m x) := opaque
+      | n m s x y h ->
+        shifted n (sum m y) (sum m x) (
+          sum m (| (i : nat) -> sum m (| (j : nat) -> s j i))
+        ) (
+          sum m (| (i : nat) -> sum m (| (j : nat) -> s i j))
+        ) (sum m (| (i : nat) -> s m i)) (sum m (| (i : nat) -> s i m)) (
+          sum m (| (i : nat) -> y i + (sum m (| (j : nat) -> s j i) + s m i))
+        ) (sum m (| (i : nat) -> x i + (sum m (| (j : nat) -> s i j) + s i m))) (
+          near_sum n m (| (i : nat) -> y i + (sum m (| (j : nat) -> s j i) + s m i)) (
+            | (i : nat) -> x i + (sum m (| (j : nat) -> s i j) + s i m)
+          ) (| i l -> h i (omega))
+        ) (
+          omega (
+            sum_add y (| (i : nat) -> sum m (| (j : nat) -> s j i) + s m i) m,
+            sum_add (
+              | (i : nat) -> sum m (| (j : nat) -> s j i)
+            ) (| (i : nat) -> s m i) m,
+          )
+        ) (
+          omega (
+            sum_add x (| (i : nat) -> sum m (| (j : nat) -> s i j) + s i m) m,
+            sum_add (
+              | (i : nat) -> sum m (| (j : nat) -> s i j)
+            ) (| (i : nat) -> s i m) m,
+          )
+        ) (sum_swap m (| (i j : nat) -> s j i) m)
+
+let taken : ∀ (n a b c d : nat) -> near n a d -> d = b + c -> near n (a + n * c) b :=
+  opaque
+    | n a b c d w e -> (w.0, w.1.0 + c, omega (w.1.1, e))
+
+// A server that only claims that user k dropped out gets its masks from the others. If
+// the masked input of k then comes, the server takes the masks away and reads it.
+let {pub} exposed :
+  ∀ (n m : nat) (s : nat -> nat -> nat) (x y : nat -> nat) (k : nat) ->
+    k < m -> masked n m s x y ->
+    near n (
+      y k + sum m (| (j : nat) -> s j k) + n * sum m (| (j : nat) -> s k j)
+    ) (x k) :=
+  opaque
+    | n m s x y k l h ->
+      taken n (
+        y k + sum m (| (j : nat) -> s j k)
+      ) (x k) (sum m (| (j : nat) -> s k j)) (
+        x k + sum m (| (j : nat) -> s k j)
+      ) (h k l) refl
+
+// So each user masks x i + b i with a self mask b i. For each user the others give
+// either its self mask, if its input came, or its masks with the others, never both.
+// The server takes the self masks away from the sum.
+let {pub} unmasked :
+  ∀ (n m : nat) (s : nat -> nat -> nat) (x b y : nat -> nat) ->
+    masked n m s (| (i : nat) -> x i + b i) y ->
+    near n (sum m y + n * sum m b) (sum m x) := opaque
+      | n m s x b y h ->
+        taken n (sum m y) (sum m x) (sum m b) (sum m (| (i : nat) -> x i + b i)) (
+          aggregated n m s (| (i : nat) -> x i + b i) y h
+        ) (sum_add x b m)
+
+// What the masks of a user who seemed to drop out reveal is x + b, a one-time pad: each
+// input z with the self mask b + x + n * z gives it too.
+let {pub} padded : ∀ (n x b z : nat) -> near n (x + b) (z + (b + x + n * z)) := opaque
+  | n x b z -> (z, 0, omega)
+
+// d at 0 and 0 elsewhere.
+let {pub} at_zero : nat -> nat -> nat :=
+  | d j -> elim (| (j : nat) -> nat) d (| (j r : nat) -> 0) j
+
+let zero_sum : ∀ (d m : nat) -> sum (m + 1) (| (j : nat) -> at_zero d j) = d := opaque
+  | d m ->
+    elim (
+      | (m : nat) -> sum (m + 1) (| (j : nat) -> at_zero d j) = d
+    ) (omega) (| m r -> omega (r)) m
+
+// The masks with which the messages for the inputs x carry the inputs z: each user i
+// moves x i - z i into its mask for user 0.
+let {pub} moved :
+  nat -> (nat -> nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> nat -> nat :=
+  | n s x z i j -> s i j + at_zero (x i + n * z i) j
+
+// The messages depend on the inputs only by their sum: whatever the server sees for x
+// it sees as well for each z with the same sum, under other masks. The masks of a pair
+// are random, and moving them by a fixed number keeps them so.
+let {pub} simulated :
+  ∀ (n m : nat) (s : nat -> nat -> nat) (x z y : nat -> nat) ->
+    near n (sum (m + 1) x) (sum (m + 1) z) -> masked n (m + 1) s x y ->
+    masked n (m + 1) (moved n s x z) z y := opaque
+      | n m s x z y e h ->
+        elim (
+          | (i : nat) ->
+            i < m + 1 ->
+              near n (y i + sum (m + 1) (| (j : nat) -> moved n s x z j i)) (
+                z i + sum (m + 1) (| (j : nat) -> moved n s x z i j)
+              )
+        ) (
+          | l -> (
+            (h 0 l).0 + e.0 + z 0,
+            (h 0 l).1.0 + e.1.0 + sum (m + 1) z,
+            omega (
+              (h 0 l).1.1,
+              e.1.1,
+              sum_add (| (j : nat) -> s j 0) (| (j : nat) -> x j + n * z j) (m + 1),
+              sum_add x (| (j : nat) -> n * z j) (m + 1),
+              sum_scale n z (m + 1),
+              sum_add (| (j : nat) -> s 0 j) (
+                | (j : nat) -> at_zero (x 0 + n * z 0) j
+              ) (m + 1),
+              zero_sum (x 0 + n * z 0) m,
+            ),
+          )
+        ) (
+          | k r l -> (
+            (h (k + 1) l).0 + z (k + 1),
+            (h (k + 1) l).1.0,
+            omega (
+              (h (k + 1) l).1.1,
+              sum_add (| (j : nat) -> s j (k + 1)) (
+                | (j : nat) -> at_zero (x j + n * z j) (k + 1)
+              ) (m + 1),
+              sum_zero (m + 1),
+              sum_add (| (j : nat) -> s (k + 1) j) (
+                | (j : nat) -> at_zero (x (k + 1) + n * z (k + 1)) j
+              ) (m + 1),
+              zero_sum (x (k + 1) + n * z (k + 1)) m,
+            ),
+          )
+        )
+
+// Three users modulo 11 with the inputs 3, 4 and 5.
+let {pub} pairs : nat -> nat -> nat :=
+  | i j -> 7 * i + 2 * j + 3
+
+let {pub} inputs : nat -> nat :=
+  | i -> i + 3
+
+let {pub} others : nat -> nat :=
+  | i -> 3 * i + 1
+
+// The masked inputs add up to 12. Without user 2 they give 3 in place of 7, and with
+// its masks 7. Its late input gives 5. The inputs 1, 4 and 7 have the same sum and give
+// the same messages under other masks.
+let {pub} three :
+  (
+    near 10 (sum 3 (mask 10 3 pairs inputs)) 12,
+    near 10 (sum 2 (mask 10 3 pairs inputs)) 7 -> 1 ≤ 0,
+    near 10 (corrected 10 2 pairs (mask 10 3 pairs inputs)) 7,
+    near 10 (
+      mask 10 3 pairs inputs 2
+        + sum 3 (| (j : nat) -> pairs j 2)
+        + 10 * sum 3 (| (j : nat) -> pairs 2 j)
+    ) 5,
+    masked 10 3 (moved 10 pairs inputs others) others (mask 10 3 pairs inputs),
+  ) :=
+  (
+    aggregated 10 3 pairs inputs (mask 10 3 pairs inputs) (sent 10 3 pairs inputs),
+    | w -> omega w.1.1,
+    recovered 10 2 pairs inputs (mask 10 3 pairs inputs) (sent 10 3 pairs inputs),
+    exposed 10 3 pairs inputs (mask 10 3 pairs inputs) 2 (omega) (
+      sent 10 3 pairs inputs
+    ),
+    simulated 10 2 pairs inputs others (mask 10 3 pairs inputs) (near_self 10 12) (
+      sent 10 3 pairs inputs
+    ),
+  )
