@@ -83,8 +83,9 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
    `lyren/std` and derivative tests for Coda graph and gradient changes.
    Changes to a native runner or a standalone joiner also check the
    ordinary binder limits locally. Check the reported skips for missing
-   Wasm host tools. Apple silicon checks selected memory layouts (suite 72)
-   and round-trips changed Coda graph modules and examples (suite 86).
+   Wasm host tools. On Apple silicon, selected checks include root task
+   names and plans (suite 9), memory layouts (suite 72) and round trips
+   for changed Coda graph modules and examples (suite 86).
    Linux checks on a Mac require an explicit `--linux`.
    Publish a topic branch and use Rebase and merge.
    Fix any regression you introduce on main first. Inspect

@@ -176,6 +176,10 @@ The separate browser and processor jobs are outside this check.
 On Linux x86-64 use the [native prerequisites](../../tests/compiler/native/README.md#build).
 On Apple silicon the default builds on the Mac and runs the selected
 [Darwin suites](../../tests/compiler/darwin/README.md) and CLI parts locally.
+When suite 9 is selected, the booted driver lists the root tasks and
+previews the `check` and `precheck` plans. Precheck compares all three
+outputs with the [same fixtures](../../tests/compiler/workspace/data)
+as the Linux runner and shows a diff for the first mismatch.
 When the plan includes [suite 72](../../tests/compiler/places/README.md),
 the Mac builds the same reader as Linux and checks for overlapping memory
 locations in the joined sources before the Darwin replays.
