@@ -423,8 +423,8 @@ skipping `{pub}` imports, locals, and syntax-error files; `--dependent` adds `el
 to find files that need edits, then `lyr fix --write FILE` to add the
 [imports](../cli/import_lines.lyr). See the
 [transcript](../../tests/tooling/repairs/transcript.txt) for the exit codes.
-The [editor](../lsp/README.md#imports) reports `N42` when the driver checks a
-unit with imported files. A local buffer can still pass without the import.
+The [editor](../lsp/README.md#imports) also reports `N42` in local documents,
+including those with no imports.
 
 Inspection commands (none execute the unit):
 - `lyr expand FILE...`: prints last file with macros, operators, and `derive` [expanded](../elaborate/expansions.md).

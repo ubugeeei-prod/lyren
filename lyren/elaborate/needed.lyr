@@ -9,27 +9,30 @@
 // since every call of core_row takes memory. Then come the kind of file that was asked
 // for and whether the module declares a word itself. Only one of env.core can do that, and
 // such a module gives words and imports none. Three words keep the position of
-// the scan for the boundary between modules.
+// the scan for the boundary between modules. The last word selects diagnostic
+// rows instead of the paths and insertion points used by fix.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
 let env.s0.mem.(bytes, get, put, size)
 
-let needed_codes  := group_storage_size
+let needed_codes       := group_storage_size
 
-let needed_words  := group_storage_size + 256
+let needed_words       := group_storage_size + 256
 
-let needed_first  := needed_words + core_rows * 32
+let needed_first       := needed_words + core_rows * 32
 
-let needed_rows   := needed_first + core_rows * 4
+let needed_rows        := needed_first + core_rows * 4
 
-let needed_asks   := needed_rows  + core_rows * 96
+let needed_asks        := needed_rows  + core_rows * 96
 
-let needed_gives  := needed_asks  + 4
+let needed_gives       := needed_asks  + 4
 
-let needed_cursor := needed_gives + 4
+let needed_cursor      := needed_gives + 4
 
-let needed_size   := 256 + core_rows * 132 + 20
+let needed_diagnostics := needed_cursor + 12
+
+let needed_size        := needed_diagnostics + 4 - group_storage_size
 
 // Some words belong to the dependent checker alone. In a program such a name, as max or
 // path, is one that the file forgot to import from elsewhere.
@@ -259,11 +262,13 @@ let print_module : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g root first -> match declaration_count e with
     | 0 -> 0
     | _ -> (
-      let start := node_start b (declaration_name e first);
-      let own   := name_module b (declaration_name e first);
-      let begin := module_boundary b g root start;
-      let _     := note_spent b g (load_word b (spent_head own));
-      let _     := print_needed g begin 0;
+      let name := declaration_name e first;
+      let own  := name_module b name;
+      let _    := note_spent b g (load_word b (spent_head own));
+      let _    := match load_word g needed_diagnostics with
+        | 0 -> print_needed g (module_boundary b g root (node_start b name)) 0
+        | _ when load_word g needed_gives = 1 -> print_needed g 0 0
+        | _                                   -> print_findings g 0;
       store_word g needed_gives 0
     )
 
@@ -353,20 +358,57 @@ let declare_each : bytes -> bytes -> u32 -> u32 :=
       declare_each b e next
     )
 
+// Report each first use once, in source order. Equal places keep the first
+// path in core table order. Only the rows of this module enter the search.
+let print_findings : bytes -> u32 -> u32 :=
+  | g past -> (
+    let (row, place) := next_finding g past 0 core_rows 0;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let _ := print_text "N42@" 0;
+        let _ := print_decimal (place - 1);
+        let _ := print_text " Missing import let " 0;
+        let _ := print_path g row;
+        let _ := print_text "\tlyr fix --write FILE adds it.\n" 0;
+        print_findings g place
+      )
+  )
+
+let next_finding : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | g past row best first -> match row with
+    | _ when row = core_rows -> (best, first)
+    | _ -> match load_word g (needed_first + row * 4) with
+      | 0 -> next_finding g past (row + 1) best first
+      | place when opposite (past < place) -> (
+        let _ := forget_row g row;
+        next_finding g past (row + 1) best first
+      )
+      | place when first = 0     -> next_finding g past (row + 1) row  place
+      | place when place < first -> next_finding g past (row + 1) row  place
+      | _                        -> next_finding g past (row + 1) best first
+
 // Write the lines of the module whose words are marked, and forget them.
 let print_needed : bytes -> u32 -> u32 -> u32 :=
   | g begin row -> match row with
     | _ when row = core_rows -> 0
     | _ -> (
-      let first := needed_first + row * 4;
-      let _     := match load_word g first with
-        | 0 -> 0
-        | _ when load_word g needed_gives = 1 -> 0
-        | _ -> print_row g row begin (load_word g first - 1);
-      let _ := store_word g first 0;
-      let _ := forget_words g (needed_words + row * 32) 0;
+      let _ := match load_word g (needed_first + row * 4) with
+        | 0     -> 0
+        | place -> (
+          let _ := match load_word g needed_gives with
+            | 0 -> print_row g row begin (place - 1)
+            | _ -> 0;
+          forget_row g row
+        );
       print_needed g begin (row + 1)
     )
+
+let forget_row : bytes -> u32 -> u32 :=
+  | g row -> (
+    let _ := store_word g (needed_first + row * 4) 0;
+    forget_words g (needed_words + row * 32) 0
+  )
 
 let forget_words : bytes -> u32 -> u32 -> u32 :=
   | g at i -> match i with
@@ -376,17 +418,23 @@ let forget_words : bytes -> u32 -> u32 -> u32 :=
       forget_words g at (i + 4)
     )
 
-let print_row : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | g row begin at -> (
+let print_path : bytes -> u32 -> u32 :=
+  | g row -> (
     let words := row_place row;
     let _     := print_text "env.core." 0;
     let _     := print_part g words;
     let _     := print_text ".(" 0;
     let _     := print_words g row 0;
-    let _     := print_text ")@" 0;
-    let _     := print_decimal at;
-    let _     := write 64;
-    let _     := print_decimal begin;
+    print_text ")" 0
+  )
+
+let print_row : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g row begin at -> (
+    let _ := print_path g row;
+    let _ := write 64;
+    let _ := print_decimal at;
+    let _ := write 64;
+    let _ := print_decimal begin;
     write 10
   )
 

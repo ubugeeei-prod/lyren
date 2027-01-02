@@ -83,15 +83,16 @@ gets `N30` if the function takes a runtime input. Replacing the array with
 `[0, 1, 2]` clears the error. The editor does not evaluate the expression.
 Use `lyr check` to see whether the build can compute its value.
 
-The local checker knows core words even when the buffer lacks their imports.
-For example, `let answer : u32 := 42` passes locally. Adding only
-`let env.core.bool.(true)` leaves `u32` without an import and the buffer
-still passes. Run [`lyr check FILE`](../build/commands.md#missing-imports)
-to see `N42`. Add `let env.core.num.(u32)` to pass both checks.
+Once the local document checks, the editor reports `N42` at the first use of
+a missing word from each core module, in source order. For example,
+`let answer : u32 := 42` needs `let env.core.num.(u32)`. Adding only
+`let env.core.bool.(true)` leaves the error at `u32`. To add all missing
+imports to a saved file, run [`lyr fix --write FILE`](../build/commands.md#missing-imports).
 
-When an import needs another file, the driver checks the unit and reports
-`N42` for a missing core word in either file. See `local_items` and
-`missing_imports` in the [editor tests](../../tests/compiler/lsp/imports.lyr).
+The [local tests](../../tests/compiler/lsp/next_warned.lyr) check the order and
+positions as imports are added. When an import needs another file, the driver
+checks the unit and reports `N42` for a missing core word in either file.
+See `missing_imports` in the [import tests](../../tests/compiler/lsp/imports.lyr).
 
 For a repeated import, N30 points to the second local name. The editor compares
 the expanded module paths, so `env.core.num.(u32)` and `env.core.(num.(u32))`
@@ -129,7 +130,7 @@ constructor when available. A field that owns its child can use `box`.
 | `N21`–`N28` | Error | [Parser limit](../syntax/README.md#limits-and-cost) (`20 + reason`; single error, no tree; otherwise up to 200 syntax errors) |
 | `N29`, `N43` | Error | `N29` [operator notation](../elaborate/notation.md#what-the-errors-say); `N43` 161st closing module header ([modules.md](../elaborate/modules.md), parse reason 9) |
 | `N30`–`N33` | Error / Hint / Warn | `N30` checker rejection; `N31` unsupported form or [untyped input](#an-input-without-a-type) (also missing stdlib module import like `option.map` -> `let env.std.option`); `N32` [checker limit](../elaborate/limits.md); `N33` no verdict / [audit replay mismatch](../audit/README.md) |
-| `N42` | Error | [Missing core import](#imports) in a unit checked by the driver |
+| `N42` | Error | [Missing core import](#imports) in a local document or an imported unit |
 | `N44` | Warning | [Race arm that never starts](../elaborate/effects.md#race-arms-that-never-start), beside an accepted unit ([warned.lyr](warned.lyr)) |
 | `N45` | Warning | [Effect that a signature names in vain](../elaborate/effects.md#effects-named-in-vain), beside an accepted unit ([warned.lyr](warned.lyr)) |
 
