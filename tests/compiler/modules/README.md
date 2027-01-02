@@ -50,6 +50,13 @@ left. Input `x` writes 256 at a valid index. Each must stop with exit 1
 and no output. The writer refuses `bounds_without_buffer` and `mixed_bounds`
 at the exported declaration.
 
+Only `word_at` should give a single `get4` in the written module.
+`repeated_at` reads the second byte twice and `mixed_at` takes its high
+byte from another buffer. The three high bytes are 255, 200 and 0. The
+driver checks all three words and the replay counts the word loads.
+In `narrow_at` the index has type `u8`. Starting at 255 must read bytes
+255, 0, 1 and 2 without trapping.
+
 The [public record update cases](cases/imports.txt) write three modules in
 separate runs. `shared_updates` exports a read-only function and two updates,
 one on full words and one on a record with a byte. `shared_relay` imports

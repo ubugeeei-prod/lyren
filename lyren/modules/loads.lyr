@@ -1,0 +1,95 @@
+// A little-endian word is sometimes written as four indexed octets,
+// low + 256 * (next + 256 * (next + 256 * high)). The S0 load checks
+// all four bytes, including overflow of the last index. It may replace
+// the expression only if no evaluation or narrower addition is lost.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let octet_radix := 256
+
+// Return the first index node, or zero to keep the original arithmetic.
+let octets_read : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e left right -> match widened_octet b e left with
+    | 0     -> 0
+    | index -> (
+      let base  := first_child b index;
+      let start := first_child b (next_sibling b base);
+      let array := load_binding b e base;
+      let place := load_binding b e start;
+      match array with
+        | 0                -> 0
+        | _ when place = 0 -> 0
+        | _ when opposite (of_octets e (node_type b e base))             -> 0
+        | _ when opposite (type_kind e (node_type b e start) = type_u32) -> 0
+        | _ when higher_octets b e right array place 1 -> index
+        | _                                            -> 0
+    )
+
+let load_binding : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> match marked_meaning e node with
+      | means_local binder -> binder
+      | _                  -> 0
+
+// Check the conversion by its denotation. A function spelled u32
+// need not be the conversion of the prelude.
+let widened_octet : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_apply with
+    | false -> 0
+    | true  -> (
+      let head  := first_child b node;
+      let index := next_sibling b head;
+      match prelude_code b e head with
+        | code when code = word_u32 -> match node_kind b index with
+          | kind when kind = tree_index -> index
+          | _                           -> 0
+        | _                         -> 0
+    )
+
+// Only the last multiplication has a single octet on its right.
+let higher_octets : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e node array place offset -> match node_with b node tree_infix times_byte with
+    | false -> false
+    | true  -> (
+      let scale := first_child b node;
+      let rest  := unwrapped b (next_sibling b scale);
+      match offset with
+        | _ when opposite (literal_is b scale octet_radix) -> false
+        | _ when offset + 1 = writer_word -> at_offset b e rest array place offset
+        | _ when node_with b rest tree_infix plus_byte -> (
+          let left := first_child b rest;
+          match at_offset b e left array place offset with
+            | false -> false
+            | true  -> higher_octets b e (next_sibling b left) array place (offset + 1)
+        )
+        | _                                            -> false
+    )
+
+let literal_is : bytes -> u32 -> u32 -> bool :=
+  | b node expected -> match node_kind b node = tree_number with
+    | false -> false
+    | true  -> (
+      let (ok, n) := module_word_value b node;
+      match ok with
+        | true  -> n = expected
+        | false -> false
+    )
+
+let at_offset : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e node array place offset -> match widened_octet b e node with
+    | 0     -> false
+    | index -> (
+      let base := first_child b index;
+      let add  := first_child b (next_sibling b base);
+      match base with
+        | _ when opposite (node_with b add tree_infix plus_byte) -> false
+        | _ when load_binding b e base = array -> (
+          let start := first_child b add;
+          match load_binding b e start = place with
+            | true  -> literal_is b (next_sibling b start) offset
+            | false -> false
+        )
+        | _                                    -> false
+    )
