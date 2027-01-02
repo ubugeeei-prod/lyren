@@ -42,6 +42,10 @@ Every sum constructor field, stated record field type, and nominal representatio
 - **Aliases**: transparent aliases referencing the group join it and expand in place (`(tree, tree)`, `| (a : type) -> (a, a)`, constructor aliases like `let maybe := option`); bare-param clauses stay functions.
 - **Summaries**: applied type constructors must keep the argument's parameter strictly positive (`option`, `result`, `array`, `box`, `vec`, `future`, `lazy` per [chapter 08](../.x/spec/08-recursion.md#inductive-declarations); `ref`, `mut`, `cell`, non-type declarations, and type-constructor params like `f` have no summary). Only the first 4 parameters store a 1-byte summary (later param -> `unsupported recursion`; value-indexed family param -> `unsupported type`).
 - **Coinduction**: occurrences under `lazy` (directly or via a summary recording `lazy`, e.g. `wrap tree` for `w (lazy a)`) make the group coinductive (else inductive); total functions cannot shrink coinductive values.
+  The [parser](lazies.lyr) marks the arrow it generates for a delayed payload
+  with `arrow_once`. The group filter retains the delay in the parameter summary
+  and follows the body of the generated unit clause when checking productivity.
+  A written function type with the same domain and result carries no such mark.
 - **Stated results & initializers**: constructor results must name the declaring family and preserve its leading type parameters in order (violations reject `type`); indices may refine results but cannot name the group. Multi-clause type families yielding sums (e.g. D04 index-split clauses) give `unsupported type`. Typed field initializers (`next := (none : option link)`) check as field types; untyped initializers reject any group reference. Groups mixing types and functions/values give `unsupported recursion` at the first value/function.
 
 ## Termination and size-change graphs

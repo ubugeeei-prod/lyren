@@ -362,14 +362,27 @@ let declared_fields : bytes -> bytes -> bytes -> u32 -> u32 :=
   )
 
 // Whether a field delays its value: its type, after any label, applies
-// lazy, as lazy stream and tail : lazy stream do.
+// lazy, or carries the one-shot arrow that write_arrow made from it.
 let delays : bytes -> u32 -> bool :=
   | b field -> (
     let typed := part_type b field;
-    match node_kind b typed = tree_apply with
-      | true  -> names_lazy b (first_child b typed)
-      | false -> false
+    match node_kind b typed with
+      | kind when kind = tree_apply -> names_lazy b (first_child b typed)
+      | kind when kind = tree_infix -> node_fact b typed = arrow_once
+      | _                           -> false
   )
+
+// delay_argument wraps the field in a clause with a zero-width unit input.
+// The place belongs to its body. A function written there keeps its own scope.
+let delayed_value : bytes -> u32 -> u32 :=
+  | b value -> match only_clause b (first_part b value) with
+    | 0 -> value
+    | clause -> (
+      let input := first_child b (first_child b clause);
+      match node_start b input = node_end b input with
+        | true  -> clause_body b clause
+        | false -> value
+    )
 
 // The field among fields whose label an argument names, as tail does in
 // tail := ones (), or zero. Each field takes a step, as arena.lyr asks of
@@ -404,7 +417,10 @@ let walk_filled : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           | _ when filled = 0      -> 0
           | _ when delays b filled -> place_delayed
           | _                      -> returned;
-        let _    := carry_place g value place;
+        let target := match place = place_delayed with
+          | true  -> delayed_value b value
+          | false -> value;
+        let _    := carry_place g target place;
         let _    := walk b e g argument;
         let rest := next_sibling b argument;
         walk_filled b e g fields (next_sibling b field) rest returned

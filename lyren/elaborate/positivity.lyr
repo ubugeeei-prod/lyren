@@ -151,7 +151,14 @@ let positive_infix : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | _ -> (
         let found := first_occurrence b e g left target;
         match found with
-          | 0 -> strictly_positive b e g right target
+          | 0 -> (
+            // write_arrow in lazies.lyr lowers a lazy payload to a one-shot
+            // function. Its result still lies under the original delay.
+            let _ := match node_fact b node = arrow_once with
+              | true  -> note_delay b e g right target
+              | false -> 0;
+            strictly_positive b e g right target
+          )
           | _ -> offending_input e target found reason_function_input 0
       )
   )
@@ -263,9 +270,14 @@ let positive_application : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | 0 -> holds_values b name
       | _ -> false;
     match true with
-      | _ when 0 < found    -> found
-      | _ when member       -> 0
-      | _ when held         -> delayed_positive b e g name arguments target
+      | _ when 0 < found -> found
+      | _ when member    -> 0
+      | _ when held -> (
+        let _ := match names_lazy b name with
+          | true  -> note_delay b e g arguments target
+          | false -> 0;
+        positive_all b e g arguments target
+      )
       | _ when 0 < declared -> summarized b e g (declared - 1) arguments given target
       | _ -> (
         let occurrence := occurrence_among b e g arguments target;
@@ -331,18 +343,14 @@ let declared_member : bytes -> u32 -> u32 -> bool :=
     | _                                    -> in_group g (declared - 1) (target - 1)
 
 // A group occurrence under lazy makes the group coinductive, since its
-// values may go on forever. Register 24 records it for the group being
+// values may go on forever. The slot records it for the group being
 // checked, or for the summary of a parameter, which then keeps the fact.
-let delayed_positive : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e g head arguments target -> (
-    let delayed   := names_lazy b head;
-    let mentioned := 0 < occurrence_among b e g arguments target;
-    let _         := match true with
-      | _ when opposite delayed   -> 0
-      | _ when opposite mentioned -> 0
-      | _                         -> store_word g 24 1;
-    positive_all b e g arguments target
-  )
+let delay_slot := 24
+
+let note_delay : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e g arguments target -> match occurrence_among b e g arguments target with
+    | 0 -> 0
+    | _ -> store_word g delay_slot 1
 
 // Each argument that mentions the target must sit at a parameter that its
 // type keeps strictly positive.
@@ -372,7 +380,7 @@ let held_argument : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -
         offending_input e target found opaque_reason (declaration_name e index)
       | _ -> (
         let _ := match get (g, summary_at index position) with
-          | 4 -> store_word g 24 1
+          | 4 -> store_word g delay_slot 1
           | _ -> 0;
         strictly_positive b e g argument target
       )
@@ -425,16 +433,16 @@ let parameter_positive : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
       | _ when 0 < known -> true
       | _ when opposite (descend e start) -> false
       | _ -> (
-        let outer    := load_word g 24;
-        let _        := store_word g 24 0;
+        let outer    := load_word g delay_slot;
+        let _        := store_word g delay_slot 0;
         let _        := put (g, at, 1);
         let positive := summarize b e g index position;
         let mark     := match true with
-          | _ when opposite positive  -> 3
-          | _ when 0 < load_word g 24 -> 4
-          | _                         -> 2;
+          | _ when opposite positive          -> 3
+          | _ when 0 < load_word g delay_slot -> 4
+          | _                                 -> 2;
         let _ := put (g, at, mark);
-        let _ := store_word g 24 outer;
+        let _ := store_word g delay_slot outer;
         let _ := ascend e 0;
         positive
       )
@@ -592,7 +600,7 @@ let check_group : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g root -> (
     let start   := member_start g root;
     let stop    := start + member_count g root;
-    let _       := store_word g 24 0;
+    let _       := store_word g delay_slot 0;
     let data    := check_members b e g root start stop false;
     let running := running_member g start stop;
     match verdict e with
@@ -602,8 +610,8 @@ let check_group : bytes -> bytes -> bytes -> u32 -> u32 :=
         let name := declaration_name e (running - 1);
         unsupported e missing_recursion (node_start b name)
       )
-      | _ when 0 < load_word g 24 -> set_group_status g root group_coinductive
-      | _                         -> set_group_status g root group_inductive
+      | _ when 0 < load_word g delay_slot -> set_group_status g root group_coinductive
+      | _                                 -> set_group_status g root group_inductive
   )
 
 let check_groups : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
