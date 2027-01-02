@@ -225,3 +225,297 @@ let cancelled_number := (
   check := (status := pass, checker := next, verdict := accept),
   execute := (status := pass, trace := ("held",), native := pass),
 )
+
+// A closure capturing a shared loan, directly or after rebinding, keeps x's address.
+let captured_loan_identity := (
+  id := "RUN.PTR.049",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32, u64),
+      ptr.(ptr, unsafe),
+    )
+
+    let direct : ref u32 -> ptr u32 :=
+      | r -> (
+        let f :=
+          | () -> ptr.from_ref r;
+        f ()
+      )
+
+    let rebound : ref u32 -> ptr u32 :=
+      | r -> (
+        let f :=
+          | () -> (
+            let s := r;
+            ptr.from_ref s
+          );
+        f ()
+      )
+
+    let main :=
+      | () -> (
+        let x  := u32 5;
+        let p0 := ptr.from_ref x;
+        let p1 := direct x;
+        let p2 := rebound x;
+        (
+          with unsafe (ptr.read p1),
+          with unsafe (ptr.read p2),
+          ptr.address p1 - ptr.address p0,
+          ptr.address p2 - ptr.address p0,
+        )
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(5, 5, 0, 0)", native := pending),
+)
+
+// A nested closure two levels deep still preserves the captured loan's address.
+let nested_loan_capture_identity := (
+  id := "RUN.PTR.050",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32, u64),
+      ptr.(ptr, unsafe),
+    )
+
+    let show : ref u32 -> ptr u32 :=
+      | r -> (
+        let f :=
+          | () -> (
+            let g :=
+              | () -> ptr.from_ref r;
+            g ()
+          );
+        f ()
+      )
+
+    let main :=
+      | () -> (
+        let x  := u32 5;
+        let p0 := ptr.from_ref x;
+        let p  := show x;
+        (with unsafe (ptr.read p), ptr.address p - ptr.address p0)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(5, 0)", native := pending),
+)
+
+// Distinct escaping closure instances keep distinct captured addresses, while repeated
+// calls to the same closure observe its stable address.
+let escaping_closure_address_isolation := (
+  id := "RUN.PTR.051",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32, u64),
+      ptr.(ptr, unsafe),
+    )
+
+    let make : u32 -> (u32 -> (u32, u64) / address_observation) :=
+      | a -> (
+        let x := a + 0;
+        | n -> (
+          let p := ptr.from_ref x;
+          (with unsafe (ptr.read p) + n, ptr.address p)
+        )
+      )
+
+    let main :=
+      | () -> (
+        let f := make 10;
+        let g := make 500;
+        let (v1, a1) := f 1;
+        let (v2, a2) := f 2;
+        let (w1, b1) := g 1;
+        (v1, v2, w1, a1 - a2, a1 < b1 ∨ b1 < a1)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(11, 12, 501, 0, true)", native := pending),
+)
+
+// A captured mut local updates across repeated calls without affecting a sibling.
+let captured_mut_multi_call_isolation := (
+  id := "RUN.PTR.052",
+  source := raw """
+    let env.core.(
+      mem.(mut, ref),
+      num.(u32),
+      ptr.(ptr, unsafe),
+    )
+
+    let load : ref u32 -> u32 :=
+      | r -> with unsafe
+        ptr.read (ptr.from_ref r)
+
+    let main :=
+      | () -> (
+        let x := mut (u32 10);
+        let y := mut (u32 500);
+        let f :=
+          | n -> (
+            x := x + n;
+            load x
+          );
+        let g :=
+          | n -> (
+            y := y + n;
+            load y
+          );
+        let a := f 1;
+        let b := f 5;
+        let c := g 2;
+        (a, b, c, x, y)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(11, 16, 502, 16, 502)", native := pass),
+)
+
+// Rebinding a captured lent temporary keeps its storage alive for the caller.
+let captured_lent_temporary_rebind := (
+  id := "RUN.PTR.053",
+  source := raw """
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      ptr.(ptr, unsafe),
+    )
+
+    let show : ref u32 -> ptr u32 :=
+      | r -> (
+        let f :=
+          | () -> (
+            let s := r;
+            ptr.from_ref s
+          );
+        f ()
+      )
+
+    let main :=
+      | () -> (
+        let p := show (u32 5);
+        let _ := ptr.address p;
+        with unsafe
+          ptr.read p
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// An escaping closure called before and after its defining frame or block ends
+// keeps a single stable capture address and keeps earlier pointers live.
+let escaping_closure_pre_post_address := (
+  id := "RUN.PTR.054",
+  source := raw """
+    let env.core.(
+      bool.(bool),
+      num.(u32, u64),
+      ptr.(ptr, unsafe),
+    )
+
+    let make_and_call : u32 -> (() -> ptr u32, ptr u32) :=
+      | a -> (
+        let x := a + 0;
+        let f :=
+          | () -> ptr.from_ref x;
+        let p1 := f ();
+        (f, p1)
+      )
+
+    let main :=
+      | () -> (
+        let (f, p1) := make_and_call 42;
+        let p2 := f ();
+        let (g, a1) := (
+          let y := u32 5;
+          let g :=
+            | () -> ptr.from_ref y;
+          let a1 := ptr.address (g ());
+          (g, a1)
+        );
+        let a2 := ptr.address (g ());
+        (
+          with unsafe (ptr.read p1),
+          with unsafe (ptr.read p2),
+          ptr.address p2 - ptr.address p1,
+          a1 < a2 ∨ a2 < a1,
+          with unsafe (ptr.read (g ())),
+        )
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(42, 42, 0, false, 5)", native := pending),
+)
+
+// Escaping closures kept inside options, tuples, arrays and nested closures
+// keep their captured storage live.
+let escaping_closure_in_containers := (
+  id := "RUN.PTR.055",
+  source := raw """
+    let env.core.(
+      num.(u32),
+      option.(none, option, some),
+      ptr.(ptr, unsafe),
+    )
+
+    let make : u32 -> (() -> ptr u32) :=
+      | a -> (
+        let x := a + 0;
+        | () -> ptr.from_ref x
+      )
+
+    let main :=
+      | () -> (
+        let opt := some (make 1);
+        let p1  := match opt with
+          | some f -> f ()
+          | none   -> ptr.from_ref (u32 0);
+        let tup := (make 2, u32 0);
+        let p2  := (
+          let (f, _) := tup;
+          f ()
+        );
+        let arr := [make 3];
+        let p3  := arr[0] ();
+        let nes := (
+          let f := make 4;
+          | () -> f ()
+        );
+        let p4 := nes ();
+        with unsafe (ptr.read p1, ptr.read p2, ptr.read p3, ptr.read p4)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(1, 2, 3, 4)", native := pending),
+)
+
+// A non-escaping local closure capturing an immutable scalar preserves its
+// place address.
+let local_closure_preserves_address := (
+  id := "RUN.PTR.056",
+  source := raw """
+    let env.core.(num.(u32, u64), ptr.(ptr, unsafe))
+
+    let main :=
+      | () -> (
+        let x  := u32 5;
+        let p0 := ptr.from_ref x;
+        let f  :=
+          | () -> ptr.from_ref x;
+        let p1 := f ();
+        (
+          with unsafe (ptr.read p0),
+          with unsafe (ptr.read p1),
+          ptr.address p1 - ptr.address p0,
+        )
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(5, 5, 0)", native := pass),
+)

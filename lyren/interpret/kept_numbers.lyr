@@ -9,7 +9,7 @@
 // ends, whose callees had lent what lies below it.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes, get)
+let env.s0.mem.(bytes, get, put)
 
 // The slot before shared_count of values.lyr.
 let shared_kept := 35
@@ -19,6 +19,14 @@ let kept_newest : bytes -> u32 :=
 
 let set_kept : bytes -> u32 -> u32 :=
   | v entry -> store_word v (shared_value shared_kept + 4) entry
+
+// Word 3 of shared_kept (zeroed by make_shared) records whether any escaped
+// capture has materialized dedicated storage in this run.
+let has_materialized_capture : bytes -> bool :=
+  | v -> 0 < value_third v (shared_value shared_kept)
+
+let mark_materialized_capture : bytes -> u32 :=
+  | v -> store_word v (shared_value shared_kept + 12) 1
 
 // Whether the binding at index lends a number that its caller's body made. A mut input
 // has a fresh place, which ends with its call.
@@ -79,3 +87,552 @@ let drop_kept : bytes -> u32 -> u32 -> u32 :=
       | _ when value_first v below = 0 -> store_word v (entry + 8) lent
       | _                              -> drop_kept v below lent
   )
+
+let capture_walk_depth := 32
+
+// Whether a closure is provably non-escaping: no nested closures or futures in
+// its body, and either immediately called with full arity, passed to a verified
+// non-escaping single-clause helper, or bound to a plain immutable local used
+// only in such calls in the rest of its sequence.
+let local_closure : bytes -> bytes -> u32 -> bool :=
+  | b v node -> (
+    let arity := clause_arity b (first_child b node);
+    match arity with
+      | 0 -> false
+      | _ -> match has_nested_delay b (first_child b node) capture_walk_depth with
+        | true  -> false
+        | false -> local_closure_at b v node arity (parent_of b node (next_node node))
+          capture_walk_depth
+  )
+
+let clause_arity : bytes -> u32 -> u32 :=
+  | b clause -> match clause with
+    | 0 -> 0
+    | _ -> count_inputs b (first_input b clause) 0
+
+let count_inputs : bytes -> u32 -> u32 -> u32 :=
+  | b input n -> match input with
+    | 0 -> n
+    | _ when braced b input -> 0
+    | _                     -> count_inputs b (next_sibling b input) (n + 1)
+
+let count_siblings : bytes -> u32 -> u32 -> u32 :=
+  | b node n -> match node with
+    | 0 -> n
+    | _ -> count_siblings b (next_sibling b node) (n + 1)
+
+let has_nested_delay : bytes -> u32 -> u32 -> bool :=
+  | b at depth -> match at with
+    | 0                -> false
+    | _ when depth = 0 -> true
+    | _ -> match node_kind b at with
+      | 12 -> true
+      | 1 when word_code b at = word_future -> true
+      | _ -> match has_nested_delay b (first_child b at) (depth - 1) with
+        | true  -> true
+        | false -> has_nested_delay b (next_sibling b at) depth
+
+let parent_of : bytes -> u32 -> u32 -> u32 :=
+  | b child at -> match at = load_word b node_cursor with
+    | true  -> 0
+    | false -> match encloses_node b at child with
+      | false -> parent_of b child (next_node at)
+      | true  -> match inside_parentheses b at = child with
+        | true  -> parent_of b child (next_node at)
+        | false -> at
+
+let local_closure_at : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v node arity parent depth -> match parent with
+    | 0                -> false
+    | _ when depth = 0 -> false
+    | _ -> match node_kind b parent with
+      | 7  -> (
+        let head := first_child b parent;
+        let args := next_sibling b head;
+        match inside_parentheses b head = node with
+          | true  -> count_siblings b args 0 = arity
+          | false -> direct_arg_local b v parent (inside_parentheses b head) args node 0
+            (count_siblings b args 0) arity (depth - 1)
+      )
+      | 22 -> local_bound_closure b v node arity parent
+      | _  -> false
+
+let direct_arg_local :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v parent head args node k given arity depth -> match args with
+    | 0 -> false
+    | _ -> match inside_parentheses b args = node with
+      | false -> direct_arg_local b v parent head (next_sibling b args) node (k + 1)
+        given arity depth
+      | true  -> arg_stays b v parent head k given arity depth
+
+let arg_stays : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v parent head k given arity depth ->
+    match non_escaping_callee b v head k given arity false 0 capture_walk_depth with
+      | true  -> true
+      | false -> match non_escaping_callee b v head k given arity true 0
+        capture_walk_depth with
+        | false -> false
+        | true  -> local_closure_at b v parent arity
+          (parent_of b parent (next_node parent)) depth
+
+let local_bound_closure : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b v node arity binding -> match node_detail b binding with
+    | 0 -> (
+      let patterns := first_child b binding;
+      let name     := first_child b patterns;
+      let after    := next_sibling b patterns;
+      let rhs      := match node_kind b after = tree_signature with
+        | true  -> next_sibling b after
+        | false -> after;
+      local_bound_named b v node arity binding name rhs
+    )
+    | _ -> false
+
+let local_bound_named : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v node arity binding name rhs -> match next_sibling b name with
+    | 0 -> match node_kind b name = tree_name with
+      | false -> false
+      | true  -> match wildcard b name with
+        | true  -> false
+        | false -> local_bound_rhs b v node arity binding name rhs
+    | _ -> false
+
+let local_bound_rhs : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v node arity binding name rhs -> match inside_parentheses b rhs = node with
+    | false -> false
+    | true  -> calls_only_steps b v name arity (next_sibling b binding) binding
+      capture_walk_depth
+
+let calls_only_steps : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v name arity step scope depth -> match step with
+    | 0                -> true
+    | _ when depth = 0 -> false
+    | _ when hides_name b name step ->
+      calls_only_node b v name arity (last_sibling b (first_child b step)) scope
+        (depth - 1)
+    | _ -> match calls_only_node b v name arity step scope (depth - 1) with
+      | false -> false
+      | true  -> calls_only_steps b v name arity (next_sibling b step) scope depth
+
+let calls_only_list : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v name arity at scope depth -> match at with
+    | 0 -> true
+    | _ -> match calls_only_node b v name arity at scope depth with
+      | false -> false
+      | true  -> calls_only_list b v name arity (next_sibling b at) scope depth
+
+let calls_only_node : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v name arity at scope depth -> match at with
+    | 0                -> true
+    | _ when depth = 0 -> false
+    | _ -> match node_kind b at with
+      | 1  -> opposite (same_name b name at)
+      | 7  -> calls_only_apply b v name arity at scope (depth - 1)
+      | 10 -> calls_only_steps b v name arity (first_child b at) scope (depth - 1)
+      | 12 -> opposite (spelled_in b name (node_start b at) (node_end b at))
+      | 25 -> match gives_field b at with
+        | true  -> calls_only_node b v name arity (next_sibling b (first_child b at))
+          scope (depth - 1)
+        | false -> calls_only_list b v name arity (first_child b at) scope (depth - 1)
+      | 26 -> calls_only_node b v name arity (first_child b at) scope (depth - 1)
+      | _  -> calls_only_list b v name arity (first_child b at) scope (depth - 1)
+
+let calls_only_args :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v head args k given name arity scope depth -> match args with
+    | 0 -> true
+    | _ -> (
+      let inner := inside_parentheses b args;
+      let exact := match node_kind b inner = tree_name with
+        | false -> false
+        | true  -> same_name b name inner;
+      let ok := match exact with
+        | true  -> non_escaping_callee b v head k given arity false scope depth
+        | false -> calls_only_node b v name arity args scope depth;
+      match ok with
+        | false -> false
+        | true  -> calls_only_args b v head (next_sibling b args) (k + 1) given name
+          arity scope depth
+    )
+
+let calls_only_apply : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v name arity at scope depth -> (
+    let head  := first_child b at;
+    let args  := next_sibling b head;
+    let inner := inside_parentheses b head;
+    match word_code b inner = word_future with
+      | true  -> opposite (spelled_in b name (node_start b at) (node_end b at))
+      | false -> call_local b v name arity head inner args scope depth
+  )
+
+let call_local :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v name arity head inner args scope depth -> (
+    let called := match node_kind b inner = tree_name with
+      | false -> false
+      | true  -> same_name b name inner;
+    match called with
+      | true  -> match count_siblings b args 0 = arity with
+        | false -> false
+        | true  -> calls_only_list b v name arity args scope depth
+      | false -> match calls_only_node b v name arity head scope depth with
+        | false -> false
+        | true  -> calls_only_args b v inner args 0 (count_siblings b args 0) name arity
+          scope depth
+  )
+
+let non_escaping_callee :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> bool :=
+  | b v head k given arity returns scope depth -> match depth with
+    | 0 -> false
+    | _ -> match node_kind b head = tree_name with
+      | false -> false
+      | true  -> (
+        let (clauses, local) := callee_clauses b v head scope;
+        non_escaping_clauses b v clauses k given arity returns local depth
+      )
+
+let non_escaping_clauses :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool -> bool -> u32 -> bool :=
+  | b v clauses k given arity returns local depth -> match clauses with
+    | 0 -> false
+    | _ -> (
+      let clause := first_child b clauses;
+      match next_sibling b clause with
+        | 0 -> match clause_arity b clause = given with
+          | false -> false
+          | true  -> non_escaping_param b v clause (input_at b (first_input b clause) k)
+            arity returns local depth
+        | _ -> false
+    )
+
+let non_escaping_param :
+  bytes -> bytes -> u32 -> u32 -> u32 -> bool -> bool -> u32 -> bool :=
+  | b v clause param arity returns local depth -> match param with
+    | 0 -> false
+    | _ -> match node_kind b param = tree_name with
+      | false -> false
+      | true  -> non_escaping_body b v clause param arity returns local depth
+
+let non_escaping_body :
+  bytes -> bytes -> u32 -> u32 -> u32 -> bool -> bool -> u32 -> bool :=
+  | b v clause param arity returns local depth -> match wildcard b param with
+    | true  -> false
+    | false -> (
+      let inner := match local with
+        | true  -> 1
+        | false -> clause;
+      match returns with
+        | false -> calls_only_node b v param arity (clause_body b clause) inner
+          (depth - 1)
+        | true  -> returns_only_param b v param arity (clause_body b clause) inner
+          (depth - 1)
+    )
+
+let returns_only_param : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v param arity at scope depth -> match at with
+    | 0                -> true
+    | _ when depth = 0 -> false
+    | _ -> match node_kind b at with
+      | 1  -> true
+      | 8  -> returns_only_param b v param arity (first_child b at) scope (depth - 1)
+      | 10 -> returns_only_steps b v param arity (first_child b at)
+        (node_detail b at = 0) scope (depth - 1)
+      | 17 -> returns_only_match b v param arity at scope (depth - 1)
+      | _  -> calls_only_node b v param arity at scope depth
+
+let returns_only_steps :
+  bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> bool :=
+  | b v param arity step yields scope depth -> match step with
+    | 0 -> true
+    | _ -> match next_sibling b step with
+      | 0 when yields -> returns_only_param b v param arity step scope depth
+      | _ when hides_name b param step ->
+        calls_only_node b v param arity (last_sibling b (first_child b step)) scope
+          depth
+      | _ -> match calls_only_node b v param arity step scope depth with
+        | false -> false
+        | true  -> returns_only_steps b v param arity (next_sibling b step) yields scope
+          depth
+
+let returns_only_match : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v param arity at scope depth -> (
+    let subject := first_child b at;
+    let arms    := next_sibling b subject;
+    match calls_only_node b v param arity subject scope depth with
+      | false -> false
+      | true  -> returns_only_arms b v param arity (first_child b arms) scope depth
+  )
+
+let returns_only_arms : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v param arity arm scope depth -> match arm with
+    | 0 -> true
+    | _ -> match calls_only_node b v param arity (clause_guard b arm) scope depth with
+      | false -> false
+      | true  -> match returns_only_param b v param arity (clause_body b arm) scope
+        depth with
+        | false -> false
+        | true  -> returns_only_arms b v param arity (next_sibling b arm) scope depth
+
+// Resolve top-level declarations (and unshadowed, unmodified local closures in
+// the caller's scope) whose name is unshadowed at head.
+let callee_clauses : bytes -> bytes -> u32 -> u32 -> (u32, bool) :=
+  | b v head scope -> match scope with
+    | 0 -> caller_callee b v head
+    | 1 -> (0, false)
+    | _ -> match node_kind b scope with
+      | 13 -> match shadows_at b scope head capture_walk_depth with
+        | true  -> (0, false)
+        | false -> (decl_clauses b v head, false)
+      | _  -> match shadows_sequence b (next_sibling b scope) head
+        capture_walk_depth with
+        | true  -> (0, false)
+        | false -> caller_callee b v head
+
+let caller_callee : bytes -> bytes -> u32 -> (u32, bool) :=
+  | b v head -> match lookup_binding b v head (run_binding_count v) with
+    | 0     -> (decl_clauses b v head, false)
+    | found -> (
+      let index := found - 1;
+      let held  := run_binding_value v index;
+      match get (v, run_binding_row index + 10) = reads_writes with
+        | true  -> (0, false)
+        | false -> match value_kind v held = value_closure with
+          | true  -> (value_first v held, true)
+          | false -> (0, false)
+    )
+
+let decl_clauses : bytes -> bytes -> u32 -> u32 :=
+  | b v head -> match lookup_declaration b v head with
+    | 0     -> 0
+    | found -> (
+      let value := run_declaration_value v (found - 1);
+      match node_kind b value = tree_clauses with
+        | true  -> value
+        | false -> 0
+    )
+
+// Use a captured place in a unit with pointers. Non-reachable values pass
+// through; a materialized or potentially escaping immutable closure capture
+// keeps its own storage across calls to the same closure, while a live local
+// or mut capture shares its enclosing binding and refuses reads beside a live
+// exclusive node.
+let use_captured_scalar : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v capture value how at -> match reachable v value with
+    | false -> value
+    | true  -> match get (v, capture + 3) with
+      | 1 -> (
+        let _ := end_conflicts v (newest_node v) value 0 false;
+        let _ := match kept_number v value with
+          | true  -> 0
+          | false -> note_kept_number v value at;
+        match how = take_consume with
+          | true  -> fresh_copy v value at
+          | false -> value
+      )
+      | 2 -> match has_exclusive_node v (newest_node v) value with
+        | true  -> lacking v lacking_capture at
+        | false -> use_escaped_capture v capture value how at
+      | _ -> match owned_storage v value with
+        | true  -> use_live_capture    v capture value how at
+        | false -> use_escaped_capture v capture value how at
+
+let use_live_capture : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v capture value how at -> match has_exclusive_node v (newest_node v) value with
+    | true  -> lacking v lacking_capture at
+    | false -> match how = take_consume with
+      | false -> value
+      | true  -> match get (v, capture + 1) with
+        | 0          -> fresh_copy v value at
+        | permission -> derive_node v value value_loan permission at
+
+let use_escaped_capture : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v capture value how at -> match get (v, capture + 1) with
+    | 0 -> (
+      let own := fresh_copy v value at;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := store_word v (capture + 8) own;
+          let _ := put (v, capture + 3, 1);
+          let _ := mark_materialized_capture v;
+          let _ := note_kept_number v own at;
+          match how = take_consume with
+            | true  -> fresh_copy v own at
+            | false -> own
+        )
+    )
+    | permission -> match how = take_consume with
+      | true  -> derive_node v value value_loan permission at
+      | false -> value
+
+// Whether storage has a live exclusive loan or pointer.
+let has_exclusive_node : bytes -> u32 -> u32 -> bool :=
+  | v node storage -> match node with
+    | 0 -> false
+    | _ -> (
+      let live := match node_permission v node = reads_writes with
+        | false -> false
+        | true  -> match overlaps v (value_first v node) storage with
+          | false -> false
+          | true  -> node_lives v node;
+      match live with
+        | true  -> true
+        | false -> has_exclusive_node v (value_third v node) storage
+    )
+
+let storage_lives : bytes -> u32 -> bool :=
+  | v root -> match owner_of v root (run_binding_count v) with
+    | 0 -> match kept_number v root with
+      | true  -> true
+      | false -> captured_storage_lives v root
+    | _ -> true
+
+let captured_storage_lives : bytes -> u32 -> bool :=
+  | v root -> match has_materialized_capture v with
+    | false -> false
+    | true  -> match 0 < captured_owner_of v root 0 (run_binding_count v) with
+      | true  -> true
+      | false -> captures_hold_storage v (load_word v run_captures_at) root
+        capture_walk_depth
+
+// The live binding owning storage (direct or via a live closure capture),
+// and whether the storage lives (including temporaries and placeless loans).
+let admitted_owner : bytes -> u32 -> (u32, bool) :=
+  | v storage -> (
+    let root := root_of v storage;
+    match owner_of v root (run_binding_count v) with
+      | 0     -> admitted_captured_owner v storage root
+      | owner -> (owner, true)
+  )
+
+let admitted_captured_owner : bytes -> u32 -> u32 -> (u32, bool) :=
+  | v storage root -> match has_materialized_capture v with
+    | false -> (0, lost_or_kept v storage root)
+    | true  -> match captured_owner_of v root 0 (run_binding_count v) with
+      | 0     -> (0, admitted_unowned_lives v storage root)
+      | owner -> (owner, true)
+
+let lost_or_kept : bytes -> u32 -> u32 -> bool :=
+  | v storage root -> match lost_place v storage with
+    | true  -> true
+    | false -> kept_number v root
+
+let admitted_unowned_lives : bytes -> u32 -> u32 -> bool :=
+  | v storage root -> match kept_number v root with
+    | true  -> true
+    | false -> match captures_hold_storage v (load_word v run_captures_at) root
+      capture_walk_depth with
+      | true  -> true
+      | false -> lost_place v storage
+
+// The oldest live binding from i below count holding a closure (directly or
+// inside a container) whose materialized capture owns storage, plus one, or
+// zero.
+let captured_owner_of : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v storage i count -> match i = count with
+    | true  -> 0
+    | false -> (
+      let held := match run_binding_state v i with
+        | 1 -> value_holds_storage v (run_binding_value v i) storage
+          capture_walk_depth
+        | 4 -> value_holds_storage v (run_binding_value v i) storage
+          capture_walk_depth
+        | _ -> false;
+      match held with
+        | true  -> i + 1
+        | false -> captured_owner_of v storage (i + 1) count
+    )
+
+let value_holds_storage : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v value storage depth -> match value with
+    | 0                -> false
+    | _ when depth = 0 -> false
+    | _ when run_halted v -> false
+    | _ -> (
+      let _    := take_steps v 1;
+      let next := depth - 1;
+      match value_kind v value with
+        | 5  -> value_holds_storage v (value_second v value) storage next
+        | 7  -> value_holds_storage v (value_first  v value) storage next
+        | 11 -> captures_hold_storage v (value_second v value) storage next
+        | 12 -> match future_ran v value with
+          | true  -> false
+          | false -> captures_hold_storage v (value_second v value) storage next
+        | 13 -> value_holds_storage v (value_first v value) storage next
+        | 14 -> links_hold_storage v (value_first v value) storage next
+        | 17 -> match value_holds_storage v (value_first v value) storage next with
+          | true  -> true
+          | false -> supplied_holds_storage v (value_second v value) storage next
+        | 18 -> supplied_holds_storage v value storage next
+        | 22 -> value_holds_storage v (value_second v value) storage next
+        | 23 -> links_hold_storage v value storage next
+        | 27 -> array_holds_storage v value storage next
+        | 29 -> value_holds_storage v (value_first v value) storage next
+        | 33 -> value_holds_storage v (value_first v value) storage next
+        | 35 -> value_holds_storage v (value_first v value) storage next
+        | _  -> false
+    )
+
+let array_holds_storage : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v value storage depth -> match whole_array v value with
+    | false -> false
+    | true  -> match stored_array v value with
+      | true  -> false
+      | false -> elements_hold_storage v (value_first v value) (value_second v value)
+        storage depth
+
+let links_hold_storage : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v link storage depth -> match link with
+    | 0 -> false
+    | _ when run_halted v -> false
+    | _ -> (
+      let _ := take_steps v 1;
+      match value_holds_storage v (value_first v link) storage depth with
+        | true  -> true
+        | false -> links_hold_storage v (value_second v link) storage depth
+    )
+
+let supplied_holds_storage : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v link storage depth -> match link with
+    | 0 -> false
+    | _ when run_halted v -> false
+    | _ -> (
+      let _     := take_steps v 1;
+      let holds := match value_third v link = held_view with
+        | true  -> false
+        | false -> value_holds_storage v (value_first v link) storage depth;
+      match holds with
+        | true  -> true
+        | false -> supplied_holds_storage v (value_second v link) storage depth
+    )
+
+let elements_hold_storage : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | v row count storage depth -> match count with
+    | 0 -> false
+    | _ when run_halted v -> false
+    | _ -> (
+      let _ := take_steps v 1;
+      match value_holds_storage v (value_first v row) storage depth with
+        | true  -> true
+        | false -> elements_hold_storage v (row + 16) (count - 1) storage depth
+    )
+
+let captures_hold_storage : bytes -> u32 -> u32 -> u32 -> bool :=
+  | v capture storage depth -> match capture with
+    | 0 -> false
+    | _ when run_halted v -> false
+    | _ -> (
+      let _    := take_steps v 1;
+      let held := value_second v capture;
+      let owns := match value_kind v capture with
+        | 16 -> match get (v, capture + 3) = 1 with
+          | true  -> held = storage
+          | false -> value_holds_storage v held storage depth
+        | 20 -> value_holds_storage v held storage depth
+        | _  -> false;
+      match owns with
+        | true  -> true
+        | false -> captures_hold_storage v (value_third v capture) storage depth
+    )
