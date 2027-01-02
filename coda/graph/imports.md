@@ -76,9 +76,10 @@ imp @halved = c "coda_halve" (i64, f64) → (f64, i64) !args
 
 Each result comes from the next free register for its type. The author of the import
 knows which part of a record goes where, as the convention of the target says it: a word
-with two `f32` is one `f64` under System V. Neither one of two outcomes nor another origin
-can have a second result. `x64_linux`, `aarch64_linux` and `aarch64_macos` take it. Every
-other lowerer answers `unsupported import with a second result`.
+with two `f32` is one `f64` under System V, and on aarch64 the bits of a float beside a
+word are in an `i64`, so `@halved` would be wrong there. Neither one of two outcomes nor
+another origin can have a second result. `x64_linux`, `aarch64_linux` and `aarch64_macos`
+take it. Every other lowerer answers `unsupported import with a second result`.
 
 ## Owned memory
 
