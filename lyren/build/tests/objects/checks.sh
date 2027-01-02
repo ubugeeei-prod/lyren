@@ -227,16 +227,37 @@ echo 'let {pub} one := 1' > kit/twin.lyr
 cp app_main.txt app/app.lyr
 cp add.txt kit/add.lyr
 
-said "so does one in a unit so long that it is compiled in parts"
+said "only its declaration says whose a function is, also in a unit compiled in parts"
+# Twin has an object and stands in front of add, which lacks one. So a build would pass if
+# the other text in twin.lyr counted. A unit of more than 512 KiB is compiled in parts.
 lines() { awk 'BEGIN { for (i = 0; i < 300000; i++) print "" }'; }
-# A file in front of the declaration has the name as well, and its text in a comment.
-{ echo 'let env.package.twin.(one)'; sed '/^let {pub} double/d' add.txt; lines; } > kit/add.lyr
-{ echo '// This is not where "kit_add" is from.'; echo 'let {pub} one := 1 // symbol := "kit_add"'; } \
-  > kit/twin.lyr
-{ cat app_main.txt; lines; } > app/app.lyr
-built app
-kit "/^    (target := \"$here\"/d"; built app
-kit; lyr exec app/app.lyr
+for long in : lines; do
+  { cat app_main.txt; $long; } > app/app.lyr
+  { echo 'let env.package.twin.(one)'; sed '/^let {pub} double/d' add.txt; $long; } > kit/add.lyr
+  kit "/^    (target := \"$here\"/d"
+  while read -r other; do
+    printf '%s\n' "$other" 'let {pub} one := 1' > kit/twin.lyr; built app
+  done << 'END'
+let other_symbol := "kit_add"
+let unrelated := (symbol := "kit_add",)
+// symbol := "kit_add"
+let note := "symbol := \"kit_add\" "
+END
+  # The same in other words.
+  awk '{ sub(/symbol := /, "symbol // here\n      := "); sub(/"kit_/, "\n      \"kit\\u{5f}"); print }' \
+    kit/add.lyr > add.lyr; mv add.lyr kit/add.lyr
+  built app; kit; built app; lyr exec app/app.lyr
+  # Two files declare one symbol, and the program reaches the second one alone, and then both.
+  kit "/^    (target := \"$here\"/d"; app 'other, add'
+  sed 's/} kit_add/} kit_same/; s/^let {pub} double.*/let {pub} nine := 9/' add.txt > kit/other.lyr
+  sed 's/^let env.deps.*/let env.deps.kit.other.(nine)\
+&/; s/kit_add 2 3/nine} ${&/' app/app.lyr > app.lyr; mv app.lyr app/app.lyr
+  built app; kit; built app
+  sed 's/(nine)/(kit_same)/; s/nine/kit_same 4 5/' app/app.lyr > app.lyr; mv app.lyr app/app.lyr
+  kit "/^    (target := \"$here\"/d"; built app; kit; built app
+  sed 's/kit_add/kit_same/; s/double/triple/; s/2$/3/' add.txt > kit/other.lyr; app add
+done
+echo 'let {pub} one := 1' > kit/twin.lyr
 cp add.txt kit/add.lyr
 cp app_main.txt app/app.lyr
 

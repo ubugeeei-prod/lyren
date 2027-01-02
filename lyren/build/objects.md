@@ -102,16 +102,17 @@ still an error of the linker.
 [c_calls.lyr](../cli/c_calls.lyr) keeps the two forms of a program. The driver has little
 memory. So it compares objects only until their headers, symbol tables and names take 4 MiB
 together. The linker still refuses a symbol that one of the others defines again, but names
-the files and not the libraries. It says nothing of one that macOS has as well. The names of
-the functions that a program reaches come from the
-[compiler](../coda/README.md#native-calls). A unit so large that it is compiled
-[in parts](../cli/separate.lyr) cannot call C yet if a part other than the root has code. In one
-that can, the driver takes the first text `symbol := "NAME"` outside of a comment as the
-declaration. It finds none with an escape in the name, a comment in between that has code on
-its line, or a `//` in a string before it on its line. It gives each file of a unit the one
-module that its path names, so it can miss another one that the file names itself with
-`let env.module`. In all these cases it can miss the library of a function or take another one
-for it. A missing object is then left to the linker, which refuses the program unless the
-system or the object of another library defines the function.
+the files and not the libraries. It says nothing of one that macOS has as well.
+
+The names of the functions that a program reaches come from the
+[compiler](../coda/README.md#native-calls), each with the place of its declaration. In a unit
+so large that it is compiled [in parts](../cli/separate.lyr) that is a place in the last part,
+and the splitter says from which file each piece of that part is. Such a unit cannot call C yet
+if a part other than the root has code.
+
+The driver gives each file the one module that its path names, so it misses another one that the
+file names itself with `let env.module`. If no library has that file as its source, the driver then finds no
+library for the functions in it. A missing object is left to the linker, which refuses the
+program unless the system or the object of another library defines the function.
 
 The [checks](tests/objects_checks.lyr) build, change and break a package with C code.
