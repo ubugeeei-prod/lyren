@@ -34,9 +34,13 @@ let env.package.graph.flow
 
 let env.package.graph.number.(misses)
 
+let env.package.graph.extrema.(lesser)
+
 let env.package.graph.stand
 
 let env.package.graph.writers
+
+let env.package.graph.distances
 
 let env.package.graph.stand.(is_i32_literal, is_operation, word_of)
 
@@ -99,6 +103,8 @@ let {pub} at_least := 3
 // The blocks for a loop with eight bytes a turn, and with sixteen in front of them.
 let {pub} eight_blocks := 4
 
+let seek_x64           := 41
+
 // Give each loop so many blocks, and return how many loops get them. A word may have
 // bytes behind the one that ends the loop, and nobody read those before. If another
 // thread writes them meanwhile, that is a race which the module did not have. So one with
@@ -114,38 +120,72 @@ let loops : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let blocks := match pass with
       | 22 -> eight_blocks
       | _  -> 2 * eight_blocks;
-    let _     := cells.clear b ways (ways + 2 * count);
-    let _     := cells.store b profile pass;
-    let found := each_block b reached count values blocks 0 0;
-    let _     := cells.store b loop_count  found;
-    let _     := cells.store b loop_blocks blocks;
+    let _    := cells.clear b ways (ways + 2 * count);
+    let _    := cells.store b profile pass;
+    let room := search_room count values blocks;
+    let (found, stores) := match room with
+      | 0 when misses (pass = seek_x64) -> (0, 0)
+      | _                               -> each_block b reached count room blocks 0 0 0;
+    let _ := cells.store b loop_count  found;
+    let _ := cells.store b loop_blocks blocks;
     match found with
-      | 0 -> 0
+      | 0 -> distances.find b reached count rows stores
       | _ -> (
         let _ := stand.mark_loops b writers.seeking;
         found
       )
   )
 
-let each_block : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b reached count values blocks k found -> match k with
-    | _ when k = reached      -> found
-    | _ when found = row_room -> found
-    | _ when places.block_room < count + blocks * (found + 1)                -> found
-    | _ when places.value_room < values + most_values * blocks * (found + 1) -> found
+// Only a byte search needs new blocks. A store can still use a row
+// when the search would exhaust either table.
+let search_room : u32 -> u32 -> u32 -> u32 :=
+  | count values blocks -> match count with
+    | n when misses (n < places.block_room)      -> 0
+    | _ when misses (values < places.value_room) -> 0
+    | _ -> (
+      let spare := (places.value_room - values) / most_values;
+      lesser row_room (lesser (places.block_room - count) spare / blocks)
+    )
+
+let each_block :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b reached count room blocks k found stores -> match k with
+    | _ when k = reached -> (found, stores)
     | _ -> (
       let s    := flow.nth b reached k;
       let h    := header_of b s;
       let more := match h with
-        | 0 -> false
-        | _ -> looks b h s;
+        | 0               -> false
+        | _ when room = 0 -> false
+        | _               -> looks b h s;
       match more with
-        | false -> each_block b reached count values blocks (k + 1) found
+        | false -> (
+          let next := match h with
+            | 0                -> stores
+            | _ when 0 < found -> stores
+            | _ when stores = row_room               -> stores
+            | _ when cells.load b profile = seek_x64 -> remember b h s stores
+            | _                                      -> stores;
+          each_block b reached count room blocks (k + 1) found next
+        )
         | true  -> (
           let _ := cells.store  b (ways + 2 * h)     (count + blocks * found);
           let _ := cells.store4 b (rows + 4 * found) (h     + 65536  * s);
-          each_block b reached count values blocks (k + 1) (found + 1)
+          match found + 1 = room with
+            | true  -> (room, 0)
+            | false -> each_block b reached count room blocks (k + 1) (found + 1) 0
         )
+    )
+
+// A search uses its own writer, so it takes precedence over the ordinary
+// rewrites. Its first row can replace any stores seen so far, and
+// each_block stops calling remember once 0 < found.
+let remember : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b h s stores -> match distances.candidate b h s with
+    | false -> stores
+    | true  -> (
+      let _ := cells.store4 b (rows + 4 * stores) (h + 65536 * s);
+      stores + 1
     )
 
 // The first block of a loop that this one closes by a jump with one value, or 0.

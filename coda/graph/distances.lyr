@@ -1,0 +1,260 @@
+// For a strided store, carry i - limit and address base + limit + (i - limit).
+// x86 can use the sign of the addition for the back edge.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let env.package.graph.cells
+let env.package.graph.code
+let env.package.graph.flow
+let env.package.graph.homes
+let env.package.graph.stand
+let env.package.graph.memory_versions
+let env.package.graph.regroup.(forget, read_count, move_to, with_distance)
+let env.package.graph.rings
+let env.package.graph.affine
+let env.package.graph.remaining
+let env.package.graph.ahead
+let env.package.graph.splits
+let env.package.graph.loop_shape.(
+  add, below, jump, begin, left_of, right_of, inputs, argument, key, width
+)
+let env.package.graph.number.(misses)
+let env.package.graph.graft.(number_of, own_number, set_number)
+let env.package.graph.pen.(cell, number, three)
+
+let subtract     := 2
+
+let signed_below := 17
+
+let half         := 2147483648
+
+// At most three new values on entry and a zero for the comparison.
+let added     := 4
+
+let row_bytes := 4
+
+// Requires use_counts.many above 3 so a fourth read of the index is visible.
+let index_reads      := 3
+
+let expression_depth := 6
+
+let guard_depth      := 8
+
+// Check the switch and the store before building a table of incoming edges.
+// seek has found a single input and a direct jump back.
+let {pub} candidate : bytes -> u32 -> u32 -> bool :=
+  | b h body -> (
+    let last := flow.ending b h;
+    match inputs b body with
+      | n when 0 < n -> false
+      | _ when misses (ahead.asks b last)         -> false
+      | _ when misses (ahead.if_so b last = body) -> false
+      | _ -> match stand.definition b (key b h) with
+        | check when misses (stand.is_operation b check below)       -> false
+        | check when misses (left_of b check = flow.first_value b h) -> false
+        | _ -> 0 < memory_versions.store_width (code.operation b (store_in b body))
+  )
+
+let {pub} find : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b reached count rows stores -> match stores with
+    | 0 -> 0
+    | _ when 0 < rings.find b reached count -> (
+      let _ := forget b;
+      candidates b rows stores (splits.free_values b) 0
+    )
+    | _                                     -> 0
+
+let candidates : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b row left free found -> match left with
+    | 0 -> found
+    | _ when free < added -> found
+    | _ -> (
+      let h    := cells.load b row;
+      let body := cells.load b (row + width);
+      let more := header b h body;
+      candidates b (row + row_bytes) (left - 1) (free - added * more) (found + more)
+    )
+
+let header : bytes -> u32 -> u32 -> u32 :=
+  | b h body -> (
+    let outside := rings.way_in b h;
+    match affine.entry b h outside with
+      | 0 -> 0
+      | _ when 0 < rings.next_way b (rings.first_way b body)         -> 0
+      | _ when misses (remaining.latch b (outside - 1) h = body + 1) -> 0
+      | start -> loop b h body (outside - 1) start
+  )
+
+let store_in : bytes -> u32 -> u32 :=
+  | b body -> (
+    let (at, _) := code.past_plain b (begin b body) 0;
+    at
+  )
+
+let loop : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b h body p start -> (
+    let check := stand.definition b (key b h);
+    let i     := flow.first_value b h;
+    let store := store_in b body;
+    let (end, _) := code.past_plain b (code.after b store) 0;
+    let point := left_of b store;
+    let next  := argument b body 0;
+    match right_of b check with
+      | limit when misses (stand.is_i32_literal b limit) -> 0
+      | _ when misses (homes.block b (key b h) = h)      -> 0
+      | _ when misses (end = flow.ending b body)         -> 0
+      | _ when misses (homes.block b point = body)       -> 0
+      | _ when misses (homes.block b next = body)        -> 0
+      | _ when misses (read_count b i = index_reads)     -> 0
+      | _ when misses (read_count b next = 1)            -> 0
+      | _ -> plan b p i start check point next
+  )
+
+// Return the addend beside the index, or the index itself if absent.
+let beside : bytes -> u32 -> u32 -> u32 :=
+  | b i v -> (
+    let at := stand.definition b v;
+    match stand.is_operation b at add with
+      | false -> i
+      | true  -> match left_of b at with
+        | x when x = i             -> right_of b at
+        | x when right_of b at = i -> x
+        | _                        -> i
+  )
+
+// The first difference must fit i32 even on an empty trip. Every later
+// addition starts in [-limit, -1]. With limit and step at most 2^31,
+// neither the signed difference nor the original unsigned index can wrap.
+let plan : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b p i start check point next -> (
+    let base  := beside b i point;
+    let step  := beside b i next;
+    let first := argument b p 0;
+    let bound := right_of b check |> stand.word_of b;
+    match bound with
+      | 0               -> 0
+      | _ when base = i -> 0
+      | _ when step = i -> 0
+      | _ when half < bound -> 0
+      | _ when misses (may_repeat b first step bound) -> 0
+      | _ when misses (available b p base)            -> 0
+      | _ when misses (bounded b p first (bound + (half - 1)) expression_depth) -> 0
+      | _ when misses (bounded b p step half expression_depth) -> 0
+      | _ -> (
+        let _ := move_to b start with_distance;
+        let _ := move_to b check with_distance;
+        let _ := move_to b (stand.definition b point) with_distance;
+        1
+      )
+  )
+
+// The two extra sums on entry can only pay for themselves on later turns.
+let may_repeat : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b first step bound -> (
+    let low := match stand.is_i32_literal b first with
+      | true  -> stand.word_of b first
+      | false -> 0;
+    match low < bound with
+      | false -> false
+      | true  -> match stand.is_i32_literal b step with
+        | false -> 1 < bound - low
+        | true  -> match stand.word_of b step with
+          | 0 -> false
+          | n -> n < bound - low
+  )
+
+let available : bytes -> u32 -> u32 -> bool :=
+  | b p v -> match stand.is_i32_literal b v with
+    | true  -> true
+    | false -> flow.dominates b (homes.block b v) p
+
+let bounded : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b p v bound left -> match left with
+    | _ when stand.is_i32_literal b v -> misses (bound < stand.word_of b v)
+    | 0 -> false
+    | _ when guarded b p v bound guard_depth -> true
+    | _ -> (
+      let at := stand.definition b v;
+      match stand.is_operation b at add with
+        | false -> false
+        | true  -> (
+          let y := right_of b at;
+          match left_of b at with
+            | x when x = y -> bounded b p x (bound / 2) (left - 1)
+            | x when stand.is_i32_literal b x ->
+              shifted b p y bound (stand.word_of b x) (left - 1)
+            | x when stand.is_i32_literal b y ->
+              shifted b p x bound (stand.word_of b y) (left - 1)
+            | _                               -> false
+        )
+    )
+
+let shifted : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b p v bound by left -> match bound < by with
+    | true  -> false
+    | false -> bounded b p v (bound - by) left
+
+// The true destination must have a single incoming edge. Dominance by
+// the switch itself would also hold after its two arms meet again.
+let guarded : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b n v bound left -> match n with
+    | 0               -> false
+    | _ when left = 0 -> false
+    | _ -> (
+      let parent := flow.parent b n;
+      match tests b n parent v bound with
+        | true  -> true
+        | false -> guarded b parent v bound (left - 1)
+    )
+
+let tests : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b n parent v bound -> match flow.ending b parent with
+    | last when misses (ahead.asks b last)              -> false
+    | last when misses (ahead.if_so b last = n)         -> false
+    | _ when 0 < rings.next_way b (rings.first_way b n) -> false
+    | last -> below_literal b (left_of b last |> stand.definition b) v bound
+
+let below_literal : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b at v bound -> match stand.is_operation b at below with
+    | false -> false
+    | true  -> match right_of b at with
+      | _ when misses (left_of b at = v)                 -> false
+      | limit when misses (stand.is_i32_literal b limit) -> false
+      | limit -> match stand.word_of b limit with
+        | 0   -> false
+        | top -> misses (bound < top - 1)
+
+let {pub} enter : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b p h target to value -> (
+    let last   := flow.ending b h;
+    let point  := left_of b (store_in b (ahead.if_so b last));
+    let base   := beside b (flow.first_value b h) point;
+    let check  := key b h |> stand.definition b;
+    let bound  := right_of b check |> stand.word_of b;
+    let first  := argument b p 0 |> number_of b;
+    let start  := number b 0 bound to;
+    let middle := match stand.is_i32_literal b base with
+      | true  -> number b 0 (stand.word_of b base + bound) start
+      | false -> three b add (number_of b base) value start;
+    // Until the address is written its slot holds the shifted base.
+    let _   := set_number b point (value + 1);
+    let end := three b subtract first value middle |> three b jump target 1
+      |> cell b (value + 2);
+    (end, value + 3)
+  )
+
+let {pub} instruction : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b at v to value -> match stand.is_operation b at below with
+    | true  -> (
+      let i := left_of b at |> number_of b;
+      let _ := set_number b v (value + 1);
+      (number b 0 0 to |> three b signed_below i value, value + 2)
+    )
+    | false -> (
+      let base := own_number b v;
+      let body := homes.block b v;
+      let i    := flow.parent b body |> flow.first_value b |> number_of b;
+      let _    := set_number b v value;
+      (three b add base i to, value + 1)
+    )
