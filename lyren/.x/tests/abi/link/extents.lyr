@@ -1,0 +1,283 @@
+// ABI.LINK - 35, Raw pointer results. What a count of elements may say, which
+// derivations it allows at the call and what two bindings of one symbol have to agree on.
+
+// A count is a natural number, so no product of two inputs wraps in it.
+let grid := (
+  id := "ABI.LINK.235",
+  source := raw """
+    let grid : u32 -> u32 -> ptr u16 := foreign (
+      symbol     := "ly_grid",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| rows columns -> rows * columns + 1),
+    )
+
+    let cell : u32 -> u32 -> ptr u16 / fail bounds :=
+      | rows columns -> ptr.offset (grid rows columns) 3
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+// The count at this call is the 16 that the input hands on.
+let handed_on := (
+  id := "ABI.LINK.236",
+  source := raw """
+    let lookup : u64 -> ptr u8 := foreign (
+      symbol     := "ly_lookup",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| n -> n),
+    )
+
+    let past : () -> ptr u8 / fail bounds :=
+      | () -> ptr.offset (lookup 16) 17
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := out_of_range,
+    at := (line := 10, text := "ptr.offset"),
+    message := "The end marker stands at 16.",
+  ),
+)
+
+let handed_end := (
+  id := "ABI.LINK.237",
+  source := raw """
+    let lookup : u64 -> ptr u8 := foreign (
+      symbol     := "ly_lookup",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| n -> n),
+    )
+
+    let end_marker : () -> ptr u8 / fail bounds :=
+      | () -> ptr.offset (lookup 16) 16
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+let before_start := (
+  id := "ABI.LINK.238",
+  source := raw """
+    let data : () -> ptr u32 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := 2,
+    )
+
+    let before : () -> ptr u32 / fail bounds :=
+      | () -> ptr.offset (data ()) - 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := out_of_range,
+    at := (line := 10, text := "ptr.offset"),
+    message := "Nothing lies in front of the first element.",
+  ),
+)
+
+// A name and the unsafe boundary give the same pointer, which still has no origin.
+let named_address := (
+  id := "ABI.LINK.239",
+  source := raw """
+    let data : () -> ptr_mut u8 / unsafe := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let first : () -> ptr u8 / fail bounds :=
+      | () -> (
+        let start := with unsafe
+          data ();
+        let view := ptr.as_const start;
+        ptr.with_address view 4096
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := permission,
+    at := (line := 13, text := "ptr.with_address"),
+    message := "There is no origin for the derivation.",
+  ),
+)
+
+let mapped_address := (
+  id := "ABI.LINK.240",
+  source := raw """
+    let data : () -> ptr u8 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let source := data
+
+    let first : () -> ptr u8 / address_observation, fail bounds :=
+      | () -> ptr.map_address (source ()) (| a -> a)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := permission,
+    at := (line := 11, text := "ptr.map_address"),
+    message := "Another name of the function adds no origin.",
+  ),
+)
+
+// One element fewer than the overflow of ABI.LINK.173.
+let last_extent := (
+  id := "ABI.LINK.241",
+  source := raw """
+    let data : () -> ptr u32 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := 4611686018427387903,
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+// The inputs only add to a count that is too large without them.
+let least_overflow := (
+  id := "ABI.LINK.242",
+  source := raw """
+    let data : u32 -> ptr u32 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| n -> n + 2147483648 * 2147483648),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 6, text := "extent"),
+    message := "The elements require at least 2^64 bytes.",
+  ),
+)
+
+let signed_count := (
+  id := "ABI.LINK.243",
+  source := raw """
+    let data : i32 -> ptr u8 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| n -> n),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 6, text := "n),"),
+    message := "A count is a natural number or an unsigned integer.",
+  ),
+)
+
+let two_extents := (
+  id := "ABI.LINK.244",
+  source := raw """
+    let data : u64 -> u64 -> ptr u8 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| a b -> a),
+    )
+
+    let other : u64 -> u64 -> ptr u8 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| a b -> b),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 10, text := "\"ly_data\""),
+    message := "The two imports count by different inputs.",
+  ),
+)
+
+let renamed_inputs := (
+  id := "ABI.LINK.245",
+  source := raw """
+    let data : u64 -> u64 -> ptr u8 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| a b -> a * 2),
+    )
+
+    let other : u64 -> u64 -> ptr u8 := foreign (
+      symbol     := "ly_data",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := (| n _ -> n * 2),
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+// Both sides are in the unit, and only the import states a range.
+let lone_extent := (
+  id := "ABI.LINK.246",
+  source := raw """
+    let start : ptr u8 -> ptr u8 :=
+      | p -> p
+
+    let start_binding := (
+      subject    := start,
+      direction  := "export",
+      symbol     := "ly_start",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let again : ptr u8 -> ptr u8 / unsafe := foreign (
+      symbol     := "ly_start",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+      extent     := 4,
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 14, text := "\"ly_start\""),
+    message := "The export establishes no extent.",
+  ),
+)

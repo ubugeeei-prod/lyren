@@ -1,0 +1,212 @@
+// What derives from the raw pointer that a foreign function gives, chapter 35. A pointer
+// carries its origin, and only extent in the declaration gives such a result one:
+//
+//   let data : () -> ptr u8 := foreign (symbol := "ly_data", ...)
+//
+//   ptr.offset (data ()) 0                       // no origin, so not even by zero
+//   let p := with unsafe (data ()); ptr.offset p 0 // the same pointer
+//
+// The type of a pointer does not tell where it came from, so the source does, as for the
+// functions of relays.lyr: a call of the import itself, or a local of a plain binding
+// that leads to one. A pointer that came any other way, as through an input, meets the
+// check of its range when the derivation runs, which fails with bounds.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Behind reason_numeral_dictionary of dictionaries.lyr. The next two are in
+// result_extents.lyr.
+let reason_no_origin   := 199
+
+let reason_past_extent := 200
+
+// A call of ptr.offset, ptr.with_address or ptr.map_address. argument is the pointer.
+let refuse_underived : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e head argument -> match derives_pointer b e head with
+    | false -> 0
+    | true  -> (
+      let pointer := explicit_from b argument;
+      let call    := foreign_call b e pointer relay_levels;
+      let moves   := match pointer with
+        | 0 -> 0
+        | _ -> next_sibling b pointer;
+      let distance := match pointer_call_of b (first_child b head) with
+        | moves_elements -> moves
+        | _              -> 0;
+      match true with
+        | _ when has_verdict e -> 0
+        | _ when call = 0      -> 0
+        | _ -> (
+          let value := foreign_named b e (first_child b call) relay_levels;
+          refuse_arms b e value call distance (node_start b head)
+        )
+    )
+
+let derives_pointer : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match names_pointer b e head with
+    | false -> false
+    | true  -> match pointer_call_of b (first_child b head) with
+      | moves_elements -> true
+      | moves_address  -> true
+      | maps_address   -> true
+      | _              -> false
+
+// The call of a foreign function that gives the value of this node, or zero. Nothing
+// changes the pointer that ptr.as_const narrows or that with unsafe (e) gives.
+let foreign_call : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node levels -> (
+    let inner := match node with
+      | 0 -> 0
+      | _ -> unwrapped b node;
+    match true with
+      | _ when inner = 0  -> 0
+      | _ when levels = 0 -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | _ when node_is b inner tree_name     ->
+        foreign_call b e (plain_source b e inner) (levels - 1)
+      | _ when node_is b inner 28 ->
+        match prelude_handler b e (unwrapped b (first_child b inner)) = word_unsafe with
+          | true  -> foreign_call b e (scope_body_of b inner) (levels - 1)
+          | false -> 0
+      | _ when node_is_not b inner tree_apply    -> 0
+      | _ when narrows b e (first_child b inner) ->
+        foreign_call b e (next_sibling b (first_child b inner)) (levels - 1)
+      | _ when 0 < foreign_named b e (first_child b inner) relay_levels -> inner
+      | _                                                               -> 0
+  )
+
+let narrows : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match names_pointer b e head with
+    | false -> false
+    | true  -> match pointer_call_of b (first_child b head) with
+      | narrows_pointer -> true
+      | _               -> false
+
+// The value of the plain binding of a local that never changes, or zero.
+let plain_source : bytes -> bytes -> u32 -> u32 :=
+  | b e name -> (
+    let place := match meaning_mark e name with
+      | 0 -> find_local b e name
+      | _ -> meant_local e name;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let binder := binding_name e (place - 1);
+        let value  := binding_from b e binder (binder + 20) name bound_nodes
+          |> bound_value b binder;
+        match value with
+          | 0 -> 0
+          | _ when makes_place b value -> 0
+          | _                          -> value
+      )
+  )
+
+// The body of the foreign function that a name stands for, or zero. A local and a
+// declaration may be other names of it.
+let foreign_named : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e name levels -> (
+    let local := match node_is b name tree_name with
+      | true  -> plain_source b e name
+      | false -> 0;
+    let value := match true with
+      | _ when levels = 0 -> 0
+      | _ when node_is_not b name tree_name -> 0
+      | _ when 0 < local               -> local
+      | _ when 0 < find_local b e name -> 0
+      | _ -> match find_declaration b e name with
+        | 0     -> 0
+        | found -> declaration_value e (found - 1);
+    match true with
+      | _ when value = 0               -> 0
+      | _ when foreign_body b e value  -> value
+      | _ when foreign_match b e value -> value
+      | _ -> foreign_named b e (unwrapped b value) (levels - 1)
+  )
+
+// A caller runs on each target that has an arm, so each of them has to give the origin.
+let refuse_arms : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e value call distance at -> match foreign_body b e value with
+    | true  -> refuse_result b e value call distance at
+    | false -> refuse_each b e (first_arm b value) call distance at
+
+let refuse_each : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e arm call distance at -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let body := arm_value b arm;
+      let _    := match foreign_body b e body with
+        | true  -> refuse_result b e body call distance at
+        | false -> 0;
+      refuse_each b e (next_sibling b arm) call distance at
+    )
+
+let refuse_result : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e body call distance at -> (
+    let field := extent_field b (record_elements b (foreign_argument b body));
+    let count := match field with
+      | 0 -> 0
+      | _ -> unwrapped b (field_initializer b field);
+    match true with
+      | _ when has_verdict e -> 0
+      | _ when field = 0     -> reject_because e reason_no_origin 0 rule_type at
+      | _ when distance = 0  -> 0
+      | _ when leaves_count b (known_count b count call) (unwrapped b distance) ->
+        reject_because e reason_past_extent 0 rule_type at
+      | _                                                                       -> 0
+  )
+
+let extent_field : bytes -> u32 -> u32 :=
+  | b element -> match element with
+    | 0 -> 0
+    | _ when binds_field b element "extent" -> element
+    | _                                     -> extent_field b (next_sibling b element)
+
+// The number that a count is at this call, or zero where only a run tells. A clause may
+// give a number or hand on an input whose argument is one.
+let known_count : bytes -> u32 -> u32 -> u32 :=
+  | b count call -> match only_clause b count with
+    | 0 -> plain_number b count
+    | clause -> (
+      let body  := unwrapped b (clause_body b clause);
+      let place := input_place_of b (first_child b (first_child b clause)) body 1;
+      let given := explicit_from b (next_sibling b (first_child b call));
+      match place with
+        | 0 -> plain_number b body
+        | _ -> plain_number b (unwrapped b (nth_argument b given place))
+    )
+
+// The node if it is a number whose limbs numeral_limbs reads, or else zero.
+let plain_number : bytes -> u32 -> u32 :=
+  | b node -> match true with
+    | _ when node = 0 -> 0
+    | _ when node_is_not b node tree_number -> 0
+    | _ when is_char b node                 -> 0
+    | _ when written_radix b node = 0       -> 0
+    | _ when number_size b node < 65        -> node
+    | _                                     -> 0
+
+// Whether a written distance leads before the first element or past the end marker,
+// which stands behind the last one.
+let leaves_count : bytes -> u32 -> u32 -> bool :=
+  | b count distance -> (
+    let number := plain_number b (unsigned_number b distance);
+    match true with
+      | _ when number = 0 -> false
+      | _ when node_is b distance tree_prefix -> moves_any b number
+      | _ when count = 0 -> false
+      | _                -> counts_more (numeral_limbs b number) (numeral_limbs b count)
+  )
+
+let moves_any : bytes -> u32 -> bool :=
+  | b number -> (
+    let (low, mid, high) := numeral_limbs b number;
+    0 < low + mid + high
+  )
+
+let counts_more : (u32, u32, u32) -> (u32, u32, u32) -> bool :=
+  | (low, mid, high) (less, more, most) -> match true with
+    | _ when most < high -> true
+    | _ when high < most -> false
+    | _ when more < mid  -> true
+    | _ when mid < more  -> false
+    | _                  -> less < low

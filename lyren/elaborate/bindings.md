@@ -109,6 +109,30 @@ may also name their regions apart, see [same_types.lyr](same_types.lyr) and
 This is a check alone. Neither the evaluator nor a generator calls a function that gives
 a view back.
 
+## Raw results and their extent
+
+A `ptr t` or `ptr_mut t` from C is an address alone, see
+[chapter 35](../.x/spec/35-abi.md#raw-pointer-results). `extent := 16` or
+`extent := (| n -> n)` as the last field of an import says how many elements lie behind
+it. [result_extents.lyr](result_extents.lyr) reads the count. It is a number, an input of
+an unsigned type or a sum or product of these, and no width wraps it. Any other
+expression, as a call or a name of the unit, is unsupported. A count whose
+elements take more bytes for any inputs than there are addresses is a type error at the
+field, and so is an extent of a result that is no raw pointer. Without a
+[known stride](../compiler/layout/extents.lyr), as for a plain record, it is unsupported.
+Two imports of a symbol give the same count but for the names of its inputs. An export
+with an extent is unsupported, since nothing proves it from the body yet, so an import
+with one does not agree with an export in the same unit.
+
+`ptr.offset`, `ptr.with_address` and `ptr.map_address` need an origin, and only an extent
+gives such a result one. [derived_results.lyr](derived_results.lyr) refuses them where the
+pointer is the call of an import without one, also behind a plain `let`,
+`ptr.as_const` and `with unsafe`. It also refuses a written distance that the count at
+this call does not admit, as in `ptr.offset (lookup 16) 17`. A pointer that comes any
+other way, as through an input or a match, may still fail with `bounds`
+in a run. See the [cases](../.x/tests/abi/link/extents.lyr). This is a check alone: no
+generator takes a raw pointer from C yet.
+
 ## Foreign functions
 
 `let ly_add : u32 -> u32 -> u32 := foreign (symbol := "ly_add", ...)` declares a
@@ -122,7 +146,8 @@ identifier, so a path or an option of the linker is a type error at the field. B
 `defines` may stand, a literal for the low bits of the result that the
 function writes. Fewer than the result has are a type error at the number, so code that
 [writes one byte](../../tests/elaboration/rules/memory/low_byte.lyr) gives no `u64`. The number is
-unsupported for a record, which no single register holds. A second import of the same
+unsupported for a record, which no single register holds. The last field may be the
+[extent](#raw-results-and-their-extent) of a raw pointer. A second import of the same
 symbol and target has to give the same type, effects and fields, or it is a type error at
 its symbol, see [ABI.LINK](../.x/tests/abi/link/repeated.lyr). An export of
 that symbol must lower to the same signature.
