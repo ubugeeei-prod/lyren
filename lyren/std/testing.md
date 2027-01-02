@@ -88,4 +88,8 @@ evaluator. One that comes to a limit there gets a native program.
 - About 30 cases fit in one function of a native program, see its
   [limits](../generate/limits.md). Put more into functions of their own, which `suite`
   calls one after the other.
-- A line does not say where in the file the expectation stands.
+- A failed `expect` reports the two texts without a source position. For
+  example, [wrong.lyr](../../tests/stdlib/testing/wrong.lyr) calls `expect`
+  directly and inside `agree`. Both failures appear under `FAIL wraps`.
+  Positions in coverage and mutation reports identify branches and changes
+  in the code under test.

@@ -6,8 +6,9 @@
 [Lyren](#lyren) notice. It changes the code under test in one place, runs
 the suites and takes the change back, for one place after the other. A change that every suite passes *survived*: either no case looks at what
 that place gives, or the change makes no difference. [Branch coverage](coverage.md) shows
-what the suites run, and this shows what they check. Take
-[the package store](../../tests/coverage/store/):
+what the suites run. Mutation tests show which changes they detect.
+Run this example from `tests/coverage` to see which changes to
+[`clamp`](../../tests/coverage/store/table.lyr) the suites miss.
 
 ```text
 $ lyr test --mutate //store:spec //store:more //store/inner:spec
@@ -20,9 +21,9 @@ ok takes the lower bound
 == //store/inner:spec
 ok names an odd number
 1 passed
-survived clamp store/table.lyr:16:16 < becomes <=
-survived clamp store/table.lyr:17:14 condition becomes false
-survived clamp store/table.lyr:17:19 < becomes <=
+survived clamp store/table.lyr:17:16 < becomes <=
+survived clamp store/table.lyr:18:14 condition becomes false
+survived clamp store/table.lyr:18:19 < becomes <=
 file 3 of 3 store/inner/parity.lyr
 file 3 of 8 store/table.lyr
 survived 3
