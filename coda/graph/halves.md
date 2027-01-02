@@ -24,6 +24,8 @@ The other targets do not use this tool and carry nothing of it.
 - **Units.** Each `spend` is copied and none is added. A program ends at the same place on
   every target, however many instructions its processor needs. The same holds for `enter`
   and `leave`.
+- **Devices.** Each [mapping](wire.md#device-mappings) and each access of
+  up to 32 bits stays as it is.
 - **Names.** The exports keep theirs. If the module has a name that a new function wants,
   the new one gets a line behind it.
 
@@ -77,4 +79,5 @@ size`. So is one with more start data than the tool can keep, and one that would
 with more than 64 inputs of 64 bits. A module with [imports](imports.md) is
 `unsupported imports`, since foreign code wants its words of 64 bits whole. One with
 [floats](floats.md#the-other-tools), [references](references.md#the-other-tools) or
-[atomic forms](atomics.md#the-other-tools) is refused, too.
+[atomic forms](atomics.md#the-other-tools) is refused, too. So is an access of 64 bits to a
+[device](wire.md#device-mappings), with `unsupported i64`, since a device would see two.

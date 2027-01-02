@@ -83,6 +83,33 @@ instruction itself adds r6. A word may stand at any address.
 so they compare the count with the bytes that follow the address. The count waits in the
 state, since only two registers are free for operands.
 
+## Devices
+
+[devices.lyr](devices.lyr) writes the [accesses to a device](../../system/README.md#devices).
+Each one is a single load or store of its width, also if nobody reads what it loads. Code in
+front of it looks at the offset that the program computes:
+
+1. The offset is compared with the first one that is too large, without a sign. Nothing is
+   added to it before that.
+2. A halfword or a word looks at the lowest bits of the offset, since a Cortex-M3 would make
+   several accesses out of an uneven one.
+3. The address is the base of the mapping with both offsets, in r12.
+
+An offset that is known needs no code for this. If it is outside or uneven, a branch to the
+trap stands there. If the bus has the highest byte first, `rev` or `rev16` puts the bytes of
+the word into that order.
+
+A `dmb` stands in front of each access and another one behind it. The architecture keeps the
+accesses to devices in their order, but not those to the memory among them, and a device may
+read and write the memory by itself.
+
+A device that does not answer makes the processor fault, and that is a trap of the program.
+The handler knows it by the address of the access. The processor only has this address if it
+waits for each store, so a program with a mapping turns the buffer for stores off before it
+starts, in the register ACTLR. Nothing of this is in a program without a mapping.
+
+A word of 64 bits would be two accesses, so an access of that width is an `unsupported i64`.
+
 ## Stack
 
 A Cortex-M3 has no page that faults below the stack. So the test of a function has to be

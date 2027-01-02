@@ -66,8 +66,9 @@ and nonwrapping, so base plus size is at most 2^64 − 1. Align the base to the
 widest allowed access and the declared alignment. [Flat F3](extensions.md#flat-f3) distinguishes static refusal from
 a dynamic trap. No owned pointer or grant is needed. The
 [records](wire-v2-records.md#other-sections) have mappings and protocols.
-`verify`, `evaluate`, `coda_asm`, `coda_dis` and `optimize` read mappings. Every
-other tool answers `unsupported profile`, since it has no device. A text with
+`verify`, `evaluate`, `coda_asm`, `coda_dis`, `optimize`, `narrow` and the lowerer
+for a [board](../../graph/wire.md#on-a-board) read mappings. Every other tool
+answers `unsupported profile`, since it has no device. A text with
 `proto` gets that answer from all of them.
 
 ### 2.3 What has no form

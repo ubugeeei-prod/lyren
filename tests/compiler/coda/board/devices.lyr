@@ -1,0 +1,226 @@
+// Programs that reach the devices of the board. The emulator says which accesses arrive
+// there, with their addresses, sizes and values, since it has each of these devices.
+//
+// The lines of devices.txt have the parts `NAME | REQUEST | ANSWER`. The functions are those
+// of text/devices.coda, and the answer is the end of the run with its accesses. The
+// interpreter takes the same bytes for its loads and has to give this answer too. In
+// wrong_devices.txt a line is `NAME | OLD => NEW | REQUEST`. With that mistake in the
+// lowerer, the program has to do something else.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, get4, size)
+
+let with_devices : bytes -> u32 :=
+  | dir -> (
+    let runs  := every_line dir (fixture "devices.txt") accessed;
+    let _     := report runs " runs did what they should at devices\n";
+    let fails := every_line dir (fixture "wrong_devices.txt") misplaced;
+    let _     := report fails " mistakes in accesses to devices were noticed\n";
+    let _     := once dir 2 "barriers" fenced;
+    show "each access stands between two barriers\n"
+  )
+
+let device_line : bytes -> bytes -> u32 :=
+  | dir line -> (
+    let module := device_program dir (part line 1);
+    let answer := part line 2 |> lines_of;
+    let _      := must_access dir module answer;
+    must_access dir (through_passes dir module) answer
+  )
+
+let device_program : bytes -> bytes -> bytes :=
+  | dir request -> (
+    let from := device_text 0 |> wire_of dir "devices.cw";
+    module_as_program dir from request
+  )
+
+let device_text : u32 -> bytes :=
+  | _ -> fixture "text/devices.coda"
+
+// `devices EDIT` stands for that text with a change.
+let named_module : bytes -> bytes -> bytes :=
+  | dir name -> match starts_with name "devices " with
+    | false -> stated_module dir name
+    | true  ->
+      device_text 0 |> with_edit dir (slice name 8 (size name))
+
+// A device that does not answer makes the last access fail. The emulator has no line for it.
+let must_access : bytes -> bytes -> bytes -> u32 :=
+  | dir module answer -> (
+    let (text, did, own) := device_answer dir "program" module;
+    let last := last_line_start answer (size answer - 2);
+    let (reached, registers) := match get (answer, size answer - 2) with
+      | 33 -> (slice answer 0 last, number_from answer (last + 8) 0 |> after_fault)
+      | _  -> (answer, before_start);
+    let _ := same reached did |> demand "the board says " did;
+    let _ := same registers own |> demand "registers of the processor: " own;
+    must_say_too dir module text answer
+  )
+
+// Any run with a mapping sets a register of the processor before it starts, so that a fault
+// has an address. Behind a fault the board reads two, and the second has that address.
+let before_start : bytes := "vst.i32 3758153736 02000000\n"
+
+let after_fault : u32 -> bytes :=
+  | place -> (
+    let why   := "vld.i32 3758157096 00820000\nvld.i32 3758157112 ";
+    let bytes := append_bytes (lowest_first 4 place) "\n";
+    append_bytes before_start (append_bytes why bytes)
+  )
+
+// What was spent can follow the accesses.
+let must_say_too : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir module text answer -> (
+    let line   := append_bytes (replies answer) "2000000 main";
+    let input  := with_request dir line module;
+    let output := append_bytes dir "output";
+    let _      := run dir (append_bytes dir "run") input output 0;
+    let told   := load output;
+    let wanted := match size text with
+      | 0 -> answer
+      | _ -> append_bytes (append_bytes text "\n") answer;
+    let rest := match starts_with told wanted with
+      | true  -> slice told (size wanted) (size told)
+      | false -> told;
+    match size rest with
+      | 0 -> 0
+      | _ -> starts_with rest "spent " |> demand "the interpreter says " told
+  )
+
+// What the devices answer, as the request to the interpreter has it: the bytes of a load,
+// `-` for a store and `!` for a failure.
+let replies : bytes -> bytes :=
+  | answer -> match find answer 10 0 + 1 with
+    | at when at = size answer -> alloc 0
+    | at -> append_bytes "V " (replies_from answer at)
+
+let replies_from : bytes -> u32 -> bytes :=
+  | answer at -> (
+    let stop  := find answer 10 at;
+    let reply := reply_in answer at stop;
+    match stop + 1 = size answer with
+      | true  -> append_bytes reply " "
+      | false -> append_bytes (append_bytes reply ",") (replies_from answer (stop + 1))
+  )
+
+// The form, the address and the value stand in a line, and the mark of a failure at its end.
+let reply_in : bytes -> u32 -> u32 -> bytes :=
+  | answer at stop -> match get (answer, stop - 1) with
+    | 33 -> "!"
+    | _  -> match get (answer, at + 1) with
+      | 115 -> "-"
+      | _   -> (
+        let place := find answer 32 at + 1;
+        slice answer (find answer 32 place + 1) stop
+      )
+
+// Run a module behind a lowerer. Return its output, its end with its accesses to devices,
+// and those to registers of the processor.
+let device_answer : bytes -> bytes -> bytes -> (bytes, bytes, bytes) :=
+  | dir tool module -> (
+    let exe  := append_bytes dir "started";
+    let _    := make_whole dir (append_bytes dir tool) (narrowed dir module) exe;
+    let _    := prepare_memory dir "/dev/null";
+    let more := [
+      "-trace", "memory_region_ops_read", "-trace", "memory_region_ops_write"
+    ];
+    let outcome (text, how, _) := run_on_board dir exe (stack_at + usual) more;
+    let said := append_bytes dir "lines" |> load;
+    let (seen, own) := accesses_from said 0 (append_bytes how "\n") (alloc 0);
+    (text, seen, own)
+  )
+
+// A line is like `memory_region_ops_read cpu 0 mr 0x5581 addr 0x40000008 value 0x12 size 4`
+// with the name of the device behind it.
+let accesses_from : bytes -> u32 -> bytes -> bytes -> (bytes, bytes) :=
+  | said at seen own -> match at < size said with
+    | false -> (seen, own)
+    | true  -> (
+      let stop := find said 10 at;
+      let line := slice said at stop;
+      match starts_with line "memory_region_ops_" with
+        | false -> accesses_from said (stop + 1) seen own
+        | true  -> (
+          let place := number_behind line " addr 0x";
+          match place < 3758096384 with
+            | true  -> accesses_from said (stop + 1) (with_access seen line place) own
+            | false -> accesses_from said (stop + 1) seen (with_access own line place)
+        )
+    )
+
+let with_access : bytes -> bytes -> u32 -> bytes :=
+  | seen line place -> (
+    let word := match get (line, 18) with
+      | 114 -> "vld.i"
+      | _   -> "vst.i";
+    let n     := number_behind line " size ";
+    let bytes := number_behind line " value 0x" |> lowest_first n;
+    let what  := append_bytes word (digits (n * 8)) |> append_bytes seen;
+    let to    := append_bytes (append_bytes what " ") (digits place);
+    append_bytes (append_bytes to " ") (append_bytes bytes "\n")
+  )
+
+// A number of hexadecimal digits.
+let number_behind : bytes -> bytes -> u32 :=
+  | line word -> digits_from line (place_of line word 0 + size word) 0
+
+let digits_from : bytes -> u32 -> u32 -> u32 :=
+  | line i n -> match i < size line with
+    | false -> n
+    | true  -> match get (line, i) with
+      | c when c - 48 < 10 -> digits_from line (i + 1) (n * 16 + c - 48)
+      | c when c - 97 < 6  -> digits_from line (i + 1) (n * 16 + c - 87)
+      | _                  -> n
+
+let lowest_first : u32 -> u32 -> bytes :=
+  | count n -> match count with
+    | 0 -> alloc 0
+    | _ -> (
+      let digit := "0123456789abcdef";
+      let high  := slice digit (n / 16 % 16) (n / 16 % 16 + 1);
+      let low   := slice digit (n % 16) (n % 16 + 1);
+      append_bytes (append_bytes high low) (lowest_first (count - 1) (n / 256))
+    )
+
+let misplaced_line : bytes -> bytes -> u32 :=
+  | dir line -> (
+    let _      := wrong_lowerer dir (part line 1);
+    let module := device_program dir (part line 2);
+    let (text, did, own)   := device_answer dir "program" module;
+    let (wrote, made, ours) := device_answer dir "wrong"   module;
+    match same (append_bytes text did) (append_bytes wrote made) with
+      | false -> 0
+      | true  -> match same own ours with
+        | false -> 0
+        | true  -> require false "nobody noticed the mistake"
+  )
+
+// The emulator does each access at once, so no run shows a missing barrier. Look for the
+// instructions: `dmb`, one access of four bytes, and `dmb` again.
+let must_be_fenced : bytes -> u32 :=
+  | dir -> (
+    let module := device_program dir "1 unread 0";
+    let exe    := append_bytes dir "started";
+    let _      := make_whole dir (append_bytes dir "program") (narrowed dir module) exe;
+    let text   := append_bytes dir "program.coda" |> load;
+    let all    := count_parts text "vld.i" 0 0 |> count_parts text "vst.i" 0;
+    let pairs  := count_pairs (load exe) 0 0;
+    let _      := require (0 < all) "no access to look at";
+    pairs = all |> demand "accesses between barriers: " (digits pairs)
+  )
+
+let count_parts : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | text word at n -> match part_before text word at (size text) with
+    | place when size text < place -> n
+    | place -> count_parts text word (place + 1) (n + 1)
+
+let barrier := 2405430207
+
+let count_pairs : bytes -> u32 -> u32 -> u32 :=
+  | image at n -> match size image < at + 12 with
+    | true  -> n
+    | false -> match get4 (image, at) = barrier with
+      | false -> count_pairs image (at + 2) n
+      | true  -> match get4 (image, at + 8) = barrier with
+        | true  -> count_pairs image (at + 12) (n + 1)
+        | false -> fail "a barrier stands alone"

@@ -1,6 +1,7 @@
 // How a program for a board starts and how it ends. There is no system to go back to, so
 // each way out writes one word, the first one of the state, and waits there. What differs
 // between processors is in the module board of each.
+let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 let env.package.graph.places
@@ -21,6 +22,10 @@ let env.package.arch.branches
 
 let env.package.system.data
 
+let env.package.system.descriptor
+
+let env.package.system.devices
+
 let env.package.system.order
 
 let env.package.system.regions
@@ -38,7 +43,8 @@ let out_of_stack := 5
 
 let faulted      := 6
 
-// The ways out that all functions share. No program of ours faults, but a board can.
+// The ways out that all functions share. No program of ours faults, but a board can, and a
+// device can refuse an access.
 let {pub} exits : bytes -> u32 -> u32 :=
   | b to -> (
     let _         := regions.must_fit b;
@@ -52,7 +58,21 @@ let {pub} exits : bytes -> u32 -> u32 :=
     let crowded   := ends b out_of_units exhausted;
     let _         := cells.store4 b tables.crowded crowded;
     ends b out_of_stack crowded
+      |> device_faults b
   )
+
+// A fault at a device is a trap of the program. Only a module with a mapping has the code
+// that finds out.
+let device_faults : bytes -> u32 -> u32 :=
+  | b to -> match devices.exist b with
+    | false -> to
+    | true  -> (
+      let other := cells.load4 b tables.fault;
+      let _     := cells.store4 b tables.fault to;
+      board.tell_fault b descriptor.devices descriptor.device_end to
+        |> jumps.to_known b (branches.jump_if board.at_device) tables.trap
+        |> branches.back b branches.jump other
+    )
 
 let ends : bytes -> u32 -> u32 -> u32 :=
   | b word to -> board.say b word to |> jumps.to_known b branches.jump tables.leave
@@ -74,11 +94,18 @@ let {pub} main : bytes -> u32 -> u32 -> (u32, u32) :=
       |> board.clear b (regions.state b) (regions.end b)
       |> board.set b regions.low_stack low high (cells.load4 b places.room)
       |> board.open b (regions.memory b)
+      |> watch b
       |> bring b from entry
       |> jumps.to_function b branches.call f
       |> ends b returned;
     (entry, stop)
   )
+
+// A fault has to name the address of its access, see `device_faults`.
+let watch : bytes -> u32 -> u32 :=
+  | b to -> match devices.exist b with
+    | false -> to
+    | true  -> board.watch b to
 
 // The table of the start data goes to the flash with the code.
 let bring : bytes -> u32 -> u32 -> u32 -> u32 :=

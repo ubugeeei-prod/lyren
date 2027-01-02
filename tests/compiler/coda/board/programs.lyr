@@ -58,6 +58,7 @@ let with_rows : bytes -> u32 :=
     let _     := report sizes " programs got the stack that they asked for\n";
     let fails := every_line dir (fixture "wrong.txt") mistaken;
     let _     := report fails " mistakes in the lowerer were noticed\n";
+    let _     := with_devices dir;
     let _     := once dir 1 "small board" overflowed;
     show "a full stack was noticed, and faults without the test for it\n"
   )
@@ -76,6 +77,9 @@ let task := (
   | missized
   | mistaken
   | overflowed
+  | accessed
+  | misplaced
+  | fenced
 )
 
 let answer_line : bytes -> bytes -> task -> u32 :=
@@ -92,6 +96,9 @@ let answer_line : bytes -> bytes -> task -> u32 :=
     | missized   -> size_refuse_line dir line
     | mistaken   -> mistake_line dir line
     | overflowed -> overflow dir
+    | accessed   -> device_line dir line
+    | misplaced  -> misplaced_line dir line
+    | fenced     -> must_be_fenced dir
 
 let build_tools : bytes -> u32 :=
   | dir -> (
@@ -163,17 +170,22 @@ let fixture : bytes -> bytes :=
   | leaf -> append_bytes "tests/compiler/coda/board/" leaf
 
 // The tool is `plain`, the lowerer as it is, or `small`, the one for a small board. A
-// module that goes to it as it is has the word `direct`.
+// module that goes to `plain` as it is has the word `direct`, and `narrow` refuses one.
 let refuse_line : bytes -> bytes -> u32 :=
   | dir line -> (
-    let from   := part line 1 |> stated_module dir;
+    let from   := part line 1 |> named_module dir;
     let module := module_as_program dir from (part line 2);
-    let (tool, input) := match same (part line 3) "direct" with
-      | true  -> ("plain", module)
-      | false -> (part line 3, narrowed dir module);
+    let (tool, input) := way_of dir module (part line 3);
     append_bytes (part line 4) "\n"
       |> observe_file dir (append_bytes dir tool) input 1
   )
+
+let way_of : bytes -> bytes -> bytes -> (bytes, bytes) :=
+  | dir module way -> match same way "direct" with
+    | true  -> ("plain", module)
+    | false -> match same way "narrow" with
+      | true  -> (way, module)
+      | false -> (way, narrowed dir module)
 
 // Write the module without words of 64 bits.
 let narrowed : bytes -> bytes -> bytes :=
@@ -214,7 +226,7 @@ let launched : bytes -> bytes -> bytes -> bytes -> outcome :=
 let ended : bytes -> bytes -> bytes -> u32 -> outcome :=
   | dir exe input stack -> (
     let _ := prepare_memory dir input;
-    run_on_board dir exe (stack_at + stack)
+    run_on_board dir exe (stack_at + stack) []
   )
 
 // For sized.lyr. The stack is a multiple of eight.
@@ -299,11 +311,11 @@ let fill : bytes -> u32 -> u32 :=
     )
 
 // The end word follows the stack. The board waits after writing it.
-let run_on_board : bytes -> bytes -> u32 -> outcome :=
-  | dir exe at -> (
+let run_on_board : bytes -> bytes -> u32 -> [bytes] -> outcome :=
+  | dir exe at more -> (
     let kind   := "memory-backend-file,id=ram,size=16M,share=on,mem-path=";
     let from   := memory_of dir |> append_bytes kind;
-    let memory := ["-object", from, "-machine", "memory-backend=ram"];
+    let memory := ["-object", from, "-machine", "memory-backend=ram", ..more];
     let (pid, writer) := start_board dir "mps2-an385" exe memory;
     let answer := wait_for_end dir at;
     let _      := stop_board pid writer;
@@ -424,11 +436,7 @@ let state_line : bytes -> bytes -> u32 :=
 
 let mistake_line : bytes -> bytes -> u32 :=
   | dir line -> (
-    let change := part line 1;
-    let arrow  := place_of change " => " 0;
-    let new    := slice change (arrow + 4) (size change);
-    let unit   := write_edited dir "program.lyr" (slice change 0 arrow) new "wrong";
-    let _      := compile_wide dir unit "wrong";
+    let _ := wrong_lowerer dir (part line 1);
     let (module, input) := stated_run dir (part line 2) (part line 3);
     let outcome (text, how, _)  := launched dir "program" module input;
     let outcome (wrote, end, _) := launched dir "wrong" module input;
@@ -437,6 +445,15 @@ let mistake_line : bytes -> bytes -> u32 :=
       | true  -> match same text wrote with
         | false -> 0
         | true  -> require false "nobody noticed the mistake"
+  )
+
+// Build the lowerer `wrong`, which has the change `OLD => NEW`.
+let wrong_lowerer : bytes -> bytes -> u32 :=
+  | dir change -> (
+    let (old, new) := sides_of change;
+    let unit := write_edited dir "program.lyr" old new "wrong";
+    let _    := compile_wide dir unit "wrong";
+    0
   )
 
 // The module of a line as a program, and a file with its input.

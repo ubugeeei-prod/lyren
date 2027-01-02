@@ -1,0 +1,151 @@
+// Accesses to the registers of a device. A mapping says where they are, and the address is
+// its base with the offset that the instruction states and the one that the program
+// computes. An access happens once, as it stands, also if nobody reads what it loads.
+//
+// Barriers keep the loads and stores of the memory on their side of it, since a device can
+// read and write the memory by itself. The processor alone promises an order only among
+// accesses to devices.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.devices
+
+let env.package.graph.device_code
+
+let env.package.graph.text
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.decide
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+// The address goes to `spare`. Nothing else happens in front of the test for it.
+let {pub} instruction : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at v to -> (
+    let next := reach b at to;
+    match device_code.given (code.operation b at) with
+      | 0 -> store b at next
+      | _ -> load b at v next
+  )
+
+let reach : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let i := cells.load b (at + device_code.first_value);
+    match constants.is_known b i with
+      | true  -> constants.low b i |> fixed b at to
+      | false -> computed b at i to
+  )
+
+let fixed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at to n -> (
+    let next := match devices.reaches b at n with
+      | true  -> to
+      | false -> jumps.to_known b branches.jump tables.trap to;
+    encoder.literal b bank.spare (start_of b at + n) next
+  )
+
+// The mapping is inside of the addresses for devices, so neither sum here can wrap.
+let computed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at i to -> (
+    let (x, then) := bring.value b i bank.spare to;
+    decide.against b x (room_of b at) then
+      |> jumps.to_known b (branches.jump_if encoder.not_below) tables.trap
+      |> must_be_even b x (span_of b at)
+      |> encoder.literal b bank.other (start_of b at)
+      |> encoder.operation b words.add bank.spare x bank.other
+  )
+
+let must_be_even : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b x span to -> match span with
+    | 1 -> to
+    | _ ->
+      encoder.test_bits b x (span - 1) to
+        |> jumps.to_known b (branches.jump_if encoder.different) tables.trap
+
+let span_of : bytes -> u32 -> u32 :=
+  | b at -> device_code.width b at |> devices.bit
+
+let mapping_of : bytes -> u32 -> u32 :=
+  | b at -> device_code.mapping b at |> devices.row b
+
+// The address without what the program computes.
+let start_of : bytes -> u32 -> u32 :=
+  | b at -> (
+    let (base,   _) := mapping_of b at |> devices.base b;
+    let (offset, _) := device_code.offset b at;
+    base + offset
+  )
+
+// The first number that is too large for the offset that the program computes. The verifier
+// has made sure that 0 is not.
+let room_of : bytes -> u32 -> u32 :=
+  | b at -> (
+    let (size,   _) := mapping_of b at |> devices.extent b;
+    let (offset, _) := device_code.offset b at;
+    size - offset - span_of b at + 1
+  )
+
+let load : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at v to -> (
+    let d    := bring.target b v;
+    let from := encoder.order b to;
+    let next := match device_code.width b at with
+      | 0 -> encoder.load_byte b d bank.spare 0 from
+      | 1 -> encoder.load_half b d bank.spare 0 from
+      | 2 -> encoder.load      b d bank.spare 0 from
+      | _ -> too_wide from;
+    encoder.order b next
+      |> turned b at d d
+      |> bring.keep b v d
+  )
+
+// The value can live on, so its bytes change places in another register.
+let store : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let (x, then) := bring.operand b (at + device_code.first_value + 2) bank.other to;
+    let (y, from) := match is_turned b at with
+      | true  -> (bank.other, turned b at bank.other x then)
+      | false -> (x, then);
+    let ready := encoder.order b from;
+    let next  := match device_code.width b at with
+      | 0 -> encoder.store_byte b y bank.spare 0 ready
+      | 1 -> encoder.store_half b y bank.spare 0 ready
+      | 2 -> encoder.store      b y bank.spare 0 ready
+      | _ -> too_wide ready;
+    encoder.order b next
+  )
+
+// lower.lyr has refused such an access before.
+let too_wide : u32 -> u32 :=
+  | _ -> text.stop "unsupported i64"
+
+// The processor has the lowest byte first. If the bus of the device has the highest one
+// there, the bytes of the word change places.
+let is_turned : bytes -> u32 -> bool :=
+  | b at -> match device_code.width b at with
+    | 0 -> false
+    | _ -> 0 < devices.bus b (mapping_of b at)
+
+let turned : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at d x to -> match is_turned b at with
+    | false -> to
+    | true  -> match device_code.width b at with
+      | 1 -> encoder.turn_halves b d x to
+      | _ -> encoder.turn b d x to
