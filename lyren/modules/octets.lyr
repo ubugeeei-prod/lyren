@@ -1,0 +1,303 @@
+// Read or write one little-endian word. A read may be expressed as
+// low + 256 * (next + 256 * (next + 256 * high)). The S0 load checks
+// all four bytes, including overflow of the last index. It may replace
+// the expression only if no evaluation or narrower addition is lost.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let octet_radix := 256
+
+// Return the first index node, or zero to keep the original arithmetic.
+let octets_read : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e left right -> match widened_octet b e left with
+    | 0     -> 0
+    | index -> (
+      let (array, place) := octet_operands b e index;
+      match array with
+        | 0 -> 0
+        | _ when higher_octets b e right array place 1 -> index
+        | _                                            -> 0
+    )
+
+// Reads and writes can share an address only when the buffer and
+// offset are local names and the offset adds in a full word.
+let octet_operands : bytes -> bytes -> u32 -> (u32, u32) :=
+  | b e index -> (
+    let base  := first_child b index;
+    let start := first_child b (next_sibling b base);
+    match octet_binding b e start with
+      | 0 -> (0, 0)
+      | _ when opposite (of_octets e (node_type b e base)) -> (0, 0)
+      | place when type_kind e (node_type b e start) = type_u32 ->
+        (octet_binding b e base, place)
+      | _                                                       -> (0, 0)
+  )
+
+let octet_binding : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> match marked_meaning e node with
+      | means_local binder -> binder
+      | _                  -> 0
+
+// Check the conversion by its denotation. A function spelled u32
+// need not be the conversion of the prelude.
+let widened_octet : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_apply with
+    | false -> 0
+    | true  -> (
+      let head  := first_child b node;
+      let index := next_sibling b head;
+      match prelude_code b e head with
+        | code when code = word_u32 -> match node_kind b index with
+          | kind when kind = tree_index -> index
+          | _                           -> 0
+        | _                         -> 0
+    )
+
+// Only the last multiplication has a single octet on its right.
+let higher_octets : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e node array place offset -> match node_with b node tree_infix times_byte with
+    | false -> false
+    | true  -> (
+      let scale := first_child b node;
+      let rest  := unwrapped b (next_sibling b scale);
+      match offset with
+        | _ when opposite (scale_is b e scale octet_radix) -> false
+        | _ when offset + 1 = writer_word -> at_offset b e rest array place offset
+        | _ when node_with b rest tree_infix plus_byte -> (
+          let left := first_child b rest;
+          match at_offset b e left array place offset with
+            | false -> false
+            | true  -> higher_octets b e (next_sibling b left) array place (offset + 1)
+        )
+        | _                                            -> false
+    )
+
+// The spelling of a constant is immaterial. Follow the marked name
+// only to a literal, never through a call or a computed expression.
+let scale_is : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e node scale -> match declared_as b e node with
+    | 0     -> literal_is b node scale
+    | found -> literal_is b (declaration_value e (found - 1)) scale
+
+let literal_is : bytes -> u32 -> u32 -> bool :=
+  | b node expected -> match node_kind b node = tree_number with
+    | false -> false
+    | true  -> (
+      let (ok, n) := module_word_value b node;
+      match ok with
+        | true  -> n = expected
+        | false -> false
+    )
+
+let at_offset : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e node array place offset -> match widened_octet b e node with
+    | 0     -> false
+    | index -> index_offset b e index array place offset
+
+let index_offset : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e index array place offset -> (
+    let base := first_child b index;
+    let add  := first_child b (next_sibling b base);
+    match octet_binding b e base = array with
+      | false -> false
+      | true  -> match node_with b add tree_infix plus_byte with
+        | false -> false
+        | true  -> (
+          let start := first_child b add;
+          match octet_binding b e start = place with
+            | true  -> literal_is b (next_sibling b start) offset
+            | false -> false
+        )
+  )
+
+// Four consecutive stores of the low through high octets of the same
+// local word. A failed S0 access terminates the program, so no handler
+// can observe a prefix of writes. Accept a whole block only, ending in
+// the written word (the result of put4) or unit.
+let store_plan := (
+  | separate_stores
+  | packed_store (u32, u32, u32)
+)
+
+let stored_word : bytes -> bytes -> u32 -> u32 -> store_plan :=
+  | b e block result -> match result with
+    | 0 when node_detail b block = 0 -> (
+      let first := first_child b block;
+      let step  := match node_kind b first = tree_binding with
+        | true  -> after_checks b e first
+        | false -> first;
+      match step with
+        | 0 -> separate_stores
+        | _ -> match store_target b step with
+          | 0     -> separate_stores
+          | index -> first_store b e step index
+    )
+    | _                              -> separate_stores
+
+// A writer may check both ends before writing the first byte. Only
+// discard those reads if put4 checks exactly the same two positions.
+let after_checks : bytes -> bytes -> u32 -> u32 :=
+  | b e first -> match discarded_index b first with
+    | 0   -> 0
+    | low -> (
+      let (array, place) := octet_operands b e low;
+      let last := next_sibling b first;
+      match array with
+        | 0               -> 0
+        | _ when last = 0 -> 0
+        | _ -> match discarded_index b last with
+          | 0 -> 0
+          | high when index_offset b e high array place (writer_word - 1) ->
+            same_destination b e (next_sibling b last) array place
+          | _                                                             -> 0
+    )
+
+let discarded_index : bytes -> u32 -> u32 :=
+  | b step -> match node_kind b step = tree_binding with
+    | false -> 0
+    | true  -> (
+      let binder := first_child b step;
+      let index  := next_sibling b binder;
+      match node_kind b index with
+        | kind when kind = tree_index -> match wildcard b (first_child b binder) with
+          | true  -> index
+          | false -> 0
+        | _                           -> 0
+    )
+
+let same_destination : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e step array place -> match step with
+    | 0 -> 0
+    | _ -> match store_target b step with
+      | 0     -> 0
+      | index -> (
+        let (base, start) := octet_operands b e index;
+        match base with
+          | _ when opposite (base = array) -> 0
+          | _ when start = place           -> step
+          | _                              -> 0
+      )
+
+let first_store : bytes -> bytes -> u32 -> u32 -> store_plan :=
+  | b e step index -> (
+    let (array, place) := octet_operands b e index;
+    match stored_piece b e index 1 0 with
+      | 0                -> separate_stores
+      | _ when array = 0 -> separate_stores
+      | value when type_kind e (node_type b e value) = type_u32 -> (
+        let binding := octet_binding b e value;
+        match binding with
+          | 0 -> separate_stores
+          | _ -> match upper_stores b e step array place binding 1 octet_radix with
+            | 0    -> separate_stores
+            | last -> packed_store (index, value, last)
+      )
+      | _                                                       -> separate_stores
+  )
+
+let store_target : bytes -> u32 -> u32 :=
+  | b step -> match node_kind b step = tree_assignment with
+    | false -> 0
+    | true  -> (
+      let target := first_child b step;
+      match node_kind b target = tree_index with
+        | true  -> target
+        | false -> 0
+    )
+
+let upper_stores : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e prev array place binding offset scale -> (
+    let step := next_sibling b prev;
+    match step with
+      | 0 -> 0
+      | _ when offset = writer_word -> match next_sibling b step with
+        | 0 when unit_group b step                -> step
+        | 0 when octet_binding b e step = binding -> step
+        | _                                       -> 0
+      | _ -> match store_target b step with
+        | 0 -> 0
+        | index when index_offset b e index array place offset -> (
+          let value := stored_piece b e index scale offset;
+          let next  := scale * octet_radix;
+          match value with
+            | 0 -> 0
+            | _ when octet_binding b e value = binding ->
+              upper_stores b e step array place binding (offset + 1) next
+            | _                                        -> 0
+        )
+        | _                                                    -> 0
+  )
+
+let part_operation := (
+  | take_remainder
+  | take_quotient
+)
+
+// The low byte needs no quotient. The high byte needs no remainder.
+let stored_piece : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e index scale offset -> (
+    let call := next_sibling b index;
+    let head := first_child b call;
+    match node_kind b call with
+      | kind when kind = tree_apply -> match prelude_code b e head with
+        | code when code = word_u8 -> (
+          let argument := unwrapped b (next_sibling b head);
+          let part     := match offset + 1 = writer_word with
+            | true  -> argument
+            | false -> scaled_input b e argument octet_radix take_remainder;
+          match part with
+            | 0                -> 0
+            | _ when scale = 1 -> part
+            | _                -> scaled_input b e part scale take_quotient
+        )
+        | _                        -> 0
+      | _                           -> 0
+  )
+
+// Only direct prelude calls on unsigned operands have this meaning.
+let scaled_input : bytes -> bytes -> u32 -> u32 -> part_operation -> u32 :=
+  | b e call scale operation -> match node_kind b call = tree_apply with
+    | false -> 0
+    | true  -> (
+      let head  := first_child b call;
+      let value := next_sibling b head;
+      match node_detail b call with
+        | kind when kind = call_piped -> 0
+        | _ when opposite (scale_is b e (next_sibling b value) scale) -> 0
+        | _ -> match prelude_division b e head with
+          | 0 -> 0
+          | op when selects_part operation op -> unwrapped b value
+          | _                                 -> 0
+    )
+
+let prelude_division : bytes -> bytes -> u32 -> u32 :=
+  | b e head -> match marked_meaning e head with
+    | means_prelude -> division_word b head
+    | _             -> 0
+
+let selects_part : part_operation -> u32 -> bool :=
+  | operation op -> match operation with
+    | take_remainder -> opposite (gives_quotient op)
+    | take_quotient  -> gives_quotient op
+
+let say_word_store : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e o index value last -> (
+    let unit  := unit_group b last;
+    let base  := first_child b index;
+    let place := first_child b (next_sibling b base);
+    let _     := match unit with
+      | true  -> say o "(let _ := "
+      | false -> 0;
+    let _ := say o "put4 (";
+    let _ := say_expression b e o base;
+    let _ := say o ", ";
+    let _ := say_expression b e o place;
+    let _ := say o ", ";
+    let _ := say_expression b e o value;
+    match unit with
+      | true  -> say o "); ())"
+      | false -> put_byte o close_paren_byte
+  )

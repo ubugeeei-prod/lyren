@@ -57,6 +57,13 @@ driver checks all three words and the replay counts the word loads.
 In `narrow_at` the index has type `u8`. Starting at 255 must read bytes
 255, 0, 1 and 2 without trapping.
 
+Only `write_four` and `write_value` should give a `put4`. The driver
+checks the four bytes at an odd offset, the returned word, a repeated
+destination and an index of type `u8` that wraps at 255. Input `y` attempts
+a four-byte write one byte past the last valid starting position and
+must stop before the call returns. Input `A` checks one byte beyond a
+valid word before writing. The writer must preserve that extra check.
+
 The [public record update cases](cases/imports.txt) write three modules in
 separate runs. `shared_updates` exports a read-only function and two updates,
 one on full words and one on a record with a byte. `shared_relay` imports
