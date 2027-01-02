@@ -114,6 +114,15 @@ is unavailable. A snapshot without counts never implies zero open issues.
 
 ### Check the collector
 
+The [command planner](parse/commands.lyr) separates queries that read from
+`/dev/null` from filters that consume a new record. The
+[plan check](parse/check_commands.lyr) pins the Git tree and batch arguments,
+the local tools and their input files.
+The native collector fills in paths and the revision, then forwards each
+child's standard error. On a nonzero exit it also sends the command line
+and captured standard output to standard error before failing collection.
+Only a successful child contributes data to the snapshot.
+
 The [shard check](parse/check_shards.lyr) distinguishes the final zero byte
 from a zero inside a path. Each path must end with LF. The first space on a
 T row separates its case ID from the claims. A row without a space retains

@@ -1,0 +1,45 @@
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(diverge),
+  text.(bytes, str),
+)
+let env.commands.(
+  case_reader, child_result, collector_filter, completed, config_contents, config_ids,
+  git_batch, list_tree, local_tool, plan_filter, plan_query, refused, revision_tree,
+  rule_coverage, source_counts,
+)
+let env.spans.(equal_span)
+let env.std.host.(exit, failure, success)
+
+let main : () -> exit / diverge :=
+  | () -> (
+    let request := str.bytes "request";
+    let ids     := tool config_ids (str.bytes "dialects\t--configs") request;
+    let counts  := tool source_counts (str.bytes "dialects") request;
+    let cases   := tool case_reader   (str.bytes "cases")    request;
+    let rules   := tool rule_coverage (str.bytes "coverage") (str.bytes "evidence");
+    let plans   := git_queries request ∧ ids ∧ counts ∧ cases ∧ rules;
+    match (plans, child_result 0, child_result 1, child_result 256) with
+      | (true, completed, refused, refused) -> success
+      | _                                   -> failure 1
+  )
+
+let tool : collector_filter -> bytes -> bytes -> bool / diverge :=
+  | command expected file -> match plan_filter command with
+    | local_tool (argv, input) -> same argv expected ∧ same input file
+    | _                        -> false
+
+let git_queries : bytes -> bool / diverge :=
+  | request -> match (plan_query revision_tree, plan_filter config_contents) with
+    | (list_tree (prefix, flags), git_batch (git, objects, input)) -> (
+      let root  := same prefix (str.bytes "git\t-C\t") ∧ same git prefix;
+      let tree  := same flags   (str.bytes "\tls-tree\t-rz\t--full-tree\t");
+      let batch := same objects (str.bytes "\tcat-file\t--batch");
+      root ∧ tree ∧ batch ∧ same input request
+    )
+    | _                                                            -> false
+
+let same : bytes -> bytes -> bool / diverge :=
+  | a b when slice.len a = slice.len b -> equal_span a 0 b 0 (slice.len a)
+  | _ _ -> false

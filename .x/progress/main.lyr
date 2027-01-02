@@ -9,42 +9,37 @@ let main : u32 -> u32 :=
     let _   := initialize_driver 0;
     let dir := arg 1;
     match is dir "--reader" with
-      | true  -> (
-        let files := append (reader_files 0) (literal "lyren/.x/runner/pairs.lyr");
-        out (command (append (literal "bash\t.x/join.sh\t") files))
-      )
+      | true  -> out (ask reader_sources)
       | false -> snapshot dir
   )
 
 let snapshot : u32 -> u32 :=
   | dir -> (
-    let reader := join dir (literal "cases");
-    let input  := join dir (literal "request");
     let shards := shard_list 0;
     let _      := raw "{\"schemaVersion\":1,\"revision\":";
     let _      := match arg 2 with
-      | 0        -> first_line (command "git\trev-parse\tHEAD")
+      | 0        -> first_line (ask head_revision)
       | revision -> quoted (buffer revision) 0 (length revision);
     let _ := match arg 3 with
-      | 0    -> 0
-      | root -> source_dialects dir input root (arg 2);
-    let _     := raw ",\"generatedAt\":";
-    let _     := first_line (command "date\t-u\t+%Y-%m-%dT%H:%M:%SZ");
-    let _     := raw ",\n\"shards\":[";
-    let paths := buffer shards;
-    let fd    := io_result (host_memfd "rows\x00");
-    let _     := read_shards reader input paths 0 fd;
-    let lists := read_fd fd;
-    let _     := save input (append (literal "U") lists);
-    let cases := totals (buffer (run reader input));
-    let rules := buffer (rules_for dir lists);
-    let count := rule_counts rules;
-    let _     := raw ",\n\"rules\":[";
-    let _     := rule_rows rules 0 0 count;
-    let _     := raw "],\n\"areas\":[";
-    let guide := buffer (file (literal ".github/START_HERE.md"));
-    let first := handoff_start guide 0 "| Area | Runs on main | Free next step |";
-    let _     := ensure (0 < first) "Missing handoff table\n";
+      | 0 -> 0
+      | _ -> source_dialects dir;
+    let _       := raw ",\"generatedAt\":";
+    let _       := first_line (ask utc_time);
+    let _       := raw ",\n\"shards\":[";
+    let paths   := buffer shards;
+    let fd      := io_result (host_memfd "rows\x00");
+    let _       := read_shards dir paths 0 fd;
+    let lists   := read_fd fd;
+    let summary := feed dir case_reader (append (literal "U") lists);
+    let cases   := totals (buffer summary);
+    let rules   := buffer (feed dir rule_coverage (rule_evidence lists));
+    let count   := rule_counts rules;
+    let _       := raw ",\n\"rules\":[";
+    let _       := rule_rows rules 0 0 count;
+    let _       := raw "],\n\"areas\":[";
+    let guide   := buffer (file (literal ".github/START_HERE.md"));
+    let first   := handoff_start guide 0 "| Area | Runs on main | Free next step |";
+    let _       := ensure (0 < first) "Missing handoff table\n";
     // An unterminated line in the scan previously stopped at a bounds
     // check. Preserve its silent failure before reading the first row.
     let _ := ensure (first < size guide) "";
@@ -55,17 +50,12 @@ let snapshot : u32 -> u32 :=
 
 // The watcher runs in an archive. Read the same revision from its Git host,
 // keeping the raw tree and batch responses in the native record store.
-let source_dialects : u32 -> u32 -> u32 -> u32 -> u32 :=
-  | dir input root revision -> (
-    let counter := join dir (literal "dialects");
-    let git     := append (literal "git\t-C\t") root;
-    let tree    := command (cat git (literal "\tls-tree\t-rz\t--full-tree\t") revision);
-    let _       := save input tree;
-    let ids     := run (append counter (literal "\t--configs")) input;
-    let _       := save input ids;
-    let configs := run (append git (literal "\tcat-file\t--batch")) input;
-    let _       := save input (cat tree (literal "\x00") configs);
-    let counts  := run counter input;
+let source_dialects : u32 -> u32 :=
+  | dir -> (
+    let tree    := ask revision_tree;
+    let ids     := feed dir config_ids tree;
+    let configs := feed dir config_contents ids;
+    let counts  := feed dir source_counts (cat tree (literal "\x00") configs);
     let _       := raw ",\"sourceDialects\":";
     out counts
   )
@@ -74,15 +64,14 @@ let source_dialects : u32 -> u32 -> u32 -> u32 -> u32 :=
 // without the paths. A case may have several claims or just a model.
 // U and coverage read the concatenation once. Appending to a new immutable
 // record at each shard would copy the whole prefix on every turn.
-let read_shards : u32 -> u32 -> bytes -> u32 -> u32 -> u32 :=
-  | reader input b i fd -> match next_shard b i with
+let read_shards : u32 -> bytes -> u32 -> u32 -> u32 :=
+  | dir b i fd -> match next_shard b i with
       | end_paths    -> 0
       | missing_lf   -> fail "Missing LF in shard list\n"
       | path_end end -> (
         let leaf := record_bytes b i end;
         let path := join (literal "lyren/.x/tests") leaf;
-        let _    := save input (append (literal "T") (file path));
-        let rows := run reader input;
+        let rows := feed dir case_reader (append (literal "T") (file path));
         let _    := comma i;
         let _    := raw "{\"source\":";
         let _    := quoted b i end;
@@ -90,7 +79,7 @@ let read_shards : u32 -> u32 -> bytes -> u32 -> u32 -> u32 :=
         let _    := write_cases rows;
         let _    := raw "]}\n";
         let _    := emit_data fd rows;
-        read_shards reader input b (end + 1) fd
+        read_shards dir b (end + 1) fd
       )
 
 // Each child gets a fresh allocation budget for the JSON fields. Wait for
@@ -100,7 +89,7 @@ let write_cases : u32 -> u32 :=
     let pid := io_result (host_fork 0);
     match pid with
       | 0 -> process_exit (case_rows (buffer rows) 0)
-      | _ -> ensure (host_wait pid = 0) "Could not write case rows\n"
+      | _ -> await_writer pid "Could not write case rows\n"
   )
 
 let case_rows : bytes -> u32 -> u32 :=
@@ -190,13 +179,6 @@ let write_phase : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> phase_counts -> u3
         | false ->
           phase_rows b (stop + 2) end (n + 1) passed waiting
     )
-
-let rules_for : u32 -> u32 -> u32 :=
-  | dir lists -> (
-    let input := join dir (literal "evidence");
-    let _     := save input (rule_evidence lists);
-    run (join dir (literal "coverage")) input
-  )
 
 // Take the four counts from the same report as the evidence, so its
 // definition of compiler evidence is authoritative even for other clients.
@@ -318,3 +300,49 @@ let escaped : bytes -> u32 -> u32 -> u32 :=
           )
       )
   )
+
+// Only the native boundary materializes record handles for argv and stdin.
+// Git reads the launcher's tree even when collection runs in an archive.
+let ask : query -> u32 :=
+  | command -> match plan_query command with
+    | direct argv -> collect (literal argv) 0
+    | assemble (prefix, pairs)  -> (
+      let files := append (reader_files 0) (literal pairs);
+      collect (append (literal prefix) files) 0
+    )
+    | list_tree (prefix, flags) -> (
+      let git := append (literal prefix) (arg 3);
+      collect (cat git (literal flags) (arg 2)) 0
+    )
+
+let feed : u32 -> collector_filter -> u32 -> u32 :=
+  | dir command data -> (
+    let (argv, input) := match plan_filter command with
+      | local_tool (tool, path) ->
+        (join dir (literal tool), join dir (literal path))
+      | git_batch (prefix, flags, path) ->
+        (cat (literal prefix) (arg 3) (literal flags), join dir (literal path));
+    let _ := save input data;
+    collect argv input
+  )
+
+// Always forward stderr first. On failure stdout belongs in the diagnostic,
+// after the command line, never in the snapshot.
+let collect : u32 -> u32 -> u32 :=
+  | argv input -> (
+    let status := child_result (capture_in argv input 0);
+    let _      := log (stream 2);
+    let result := stream 1;
+    match status with
+      | completed -> result
+      | refused   -> (
+        let _ := log (append argv (lf 0));
+        let _ := log result;
+        fail "Probe command failed.\n"
+      )
+  )
+
+let await_writer : u32 -> bytes -> u32 :=
+  | pid message -> match child_result (host_wait pid) with
+    | completed -> 0
+    | refused   -> fail message
