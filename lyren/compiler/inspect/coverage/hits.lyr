@@ -2,7 +2,7 @@
 // start over at each map. Keep only paths and names of distinct files and functions.
 let env.core.(
   arith.(rem),
-  array.(vec),
+  array.(slice, vec),
   bool.(bool, false, true),
   effect.(diverge, fail, state),
   failure.(bounds, oom),
@@ -58,6 +58,7 @@ let {pub} part := (
 )
 
 let {pub} table := (
+  changes   : bool,
   files     : vec source,
   order     : vec u32,
   functions : vec routine,
@@ -92,9 +93,9 @@ let {pub} reader := (
   at     : u32,
 )
 
-let chunk := 65536
+let chunk     := 65536
 
-let eof   := 4294967295
+let {pub} eof := 4294967295
 
 let {pub} take :
   mut reader -> u32 / alloc, io, state, fail bounds, fail oom, fail problem :=
@@ -119,62 +120,80 @@ let {pub} read :
   provider -> mut reader ->
     table / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
   | p data -> (
-    let t := mut (
-      table (
-        files     := vec.empty_in p (),
-        order     := vec.empty_in p (),
-        functions := vec.empty_in p (),
-        arms      := vec.empty_in p (),
-        slots     := vec.empty_in p (),
-        parts     := vec.empty_in p (),
-        own       := vec.empty_in p (),
-        lists     := vec.empty_in p (),
-        pending   := none,
-        names     := vec.empty_in p (),
-        used      := 0,
-        start     := 0,
-        imports   := 0,
-        added     := 0,
-        current   := 0,
-      )
-    );
+    let t := mut (empty p);
     zeroes slot_count  t.slots;
     zeroes suite_limit t.lists;
     records data t;
     t
   )
 
-let zeroes : u32 -> mut (vec u32) -> () / alloc, state, fail oom :=
+let {pub} empty : provider -> table :=
+  | p ->
+    table (
+      changes   := false,
+      files     := vec.empty_in p (),
+      order     := vec.empty_in p (),
+      functions := vec.empty_in p (),
+      arms      := vec.empty_in p (),
+      slots     := vec.empty_in p (),
+      parts     := vec.empty_in p (),
+      own       := vec.empty_in p (),
+      lists     := vec.empty_in p (),
+      pending   := none,
+      names     := vec.empty_in p (),
+      used      := 0,
+      start     := 0,
+      imports   := 0,
+      added     := 0,
+      current   := 0,
+    )
+
+// The results of previous mutation runs name their files before any map.
+let {pub} file_named :
+  bytes -> mut table ->
+    u32 / alloc, state, diverge, fail bounds, fail oom, fail problem :=
+  | path t -> (
+    check_room (t.used + slice.len path) text_limit;
+    vec.truncate t.used t.names;
+    match vec.append path t.names with
+      | ok _  -> find_file (span (start := t.used, end := vec.len t.names)) t 0
+      | err _ -> fail (oom ())
+  )
+
+let {pub} zeroes : u32 -> mut (vec u32) -> () / alloc, state, fail oom :=
   | n xs -> match vec.repeat 0 n xs with
     | ok _  -> ()
     | err _ -> fail (oom ())
 
 // The first byte distinguishes map, file or function, arm, hit and the
 // beginning of the change records used by the mutation reader.
-let map_tag     := 109
+let map_tag           := 109
 
-let file_tag    := 102
+let file_tag          := 102
 
-let arm_tag     := 97
+let arm_tag           := 97
 
-let hit_tag     := 104
+let hit_tag           := 104
 
-let changes_tag := 120
+let {pub} changes_tag := 120
 
 let records :
   mut reader -> mut table ->
     () / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
   | data t -> match take data with
-    | tag when tag = changes_tag -> ()
-    | tag when tag = eof         -> ()
+    | tag when tag = changes_tag -> (
+      t.current := 0;
+      t.changes := true;
+    )
+    | tag when tag = eof -> ()
     | tag -> (
       record tag data t;
       records data t
     )
 
-let space     := 32
+let {pub} space     := 32
 
-let line_feed := 10
+let {pub} line_feed := 10
 
 let record :
   u32 -> mut reader -> mut table ->
@@ -227,7 +246,7 @@ let {pub} radix := 10
 
 let {pub} zero  := 48
 
-let number :
+let {pub} number :
   mut reader -> u32 ->
     u32 / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
   | data n -> match take data with
@@ -244,7 +263,7 @@ let read_function :
     t.pending := some (routine (name := name, site := site, called := false));
   )
 
-let position :
+let {pub} position :
   mut reader -> mut table ->
     place / alloc, io, state, diverge, fail bounds, fail oom, fail problem :=
   | data t -> (
@@ -296,7 +315,7 @@ let read_text :
     )
     | _                    -> fail malformed
 
-let push : a -> mut (vec a) -> () / alloc, state, fail oom :=
+let {pub} push : a -> mut (vec a) -> () / alloc, state, fail oom :=
   | x xs -> match vec.push x xs with
     | ok _  -> ()
     | err _ -> fail (oom ())

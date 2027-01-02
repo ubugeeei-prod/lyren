@@ -120,7 +120,7 @@ suite can come to the limit on steps. Such a change runs once more, as the
 
 For a suite in S0, [mutants.lyr](../compiler/inspect/mutants.lyr) lists the changes of the
 [expanded suite](README.md#expansion) by the tokens and arms that it already finds for
-the coverage, and [mutation.lyr](../compiler/inspect/mutation.lyr) chooses those that are
+the coverage, and [mutation](../compiler/inspect/mutation/main.lyr) chooses those that are
 worth a run: they lie in a file that counts, in an arm that this suite takes, and no
 earlier suite noticed them. A compilation takes longer than most runs, so up to 64 changes
 share a program, where [switches.lyr](../compiler/inspect/switches.lyr) puts each of them
