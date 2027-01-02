@@ -323,7 +323,9 @@ let lower_operation : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32)
           coda_two_i32 e f some text at
         )
     )
-    | op_give_turn  -> st_turn e f at
+    | op_give_turn  -> match lane_active f with
+      | true  -> (lane_give_turn e f at, 0)
+      | false -> st_turn e f at
     | op_terminal   -> match reads_files f with
       | true  -> lower_terminal b e f arg at
       | false -> (unsupported e missing_expression at, 0)
@@ -364,59 +366,65 @@ let ir_more_mask_off : u32 := ir_host_mask_off + 12
 // That of exact_ints.lyr.
 let ir_exact_mask_off : u32 := ir_host_mask_off + 16
 
-// That of programs_rt.lyr.
+// Linux program operations, float 128, fma, line transfers and host lookup.
 let ir_run_mask_off : u32 := ir_host_mask_off + 20
 
 // That of pages_rt.lyr.
 let ir_heap_mask_off : u32 := ir_host_mask_off + 24
 
+let ir_socket_mask_off : u32 := ir_host_mask_off + 28
+
 let host_ask_nothing : bytes -> u32 :=
   | f -> (
-    let _ := store_word f ir_host_mask_off 0;
-    let _ := store_word f ir_file_mask_off 0;
-    let _ := store_word f ir_more_mask_off 0;
-    let _ := store_word f ir_run_mask_off  0;
-    let _ := store_word f ir_heap_mask_off 0;
+    let _ := store_word f ir_host_mask_off   0;
+    let _ := store_word f ir_file_mask_off   0;
+    let _ := store_word f ir_more_mask_off   0;
+    let _ := store_word f ir_run_mask_off    0;
+    let _ := store_word f ir_heap_mask_off   0;
+    let _ := store_word f ir_socket_mask_off 0;
     store_word f ir_exact_mask_off 0
   )
 
 // The mask that has the bit of a part, and which bit that is.
 let ir_mask_of : u32 -> u32 :=
   | id -> match id with
-    | _ when id = rt_text_ask     -> ir_rt_mask_off
-    | _ when id < file_first      -> ir_host_mask_off
-    | _ when id < more_first      -> ir_file_mask_off
-    | _ when id < exact_first     -> ir_more_mask_off
-    | _ when id < run_first       -> ir_exact_mask_off
-    | _ when id = rt_exact_divide -> ir_exact_mask_off
-    | _ when id < pages_first     -> ir_run_mask_off
-    | _                           -> ir_heap_mask_off
+    | _ when socket_part_first < id + 1 -> ir_socket_mask_off
+    | _ when id = rt_text_ask           -> ir_rt_mask_off
+    | _ when id < file_first            -> ir_host_mask_off
+    | _ when id < more_first            -> ir_file_mask_off
+    | _ when id < exact_first           -> ir_more_mask_off
+    | _ when id < run_first             -> ir_exact_mask_off
+    | _ when id = rt_exact_divide       -> ir_exact_mask_off
+    | _ when id < pages_first           -> ir_run_mask_off
+    | _                                 -> ir_heap_mask_off
 
 let out_mask_of : u32 -> u32 :=
   | id -> match id with
-    | _ when id = rt_text_ask     -> out_rt_off
-    | _ when id < file_first      -> out_host_off
-    | _ when id < more_first      -> out_file_off
-    | _ when id < exact_first     -> out_more_off
-    | _ when id < run_first       -> out_exact_off
-    | _ when id = rt_exact_divide -> out_exact_off
-    | _ when id < pages_first     -> out_run_off
-    | _                           -> out_heap_off
+    | _ when socket_part_first < id + 1 -> out_socket_off
+    | _ when id = rt_text_ask           -> out_rt_off
+    | _ when id < file_first            -> out_host_off
+    | _ when id < more_first            -> out_file_off
+    | _ when id < exact_first           -> out_more_off
+    | _ when id < run_first             -> out_exact_off
+    | _ when id = rt_exact_divide       -> out_exact_off
+    | _ when id < pages_first           -> out_run_off
+    | _                                 -> out_heap_off
 
 let host_bit : u32 -> u32 :=
   | id -> match id with
-    | _ when id = rt_text_ask     -> coda_pow2 31
-    | _ when id < file_first      -> coda_pow2 (id - host_first)
-    | _ when id < more_first      -> coda_pow2 (id - file_first)
-    | _ when id < exact_first     -> coda_pow2 (id - more_first)
+    | _ when socket_part_first < id + 1 -> coda_pow2 (id - socket_part_first)
+    | _ when id = rt_text_ask           -> coda_pow2 31
+    | _ when id < file_first            -> coda_pow2 (id - host_first)
+    | _ when id < more_first            -> coda_pow2 (id - file_first)
+    | _ when id < exact_first           -> coda_pow2 (id - more_first)
     // Only rt_ratio_reduce calls rt_ratio_part, so one bit serves both, and the other one
     // says whether a program divides.
-    | _ when id = rt_ratio_part   -> coda_pow2 (rt_ratio_reduce - exact_first)
-    | _ when id = rt_exact_divide -> coda_pow2 (rt_ratio_part   - exact_first)
-    | _ when id < run_first       -> coda_pow2 (id - exact_first)
-    | _ when id < find_first      -> coda_pow2 (id - run_first)
-    | _ when id < pages_first     -> coda_pow2 find_bit
-    | _                           -> coda_pow2 (id - pages_first)
+    | _ when id = rt_ratio_part         -> coda_pow2 (rt_ratio_reduce - exact_first)
+    | _ when id = rt_exact_divide       -> coda_pow2 (rt_ratio_part   - exact_first)
+    | _ when id < run_first             -> coda_pow2 (id - exact_first)
+    | _ when id < find_first            -> coda_pow2 (id - run_first)
+    | _ when id < pages_first           -> coda_pow2 find_bit
+    | _                                 -> coda_pow2 (id - pages_first)
 
 // End the exported `main : () -> ()` with the status of an `exit`: `tag` is 0 for
 // `success`, and any other one is `failure code`. The service `rt_exit` writes the output

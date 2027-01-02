@@ -12,9 +12,11 @@ run. This page says what a [program](README.md) does then. The code is in
 | Frames, and all waiting cycles have a [fixed bound](depth.md) | A native module with a fixed reservation | No retry needed |
 | Frames, and an unbounded or unrecognized waiting cycle | `unsupported recursion@<offset>`. With an `R` behind the request it gets a module | `Not completed: the call stack is full`, status 3 |
 
-Only the graph of all calls shows whether a unit has frames and such a cycle, and then all
-functions are written. `lyr build` then asks a second time, with the `R`. A unit that `P`
-accepts never gets one, and its module stays as it was.
+Only the full call graph shows whether a unit has frames and such a cycle.
+If any [stage](README.md) reports `unsupported recursion`,
+the [driver](../cli/coda_steps.lyr) restarts the pipeline once with the
+original inputs and an `R` on the request.
+Requests that already specify frame checks get [one attempt](../build/tests/refused_modules.lyr).
 
 ## Guessing it
 

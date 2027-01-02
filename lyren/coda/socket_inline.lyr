@@ -1,0 +1,665 @@
+// Expose waits in the caller's graph. Ordinary synchronous calls keep
+// their ABI. A self tail call supplies new words at a loop header.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let lane_can_inline : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f index arg at -> match true with
+    | _ when opposite (lane_active f) -> false
+    | _ when lane_listener b e index  -> true
+    | _ -> row_has (coda_call_effects b e arg (declaration_type e index) at)
+      effect_async
+
+// A call whose async effect is only known after specialization could
+// block the whole join. Leave it to the generator.
+let lane_blocks_call : bytes -> u32 -> bool :=
+  | f effects -> match lane_active f with
+    | false -> false
+    | true  -> row_has effects effect_async
+
+// An indirect await calls a closure. Its own stack cannot yield back
+// to this dispatcher, so a shorter deadline could lose the race.
+let lane_blocks_closure : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f head arg at -> match lane_active f with
+    | false -> false
+    | true  -> (
+      let ty := coda_unloan e (coda_node_type b e head);
+      row_has (coda_call_effects b e arg ty at) effect_async
+    )
+
+let lane_inline_call :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f node index arg at -> (
+    let clause := only_clause b (declaration_value e index);
+    let body   := match clause with
+      | 0 -> 0
+      | _ -> socket_body b clause;
+    let name := declaration_name e index;
+    let fn   := resolve e (declaration_type e index);
+    match true with
+      | _ when clause = 0 -> (unsupported e missing_clause_set at, 0)
+      | _ when 0 < coda_clause_guard b clause ->
+        (unsupported e missing_expression at, 0)
+      | _ when opposite (cl_count_siblings b arg = cl_decl_arity b e index) ->
+        (unsupported e missing_expression at, 0)
+      | _ when lane_listener b e index   ->
+        lane_checked_open b e f node index body socket_listen at
+      | _ when 0 < socket_dial b e index ->
+        lane_checked_open b e f node index body socket_connect at
+      | _ when socket_request b e (first_child b body) = socket_accept ->
+        match host_spells b name "accept" with
+          | true  -> lane_checked_open b e f node index body socket_accept at
+          | false -> (unsupported e missing_expression at, 0)
+      | _ when inst_decl_is_poly_cached e f index ->
+        (unsupported e missing_generic at, 0)
+      | _ -> (
+        let mark := dr_mark f;
+        let (vs, vc) := lower_call_args b e f node arg fn at;
+        match ir_goes_on e f with
+          | false -> (0, 0)
+          | true  -> lane_body b e f (index, clause, fn) (vs, vc, mark) node at
+      )
+  )
+
+let lane_body :
+  bytes -> bytes -> bytes -> (u32, u32, u32) -> (u32, u32, u32) -> u32 -> u32 ->
+    (u32, u32) :=
+  | b e f (index, clause, fn) (vs, vc, mark) node at -> (
+    let depth := load_word f fr_inline_off;
+    let row   := fr_inline_base + depth * 12;
+    let body  := clause_body b clause;
+    let pats  := first_child b (first_child b clause);
+    match true with
+      | _ when depth = fr_inline_limit   -> (unsupported e missing_expression at, 0)
+      | _ when lane_recurs f depth index -> match true with
+        | _ when opposite (load_word f (row - 12) = index) ->
+          (unsupported e missing_expression at, 0)
+        | _ when load_word f (row - 8) = most_word ->
+          (unsupported e missing_expression at, 0)
+        | _ when opposite (timer_tail b body node) ->
+          (unsupported e missing_expression at, 0)
+        | _ -> (
+          let _ := dr_emit_drops_keep e f (load_word f (row - 4)) at;
+          let _ := lane_again e f (load_word f (row - 8)) vs vc at;
+          (0, 0)
+        )
+      | _ -> (
+        let start := load_word f ir_atype_count_off;
+        let (n, _, _) := coda_flatten_params b e f fn pats 0 at;
+        // Only a back edge needs new parameters. Binding the caller's words
+        // directly keeps a constant name visible to the lookup or dial.
+        let (loop, args) := match true with
+          | _ when opposite (vc = n) -> (unsupported e missing_expression at, 0)
+          | _ when lane_calls_self b e body index 0 -> (
+            let loop := ir_new_block e f start n at;
+            let _    := ir_end_jump f loop vs vc;
+            let _    := ir_enter_block f loop;
+            let args := ir_vlist_start f;
+            let _    := ir_vlist_push_seq e f (ir_blk_args_vstart f loop) n at;
+            (loop, args)
+          )
+          | _                                       -> (most_word, vs);
+        let _      := store_word f row index;
+        let _      := store_word f (row + 4) loop;
+        let _      := store_word f (row + 8) mark;
+        let _      := store_word f fr_inline_off (depth + 1);
+        let _      := coda_bind_params b e f fn pats args at;
+        let values := lower_expr b e f body false;
+        let _      := store_word f fr_inline_off depth;
+        let _      := dr_emit_drops_to e f mark at;
+        values
+      )
+  )
+
+let lane_calls_self : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e node index depth -> match true with
+    | _ when node = 0   -> false
+    | _ when 96 < depth -> true
+    | _ when socket_callee b e node = index -> true
+    | _ when lane_calls_self b e (first_child b node) index (depth + 1) -> true
+    | _ -> lane_calls_self b e (next_sibling b node) index depth
+
+let lane_recurs : bytes -> u32 -> u32 -> bool :=
+  | f depth index -> match depth with
+    | 0 -> false
+    | _ when load_word f (fr_inline_base + (depth - 1) * 12) = index -> true
+    | _ -> lane_recurs f (depth - 1) index
+
+// A listener itself opens synchronously. Its callback can contain a
+// second pair of waiting tasks, hidden behind the effect variable.
+let lane_listener : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let name := declaration_name e index;
+    match true with
+      | _ when name_module b name = 0                 -> false
+      | _ when opposite (host_spells b name "listen") -> false
+      | _ -> (
+        let clause := only_clause b (declaration_value e index);
+        let call   := socket_forward b e clause 3;
+        match asked_operation (offer_operation b e call) with
+          | op_open_port -> true
+          | _            -> false
+      )
+  )
+
+// The fast path replaces only the two checked arms of the TCP library.
+// In particular the successful arm must forward this peer and callback.
+let lane_checked_open :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f node index body part at -> (
+    let name := declaration_name e index;
+    let arm  := first_arm b body;
+    let ok   := next_sibling b arm;
+    let (tag, peer) := pattern_parts b (first_child b ok);
+    let call     := unwrapped b (arm_value b ok);
+    let input    := next_sibling b (spread_parts b call tree_apply 3);
+    let clause   := only_clause b (declaration_value e index);
+    let callback := last_sibling b (first_child b (first_child b clause));
+    let ty       := resolve e (coda_node_type b e node);
+    match true with
+      | _ when name_module b name = 0 -> (unsupported e missing_expression at, 0)
+      | _ when opposite (type_kind e ty = type_result) ->
+        (unsupported e missing_type_form at, 0)
+      | _ when opposite (cl_count_siblings b arm = 2)  ->
+        (unsupported e missing_expression at, 0)
+      | _ when 0 < coda_arm_guard b arm -> (unsupported e missing_expression at, 0)
+      | _ when 0 < coda_arm_guard b ok  -> (unsupported e missing_expression at, 0)
+      | _ when opposite (coda_prelude_code b e tag = word_ok) ->
+        (unsupported e missing_expression at, 0)
+      | _ when part = socket_listen -> match lane_lends b e f peer callback call with
+        | true  -> lane_open b e f node body part at
+        | false -> (unsupported e missing_expression at, 0)
+      | _ when opposite (spread_local b e input peer) ->
+        (unsupported e missing_expression at, 0)
+      | _ when opposite (spread_local b e (next_sibling b input) callback) ->
+        (unsupported e missing_expression at, 0)
+      | _ -> match socket_decl b e call with
+        | 4294967295 -> (unsupported e missing_expression at, 0)
+        | served     -> (
+          let target := declaration_name e served;
+          match true with
+            | _ when opposite (name_module b name = name_module b target) ->
+              (unsupported e missing_expression at, 0)
+            | _ when host_spells b target "served" -> lane_open b e f node body part at
+            | _ -> (unsupported e missing_expression at, 0)
+        )
+  )
+
+// Only lend the port if the successful arm registers drop_peer on
+// this handle, wraps it as a listener and returns the callback result.
+let lane_lends : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f peer callback sequence -> match kept_scope b e f sequence with
+    | 0     -> false
+    | scope -> (
+      let close  := kept_call b (first_child b sequence);
+      let handle := next_sibling b (first_child b close);
+      let steps  := unwrapped b (scope_body_of b scope);
+      let make   := spread_parts b steps tree_sequence 3;
+      let port   := first_child b (first_child b make);
+      let ctor   := spread_parts b (spread_value b make) tree_apply 2;
+      let apply  := next_sibling b make;
+      let answer := first_child b (first_child b apply);
+      let invoke := spread_parts b (spread_value b apply) tree_apply 2;
+      let loan   := aside_lent b e (next_sibling b invoke);
+      let ok     := spread_parts b (next_sibling b apply) tree_apply 2;
+      match true with
+        | _ when opposite (kept_kind b e f close = dr_kind_peer) -> false
+        | _ when opposite (spread_local b e handle peer)         -> false
+        | _ when make = 0 -> false
+        | _ when opposite (lane_port_ctor b e ctor) -> false
+        | _ when opposite (spread_local b e (next_sibling b ctor) peer) -> false
+        | _ when opposite (spread_local b e invoke callback)            -> false
+        | _ when opposite (spread_local b e loan port)         -> false
+        | _ when opposite (coda_prelude_code b e ok = word_ok) -> false
+        | _ -> spread_local b e (next_sibling b ok) answer
+    )
+
+// The callback receives tag zero and the handle. No other constructor
+// can contribute payload columns to the borrowed listener.
+let lane_port_ctor : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match coda_declared_ctor b e head with
+    | 0 -> false
+    | n -> (
+      let index := n - 1;
+      let sum   := constructor_sum e index;
+      match first_constructor e sum = index with
+        | false -> false
+        | true  -> later_constructor e sum index = 0
+    )
+
+// The clause, its first pattern, the full function type and the slice of
+// already evaluated inputs. The host supplies the final borrowed handle.
+let lane_handler := (
+  | lane_bound (u32, u32, u32, u32, u32)
+)
+
+// An attempt carries a signed host reply. A rejection carries only
+// the error code and never needs a handle or a callback body.
+let lane_acquisition := (
+  | lane_attempt  u32
+  | lane_rejected u32
+)
+
+// Evaluate all inputs once before any lookup, even if every attempt
+// fails. In a pipeline the callback precedes the address and port.
+let lane_open :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f node body part at -> (
+    let arg      := next_sibling b (first_child b node);
+    let callback := unwrapped b (last_sibling b arg);
+    let (host, port, handler) := match node_detail b node = call_piped with
+      | true  -> (
+        let handler := lane_prepare b e f callback at;
+        let (host, port) := lane_endpoint b e f arg part at;
+        (host, port, handler)
+      )
+      | false -> (
+        let (host, port) := lane_endpoint b e f arg part at;
+        (host, port, lane_prepare b e f callback at)
+      );
+    match ir_goes_on e f with
+      | false -> (0, 0)
+      | true  -> (
+        let answer := match true with
+          | _ when part = socket_accept ->
+            lane_attempt (socket_ready e f part host 0 0 at)
+          | _ when part = socket_listen ->
+            lane_attempt (socket_start e f part host port at)
+          | _ when record_bad_port b e f body port ->
+            lane_rejected (emit_const32 e f 22 at)
+          | _ -> lane_dial b e f body node host port at;
+        match answer with
+          | lane_rejected code -> (
+            // Count this request even though it has no resume key.
+            let _ := store_word f fr_requests_off (load_word f fr_requests_off + 1);
+            lane_error b e f node body code (emit_const32 e f 0 at) at
+          )
+          | lane_attempt peer  ->
+            lane_serve b e f (node, body, callback) peer handler at
+      )
+  )
+
+let lane_endpoint :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f arg part at -> match true with
+    | _ when opposite (ir_goes_on e f) -> (0, 0)
+    | _ when part = socket_accept -> (
+      let (vs, vc) := lower_lent b e f arg false;
+      match vc with
+        | 2 -> (ir_vlist_at f (vs + 1), 0)
+        | _ -> (unsupported e missing_expression at, 0)
+    )
+    | _ -> (
+      let host := lower_scalar b e f arg at;
+      let port := lower_scalar b e f (next_sibling b arg) at;
+      (host, port)
+    )
+
+// A successful acquisition lends the handle once. Run its callback
+// in this graph so its own reads, writes and sleeps can yield as well.
+let lane_serve :
+  bytes -> bytes -> bytes -> (u32, u32, u32) -> u32 -> lane_handler -> u32 ->
+    (u32, u32) :=
+  | b e f (node, body, callback) peer handler at -> (
+    let good := ir_empty_block_at e f at;
+    let bad  := ir_empty_block_at e f at;
+    let done := task_block e f (coda_node_type b e node) at;
+    let zero := emit_const32 e f 0 at;
+    // Only a lambda can still mention a caller binding. The arguments
+    // of a partial were already evaluated before either arm was chosen.
+    let _ := match node_kind b callback = tree_clauses with
+      | true  -> dr_prepare_branch b e f callback at
+      | false -> 0;
+    let _    := host_when e f (emit_binary e f op_lt_s peer zero at) bad good;
+    let _    := ir_enter_block f bad;
+    let code := emit_binary e f op_sub zero peer at;
+    let (err, count) := lane_error b e f node body code zero at;
+    let _    := task_result e f done err count at;
+    let _    := ir_enter_block f good;
+    let mark := dr_mark f;
+    let _    := dr_push_raw e f dr_kind_peer 0 0 peer 0 at;
+    let (vs, vc) := lane_callback b e f handler zero peer at;
+    let _ := dr_emit_drops_to e f mark at;
+    // A callback that always raises has already closed the peer and
+    // left through its handler. Only acquisition errors reach done then.
+    let _ := match ir_goes_on e f with
+      | false -> 0
+      | true  -> (
+        let ok := ir_vlist_push e f (emit_const32 e f 1 at) at;
+        let _  := ir_vlist_push_range e f vs vc at;
+        let _  := ir_vlist_push e f zero at;
+        task_result e f done ok (vc + 2) at
+      );
+    task_values e f done at
+  )
+
+// Replace both paths together only when the complete retry policy matches.
+let lane_dial :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> lane_acquisition :=
+  | b e f body node host port at -> (
+    let call   := first_child b body;
+    let index  := socket_decl b e call;
+    let clause := only_clause b (declaration_value e index);
+    match record_probe b e f clause with
+      | true  -> record_dial b e f node host port at
+      | false -> (
+        let ty   := resolve e (declaration_type e index);
+        let args := command_pair e f host port;
+        let (vs, vc) := lane_body b e f (index, clause, ty)
+          (args, 2, dr_mark f) call at;
+        match vc with
+          | 3 -> (
+            let ok    := ir_vlist_at f vs;
+            let peer  := ir_vlist_at f (vs + 1);
+            let cause := ir_vlist_at f (vs + 2);
+            let bad   := emit_binary e f op_sub (emit_const32 e f 0 at) cause at;
+            lane_attempt (host_either e f ok peer bad)
+          )
+          | _ -> lane_attempt (unsupported e missing_expression at)
+      )
+  )
+
+let lane_error :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f node body code zero at -> (
+    let ty    := resolve e (coda_node_type b e node);
+    let cause := lane_reason b e f body code at;
+    let err   := ir_vlist_push e f zero at;
+    let _     := coda_push_zero_words e f (type_first e ty) at;
+    let _     := ir_vlist_push e f cause at;
+    (err, ir_vlist_start f - err)
+  )
+
+let lane_reason : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f body code at -> (
+    let arm := first_arm b body;
+    let (err, pat) := pattern_parts b (first_child b arm);
+    let head  := spread_parts b (arm_value b arm) tree_apply 2;
+    let call  := unwrapped b (next_sibling b head);
+    let input := next_sibling b (spread_parts b call tree_apply 2);
+    match true with
+      | _ when opposite (coda_prelude_code b e err = word_err)  ->
+        unsupported e missing_expression at
+      | _ when opposite (coda_prelude_code b e head = word_err) ->
+        unsupported e missing_expression at
+      | _ when opposite (spread_local b e input pat) ->
+        unsupported e missing_expression at
+      | _ when socket_decl b e call = most_word -> unsupported e missing_expression at
+      | _ -> (
+        let _ := ir_bind_node f pat (ir_vlist_push e f code at) 1;
+        lower_scalar b e f call at
+      )
+  )
+
+let lane_prepare : bytes -> bytes -> bytes -> u32 -> u32 -> lane_handler :=
+  | b e f callback at -> (
+    let name := match node_kind b callback = tree_name with
+      | false -> 0
+      | true  -> match marked_meaning e callback with
+        | means_local pat  -> pat
+        | means_declared _ -> 0
+        | means_nothing    -> 0
+        | means_prelude    -> 0;
+    match name with
+      | 0 -> lane_direct b e f callback at
+      | _ when fr_get_bflag f name = fr_flag_handler -> (
+        let (row, _) := ir_lookup_node f name;
+        lane_bound (ir_vlist_at f row, ir_vlist_at f (row + 1),
+          ir_vlist_at f (row + 2), ir_vlist_at f (row + 3), ir_vlist_at f (row + 4))
+      )
+      | _ -> lane_bound (unsupported e missing_expression at, 0, 0, 0, 0)
+  )
+
+let lane_direct : bytes -> bytes -> bytes -> u32 -> u32 -> lane_handler :=
+  | b e f callback at -> (
+    let ty   := resolve e (coda_node_type b e callback);
+    let kind := node_kind b callback;
+    let (clause, fn, arg, n) := match true with
+      | _ when kind = tree_name    -> (spread_function b e callback, ty, 0, 0)
+      | _ when kind = tree_clauses -> (only_clause b callback, ty, 0, 0)
+      | _ when kind = tree_apply   -> match partial_target b e callback with
+        | 0 -> (0, 0, 0, 0)
+        | decl when inst_decl_is_poly_cached e f (decl - 1) -> (0, 0, 0, 0)
+        | decl -> (
+          let head := first_child b callback;
+          let arg  := next_sibling b head;
+          let fn   := resolve e (declaration_type e (decl - 1));
+          (spread_function b e head, fn, arg, coda_count_explicit b arg)
+        )
+      | _                          -> (0, 0, 0, 0);
+    let pat := spread_parts b (first_child b clause) tree_patterns (n + 1);
+    let _   := match true with
+      | _ when pat = 0 -> unsupported e missing_expression at
+      | _ when 0 < coda_clause_guard b clause -> unsupported e missing_expression at
+      | _ when opposite (type_kind e ty = type_arrow) ->
+        unsupported e missing_expression at
+      | _ when opposite (type_kind e (resolve e (type_first e ty)) = type_ref) ->
+        unsupported e missing_expression at
+      | _ when n = 0 -> 0
+      // The lane has no closure environment to drop on a lost race.
+      | _ when own_scan_inputs e f fn at n -> unsupported e missing_memory at
+      | _ when cl_lends_copy e f fn n (type_second e ty) ->
+        unsupported e missing_memory at
+      | _ when cl_lends_temporary b e f (coda_explicit_from b arg) fn n ->
+        unsupported e missing_memory at
+      | _                                                               -> 0;
+    let (vs, vc) := match true with
+      | _ when n = 0 -> (0, 0)
+      | _ when opposite (ir_goes_on e f) -> (0, 0)
+      | _                                -> lower_call_args b e f callback arg fn at;
+    lane_bound (clause, pat, fn, vs, vc)
+  )
+
+// A saved function has no runtime closure when all its uses are callbacks
+// of immediate calls to accept or connect. Keep its descriptor in the
+// builder's list pool. Evaluate its inputs once at the binding.
+let fr_flag_handler := 8
+
+let lane_bind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f name value at -> match lane_direct b e f (unwrapped b value) at with
+    | lane_bound (clause, pat, fn, vs, vc) -> (
+      let row := ir_vlist_push e f clause at;
+      let _   := ir_vlist_push e f pat    at;
+      let _   := ir_vlist_push e f fn     at;
+      let _   := ir_vlist_push e f vs     at;
+      let _   := ir_vlist_push e f vc     at;
+      let _   := ir_bind_node f name row 0;
+      fr_set_bflag f name fr_flag_handler
+    )
+
+let lane_can_bind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f step pat value -> match true with
+    | _ when opposite (in_component f)          -> false
+    | _ when 0 < next_sibling b pat             -> false
+    | _ when opposite (coda_binds_name b e pat) -> false
+    | _ -> (
+      let ty   := resolve e (coda_node_type b e value);
+      let node := unwrapped b value;
+      let kind := node_kind b node;
+      match true with
+        | _ when opposite (type_kind e ty = type_arrow) -> false
+        | _ when opposite (type_kind e (resolve e (type_first e ty)) = type_ref) ->
+          false
+        | _ when opposite (lane_uses b e f (next_sibling b step) pat false) -> false
+        | _ when kind = tree_clauses -> lane_lambda b e f node
+        | _ when kind = tree_apply   -> 0 < partial_target b e node
+        | _ when kind = tree_name    -> match marked_meaning e node with
+          | means_declared index -> opposite (inst_decl_is_poly_cached e f index)
+          | _                    -> false
+        | _                          -> false
+    )
+
+// The caller retains every value used by an inline callback. A place
+// would need a snapshot at the let, and an owner a drop on cancellation.
+let lane_lambda : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f node -> (
+    let tag := cl_register_lambda b e f node (node_start b node);
+    let row := cl_entry_row tag;
+    match elaborate_failed e with
+      | true  -> false
+      | false -> lane_captures e f (load_half f (row + 16)) (load_half f (row + 18))
+  )
+
+let lane_captures : bytes -> bytes -> u32 -> u32 -> bool :=
+  | e f start count -> match count with
+    | 0 -> true
+    | _ -> (
+      let row  := cl_cap_row start;
+      let name := load_word f row;
+      let ty   := resolve e (load_word f (row + 4));
+      match true with
+        | _ when cap_owned f start             -> false
+        | _ when opposite (name < known_value) -> false
+        | _ when 0 < coda_subst_lookup_known e name -> false
+        | _ when opposite (lane_immutable e (fr_get_bflag f name) ty) -> false
+        | _ -> lane_captures e f (start + 1) (count - 1)
+    )
+
+// A local string and a ref string parameter both reach the closure as
+// ref string. The borrowed flag alone can also describe a mutable object.
+let lane_immutable : bytes -> u32 -> u32 -> bool :=
+  | e flag ty -> match type_kind e ty = type_ref with
+    | false -> match flag = fr_flag_value with
+      | true  -> coda_is_int e ty
+      | false -> false
+    | true  -> match type_kind e (resolve e (type_first e ty)) = type_string with
+      | false -> false
+      | true  -> match flag = fr_flag_value with
+        | true  -> true
+        | false -> flag = fr_flag_borrowed
+
+let lane_uses : bytes -> bytes -> bytes -> u32 -> u32 -> bool -> bool :=
+  | b e f step pat used -> match step with
+    | 0 -> used
+    | _ when opposite (dr_ast_mentions b e step pat 0) ->
+      lane_uses b e f (next_sibling b step) pat used
+    | _ -> (
+      let call := task_call b e step;
+      // Only a group child enters the full dispatch. A direct await
+      // needs the callback as a runtime value.
+      let left := match group_children b call with
+        | 0 when opposite (node_kind b step = tree_binding) -> 0
+        | 0 -> lane_bound_child b e step
+        | child when 0 < transfer_input b e f child   -> 0
+        | child when lane_dispatches b e f call child -> child
+        | _                                           -> 0;
+      match true with
+        | _ when left = 0 -> false
+        | _ when opposite (lane_peer_uses b e left pat) -> false
+        | _ -> lane_uses b e f (next_sibling b step) pat true
+    )
+
+// Both the call count and the callback check follow a saved future to
+// its group. An ordinary await does not give the task its own lane.
+let lane_bound_child : bytes -> bytes -> u32 -> u32 :=
+  | b e step -> (
+    let node := task_step b step;
+    match future_work b node with
+      | 0 -> 0
+      | _ -> (
+        let name := first_child b (first_child b step);
+        let (use, final) := task_use b e step name;
+        match task_member b e use final with
+          | true  -> node
+          | false -> 0
+      )
+  )
+
+// Only the short paths of task_pair need runtime closure values.
+// A named child is still unbound during this scan, but socket_part
+// already rules it out of a single-request join. A race with a timer
+// on the right can still take the short timeout path.
+let lane_dispatches : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e f call left -> match true with
+    | _ when lane_active f                -> true
+    | _ when 2 < cl_count_siblings b left -> true
+    | _ when socket_part b e left = 0     -> true
+    | _ when 0 < task_argument b e call word_join ->
+      socket_part b e (next_sibling b left) = 0
+    | _                                           -> socket_rivals b e f left
+
+// Check the other arguments too. A listener, address or port expression
+// can pass the same binding to a helper that needs a real closure.
+let lane_peer_uses : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e child pat -> match child with
+    | 0 -> true
+    | _ when opposite (dr_ast_mentions b e child pat 0) ->
+      lane_peer_uses b e (next_sibling b child) pat
+    | _ -> (
+      let item  := task_item b e child;
+      let valid := match socket_work b e item with
+        | 0 when future_is_group b e item ->
+          match group_children b item with
+            | 0     -> false
+            | inner -> lane_peer_uses b e inner pat
+        | 0 -> false
+        | work when node_kind b work = tree_sequence ->
+          lane_peer_steps b e (first_child b work) pat
+        | call -> lane_peer_call b e call pat;
+      match valid with
+        | false -> false
+        | true  -> lane_peer_uses b e (next_sibling b child) pat
+    )
+
+let lane_peer_steps : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e step pat -> match step with
+    | 0 -> true
+    | _ when opposite (dr_ast_mentions b e step pat 0) ->
+      lane_peer_steps b e (next_sibling b step) pat
+    | _ when lane_peer_call b e (task_step b step) pat ->
+      lane_peer_steps b e (next_sibling b step) pat
+    | _                                                -> false
+
+let lane_peer_call : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e call pat -> (
+    let arg      := next_sibling b (first_child b call);
+    let next     := next_sibling b arg;
+    let callback := match socket_callee b e call with
+      | 4294967295 -> 0
+      | index when 0 < socket_accept_module b e index -> next
+      | index when socket_dial b e index = 0          -> 0
+      | _ when dr_ast_mentions b e next pat 0         -> 0
+      | _                                             -> next_sibling b next;
+    match true with
+      | _ when callback = 0                -> false
+      | _ when 0 < next_sibling b callback -> false
+      | _ when dr_ast_mentions b e arg pat 0 -> false
+      | _ -> spread_local b e (unwrapped b callback) pat
+  )
+
+// A named callback may open another port with itself as the callback.
+// Bound expansion just as for ordinary inlined calls.
+let lane_callback :
+  bytes -> bytes -> bytes -> lane_handler -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f handler zero peer at -> match handler with
+    | lane_bound (clause, pat, fn, vs, vc) -> (
+      let depth := load_word f fr_inline_off;
+      match depth < fr_inline_limit with
+        | false -> (unsupported e missing_expression at, 0)
+        | true  -> (
+          let args   := ir_vlist_start f;
+          let _      := ir_vlist_push_range e f vs vc at;
+          let _      := command_pair e f zero peer;
+          let _      := coda_bind_params b e f fn pat args at;
+          let _      := store_word f (fr_inline_base + depth * 12) most_word;
+          let _      := store_word f fr_inline_off (depth + 1);
+          let values := lower_expr b e f (clause_body b clause) false;
+          let _      := store_word f fr_inline_off depth;
+          values
+        )
+    )
+
+// Jump through the same dispatch as a resumed wait. Otherwise the wait
+// in a recursive helper is a second entry to its loop in WebAssembly.
+let lane_again : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f loop vs vc at -> match load_word f fr_lane_off with
+    | 0   -> ir_end_jump f loop vs vc
+    | row -> (
+      let resume := ir_empty_block_at e f at;
+      let key    := lane_resume e f row resume at;
+      let _      := emit_store32 e f (load_word f row) (emit_const32 e f key at) at;
+      let _      := ir_end_jump f (load_word f (row + fr_lane_dispatch)) 0 0;
+      let _      := ir_enter_block f resume;
+      ir_end_jump f loop vs vc
+    )

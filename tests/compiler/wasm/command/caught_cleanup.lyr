@@ -1,0 +1,59 @@
+// The attempt owns the cleanup failure even after its child loses.
+// Only a live child may resume the match and return a replacement value.
+let env.core.(
+  effect.(attempt, fail, log),
+  mem.(ref),
+  num.(u32),
+  result.(err, ok),
+  task.(async, future, join, race),
+)
+
+let env.std.net.tcp
+
+let token := new u32
+
+let drop : token -> () / log :=
+  | (token n) -> match n with
+    | 1 -> log "local"
+    | _ -> log "drop"
+
+let main :=
+  | () -> (
+    let first := race (
+      future (
+        let _      := with defer log "outer";
+        let result := with (attempt token) (
+          let _    := with defer log "inner";
+          let held := token 1;
+          let _    := with defer (
+            log "closing";
+            pass_time 0 20;
+            log "again";
+            pass_time 0 3;
+            log "closed";
+            fail (token 9)
+          );
+          tcp.connect "first.invalid" 80 left
+        );
+        log "resumed";
+        match result with
+          | ok answer -> answer
+          | err _     -> ok (u32 9)
+      ),
+      future (tcp.connect "second.invalid" 81 right),
+    );
+    let job := future (
+      let won := first.await;
+      log "published";
+      won
+    );
+    (join (future (pass_time 0 5; 2), job)).await
+  )
+
+let left : ref tcp.stream -> u32 :=
+  | _ -> 7
+
+let right : ref tcp.stream -> u32 :=
+  | _ -> 8
+
+let pass_time : u32 -> u32 -> () / async

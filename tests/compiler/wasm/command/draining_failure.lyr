@@ -1,0 +1,39 @@
+// A refused dial cancels its sibling. If cleanup reaches the outer
+// deadline, the child must not resume after its attempt.
+let env.core.(
+  effect.(attempt, log),
+  mem.(ref),
+  num.(u32),
+  result.(err, ok),
+  task.(async, future, join, race),
+)
+
+let env.std.host.(io_error)
+
+let env.std.net.tcp
+
+let main :=
+  | () -> (
+    let pair := join (
+      future ((tcp.connect "first.invalid" 80 ready)?),
+      future (
+        let _ := with defer (log "start"; pass_time 0 20; log "done");
+        (tcp.connect "second.invalid" 81 ready)?
+      ),
+    );
+    let child := future (
+      let _      := with defer log "exit";
+      let answer := with (attempt io_error) (pair.await);
+      log "after";
+      match answer with
+        | ok (n, _) -> n
+        | err _     -> 0
+    );
+    let inner := race (child, future (pass_time 0 50; log "inner"; u32 9));
+    (race (inner, future (pass_time 0 60; log "outer"; u32 8))).await
+  )
+
+let ready : ref tcp.stream -> u32 :=
+  | _ -> 7
+
+let pass_time : u32 -> u32 -> () / async

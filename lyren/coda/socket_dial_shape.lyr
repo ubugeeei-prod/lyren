@@ -1,0 +1,334 @@
+// Recognize by_name in std/net/tcp.lyr by the checked operations,
+// binders and the complete retry policy. If any of the helpers change,
+// ordinary lowering still runs their bodies.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// A constant out-of-range port fails the numeric probe and prevents
+// by_name, even if the address itself is only known at runtime.
+let record_bad_port : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e f body port -> match ir_defining_row f port (load_word f ir_inst_count_off) with
+    | 0 -> false
+    | row when opposite (load_word f (row + 4) = op_const32) -> false
+    | row when load_word f (row + 8) < 65536                 -> false
+    | _ -> (
+      let fn := socket_decl b e (first_child b body);
+      record_probe b e f (only_clause b (declaration_value e fn))
+    )
+
+// socket_dial checked the err 22 guard. Check the request and the
+// original by_name arguments before replacing either path.
+let record_probe : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f clause -> match true with
+    | _ when 0 < coda_clause_guard b clause -> false
+    | _ -> (
+      let host := first_child b (first_child b clause);
+      let body := unwrapped b (clause_body b clause);
+      let arm  := first_arm b body;
+      let call := unwrapped b (arm_value b arm);
+      let name := record_args b call 3;
+      let fn   := socket_decl b e call;
+      match true with
+        | _ when fn = most_word -> false
+        | _ when opposite (spread_local b e name host) -> false
+        | _ when opposite (spread_local b e (next_sibling b name)
+          (next_sibling b host)) -> false
+        | _ when opposite (socket_record_call b e f call fn 2) -> false
+        | _ -> (
+          let owner := name_module b (declaration_name e fn);
+          match record_operation b e (first_child b body) owner with
+            | op_call_peer -> true
+            | _            -> false
+        )
+    )
+
+let socket_record_call : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f node index count -> match true with
+    | _ when opposite (count = 2)      -> false
+    | _ when opposite (in_component f) -> false
+    | _ when opposite (host_spells b (declaration_name e index) "by_name") -> false
+    | _ when opposite (socket_decl b e node = index)                 -> false
+    | _ when opposite (socket_local_name b e (record_args b node 3)) -> false
+    | _ when opposite (socket_local_name b e (spread_third b (first_child b node))) ->
+      false
+    | _ -> (
+      let owner := name_module b (declaration_name e index);
+      let fn    := record_clause b e index owner 2;
+      let host  := first_child b (first_child b fn);
+      let body  := clause_body b fn;
+      let call  := first_child b body;
+      let err   := record_arms b body;
+      let ok    := next_sibling b err;
+      let cause := record_case b e err word_err;
+      let names := record_case b e ok  word_ok;
+      let pass  := record_word b e (arm_value b err) word_err;
+      match true with
+        | _ when owner = 0 -> false
+        | _ when fn = 0    -> false
+        | _ when err = 0   -> false
+        | _ when 0 < coda_arm_guard b err -> false
+        | _ when cause = 0                -> false
+        | _ when names = 0                -> false
+        | _ when opposite (spread_local b e pass cause) -> false
+        | _ when opposite (spread_local b e (record_args b call 2) host) -> false
+        | _ -> match record_operation b e call owner with
+          | op_find_host ->
+            record_search b e owner (arm_value b ok) names (next_sibling b host)
+          | _            -> false
+    )
+
+// supply_operation gives a host request the span of its declaration
+// starting at its name. An ordinary wrapper can reorder its arguments.
+let record_operation : bytes -> bytes -> u32 -> u32 -> host_operation :=
+  | b e call owner -> match socket_decl b e call with
+    | 4294967295 -> op_none
+    | index -> (
+      let name := declaration_name e index;
+      let head := request_head b e index;
+      match true with
+        | _ when opposite (name_module b name = owner)            -> op_none
+        | _ when opposite (node_start b head = node_start b name) -> op_none
+        | _ -> asked_operation (word_code b head)
+    )
+
+let record_args : bytes -> u32 -> u32 -> u32 :=
+  | b node count -> match node_detail b node with
+    | 0 -> next_sibling b (spread_parts b node tree_apply count)
+    | _ -> 0
+
+let record_clause : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e index owner count -> match index with
+    | 4294967295 -> 0
+    | _ -> (
+      let fn := only_clause b (declaration_value e index);
+      match true with
+        | _ when opposite (name_module b (declaration_name e index) = owner) -> 0
+        | _ when fn = 0 -> 0
+        | _ when 0 < coda_clause_guard b fn -> 0
+        | _ when spread_parts b (first_child b fn) tree_patterns count = 0 -> 0
+        | _                                                                -> fn
+    )
+
+// All matches have two arms. Only the first can have a guard.
+let record_arms : bytes -> u32 -> u32 :=
+  | b body -> (
+    let arm := first_arm b body;
+    match true with
+      | _ when opposite (node_kind b body = tree_match)  -> 0
+      | _ when opposite (cl_count_siblings b arm = 2)    -> 0
+      | _ when 0 < coda_arm_guard b (next_sibling b arm) -> 0
+      | _                                                -> arm
+  )
+
+let record_case : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e arm word -> (
+    let head := spread_parts b (first_child b arm) tree_patterns 2;
+    match coda_prelude_code b e head = word with
+      | true  -> next_sibling b head
+      | false -> 0
+  )
+
+let record_word : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node word -> (
+    let call := unwrapped b node;
+    match coda_prelude_code b e (first_child b call) = word with
+      | true  -> record_args b call 2
+      | false -> 0
+  )
+
+// The library starts at byte zero with the full text and the original port.
+let record_search : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e owner call names port -> (
+    let count := record_args b call 5;
+    let view  := record_member b e count word_str    "len"  2;
+    let text  := record_member b e view  word_string "view" 2;
+    let lent  := record_word b e (next_sibling b count) word_ref;
+    let index := socket_decl b e call;
+    let fn    := record_clause b e index owner 4;
+    match true with
+      | _ when fn = 0 -> false
+      | _ when opposite (spread_local b e text names)                -> false
+      | _ when opposite (spread_local b e lent names)                -> false
+      | _ when opposite (spread_number b (spread_third b count) "0") -> false
+      | _ when opposite (spread_local b e (last_sibling b count) port) -> false
+      | _ -> record_list b e owner index fn
+  )
+
+let record_member : bytes -> bytes -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | b e node family field count -> (
+    let call := unwrapped b node;
+    let head := first_child b call;
+    let base := first_child b head;
+    match true with
+      | _ when opposite (node_kind b head = tree_select)            -> 0
+      | _ when opposite (coda_prelude_code b e base = family)       -> 0
+      | _ when opposite (host_spells b (next_sibling b base) field) -> 0
+      | _ -> record_args b call count
+  )
+
+let record_list : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e owner index fn -> (
+    let left  := first_child b (first_child b fn);
+    let body  := clause_body b fn;
+    let empty := record_arms b body;
+    let rest  := next_sibling b empty;
+    let code  := record_word b e (arm_value b empty) word_err;
+    let step  := spread_parts b (unwrapped b (arm_value b rest)) tree_sequence 5;
+    let view  := record_member b e (spread_value b step) word_string "view" 2;
+    let text  := record_binding b step;
+    let end   := next_sibling b step;
+    let stop  := record_binding b end;
+    let from  := spread_third b left;
+    match true with
+      | _ when empty = 0 -> false
+      | _ when 0 < coda_arm_guard b empty -> false
+      | _ when opposite (spread_local b e (first_child b body) left) -> false
+      | _ when opposite (spread_number b (record_pat b empty) "0")   -> false
+      | _ when opposite (spread_number b code "200")                 -> false
+      | _ when opposite (wildcard b (record_pat b rest))             -> false
+      | _ when opposite (spread_local b e view (next_sibling b left))         -> false
+      | _ when opposite (record_end b e owner (spread_value b end) text from) -> false
+      | _ -> record_attempt b e index left (next_sibling b end) text stop
+  )
+
+let record_pat : bytes -> u32 -> u32 :=
+  | b arm -> spread_parts b (first_child b arm) tree_patterns 1
+
+let record_binding : bytes -> u32 -> u32 :=
+  | b step -> spread_parts b (first_child b step) tree_patterns 1
+
+// Find the next space, stopping at the end of the slice. The two
+// clauses for address_end have become a match on its first argument.
+let record_end : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e owner call text from -> (
+    let arg   := record_args b call 3;
+    let view  := record_member b e arg word_str "bytes" 2;
+    let index := socket_decl b e call;
+    let fn    := record_clause b e index owner 2;
+    let first := first_child b (first_child b fn);
+    let at    := next_sibling b first;
+    let body  := clause_body b fn;
+    let arm   := record_arms b body;
+    let data  := record_pat  b arm;
+    let test  := first_child b (coda_arm_guard b arm);
+    let len   := record_member b e (second_child b test) word_slice "len" 2;
+    let rest  := next_sibling b arm;
+    match true with
+      | _ when fn = 0  -> false
+      | _ when arm = 0 -> false
+      | _ when opposite (spread_local b e view text)                 -> false
+      | _ when opposite (spread_local b e (next_sibling b arg) from) -> false
+      | _ when opposite (spread_local b e (unwrapped b (first_child b body)) first) ->
+        false
+      | _ when opposite (node_with b test tree_infix 60)           -> false
+      | _ when opposite (spread_local b e (first_child b test) at) -> false
+      | _ when opposite (spread_local b e len data)                -> false
+      | _ when opposite (wildcard b (record_pat b rest))           -> false
+      | _ when opposite (spread_local b e (arm_value b rest) at)   -> false
+      | _ -> record_space b e index (unwrapped b (arm_value b arm)) data at
+  )
+
+let record_space : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e index body data at -> (
+    let item  := record_word b e (first_child b body) 6;
+    let bytes := spread_parts b item tree_index 2;
+    let pos   := spread_parts b (next_sibling b bytes) tree_array 1;
+    let arm   := record_arms b body;
+    let rest  := next_sibling b arm;
+    let call  := arm_value b rest;
+    let arg   := record_args b call 3;
+    match true with
+      | _ when arm = 0 -> false
+      | _ when 0 < coda_arm_guard b arm               -> false
+      | _ when opposite (spread_local b e bytes data) -> false
+      | _ when opposite (spread_local b e pos at)     -> false
+      | _ when opposite (spread_number b (record_pat b arm) "32") -> false
+      | _ when opposite (spread_local b e (arm_value b arm) at)   -> false
+      | _ when opposite (wildcard b (record_pat b rest))          -> false
+      | _ when opposite (socket_decl b e call = index)            -> false
+      | _ when opposite (spread_local b e arg data)               -> false
+      | _ -> record_step b e (next_sibling b arg) at 43
+  )
+
+let record_step : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e node pat sign -> (
+    let expr := unwrapped b node;
+    match true with
+      | _ when opposite (node_with b expr tree_infix sign)          -> false
+      | _ when opposite (spread_local b e (first_child b expr) pat) -> false
+      | _ -> spread_number b (second_child b expr) "1"
+  )
+
+// Exactly one call to call_peer for the slice just located.
+let record_attempt : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e index left step text stop -> (
+    let owner  := name_module b (declaration_name e index);
+    let answer := next_sibling b step;
+    let call   := spread_value b answer;
+    let arg    := record_args b call 3;
+    let addr   := record_word b e arg word_ref;
+    let body   := next_sibling b answer;
+    let peer   := record_binding b answer;
+    let arm    := record_arms    b body;
+    let rest   := next_sibling b arm;
+    match true with
+      | _ when arm = 0 -> false
+      | _ when opposite (record_slice b e (spread_value b step)
+          (spread_third b left) stop text) -> false
+      | _ when opposite (spread_local b e addr (record_binding b step)) -> false
+      | _ when opposite (spread_local b e (next_sibling b arg) (last_sibling b left)) ->
+        false
+      | _ when opposite (spread_local b e (first_child b body) peer) -> false
+      | _ when opposite (wildcard b (record_pat b rest))             -> false
+      | _ when opposite (spread_local b e (arm_value b rest) peer)   -> false
+      | _ -> match record_operation b e call owner with
+        | op_call_peer -> record_retry b e index left arm text stop
+        | _            -> false
+  )
+
+// The text must consist of one interpolation hole (syntax kind 35)
+// with no prefix or suffix around the name.
+let record_slice : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e body from stop text -> (
+    let arg   := record_member b e (first_child b body) word_str "slice" 4;
+    let arm   := record_arms b body;
+    let part  := record_case b e arm word_ok;
+    let value := arm_value b arm;
+    let hole  := spread_parts b value tree_text 1;
+    let name  := spread_parts b hole 35 1;
+    let rest  := next_sibling b arm;
+    let empty := arm_value b rest;
+    match true with
+      | _ when arm = 0 -> false
+      | _ when 0 < coda_arm_guard b arm             -> false
+      | _ when opposite (spread_local b e arg from) -> false
+      | _ when opposite (spread_local b e (next_sibling b arg) stop) -> false
+      | _ when opposite (spread_local b e (spread_third b arg) text) -> false
+      | _ when opposite (spread_local b e name part)                 -> false
+      | _ when opposite (node_start b value + 3 = node_start b name) -> false
+      | _ when opposite (node_end b name + 2 = node_end b value)     -> false
+      | _ when opposite (wildcard b (record_case b e rest word_err)) -> false
+      | _ when opposite (node_kind b empty = tree_text)              -> false
+      | _ -> node_start b empty + 2 = node_end b empty
+  )
+
+// Retry only an error with bytes remaining, one byte past the space.
+let record_retry : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e index left arm text stop -> (
+    let test := first_child b (coda_arm_guard b arm);
+    let len  := record_member b e (second_child b test) word_str "len" 2;
+    let call := arm_value b arm;
+    let arg  := record_args b call 5;
+    match true with
+      | _ when opposite (wildcard b (record_case b e arm word_err))  -> false
+      | _ when opposite (node_with b test tree_infix 60)             -> false
+      | _ when opposite (spread_local b e (first_child b test) stop) -> false
+      | _ when opposite (spread_local b e len text)    -> false
+      | _ when opposite (socket_decl b e call = index) -> false
+      | _ when opposite (record_step b e arg left 45)  -> false
+      | _ when opposite (spread_local b e (next_sibling b arg) (next_sibling b left)) ->
+        false
+      | _ when opposite (record_step b e (spread_third b arg) stop 43) -> false
+      | _ -> spread_local b e (last_sibling b arg) (last_sibling b left)
+  )

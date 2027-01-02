@@ -202,7 +202,9 @@ for both hosts.
   operations need two records at most, one to read and one to write, which are in the first page.
 - **The first page belongs to the host**, which answers there from 1,024 on. So the texts, the
   frames and the heap of a program with files begin at the second page, and what a program
-  writes waits in 904 bytes in place of 4,064.
+  writes waits in 904 bytes in place of 4,064. A component that also
+  [looks up names](command.md#connections) formats addresses between
+  its frames and heap.
 - **A listing comes one entry at a time** and not in records behind each other. `rt_listed` makes
   the same list of both.
 

@@ -1,0 +1,50 @@
+// A suspended loser must release its locals and run its defers in reverse order.
+// Neither defer can fail. The attempt needs no space for a cancelled error.
+let env.core.(
+  effect.(attempt, log),
+  mem.(ref),
+  num.(u32),
+  result.(err, ok),
+  task.(async, future, join, race),
+)
+
+let env.std.host.(io_error)
+
+let env.std.net.tcp
+
+let token := new u32
+
+let drop : token -> () / log :=
+  | (token n) -> match n with
+    | 1 -> log "drop 1"
+    | _ -> log "drop 2"
+
+let main :=
+  | () -> (
+    let first := race (
+      future (
+        let result := with (attempt token) (
+          let _ := with defer log "outer 1";
+          let x := token 1;
+          let _ := with defer log "inner 1";
+          tcp.connect "first.invalid" 80 ready
+        );
+        match result with
+          | ok answer -> answer
+          | err _     -> ok (u32 10)
+      ),
+      future (
+        let _ := with defer log "outer 2";
+        let x := token 2;
+        let _ := with defer log "inner 2";
+        tcp.connect "second.invalid" 81 ready
+      ),
+    );
+    let job := future (with (attempt io_error) (first.await?));
+    (join (future (pass_time 0 5; 2), job)).await
+  )
+
+let ready : ref tcp.stream -> u32 :=
+  | _ -> 7
+
+let pass_time : u32 -> u32 -> () / async

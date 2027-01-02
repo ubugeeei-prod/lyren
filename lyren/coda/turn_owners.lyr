@@ -149,6 +149,50 @@ let turn_has_lent : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
       | true  -> type_kind e (resolve e (load_word f (row + 4))) = type_ref
       | false -> turn_has_lent e f binder (row + 8) (left - 1)
 
+// Inlined racers share the caller's drop entries. After draining suspended
+// work, end observable captures in child order, including unpolled children.
+// A move into a result or a local has already cleared the entry's flag.
+let task_end_race : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
+  | b e f left joins at -> match true with
+    | _ when joins -> 0
+    | _ when opposite (des_shows f)    -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _                                -> task_end_children b e f left at
+
+let task_end_children : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f child at -> match child with
+    | 0 -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _ -> (
+      let call := task_child_source b e f child;
+      let _    := match future_work b call with
+        | 0 when future_is_group b e call ->
+          task_end_children b e f (group_children b call) at
+        | 0    -> 0
+        | body -> task_end_captures b e f body (dr_mark f) at;
+      task_end_children b e f (next_sibling b child) at
+    )
+
+let task_end_captures : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f body top at -> match top with
+    | 0 -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _ -> (
+      let row    := dr_entry_row (top - 1);
+      let binder := load_word f (row + 8);
+      let _      := match true with
+        | _ when dr_kind_place < load_word f row -> 0
+        | _ when load_word f (row + 20) = 0      -> 0
+        | _ when binder < syntax_node_base       -> 0
+        | _ when opposite (turn_takes b e body binder true)   -> 0
+        | _ when des_reaches e f (load_word f (row + 4)) 0 at -> (
+          let _ := dr_emit_one e f (top - 1) at;
+          dr_move_row e f row at
+        )
+        | _                                                   -> 0;
+      task_end_captures b e f body (top - 1) at
+    )
+
 // Whether a node uses the name up. `whole` says whether its value goes on as it is.
 let turn_takes : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
   | b e node binder whole -> match node_kind b node with

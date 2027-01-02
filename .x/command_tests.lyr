@@ -14,7 +14,7 @@ let command_suite : u32 -> u32 :=
     let _    := short_command home "local"     448  (928,  1120);
     let _    := short_command home "clock"     2656 (3680, 3904);
     let _    := short_command home "dice"      2048 (2496, 2688);
-    let _    := short_command home "rest"      416  (1280, 1280);
+    let _    := short_command home "rest"      432  (1280, 1280);
     let _    := short_command home "slept"     576  (1088, 1024);
     let _    := short_command home "paired"    928  (1856, 1792);
     let _    := short_command home "batches"   1472 (2400, 2336);
@@ -357,8 +357,8 @@ let timed_commands : u32 -> u32 :=
 let connected_commands : u32 -> u32 -> u32 :=
   | dir home -> (
     let _ := socket_commands home "host"  0;
-    let _ := socket_commands home "two"   32256;
-    let _ := socket_commands home "three" 30464;
+    let _ := socket_commands home "two"   24576;
+    let _ := socket_commands home "three" 22528;
     let _ := reject_line home (command_line "port" "one")
       " needs connections, which require wasip2 or wasip3."
       (command_path "one" "port" ".wasm");
@@ -376,15 +376,18 @@ let connected_commands : u32 -> u32 -> u32 :=
 // IPv6, files alongside TCP and a host with no network grant.
 let socket_commands : u32 -> bytes -> u32 -> u32 :=
   | home profile bound -> (
-    let _    := command home (command_line "talks" profile);
-    let _    := command home (command_line "sends" profile);
-    let _    := command home (command_line "ipv6"  profile);
+    let _    := command home (command_line "talks"  profile);
+    let _    := command home (command_line "cancel" profile);
+    let _    := command home (command_line "sends"  profile);
+    let _    := command home (command_line "ipv6"   profile);
     let good := literal "value ((ok 1, ok 1), ok 1, ";
     let bad  := literal "err failed, err failed, err failed, err failed, ";
     let text := cat good bad (literal "err failed, err unknown)\n");
     let _    := ends_with_texts home (networked profile "ipv6" bound) 0 0 text "";
-    let _    := talks_well home (networked profile "talks" bound);
-    let _    := sends_file home (networked profile "sends" bound);
+    let _    := ends_with_texts home (networked profile "cancel" bound)
+      0 0 (literal "value ok 0\n") "";
+    let _ := talks_well home (networked profile "talks" bound);
+    let _ := sends_file home (networked profile "sends" bound);
     match bound with
       | 0 -> 0
       | _ -> (
@@ -395,10 +398,8 @@ let socket_commands : u32 -> bytes -> u32 -> u32 :=
         let _    := command home (command_line "port" profile);
         let _    := wasm_command profile "port"
           |> ends_with_texts_of home 0 0 (literal "value err denied\n") "";
-        let _    := port_commands home profile;
-        let _    := dialing_command home profile;
         let _    := command home (command_line "finds" profile);
-        let _    := valid_within home (command_path profile "finds" ".wasm") 20480;
+        let _    := port_commands home profile;
         let line := literal "127.0.0.1 ::1\n192.0.2.7 unknown failed\nvalue ()\n";
         ends_with_texts home (wasm_command profile "finds") 0 0 line ""
       )
@@ -410,40 +411,32 @@ let port_commands : u32 -> bytes -> u32 :=
     let extra := match is (literal profile) "two" with
       | true  -> 2048
       | false -> 0;
-    let _ := valid_within home (command_path profile "port" ".wasm") (7680 + extra);
+    let _ := valid_within home (command_path profile "ipv6" ".wasm") (12544 + extra);
+    let _ := dialing_command home profile "dialing" (10240 + extra)
+      "value (err failed, err unknown, err failed)\n";
+    let _ := dialing_command home profile "redial" (10752 + extra)
+      "value (err failed, err failed)\n";
+    let _ := dialing_command home profile "sprint" (9216 + extra) "value err failed\n";
+    let _ := socket_command home profile "standby" (7936 + extra)
+      (literal "value ok (ok (2, 1))\n");
+    // Neither lookup needs TCP. The gap between their two adapters is smaller.
+    let dns := extra / 2;
+    let _   := valid_within home (command_path profile "finds" ".wasm") (13056 + dns);
+    let _   := socket_command home profile "reclaim" (6656 + dns)
+      (literal "value (1, ok \"::1\", ok \"::2\")\n");
+    let _ := valid_within home (command_path profile "port"   ".wasm") (6656  + extra);
+    let _ := valid_within home (command_path profile "cancel" ".wasm") (8704  + extra);
+    let _ := valid_within home (command_path profile "sends"  ".wasm") (12032 + extra);
     let result := literal "value (ok 14, err refused, err failed)\n";
-    let _      := socket_command home profile "peers" (8704 + extra) result;
-    let _      := socket_command home profile "octets" (9400 + extra)
+    let _      := socket_command home profile "peers" (7680 + extra) result;
+    let _      := socket_command home profile "octets" (8192 + extra)
       (literal "hello\nvalue ok 5\n");
-    let _ := socket_command home profile "meeting" (8704 + extra)
-      (literal "value ok 1\n");
+    let one := literal "value ok 1\n";
+    let _   := socket_command home profile "meeting" (7936 + extra) one;
+    let _   := socket_command home profile "clients" (7168 + extra) one;
     let yes := literal "released\nreleased\nvalue (ok 1, ok 1, ok 1, ok 1, ";
     let no  := literal "err failed, err failed, err failed, err failed, err failed)\n";
     socket_command home profile "ports" (12288 + extra) (append yes no)
-  )
-
-// Ask directly for localhost since the language answers that name itself.
-let socket_modules : u32 -> bytes -> bytes -> u32 -> u32 :=
-  | dir talks lookup sync -> (
-    let dns  := compiled dir lookup "resolve" "resolve.wasm" |> file |> buffer;
-    let line := literal "wasmtime\trun\t-S\tinherit-network,allow-ip-name-lookup\t";
-    let _    := command dir (append line (literal "resolve.wasm"));
-    let _    := glued dir dns "lookup_room";
-    let tcp  := compiled dir talks "talk" "talk.wasm" |> file |> buffer;
-    let _    := command dir (literal "wasmtime\trun\t-S\tinherit-network\ttalk.wasm");
-    match sync with
-      | 0 -> (
-        let _ := glued dir dns "lookup";
-        let _ := glued dir tcp "talk";
-        let _ := glued dir tcp "events";
-        glued dir tcp "notes"
-      )
-      | _ -> (
-        let _ := glued dir dns "sync_lookup";
-        let _ := glued dir dns "sync_poll";
-        let _ := glued dir tcp "sync_tcp";
-        glued dir tcp "sync_bytes"
-      )
   )
 
 let networked : bytes -> bytes -> u32 -> u32 :=
@@ -472,7 +465,14 @@ let sends_file : u32 -> u32 -> u32 :=
     let path := literal "app/gunzip.lyr";
     let size := join home path |> file |> length |> decimal;
     let text := append size (literal " bytes\n");
-    ends_with_texts home (cat line (literal "\t") path) 0 0 text ""
+    let _    := ends_with_texts home (cat line (literal "\t") path) 0 0 text "";
+    let _    := ends_with_texts home (append line (literal "\tmissing")) 0 0
+      (literal "0 bytes\n") "";
+    // More than fits in a socket, with a short final read.
+    let fill := literal "dd\tif=/dev/zero\tof=tcp-data\tbs=8000001\tcount=1";
+    let _    := command home fill;
+    ends_with_texts home (append line (literal "\ttcp-data")) 0 0
+      (literal "8000001 bytes\n") ""
   )
 
 // One module of Coda for both versions asks for the time and for random bits, and reads its

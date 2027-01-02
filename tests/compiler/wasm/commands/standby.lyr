@@ -1,0 +1,42 @@
+// A call reaches one of two ports. The next call reaches the port
+// whose accept lost the first race. Neither listener closes early.
+let env.core.(
+  mem.(ref),
+  num.(u32),
+  result.(err, ok),
+  task.(future, join, race),
+)
+let env.std.net.tcp
+
+let main :=
+  | () -> tcp.listen "127.0.0.1" 0 first
+
+let first :=
+  | (a : ref tcp.listener) ->
+    tcp.listen "127.0.0.1" 0 (| (b : ref tcp.listener) -> (turn a b b, turn a b a))
+
+let turn :=
+  | (a : ref tcp.listener) (b : ref tcp.listener) (target : ref tcp.listener) ->
+    match tcp.port_of target with
+      | err _   -> 0
+      | ok port -> (
+        let pair := (
+          join (future (choose a b), future (tcp.connect "localhost" port finish))
+        ).await;
+        match pair with
+          | (ok n, ok ()) -> n
+          | _             -> 0
+      )
+
+let choose :=
+  | (a : ref tcp.listener) (b : ref tcp.listener) ->
+    (race (future (tcp.accept a left), future (tcp.accept b right))).await
+
+let left : ref tcp.stream -> u32 :=
+  | _ -> 1
+
+let right : ref tcp.stream -> u32 :=
+  | _ -> 2
+
+let finish : ref tcp.stream -> () :=
+  | _ -> ()

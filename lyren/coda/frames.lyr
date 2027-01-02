@@ -72,9 +72,8 @@ let fr_files_off := fr_meta_base + 112
 // The body whose final suspension supplies a timer, or zero outside timers.lyr.
 let fr_timer_off := fr_meta_base + 116
 
-// The word at 120 is fr_native_off, see native_files.lyr, and those of frame_asks.lyr
-// lie behind it. The last word holds the offset of the shared buffer
-// for floating holes plus one, or zero until the first such hole.
+// After fr_native_off at 120 and the words of frame_asks.lyr comes the
+// floating hole buffer offset plus one, or zero until first use.
 let fr_digits_off := fr_meta_base + 140
 
 // The innermost loop header (zero outside a loop) and its drop stack height.
@@ -91,24 +90,25 @@ let fr_sep_data_off      := fr_meta_base + 156
 
 let fr_sep_text_room_off := fr_meta_base + 160
 
-// 1 once the environment of a function value lies in the frame.
-let fr_env_off := fr_meta_base + 164
+let fr_env_off           := fr_meta_base + 164 // 1 for a frame-local environment.
 
-// How many threads the unit may have, or 0, see workers.lyr. The word behind it belongs to
-// work_used_off of worker_turns.lyr.
+// Thread limit or 0, then work_used_off of worker_turns.lyr.
 let fr_workers_off := fr_meta_base + 168
 
 // 1 while a copy leaves the owners in a value to its place, see lent_elements.lyr.
 let fr_lent_copy_off := fr_meta_base + 180
 
 // 1 once a program with workers asks for a lock, 1 while the drops of a failure are
-// lowered, see lock_calls.lyr, and 1 if some type is a lock, see locks.lyr, with 2 more
-// if some is an end of a channel, see channels.lyr.
+// lowered. In lock_some_off, bit 0 marks locks and bit 1 channel ends.
 let lock_used_off  := fr_meta_base + 184
 
 let lock_fails_off := fr_meta_base + 188
 
 let lock_some_off  := fr_meta_base + 192
+
+let place_used_off := lock_some_off + 4 // A thread may ask for a constant.
+
+let fr_rest_off    := place_used_off + 4 // Tail binding, see lent_elements.lyr.
 
 // The function at hand.
 let fr_here_off := fr_meta_base + 176
@@ -136,10 +136,13 @@ let fr_sep_own_off      := fr_meta_base + 232
 
 let fr_sep_counters_off := fr_meta_base + 236
 
-// The words from 240 on belong to tables.lyr, and the last one to frame_places.lyr.
-let fr_bflag_pos      := 256
+// Tables and frame slots use offsets 240 through 252. The pending transfers,
+// socket lanes and inlined calls start after the last slot.
+let fr_transfer_off   := fr_meta_base + 256
 
-let fr_ast_cycle_pos  := fr_bflag_pos + syntax_node_limit
+let fr_bflag_pos      := fr_inline_base - fr_meta_base + fr_inline_limit * 12
+
+let fr_ast_cycle_pos  := fr_bflag_pos + 2 * syntax_node_limit
 
 let fr_fn_table_pos   := fr_ast_cycle_pos + elaborate_declaration_limit
 
@@ -194,19 +197,16 @@ let coda_mut_flag : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     | true  -> fr_flag_mut_local
     | false -> fr_flag_mut_param
 
-// The lowest three bits of the byte of a name. The others keep the range of a number, see
-// exact_uses.lyr.
+// A binding can describe a place, an inlined callback or a saved task. Keep
+// its tag separate from the numeric range and last-use marks of exact_uses.lyr.
 let fr_set_bflag : bytes -> u32 -> u32 -> u32 :=
-  | f node flag -> (
-    let at := fr_bflag_idx node;
-    put (f, at, get (f, at) / 8 * 8 + flag)
-  )
+  | f node flag -> put (f, fr_bflag_idx node, flag)
 
 let fr_get_bflag : bytes -> u32 -> u32 :=
-  | f node -> (
-    let byte := get (f, fr_bflag_idx node);
-    byte - byte / 8 * 8
-  )
+  | f node -> get (f, fr_bflag_idx node)
+
+let fr_range_idx : u32 -> u32 :=
+  | node -> fr_bflag_idx node + syntax_node_limit
 
 let fr_bflag_idx : u32 -> u32 :=
   | node -> fr_bflag_base + (node - syntax_node_base) / 20

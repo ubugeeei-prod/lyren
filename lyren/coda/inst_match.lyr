@@ -8,9 +8,48 @@
 //   +16    tbase: 32 x 8 bytes (param_record, concrete_val_or_index)
 //   +272   ebase: 16 x 8 bytes (evar_id, concrete_eff_word)
 //   +400   kbase: 16 x 24 bytes (binder, target_fn_id, has_env, ty, arity, eff)
+//   +784   dial strategy for TCP connections with this specialization
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
+
+let inst_tmp_sp_off : u32 := inst_base + 32
+
+// The last header word holds a local address literal from the text
+// scan, or most_word if those connection targets have different spellings.
+let inst_peer_off : u32 := inst_base + 36
+
+let inst_tmp_base : u32 := inst_base + inst_tmp_pos
+
+let inst_tmp_depth_lim : u32 := 32
+
+let inst_tmp_stride : u32 := 832
+
+let inst_tmp_lookup : u32 := 784
+
+// The final frame ends at byte 788. Reserve 40 of the remaining 44
+// bytes for a dial plan, count and up to lookup_limit non-DNS literals.
+let socket_peer_count : u32 := inst_base + inst_inl_pos - 4 * (lookup_limit + 1)
+
+let socket_peer_plan : u32 := socket_peer_count - 4
+
+let socket_peer_list : u32 := socket_peer_count + 4
+
+// The local marks hold the strategy to use if two parsers can share
+// an instance. A guarded choice wins because it can fail with error 200.
+// Store one plus the largest number of packed addresses beside DNS so
+// even a name without any addresses is distinct from no lookup at all.
+let plan_parser : u32 := socket_peer_plan
+
+let plan_octets : u32 := socket_peer_plan + 1
+
+let plan_names : u32 := socket_peer_plan + 2
+
+// Keep the parser needed by all arms so far, even before overflow.
+// The count fits in one byte. Its next byte marks a shared overflow.
+let plan_mixed : u32 := socket_peer_plan + 3
+
+let plan_wide : u32 := socket_peer_count + 1
 
 // Resolve a call to declared function `decl` (mono or generic) with explicit
 // argument list `exp_arg` (`arg_n` args, `arity` formal params).
@@ -71,14 +110,15 @@ let inst_specialize_by_ty :
   | b e f decl head_ty exp_arg arg_n arity node_ty at -> (
     let sp := load_word f inst_tmp_sp_off;
     match true with
-      | _ when opposite (sp < inst_tmp_depth_lim)    ->
+      | _ when opposite (sp < inst_tmp_depth_lim) ->
         (unsupported e missing_generic at, 0)
-      | _ when names_missed b e f decl exp_arg arg_n ->
-        (unsupported e missing_expression at, 0)
       | _ -> (
-        let fr  := inst_tmp_base + sp * inst_tmp_stride;
-        let _   := store_word f inst_tmp_sp_off (sp + 1);
-        let res := inst_build_frame b e f fr decl head_ty exp_arg arg_n
+        let fr := inst_tmp_base + sp * inst_tmp_stride;
+        let _  := store_word f inst_tmp_sp_off (sp + 1);
+        // The dial strategy depends on the call site even for identical types.
+        let kind := socket_dial_kind b e f decl exp_arg arg_n;
+        let _    := store_word f (fr + inst_tmp_lookup) kind;
+        let res  := inst_build_frame b e f fr decl head_ty exp_arg arg_n
           arity node_ty at;
         let _ := store_word f inst_tmp_sp_off sp;
         res

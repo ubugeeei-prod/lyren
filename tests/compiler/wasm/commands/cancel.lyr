@@ -1,0 +1,63 @@
+// The caller lives outside the join. A byte proves the server was accepted.
+// Failing the reader must cancel the waiting server and close its stream.
+// The same caller sees EOF before the second timer can win.
+let env.core.(
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut, ref),
+  num.(i64, u32),
+  result.(err, ok),
+  task.(async, future, join, race),
+  text.(bytes),
+)
+let env.std.(net.tcp, process.(sleep), time.(duration), vec)
+
+let main :=
+  | () -> tcp.listen "127.0.0.1" 0 pair
+
+let pair :=
+  | (at : ref tcp.listener) -> match tcp.port_of at with
+    | err _   -> 9
+    | ok port ->
+      match tcp.connect "localhost" port (
+        | (peer : ref tcp.stream) -> watch at peer
+      ) with
+        | err _ -> 8
+        | ok n  -> n
+
+let watch :
+  ref tcp.listener -> ref tcp.stream ->
+    u32 / alloc, async, diverge, fail oom, net, state :=
+  | at peer -> (
+    let answer := with attempt oom
+      (join (future (tcp.accept at reply), future (quit peer))).await;
+    match answer with
+      | err _ -> (race (future (one peer), future (after 1000))).await
+      | ok _  -> 7
+  )
+
+let reply : ref tcp.stream -> u32 / alloc, async, diverge, fail oom, net, state :=
+  | peer -> (
+    let _ := tcp.write peer (bytes "x");
+    one peer
+  )
+
+let quit : ref tcp.stream -> u32 / alloc, async, diverge, fail oom, net, state :=
+  | peer -> match (race (future (one peer), future (after 1000))).await with
+    | 1 -> fail (oom ())
+    | _ -> 6
+
+let one : ref tcp.stream -> u32 / alloc, async, diverge, fail oom, net, state :=
+  | peer -> (
+    let desk := arena 200;
+    let data := mut (vec.empty_in desk ());
+    match tcp.read_into peer 1 data with
+      | ok n  -> n
+      | err _ -> 5
+  )
+
+let after : i64 -> u32 / async :=
+  | ms -> (
+    sleep (duration (nanoseconds := ms * 1000000,));
+    4
+  )

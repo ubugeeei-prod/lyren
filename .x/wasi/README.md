@@ -60,6 +60,9 @@ sixty others have to come back. All bytes around the program have to be those of
 In `write empty : ok`, the space before the colon starts an empty argument.
 Writing `-` there would put one byte in the file. Both programs check that copying
 the empty file onto itself fails and copying it over a longer file leaves zero bytes.
+Both also follow a link to a directory and check that the rejected copy leaves
+the text in the target intact. A direct copy from that directory must leave
+a missing target absent.
 
 The module [marks](../../tests/compiler/coda/graph/modules/marks.coda) checks the hash of a
 component alone. Two paths to one folder have to agree, and those of two folders must not.

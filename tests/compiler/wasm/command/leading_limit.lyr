@@ -1,0 +1,47 @@
+// A leading timer can win while the refused dial drains its sibling.
+// Drop the undelivered failure exactly once, even on a tie.
+let env.core.(
+  effect.(attempt, fail, log),
+  mem.(ref),
+  num.(u32),
+  result.(err, ok),
+  task.(async, future, join, race),
+)
+
+let env.std.net.tcp
+
+let token := new u32
+
+let drop : token -> () / log :=
+  | _ -> log "drop"
+
+let main :=
+  | () -> (
+    let pair := join (
+      future (
+        match tcp.connect "first.invalid" 80 ready with
+          | ok n  -> n
+          | err _ -> fail (token 1)
+      ),
+      future (
+        let _ := with defer (log "start"; pass_time 0 20; log "done");
+        match tcp.connect "second.invalid" 81 ready with
+          | ok n  -> n
+          | err _ -> 0
+      ),
+    );
+    let child := future (
+      let answer := with (attempt token) (pair.await);
+      log "after";
+      match answer with
+        | ok (n, _) -> n
+        | err _     -> 0
+    );
+    let timer := future (pass_time 0 50; u32 9);
+    (race (timer, child)).await
+  )
+
+let ready : ref tcp.stream -> u32 :=
+  | _ -> 7
+
+let pass_time : u32 -> u32 -> () / async

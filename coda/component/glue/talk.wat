@@ -234,6 +234,9 @@
   ;; for room to send and 2 for the connection itself.
   (func (export "7") (param $socket i32) (param $which i32) (result i32)
     (local $given i32)
+    ;; Stream writes report accepted bytes directly. No pending flush
+    ;; count (3) or completion check (4) is needed.
+    (if (i32.ge_u (local.get $which) (i32.const 3)) (then (return (i32.const 0))))
     (local.set $socket (call $slot (local.get $socket)))
     (if (i32.eq (local.get $which) (i32.const 2))
       (then (return (i32.load offset=36 (local.get $socket)))))

@@ -141,7 +141,8 @@ rebuilds tree-walk frames across supported suspension points:
 - **Expressions & writes:** Both infix operands (propagating right-side width,
   [RUN.UNIT.176](../.x/tests/evaluation/units/turns.lyr); short-circuit `&&`/`||`,
   [RUN.UNIT.473–479](../.x/tests/evaluation/units/operand_turns.lyr)), unary `!`/`~`
-  ([RUN.UNIT.655–658](../.x/tests/evaluation/units/operand_turns.lyr)), local/field
+  ([RUN.UNIT.655–658](../.x/tests/evaluation/units/operand_turns.lyr)), postfix `?`
+  ([task_split_failures](../../tests/compiler/coda/next/task_programs.txt)), local/field
   writes (resolving target on success,
   [MEM.PLACE.223–230](../.x/tests/ownership/places/empty_cancel.lyr)), indexed writes
   (pre-checked index; nested writes re-resolve target,

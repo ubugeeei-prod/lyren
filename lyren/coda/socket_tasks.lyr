@@ -10,29 +10,304 @@ let socket_job := (
   | socket_task (u32, u32, u32, u32, u32)
 )
 
+// A single delay bounds the entire socket child, including nested joins.
+// Keep direct acquisitions on their short path and pure timers in order.
+let socket_race_pair :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f left part ty at -> (
+    let right := next_sibling b left;
+    match part with
+      | 0 when socket_delay b e f left right -> lane_race b e f left (left, right) ty at
+      | 0 when socket_delay b e f right left -> lane_race b e f left (right, left) ty at
+      | _ when socket_rivals b e f left      -> lane_group b e f left 2 false ty at
+      | _ when lane_active f -> match lane_child b e f left with
+        | true  -> lane_race b e f left (left, right) ty at
+        | false -> lane_group b e f left 2 false ty at
+      | _ when 0 < part              -> socket_pair b e f left part 0 ty at
+      | _ when lane_child b e f left -> lane_race b e f left (left, right) ty at
+      | _                            -> timer_group b e f left 2 false ty at
+  )
+
+let socket_members : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> match child with
+    | 0 -> false
+    | _ when lane_child b e f child -> true
+    | _                             -> socket_members b e f (next_sibling b child)
+
+// A leading timer that logs must still run before cancellation on a tie.
+let socket_delay : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e f rival child -> match task_work b e f child with
+    | 0 -> false
+    | _ when opposite (lane_child b e f rival) -> false
+    | work -> (
+      let (body, pats, _) := timer_plan b e f work false;
+      let step := first_child b body;
+      let rest := next_sibling b step;
+      match true with
+        | _ when opposite (node_kind b body = tree_sequence) -> false
+        | _ when node_detail b body = 1 -> false
+        | _ when opposite (node_kind b step = tree_apply) -> false
+        | _ when opposite (timer_is_delay b e step)       -> false
+        | _ when next_sibling b child = 0        -> timer_completion b e pats rest true
+        | _ when lane_input_wait b e f step true -> false
+        | _ when 0 < next_sibling b rest         -> false
+        | _                                      -> timer_payload b e rest
+    )
+
+// An async child needs a supported request, even if it never parks.
+let lane_missing_request : bytes -> bytes -> bytes -> u32 -> bool -> bool :=
+  | b e f child requested -> match requested with
+    | true  -> false
+    | false -> opposite (task_immediate b e f child)
+
+let timer_is_delay : bytes -> bytes -> u32 -> bool :=
+  | b e step -> match asked_operation (timer_operation b e step) with
+    | op_pass_time -> true
+    | _            -> false
+
+// Modules can wrap pass_time in a declared request.
+let timer_operation : bytes -> bytes -> u32 -> u32 :=
+  | b e step -> match socket_callee b e step with
+    | 4294967295 -> coda_prelude_code b e (first_child b step)
+    | index -> match request_head b e index with
+      | 0    -> 0
+      | head -> word_code b head
+
+// A timeout can return a local string without suspending. lane_owners
+// guards the move, so the losing path leaves its drop armed.
+let timer_completion : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
+  | b e pats rest group -> match true with
+    | _ when timer_finishes b e pats rest -> true
+    | _ when opposite group               -> false
+    | _ when 0 < next_sibling b rest      -> false
+    | _                                   -> timer_payload b e rest
+
+let timer_payload : bytes -> bytes -> u32 -> bool :=
+  | b e item -> match item with
+    | 0 -> true
+    | _ -> (
+      let node  := unwrapped b item;
+      let head  := first_child b node;
+      let valid := match node_kind b node with
+        | kind when kind = tree_text   -> head = 0
+        | kind when kind = tree_number -> true
+        | kind when kind = tree_name   -> match socket_local_name b e node with
+          | true  -> timer_local e (coda_node_type b e node)
+          // Only the prelude values none, true and false.
+          | false -> coda_prelude_code b e node - 2 < 3
+        | kind when kind = tree_tuple  -> timer_payload b e head
+        | kind when kind = tree_apply  -> match coda_prelude_code b e head with
+          | 1 -> timer_payload b e (next_sibling b head) // some
+          | word when word = word_ok  -> timer_payload b e (next_sibling b head)
+          | word when word = word_err -> timer_payload b e (next_sibling b head)
+          | word when coda_is_scalar_word word -> numeral_node b (next_sibling b head)
+          | _                                  -> false
+        | _                            -> unit_group b item;
+      match valid with
+        | true  -> timer_payload b e (next_sibling b item)
+        | false -> false
+    )
+
+// Binding an option before the race must not change the deadline.
+let timer_local : bytes -> u32 -> bool :=
+  | e value -> (
+    let ty := resolve e value;
+    match type_kind e ty with
+      | kind when kind = type_option -> timer_local e (type_first e ty)
+      | kind when kind = type_str    -> true
+      | _                            -> task_value_type e ty
+  )
+
+// A single deadline can stand for the right child only when the
+// remaining steps can finish without suspending. Inspect the same
+// suffix as timer_start before committing to the shorter path.
+let socket_rivals : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f left -> (
+    let right := next_sibling b left;
+    match true with
+      | _ when task_nested b e f left           -> true
+      | _ when task_nested b e f right          -> true
+      | _ when lane_child b e f right           -> true
+      | _ when opposite (lane_child b e f left) -> false
+      // A ready rival has no deadline. Poll it after the first dial.
+      | _ when task_immediate b e f right       -> true
+      | _ -> (
+        let (pats, rest) := timer_suffix b e f right;
+        opposite (timer_finishes b e pats rest)
+      )
+  )
+
+let timer_suffix : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
+  | b e f child -> match task_work b e f child with
+    | 0 -> (0, 0)
+    | work when node_kind b work = tree_sequence ->
+      (0, timer_following b e f (first_child b work))
+    | work when timer_turn b e work             -> (0, work)
+    | work when lane_input_wait b e f work true -> (0, work)
+    | work -> match timer_clause b e work with
+      | 0 -> (0, 0)
+      | clause -> (
+        let body := unwrapped b (clause_body b clause);
+        match true with
+          | _ when timer_turn b e body -> (0, work)
+          | _ when node_kind b body = tree_sequence ->
+            (first_child b (first_child b clause),
+              timer_following b e f (first_child b body))
+          | _                                       -> (0, 0)
+      )
+
+// A leading yield needs a dispatch even if every later step is
+// synchronous. Only an actual timer can stand for a clock deadline.
+let timer_turn : bytes -> bytes -> u32 -> bool :=
+  | b e call -> match node_kind b call = tree_apply with
+    | false -> false
+    | true  -> match asked_operation (timer_operation b e call) with
+      | op_give_turn -> true
+      | _            -> false
+
+let timer_clause : bytes -> bytes -> u32 -> u32 :=
+  | b e call -> match socket_callee b e call with
+    | 4294967295 -> 0
+    | index      -> only_clause b (declaration_value e index)
+
+// Include a leading await or yield. A helper can also yield directly.
+let timer_following : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f step -> (
+    let call := task_step b step;
+    let keep := match true with
+      | _ when timer_turn b e call             -> true
+      | _ when lane_input_wait b e f call true -> true
+      | _ -> match timer_clause b e call with
+        | 0      -> false
+        | clause -> timer_turn b e (unwrapped b (clause_body b clause));
+    match keep with
+      | true  -> step
+      | false -> next_sibling b step
+  )
+
+// The single-delay path assigns one deadline per child. A synchronous
+// child has none and can win on its first poll. Use dispatch for repeated
+// waits and fallible continuations. Failure constructing an argument
+// alone must not bypass timer_start's ownership checks.
+let timer_needs_dispatch : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> match child with
+    | 0 -> false
+    | _ when task_immediate b e f child -> true
+    | _ -> (
+      let (pats, rest) := timer_suffix b e f child;
+      let raises := match lane_fallible b e f child with
+        | true  -> opposite (timer_finishes b e pats rest)
+        | false -> false;
+      match true with
+        | _ when raises -> true
+        | _ when lane_steps b e f rest true -> true
+        | _ -> timer_needs_dispatch b e f (next_sibling b child)
+    )
+
+// Inspect calls made by this sequence, leaving nested futures for their
+// own group. A delay before a dial still needs network dispatch. When
+// scanning the suffix of a timer, include clock requests as well.
+let lane_steps : bytes -> bytes -> bytes -> u32 -> bool -> bool :=
+  | b e f step clocks -> match step with
+    | 0 -> false
+    | _ when lane_expression b e f (task_step b step) clocks -> true
+    | _ -> lane_steps b e f (next_sibling b step) clocks
+
+let lane_expression : bytes -> bytes -> bytes -> u32 -> bool -> bool :=
+  | b e f call clocks -> match true with
+    | _ when node_with b call tree_scope scope_keeps ->
+      lane_expression b e f (unwrapped b (scope_body_of b call)) clocks
+    // An attempt also enters its body directly. Test the enclosing
+    // deadline before consuming a ready event for a dial inside it.
+    | _ when node_with b call tree_scope 0     -> match task_inputs_of b e call with
+      | 0    -> false
+      | body -> lane_expression b e f (unwrapped b body) clocks
+    | _ when node_kind b call = tree_sequence  ->
+      lane_steps b e f (first_child b call) clocks
+    | _ when node_kind b call = tree_match     -> match true with
+      | _ when lane_expression b e f (unwrapped b (first_child b call)) clocks ->
+        true
+      | _ when clocks -> false
+      | _             -> lane_arms b e f (first_arm b call)
+    | _ when lane_input_wait b e f call clocks -> true
+    | _                                        -> lane_request b e call clocks
+
+// Any arm may need socket dispatch. Guards are pure. Leave the choice
+// and the start of each lookup to the ordinary match lowerer.
+let lane_arms : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f arm -> match arm with
+    | 0 -> false
+    | _ when lane_expression b e f (unwrapped b (arm_value b arm)) false -> true
+    | _ -> lane_arms b e f (next_sibling b arm)
+
+// A socket can suspend in any input visited by task_input_wait, including
+// the operand of a question mark. Scan only for awaits when classifying a
+// timer. Its computed arguments must still pass timer_start's checks.
+let lane_input_wait : bytes -> bytes -> bytes -> u32 -> bool -> bool :=
+  | b e f call clocks -> match task_receiver b call with
+    | 0 -> (
+      let items := match node_kind b call = tree_sequence with
+        | true  -> first_child b call
+        | false -> task_inputs_of b e call;
+      match clocks with
+        | true  -> timer_awaits b e f items
+        | false -> lane_steps b e f items false
+    )
+    | _ when clocks -> true
+    | child         -> lane_child b e f child
+
+let timer_awaits : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f item -> match item with
+    | 0 -> false
+    | _ when lane_input_wait b e f (task_step b item) true -> true
+    | _ -> timer_awaits b e f (next_sibling b item)
+
+let lane_request : bytes -> bytes -> u32 -> bool -> bool :=
+  | b e call clocks -> match socket_callee b e call with
+    | 4294967295 -> match true with
+      | _ when opposite clocks -> false
+      | _ when node_kind b call = tree_apply ->
+        match asked_operation (coda_prelude_code b e (first_child b call)) with
+          | op_pass_time -> true
+          | op_give_turn -> true
+          | _            -> false
+      | _                                    -> false
+    | index when lane_listener b e index -> true
+    | _ -> (
+      let head    := first_child b call;
+      let effects := coda_call_effects b e (next_sibling b head)
+        (coda_node_type b e head) (node_start b call);
+      match true with
+        | _ when opposite (row_has effects effect_async) -> false
+        | _ when clocks -> true
+        | _             -> row_has effects effect_asks
+    )
+
+// Classify both sides before emitting the first request. A zero second
+// operation means a race with a timer.
 let socket_pair :
-  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
-  | b e f left a joins node at -> (
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f left a z ty at -> (
     let right := next_sibling b left;
     let first := socket_prepare b e f left a at;
     match true with
       | _ when opposite (ir_goes_on e f) -> (0, 0)
-      | _ when opposite joins -> (
+      | _ when z = 0 -> (
         let (stop, timer) := timer_start b e f right at;
         match ir_goes_on e f with
           | false -> (0, 0)
-          | true  -> socket_timeout b e f first stop timer node
+          | true  -> socket_timeout b e f first stop timer ty at
       )
-      | _ -> match socket_part b e right with
-        | 0 -> (unsupported e missing_expression at, 0)
-        | z -> (
-          let second := socket_prepare b e f right z at;
-          match ir_goes_on e f with
-            | false -> (0, 0)
-            | true  -> socket_join b e f first second node at
-        )
+      | _ -> (
+        let second := socket_prepare b e f right z at;
+        match ir_goes_on e f with
+          | false -> (0, 0)
+          | true  -> socket_join b e f first second ty at
+      )
   )
 
+// The short path can resume only one acquisition. Even a literal
+// dial can retry on error 22 and needs the full child dispatch.
 let socket_part : bytes -> bytes -> u32 -> u32 :=
   | b e child -> (
     let call := socket_work b e child;
@@ -44,7 +319,7 @@ let socket_part : bytes -> bytes -> u32 -> u32 :=
           let body := socket_body b clause;
           let part := match true with
             | _ when opposite (node_kind b body = tree_match) -> 0
-            | _ when 0 < socket_dial b e index                -> socket_connected
+            | _ when 0 < socket_dial b e index                -> 0
             | _ -> socket_request b e (first_child b body);
           match part with
             | 0 -> 0
@@ -58,10 +333,16 @@ let socket_work : bytes -> bytes -> u32 -> u32 :=
     | 0    -> 0
     | work -> unwrapped b work
 
+// The short paths inspect arguments in parameter order. Only the
+// general dispatch can evaluate a piped callback before the address.
 let socket_decl : bytes -> bytes -> u32 -> u32 :=
+  | b e call -> match node_detail b call = call_piped with
+    | true  -> most_word
+    | false -> socket_callee b e call
+
+let socket_callee : bytes -> bytes -> u32 -> u32 :=
   | b e call -> match true with
-    | _ when opposite (node_kind b call = tree_apply) -> most_word
-    | _ when node_detail b call = call_piped          -> most_word
+    | _ when opposite (node_kind b call = tree_apply)                -> most_word
     | _ when opposite (node_kind b (first_child b call) = tree_name) -> most_word
     | _ -> match marked_meaning e (first_child b call) with
       | means_declared index -> index
@@ -112,6 +393,23 @@ let socket_operation : bytes -> bytes -> u32 -> u32 -> u32 :=
       | true  -> socket_connected
       | false -> 0
     | _            -> 0
+
+// Both file offers and saved stream callbacks need the library request.
+// A function named accept alone does not establish that it takes a peer.
+let socket_accept_module : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> (
+    let name := declaration_name e index;
+    match true with
+      | _ when opposite (host_spells b name "accept") -> 0
+      | _ -> match only_clause b (declaration_value e index) with
+        | 0 -> 0
+        | clause -> (
+          let request := first_child b (socket_body b clause);
+          match socket_request b e request = socket_accept with
+            | true  -> name_module b name
+            | false -> 0
+        )
+  )
 
 // Only immediate calls with borrowed or literal inputs can be abandoned
 // here. A callback that can suspend needs its own continuation.
@@ -261,14 +559,14 @@ let socket_switch : bytes -> bytes -> u32 -> u32 :=
 // then wait only for its sibling. Preserve tuple order on both paths.
 let socket_join :
   bytes -> bytes -> bytes -> socket_job -> socket_job -> u32 -> u32 -> (u32, u32) :=
-  | b e f first second node at -> (
+  | b e f first second ty at -> (
     let poll  := ir_empty_block_at e f at;
     let more  := ir_empty_block_at e f at;
     let wait  := ir_empty_block_at e f at;
     let sleep := ir_empty_block_at e f at;
     let left  := ir_empty_block_at e f at;
     let right := ir_empty_block_at e f at;
-    let done  := task_block b e f node at;
+    let done  := task_block e f ty at;
     let _     := ir_jump f poll;
     let _     := ir_enter_block f poll;
     let x     := socket_probe e f first at;
@@ -327,15 +625,15 @@ let socket_resume :
 // If the deadline wins, withdraw the wait before running the timer's
 // continuation. For a pending connection this also closes its handle.
 let socket_timeout :
-  bytes -> bytes -> bytes -> socket_job -> u32 -> timer_rest -> u32 -> (u32, u32) :=
-  | b e f job stop timer node -> (
-    let at     := node_start b node;
+  bytes -> bytes -> bytes -> socket_job -> u32 -> timer_rest -> u32 -> u32 ->
+    (u32, u32) :=
+  | b e f job stop timer ty at -> (
     let poll   := ir_empty_block_at e f at;
     let ready  := ir_empty_block_at e f at;
     let wait   := ir_empty_block_at e f at;
     let sleep  := ir_empty_block_at e f at;
     let lost   := ir_empty_block_at e f at;
-    let done   := task_block b e f node at;
+    let done   := task_block e f ty at;
     let _      := ir_jump f poll;
     let _      := ir_enter_block f poll;
     let answer := socket_probe e f job at;

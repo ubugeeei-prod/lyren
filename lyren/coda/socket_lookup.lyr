@@ -1,0 +1,666 @@
+// A lookup starts with a borrowed name. A zero handle carries a signed
+// answer (text, the end of a list or a negated error). A host handle carries a
+// wake event, or zero when the host can already supply the answer.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put)
+
+let rt_lookup_start  : u32 := socket_part_first + 2
+
+let rt_lookup_finish : u32 := socket_part_first + 3
+
+let rt_lookup_number : u32 := socket_part_first + 4
+
+let rt_record_start  : u32 := socket_part_first + 5
+
+let rt_record_finish : u32 := socket_part_first + 6
+
+let rt_record_peer   : u32 := socket_part_first + 7
+
+let rt_send_name     : u32 := socket_part_first + 9
+
+let dial_record_size := 17
+
+let lookup_unknown   := 4294967096
+
+let lookup_target    := (
+  | lookup_owned
+  | lookup_rows      u32
+  | lookup_ipv4_rows u32
+  | lookup_name_rows u32
+)
+
+let lookup_source := (
+  | lookup_runtime
+  | lookup_invalid
+  | lookup_numeric (u32, u32)
+  | lookup_localhost
+  | lookup_remote
+)
+
+// Decide before lowering the argument. A block can call the same
+// declaration and need its worklist entry even when this call inlines.
+let lookup_inline : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f index arg arity -> match true with
+    | _ when opposite (in_component f) -> false
+    | _ when opposite (index < elaborate_declaration_limit) -> false
+    | _ when lookup_cost f index = 0               -> false
+    | _ when lookup_limit < lookup_cost f index    -> false
+    | _ when 0 < load_word f fr_timer_off          -> false
+    | _ when inl_limit = load_word f inl_count_off -> false
+    | _ when get (f, inst_base + inst_decl_q_pos + index) % 2 = 1 -> false
+    | _ when inl_is_open f index (load_word f inl_count_off)      -> false
+    | _ when opposite (lookup_simple b e f arg) -> false
+    // Check the listener or connection instance after specialization.
+    | _ when arity = 3 -> true
+    | _                -> opposite (inst_decl_is_poly_cached e f index)
+
+let lookup_simple : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f arg -> (
+    let node := lookup_operand b e f arg;
+    match node_kind b node = tree_name with
+      | true  -> lookup_bound e f node
+      | false -> is_plain_text_lit b node
+  )
+
+// After staging, look through blocks, loans and names without evaluating
+// the argument. Check other locals against the IR in lookup_bound.
+let lookup_operand : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f arg -> (
+    let node := inl_text_result b arg;
+    let name := match node_kind b node = tree_apply with
+      | true  -> inl_text_result b (record_word b e node word_ref)
+      | false -> node;
+    match node_kind b name = tree_name with
+      | false -> name
+      | true  -> match marked_meaning e name with
+        | means_declared index -> inl_text b e f index
+        | means_local binder   -> match load_word b (inl_text_slot binder) with
+          | 0    -> name
+          | text -> text
+        | _                    -> name
+  )
+
+// Count once during the text scan, independent of lowering order.
+// Share a lookup if a nonliteral occurs alongside another call.
+let lookup_sites : u32 := inl_known + elaborate_declaration_limit
+
+let lookup_limit : u32 := 8
+
+// The low five bits hold up to twice the inline limit. The text scan
+// marks connect declarations with a computed peer. The frame scan
+// marks their callers once, even if it visits the body twice.
+let lookup_caller    := 32
+
+let lookup_candidate := 64
+
+let lookup_shared    := 128
+
+let lookup_cost : bytes -> u32 -> u32 :=
+  | f index -> get (f, lookup_sites + index) % lookup_caller
+
+let lookup_note_caller : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f caller arg -> (
+    let at    := lookup_sites + caller;
+    let flags := get (f, at);
+    match true with
+      | _ when flags / lookup_caller % 2 = 1 -> 0
+      | _ when arg = 0 -> 0
+      | _ -> match lookup_argument b f (lookup_operand b e f arg) with
+        | lookup_runtime -> put (f, at, flags + lookup_caller)
+        | _              -> 0
+  )
+
+// Mark calls under join or race. Stop at closures and names. A name
+// can link to an entire declaration.
+let lookup_group_body : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b f node depth -> match true with
+    | _ when node = 0   -> 0
+    | _ when 96 < depth -> 0
+    | _ -> (
+      let _ := match node_kind b node with
+        | k when k = tree_name    -> 0
+        | k when k = tree_clauses -> 0
+        | k -> (
+          let _ := match k = tree_apply with
+            | true  -> put (f, lookup_group_slot node, 1)
+            | false -> 0;
+          lookup_group_body b f (first_child b node) (depth + 1)
+        );
+      lookup_group_body b f (next_sibling b node) depth
+    )
+
+// fr_count_texts reads one byte per node before fr_prescan_decls fills the table.
+let lookup_group_slot : u32 -> u32 :=
+  | node -> fr_edge_table_base + (node - syntax_node_base) / 20
+
+let lookup_note : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f node -> (
+    let index := match in_component f with
+      | true  -> socket_callee b e node
+      | false -> elaborate_declaration_limit;
+    match index < elaborate_declaration_limit with
+      | false -> 0
+      | true  -> (
+        let at   := lookup_sites + index;
+        let cost := get (f, at);
+        match cost with
+          | 0 when opposite (lookup_entry b e index) -> 0
+          | _ when 1 < cl_decl_arity b e index -> (
+            let next := match host_spells b (declaration_name e index) "connect" with
+              | false -> fewer (cost + 1) (lookup_limit + 1)
+              | true  -> lookup_peer_cost b e f node cost;
+            put (f, at, next)
+          )
+          | n when lookup_limit < n -> 0
+          | _ -> (
+            let arg    := lookup_operand b e f (record_args b node 2);
+            let charge := match is_plain_text_lit b arg with
+              | true  -> 1
+              | false -> lookup_limit;
+            put (f, at, cost + charge)
+          )
+      )
+  )
+
+// A direct group emits its own waits. In rounds its children use
+// ordinary instances, so count their local peers even past the limit.
+let lookup_peer_cost : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f node cost -> (
+    let (text, kind, rows) := socket_dial_site b e f node;
+    let separate := match st_on f with
+      | true  -> false
+      | false -> 0 < get (f, lookup_group_slot node);
+    match true with
+      | _ when socket_needs_plan kind ->
+        socket_note_plan f rows cost
+      | _ when opposite (kind = dial_local) -> cost
+      | _ when separate -> cost
+      | _ -> (
+        let _ := match load_word f inst_peer_off with
+          | 0          -> store_word f inst_peer_off text
+          | 4294967295 -> 0
+          | prev when spelled_one_way b prev text -> 0
+          | _ -> store_word f inst_peer_off most_word;
+        match lookup_limit < cost % lookup_caller with
+          | true  -> cost
+          | false -> cost + 1
+      )
+  )
+
+// Count the packed records of record_static_end in addition to the
+// original texts. A string following a record can need alignment.
+let socket_note_plan : bytes -> u32 -> u32 -> u32 :=
+  | f rows cost -> (
+    let room := fr_text_room f + rows * round_up dial_record_size 4;
+    let _    := store_word f fr_text_room_off (fewer data_pool_limit room);
+    lookup_candidate + cost % lookup_caller
+  )
+
+// One site in a generic caller can turn into several calls. Share
+// the retry loop only after rechecking the spelling at specialization.
+let lookup_local_kind : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b f index arg -> match load_word f inst_peer_off with
+    | 0          -> dial_local
+    | 4294967295 -> dial_local
+    | prev when opposite (spelled_one_way b prev arg) -> dial_local
+    | _ when 1 < lookup_cost f index -> dial_repeated
+    | _ when 0 < inst_cur f          -> dial_repeated
+    | _                              -> dial_local
+
+let lookup_bound : bytes -> bytes -> u32 -> bool :=
+  | e f name -> match name with
+    | 0 -> false
+    | _ -> match marked_meaning e name with
+      | means_local binder -> (
+        let (vs, vc) := ir_lookup_node f binder;
+        let direct := match fr_get_bflag f binder with
+          | flag when flag = fr_flag_value -> true
+          | flag -> flag = fr_flag_borrowed;
+        match vc with
+          | 1 when direct -> 0 < lookup_record f (ir_vlist_at f vs)
+          | _             -> false
+      )
+      | _                  -> false
+
+let lookup_entry : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let name  := declaration_name e index;
+    let head  := request_head b e index;
+    let arity := cl_decl_arity b e index;
+    match true with
+      | _ when 0 < head  -> match node_start b head = node_start b name with
+        | false -> false
+        | true  -> match asked_operation (word_code b head) with
+          | op_find_host -> arity = 1
+          | op_open_port -> arity = 2
+          | _            -> false
+      | _ when arity = 3 -> match true with
+        | _ when record_clause b e index (name_module b name) 3 = 0 -> false
+        | _ when lane_listener b e index -> true
+        | _                              -> 0 < socket_dial b e index
+      | _ when opposite (arity = 1) -> false
+      | _ when opposite (host_spells b name "lookup") -> false
+      | _ -> (
+        let owner  := name_module b name;
+        let clause := record_clause b e index owner 1;
+        let host   := first_child b (first_child b clause);
+        let body   := unwrapped b (clause_body b clause);
+        let call   := first_child b body;
+        match true with
+          | _ when clause = 0 -> false
+          | _ when opposite (node_kind b body = tree_match)                -> false
+          | _ when opposite (spread_local b e (record_args b call 2) host) -> false
+          | _ -> match record_operation b e call owner with
+            | op_find_host -> true
+            | _            -> false
+      )
+  )
+
+// A string lowered to a constant points at its decoded, read-only record.
+// This also covers loans of locals. A computed pointer needs runtime parsing.
+let lookup_record : bytes -> u32 -> u32 :=
+  | f value -> match ir_defining_row f value (load_word f ir_inst_count_off) with
+    | 0 -> 0
+    | row when opposite (load_word f (row + 4) = op_const32) -> 0
+    | row -> (
+      let off  := load_word f (row + 8) - data_base f;
+      let used := load_word f data_used_off;
+      match true with
+        | _ when used < off     -> 0
+        | _ when used - off < 4 -> 0
+        | _ when used - off - 4 < load_word f (data_buf_base + off) -> 0
+        | _ -> data_buf_base + off
+    )
+
+let lower_lookup : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f arg at -> match in_component f with
+    | false -> (unsupported e missing_expression at, 0)
+    | true  -> (
+      let host := lower_scalar b e f arg at;
+      match ir_goes_on e f with
+        | false -> (0, 0)
+        | true  -> (
+          let _ := text_take_room f at;
+          // This request can finish on the first poll. Only the host path
+          // needs a resume key or a cancellation slot.
+          let _      := store_word f fr_requests_off (load_word f fr_requests_off + 1);
+          let answer := match lookup_static f host with
+            | lookup_remote  -> lookup_named e f host lookup_owned at
+            | lookup_runtime -> (
+              let (_, value) := lookup_result e f host lookup_owned at;
+              value
+            )
+            | lookup_invalid -> emit_const32 e f lookup_unknown at
+            | lookup_numeric (n, _) -> lookup_copy e f (file_plus e f host 4)
+              (emit_const32 e f n at)
+            | lookup_localhost -> lookup_loopback e f;
+          file_signed e f answer at
+        )
+    )
+
+let lookup_static : bytes -> u32 -> lookup_source :=
+  | f value -> match lookup_record f value with
+    | 0   -> lookup_runtime
+    | row -> lookup_classify f (row + 4) (load_word f row) (alloc 24)
+
+// Specialization runs before the string is interned. Decode escapes
+// before testing labels. No supported address or name exceeds 254 bytes.
+let lookup_argument : bytes -> bytes -> u32 -> lookup_source :=
+  | b f arg -> match true with
+    | _ when opposite (is_plain_text_lit b arg) -> lookup_runtime
+    // Native calls only specialize addresses spelled directly.
+    | _ when is_native f -> (
+      let start := node_start b arg;
+      let size  := node_end b arg - start - 2;
+      lookup_classify b (syntax_source_base + start + 1) size (alloc 24)
+    )
+    | _                  -> lookup_decoded b arg (lookup_buffers 0)
+
+// S0 retains allocations for the whole filter run. Reuse both buffers
+// across a match. Only the classification survives each arm.
+let lookup_buffers : u32 -> (bytes, bytes) :=
+  | _ -> (alloc (8 + 254), alloc 24)
+
+let lookup_decoded : bytes -> u32 -> (bytes, bytes) -> lookup_source :=
+  | b arg (text, ip) -> (
+    let known := syntax_contents b text (node_start b arg) (node_end b arg);
+    match true with
+      | _ when opposite known       -> lookup_runtime
+      | _ when 0 < load_word text 4 -> lookup_invalid
+      | _                           -> lookup_classify text 8 (load_word text 0 - 8) ip
+  )
+
+let lookup_classify : bytes -> u32 -> u32 -> bytes -> lookup_source :=
+  | f from size ip -> (
+    let end := from + size;
+    match true with
+      | _ when 254 < size -> lookup_invalid
+      | _ when opposite_name f from end -> (
+        match true with
+          | _ when read_address f ip 4 from end 0 0 -> lookup_numeric (size, 4)
+          | _ when read_ipv6 f ip from size         -> lookup_numeric (size, 6)
+          | _                                       -> lookup_invalid
+      )
+      | _ when names_itself f from end  -> lookup_localhost
+      | _                               -> lookup_remote
+  )
+
+// A checked remote name always gets a nonzero handle. A zero event
+// means the host already has the reply, which still needs finishing.
+let lookup_named : bytes -> bytes -> u32 -> lookup_target -> u32 -> u32 :=
+  | e f host target at -> (
+    // A shared connect can receive checked literals of different lengths.
+    let size := match lookup_record f host with
+      | 0   -> emit_load32 e f host at
+      | row -> emit_const32 e f (load_word f row) at;
+    let from := file_plus e f host 4;
+    let args := command_pair e f from (emit_binary e f op_add from size at);
+    let id   := emit_rt_call_n e f rt_send_name args 2 2 at;
+    lookup_answer e f id target at
+  )
+
+// Keep the original handle word alongside the signed result. Only a
+// zero handle can identify a local answer. A host reply, even an
+// immediate one, has already been released by the time we return.
+// One general caller makes the shared start parse all address families.
+let lookup_result : bytes -> bytes -> u32 -> lookup_target -> u32 -> (u32, u32) :=
+  | e f host target at -> (
+    let _ := match target with
+      | lookup_name_rows _ -> 0
+      | lookup_ipv4_rows _ -> host_needs_part f rt_octets
+      | _                  -> host_needs_part f rt_socket_address;
+    let (start, count) := match target with
+      | lookup_owned -> (rt_lookup_start, 1)
+      | _            -> (rt_record_start, 2);
+    let args    := lookup_args e f host target at;
+    let id      := emit_rt_call_n e f start args count 2 at;
+    let started := ir_empty_block_at e f at;
+    let done    := ir_new_i32_block  e f 1;
+    let _      := ir_end_test e f id started 0 0 done (ir_vlist_push e f (id + 1) at) 1;
+    let _      := ir_enter_block f started;
+    let answer := lookup_answer e f id target at;
+    let _      := ir_jump_one e f done answer at;
+    let _      := ir_enter_block f done;
+    (id, ir_blk_args_vstart f done)
+  )
+
+let lookup_answer : bytes -> bytes -> u32 -> lookup_target -> u32 -> u32 :=
+  | e f id target at -> (
+    let (read, count) := match target with
+      | lookup_owned -> (rt_lookup_finish, 1)
+      | _            -> (rt_record_finish, 2);
+    let finish := ir_empty_block_at e f at;
+    let _      := lookup_wait e f id (id + 1) finish at;
+    let _      := ir_enter_block f finish;
+    let pair   := lookup_args e f id target at;
+    emit_rt_call_n e f read pair count 1 at
+  )
+
+let lookup_args : bytes -> bytes -> u32 -> lookup_target -> u32 -> u32 :=
+  | e f arg target at -> match target with
+    | lookup_owned          -> ir_vlist_push e f arg at
+    | lookup_rows      base -> command_pair e f arg base
+    | lookup_ipv4_rows base -> command_pair e f arg base
+    | lookup_name_rows base -> command_pair e f arg base
+
+let lookup_wait : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f id event finish at -> (
+    let start := ir_empty_block_at e f at;
+    let _     := host_when e f event start finish;
+    let _     := ir_enter_block f start;
+    match load_word f fr_lane_off with
+      | _ when st_stops f     -> rounds_wait_event e f (lane_lookup id) event finish at
+      | _ when lane_in_work f -> unsupported e missing_effect_set at
+      | 0   -> lookup_poll e f id event finish at
+      | row -> lane_wait_event e f row (lane_lookup id) event finish at
+  )
+
+// DNS and each subsequent connection attempt can reuse the same slot.
+// A zero event at registration already took the immediate path.
+let lane_wait_event :
+  bytes -> bytes -> u32 -> lane_source -> u32 -> u32 -> u32 -> u32 :=
+  | e f row source event finish at -> (
+    let (slot, wanted) := lane_watch_event e f source event at;
+    let wait  := ir_empty_block_at e f at;
+    let clear := ir_empty_block_at e f at;
+    let stop  := lane_event_deadline e f at;
+    let _     := lane_park e f row stop (wait, clear) (lane_event (slot, source)) at;
+    let _     := ir_enter_block f wait;
+    let next  := load_word f (row + 4);
+    match load_word f fr_timeout_off with
+      | 0 -> (
+        let got := emit_load32 e f slot at;
+        let _   := host_when e f (emit_binary e f op_ne got wanted at) next clear;
+        let _   := ir_enter_block f clear;
+        ir_jump f finish
+      )
+      | _ -> lane_timed_event e f row (slot, wanted, source) (next, clear, finish) at
+  )
+
+// The saved deadline belongs to the child until it resumes. A wake
+// for a sibling need not write it or the resume key back to the frame.
+let lane_timed_event :
+  bytes -> bytes -> u32 -> (u32, u32, lane_source) -> (u32, u32, u32) -> u32 -> u32 :=
+  | e f row (slot, wanted, source) (next, clear, finish) at -> (
+    let due    := emit_load64 e f (load_word f (row + fr_lane_due)) at;
+    let ready  := emit_binary e f op_eq (emit_load32 e f slot at) wanted at;
+    let now    := figure_now e f true at;
+    let early  := emit_binary e f op_lt_u now due at;
+    let cancel := ir_empty_block_at e f at;
+    // Both flags are 0 or 1. Only a pending event before the
+    // deadline keeps cleanup armed. A tie goes to the timeout.
+    let _ := host_when e f (emit_binary e f op_lt_u ready early at) next clear;
+    let _ := ir_enter_block f clear;
+    let _ := host_when e f early finish cancel;
+    let _ := ir_enter_block f cancel;
+    let _ := match source with
+      | lane_lookup id    -> lookup_release e f id ready
+      | lane_connect peer -> socket_interest e f socket_connected peer socket_forget at;
+    lane_timeout e f now at
+  )
+
+let lane_event_deadline : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> match load_word f fr_timeout_off with
+    | 0 -> lane_forever e f at
+    | _ -> load_word f fr_until_off
+
+let lookup_poll : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f id event finish at -> (
+    let wait  := ir_empty_block_at e f at;
+    let _     := ir_jump f wait;
+    let _     := ir_enter_block f wait;
+    let stop  := lane_event_deadline e f at;
+    let ready := emit_binary e f op_eq (lookup_sleep e f stop at) event at;
+    let _     := match load_word f fr_timeout_off with
+      | 0 -> 0
+      | _ -> (
+        let now    := figure_now e f true at;
+        let cancel := ir_empty_block_at e f at;
+        let _      := socket_require e f (emit_binary e f op_lt_u now stop at) cancel;
+        let here   := ir_cur_blk f;
+        let _      := ir_enter_block f cancel;
+        let _      := lookup_release e f id ready;
+        let _      := lane_timeout e f now at;
+        store_word f ir_cur_blk_off here
+      );
+    host_when e f ready finish wait
+  )
+
+// A lookup needs its own event. A different socket or a file server
+// making progress is no reason to read the result.
+let lookup_sleep : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f stop at -> match has_transfers f with
+    | false -> socket_wait_until e f stop at
+    | true  -> transfer_wait e f stop true at
+
+// Return the address to read on resume and the value that means ready.
+// Reuse a lookup slot if one already exists for this child.
+let lane_watch_event : bytes -> bytes -> lane_source -> u32 -> u32 -> (u32, u32) :=
+  | e f source event at -> (
+    let (cell, _) := record_slot e f fr_event_head;
+    let addr := match ir_vlist_at f cell with
+      | slot when 0 < slot -> slot
+      | _ -> match source with
+        | lane_connect _ -> 0
+        | lane_lookup _  -> lane_lookup_slot e f cell at;
+    match addr with
+      | 0    -> (lane_last_event e f at, event)
+      | slot -> (
+        let _ := emit_store32 e f slot event at;
+        (slot, emit_const32 e f 0 at)
+      )
+  )
+
+// A sibling can cancel a lookup after delivery but before it resumes.
+// Clear a match before polling any child, even if the host reuses the
+// number. This distinguishes releasing the reply from cancelling the task.
+let lane_lookup_slot : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f cell at -> (
+    let before := load_word f fr_lane_before;
+    let addr   := spill_place e f coda_i32 at;
+    let zero   := emit_const32 e f 0 at;
+    let _      := ir_append_inst_to e f before op_store32 addr zero 0 at;
+    let list   := command_pair e f addr (load_word f fr_lane_wake);
+    let _      := store_word f fr_lane_wake (list + 1);
+    let _      := ir_vlist_set f cell addr;
+    addr
+  )
+
+// Connections have the same cleanup before and after delivery. A connection
+// without a preceding lookup only needs the event from the latest sleep.
+let lane_last_event : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> match load_word f fr_lane_last with
+    | 0    -> (
+      let addr := spill_place e f coda_i32 at;
+      let _    := store_word f fr_lane_last addr;
+      addr
+    )
+    | addr -> addr
+
+let lane_sleep : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f stop at -> (
+    let wake := load_word f fr_lane_wake;
+    let last := load_word f fr_lane_last;
+    match wake + last with
+      | 0 -> socket_sleep e f stop at
+      | _ -> (
+        let _     := store_word f fr_lane_wake 0;
+        let _     := store_word f fr_lane_last 0;
+        let event := lookup_sleep e f stop at;
+        let _     := lane_notify e f wake event at;
+        match last with
+          | 0 -> 0
+          | _ -> emit_store32 e f last event at
+      )
+  )
+
+// The comparison is 0 or 1. Multiplying clears a match and leaves every
+// other event number intact without a branch per slot on each wake.
+let lane_notify : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f head got at -> match head with
+    | 0 -> 0
+    | _ -> (
+      let slot   := ir_vlist_at f (head - 1);
+      let wanted := emit_load32 e f slot at;
+      let keep   := emit_binary e f op_ne got wanted at;
+      let _      := emit_store32 e f slot (emit_binary e f op_mul wanted keep at) at;
+      lane_notify e f (ir_vlist_at f head) got at
+    )
+
+let lane_ready : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f slot at -> socket_is e f (emit_load32 e f slot at) 0
+
+// An undelivered event still needs cancellation (258). After delivery
+// the host has retired the task. Release just the response (259).
+let lookup_release : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f id ready -> lookup_call e f id (file_plus e f ready 258)
+
+let lookup_emit_start : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e o f part -> (
+    let inputs := match part = rt_record_start with
+      | true  -> 2
+      | false -> 1;
+    let host := ir_begin_words e f inputs 2;
+    let zero := emit_const32 e f 0    0;
+    let size := emit_load32  e f host 0;
+    let from := file_plus e f host 4;
+    let bad  := ir_empty_block e f;
+    // Map lengths 1 through 254 to 0 through 253. Zero wraps past the limit.
+    let valid := socket_below e f (socket_less e f size 1) 254;
+    let _     := socket_require e f valid bad;
+    let full  := host_is_needed o rt_socket_address;
+    let _     := match lookup_probes o with
+      | true  -> lookup_probe e o f part host size from zero
+      | false -> 0;
+    let end  := emit_binary e f op_add from size 0;
+    let last := emit_load8 e f (socket_less e f end 1) 0;
+    let stop := emit_binary e f op_sub end (socket_is e f last 46) 0;
+    let _    := lookup_require_name e f from stop bad full;
+    let _    := match host_is_needed o rt_send_name with
+      | false -> lookup_send e f from end zero
+      | true  -> (
+        let args := command_pair e f from end;
+        let id   := emit_rt_call_n e f rt_send_name args 2 2 0;
+        ir_end_return f (command_pair e f id (id + 1)) 2
+      );
+    let _   := ir_enter_block f bad;
+    let why := emit_const32 e f lookup_unknown 0;
+    let _   := ir_end_return f (command_pair e f zero why) 2;
+    file_print b e o f part
+  )
+
+let lookup_literal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f family from size zero -> (
+    let local   := ir_empty_block e f;
+    let literal := ir_empty_block e f;
+    let _       := host_when e f (socket_is e f family 1) local literal;
+    let _       := ir_enter_block f literal;
+    let text    := lookup_copy e f from size;
+    let _       := ir_end_return f (command_pair e f zero text) 2;
+    let _       := ir_enter_block f local;
+    let ip      := lookup_loopback e f;
+    ir_end_return f (command_pair e f zero ip) 2
+  )
+
+let lookup_loopback : bytes -> bytes -> u32 :=
+  | e f -> (
+    let ip : bytes := "127.0.0.1";
+    let size := ir_vlist_push e f (emit_const32 e f 9 0) 0;
+    let text := emit_rt_call_n e f 10 size 1 1 0;
+    let head := emit_const64 e f (load_word ip 0) (load_word ip 4) 0;
+    let last := emit_const32 e f (get (ip, 8)) 0;
+    let _    := emit_store64 e f (file_plus e f text 4)  head 0;
+    let _    := emit_store8  e f (file_plus e f text 12) last 0;
+    text
+  )
+
+let lookup_send : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f from end zero -> (
+    let id    := lookup_op e f zero 0;
+    let loop  := ir_new_i32_block e f 1;
+    let done  := ir_empty_block e f;
+    let _     := ir_jump_one e f loop from 0;
+    let _     := ir_enter_block     f loop;
+    let i     := ir_blk_args_vstart f loop;
+    let _     := lookup_call e f id (emit_load8 e f i 0);
+    let next  := file_plus e f i 1;
+    let more  := emit_binary e f op_lt_u next end 0;
+    let _     := ir_end_test e f more loop (ir_vlist_push e f next 0) 1 done 0 0;
+    let _     := ir_enter_block f done;
+    let event := lookup_op e f id 256;
+    ir_end_return f (command_pair e f id event) 2
+  )
+
+let lookup_copy : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f from count -> (
+    let text := emit_rt_call_n e f 10 (ir_vlist_push e f count 0) 1 1 0;
+    let _    := emit_copy e f (file_plus e f text 4) from count 0;
+    text
+  )
+
+let lookup_op : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f id n -> lookup_call e f id (emit_const32 e f n 0)
+
+let lookup_call : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f id op -> emit_rt_call_n e f socket_resolve (command_pair e f id op) 2 1 0

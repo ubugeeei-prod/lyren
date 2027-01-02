@@ -170,7 +170,7 @@ AVX2, which some suites ask for. The runner itself has no part in it, so give `s
 Above 1 MiB it does not count any more, so keep its newest lines, as CI does.
 
 Before computing any key or making the processor copies, the runner removes
-`core`, `poll` and `command/host.test.mjs` under `tests/compiler/wasm` from the
+`core`, `poll` and `command/*.mjs` under `tests/compiler/wasm` from the
 private copy. The `components` job runs those host tests. The Lyren command
 fixtures stay in the copy. Changes to the reference engine in
 `tests/compiler/wasm/engine` still invalidate passes because Coda builds it.

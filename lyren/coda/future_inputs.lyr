@@ -1,0 +1,214 @@
+// Find a saved task in an input or validate a tuple helper before binding
+// its parameters. The ordinary expression lowerer evaluates the inputs.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// These binders carry a checked body or a callback, never a runtime value.
+let fr_task_metadata : u32 -> bool :=
+  | flag -> match true with
+    | _ when flag = fr_flag_handler -> true
+    | _ when flag = fr_flag_bundle  -> true
+    | _                             -> flag = fr_flag_future
+
+// A block has its own bindings. Return the one step using the task to
+// task_use_at, so aliases and moves keep their binders. In a match only
+// the subject is unconditional. Leave all lowering at the original site.
+let task_input_wait : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node pat -> match node_kind b node = tree_sequence with
+    | true  -> task_sequence_use b e (first_child b node) pat
+    | false -> match task_find_use b e (task_inputs_of b e node) pat with
+      | 0 -> 0
+      | item when node_kind b item = tree_clauses        -> 0
+      // Keep the await intact. Its receiver can be a group containing
+      // the binder, which task_consumer checks after following aliases.
+      | item when 0 < task_receiver b (task_step b item) -> item
+      | item -> task_input_wait b e (unwrapped b item) pat
+
+let task_inputs_of : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match true with
+    | _ when node_kind b node = tree_tuple      -> first_child b node
+    | _ when node_kind b node = tree_array      -> first_child b node
+    // Check for a single use across all holes before descending into
+    // its expression. lower_interp_holes still controls evaluation order.
+    | _ when node_kind b node = tree_text       -> first_child b node
+    | _ when node_kind b node = text_hole       -> first_child b node
+    | _ when node_kind b node = tree_assignment -> coda_labeled_part b node
+    | _ when node_kind b node = tree_match      -> first_child b node
+    | _ when node_kind b node = tree_try        -> first_child b node
+    | _ when node_kind b node = tree_prefix     -> first_child b node
+    // Find the one use without starting it. lower_logical enters the
+    // right operand of && or || only when the left requires it.
+    | _ when node_kind b node = tree_infix ->
+      match operation_of (node_detail b node) with
+        | foreign -> 0
+        | _       -> first_child b node
+    // A prelude attempt always enters its body. Keep the handler around
+    // the await so failures on resumption still reach the same scope.
+    | _ when node_with b node tree_scope 0 ->
+      match coda_is_attempt_handler b e (first_child b node) with
+        | true  -> scope_body_of b node
+        | false -> 0
+    // Plain and piped calls have the same inputs. Only the call lowerer
+    // needs to visit the piped argument first.
+    | _ when opposite (node_kind b node = tree_apply)  -> 0
+    | _ when call_piped < node_detail b node           -> 0
+    | _ when full_has_braced b (second_child b node)   -> 0
+    | _ when task_constructor b e (first_child b node) -> second_child b node
+    | _ -> match spread_function b e (first_child b node) with
+      | 0 -> 0
+      | clause -> (
+        let args := second_child b node;
+        let pats := first_child b (first_child b clause);
+        match cl_count_siblings b args = coda_count_explicit b pats with
+          | true  -> args
+          | false -> 0
+      )
+
+// Check the resolved constructor of a single payload. A local with the
+// same spelling could be an arbitrary function value.
+let task_constructor : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match next_sibling b head with
+    | 0 -> false
+    | arg when 0 < next_sibling b arg -> false
+    | _ -> match coda_prelude_code b e head with
+      | 1 -> true
+      | 0 when coda_opens_nominal b e head -> true
+      | 0    -> 0 < coda_declared_ctor b e head
+      | code -> result_word code
+
+// The caller checks the final step as a tuple or an operand. Keep its
+// parentheses so a block retains the type on the enclosing group.
+let task_return : bytes -> bytes -> u32 -> u32 :=
+  | b e step -> (
+    let expr := unwrapped b step;
+    let next := next_sibling b step;
+    match true with
+      | _ when next = 0 -> step
+      | _ when node_with b expr tree_apply 0 ->
+        match task_call_reads b e (first_child b expr) with
+          | true  -> task_return b e next
+          | false -> 0
+      | _ when task_local b e step -> task_return b e next
+      | _                          -> 0
+  )
+
+// A binding can move a saved string once. Ordinary operands still need
+// a loan. The initializer follows any signature.
+let task_local : bytes -> bytes -> u32 -> bool :=
+  | b e step -> match node_with b step tree_binding 0 with
+    | false -> false
+    | true  -> (
+      let pats  := first_child b step;
+      let pat   := spread_parts b pats tree_patterns 1;
+      let value := last_sibling b pats;
+      let expr  := unwrapped b value;
+      match true with
+        | _ when pat = 0 -> false
+        | _ when opposite (coda_takes_all b e pat) -> false
+        | _ when wildcard b pat -> match node_with b expr tree_apply 0 with
+          | true  -> task_call_reads b e (first_child b expr)
+          | false -> task_input_expr b e value
+        | _ when task_value_type e (coda_node_type b e value) ->
+          task_input_expr b e value
+        | _                                                   -> false
+    )
+
+let task_call_reads : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match node_kind b head = tree_name with
+    | false -> false
+    | true  -> match marked_meaning e head with
+      | means_declared _ ->
+        task_reads b e (next_sibling b head) (coda_node_type b e head) false
+      | means_prelude    ->
+        task_reads b e (next_sibling b head) 0 (writes_text (word_code b head))
+      | _                -> false
+
+let task_reads : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
+  | b e arg fn output -> match arg with
+    | 0 -> true
+    | _ -> (
+      let node := unwrapped b (aside_lent b e arg);
+      let (input, rest) := match fn with
+        | 0 -> (0, 0)
+        | _ when type_kind e fn = type_arrow ->
+          (resolve e (type_first e fn), resolve e (type_second e fn))
+        | _                                  -> (0, 0);
+      let valid := match task_read b e node with
+        | 0 -> task_input_expr b e arg
+        | _ -> task_can_read e (coda_node_type b e node) input output;
+      match valid with
+        | false -> false
+        | true  -> task_reads b e (next_sibling b arg) rest false
+    )
+
+// A binding or the last step of a block can take a saved value. The
+// ordinary lowerer moves it before dropping the block's other locals.
+// References in argument lists still go through task_can_read.
+let task_input_expr : bytes -> bytes -> u32 -> bool :=
+  | b e arg -> (
+    let node := unwrapped b arg;
+    match true with
+      | _ when node_kind b node = tree_text -> task_holes b e (first_child b node)
+      | _ when task_literal b e node        -> true
+      | _ when opposite (task_value_type e (coda_node_type b e arg)) -> false
+      | _ when 0 < task_read b e node -> true
+      | _ when node_with b node tree_sequence 0 ->
+        match task_return b e (first_child b node) with
+          | 0    -> false
+          | last -> task_input_expr b e last
+      | _ when arithmetic_node b node ->
+        task_reads b e (first_child b node) 0 false
+      | _ when opposite (node_with b node tree_apply 0) -> false
+      | _ when names_declared b e (first_child b node)  ->
+        task_call_reads b e (first_child b node)
+      | _                                               -> false
+  )
+
+// lower_one_hole borrows a text operand just like text output. Check
+// every expression before the ordinary lowerer visits them in order.
+let task_holes : bytes -> bytes -> u32 -> bool :=
+  | b e hole -> match hole with
+    | 0 -> true
+    | _ when task_reads b e (first_child b hole) 0 true ->
+      task_holes b e (next_sibling b hole)
+    | _                                                 -> false
+
+let task_value_type : bytes -> u32 -> bool :=
+  | e ty -> match ty with
+    | 0 -> false
+    | _ when type_kind e ty = type_string -> true
+    | _                                   -> task_can_read e ty 0 false
+
+// Text output and ref string inputs both lower through lower_lent.
+// The owner stays live for a failure in the callee.
+let task_can_read : bytes -> u32 -> u32 -> bool -> bool :=
+  | e ty input output -> match true with
+    | _ when ty = 0             -> false
+    | _ when coda_is_int e ty   -> true
+    | _ when coda_is_float e ty -> true
+    | _ when type_kind e ty = type_unit              -> true
+    | _ when type_kind e ty = type_bool              -> true
+    | _ when opposite (type_kind e ty = type_string) -> false
+    | _ when output    -> true
+    | _ when input = 0 -> false
+    | _ when type_kind e input = type_ref ->
+      type_kind e (resolve e (type_first e input)) = type_string
+    | _                                   -> false
+
+let task_read : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> match marked_meaning e node with
+      | means_local param -> param
+      | _                 -> 0
+
+let task_literal : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match true with
+    | _ when numeral_node b node -> true
+    | _ when unit_group b node   -> true
+    | _ -> match spread_parts b node tree_apply 2 with
+      | 0 -> false
+      | head when coda_is_scalar_word (coda_prelude_code b e head) ->
+        numeral_node b (next_sibling b head)
+      | _                                                          -> false

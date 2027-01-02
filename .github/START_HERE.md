@@ -189,6 +189,461 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
 - Records, types, and marks: [adts.lyr](../lyren/coda/adts.lyr) (`bound_fields`, `projection_words` in [`float_programs.txt`](../tests/compiler/coda/next/float_programs.txt)), [types.lyr](../lyren/coda/types.lyr) (`fixed_words`, `callback_width` `u128` in [`refusals.txt`](../tests/compiler/coda/next/refusals.txt)), and [marked.lyr](../lyren/elaborate/marked.lyr) (`inst_marks` in [`instance_programs.txt`](../tests/compiler/coda/next/instance_programs.txt), `marked_loan` in [`values.txt`](../tests/compiler/modules/cases/values.txt)).
 - Frames, instances, and pools: [frame_graph.lyr](../lyren/coda/frame_graph.lyr) & [frame_scan.lyr](../lyren/coda/frame_scan.lyr) ([suite 75](../tests/compiler/coda/next/README.md): 512-function chain, 4 live frames, `linked_ring`/`linked_turns` in [`instance_programs.txt`](../tests/compiler/coda/next/instance_programs.txt)), [instances.lyr](../lyren/coda/instances.lyr) & [README.md](../lyren/coda/README.md#files) (`inst_layout`), and [data.lyr](../lyren/coda/data.lyr) (`str_data_slots` in [`string_programs.txt`](../tests/compiler/coda/next/string_programs.txt)).
 - Refs, closures, and Wire v2: [ref_plan.lyr](../lyren/coda/ref_plan.lyr) & [refs.lyr](../lyren/coda/refs.lyr) (`ref_visits`, 254-spaced buckets, `ref_domains`/`ref_prefix`/`ref_alternate` `tail_ref`, [closure_emit](../lyren/coda/closure_emit.lyr) `ref_dispatch` 32/64-bit, `ref_frame` 20 inputs, `ref_signatures` 8 KiB / 32-bit hash collision), [wire2.lyr](../lyren/coda/wire2.lyr) (`wire_constants`), [wire2_tables.lyr](../lyren/coda/wire2_tables.lyr) (`wire_prefixes`, `wire_order`), [owner_cycles.lyr](../lyren/coda/owner_cycles.lyr) (`kept_inner_box` in [`entry_refusals.lyr`](../tests/compiler/coda/next/entry_refusals.lyr)), [closures.lyr](../lyren/coda/closures.lyr) (`fn_targets` in [`closure_programs.txt`](../tests/compiler/coda/next/closure_programs.txt), `ref_registry`), [captures.lyr](../lyren/coda/captures.lyr) (`inst_captures`), [dispatch.lyr](../lyren/coda/dispatch.lyr) (`fn_candidates`), and [direct native staged `u64`](../lyren/coda/README.md).
+- After rebasing on `fc71a07859`, [the direct WASI lowerer](../lyren/coda/lower.commands.lyr)
+  has 90,478 instructions free in `./x room`. The [joined dials](../tests/compiler/wasm/commands/redial.lyr)
+  take 11,584 bytes with WASI 0.2 and 9,728 with 0.3. Calling them through
+  [async helpers](../tests/compiler/wasm/command/helper_dials.lyr) gives identical bytes.
+  The [nested winner](../tests/compiler/wasm/command/joined_winner.lyr) takes 11,419
+  and 9,402 bytes. See [command sizes](../lyren/build/wasm.md#connections) for
+  current measurements. Earlier measurements below predate this rebase.
+- WASI [task groups](../lyren/coda/command.md) now pass through
+  [tuple helpers](../tests/compiler/wasm/command/wrapped_group.lyr) that can
+  [reorder owners](../tests/compiler/wasm/command/wrapped_owners.lyr).
+  [Two dials](../tests/compiler/wasm/command/wrapped_dials.lyr) with a timeout
+  message returned from a nested block emit the same bytes as the
+  [literal tuple](../tests/compiler/wasm/command/owned_dials.lyr)
+  on Preview 2 (12,767) and Preview 3 (10,695). After `./x boot`, run
+  `node --test tests/compiler/wasm/command/host.test.mjs`. A helper can
+  [use a copied delay](../tests/compiler/wasm/command/dependent_group.lyr)
+  and [lend text](../tests/compiler/wasm/command/borrowed_group.lyr) before
+  returning them. If a result field fails, drop the partial tuple before
+  the [remaining arguments](../tests/compiler/wasm/command/kept_owner.lyr).
+  [Both dials](../tests/compiler/wasm/command/reserved.lyr) wait for the
+  delay returned by `announce` in the second field of `prepare`. The
+  components take 12,105 bytes on Preview 2 and 9,857 on Preview 3.
+  These sizes include the effects of text interpolation. Callbacks that
+  can raise `oom` still run inside the join. Check the
+  [saved race](../tests/compiler/wasm/command/composed.lyr) with
+  `--test-name-pattern='joins a race of dials'`.
+  [Literal DNS names](../tests/compiler/wasm/command/dial_ports.lyr)
+  skip the numeric probe even through a loan of a local string.
+  [Known addresses](../tests/compiler/wasm/command/literal_peers.lyr)
+  pass directly to the host after the port check. Packing IPv4 and IPv6
+  at compile time keeps four dials with retries at 10,662 and 8,928 bytes.
+  The [IPv6 example](../tests/compiler/wasm/commands/ipv6.lyr) imports neither
+  IPv4 nor DNS. The [IPv4 writer](../tests/compiler/wasm/command/writers.lyr)
+  needs no IPv6. [Ports](../tests/compiler/wasm/commands/ports.lyr) exercises the
+  shared parser above eight calls.
+  In rounds, [joined dials](../tests/compiler/wasm/command/round_dials.lyr)
+  retain binary addresses across waits. Literal DNS names skip the
+  address parser (13,100 and 11,247 bytes). Check the
+  [port](../tests/compiler/wasm/command/round_ports.lyr) before DNS.
+  [Block results](../tests/compiler/wasm/command/peers.mjs) keep the
+  logs in each child before its lookup (13,189 and 11,336 bytes).
+  With two distinct IPv4 literals the join imports neither DNS nor IPv6
+  (11,451 and 9,735 bytes). Run
+  `--test-name-pattern='block results|fixed IPv4 peers in rounds'`.
+  [Spawned dials with comptime names](../tests/compiler/wasm/command/round_constants.lyr)
+  also skip parsing (13,718 and 11,865 bytes). Run
+  `--test-name-pattern='comptime DNS'` to check both retries.
+  [Captured loans](../tests/compiler/wasm/command/round_locals.lyr) keep
+  separate DNS names even when one binding hides the other (13,818 and
+  11,965 bytes). With [one IPv6 address](../tests/compiler/wasm/command/round_peers.lyr)
+  the pair takes 14,436 and 12,583 bytes. Run
+  `--test-name-pattern='captured DNS name|reassigned hosts'` for both
+  pairs and the [mutable case](../tests/compiler/wasm/command/round_changed.lyr).
+  Moving [300 bindings](../tests/compiler/wasm/command/peers.mjs) across
+  main leaves the component unchanged (13,910 and 12,057 bytes).
+  [Nested loans](../tests/compiler/wasm/command/round_fields.lyr) retain the
+  discarded field's effect (13,890 and 12,037 bytes). An
+  [owned tuple](../tests/compiler/wasm/command/round_targets.lyr) matches the
+  IPv6 pair above. Moving a [saved tuple](../tests/compiler/wasm/command/round_saved.lyr)
+  preserves both numeric addresses without DNS (12,614 and 10,898 bytes).
+  Run `--test-name-pattern='saved tuple'` for moves, loans and reassignment.
+  [Moving the pair 300 times](../tests/compiler/wasm/command/peers.mjs)
+  before destructuring leaves the component byte-identical. So does moving
+  the two fields in turn 150 times each. The
+  [DNS case](../tests/compiler/wasm/command/round_moved.lyr) drops both
+  inner owners before `after` (14,079 and 12,226 bytes). Run
+  `--test-name-pattern='300 (alternating )?moves|before its sibling'`.
+  [Start IPv6 first](../tests/compiler/wasm/command/round_numeric.lyr)
+  beside a choice of DNS names (14,554 and 12,701 bytes).
+  A [generic helper](../tests/compiler/wasm/command/round_instance.lyr)
+  shares the fixed address across instances (15,112 and 13,259 bytes
+  for one instance). A [match](../tests/compiler/wasm/command/peers.mjs)
+  between IPv4 and IPv6 needs no DNS (12,694 and 10,978 bytes).
+  A direct join with nested IPv4 choices takes 9,031 and 7,297 bytes.
+  Run `--test-name-pattern='chosen|match arms|generic instances'`.
+  With a [choice of IPv6 or DNS](../tests/compiler/wasm/command/round_hosts.lyr)
+  the two dials share the retry loop and skip the parser (13,983 and
+  12,130 bytes). A [direct join](../tests/compiler/wasm/command/peers.mjs)
+  that logs the chosen arm once takes 10,949 and 9,078 bytes. Run
+  `--test-name-pattern='mixed address|mixed peer|mixed choices'` to check
+  both forms and the limit on shared addresses.
+  With [eight packed IPv4 peers and one DNS name](../tests/compiler/wasm/command/peers.mjs)
+  the join takes 14,091 and 12,238 bytes. Nine DNS names before a single
+  address take 13,991 and 12,138 bytes. Run
+  `--test-name-pattern='packed IPv4|match arms|distinct addresses'`
+  for duplicates and both sides of the packing limit.
+  Two [lists of nine IPv4 addresses](../tests/compiler/wasm/command/peers.mjs)
+  with malformed fallbacks take 9,192 and 7,458 bytes in a direct join,
+  12,091 and 10,372 in rounds. With seven addresses and DNS beside eight
+  addresses and a malformed name, the sizes are 11,047 and 9,176 bytes
+  directly, 14,764 and 12,911 in rounds. Run
+  `--test-name-pattern='wide IPv4|wide choices'` for interleaved retries,
+  rejected peers and sharing the full parser with IPv6.
+  With a [DNS name after nine IPv4 addresses](../tests/compiler/wasm/command/peers.mjs)
+  on each side, a direct join takes 11,112 and 9,241 bytes, or 14,221
+  and 12,368 in rounds. With five addresses on each side, only the
+  combined table overflows (10,859 and 8,988 directly, 13,989 and 12,136
+  in rounds). Adding `01.2.3.4` to either list of nine keeps DNS label
+  checks in 11,306 and 9,435 bytes directly, 14,407 and 12,554 in rounds.
+  Run `--test-name-pattern='DNS beside wide|late malformed'` for retries
+  through IPv6, cancellation and rejected alternatives on either side.
+  With [nine rejected spellings and a DNS name](../tests/compiler/wasm/command/peers.mjs)
+  on each side, the join checks labels and skips the local address probe.
+  It takes 10,892 and 9,021 bytes directly, 14,035 and 12,182 in rounds.
+  Run `--test-name-pattern='validated DNS|after nine rejections|shares validation'`
+  to cover DNS retries, a late IPv4 address and a sibling with a local list.
+  A [nested match after nine IPv4 addresses](../tests/compiler/wasm/command/peer_attempts.mjs)
+  can still avoid DNS and IPv6 imports (9,088 and 7,354 bytes directly,
+  11,987 and 10,268 in rounds). With a DNS fallback the same pair retries
+  in 11,151 and 9,280 bytes directly, 14,293 and 12,440 in rounds.
+  Run `--test-name-pattern='nested (IPv4|DNS|IPv6)|saved peer match|nested match limit'`
+  to check repeated bindings and DNS at and beyond 32 nested matches.
+  Run `--test-name-pattern='(128|192|256) IPv4 choices'` to select the last
+  address and check that a clock reading matching only in its low word
+  still takes the DNS path. With 256 consecutive keys per child, a
+  [wide switch](../lyren/coda/match_cases.lyr) stays within the
+  [1,024-block limit](../lyren/coda/builder.lyr). The join takes 21,904 and
+  20,033 bytes directly, 25,000 and 23,147 in rounds. The 192-key example
+  starts with 4,294,967,297 to exercise the sequential path and the
+  [cycle check](../lyren/coda/wire2_code.lyr) on a long chain.
+  A [choice of IPv4 or malformed names](../tests/compiler/wasm/command/peers.mjs)
+  needs no DNS (9,215 and 7,481 bytes in a direct join, 12,393 and 10,677
+  in rounds). Run `--test-name-pattern='malformed'` to check port precedence,
+  the ninth alternative and a DNS reply beside a rejected peer.
+  For [temporary names](../tests/compiler/wasm/command/round_temporaries.lyr)
+  the two dials take 15,530 and 13,677 bytes. A
+  [comptime port](../tests/compiler/wasm/command/staged_dial.lyr)
+  with borrowed names takes 12,434 and 10,578 bytes. Run
+  `--test-name-pattern='temporary host'` to check retries and cancellation.
+  A [lookup](../tests/compiler/wasm/command/round_lookup.lyr) or a
+  [dial](../tests/compiler/wasm/command/round_timeout.lyr) can lose to a
+  timer in the round that delivers the reply. Run
+  `--test-name-pattern='in rounds'` for these cases and two clients
+  [exchanging bytes](../tests/compiler/wasm/command/round_exchange.lyr)
+  after 31 refusals each.
+  After a DNS retry, [two spawned writers](../tests/compiler/wasm/command/round_writers.lyr)
+  can share the same stream. Each writer keeps its own byte count across a
+  pending flush. The components take 15,129 and 13,276 bytes. Run
+  `--test-name-pattern='each pending flush'` to check the bytes sent
+  through the Preview 2 socket and poll adapters.
+  [Ten calls to one peer](../tests/compiler/wasm/command/repeated_peers.lyr)
+  share one retry loop in 8,000 and 6,266 bytes. Run
+  `--test-name-pattern='repeated literal peers'` to check that a final
+  IPv6 address after nine IPv4 calls still reaches the right host.
+  [A dial before a join](../tests/compiler/wasm/command/before_join.lyr)
+  can inline even when a saved child and an inline child both call
+  the same host. The second child also retries a DNS result over IPv6.
+  [Awaiting the saved join in a tuple](../tests/compiler/wasm/command/tuple_dials.lyr)
+  or a [call argument](../tests/compiler/wasm/command/argument_dials.lyr)
+  emits the same 11,480 and 9,393 bytes. A
+  [block inside some](../tests/compiler/wasm/command/option_dials.lyr)
+  takes 11,492 and 9,405 bytes. A
+  [record containing an array](../tests/compiler/wasm/command/report_dials.lyr)
+  keeps the dial in the first field ahead of both DNS lookups in the next.
+  It takes 12,127 and 10,040 bytes. Run
+  `--test-name-pattern='before a join|starts the race|block inside some'`
+  to check the dial order and cleanup when a
+  [field](../tests/compiler/wasm/command/tuple_await.lyr),
+  [argument](../tests/compiler/wasm/command/argument_await.lyr) or
+  [block](../tests/compiler/wasm/command/block_await.lyr) fails.
+  A [child wrapping a join](../tests/compiler/wasm/command/child_dials.lyr)
+  in `some` takes 11,114 and 9,027 bytes. A
+  [delayed child](../tests/compiler/wasm/command/child_limit.lyr) keeps the
+  outer deadline through DNS and both TCP attempts in 11,226 and 9,139 bytes.
+  Run `--test-name-pattern='child wrapping'` to check both cases and a
+  [timer-only race](../tests/compiler/wasm/command/child_timer.lyr).
+  A [match on each dial](../tests/compiler/wasm/command/matched_dials.lyr)
+  now takes the same path as binding each result first. The commands
+  shrink from 26,320 and 24,258 bytes to 9,373 and 7,286. Run
+  `--test-name-pattern='matches both dial retries'` for out-of-order
+  success, a refused retry and an empty reply.
+  When the [dials](../tests/compiler/wasm/command/branch_dials.lyr) occur
+  in the second arm of each match, the join now builds in 10,855 and 8,768
+  bytes. The two children can skip both lookups, start one, or retry both.
+  A [dial in the first arm](../tests/compiler/wasm/command/branch_limit.lyr)
+  observes both enclosing deadlines (9,928 and 7,841 bytes).
+  Run `--test-name-pattern='selected arm'` for both commands.
+  A [question mark](../tests/compiler/wasm/command/checked_dials.lyr)
+  on each dial skips the failed child's delay while its sibling retries.
+  The commands take 10,877 and 8,790 bytes. A
+  [call in an argument](../tests/compiler/wasm/command/dial_inputs.lyr) takes
+  9,449 and 7,362 bytes. Both pairs match separate bindings byte for byte.
+  A [timeout](../tests/compiler/wasm/command/checked_limit.lyr) at the last
+  retry wins before `?` can propagate the refusal (9,888 and 7,801 bytes).
+  Run `--test-name-pattern='checks each dial|joins dials inside|expires before'`.
+  In [text holes](../tests/compiler/wasm/command/interpolated_dials.lyr) the
+  join keeps the first number in each label through retries. It shrinks from
+  29,584 and 27,522 bytes to 11,937 and 9,859. A
+  [deadline](../tests/compiler/wasm/command/interpolated_limit.lyr) still wins
+  at expiry (10,941 and 8,863 bytes). Run `--test-name-pattern='text hole'`.
+  [Saving the dials](../tests/compiler/wasm/command/saved_holes.lyr) in
+  reverse order before the join gives the same sizes. The
+  [saved timeout](../tests/compiler/wasm/command/saved_hole_limit.lyr) matches
+  the inline command byte for byte. The same test filter also checks two
+  [saved races](../tests/compiler/wasm/command/hole_await.lyr) in one label.
+  Only the first starts before the sibling timer wakes.
+  A [synchronous child](../tests/compiler/wasm/command/ready_join.lyr)
+  logs once and keeps its label while its sibling retries two dials.
+  The commands shrink from 28,640 and 26,578 bytes to 11,034 and 9,178.
+  A [ready winner](../tests/compiler/wasm/command/ready_race.lyr) can skip
+  DNS, cancel a pending lookup or forget a connection. If DNS returns an
+  error immediately, the first child finishes before its ready sibling.
+  The two commands take 9,209 and 7,338 bytes. If the first child always
+  wins, [later waits](../tests/compiler/wasm/command/skipped_waits.lyr)
+  need no sockets or clocks. The commands shrink from 10,344 and 8,257
+  bytes to 1,144 and 1,347. Run
+  `--test-name-pattern='a ready sibling|skipped_waits'`.
+  A [ready child](../tests/compiler/wasm/command/ready_timer.lyr) between
+  timers logs once through early and late wakes. A
+  [ready winner](../tests/compiler/wasm/command/ready_winner.lyr) avoids
+  sleep in either position. Across previews 1, 2 and 3 the join takes
+  1,050, 1,734 and 1,650 bytes and the races take 894, 1,600 and 1,516.
+  Run `--test-name-pattern='a ready child|waits repeatedly without'`.
+  [Losing children](../tests/compiler/wasm/command/losing_captures.lyr)
+  release owned captures before the caller resumes. A child may never
+  start or may park before or after moving the value. A loan stays
+  with the caller. Run `--test-name-pattern='losing children'` for the
+  drop order. The commands take 1,467, 2,089 and 2,005 bytes.
+  A [failed racer](../tests/compiler/wasm/command/failed_race.lyr) can
+  raise immediately or after a timer. The caller waits for a cancelled
+  sibling's defer to resume and finish. A
+  [failed join](../tests/compiler/wasm/command/failed_join.lyr) drops a
+  completed result and selects the first ready error in argument order.
+  The race takes 1,939, 2,306 and 2,222 bytes across previews 1, 2 and 3.
+  The join takes 1,732, 2,389 and 2,305. A
+  [failed timer](../tests/compiler/wasm/command/failed_dial.lyr) cancels
+  DNS or either connection attempt before the caller catches the error
+  (9,906 and 7,819 bytes on previews 2 and 3). Run
+  `--test-name-pattern='a failed racer|a failed join|drains retries'`.
+  With [one attempt around a join](../tests/compiler/wasm/command/failed_pair.lyr),
+  a refused retry cancels the other lookup or dial. Both defers finish
+  before the parent sees the error. The commands take 10,871 and 8,799
+  bytes, down from 28,938 and 26,876 with the generator. Run
+  `--test-name-pattern='cancels a joined dial'`.
+  An [inner failure](../tests/compiler/wasm/command/inner_failure.lyr)
+  caught inside a child drains the nested group and preserves the outer
+  sibling's deadline (1,426, 2,048 and 1,964 bytes). In an
+  [inner join](../tests/compiler/wasm/command/inner_pair.lyr), an empty
+  DNS answer or a refused retry withdraws the other pending request
+  (10,711 and 8,624 bytes). Run `--test-name-pattern='inner failure'`.
+  When a [failed join](../tests/compiler/wasm/command/draining_failure.lyr)
+  waits in cleanup, check the deadline before resuming the child that
+  catches the failure. A [timed dial](../tests/compiler/wasm/command/draining_limit.lyr)
+  can reach another deadline in its defer. Skip the inner timer's body
+  if the outer deadline has passed. The join takes 11,305 and 9,072 bytes
+  and the dial takes 10,228 and 7,980. Run
+  `--test-name-pattern='checks the deadline after'`.
+  A [leading timer](../tests/compiler/wasm/command/leading_limit.lyr)
+  can also win while a failed join drains. Its owned error drops once
+  on either side of expiry. The commands take 10,888 and 8,655 bytes.
+  Run `--test-name-pattern='a leading deadline'`.
+  A [two-step timer](../tests/compiler/wasm/command/leading_log.lyr)
+  can wake during the same cleanup. Poll it before reporting the error.
+  Its first wake leaves the attempt live and its second wins the race
+  (11,772 and 9,539 bytes). Run `--test-name-pattern='polls a leading timer'`.
+  A [nested winner](../tests/compiler/wasm/command/leading_winner.lyr)
+  can also lose its string to the outer timer while the other dial drains
+  (12,902 and 10,669 bytes). The same filter runs both cases.
+  When the [timer fails in a join](../tests/compiler/wasm/command/joined_winner.lyr),
+  each completed callback leaves a distinct owner. If the race chose a winner,
+  drop the loser before the failure and the winner before the caller resumes.
+  Run `--test-name-pattern='nested winner on joined failure'` (11,465 and 9,232 bytes).
+  An [attempt in the child](../tests/compiler/wasm/command/attempt_dials.lyr)
+  catches a failure after both retries. The two commands match the separate
+  binding at 10,069 and 7,982 bytes. Run
+  `--test-name-pattern='failure after dial retries'` for both outcomes.
+  For [`first.await?`](../tests/compiler/wasm/command/try_dials.lyr), a
+  refusal skips the next delay and cancels the other lookup or connection.
+  Run `--test-name-pattern='winning dial error'` to check both paths.
+  The commands take 10,978 and 8,891 bytes, as with a separate binding.
+  A [losing dial](../tests/compiler/wasm/command/deferred_dials.lyr) runs
+  synchronous defers in reverse order with its local drops. A
+  [timed dial](../tests/compiler/wasm/command/deferred_limit.lyr) runs them
+  once even if both deadlines expire. Run
+  `--test-name-pattern='unwinds (the losing|a timed) dial'` to check both.
+  The commands take 11,281 and 9,194 bytes for the race, 9,940 and 7,853
+  for the timers. A [defer](../tests/compiler/wasm/command/draining_dials.lyr)
+  can wait twice even when its sibling wins during the first delay. The
+  command takes 11,922 and 9,689 bytes. When a deadline cancels
+  [both children](../tests/compiler/wasm/command/draining_pair.lyr), release
+  every DNS and connection wait before blocking on either defer. The
+  commands take 12,269 and 10,036 bytes. Run
+  `--test-name-pattern='waits for (both )?dial cleanup'` to check both.
+  A [timer](../tests/compiler/wasm/command/draining_join.lyr) can close
+  inside a join even when neither dial needs the allocation failure path.
+  Run `--test-name-pattern='cleanup in a dial join'` to check both sides
+  of the deadline. The commands take 11,748 and 9,500 bytes.
+  A [yield](../tests/compiler/wasm/command/turn_limit.lyr) beside a dial
+  join polls once without blocking (11,348 and 9,261 bytes). Check
+  `--test-name-pattern='yields during dial cleanup|gives a dial join one turn'`
+  for a retry winning during cleanup and a pending lookup losing the race.
+  A [child attempt](../tests/compiler/wasm/command/caught_cleanup.lyr) keeps
+  a cleanup error through inner defers and drops it before outer defers.
+  A [deadline](../tests/compiler/wasm/command/caught_limit.lyr) still wins
+  a tie with the last retry. Run
+  `--test-name-pattern='catches a dial cleanup failure|bounds a dial catching cleanup'`.
+  The commands take 12,438 and 10,205 bytes for the race, 8,999 and 6,912
+  for the nested deadlines.
+  The [checker](../lyren/elaborate/results.md) restricts suspending defers to
+  turns and timers. Escaping failures during cancellation remain open.
+  In an [arithmetic expression](../tests/compiler/wasm/command/operand_dials.lyr),
+  the left operand finishes its delay before DNS starts. A refusal skips
+  the last operand. Run `--test-name-pattern='dial operands'` for both
+  orders of completion. At 10,989 and 8,902 bytes the commands match the
+  separate bindings.
+  A [guard](../tests/compiler/wasm/command/guarded_dials.lyr) can skip the
+  race entirely. Run `--test-name-pattern='guarded dial race'` to check
+  that a late wake starts no DNS request and that `||` skips the fallback
+  delay after a positive answer. The commands take 11,083 and 8,996 bytes.
+  In a [pipeline](../tests/compiler/wasm/command/piped_dials.lyr), the
+  left side finishes both retries before the next input starts its timer.
+  The command matches the separate binding at 11,308 and 9,221 bytes.
+  A [named child](../tests/compiler/wasm/command/nested_dials.lyr) in an
+  inner join matches the inline form at 11,509 and 9,422 bytes.
+  [Matching the inner race](../tests/compiler/wasm/command/nested_limit.lyr)
+  takes 11,595 and 9,508 bytes. Run
+  `--test-name-pattern='named child inside|cached option'` to check that a
+  [saved option](../tests/compiler/wasm/command/cached_limit.lyr) wins at
+  expiry and a tied DNS reply starts no new connection.
+  [Float 128 and DNS](../tests/compiler/wasm/command/quad_dials.lyr) use
+  separate helper masks. Run `--test-name-pattern='fma after DNS'` to check
+  both arms of `match both.await` after a retry. Only the subject can
+  resume the saved join here. The components take 13,333 and 11,249 bytes.
+  [Literal dials](../tests/compiler/wasm/command/literal_retry.lyr)
+  retry once on error 22, even after a wait. A timer cancels the current
+  attempt. The join and race take 9,611 and 7,658 bytes respectively.
+  [Local retries](../tests/compiler/wasm/command/local_dials.lyr) after
+  error 22 can wait on the same address again without importing DNS.
+  Run `--test-name-pattern='retries local addresses'` to check that
+  reusing event 7 for IPv6 never wakes IPv4 on event 41. The host
+  sends 100 early wakes while both retries are pending.
+  The four joined calls take 10,601 and 8,648 bytes respectively.
+  A [timer racing a join](../tests/compiler/wasm/command/retry_timer.lyr)
+  can cancel either a local retry or the next address from DNS. Both
+  attempts at the local address share one wait. The components take
+  11,058 and 8,971 bytes respectively.
+  With [computed names](../tests/compiler/wasm/command/computed_retries.lyr),
+  parse each input once. Only a local address can repeat on error 22,
+  even if DNS returns one address immediately. The components take
+  13,058 and 10,986 bytes respectively.
+  [Malformed names](../tests/compiler/wasm/command/invalid_dials.lyr)
+  need neither sockets nor clocks. All three calls finish on the first
+  poll in 3,225 and 3,428 bytes, including the port and callback arguments.
+  [Out-of-range ports](../tests/compiler/wasm/command/bad_ports.lyr)
+  still evaluate a computed name once. The four calls take 4,052 and
+  4,264 bytes without any network or clock imports.
+  [Standalone calls](../tests/compiler/wasm/command/rejected_calls.lyr)
+  also evaluate all arguments before rejecting a literal name or port.
+  They take 2,379 and 2,582 bytes without sockets or clocks. Check
+  [escaped names](../tests/compiler/wasm/command/sequential.lyr) after decoding.
+  A [rejected dial](../tests/compiler/wasm/command/rejected_race.lyr)
+  cancels a pending lookup when it wins a race. A join keeps the lookup
+  and releases its answer.
+  [Compute frame addresses](../lyren/coda/socket_spill.lyr) before dispatch.
+  Reuse a value or its last reload when every path to a use passes through
+  it. In [exchange](../tests/compiler/wasm/command/exchange.lyr) both clients
+  [try 32 addresses](../tests/compiler/wasm/command/exchange.mjs) from mixed
+  IPv4 and IPv6 lists before exchanging bytes. Each list occupies 544 bytes.
+  The frame shrank from 1,448 to 1,336 bytes. The components take 13,228
+  and 11,156 bytes respectively.
+  [Two joined connections](../tests/compiler/wasm/commands/redial.lyr) take 12,247 bytes
+  on Preview 2 and 10,175 on Preview 3, byte for byte the same through
+  [async helpers](../tests/compiler/wasm/command/helper_dials.lyr) that own
+  or borrow their arguments. Each dial checks its port before submitting
+  the name. The [port test](../tests/compiler/wasm/command/dial_ports.lyr)
+  skips 65,536 and retries 65,535 over IPv6 after an IPv4 refusal.
+  It takes 10,857 and 8,770 bytes respectively.
+  [Six dials across a nested join](../tests/compiler/wasm/command/reuse_dials.lyr)
+  need four simultaneous lists. Each dial tries all 32 addresses in the
+  [host test](../tests/compiler/wasm/command/exchange.mjs). Either outer
+  sibling can finish last. Check the paired keys and the lone third key.
+  Keep two outer queries pending while the inner calls reuse event 22.
+  Sharing lists and event slots between successive calls and packing keys
+  shrink the frame from 3,624 to 2,496 bytes. The components take 14,477
+  bytes on Preview 2 and 12,390 on Preview 3.
+  Without a timer or timeout the [outer join](../lyren/coda/socket_waits.lyr)
+  passes the maximum signed 64-bit deadline to the host, even while
+  the inner join waits.
+  Only a child that can set a timer needs a
+  [deadline slot](../lyren/coda/socket_cancel.lyr). In
+  [between_dials](../tests/compiler/wasm/command/between_dials.lyr),
+  neither DNS lookup inherits the deadline of the timer between them.
+  An early wake leaves a lookup parked until its event or deadline. Check
+  `--test-name-pattern='losers of each nested race'` for cancellation
+  after unrelated wakes. Run `--test-name-pattern='late DNS'` for 100
+  unrelated wakes before three timed lookups expire.
+  [A timed dial](../tests/compiler/wasm/command/timed_dial.lyr) retries
+  the next address and waits in the callback. Both the dial and its
+  enclosing join have deadlines. Run `--test-name-pattern='dial deadline'`
+  to check which one wins and that the stream closes once. During the
+  second attempt, 100 early wakes must make no extra `tcp_connected` or
+  `tcp_wait` calls. The components take 11,507 bytes on Preview 2 and
+  9,420 on Preview 3. With the same failure effects, sharing the retry
+  loop and waiting for the right event save 74 bytes per profile here
+  and 336 for six dials. The literal join and race cost 57 bytes more.
+  Dials without a lookup slot compare their own event numbers with
+  one copy of the last event returned to the outer join.
+  For both timer orders, add `--test-name-pattern='clears a timer'`
+  after `node --test` in the command above.
+  [A dial after a timed lookup](../tests/compiler/wasm/command/after_lookup.lyr)
+  reuses the event slot whether the first query finished, timed out or
+  delivered its reply at the deadline. Run with
+  `--test-name-pattern='dials after a timed lookup'` to check all three.
+  [Two public DNS queries](../tests/compiler/wasm/command/addresses.lyr)
+  return in source order even if the host answers the second one first.
+  [Cancellation](../lyren/coda/socket_cancel.lyr) uses the same handle as
+  the normal return. Release even an immediate answer. The components
+  take 12,731 bytes on Preview 2 and 14,685 on Preview 3.
+  [DNS and TCP together](../tests/compiler/wasm/command/resolved.lyr)
+  share submission and reply handling in 11,363 and 9,291 bytes respectively.
+  The [test host](../tests/compiler/wasm/command/exchange.mjs) reuses a DNS
+  event number for TCP while the other lookup waits for its IPv6 list.
+  The next registration returns zero for an immediate poll, then the
+  same connection waits on a new event. Only that event can resume it.
+  To isolate this case, add `--test-name-pattern='joins DNS and TCP'`
+  after `node --test` in the command above.
+  Both profiles must return 32 addresses without padding the final group.
+  To check retries on Wasmtime, use a scratch copy of `resolved.lyr`.
+  Give both calls a name that resolves to both loopbacks and choose an
+  unused port. A literal `localhost` takes the local path. Run with
+  `-S inherit-network,allow-ip-name-lookup` and expect `err refused`.
+  Listen only on the second address at that port and expect `ok 7` and EOF.
+  [Computed names at the length limits](../tests/compiler/wasm/command/name_limits.lyr)
+  reach the host at 1 and 254 bytes. Empty names and 255-byte names fail locally.
+  [Four computed names](../tests/compiler/wasm/command/computed_lookup.lyr)
+  mix local and remote answers under a deadline in 15,089 and 13,011 bytes.
+  [Three local lookups](../tests/compiler/wasm/command/local_join.lyr)
+  finish on their first poll without importing clocks or sockets
+  (2,298 and 2,516 bytes).
+  [Runtime names](../tests/compiler/wasm/command/lookup.lyr) share the
+  label check for complete names and prefixes of `localhost`.
+  `123.localhost.` resolves locally and `notlocalhost.` goes to the host.
+  [Copy and lookup](../tests/compiler/wasm/command/copy_lookup.lyr)
+  exercises file identity and DNS in one component. The copy rejects
+  two names for one file and a read after the lookup still sees the source.
+  [Both command drivers](../.x/wasi/README.md) run
+  [copy.txt](../tests/compiler/wasm/commands/copy.txt) across all three WASI profiles.
+  A directory source, even behind a link, leaves the target untouched.
+  [Native Coda](../tests/compiler/coda/next/tree_programs.txt) reads back
+  the previous contents after error 21.
+  [Computed delays](../tests/compiler/wasm/command/computed_group.lyr) with
+  nested waits and [local bindings](../tests/compiler/wasm/command/sequenced_group.lyr)
+  match the inline programs byte for byte in all three profiles. So do
+  [repeated views and units](../tests/compiler/wasm/command/repeated_label.lyr).
+  [Creating a string](../tests/compiler/wasm/command/fresh_group.lyr) in a block
+  handles failure before and after the field is ready.
+  [A string argument](../tests/compiler/wasm/command/local_group.lyr) moves
+  through two local bindings into the result. The test runs 7,001 iterations.
+  [Interpolation](../tests/compiler/wasm/command/interpolated_group.lyr)
+  waits for both holes in order before starting the race. The components
+  take 3,070 and 2,993 bytes.
+  A field can borrow a string before a later one takes it. Keep
+  [`new_sibling`](../tests/compiler/coda/next/timer_refusals.txt) and the
+  [lifted fallback](../tests/compiler/wasm/command/lifted.lyr) distinct
+  ([#6815](https://github.com/lyren-lang/lyren/issues/6815)).
 
 #### Coda Wire v2, Wasm, machine, and lifter
 - Lifting the optimizer with ordered word folds used 4,090 names on Mac.
@@ -270,8 +725,11 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
 Observed on 31 December 2026. `next_coda` lowers steps 1 to 10b of both orders of work
 ([storage](../lyren/coda/programs.md#9-order-of-work),
 [futures and hosts](../lyren/coda/suspension.md#8-order-of-work)) and step 11 on Linux
-x86-64. It is a pipe, `next_coda | coda_lower | coda_close | coda_finish`, see
-[room](../lyren/coda/README.md#room-for-next_coda). Refused programs are rows of
+x86-64. The [pipe](../lyren/coda/README.md) runs `next_coda`, one lowerer,
+`coda_close` and `coda_finish`. Direct WASI commands use `coda_command` for the
+[second stage](../lyren/coda/lower.commands.lyr). Commands in rounds and all other
+targets use `coda_lower`. Each has [room](../lyren/coda/README.md#room-for-next_coda)
+for its own scheduler under C0. Refused programs are rows of
 [program_refusals.txt](../tests/compiler/coda/next/program_refusals.txt). Each table says
 what one step still refuses. After `./x boot`, `./x room` shows what each unit has left,
 and suites [75 and 93](../tests/compiler/coda/next/README.md) test the lowering.

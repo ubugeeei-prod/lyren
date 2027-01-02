@@ -168,7 +168,15 @@ let take_caller : bytes -> u32 -> u32 :=
 // If the event is there already, the request asks again at once.
 let wait_ready : bytes -> u32 -> u32 :=
   | m request -> (
-    let what  := block_word m request 5 |> what_waits;
+    let what := block_word m request 5 |> what_waits;
+    let _    := match what with
+      | 1 -> block_put m request 8 (wasi3_await (block_word m request 7, 3))
+      | _ -> 0;
+    wait_event m request what
+  )
+
+let wait_event : bytes -> u32 -> u32 -> u32 :=
+  | m request what -> (
     let event := wasi3_await (block_word m request 7, what);
     match event with
       | 0 -> match driver_ready m request with
@@ -181,12 +189,17 @@ let wait_ready : bytes -> u32 -> u32 :=
       )
   )
 
-// No paired lines in this host. A resumed send asks for the bytes again.
+// Only a send that accepted no bytes can ask for them again.
 let waits_to_send : u32 -> bool :=
   | _ -> false
 
 let send_ready : bytes -> u32 -> u32 :=
-  | m request -> answer_net m request 0 0 0
+  | m request -> match block_word m request 8 with
+    | 0 -> answer_net m request 0 0 0
+    | n -> match wasi3_await (block_word m request 7, 4) with
+      | 0 -> answer_net m request 0 n 0
+      | status when nothing_yet status -> wait_event m request 1
+      | status -> settle_net m request status
 
 let receive_ready : bytes -> u32 -> u32 :=
   | m request -> pour_octets m request

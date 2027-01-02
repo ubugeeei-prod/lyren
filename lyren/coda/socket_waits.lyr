@@ -1,0 +1,665 @@
+// Immediate futures share their caller's frame for resume keys and deadlines.
+// Poll every child before waiting. Only the outermost group can sleep.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// While inlining a socket operation against a timer, the clock limit,
+// the branch taken on timeout and the first drop owned by the child.
+let fr_until_off   := fr_transfer_off + 4
+
+let fr_timeout_off := fr_transfer_off + 8
+
+let fr_cancel_off  := fr_transfer_off + 12
+
+let fr_lane_off    := fr_transfer_off + 16
+
+let fr_inline_off  := fr_transfer_off + 20
+
+// Count supported async requests, including those known to finish immediately.
+let fr_requests_off := fr_transfer_off + 24
+
+let fr_lane_before  := fr_transfer_off + 28
+
+let fr_lane_cleanup := fr_transfer_off + 32
+
+let fr_lane_oom     := fr_transfer_off + 36
+
+// Slots that can hold a DNS event need notification before dispatch.
+let fr_lane_wake := fr_transfer_off + 40
+
+// Other connections share one copy of the event returned by the host.
+let fr_lane_last := fr_transfer_off + 44
+
+// Wide call results in the outer join and its children.
+let fr_lane_wide := fr_transfer_off + 48
+
+// The whole group needs no wait (0), timers alone (1) or socket events (2).
+let fr_lane_poll := fr_transfer_off + 52
+
+let fr_lane_work := fr_lane_poll + 4 // Masked cleanup, see socket_cancel.lyr.
+
+// Each child has a frame address, successor, case count, resume targets,
+// dispatcher and drop mark. Keep eight nested joins and 24 inlined calls.
+let fr_lane_cases    := 36
+
+let fr_lane_dispatch := 12 + fr_lane_cases * 4
+
+let fr_lane_mark     := fr_lane_dispatch + 4
+
+let fr_lane_stops    := fr_lane_mark     + 4
+
+let fr_lane_due      := fr_lane_stops    + 4
+
+let fr_lane_timers   := fr_lane_due      + 4
+
+let fr_lane_prior    := fr_lane_timers   + 4
+
+let fr_lane_bound    := fr_lane_prior    + 4
+
+let fr_lane_errors   := fr_lane_bound    + 4
+
+let fr_lane_size     := fr_lane_errors   + 4
+
+let fr_lane_base : u32 := fr_event_head + record_pool_size
+
+let fr_inline_base : u32 := fr_lane_base + 8 * fr_lane_size
+
+let fr_inline_limit : u32 := 24
+
+let lane_key_size : u32 := 4 // Only the resume key is common to all children.
+
+let lane_reset : bytes -> u32 :=
+  | f -> (
+    let _ := record_reset f fr_record_head;
+    let _ := store_word f fr_lane_wake    0;
+    let _ := store_word f fr_lane_last    0;
+    let _ := store_word f fr_requests_off 0;
+    let _ := store_word f fr_inline_off   0;
+    let _ := store_word f fr_lane_off     0;
+    let _ := store_word f fr_lane_work    0;
+    store_word f fr_timeout_off 0
+  )
+
+// A single socket needs the event loop. Nested joins must also yield
+// to the parent instead of sleeping through a sibling's event.
+let lane_required : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> match child with
+    | 0 -> lane_active f
+    | _ when task_nested b e f child -> true
+    | _ when lane_child b e f child  -> true
+    | _                              -> lane_required b e f (next_sibling b child)
+
+let lane_child : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> match in_component f with
+    | false -> false
+    | true  -> match task_work b e f child with
+      | 0    -> (
+        let call := task_child_source b e f child;
+        match future_is_group b e call with
+          | false -> false
+          | true  -> socket_members b e f (group_children b call)
+      )
+      | work -> lane_expression b e f work false
+
+let lane_active : bytes -> bool :=
+  | f -> match load_word f fr_lane_off with
+    | 0 -> 0 < load_word f fr_timeout_off
+    | _ -> true
+
+// A join gives each child its own result columns. The first child to
+// finish a race writes the shared columns and jumps to cleanup.
+let lane_target := (
+  | lane_all    u32
+  | lane_winner u32
+)
+
+// Keep the enclosing deadline, exit and drop mark.
+// Children may arm independent timeouts while they run.
+let lane_limit := (
+  | lane_free
+  | lane_bounded (u32, u32, u32)
+)
+
+let lane_delivery := (
+  | lane_tick
+  | lane_value  (u32, u32, u32)
+  | lane_caught (u32, u32, u32)
+)
+
+// A nested timer still bounds the socket, even when another timer
+// bounds the whole call. Pass the poll's clock reading to the inner
+// exit so a late wake can skip its continuation and expire the parent.
+let lane_race :
+  bytes -> bytes -> bytes -> u32 -> (u32, u32) -> u32 -> u32 -> (u32, u32) :=
+  | b e f left (child, clock) ty at -> (
+    let _      := lane_owners b e f left true at;
+    let parent := lane_current f;
+    let (stop, timer) := timer_begin b e f clock true at;
+    let done := task_block e f ty at;
+    let (wake, lost) := match parent with
+      | lane_free -> (stop, ir_empty_block_at e f at)
+      | lane_bounded (until, _, _) -> (
+        let wake  := timer_earliest e f stop until at;
+        let start := load_word f ir_atype_count_off;
+        let _     := ir_push_atype e f coda_i64 at;
+        (wake, ir_new_block e f start 1 at)
+      );
+    let mark  := dr_mark f;
+    let _     := lane_arm f (lane_bounded (wake, lost, mark));
+    let sites := load_word f fr_requests_off;
+    let (_, xs, xc) := task_run_child b e f child at;
+    let _ := lane_arm f parent;
+    let _ := match sites = load_word f fr_requests_off with
+      | true  -> unsupported e missing_expression at
+      | false -> 0;
+    let _ := dr_emit_drops_to e f mark at;
+    let _ := match ir_goes_on e f with
+      | true  -> task_result e f done xs xc at
+      | false -> 0;
+    let _ := ir_enter_block f lost;
+    let _ := match parent with
+      | lane_free      -> 0
+      | lane_bounded _ -> lane_expire e f (ir_blk_args_vstart f lost) lane_tick at;
+    let (ys, yc) := timer_finish b e f timer;
+    let _ := task_result e f done ys yc at;
+    lane_deliver e f ty (task_values e f done at) at
+  )
+
+let lane_current : bytes -> lane_limit :=
+  | f -> match load_word f fr_timeout_off with
+    | 0    -> lane_free
+    | lost -> lane_bounded (load_word f fr_until_off, lost, load_word f fr_cancel_off)
+
+let lane_arm : bytes -> lane_limit -> u32 :=
+  | f limit -> match limit with
+    | lane_free -> store_word f fr_timeout_off 0
+    | lane_bounded (until, lost, mark) -> (
+      let _ := store_word f fr_until_off   until;
+      let _ := store_word f fr_timeout_off lost;
+      store_word f fr_cancel_off mark
+    )
+
+let lane_group :
+  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
+  | b e f left n joins ty at -> (
+    let outer := load_word f fr_lane_off;
+    let row   := match outer with
+      | 0 -> fr_lane_base
+      | _ -> outer + fr_lane_size;
+    let (columns, count, size) := lane_layout e f ty n at;
+    match true with
+      | _ when opposite (row < fr_inline_base) -> (unsupported e missing_memory at, 0)
+      | _ when elaborate_failed e              -> (0, 0)
+      | _ -> (
+        // A sibling or deadline may finish before a callback starts.
+        // Outer drop flags must be visible on every exit from the loop.
+        let _      := lane_owners b e f left true at;
+        let offset := fr_reserve_slot e f size 8 at;
+        let rows   := ir_reserve_values e f n at;
+        let first  := ir_empty_block_at e f at;
+        let poll   := ir_empty_block_at e f at;
+        let done   := ir_empty_block_at e f at;
+        let one    := emit_const32 e f 1 at;
+        let _      := lane_slots e f offset rows one 0 n at;
+        let place  := ir_vlist_at f rows;
+        let before := ir_empty_block_at e f at;
+        let _      := ir_jump f before;
+        let _      := ir_enter_block f before;
+        let begin  := load_word f ir_emit_count_off;
+        let _      := lane_begin_errors b e f left row before at;
+        let limit  := lane_current f;
+        let _      := match limit with
+          | lane_free -> 0
+          | lane_bounded _ -> (
+            let _ := lane_chain e f at;
+            lane_arm f lane_free
+          );
+        let target := match joins with
+          | true  -> lane_all done
+          | false -> lane_winner (lane_chain e f at);
+        let _       := store_word f fr_lane_off row;
+        let _       := lane_begin_timers f row;
+        let buffers := record_group f;
+        let area    := (0, columns, count);
+        let returns := lane_dispatch b e f left rows first (poll, target) area at;
+        let _       := record_resume f buffers;
+        let _       := store_word f fr_lane_off outer;
+        match elaborate_failed e with
+          | true  -> (0, 0)
+          | false -> (
+            // A join needs every success edge. A race needs only one.
+            let (succeeds, cleanup) := match joins with
+              | true  -> (returns = n, 0)
+              | false -> (0 < returns, lane_detach f);
+            // A nested group suspends as a child of the enclosing group.
+            let entry := lane_work_entry e f outer (before, begin) first at;
+            let _     := ir_enter_block f poll;
+            let _     := match true with
+              | _ when opposite succeeds -> 0
+              | _ when joins -> (
+                let wait    := ir_empty_block_at e f at;
+                let pending := lane_poll_keys e f rows n at;
+                let _       := host_when e f pending wait done;
+                ir_enter_block f wait
+              )
+              | _            -> 0;
+            let stop  := lane_deadline e f (load_word f (row + fr_lane_timers)) at;
+            let _     := lane_group_wait e f stop entry limit at;
+            let timed := match true with
+              | _ when joins    -> false
+              | _ when succeeds -> lane_drain_winner e f cleanup done
+              | _               -> false;
+            let _ := lane_failure b e f left row at;
+            let _ := match outer with
+              | 0 -> lane_propagate e f begin at
+              | _ -> 0;
+            match succeeds with
+              | false -> (0, 0)
+              | true  -> (
+                let _  := ir_enter_block f done;
+                let vs := ir_vlist_start f;
+                let _  := lane_results e f (place, 0) columns count;
+                lane_after_drain e f (ty, vs, count) timed at
+              )
+          )
+      )
+  )
+
+// Plain inputs of the first child cannot suspend or branch. A later
+// child may never start, so include any local it could take by value.
+let lane_owners : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
+  | b e f child first at -> match child with
+    | 0 -> 0
+    | _ -> (
+      let call := task_work b e f child;
+      let args := next_sibling b (first_child b call);
+      match true with
+        | _ when socket_callee b e call = most_word -> dr_prepare_branch b e f child at
+        | _ when lane_plain b e args first -> lane_owners b e f (next_sibling b child)
+          false at
+        | _                                -> dr_prepare_branch b e f child at
+    )
+
+let lane_plain : bytes -> bytes -> u32 -> bool -> bool :=
+  | b e arg first -> match arg with
+    | 0 -> true
+    | _ -> (
+      let node  := unwrapped b arg;
+      let kind  := node_kind b node;
+      let plain := match true with
+        | _ when kind = tree_number -> true
+        | _ when kind = tree_text   -> first_child b node = 0
+        | _ when kind = tree_name   -> match first with
+          | true  -> true
+          | false -> opposite (socket_local_name b e node)
+        | _                         -> node_kind b (aside_lent b e node) = tree_name;
+      match plain with
+        | true  -> lane_plain b e (next_sibling b arg) first
+        | false -> false
+    )
+
+// Compute each key from the frame base. A nested group can resume straight
+// from the outer dispatch without running the inner initialization again.
+let lane_slots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f offset rows one i n at -> match true with
+    | _ when i = n              -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let slot := fr_slot_address e f (offset + lane_key_size * i) at;
+      let _    := ir_vlist_set f (rows + i) slot;
+      let _    := emit_store32 e f slot one at;
+      lane_slots e f offset rows one (i + 1) n at
+    )
+
+// Advance one key per child and count the children that can return.
+let lane_dispatch :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, lane_target) ->
+    (u32, u32, u32) -> u32 -> u32 :=
+  | b e f child rows dispatch (poll, target) area at -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let rest := match target with
+        | lane_all _    -> next_sibling b child
+        | lane_winner _ -> task_race_next b e f child;
+      let next := match rest with
+        | 0 -> poll
+        | _ -> ir_empty_block_at e f at;
+      let place := ir_vlist_at f rows;
+      let (width, returns) := lane_emit b e f child
+        (place, dispatch, next, target) area at;
+      let _ := lane_prior_timers b e f child rest target;
+      let _ := record_sibling f;
+      let (offset, column, left) := area;
+      let used := match target with
+        | lane_all _    -> width
+        | lane_winner _ -> match width = left with
+          | true  -> 0
+          | false -> unsupported e missing_type_form at;
+      match rest with
+        | _ when elaborate_failed e -> 0
+        | 0 when width = left       -> returns
+        | 0 -> unsupported e missing_type_form at
+        | _ -> returns + lane_dispatch b e f rest (rows + 1) next (poll, target)
+          (offset + lane_key_size, column + 2 * used, left - used) at
+    )
+
+let lane_poll_keys : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f rows n at -> match load_word f fr_lane_poll with
+    | 0 -> emit_const32 e f 0 at
+    | _ -> lane_pending e f rows n at
+
+// Read aligned pairs. A lone key can be followed by a live result word.
+let lane_pending : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f rows n at -> (
+    let addr := ir_vlist_at f rows;
+    match n with
+      | 1 -> emit_load32 e f addr at
+      | _ -> (
+        let keys := emit_load64 e f addr at;
+        let pair := emit_binary e f op_ne keys (emit_const64 e f 0 0 at) at;
+        match n with
+          | 2 -> pair
+          | _ -> emit_binary e f op_or pair (lane_pending e f (rows + 2) (n - 2) at) at
+      )
+  )
+
+// Record the byte offset and width once per flattened column. Both the
+// normal return and the failure path read this same compile-time layout.
+let lane_layout : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | e f ty n at -> (
+    let start   := load_word f ir_atype_count_off;
+    let count   := coda_flatten_type e f ty at;
+    let columns := ir_vlist_start f;
+    let size    := lane_offsets e f start count (lane_key_size * n) at;
+    let _       := store_word f ir_atype_count_off start;
+    (columns, count, size)
+  )
+
+let lane_offsets : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f start count offset at -> match true with
+    | _ when count = 0          -> offset
+    | _ when elaborate_failed e -> 0
+    | _ -> match lane_width e (ir_atype_get f start) at with
+      | 0    -> 0
+      | size -> (
+        let aligned := round_up offset size;
+        let _       := ir_vlist_push e f aligned at;
+        let _       := ir_vlist_push e f size    at;
+        lane_offsets e f (start + 1) (count - 1) (aligned + size) at
+      )
+
+let lane_emit :
+  bytes -> bytes -> bytes -> u32 -> (u32, u32, u32, lane_target) ->
+    (u32, u32, u32) -> u32 -> (u32, u32) :=
+  | b e f child (place, dispatch, next, target) (offset, column, left) at -> (
+    let start := ir_empty_block_at e f at;
+    let row   := load_word f fr_lane_off;
+    let mark  := dr_mark f;
+    let _     := store_word f row place;
+    let _     := store_word f (row + 4)  next;
+    let _     := store_word f (row + 8)  1;
+    let _     := store_word f (row + 12) start;
+    let _     := store_word f (row + fr_lane_dispatch) dispatch;
+    let _     := store_word f (row + fr_lane_mark)     mark;
+    let _     := store_word f (row + fr_lane_stops)    0;
+    let _     := store_word f (row + fr_lane_due)      0;
+    let sites := load_word f fr_requests_off;
+    let _     := ir_enter_block f dispatch;
+    let pc    := emit_load32 e f place at;
+    let _     := ir_enter_block f start;
+    // Every child has its own resume blocks and cleanup here. Even
+    // a timer can suspend again or keep an owner across its waits.
+    let (ty, vs, vc) := task_run_child b e f child at;
+    let requested := opposite (sites = load_word f fr_requests_off);
+    // A child that always raises still needs resume cases and a tuple slot.
+    let live  := ir_goes_on e f;
+    let width := match true with
+      | _ when live               -> vc
+      | _ when elaborate_failed e -> 0
+      | _                         -> coda_flat_count e f ty at;
+    match true with
+      | _ when elaborate_failed e -> (0, 0)
+      | _ when lane_missing_request b e f child requested ->
+        (unsupported e missing_expression at, 0)
+      | _ when left < width -> (unsupported e missing_type_form at, 0)
+      | _ -> (
+        let _ := match live with
+          | false -> dr_emit_drops_to e f mark at
+          | true  -> (
+            let _ := lane_publish e f target (place, offset) column (ty, vs, vc) at;
+            let _ := dr_emit_drops_to e f mark at;
+            match target with
+              | lane_all _        -> lane_leave e f row (lane_forever e f at) 0 at
+              | lane_winner entry -> ir_jump f entry
+          );
+        let _     := store_word f ir_cur_blk_off dispatch;
+        let cases := ir_case_start f;
+        let n     := load_word f (row + 8);
+        let _     := lane_cases e f (row + 12) 1 n;
+        let _     := ir_end_switch f pc cases n next 0 0;
+        match live with
+          | true  -> (width, 1)
+          | false -> (width, 0)
+      )
+  )
+
+let lane_publish :
+  bytes -> bytes -> lane_target -> (u32, u32) -> u32 -> (u32, u32, u32) -> u32 -> u32 :=
+  | e f target base column (ty, vs, vc) at -> (
+    let _ := lane_save e f base column vs vc;
+    match target with
+      | lane_winner _ -> 0
+      | lane_all done -> match load_word f fr_lane_cleanup with
+        | 0 -> 0
+        | _ -> match dr_type_owns e f ty at with
+          | false -> 0
+          | true  -> lane_cleanup e f done (lane_held (ty, base, column, vc)) at
+  )
+
+let lane_cases : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f pos key n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let target := load_word f pos;
+      let _      := ir_push_case e f key target 0 0 0;
+      lane_cases e f (pos + 4) (key + 1) (n - 1)
+    )
+
+let lane_save : bytes -> bytes -> (u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | e f base column vs vc -> match vc with
+    | 0 -> 0
+    | _ -> (
+      let (addr, size) := lane_field e f base column;
+      let value := ir_vlist_at f vs;
+      let _     := match size with
+        | 8 -> emit_store64 e f addr value 0
+        | _ -> emit_store32 e f addr value 0;
+      lane_save e f base (column + 2) (vs + 1) (vc - 1)
+    )
+
+let lane_results : bytes -> bytes -> (u32, u32) -> u32 -> u32 -> u32 :=
+  | e f base column count -> match count with
+    | 0 -> 0
+    | _ -> (
+      let (addr, size) := lane_field e f base column;
+      let value := match size with
+        | 8 -> emit_load64 e f addr 0
+        | _ -> emit_load32 e f addr 0;
+      let _ := ir_vlist_push e f value 0;
+      lane_results e f base (column + 2) (count - 1)
+    )
+
+// The tuple follows the resume keys. Its offsets start at the first key,
+// so subtract the distance to this child's key.
+let lane_field : bytes -> bytes -> (u32, u32) -> u32 -> (u32, u32) :=
+  | e f (place, offset) column -> (
+    let addr := file_plus e f place (ir_vlist_at f column - offset);
+    (addr, ir_vlist_at f (column + 1))
+  )
+
+let lane_leave : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f row stop resume at -> (
+    let place := load_word f row;
+    let _     := emit_store32 e f place (emit_const32 e f resume at) at;
+    let _     := lane_note_stop e f row stop at;
+    ir_end_jump f (load_word f (row + 4)) 0 0
+  )
+
+// Wake for the earlier clock. Check the enclosing timeout before
+// resuming any child, even if the host delivered a reply in this batch.
+let lane_group_wait :
+  bytes -> bytes -> (u32, lane_watch) -> u32 -> lane_limit -> u32 -> u32 :=
+  | e f (stop, request) first limit at -> match limit with
+    | lane_free -> match load_word f fr_lane_poll with
+      | 0 -> ir_end_trap f // No child can leave a pending resume key.
+      | 1 when opposite (lane_joined f) -> (
+        let _ := timer_until e f stop at;
+        ir_jump f first
+      )
+      | _                               -> lane_pause e f stop first request at
+    | lane_bounded (until, lost, _) -> (
+      let _     := lane_arm f limit;
+      let scope := lane_detach f;
+      let wake  := timer_earliest e f stop until at;
+      let check := ir_empty_block_at e f at;
+      let _     := lane_pause e f wake check lane_clock at;
+      let _     := ir_enter_block f check;
+      let now   := figure_now e f true at;
+      let early := emit_binary e f op_lt_u now until at;
+      let _     := host_when e f early first (lane_entry f scope);
+      let timed := lane_drain e f scope;
+      lane_timeout e f (lane_after_work e f lost now timed at) at
+    )
+
+let lane_pause : bytes -> bytes -> u32 -> u32 -> lane_watch -> u32 -> u32 :=
+  | e f stop resume request at -> match load_word f fr_lane_off with
+    | 0   -> (
+      let _ := lane_sleep e f stop at;
+      ir_jump f resume
+    )
+    | row -> lane_park e f row stop (resume, resume) request at
+
+// Keep cleanup armed through early wakes. Timers, lookups and connections
+// can stay parked for several turns before reaching the clear block.
+let lane_park_child :
+  bytes -> bytes -> u32 -> u32 -> (u32, u32) -> lane_watch -> u32 -> u32 :=
+  | e f row stop (resume, clear) request at -> (
+    let _   := lane_watch_poll e f row request at;
+    let key := lane_resume     e f row resume  at;
+    match load_word f fr_lane_work with
+      | 0    -> (
+        let _ := lane_cleanup e f clear (lane_waiting (row, request)) at;
+        lane_leave e f row stop key at
+      )
+      | work -> lane_park_work e f row stop (key, clear) request work at
+  )
+
+let lane_resume : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f row resume at -> (
+    let n := load_word f (row + 8);
+    match n < fr_lane_cases with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let _ := store_word f (row + 12 + n * 4) resume;
+        let _ := store_word f (row + 8) (n + 1);
+        n + 1
+      )
+  )
+
+let lane_delay : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f stop at -> match load_word f fr_lane_work with
+    | 1 -> timer_until e f stop at
+    | _ -> (
+      let _    := store_word f fr_requests_off (load_word f fr_requests_off + 1);
+      let wake := match load_word f fr_timeout_off with
+        | 0 -> stop
+        | _ -> timer_earliest e f stop (load_word f fr_until_off) at;
+      match load_word f fr_lane_off with
+        | 0   -> lane_timed_delay e f stop wake at
+        | row -> lane_timer e f row wake at
+    )
+
+// At the earlier deadline disarm cleanup and test both with one clock read.
+let lane_timer : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f row stop at -> (
+    let poll := ir_empty_block_at e f at;
+    let done := ir_empty_block_at e f at;
+    let _    := lane_park e f row stop (poll, done) lane_clock at;
+    let _    := ir_enter_block f poll;
+    let addr := load_word f (row + fr_lane_due);
+    let due  := emit_load64 e f addr at;
+    let now  := figure_now e f true at;
+    let _    := host_when e f (emit_binary e f op_lt_u now due at)
+      (load_word f (row + 4)) done;
+    let _ := ir_enter_block f done;
+    lane_expire e f now lane_tick at
+  )
+
+// Outside a group the first clock read precedes the wait.
+let lane_timed_delay : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f stop wake at -> (
+    let poll := ir_empty_block_at e f at;
+    let wait := ir_empty_block_at e f at;
+    let done := ir_empty_block_at e f at;
+    let _    := ir_jump f poll;
+    let _    := ir_enter_block f poll;
+    let now  := figure_now e f true at;
+    let _    := lane_expire e f now lane_tick at;
+    let _    := host_when e f (emit_binary e f op_lt_u now stop at) wait done;
+    let _    := ir_enter_block f wait;
+    let _    := lane_pause e f wake poll lane_clock at;
+    ir_enter_block f done
+  )
+
+// A nested group's outcome enters a new batch in its parent. The
+// children have already handed over the value and disarmed their
+// cleanup flags. Drop that value here if the parent's deadline wins.
+let lane_deliver : bytes -> bytes -> u32 -> (u32, u32) -> u32 -> (u32, u32) :=
+  | e f ty (vs, count) at -> (
+    let _ := match load_word f fr_timeout_off with
+      | 0 -> 0
+      | _ -> lane_expire e f (figure_now e f true at) (lane_value (ty, vs, count)) at;
+    (vs, count)
+  )
+
+let lane_expire : bytes -> bytes -> u32 -> lane_delivery -> u32 -> u32 :=
+  | e f now delivery at -> match load_word f fr_timeout_off with
+    | 0 -> 0
+    | _ -> (
+      let cancel := ir_empty_block_at e f at;
+      let early  := emit_binary e f op_lt_u now (load_word f fr_until_off) at;
+      let _      := socket_require e f early cancel;
+      let here   := ir_cur_blk f;
+      let _      := ir_enter_block f cancel;
+      let _      := lane_abandon e f delivery (load_word f fr_cancel_off) at;
+      let _      := lane_timeout_jump e f (load_word f fr_timeout_off) now at;
+      store_word f ir_cur_blk_off here
+    )
+
+let socket_pause : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f part peer poll at -> match load_word f fr_timeout_off with
+    | 0 -> lane_pause e f (lane_forever e f at) poll (lane_peer (part, peer)) at
+    | _ -> (
+      let cancel := ir_empty_block_at e f at;
+      let check  := ir_empty_block_at e f at;
+      let stop   := load_word f fr_until_off;
+      let _      := lane_pause e f stop check (lane_peer (part, peer)) at;
+      let _      := ir_enter_block f check;
+      let now    := figure_now e f true at;
+      let _      := host_when e f (emit_binary e f op_lt_u now stop at) poll cancel;
+      let _      := ir_enter_block f cancel;
+      let _      := socket_interest e f part peer socket_forget at;
+      lane_timeout e f now at
+    )
+
+let lane_timeout : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f now at -> (
+    let _ := dr_emit_drops_keep e f (load_word f fr_cancel_off) at;
+    lane_timeout_jump e f (load_word f fr_timeout_off) now at
+  )
+
+let lane_timeout_jump : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f lost now at -> match ir_blk_args_count f lost with
+    | 0 -> ir_jump f lost
+    | _ -> ir_jump_one e f lost now at

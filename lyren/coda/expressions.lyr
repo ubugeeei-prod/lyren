@@ -35,8 +35,7 @@ let lower_group : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (u32, u32) :=
       | _                                        -> lower_in_taking b e f inner tail
   )
 
-// Lower a node inheriting the current `dr_taking` mode (used by groups,
-// sequences, and match arm bodies so loans flow inward without moving).
+// Carry dr_taking through groups, sequences and match arms so loans stay borrowed.
 let lower_in_taking : bytes -> bytes -> bytes -> u32 -> bool -> (u32, u32) :=
   | b e f node tail -> match dr_taking f with
       | true  -> lower_expr    b e f node tail
@@ -53,11 +52,13 @@ let lower_expr : bytes -> bytes -> bytes -> u32 -> bool -> (u32, u32) :=
       | _ when opposite (ir_goes_on e f)        -> (0, 0)
       | _ when lower_lends_result e f tail      -> lower_lent b e f node tail
       | _ when lower_gives_loan b e f node tail -> lower_given_loan b e f node tail at
-      | _ when dr_takes_part b e f node at      -> lower_taken_part b e f node tail at
-      | _ when lower_moves_array b e f node at  -> lower_moved      b e f node tail at
-      | _ when coda_hands_on b e node at        -> lower_node_wrap  b e f node tail at
-      | _ when once_goes b e f node             -> lower_node_wrap  b e f node tail at
-      | _ -> lower_copied_value b e f node tail at;
+      | _ when dr_takes_part b e f node at     -> match node_kind b node with
+        | 26 when 0 < task_group_await b e f node -> lower_node_wrap  b e f node tail at
+        | _                                       -> lower_taken_part b e f node tail at
+      | _ when lower_moves_array b e f node at -> lower_moved        b e f node tail at
+      | _ when coda_hands_on b e node at -> lower_node_wrap    b e f node tail at
+      | _ when once_goes b e f node      -> lower_node_wrap    b e f node tail at
+      | _                                -> lower_copied_value b e f node tail at;
     let _ := dr_set_taking f prev;
     let _ := cover_leave b f outer;
     res
@@ -130,7 +131,7 @@ let lower_name : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (u32, u32) :=
           let (fn_id, fn_ty, arity) := inst_for_value b e f node index at;
           finish_tail e f (lower_decl_value b e f fn_id fn_ty arity at) tail
         )
-        // The function that a constant makes lies in the frame of who names it.
+        // Inline an interned text or a value that needs the caller's frame.
         | 3 when inl_constant b e f index ->
           finish_tail e f (constant_here b e f (declaration_value e index)) tail
         | 3 -> (
@@ -160,14 +161,8 @@ let lower_name : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (u32, u32) :=
             | _ -> lower_lent_constant b e f node index tail at
         )
         | 7 -> finish_tail e f (lower_constructor b e f node index at) tail
-        | _ -> (
-          let _ := unsupported e missing_expression at;
-          (0, 0)
-        )
-      | means_nothing -> (
-        let _ := unsupported e missing_expression at;
-        (0, 0)
-      )
+        | _ -> (unsupported e missing_expression at, 0)
+      | means_nothing -> (unsupported e missing_expression at, 0)
 
 let lower_local_var :
   bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> (u32, u32) :=
@@ -182,7 +177,9 @@ let lower_local_var :
         let _ := unsupported e missing_expression at;
         (0, 0)
       )
-      | _ when lower_lends_result e f tail    ->
+      | _ when fr_task_metadata (fr_get_bflag f binder) ->
+        (unsupported e missing_expression at, 0)
+      | _ when lower_lends_result e f tail ->
         finish_tail e f (lower_lent_name b e f node binder at) tail
       | _ -> (
         let _ := own_check_kept e f binder at;
@@ -262,7 +259,12 @@ let lower_tuple_parts :
 
 let lower_sequence :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool -> (u32, u32) :=
-  | b e f step trailing seq_ty tail -> (
+  | b e f step trailing seq_ty tail ->
+    lower_steps b e f step trailing seq_ty tail (dr_mark f)
+
+let lower_steps :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> (u32, u32) :=
+  | b e f step trailing seq_ty tail mark -> (
     let next := next_sibling b step;
     let at   := node_start b step;
     match true with
@@ -272,7 +274,7 @@ let lower_sequence :
         lower_attempt_rest b e f step trailing seq_ty tail at
       | _ when coda_is_unsafe_binding b e step  -> match next with
         | 0 -> (unsupported e missing_expression at, 0)
-        | _ -> lower_sequence b e f next trailing seq_ty tail
+        | _ -> lower_steps b e f next trailing seq_ty tail mark
       | _ when node_kind b step = tree_binding  -> match true with
         | _ when opposite (node_detail b step = 0) -> (
           let _ := unsupported e missing_expression at;
@@ -280,10 +282,10 @@ let lower_sequence :
         )
         | _ -> (
           let _ := lent_note_rest b f step tail;
-          let _ := lower_let_binding b e f step at;
+          let _ := lower_scoped_binding b e f step mark at;
           match true with
             | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
-            | _ when 0 < next     -> lower_sequence b e f next trailing seq_ty tail
+            | _ when 0 < next     -> lower_steps b e f next trailing seq_ty tail mark
             | _ when trailing = 1 -> finish_tail e f (0, 0) tail
             | _                   -> (unsupported e missing_expression at, 0)
         )
@@ -297,7 +299,7 @@ let lower_sequence :
         let _ := lower_discard_step b e f step at;
         match ir_blk_ended f (ir_cur_blk f) with
           | true  -> (0, 0)
-          | false -> lower_sequence b e f next trailing seq_ty tail
+          | false -> lower_steps b e f next trailing seq_ty tail mark
       )
   )
 
@@ -320,7 +322,10 @@ let lower_discard_step : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
   )
 
 let lower_let_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e f step at -> (
+  | b e f step at -> lower_scoped_binding b e f step (dr_mark f) at
+
+let lower_scoped_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f step mark at -> (
     let patterns := first_child b step;
     let pat      := first_child b patterns;
     let second   := next_sibling b pat;
@@ -349,23 +354,27 @@ let lower_let_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
           | true  -> match node_kind b inner = tree_scope with
             | true  -> coda_is_attempt_handler b e (first_child b inner)
             | false -> false;
-        match ign_att with
-          | true  -> (
+        match true with
+          | _ when ign_att -> (
             let _ := lower_attempt b e f inner true false (node_start b inner);
             0
           )
-          | false -> match names_callee b e f pat value ty with
-            | true  -> lower_named_callee b e f pat value at
-            | false -> (
-              let _ := lower_let_bind_val b e f step pat value inner ty at;
-              evidence_name b e f pat value ty
-            )
+          | _ when task_bind b e f step pat (unwrapped b value) at -> 0
+          // Even a fallible callback belongs to the join if every use
+          // runs inline. Keep its descriptor for suspension and cleanup.
+          | _ when lane_binding b e f step pat value -> lane_bind b e f pat value at
+          | _ when names_callee b e f pat value ty   ->
+            lower_named_callee b e f pat value at
+          | _ -> (
+            let _ := lower_let_bind_val b e f step pat value inner ty mark at;
+            evidence_name b e f pat value ty
+          )
       )
   )
 
 let lower_let_bind_val :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e f step pat value inner ty at -> (
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e f step pat value inner ty mark at -> (
     let patterns  := first_child b step;
     let rt        := resolve e ty;
     let mut_place := match true with
@@ -407,8 +416,11 @@ let lower_let_bind_val :
             lower_guarded_place e f pat rt vs at
           | _ when coda_ptr_promote_local b e f pat ty vs at -> 0
           | _ -> (
-            let _ := dr_bind_pattern_with b e f patterns ty vs
-              (dr_type_owns e f ty at) at;
+            let owns := dr_type_owns e f ty at;
+            let _    := match owns with
+              | true  -> dr_reuse_move b e f value mark vs vc
+              | false -> 0;
+            let _ := dr_bind_pattern_with b e f patterns ty vs owns at;
             let _ := end_empty_array b e f pat inner ty at;
             match true with
               | _ when opposite (type_kind e rt = type_mut) ->
@@ -419,17 +431,6 @@ let lower_let_bind_val :
               | _                              -> 0
           )
       )
-  )
-
-// Lower e in mut e, whose type is ty. Where e is a place that may change, ty is a loan of
-// that place, and any other e gives a value.
-let lower_made : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
-  | b e f made ty -> (
-    let rt := resolve e ty;
-    match type_kind e rt = type_mut with
-      | true  -> lower_mut_loan b e f made
-        (resolve e (type_first e rt)) (node_start b made)
-      | false -> lower_expr b e f made false
   )
 
 // Applications: bounded ops, divisions, log, some/ok/err, records, new,
@@ -525,7 +526,7 @@ let lower_prelude_call :
         finish_tail e f (lower_written b e f code arg at) tail
       | _ when code = 104        -> finish_tail e f (lower_debug b e f arg ty at) tail
       | _ when code = 15         -> lower_fail b e f arg at
-      | _ when code = word_spawn -> finish_tail e f (scope_spawn b e f arg at) tail
+      | _ when code = word_spawn -> finish_tail e f (lower_spawn b e f arg at) tail
       | _ when code = 22 -> finish_tail e f (lower_cell_new b e f arg ty at) tail
       | _ when code = word_bytes   -> finish_tail e f (lower_octets b e f arg at) tail
       | _ when code = word_repair  ->
@@ -619,10 +620,7 @@ let lower_declared_call :
       | 9 -> finish_tail e f (lower_convert b e f ty arg at) tail
       | 2 -> lower_fn_decl_call b e f node index arg ty tail at
       | 5 -> lower_fn_decl_call b e f node index arg ty tail at
-      | _ -> (
-        let _ := unsupported e missing_expression at;
-        (0, 0)
-      )
+      | _ -> (unsupported e missing_expression at, 0)
   )
 
 let lower_nominal_call :

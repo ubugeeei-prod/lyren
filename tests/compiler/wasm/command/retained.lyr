@@ -1,0 +1,74 @@
+// A completed answer moves out of the inner join before the timer fires.
+// A later failure leaves one inner join pending and one already complete.
+let env.core.(
+  effect.(attempt, fail),
+  failure.(oom),
+  mem.(ref),
+  num.(u32, u64),
+  result.(err, ok, result),
+  task.(async, future, join),
+  text.(string),
+)
+
+let main :=
+  | () -> (
+    let answers := (
+      join (
+        future (pair "one.test"),
+        future (after 10),
+        future (query "localhost"),
+      )
+    ).await;
+    (answers, cancelled ())
+  )
+
+let cancelled :=
+  | () -> (
+    let group := with attempt oom
+      (
+        join (
+          future (pair "wait.test"),
+          future (pair "192.0.2.8"),
+          future (quit "a..b"),
+        )
+      ).await;
+    match group with
+      | err _ -> 1
+      | ok _  -> 0
+  )
+
+// Both ordinary and fallible calls leave wide values live across the
+// lookup. On failure skip those columns before releasing either address.
+let pair :=
+  | (name : string) -> (
+    let (seq, value) := counters 7;
+    let code := with attempt oom
+      stamp seq;
+    let replies := (join (future (query name), future (query "192.0.2.7"))).await;
+    (seq, value, code, replies)
+  )
+
+let counters : u32 -> (u32, u64) :=
+  | n -> (n, u64 n + 5000000000)
+
+let stamp : u32 -> u64 / fail oom :=
+  | 0 -> fail (oom ())
+  | n -> u64 n + 6000000000
+
+let query :=
+  | (name : string) -> find_host (ref name)
+
+let quit :=
+  | (name : string) -> match find_host (ref name) with
+    | ok _  -> 0
+    | err _ -> fail (oom ())
+
+let after : u32 -> u32 / async :=
+  | ns -> (
+    pass_time 0 ns;
+    ns
+  )
+
+let find_host : ref string -> result string u32 / async, net
+
+let pass_time : u32 -> u32 -> () / async
