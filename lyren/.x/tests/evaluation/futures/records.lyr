@@ -1,0 +1,277 @@
+// Chapters 26 and 29. Each record owns a box. The tag identifies its destructor.
+
+// Discard before polling. Only the capture exists.
+let unpolled := (
+  id := "RUN.FUT.001",
+  law := "R021",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let payload := (
+      data : box u32,
+      tag  : u32,
+    )
+
+    let drop : payload -> () / log :=
+      | p -> match p.tag with
+        | 2 -> log "first"
+        | _ -> log "second"
+
+    let keep : payload -> payload / async, log :=
+      | x ->
+        log "in"
+        give_turn ()
+        log "out"
+        x
+
+    let main :=
+      | () ->
+        let p := payload (data := box (u32 1), tag := u32 2)
+        let _ := future (keep p)
+        log "returned"
+        u32 1
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("first", "returned"),
+    drops := ("drop", "drop"),
+    destroys := ("payload", "box"),
+    native := pass,
+    heap := "1",
+  ),
+)
+
+// The successful call moves the record to the result of await.
+let returned := (
+  id := "RUN.FUT.002",
+  law := "R002",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let payload := (
+      data : box u32,
+      tag  : u32,
+    )
+
+    let drop : payload -> () / log :=
+      | p -> match p.tag with
+        | 2 -> log "first"
+        | _ -> log "second"
+
+    let keep : payload -> payload / async, log :=
+      | x ->
+        log "in"
+        give_turn ()
+        log "out"
+        x
+
+    let main :=
+      | () ->
+        let p := payload (data := box (u32 1), tag := u32 2)
+        let z := future (keep p)
+        let y := z.await
+        log "returned"
+        u32 1
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("in", "out", "returned", "first"),
+    drops := ("drop", "drop"),
+    destroys := ("payload", "box"),
+    native := pass,
+    heap := "1",
+  ),
+)
+
+// A task and a fresh local result both survive until the joined pair ends.
+let joined := (
+  id := "RUN.FUT.003",
+  law := "R002",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let payload := (
+      data : box u32,
+      tag  : u32,
+    )
+
+    let drop : payload -> () / log :=
+      | p -> match p.tag with
+        | 2 -> log "first"
+        | _ -> log "second"
+
+    let keep : payload -> payload / async, log :=
+      | x ->
+        log "in"
+        give_turn ()
+        log "out"
+        x
+
+    let main :=
+      | () ->
+        let p := payload (data := box (u32 1), tag := u32 2)
+        let z := future (keep p)
+        let y := with scope
+          let t := spawn z
+          (join (t, future (payload (data := box (u32 3), tag := u32 4)))).await
+        log "returned"
+        u32 1
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("in", "out", "returned", "second", "first"),
+    drops := ("drop", "drop", "drop", "drop"),
+    destroys := ("payload", "box", "payload", "box"),
+    native := pass,
+    heap := "2",
+  ),
+)
+
+// The loser is in its second call when the other child constructs a record.
+let raced := (
+  id := "RUN.FUT.004",
+  law := "R022",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let payload := (
+      data : box u32,
+      tag  : u32,
+    )
+
+    let drop : payload -> () / log :=
+      | p -> match p.tag with
+        | 2 -> log "first"
+        | _ -> log "second"
+
+    let keep : payload -> payload / async, log :=
+      | x ->
+        log "in"
+        give_turn ()
+        log "out"
+        x
+
+    let main :=
+      | () ->
+        let p := payload (data := box (u32 1), tag := u32 2)
+        let z := future (keep (keep p))
+        let y := (
+          race (
+            z,
+            future (
+              give_turn ();
+              payload (data := box (u32 3), tag := u32 4)
+            ),
+          )
+        ).await
+        log "returned"
+        u32 1
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("in", "out", "in", "first", "returned", "second"),
+    drops := ("drop", "drop", "drop", "drop"),
+    destroys := ("payload", "box", "payload", "box"),
+    native := pass,
+    heap := "2",
+  ),
+)
+
+// A sibling fails while the call owns the captured record.
+let failed := (
+  id := "RUN.FUT.005",
+  law := "R020",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let payload := (
+      data : box u32,
+      tag  : u32,
+    )
+
+    let drop : payload -> () / log :=
+      | p -> match p.tag with
+        | 2 -> log "first"
+        | _ -> log "second"
+
+    let keep : payload -> payload / async, log :=
+      | x ->
+        log "in"
+        give_turn ()
+        log "out"
+        x
+
+    let main :=
+      | () ->
+        let p := payload (data := box (u32 1), tag := u32 2)
+        let z := future (keep p)
+        let _ := with attempt
+          let y := (
+            join (
+              z,
+              future (
+                fail false;
+                u32 4
+              ),
+            )
+          ).await
+          u32 1
+        log "returned"
+        u32 1
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := ("in", "first", "returned"),
+    drops := ("drop", "drop"),
+    destroys := ("payload", "box"),
+    native := pass,
+    heap := "1",
+  ),
+)
+
+// An unpolled future already owns its argument.
+let taken := (
+  id := "RUN.FUT.006",
+  law := "R021",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let payload := (
+      data : box u32,
+      tag  : u32,
+    )
+
+    let drop : payload -> () / log :=
+      | p -> match p.tag with
+        | 2 -> log "first"
+        | _ -> log "second"
+
+    let keep : payload -> payload / async, log :=
+      | x ->
+        log "in"
+        give_turn ()
+        log "out"
+        x
+
+    let main :=
+      | () ->
+        let x := payload (data := box (u32 1), tag := u32 2)
+        let z := future (keep x)
+        drop x
+        log "returned"
+        u32 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 24, text := "x"),
+    message := "The future has already taken x.",
+  ),
+)

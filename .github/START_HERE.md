@@ -126,6 +126,8 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
   `returned_buffer` in the package test covers both `a -> a` and
   `payload -> payload`. It cancels before entry, inside `keep`, after
   return and after the stream takes the returned owner.
+  [RUN.FUT.001–006](../lyren/.x/tests/evaluation/futures/records.lyr)
+  follow a record through capture, a call and the result of a future.
 - [Nested fields in destructors](../lyren/elaborate/owned_paths.md#moving-a-field)
   follow [chapter 26](../lyren/.x/spec/26-destruction.md#the-checked-interface).
   After `./x boot`, [replay](../lyren/.x/tests/reproduce.md)

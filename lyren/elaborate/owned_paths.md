@@ -115,7 +115,14 @@ drops the local, or closes the stream first if it already took the
 local. [A second use](../../tests/soundness/ownership/destructor_generic_return.lyr)
 of the returned value is a move error.
 
-A local `future` can end with the same construction of a nominal owner.
+A local `future` can end with a construction of a nominal owner or
+a record with owned fields. For `future (keep p)`, the capture takes
+`p` immediately. A fresh record made in the body only exists once the
+construction succeeds. On completion [the evaluator](../interpret/retained.lyr)
+gives a fresh result a cleanup resource and preserves an existing one.
+[RUN.FUT.001–006](../.x/tests/evaluation/futures/records.lyr) check unpolled
+captures, transfer on resume, a mixed join, a race and a sibling failure.
+
 The prelude check distinguishes this from a call of a local named `future`.
 An unpolled future owns its captures but has no result to drop. A task can
 finish before its handle is awaited. Discarding the handle must therefore
