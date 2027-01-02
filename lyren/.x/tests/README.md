@@ -390,7 +390,7 @@ adapter rejected abi_signature at 1:25, check pass`).
 
 | Environment | Source | Adapter |
 | --- | --- | --- |
-| `c_header` | `let header :=` and one literal without escapes, a preprocessed C17 header that declares `ly_f` | The [importer](../../headers/README.md). Its answer is a module, which `next` has to accept too ([headers](abi/link/headers.lyr)) |
+| `c_header` | `let header :=` and one literal without escapes, followed only by an optional LF. It holds a preprocessed C17 header that declares `ly_f` | The [importer](../../headers/README.md). Its answer is a module, which `next` has to accept too ([headers](abi/link/headers.lyr)) |
 
 ## Reproduce
 
