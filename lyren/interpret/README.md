@@ -35,7 +35,7 @@ writer](../modules/README.md) lowers [formats.lyr](words/formats.lyr) and
      [quadruple.lyr](quadruple.lyr) ([quotient.lyr](words/quotient.lyr)),
      [fused.lyr](fused.lyr), [roots.lyr](roots.lyr), [lanes.lyr](lanes.lyr)
      ([lanes](operators.md#lanes)).
-  3. *Records, handlers, memory:* [records.lyr](records.lyr), [cells.lyr](cells.lyr),
+  3. *Records, handlers, memory:* [nominals.lyr](nominals.lyr), [records.lyr](records.lyr), [cells.lyr](cells.lyr),
      [updates.lyr](updates.lyr), [exchanges.lyr](exchanges.lyr),
      [empty_places.lyr](empty_places.lyr) ([places.md](places.md)),
      [handlers.lyr](handlers.lyr), [caught_types.lyr](caught_types.lyr) ([several
