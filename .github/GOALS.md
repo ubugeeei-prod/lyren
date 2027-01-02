@@ -58,6 +58,8 @@ On 3 January 2027 the [#6847 example](../.x/bench/retries.md#independent-matches
 went from 18 passes to two for 17 independent matches returning a `race`
 with four-word captures. Three-word captures still need one pass. Both
 programs emit the same bytes as a separate retry for each request.
+The median generator time for four words fell by 41% with drafts and
+34% without them on an Apple M2 Max.
 
 1. Reduce repeated work when a caller appears before its callees. Keep
    the three-word case at one pass and compare with full replay.

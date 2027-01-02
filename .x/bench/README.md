@@ -35,7 +35,9 @@ against generated packages and checks cache reuse and failure behavior.
 The [lowering probe](retries.md) counts retries per match and the bytes
 restored or cleared before each new pass. On 3 January 2027 collecting
 [checked widths](retries.md#independent-matches) reduced the 17-match
-four-word example from 18 passes to two. Three words still take one pass.
+four-word example from 18 passes to two. With drafts the generator median
+fell from 23.34 to 13.84 ms, without drafts from 21.76 to 14.30 ms.
+Three words still take one pass.
 The [dependent conversion probe](conversion.md) counts comparisons,
 substitutions and peak records for nested pairs and shared path bodies.
 [Proof growth](proof_growth.md) measures dependent checking in one file and

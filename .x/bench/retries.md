@@ -67,6 +67,37 @@ A skipped function, a new demand or the end of the table stops reuse.
 The normal tagged lowering checks every arm and handles any further
 width mismatch. There is no probe output in the finished program.
 
+The call marks of a unit occupy a square bounded by its declaration
+count. A retry clears that square before restoring the shorter prefix.
+[Table output](../../lyren/generate/state.lyr) therefore skips the unused
+caller rows when searching for the next nonzero word. It still measures
+the run from the preceding end, including every skipped zero. Compare
+the encoded results before and after this change with the same lowering.
+Across 204 requests, including six refusals, the streams were identical.
+
+On 3 January 2027, an Apple M2 Max ran the filters from 2689c43a1d and
+the two changes above, built with the same wide C0 and Coda tools.
+Time the uninstrumented `next_generate` from spawn through exit, reading
+a saved `next_load` request and collecting stdout. Check each response
+against that tool's warm-up and compare the finished S0 between tools.
+Two series used opposite initial orders, each with a warm-up pair and
+then 21 and 41 pairs respectively. Reverse the order every two rounds.
+The one-minute load stayed between 13.88 and 16.11. These are pooled
+medians in milliseconds. A separate 11-pair run used `/usr/bin/time -l`
+to count retired instructions.
+
+| Input | Before | After | Median retired instructions (millions) |
+| --- | ---: | ---: | ---: |
+| 17x3 drafts | 12.57 | 12.27 | 48.55 → 45.39 |
+| 17x3 plain | 14.52 | 12.95 | 52.85 → 49.62 |
+| 17x4 drafts | 23.34 | 13.84 | 112.92 → 51.06 |
+| 17x4 plain | 21.76 | 14.30 | 113.17 → 54.92 |
+
+The small difference for 17x3 with drafts changed sign between series
+(11.76 to 11.57 and 12.57 to 12.67). The reduction in work on that input
+is clearer in the instruction counts. Both four-word medians fell in
+both series.
+
 ## Build a private generator
 
 Run the blocks in the same Bash session from the repository root. The
@@ -349,7 +380,7 @@ for name in owners 17x3.owners 17x4.owners; do
   for method in interpret native; do
     result=$u/$name.$method.log
     echo "$name $method"
-    "$lyr" exec --"$method" "$u/$name.lyr" > "$result" 2>&1 || { head -15 "$result"; exit 1; }
+    "$lyr" exec --dialect full --"$method" "$u/$name.lyr" > "$result" 2>&1 || { head -15 "$result"; exit 1; }
     diff -u "$u/$name.expected" "$result"
   done
 done
