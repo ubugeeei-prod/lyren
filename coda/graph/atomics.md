@@ -194,8 +194,9 @@ of the words. The form is `words.atomic`, and a compare-and-swap defines two val
 ## Not yet
 
 - **Volatile access on a target.** [Flat F3](../.x/spec/extensions.md#flat-f3) uses a declared
-  device mapping and checked offsets. The passes, the compilers and the lowerers still report
-  `unsupported profile` for a module with a [mapping](wire.md#device-mappings).
+  device mapping and checked offsets. The [passes](wire.md#in-the-passes) keep each access, but
+  the compilers and the lowerers still report `unsupported profile` for a module with a
+  [mapping](wire.md#device-mappings).
 - **The Cortex-M3 lowerer.** It passes on [atomicless.lyr](../machine/atomicless.lyr) and
   refuses atomic forms via `kinds.lyr`. Any future target that adds atomics has to check
   the address before the access and keep each order or a stronger one; no instruction may

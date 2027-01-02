@@ -57,7 +57,8 @@ has a line for each of these, with an optimizer that leaves it out and then make
 module of two right requests.
 
 The names of the functions and their order are no part of the key. Neither are the inputs of
-a callee, since a call has its operands with it, nor the exports and the start data.
+a callee, since a call has its operands with it, nor the exports, the start data and the
+[device mappings](wire.md#in-the-passes).
 
 An entry has the new code in the same form, and for each callee the number that it had in the
 old one. Three numbers belong to it as well: the [work](work.lyr) for the new code and what

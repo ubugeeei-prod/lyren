@@ -15,8 +15,9 @@
 // `NAME | MODULE | EDITS | BYTES | REQUEST | ANSWER` for coda_dis, where the answer `text`
 // stands for the file text/NAME.coda. MODULE can also be a file of text/ there.
 // Those of waits_runs.txt are `NAME | REQUEST | ANSWER`
-// for the module waits.txt. Two modules of limits.lyr hold coda_dis to its limit. `r39` has
-// a text of 4.7 MB and `r40` one of 4.9 MB.
+// for the module waits.txt. Those of device_runs.txt are like those of runs.txt, and each
+// run has to ask the devices for the same behind every pass. Two modules of limits.lyr hold
+// coda_dis to its limit. `r39` has a text of 4.7 MB and `r40` one of 4.9 MB.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, get, put, size)
@@ -52,6 +53,8 @@ let with_tools : bytes -> u32 :=
     let _      := report runs " runs got their answers from the interpreter\n";
     let _      := in_child dir "replies" replied;
     let _      := show "a request has room for 4096 replies of devices\n";
+    let kept   := every_line dir (own_file "device_runs.txt") device_kept;
+    let _      := report kept " runs with devices are the same after each pass\n";
     let _      := in_child dir "without rules" unruled;
     let traps  := every_line dir (own_file "unchecked.txt") unchecked;
     let _     := report traps " runs of modules with a fault did what the table says\n";
@@ -60,7 +63,7 @@ let with_tools : bytes -> u32 :=
     let _     := in_child dir "trees" no_trees;
     let _     := show "no tool takes trees that would lose their nodes\n";
     let _     := in_child dir "devices" no_devices;
-    let _     := show "no tool without a device takes a module that names one\n";
+    let _     := show "no compiler takes a module that names a device\n";
     let _     := in_child dir "start data" data_beyond;
     let _     := show "no tool takes more start data than it can keep\n";
     let waits := every_line dir (own_file "waits_runs.txt") waited;
@@ -84,6 +87,7 @@ let task := (
   | many_grants
   | evaluated
   | replied
+  | device_kept
   | unruled
   | unchecked
   | left_out
@@ -109,6 +113,7 @@ let answer_line : bytes -> bytes -> task -> u32 :=
     | many_grants  -> refuses_grants dir
     | evaluated    -> run_line dir line
     | replied      -> limits_replies dir
+    | device_kept  -> device_line dir line
     | unruled      -> build_unchecked dir
     | unchecked    -> unchecked_line dir line
     | left_out     -> refuses_waits   dir
@@ -331,7 +336,8 @@ let refuses_trees : bytes -> u32 :=
     refuses dir answer module "optimize"
   )
 
-// A mapping alone is enough for that, since the device is not there.
+// A mapping alone is enough for that, since the device is not there. Only the passes take
+// it, as they have no need to ask the device.
 let refuses_devices : bytes -> u32 :=
   | dir -> (
     let edits := append_bytes "F 0 16 1 1 2 2 => F 0 16 0 1 1 0; "
@@ -343,9 +349,7 @@ let refuses_devices : bytes -> u32 :=
 let refuses_device : bytes -> bytes -> u32 :=
   | dir edits -> (
     let answer := "unsupported profile\n";
-    let module := bare_module dir "device" edits "-";
-    let _      := refuse_all dir answer module;
-    refuses dir answer module "optimize"
+    bare_module dir "device" edits "-" |> refuse_all dir answer
   )
 
 // Every tool but the verifier and the interpreter keeps the start data, which has room for
@@ -411,20 +415,48 @@ let text_before : bytes -> bytes :=
 let wait_line : bytes -> bytes -> u32 :=
   | dir line -> (
     let plain := bare_module dir "waits" "-" "-";
-    let _     := wait_run dir line plain;
-    let made  := append_bytes dir "less";
-    let _     := optimized dir "optimize" "all" plain "less";
-    wait_run dir line made
+    let _     := run_again dir (part line 1) (part line 2) plain;
+    run_behind dir (part line 1) (part line 2) plain "all"
   )
 
-let wait_run : bytes -> bytes -> bytes -> u32 :=
-  | dir line module -> (
-    let request := part line 1;
-    let input   := with_request dir request module;
-    part line 2
-      |> output_of request
-      |> observe_file dir (append_bytes dir "run") input 0
+// Run what a request makes of a module.
+let run_behind : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir request answer plain passes -> (
+    let _ := optimized dir "optimize" passes plain "less";
+    append_bytes dir "less" |> run_again dir request answer
   )
+
+let run_again : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir request answer module -> (
+    let input := with_request dir request module;
+    output_of request answer |> observe_file dir (append_bytes dir "run") input 0
+  )
+
+// The same for a run with devices, where the answer has each access in its order and with
+// its bytes. Besides all passes at once it goes behind each one that pass_words.lyr names, so
+// a new one comes here by itself.
+let device_line : bytes -> bytes -> u32 :=
+  | dir line -> (
+    let plain := named_module dir (part line 1) (part line 2) "-";
+    let _     := run_again dir (part line 3) (part line 4) plain;
+    let _     := run_behind dir (part line 3) (part line 4) plain "all";
+    let names := load "coda/graph/pass_words.lyr";
+    place_of names pass_mark 0 |> behind_each dir line plain names
+  )
+
+let pass_mark : bytes := "text.is_word b at \""
+
+let behind_each : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | dir line plain names at -> match size names < at with
+    | true  -> 0
+    | false -> (
+      let from := at + size pass_mark;
+      let stop := find names 34 from;
+      let _    := slice names from stop
+        |> append_bytes "write "
+        |> run_behind dir (part line 3) (part line 4) plain;
+      part_before names pass_mark stop (size names) |> behind_each dir line plain names
+    )
 
 // Print the module as the text of Wire v2.
 let text_line : bytes -> bytes -> u32 :=
