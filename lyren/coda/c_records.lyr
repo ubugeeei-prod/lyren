@@ -3,18 +3,21 @@
 // signature takes the fields, puts them into words of eight bytes and calls the import.
 // On x86-64 a word with nothing but floats goes as an f64. On Apple silicon up to four
 // floats of one type stay as they are. Any other record above 16 bytes goes to a place in
-// the frame of that function there, and C gets the address. A result of two words is a
-// second result of the import. Above 16 bytes C writes the result to such a place on
-// x86-64, whose address is its first input.
+// the frame of that function there, and C gets the address. A result of two words, or of
+// so many floats, is two or more results of the import. Above 16 bytes C writes any other
+// result to such a place on x86-64, whose address is its first input.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
-// Behind the tags of the inputs stand that of the second result and a mark for an
-// adapter that needs no more stack than a plain call.
+// Behind the tags of the inputs stand that of the second result, a mark for an adapter
+// that needs no more stack than a plain call, and how many results like the second one
+// stand behind it.
 let c_second_tag  := 137
 
 let c_record_mark := 138
+
+let c_more_reals  := 139
 
 // Whether a signature has a record or takes a pointer.
 let c_has_record : bytes -> u32 -> bool :=
@@ -65,7 +68,9 @@ let c_record_adapter :
         let _ := match size with
           | 0 -> (
             let words := c_pack_all e o f ty row first (0, 0, 0) n at;
-            c_return e o f given target row words at
+            match c_and (c_is_record e given) (0 < c_equal_reals e o given) with
+              | true  -> c_return_reals e o f given target row words at
+              | false -> c_return e o f given target row words at
           )
           | _ -> (
             let place := fr_alloc_slot e f size 8 at;
@@ -90,7 +95,8 @@ let c_answer_bytes : bytes -> bytes -> u32 -> u32 -> u32 :=
   | e o t at -> match c_is_record e t with
     | false -> 0
     | true  -> match coda_layout_size e t at with
-      | size when size < 17 -> 0
+      | size when size < 17            -> 0
+      | _ when 0 < c_equal_reals e o t -> 0
       | size -> match host_on_mac o with
         | true  -> unsupported e missing_type_form at
         | false -> size
@@ -258,8 +264,8 @@ let c_registers : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
       match 16 < size with
         | true  -> (100, 0)
         | false -> (
-          let real := c_one (c_goes_real e o t 0 at)
-            + c_one (c_and (8 < size) (c_goes_real e o t 1 at));
+          let real := c_one (c_goes_real e o t 0)
+            + c_one (c_and (8 < size) (c_goes_real e o t 1));
           (1 + c_one (8 < size) - real, real)
         )
     )
@@ -277,12 +283,8 @@ let c_put_input :
     | checked_tag when checked_tag = type_unit -> 0
     | _ when c_is_pointer e t     -> c_put_pointer e o f t v to at
     | _ when c_is_copied e o t at -> c_put_copy    e o f t v to at
-    | _ when c_and (c_is_record e t) (0 < c_equal_reals e o t) -> (
-      let tag := match c_leaves e t type_f64 with
-        | 0 -> 7
-        | _ -> 8;
-      c_put_reals e o f tag v (c_equal_reals e o t) to at
-    )
+    | _ when c_and (c_is_record e t) (0 < c_equal_reals e o t) ->
+      c_put_reals e o f (c_real_tag e t) v (c_equal_reals e o t) to at
     | _ when c_is_record e t -> (
       let words := round_up (coda_layout_size e t at) 8 / 8;
       c_put_words e o f t v on_stack 0 words to at
@@ -292,6 +294,12 @@ let c_put_input :
       let _ := ir_vlist_push e f v at;
       1
     )
+
+// The tag of the floats of a record that has only those.
+let c_real_tag : bytes -> u32 -> u32 :=
+  | e t -> match c_leaves e t type_f64 with
+    | 0 -> 7
+    | _ -> 8
 
 // C may change its copy, so each call makes one of its own. The words have zeros in the
 // padding, also behind the record if its size ends in one.
@@ -333,7 +341,7 @@ let c_put_words :
     | false -> (
       let real := match on_stack with
         | true  -> false
-        | false -> c_goes_real e o t part at;
+        | false -> c_goes_real e o t part;
       let _ := c_put_word e o f t v part real (to + part) at;
       c_put_words e o f t v on_stack (part + 1) words to at
     )
@@ -421,19 +429,12 @@ let c_put_word :
     ir_vlist_push e f it at
   )
 
-// Whether a word of a record goes in a float register. Apple silicon gives each float of
-// a record of two to four f32 a register of its own, so such a result is refused.
-let c_goes_real : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | e o t part at -> match host_on_mac o with
+// Whether a word of a record goes in a float register. On Apple silicon only the floats of
+// `c_equal_reals` do, and those are no words.
+let c_goes_real : bytes -> bytes -> u32 -> u32 -> bool :=
+  | e o t part -> match host_on_mac o with
     | false -> c_all_real e t part 0
-    | true  -> (
-      let n := c_leaves e t 0;
-      match true with
-        | _ when c_leaves e t type_f64 = n -> true
-        | _ when c_leaves e t type_f32 < n -> false
-        | _ when n = 1 -> true
-        | _            -> 0 < unsupported e missing_type_form at
-    )
+    | true  -> false
 
 // Whether only floats stand in a word of a record, which starts at this offset. Nothing
 // else reaches from one word into another, since the layout of C aligns each field.
@@ -549,8 +550,8 @@ let c_return : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
         let _    := match size with
           | 0 -> unsupported e missing_type_form at
           | _ -> 0;
-        let first := c_goes_real e o given 0 at;
-        let other := c_goes_real e o given 1 at;
+        let first := c_goes_real e o given 0;
+        let other := c_goes_real e o given 1;
         let two   := 8 < size;
         let _     := put (o, row + 8, c_word_tag first);
         let _     := match two with
@@ -565,6 +566,26 @@ let c_return : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
         let m  := c_spread e f given low high 0 at;
         ir_end_return f to m
       )
+  )
+
+// Each float of such a record is a result of its own.
+let c_return_reals :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e o f given target row n at -> (
+    let vs  := load_word f ir_vlist_count_off - n;
+    let m   := c_equal_reals e o given;
+    let tag := c_real_tag e given;
+    let _   := put (o, row + 8, tag);
+    let _   := match m with
+      | 1 -> 0
+      | _ -> (
+        let _ := put (o, row + c_second_tag, tag);
+        put (o, row + c_more_reals, m - 2)
+      );
+    let res := emit_call e f target vs n m at;
+    let to  := ir_vlist_start f;
+    let _   := ir_vlist_push_seq e f res m at;
+    ir_end_return f to m
   )
 
 let c_word_tag : bool -> u32 :=

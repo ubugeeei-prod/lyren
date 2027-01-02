@@ -138,7 +138,7 @@ imp @name = origin (args) → results choose condition !reach !stack(bytes)
 | `@name` | A name as that of a function |
 | `origin` | Where the code is, see below |
 | `args` | Input types at the boundary |
-| `results` | Result types at the boundary. At most one result besides `own` and `state`, or two for a [record of C](#31-types-at-the-boundary) |
+| `results` | Result types at the boundary. At most one result besides `own` and `state`, or two to four for a [record of C](#31-types-at-the-boundary) |
 | `choose` | Only with two outcomes: `zero`, `not_zero` or `not_negative` (step F2) |
 | `!reach` | `!args`: of the memory it touches only the ranges in `args`, and it calls no export. `!memory`: it may use all of the flat memory, also after the call, and it calls no export. `!all`: anything |
 | `!stack` | Optional, from 1 to 2147483647, only for a symbol of C, also in a framework or library: the code and all that it calls take at most so many bytes of the stack on which it runs |
@@ -181,6 +181,9 @@ one import takes the range, the other one an `i64` of 0.
   `f32` or `f64`. They are the words of a record that the convention gives in two registers,
   and each one is in the next free register for its type. A target without such a
   convention refuses the import.
+- It can have three or four such results, which stand first too, if all are `f32` or all
+  are `f64`. They are a record of so many floats, and AAPCS64 gives each float of it in a
+  register of its own. Any other target refuses the import.
 - `flat` and `hid` are no results. A pointer or handle that C returns is an `i64`.
   Coda can keep it and pass it back, and it can do no more with it.
 - C may keep the address of a range until the instance ends, if the reach is `!memory` or
@@ -425,7 +428,7 @@ The first code is the one for a text, and the second one the one for a module.
 | An export that names an import | T13 | D10 |
 | `&@f` of an import | G10 | G10 |
 | `⇒` to an import | G6 | G6 |
-| More than one result besides `own` and `state`, except the two words of a record of C | T13 | D10 |
+| More than one result besides `own` and `state`, except the words or floats of a record of C | T13 | D10 |
 | A length that names no input, has a factor of 0, or names an input other than `i32`, `i64`, `hid` or `hid(i64)` | T13 | D10 |
 | A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64` | T13 | D10 |
 | A service with other types than its own | T13 | D10 |
@@ -465,7 +468,7 @@ The interpreter runs an import by a model that the request names. Without one th
 | Calling a function pointer received from C | [Export addresses](#32-exports-with-a-signature) cover the other direction. A word cannot be called as a Coda `fn` |
 | Pointers to flat memory inside of a structure, such as `iovec` | A form that gives the address for the machine would make a value depend on the image. Suggested: calls without such structures, `pwrite` for `writev` |
 | Read-only data | Wanted for boards, which keep it in flash |
-| Records by value in a C signature | An import lists the words of one, and [two results](#31-types-at-the-boundary) for up to 16 bytes. Open: larger results on AAPCS64, whose address goes in `x8`, and all records in exports. See [gaps](overview.md#10-what-is-missing-for-all-of-lyren) |
+| Records by value in a C signature | An import lists the words of one, and [two results](#31-types-at-the-boundary) for up to 16 bytes, or a result for each of up to four equal floats on AAPCS64. Open: other results above 16 bytes there, whose address goes in `x8`, and all records in exports. See [gaps](overview.md#10-what-is-missing-for-all-of-lyren) |
 | Stack consumed inside foreign code | The host vouches for the C stack bound. [Entry depth](#32-exports-with-a-signature) is checked separately |
 | Threads of Wasm | [Wasm](wasm.md#12-open-points) names no standard way to start one |
 

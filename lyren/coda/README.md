@@ -78,11 +78,11 @@ let main :=
 On Linux x86-64 use `x86_64-linux-none` and `sysv64` ([numbers.lyr](../../tests/elaboration/foreign/numbers.lyr), run via `lyr exec --native tests/elaboration/foreign/numbers.lyr`). macOS links system libraries automatically; Linux objects with C symbols need `cc -no-pie` and C startup files (missing symbols fail at link time; programs without C imports stay standalone ELF). [c_imports.lyr](c_imports.lyr) preserves narrow-integer signedness at the [boundary](../../coda/system/README.md#functions-of-c), takes `f32` and `f64` but no fast type, up to 128 inputs and 128 reachable imports. These imports assume (unchecked) no callbacks and `<= 32 KiB` C stack; mark external effects `unsafe`. Unused declarations need no matching arm; calls require the build environment and cannot be reached by remade values. Unsupported in evaluator, generator, separate objects, and Wasm.
 
 [c_records.lyr](c_records.lyr) takes records with `layout c` by value, with
-numbers only. A result of two words is a [second result](../../coda/graph/imports.md#records-of-c)
-of the import, and C writes a larger one to a place in the frame. See [what each convention does](hosts.md#records-by-value) with one.
+numbers only. A result of two words gives the import [two results](../../coda/graph/imports.md#records-of-c), and C writes a larger one to a place in the frame. See [what each convention does](hosts.md#records-by-value) with one.
 Apple silicon takes [up to four floats of one type](../../tests/compiler/coda/linked/float_records.lyr)
 in registers and [other large records](../../tests/compiler/coda/linked/copied_records.lyr)
-as copies. Results above 16 bytes or of two to four `f32` are refused there.
+as copies. It gives [such floats](../../tests/compiler/coda/linked/float_results.lyr) in
+registers too, and any other result above 16 bytes is refused there.
 A `ptr` or `ptr_mut` input to a number or such a record gives C the address of the place
 and lets it touch the value there. A pointer that C returns is refused.
 

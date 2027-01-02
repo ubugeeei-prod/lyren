@@ -147,7 +147,8 @@ silicon a record that goes in registers has to find all of them, or it is refuse
 stack there has no room of eight bytes for each input. The address of a copy can go on the
 stack. C may write into its copy, so each call makes one.
 [c_programs.txt](../../tests/compiler/coda/next/c_programs.txt) for Linux and
-[float_records.lyr](../../tests/compiler/coda/linked/float_records.lyr) and
+[float_records.lyr](../../tests/compiler/coda/linked/float_records.lyr),
+[float_results.lyr](../../tests/compiler/coda/linked/float_results.lyr) and
 [copied_records.lyr](../../tests/compiler/coda/linked/copied_records.lyr) for Apple silicon
 run against functions that a C compiler made.
 
@@ -156,7 +157,7 @@ run against functions that a C compiler made.
 | At most 8 bytes | One word |
 | 9 to 16 bytes | [Two results](../../coda/graph/imports.md#records-of-c) of the import, *built* |
 | Larger than 16 bytes, System V | The address of the place as the first input, a range, *built* |
-| Up to four floats of one type on AAPCS64 | Each float in a register of its own. One float and two `f64` are *built*, the others are refused |
+| Up to four floats of one type on AAPCS64 | [A result](../../coda/graph/imports.md#records-of-c) of the import for each, *built* for Apple silicon |
 | Other larger ones on AAPCS64 | Refused: their address goes in a register that no import reaches. A function of C with an output address helps |
 
 ### Exports

@@ -61,7 +61,8 @@ A bounds trap changes no byte. This grants no cross-thread atomicity.
 
 An optional nonempty imports list declares unique function names in the
 ordinary function namespace. Its parts in order are name, origin, inputs,
-results, reach and an optional stack. Use exact boundary types and at most one scalar result.
+results, reach and an optional stack. Use exact boundary types and at most one scalar result,
+or for a symbol of C the [parts of one record](host.md#31-types-at-the-boundary).
 Resolve all imports before starting. Bind `linux n` to the selected
 Linux syscall ABI with up to six integer inputs and a signed i64 result,
 `c "symbol"` to a declared target C symbol, `wasm "module" "name"` to a
