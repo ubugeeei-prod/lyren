@@ -460,8 +460,8 @@ lyren/compiler/dependent/matches.md, bring lsp_render from 656611 to 728443 byte
 above 648 KiB, and specialize from 668934 to 739294, 59358 above 664 KiB, on x86-64
 Linux. Both hold the checker. The new limits leave them 8 and 14 KiB.
 Reading the header and the symbols of an object, linking the objects of libraries and
-the errors for them, see lyren/build/objects.md, bring lyr from 1129294 to 1200037 bytes
-on x86-64 Linux, 28581 above 1144 KiB. The new limit leaves 12379 bytes. A Mac built
+the errors for them, see lyren/build/objects.md, bring lyr from 1137615 to 1210318 bytes
+on x86-64 Linux, 38862 above 1144 KiB. The new limit leaves 10290 bytes. A Mac built
 both programs for Linux and did not run them.
 On x86-64 Linux the direct WASI filter coda_command includes DNS retries and
 cancellation of task groups. At 1305120 bytes it exceeds the 1232 KiB budget of
