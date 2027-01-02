@@ -59,7 +59,7 @@ let given_words : bytes -> bytes -> u32 -> u32 -> u32 :=
     match node_kind b node with
       | _ when steps = 0 -> 1
       | 1 -> (
-        let local := bound_words g b node (node - 20) (steps - 1);
+        let local := bound_words g b node (prior_node node) (steps - 1);
         match local with
           | 0 -> declared_words g b node (steps - 1)
           | _ -> larger 1 local
@@ -127,14 +127,14 @@ let visible_local : bytes -> u32 -> u32 -> (u32, u32) :=
     | _ when node < syntax_node_base             -> (0, 0)
     | _ when node_kind b node = tree_declaration -> (0, 0)
     | _ when opposite (same_name_node b name node) ->
-      visible_local b name (node - 20)
-    | _ -> match pattern_around b node (node + 20) with
+      visible_local b name (prior_node node)
+    | _ -> match pattern_around b node (next_node node) with
       // An input that the parse filter made stands behind its row and has its type below
       // it. Nothing else is spelled like it, so each use sees it.
       | 0 when 0 < input_type b node -> (node, 0)
-      | 0 -> visible_local b name (node - 20)
-      | patterns -> match visible_owner b name patterns (patterns + 20) with
-        | 0     -> visible_local b name (node - 20)
+      | 0 -> visible_local b name (prior_node node)
+      | patterns -> match visible_owner b name patterns (next_node patterns) with
+        | 0     -> visible_local b name (prior_node node)
         | owner -> (node, owner)
 
 let bound_words : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -179,7 +179,7 @@ let tuple_value_words : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
     match node_kind b value = tree_tuple with
       | true  -> beside_words g b node left (first_child b value) steps
       | false -> (
-        let before := before_pattern b (node_start b pattern) (pattern - 20);
+        let before := before_pattern b (node_start b pattern) (prior_node pattern);
         let ty     := expression_type g b after before steps;
         match typed_inside g b inner ty node steps with
           | 0    -> named_tuple_words g b node left value before steps
@@ -237,7 +237,7 @@ let named_tuple : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     )
 
 let binding_tuple : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | g b node patterns steps -> match true with
+  | g b node patterns steps -> match node with
     | _ when opposite (unwrapped b (first_child b patterns) = node) -> 0
     | _ -> (
       let after := next_sibling b patterns;
@@ -248,7 +248,7 @@ let binding_tuple : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       match node_kind b value with
         | 9 -> value
         | 1 -> named_tuple g b value
-          (before_pattern b (node_start b patterns) (patterns - 20)) (steps - 1)
+          (before_pattern b (node_start b patterns) (prior_node patterns)) (steps - 1)
         | _ -> 0
     )
 
@@ -269,7 +269,7 @@ let before_pattern : bytes -> u32 -> u32 -> u32 :=
   | b start node -> match node with
     | _ when node < syntax_node_base   -> 0
     | _ when node_start b node < start -> node
-    | _                                -> before_pattern b start (node - 20)
+    | _                                -> before_pattern b start (prior_node node)
 
 // A product returned by a named function can tell a binding the widths
 // of its components. A prefix still gives a function, and extra inputs
@@ -313,10 +313,10 @@ let part_around : bytes -> u32 -> u32 -> u32 :=
 
 // The binding or clause has its patterns as its first child.
 let visible_owner : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b name patterns node -> match true with
-    | _ when load_word b 20 < node + 1 -> 0
+  | b name patterns node -> match node with
+    | _ when load_word b node_cursor < node + 1 -> 0
     | _ when opposite (first_child b node = patterns) ->
-      visible_owner b name patterns (node + 20)
+      visible_owner b name patterns (next_node node)
     | _ when node_kind b node = tree_binding ->
       match visible_after b name (next_sibling b node) with
         | true  -> node
@@ -330,18 +330,19 @@ let visible_owner : bytes -> u32 -> u32 -> u32 -> u32 :=
 // The patterns that a name stands in, or zero. The next node that starts no later than
 // the name holds it. A field label is separate from its binder.
 let pattern_around : bytes -> u32 -> u32 -> u32 :=
-  | b name node -> match true with
-    | _ when load_word b 20 < node + 1             -> 0
-    | _ when node_start b name < node_start b node -> pattern_around b name (node + 20)
+  | b name node -> match node with
+    | _ when load_word b node_cursor < node + 1    -> 0
+    | _ when node_start b name < node_start b node ->
+      pattern_around b name (next_node node)
     | _ -> match node_kind b node with
       | 14 -> node
-      | 7  -> pattern_around b name (node + 20)
-      | 8  -> pattern_around b name (node + 20)
-      | 9  -> pattern_around b name (node + 20)
-      | 11 -> pattern_around b name (node + 20)
+      | 7  -> pattern_around b name (next_node node)
+      | 8  -> pattern_around b name (next_node node)
+      | 9  -> pattern_around b name (next_node node)
+      | 11 -> pattern_around b name (next_node node)
       | 25 when node_detail b node = 1 -> match first_child b node = name with
         | true  -> 0
-        | false -> pattern_around b name (node + 20)
+        | false -> pattern_around b name (next_node node)
       | _                              -> 0
 
 let last_child : bytes -> u32 -> u32 :=

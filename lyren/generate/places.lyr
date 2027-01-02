@@ -13,12 +13,8 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
-// Offsets of the first free node and the root in the syntax image.
-let node_cursor      := 20
-
+// The root of the syntax image.
 let root_offset      := 52
-
-let node_stride      := 20
 
 let type_spread_base := 285212672
 
@@ -54,7 +50,7 @@ let is_storage : u32 -> bool :=
 // What reads it has a loan, see loan_of. A box or a sum in a slot, a vec and a cell
 // have one record for what names them, and the code is that of the loan.
 let place_of_type : u32 -> u32 :=
-  | ty -> match true with
+  | ty -> match ty with
     | _ when shows_product ty -> place_of_type (ty - lent_mark + owner_mark)
     | _ when is_loan ty       -> place_of_type (lent_inside ty)
     | _ when in_line ty  -> (
@@ -75,7 +71,7 @@ let held_in : u32 -> u32 :=
     let code := place - type_spread_base;
     let row  := code / type_spread_row;
     let rest := code % type_spread_row;
-    match true with
+    match place with
       | _ when opposite (is_spread place) -> place - type_place_base
       | _ when row = 8  -> loan_of rest
       | _ when row = 9  -> loan_of (type_cell_base + rest)
@@ -184,19 +180,19 @@ let finds_word : bytes -> u32 -> u32 -> u32 -> bool :=
         match code with
           | _ when code = word     -> true
           | _ when code = word_mem -> true
-          | _                      -> finds_word b word (node + node_stride) limit
+          | _                      -> finds_word b word (next_node node) limit
       )
-      | 25 -> match true with
+      | 25 -> match node with
         | _ when writes_local b node -> true
         | _ when writes_field b node -> true
-        | _                          -> finds_word b word (node + node_stride) limit
+        | _                          -> finds_word b word (next_node node) limit
       | 7  -> match hands_field b node with
         | true  -> true
-        | false -> finds_word b word (node + node_stride) limit
+        | false -> finds_word b word (next_node node) limit
       | k when k = tree_select -> match asks_address b node with
         | true  -> true
-        | false -> finds_word b word (node + node_stride) limit
-      | _                      -> finds_word b word (node + node_stride) limit
+        | false -> finds_word b word (next_node node) limit
+      | _                      -> finds_word b word (next_node node) limit
 
 // Whether a path names an operation on the address of a pointer.
 let asks_address : bytes -> u32 -> bool :=
@@ -212,10 +208,10 @@ let scans_addresses : bytes -> u32 -> bool :=
   | b node -> match node < load_word b node_cursor with
     | false -> false
     | true  -> match node_kind b node = tree_select with
-      | false -> scans_addresses b (node + node_stride)
+      | false -> scans_addresses b (next_node node)
       | true  -> match asks_address b node with
         | true  -> true
-        | false -> scans_addresses b (node + node_stride)
+        | false -> scans_addresses b (next_node node)
 
 // Whether a node is f p.xs where that input of f is a mut one, so that an input p needs
 // a place for the same reason.
@@ -312,8 +308,8 @@ let nodes_at : bytes -> u32 -> u32 :=
 let node_before : bytes -> u32 -> u32 :=
   | b node -> (
     let root   := load_word b root_offset;
-    let before := node - node_stride;
-    let added  := load_word b node_cursor - node_stride;
+    let before := prior_node node;
+    let added  := prior_node (load_word b node_cursor);
     match root with
       | _ when root < before             -> before
       | _ when before = root             -> 0
