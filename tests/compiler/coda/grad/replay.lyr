@@ -27,7 +27,8 @@ let env.std.(
   fs,
   host.(
     argument, command, exit, failure, in_directory, print, program, reason, success,
-    with_argument, with_environment, with_input, with_input_from, with_output_to,
+    with_argument, with_environment, with_error_taken, with_input, with_input_from,
+    with_output_to,
   ),
   process, text,
 )
@@ -85,8 +86,7 @@ let rows_from :
       | n -> rows_from table later passed (failed + n) at
 
 let row_of :
-  str -> str -> ref places ->
-    u32 / async, process, fs.read, io, diverge, alloc, fail oom :=
+  str -> str -> ref places -> u32 / async, process, fs.read, io, alloc, fail oom :=
   | table row at -> match table with
     | "values"   -> (
       let (name, rest) := field row;
@@ -143,7 +143,7 @@ let begun :
       let tool := "${at.coda}/coda_dis";
       let from := "${at.scratch}/out.cw";
       let to   := "${at.scratch}/out.0";
-      wrote (joined_streams tool) from to
+      wrote tool from to
     )
 
 let all_stages :
@@ -170,7 +170,7 @@ let stage :
     let tool := "${at.grad}/grad_${name}";
     let from := "${at.scratch}/out.${n}";
     let to   := "${at.scratch}/out.${n + 1}";
-    wrote (joined_streams tool) from to
+    wrote tool from to
   )
 
 let verified :
@@ -190,7 +190,7 @@ let checked :
         let tool := "${at.coda}/verify";
         let from := "${at.scratch}/out.cw";
         let to   := "${at.scratch}/verified";
-        wrote (joined_streams tool) from to
+        wrote tool from to
       )
   )
 
@@ -200,7 +200,7 @@ let assembled :
   | text at -> (
     let tool := "${at.coda}/coda_asm";
     let to   := "${at.scratch}/out.cw";
-    wrote (joined_streams tool) text to
+    wrote tool text to
   )
 
 // The request stands in front of the module, which is no text.
@@ -209,7 +209,8 @@ let answered : str -> ref places -> string / async, process, alloc, fail oom :=
     let request := "${at.scratch}/request";
     match process.run (joined_request asked request at) with
       | err cause -> reason cause
-      | ok _      -> evaluated request at
+      | ok 0      -> evaluated request at
+      | ok status -> "joining request exited ${status}"
   )
 
 let joined_request : str -> ref string -> ref places -> command / alloc, fail oom :=
@@ -226,10 +227,23 @@ let joined_request : str -> ref string -> ref places -> command / alloc, fail oo
 
 let evaluated : ref string -> ref places -> string / async, process, alloc, fail oom :=
   | request at -> (
-    let run := program "${at.coda}/evaluate" |> with_input_from request;
+    let tool := "${at.coda}/evaluate";
+    let run  :=
+      program tool
+        |> with_input_from request
+        |> with_error_taken;
     match process.output run with
       | err cause -> reason cause
-      | ok ended  -> "${text.trim (string.view ended.text)}"
+      | ok ended  -> (
+        let answer := text.trim (string.view ended.text);
+        let error  := text.trim (string.view ended.error);
+        match (ended.status, answer, error) with
+          | (0,    "",   "")  -> "evaluate returned no answer"
+          | (0,    text, "")  -> "${text}"
+          | (code, "",   "")  -> "evaluate exited ${code}"
+          | (code, why,  "")  -> "evaluate exited ${code}: ${why}"
+          | (code, _,    why) -> "evaluate exited ${code}: ${why}"
+      )
   )
 
 // A program whose errors go where its output goes, which the library has no word for.
@@ -242,19 +256,21 @@ let joined_streams : ref string -> command / alloc, fail oom :=
 
 // Run a tool from one file into another. Give what it wrote if it did not end with 0.
 let wrote :
-  command -> ref string -> ref string ->
+  ref string -> ref string -> ref string ->
     option string / async, process, fs.read, alloc, fail oom :=
   | tool from to -> (
     let start :=
-      tool
+      joined_streams tool
         |> with_input_from from
         |> with_output_to to;
     match process.run start with
       | err cause -> some (reason cause)
       | ok 0      -> none
-      | ok _ -> match fs.read_to_string to with
+      | ok status -> match fs.read_to_string to with
         | err cause -> some (reason cause)
-        | ok why    -> some "${text.trim (string.view why)}"
+        | ok why    -> match text.trim (string.view why) with
+          | ""   -> some "${tool} exited ${status}"
+          | said -> some "${said}"
   )
 
 // The last line of lyr run. Some refusals name the file as the command does, so it runs in

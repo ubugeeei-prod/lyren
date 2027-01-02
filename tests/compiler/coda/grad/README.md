@@ -17,6 +17,10 @@ builds what they need and runs them, as a step of [CI](../../../../.x/ci/README.
 | [refused.txt](refused.txt) | `MODULE \| REASON` | What the stage says that refuses the module |
 | [programs.txt](programs.txt) | `PROGRAM \| ANSWER` | The last line of `lyr run` for the unit in programs/, also if it refuses |
 
+A value needs a complete request and an evaluator that exits successfully.
+If a tool stops without a diagnostic, the replay reports its name and exit
+status. A refusal still has to match the diagnostic in the table.
+
 Four programs are the [examples](../../../../lyren/examples/gradients/README.md). Their
 answers are what the programs find, and two of them compare the derivatives themselves.
 Every other answer is a whole number worked out on paper, so an export turns the numbers
