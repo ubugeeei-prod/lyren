@@ -185,8 +185,9 @@ value ()
 The functions have the names of those above and take the steps first: `first steps text x`,
 `next steps at text x`, `after steps hit text x`, `whole steps text x`, `occurs steps text
 x`, and `fold`, `split` and `replace`, whose searches share the steps. `groups x` gives the
-groups of the last match, and nothing is searched again for them. On the forms that both
-engines take they find the same matches and groups.
+groups of the last match, and nothing is searched again for them. Read this table with
+`group` or `offset`. The saved positions of abandoned alternatives are private to the
+engine. On the forms that both engines take they find the same matches and groups.
 
 A step is one of the expression, or a byte that a reference compares. A search keeps what it
 has to come back to, which is sixteen bytes for a step at most and as a rule far less. These
