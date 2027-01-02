@@ -64,8 +64,8 @@ generator.
 **Shrinking values or choices.** QuickCheck has a shrink function per type,
 Hedgehog a tree of smaller values, Hypothesis and falsify shrink the random
 choices. *Recommendation: choices.* It needs no code per type and keeps the
-invariants of a generator, also when one choice depends on another. The full dialect
-[does it so](sample.md).
+invariants of a generator, also when one choice depends on another.
+The [sampling library](sample.md) shrinks the sequence of choices.
 
 **Proof steps as functions, syntax or tactics.** Agda chains use mixfix
 operators, other systems tactics. *Recommendation: `start` and `to` in a

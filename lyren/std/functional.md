@@ -1,6 +1,16 @@
 # Functional library
 
-Design for the functional standard library (algebra with laws, folds, optics, streams, parsers, property tests, equational proofs): [six ideas](#six-ideas), [modules and order of work](#modules-and-order-of-work), [how laws pay off](#how-laws-pay-off), [choices](functional_choices.md) ([questions for the owner](functional_choices.md#questions-for-the-owner)), and [inventory](functional_index.md). Examples are **Checked** (`lyr check --dependent` accepts them; [algebra](algebra/README.md#operations-with-laws), [paths](proof/README.md#proofs-about-paths)) or **Target** (`lyr fmt`-formatted plan notation not yet fully accepted by the full-dialect checker).
+The [six ideas](#six-ideas) behind the library guide the
+[order of work](#modules-and-order-of-work). See [how laws pay off](#how-laws-pay-off),
+the [design choices](functional_choices.md),
+[questions for the owner](functional_choices.md#questions-for-the-owner)
+and [inventory](functional_index.md).
+
+**Checked** examples use `lyr check --dependent`, as in the
+[algebra](algebra/README.md#operations-with-laws) and
+[path](proof/README.md#proofs-about-paths) libraries. **Target** examples
+describe the planned notation. Formatting them does not establish that
+the checker accepts them.
 
 ## Six ideas
 
@@ -310,7 +320,7 @@ let proven : ∀ (xs : list u8) -> reversed_twice xs := reverse_reverse
 ```
 
 - Claims are propositions decided per sample with [`decide`](../.x/spec/09-types.md#propositions-and-equality). `broken` returns the smallest failing sample and a refutation proof; `held 100` is not a proof and cannot convert into one. A formal proof replaces the test without changing the claim.
-- The full dialect provides [sampling without propositions](sample.md): `draw` is an effect operation, `missed` marks failure, and `each` shrinks to the smallest failing choice row.
+- The [sampling library](sample.md) works without propositions. `draw` is an effect operation, `missed` marks failure, and `each` shrinks to the smallest failing choice row.
 
 ## Streams
 
@@ -354,7 +364,7 @@ Eliminating a `bag` requires respecting `swap` (`gather` requires `commutative m
 ## Modules and order of work
 
 *Step* refers to the [stdlib plan](surface.md#order-of-work). *Needs* uses [plan feature names](surface.md#missing-language-features) plus four functional-library features:
-- `proofs`: full-dialect checker accepts paths, recursive proofs, and proof fields in records.
+- `proofs` requires the ordinary checker to accept paths, recursive proofs and proof fields in records.
 - `effects`: declared types can bind effect variables (`∀ {e : effect} ->`; signatures already support letter variables like `(a -> b / e) -> option a -> option b / e`).
 - `eta`: function and pair eta conversion (needed for function composition to be a checked monoid; the dependent checker already has [function](../.x/spec/12-kernel.md#eta-for-functions) and [pair](../.x/spec/12-kernel.md#dependent-pairs) eta).
 - `quotients`: kernel support for higher inductive types such as `bag`.
@@ -362,14 +372,14 @@ Eliminating a `bag` requires respecting `swap` (`gather` requires `commutative m
 | Module | Contents | Needs | Step | Today |
 | --- | --- | --- | --- | --- |
 | `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Dependent-checker library](proof/README.md#proofs-about-paths) |
-| `algebra` | laws, `semigroup`, `monoid`, `group`, corollaries | `dictionaries`, `proofs` | 6 | [Dependent-checker library](algebra/README.md#operations-with-laws) (no `group`); [full-dialect monoids](algebra.md) without proofs |
-| `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | [Full-dialect orders](modules.md#orders) as functions without proofs |
+| `algebra` | laws, `semigroup`, `monoid`, `group`, corollaries | `dictionaries`, `proofs` | 6 | [Dependent-checker library](algebra/README.md#operations-with-laws) (no `group`); [executable monoids](algebra.md) without proofs |
+| `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | [Orders](modules.md#orders) as functions without proofs |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
 | `focus` | `focus`, `lens` | `effects`, `closures` | 6 | None |
-| `container` | `container`, `both`, `via`, `map` laws | `effects`, `dictionaries`, `proofs` | 6 | [Full-dialect functions](modules.md#containers) taking `map` |
+| `container` | `container`, `both`, `via`, `map` laws | `effects`, `dictionaries`, `proofs` | 6 | [Functions](modules.md#containers) taking `map` |
 | `iter` | sources, stages, sinks | see [plan](surface.md#collections-iteration-and-sorting) | 6 | [S0 word traversals](../bootstrap/traversal/README.md) |
 | `parser` | `parser`, tokens, `many`, `chain`, `within` | `failure`, `views`, `closures` | 8 | None |
-| `testing.sample` | `sample`, `check`, `outcome` | `proofs` (for refutation) | 9 | [Full-dialect draws and shrinking](sample.md) without proof |
+| `testing.sample` | `sample`, `check`, `outcome` | `proofs` (for refutation) | 9 | [Draws and shrinking](sample.md) without proof |
 | `text.layout` | width-fitting documents joined by a monoid | `storage`, `dictionaries` | 9 | Tool: [formatter](../fmt/README.md) |
 | derived `fold`, field focus | generated from type descriptions | `comptime` | 16 | None |
 | `bag` | `bag`, finite sets, relation quotients | `quotients`, `proofs` | > 17 | None |
@@ -377,7 +387,7 @@ Eliminating a `bag` requires respecting `swap` (`gather` requires `commutative m
 **Status on 2026-12-25:**
 - **Checked:** Laws, structures as dependent pairs, and equational proofs for any type/level. Laws about declared sums have proofs by [induction](../compiler/dependent/sums.md) (`map_fuses` holds for `list` with `elim`-defined `map`; the fragment lacks recursive functions and induction over built-in `nat`).
 - **Read, not checked:** Termination rules accept `map` and `gather` as written; the full checker reads [pattern clauses](../elaborate/declarations.md) and stops at types (`unsupported effects` on `map` without `alloc`/`fail`; `unsupported type` on `monoid`).
-- **Run:** Dependent-checker programs can use structures because pairs [reduce away](../compiler/dependent/pairs.md). In the full dialect, unbundled `gather` (separate `empty` and `combine` inputs) and `u32` `value` run in both evaluator and native code; `nat` `value` and `map` with `/ alloc, fail` run in the evaluator.
+- **Run:** Dependent-checker programs can use structures because pairs [reduce away](../compiler/dependent/pairs.md). In Lyren programs, unbundled `gather` (separate `empty` and `combine` inputs) and `u32` `value` run in both evaluator and native code; `nat` `value` and `map` with `/ alloc, fail` run in the evaluator.
 - **Containers:** The full checker and evaluator accept `{f : type -> type}` and `{a b : type} -> (a -> b) -> f a -> f b / e`, enabling [`env.std.container`](modules.md#containers) (`keeps`, `fuses`). Records like `container f` and effect binders (`{e : effect}`) still report `unsupported type`, blocking `focus`.
 
 ## How laws pay off

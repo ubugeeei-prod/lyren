@@ -1,6 +1,6 @@
 # Base32 and Base32hex
 
-[Full dialect library](modules.md) · [Implementation](encoding/base32.lyr)
+[Standard library modules](modules.md) · [Implementation](encoding/base32.lyr)
 
 `env.std.encoding.base32` writes five bytes as eight ASCII signs. Choose
 an alphabet and a padding rule for the entire field.

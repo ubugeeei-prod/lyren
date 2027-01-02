@@ -2,40 +2,36 @@
 
 [`signal`](signal.lyr) tracks which effects read which sources.
 [`resource`](resource.lyr) decides whether a response may replace the
-current value. Both modules use the [full dialect](.config.lyr). The
+current value. Both are [Lyren libraries](.config.lyr). The
 [web runtime](../web/runtime.lyr) handles allocation and byte streams.
 A native client can import the same modules.
 
 ## Host API
 
-This S0 caller owns the graph. Allocate one zeroed buffer per client and
-retain it across batches. The module writer checks its size when entering
-the full dialect's `mut (slice u8 graph_size)` functions.
+A response belongs to the generation that requested it. Start at generation
+2 and compare a late reply with the one for the current ticket.
 
-```lyren s0
-let env.core.bool.(bool, true)
-let env.core.num.(u32)
-let env.s0.mem.(alloc)
+```lyren
+let env.core.bool.(true)
 let env.std.reactive.resource
-let env.std.reactive.signal
 
-let refresh :=
-  | () : bool -> (
-    let graph := alloc signal.graph_size;
-    let _     := signal.watch graph 3 5;
-    let _     := signal.change graph 5;
-    signal.take graph 3
-  )
-
-let complete : u32 -> (u32, bool) :=
-  | ticket -> (
-    let (phase, generation) := resource.begin 2;
-    resource.settle phase generation ticket true
+let main :=
+  | () -> (
+    let (phase, ticket) := resource.begin 2;
+    let stale := resource.settle phase ticket (ticket - 1) true;
+    let current := resource.settle phase ticket ticket true;
+    (stale, current)
   )
 ```
 
-`refresh ()` returns true. `complete 3` returns `(ready, true)` and
-`complete 2` returns `(pending, false)`.
+This returns `((1, false), (2, true))`. The late reply leaves the request
+pending. The current reply makes it ready and permits the payload update.
+
+For signals, the [S0 host](../web/client_spec.lyr) owns the graph. Allocate
+one zeroed buffer per client and retain it across batches. The module
+writer checks its size on entry to a function taking
+`mut (slice u8 graph_size)`. Run `lyr test //std/web:client_spec` to check
+subscriptions, queued changes and stale replies together.
 
 - `watch graph effect source` records a read. Call `forget graph effect`
   before recording a new read set or disposing the effect.

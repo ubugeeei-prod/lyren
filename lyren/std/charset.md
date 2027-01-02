@@ -1,6 +1,6 @@
 # Character encodings
 
-[Full dialect library](modules.md)
+[Standard library modules](modules.md)
 
 Use [`env.std.encoding.charset`](encoding/charset.lyr) to convert a complete
 byte field to text or back. `lookup label` returns an optional `kind`,

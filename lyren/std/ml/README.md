@@ -6,9 +6,9 @@ arithmetic and caller-owned tensors. It needs no downloaded models,
 network connection, JavaScript math library or accelerator.
 
 [Signed arithmetic, normalization and activation](rules/thousandths.lyr)
-use the full dialect. Each checked operation returns an option. The
-[S0 adapter](fixed.lyr) stops on a missing result, so an invalid operand
-still stops a tensor operation even if the other operand is zero.
+are [Lyren library operations](rules/.config.lyr). Each checked operation returns
+an option. The [S0 adapter](fixed.lyr) stops on a missing result, so an
+invalid operand still stops a tensor operation even if the other operand is zero.
 
 ## Fit a line
 

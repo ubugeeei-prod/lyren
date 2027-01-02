@@ -4,7 +4,7 @@ The standard module [env.std.num.arithmetic](arithmetic.lyr)
 provides `plus`, `less` and `times`. They compose in a pipeline and report
 overflow with `fail overflow`.
 
-The bootstrap package [`//std/int`](../../bootstrap/int/.config.lyr) provides `division`, `bits` and `digits`.
+The bootstrap package [`//bootstrap/int`](../../bootstrap/int/.config.lyr) provides `division`, `bits` and `digits`.
 See [module names](../../build/packages.md#modules) for how to import them.
 
 ## Integer operations
@@ -61,7 +61,7 @@ width of its input, even when the count exceeds that width.
 
 ## Checked arithmetic
 
-The full-dialect [operations](shifts/operations.lyr) module adapts
+The [operations](shifts/operations.lyr) module adapts
 `checked.add`, `checked.sub` and `checked.mul` to callers that need
 `exact n` or `overflow`. The shifts `checked_shl word count` and
 `checked_shr word count` discard bits beyond the word and give `shifted n`.
@@ -73,21 +73,23 @@ to check the boundary cases.
 
 ## Bits of a word
 
-[bits.lyr](../../bootstrap/int/bits.lyr) has the operations of C's `stdbit.h` and Go's `math/bits`
-that need one word. The full dialect has its [own module](../bits.md)
-of this name. A module imports it and writes `bits.count`.
+In Lyren, [`env.std.num.bits`](../bits.md) selects the operation by the
+width of the word. Save this as `demo.lyr` outside a workspace. Both
+`lyr exec --interpret demo.lyr` and `lyr exec --native demo.lyr` give
+`value 67`. Rotating 32 left by one gives 64 and seven has three set bits.
 
 ```lyren
 let env.core.num.(u32)
-let env.s0.io.(write)
-let env.deps.bootstrap.int.bits
+let env.std.num.bits.(count_ones, rotate_left)
 
-let main : u32 -> u32 :=
-  | _ -> write (bits.rotate_left 1 32 + bits.count 7)
+let main :=
+  | () -> (u32 32 |> rotate_left 1) + (u32 7 |> count_ones)
 ```
 
-This writes C. The word comes last, so `word |> bits.shift_left 3` works
-too.
+The [bootstrap module](../../bootstrap/int/bits.lyr) works on a single
+word. Its [S0 callers](../../bootstrap/int/spec.lyr) use `bits.count`
+for the same count. The word comes last, as in `word |> bits.shift_left 3`.
+The table below describes that module.
 
 | Function | Answer |
 | --- | --- |
@@ -108,14 +110,14 @@ sets, `and a` keeps what both have and `count` gives the size.
 No function fails. `checked_shl` of `operations` is the shift that refuses
 a count of 32 or more.
 
-[Word operations](shifts/shifts.lyr) in the full dialect supply shifts,
+[Word operations](shifts/shifts.lyr) supply shifts,
 rotations, width, leading zeros and both reversals. Width tests the upper
 half at each step, down to two bits. Bit reversal reads each byte in
 reverse and exchanges its position with the opposite byte. A guard
 limits each shift to a count below 32. A rotation takes the count modulo
 32 as a `u5`. Negating it in the same type gives the distance the other way.
 
-The [settling filter](../../elaborate/settle.files) checks a full-dialect
+The [settling filter](../../elaborate/settle.files) checks a Lyren
 module before the writer can lower it. Tono needs only the
 [masks](../../bootstrap/int/masks.lyr) during this step. The filter selects
 [bits.bootstrap.lyr](../../bootstrap/int/bits.bootstrap.lyr) to read those same S0 functions
@@ -123,7 +125,7 @@ without depending on the writer.
 
 ## Numerals
 
-[words/words.lyr](words/words.lyr) (`env.std.num.words`, full dialect) holds
+[words/words.lyr](words/words.lyr) (`env.std.num.words`) holds
 the pure word and byte-slice operations: `places`, `symbol`, `digit_value`,
 `hex_value`, `value`, `read_*`, `parse_*`, `decimal_span` and `decimal_at`.
 [digits.lyr](../../bootstrap/int/digits.lyr) (`env.deps.bootstrap.int.digits`) passes them on and adds the
@@ -180,31 +182,29 @@ the bounds trap of `put` if the text is too short.
 
 ## Integer division
 
-[division.lyr](../../bootstrap/int/division.lyr) implements the
-[division contract](../../.x/spec/16-division.md) for fixed-width integers
-held in a word. `int w` and `uint w` make a format for widths 1 through
-32. A value keeps its two's complement bits in the low `w` bits and zero
-above them. Bind a format once, since making it doubles a weight per bit.
+For signed operands, `div` rounds down and `mod` gives the corresponding
+remainder. The result below is `(-3, 2)` because `-3 * 3 + 2 = -7`.
+The pair `quot` and `rem` uses truncation toward zero.
 
 ```lyren
-let env.core.num.(u32)
-let env.s0.io.(write)
-let env.deps.bootstrap.int.division.(check_divisor, div, int, nonzero, zero_divisor)
+let env.core.(arith.(div, mod), num.(i8))
 
-let main : u32 -> u32 :=
-  | _ -> (
-    let byte := int 8;
-    match check_divisor 3 with
-      | nonzero divisor3 -> write (div byte 249 divisor3)
-      | zero_divisor     -> write 90
+let main :=
+  | () -> (
+    let debt : i8 := -7;
+    (div debt 3, mod debt 3)
   )
 ```
 
-Here 249 is the word of -7, so this writes 253, the word of -3.
-`div` and `mod` round the quotient down, `quot` and `rem` truncate it.
-[Full word arithmetic](words/magnitudes.lyr) checks widths and literals,
+The [bootstrap implementation](../../bootstrap/int/division.lyr) of the
+[division contract](../../.x/spec/16-division.md) represents an integer
+as a word. `int w` and `uint w` select widths from 1 through 32. For
+`int 8`, the input -7 has bits 249 and the quotient -3 has bits 253.
+See the [rounding tests](../../bootstrap/int/spec.lyr) for both pairs.
+
+[Word arithmetic](words/magnitudes.lyr) checks widths and literals,
 splits words into signed magnitudes and returns both pairs together.
-The S0 interface retains the evidence wrapper and traps when Full returns
+The S0 interface retains the evidence wrapper and traps when the module returns
 no result for a width or operand. The minimum divided by
 -1 gives the minimum and remainder zero for both pairs, without a
 trapping division.
@@ -213,7 +213,7 @@ trapping division.
 `nonzero` with a `divisor`. The four operations take that evidence. A
 later read of a changed place needs its own check.
 
-[The full-dialect helper](words/magnitudes.lyr) checks the format bound
+[The helper](words/magnitudes.lyr) checks the format bound
 on the divisor magnitude `y`. The test `y - 1 < limit` admits 1 through
 `limit`, including the largest word when the format permits it. Zero wraps
 to the largest word on subtraction and fails even at that limit. A forged

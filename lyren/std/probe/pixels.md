@@ -31,7 +31,7 @@ to 48 passes at 8 and fails at 7. A separate limit on the number of changed
 pixels can decide whether a screenshot passes.
 
 The S0 loop reads each pixel as one little-endian word. The
-[full-dialect rules](rules/rgba.lyr) check the lengths and tolerance once,
+[Lyren pixel rules](rules/rgba.lyr) check the lengths and tolerance once,
 then compare pairs of words. Passing the words keeps the writable mask
 and both input buffers on the caller's side of the
 [module boundary](../../modules/README.md#the-border).

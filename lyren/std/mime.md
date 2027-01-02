@@ -1,6 +1,6 @@
 # Mail
 
-[Library modules of the full dialect](modules.md)
+[Standard library modules](modules.md)
 
 ## Header fields
 

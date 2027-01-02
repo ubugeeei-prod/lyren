@@ -3,7 +3,7 @@
 Import [env.std.order.cmp](cmp.lyr) to compare two words or two byte slices.
 For generic orders, use [env.std.cmp](../cmp.lyr).
 
-Run `lyr test //std/order:spec` to check the [full-dialect suite](spec/spec.lyr).
+Run `lyr test //std/order:spec` to check the [comparison suite](spec/spec.lyr).
 It uses `bytes` so a zero byte or a byte above 127 is part of the comparison.
 
 | Function | Answer |

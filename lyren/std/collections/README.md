@@ -4,20 +4,20 @@ The S0 package `//std/collections` has one library left, `words`, the
 module `env.std.collections.words`. Its suite is
 `lyr test //std/collections:words_spec`.
 
-Programs of the full dialect take
-[env.std.vec, slice, deque, hash_map, sorted_map and sorted_set](../modules.md)
-instead. The libraries `storage`, `deque`, `ordered` and `hashed` of this
+For a Lyren program, choose a [collection](../modules.md) such as `env.std.vec`,
+`slice`, `deque`, `hash_map`, `sorted_map` or `sorted_set`.
+The libraries `storage`, `deque`, `ordered` and `hashed` of this
 package went in [#4409](https://github.com/lyren-lang/lyren/issues/4409),
 after the tests of those modules took the cases of their suite. The CLI suite
 keeps the fixed storage of `storage` for two programs, as
 [fixed_storage.lyr](../../.x/tests/operations/fixed_storage.lyr).
 
-`words` stays until the tools that import it move to the full dialect:
-[evict.lyr](../../build/evict.lyr) of `lyren/build` and
-[build_model.lyr](../../../tests/build_model.lyr), which are tools in S0, the
-S0 modules [env.std.thread](../thread/README.md) and
-[regex](../regex/README.md), and the
-[programs of the workers](../../../tests/compiler/workers/README.md).
+The S0 callers that still import `collections.words` include
+[the build model](../../../tests/build_model.lyr),
+[the thread module](../thread/thread.lyr) and
+[the worker teams](../../../tests/compiler/workers/teams.lyr).
+The [eviction tool](../../build/evict.lyr) reads numbers with
+[`env.std.num.words`](../num/words/words.lyr), a separate module.
 
 ## Words in order
 
