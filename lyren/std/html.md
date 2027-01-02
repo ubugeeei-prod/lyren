@@ -181,6 +181,14 @@ let steps : u32 -> () / html (), alloc, fail oom :=
 not check. A click finds the first button of that name: what is written on it, or its
 `label`.
 
+The reader accepts single quotes, double quotes and unquoted values.
+Tag and attribute names ignore ASCII case. In text and attribute values,
+`seen` reads `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and decimal or hexadecimal
+[character references](https://html.spec.whatwg.org/multipage/parsing.html#numeric-character-reference-end-state).
+For example, `&#33590;` and `&#x8336;` both stand for `茶`. A number ends at
+the first non-digit and consumes a following semicolon. The reader never
+decodes the result again, so `&#38;lt;` reads as `&lt;`.
+
 [env.std.http](http.md) sends a page to a browser:
 
 ```lyren
@@ -336,9 +344,8 @@ a row of several effects, which could hide the storage.
 - A page that changes in the browser without loading again. That takes another reader of
   the same view, which changes the document.
 - Other events than a click, and fields other than one line of text.
-- `seen` decodes only the five entities that this library writes. It reads
-  tag and attribute names without regard to ASCII case and accepts single
-  quotes, double quotes and unquoted values. It does not build a DOM.
+- `seen` handles the five XML names with semicolons and numeric character
+  references. It does not recognize all HTML names or build a DOM.
 - A check of the fixed texts while a program compiles.
 
 ## What it makes needless
