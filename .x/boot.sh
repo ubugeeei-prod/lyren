@@ -450,15 +450,20 @@ else
     "$w/pack" "$w" "$jobs" "$way" ${previous:+"$previous"}
     rm "$w/filter"
 fi
-rm -r "$w/slow"
 # A driver locks this file while it runs, and so its install stays.
 : > "$w/workspace-tools/lock"
 if [[ $host != Darwin-arm64 ]]; then
     step 'Building tool_sizes'
     # Require direct compilation, even on a boot that used the fallback linker.
-    "$w/lyr" build --frame-room 256 "$w/tool_sizes.lyr" --out "$w/tool_sizes"
+    # The driver caches in the current directory. Discard that cache with
+    # the other temporary tools instead of filling the caller's workspace.
+    (
+        cd "$w/slow"
+        "$w/lyr" build --frame-room 256 "$w/tool_sizes.lyr" --out "$w/tool_sizes"
+    )
     "$w/tool_sizes" "$w/workspace-tools"
 fi
+rm -r "$w/slow"
 write_digests & digests_job=$!
 step 'Checking lyr tasks'
 "$w/lyr" tasks >/dev/null
