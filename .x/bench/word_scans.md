@@ -43,8 +43,9 @@ has two sites with `cnt.8b` and `addv.8b`.
   run phases B and R separately to check the proofs and countermodels.
 
 For the S0 probes append a tail-recursive loop and the decimal printer of
-[scale.lyr](scale.lyr) to the body of the masks module or the definition of
-`line_feeds`. Use the tools beside `$(cat .work/boot-path)` after `./x boot`.
+[print.lyr](../../lyren/bootstrap/io/print.lyr) to the body of the masks
+module or the definition of `line_feeds`. Use the tools beside
+`$(cat .work/boot-path)` after `./x boot`.
 Compile with `c0_wide`, prefix the image with `F` to omit fuel checks, send
 it through `lift`, then `optimize` with `all` and a newline, and write the
 object with `aarch64_macos`. For Tono use `wide all` and the wide writer

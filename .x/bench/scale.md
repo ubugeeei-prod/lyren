@@ -1,11 +1,12 @@
 # Synthetic invalidation probe
 
-Run [the invalidation probe](workloads/invalidation.lyr) with one decimal size and LF on
+Run [the invalidation probe](scale.lyr) with one decimal size and LF on
 standard input. It accepts 1000, 10000 or 100000, including leading zeros.
-From the workspace root with lyr on PATH, run this command.
+The workspace selects S0 for bootstrap tools. Run the probe from the root
+with the Lyren reader.
 
 ```
-printf '10000\n' | lyr exec .x/bench/workloads/invalidation.lyr
+printf '10000\n' | lyr exec --dialect full .x/bench/scale.lyr
 ```
 
 Expected output
@@ -20,12 +21,11 @@ remaining node i the two inputs are floor(i / 2) and floor((i - 1) / 3).
 Both precede i. Every node reaches zero through its first input.
 
 Each node stores two 16-bit indices and four bytes for local revision,
-cached revision, cached value and a reference value. The full program
+cached revision, cached value and a reference value. The program
 uses two 32-bit words per vector element. The first stores the left
 index in the low half and the right index in the high half. The second
 stores the four bytes in the order above, starting at the low end.
-This matches the [S0 probe](scale.lyr)'s eight bytes per node. The
-largest index stored in an edge is 49999.
+Each node occupies eight bytes. The largest index stored in an edge is 49999.
 
 The incremental pass reads each parent's second word once. A missing
 parent contributes zero for both revision and payload. A cache update
@@ -48,10 +48,13 @@ Every pass also rebuilds all payloads from the dependency formulas
 without consulting the stored edges or cached revisions. The probe
 fails on any payload or count disagreement before printing the summary.
 
-The [resource driver](../resources.lyr) checks the output of both programs
-at all three sizes. It still measures S0 for peak memory and elapsed time.
-That series includes compilation on every invocation. Full Lyren can reuse a
-native executable, so its runs stay outside the timer.
+At each size the [resource driver](../resources.lyr) checks the output
+before measuring peak memory and checks it again with an empty cache.
+Each memory sample and timed invocation starts in a fresh directory under
+`.work`. That keeps compilation in the measurement, as in the S0 series.
+The
+[dashboard](../progress/README.md#performance) keeps the two series
+separate by the Git blob ID of this probe.
 
 To check the input boundaries from the root after boot, run in Bash.
 Missing LF and any byte after LF must fail without a partial summary.
@@ -62,22 +65,25 @@ lyr=$(cat .work/boot-path)
 dir=$(mktemp -d .work/scale.XXXXXXXX)
 for n in 1000 10000 100000; do
   printf 'nodes=%s unchanged=0 leaf=1 shared=%s\n' "$n" "$n" > "$dir/want"
-  printf '00%s\n' "$n" | "$lyr" exec .x/bench/workloads/invalidation.lyr > "$dir/got"
-  cmp "$dir/want" "$dir/got"
-  printf '00%s\n' "$n" | "$lyr" exec --dialect s0 .x/bench/scale.lyr > "$dir/s0"
-  cmp "$dir/s0" "$dir/got"
+  for input in "$n" "00$n"; do
+    printf '%s\n' "$input" | "$lyr" exec --dialect full .x/bench/scale.lyr > "$dir/got"
+    cmp "$dir/want" "$dir/got"
+  done
 done
-for bad in '' '1000' '1000\nx' '1001\n'; do
+for bad in '' '1000' '1000\nx' '1001\n' '1000\r\n' '1000\n\0' '1000000\n'; do
   status=0
-  printf '%b' "$bad" | "$lyr" exec .x/bench/workloads/invalidation.lyr \
+  printf '%b' "$bad" | "$lyr" exec --dialect full .x/bench/scale.lyr \
     > "$dir/got" 2> "$dir/err" || status=$?
   test "$status" = 1
   test ! -s "$dir/got"
-  printf 'lyr: The tool stopped early.\n' | cmp - "$dir/err"
+  printf 'lyr: The program stopped early.\n' | cmp - "$dir/err"
 done
 ```
 
-For a negative control, use a scratch copy of the full program. Replace
+For JSON diagnostics, pass `-- --ai` to the program. A leading `--ai`
+only selects the output of the driver.
+
+For a negative control, use a scratch copy of the program. Replace
 the left index in `construct` with zero, or change the leaf edit from
 2 to 1. With `1000` and LF the first change must fail the independent
 payload check and the second must fail the recomputation count. Both
