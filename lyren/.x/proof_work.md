@@ -60,9 +60,10 @@ uses and leave no work in the program when its use is erased.
 - **A5 · Later.** Extend [specialization](../compiler/dependent/specialize.md)
   beyond its single word entry after imported bodies and their erased uses
   can be replayed together. Compare results with the checked closed unit.
-- **A6 · Later.** Start with [return facts](tests/ownership/evidence/stores.lyr)
-  once the checker distinguishes the old place from the one after a write.
-  A caller must lose a fact invalidated through a loan.
+- **A6 · Done** for [return facts](../elaborate/promises.md) about a number or a
+  state in a lent place, within a module. A caller loses what a call may have
+  written and gets what its function promises. Later: callers without a promise
+  of their own, recursion, records and [other modules](spec/18-interfaces.md#interface-contracts).
 
 ### B. Writing a proof
 

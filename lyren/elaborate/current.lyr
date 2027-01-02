@@ -43,6 +43,11 @@ let tell_stepped : bytes -> bytes -> u32 -> u32 -> u32 :=
       let row := unsettled_row i;
       let ty  := match row_code b row with
         | 17 -> load_word b (row + 8)
+        | 36 -> (
+          let _ := store_word e promises_made 1;
+          let _ := store_word e stepped_made  1;
+          0
+        )
         | _  -> 0;
       let _ := match ty with
         | 0 -> 0
@@ -485,7 +490,8 @@ let reads_integer : bytes -> bytes -> u32 -> bool :=
         let (meaning, _) := place_named b e written;
         match meaning with
           | 0 -> false
-          | _ -> 0 < stepped_in b e (unwrapped b written)
+          | _ when is_followed b e written -> true
+          | _                              -> 0 < stepped_in b e (unwrapped b written)
       )
 
 // Whether a numeral in a pattern stands for a number of such a place behind a loan.
@@ -499,7 +505,7 @@ let lends_integer : bytes -> bytes -> u32 -> bool :=
 // it is a local that is no loan. Such a local is one value for the prover at each use.
 let keeps_value : bytes -> bytes -> u32 -> bool :=
   | b e node -> match stepped_in b e node with
-    | 0 -> true
+    | 0 -> opposite (is_followed b e node)
     | _ -> match node_kind b node = tree_name with
       | false -> false
       | true  -> steady b e (node_address (marked_meaning e node))
@@ -520,8 +526,10 @@ let read_operand : bytes -> bytes -> bytes -> u32 -> u32 :=
       | _ -> match remembered b e place with
         | 0 -> (
           let _    := read_place b e p written;
-          let step := any_refined b e p (stepped_in b e node);
-          let _    := remember b e place step;
+          let step := match stepped_in b e node with
+            | 0  -> any_value b e p
+            | ty -> any_refined b e p ty;
+          let _ := remember b e place step;
           step
         )
         | _ -> remembered b e place
@@ -578,12 +586,15 @@ let ask_following : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 
 // The statement that the second condition of a type makes of two values.
 let state_step : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e p ty old new -> (
-    let clauses := type_effects e (resolve e ty);
-    let inputs  := first_child b (first_child b clauses);
-    let before  := first_child b inputs;
-    let _       := note_input b e p before old;
-    let _       := note_input b e p (next_sibling b before) new;
+  | b e p ty old new ->
+    state_change b e p (type_effects e (resolve e ty)) old new
+
+let state_change : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e p clauses old new -> (
+    let inputs := first_child b (first_child b clauses);
+    let before := first_child b inputs;
+    let _      := note_input b e p before old;
+    let _      := note_input b e p (next_sibling b before) new;
     read_condition b e p (next_sibling b inputs)
   )
 
@@ -597,7 +608,7 @@ let write_step : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
 
 // A write without a row changes no number of such a type, but it may put another guard in
 // the place. So what is known of a place stays only if the write names another one.
-let pass_write : bytes -> bytes -> u32 -> u32 -> u32 :=
+let leave_known : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e place kept -> (
     let named := place_named b e place;
     let (meaning, _) := named;

@@ -1,0 +1,501 @@
+// Where a function that promises something of a place may leave, for returned.lyr. Each
+// exit by a value is a node in the tail of a clause, and each exit by a failure a node
+// that may fail. The reader of the steps has to come by all of them. So this file lists
+// them first, by the tree alone, and it knows each form that may stand in the body. A
+// form that it does not know, as a handler, a loop, a function or a future, may leave
+// in another way or write the place later. Then nothing is listed and nothing is
+// proved.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, slack)
+
+let most_exits      := 32
+
+let most_names      := 8
+
+let exit_by_value   := 1
+
+let exit_by_failure := 2
+
+let exit_row : u32 -> u32 :=
+  | i -> exit_rows + i * 8
+
+// The row from i on of a node that leaves in this way, or zero. A call in the tail may
+// leave in both.
+let find_exit : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e node how i -> match i with
+    | _ when opposite (i < load_word e exit_count)      -> 0
+    | _ when opposite (load_word e (exit_row i) = node) -> find_exit e node how (i + 1)
+    | _ when opposite (load_word e (exit_row i + 4) = how) ->
+      find_exit e node how (i + 1)
+    | _                                                    -> exit_row i
+
+// An exit without a promise of its own needs no row.
+let add_exit : bytes -> u32 -> u32 -> bool :=
+  | e node how -> (
+    let count  := load_word e exit_count;
+    let wanted := match how with
+      | 1 -> load_word e followed_ok
+      | _ -> load_word e followed_err;
+    match wanted with
+      | 0 -> true
+      | _ when count = most_exits -> false
+      | _ -> (
+        let _ := store_word e (exit_row count) node;
+        let _ := store_word e (exit_row count + 4) how;
+        let _ := store_word e exit_count (count + 1);
+        true
+      )
+  )
+
+// List the exits of the clauses from this one on and say whether each form is known.
+let list_exits : bytes -> bytes -> u32 -> bool :=
+  | b e clause -> match clause with
+    | 0 -> true
+    | _ -> (
+      let inputs := first_child b (first_child b clause);
+      let known  := plain_inputs b e inputs (load_word e followed_input);
+      let _      := name_followed b e clause;
+      match clause with
+        | _ when opposite known -> false
+        | _ when opposite (quiet_guard b e clause)              -> false
+        | _ when opposite (list_tail b e (clause_end b clause)) -> false
+        | _ -> list_exits b e (next_sibling b clause)
+    )
+
+// The place has a name in its clause, or the clause tests its number alone. An input in
+// braces is an index or a proof, which the promise does not count.
+let plain_inputs : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e pattern place -> match pattern with
+    | 0 -> place < 1
+    | _ when in_braces b pattern  -> false
+    | _ when opposite (place = 1) ->
+      plain_inputs b e (next_sibling b pattern) (place - min_one place)
+    | _ -> match written_child b (named_input b pattern) with
+      | 0 -> plain_inputs b e (next_sibling b pattern) 0
+      | _ -> false
+
+let min_one : u32 -> u32 :=
+  | n -> match n with
+    | 0 -> 0
+    | _ -> 1
+
+// A guard writes nothing, as the next clause starts from what the place had.
+let quiet_guard : bytes -> bytes -> u32 -> bool :=
+  | b e clause -> match clause_guard b clause with
+    | 0     -> true
+    | guard -> runs_nothing b e (first_child b guard)
+
+// Whether an expression only reads names and numbers, so it writes nothing and ends.
+let runs_nothing : bytes -> bytes -> u32 -> bool :=
+  | b e written -> (
+    let node := unwrapped b written;
+    match node_kind b node with
+      | _ when slack () < reading_calls -> false
+      | 1  -> true
+      | 2  -> true
+      | 6  -> match raises b e node with
+        | true  -> false
+        | false -> parts_run_nothing b e (first_child b node)
+      | 8  -> unit_group b node
+      | 26 -> runs_nothing b e (first_child b node)
+      | 27 -> runs_nothing b e (first_child b node)
+      | _  -> false
+  )
+
+let parts_run_nothing : bytes -> bytes -> u32 -> bool :=
+  | b e part -> match part with
+    | 0 -> true
+    | _ -> match runs_nothing b e part with
+      | true  -> parts_run_nothing b e (next_sibling b part)
+      | false -> false
+
+// An expression whose value is that of the function.
+let list_tail : bytes -> bytes -> u32 -> bool :=
+  | b e written -> (
+    let node := unwrapped b written;
+    match node_kind b node with
+      | _ when slack () < reading_calls -> false
+      | 10 -> list_steps b e node (first_child b node)
+      | 11 -> list_tail b e (first_child b node)
+      | 17 -> list_match b e node true
+      | 7 when leaves b e node -> list_part b e node
+      | _ -> match list_value b e node with
+        | true  -> add_exit e node exit_by_value
+        | false -> false
+  )
+
+// The steps of a sequence in its tail. One that ends with a let gives (), and no value
+// is read for that.
+let list_steps : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e sequence step -> match next_sibling b step with
+    | 0    -> match node_kind b step = tree_binding with
+      | false -> list_tail b e step
+      | true  -> match list_part b e step with
+        | true  -> add_exit e sequence exit_by_value
+        | false -> false
+    | next -> match list_part b e step with
+      | true  -> list_steps b e sequence next
+      | false -> false
+
+let list_match : bytes -> bytes -> u32 -> bool -> bool :=
+  | b e node tail -> (
+    let subject := unwrapped b (first_child b node);
+    let arms    := first_child b (next_sibling b (first_child b node));
+    let known   := match node_kind b subject = tree_tuple with
+      | true  -> list_values b e (first_child b subject)
+      | false -> list_value b e subject;
+    match known with
+      | false -> false
+      | true  -> match share_names b e subject arms with
+        | false -> false
+        | true  -> list_arms b e arms tail
+  )
+
+// An arm may give the place another name, and the clauses of a function are such arms,
+// see arms.lyr. The loan moves there, so the two names stand for one place.
+let share_names : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e subject arm -> match arm with
+    | 0 -> true
+    | _ -> match share_name b e subject (first_child b arm) with
+      | true  -> share_names b e subject (next_sibling b arm)
+      | false -> false
+
+let share_name : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e subject pattern -> (
+    let (head, argument) := pattern_parts b pattern;
+    let held := match node_kind b subject = tree_tuple with
+      | true  -> gives_place b e (first_child b subject)
+      | false -> is_followed b e subject;
+    match argument with
+      | _ when opposite held           -> true
+      | _ when 0 < argument            -> false
+      | _ when is_followed b e subject -> share_place b e head
+      | _ when node_kind b head = tree_tuple ->
+        share_parts b e (first_child b subject) (first_child b head)
+      | _                                    -> wildcard b head
+  )
+
+let gives_place : bytes -> bytes -> u32 -> bool :=
+  | b e part -> match part with
+    | 0 -> false
+    | _ when is_followed b e part -> true
+    | _                           -> gives_place b e (next_sibling b part)
+
+let share_parts : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e part pattern -> match part with
+    | 0 -> true
+    | _ when pattern = 0 -> false
+    | _ -> match share_name b e (unwrapped b part) pattern with
+      | true  -> share_parts b e (next_sibling b part) (next_sibling b pattern)
+      | false -> false
+
+// A name with the type of a number has a copy. A numeral, a state and _ name nothing.
+let share_place : bytes -> bytes -> u32 -> bool :=
+  | b e name -> match written_child b name with
+    | child when 0 < child -> false
+    | _ when opposite (binds_place b e name) -> true
+    | _ when gives_integer b e name          -> true
+    | _ when stated_type b e name = 0        -> false
+    | _ when opposite (type_kind e (stated_type b e name) = type_exclusive) -> false
+    | _ -> add_name e (binder_meaning name)
+
+let add_name : bytes -> u32 -> bool :=
+  | e meaning -> (
+    let count := load_word e shared_count;
+    match count < most_names with
+      | false -> false
+      | true  -> (
+        let _ := store_word e (shared_names + count * 4) meaning;
+        let _ := store_word e shared_count (count + 1);
+        true
+      )
+  )
+
+let list_arms : bytes -> bytes -> u32 -> bool -> bool :=
+  | b e arm tail -> match arm with
+    | 0 -> true
+    | _ when opposite (quiet_guard b e arm) -> false
+    | _ -> (
+      let body  := clause_end b arm;
+      let known := match tail with
+        | true  -> list_tail b e body
+        | false -> list_part b e body;
+      match known with
+        | true  -> list_arms b e (next_sibling b arm) tail
+        | false -> false
+    )
+
+// Where a number is read, the name of the place reads the one in it.
+let list_value : bytes -> bytes -> u32 -> bool :=
+  | b e written -> match is_followed b e written with
+    | true  -> true
+    | false -> list_part b e written
+
+// The name of the place at any other part would be a second loan of it.
+let list_part : bytes -> bytes -> u32 -> bool :=
+  | b e written -> (
+    let node  := unwrapped b written;
+    let known := match node_kind b node with
+      | _ when slack () < reading_calls -> false
+      | 1  -> opposite (is_followed b e node)
+      | 2  -> plain_number b e node
+      | 3  -> plain_text   b e node
+      | 6  -> list_values b e (first_child b node)
+      | 7  -> list_call b e node
+      | 8  -> unit_group b node
+      | 9  -> list_components b e (first_child b node)
+      | 10 -> list_parts      b e (first_child b node)
+      | 11 -> list_part       b e (first_child b node)
+      | 17 -> list_match b e node false
+      | 22 -> list_binding b e node
+      | 25 -> (
+        let place := first_child b node;
+        match list_value b e place with
+          | true  -> list_part b e (next_sibling b place)
+          | false -> false
+      )
+      // Another thread gives the value of a future.
+      | 26 -> match way_to_stop b e node with
+        | 0 -> list_part b e (first_child b node)
+        | _ -> false
+      | 27 -> list_value b e (first_child b node)
+      | 30 -> list_index b e (first_child b node)
+      | 35 -> list_part  b e (first_child b node)
+      | _  -> false;
+    match known with
+      | false -> false
+      | true  -> match raises b e node with
+        | true  -> add_exit e node exit_by_failure
+        | false -> true
+  )
+
+// A numeral without a width that no word holds asks for storage, which may fail.
+let plain_number : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match integer_form e (resolve e (marked_type b e node)) with
+    | form when form = integer_exact -> word_numeral b node
+    | _                              -> true
+
+// A text with holes or a string asks for storage, which may fail.
+let plain_text : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match first_child b node with
+    | 0 -> type_kind e (resolve e (marked_type b e node)) = type_str
+    | _ -> false
+
+// A value and the brackets behind it. Brackets alone build a vec.
+let list_index : bytes -> bytes -> u32 -> bool :=
+  | b e part -> match part with
+    | 0 -> true
+    | _ -> (
+      let known := match node_kind b part with
+        | 29 -> list_values b e (first_child b part)
+        | _  -> list_value b e part;
+      match known with
+        | true  -> list_index b e (next_sibling b part)
+        | false -> false
+    )
+
+let list_parts : bytes -> bytes -> u32 -> bool :=
+  | b e part -> match part with
+    | 0 -> true
+    | _ -> match list_part b e part with
+      | true  -> list_parts b e (next_sibling b part)
+      | false -> false
+
+let list_values : bytes -> bytes -> u32 -> bool :=
+  | b e part -> match part with
+    | 0 -> true
+    | _ -> match list_value b e part with
+      | true  -> list_values b e (next_sibling b part)
+      | false -> false
+
+// The parts of a product, each with a label or without one.
+let list_components : bytes -> bytes -> u32 -> bool :=
+  | b e part -> match part with
+    | 0 -> true
+    | _ -> (
+      let written := match field_name b part with
+        | 0 -> part
+        | _ -> field_initializer b part;
+      let known := match written with
+        | 0 -> false
+        | _ -> list_part b e written;
+      match known with
+        | true  -> list_components b e (next_sibling b part)
+        | false -> false
+    )
+
+// A let whose name takes the number in the place copies it. One with a handler or a
+// scope, as let _ := with h;, is about all that follows.
+let list_binding : bytes -> bytes -> u32 -> bool :=
+  | b e node -> (
+    let pattern := first_child b node;
+    let value   := last_sibling b pattern;
+    let copies  := match bound_name b pattern with
+      | 0    -> false
+      | name -> gives_integer b e name;
+    match plain_binding b node value with
+      | false -> false
+      | true  -> match copies with
+        | true  -> list_value b e value
+        | false -> list_part  b e value
+  )
+
+// The place may go to a function, which may write it, and to an operation on numbers. A
+// function that lacks an argument would keep the loan.
+let list_call : bytes -> bytes -> u32 -> bool :=
+  | b e node -> (
+    let head  := first_child b node;
+    let ty    := stated_type b e node;
+    let whole := match ty with
+      | 0 -> false
+      | _ -> opposite (type_kind e ty = type_arrow);
+    let takes := match whole with
+      | false -> false
+      | true  -> match 0 < stated_type b e head with
+        | true  -> true
+        | false -> counts_word b e head;
+    match list_part b e head with
+      | false -> false
+      | true  -> match known_head b e head with
+        | false -> false
+        | true  -> list_arguments b e (next_sibling b head) takes
+  )
+
+// Braces give a type or an index and run nothing.
+let list_arguments : bytes -> bytes -> u32 -> bool -> bool :=
+  | b e argument takes -> match argument with
+    | 0 -> true
+    | _ when in_braces b argument ->
+      list_arguments b e (next_sibling b argument) takes
+    | _ -> (
+      let known := match takes with
+        | true  -> list_value b e argument
+        | false -> list_part  b e argument;
+      match known with
+        | true  -> list_arguments b e (next_sibling b argument) takes
+        | false -> false
+    )
+
+// div, mod and the others, and the name of an integer type.
+let counts_word : bytes -> bytes -> u32 -> bool :=
+  | b e head -> match marked_meaning e head = prelude_meaning with
+    | false -> false
+    | true  -> match division_word b head with
+      | 0 -> integer_word (word_code b head)
+      | _ -> true
+
+// A function with a type says what a call of it may do. Of the other words of the
+// prelude, these run nothing but their arguments.
+let known_head : bytes -> bytes -> u32 -> bool :=
+  | b e written -> (
+    let head := unwrapped b written;
+    let code := word_code b head;
+    match stated_type b e head with
+      | stated when 0 < stated          -> true
+      | _ when measures_length b e head -> true
+      | _ when opposite (marked_meaning e head = prelude_meaning) -> false
+      | _ when counts_word b e head -> true
+      | _ when wraps_value b head   -> true
+      | _ when code = word_leaves   -> true
+      | _ when code = word_mut      -> true
+      | _                           -> code = word_ref
+  )
+
+// fail x, which never gives a value.
+let leaves : bytes -> bytes -> u32 -> bool :=
+  | b e node -> (
+    let head := unwrapped b (first_child b node);
+    match node_kind b node = tree_apply with
+      | false -> false
+      | true  -> match marked_meaning e head = prelude_meaning with
+        | true  -> word_code b head = word_leaves
+        | false -> false
+  )
+
+// Whether the function at hand can fail, and this node of it may be where. A division
+// and a conversion may unless a numeral says otherwise, and so may a number without a
+// width, which asks for storage.
+let raises : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match load_word e followed_fails with
+    | 0 -> false
+    | _ when may_check b e node -> true
+    | _ -> match node_kind b node with
+      | 6  -> match operation_of (node_detail b node) with
+        | arithmetic -> opposite (gives_word b e node)
+        | dividing   -> true
+        | ordering   -> false
+        | equality   -> false
+        | connective -> false
+        | bitwise    -> opposite (gives_word b e node)
+        | shifting   -> true
+        | foreign    -> true
+      | 7  -> call_raises b e node
+      | 27 -> opposite (gives_word b e node)
+      | 30 -> true
+      | _  -> false
+
+let gives_word : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match integer_form e (resolve e (marked_type b e node)) with
+    | 0    -> type_kind e (resolve e (marked_type b e node)) = type_bool
+    | form -> opposite (form = integer_exact)
+
+let call_raises : bytes -> bytes -> u32 -> bool :=
+  | b e node -> (
+    let head := unwrapped b (first_child b node);
+    let ty   := stated_type b e head;
+    match ty with
+      | _ when 0 < ty -> (
+        let given := next_sibling b (first_child b node) |> count_arguments b;
+        type_raises e ty given
+      )
+      | _ when measures_length b e head  -> false
+      | _ when converts_numeral b e node -> false
+      | _ when counts_word b e head      -> true
+      | _                                -> leaves b e node
+  )
+
+// Whether a function may fail before it has more than so many arguments.
+let type_raises : bytes -> u32 -> u32 -> bool :=
+  | e ty given -> (
+    let t := resolve e ty;
+    match given with
+      | 0 -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when row_raises e (type_effects e t)       -> true
+      | _ -> type_raises e (type_second e t) (given - 1)
+  )
+
+let row_raises : bytes -> u32 -> bool :=
+  | e word -> match row_has word effect_fail with
+    | true  -> true
+    | false -> match holds_letter e word with
+      | true  -> true
+      | false -> holds_entry e word
+
+// Whether a call may hand over to a handler or to another thread before it gives a
+// value. Either may come back more than once, and by then the caller went on with the
+// place.
+let hands_over : bytes -> bytes -> u32 -> bool :=
+  | b e node -> match node_kind b node = tree_apply with
+    | false -> false
+    | true  -> (
+      let head := unwrapped b (first_child b node);
+      let ty   := stated_type b e head;
+      match ty with
+        | 0 -> opposite (marked_meaning e head = prelude_meaning)
+        | _ -> row_hands_over e ty
+    )
+
+let row_hands_over : bytes -> u32 -> bool :=
+  | e ty -> (
+    let t    := resolve e ty;
+    let word := type_effects e t;
+    match type_kind e t with
+      | kind when opposite (kind = type_arrow) -> false
+      | _ when row_has word effect_async       -> true
+      | _ when row_has word effect_asks        -> true
+      | _ when holds_letter e word             -> true
+      | _ when holds_entry e word              -> true
+      | _                                      -> row_hands_over e (type_second e t)
+  )

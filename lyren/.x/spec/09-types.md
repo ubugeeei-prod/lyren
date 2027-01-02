@@ -198,7 +198,8 @@ and the condition on every possible outcome. No scheduler fairness follows
 from a type or from absence of `diverge`. The
 [return cases](../tests/ownership/evidence/stores.lyr) specify the target
 for [#10213](https://github.com/lyren-lang/lyren/issues/10213).
-Checking this metadata is pending.
+The [checker](../../elaborate/promises.md) proves these promises within a module.
+Exporting them to clients is pending.
 
 ## Cubical boundary
 

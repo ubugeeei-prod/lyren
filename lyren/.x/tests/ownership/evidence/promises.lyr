@@ -1,0 +1,323 @@
+// MEM.FACT - 09, State at return: what a function promises of a place behind an
+// exclusive loan, at each way out of its body and for its callers.
+
+// Each exit owes its own condition, and both hold when the program runs.
+let both_exits := (
+  id := "MEM.FACT.075",
+  source := raw """
+    let clear : mut u32 -> bool -> () / state, fail bool :=
+      | m true  -> (
+        m := 0;
+      )
+      | _ false -> fail false
+
+    let clear_contract := (
+      subject := clear,
+      post    := (
+        input  := 0,
+        on_ok  := (| _   new -> new = 0),
+        on_err := (| old new -> new = old),
+      ),
+    )
+
+    let main :=
+      | () -> (
+        let n      := mut (u32 7);
+        let failed := with attempt
+          clear n false;
+        let kept := n + 0;
+        let done := with attempt
+          clear n true;
+        (failed, kept, done, n + 0)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(err false, 7, ok (), 0)", native := pass),
+)
+
+// The second call starts from what the first one left, so their promises add up.
+let calls_in_turn := (
+  id := "MEM.FACT.076",
+  source := raw """
+    let rise : mut u32 -> () / state :=
+      | m when m < 9 -> (
+        m := m + 1;
+      )
+      | _            -> ()
+
+    let rise_contract := (
+      subject := rise,
+      post    := (input := 0, on_ok := (| old new -> new = old ∨ new = old + 1)),
+    )
+
+    let start : mut u32 -> () / state :=
+      | m -> (
+        m := 1;
+        rise m;
+        rise m
+      )
+
+    let start_contract := (
+      subject := start,
+      post    := (input := 0, on_ok := (| _ new -> new < 4)),
+    )
+
+    let main :=
+      | () -> (
+        let n := mut (u32 7);
+        start n;
+        n + 0
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+// The division fails before the write. The other place may hold anything.
+let fails_before_write := (
+  id := "MEM.FACT.077",
+  source := raw """
+    let split : u32 -> mut u32 -> mut u32 -> () / state, fail zero_divisor :=
+      | n rest m -> (
+        let half := div 12 n;
+        rest := half;
+        m    := 0;
+      )
+
+    let split_contract := (
+      subject := split,
+      post    := (
+        input  := 2,
+        on_ok  := (| _   new -> new = 0),
+        on_err := (| old new -> new = old),
+      ),
+    )
+
+    let main :=
+      | () -> (
+        let rest := mut (u32 1);
+        let m    := mut (u32 7);
+        let _    := with attempt
+          split 0 rest m;
+        let kept := m + 0;
+        let _    := with attempt
+          split 4 rest m;
+        (kept, rest + 0, m + 0)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(7, 3, 0)", native := pass),
+)
+
+// A state counts as a number does.
+let state_at_return := (
+  id := "MEM.FACT.078",
+  source := raw """
+    let light := (
+      | red
+      | green
+    )
+
+    let stop : mut light -> () / state :=
+      | m -> match m with
+        | red   -> ()
+        | green -> (
+          m := red;
+        )
+
+    let stop_contract := (
+      subject := stop,
+      post    := (input := 0, on_ok := (| _ new -> new = red)),
+    )
+
+    let main :=
+      | () -> (
+        let m := mut green;
+        stop m;
+        match m with
+          | red   -> u32 1
+          | green -> 2
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "1", native := pass),
+)
+
+// One arm is enough to break a promise about every normal return.
+let arm_without_write := (
+  id := "MEM.FACT.079",
+  source := raw """
+    let clear : mut u32 -> bool -> () / state :=
+      | m b -> match b with
+        | true  -> (
+          m := 0;
+        )
+        | false -> ()
+
+    let clear_contract := (
+      subject := clear,
+      post    := (input := 0, on_ok := (| _ new -> new = 0)),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 10, text := "new = 0"),
+    message := "The arm for false leaves any number in the place.",
+  ),
+)
+
+// The last write of the value that the body gives counts, not the one before it.
+let write_in_value := (
+  id := "MEM.FACT.080",
+  source := raw """
+    let clear : mut u32 -> u32 / state :=
+      | m -> (
+        m := 0;
+        1 + (
+          m := 5;
+          4
+        )
+      )
+
+    let clear_contract := (
+      subject := clear,
+      post    := (input := 0, on_ok := (| _ new -> new = 0)),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 12, text := "new = 0"),
+    message := "The sum writes 5 before the function returns.",
+  ),
+)
+
+// A failure inside of the body is an exit, also where the end of the body keeps both
+// promises.
+let early_failure := (
+  id := "MEM.FACT.081",
+  source := raw """
+    let clear : mut u32 -> bool -> () / state, fail bool :=
+      | m b -> (
+        match b with
+          | true  -> (
+            m := 3;
+            fail false
+          )
+          | false -> ();
+        m := 0;
+      )
+
+    let clear_contract := (
+      subject := clear,
+      post    := (
+        input  := 0,
+        on_ok  := (| _   new -> new = 0),
+        on_err := (| old new -> new = old),
+      ),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 17, text := "new = old"),
+    message := "The arm for true fails with 3 in the place.",
+  ),
+)
+
+// A division fails where it stands.
+let division_after_write := (
+  id := "MEM.FACT.082",
+  source := raw """
+    let split : mut u32 -> u32 -> u32 / state, fail zero_divisor :=
+      | m n -> (
+        m := 0;
+        div 12 n
+      )
+
+    let split_contract := (
+      subject := split,
+      post    := (input := 0, on_err := (| old new -> new = old)),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 9, text := "new = old"),
+    message := "The division by zero fails behind the write.",
+  ),
+)
+
+// So does a call, whatever it takes.
+let callee_fails := (
+  id := "MEM.FACT.083",
+  source := raw """
+    let check : bool -> u32 / fail bool :=
+      | true  -> 3
+      | false -> fail false
+
+    let clear : mut u32 -> bool -> u32 / state, fail bool :=
+      | m b -> (
+        m := 0;
+        check b
+      )
+
+    let clear_contract := (
+      subject := clear,
+      post    := (input := 0, on_err := (| old new -> new = old)),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 13, text := "new = old"),
+    message := "The call fails behind the write.",
+  ),
+)
+
+// The condition of a type holds for what is in the place at both ends. It says nothing
+// more about a path without a write.
+let type_and_promise := (
+  id := "MEM.FACT.084",
+  source := raw """
+    let low := refine u32 (| n -> n < 9) (| old new -> old ≤ new)
+
+    let keep : mut low -> () / state :=
+      | _ -> ()
+
+    let keep_contract := (
+      subject := keep,
+      post    := (input := 0, on_ok := (| old new -> new < 9 ∧ old ≤ new)),
+    )
+
+    let rise : mut low -> () / state :=
+      | m when m < 3 -> (
+        m := 4;
+      )
+      | _            -> ()
+
+    let rise_contract := (
+      subject := rise,
+      post    := (input := 0, on_ok := (| old new -> old < new)),
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 19, text := "old < new"),
+    message := "The last clause leaves the same number.",
+  ),
+)
