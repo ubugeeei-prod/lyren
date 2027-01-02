@@ -155,29 +155,35 @@ let while_it_spins : [bytes] := [
   "\"$1\" --cache 0KiB exec --native value.lyr && keys",
 ]
 
-// The driver looks at each file that goes, to see if a program runs from it. With
-// thousands of them it once ran out of stack and ended without a message.
+// A single eviction used to exhaust the driver's stack before any file went.
+// Four decimal digits after the prefix give each program a 16-byte cache name.
+let old_program_count := 4000
+
+let first_four_digits := 1000
+
 let many_programs : u32 -> u32 -> u32 :=
   | driver work -> (
-    let dir := under work "many programs";
-    let _   := system_call "mkdir\t" dir;
-    let _   := save (under dir "value.lyr") (literal "let main := | () -> 7\n");
-    let _   := save (under dir "many.sh")   (lines   after_many);
-    let out := must_run (append (literal "sh\tmany.sh\t") driver) 0 dir;
-    ensure (is out "value 7\n1\n") "A full cache stopped a program.\n"
+    let dir   := under work "many programs";
+    let cache := under dir  ".work/next/.cache";
+    let _     := system_call "mkdir\t-p\t" cache;
+    let _     := save (under dir "value.lyr") (literal "let main := | () -> 7\n");
+    let _     := old_programs (under cache "000000000000") old_program_count;
+    let _ := prints driver dir "\t--cache\t0KiB\texec\t--native\tvalue.lyr" "value 7\n";
+    let keys := cache_keys dir;
+    let _    := ensure (0 < length keys) "The running program lost its key.\n";
+    ensure (line_end (buffer keys) 0 + 1 = length keys) "A stale cache key survived.\n"
   )
 
-let after_many : [bytes] := [
-  "exec 2> errors",
-  "mkdir -p .work/next/.cache && cd .work/next/.cache || exit",
-  "for i in $(seq 1000 4999); do",
-  "  echo old > \"000000000000$i\"",
-  "  echo old > \"000000000000$i.key\"",
-  "done",
-  "cd ../../..",
-  "\"$1\" --cache 0KiB exec --native value.lyr &&",
-  "  ls .work/next/.cache | grep -c 'key$'",
-]
+let old_programs : u32 -> u32 -> u32 :=
+  | prefix left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let path := append prefix (digits (first_four_digits + left - 1));
+      let old  := literal "old\n";
+      let _    := save path old;
+      let _    := save (append path (literal ".key")) old;
+      old_programs prefix (left - 1)
+    )
 
 // An explicit dialect skips lookup. A bare provider still needs the
 // workspace for its name. Only a successful build can publish those rows.
