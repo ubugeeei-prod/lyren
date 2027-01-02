@@ -198,7 +198,7 @@ What follows from that:
 - The arms in front of it count for the cover of the match as those behind it do, so
   `none` can come first. The filter marks the match that it makes of the arms behind it,
   and [rest_arms.lyr](rest_arms.lyr) puts the arms in front before them while it checks
-  the cover ([TYP.MATCH.540–543](../.x/tests/types/matches/rest_arms.lyr)).
+  the cover ([TYP.MATCH.540, 541, 546 and 547](../.x/tests/types/matches/rest_arms.lyr)).
 - The arms behind it still read the subject. An extractor that takes a subject without
   copies by value moves it away, which is an ownership error. Let it take a `ref`.
 - The source has to show the `option`, in the type of the function or where a clause ends
