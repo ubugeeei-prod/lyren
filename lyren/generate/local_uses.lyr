@@ -289,28 +289,87 @@ let note_callback_loans : bytes -> bytes -> u32 -> u32 -> u32 :=
         (callback_constructor b parent child, first_child b parent)
       | _ when is_kind b parent tree_apply -> (parent, 0)
       | _                                  -> (0, 0);
-    match call with
+    let (row, written) := callback_receiver g b call child label;
+    let receiver := match written with
       | 0 -> 0
+      | _ when writes_loan g b written -> row
+      | _ when 0 < label               -> 0
       | _ -> (
-        let head := first_child b call;
-        let row  := called_row g b head;
-        match row with
-          | 0 -> 0
-          | _ when is_sharer g row           -> 0
-          | _ when not_kind b head tree_name -> 0
-          | _ when 0 < binder_of b head      -> 0
+        let (outer, input) := forwarded_callback g b clause 0;
+        match writes_loan g b input with
+          | true  -> outer
+          | false -> 0
+      );
+    match receiver with
+      | 0 -> 0
+      | _ when is_sharer g receiver -> 0
+      | _ when arms_reach_sharer g b (first_child b clause) owner sharer_depth ->
+        mark_sharer g receiver observed_loan
+      | _                                                                      -> 0
+  )
+
+// The helper can return its parameter directly or after supplying a
+// prefix of its inputs. Only a direct use of the bound name tells us
+// that the next caller receives this clause. An unrelated nested call
+// must not supply its arrow.
+let forwarded_callback : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | g b clause next -> (
+    let (call, child) := enclosing_node b clause (next_node clause) 0 0 0;
+    match call with
+      | 0 -> (0, 0)
+      | _ when opposite (node_with b call tree_apply 0) -> (0, 0)
+      | _ -> (
+        let head  := first_child b call;
+        let first := call_arg b (next_sibling b head) 0 0;
+        let (slot, body) := callback_slot g b head first child;
+        match slot with
+          | 0 -> (0, 0)
+          | _ when opposite (returns_parameter b slot body clause next) -> (0, 0)
           | _ -> (
-            let written := receiving_arrow g b row head child label;
-            match written with
-              | 0 -> 0
-              | _ when opposite (writes_loan g b written) -> 0
-              | _ when arms_reach_sharer g b (first_child b clause) owner
-                sharer_depth ->
-                mark_sharer g row observed_loan
-              | _ -> 0
+            let (outer, arg) := enclosing_node b call (next_node call) 0 0 0;
+            match outer with
+              | 0 -> (0, 0)
+              | _ when not_kind b outer tree_apply -> (0, 0)
+              | _                                  -> callback_receiver g b outer arg 0
           )
       )
   )
+
+// The loan scan asks about any remaining input (next = 0). During
+// specialization the first remaining input must be exactly next.
+let returns_parameter : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b slot body clause next -> (
+    let name := input_bound b slot;
+    let term := unwrapped b body;
+    match name with
+      | 0 -> false
+      | _ when not_kind b name tree_name                -> false
+      | _ when refers_to_name b name term               -> next = 0
+      | _ when opposite (node_with b term tree_apply 0) -> false
+      | _ -> (
+        let head := first_child b term;
+        let used := siblings b (next_sibling b head) 0;
+        let (first, _, _) := code_parts b clause;
+        match used with
+          | _ when opposite (refers_to_name b name head) -> false
+          | _ when opposite (used < siblings b first 0)  -> false
+          | _ when next = 0 -> true
+          | _               -> input_after b first used = next
+      )
+  )
+
+let callback_receiver : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | g b call child label -> match call with
+    | 0 -> (0, 0)
+    | _ -> (
+      let head := first_child b call;
+      let row  := called_row g b head;
+      match row with
+        | 0 -> (0, 0)
+        | _ when not_kind b head tree_name -> (0, 0)
+        | _ when 0 < binder_of b head      -> (0, 0)
+        | _ -> (row, receiving_arrow g b row head child label)
+    )
 
 let receiving_arrow : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | g b row head child label -> match label with
