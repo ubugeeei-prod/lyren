@@ -36,7 +36,7 @@ let generate_stale_end := generate_stale + generate_declaration_limit
 // The function that is being lowered asks what is known of index. It repeats itself
 // where it calls itself, see settle.
 let note_read : bytes -> u32 -> u32 :=
-  | g index -> match load_word g 92 with
+  | g index -> match load_word g gen_function_at with
     | 0 -> 0
     | n when n = index + 1 -> 0
     | n -> match being_lowered g index with
@@ -103,8 +103,8 @@ let same_facts : bytes -> u32 -> known_facts -> bool :=
 // Whether the calls that the first pass over a function read, before anything was known
 // of it, read what is known now.
 let first_holds : bytes -> bytes -> u32 -> known_facts -> bool :=
-  | g b index facts -> match true with
-    | _ when generation_failed g                 -> false
+  | g b index facts -> match generation_verdict g with
+    | fault when 0 < fault -> false
     | _ when 0 < declared_state g index - 3      -> false
     | _ when opposite (same_facts g index facts) -> false
     | _ -> stated_result g b index = declared_meaning g index
@@ -137,9 +137,9 @@ let lower_again : bytes -> bytes -> u32 -> bool :=
 let settle : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b index passes -> (
     let same := lower_again g b index;
-    match true with
-      | _ when generation_failed g -> 0
-      | _ when same                -> declared_meaning g index
+    match generation_verdict g with
+      | fault when 0 < fault -> 0
+      | _ when same          -> declared_meaning g index
       | _ when passes = 40 ->
         exceeded g exceeded_steps (node_start b (declared_name g index))
       | _                  -> settle g b index (passes + 1)
@@ -152,11 +152,11 @@ let settle : bytes -> bytes -> u32 -> u32 -> u32 :=
 let settle_unit : bytes -> bytes -> u32 -> u32 :=
   | g b passes -> (
     let changed := settle_functions g b 0 0;
-    match true with
-      | _ when generation_failed g -> 0
-      | _ when changed = 0         -> 0
-      | _ when passes = 40         -> exceeded g exceeded_steps 0
-      | _                          -> settle_unit g b (passes + 1)
+    match generation_verdict g with
+      | fault when 0 < fault -> 0
+      | _ when changed = 0   -> 0
+      | _ when passes = 40   -> exceeded g exceeded_steps 0
+      | _                    -> settle_unit g b (passes + 1)
   )
 
 // Return how many functions this pass lowered. One that calls itself, see
@@ -167,7 +167,7 @@ let settle_functions : bytes -> bytes -> u32 -> u32 -> u32 :=
     | _ when generation_failed g      -> changed
     | _ -> match get (g, generate_stale + index) with
       | 1 when declared_kind g index = kind_function -> (
-        let _ := store_word g 96 0;
+        let _ := store_word g gen_recursive_at 0;
         let _ := revisit_recursive g index (lower_again g b index);
         settle_functions g b (index + 1) (changed + 1)
       )
@@ -176,6 +176,6 @@ let settle_functions : bytes -> bytes -> u32 -> u32 -> u32 :=
 let revisit_recursive : bytes -> u32 -> bool -> u32 :=
   | g index same -> match same with
     | true  -> 0
-    | false -> match load_word g 96 with
+    | false -> match load_word g gen_recursive_at with
       | 0 -> 0
       | _ -> mark_stale g index

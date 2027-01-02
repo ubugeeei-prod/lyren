@@ -34,7 +34,7 @@ let dispatcher : bytes -> bytes -> u32 -> u32 -> u32 :=
         let _      := clear_registers g record (record + 28);
         let _      := store_word g (record + 4) ty;
         let _      := declare_meaning g index kind_function result;
-        let _      := store_word g 16 (index + 1);
+        let _      := store_word g gen_decls_at (index + 1);
         let _      := lower_quietly g b index;
         index
       )
@@ -42,10 +42,10 @@ let dispatcher : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 let lower_quietly : bytes -> bytes -> u32 -> u32 :=
   | g b index -> (
-    let quiet := load_word g 44;
-    let _     := store_word g 44 1;
+    let quiet := load_word g gen_writing_at;
+    let _     := store_word g gen_writing_at 1;
     let _     := lower_again g b index;
-    store_word g 44 quiet
+    store_word g gen_writing_at quiet
   )
 
 // The value of type ty of a function that node gave, as one of the type wanted.
@@ -59,8 +59,8 @@ let store_function : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
       | _                          -> lacking g lacking_expression at;
     let held   := words_of known;
     let clause := load_word g generate_call_clause;
-    let widen  := match true with
-      | _ when generation_failed g       -> false
+    let widen  := match generation_verdict g with
+      | fault when 0 < fault             -> false
       | _ when known = 0                 -> false
       | _ when opposite child            -> false
       | _ when clause = 0                -> false
@@ -81,8 +81,8 @@ let store_function : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
 let store_known : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
   | g b known operand wanted at -> (
     let held := words_of known;
-    match true with
-      | _ when generation_failed g       -> (0, 0)
+    match generation_verdict g with
+      | fault when 0 < fault             -> (0, 0)
       | _ when known = 0                 -> not_lowered g at
       | _ when stored_room wanted < held -> not_lowered g at
       | _ -> (
@@ -101,8 +101,8 @@ let arm_number : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let same   := match load_word g record = index with
       | true  -> load_word g (record + 4) = ty
       | false -> false;
-    match true with
-      | _ when generation_failed g -> 0
+    match generation_verdict g with
+      | fault when 0 < fault  -> 0
       | _ when number < count -> match same with
         | true  -> number
         | false -> arm_number g b ty index (number + 1) at
@@ -162,8 +162,8 @@ let function_for : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         | 0 -> drop_row g own * 0
         | _ -> (
           let found := settle_function g b asked own at;
-          match true with
-            | _ when generation_failed g       -> 0
+          match generation_verdict g with
+            | fault when 0 < fault             -> 0
             | _ when opposite (chosen g found) -> 0
             | _                                -> fitting_function g b found wanted at
         )
@@ -238,8 +238,8 @@ let ask_kept : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let code    := shape_code g ty;
     let written := result_node g b code;
     let asked   := load_word g (shape_of ty + 8);
-    match true with
-      | _ when generation_failed g           -> 0
+    match generation_verdict g with
+      | fault when 0 < fault                 -> 0
       | _ when 0 < aliased_arrow g b written -> ty
       | _ when 0 < written -> match tell_letters g b own written wanted at with
         | true  -> ty
@@ -276,8 +276,8 @@ let fitting_function : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 let place_for : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b ty at -> (
     let known := stored_function g b (known_function g b ty at) at;
-    match true with
-      | _ when generation_failed g       -> 0
+    match generation_verdict g with
+      | fault when 0 < fault             -> 0
       | _ when opposite (chosen g known) -> lacking g lacking_instance at
       | _ -> (
         let code := shape_code g known;
@@ -299,10 +299,10 @@ let place_for : bytes -> bytes -> u32 -> u32 -> u32 :=
 // giving each such input the stored type of its arrow. Multi-clause overload sets and
 // polymorphic arrow inputs stay open.
 let stored_function : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | g b ty at -> match true with
-    | _ when generation_failed g -> 0
-    | _ when chosen g ty         -> ty
-    | _ when open_set g b ty     -> 0
+  | g b ty at -> match generation_verdict g with
+    | fault when 0 < fault   -> 0
+    | _ when chosen g ty     -> ty
+    | _ when open_set g b ty -> 0
     | _ -> (
       let code := shape_code g ty;
       let own  := filled_row g code ty at;
@@ -315,9 +315,9 @@ let stored_function : bytes -> bytes -> u32 -> u32 -> u32 :=
     )
 
 let fill_stored_inputs : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | g b own pattern at -> match true with
-    | _ when generation_failed g -> false
-    | _ when pattern = 0         -> true
+  | g b own pattern at -> match generation_verdict g with
+    | fault when 0 < fault -> false
+    | _ when pattern = 0   -> true
     | _ -> (
       let written := input_written b pattern;
       let arrow   := aliased_arrow g b written;
@@ -381,8 +381,8 @@ let keeps_call : bytes -> bytes -> u32 -> u32 -> bool :=
     let node := load_word g generate_kept_node;
     match true with
       // An arm may still have to tag every child of a returned group.
-      | _ when 0 < group_word ty            -> 0 < load_word g 40
-      | _ when load_word g 112 = type_bytes -> lends_octets g ty
+      | _ when 0 < group_word ty -> 0 < load_word g gen_groups_at
+      | _ when load_word g gen_result_type_at = type_bytes -> lends_octets g ty
       | _ when node = 0 -> false
       | _ when opposite (is_function ty)                 -> false
       | _ when node_start b argument < node_start b node -> false
@@ -444,9 +444,9 @@ let meet_kept : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
 let meet_side : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | g b row written ty at -> (
     let arrow := aliased_arrow g b written;
-    match true with
-      | _ when generation_failed g -> false
-      | _ when 0 < arrow -> match is_stored ty with
+    match generation_verdict g with
+      | fault when 0 < fault -> false
+      | _ when 0 < arrow     -> match is_stored ty with
         | true  -> meet_kept g b row arrow ty 0 at
         | false -> false
       | _ when names_parameter g b written -> tell_letters g b row written ty at
@@ -490,7 +490,7 @@ let call_kept : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) 
   | g b ty operand start early node -> (
     let at     := node_start b node;
     let index  := dispatcher g b ty at;
-    let whole  := load_word g 100;
+    let whole  := load_word g gen_tail_at;
     let inputs := part_count g ty - 1;
     let ran    := match early with
       | 0 -> early_input g b node start 0 0
@@ -509,8 +509,8 @@ let kept_arguments :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
   | g b ty index argument count early at -> (
     let expected := part_type g ty index;
-    match true with
-      | _ when generation_failed g         -> (0, 0)
+    match generation_verdict g with
+      | fault when 0 < fault               -> (0, 0)
       | _ when index + 1 = part_count g ty -> (count, argument)
       | _ when argument = 0                -> failed_pair (lacking g lacking_input at)
       | _ -> (

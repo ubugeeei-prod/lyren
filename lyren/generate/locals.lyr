@@ -24,8 +24,8 @@ let lower_sequence : bytes -> bytes -> u32 -> u32 -> bool -> (u32, u32) :=
       | 0    -> lower_steps g b block first place entry start trailing
       | body -> lower g b body;
     let _ := drop_down g (unwind_count g) entry (node_start b first);
-    let _ := store_word g 20 mark;
-    let _ := store_word g 28 entry;
+    let _ := store_word g gen_locals_at  mark;
+    let _ := store_word g gen_unwinds_at entry;
     (ty, operand)
   )
 
@@ -161,7 +161,7 @@ let lower_steps :
 let in_cleanup : bytes -> bool :=
   | g -> match load_word g generate_handoff_end with
     | 0     -> false
-    | owner -> owner = load_word g 92
+    | owner -> owner = load_word g gen_function_at
 
 // A local future constructed at its await cannot escape. Run its steps
 // in the cleanup frame so cancellation masks each turn, including turns
@@ -235,9 +235,9 @@ let unwind_after : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let restore := match inside with
       | true  -> fallible
       | false -> 0 < saved_work;
-    let _ := match true with
-      | _ when generation_failed g -> 0
-      | _ when opposite restore    -> 0
+    let _ := match generation_verdict g with
+      | fault when 0 < fault    -> 0
+      | _ when opposite restore -> 0
       | _ -> (
         // Shadow the work result's tag. A promoted error has left
         // the child, so its unwind action now sees an empty success.
@@ -467,8 +467,8 @@ let bind_typed : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let marks := flags + owned_mark g b (first_child b signature) source
           + shared_binding g b source at;
         let _ := bind_initial g b pattern source ty operand marks rest;
-        let _ := match true with
-          | _ when generation_failed g       -> 0
+        let _ := match generation_verdict g with
+          | fault when 0 < fault             -> 0
           | _ when opposite (holds_owner ty) -> 0
           | _ when reserves_empty g b source -> begin_fields g b pattern ty true
           | _                                -> 0;
@@ -479,8 +479,8 @@ let bind_typed : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 let bind_general : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | g b pattern value rest -> (
     let (ty, operand) := lower g b value;
-    let _ := match true with
-      | _ when generation_failed g     -> 0
+    let _ := match generation_verdict g with
+      | fault when 0 < fault           -> 0
       | _ when wildcard_name b pattern -> discard g ty operand (node_start b pattern)
       | _                              -> keep_value g b pattern ty operand 0 rest;
     ty
@@ -529,17 +529,17 @@ let lower_against : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
         let (raw, raw_op) := match reserves_empty g b value with
           | true  -> empty_words_of g b written at
           | false -> lower_initial g b value marks;
-        let (found, first) := match true with
-          | _ when generation_failed g -> (raw, raw_op)
+        let (found, first) := match generation_verdict g with
+          | fault when 0 < fault  -> (raw, raw_op)
           | _ when is_storage raw -> match written = held_in raw with
             | true  -> read_place g raw raw_op at
             | false -> (raw, raw_op)
           | _                     -> (raw, raw_op);
         let (ty, operand) := as_octets g b found first written value;
-        let bound := match true with
-          | _ when generation_failed g -> 0
-          | _ when ty = type_never     -> ty
-          | _                          -> checked_type g b value ty written;
+        let bound := match generation_verdict g with
+          | fault when 0 < fault   -> 0
+          | _ when ty = type_never -> ty
+          | _                      -> checked_type g b value ty written;
         (bound, operand, marks)
       )
   )
@@ -553,8 +553,8 @@ let binding_type : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 let bind_lowered : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | g b pattern ty operand marks rest -> (
-    let _ := match true with
-      | _ when generation_failed g -> 0
+    let _ := match generation_verdict g with
+      | fault when 0 < fault       -> 0
       | _ when ty = type_never     -> 0
       | _ when changes_in_place ty -> bind_kept g b pattern ty operand marks rest
       | _ when marks / local_storage % 2 = 0 ->

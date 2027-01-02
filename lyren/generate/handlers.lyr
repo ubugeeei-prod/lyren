@@ -38,10 +38,10 @@ let places_values : bytes -> u32 -> bool :=
 let alloc_handler : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b provider -> (
     let (ty, operand) := lower g b provider;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when ty = type_provider  -> (type_alloc, operand)
-      | _                          -> mistyped g b provider
+    match generation_verdict g with
+      | fault when 0 < fault      -> (0, 0)
+      | _ when ty = type_provider -> (type_alloc, operand)
+      | _                         -> mistyped g b provider
   )
 
 // A bare name that is no local, no declaration and neither alloc nor
@@ -62,9 +62,9 @@ let unknown_name : bytes -> bytes -> u32 -> bool :=
 let lower_handler : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b node -> (
     let picked := picked_failure g b node;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when 0 < picked          -> (type_attempt, picked)
+    match generation_verdict g with
+      | fault when 0 < fault -> (0, 0)
+      | _ when 0 < picked    -> (type_attempt, picked)
       | _ when unknown_name g b node ->
         failed_pair (lacking g lacking_handler (node_start b node))
       | _                            -> handler_value g b node
@@ -73,8 +73,8 @@ let lower_handler : bytes -> bytes -> u32 -> (u32, u32) :=
 let handler_value : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b node -> (
     let (ty, value) := lower g b node;
-    match true with
-      | _ when generation_failed g  -> (0, 0)
+    match generation_verdict g with
+      | fault when 0 < fault        -> (0, 0)
       | _ when ty = type_alloc      -> (ty, value)
       | _ when takes_failures ty    -> (type_attempt, picked_type ty)
       | _ when function_or_arrow ty -> (ty, value)
@@ -126,7 +126,7 @@ let protected_scope : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b node -> (
     let handler := first_child b node;
     let body    := scope_body_of b node;
-    let whole   := load_word g 100;
+    let whole   := load_word g gen_tail_at;
     let at      := node_start b node;
     let named   := named_handler g b handler;
     let (ty, value) := match named with
@@ -134,7 +134,7 @@ let protected_scope : bytes -> bytes -> u32 -> (u32, u32) :=
       | trusts       -> (0, 0)
       | opens_arena  -> (0, 0)
       | made_handler -> lower_handler g b handler;
-    let _ := store_word g 100 whole;
+    let _ := store_word g gen_tail_at whole;
     let _ := match ty with
       | _ when ty = type_attempt           -> 0
       | _ when function_or_arrow ty        -> 0
@@ -175,10 +175,10 @@ let lower_count : bytes -> bytes -> u32 -> (u32, u32) :=
     | _ -> (
       let _ := expect g b count type_word;
       let (ty, number) := lower g b count;
-      match true with
-        | _ when generation_failed g -> (0, 0)
-        | _ when ty = type_word      -> (type_word, number)
-        | _                          -> mistyped g b count
+      match generation_verdict g with
+        | fault when 0 < fault  -> (0, 0)
+        | _ when ty = type_word -> (type_word, number)
+        | _                     -> mistyped g b count
     )
 
 // The scope that a handler scope or scope n names.
@@ -283,11 +283,11 @@ let lower_protected : bytes -> bytes -> u32 -> bool -> bool -> (u32, u32) :=
 
 let protect :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool -> bool -> u32 -> (u32, u32) :=
-  | g b ty handler scope body rest trailing at -> match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when ty = type_attempt   ->
+  | g b ty handler scope body rest trailing at -> match generation_verdict g with
+      | fault when 0 < fault     -> (0, 0)
+      | _ when ty = type_attempt ->
         attempt_within g b scope body rest trailing handler at
-      | _                          -> provide g b handler body rest trailing at
+      | _                        -> provide g b handler body rest trailing at
 
 // alloc p installs p before what it protects and restores the previous
 // provider on every exit.
@@ -336,17 +336,17 @@ let install_provider : bytes -> u32 -> u32 -> u32 :=
     let _       := emit_variable g handler;
     let _       := emit_byte     g s0_semicolon;
     let _       := push_unwind g unwind_restore saved at;
-    let _       := store_word g 68 (load_word g 68 + 1);
-    let _       := set_region g saved (load_word g 84);
-    let _       := store_word g 84 regions;
+    let _       := store_word g gen_installed_at (load_word g 68 + 1);
+    let _       := set_region g saved (load_word g gen_regions_at);
+    let _       := store_word g gen_regions_at regions;
     saved
   )
 
 let restore_provider : bytes -> u32 -> u32 -> u32 :=
   | g saved at -> (
     let _ := emit_statement g unwind_restore saved at;
-    let _ := store_word g 68 (load_word g 68 - 1);
-    let _ := store_word g 84 (region_of g saved);
+    let _ := store_word g gen_installed_at (load_word g 68 - 1);
+    let _ := store_word g gen_regions_at (region_of g saved);
     pop_unwind g 1
   )
 
@@ -378,8 +378,8 @@ let attempt_within :
       | true  -> node_detail b scope = scope_keeps
       | false -> false;
     // Even the last step after let _ := with attempt has a result to wrap.
-    let last := load_word g 100;
-    let _    := store_word g 100 0;
+    let last := load_word g gen_tail_at;
+    let _    := store_word g gen_tail_at 0;
     // Both implicit attempts defer cancellation until unwind_after.
     // In particular a paused cleanup must report its own error first.
     let delayed := match true with
@@ -393,7 +393,7 @@ let attempt_within :
       | _                 -> failure_code picked + 2;
     let (ty, lost, status) :=
       enclose g b protected rest trailing (delayed, selected) at;
-    let _      := store_word g 100 last;
+    let _      := store_word g gen_tail_at last;
     let raised := raised_types g;
     let flags  := load_word g (generate_failure_base + 4);
     let _      := leave_failures g noted further outer node;
@@ -403,16 +403,16 @@ let attempt_within :
     let mine := match picked with
       | 0 -> pass_left g raised status at
       | _ -> pass_others g picked raised flags status at;
-    let _ := match true with
-      | _ when generation_failed g -> 0
-      | _ when 0 < node - scope    -> 0
+    let _ := match generation_verdict g with
+      | fault when 0 < fault    -> 0
+      | _ when 0 < node - scope -> 0
       | _ -> finish_failures g raised 0 (discarded_failure status) at;
     let whole := match is_outcome given with
       | true  -> lent_literal g b protected ty (part_type g given 0)
       | false -> ty;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when lost                -> not_lowered g (node_start b protected)
+    match generation_verdict g with
+      | fault when 0 < fault -> (0, 0)
+      | _ when lost          -> not_lowered g (node_start b protected)
       | _ when 0 < node - scope ->
         match picked with
           | 0 when several = 0 ->
@@ -440,7 +440,7 @@ let enclose :
     let pushed      := push_enclose_mark g;
     let inner_floor := unwind_count g;
     let floor       := unwind_floor g;
-    let groups      := load_word g 40;
+    let groups      := load_word g gen_groups_at;
     let prev_left   := given_word g 24;
     let outer_given := open_given g 0;
     let from        := given_word g 4;
@@ -454,27 +454,27 @@ let enclose :
     let _          := enter_attempt g around;
     let need_outer := has_needed_watch g from outer_floor 0;
     let need_here  := has_needed_watch g from inner_floor outer_floor;
-    let replay     := match true with
-      | _ when generation_failed g -> false
-      | _ when opposite pushed     -> false
-      | _ when need_outer          -> false
-      | _ when opposite need_here  -> false
-      | _                          -> can_watch_rows g from outer_floor inner_floor;
-    let (ty, lost, status) := match true with
-      | _ when generation_failed g -> (
+    let replay     := match generation_verdict g with
+      | fault when 0 < fault      -> false
+      | _ when opposite pushed    -> false
+      | _ when need_outer         -> false
+      | _ when opposite need_here -> false
+      | _                         -> can_watch_rows g from outer_floor inner_floor;
+    let (ty, lost, status) := match generation_verdict g with
+      | fault when 0 < fault -> (
         let _ := clear_needed_watch g from 0 inner_floor;
         let _ := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
         (ty1, false, status1)
       )
-      | _ when need_outer -> (
+      | _ when need_outer    -> (
         let _ := clear_needed_watch g from outer_floor inner_floor;
         let _ := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
         (ty1, false, status1)
       )
-      | _ when replay     ->
+      | _ when replay    ->
         enclose_replay g b protected rest trailing (kept, selected) from outer_floor
           inner_floor floor groups prev_left around at
-      | _ when need_here  -> (
+      | _ when need_here -> (
         let _ := clear_needed_watch g from outer_floor inner_floor;
         let _ := leave_wrapper g false (opposite kept) status1 (status1 + 1) wr1 wp1;
         (ty1, true, status1)
@@ -543,8 +543,8 @@ let enclose_once :
         let _   := store_word g row (status + narrowed_wrapper);
         store_word g (row + 4) selected
       );
-    let _     := store_word g 32 inner_floor;
-    let _     := store_word g 40 (groups + 1);
+    let _     := store_word g gen_unwind_floor_at inner_floor;
+    let _     := store_word g gen_groups_at (groups + 1);
     let tasks := enter_task_path g;
     let part  := lower_protected g b protected rest trailing;
     let (ty, operand) := carry_task g b part no_choice protected;
@@ -554,9 +554,9 @@ let enclose_once :
     let left  := count_unwatched g (load_word g generate_entry_floor) inner_floor 0;
     let noted := load_word g generate_attempt;
     let gone  := left_since g inner_floor prev_left;
-    let _     := store_word g 40 groups;
-    let _     := store_word g 32 floor;
-    let _     := store_word g 36 (status + 2);
+    let _     := store_word g gen_groups_at groups;
+    let _     := store_word g gen_unwind_floor_at floor;
+    let _     := store_word g gen_variables_at (status + 2);
     let _     := store_word g generate_flat_words flat;
     let _     := emit_on_line g 0 ");";
     let _     := match selected with
