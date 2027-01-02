@@ -26,7 +26,19 @@ let env.package.graph.text
 
 let env.package.graph.words
 
-let header := 20
+let lists_at   := 4
+
+let number_at  := 8
+
+let string_at  := 12
+
+let hash_at    := 16
+
+let header     := 20
+
+let cell_bytes := 2
+
+let word_bytes := 4
 
 let {pub} count : bytes -> u32 :=
   | b -> cells.load b places.c_export_count
@@ -38,24 +50,28 @@ let {pub} symbol : bytes -> u32 -> u32 :=
   | b n -> record b n |> cells.load4 b
 
 let {pub} inputs : bytes -> u32 -> u32 :=
-  | b n -> cells.load4 b (record b n + 4)
+  | b n -> cells.load4 b (record b n + lists_at)
 
 let {pub} results : bytes -> u32 -> u32 :=
   | b n -> inputs b n |> code.after_list b
 
 let {pub} number : bytes -> u32 -> u32 :=
-  | b n -> cells.load4 b (record b n + 8)
+  | b n -> cells.load4 b (record b n + number_at)
 
 // The address that the interpreter has for it, low half first. It only has to be another one
 // for each of them and none of the flat memory. A target has its own.
+let first_address := 4096
+
+let address_step  := 16
+
 let {pub} address : bytes -> u32 -> (u32, u32) :=
-  | b n -> (4096 + 16 * number b n, 1)
+  | b n -> (first_address + address_step * number b n, 1)
 
 let {pub} string : bytes -> u32 -> u32 :=
-  | b n -> cells.load4 b (record b n + 12)
+  | b n -> cells.load4 b (record b n + string_at)
 
 let {pub} set_string : bytes -> u32 -> u32 -> u32 :=
-  | b n to -> cells.store4 b (record b n + 12) to
+  | b n to -> cells.store4 b (record b n + string_at) to
 
 // Few tools have the rules for such an export. Any other one ends here.
 let {pub} must_be_absent : bytes -> u32 :=
@@ -65,17 +81,20 @@ let {pub} must_be_absent : bytes -> u32 :=
 
 // Where the record of the next one begins. The name in front of it can end at any byte.
 let next : bytes -> u32 :=
-  | b -> rounded (places.spellings + cells.load4 b places.spelling_end) 4
+  | b -> rounded (places.spellings + cells.load4 b places.spelling_end) word_bytes
 
 let rounded : u32 -> u32 -> u32 :=
   | at step -> at + step - 1 - (at + step - 1) % step
 
-// Whether there is room for an export with this symbol and these lists. A name has up to 96
-// letters, and two places can need a byte to be even.
+// Allow for the longest name, both NULs and alignment before the lists.
+// Each list includes one cell for its length.
 let {pub} has_room : bytes -> u32 -> u32 -> u32 -> bool :=
   | b letters taken given -> (
-    let words := cells.load b taken + cells.load b given;
-    let end   := next b + header + 100 + cells.load b letters + 2 * words + 4;
+    let name   := next b + header;
+    let symbol := name + places.longest_word + 1;
+    let lists  := rounded (symbol + cells.load b letters + 1) cell_bytes;
+    let words  := cells.load b taken + cells.load b given;
+    let end    := lists + cell_bytes * (words + 2);
     end < places.spelling_stop + 1
   )
 
@@ -99,7 +118,7 @@ let has_from : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
 let has_this : bytes -> u32 -> u32 -> u32 -> bool :=
   | b letters hash n -> match names.is_for_c b n with
     | false -> false
-    | true  -> match cells.load4 b (record b n + 16) = hash with
+    | true  -> match cells.load4 b (record b n + hash_at) = hash with
       | false -> false
       | true  -> spells b (symbol b n) (letters + 2) (code.after_list b letters)
 
@@ -117,14 +136,14 @@ let {pub} add : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let name   := at + header;
     let sign   := copy_text b (names.spelling b n) name;
     let lists  := pour b (letters + 2) (code.after_list b letters) sign;
-    let first  := rounded lists 2;
+    let first  := rounded lists cell_bytes;
     let second := cells.copy b taken (code.after_list b taken) first;
     let stop   := cells.copy b given (code.after_list b given) second;
     let k      := count b;
     let _      := cells.store4 b at sign;
-    let _      := cells.store4 b (at + 4) first;
-    let _      := cells.store4 b (at + 8) k;
-    let _      := hash_of b letters |> cells.store4 b (at + 16);
+    let _      := cells.store4 b (at + lists_at)  first;
+    let _      := cells.store4 b (at + number_at) k;
+    let _      := hash_of b letters |> cells.store4 b (at + hash_at);
     let _      := cells.store4 b places.spelling_end (stop - places.spellings);
     let _      := cells.store b places.c_export_count (k + 1);
     names.give_to_c b n name
@@ -189,12 +208,16 @@ let cross_from : bytes -> u32 -> u32 -> u32 -> u32 :=
       cross_from b (word + 2) stop (at + 8)
     )
 
+let byte_radix := 256
+
+let half_radix := 65536
+
 let narrowed : u32 -> u32 -> u32 :=
   | word n -> match word - words.first_narrow with
-    | 0 -> signed (n % 256)   128
-    | 1 -> signed (n % 65536) 32768
-    | 2 -> n % 256
-    | 3 -> n % 65536
+    | 0 -> signed (n % byte_radix) (byte_radix / 2)
+    | 1 -> signed (n % half_radix) (half_radix / 2)
+    | 2 -> n % byte_radix
+    | 3 -> n % half_radix
     | _ -> n
 
 let signed : u32 -> u32 -> u32 :=
