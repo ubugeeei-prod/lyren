@@ -518,6 +518,8 @@ let {pub} on_flags : bytes -> u32 -> u32 -> u32 -> u32 :=
     let yes := dispatch.way_for b 1 way left;
     let no  := dispatch.way_for b 0 way left;
     match selects.try_float_min_max b at yes no to with
+      | 0 when forms.float_test (code.operation b (at - 6)) ->
+        on_float b follower at yes no to
       | 0   -> (
         let (condition, next) := folds.compare b at to;
         two_ways b follower (branches.jump_if condition) yes no next
@@ -526,3 +528,61 @@ let {pub} on_flags : bytes -> u32 -> u32 -> u32 -> u32 :=
         | true  -> end
         | false -> repeat_head b follower (cells.load b yes) end
   )
+
+// After x < y failed, comparing y with x left ZF clear only for y < x. Both
+// equality and unordered set it. Nothing may run between the branches.
+let on_float : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b follower at yes no to -> (
+    let reuse := match cells.load4 b tables.float_test with
+      | 0                 -> false
+      | end when end = to -> cells.load4 b (tables.float_test + 4) = at
+      | _                 -> false;
+    let (condition, next) := match reuse with
+      | true  -> (encoder.different, to)
+      | false -> folds.compare b at to;
+    let w    := branches.jump_if condition;
+    let save := match condition = encoder.above with
+      | true  -> reversed b (at - 6) follower yes no
+      | false -> false;
+    match save with
+      | true  -> (
+        let after := dispatch.case_edge b w yes next;
+        let _     := cells.store4 b tables.float_test after;
+        let _     := cells.store4 b (tables.float_test + 4) (flow.ending b follower);
+        last_edge b follower no after
+      )
+      | false -> two_ways b follower w yes no next
+  )
+
+let reversed : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b at n yes no -> match cells.load b no with
+    | target when target = n -> match true with
+      | _ when cells.load b yes = n   -> false
+      | _ when rooms.single_entry b n -> same_test b at n
+      | _                             -> false
+    | _                      -> false
+
+let same_test : bytes -> u32 -> u32 -> bool :=
+  | b at n -> (
+    let other := flow.start b n |> code.after_list b;
+    match other + 6 = flow.ending b n with
+      | false -> false
+      | true  -> match cells.load b other = cells.load b at with
+        | false -> false
+        | true  -> (
+          let x := cells.load b (at + 2);
+          let y := cells.load b (at + 4);
+          match cells.load4 b (other + 2) = y + x * 65536 with
+            | true  -> no_copy b (cells.load b places.at_block)
+            | false -> false
+        )
+  )
+
+// Only a jump to an already written header can repeat its test. A sole
+// predecessor written before the header cannot have made such a copy.
+let no_copy : bytes -> u32 -> bool :=
+  | b n -> match rooms.single_entry b n with
+    | false -> false
+    | true  -> match n with
+      | 0 -> true
+      | _ -> 0 < jumps.block_place b (flow.parent b n)
