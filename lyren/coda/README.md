@@ -14,9 +14,10 @@ coda_dis < module.cw
 
 Four stages pass [private tables](state.lyr) down the pipe.
 
-1. [`next_coda`](main.lyr) reads the request, plans declarations and analyzes function
-   references. In World mode it forwards the first 65,536 bytes of the trailing WIT.
-2. [The lowerer](lower.lyr) selects entry points, including world roots from the WIT.
+1. [`next_coda`](main.lyr) reads the request and plans declarations. In World mode
+   it forwards the first 65,536 bytes of the trailing WIT.
+2. [The lowerer](lower.lyr) plans arenas and analyzes function references once,
+   before any retry. It selects entry points, including world roots from the WIT.
    It lowers reachable functions and builds their closure dispatchers once every
    lambda is known. Both use [the same representation](kept_functions.lyr).
    [The driver](../cli/coda_steps.lyr) runs one of two builds of this stage.
