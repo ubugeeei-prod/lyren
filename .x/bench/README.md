@@ -121,10 +121,27 @@ to check tool order, units, newlines, exact fits and clipped output.
 It also passes a native heading and one sample row through log selection,
 the saved file check and Markdown conversion.
 
-Both reports use [the same clock conversion](core/timing.lyr) in Lyren.
-The [imports](reports/report_imports.lyr) come first after `--` in each build so
-the joined host and report can call the lowered modules. The host still
-captures the program's two output streams separately.
+The [driver](core/driver.lyr) selects the heading, reads manifest rows
+and decides whether to compare a first line or read a harness runtime.
+The [native host](reports/host.lyr) keeps both streams as bytes. A bad
+UTF-8 sequence on a later line cannot invalidate the first line, and
+compiler errors reach stderr unchanged. Keep the [imports](reports/report_imports.lyr)
+first after `--` in both builds.
+
+The library captures the answer before the final clock tick. AWFY opens
+the request after the first tick and stops the clock as soon as the child
+exits. Both reports use [the same clock conversion](core/timing.lyr).
+Check the driver with fixed clocks, including a crash or wrong answer
+at the hour limit. No benchmark process runs during this check.
+
+```bash
+lyr=$(cat .work/boot-path)
+scratch=$(mktemp -d .work/driver.XXXXXX)
+cp .x/bench/core/.config.lyr "$scratch/"
+bash .x/join.sh --raw -- .x/bench/core/check_driver.lyr > "$scratch/check.lyr"
+"$lyr" exec --interpret "$scratch/check.lyr"
+"$lyr" exec --native "$scratch/check.lyr"
+```
 
 Both reports prepare the command and destination prefixes once. The
 [command planner](core/programs.lyr) puts the Lyren source before
@@ -224,7 +241,7 @@ records in the same 32 KiB transfer window used for version output.
 Only the position in the grammar and the partial number carry over
 between windows. Process capture stays unchanged.
 
-For warmup and measured launches, the [host](reports/record_answer.lyr) reads
+For warmup and measured launches, the [host](reports/host.lyr) reads
 the local answer in windows of at most 32 KiB. The [comparison](core/answers.lyr)
 keeps just the offset into the reference between reads. A window ending
 exactly at the last expected byte still needs the next byte if the record
@@ -248,7 +265,7 @@ the path in each command. The host keeps the path as one record. A tab
 after the harness name separates it from the benchmark arguments.
 Run `"$lyr" exec .x/bench/core/check_programs.lyr` to check
 the six layouts, launch prefixes and version probes.
-For each configured tool the [native host](reports/awfy_host.lyr) saves two
+For each configured tool the [native host](reports/host.lyr) saves two
 [record handles](core/samples.lyr) during the version pass. One runs
 the availability check and the other starts the benchmark command.
 Every row repeats the check before appending its own harness arguments.

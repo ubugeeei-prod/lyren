@@ -1,0 +1,81 @@
+// Decisions shared by both native reports. Keep records and clock reads
+// in the host, but choose what to read and what to publish here.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(diverge),
+  mem.(ref),
+  num.(u8, u32),
+)
+let env.x.(
+  bench.core.headings.(awfy_table, cpp_table, library_table, report_heading),
+  bench.core.programs.(library_ports, next_benchmark, next_library, row_state),
+  bench.core.runs.(
+    check_capture, different_answer, finish_library, hour_limit, inspect_output,
+    library_us, program_failed, wall_limit,
+  ),
+  bench.core.samples.(awfy_report, cpp_report, library_report, report_kind),
+)
+
+// Named library programs and external harness checkouts supply
+// different sets of commands. Keep each set together across rows.
+let {pub} sources := (
+  | library_sources library_ports
+  | harness_sources (u32, u32)
+)
+
+let {pub} heading_for : report_kind -> report_heading :=
+  | library_report -> library_table
+  | cpp_report     -> cpp_table
+  | awfy_report    -> awfy_table
+
+// The library takes the expected answer from its own executable. Neither
+// empty range gets read by a library row.
+let {pub} next_row :
+  report_kind -> ref (slice u8) -> (u32, u32) ->
+    (row_state, (u32, u32), (u32, u32), (u32, u32), (u32, u32)) / diverge :=
+  | awfy_report data cursor -> next_benchmark data cursor
+  | _ data cursor -> (
+    let (status, next, name) := next_library data cursor;
+    (status, next, name, (0, 0), (0, 0))
+  )
+
+let {pub} reference := (
+  | benchmark_clock u32
+  | library_clock
+)
+
+let {pub} inspection := (
+  | exceeded_hour
+  | child_failed
+  | read_harness
+  | compare_line reference
+)
+
+// Library answers take precedence over the hour limit. AWFY checks the
+// clock first even for a harness which reports its own elapsed time.
+let {pub} inspect : report_kind -> u32 -> u32 -> (u32, u32, u32, u32) -> inspection :=
+  | awfy_report column status clocks -> match check_capture status clocks with
+    | program_failed -> child_failed
+    | wall_limit     -> exceeded_hour
+    | inspect_output wall -> match column with
+      | 0 -> compare_line (benchmark_clock wall)
+      | _ -> read_harness
+  | _ _ 0 _ -> compare_line library_clock
+  | _ _ _ _ -> child_failed
+
+let {pub} verdict := (
+  | sample_time u32
+  | wrong_benchmark
+  | unequal_programs
+  | too_long
+)
+
+// Harnesses provide their own runtime and cannot reach this comparison.
+let {pub} compared : reference -> bool -> (u32, u32, u32, u32) -> verdict :=
+  | (benchmark_clock wall) true  _ -> sample_time wall
+  | (benchmark_clock _)    false _ -> wrong_benchmark
+  | library_clock equal clocks     -> match finish_library equal clocks with
+    | library_us us    -> sample_time us
+    | different_answer -> unequal_programs
+    | hour_limit       -> too_long

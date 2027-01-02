@@ -53,16 +53,17 @@ maps of the other languages hash as they do by default. Run the report
 from the repository root on Linux x86-64 or Apple silicon. `reads` writes `.work/reads.txt` there and
 removes it again.
 
-The [local package](.config.lyr) selects Full for the workloads and the
-[report's buffer policy](report.lyr). The [S0 host](../reports/std_host.lyr) joins
-that policy with the record and process calls. Keep the imports first.
+The [entry point](../reports/std_host.lyr) selects the comparison ports
+and the [shared driver](../core/driver.lyr) chooses the table and checks
+the answers. The [native host](../reports/host.lyr) captures raw streams.
+Join the imports first.
 
 ```sh
 work=$(mktemp -d)
 tools=$(dirname "$(cat .work/boot-path)")
-bash .x/join.sh -- .x/bench/reports/report_imports.lyr .x/bench/reports/std_imports.lyr \
-  lyren/build/native/records.lyr \
-  .x/native_host.lyr .x/bench/reports/record_answer.lyr .x/bench/reports/std_host.lyr |
+bash .x/join.sh --tools "$tools/workspace-tools" -- \
+  .x/bench/reports/report_imports.lyr lyren/build/native/records.lyr \
+  .x/native_host.lyr .x/bench/reports/host.lyr .x/bench/reports/std_host.lyr |
   "$tools/bind" | "$tools/link" > "$work/report"
 if [ "$(uname -s)" = Darwin ]; then
   mv "$work/report" "$work/report.o"

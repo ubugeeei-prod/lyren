@@ -2,114 +2,34 @@
 // the full list under DIR. OTHERS holds Go, Rust, MoonBit and C++ ports.
 // Each round runs every program once and changes the starting column.
 // Discard the first round. Each sample spans one process from start to exit.
-let env.core.bool.(false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes)
+
+let others_arg := 4
 
 let main : u32 -> u32 :=
   | _ -> (
     let _      := initialize_driver 0;
-    let lyr    := arg 1;
-    let dir    := arg 2;
-    let others := arg 4;
-    let (kind, heading) := library_format others;
-    let (valid, layout) := requested_layout kind (buffer (arg 3));
-    let _ := ensure valid "Expected LYR DIR RUNS [OTHERS [NAME...]].\n";
-    let (start, split, prefix) := library_layout ();
-    let cmd    := append lyr (literal start);
-    let dest   := append dir (literal prefix);
-    let build  := build_prefixes (cmd, literal split, dest);
-    let ports  := prepare_ports dir others;
-    let header := scratch 0;
-    let (fits, end) := heading_into heading 16 header;
-    let _ := ensure fits "Incomplete report heading.\n";
-    let _ := out (record_bytes header 16 end);
-    named_rows (build, ports, kind) layout 5 (alloc 0, alloc 0)
+    let others := arg others_arg;
+    let kind   := library_format others;
+    let (valid, layout) := requested_layout kind (buffer (arg runs_arg));
+    let _     := ensure valid "Expected LYR DIR RUNS [OTHERS [NAME...]].\n";
+    let build := build_paths_for (library_layout ());
+    let ports := prepare_ports (arg directory_arg) others;
+    let _     := print_heading kind;
+    library_rows build ports kind layout
   )
 
 // Pick the format once so a missing program still has an empty cell.
 // standing_kind follows links and returns the directory type for a folder.
 let directory_kind := 4
 
-let library_format : u32 -> (report_kind, report_heading) :=
-  | 0     -> (library_report, library_table)
+let library_format : u32 -> report_kind :=
+  | 0     -> library_report
   | ports -> (
     let (_, _, root, _) := source_layout cpp_source;
     match standing_kind (append ports (literal root)) with
-      | k when k = directory_kind -> (cpp_report, cpp_table)
-      | _                         -> (library_report, library_table)
-  )
-
-let named_rows :
-  (build_paths, library_ports, report_kind) -> row_layout -> u32 ->
-    (bytes, bytes) -> u32 :=
-  | tools layout i previous -> match select_program i (arg i) with
-    | use_manifest   -> (
-      let names := file (literal (manifest ()));
-      all_rows tools layout (buffer names) (0, 0) previous
-    )
-    | names_complete -> 0
-    | named_program step -> (
-      let (name, next) := step;
-      let buffers := print_row tools layout name previous;
-      named_rows tools layout next buffers
-    )
-
-// The record buffer has one trailing NUL after the last LF.
-let all_rows :
-  (build_paths, library_ports, report_kind) -> row_layout -> bytes -> (u32, u32) ->
-    (bytes, bytes) -> u32 :=
-  | tools layout data cursor previous -> (
-    let (status, next, (start, end)) := next_library data cursor;
-    match status with
-      | list_complete   -> 0
-      | extra_program   -> fail "Extra program.\n"
-      | invalid_program -> fail "Invalid library program.\n"
-      | program_ready   -> (
-        let buffers := print_row tools layout (record_bytes data start end) previous;
-        all_rows tools layout data next buffers
-      )
-  )
-
-let print_row :
-  (build_paths, library_ports, report_kind) -> row_layout -> u32 ->
-    (bytes, bytes) -> (bytes, bytes) :=
-  | (build, ports, kind) layout id (old, text) -> (
-    let (valid, (stride, room, extra)) := prepare_row kind layout old;
-    let _ := ensure valid "Timing table too large.\n";
-    let (table, output) := match row_storage room extra with
-      | reuse_buffers    -> (old, text)
-      | share_table size -> (
-        let data := alloc size;
-        (data, data)
-      )
-      | separate_output sizes -> (
-        let (first, second) := sizes;
-        (alloc first, alloc second)
-      );
-    let path := compile lyren_compiler build id id;
-    let (go, rust, other, cpp) := match ports with
-      | no_ports -> (0, 0, 0, 0)
-      | comparisons tools -> (
-        let (go_files, rust_files, moon, cpp_files) := tools;
-        let go   := build_source go_files   id;
-        let rust := build_source rust_files id;
-        let cxx  := match kind with
-          | cpp_report -> build_source cpp_files id
-          | _          -> 0;
-        (go, rust, moon_program moon id, cxx)
-      );
-    let paths := (path, go, rust, other);
-    let slots := match kind with
-      | cpp_report -> cpp_slots table stride paths cpp
-      | _          -> library_slots table stride paths;
-    let _     := ensure slots "Missing program slot.\n";
-    let want  := expected_line (answer path) 0;
-    let start := begin_rounds table stride;
-    let _     := rounds table stride want start;
-    let row   := library_cells kind table stride output;
-    let _ := out (cat (literal "| `") (append id (literal "` |")) (append row (lf 0)));
-    (table, output)
+      | k when k = directory_kind -> cpp_report
+      | _                         -> library_report
   )
 
 let prepare_ports : u32 -> u32 -> library_ports :=
@@ -123,136 +43,3 @@ let prepare_ports : u32 -> u32 -> library_ports :=
       let cpp  := source_paths cpp_source  dir ports tab;
       comparisons (go, rust, moon, cpp)
     )
-
-let source_paths : source_kind -> u32 -> u32 -> u32 -> port_sources :=
-  | kind dir ports tab -> (
-    let (command, prefix, root, ext) := source_layout kind;
-    let build := build_prefixes (literal command, tab, append dir (literal prefix));
-    port_files (build, append ports (literal root), literal ext)
-  )
-
-// Do not create a destination record until the source exists.
-let build_source : port_sources -> u32 -> u32 :=
-  | spec name -> (
-    let (root, stem, ext) := source_parts spec name;
-    let source := cat root stem ext;
-    let (present, build) := source_build spec (standing_kind source);
-    match present with
-      | false -> 0
-      | true  -> compile optional_compiler build source name
-  )
-
-let compile : compiler_kind -> build_paths -> u32 -> u32 -> u32 :=
-  | kind build source name -> (
-    let path := append (destination build) name;
-    let ((cmd, first, sep), last) := command_parts kind build source path;
-    built kind (append (cat cmd first sep) last) 0 path
-  )
-
-let build_moon : u32 -> u32 -> u32 :=
-  | dir ports -> (
-    let (command, folder, release) := moon_layout ();
-    let sources := append ports (literal folder);
-    match standing_kind sources with
-      | 0 -> 0
-      | _ -> (
-        let path := append dir  (literal folder);
-        let dest := append path (literal release);
-        built optional_compiler (append (literal command) path) sources dest
-      )
-  )
-
-let moon_program : u32 -> u32 -> u32 :=
-  | moon name -> (
-    let (present, parts) := moon_executable moon name;
-    match present with
-      | false -> 0
-      | true  -> (
-        let ((root, dir), (sep, file, ext)) := parts;
-        let path := cat root dir (cat (literal sep) file (literal ext));
-        match port_at packaged_port (standing_kind path) path with
-          | port_path found -> found
-          | compile_port _  -> 0
-      )
-  )
-
-// Publish the destination only when the compiler succeeded.
-let built : compiler_kind -> u32 -> u32 -> u32 -> u32 :=
-  | compiler command dir dest -> (
-    let status := capture_in command 0 dir;
-    match build_result compiler status dest with
-      | built_path path -> path
-      | skipped_build   -> (
-        let _ := log (cat (literal "Skipped: ") command (lf 0));
-        0
-      )
-      | failed_build    -> (
-        let _ := log (stream 1);
-        let _ := log (stream 2);
-        let _ := log (append command (lf 0));
-        fail "A program does not build.\n"
-      )
-  )
-
-let answer : u32 -> u32 :=
-  | path -> (
-    let status := capture_in path 0 0;
-    let _      := ensure (status = 0) "A program failed.\n";
-    stream 1
-  )
-
-// Copy the expected line once into its own zero-terminated buffer.
-// Later samples overwrite both the transfer window and the capture.
-let expected_line : u32 -> u32 -> (bytes, u32) :=
-  | text offset -> (
-    let total := length_only text;
-    let count := chunk (total - offset, 32768);
-    let start := window_at (text + 4 + offset) 16 count;
-    match record_line (scratch 0) (start, count) offset total with
-      | bad_window     -> (
-        let _ := fail "Report driver I/O failed.\n";
-        (alloc 0, 0)
-      )
-      | more_line next -> expected_line text next
-      | line_length end -> (
-        let want := alloc (end + 1);
-        let _    := read_store (text + 4) want 0 end;
-        (want, end)
-      )
-  )
-
-let rounds : bytes -> u32 -> (bytes, u32) -> report_action -> u32 :=
-  | table stride answer action -> match action with
-    | timing_complete -> 0
-    | missing_slot    -> fail "Missing timing slot.\n"
-    | run_sample sample -> (
-      let (path, _, cursor) := sample;
-      let us   := timed path answer;
-      let next := finish_sample table stride cursor us;
-      rounds table stride answer next
-    )
-
-let timed : u32 -> (bytes, u32) -> u32 :=
-  | path (want, limit) -> (
-    let (start, ns) := host_monotonic 0;
-    let output := answer path;
-    let (stop, end) := host_monotonic 0;
-    let clocks := (start, ns, stop, end);
-    let used   := answer_bytes limit (io_result (length_only output));
-    let ok     := compare_record want (output + 4) 0 used;
-    match finish_library ok clocks with
-      | library_us us    -> us
-      | different_answer -> fail "Two programs differ.\n"
-      | hour_limit       -> fail "A program took an hour.\n"
-  )
-
-// Copy every reading before the output can overwrite the table.
-let library_cells : report_kind -> bytes -> u32 -> bytes -> u32 :=
-  | kind table stride data -> (
-    let values := library_readings table stride;
-    let end    := match kind with
-      | cpp_report -> cpp_cells_into values (readings table stride cpp_column) data
-      | _          -> library_cells_into values data;
-    let _ := ensure (0 < end) "Invalid timing row.\n";
-    record_bytes data 0 end
-  )

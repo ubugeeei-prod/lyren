@@ -29,20 +29,25 @@ brings along, since a comparison of compilers leaves out the libraries of the la
 
 ## Run them
 
-The [package](.config.lyr) selects Full for the programs and their local
-libraries. [report.lyr](report.lyr) supplies the build arguments and version
-windows. The [native host](../reports/awfy_host.lyr) still uses S0 for the clock,
-record storage and separate process streams. From the root of the repository
-on Linux x86-64, after `./x boot`, run:
+[report.lyr](report.lyr) supplies the build arguments and version
+windows. The [entry point](../reports/awfy_host.lyr) uses the same
+[driver](../core/driver.lyr) and [native host](../reports/host.lyr) as
+the library report. Run from the repository root on Linux x86-64 or
+Apple silicon after `./x boot`.
 
 ```sh
 work=$(mktemp -d)
 tools=$(dirname "$(cat .work/boot-path)")
 bash .x/join.sh --tools "$tools/workspace-tools" -- \
-  .x/bench/reports/report_imports.lyr .x/bench/reports/awfy_imports.lyr \
-  lyren/build/native/records.lyr .x/native_host.lyr \
-  .x/bench/reports/record_answer.lyr .x/bench/reports/awfy_host.lyr |
+  .x/bench/reports/report_imports.lyr lyren/build/native/records.lyr \
+  .x/native_host.lyr .x/bench/reports/host.lyr .x/bench/reports/awfy_host.lyr |
   "$tools/bind" | "$tools/link" > "$work/report"
+if [ "$(uname -s)" = Darwin ]; then
+  mv "$work/report" "$work/report.o"
+  /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+    -syslibroot "$(xcrun --sdk macosx --show-sdk-path)" -lSystem \
+    -o "$work/report" "$work/report.o"
+fi
 chmod 700 "$work/report"
 "$work/report" "$tools/lyr" "$work" 5
 ```

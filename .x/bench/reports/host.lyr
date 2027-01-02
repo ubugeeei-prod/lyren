@@ -1,0 +1,442 @@
+// Keep the raw process streams, clock and record windows in one host.
+// The two entry points select their inputs. No child is run to discover
+// whether its output can be decoded as text.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes)
+
+let directory_arg := 2
+
+let runs_arg      := 3
+
+let first_name    := 5
+
+let error_stream  := 2
+
+let record_header := 4
+
+let library_rows : build_paths -> library_ports -> report_kind -> row_layout -> u32 :=
+  | build ports kind layout -> (
+    let tools := (build, kind, library_sources ports, alloc 0, alloc 0);
+    named_rows tools layout first_name (alloc 0, alloc 0)
+  )
+
+// One pair of four-byte handles for each of the six harnesses.
+let harness_bytes := 48
+
+let benchmark_rows : row_layout -> u32 -> u32 -> u32 :=
+  | layout original ports -> (
+    let records := alloc harness_bytes;
+    let _       := print_versions 0 original ports records;
+    let _       := print_heading awfy_report;
+    let (list, request) := inputs ();
+    let table  := file (literal list);
+    let build  := build_paths_for (build_arguments ());
+    let source := harness_sources (original, ports);
+    let tools  := (build, awfy_report, source, records, request);
+    all_rows tools layout (buffer table) (0, 0) (alloc 0, alloc 0)
+  )
+
+let build_paths_for : (bytes, bytes, bytes) -> build_paths :=
+  | (start, split, prefix) -> (
+    let cmd  := append (arg 1) (literal start);
+    let dest := append (arg directory_arg) (literal prefix);
+    build_prefixes (cmd, literal split, dest)
+  )
+
+let window_start := 16
+
+let window_bytes := 32768
+
+let print_heading : report_kind -> u32 :=
+  | kind -> (
+    let header := scratch 0;
+    let (fits, end) := heading_into (heading_for kind) window_start header;
+    let _ := ensure fits "Incomplete report heading.\n";
+    out (record_bytes header window_start end)
+  )
+
+let named_rows :
+  (build_paths, report_kind, sources, bytes, bytes) -> row_layout -> u32 ->
+    (bytes, bytes) -> u32 :=
+  | tools layout i previous -> match select_program i (arg i) with
+    | use_manifest   -> (
+      let names := file (literal (manifest ()));
+      all_rows tools layout (buffer names) (0, 0) previous
+    )
+    | names_complete -> 0
+    | named_program step -> (
+      let (name, next) := step;
+      let buffers := print_row tools layout (name, 0, 0) previous;
+      named_rows tools layout next buffers
+    )
+
+// A line for each column that has times, and one for each checkout.
+let print_versions : u32 -> u32 -> u32 -> bytes -> u32 :=
+  | column original ports records -> (
+    let (next, source) := next_version column original ports;
+    let _ := match source with
+      | lyren_revision ->
+        print_version "Lyren" (literal "git\trev-parse\t--short\tHEAD")
+      | tool_revision target  -> external_version target records next
+      | original_revision dir -> print_checkout "Original" dir
+      | ports_revision dir    -> print_checkout "Ports"    dir
+      | versions_done         -> out (lf 0);
+    match next with
+      | 0 -> 0
+      | _ -> print_versions next original ports records
+  )
+
+let print_checkout : bytes -> u32 -> u32 :=
+  | name folder -> (
+    let suffix := literal "\tdescribe\t--tags\t--always";
+    print_version name (cat (literal "git\t-C\t") folder suffix)
+  )
+
+// The first line that the command prints.
+let print_version : bytes -> u32 -> u32 :=
+  | name argv -> (
+    let status := capture_in argv 0 0;
+    let text   := stream 1;
+    let line   := version_prefix text status 0 (length_only text);
+    out (append (cat (literal "- ") (literal name) (literal ": ")) (append line (lf 0)))
+  )
+
+// Scan the record in the shared transfer window. An unterminated
+// line is already the whole record and needs no second copy.
+let version_prefix : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | text status i total -> match version_step_at status i total with
+    | unknown_version  -> literal "unknown"
+    | complete_version -> text
+    | read_version (offset, count) -> (
+      let start := window_at (text + record_header + offset) window_start count;
+      match record_line (scratch 0) (start, count) offset total with
+        | bad_window     -> fail "Missing version buffer.\n"
+        | more_line next -> version_prefix text 0 next total
+        | line_length end -> match end with
+          | _ when end = total -> text
+          | _                  -> slice text 0 end
+    )
+
+// Prepare both commands even when the version probe fails. The harness
+// can appear or disappear between any two benchmark rows.
+let external_version : (harness_kind, u32) -> bytes -> u32 -> u32 :=
+  | (tool, folder) records next -> (
+    let (name, suffix) := harness_layout tool;
+    let dir := append folder (literal suffix);
+    let (probe, launch) := harness_calls tool dir;
+    let check  := harness_call probe;
+    let prefix := harness_call launch;
+    let saved  := remember_harness records next (check, prefix);
+    let _      := ensure saved "Missing harness records.\n";
+    let status := capture_in check 0 0;
+    let (available, cmd) := version_call tool dir check status;
+    match available with
+      | false -> 0
+      | true  -> print_version name (harness_call cmd)
+  )
+
+let harness_call : (bytes, u32, bytes) -> u32 :=
+  | (before, handle, after) -> cat (literal before) handle (literal after)
+
+let all_rows :
+  (build_paths, report_kind, sources, bytes, bytes) ->
+    row_layout -> bytes -> (u32, u32) -> (bytes, bytes) -> u32 :=
+  | tools layout data cursor previous -> (
+    let (_, kind, _, _, _) := tools;
+    let (status, next, (a, b), (c, d), (e, f)) := next_row kind data cursor;
+    match status with
+      | list_complete   -> 0
+      | extra_program   -> fail "Extra program.\n"
+      | invalid_program -> match kind with
+        | awfy_report -> fail "Invalid benchmark row.\n"
+        | _           -> fail "Invalid library program.\n"
+      | program_ready   -> (
+        let name := record_bytes data a b;
+        let (call, answer) := match kind with
+          | awfy_report -> (record_bytes data c d, record_bytes data e f)
+          | _           -> (0, 0);
+        let buffers := print_row tools layout (name, call, answer) previous;
+        all_rows tools layout data next buffers
+      )
+  )
+
+let print_row :
+  (build_paths, report_kind, sources, bytes, bytes) ->
+    row_layout -> (u32, u32, u32) -> (bytes, bytes) -> (bytes, bytes) :=
+  | tools layout (name, call, expected) (old, text) -> (
+    let (build, kind, source, records, request) := tools;
+    let (valid, (stride, room, extra)) := prepare_row kind layout old;
+    let _ := ensure valid "Timing table too large.\n";
+    let (table, output) := match row_storage room extra with
+      | reuse_buffers    -> (old, text)
+      | share_table size -> (
+        let data := alloc size;
+        (data, data)
+      )
+      | separate_output sizes -> (
+        let (first, second) := sizes;
+        (alloc first, alloc second)
+      );
+    let (want, limit) := match source with
+      | harness_sources (original, others) -> (
+        let path := build_lyren build name;
+        let _    := ensure (set_program table stride 0 path) "Missing program slot.\n";
+        let _    := store_calls table stride (call, original, others, records) 1;
+        let data := buffer expected;
+        (data, answer_end data)
+      )
+      | library_sources ports -> (
+        let path := compile lyren_compiler build name name;
+        let _    := store_ports table stride kind ports path name;
+        expected_line (answer path) 0
+      );
+    let start := begin_rounds table stride;
+    let _     := rounds table stride (kind, request, want, limit) start;
+    let end   := match kind with
+      | awfy_report    -> awfy_cells_into (awfy_readings table stride) output
+      | cpp_report     -> (
+        let values := library_readings table stride;
+        cpp_cells_into values (readings table stride cpp_column) output
+      )
+      | library_report -> library_cells_into (library_readings table stride) output;
+    let _     := ensure (0 < end) "Invalid timing row.\n";
+    let row   := record_bytes output 0 end;
+    let label := append name (literal "` |");
+    let _     := out (cat (literal "| `") label (append row (lf 0)));
+    (table, output)
+  )
+
+let store_ports :
+  bytes -> u32 -> report_kind -> library_ports -> u32 -> u32 -> u32 :=
+  | table stride kind ports path id -> (
+    let (go, rust, other, cpp) := match ports with
+      | no_ports -> (0, 0, 0, 0)
+      | comparisons tools -> (
+        let (go_files, rust_files, moon, cpp_files) := tools;
+        let go   := build_source go_files   id;
+        let rust := build_source rust_files id;
+        let cxx  := match kind with
+          | cpp_report -> build_source cpp_files id
+          | _          -> 0;
+        (go, rust, moon_program moon id, cxx)
+      );
+    let paths := (path, go, rust, other);
+    let slots := match kind with
+      | cpp_report -> cpp_slots table stride paths cpp
+      | _          -> library_slots table stride paths;
+    ensure slots "Missing program slot.\n"
+  )
+
+let build_lyren : build_paths -> u32 -> u32 :=
+  | build name -> (
+    let path := append (destination build) name;
+    let ((cmd, first, sep), last) := command_parts lyren_compiler build name path;
+    let status := capture_in (append (cat cmd first sep) last) 0 0;
+    match build_result lyren_compiler status path with
+      | built_path exe -> exe
+      | _ -> (
+        let _ := log (stream 1);
+        let _ := log (stream error_stream);
+        fail "A program does not build.\n"
+      )
+  )
+
+// The table starts each benchmark with empty handles, including columns
+// without a checkout. A missing executable also keeps its zero handle.
+let store_calls : bytes -> u32 -> (u32, u32, u32, bytes) -> u32 -> u32 :=
+  | table stride args start -> (
+    let (call, original, ports, records) := args;
+    let (found, (column, next, tool, _)) := next_harness start original ports;
+    match found with
+      | false -> 0
+      | true  -> (
+        let (valid, (check, prefix)) := harness_records records next;
+        let _      := ensure valid "Missing harness records.\n";
+        let status := capture_in check 0 0;
+        let argv   := match choose_command run_benchmark tool status with
+          | no_harness -> 0
+          | _          -> append prefix call;
+        let stored := set_program table stride column argv;
+        let _      := ensure stored "Missing program slot.\n";
+        store_calls table stride args next
+      )
+  )
+
+let source_paths : source_kind -> u32 -> u32 -> u32 -> port_sources :=
+  | kind dir ports tab -> (
+    let (command, prefix, root, ext) := source_layout kind;
+    let build := build_prefixes (literal command, tab, append dir (literal prefix));
+    port_files (build, append ports (literal root), literal ext)
+  )
+
+// Do not create a destination record until the source exists.
+let build_source : port_sources -> u32 -> u32 :=
+  | spec name -> (
+    let (root, stem, ext) := source_parts spec name;
+    let source := cat root stem ext;
+    let (present, build) := source_build spec (standing_kind source);
+    match present with
+      | false -> 0
+      | true  -> compile optional_compiler build source name
+  )
+
+let compile : compiler_kind -> build_paths -> u32 -> u32 -> u32 :=
+  | kind build source name -> (
+    let path := append (destination build) name;
+    let ((cmd, first, sep), last) := command_parts kind build source path;
+    built kind (append (cat cmd first sep) last) 0 path
+  )
+
+let build_moon : u32 -> u32 -> u32 :=
+  | dir ports -> (
+    let (command, folder, release) := moon_layout ();
+    let sources := append ports (literal folder);
+    match standing_kind sources with
+      | 0 -> 0
+      | _ -> (
+        let path := append dir  (literal folder);
+        let dest := append path (literal release);
+        built optional_compiler (append (literal command) path) sources dest
+      )
+  )
+
+let moon_program : u32 -> u32 -> u32 :=
+  | moon name -> (
+    let (present, parts) := moon_executable moon name;
+    match present with
+      | false -> 0
+      | true  -> (
+        let ((root, dir), (sep, file, ext)) := parts;
+        let path := cat root dir (cat (literal sep) file (literal ext));
+        match port_at packaged_port (standing_kind path) path with
+          | port_path found -> found
+          | compile_port _  -> 0
+      )
+  )
+
+// Publish the destination only when the compiler succeeded.
+let built : compiler_kind -> u32 -> u32 -> u32 -> u32 :=
+  | compiler command dir dest -> (
+    let status := capture_in command 0 dir;
+    match build_result compiler status dest with
+      | built_path path -> path
+      | skipped_build   -> (
+        let _ := log (cat (literal "Skipped: ") command (lf 0));
+        0
+      )
+      | failed_build    -> (
+        let _ := log (stream 1);
+        let _ := log (stream error_stream);
+        let _ := log (append command (lf 0));
+        fail "A program does not build.\n"
+      )
+  )
+
+let answer : u32 -> u32 :=
+  | path -> (
+    let status := capture_in path 0 0;
+    let _      := ensure (status = 0) "A program failed.\n";
+    stream 1
+  )
+
+// Copy the expected line once into its own zero-terminated buffer.
+// Later samples overwrite both the transfer window and the capture.
+let expected_line : u32 -> u32 -> (bytes, u32) :=
+  | text offset -> (
+    let total := length_only text;
+    let count := chunk (total - offset, window_bytes);
+    let start := window_at (text + record_header + offset) window_start count;
+    match record_line (scratch 0) (start, count) offset total with
+      | bad_window     -> (
+        let _ := fail "Report driver I/O failed.\n";
+        (alloc 0, 0)
+      )
+      | more_line next -> expected_line text next
+      | line_length end -> (
+        let want := alloc (end + 1);
+        let _    := read_store (text + record_header) want 0 end;
+        (want, end)
+      )
+  )
+
+let rounds :
+  bytes -> u32 -> (report_kind, bytes, bytes, u32) -> report_action -> u32 :=
+  | table stride inputs action -> match action with
+    | timing_complete -> 0
+    | missing_slot    -> fail "Missing timing slot.\n"
+    | run_sample sample -> (
+      let (path, column, cursor) := sample;
+      let us   := timed path column inputs;
+      let next := finish_sample table stride cursor us;
+      rounds table stride inputs next
+    )
+
+let timed : u32 -> u32 -> (report_kind, bytes, bytes, u32) -> u32 :=
+  | argv column (kind, request, want, limit) -> (
+    let (status, clocks, output) := capture_sample kind argv request;
+    let plan := inspect kind column status clocks;
+    match plan with
+      | child_failed  -> fail "A program failed.\n"
+      | exceeded_hour -> fail "A program took an hour.\n"
+      | read_harness  -> (
+        let text := stream 1;
+        read_runtime (text + record_header) (io_result (length_only text)) first_colon
+      )
+      | compare_line reference -> (
+        let text := match kind with
+          | awfy_report -> stream 1
+          | _           -> output;
+        let used  := answer_bytes limit (io_result (length_only text));
+        let equal := compare_record want (text + record_header) 0 used;
+        match compared reference equal clocks with
+          | sample_time us   -> us
+          | wrong_benchmark  -> fail "A wrong answer.\n"
+          | unequal_programs -> fail "Two programs differ.\n"
+          | too_long         -> fail "A program took an hour.\n"
+      )
+  )
+
+// Keep both clock boundaries. The library reads its answer before the
+// final tick. AWFY opens the request after the first tick and stops as
+// soon as the child exits, before it inspects either output stream.
+let capture_sample :
+  report_kind -> u32 -> bytes -> (u32, (u32, u32, u32, u32), u32) :=
+  | kind argv request -> match kind with
+    | awfy_report -> (
+      let (start, ns) := host_monotonic 0;
+      let src    := io_result (host_open (0, 0, request));
+      let status := capture_fd argv src 0;
+      let (stop, end) := host_monotonic 0;
+      (status, (start, ns, stop, end), 0)
+    )
+    | _ -> (
+      let (start, ns) := host_monotonic 0;
+      let output := answer argv;
+      let (stop, end) := host_monotonic 0;
+      (0, (start, ns, stop, end), output)
+    )
+
+let read_runtime : u32 -> u32 -> runtime_prefix -> u32 :=
+  | at left prefix -> (
+    let count := chunk (left, window_bytes);
+    let start := window_at at window_start count;
+    match runtime_window (scratch 0) (start, count) left prefix with
+      | runtime_value us  -> us
+      | bad_runtime       -> fail "The original gives no time.\n"
+      | more_runtime next -> read_runtime (at + count) (left - count) next
+  )
+
+// Both reports read a bounded first line only after the clock stops.
+let compare_record : bytes -> u32 -> u32 -> u32 -> bool :=
+  | want at offset total -> (
+    let count := chunk (total - offset, window_bytes);
+    let start := window_at (at + offset) window_start count;
+    match answer_window want (scratch 0) (start, count) offset total with
+      | answer_match ok  -> ok
+      | more_answer next -> compare_record want at next total
+      | invalid_window   -> (
+        let _ := fail "Report driver I/O failed.\n";
+        false
+      )
+  )
