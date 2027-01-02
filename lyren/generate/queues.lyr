@@ -58,6 +58,12 @@ let mark_scheduling : bytes -> u32 -> u32 -> u32 :=
       )
   )
 
+// A task is called within its scope, also where that is the one of the caller.
+let mark_task : bytes -> u32 -> u32 :=
+  | g index -> match load_word g gen_function_at - 1 with
+    | n when n = index -> 0
+    | n                -> add_mark g n index called_within
+
 // Calling from a scope body also gives the callee a parent queue.
 // Further calls inherit that parent even across ordinary helpers.
 let spread_task : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -370,12 +376,17 @@ let race_queue : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
         let _ := queue_inputs g list (task + 1) count 0 at;
         let _ := unbind g list;
         let (status, value) := begin_step g at;
+        let lent := waits_outside g;
+        let _    := match lent with
+          | true  -> open_lent_wait g at
+          | false -> 0;
         let _ := emit_text     g "race_poll m ";
         let _ := emit_variable g list;
         let _ := emit_text     g " 0";
-        let _ := match nested_queue g with
-          | true  -> meet_point g b false status value at
-          | false -> 0;
+        let _ := match true with
+          | _ when lent           -> close_lent_wait g b status value at
+          | _ when nested_queue g -> meet_point g b false status value at
+          | _                     -> 0;
         let _ := end_step g status at;
         landed_value g ty status value false at
       )
@@ -433,9 +444,9 @@ let emit_queue_frames : bytes -> u32 :=
       "\nlet queue_turn :=\n  | (m : bytes) (scope s v t "
       "";
     let _ := emit_text g
-      ": u32) : (u32, u32, u32) -> match s with\n    | 3 -> match tasks_round m scope ";
-    let _ := emit_text g
-      "(tasks_count m (block_word m scope 0) 0) with\n      | 1 -> resume m v 1\n";
+      ": u32) : (u32, u32, u32) -> match s with\n    | 3 -> match ";
+    let _ := emit_queue_round g;
+    let _ := emit_text g " with\n      | 1 -> resume m v 1\n";
     let _ := emit_text g "      | _ -> queue_pause m scope v 1\n    | _ -> (s, v, t)\n";
     // Stop at the old tail even when a task has put itself back on the
     // queue. After the target reports, only fresh tasks still start.

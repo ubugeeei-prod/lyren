@@ -193,7 +193,7 @@ A function may `spawn` outside of any `with scope` in it. Then each call gives t
 | A result that is a task | `unclear region` |
 | Any such function in a program that needs [separate compilation](../build/commands.md) | Refused by `next_split`, since an interface has only the type |
 
-Examples: [EFF.TASK.892–897 and 907–909](../.x/tests/effects/tasks/retention.lyr). 894 to 896 need an environment with a fixed number of slots, which nothing provides yet.
+Examples: [EFF.TASK.892–897 and 907–909](../.x/tests/effects/tasks/retention.lyr), and [820–825](../.x/tests/effects/tasks/submitted.lyr) for the turns and failures of such tasks ([native code](../generate/turns.md#tasks-for-the-scope-of-a-caller)). 894 to 896 need an environment with a fixed number of slots, which nothing provides yet.
 
 ## Limits and cost
 
