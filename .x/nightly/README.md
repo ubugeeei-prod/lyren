@@ -116,19 +116,24 @@ record. Each selected or skipped row consumes at least one LF, so the byte
 count bounds both loops. A bad tail still rejects the entire selection.
 The offline suite checks an overlapping copy followed by a skipped record.
 
-Join the publisher-only packing step to the reader for the full Lyren
-tests. They check the last selection, skipped tail, empty list, failed
+Join the publisher-only packing step to the reader for the Lyren tests.
+Keep the source package configuration beside each temporary unit in this
+guide. A loose file directly under `.work` inherits the workspace S0 setting.
+The tests check the last selection, skipped tail, empty list, failed
 copy, adjacent marker positions, bad records and the read limit.
 
 ```bash
+mkdir -p .work
+trial=$(mktemp -d .work/nightly.XXXXXXXX)
+cp .x/nightly/core/.config.lyr "$trial/"
 {
   cat .x/nightly/core/manifest.lyr
   printf '\nlet env.module := env.x.nightly.core.manifest\n\n'
   cat .x/nightly/core/packing.lyr
   printf '\nlet env.module := env.x.nightly.core.packing\n\n'
   cat .x/nightly/core/check_packing.lyr
-} > ".work/nightly-packing.lyr"
-lyr exec ".work/nightly-packing.lyr"
+} > "$trial/packing.lyr"
+lyr exec "$trial/packing.lyr"
 ```
 
 The [Lyren reference reader](core/refs.lyr) tracks either the highest
@@ -182,14 +187,17 @@ The matrix translates the numeric stages of the model into calls to
 that [the join script](../join.sh) gives them in the offline suite.
 
 ```sh
+mkdir -p .work
+trial=$(mktemp -d .work/nightly.XXXXXXXX)
+cp .x/nightly/flow/.config.lyr "$trial/"
 {
   cat .x/nightly/flow/steps.lyr
   printf '\nlet env.module := env.x.nightly.flow.steps\n\n'
   cat .x/nightly/core/refs.lyr
   printf '\nlet env.module := env.x.nightly.core.refs\n\n'
   cat .x/nightly/flow/matrix.lyr
-} > .work/nightly-matrix.lyr
-lyr check .work/nightly-matrix.lyr
+} > "$trial/matrix.lyr"
+lyr check "$trial/matrix.lyr"
 ```
 
 The [publisher](publish.lyr) sends the request selected by `after_lookup`
@@ -205,14 +213,17 @@ names. Running the last file alone cannot resolve the two workspace
 imports under their joined names.
 
 ```sh
+mkdir -p .work
+trial=$(mktemp -d .work/nightly.XXXXXXXX)
+cp .x/nightly/flow/.config.lyr "$trial/"
 {
   cat .x/nightly/flow/steps.lyr
   printf '\nlet env.module := env.x.nightly.flow.steps\n\n'
   cat .x/nightly/flow/commands.lyr
   printf '\nlet env.module := env.x.nightly.flow.commands\n\n'
   cat .x/nightly/flow/check_commands.lyr
-} > .work/nightly-commands.lyr
-lyr exec .work/nightly-commands.lyr
+} > "$trial/commands.lyr"
+lyr exec "$trial/commands.lyr"
 ```
 
 The proof covers transitions in the model. The serial and retry decisions
