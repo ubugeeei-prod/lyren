@@ -18,12 +18,15 @@ let value_tasks := 38
 
 // The byte after the kind of a task tells whether its result is there, and
 // whether it runs for its effects alone since its owner was dropped before.
-// That of a scope tells whether the failure of a task is ending it.
+// That of a scope tells whether the failure of a task is ending it, and whether its
+// tasks had their round in the await of one of them that now pauses.
 let task_done    := 1
 
 let task_left    := 2
 
 let scope_failed := 1
+
+let scope_served := 2
 
 // Who has a turn when the running code gives its own up, in run_turns: the tasks of
 // the innermost scope, whose body runs, the others beside the task or child that runs,
@@ -112,6 +115,7 @@ let poll_scope : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b v scope body held at -> (
     let parent := value_third v (scope - 16);
     let turns  := load_word v run_turns;
+    let _      := note_served v scope 0;
     let _      := store_word v run_open_tasks scope;
     let _      := match turns with
       | 0 when parent = 0 -> 0
@@ -136,11 +140,13 @@ let poll_scope : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | true  -> true
       | false -> 0 < value_first v scope;
     // A task already yields to its scheduler. A call from a scope body
-    // owes the immediate parent a round before yielding any farther.
+    // owes the immediate parent a round before yielding any farther. An await
+    // of a task that the call gave the parent was that round.
     let _ := match run_halt_flag v with
       | flag when flag = run_stopped -> 0
       | _ when opposite pending      -> 0
       | _ when parent = 0            -> 0
+      | _ when was_served v parent   -> 0
       | _ when turns = turns_body    -> wait_for_tasks b v parent until_round at
       | _ when turns = turns_nested  -> wait_for_tasks b v parent until_round at
       | _                            -> 0;
@@ -154,6 +160,12 @@ let poll_scope : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       )
       | _                         -> pause_step v step_tasks scope value at
   )
+
+let was_served : bytes -> u32 -> bool :=
+  | v scope -> get (v, scope + 1) / scope_served = 1
+
+let note_served : bytes -> u32 -> u32 -> u32 :=
+  | v scope served -> put (v, scope + 1, get (v, scope + 1) % 2 + served * scope_served)
 
 let drop_tasks : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b v scope held at -> (
@@ -460,7 +472,10 @@ let await_task : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let _      := store_word v (task + 4) 0;
         result
       )
-      | _ when 0 < open -> pause_step v step_task task 0 at
+      | _ when 0 < open -> (
+        let _ := note_served v (value_second v task) 1;
+        pause_step v step_task task 0 at
+      )
       | _               -> lacking v lacking_call at
   )
 

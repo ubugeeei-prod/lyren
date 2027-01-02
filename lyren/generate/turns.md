@@ -81,9 +81,10 @@ awaits, groups and attempts in the function the scope is one more open scope aro
 - What the tasks fail with is noted for each function apart from its own failures. It joins
   those of the code around the scope, not those of an attempt around the call.
 - A wait in the function gives the queue one round and pauses. `lent_wait` says so at
-  `machine_lent`, and the scope then goes on without a round of its own. A `give_turn`, or
-  any pause in a scope that the function opens itself, leaves that round to the scope. The
-  order is that of the evaluator ([submitted.lyr](../.x/tests/effects/tasks/submitted.lyr)).
+  `machine_lent`, and the scope then goes on without a round of its own. So does the await
+  of such a task in a scope that the function opens itself. A `give_turn`, or any other
+  pause in there, leaves that round to the scope. The order is that of the evaluator
+  ([submitted.lyr](../.x/tests/effects/tasks/submitted.lyr)).
 
 Only a program with such a wait has these helpers.
 

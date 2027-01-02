@@ -63,8 +63,9 @@ let helper_turns := (
   ),
 )
 
-// x belongs to the scope of the caller and y to the one that pair opens. The inner scope
-// owes the outer one a round whenever it pauses.
+// x belongs to the scope of the caller and y to the one that pair opens. The await of x is
+// the round that the inner scope owes the outer one. The pair without the function runs in
+// this order too.
 let helper_own_scope := (
   id := "EFF.TASK.821",
   source := raw """
@@ -105,18 +106,83 @@ let helper_own_scope := (
     trace := (
       "a50",
       "a20",
-      "b50",
-      "b20",
       "a50",
       "a30",
       "b50",
-      "b30",
+      "b20",
       "k20",
       "a21",
+      "b50",
+      "b30",
       "k30",
       "a31",
       "b21",
       "b31",
+    ),
+    native := pass,
+  ),
+)
+
+// The same with one more scope in between. Neither of the two gives the outer one a second
+// round for the await of x.
+let helper_two_scopes := (
+  id := "EFF.TASK.055",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        log "a${n}";
+        give_turn ();
+        log "b${n}";
+        n
+      )
+
+    let low : u32 -> u32 / async, log, alloc, fail oom :=
+      | n -> (
+        let x := spawn (future (step n));
+        with scope
+          let y := spawn (future (step (n + 1)))
+          with scope
+            let z := spawn (future (step (n + 2)))
+            let a := x.await
+            log "k${n}"
+            a + y.await + z.await
+      )
+
+    let inner : u32 -> u32 / async, log, alloc, fail oom :=
+      | k -> with scope
+        let r := spawn (future (step 50))
+        low k + r.await
+
+    let main : () -> (u32, u32) / async, log, alloc, fail oom :=
+      | () -> with scope
+        let p := spawn (future (inner 30))
+        let q := inner 20
+        (q, p.await)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    trace := (
+      "a50",
+      "a20",
+      "a50",
+      "a30",
+      "b50",
+      "b20",
+      "k20",
+      "a21",
+      "b50",
+      "b30",
+      "k30",
+      "a31",
+      "b21",
+      "a22",
+      "b31",
+      "a32",
+      "b22",
+      "b32",
     ),
     native := pass,
   ),
