@@ -1,0 +1,150 @@
+// The device mappings of `.coda` and the instructions that name them. devices.lyr has the
+// table of the mappings and device_code.lyr the form of the instructions.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.cells
+
+let env.package.graph.device_code
+
+let env.package.graph.devices
+
+let env.package.graph.notation
+
+let env.package.graph.places
+
+let env.package.graph.wire_cells
+
+let env.package.graph.asm_numbers
+
+let env.package.graph.asm_operands.(waiting_operand)
+
+let env.package.graph.asm_text
+
+let env.package.graph.asm_words
+
+// Read a mapping behind its word. An address that is not aligned is a wrong number, and one
+// that is not behind the mapping in front is out of order.
+let {pub} line : bytes -> u32 :=
+  | b -> (
+    let k         := devices.count b;
+    let to        := fresh b;
+    let _         := asm_text.mark b 61;
+    let base_at   := asm_text.position     b;
+    let base      := asm_numbers.wide_word b;
+    let _         := asm_text.mark b 43;
+    let extent_at := asm_text.position     b;
+    let extent    := asm_numbers.wide_word b;
+    let _         := must_be b (devices.is_some extent) extent_at;
+    let _         := devices.set_range b to base extent;
+    let step      := alignment b;
+    let set       := widths b;
+    let _         := asm_text.spaces b;
+    let way       := asm_words.one_of b notation.first_direction 3;
+    let _         := asm_text.spaces b;
+    let order     := asm_words.one_of b notation.first_bus 2;
+    let _         := devices.set_access b to step set way order;
+    let _         := must_be b (devices.is_aligned b to) base_at;
+    let _         := must_be b (devices.has_end    b to) extent_at;
+    asm_text.must b (devices.is_behind b k) asm_text.bad_order base_at
+  )
+
+let must_be : bytes -> bool -> u32 -> u32 :=
+  | b holds at -> asm_text.must b holds asm_text.bad_number at
+
+// Read the name of a new mapping and return its place.
+let fresh : bytes -> u32 :=
+  | b -> (
+    let at := asm_text.position b;
+    let _  := name b;
+    let _  := asm_text.must b (devices.find b = devices.count b) asm_text.twice at;
+    let _  := devices.has_room b |> asm_text.must_fit b;
+    devices.add b
+  )
+
+// A dollar sign and the letters of a word. Each name so far is compared with it.
+let name : bytes -> u32 :=
+  | b -> (
+    let _ := asm_text.take b 36;
+    let _ := asm_text.word b;
+    devices.count b * (cells.load b places.string_size + 1) |> asm_text.charge b
+  )
+
+let alignment : bytes -> u32 :=
+  | b -> (
+    let _  := asm_text.spaces b;
+    let _  := asm_words.one_of b notation.align_word 1;
+    let _  := asm_text.spaces   b;
+    let at := asm_text.position b;
+    let n  := asm_numbers.word  b;
+    let _  := must_be b (devices.is_power n) at;
+    n
+  )
+
+let widths : bytes -> u32 :=
+  | b -> (
+    let _   := asm_text.mark b 91;
+    let set := widths_from b 0;
+    let _   := asm_text.take b 93;
+    set
+  )
+
+// The widths ascend, so the bit of each one is above all that are there.
+let widths_from : bytes -> u32 -> u32 :=
+  | b set -> (
+    let at  := asm_text.position b;
+    let bit := asm_numbers.index b |> bit_of;
+    let _   := must_be b (set < bit) at;
+    match asm_text.spaces b with
+      | 44 -> (
+        let _ := asm_text.mark b 44;
+        widths_from b (set + bit)
+      )
+      | _  -> set + bit
+  )
+
+let bit_of : u32 -> u32 :=
+  | n -> match n with
+    | 8  -> 1
+    | 16 -> 2
+    | 32 -> 4
+    | 64 -> 8
+    | _  -> 0
+
+// Read what stands behind the word of an operation of function k. Return how many values it
+// defines.
+let {pub} instruction : bytes -> u32 -> u32 -> u32 :=
+  | b k op -> (
+    let _     := asm_text.take b 46;
+    let width := asm_words.one_of b notation.first_width 4;
+    let _     := wire_cells.put_cell b (op + 256 * width);
+    let _     := asm_text.spaces b;
+    let _     := place b k;
+    match op = device_code.load with
+      | true  -> 1
+      | false -> (
+        let _ := asm_text.mark b 44;
+        let _ := waiting_operand b k;
+        0
+      )
+  )
+
+// A mapping, an offset and a value between brackets.
+let place : bytes -> u32 -> u32 :=
+  | b k -> (
+    let _  := asm_text.take b 91;
+    let _  := asm_text.spaces   b;
+    let at := asm_text.position b;
+    let _  := name b;
+    let n  := devices.find b;
+    let _  := asm_text.must b (n < devices.count b) asm_text.unknown at;
+    let _  := wire_cells.put_cell b n;
+    let _  := asm_text.mark b 43;
+    let (low, high) := asm_numbers.wide_word b;
+    let _ := wire_cells.put_word b low;
+    let _ := wire_cells.put_word b high;
+    let _ := asm_text.mark b 43;
+    let _ := waiting_operand b k;
+    let _ := asm_text.spaces b;
+    asm_text.take b 93
+  )

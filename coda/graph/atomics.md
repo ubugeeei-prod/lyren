@@ -4,7 +4,7 @@
 
 An atomic form reads or writes a word of the memory in one piece and says how it orders the
 accesses around it. Together with [threads](threads.md) this is the profile
-[Flat F3](../.x/spec/extensions.md#flat-f3) without volatile access. The verifier,
+[Flat F3](../.x/spec/extensions.md#flat-f3) without [volatile access](wire.md#device-mappings). The verifier,
 the interpreter, the passes, the [compilers for WebAssembly](#in-webassembly)
 and the lowerers for all processors but the [Cortex-M3](#on-a-processor) know
 these atomic forms.
@@ -193,8 +193,9 @@ of the words. The form is `words.atomic`, and a compare-and-swap defines two val
 
 ## Not yet
 
-- **Volatile access.** [Flat F3](../.x/spec/extensions.md#flat-f3) uses a declared
-  device mapping and checked offsets. The tools still report `unsupported profile`.
+- **Volatile access on a target.** [Flat F3](../.x/spec/extensions.md#flat-f3) uses a declared
+  device mapping and checked offsets. The passes, the compilers and the lowerers still report
+  `unsupported profile` for a module with a [mapping](wire.md#device-mappings).
 - **The Cortex-M3 lowerer.** It passes on [atomicless.lyr](../machine/atomicless.lyr) and
   refuses atomic forms via `kinds.lyr`. Any future target that adds atomics has to check
   the address before the access and keep each order or a stronger one; no instruction may

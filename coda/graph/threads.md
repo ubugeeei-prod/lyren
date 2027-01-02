@@ -4,7 +4,7 @@
 
 `spawn` starts a thread that runs a function of the module, and `join` waits for its end.
 All threads of a run share the memory. Together with the [atomic forms](atomics.md) this is
-the profile [Flat F3](../.x/spec/extensions.md#flat-f3) without volatile access. The verifier,
+the profile [Flat F3](../.x/spec/extensions.md#flat-f3) without [volatile access](wire.md#device-mappings). The verifier,
 the interpreter and the passes know both forms, and [`wait` and `wake`](#sleep) of Wire v2.
 Programs for [macOS on aarch64](#in-a-program-for-macos) and for
 [Linux on x86-64](#in-a-program-for-linux) start threads. `next_coda` uses the latter for its
@@ -296,8 +296,7 @@ and [threads.lyr](../arch/x64/threads.lyr) of x86-64 has all but the last one:
 ## Not yet
 
 - **A start through a reference.** `spawn` takes a name.
-- **Volatile access and the four forms of a minimum and a maximum.** They stay
-  [open](atomics.md#not-yet).
+- **Volatile access on a target.** It stays [open](atomics.md#not-yet).
 - **Other orders of the threads.** [Issue 3537](https://github.com/lyren-lang/lyren/issues/3537)
   has the open questions of the profile.
 

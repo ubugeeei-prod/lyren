@@ -25,6 +25,7 @@ and blocks, and the bytes are those that it had read if this writer made them.
 | [asm.lyr](asm.lyr) | The module, its declarations and exports |
 | [asm_blocks.lyr](asm_blocks.lyr) | Functions, blocks and endings |
 | [asm_code.lyr](asm_code.lyr), [asm_owned.lyr](asm_owned.lyr) | Instructions, without and with owned memory |
+| [asm_devices.lyr](asm_devices.lyr) | The `map` lines, and [volatile access](#device-mappings) |
 | [asm_roots.lyr](asm_roots.lyr) | The `shape` lines for [trees](roots.md#in-the-text) |
 | [asm_operands.lyr](asm_operands.lyr) | Operands and their lists |
 | [asm_lanes.lyr](asm_lanes.lyr) | Shapes, lanes, the literals of [vectors](vectors.md), and features |
@@ -82,6 +83,25 @@ Where the specification leaves a choice, the tool takes these:
 - A `#k` for several outcomes stands right behind an arrow, without parentheses.
 - The edges of an `invoke` have the numbers of the outcomes, from 0 on, without a gap.
 
+## Device mappings
+
+A `map` line stands behind the exports and in front of the functions:
+
+```text
+  map $port = 4096 + 8 align 4 [8, 16] both big
+```
+
+- The mappings ascend by their addresses, and none reaches into the next one (`T10`).
+- `8`, `16`, `32` and `64` are the widths. They ascend, and there is at least one. Another
+  number or order is `T5`. So is a size of 0, an alignment that is no power of two of 32 bits,
+  a base that is not a multiple of it and of the widest access, and a range that ends at 2^64
+  or behind it.
+- The address, the size, the alignment and the offset of an access are unsigned, in decimal or
+  behind `0x`. The widths are decimal.
+- A name begins with a small letter and goes on with small letters, digits and `_`. One with
+  more than 96 letters is `T4`. Functions have names of their own, so `@port` and `$port` can
+  both be there.
+
 ## Answers
 
 A refusal is one line with status 1, and nothing else is written. `T5@58` is code 5 at byte 58
@@ -118,11 +138,11 @@ These are no verdicts about a text:
 
 | Answer | Reason |
 | --- | --- |
-| `unsupported profile` | Volatile access and what goes with a mapping |
+| `unsupported profile` | A `proto` line |
 | `unsupported feature` | A feature in `cpu` or `!need` that the graph does not have |
 | `unsupported import`, `unsupported export` | A form that the [graph does not have](wire.md#answers) |
 | `unsupported names` | See above |
-| `unsupported size` | A module beyond the [limits of the graph](README.md#refusals), 16,384 strings where each import counts as three, a function as one and seven more are for features, a text of more than 10 MiB, more than 65,535 names or 1 MiB of them, 200,000 definitions with one, 1,024 bytes in one, 4,096 digits in a number, 128 KiB for the grants in one list, 4,096 places in one, or too much work in all |
+| `unsupported size` | A module beyond the [limits of the graph](README.md#refusals), 16,384 strings where each import counts as three, a function as one and seven more are for features, a text of more than 10 MiB, more than 65,535 names or 1 MiB of them, 200,000 definitions with one, 1,024 bytes in one, 256 mappings, 4,096 digits in a number, 128 KiB for the grants in one list, 4,096 places in one, or too much work in all |
 
 The [cost](asm_cost.lyr) of a text is known before the tool writes its first byte, and it
 leaves enough of the budget for the output. A module of 4 MiB as text takes half of it.

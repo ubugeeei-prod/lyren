@@ -90,8 +90,8 @@ Where it leaves something open, the graph does this:
 The access has the width of its type, and the pointer has to be known to be aligned for it
 (F8). An order that the form does not permit is G11, before any rule of ownership.
 
-`volatile_load`, `volatile_store` and what goes with a mapping are `unsupported profile`. So
-is a thread that takes a state, so a valid module has one thread for each shared grant.
+A thread that takes a state is `unsupported profile`, so a valid module has one thread for each
+shared grant. [Volatile access](wire.md#device-mappings) takes no grant.
 
 ## Imports
 

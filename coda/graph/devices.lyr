@@ -1,0 +1,257 @@
+// The device mappings of a module. Each takes 128 bytes among the spellings of names.lyr,
+// which stay where they are as long as the module does. The mappings stand one behind the
+// other by their addresses:
+//
+//   0   base        where the registers begin, the low half first
+//   8   extent      how many bytes they take, as two halves too
+//   16  alignment   four bytes
+//   20  widths      a bit each for i8, i16, i32 and i64
+//   21  direction   read, write or both
+//   22  bus order   little or big
+//   24  string      the number of the name among the strings of the writer
+//   28  name        up to 96 letters and a NUL
+//
+// Nothing here knows a device. The checks say which access a mapping permits, and whether
+// one is inside of it. device_code.lyr has the instructions.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+let env.package.graph.cells
+
+let env.package.graph.device_code
+
+let env.package.graph.places
+
+let env.package.graph.text
+
+// The most mappings of a module.
+let {pub} most := 256
+
+let row_size   := 128
+
+let letters    := 28
+
+let {pub} count : bytes -> u32 :=
+  | b -> cells.load b places.device_count
+
+// The place of mapping k.
+let {pub} row : bytes -> u32 -> u32 :=
+  | b k -> cells.load4 b places.device_first + row_size * k
+
+let {pub} name : u32 -> u32 :=
+  | at -> at + letters
+
+let {pub} string : bytes -> u32 -> u32 :=
+  | b at -> cells.load4 b (at + 24)
+
+let {pub} set_string : bytes -> u32 -> u32 -> u32 :=
+  | b at n -> cells.store4 b (at + 24) n
+
+let {pub} base : bytes -> u32 -> (u32, u32) :=
+  | b at -> (cells.load4 b at, cells.load4 b (at + 4))
+
+let {pub} extent : bytes -> u32 -> (u32, u32) :=
+  | b at -> (cells.load4 b (at + 8), cells.load4 b (at + 12))
+
+let {pub} alignment : bytes -> u32 -> u32 :=
+  | b at -> cells.load4 b (at + 16)
+
+let {pub} widths : bytes -> u32 -> u32 :=
+  | b at -> get (b, at + 20)
+
+let {pub} direction : bytes -> u32 -> u32 :=
+  | b at -> get (b, at + 21)
+
+let {pub} bus : bytes -> u32 -> u32 :=
+  | b at -> get (b, at + 22)
+
+// Where the next mapping goes. Only the names of functions in front of the first one can
+// end at any byte.
+let next : bytes -> u32 :=
+  | b -> (
+    let end := places.spellings + cells.load4 b places.spelling_end;
+    end + 3 - (end + 3) % 4
+  )
+
+let {pub} has_room : bytes -> bool :=
+  | b -> match count b < most with
+    | false -> false
+    | true  -> next b + row_size < places.spelling_stop + 1
+
+// Add a mapping with the name that was read last, for which there is room. Return its
+// place. No other name may come between two mappings.
+let {pub} add : bytes -> u32 :=
+  | b -> (
+    let k  := count b;
+    let at := next b;
+    let _  := match k with
+      | 0 -> cells.store4 b places.device_first at
+      | _ -> 0;
+    let stop := places.string + cells.load b places.string_size + 1;
+    let _    := cells.copy b places.string stop (at + letters);
+    let _    := cells.store4 b places.spelling_end (at + row_size - places.spellings);
+    let _    := cells.store b places.device_count (k + 1);
+    at
+  )
+
+let {pub} set_range : bytes -> u32 -> (u32, u32) -> (u32, u32) -> u32 :=
+  | b at (low, high) (extent_low, extent_high) -> (
+    let _ := cells.store4 b at low;
+    let _ := cells.store4 b (at + 4) high;
+    let _ := cells.store4 b (at + 8) extent_low;
+    cells.store4 b (at + 12) extent_high
+  )
+
+let {pub} set_access : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at step set way order -> (
+    let _ := cells.store4 b (at + 16) step;
+    let _ := put (b, at + 20, set);
+    let _ := put (b, at + 21, way);
+    put (b, at + 22, order)
+  )
+
+// The number of the mapping with the name that was read last, or how many there are if none
+// has it.
+let {pub} find : bytes -> u32 :=
+  | b -> find_from b 0 (count b)
+
+let find_from : bytes -> u32 -> u32 -> u32 :=
+  | b k stop -> match k with
+    | _ when k = stop -> stop
+    | _ when cells.is_same b (row b k |> name) places.string -> k
+    | _                                                      -> find_from b (k + 1) stop
+
+// Whether a mapping begins at or behind the end of the one in front of it, if there is one.
+let {pub} is_behind : bytes -> u32 -> bool :=
+  | b k -> match k with
+    | 0 -> true
+    | _ -> at_most (row b (k - 1) |> end b) (row b k |> base b)
+
+// The address behind a mapping, which does not start again at zero.
+let end : bytes -> u32 -> (u32, u32) :=
+  | b at -> (
+    let (low, high) := base b at;
+    let (more, top) := extent b at;
+    (low + more, high + top + carry low more)
+  )
+
+let carry : u32 -> u32 -> u32 :=
+  | low more -> match 4294967295 - low < more with
+    | true  -> 1
+    | false -> 0
+
+// Whether that address fits in 64 bits. A range up to the very last byte would end at zero.
+let {pub} has_end : bytes -> u32 -> bool :=
+  | b at -> (
+    let (low, high) := base b at;
+    let (more, top) := extent b at;
+    match 4294967295 - high < top with
+      | true  -> false
+      | false -> match carry low more with
+        | 0 -> true
+        | _ -> high + top < 4294967295
+  )
+
+// Whether a mapping begins at a multiple of its alignment and of its widest access. Both are
+// powers of two, so the low half shows that.
+let {pub} is_aligned : bytes -> u32 -> bool :=
+  | b at -> (
+    let (low, _) := base b at;
+    match low % alignment b at with
+      | 0 -> low % widest (widths b at) = 0
+      | _ -> false
+  )
+
+let widest : u32 -> u32 :=
+  | set -> match set with
+    | _ when 7 < set -> 8
+    | _ when 3 < set -> 4
+    | _ when 1 < set -> 2
+    | _              -> 1
+
+// Whether a size of 64 bits is not zero. The sum of its halves can be zero too.
+let {pub} is_some : (u32, u32) -> bool :=
+  | (low, high) -> match low with
+    | 0 -> 0 < high
+    | _ -> true
+
+let {pub} is_power : u32 -> bool :=
+  | n -> match n with
+    | 0                -> false
+    | 1                -> true
+    | _ when n % 2 = 0 -> is_power (n / 2)
+    | _                -> false
+
+// Two to the power of k, as the bit of a width and as its bytes.
+let {pub} bit : u32 -> u32 :=
+  | k -> match k with
+    | 0 -> 1
+    | _ -> 2 * bit (k - 1)
+
+// Whether the mapping permits an access of this width and direction, and has all of its bytes
+// at a multiple of its width behind the offset that the instruction states.
+let {pub} permits : bytes -> u32 -> bool :=
+  | b at -> (
+    let to := device_code.mapping b at |> row b;
+    match widths b to / bit (device_code.width b at) % 2 with
+      | 0 -> false
+      | _ -> match allows (direction b to) (get (b, at) - device_code.load) with
+        | true  -> has_offset b at to
+        | false -> false
+  )
+
+// A load has the number of the direction `read` and a store that of `write`.
+let both := 2
+
+let allows : u32 -> u32 -> bool :=
+  | way wanted -> match way with
+    | _ when way = both -> true
+    | _                 -> way = wanted
+
+let has_offset : bytes -> u32 -> u32 -> bool :=
+  | b at to -> (
+    let span := device_code.width b at |> bit;
+    let all  := extent b to;
+    let from := device_code.offset b at;
+    let (low, _) := from;
+    match at_most (span, 0) all with
+      | false -> false
+      | true  -> match minus all (span, 0) |> at_most from with
+        | true  -> low % span = 0
+        | false -> false
+  )
+
+// Whether an access that its mapping permits stays inside of it, and at a multiple of its
+// width, with so many bytes more than the offset that it states.
+let {pub} reaches : bytes -> u32 -> u32 -> bool :=
+  | b at more -> (
+    let span := device_code.width b at |> bit;
+    let all  := device_code.mapping b at |> row b |> extent b;
+    let left := device_code.offset b at |> minus (minus all (span, 0));
+    match more % span with
+      | 0 -> at_most (more, 0) left
+      | _ -> false
+  )
+
+// Two numbers of 64 bits as halves, the low one first.
+let at_most : (u32, u32) -> (u32, u32) -> bool :=
+  | (low, high) (top_low, top_high) -> match high with
+    | _ when high < top_high -> true
+    | _ when top_high < high -> false
+    | _ when top_low < low   -> false
+    | _                      -> true
+
+let minus : (u32, u32) -> (u32, u32) -> (u32, u32) :=
+  | (low, high) (less_low, less_high) -> (
+    let borrow := match low < less_low with
+      | true  -> 1
+      | false -> 0;
+    (low - less_low, high - less_high - borrow)
+  )
+
+// End a tool that has no device and nowhere to name one, once the reader has found no fault.
+// This is no verdict about the module.
+let {pub} must_be_absent : bytes -> u32 :=
+  | b -> match count b with
+    | 0 -> 0
+    | _ -> text.stop "unsupported profile"
