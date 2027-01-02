@@ -2,7 +2,7 @@
 
 The [dependent checker](../../compiler/dependent/modules.md) reads proof
 modules by name. Import just the definitions you need for paths, propositions,
-sets, subsets, resizing, unions, fixed points, quotients and natural numbers.
+sets, subsets, resizing, unions, fixed points, quotients and numbers.
 
 Save this example as `roots.lyr` and run `lyr check --dependent roots.lyr`.
 The pair gives a root and the proof that its square is nine. Replacing the
@@ -127,6 +127,12 @@ lyr check --dependent --export - tests/dependent/library/range.lyr
 | `quotient n k`, `remainder n k`, `parts`, `remainder_below`, `quotient_most`, `quotient_least`, `only_quotient`, `only_remainder` | Euclidean division laws for `1 ≤ k` |
 | `cuts n k q r`, `cut`, `quotient_is`, `remainder_is`, `cut_twice`, `cut_scaled`, `cut_onto` | Bundled division certificates and product/scaling/sum-shift rules |
 | `back h`, `chained h k` | Symmetry and transitivity for `nat` equality |
+
+## Rational numbers
+
+| Modules | Hold |
+| --- | --- |
+| [rational](rational/README.md) | The field of fractions with its order, where equality is decided |
 
 ## Truth values and temporal logic
 
