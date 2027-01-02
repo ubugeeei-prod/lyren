@@ -63,6 +63,8 @@ destination and an index of type `u8` that wraps at 255. Input `y` attempts
 a four-byte write one byte past the last valid starting position and
 must stop before the call returns. Input `A` checks one byte beyond a
 valid word before writing. The writer must preserve that extra check.
+The upper two scales in `write_value` are products of named constants.
+The proof of a nonzero divisor and the store must agree on both values.
 
 The [public record update cases](cases/imports.txt) write three modules in
 separate runs. `shared_updates` exports a read-only function and two updates,
