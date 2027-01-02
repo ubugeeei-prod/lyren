@@ -85,7 +85,11 @@ For [`nfc` / `nfc_in`](14-data.md#comparison-and-normalization) on `s` producing
 - `as_str` borrows the result within its backing lifetime (use [`str.of`](14-data.md#literal-ownership) while live for owned bytes).
 - NFC evidence binds exact bytes and profile, moves cleanly, rechecks on edits/profile changes, and erases after checking (no rescan on projection).
 
-Current stage keeps both constructors private ([text.md](../../std/text.md#one-spelling-for-each-text)), so a caller sees which one it has by the room that `nfc` asks for; see [normalized.lyr](../tests/types/text/normalized.lyr).
+Both [`text.normal`](../../std/text.md#one-spelling-for-each-text) and
+[`str.normal`](../../std/text.md#choosing-storage-for-nfc) keep their constructors
+private. With an empty provider a loan still succeeds and a rewrite fails with
+`oom`. See [normalized.lyr](../tests/types/text/normalized.lyr) and
+[provider.lyr](../../../tests/stdlib/text/normal/provider.lyr).
 
 ## Searching the original text
 
