@@ -211,6 +211,11 @@ not only up to 2. So 29 small functions, most of them with up to 20 instructions
 calls, went to all their places. To write such a function in another way moves the step but
 does not remove it, so the limit of a tool needs this room.
 
+`next_coda` did so on 2027-01-02. 9f76bcc4eb made its module 1 KB shorter, so the fifth
+`absorb` had room for one more weight, which brought 21 KB there and 11 KB in the end, while
+18 other tools stayed or became smaller. Smaller steps, such as a 24th to a 48th of the module
+in place of a 16th, take that away, but `optimize` itself then takes 10 % more instructions.
+
 Two such steps were worse until 2026-12-27. `inline` could not stop, so a limit of 1,260,000
 left it out and `lsp_check` took 10 % more instructions. And the calls of a function went
 all together or not at all. Once those of `main` in `lsp_settle` brought more than 96
