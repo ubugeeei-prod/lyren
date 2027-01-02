@@ -1,0 +1,92 @@
+// Desk volume v1 fixtures. Change a field of a saved sector and seal it again
+// so the reader has to check the field even when the checksum is right.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(state),
+  mem.(mut),
+  num.(u8, u32),
+  option.(none, option, some),
+  text.(str),
+)
+let env.volume.(checksum)
+
+let sector_size : u32 := 512
+
+let version_at := 3
+
+let generation_low : u32 := 4
+
+let generation_high : u32 := 5
+
+let length_at  := 6
+
+let payload_at := 8
+
+let crc_low : u32 := 510
+
+let crc_high : u32 := 511
+
+let byte_mask : u32 := 255
+
+let byte_bits : u32 := 8
+
+let last_generation := 65535
+
+let version_two     := 50 // ASCII '2'
+
+let too_long        := 19
+
+let control         := 31
+
+let last_padding    := 509
+
+let change := (
+  | replace    (u32, u8)
+  | generation u32
+)
+
+// Refuse an unknown selector or a damaged checksum before the first write.
+// A generation spans two bytes, even when the new value fits in one.
+let {pub} edit : str -> mut (slice u8) -> bool / state :=
+  | key data when slice.len data = sector_size -> (
+    let stored := u32 data[crc_low] + (u32 data[crc_high] << byte_bits);
+    match decide_bool (checksum data[0..crc_low] = stored) with
+      | false -> false
+      | true  -> match select key with
+        | some (replace (at, value)) when at < slice.len data -> (
+          data[at] := value;
+          seal data
+        )
+        | some (generation n) -> (
+          data[generation_low] := u8 (n & byte_mask);
+          data[generation_high] := u8 ((n >> byte_bits) & byte_mask);
+          seal data
+        )
+        | _                   -> false
+  )
+  | _ _ -> false
+
+// A length of 19 exceeds the note by one. The first payload byte must be
+// printable and the last padding byte must be zero.
+let select : str -> option change :=
+  | "m" -> some (replace (0, 0))
+  | "v" -> some (replace (version_at, version_two))
+  | "z" -> some (generation 0)
+  | "l" -> some (replace (length_at,    too_long))
+  | "c" -> some (replace (payload_at,   control))
+  | "p" -> some (replace (last_padding, 1))
+  | "t" -> some (generation 1)
+  | "x" -> some (generation last_generation)
+  | _   -> none
+
+let seal : mut (slice u8) -> bool / state :=
+  | data when slice.len data = sector_size -> (
+    let sum := checksum data[0..crc_low];
+    data[crc_low] := u8 (sum & byte_mask);
+    data[crc_high] := u8 ((sum >> byte_bits) & byte_mask);
+    true
+  )
+  | _                                      -> false
+
+let env.module := env.fault

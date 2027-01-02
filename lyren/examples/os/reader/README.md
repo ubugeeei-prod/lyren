@@ -6,7 +6,7 @@ This full-dialect program reads standard input. It has no file or device
 access and leaves the image untouched.
 
 From the repository root after `./x boot`, build the reader and run its
-five test groups. The [reader package](.config.lyr) selects the
+six test groups. The [reader package](.config.lyr) selects the
 [full dialect](../../../build/commands.md#dialects) for both commands.
 
 ```bash
@@ -57,6 +57,11 @@ bytes from the guest. It changes each of the 4,096 bits of B in isolation.
 Every trial must diagnose a damaged sector and recover A. The final check
 reads the original B again. A single-bit test makes no guarantee about
 arbitrary combinations of changes.
+
+The [sector editor](fault.lyr) changes one field and recomputes the
+checksum. The tests check all eight [selectors](../volume.md#independent-capture-and-fault-tests)
+against the second guest sector. An unknown selector or a bad checksum
+must leave the sector alone.
 
 The input is a 1,474,560-byte image in [Desk volume v1](../volume.md).
 The reader checks the two note sectors and the image length. It does not

@@ -118,11 +118,22 @@ Expect exit 0. Substituting draft.ram for second.ram should report a restored
 editor mismatch. Substituting the VGA rows for draft should report an ink or
 caret mismatch. A short or oversized capture should fail the extent check.
 
-[fault_sector.lyr](fault_sector.lyr) is an independent S0 fixture generator.
-Build it like check.lyr. Supply one selector followed by exactly one sector
-with a valid CRC. It verifies that CRC and the standard CRC check vector,
-edits the requested field and writes a sector with a freshly computed CRC.
-This reaches the guest's structural validation even when its CRC check passes.
+Build the [fixture generator](reader/fault_sector.lyr) from the same directory.
+It shares the [reader's CRC](reader/volume.lyr) and runs independently of the guest.
+
+```bash
+(
+  cd "$root" || exit 1
+  lyr=$(cat .work/boot-path)
+  "$lyr" build --memory 256 lyren/examples/os/reader/fault_sector.lyr \
+    --out "$work/fault_sector"
+)
+```
+
+Supply one selector followed by exactly one sector with a valid CRC. The
+generator verifies that CRC and the standard check vector, edits the requested
+field and writes a sector with a fresh CRC. This reaches the guest's structural
+checks. A bad selector, length or CRC gives status 1 and no output.
 
 ```text
 dd if=live.img of=slot-b bs=512 skip=19 count=1

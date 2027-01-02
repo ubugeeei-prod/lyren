@@ -1,0 +1,52 @@
+// Read one selector and one sector. A single extra byte distinguishes a
+// complete request from an oversized one without buffering the rest.
+let env.core.(
+  array.(vec),
+  bool.(false, true),
+  effect.(diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut),
+  num.(u8),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.std.host.(exit, failure, read_input_into, success, write_output)
+let env.fault.(edit)
+let env.volume.(checksum)
+
+let request_size := 513
+
+let input_room   := 2048
+
+let check_value  := 10673
+
+let main : () -> exit / alloc, fail oom, io, state, diverge :=
+  | () -> (
+    let room := arena input_room;
+    let data := mut (vec.empty_in room ());
+    receive data
+  )
+
+let receive : mut (vec u8) -> exit / alloc, fail oom, io, state, diverge :=
+  | data when vec.len data ≤ request_size -> (
+    let room := request_size + 1 - vec.len data;
+    match read_input_into room data with
+      | err _ -> failure 1
+      | ok 0  -> emit data
+      | ok _  -> receive data
+  )
+  | _                                     -> failure 1
+
+let emit : mut (vec u8) -> exit / io, state :=
+  | data when vec.len data = request_size -> (
+    match str.from_utf8 data[0..1] with
+      | ok key when checksum (bytes "123456789") = check_value -> (
+        match edit key (mut data[1..request_size]) with
+          | false -> failure 1
+          | true  -> match write_output data[1..request_size] with
+            | ok () -> success
+            | err _ -> failure 1
+      )
+      | _                                                      -> failure 1
+  )
+  | _                                     -> failure 1

@@ -2,16 +2,19 @@
 // Their checksums are part of the input, independent of the reader.
 let env.core.(
   array.(vec),
+  bool.(false, true),
   effect.(diverge, fail, state),
   failure.(oom),
   mem.(alloc, arena, mut),
   num.(u8, u32),
-  text.(bytes, string),
+  text.(bytes, str, string),
 )
 let env.std.testing.(expect, it, missed, suite)
+let env.fault.(edit)
 let env.volume.(
-  bad_sum, checksum, choose, damaged, fresh, inspect, recovery, saved, signature,
-  size_error, slot, unavailable, use_a, use_b, vacant,
+  bad_generation, bad_length, bad_padding, bad_sum, bad_text, checksum, choose, damaged,
+  fresh, inspect, recovery, saved, signature, size_error, slot, unavailable, use_a,
+  use_b, vacant,
 )
 
 let room := arena 32768
@@ -26,6 +29,8 @@ let main :=
       order ()
     with it "decodes a real guest sector"
       guest ()
+    with it "changes a field and writes a matching checksum"
+      fixtures ()
     with it "recovers after each possible one-bit change"
       damage ()
 
@@ -49,11 +54,15 @@ let zeros : u32 -> mut (vec u8) -> () / alloc, state :=
   )
 
 let status : slot -> string / alloc, fail oom :=
-  | vacant             -> "vacant"
-  | damaged size_error -> "size"
-  | damaged bad_sum    -> "sum"
-  | damaged _          -> "other damage"
-  | saved (n, size)    -> "saved ${n} ${size}"
+  | vacant                 -> "vacant"
+  | damaged size_error     -> "size"
+  | damaged bad_sum        -> "sum"
+  | damaged signature      -> "signature"
+  | damaged bad_generation -> "generation"
+  | damaged bad_length     -> "length"
+  | damaged bad_text       -> "text"
+  | damaged bad_padding    -> "padding"
+  | saved (n, size)        -> "saved ${n} ${size}"
 
 let selection : slot -> slot -> string / alloc, fail oom :=
   | left right -> label (choose left right)
@@ -85,13 +94,50 @@ let guest : () -> () / missed, alloc, state, fail oom :=
     expect (selection (inspect (vec.view data)) (damaged bad_sum)) "A 1 5"
   )
 
-let damage : () -> () / missed, alloc, state, diverge, fail oom :=
+let fixtures : () -> () / missed, alloc, state, fail oom :=
   | () -> (
     let data := mut (vec.empty_in room ());
-    let _    := vec.append (bytes "LYN1\x02\x00\x06\x00draft1") data;
+    second data;
+    expect (changed "?" data) "refused";
+    expect (status (inspect (vec.view data))) "saved 2 6";
+    expect (changed "t" data) "saved 1 6";
+    expect (changed "x" data) "saved 65535 6";
+    expect (changed "z" data) "generation";
+    expect (fixture "m") "signature";
+    expect (fixture "v") "signature";
+    expect (fixture "l") "length";
+    expect (fixture "c") "text";
+    expect (fixture "p") "padding";
+    vec.truncate 0 data;
+    zeros 512 data;
+    expect (changed "t" data) "refused"
+  )
+
+let second : mut (vec u8) -> () / alloc, state :=
+  | data -> (
+    let _ := vec.append (bytes "LYN1\x02\x00\x06\x00draft1") data;
     zeros 496 data;
     let _ := vec.push 27 data;
     let _ := vec.push 27 data;
+    ()
+  )
+
+let fixture : str -> string / alloc, state, fail oom :=
+  | key -> (
+    let data := mut (vec.empty_in room ());
+    second data;
+    changed key data
+  )
+
+let changed : str -> mut (vec u8) -> string / alloc, state, fail oom :=
+  | key data -> match edit key (mut data[0..vec.len data]) with
+    | false -> "refused"
+    | true  -> status (inspect (vec.view data))
+
+let damage : () -> () / missed, alloc, state, diverge, fail oom :=
+  | () -> (
+    let data := mut (vec.empty_in room ());
+    second data;
     expect (status (inspect (vec.view data))) "saved 2 6";
     let count := try_bytes 0 0 data;
     expect "${count}" "4096";
