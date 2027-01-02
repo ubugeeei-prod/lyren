@@ -78,7 +78,8 @@ written by hand. [laws.lyr](laws.lyr) makes them from what the cases say.
 | [laws.txt](../tests/corpus/laws.txt) | The rule itself | The literal adapter, whose log must pass exactly these rules |
 
 `exec --native` counts as the generator, also for a unit that `lyr` compiles straight
-[through Coda](../lyren/build/commands.md#native-programs), and so does `cost`, whose last
+[through Coda](../lyren/build/commands.md#native-programs), and so do a case with
+[`through := coda`](../lyren/.x/tests/README.md#compiled-code) and `cost`, whose last
 program names the rule. A pending claim shows nothing.
 Neither does a verdict such as `limit`, `pending` or `unsupported`. In a transcript such
 a verdict is an error, since a program that lyr cannot judge has no place there. If
