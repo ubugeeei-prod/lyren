@@ -418,6 +418,30 @@ When projection exposes a shared base, compare unsigned words per wrap-free piec
 
 In the lowerer, [spans.lyr](../machine/spans.lyr) re-recognizes 64-bit pre-loop guards `extend(p) + extend(n - 1)*s` (proving bounds on AArch64 and no-wrap displacements on x86-64) when the guard feeds a single-entry, single-backedge loop whose body dominates the access and back-edge (stepping address by `s` and counter by `±1` toward `0` or an unsigned limit; 4,096 attempts/function; see [counted_past.coda](../../tests/compiler/coda/graph/modules/counted_past.coda)).
 
+### A table read out of order
+
+A loop like `t[f(a[i])]` reads `a` in order and `t` anywhere. Once `t` is larger than the
+caches, nearly each of its loads waits for the memory, and the processor cannot guess the
+next address. [gathers.lyr](gathers.lyr) finds such loops, and [prefetch.lyr](prefetch.lyr)
+writes a copy that loads `a[i + 16]`, works out `f` of it and gives the address in `t` to
+the action `prefetch`. That action changes nothing a program can see and never traps.
+
+- The copy runs if `t` has at least 8 MiB and more than 16 rounds are left. The first loop
+  stands behind it for the last 16 rounds and for a smaller table, so `a[i + 16]` is
+  always inside of `a`. Each address in `t` passes the same bound as the load itself.
+- The loop has one way back, at most 16 blocks and a counter that grows by 1 up to an
+  unsigned limit. It calls, stores and waits for nothing. `f` has at most four pure
+  operations, each with one input that changes.
+- A module with threads or with wide addresses gets none.
+- If a second exit of the loop reads one of its values, the verifier refuses the copy and
+  the loop stays as it was.
+
+[prefetched.coda](../../tests/compiler/coda/graph/modules/prefetched.coda) has the
+[rows](../../tests/compiler/coda/graph/passes.txt) of the pass and the
+[runs](../../tests/compiler/coda/graph/vectors.txt) at both sides of each bound. On a
+Ryzen 5 5500 the program of [M18](../optimizations/memory.md) went from 580.7 to 484.8
+million cycles, as 5208f29526 says.
+
 ## Order and impact
 
 `checks` runs after `frames`, `once`, `line`, `loads`, `share`, and `ranges`, followed immediately by `gather` (both also run before later `embed`s so 8-byte readers shrink to 1 load and inline). `ahead` runs after `hoist` and before `line`. On 27 full-dialect x86-64 programs ([measurements](../../.x/bench/optimizer.md#checks-that-ask-twice--2026-12-26)), this reduced instructions by 1.02× (up to 1.08× on lists) and code size by 1.2% (minimal wall-time change due to branch prediction).
@@ -427,6 +451,7 @@ In the lowerer, [spans.lyr](../machine/spans.lyr) re-recognizes 64-bit pre-loop 
 | File(s) | Contents |
 | --- | --- |
 | [loads.lyr](loads.lyr), [copies.lyr](copies.lyr), [checks.lyr](checks.lyr), [stand.lyr](stand.lyr) | Memory states/dominating facts, copy/fill optimization, check merging/elision & dead loads, action/limit rewrites |
+| [gathers.lyr](gathers.lyr), [prefetch.lyr](prefetch.lyr) | Loops over a table in the order of another one, and their copies that ask early |
 | [gather.lyr](gather.lyr), [word_parts.lyr](word_parts.lyr), [bytewise.lyr](bytewise.lyr), [scatter.lyr](scatter.lyr) | Multi-byte/halfword load, comparison and store coalescing |
 | [ahead.lyr](ahead.lyr), [rectangles.lyr](rectangles.lyr), [even.lyr](even.lyr), [fast.lyr](fast.lyr), [thresholds.lyr](thresholds.lyr), [firsts.lyr](firsts.lyr), [leaks.lyr](leaks.lyr) | Pre-loop check hoisting, affine induction tracking, loop cloning, split bounds |
 
