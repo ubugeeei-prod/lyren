@@ -66,7 +66,7 @@ mkdir "$base/$name"
 | `cli_builds`, `cli_examples`, `cli_refusals`, `cli_reports`, `cli_library` | [cli_tests.lyr](../../../.x/cli_tests.lyr) | Diagnostics, editor responses and the [transcripts](../../../lyren/build/tests/README.md), each part in a process of its own |
 | `manifest`, `native`, `linker` | [wasi_tests.lyr](../../../.x/wasi_tests.lyr) | Its offline modes: wrong configurations, failed native tests, artifacts that stay and literal arguments, and a linker of the workspace |
 | `coda_limits` | [limits.lyr](../coda/next/limits.lyr) | Suite 93 for host calls and limits |
-| `coda_workers` | [sampled.lyr](../coda/next/sampled.lyr) | Suite 95, whose modules a Mac only verifies |
+| `coda_workers` | [sampled.lyr](../coda/next/sampled.lyr) | Suite 95, where a Mac only verifies the modules of the workers and runs the programs that wait for a time |
 | `coda_held` | [paced.lyr](../coda/next/paced.lyr) | Suite 97, of which a Mac only builds the tools with a mistake |
 | `coda_machine` | [replay.lyr](../coda/machine/replay.lyr) | Suite 55, the AArch64 model on the graph and machine tables |
 | `coda_next`, `coda_api` | [replay.lyr](../coda/next/replay.lyr), [replay.lyr](../coda/api/replay.lyr) | Suites 75 and 84, see [sources through Coda](#sources-through-coda) |
@@ -386,7 +386,8 @@ the place of the compiler, and [linked.lyr](linked.lyr) with the linker in that 
 lowerer. Their programs are arm64 Mach-O files, for which
 [elf.darwin.lyr](../native/elf.darwin.lyr) stands in the place of the check of an ELF file.
 
-Suites 75 and 93 run a native program for each row that has one on Linux.
+Suites 75 and 93 run a native program for each row that has one on Linux, and so does suite
+95 for the programs that wait for a time.
 [on_macos.lyr](../coda/next/on_macos.lyr) gives them `aarch64_macos` of the boot in the place of
 `x64_linux`. In Program mode the module for Linux passes the checks first and is compiled to
 WASI. Then `next_coda` lowers the source again for macOS, and that program runs. Nothing is
