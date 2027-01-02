@@ -66,12 +66,15 @@ give as well. If one way into block 2 is left, it ends with block 1, so the comp
 stands at the switch and needs no register. This asks for an arm without inputs or other
 ways in, and that nobody reads p but in what this arm dominates, and nobody any other input
 of the join. It can have up to four, as the tag, the value and the error of a call that
-fails have three. A run of the pass leads up to 16 edges past joins in a function, and
-several of them can go to one arm. An arm can lie in another one, so
+fails have three. The switch has to read one of them. A `match` can ask again about a word
+from above the join, which no edge brings, so no edge knows that answer. A run of the pass
+leads up to 16 edges past joins in a function, and several of them can go to one arm. An
+arm can lie in another one, so
 [rewrite.lyr](rewrite.lyr) asks for each block which arms dominate it before it numbers p.
 Two arms can take the same word. Each then has its own number for it, and a block of one arm
 must not get that of the other, which the verifier would not always notice.
-[answered_join](../../tests/compiler/coda/graph/modules/answered_join.coda) and
+[answered_join](../../tests/compiler/coda/graph/modules/answered_join.coda),
+[answer_above](../../tests/compiler/coda/graph/modules/answer_above.coda) and
 [both_arms](../../tests/compiler/coda/graph/modules/both_arms.coda) have the cases.
 
 `retest` does the same behind [`nest`](embed.md#accessors), where the copied way of a read
