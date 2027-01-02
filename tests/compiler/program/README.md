@@ -243,6 +243,8 @@ Each of these changes makes the suite fail:
   two and three workers. Only the separate task with its own arena can
   leave. In [spread](spread.lyr), the calls of `shared` and `parts` stay
   on the worker of the scope too. See [worker selection](../../../lyren/generate/turns.md#tasks-on-other-workers).
+- An array without a value whose block keeps the words of the array before it:
+  [empty_arrays](empty_arrays.lyr) ends boxes twice.
 - A text of a worker that keeps its key, or octets that the caller does not take: spread_texts
   prints another text. If it leaves a file open, `again` runs out of descriptors.
 - A worker with a loop that keeps its queue, or a caller that keeps a pipe for it:

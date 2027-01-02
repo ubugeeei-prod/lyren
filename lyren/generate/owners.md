@@ -254,8 +254,13 @@ owner reaches more, so a cell that reaches the whole set takes any of them.
 `let b : box u32 := mut mem.uninit;` gives `b` the records that a move leaves behind: each
 word of an owner has a constructor without a payload, for which a drop does nothing, and
 any other word is zero, see [empty_places.lyr](empty_places.lyr). A field may be an
-array. A local that is an array itself is unsupported, since a write to it fills its
-block, and there is none yet.
+array, whose word says that no block is there.
+
+A write to a local that is an array fills the block of that local. So such a local has a
+block from the start, and its slots are zero as behind a move, see `empty_box_block` in
+[runtime_elements.lyr](runtime_elements.lyr). The end of the local passes over them, and
+so does the first write. Without that a block that served before would end its old
+owners again. An array of values that copy takes a block as it is.
 
 Before the last field arrives, the live fields end in reverse order of acquisition.
 When two owners can be live before then, a private cell follows the records of the
