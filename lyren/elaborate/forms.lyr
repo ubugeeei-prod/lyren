@@ -99,7 +99,7 @@ let unknown_name : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e node at -> (
     let code := word_code b node;
     match true with
-      | _ when 0 < find_parameter b e node (load_word e parameter_slot) ->
+      | _ when 0 < find_parameter b e node (parameter_head e) ->
         unsupported e missing_expression at
       | _ when spells_successor b node -> unsupported e missing_expression at
       | _ when spells_cast b node      -> unsupported e missing_expression at
@@ -137,8 +137,8 @@ let type_name : bytes -> bytes -> u32 -> u32 :=
     let supplied := payload_parameter b e node;
     let code     := word_code b node;
     match bound with
-      | _ when 0 < bound    -> match load_word e signature_mode_slot with
-        | 2 when 0 < find_spelling b e node (load_word e parameter_slot) ->
+      | _ when 0 < bound    -> match signature_mode e with
+        | 2 when 0 < find_spelling b e node (parameter_head e) ->
           signature_parameter b e node at
         | _ -> parameter_alone e bound at
       | _ when dependent    -> match type_second e (binding_type e (local - 1)) with
@@ -162,14 +162,14 @@ let type_name : bytes -> bytes -> u32 -> u32 :=
 // to the declaration. A letter that a local binds names a value.
 let signature_parameter : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e node at -> (
-    let found := find_spelling b e node (load_word e parameter_slot);
+    let found := find_spelling b e node (parameter_head e);
     match type_kind e found with
       | 47               -> reject_rule e rule_type at
       | 0 when 0 < found -> resolve e (type_effects e found)
-      | _ when load_word e signature_mode_slot = 2 -> clause_letter e node found at
-      | _ when 0 < found -> parameter_alone e found at
-      | _ when 0 < load_word e signature_mode_slot -> introduce e node sort_type at
-      | _                                          -> unsupported e missing_generic at
+      | _ when signature_mode e = 2 -> clause_letter e node found at
+      | _ when 0 < found            -> parameter_alone e found at
+      | _ when 0 < signature_mode e -> introduce e node sort_type at
+      | _                           -> unsupported e missing_generic at
   )
 
 let value_as_type : bytes -> u32 -> u32 -> u32 :=
@@ -201,10 +201,10 @@ let layout_type : bytes -> bytes -> u32 -> u32 :=
         | _ -> (
           let target := type_of_tree b e inner;
           let code   := layout_modifier b modifier;
-          let fields := match true with
-            | _ when type_kind e target = type_sum -> 0
-            | _ when layout_c < code               -> labeled_fields e target
-            | _                                    -> fields_of e target;
+          let fields := match type_kind e target with
+            | checked_tag when checked_tag = type_sum -> 0
+            | _ when layout_c < code -> labeled_fields e target
+            | _                      -> fields_of e target;
           let _ := defer b e (lays_out modifier) fields;
           match fields with
             | 0 -> unsupported e missing_type_form (node_start b inner)
@@ -266,7 +266,7 @@ let loan_type : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let region  := match true with
           | _ when unresolved b name -> unknown_type_path b e name
           | _ when 0 < found         -> found
-          | _ when 0 < find_parameter b e name (load_word e parameter_slot) ->
+          | _ when 0 < find_parameter b e name (parameter_head e) ->
             reject_rule e rule_type name_at
           | _ -> (
             let fresh := fresh_region e;
@@ -450,9 +450,9 @@ let effect_of_tree : bytes -> bytes -> u32 -> u32 :=
         let code     := word_code b app_head;
         let place    := node_start b name;
         let region   := bound_region b e name;
-        let known    := find_parameter b e name (load_word e 120) + find_local b e name;
-        match true with
-          | _ when 0 < next_sibling b name      -> unsupported e missing_effect_set at
+        let known := find_parameter b e name (parameter_head e) + find_local b e name;
+        match next_sibling b name with
+          | next_node when 0 < next_node        -> unsupported e missing_effect_set at
           | _ when code = word_fail             -> failure_of (type_of_tree b e name)
           | _ when opposite (code = word_state) -> unknown_effect b e app_head at
           | _ when ungiven b name               -> unknown_type_path b e name
@@ -520,7 +520,7 @@ let unknown_effect : bytes -> bytes -> u32 -> u32 -> u32 :=
     | _ when parameter_letter b node -> unsupported e missing_effect_set at
     | _ when 0 < word_code b node + find_declaration b e node ->
       unsupported e missing_effect_set at
-    | _ when 0 < find_local b e node + find_parameter b e node (load_word e 120) ->
+    | _ when 0 < find_local b e node + find_parameter b e node (parameter_head e) ->
       unsupported e missing_effect_set at
     | _ -> reject_because e reason_unknown 0 rule_scope at
 
@@ -530,15 +530,15 @@ let unknown_effect : bytes -> bytes -> u32 -> u32 -> u32 :=
 // type of the same signature, a value or a declaration, is no effect.
 let effect_parameter : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e node at -> (
-    let newest := load_word e parameter_slot;
+    let newest := parameter_head e;
     let found  := find_parameter b e node newest;
     match type_kind e found with
       | _ when 0 < find_local b e node -> reject_rule e rule_type at
       | 47               -> letter_effects (type_effects e found)
       | _ when 0 < found -> reject_rule e rule_type at
       | _ when 0 < find_declaration b e node -> reject_rule e rule_type at
-      | _ when load_word e 124 = 0           -> unsupported e missing_effect_set at
-      | _ when load_word e 124 = 3           -> unsupported e missing_effect_set at
+      | _ when signature_mode e = 0          -> unsupported e missing_effect_set at
+      | _ when signature_mode e = 3          -> unsupported e missing_effect_set at
       | _                                    -> introduce_effect e node at
   )
 
@@ -548,9 +548,9 @@ let introduce_effect : bytes -> u32 -> u32 -> u32 :=
   | e node at -> (
     let variable := load_word e next_type_slot / 16;
     let _        := new_type e type_effect_variable variable 0 0 at;
-    let made     := new_type e type_effect_parameter node (load_word e 120) variable at;
-    let _        := store_word e parameter_slot made;
-    let _        := store_word e walk_slot (load_word e 56 + 1);
+    let made := new_type e type_effect_parameter node (parameter_head e) variable at;
+    let _    := store_word e parameter_slot made;
+    let _    := store_word e walk_slot (load_word e walk_slot + 1);
     letter_effects variable
   )
 

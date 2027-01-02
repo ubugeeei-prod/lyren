@@ -1,18 +1,20 @@
 // Stages, chapters 09 and 52. This filter recognizes a subset of known
 // arguments by name and rejects reads of runtime inputs. A computed
 // argument still needs a marker to reach the evaluator at this stage.
-// Register 24, the checker's guard floor, holds the
-// bindings outside the innermost comptime e plus one, or zero. Register 28,
-// its effect word, is zero for a unit without a use of comptime.
+// The checker's guard floor holds the number of bindings outside the
+// innermost comptime expression plus one, or zero. This filter reuses the
+// effect word to record whether the unit uses comptime.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
+
+let comptime_uses_slot := current_effects_slot
 
 // Each name costs these rules a lookup. So only the pass that reads each
 // declaration once asks, and only in a unit that uses comptime.
 let stages_read : bytes -> bytes -> bool :=
   | e g -> match load_word g 28 with
-    | 0 -> 0 < load_word e 28 + load_word e code_stage
+    | 0 -> 0 < load_word e comptime_uses_slot + load_word e code_stage
     | _ -> false
 
 // How a binding came into scope, in its third word: as an input of a clause,
@@ -47,7 +49,7 @@ let mark_bound : bytes -> u32 -> u32 -> u32 :=
 let walk_group : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g node returned -> (
     let inner := first_child b node;
-    let uses  := load_word e 28;
+    let uses  := load_word e comptime_uses_slot;
     let stage := load_word e code_stage;
     match true with
       | _ when stage_mark b node = stage_value -> walk_stage b e g inner
@@ -57,11 +59,11 @@ let walk_group : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
         store_word e code_stage stage
       )
       | _ when braced b node -> (
-        let _ := store_word e 28 0;
+        let _ := store_word e comptime_uses_slot 0;
         let _ := store_word e code_stage 0;
         let _ := walk_children b e g inner;
         let _ := store_word e code_stage stage;
-        store_word e 28 uses
+        store_word e comptime_uses_slot uses
       )
       | _ -> (
         let _ := carry_place g inner returned;
@@ -103,10 +105,10 @@ let bound_later : bytes -> u32 -> bool :=
 
 let walk_stage : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g expression -> (
-    let outer := load_word e 24;
-    let _     := store_word e 24 (binding_count e + 1);
+    let outer := load_word e guard_floor_slot;
+    let _     := store_word e guard_floor_slot (binding_count e + 1);
     let _     := walk b e g expression;
-    store_word e 24 outer
+    store_word e guard_floor_slot outer
   )
 
 let staged_name : bytes -> bytes -> bytes -> u32 -> u32 :=
@@ -132,15 +134,15 @@ let stage_name : bytes -> bytes -> u32 -> u32 :=
       | 0 -> 0
       | _ when bound_as e (found - 1) = bound_as_type -> 0
       | _ when bound_later e (found - 1)              -> reject_rule e rule_stage at
-      | _ when opposite (found < load_word e 24)      -> 0
-      | _ when bound_as e (found - 1) = bound_at_run  -> reject_rule e rule_stage at
+      | _ when opposite (found < load_word e guard_floor_slot) -> 0
+      | _ when bound_as e (found - 1) = bound_at_run -> reject_rule e rule_stage at
       | _ -> unsupported e missing_expression at
   )
 
 // cpu.find asks the processor that runs the program, which is no input of a build.
 let asks_processor : bytes -> bytes -> u32 -> bool :=
   | b e node -> match word_code b node = word_cpu_find with
-    | true  -> 0 < load_word e 24
+    | true  -> 0 < load_word e guard_floor_slot
     | false -> false
 
 // The first input from pattern on whose argument is known at build time, or
@@ -183,8 +185,8 @@ let place_stage : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g list clause -> (
     let inputs  := first_child b (first_child b clause);
     let index   := load_word g 16;
-    let problem := match true with
-      | _ when load_word e 28 = 0 -> 0
+    let problem := match load_word e comptime_uses_slot with
+      | loaded_word when loaded_word = 0            -> 0
       | _ when 0 < list - declaration_value e index -> staged_from b inputs
       | _ when only_clause b list = 0               -> staged_from b inputs
       | _ -> match declaration_signature b (declaration_name e index) with
@@ -279,8 +281,8 @@ let walk_known : bytes -> bytes -> bytes -> u32 -> u32 :=
       | true  -> walk b e g argument
       | false -> walk_stage b e g argument;
     match true with
-      | _ when known              -> 0
-      | _ when 0 < load_word e 24 -> 0
+      | _ when known -> 0
+      | _ when 0 < load_word e guard_floor_slot -> 0
       | _ -> unsupported e missing_expression (node_start b argument)
   )
 
@@ -317,7 +319,7 @@ let written_value : bytes -> u32 -> bool :=
       | _  -> false
   )
 
-// Keep in register 28 whether the unit has a comptime expression or input,
+// Record whether the unit has a comptime expression or input,
 // which request K of the evaluator takes out of the tree that the generator
 // reads.
 let note_stages : bytes -> bytes -> u32 :=
@@ -346,7 +348,7 @@ let scan_stage_group : bytes -> bytes -> u32 -> u32 -> bool -> bool -> u32 :=
       | false -> match 0 < stage_mark b node with
         | false -> false
         | true  -> (
-          let _ := store_word e 28 1;
+          let _ := store_word e comptime_uses_slot 1;
           true
         );
     match code with
@@ -438,8 +440,8 @@ let find_owner_drop : bytes -> bytes -> u32 -> u32 -> u32 :=
       | false -> find_owner_drop b e owner (i + 1)
 
 let is_owner_drop : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e owner name value -> match true with
-    | _ when 0 < node_kind b value - tree_clauses         -> false
+  | b e owner name value -> match node_kind b value with
+    | syntax_tag when 0 < syntax_tag - tree_clauses       -> false
     | _ when 0 < node_fact b value - cleanup_type         -> false
     | _ when 0 < name_module b owner - name_module b name -> false
     | _ -> (
