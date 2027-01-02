@@ -19,9 +19,8 @@ file gives a slower program at worst.
 
 Behind a module the request `{0}T,A,B,C,D;` asks for a program that counts.
 [counting.lyr](counting.lyr) changes the module in its cells before the checks, so each
-processor has this for nothing. Each edge of a two-way switch gets a block that adds 1 to a
-number of 64 bits. In front of a return of `main` and of each `stop`, the program writes to
-stderr:
+processor has this for nothing. In front of a return of `main` and of each `stop`, the
+program calls a new function, which writes to stderr:
 
 | Bytes | |
 | --- | --- |
@@ -31,8 +30,16 @@ stderr:
 | 16 for each site | How often its case was taken, and how often the other edge |
 
 A site is a switch with one case and two different targets, counted through the module in
-its order. A program that traps writes nothing. Threads that count at once lose some, so
-take a run with one worker.
+its order. The block of the switch adds 1 to one of its two numbers of 64 bits.
+[counters.lyr](counters.lyr) makes a copy of each function with that code, just before the
+lowerer takes the function. So the counters need no room in the module.
+
+A function can have 16,384 values, and each counter needs nine. If a function has no room
+for all of its sites, the first ones count. One that is too much work with counters goes
+without them. Such a site has two zeros, like a switch that never ran.
+
+A program that traps writes nothing. Threads that count at once lose some, so take a run
+with one worker.
 
 ## Following
 
