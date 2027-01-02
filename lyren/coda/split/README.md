@@ -15,6 +15,7 @@ The linker `coda_link` puts the objects together. Both ways
 | A function whose type holds an array with a length that only a value tells | Its text |
 | A function with several arguments whose signature names both `slice` and `mut` | Its text |
 | A function that gives a lambda | Its text |
+| A function with a bare `fail` in its row | Its text |
 | A function that can wait, and one that opens a scope or spawns, itself or through others of its module | Its text |
 | A destructor or a function that takes or returns an owner with a cleanup plan | Its text |
 | A function whose module does not tell how many inputs its clauses have | Its text |
@@ -166,6 +167,22 @@ so a name from another module tells nothing. `sep_stays_apart` in
 [separate.lyr](../separate.lyr) knows all types. It gives a public function that no other
 object can call a private name, and it refuses a stub with such a type. So what the
 splitter misses is refused and never read wrongly.
+
+## Failure payloads
+
+When the signature is inferred, the caller checks the body and learns the failure
+type. In [payload](../../build/tests/apart/payload/right.lyr) it can catch a pair
+or pass it on through a written `fail (u32, u32)`. That signature tells both objects
+the layout of the result. A [different row](../../build/tests/apart/mismatch/right.lyr)
+that allows only `fail u32` is rejected at the declared type.
+
+A bare `fail` admits every payload. A stub would leave each object guessing which
+columns to return. [The splitter](apart.lyr) sends the body to the caller, and
+[the producer](../separate.lyr) keeps that function private. The object with
+`main` can then [collect the payloads](../bare_failures.lyr) before lowering.
+In [untold](../../build/tests/apart/untold/right.lyr) the two modules raise a
+pair and a number. The pair reaches the entry intact. A typed `attempt` still
+requires a known failure row.
 
 ## Returned closures
 
