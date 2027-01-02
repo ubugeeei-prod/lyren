@@ -1,0 +1,256 @@
+// Counters for one function of a program that counts its two-way switches, see counting.lyr.
+// The module keeps the function as it is. A copy with the counters is made just before the
+// lowerer takes it, so the room of a module does not limit how many switches it can have.
+//
+// Two numbers of 64 bits for each site stand in the pages of the writer, n for its case and
+// the one behind it for the other edge. The block of the switch adds one to one of them:
+//
+//   ? v { c |-> ^2, _ |-> ^5 }   ->   a = n + ((v != c) << 3),  st64 [a], ld64 [a] + 1
+//                                     ? v { c |-> ^2, _ |-> ^5 }
+//
+// So the blocks stay as they are, and only the later values get new numbers. A function with
+// too many values or bytes for all of this gets counters for as many of its sites as there
+// is room for, from the first one on. The others keep two zeros, as a switch does that never
+// ran.
+//
+// The copy has passed no check. It is right if the function is, which has passed one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.graph.code
+
+let env.package.graph.words
+
+let env.package.machine.tables
+
+let env.package.machine.trained
+
+// Twelve words stand in front of the numbers.
+let {pub} words_before := 12
+
+let {pub} header       := 4 * words_before
+
+// Cells that hold as long as the module is lowered: where the numbers start in the memory of
+// the program, and the first site of each function, in four bytes for its name.
+let {pub} base  := tables.trained
+
+let first_sites := tables.trained + 64
+
+// Two bytes for each value of the function at hand: its new number.
+let new_values := first_sites + 4 * places.name_room
+
+// The copy of the function takes the rest.
+let copied      := new_values + 2 * places.value_room
+
+let copied_stop := tables.trained + tables.trained_room
+
+// What a site takes.
+let site_values := 9
+
+let site_bytes  := 62
+
+let {pub} set_first_site : bytes -> u32 -> u32 -> u32 :=
+  | b f site -> cells.store4 b (first_sites + 4 * f) site
+
+// The place where the lowerer finds the function at this place, and the end of the function
+// in the module if that is a copy with counters, or 0.
+let {pub} function : bytes -> u32 -> (u32, u32) :=
+  | b at -> match trained.is_counting b with
+    | false -> (at, 0)
+    | true  -> (
+      let list   := code.blocks b at;
+      let blocks := cells.load b list;
+      let (next, values, sites) := measure b (list + 2) blocks 0 0;
+      let most := (places.value_room - 1 - values) / site_values
+        |> fewer (left_over (next - at) / site_bytes)
+        |> fewer sites;
+      match most with
+        | 0 -> (at, 0)
+        | _ -> (
+          let first := cells.load4 b (first_sites + 4 * cells.load b at);
+          let _     := number_blocks b (list + 2) blocks most 0 0;
+          let there := cells.copy b at (list + 2) copied;
+          let _     := copy_blocks b (list + 2) blocks there (first, most) 0 0;
+          (copied, next)
+        )
+    )
+
+let left_over : u32 -> u32 :=
+  | size -> match size < copied_stop - copied with
+    | true  -> copied_stop - copied - size
+    | false -> 0
+
+let fewer : u32 -> u32 -> u32 :=
+  | a c -> match a < c with
+    | true  -> a
+    | false -> c
+
+// Walk through the blocks. Return the place behind them, how many values the function has
+// and how many sites.
+let measure : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | b at left values sites -> match left with
+    | 0 -> (at, values, sites)
+    | _ -> (
+      let (last, v) := values_after b (code.after_list b at) (values + cells.load b at);
+      let next := code.after_ending b last;
+      match trained.is_site b last with
+        | true  -> measure b next (left - 1) v (sites + 1)
+        | false -> measure b next (left - 1) v sites
+    )
+
+// The place of the ending, and the next value there.
+let values_after : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b at value -> match code.after b at with
+    | next when next = at -> (at, value)
+    | next                -> value + code.defined b at |> values_after b next
+
+// One if a block ends with a site that gets a counter, where so many have one.
+let counts_here : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b last sites most -> match sites < most with
+    | false -> 0
+    | true  -> match trained.is_site b last with
+      | true  -> 1
+      | false -> 0
+
+// Note what the values are called once the values of each counter stand behind those of
+// their block.
+let number_blocks : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at left most value sites -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (last, v) := values_after b (code.after_list b at) (value + cells.load b at);
+      let _ := number_from b value v (site_values * sites);
+      number_blocks b (code.after_ending b last) (left - 1) most v
+        (sites + counts_here b last sites most)
+    )
+
+let number_from : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v stop more -> match v with
+    | _ when v = stop -> 0
+    | _ -> (
+      let _ := cells.store b (new_values + 2 * v) (v + more);
+      number_from b (v + 1) stop more
+    )
+
+// Copy so many blocks. The next value of the function has this number, and so many of its
+// sites stand in front.
+let copy_blocks :
+  bytes -> u32 -> u32 -> u32 -> (u32, u32) -> u32 -> u32 -> u32 :=
+  | b at left to (first, most) value sites -> match left with
+    | 0 -> to
+    | _ -> (
+      let from := code.after_list b at;
+      let body := cells.copy b at from to;
+      let (last, made, v) := instructions b from body (value + cells.load b at);
+      let more := counts_here b last sites most;
+      let end  := match more with
+        | 0 -> made
+        | _ -> counter b last made (v + site_values * sites) (first + sites);
+      let next := code.after_ending b last;
+      copy_blocks b next (left - 1) (ending b last next end) (first, most) v
+        (sites + more)
+    )
+
+// Return the place of the ending, the one behind the copy and the next value.
+let instructions : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | b at to value -> match code.after b at with
+    | next when next = at -> (at, to, value)
+    | next -> (
+      let made := cells.copy b at next to;
+      let (one, first, stop) := code.operands_to b at next;
+      let _ := match one with
+        | 0 -> 0
+        | _ -> rename b (to + (one - at));
+      let _ := rename_from b (to + (first - at)) (to + (stop - at));
+      instructions b next made (value + code.defined b at)
+    )
+
+// Add one for the switch that stands at `last`. The values start with v.
+let counter : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b last to v site -> (
+    let pair  := cells.load4 b base + header + 16 * site;
+    let case  := cells.load4 b (last + 6) |> number b to;
+    let apart := three b case 15 0 v;
+    let _     := cells.copy b (last + 2) (last + 4) (case + 2);
+    let _     := rename b (case + 2);
+    let bits  := number b apart 3;
+    let back  := three b bits 11 (v + 1) (v + 2);
+    let start := number b back pair;
+    let place := three b start 1 (v + 3) (v + 4);
+    let _     := cells.store b place 41;
+    let _     := cells.store b (place + 2) (v + 5);
+    let _     := cells.store  b (place + 4)  256;
+    let _     := cells.store4 b (place + 6)  1;
+    let _     := cells.store4 b (place + 10) 0;
+    let sum   := three b (place + 14) 257 (v + 6) (v + 7);
+    three b sum 43 (v + 5) (v + 8)
+  )
+
+let ending : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b last next to -> (
+    let end := cells.copy b last next to;
+    let _   := match code.finish b to with
+      | words.return   -> rename_list b (to + 2)
+      | words.tail     -> rename_list b (to + 4)
+      | words.jump     -> rename_edge b (to + 2)
+      | words.trap     -> 0
+      | words.switch   -> (
+        let _ := rename b (to + 2);
+        let (way, left) := code.first_edge b to;
+        rename_edges b way left
+      )
+      | words.tail_ref -> (
+        let _ := rename b (to + 2);
+        rename_list b (to + 6)
+      )
+      | words.endless  -> text.stop "unsupported instruction";
+    end
+  )
+
+let rename_list : bytes -> u32 -> u32 :=
+  | b at -> rename_from b (at + 2) (code.after_list b at)
+
+let rename_from : bytes -> u32 -> u32 -> u32 :=
+  | b at stop -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := rename b at;
+      rename_from b (at + 2) stop
+    )
+
+let rename : bytes -> u32 -> u32 :=
+  | b at -> new_values + 2 * cells.load b at |> cells.load b |> cells.store b at
+
+let rename_edge : bytes -> u32 -> u32 :=
+  | b at -> rename_from b (at + 4) (code.after_edge b at)
+
+let rename_edges : bytes -> u32 -> u32 -> u32 :=
+  | b way left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let _ := rename_edge b way;
+      rename_edges b following rest
+    )
+
+// An instruction for a literal of 32 bits.
+let {pub} number : bytes -> u32 -> u32 -> u32 :=
+  | b to n -> (
+    let _ := cells.store b to 0;
+    let _ := cells.store4 b (to + 2) n;
+    to + 6
+  )
+
+let {pub} three : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b to first second third -> (
+    let _ := cells.store b to first;
+    let _ := cells.store b (to + 2) second;
+    let _ := cells.store b (to + 4) third;
+    to + 6
+  )

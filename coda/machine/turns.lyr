@@ -1,4 +1,5 @@
 // The functions of a module, one after the other. A run lowers as many as it can pay for.
+let env.core.bool.(bool, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 let env.package.graph.places
@@ -21,6 +22,8 @@ let env.package.machine.needs
 
 let env.package.machine.trained
 
+let env.package.machine.counters
+
 let env.package.arch.lower
 
 // Lower the functions from this place on, in the order of callees.lyr. Return the place of
@@ -32,19 +35,48 @@ let {pub} from : bytes -> allowance.progress -> u32 -> u32 -> (u32, u32) :=
   | b so_far at to -> match at with
     | _ when at = cells.load4 b places.code_end -> (at, to)
     | _ -> (
-      let (next, n) := revisit.function b at;
+      let (here, end) := counters.function b at;
+      let (past, n)   := revisit.function b here;
       match allowance.function b so_far n with
         | allowance.later -> stop so_far at to
         | allowance.now   -> (
-          let _       := trained.enter b at;
-          let then    := callees.after b at next;
-          let reached := flow.order b 0;
-          match lower.prepare b at reached with
-            | needs.too_many -> stop so_far at to
-            | needs.known    ->
-              lower.function b at reached to |> from b allowance.some then
+          let _    := trained.enter b at;
+          let next := match end with
+            | 0 -> past
+            | _ -> end;
+          let then := callees.after b at next;
+          match lowered b here to with
+            | 0 when waits so_far (here = at) -> stop so_far at to
+            | 0     -> without_counters b at to |> from b allowance.some then
+            | place -> from b allowance.some then place
         )
     )
+
+// Whether a function that needs too many steps is left for the next run, or too much for
+// good. Only one with counters has another way, once it has a run of its own.
+let waits : allowance.progress -> bool -> bool :=
+  | so_far plain -> match so_far with
+    | allowance.some -> true
+    | allowance.none -> plain
+
+// Write the function at this place, for which revisit.lyr has made the tables. Return the
+// place behind the code, or 0 if the function needs too many steps.
+let lowered : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let reached := flow.order b 0;
+    match lower.prepare b at reached with
+      | needs.too_many -> 0
+      | needs.known    -> lower.function b at reached to
+  )
+
+// Counters can make a function too much for a run of its own. Then it does not count.
+let without_counters : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let _ := revisit.function b at;
+    match lowered b at to with
+      | 0     -> text.stop "unsupported size"
+      | place -> place
+  )
 
 // A function that is too much even for a run of its own is too much for the lowerer.
 let stop : allowance.progress -> u32 -> u32 -> (u32, u32) :=
