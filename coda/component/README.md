@@ -202,7 +202,18 @@ checks the word at offset 12 of every event. Keep that word zero in both
 socket events, including while a [flush is pending](../../tests/compiler/wasm/command/writers.mjs).
 [sync_bytes.wat](glue/sync_bytes.wat) uses bytes `0..11` and reads into caller memory.
 
-[sync_poll.wat](glue/sync_poll.wat) keeps one pollable per waiting socket end or [lookup](glue/sync_lookup.wat) plus an optional timer (ready events beat simultaneous timeouts; the first `tcp_wait` behind an event answers `0`; cancellation drops pollable before stream; ≤ 16,384 entries/poll). Lookups collect up to 32 host-order addresses. Both use [private storage](glue/lookup_room.wat) (1 KiB per socket/lookup). Worlds: [talks_2.wit](../../tests/compiler/coda/component/worlds/talks_2.wit), [lookup_2.wit](../../tests/compiler/coda/component/worlds/lookup_2.wit).
+[sync_poll.wat](glue/sync_poll.wat) keeps one pollable per waiting socket end
+or [lookup](glue/sync_lookup.wat). A deadline below 2^61 adds a timer at
+the end of the list. Zero requests a nonblocking poll. A ready event
+[wins a tie with the timer](../../tests/compiler/wasm/command/timers.mjs)
+even if the host lists the timer first. The first `tcp_wait` after a wake
+answers `0`. Cancellation drops the pollable before the stream.
+
+A poll takes at most 16,384 entries including the timer. Lookups collect
+up to 32 addresses in host order. Each socket or lookup uses 1 KiB of
+[private storage](glue/lookup_room.wat). See the
+[socket world](../../tests/compiler/coda/component/worlds/talks_2.wit) and
+[lookup world](../../tests/compiler/coda/component/worlds/lookup_2.wit).
 
 ## Connections of WASI 0.3
 
