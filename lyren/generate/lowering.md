@@ -288,6 +288,12 @@ other status is success.
   names a concrete scalar or product free of loans, including destructured
   inputs ([MEM.ADDR.199](../.x/tests/ownership/pointers/callbacks.lyr),
   [207](../.x/tests/ownership/pointers/functions.lyr)).
+  A curried callback can also return a loan of its second argument.
+  [MEM.ADDR.196 and 280](../.x/tests/ownership/pointers/callbacks.lyr) check
+  that its field has the address of the same field lent through an option.
+  The control gives every field the same value and distinguishes both
+  another field and the same field of another record. The record arms in
+  MEM.ADDR.198 and the writes in MEM.ADDR.203 and 211 keep their loan paths too.
   Declarations deriving or forwarding pointers from a concrete `ref t` of a scalar or a
   plain product pass place records ([sharers.lyr](sharers.lyr)), so each loan of a live
   field names one record. Only a local that holds no loan gets records for this. A copy
