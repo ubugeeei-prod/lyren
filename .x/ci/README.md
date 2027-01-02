@@ -122,7 +122,7 @@ inputs, follow the [pinned replay procedure][pinned-replay].
 ## Predicative reference proofs
 
 `./x reference_audit --jobs 1` checks the Git blob IDs of the
-[toolchain and three Lean modules](../../tests/dependent/reference/README.md)
+[toolchain, model and audit](../../tests/dependent/reference/README.md)
 against the reviewed inputs in [reference.lyr](reference.lyr). Both `ci`
 and `ci_checks` run this offline step. Precheck selects it on changes to
 the inputs, the runner or the root tasks. Passing this step establishes
@@ -133,7 +133,10 @@ on PATH to check the proof itself. The task checks the release commit,
 builds the modules in import order with a fresh output directory, and
 treats warnings as errors. Each `#print axioms` line must give exactly
 the named declaration with no axiom dependencies. Lean can exit with
-success even when a declaration depends on an axiom.
+success even when a declaration depends on an axiom. After the named
+checks, [audit.lean](../../tests/dependent/reference/audit.lean) checks the
+imports and axiom dependencies of every declaration in the three compiled
+modules. The model never imports the audit.
 
 Review changes to the model and its coverage together. Run the
 [module commands](../../tests/dependent/reference/README.md) first and
@@ -143,7 +146,7 @@ Run both tasks again after updating the pins.
 
 ```sh
 git -C tests/dependent/reference hash-object --no-filters -- \
-  lean-toolchain scope.lean equations.lean rules.lean
+  lean-toolchain scope.lean equations.lean rules.lean audit.lean
 ```
 
 The proofs cover the stated structural rules. They give no evidence for

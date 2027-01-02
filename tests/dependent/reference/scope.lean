@@ -4,6 +4,9 @@
 
 set_option autoImplicit false
 
+-- The generated injEq lemmas use propext. The model does not use them.
+set_option genInjectivity false
+
 namespace Lyren
 
 inductive Level (u : Nat) where
