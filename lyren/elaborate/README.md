@@ -137,7 +137,9 @@ each clause, including its effects and usage. The callback is checked
 against the selected clause like any other argument. See
 [INF.PIPE.115–117](../.x/tests/inference/pipelines/overloads.lyr).
 
-The [selection check](candidates.lyr) can tell `option` from `result`.
+The [selection check](candidates.lyr) can tell `option` from `result` and
+distinguish [two declared sums](../.x/tests/inference/pipelines/overloads.lyr)
+like `parcel u32` and `message u32` by their declarations (INF.PIPE.127–131).
 A common prefix must agree on the payload types too. For example,
 `option u32` and `option bool` neither select different clauses nor
 establish a shared prefix. The ordinary argument check catches a wrong

@@ -163,6 +163,7 @@ a rejection.
 | [first_split_range](cases/first_split_range.lyr) | inference_partial | A numeral at the first input selects the one numeric candidate, and 256 is out of the u8 range. |
 | [first_split_arrow](cases/first_split_arrow.lyr) | inference_arrow | An expected `bool -> u32 -> u32` chooses the bool candidate before any application. |
 | [repeated_first](cases/repeated_first.lyr) | inference_partial | Only one clause takes a second input. The unequal arities remain unsupported. |
+| [same_sum](cases/same_sum.lyr) | inference_partial | Two applications of `parcel` share a head. Their payload types differ, so a later input cannot select a clause either. |
 | [split_run](cases/split_run.lyr) | inference_partial | Runs: `combine true 5` selects the bool candidate in the evaluator too, `value 5`, where the u8 candidate gives 1. |
 | [written_arrow](cases/written_arrow.lyr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
 | [expected_domain](cases/expected_domain.lyr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
