@@ -106,6 +106,13 @@ reaches brings its framework or library into the object file, and the driver nam
 [Accelerate example](../std/autograd/README.md#apple-accelerate) has adapters in C and
 still needs its linker script for these.
 
+With an `I` as the last letter in front of the image, program mode writes one line for each
+import that the program reaches, in front of the module: a space, the symbol, a space, the
+offset of its declaration in the joined source and a line feed. An import from a framework
+or a library of macOS has a `-` in place of the offset, since no package brings it. A
+program with such imports alone, or with none, has no line and gets the same answer as
+without the `I`. The driver reads the list and drops it.
+
 ## GPU library mode
 
 For [loop offload](../std/shader/teams.md#offload-an-ordinary-loop), run `printf V | cat - marked tree | next_coda | coda_lower | coda_close | coda_finish > module.gpu-input` with [env.std.gpu](../std/gpu.lyr) linked. Only root public bindings directly applying [gpu.offload](../std/gpu.md) to a named root function (possibly private; aliases resolved before [selection](gpu.lyr)) export under the descriptor's name; other modules' `offload` is ignored. Missing roots give `unsupported gpu kernel@0`; duplicate exports for one function or anonymous targets are refused. Output is `kernel name\n` lines in source order followed by Wire v2 for an [`auto` request](../../coda/spirv/teams.md#recognizing-a-loop); Program mode binds each descriptor to its 1-based index. None of these modes starts a GPU.
