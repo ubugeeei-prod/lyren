@@ -33,8 +33,40 @@ test_lint_changes() (
     done
 )
 
+test_wasm_tests() (
+    # shellcheck source=.x/ci/precheck.sh
+    source .x/ci/precheck.sh
+    # Only command lookup is needed. The Node stub prints its input files.
+    hash -p /usr/bin/true tsc
+    node() {
+        if [[ $1 == -e ]]; then "$supports_jspi"; return; fi
+        [[ $LYREN == /boot/lyr && $1 == --test && $2 == --test-concurrency=1 ]] ||
+            return 1
+        printf '%s\n' "${@:3}"
+    }
+    supports_jspi=true
+    expected=$(printf '%s\n' tests/compiler/wasm/{command,core,poll}/*.test.mjs \
+        tests/compiler/wasm/poll/types.mjs)
+    actual=$(wasm_tests /boot/lyr command core poll)
+    diff -u <(echo "$expected") <(echo "$actual")
+    hash -r
+    supports_jspi=false
+    partial=$(PATH='' wasm_tests /boot/lyr core poll 2>&1)
+    for name in compat jspi; do
+        grep -Fq "skipped tests/compiler/wasm/poll/$name.test.mjs" <<< "$partial"
+    done
+    grep -Fxq tests/compiler/wasm/poll/binary.test.mjs <<< "$partial"
+    grep -Fq 'skipped tests/compiler/wasm/poll/types.mjs' <<< "$partial"
+    grep -Fq 'skipped tests/compiler/wasm/core/js.test.mjs' <<< "$partial"
+    grep -Fxq tests/compiler/wasm/core/abi.test.mjs <<< "$partial"
+    unset -f node
+    missing=$(PATH='' wasm_tests /boot/lyr command 2>&1)
+    grep -Fq 'skipped Wasm command (Node.js unavailable)' <<< "$missing"
+)
+
 if [[ $1 == --darwin ]]; then
     test_lint_changes
+    test_wasm_tests
     # Exercise the public command without building a guest or running CLI
     # suites. Explicit tasks make this work on a clean tree as well.
     host=$(./x precheck --dry-run cli_tests library_tests)
@@ -114,8 +146,17 @@ if "$choose" .config.lyr | tr ' ' '\n' | grep -Ex 'all|61|74|94'; then
 fi
 expect tests/compiler/darwin/autograd/accelerate.lyr darwin 70
 expect tests/compiler/darwin/linalg/metal.lyr darwin 70
-expect tests/compiler/wasm/commands/hello.lyr cli_tests library_tests 70
+expect tests/compiler/wasm/commands/hello.lyr cli_tests library_tests 70 wasm_command
 expect tests/compiler/wasm/world/add.wit cli_tests library_tests
+expect tests/compiler/wasm/command/given.lyr wasm_command keys
+expect tests/compiler/placement/values/turn_loop.out wasm_poll 41
+expect tests/compiler/program/rw_tasks.lyr wasm_poll
+expect tests/stdlib/host/spoiled.lyr wasm_poll cli_tests 70
+expect lyren/compiler/backends/wasm/main.lyr wasm_command wasm_core wasm_poll
+expect lyren/build/web/poll.js wasm_poll wasm_core
+[[ $("$choose" tests/compiler/wasm/poll/binary.lyr) == wasm_poll ]]
+[[ $("$choose" tests/compiler/wasm/command/host.test.mjs) == wasm_command ]]
+[[ $("$choose" tests/compiler/wasm/core/js.test.mjs) == wasm_core ]]
 expect tests/compiler/darwin/loaded.lyr darwin keys
 expect .x/tool_sizes.lyr sizes
 expect .x/display/launcher/tasks.lyr launcher
@@ -125,5 +166,6 @@ expect coda/README.md keys
 expect $'lyren/std/name with\na break.lyr' 53
 
 docs=$("$choose" README.md .github/CONTRIBUTING.md coda/graph/README.md \
+    tests/compiler/wasm/poll/README.md \
     tests/experiments/goals/README.md tests/compiler/guards/README.md)
 [[ -z $docs ]]

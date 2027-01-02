@@ -104,7 +104,9 @@ and run the affected tests in a trusted checkout. Use `./x precheck` to
 select checks from changed paths or `./x precheck --dry-run` to see the
 plan. On Apple silicon the default runs on the Mac. Only
 `./x precheck --linux` can start a Linux guest. A full Linux run is optional
-for local review. See the [CI guide](../.x/ci/README.md#choose-checks-before-pushing)
+for local review. For Wasm host changes, use Node.js with WebAssembly JSPI
+and put `tsc` on `PATH` to include the declaration checks. See the
+[CI guide](../.x/ci/README.md#choose-checks-before-pushing)
 for prerequisites and the checks available on each host.
 
 Push a topic branch, open a pull request against main and use Rebase and

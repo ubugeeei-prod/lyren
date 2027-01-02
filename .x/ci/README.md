@@ -77,6 +77,17 @@ experiments. A change to the window model selects both 4072 and the native
 suites that use it. Keep report names and their readers in the selector
 together when adding an experiment.
 
+The [Wasm host tests](../../tests/compiler/wasm/) run on Node.js, one file
+at a time. The preview names the selected groups (`command`, `core`, `poll`).
+For example, editing `poll/binary.lyr` selects the poll tests. The native
+runner excludes this directory from its input copy. A change to a command
+shared with the CLI can select both the command host and CLI tests.
+
+Use Node.js with WebAssembly JSPI and put `tsc` on `PATH` for all three
+groups. See [the CI tool versions](#check-the-wasm-poll-hosts). If a tool
+or JSPI is unavailable, precheck reports which tests it skips and runs the
+remaining files. It does not install packages or start browsers.
+
 The [Linux runner](precheck_linux.sh) uses a private copy of the current
 files. When workspace tools can change it runs a fresh Linux boot and
 checks every row of `workspace-tools.sizes.tsv`. Each row gives the bytes,

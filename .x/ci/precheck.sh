@@ -25,7 +25,46 @@ lint_changes() {
     done
 }
 
-# The Darwin regression test sources the same path filter.
+# Match the components job's serial execution. Older builds of Node 24
+# have no JSPI. The other poll files can still exercise the generated host.
+wasm_tests() {
+    local lyr=$1 group file jspi=false
+    local candidates=() files=()
+    shift
+    if ! command -v node >/dev/null; then
+        echo "precheck: skipped Wasm $* (Node.js unavailable)" >&2
+        return
+    fi
+    if node -e 'process.exit(typeof WebAssembly.promising === "function" &&
+                            typeof WebAssembly.Suspending === "function" ? 0 : 1)'
+    then
+        jspi=true
+    fi
+    for group in "$@"; do
+        candidates+=(tests/compiler/wasm/"$group"/*.test.mjs)
+        if [[ $group == poll ]]; then candidates+=(tests/compiler/wasm/poll/types.mjs); fi
+    done
+    for file in "${candidates[@]}"; do
+        case $file in
+            */core/js.test.mjs|*/core/library.test.mjs|*/poll/types.mjs)
+                if ! command -v tsc >/dev/null; then
+                    echo "precheck: skipped $file (tsc unavailable)" >&2
+                    continue
+                fi ;;
+            */poll/jspi.test.mjs|*/poll/compat.test.mjs)
+                if ! "$jspi"; then
+                    echo "precheck: skipped $file (Node.js lacks JSPI)" >&2
+                    continue
+                fi ;;
+        esac
+        files+=("$file")
+    done
+    if (( ${#files[@]} )); then
+        LYREN="$lyr" node --test --test-concurrency=1 "${files[@]}"
+    fi
+}
+
+# The Darwin regression test sources the same helpers.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 set -euo pipefail
 SECONDS=0
@@ -163,6 +202,14 @@ SUITES
     if (( ${#darwin[@]} )); then
         echo "precheck: Darwin replay ${darwin[*]}"
     fi
+fi
+wasm=()
+for group in command core poll; do
+    if selected "wasm_$group"; then wasm+=("$group"); fi
+done
+if (( ${#wasm[@]} )); then
+    echo "precheck: Wasm on Node.js ${wasm[*]}"
+    if ! "$dry"; then wasm_tests "$lyr" "${wasm[@]}"; fi
 fi
 echo 'precheck: tracked source languages'
 experiments=$(sed -n 's/^experiment=//p' "$work/plan" | paste -sd ' ' -)
