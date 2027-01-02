@@ -1,0 +1,171 @@
+// Sequences of real numbers that come as close as one likes have a limit.
+let env.core.(num.(nat), proof.(elim, grind, omega, refl), universe.(type))
+
+let env.std.(
+  proof.path.(cong, symm, trans, transport),
+  proof.prop.(functions, is_prop, is_set, pairs),
+  proof.rational.distance,
+  proof.rational.distance.(share_most, share_plus, within, within_trans),
+  proof.rational.order.(given),
+  proof.rational.ring,
+  proof.rational.ring.(class, fraction, rational, scaled, share),
+  proof.real.comparison.(
+    at_most, at_most_both, at_most_plus, at_most_prop, at_most_self, at_most_trans,
+    of_below, of_rational_most, to_below, to_rational_most
+  ),
+  proof.real.number.(
+    limit, of_rational, of_rational_class, of_rational_plus, on_sequence, on_sequences,
+    plus, plus_assoc, plus_comm, plus_limit, real, real_set
+  ),
+  proof.real.operations.(constant, sum),
+  proof.real.sequence.(below, below_later, below_self, closer, sequence, value),
+  proof.truncation.(exists, into),
+)
+
+// x exceeds y by at most the rational number e.
+let {pub} exceeds : rational -> real -> real -> type 0 :=
+  | e x y -> at_most x (plus y (of_rational e))
+
+let through :
+  ∀ (d e : rational) (x y z : real) -> exceeds d x y -> exceeds e y z ->
+    at_most x (plus (plus z (of_rational e)) (of_rational d)) := opaque
+  | d e x y z h k ->
+    at_most_trans x (plus y (of_rational d)) (
+      plus (plus z (of_rational e)) (of_rational d)
+    ) h (at_most_plus y (plus z (of_rational e)) (of_rational d) k)
+
+let {pub} exceeds_trans :
+  ∀ (d e : rational) (x y z : real) ->
+    exceeds d x y -> exceeds e y z -> exceeds (ring.plus d e) x z := opaque
+  | d e x y z h k ->
+    grind (
+      through d e x y z h k, plus_assoc z (of_rational e) (of_rational d),
+      plus_comm (of_rational e) (of_rational d), of_rational_plus d e
+    )
+
+let most_sum :
+  ∀ (x y z : real) -> at_most y z -> at_most (plus x y) (plus x z) := opaque
+  | x y z h -> grind (at_most_plus y z x h, plus_comm)
+
+let {pub} exceeds_more :
+  ∀ (d e : rational) (x y : real) -> at_most (of_rational d) (of_rational e) ->
+    exceeds d x y -> exceeds e x y := opaque
+  | d e x y h k ->
+    at_most_trans x (plus y (of_rational d)) (plus y (of_rational e)) k (
+      most_sum y (of_rational d) (of_rational e) h
+    )
+
+// The sequence with c / (j + 1) more at each index.
+let raised : nat -> sequence -> nat -> sequence :=
+  | c y j -> sum y (constant (c, 0, j))
+
+let with_share :
+  ∀ (c j : nat) (y : sequence) ->
+    plus (limit y) (of_rational (share c j)) = limit (raised c y j) :=
+  opaque
+    | c j y ->
+      trans (cong (plus (limit y)) (of_rational_class (c, 0, j))) (
+        plus_limit y (constant (c, 0, j))
+      )
+
+// For sequences the claim is about the values.
+let beyond :
+  ∀ (c j : nat) (x y : sequence) -> exceeds (share c j) (limit x) (limit y) ->
+    below x (raised c y j) := opaque
+  | c j x y h ->
+    to_below x (raised c y j) (grind (h, with_share c j y))
+
+let of_beyond :
+  ∀ (c j : nat) (x y : sequence) -> below x (raised c y j) ->
+    exceeds (share c j) (limit x) (limit y) := opaque
+  | c j x y h ->
+    of_below x (raised c y j) h
+      |> transport (cong (at_most (limit x)) (symm (with_share c j y)))
+
+let value_beyond :
+  ∀ (c j n : nat) (y : sequence) ->
+    value (raised c y j) n = ring.plus (value y n) (share c j) := opaque
+  | c j n y -> symm (ring.plus_class (y.at n) (c, 0, j))
+
+let close_by : nat -> real -> real -> type 0 :=
+  | c x y -> ∀ (j : nat) -> exceeds (share c j) x y
+
+let close_at :
+  ∀ (c j : nat) (x y : sequence) -> exceeds (share c j) (limit x) (limit y) ->
+    ∀ (n : nat) -> x.from j + (raised c y j).from j ≤ n ->
+      within (share (c + 2) j) (value x n) (value y n) := opaque
+  | c j x y h n l ->
+    grind (
+      beyond c j x y h j n (omega l) (omega l), value_beyond c j n y,
+      ring.plus_assoc (value y n) (share c j) (share 2 j), share_plus c 2 j
+    )
+
+let close_below :
+  ∀ (c : nat) (x y : sequence) -> close_by c (limit x) (limit y) ->
+    at_most (limit x) (limit y) := opaque
+  | c x y h ->
+    below_later (c + 2) x y (
+      | j -> (x.from j + (raised c y j).from j, close_at c j x y (h j))
+    )
+      |> of_below x y
+
+// What exceeds y by no more than each share of c does not exceed it.
+let {pub} at_most_shares :
+  ∀ (c : nat) (x y : real) ->
+    (∀ (j : nat) -> exceeds (share c j) x y) -> at_most x y := opaque
+  | c ->
+    on_sequences (| x y -> close_by c x y -> at_most x y) (
+      | x y -> given (close_by c x y) (at_most_prop x y)
+    ) (close_below c)
+
+let value_near :
+  ∀ (x : sequence) (k n : nat) -> x.from k ≤ n -> ∀ (j m : nat) -> x.from k ≤ m ->
+    within (share 0 j) (value x n) (value (raised 1 x k) m) := opaque
+  | x k n h j m l ->
+    grind (
+      x.close k n m h l, value_beyond 1 k m x,
+      distance.within_of (share 0 j) (value x n) (ring.plus (value x m) (share 1 k)) (
+        distance.amount 0 j
+      )
+    )
+
+// A value of x from where it is settled differs from x by little.
+let {pub} value_most :
+  ∀ (x : sequence) (k n : nat) -> x.from k ≤ n ->
+    exceeds (share 1 k) (of_rational (value x n)) (limit x) := opaque
+  | x k n h ->
+    below_later 0 (constant (x.at n)) (raised 1 x k) (
+      | j -> (x.from k, value_near x k n h j)
+    )
+      |> of_beyond 1 k (constant (x.at n)) x
+      |> transport (
+        cong (| (y : real) -> exceeds (share 1 k) y (limit x)) (
+          of_rational_class (x.at n) |> symm
+        )
+      )
+
+let still : sequence -> nat -> sequence :=
+  | x n -> constant (x.at n)
+
+let near_value :
+  ∀ (x : sequence) (k n : nat) -> x.from k ≤ n -> ∀ (j m : nat) -> x.from k ≤ m ->
+    within (share 0 j) (value x m) (value (raised 1 (still x n) k) m) := opaque
+  | x k n h j m l ->
+    grind (
+      x.close k m n l h, value_beyond 1 k m (still x n),
+      distance.within_of (share 0 j) (value x m) (ring.plus (value x n) (share 1 k)) (
+        distance.amount 0 j
+      )
+    )
+
+let {pub} value_least :
+  ∀ (x : sequence) (k n : nat) -> x.from k ≤ n ->
+    exceeds (share 1 k) (limit x) (of_rational (value x n)) := opaque
+  | x k n h ->
+    below_later 0 x (raised 1 (constant (x.at n)) k) (
+      | j -> (x.from k, near_value x k n h j)
+    )
+      |> of_beyond 1 k x (constant (x.at n))
+      |> transport (
+        cong (exceeds (share 1 k) (limit x)) (of_rational_class (x.at n) |> symm)
+      )

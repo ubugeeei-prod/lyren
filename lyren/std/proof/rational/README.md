@@ -1,6 +1,6 @@
 # Rational numbers
 
-[Proofs](../README.md) · [Examples](../../../../tests/dependent/library/rationals.lyr)
+[Proofs](../README.md) · [Real numbers](../real/README.md) · [Examples](../../../../tests/dependent/library/rationals.lyr)
 
 A fraction `(a, b, c)` of natural numbers stands for `(a - b) / (c + 1)`. So there are negative ones, and no denominator is zero. A rational number is a class of fractions with the same value, as a [set quotient](../README.md#set-quotients).
 
@@ -29,4 +29,4 @@ let halves : plus half half = one := opaque trans (plus_class (1, 0, 1) (1, 0, 1
 
 With the laws as arguments, [`grind`](../../../compiler/dependent/search.md) proves equations between rational numbers, as `square` in the examples does. Nothing chooses the laws for you.
 
-`share c k` is `c / (k + 1)`. `at_most_shares` gives `x ≤ y` if `x ≤ y + c / (k + 1)` holds for every `k`.
+`share c k` is `c / (k + 1)`. `at_most_shares` gives `x ≤ y` if `x ≤ y + c / (k + 1)` holds for every `k`. The real numbers need this for some fixed `c`.

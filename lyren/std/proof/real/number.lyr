@@ -1,0 +1,367 @@
+// Real numbers: sequences of fractions, where two that come close to each other are equal.
+// The operations work on the values one by one, so the laws of a ring follow from those of
+// the rational numbers without an estimate. The estimates only say where a result settles.
+let env.core.(num.(nat), proof.(elim, grind, omega, refl, simp), universe.(type))
+
+let env.std.(
+  proof.binary.(lift_two),
+  proof.effective.(equivalence, reflect),
+  proof.path.(cong, symm, trans, transport),
+  proof.prop.(is_prop, is_set, pairs),
+  proof.quotient.(induction, lift, mk, quotient, quotient_is_set, sound),
+  proof.rational.distance.(within),
+  proof.rational.ring,
+  proof.rational.ring.(class, fraction, on_one, rational, same, same_class, share),
+  proof.real.operations.(
+    constant, opposite, opposite_below, product, product_below, sum, sum_below
+  ),
+  proof.real.sequence.(below, below_prop, below_self, below_trans, sequence, value),
+)
+
+let {pub} equal : sequence -> sequence -> type 0 :=
+  | s t -> (x : below s t, below t s)
+
+let {pub} real : type 0 := quotient sequence equal
+
+let {pub} real_set : is_set real := quotient_is_set sequence equal
+
+let {pub} limit : sequence -> real := mk sequence equal
+
+let equal_prop : ∀ (x y : sequence) -> is_prop (equal x y) := opaque
+  | x y -> pairs (below_prop x y) (| (h : below x y) -> below_prop y x)
+
+let laws : equivalence equal := (
+  equal_prop,
+  (| x -> (below_self x, below_self x)),
+  (| x y h -> (h.1, h.0)),
+  (
+    | x y z h k -> (
+      below_trans x y z h.0 k.0, below_trans z y x k.1 h.1,
+    )
+  ),
+)
+
+let {pub} same_limit : ∀ (x y : sequence) -> equal x y -> limit x = limit y := opaque
+  | x y h -> sound sequence equal x y h
+
+let {pub} limits_equal : ∀ (x y : sequence) -> limit x = limit y -> equal x y := opaque
+  | x y h -> reflect equal laws x y h
+
+// Sequences with equal values stand for one number, wherever they settle.
+let {pub} by_values :
+  ∀ (x y : sequence) -> (∀ (n : nat) -> value x n = value y n) -> below x y := opaque
+  | x y same k n h i ->
+    transport (cong (within (share 2 k) (value x n)) (same n)) (below_self x k n h h)
+
+let {pub} by_value :
+  ∀ (x y : sequence) -> (∀ (n : nat) -> value x n = value y n) -> limit x = limit y :=
+  opaque
+    | x y same ->
+      same_limit x y (by_values x y same, by_values y x (| n -> symm (same n)))
+
+// A claim that is a proposition holds for all numbers if it holds for all sequences.
+let {pub} on_sequence :
+  ∀ (p : real -> type 0) -> (∀ (x : real) -> is_prop (p x)) ->
+    (∀ (x : sequence) -> p (limit x)) -> ∀ (x : real) -> p x := opaque
+  | p h f -> induction sequence equal p h f
+
+let {pub} on_sequences :
+  ∀ (p : real -> real -> type 0) -> (∀ (x y : real) -> is_prop (p x y)) ->
+    (∀ (x y : sequence) -> p (limit x) (limit y)) -> ∀ (x y : real) -> p x y := opaque
+  | p h f x y ->
+    on_sequence (| (z : real) -> p z y) (| z -> h z y) (
+      | (a : sequence) -> on_sequence (p (limit a)) (h (limit a)) (f a) y
+    ) x
+
+let {pub} on_three_sequences :
+  ∀ (p : real -> real -> real -> type 0) ->
+    (∀ (x y z : real) -> is_prop (p x y z)) ->
+    (∀ (x y z : sequence) -> p (limit x) (limit y) (limit z)) ->
+    ∀ (x y z : real) -> p x y z := opaque
+  | p h f x y z ->
+    on_sequence (| (a : real) -> p a y z) (| a -> h a y z) (
+      | (a : sequence) -> on_sequences (p (limit a)) (h (limit a)) (f a) y z
+    ) x
+
+let sum_left :
+  ∀ (x z : sequence) -> equal x z ->
+    ∀ (y : sequence) -> limit (sum x y) = limit (sum z y) := opaque
+  | x z h y ->
+    same_limit (sum x y) (sum z y) (
+      sum_below x z y y h.0 (below_self y), sum_below z x y y h.1 (below_self y)
+    )
+
+let sum_right :
+  ∀ (x y z : sequence) -> equal y z -> limit (sum x y) = limit (sum x z) := opaque
+  | x y z h ->
+    same_limit (sum x y) (sum x z) (
+      sum_below x x y z (below_self x) h.0, sum_below x x z y (below_self x) h.1
+    )
+
+let sums :
+  (
+    of  : real -> real -> real,
+    law : ∀ (x y : sequence) -> of (limit x) (limit y) = limit (sum x y),
+  ) :=
+  opaque (
+    lift_two equal equal real_set (| x y -> limit (sum x y)) sum_left sum_right,
+    (| x y -> refl)
+  )
+
+let {pub} plus : real -> real -> real := sums.of
+
+let {pub} plus_limit :
+  ∀ (x y : sequence) -> plus (limit x) (limit y) = limit (sum x y) := sums.law
+
+let negative_same :
+  ∀ (x y : sequence) -> equal x y -> limit (opposite x) = limit (opposite y) := opaque
+  | x y h ->
+    same_limit (opposite x) (opposite y) (
+      opposite_below y x h.1, opposite_below x y h.0
+    )
+
+let opposites :
+  (
+    of  : real -> real,
+    law : ∀ (x : sequence) -> of (limit x) = limit (opposite x),
+  ) :=
+  opaque (
+    lift sequence equal real real_set (| x -> limit (opposite x)) negative_same,
+    (| x -> refl)
+  )
+
+let {pub} negative : real -> real := opposites.of
+
+let {pub} negative_limit :
+  ∀ (x : sequence) -> negative (limit x) = limit (opposite x) := opposites.law
+
+let product_comm :
+  ∀ (x y : sequence) -> limit (product x y) = limit (product y x) := opaque
+  | x y ->
+    by_value (product x y) (product y x) (
+      | n -> grind (ring.times_class, ring.times_comm (value x n) (value y n))
+    )
+
+let product_left :
+  ∀ (x z : sequence) -> equal x z ->
+    ∀ (y : sequence) -> limit (product x y) = limit (product z y) := opaque
+  | x z h y ->
+    same_limit (product x y) (product z y) (
+      product_below x z y h.0 h.1, product_below z x y h.1 h.0
+    )
+
+let product_right :
+  ∀ (x y z : sequence) -> equal y z ->
+    limit (product x y) = limit (product x z) := opaque
+  | x y z h ->
+    grind (product_left y z h x, product_comm x y, product_comm x z)
+
+let products :
+  (
+    of  : real -> real -> real,
+    law : ∀ (x y : sequence) -> of (limit x) (limit y) = limit (product x y),
+  ) :=
+  opaque (
+    lift_two equal equal real_set (| x y -> limit (product x y)) product_left
+      product_right,
+    (| x y -> refl)
+  )
+
+let {pub} times : real -> real -> real := products.of
+
+let {pub} times_limit :
+  ∀ (x y : sequence) -> times (limit x) (limit y) = limit (product x y) := products.law
+
+// Each rational number is the limit of the sequence that stays there.
+let constant_same :
+  ∀ (x y : fraction) -> same x y -> limit (constant x) = limit (constant y) := opaque
+  | x y h -> by_value (constant x) (constant y) (| n -> same_class x y h)
+
+let constants :
+  (
+    of  : rational -> real,
+    law : ∀ (x : fraction) -> of (class x) = limit (constant x),
+  ) :=
+  opaque (
+    lift fraction same real real_set (| x -> limit (constant x)) constant_same,
+    (| x -> refl)
+  )
+
+let {pub} of_rational : rational -> real := constants.of
+
+let {pub} of_rational_class :
+  ∀ (x : fraction) -> of_rational (class x) = limit (constant x) := constants.law
+
+let {pub} zero : real := of_rational ring.zero
+
+let {pub} one : real := of_rational ring.one
+
+let nothing : sequence := constant (0, 0, 0)
+
+let unit : sequence := constant (1, 0, 0)
+
+let zero_limit : zero = limit nothing := opaque of_rational_class (0, 0, 0)
+
+let one_limit : one = limit unit := opaque of_rational_class (1, 0, 0)
+
+// The laws of a commutative ring.
+let seq_plus_comm :
+  ∀ (x y : sequence) -> limit (sum x y) = limit (sum y x) := opaque
+  | x y ->
+    by_value (sum x y) (sum y x) (
+      | n -> grind (ring.plus_comm (value x n) (value y n), ring.plus_class)
+    )
+
+let {pub} plus_comm : ∀ (x y : real) -> plus x y = plus y x := opaque
+  on_sequences (| x y -> plus x y = plus y x) (
+    | x y -> real_set (plus x y) (plus y x)
+  ) (| x y -> grind (seq_plus_comm x y, plus_limit))
+
+let seq_plus_assoc :
+  ∀ (x y z : sequence) -> limit (sum (sum x y) z) = limit (sum x (sum y z)) := opaque
+  | x y z ->
+    by_value (sum (sum x y) z) (sum x (sum y z)) (
+      | n ->
+        grind (ring.plus_assoc (value x n) (value y n) (value z n), ring.plus_class)
+    )
+
+let {pub} plus_assoc :
+  ∀ (x y z : real) -> plus (plus x y) z = plus x (plus y z) := opaque
+  on_three_sequences (| x y z -> plus (plus x y) z = plus x (plus y z)) (
+    | x y z -> real_set (plus (plus x y) z) (plus x (plus y z))
+  ) (| x y z -> simp (plus_limit, seq_plus_assoc x y z))
+
+let seq_plus_zero :
+  ∀ (x : sequence) -> limit (sum x nothing) = limit x := opaque
+  | x ->
+    by_value (sum x nothing) x (
+      | n -> grind (ring.plus_zero (value x n), ring.plus_class)
+    )
+
+let {pub} plus_zero : ∀ (x : real) -> plus x zero = x := opaque
+  on_sequence (| x -> plus x zero = x) (
+    | x -> real_set (plus x zero) x
+  ) (| x -> simp (plus_limit, zero_limit, seq_plus_zero x))
+
+let seq_plus_negative :
+  ∀ (x : sequence) -> limit (sum x (opposite x)) = limit nothing := opaque
+  | x ->
+    by_value (sum x (opposite x)) nothing (
+      | n ->
+        grind (ring.plus_negative (value x n), ring.plus_class, ring.negative_class)
+    )
+
+let {pub} plus_negative : ∀ (x : real) -> plus x (negative x) = zero := opaque
+  on_sequence (| x -> plus x (negative x) = zero) (
+    | x -> real_set (plus x (negative x)) zero
+  ) (| x -> simp (plus_limit, negative_limit, zero_limit, seq_plus_negative x))
+
+let seq_times_comm :
+  ∀ (x y : sequence) -> limit (product x y) = limit (product y x) := opaque
+  | x y ->
+    by_value (product x y) (product y x) (
+      | n -> grind (ring.times_comm (value x n) (value y n), ring.times_class)
+    )
+
+let {pub} times_comm : ∀ (x y : real) -> times x y = times y x := opaque
+  on_sequences (| x y -> times x y = times y x) (
+    | x y -> real_set (times x y) (times y x)
+  ) (| x y -> grind (seq_times_comm x y, times_limit))
+
+let seq_times_assoc :
+  ∀ (x y z : sequence) ->
+    limit (product (product x y) z) = limit (product x (product y z)) :=
+  opaque
+    | x y z ->
+      by_value (product (product x y) z) (product x (product y z)) (
+        | n ->
+          grind (ring.times_assoc (value x n) (value y n) (value z n), ring.times_class)
+      )
+
+let {pub} times_assoc :
+  ∀ (x y z : real) -> times (times x y) z = times x (times y z) := opaque
+  on_three_sequences (| x y z -> times (times x y) z = times x (times y z)) (
+    | x y z -> real_set (times (times x y) z) (times x (times y z))
+  ) (| x y z -> simp (times_limit, seq_times_assoc x y z))
+
+let seq_times_one :
+  ∀ (x : sequence) -> limit (product x unit) = limit x := opaque
+  | x ->
+    by_value (product x unit) x (
+      | n -> grind (ring.times_one (value x n), ring.times_class)
+    )
+
+let {pub} times_one : ∀ (x : real) -> times x one = x := opaque
+  on_sequence (| x -> times x one = x) (
+    | x -> real_set (times x one) x
+  ) (| x -> simp (times_limit, one_limit, seq_times_one x))
+
+let seq_times_plus :
+  ∀ (x y z : sequence) ->
+    limit (product x (sum y z)) = limit (sum (product x y) (product x z)) :=
+  opaque
+    | x y z ->
+      by_value (product x (sum y z)) (sum (product x y) (product x z)) (
+        | n ->
+          grind (
+            ring.times_plus (value x n) (value y n) (value z n), ring.plus_class,
+            ring.times_class
+          )
+      )
+
+let {pub} times_plus :
+  ∀ (x y z : real) -> times x (plus y z) = plus (times x y) (times x z) := opaque
+  on_three_sequences (| x y z -> times x (plus y z) = plus (times x y) (times x z)) (
+    | x y z -> real_set (times x (plus y z)) (plus (times x y) (times x z))
+  ) (| x y z -> simp (plus_limit, times_limit, seq_times_plus x y z))
+
+let plus_classes :
+  ∀ (x y : fraction) ->
+    of_rational (ring.plus (class x) (class y))
+      = plus (of_rational (class x)) (of_rational (class y)) := opaque
+  | x y ->
+    grind (
+      by_value (constant (ring.add x y)) (sum (constant x) (constant y)) (| n -> refl),
+      ring.plus_class x y, of_rational_class, plus_limit
+    )
+
+// The rational numbers keep their sums and products.
+let {pub} of_rational_plus :
+  ∀ (x y : rational) ->
+    of_rational (ring.plus x y) = plus (of_rational x) (of_rational y) := opaque
+  ring.on_two (
+    | x y -> of_rational (ring.plus x y) = plus (of_rational x) (of_rational y)
+  ) (
+    | x y ->
+      real_set (of_rational (ring.plus x y)) (plus (of_rational x) (of_rational y))
+  ) plus_classes
+
+let times_classes :
+  ∀ (x y : fraction) ->
+    of_rational (ring.times (class x) (class y))
+      = times (of_rational (class x)) (of_rational (class y)) := opaque
+  | x y ->
+    grind (
+      by_value (constant (ring.multiply x y)) (product (constant x) (constant y)) (
+        | n -> refl
+      ),
+      ring.times_class x y, of_rational_class, times_limit
+    )
+
+let {pub} of_rational_times :
+  ∀ (x y : rational) ->
+    of_rational (ring.times x y) = times (of_rational x) (of_rational y) := opaque
+  ring.on_two (
+    | x y -> of_rational (ring.times x y) = times (of_rational x) (of_rational y)
+  ) (
+    | x y ->
+      real_set (of_rational (ring.times x y)) (times (of_rational x) (of_rational y))
+  ) times_classes
+
+let {pub} times_zero : ∀ (x : real) -> times x zero = zero := opaque
+  | x ->
+    grind (
+      times_plus x zero zero, plus_zero zero,
+      plus_assoc (times x zero) (times x zero) (negative (times x zero)),
+      plus_negative (times x zero), plus_zero (times x zero)
+    )
