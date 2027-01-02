@@ -469,6 +469,8 @@ let {super} coefficient : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // compare_nat returns 0 for equal and 1 for less. The order admits both.
 let {super} order_bound := 2
 
+let variable_tag        := 1
+
 let literal_tag         := 2
 
 let sum_tag             := 68
@@ -559,8 +561,7 @@ let seek_product : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _                         -> seek_product b x original rest (n + 1)
   )
 
-// For mixed products remove the first convertible copy of each
-// factor. Keep the skipped prefix across identical requests.
+// Remove one convertible copy per factor, keeping the prefix across a run.
 let {super} by_removal : bytes -> u32 -> u32 -> bool :=
   | b x y -> match has_factors b x with
     | false -> match has_factors b y with
@@ -578,18 +579,19 @@ let {super} by_removal : bytes -> u32 -> u32 -> bool :=
 let {super} has_factors : bytes -> u32 -> bool :=
   | b x -> tag_of b x = product_tag
 
-// A variable converts only to itself. If only the right starts with
-// a run of that variable, search the left once for those copies.
-// Return both remainders in their original order.
+// A variable converts only to itself. Search from the right only
+// for a run of one variable, then return the remainders in order.
 let cancel_run : bytes -> u32 -> u32 -> (u32, u32) :=
-  | b x y -> match tag_of b (first b y) with
-    | _ when repeats b (second b x) (first b x) ->
-      without_from b (first b x) (second b x) y []
-    | 1 when repeats b (second b y) (first b y) -> (
-      let (right, rest) := without_from b (first b y) (second b y) x [];
-      (rest, right)
-    )
-    | _ -> without_from b (first b x) (second b x) y []
+  | b x y -> (
+    let v    := first b y;
+    let swap := match tag_of b v with
+      | _ when repeats b (second b x) (first b x) -> false
+      | t when t = variable_tag -> repeats b (second b y) v
+      | _                       -> false;
+    match swap with
+      | false -> without_from b (first b x) (second b x) y []
+      | true -> (let (right, rest) := without_from b v (second b y) x []; (rest, right))
+  )
 
 // A square root needs just one copy removed. Zero means no match.
 let {super} without_factor : bytes -> u32 -> u32 -> u32 :=
@@ -598,9 +600,8 @@ let {super} without_factor : bytes -> u32 -> u32 -> u32 :=
     rest
   )
 
-// No factor in passed converts to x. When the next left factor is
-// the same record, continue past that prefix instead of rebuilding
-// and searching it again. Leave a final factor on each side.
+// No factor in passed converts to x. Skip that prefix while the same
+// record repeats. Leave a final factor on each side.
 let without_from : bytes -> u32 -> u32 -> u32 -> [u32] -> (u32, u32) :=
   | b x left product passed -> (
     let factor := first b product;
