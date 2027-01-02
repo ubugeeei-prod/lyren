@@ -11,7 +11,7 @@ functions too. The line `--used` in [coda.files](coda.files),
 unit now, see [Room for next_coda](README.md#room-for-next_coda).
 
 [parts.files](parts.files) lists the sources for the four stages in binding order.
-Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) for
+Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower_main.lyr](lower_main.lyr) for
 `coda_lower` or `coda_command`,
 [close.lyr](close.lyr) for `coda_close` or [finish.lyr](finish.lyr) for `coda_finish`:
 
@@ -499,7 +499,7 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) 
     [wire2_write.lyr](wire2_write.lyr) fills the gaps and writes the sections. A new
     operation of [builder.lyr](builder.lyr) needs a line in `wire2_code.lyr`, or in
     `wire2_lanes.lyr` if it is about vectors.
-44. [lower.lyr](lower.lyr) closes the dispatchers and lowers the request wrappers with
+44. [lower_main.lyr](lower_main.lyr) closes the dispatchers and lowers the request wrappers with
     [closure_emit.lyr](closure_emit.lyr) after the last reachable lambda.
     [later.lyr](later.lyr) lists what follows them and needs no expression of the
     source. `coda_close` emits that at the number which `coda_lower` keeps for it.

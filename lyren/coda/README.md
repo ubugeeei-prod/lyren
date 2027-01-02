@@ -16,7 +16,7 @@ Four stages pass [private tables](state.lyr) down the pipe.
 
 1. [`next_coda`](main.lyr) reads the request and plans declarations. In World mode
    it forwards the first 65,536 bytes of the trailing WIT.
-2. [The lowerer](lower.lyr) plans arenas and analyzes function references once,
+2. [The lowerer](lower_main.lyr) plans arenas and analyzes function references once,
    before any retry. It selects entry points, including world roots from the WIT.
    It lowers reachable functions and builds their closure dispatchers once every
    lambda is known. Both use [the same representation](kept_functions.lyr).
@@ -197,7 +197,7 @@ A new source needs a line in [parts.files](parts.files), which all stages take. 
 | What it does | Filter | Where it starts |
 | --- | --- | --- |
 | Scans the whole program and leaves the answer in a table | `next_coda` | [main.lyr](main.lyr) |
-| Lowers an expression of the source, or chooses entry points | `coda_lower` or `coda_command` | [node_forms.source.lyr](node_forms.source.lyr), [lower.lyr](lower.lyr) |
+| Lowers an expression of the source, or chooses entry points | `coda_lower` or `coda_command` | [node_forms.source.lyr](node_forms.source.lyr), [lower_main.lyr](lower_main.lyr) |
 | Adds functions that follow from the tables: imports, dispatchers, scopes, workers, links, drops, the entry | `coda_close` | [later.lyr](later.lyr), [closing.lyr](closing.lyr) |
 | Cuts a function that can stop, and counts its room | `coda_close` | `ir_add_noted` of [added.written.lyr](added.written.lyr), [stops.lyr](stops.lyr) |
 | Is a runtime helper with a bit in the mask | `coda_finish` | `coda_emit_all_helpers` of [program.lyr](program.lyr) |
