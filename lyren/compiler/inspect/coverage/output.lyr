@@ -1,0 +1,86 @@
+// Both reports preserve raw file names and write decimal fields in ASCII.
+let env.core.(
+  arith.(div, rem),
+  array.(vec),
+  bool.(false, true),
+  effect.(diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, mut),
+  num.(u8, u32),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.inspect.coverage.hits.(byte_max, radix, span, zero)
+let env.std.(host.(write_output), vec)
+
+let {pub} count := (
+  hit : u32,
+  all : u32,
+)
+
+let {pub} text : str -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | s out -> append (str.bytes s) out
+
+let {pub} append : bytes -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | data out -> match vec.append data out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let {pub} copy :
+  bytes -> span -> mut (vec u8) -> () / alloc, state, fail oom, fail bounds :=
+  | data s out -> append data[s.start..s.end] out
+
+let {pub} number : u32 -> mut (vec u8) -> () / alloc, state, fail oom, diverge :=
+  | n out -> (
+    match n with
+      | _ when n < radix -> ()
+      | _                -> number (div n radix) out;
+    let digit := zero + rem n radix;
+    match vec.push (u8 (digit & byte_max)) out with
+      | ok _  -> ()
+      | err _ -> fail (oom ())
+  )
+
+let chunk := 65536
+
+let {pub} newline : mut (vec u8) -> () / alloc, io, state, fail oom :=
+  | out -> (
+    text "\n" out;
+    match vec.len out < chunk with
+      | true  -> ()
+      | false -> flush out
+  )
+
+let {pub} flush : mut (vec u8) -> () / io, state :=
+  | out -> (
+    let _ := write_output (vec.view out);
+    vec.truncate 0 out
+  )
+
+let {pub} part : str -> count -> mut (vec u8) -> () / alloc, state, diverge, fail oom :=
+  | label c out -> (
+    text label out;
+    number c.hit out;
+    text " of " out;
+    number c.all out
+  )
+
+let {pub} add : count -> count -> count :=
+  | a b -> count (hit := a.hit + b.hit, all := a.all + b.all)
+
+let percent_scale := 100
+
+let {pub} share :
+  str -> count -> mut (vec u8) -> () / alloc, io, state, diverge, fail oom :=
+  | label c out -> (
+    part label c out;
+    match c.all with
+      | n when 0 < n -> (
+        text " (" out;
+        let percent := div (c.hit * percent_scale) n;
+        number percent out;
+        text "%)" out
+      )
+      | _            -> ();
+    newline out
+  )

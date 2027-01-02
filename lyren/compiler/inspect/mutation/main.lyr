@@ -1,0 +1,500 @@
+// Choose the changes that a mutation test tries, and report what became of them.
+// Standard input holds a request byte, then the results so far and a line with a dot.
+// A result has the place, the function and the change, each before a tab or LF:
+//
+//   K, T, S, L, R or U, a space, PATH:LINE:COLUMN, NAME, CHANGE
+//
+// A suite noticed the change K, or the run had no end T, or all suites passed S. The
+// checks refused the change R, or no suite takes the arm that has it U. In the full
+// dialect a run can also come to a limit of the evaluator, and if no native program can
+// tell more the change is L.
+//
+// Request c reads the record of a suite behind that, as coverage reads it, and then
+// the changes from mutants.lyr or next_arms.lyr. It writes changes in counted files
+// that no suite noticed yet. Each has x FROM TO TEXT, a tab and the three fields of
+// the result, or the result U if the suite does not take the arm. Request r writes the
+// report.
+let env.core.(
+  arith.(rem),
+  array.(slice, vec),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.(
+  inspect.coverage.hits,
+  inspect.coverage.hits.(
+    bad_request, byte_max, eof, limit, line_feed, malformed, problem, reader, span,
+    table, take,
+  ),
+  inspect.coverage.output.(
+    add, append, copy, count, flush, newline, number, part, share, text,
+  ),
+)
+let env.std.(host.(exit, failure, success, write_output), vec)
+
+let outcome := (
+  | unknown
+  | untaken
+  | survived
+  | unclear
+  | killed
+  | endless
+  | rejected
+  | other
+)
+
+let entry := (
+  key    : span,
+  result : outcome,
+  file   : u32,
+)
+
+let changes := (
+  entries     : vec entry,
+  slots       : vec u32,
+  keys        : vec u8,
+  replacement : vec u8,
+)
+
+let issue := (
+  | bad_change
+  | too_many
+)
+
+let capacity := 134217728
+
+let room     := arena capacity
+
+let main :=
+  | () -> (
+    let input := mut (reader (buffer := vec.empty_in room (), at := 0));
+    let out : vec u8 := mut (vec.empty_in room ());
+    match with (attempt issue) (
+      match with (attempt problem) (
+        match with (attempt bounds) (request input out) with
+          | ok () -> ()
+          | err _ -> fail malformed
+      ) with
+        | ok () -> (
+          flush out;
+          success
+        )
+        | err reason -> refuse (message reason) out
+    ) with
+      | ok status      -> status
+      | err bad_change -> refuse "malformed changes\n" out
+      | err too_many   -> refuse "too many changes\n"  out
+  )
+
+let choose_tag  := 99
+
+let report_tag  := 114
+
+let entry_limit := 65536
+
+let slots       := 131072
+
+let request :
+  mut reader -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | data out -> (
+    let tag := take data;
+    let c   := mut (
+      changes (
+        entries     := vec.empty_in room (),
+        slots       := vec.empty_in room (),
+        keys        := vec.empty_in room (),
+        replacement := vec.empty_in room (),
+      )
+    );
+    hits.zeroes slots c.slots;
+    results data c;
+    match tag with
+      | _ when tag = choose_tag -> (
+        let t := mut (hits.read room data);
+        match t.changes with
+          | true  -> choose data t c out
+          | false -> ()
+      )
+      | _ when tag = report_tag -> report c out
+      | _                       -> fail bad_request
+  )
+
+let dot := 46
+
+let results :
+  mut reader -> mut changes ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | data c -> match take data with
+    | b when b = dot -> (
+      let _ := take data;
+      ()
+    )
+    | b when b = eof -> fail bad_change
+    | b -> (
+      let _     := take data;
+      let start := vec.len c.keys;
+      description data c;
+      let i   := intern c start;
+      let old := c.entries[i].result;
+      c.entries[i].result := prefer old (decode b);
+      results data c
+    )
+
+let text_limit := 5242880
+
+let description :
+  mut reader -> mut changes ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | data c -> match take data with
+    | b when b = line_feed -> ()
+    | b when b ≤ byte_max  -> (
+      check_size (vec.len c.keys) text_limit;
+      hits.push (u8 b) c.keys;
+      description data c
+    )
+    | _                    -> fail bad_change
+
+let check_size : u32 -> u32 -> () / fail issue :=
+  | n cap when n < cap -> ()
+  | _ _                -> fail too_many
+
+// Each key consists of the place, name and description. Discard a second
+// copy as soon as an earlier result for that exact change has been found.
+let intern :
+  mut changes -> u32 ->
+    u32 / alloc, state, diverge, fail bounds, fail oom, fail issue :=
+  | c start -> (
+    let key  := span (start := start, end := vec.len c.keys);
+    let h    := hash (vec.view c.keys) start 0;
+    let slot := lookup c key h;
+    match c.slots[slot] with
+      | 0 -> (
+        let i := vec.len c.entries;
+        check_size i entry_limit;
+        hits.push (entry (key := key, result := unknown, file := 0)) c.entries;
+        c.slots[slot] := i + 1;
+        i
+      )
+      | n -> (
+        vec.truncate start c.keys;
+        n - 1
+      )
+  )
+
+let hash_base := 31
+
+let modulus   := 16777213
+
+let hash : bytes -> u32 -> u32 -> u32 / diverge :=
+  | data i h when i < slice.len data -> (
+    let next := rem (h * hash_base + u32 data[i]) modulus;
+    hash data (i + 1) next
+  )
+  | _ _ h -> rem h slots
+
+let lookup : ref changes -> span -> u32 -> u32 / diverge, fail bounds :=
+  | c key slot -> match c.slots[slot] with
+    | 0 -> slot
+    | n -> (
+      let old := c.entries[n - 1].key;
+      match same (vec.view c.keys) old key 0 with
+        | true  -> slot
+        | false -> lookup c key (rem (slot + 1) slots)
+    )
+
+let same : bytes -> span -> span -> u32 -> bool / diverge, fail bounds :=
+  | data x y i when x.start + i < x.end ∧ y.start + i < y.end -> (
+    let a := data[x.start + i];
+    let b := data[y.start + i];
+    match decide_bool (a = b) with
+      | true  -> same data x y (i + 1)
+      | false -> false
+  )
+  | _ x y _ -> decide_bool (x.end - x.start = y.end - y.start)
+
+// Once a suite kills, times out or refuses a change, its decision is final.
+// An inconclusive run prevents a survivor, even when another suite passed.
+let prefer : outcome -> outcome -> outcome :=
+  | old unknown      -> old
+  | unknown x        -> x
+  | untaken x        -> x
+  | survived untaken -> survived
+  | survived x       -> x
+  | unclear x -> match pending x with
+    | true  -> unclear
+    | false -> x
+  | old _     -> old
+
+let pending : outcome -> bool :=
+  | unknown  -> true
+  | untaken  -> true
+  | survived -> true
+  | unclear  -> true
+  | _        -> false
+
+let code_k := 75
+
+let code_t := 84
+
+let code_s := 83
+
+let code_l := 76
+
+let code_r := 82
+
+let code_u := 85
+
+let decode : u32 -> outcome :=
+  | 0                 -> unknown
+  | b when b = code_k -> killed
+  | b when b = code_t -> endless
+  | b when b = code_s -> survived
+  | b when b = code_l -> unclear
+  | b when b = code_r -> rejected
+  | b when b = code_u -> untaken
+  | _                 -> other
+
+let tab               := 9
+
+let replacement_limit := 63
+
+let choose :
+  mut reader -> mut table -> mut changes -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | data t c out -> (
+    let _       := take data;
+    let site    := hits.position data t;
+    let own     := hits.number   data 0;
+    let part_id := hits.number   data 0;
+    let from    := hits.number   data 0;
+    let to      := hits.number   data 0;
+    vec.truncate 0 c.replacement;
+    replacement data c.replacement;
+    let i     := t.own[own];
+    let file  := t.files[site.file];
+    let name  := t.functions[t.arms[i].owner].name;
+    let start := vec.len  c.keys;
+    let names := vec.view t.names;
+    copy names file.path c.keys;
+    text ":" c.keys;
+    number site.line c.keys;
+    text ":" c.keys;
+    number site.column c.keys;
+    text "\t" c.keys;
+    copy names name c.keys;
+    text "\t" c.keys;
+    check_size (vec.len c.keys) (text_limit + 1);
+    description data c;
+    match file.shown with
+      | false -> vec.truncate start c.keys
+      | true  -> (
+        let id      := intern c start;
+        let reached := is_reached t i part_id;
+        write_change c id reached from to out
+      );
+    match take data with
+      | b when b = hits.changes_tag -> choose data t c out
+      | b when b = eof              -> ()
+      | _                           -> fail bad_change
+  )
+
+let replacement :
+  mut reader -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | data xs -> match take data with
+    | b when b = tab -> ()
+    | b when b ≤ byte_max ∧ vec.len xs < replacement_limit -> (
+      hits.push (u8 b) xs;
+      replacement data xs
+    )
+    | _                                                    -> fail bad_change
+
+// A guard or pattern is reached if this arm or a later one in the list ran.
+let is_reached : ref table -> u32 -> u32 -> bool / diverge, fail bounds :=
+  | t i 0 -> t.arms[i].taken
+  | t i _ -> taken_from t i t.arms[i].owner t.arms[i].first
+
+let taken_from : ref table -> u32 -> u32 -> u32 -> bool / diverge, fail bounds :=
+  | t i owner first when i < vec.len t.arms -> (
+    let a := t.arms[i];
+    match a.taken with
+      | _ when owner < a.owner    -> false
+      | true when a.first = first -> true
+      | _                         -> taken_from t (i + 1) owner first
+  )
+  | _ _ _ _ -> false
+
+let write_change :
+  ref changes -> u32 -> bool -> u32 -> u32 -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail bounds, fail oom :=
+  | c i reached from to out -> (
+    let e := c.entries[i];
+    match reached with
+      | false -> match e.result with
+        | unknown -> (
+          text "U " out;
+          copy (vec.view c.keys) e.key out;
+          newline out
+        )
+        | _       -> ()
+      | true  -> match pending e.result with
+        | false -> ()
+        | true  -> (
+          text "x " out;
+          number from out;
+          text " " out;
+          number to out;
+          text " " out;
+          append (vec.view c.replacement) out;
+          text "\t" out;
+          copy (vec.view c.keys) e.key out;
+          newline out
+        )
+  )
+
+let report :
+  mut changes -> mut (vec u8) ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | c out -> (
+    let t := mut (hits.empty room);
+    index_files c t 0;
+    survivors c t out 0;
+    let total := files c t out 0 (count (hit := 0, all := 0));
+    write_count "endless "  (count_results c endless  0 0) out;
+    write_count "survived " (count_results c survived 0 0) out;
+    write_count "untaken "  (count_results c untaken  0 0) out;
+    write_count "unclear "  (count_results c unclear  0 0) out;
+    write_count "rejected " (count_results c rejected 0 0) out;
+    share "mutants " total out
+  )
+
+let index_files :
+  mut changes -> mut table -> u32 ->
+    () / alloc, state, diverge, fail bounds, fail oom, fail issue, fail problem :=
+  | c t i when i < vec.len c.entries -> (
+    let key    := c.entries[i].key;
+    let data   := vec.view c.keys;
+    let stop   := field_end data key.start key.end;
+    let column := last_colon data key.start stop;
+    let line   := last_colon data key.start column;
+    let file   := hits.file_named data[key.start..line] t;
+    c.entries[i].file := file;
+    index_files c t (i + 1)
+  )
+  | _ _ _ -> ()
+
+let field_end : bytes -> u32 -> u32 -> u32 / diverge, fail bounds, fail issue :=
+  | data i end when i < end -> match data[i] with
+    | b when u32 b = tab -> i
+    | _                  -> field_end data (i + 1) end
+  | _ _ _ -> fail bad_change
+
+let colon := 58
+
+let last_colon : bytes -> u32 -> u32 -> u32 / diverge, fail bounds, fail issue :=
+  | data start end when start < end -> match data[end - 1] with
+    | b when u32 b = colon -> end - 1
+    | _                    -> last_colon data start (end - 1)
+  | _ _ _ -> fail bad_change
+
+let survivors :
+  ref changes -> ref table -> mut (vec u8) -> u32 ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue :=
+  | c t out k when k < vec.len t.order -> (
+    survived_in c out t.order[k] 0;
+    survivors c t out (k + 1)
+  )
+  | _ _ _ _ -> ()
+
+let survived_in :
+  ref changes -> mut (vec u8) -> u32 -> u32 ->
+    () / alloc, io, state, diverge, fail bounds, fail oom, fail issue :=
+  | c out file i when i < vec.len c.entries -> (
+    let e := c.entries[i];
+    match e.result with
+      | survived when e.file = file -> (
+        let data   := vec.view c.keys;
+        let key    := e.key;
+        let name   := field_end data key.start key.end;
+        let change := field_end data (name + 1) key.end;
+        text "survived " out;
+        append data[name + 1..change] out;
+        text " " out;
+        append data[key.start..name] out;
+        text " " out;
+        append data[change + 1..key.end] out;
+        newline out
+      )
+      | _                           -> ();
+    survived_in c out file (i + 1)
+  )
+  | _ _ _ _ -> ()
+
+let files :
+  ref changes -> ref table -> mut (vec u8) -> u32 -> count ->
+    count / alloc, io, state, diverge, fail bounds, fail oom :=
+  | c t out k total when k < vec.len t.order -> (
+    let file  := t.order[k];
+    let found := noticed c file 0 0 0;
+    part "file " found out;
+    text " " out;
+    copy (vec.view t.names) t.files[file].path out;
+    newline out;
+    files c t out (k + 1) (add total found)
+  )
+  | _ _ _ _ total -> total
+
+let noticed : ref changes -> u32 -> u32 -> u32 -> u32 -> count / diverge, fail bounds :=
+  | c file i n all when i < vec.len c.entries -> (
+    let e := c.entries[i];
+    match decide_bool (e.file = file) with
+      | false -> noticed c file (i + 1) n all
+      | true  -> match e.result with
+        | killed   -> noticed c file (i + 1) (n + 1) (all + 1)
+        | endless  -> noticed c file (i + 1) (n + 1) (all + 1)
+        | unclear  -> noticed c file (i + 1) n all
+        | rejected -> noticed c file (i + 1) n all
+        | _        -> noticed c file (i + 1) n (all + 1)
+  )
+  | _ _ _ n all -> count (hit := n, all := all)
+
+let write_count :
+  str -> u32 -> mut (vec u8) -> () / alloc, io, state, diverge, fail oom :=
+  | _ 0 _ -> ()
+  | label n out -> (
+    text label out;
+    number n out;
+    newline out
+  )
+
+let count_results :
+  ref changes -> outcome -> u32 -> u32 -> u32 / diverge, fail bounds :=
+  | c kind i n when i < vec.len c.entries -> (
+    let extra := match (kind, c.entries[i].result) with
+      | (endless, endless)   -> 1
+      | (survived, survived) -> 1
+      | (untaken, untaken)   -> 1
+      | (unclear, unclear)   -> 1
+      | (rejected, rejected) -> 1
+      | _                    -> 0;
+    count_results c kind (i + 1) (n + extra)
+  )
+  | _ _ _ n -> n
+
+let refuse : str -> mut (vec u8) -> exit / io, state :=
+  | reason out -> (
+    flush out;
+    let _ := write_output (str.bytes reason);
+    failure 1
+  )
+
+let message : problem -> str :=
+  | bad_request -> "malformed request@0\n"
+  | malformed   -> "malformed coverage\n"
+  | limit       -> "coverage limit\n"

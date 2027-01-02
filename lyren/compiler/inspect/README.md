@@ -14,7 +14,7 @@
 | [cover](cover/main.lyr) | Request, probed image or run output | Traced image, hit arms, own bytes, or switch-placed image |
 | [next_arms.lyr](next_arms.lyr) | Request, full-dialect unit (with/without [evaluator](../../interpret/README.md) marks) | Arm table with hits, or mutant list |
 | [coverage](coverage/main.lyr) | Request, per-run records | [`lyr test --coverage`](../../test/coverage.md) report or `lcov` facts |
-| [mutation.lyr](mutation.lyr) | Request, prior results, run record + changes | Pending mutants or [`lyr test --mutate`](../../test/mutation.md) report |
+| [mutation](mutation/main.lyr) | Request, prior results, run record + changes | Pending mutants or [`lyr test --mutate`](../../test/mutation.md) report |
 | [session.lyr](session.lyr) | Program input (args: tools, source, output file) | Run profile and exit status |
 
 ## Example
@@ -166,7 +166,7 @@ Fields: line, column, arm, `1` if in pattern/condition else `0` in body, byte ra
 
 Request `g` takes `x START STOP NEW` rows, `.`, and the unit, emitting a header line `//` with one sign per row (`+` switched via `match suite_chosen ()`, `-` needs standalone program, `=` sole row applied directly; [switches.lyr](switches.lyr), [switched.lyr](switched.lyr)). Switched runs read a 5-byte input prefix: mutant index (`0` = none) and 4-byte little-endian turn budget. Self- or upward-recursive functions spend a turn on entry; exhausting turns writes `255 0` and stops; normal completion appends 4 remaining-turn bytes. Both counters sit at the start of the arena via a sentinel memory size: `cover` `p` keeps C0 accesses for the [lifter](../../../coda/lift/README.md), while `q` emits direct accesses for record-by-record lowerers ([turns.lyr](cover/turns.lyr)).
 
-`next_arms` handles the full dialect on the [parser](../../syntax/) tree: `t` reads evaluator `T` marks + source to emit table + `h` lines directly; `m` emits mutants ([next_changes.lyr](next_changes.lyr), omitting parameterized types and `main`). `mutation` `c` filters unrun mutants from prior results, `.`, and suite changes; `r` writes the report ([mutation.lyr](mutation.lyr)).
+`next_arms` handles the full dialect on the [parser](../../syntax/) tree: `t` reads evaluator `T` marks + source to emit table + `h` lines directly; `m` emits mutants ([next_changes.lyr](next_changes.lyr), omitting parameterized types and `main`). `mutation` `c` filters unrun mutants from prior results, `.`, and suite changes; `r` writes the report ([mutation](mutation/main.lyr)).
 
 ## Bounded traces
 
@@ -200,6 +200,12 @@ A new map resets the local numbering. A function contributes to the totals only
 when an arm at a new source position first appears. Both reports use byte order
 for paths, including paths that first appeared in a hidden file.
 
+Build [mutation](mutation/main.lyr) with
+`lyr build --frame-room 256 lyren/compiler/inspect/mutation/main.lyr --out mutation`.
+It uses the same reader and [output routines](coverage/output.lyr) as coverage.
+After the first `x` it reads changes using the last suite's file and arm indices.
+A later hit in the same list reaches the guards of earlier arms.
+
 For the remaining tools, join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, and lower. Below, `reader` = `words identity say meta sidecar`; [C0 core](../../bootstrap/c0/core/) files are not modules yet and follow `--`.
 
 | Tool | Modules | Trailing files |
@@ -213,7 +219,6 @@ For the remaining tools, join modules and main file via [join.sh](../../../.x/jo
 | `report` | `reader`, `memory functions cover/escapes codes` | `report.lyr` |
 | `arms` | — | `arms.lyr`, `mutants.lyr`, `switches.lyr`, `switched.lyr`, C0 core |
 | `next_arms` | — | Files in [next_arms.files](next_arms.files) |
-| `mutation` | `words say hits` | `mutation.lyr` |
 | `session` | — | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr` (bound and linked) |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all tools and replays [inspection scenarios](../../.x/tests/inspection.jsonl); [Suite 50](../../../tests/compiler/profile/) tests escaped output, recursion, and C0 profiling.
