@@ -22,7 +22,8 @@ lean --version
 lean -j 1 -DwarningAsError=true -o "$out/scope.olean" scope.lean
 export LEAN_PATH="$out"
 lean -j 1 -DwarningAsError=true -o "$out/equations.olean" equations.lean
-lean -j 1 -DwarningAsError=true rules.lean
+lean -j 1 -DwarningAsError=true -o "$out/rules.olean" rules.lean
+lean -j 1 -DwarningAsError=true audit.lean
 ```
 
 Lean should report no axiom dependencies for all printed declarations
@@ -30,6 +31,19 @@ Lean should report no axiom dependencies for all printed declarations
 theorems and both traversals. The model constructs the newest
 index and splits a finite index directly. In this toolchain the default
 finite numeral and elimination helpers depend on `propext`.
+
+[The audit](audit.lean) reads the three compiled modules and checks every
+declaration with `Lean.collectAxioms`, including private proofs and generated
+lemmas. It checks that the only direct imports beyond `Init` are `scope`
+for `equations` and `equations` for `rules`. The audit itself imports Lean's
+inspection tools. These imports stay outside the model.
+
+The full pass covers 214 declarations in `scope`, 56 in `equations` and
+123 in `rules`. It includes the named checks above. The model disables
+automatic constructor injectivity lemmas because Lean uses `propext` to
+generate the `injEq` lemmas. To exercise the audit in a disposable copy,
+remove `set_option genInjectivity false` and rebuild all three modules.
+The named checks still pass, but the audit must reject the dependency.
 
 ## What the proofs cover
 

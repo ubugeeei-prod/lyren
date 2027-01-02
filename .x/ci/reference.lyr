@@ -32,7 +32,7 @@ let main : () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom :
         )
         | (some mode, none) when string.view mode = "replay" -> replay ()
         | _ -> refused "Expected no arguments or replay"
-    | _ -> refused "Stale reference inputs. Review lean-toolchain and the three modules"
+    | _ -> refused "Stale reference inputs. Review the toolchain, proofs and audit"
 
 let refused : ref string -> exit / io, alloc, fail oom :=
   | why -> (
@@ -45,12 +45,13 @@ let output : command -> option string / async, process, alloc, fail oom :=
     | ok done when done.status = 0 -> some done.text
     | _                            -> none
 
-// Git blobs of lean-toolchain, scope, equations and rules, in import order.
+// Git blobs of lean-toolchain, the three proof modules and the audit.
 let pins := raw """
   071e506ade28875bddb48c370ce9eebcbcb8d133b72725a151415ddffbb6442a
-  520c379d7c46ee44c2f24866c28fb227e1daec655ab2f2988b17ec51abeb9cad
+  2ab12bb24032e3d8d0483d79c38a6534ff3ce4c359fc170776f353c19554bb69
   99e8872485b6e71b4176d10f7ea4c70a3cda2e3e11b354e28ba579a466db9997
   fdbf5e2b6643ab490578cc84441e8c88ab3778b2dfd2fbf3885d67352152f996
+  8461dfc5e05ae3e4950f937f824d0395df43b3d0d7d85bcf2ec5d8799dfa4cfc
   """
 
 let inputs : () -> command / alloc, fail oom :=
@@ -63,6 +64,7 @@ let inputs : () -> command / alloc, fail oom :=
       |> with_argument "scope.lean"
       |> with_argument "equations.lean"
       |> with_argument "rules.lean"
+      |> with_argument "audit.lean"
       |> inside
 
 let replay : () -> exit / async, fs.read, fs.write, io, process, alloc, fail oom :=
@@ -112,7 +114,20 @@ let modules : ref string -> exit / async, fs.read, io, process, alloc, fail oom 
       | false -> refused "Check equations.lean"
       | true  -> match checked dir "rules" with
         | false -> refused "Check rules.lean"
-        | true  -> success
+        | true  -> dependencies dir
+
+// The explicit reports cover selected names. The final module checks
+// private declarations and generated lemmas in the compiled imports too.
+let dependencies : ref string -> exit / async, io, process, alloc, fail oom :=
+  | dir -> match process.output (compile dir "audit") with
+    | ok done -> (
+      let _   := print done.text;
+      let log := string.view done.text;
+      match text.ends "Reference dependencies checked.\n" log with
+        | true when done.status = 0 -> success
+        | _ -> refused "Check the imports and axioms of the reference modules"
+    )
+    | err _   -> refused "Cannot run the reference dependency audit"
 
 let checked :
   ref string -> str -> bool / async, fs.read, io, process, alloc, fail oom :=
@@ -123,7 +138,7 @@ let checked :
         let (n, expected) := text.lines declaration (0, "") (string.view src);
         match process.output (compile dir name) with
           | ok done when done.status = 0 ∧ n > 0 ∧ done.text = expected -> (
-            let _ := print "${name}: ${n} declarations without axiom dependencies\n";
+            let _ := print "${name}: ${n} named checks without axiom dependencies\n";
             true
           )
           | ok done -> (

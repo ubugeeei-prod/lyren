@@ -303,6 +303,7 @@ expect .x/progress/main.lyr progress
 expect .x/ci/reference.lyr reference_audit
 expect tests/dependent/reference/lean-toolchain reference_audit
 expect tests/dependent/reference/rules.lean reference_audit
+expect tests/dependent/reference/audit.lean reference_audit
 expect .x/ci/theorems.lyr theorem_audit
 expect lyren/.x/spec/theorems.json theorem_audit
 expect tests/dependent/theorems/octets.lyr theorem_audit
