@@ -399,10 +399,12 @@ file's record offset plus the source limit. The offset identifies the file,
 and the added limit keeps these marks distinct from the record offsets left
 in the same table by earlier passes.
 
-The [import scanner](interfaces/scan.lyr) reads the four bytes of `env.`
-together. A fresh S0 byte string on each scan can exhaust the arena before
-a large unit finishes printing. Build `//coda/graph:optimize` from source
-to exercise this path with the full set of graph imports.
+The [import scanner](interfaces/scan.lyr) compares `env.`, `package` and `deps`
+in place. The qualifiers must end at an identifier boundary. A fresh S0 byte
+string on each scan can exhaust the arena before a large unit finishes printing.
+Build `//coda/graph:optimize` from source to exercise this path with the full
+set of graph imports. The [module tests](tests/module_edges.lyr) also check
+repeated imports and qualifiers that start with the same letters.
 
 ### Field move contracts
 
