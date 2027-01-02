@@ -1,0 +1,67 @@
+// What an extractor gave ends before the next arm starts, chapter 6. If the guard of
+//
+//   | see t when n < 2 -> e
+//
+// fails, nobody has taken the value of see, and the arm behind it starts with
+// let _ := rest; for it. A text, a number and the like need no such step.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The arm that goes on with body if the one that asks does not match.
+let refused_arm : bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | b start end body owns -> match owns with
+    | false -> other_arm b start end body
+    | true  -> other_arm b start end (discard_first b start end body)
+
+// No name of the source is a _ behind its end, so the binding gets one of its own.
+let discard_first : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b start end body -> match source_length b + 2 < syntax_source_limit with
+    | false -> syntax_fail b failed_source start
+    | true  -> discard_rest b start end body
+
+let discard_rest : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b start end body -> (
+    let at       := source_length b;
+    let _        := append_byte b 95;
+    let _        := append_byte b 32;
+    let rest     := new_node b tree_name 1 start end;
+    let binding  := bind_operand b start end rest body;
+    let name     := first_child b (first_child b binding);
+    let _        := store_word b (name + 4) at;
+    let _        := store_word b (name + 8) (at + 1);
+    let sequence := new_node b tree_sequence 0  start end;
+    let group    := new_node b tree_group    40 start end;
+    let _        := hold b sequence binding;
+    hold b group sequence
+  )
+
+// Whether the value of an extractor may own something, as far as its type shows.
+let may_give_owner : bytes -> u32 -> u32 -> bool :=
+  | b unit pattern -> match node_kind b pattern with
+    | 3 -> false
+    | _ -> match declaration_of b (first_child b pattern) (first_child b unit) with
+      | 0    -> true
+      | decl -> (
+        let value := declared_value b decl;
+        match node_kind b value = tree_signature with
+          | false -> true
+          | true  -> opposite (is_plain b (answer_type b (first_child b value)))
+      )
+
+let is_plain : bytes -> u32 -> bool :=
+  | b ty -> match node_kind b ty with
+    | 1 -> plain_word (denoted_word b ty)
+    | 7 -> match denoted_word b (first_child b ty) = word_option with
+      | true  -> is_plain b (next_sibling b (first_child b ty))
+      | false -> false
+    | 8 -> all_plain b (first_child b ty)
+    | 9 -> all_plain b (first_child b ty)
+    | _ -> false
+
+let all_plain : bytes -> u32 -> bool :=
+  | b part -> match part with
+    | 0 -> true
+    | _ -> match is_plain b part with
+      | true  -> all_plain b (next_sibling b part)
+      | false -> false

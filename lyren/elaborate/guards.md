@@ -181,7 +181,9 @@ What follows from that:
   the other halves to the arms behind them. Several inputs, as in `parts r g b`, take the
   parts of a product.
 - An arm with an extractor covers nothing, so some arm has to take the rest. In the last
-  arm it is an unsupported pattern.
+  arm it is an error, since its miss has no arm.
+- What `some` holds ends before the next arm starts if the guard fails. So an owner is
+  dropped there, see [refused_owners.lyr](refused_owners.lyr).
 - A plain arm in front takes what it matches. If the extractor only borrows the subject,
   the filter names what is left for the arms behind that one, as in `x -> match x with`.
   So `(get "/")` can stand in front of `(get "/notes/${id}")`.
@@ -200,7 +202,7 @@ What follows from that:
 - The arms behind it still read the subject. An extractor that takes a subject without
   copies by value moves it away, which is an ownership error. Let it take a `ref`.
 - The source has to show the `option`, in the type of the function or where a clause ends
-  with `some` or `none`. So the name of a type, as `pair` in `pair (left := m, right := _)`,
+  with `some` or `none`, or with a call of another function that shows it. So the name of a type, as `pair` in `pair (left := m, right := _)`,
   still says which record the pattern reads.
 - A constructor or a word of the prelude with the same name goes first.
 
@@ -217,7 +219,13 @@ A text with holes always reads the payload this way, so `some "x${a}"` works for
 ([MEM.TEXT.092](../.x/tests/ownership/text/read_copies.lyr)).
 See [payload_extractor.lyr](../../tests/elaboration/rules/evaluation/payload_extractor.lyr)
 and the [ownership cases](../.x/tests/types/matches/extractors.lyr).
-Deeper patterns and extractors from another module remain unsupported.
+
+Extractors can stand anywhere else below constructors and products, also several and one
+below another. [nested_extractors.lyr](nested_extractors.lyr) puts a hole in the place of
+each and asks them from the left, so a miss skips the patterns behind it. It reads the
+subject through a loan, so the other names of such an arm are copies or loans. The whole
+becomes an extractor to the names that the arm binds
+([TYP.MATCH.550–554](../.x/tests/types/matches/nested_extractors.lyr)).
 
 A [function with a signature](declarations.md) can use a grouped extractor
 as its one tested input. In `| extra (half n) when n < 10 -> n + extra`,
