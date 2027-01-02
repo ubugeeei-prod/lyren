@@ -193,7 +193,7 @@ Appending a target to `all lanes` or `bare lanes` substitutes [plan](fusion.md#w
 
 ### Ordered word folds
 
-When no loop takes a vector plan, `vec_a64` tries one
+When no loop takes a vector plan, `vec_a64` and `vec_x64` try one
 [ordered fold](ordered.lyr) before straight-line packs. It keeps scalar
 loads in program order. The accumulator need not be associative. Each
 step applies the same affine map with a different constant term. For two
@@ -215,7 +215,9 @@ and a base and limit that are literal or defined strictly above the
 header. The exact count excludes stray reads, charges and writes.
 The lane pass already excludes full memory.
 
-Redirect just the nonempty arm to three new blocks. The original
+#### Groups in each turn
+
+For `vec_a64` redirect just the nonempty arm to three new blocks. The original
 test proves that `limit - i` is exact even for nonzero starts. Below
 four words take the original body. Otherwise fold four and either
 return to the header or continue to the full width when enough words
@@ -238,6 +240,62 @@ machine. These are medians of paired changes over eight placements
 and ten repetitions, including startup. Sort and Sweep retired fewer
 instructions but their elapsed changes were within 0.2%. Each of
 the four objects grew by 196 bytes.
+
+#### A loop in front
+
+`vec_x64` leaves the loop as it is and puts three blocks in front of it.
+The first asks `i < limit` again, as `limit - i` says nothing behind the
+limit. The second asks for at least 16 words. The third is a loop that
+folds eight words in each turn, as two fours:
+
+```
+a * m^4 + ((x * m + y) * m^2 + (z * m + w))    modulo 2^32
+```
+
+At least eight words are left at the start of each turn, so the index
+does not wrap and `limit - i` stays exact. The old loop takes the last
+words. A second pass sees that a loop of one block leads to it with its
+last words, and leaves it alone. A literal limit below 16 gets no new
+loop. The plan adds 210 cells plus at most nine for a literal base and
+limit. A pass group containing `vec_x64` has 512 extra bytes in its growth
+budget for it, so [a small module](../../tests/compiler/coda/graph/modules/ordered_after.coda)
+gets the plan too.
+
+One multiply-add for four words depends on the accumulator. One for
+two words halves the time for a multiplier of 31 and does nothing for
+5, where `lea` already makes the product in one cycle. The measurements
+are from one Intel Xeon (Cascade Lake, 2.8 GHz), whole programs on the
+same words, as medians of three or five paired runs:
+
+| Multiplier | Words in a run | Before, ns per word | After | Change |
+| ---: | ---: | ---: | ---: | ---: |
+| 31 | 1, 4, 8, 15 | 1.22 to 1.28 | same | within 1% |
+| 31 | 16, 24, 64, 4,096 | 1.22 to 1.24 | 0.31 to 0.32 | -74% |
+| 31 | 31 | 1.24 | 0.53 | -58% |
+| 33, 65,599, 16,777,619 | 4,096 | 1.22 to 1.23 | 0.31 to 0.32 | -74% |
+| 3, 5, 9 | 4,096 | 0.61 to 0.62 | 0.31 | -49% to -50% |
+| 2, 4, 8 | 4,096 | 0.46 | 0.19 to 0.20 | -56% to -59% |
+| 16 | 4,096 | 0.61 | 0.24 | -61% |
+
+Each program grew by 128 bytes. The tests in front cost a run below 16
+words up to 0.9 ns where the length is random or the product is cheap.
+The worst case is a length that changes at random around 16, because the
+second test is then often predicted wrong: with 0 to 24 words a run takes
+7% to 10% longer. With 0 to 40 words it takes 14% less for 31 and 7% more
+for 2, and with 0 to 64 words 39% and 6% less. Asking in each turn, as
+`vec_a64` does, took 11% to 24% longer on this processor for random
+lengths up to 16. A single test that joins both questions by `and` was
+slower than two branches.
+
+The old loop now stands further back. For 2, 4 and 8 it happened to cross
+a line of 64 bytes in the measured program. Runs below 16 words then took
+about twice as long, and so does that loop alone when it is placed there
+by hand. [loops.lyr](../arch/x64/loops.lyr) moves a loop away from the
+start of a line and does not look at the end.
+
+Of the 40 programs in [the list](../../.x/bench/coverage/programs.tsv),
+`reuse` takes 15% less time, `sweep` 5%, `fresh` 2% and `sort` 2%, as
+medians of 41 paired runs. The others stay the same byte for byte.
 
 ### Two rows at once
 

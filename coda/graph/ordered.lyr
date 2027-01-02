@@ -1,5 +1,5 @@
 // An ordered fold on a contiguous sequence of i32s. The accumulator
-// depends on every previous iteration. Compose pairs of steps while
+// depends on every previous iteration. Compose two or four steps while
 // preserving the original load order. See vectors.md.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
@@ -38,11 +38,26 @@ let widest := 16
 
 let short  := 4
 
-let {pub} find : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b reached count values -> match true with
+// Where the groups stand, kept in the seventh cell of ahead.rows. On aarch64
+// each turn of the loop asks how many words are left. On x86-64 two tests in
+// front of the loop ask, and if there are `many`, a loop of its own takes
+// eight words in each turn.
+let {pub} in_turns := 0
+
+let {pub} in_front := 1
+
+let form           := ahead.rows + 12
+
+let many           := 16
+
+let {pub} find : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b reached count values place -> match true with
     | _ when places.block_room < count + 3 -> 0
     | _ when misses (values + 15 + 5 * widest < places.value_room) -> 0
-    | _ -> headers b reached 1
+    | _ -> (
+      let _ := cells.store b form place;
+      headers b reached 1
+    )
 
 let headers : bytes -> u32 -> u32 -> u32 :=
   | b reached k -> match k with
@@ -71,6 +86,33 @@ let steady : bytes -> u32 -> u32 -> bool :=
       | n when n = h -> false
       | n            -> flow.dominates b n h
 
+let fewest : bytes -> u32 :=
+  | b -> match cells.load b form with
+    | 0 -> short
+    | _ -> many
+
+// Whether a loop of one block leads here with its last words, as the one in
+// front does. Then the groups are there. A loop that came first in the source
+// has its test and its body in two blocks.
+let is_done : bytes -> u32 -> u32 -> bool :=
+  | b h e -> match e with
+    | 0 -> false
+    | _ -> (
+      let n    := rings.way_from b e;
+      let last := flow.ending b n;
+      let own  := match ahead.asks b last with
+        | false -> false
+        | true  -> ahead.if_so b last = n;
+      match own with
+        | true  -> true
+        | false -> rings.next_way b e |> is_done b h
+    )
+
+let is_in_front : bytes -> u32 -> bool :=
+  | b h -> match cells.load b form with
+    | 0 -> false
+    | _ -> rings.first_way b h |> is_done b h
+
 let header : bytes -> u32 -> u32 -> bool :=
   | b h last -> (
     let list := flow.start b h;
@@ -89,11 +131,12 @@ let header : bytes -> u32 -> u32 -> bool :=
           | _ when misses (plain b (list + 6) d 0)       -> false
           | _ when cells.load b (last + 10) = n          -> false
           | _ when misses (flow.dominates b h n)         -> false
+          | _ when is_in_front b h -> false
           | _ -> (
             let limit := cells.load b (d + 4);
             let _     := cells.store b (ahead.rows + 2) limit;
             let fits  := match is_i32_literal b limit with
-              | true  -> short - 1 < word_of b limit
+              | true  -> fewest b - 1 < word_of b limit
               | false -> steady b h limit;
             match fits with
               | true  -> latch b h n v
@@ -182,50 +225,109 @@ let edge : bytes -> u32 -> u32 -> u32 -> u32 :=
     put_cell b i
   )
 
-// Redirect only the nonempty edge of the original header. Here i <u
-// limit, so limit - i is exact. When at least k words remain, i + k
-// cannot overflow. Every shorter tail can still take the old body.
 let {pub} function : bytes -> u32 -> u32 -> u32 :=
   | b at to -> match annex.begin b at to with
     | places.overflows -> to
-    | places.fits -> (
-      // The 16-word path adds at most 582 bytes. Limit it to functions
-      // already that large. This choice depends only on the original
-      // function, so memoization does not depend on adjacent functions.
-      let width := match cells.load4 b annex.place - to < 582 with
-        | true  -> 8
-        | false -> widest;
-      let h      := cells.load b ahead.rows;
-      let count  := annex.block_count b at;
-      let way    := code.after_edge b (flow.ending b h + 10);
-      let _      := cells.store b (way - at + to) count;
-      let _      := put_cell b 0;
-      let a      := flow.first_value b h;
-      let i      := a + 1;
-      let limit  := cells.load b (ahead.rows + 2);
-      let left   := pair b 2 limit i;
-      let more   := pair b 16 (number b (short - 1)) left;
-      let _      := annex.choose_alone b more (cells.load b way);
-      let _      := annex.edge_alone b (count + 1);
-      let _      := put_cell b 0;
-      let base   := cells.load b (ahead.rows + 8) |> outside b;
-      let start  := pair b 1 base (pair b 3 i (number b 4));
-      let scale  := cells.load4 b (ahead.rows + 4);
-      let m      := number b scale;
-      let both   := number b (scale * scale);
-      let fold   := group b start m both a 0 short;
-      let step   := pair b 1 i (number b short);
-      let full   := pair b 16 (number b (width - 1)) left;
-      let _      := annex.open_switch b full;
-      let _      := edge b h fold step;
-      let _      := annex.edge_alone b (count + 2);
-      let _      := put_cell b 0;
-      let result := group b start m both fold short width;
-      let next   := pair b 1 i (number b width);
-      let _      := put_cell b 23;
-      let _      := edge b h result next;
-      annex.finish b at to (count + 3)
-    )
+    | places.fits -> match cells.load b form with
+      | 0 -> split_turn b at to
+      | _ -> lead_in b at to
+
+// Redirect only the nonempty edge of the original header. Here i <u
+// limit, so limit - i is exact. When at least k words remain, i + k
+// cannot overflow. Every shorter tail can still take the old body.
+let split_turn : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    // The 16-word path adds at most 582 bytes. Limit it to functions
+    // already that large. This choice depends only on the original
+    // function, so memoization does not depend on adjacent functions.
+    let width := match cells.load4 b annex.place - to < 582 with
+      | true  -> 8
+      | false -> widest;
+    let h      := cells.load b ahead.rows;
+    let count  := annex.block_count b at;
+    let way    := code.after_edge b (flow.ending b h + 10);
+    let _      := cells.store b (way - at + to) count;
+    let _      := put_cell b 0;
+    let a      := flow.first_value b h;
+    let i      := a + 1;
+    let limit  := cells.load b (ahead.rows + 2);
+    let left   := pair b 2 limit i;
+    let more   := pair b 16 (number b (short - 1)) left;
+    let _      := annex.choose_alone b more (cells.load b way);
+    let _      := annex.edge_alone b (count + 1);
+    let _      := put_cell b 0;
+    let start  := start_at b i;
+    let scale  := cells.load4 b (ahead.rows + 4);
+    let m      := number b scale;
+    let both   := number b (scale * scale);
+    let fold   := group b start m both a 0 short;
+    let step   := pair b 1 i (number b short);
+    let full   := pair b 16 (number b (width - 1)) left;
+    let _      := annex.open_switch b full;
+    let _      := edge b h fold step;
+    let _      := annex.edge_alone b (count + 2);
+    let _      := put_cell b 0;
+    let result := group b start m both fold short width;
+    let next   := pair b 1 i (number b width);
+    let _      := put_cell b 23;
+    let _      := edge b h result next;
+    annex.finish b at to (count + 3)
+  )
+
+// The ways into the loop lead to the test of the old header, as limit - i
+// says nothing behind the limit, and then to a second test. If at least
+// `many` words are left, a loop of one block takes eight in each turn, and
+// the old loop does the others. Eight words are left wherever the new loop
+// starts a turn, so limit - i stays exact and no step overflows.
+let lead_in : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let h     := cells.load b ahead.rows;
+    let count := annex.block_count b at;
+    let _     := cells.store b (ahead.ways + 2 * h) count;
+    let _     := annex.lead b ahead.ways at to;
+    let a     := open_two b;
+    let limit := limit_of b;
+    let any   := pair b 16 (a + 1) limit;
+    let _     := annex.open_switch b any;
+    let _     := edge b h a (a + 1);
+    let _     := annex.edge_alone b (count + 1);
+    let _     := put_cell b 0;
+    let left  := pair b 2 limit (a + 1);
+    let more  := pair b 16 (number b (many - 1)) left;
+    let _     := annex.open_switch b more;
+    let _     := edge b h a (a + 1);
+    let _     := edge b (count + 2) a (a + 1);
+    let a     := open_two b;
+    let start := start_at b (a + 1);
+    let fold  := four b start 0 a |> four b start 4;
+    let next  := pair b 1 (a + 1) (number b 8);
+    let rest  := pair b 2 (limit_of b) next;
+    let again := pair b 16 (number b 7) rest;
+    let _     := annex.open_switch b again;
+    let _     := edge b h fold next;
+    let _     := edge b (count + 2) fold next;
+    annex.finish b at to (count + 3)
+  )
+
+// A block that takes the accumulator and the index. Return the first.
+let open_two : bytes -> u32 :=
+  | b -> (
+    let _ := put_cell b 2;
+    let _ := put_cell b 0;
+    let _ := put_cell b 0;
+    let a := annex.new_value b;
+    let _ := annex.new_value b;
+    a
+  )
+
+let limit_of : bytes -> u32 :=
+  | b -> cells.load b (ahead.rows + 2) |> outside b
+
+let start_at : bytes -> u32 -> u32 :=
+  | b i -> (
+    let base := cells.load b (ahead.rows + 8) |> outside b;
+    pair b 1 base (pair b 3 i (number b 4))
+  )
 
 // (a * m + x) * m + y = a * (m * m) + (x * m + y) modulo 2^32.
 // One multiply-add per pair depends on the previous accumulator.
@@ -243,3 +345,27 @@ let group : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let next := pair b 1 (pair b 3 a both) part;
       group b start m both next (k + 2) stop
     )
+
+// Word k behind the start, and the three behind it: a * m^4 + ((x * m + y) * m^2 +
+// (z * m + w)). One multiply-add for four words depends on the accumulator.
+let four : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b start k a -> (
+    let m     := cells.load4 b (ahead.rows + 4);
+    let both  := m * m;
+    let front := two b start k m;
+    let back  := two b start (k + 2) m;
+    let part  := pair b 1 (pair b 3 front (number b both)) back;
+    pair b 1 (pair b 3 a (number b (both * both))) part
+  )
+
+let two : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b start k m -> (
+    let x := word_at b start k;
+    let y := word_at b start (k + 1);
+    pair b 1 (pair b 3 x (number b m)) y
+  )
+
+let word_at : bytes -> u32 -> u32 -> u32 :=
+  | b start k -> match k with
+    | 0 -> annex.single b 28 start
+    | _ -> pair b 1 start (number b (4 * k)) |> annex.single b 28

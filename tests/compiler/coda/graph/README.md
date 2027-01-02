@@ -414,11 +414,17 @@ The [ordered word fold](../../../../coda/graph/vectors.md#ordered-word-folds)
 changes the [inlined loop](modules/single_roll_less.coda) to
 [groups of four or eight](modules/ordered_fold.coda).
 [A larger function](modules/ordered_words.coda) fills 28 distinct words and
-[groups four or sixteen](modules/ordered_words_less.coda). Check exact Wire
-and a second pass in [result_paths.txt](result_paths.txt). Exclude a changing
-bound or base, extra load, charge, check, write, wrong stride and other targets.
-In [rewrites.txt](rewrites.txt) compare both forms to the word recurrence,
+[groups four or sixteen](modules/ordered_words_less.coda). For x86-64 both
+get [a loop in front](modules/ordered_front.coda) that takes eight words in
+each turn, [also in the larger one](modules/ordered_words_front.coda). Check
+exact Wire and a second pass in [result_paths.txt](result_paths.txt). Exclude a
+changing bound or base, extra load, charge, check, write, wrong stride and
+WebAssembly. A literal bound of 16 gets the loop in front and 15 does not.
+[A fold right behind another loop](modules/ordered_after.coda) gets it as
+well, although the way in comes from the test of that loop.
+In [rewrites.txt](rewrites.txt) compare all forms to the word recurrence,
 including the last valid word, a fault in each part and a scalar tail.
+A start of 17 with a bound of 16 must skip the loop in front.
 Starting at `-17` with a bound of `-1` consumes sixteen words. Base 68 puts
 the first address at zero by wrapping. Base 67 faults on that first read.
 
